@@ -1,0 +1,15 @@
+scenarios:
+  - id: MEM-001
+    name: proctor discover shrinks a list of 300 texts of 400 characters in under 120 MB
+    steps:
+      - id: discover
+        do: cli.run
+        with: { command: discover }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "COUNTEREXAMPLE  SIZE-T01 case gen-1-1 (seed 1): step case: equal $.exit_code: value differs: expected 0, got 1\n"
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)\n"
+          at_most: { $.max_rss_kib: 122880 }

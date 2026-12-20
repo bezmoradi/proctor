@@ -31,11 +31,13 @@ type run struct {
 	grace      time.Duration
 	offline    bool
 	closeStdin bool
+	closeOut   []string
 	answers    []answerRule
 }
 
 type outcome struct {
 	exitCode    int
+	signal      string
 	duration    time.Duration
 	before      time.Duration
 	after       time.Duration
@@ -169,6 +171,14 @@ func (c *capture) snapshot() ([]byte, int64, bool) {
 	return append([]byte(nil), c.buf...), c.total, done
 }
 
+func (r run) closeReaders(outR, errR *os.File) {
+	for name, f := range map[string]*os.File{streamStdout: outR, streamStderr: errR} {
+		if slices.Contains(r.closeOut, name) {
+			_ = f.Close()
+		}
+	}
+}
+
 func execute(ctx context.Context, r run) (outcome, error) {
 	var opened []*os.File
 	closeAll := func() {
@@ -198,6 +208,7 @@ func execute(ctx context.Context, r run) (outcome, error) {
 		return outcome{}, err
 	}
 	cmd := &exec.Cmd{Path: r.path, Args: r.argv, Dir: r.dir, Env: r.env, Stdin: inR, Stdout: outW, Stderr: errW}
+	r.closeReaders(outR, errR)
 	ownGroup(cmd)
 	if r.offline {
 		if err := cutNetwork(cmd); err != nil {
@@ -271,6 +282,7 @@ func execute(ctx context.Context, r run) (outcome, error) {
 	}
 	return outcome{
 		exitCode:    cmd.ProcessState.ExitCode(),
+		signal:      exitSignal(cmd.ProcessState),
 		duration:    duration,
 		timedOut:    timedOut,
 		termed:      termed,

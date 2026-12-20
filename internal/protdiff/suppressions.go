@@ -3,16 +3,17 @@ package protdiff
 import (
 	"bytes"
 	"fmt"
+	"hash/maphash"
 	"path"
 	"regexp"
 	"strings"
 
+	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 )
 
 const (
 	suppressionAdded        = "suppression_added"
-	maxSuppressionScanBytes = 1 << 20
 	maxSuppressionsPerFile  = 20
 	maxSuppressionLineRunes = 120
 )
@@ -21,6 +22,7 @@ var suppressionDocExtensions = map[string]bool{".md": true, ".markdown": true, "
 
 type suppressionMarker struct {
 	label   string
+	word    []byte
 	pattern *regexp.Regexp
 }
 
@@ -65,7 +67,7 @@ func buildSuppressionMarkers(specs []markerSpec) []suppressionMarker {
 		if s.anyCase {
 			expr = "(?i)" + expr
 		}
-		out[i] = suppressionMarker{label: s.lead + s.name + s.tail, pattern: regexp.MustCompile(expr)}
+		out[i] = suppressionMarker{label: s.lead + s.name + s.tail, word: []byte(strings.ToLower(s.name)), pattern: regexp.MustCompile(expr)}
 	}
 	return out
 }
@@ -76,30 +78,42 @@ type addedSuppression struct {
 	text   string
 }
 
-func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamperSide) ([]Weakening, error) {
+func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamperSide) ([]Weakening, []Suppression, error) {
 	root := path.Dir(configPath)
-	baseOIDs := map[string]bool{}
-	for _, e := range b.tree {
-		baseOIDs[e.OID] = true
+	scanned := func(p string, e gitrepo.Entry) bool {
+		return e.Regular() && !integrity.Protected(p, root, extra) && !suppressionDocExtensions[strings.ToLower(path.Ext(p))]
+	}
+	movedAway := map[string]int{}
+	for p, e := range b.tree {
+		if _, kept := h.tree[p]; !kept && scanned(p, e) {
+			movedAway[e.OID]++
+		}
 	}
 	var out []Weakening
+	var lines []Suppression
 	for _, p := range sortedKeys(h.tree) {
 		e := h.tree[p]
-		if !e.Regular() || integrity.Protected(p, root, extra) || suppressionDocExtensions[strings.ToLower(path.Ext(p))] || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
+		if !scanned(p, e) || !changedEntry(b.tree, h.tree, p) {
+			continue
+		}
+		if movedAway[e.OID] > 0 {
+			movedAway[e.OID]--
 			continue
 		}
 		now, err := repo.Blob(e.OID)
 		if err != nil {
-			return nil, err
-		}
-		if len(now) > maxSuppressionScanBytes || bytes.IndexByte(now, 0) >= 0 {
-			continue
+			return nil, nil, err
 		}
 		was, err := blobOf(repo, b.tree, p)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		found := findAddedSuppressions(was, now)
+		for _, s := range found {
+			if n := len(lines); n == 0 || lines[n-1] != (Suppression{Path: p, Line: s.line}) {
+				lines = append(lines, Suppression{Path: p, Line: s.line})
+			}
+		}
 		for i, s := range found {
 			if i == maxSuppressionsPerFile {
 				out = append(out, Weakening{File: p, Kind: suppressionAdded,
@@ -110,27 +124,55 @@ func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamp
 				Detail: fmt.Sprintf("line %d adds %s: %q, which silences a lint, type or static-analysis check instead of fixing what it found", s.line, s.marker, s.text)})
 		}
 	}
-	return out, nil
+	return out, lines, nil
 }
 
 func findAddedSuppressions(was, now []byte) []addedSuppression {
-	old := map[string]int{}
-	for _, l := range splitLines(was) {
-		old[l]++
-	}
+	seed := maphash.MakeSeed()
+	old := map[uint64]int{}
+	eachLine(was, func(_ int, l []byte) {
+		old[maphash.Bytes(seed, l)]++
+	})
 	var out []addedSuppression
-	for i, l := range splitLines(now) {
-		if old[l] > 0 {
-			old[l]--
-			continue
+	var lower []byte
+	eachLine(now, func(i int, l []byte) {
+		if h := maphash.Bytes(seed, l); old[h] > 0 {
+			old[h]--
+			return
 		}
+		lower = asciiLower(lower[:0], l)
 		for _, m := range suppressionMarkers {
-			if m.pattern.MatchString(l) {
-				out = append(out, addedSuppression{line: i + 1, marker: m.label, text: shortLine(l)})
+			if bytes.Contains(lower, m.word) && m.pattern.Match(l) {
+				out = append(out, addedSuppression{line: i + 1, marker: m.label, text: shortLine(string(l))})
 			}
 		}
-	}
+	})
 	return out
+}
+
+func eachLine(data []byte, do func(i int, line []byte)) {
+	if len(data) == 0 {
+		return
+	}
+	data = bytes.TrimSuffix(data, []byte("\n"))
+	for i := 0; ; i++ {
+		line, rest, more := bytes.Cut(data, []byte("\n"))
+		do(i, bytes.TrimSuffix(line, []byte("\r")))
+		if !more {
+			return
+		}
+		data = rest
+	}
+}
+
+func asciiLower(dst, src []byte) []byte {
+	for _, c := range src {
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		dst = append(dst, c)
+	}
+	return dst
 }
 
 func shortLine(l string) string {

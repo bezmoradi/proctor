@@ -23,7 +23,7 @@
    "run_id": "42",
    "run_attempt": "1"
   },
-  "unowned_protected_changes": []
+  "unowned_protected_changes": [], "suppressions_added": []
  },
  "provenance": {
   "proctor_version": "0.10.0",

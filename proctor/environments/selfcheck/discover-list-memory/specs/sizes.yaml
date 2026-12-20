@@ -1,0 +1,9 @@
+tables:
+  - id: SIZE-T01
+    name: a list of texts of any length is accepted
+    do: cli.run
+    with: { command: size, stdin: "${row.items}" }
+    expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: "accepted" } }
+    columns: [case, items]
+    rows:
+      - [S-001, '["a"]']

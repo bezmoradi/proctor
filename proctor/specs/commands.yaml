@@ -201,7 +201,7 @@ scenarios:
             $.stdout_json.exit_code: 3
             $.stdout_json.scenarios[0].result: NOT_RUN
             $.stdout_json.scenarios[0].reason: configuration_error
-          contains: { $.stdout_text: "no scenario, table, table case or specification is named NOPE" }
+            $.stdout_json.errors: ["no scenario, table, table case or specification is named NOPE"]
       - id: rerun
         do: cli.run
         with:

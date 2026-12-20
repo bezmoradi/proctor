@@ -1,0 +1,7 @@
+version: 1
+seeds: [1]
+budget: { cases: 12, wall: 5m, shrink: 30 }
+cases:
+  - table: NAME-T01
+    domains:
+      name: { text: { min: 1, max: 20, classes: [ascii] } }

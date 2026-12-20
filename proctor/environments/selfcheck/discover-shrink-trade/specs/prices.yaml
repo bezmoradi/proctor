@@ -1,0 +1,10 @@
+tables:
+  - id: PRICE-T01
+    name: the price of up to 100000 items at up to 100000 each is never negative
+    do: cli.run
+    with: { command: price, args: ["${row.qty}", "${row.unit}"] }
+    expect: { equal: { $.exit_code: 0 }, at_least: { $.stdout_json.total: 0 } }
+    columns: [case, qty, unit]
+    rows:
+      - [P-001, "0", "0"]
+      - [P-002, "3", "4"]

@@ -1,0 +1,14 @@
+version: 1
+seeds: [3]
+budget: { cases: 20, wall: 5m, shrink: 40 }
+sequences:
+  - id: BANK-SEQ
+    from: BANK-001
+    operations: [transfer, total]
+    length: { min: 1, max: 6 }
+    arguments:
+      transfer: { from: "$.args[0]", to: "$.args[1]", amount: "$.args[2]" }
+    domains:
+      from: { enum: { values: [A, B, C] } }
+      to: { enum: { values: [A, B, C] } }
+      amount: { int: { min: 0, max: 50 } }

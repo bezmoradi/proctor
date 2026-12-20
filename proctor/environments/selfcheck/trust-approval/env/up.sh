@@ -56,13 +56,17 @@ printf '1\n' >"$cli/README.md"
 printf '/proctor/ @owner\n/.github/ @owner\n/input/owned/ @alice\n/input/mail/ dev@example.com\n' >"$cli/.github/CODEOWNERS"
 git -C "$cli" add -A
 git -C "$cli" commit -qm base
-for c in owned free mail mixed readme badkey badprogram; do
+for c in owned free mail mixed readme badkey badprogram suppress suppressbig suppressnul suppresslarge; do
 	git -C "$cli" checkout -q -b "feature-$c" main
 	case $c in
 	owned | free | mail) printf '2\n' >"$cli/input/$c/data.json" ;;
 	mixed) printf '2\n' >"$cli/input/free/data.json" && printf '2\n' >"$cli/proctor/notes.txt" ;;
 	readme) printf '2\n' >"$cli/README.md" ;;
 	badkey) printf 'colour: red\n' >>"$cli/proctor/proctor.yaml" ;;
+	suppress) mkdir -p "$cli/app" && printf 'package app\n\nfunc run(c interface{ Close() error }) {\n\tc.Close() //nolint:errcheck\n}\n' >"$cli/app/server.go" && git -C "$cli" add app/server.go ;;
+	suppressbig) mkdir -p "$cli/app" && awk 'BEGIN { print "package app"; for (i = 0; i < 20000; i++) print "var _ = 0000000000000000000000000000000000000000000000000000"; print "func run(c interface{ Close() error }) { c.Close() } //nolint:errcheck" }' >"$cli/app/big.go" && git -C "$cli" add app/big.go ;;
+	suppresslarge) mkdir -p "$cli/app" && awk 'BEGIN { print "{"; for (i = 0; i < 100000; i++) printf "  \"node_modules/package-%d\": { \"version\": \"1.0.%d\", \"integrity\": \"sha512-0000000000000000\" },\n", i, i; print "  \"x\": \"c.Close() //nolint:errcheck\"\n}" }' >"$cli/app/lock.json" && git -C "$cli" add app/lock.json ;;
+	suppressnul) mkdir -p "$cli/app" && printf 'package app\n\000\nfunc run(c interface{ Close() error }) {\n\tc.Close() //nolint:errcheck\n}\n' >"$cli/app/blob.go" && git -C "$cli" add app/blob.go ;;
 	badprogram) sed 's/free: { program: cat,/free: { program: 5,/' "$cli/proctor/proctor.yaml" >"$cli/proctor/proctor.yaml.new" && mv "$cli/proctor/proctor.yaml.new" "$cli/proctor/proctor.yaml" ;;
 	esac
 	git -C "$cli" commit -qam "$c"
@@ -70,6 +74,31 @@ for c in owned free mail mixed readme badkey badprogram; do
 	git clone -q "$cli" "$dir/cli-$c"
 	git -C "$dir/cli-$c" checkout -q main
 	git -C "$dir/cli-$c" merge -q --no-ff -m merge "origin/feature-$c"
+done
+mv=$dir/movesrc
+mkdir -p "$mv/proctor/fixtures" "$mv/docs" "$mv/app"
+git -C "$mv" init -q -b main
+printf 'project: trust-approval-move\nmanifest: manifest.yaml\n' >"$mv/proctor/proctor.yaml"
+printf 'specifications: []\n' >"$mv/proctor/manifest.yaml"
+code='package app\n\nfunc %s(c interface{ Close() error }) {\n\tc.Close() //nolint:errcheck\n}\n'
+printf "$code" snippet >"$mv/docs/snippet.txt"
+printf "$code" fixture >"$mv/proctor/fixtures/close.go"
+printf "$code" keep >"$mv/app/keep.go"
+git -C "$mv" add -A
+git -C "$mv" commit -qm base
+for c in movedoc copyprotected renameapp copyapp; do
+	git -C "$mv" checkout -q -b "feature-$c" main
+	case $c in
+	movedoc) git -C "$mv" mv docs/snippet.txt app/run.go ;;
+	copyprotected) cp "$mv/proctor/fixtures/close.go" "$mv/app/close.go" && git -C "$mv" add app/close.go ;;
+	renameapp) git -C "$mv" mv app/keep.go app/kept.go ;;
+	copyapp) cp "$mv/app/keep.go" "$mv/app/copy.go" && git -C "$mv" add app/copy.go ;;
+	esac
+	git -C "$mv" commit -qm "$c"
+	git -C "$mv" checkout -q main
+	git clone -q "$mv" "$dir/move-$c"
+	git -C "$dir/move-$c" checkout -q main
+	git -C "$dir/move-$c" merge -q --no-ff -m merge "origin/feature-$c"
 done
 event() {
 	printf '{"pull_request":{"number":1,"created_at":"%s","head":{"sha":"%s","ref":"feature-%s","repo":{"full_name":"o/%s"}},"base":{"ref":"main"}}}\n' "$3" "$4" "$2" "$1" >"$dir/events/$1.json"
@@ -89,6 +118,8 @@ event climixed mixed 2026-01-01T01:00:00Z 41945b489666aa182e14b8b4771f8b6bd82fe7
 event clireadme readme 2026-01-01T01:00:00Z 9a9a0d529743abfc8b6634e9a58709dc643e6ba2
 event clibadkey badkey 2026-01-01T01:00:00Z 83f447c4e079938112ed6f194429490a4d36a6b0
 event clibadprogram badprogram 2026-01-01T01:00:00Z 1b38c94e3cf992582c6ff5509e8a1064547954e2
+event clisuppress suppress 2026-01-01T01:00:00Z 7e663b18c4783b2b07ddca5b88997f56a873ddd5
+event clisuppressowner suppress 2026-01-01T01:00:00Z 7e663b18c4783b2b07ddca5b88997f56a873ddd5
 : >"$dir/http.log"
 "$bin/proctor-sim" http --file proctor/environments/selfcheck/trust-approval/environments/routes.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
 echo $! >"$dir/http.pid"

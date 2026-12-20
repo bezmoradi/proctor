@@ -1,0 +1,8 @@
+version: 1
+seeds: [1]
+budget: { cases: 20, wall: 5m, shrink: 80 }
+cases:
+  - table: COUNT-T01
+    domains:
+      items: { list: { of: { int: { min: -50, max: 50 } }, min: 0, max: 20 } }
+    required: [items.empty, items.max, items.duplicates]

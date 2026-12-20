@@ -950,14 +950,11 @@ scenarios:
             $.stdout_json.report.findings[4].rule: "EXE-07"
           contains:
             $.stdout_json.report.findings[0].message: "scenario S-SIBLING step create sends \"widget\" and step latest expects it"
-            $.stdout_json.report.findings[1].message: "scenario S-PATTERN step wrong-code acts, but no later step of the scenario checks the state it changed"
             $.stdout_json.report.findings[2].message: "scenario S-PATTERN step wrong-code sends \"order-7\" and step attempts expects only part of it (matches \"order-[0-9]+\" on $.body.ref)"
-            $.stdout_json.report.findings[3].message: "scenario S-LATE step post acts, but no later step of the scenario checks the state it changed"
-            $.stdout_json.report.findings[4].message: "scenario S-OTHER step seed acts, but no later step of the scenario checks the state it changed"
           matches:
-            $.stdout_json.report.findings[1].message: ".*; step attempts reads what step wrong-code changed, but neither its inputs nor its expectations use a value tied to step wrong-code: .*the whole of a value step wrong-code sends.*"
-            $.stdout_json.report.findings[3].message: ".*; not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can't see what arrived before; open the handle before the act\\. The read counts with .*"
-            $.stdout_json.report.findings[4].message: ".*; not counted: step after reads what step seed changed, but neither its inputs nor its expectations use a value tied to step seed.*"
+            $.stdout_json.report.findings[1].message: 'scenario S-PATTERN step wrong-code acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/mfa, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: .*; step attempts reads what step wrong-code changed, but neither its inputs nor its expectations use a value tied to step wrong-code: .*the whole of a value step wrong-code sends.* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
+            $.stdout_json.report.findings[3].message: 'scenario S-LATE step post acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/rooms/\{\}/messages, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can''t see what arrived before; open the handle before the act\. The read counts with .* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
+            $.stdout_json.report.findings[4].message: 'scenario S-OTHER step seed acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/items/defaults, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step after reads what step seed changed, but neither its inputs nor its expectations use a value tied to step seed.* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
           length:
             $.stdout_json.report.findings: 5
   - id: VAL-029
@@ -1024,10 +1021,8 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
             $.stdout_json.report.findings[0].rule: "EXE-07"
-          contains:
-            $.stdout_json.report.findings[0].message: "scenario S-LATE step post acts, but no later step of the scenario checks the state it changed"
           matches:
-            $.stdout_json.report.findings[0].message: ".*; not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can't see what arrived before; open the handle before the act\\. The read counts with .*"
+            $.stdout_json.report.findings[0].message: 'scenario S-LATE step post acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/rooms/\{\}/messages, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can''t see what arrived before; open the handle before the act\. The read counts with .* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
           length:
             $.stdout_json.report.findings: 1
 
@@ -1354,13 +1349,13 @@ scenarios:
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[0] (table DC-001): domains is required: give each of the table's columns but its first, the case id, a domain" }
             $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[1] (table DC-T09): table DC-T09 isn't a table in a listed specification; name a table's id" }
             $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[2]: table is required: the id of a table in a listed specification" }
-            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): column extra has no domain; give it one of text, int, enum and file" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): column extra has no domain; give it one of text, int, enum, file and list" }
             $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domains names bogus, which isn't a column of table DC-T03 (its columns but the case id: name, age, kind, cfg, bogus2, extra); remove it, or correct the name" }
             $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): case is the case-id column, which discover names itself; remove its domain" }
             $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain age: int.min 10 is above int.max 1; correct one of them" }
             $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain age: int.boundaries lists 3 twice (boundaries[0] and boundaries[1]); list it once" }
-            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain bogus gives text and int; give exactly one of text, int, enum and file" }
-            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain bogus2 gives none of text, int, enum and file; give one" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain bogus gives text and int; give exactly one of text, int, enum, file and list" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain bogus2 gives none of text, int, enum, file and list; give one" }
             $.stdout_json.report.findings[11]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain cfg: file.edits is 11; give 1 to 10, the most small edits made to the file for one case" }
             $.stdout_json.report.findings[12]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain cfg: file.from specs/words.yaml isn't under environments/; give a file under proctor/environments/selfcheck/validation-discovery-cases/environments/, which no specification reads as its own" }
             $.stdout_json.report.findings[13]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[3] (table DC-T03): domain kind: enum.values lists \"a\" twice (values[0] and values[1]); list it once" }
@@ -1460,6 +1455,55 @@ scenarios:
             $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequences/discovery.yaml, message: "sequences[3] (words): operations[3] delete isn't a step of scenario DS-001 (its steps: create, rename); name one of them" }
           length:
             $.stdout_json.report.findings: 11
+
+  - id: VAL-066
+    name: validation refuses sequence arguments for something other than an operation, with a bad name, a duplicate path or a path the step's with doesn't hold, a domain that is unused or a file, and a model without arguments, with an operation in two roles or outside operations, missing the key or value it reads, or a read without a path fact or without absent (DSC-05)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-sequence-model/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): arguments.del: argument \"bad name\" isn't a name of letters, digits and _; rename it" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): arguments.del: argument key: \"args[0]\" isn't a path into the step's with, such as $.args[1]" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): arguments.get: arguments key and other both name $.args[0]; give each its own path" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): arguments.gone: gone isn't one of operations (put, del, get); give arguments only to an operation" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): arguments.put: argument value: step put's with has no value at $.args[5], which the generated value would replace ($.args[5]: there is no item [5]); give the step a value there" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): domains.spare: no operation's arguments name spare; remove it, or give it to an argument" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): domains.value is a file domain, which a sequence's argument can't take; give text, int or enum" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): model.writes: del has no argument value, which the model reads; give it one under arguments.del" }
+            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): model: del is in both writes and deletes; give an operation one role" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): model.reads.get: fact \"stdout\" isn't a path into the step's fact, such as $.stdout_json.value; give the path that holds the value read" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): model.reads.get: absent is required: the value at fact when no write gave the key one, such as null" }
+            $.stdout_json.report.findings[11]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[0] (KV-BAD): model.reads: gone isn't one of operations (put, del, get)" }
+            $.stdout_json.report.findings[12]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[1] (KV-NOARGS): model needs arguments: a model keeps the value each write gives a key, so its operations need their key and value from arguments" }
+            $.stdout_json.report.findings[13]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[1] (KV-NOARGS): model.writes: put has no argument key, which the model reads; give it one under arguments.put" }
+            $.stdout_json.report.findings[14]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[1] (KV-NOARGS): model.writes: put has no argument value, which the model reads; give it one under arguments.put" }
+            $.stdout_json.report.findings[15]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-sequence-model/discovery.yaml, message: "sequences[1] (KV-NOARGS): model.reads: get has no argument key, which the model reads; give it one under arguments.get" }
+          length:
+            $.stdout_json.report.findings: 16
+
+  - id: VAL-067
+    name: validation refuses a list domain without of, min or max, with min above max or max above 1000, or whose items are a file or a list, and a required class a list doesn't declare (DSC-03)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-list-domain/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[0] (table COUNT-T01): domain items: list.min 5 is above list.max 2; correct one of them" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[0] (table COUNT-T01): domain items: list.of is required: the domain of each item, text, int or enum" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[1] (table COUNT-T02): domain items: list.max is 1001; give a number of items from 0 to 1000" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[1] (table COUNT-T02): domain items: list.of is a file domain, which a list's items can't take; give text, int or enum" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[2] (table COUNT-T03): domain items: list.min is required: a number of items from 0 to 1000" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[2] (table COUNT-T03): domain items: list.of is a list domain, which a list's items can't take; give text, int or enum" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-list-domain/discovery.yaml, message: "cases[2] (table COUNT-T03): required[0] \"items.unique\" isn't a class the domains declare (they declare items.min, items.max, items.duplicates); name one of them, or give the domain that declares it" }
+          length:
+            $.stdout_json.report.findings: 7
 
   - id: VAL-047
     name: validation refuses faults without a unique id, on a driver that isn't a fake, with both or neither of fail and respond or one that isn't a mapping, scenarios empty, repeated, tables or unknown, and expect missing or other than pass or fail (DSC-06)
@@ -1571,8 +1615,8 @@ scenarios:
         expect:
           equal:
             $.exit_code: 3
-            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"tag\" (allowed: args, command, env, stdin)" }
-            $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"value\" (allowed: args, command, env, stdin)" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"tag\" (allowed: args, close_stderr, close_stdout, command, env, stdin)" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-01, path: proctor/environments/selfcheck/validation-raw-keys/specs/raw.yaml, message: "table R-T01 case one steps[0] (case): with: unknown key \"value\" (allowed: args, close_stderr, close_stdout, command, env, stdin)" }
           length:
             $.stdout_json.report.findings: 2
 
@@ -1687,3 +1731,42 @@ scenarios:
             $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-nocleanup/discovery.yaml, message: "sequences[0] (words): its template DN-001 has no cleanup, so a sequence can't return the state it changes: each would start where the one before stopped, and neither a catch nor a replay could be trusted; give the template a cleanup that undoes what its steps do" }
           length:
             $.stdout_json.report.findings: 1
+
+  - id: VAL-068
+    name: a tables entry with neither columns nor rows is refused with a hint that it looks like a scenario, while a table with rows but no columns keeps the plain message (TBL-01)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-tables-scenario/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: TBL-01, path: proctor/environments/selfcheck/validation-tables-scenario/specs/tables.yaml, message: "table C-T01: columns are required; the first column is the case id" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: TBL-01, path: proctor/environments/selfcheck/validation-tables-scenario/specs/tables.yaml, message: "table C-002: columns are required; the first column is the case id. This entry has no columns or rows, so it looks like a scenario; did you mean to put it under scenarios:?" }
+          length:
+            $.stdout_json.report.findings: 2
+
+  - id: VAL-069
+    name: validate warns, without failing, about a contains of eight or more words of a sentence that isn't the whole sentence, and not about a whole sentence, a shorter text, a text holding a path or a saved value, or one a never step forbids or a retry.while waits out, warns at each step that holds the same text, and says that a whole sentence starting with a lower-case letter counts (EXE-19)
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-prose/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: passed
+            $.stdout_json.report.findings: null
+            $.stdout_json.report.warnings[0]: { rule: EXE-19, path: proctor/environments/selfcheck/validation-prose/specs/prose.yaml, message: "scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with" }
+            $.stdout_json.report.warnings[1].message: "scenario P-001 steps[4] (saved): contains of $.stdout_text looks for \"asked whether they can change what the app allows\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
+            $.stdout_json.report.warnings[2].message: "scenario P-003 steps[0] (again): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
+            $.stdout_json.report.warnings[3].message: "scenario P-003 steps[1] (lower): contains of $.stdout_text looks for \"iOS users can change what the app allows on their phones.\", 11 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
+          length:
+            $.stdout_json.report.warnings: 4
+      - id: text
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/validation-prose/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\nWARNING   EXE-19  proctor/environments/selfcheck/validation-prose/specs/prose.yaml: scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words" }

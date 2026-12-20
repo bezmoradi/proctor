@@ -1,0 +1,11 @@
+version: 1
+seeds: [1]
+budget: { cases: 30, wall: 5m, shrink: 40 }
+cases:
+  - table: DISC-T01
+    domains:
+      amount: { int: { min: 0, max: 100000 } }
+catalogue:
+  - id: REQ-1
+    requirement: an amount of 5000 or more gets a tenth of it as its discount, like any amount from 1000 on
+    checked_by: [DISC-T01]

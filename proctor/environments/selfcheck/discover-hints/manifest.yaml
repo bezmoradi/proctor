@@ -1,0 +1,3 @@
+specifications:
+  - id: discounts
+    path: specs/discounts.yaml

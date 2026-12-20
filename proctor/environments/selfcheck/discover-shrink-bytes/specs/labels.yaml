@@ -1,0 +1,11 @@
+tables:
+  - id: LABEL-T01
+    name: a label of any characters is shown, whatever its first 12 bytes cut through
+    do: cli.run
+    with: { command: label, args: ["${row.label}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "shown\n" } }
+    columns: [case, label]
+    rows:
+      - [L-001, a]
+      - [L-002, aaaaaaaaaaaaaaaa]
+      - [L-003, ééééééé]

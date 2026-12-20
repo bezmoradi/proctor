@@ -1,0 +1,34 @@
+project: validation-discovery-sequence-model
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        kv-put:
+          program: sh
+          args: [proctor/environments/selfcheck/validation-discovery-sequence-model/app/kv.sh, put]
+          kind: act
+          targets: [kv]
+          extra_args: 2
+        kv-del:
+          program: sh
+          args: [proctor/environments/selfcheck/validation-discovery-sequence-model/app/kv.sh, del]
+          kind: act
+          targets: [kv]
+          extra_args: 1
+        kv-get:
+          program: sh
+          args: [proctor/environments/selfcheck/validation-discovery-sequence-model/app/kv.sh, get]
+          kind: observe
+          targets: [kv]
+          extra_args: 1
+        kv-reset:
+          program: sh
+          args: [proctor/environments/selfcheck/validation-discovery-sequence-model/app/kv.sh, reset]
+          kind: act
+          targets: [kv]
+environment:
+  up: env/up.sh
+  down: env/down.sh

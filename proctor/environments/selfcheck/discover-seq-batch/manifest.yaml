@@ -1,0 +1,3 @@
+specifications:
+  - id: marks
+    path: specs/marks.yaml

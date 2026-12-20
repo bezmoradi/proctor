@@ -1,0 +1,244 @@
+scenarios:
+  - id: RA-001
+    name: the Responses fake answers text and a function call in JSON with the usage given, and the request record keeps instructions, input, tools, reasoning effort, store and previous_response_id
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: ask
+        do: app.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/responses
+          body:
+            model: m-fixture
+            instructions: Answer briefly.
+            input: [{ role: user, content: [{ type: input_text, text: "weather-${run.id}" }] }]
+            tools: [{ type: function, name: get_weather, parameters: { type: object } }]
+            reasoning: { effort: low }
+            store: false
+        expect:
+          equal:
+            $.status: 200
+            $.body.object: response
+            $.body.status: completed
+            $.body.model: m-fixture
+            $.body.instructions: Answer briefly.
+            $.body.store: false
+            $.body.reasoning: { effort: low, summary: null }
+            "$.body.output[0].type": message
+            "$.body.output[0].role": assistant
+            "$.body.output[0].content": [{ type: output_text, text: Looking it up., annotations: [], logprobs: [] }]
+            "$.body.output[1].type": function_call
+            "$.body.output[1].call_id": call_fixture
+            "$.body.output[1].name": get_weather
+            "$.body.output[1].arguments": '{"city":"Paris"}'
+            $.body.usage: { input_tokens: 40, input_tokens_details: { cached_tokens: 32, cache_write_tokens: 8 }, output_tokens: 9, output_tokens_details: { reasoning_tokens: 5 }, total_tokens: 49 }
+          matches: { $.body.id: "resp_sim_[0-9]+", "$.body.output[0].id": "msg_sim_[0-9]+", "$.body.output[1].id": "fc_sim_[0-9]+_0" }
+          length: { $.body.output: 2 }
+      - id: answer
+        do: app.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/responses
+          body:
+            model: m-fixture
+            previous_response_id: resp_fixture
+            input: [{ type: function_call_output, call_id: call_fixture, output: "sunny-${run.id}" }]
+        expect:
+          equal:
+            $.status: 200
+            $.body.previous_response_id: resp_fixture
+            "$.body.output[0].content[0].text": It is sunny.
+            $.body.usage: { input_tokens: 0, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 }, output_tokens: 0, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 0 }
+      - id: recorded
+        do: vendor.received
+        with: { after: "${mark}" }
+        expect:
+          equal:
+            $.count: 2
+            "$.entries[0].route": responses
+            "$.entries[0].body.instructions": Answer briefly.
+            "$.entries[0].body.input[0].content[0].text": "weather-${run.id}"
+            "$.entries[0].body.tools[0].name": get_weather
+            "$.entries[0].body.reasoning.effort": low
+            "$.entries[0].body.store": false
+            "$.entries[1].route": followup
+            "$.entries[1].body.previous_response_id": resp_fixture
+            "$.entries[1].body.input[0].output": "sunny-${run.id}"
+
+  - id: RA-002
+    name: a streamed Responses answer sends its events in the API's order, the text word by word and the call's arguments in pieces, and response.completed carries the usage
+    steps:
+      - id: ask
+        do: app.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/responses
+          body:
+            model: m-fixture
+            stream: true
+            instructions: Answer briefly.
+            input: "weather-${run.id}"
+            tools: [{ type: function, name: get_weather, parameters: { type: object } }]
+        expect:
+          equal: { $.status: 200, "$.headers.content-type[0]": text/event-stream; charset=utf-8 }
+          matches:
+            $.body_text: '(?s)event: response\.created\ndata: \{[^\n]*"status":"in_progress"[^\n]*"sequence_number":0[^\n]*\n\nevent: response\.in_progress\n.*event: response\.output_item\.added\n.*event: response\.content_part\.added\n.*(event: response\.output_text\.delta\n.*){3}event: response\.output_text\.done\n.*event: response\.content_part\.done\n.*event: response\.output_item\.done\n.*event: response\.output_item\.added\n.*event: response\.function_call_arguments\.delta\n.*event: response\.function_call_arguments\.done\n.*event: response\.output_item\.done\n.*event: response\.completed\ndata: \{[^\n]*"sequence_number":14[^\n]*\}\n\n'
+          contains:
+            $.body_text:
+              - '"delta":" it","item_id":"msg_sim_'
+              - '"arguments":"{\"city\":\"Paris\"}","item_id":"fc_sim_'
+              - '"item":{"id":"fc_sim_'
+              - '"type":"function_call","status":"in_progress","call_id":"call_fixture","name":"get_weather","arguments":""}'
+              - '"usage":{"input_tokens":40,"input_tokens_details":{"cached_tokens":32,"cache_write_tokens":8},"output_tokens":9,"output_tokens_details":{"reasoning_tokens":5},"total_tokens":49},"metadata":{}},"sequence_number":14,"type":"response.completed"}'
+
+  - id: RA-003
+    name: a respond step's Responses answer breaks its stream with the API's error event, numbered after the events sent, and a request the API would refuse gets its 400
+    steps:
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with:
+          route: responses
+          answers:
+            - openai_responses: { text: Never sent whole., stream: { stop_after: 3, error: { type: server_error, message: "Broke for ${run.id}." } } }
+        expect: { equal: { $.active: true } }
+      - id: ask
+        do: app.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/responses
+          body: { model: m-fixture, stream: true, instructions: Answer briefly., input: "broken-${run.id}", tools: [{ type: function, name: get_weather }] }
+        expect:
+          equal: { $.status: 200 }
+          matches:
+            $.body_text: '(?s)event: response\.created\n.*event: response\.in_progress\n.*event: response\.output_item\.added\n[^\n]*\n\nevent: error\ndata: \{"type":"error","code":"server_error","message":"Broke for ${run.id}\.","param":null,"sequence_number":3\}\n\n'
+      - id: refused
+        do: app.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/responses
+          body: { model: m-fixture, instructions: Answer briefly., input: [{ type: function_call_output, output: "orphan-${run.id}" }], tools: [{ type: function, name: get_weather }] }
+        expect:
+          equal:
+            $.status: 400
+            "$.headers.x-proctor-sim[0]": refused
+            $.body: { error: { message: "input.0.call_id: a function_call_output item needs call_id, the call_id of the function call it answers", type: invalid_request_error, param: null, code: null } }
+
+  - id: RA-004
+    name: a route and a respond step answer with a real API error by its catalog name, with the status, body and request-id header the API sends
+    steps:
+      - id: gone
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "gone-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 404
+            "$.headers.retry-after[0]": "2"
+            "$.headers.content-type[0]": application/json
+            $.body.type: error
+            $.body.error: { type: not_found_error, message: The requested resource could not be found. }
+          matches: { $.body.request_id: "req_sim_[0-9]+", "$.headers.request-id[0]": "req_sim_[0-9]+" }
+          keys: { $.body: [error, request_id, type] }
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with: { route: messages, answers: [{ error: anthropic.enforced_spend_limit_reached }] }
+        expect: { equal: { $.active: true } }
+      - id: spent
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "spent-${run.id}" }] } }
+        expect:
+          equal:
+            $.status: 429
+            $.body.error: { type: rate_limit_error, message: "You have reached your API usage limits: your organization has crossed its monthly API usage threshold, set based on your organization's API tier. You will regain access on 2026-09-01 at 00:00 UTC.", details: { error_code: enforced_spend_limit_reached } }
+          absent: ["$.headers.retry-after"]
+      - id: logged
+        do: vendor.received
+        with: { where: { $.route: messages }, after: "${mark}" }
+        expect: { equal: { $.count: 1, "$.entries[0].status": 429, "$.entries[0].fault": true, "$.entries[0].body.messages[0].content": "spent-${run.id}" } }
+
+  - id: RA-005
+    name: a Responses request whose input item or content part type the API doesn't document for its place is refused, with its path, and a route that matches on the prompt refuses one it can't read the prompt from
+    steps:
+      - id: chat-part
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/responses, body: { model: m-fixture, input: [{ role: user, content: [{ type: text, text: "chat-${run.id}" }] }] } }
+        expect:
+          equal:
+            $.status: 400
+            "$.headers.x-proctor-sim[0]": refused
+            $.body: { error: { message: "input.0.content.0.type: a user message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got \"text\"", type: invalid_request_error, param: null, code: null } }
+      - id: bogus-item
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/responses, body: { model: m-fixture, input: [{ type: bogus_item }] } }
+        expect:
+          equal:
+            $.status: 400
+            "$.headers.x-proctor-sim[0]": refused
+            $.body: { error: { message: "input.0.type: must be one of the input item types the API documents: message, file_search_call, computer_call, computer_call_output, web_search_call, function_call, function_call_output, tool_search_call, tool_search_output, additional_tools, configuration_update, reasoning, reasoning_deadline, current_time_reminder, clock_call, clock_call_output, compaction, image_generation_call, code_interpreter_call, shell_call, shell_call_output, apply_patch_call, apply_patch_call_output, mcp_list_tools, mcp_approval_request, mcp_approval_response, mcp_call, custom_tool_call_output, custom_tool_call, compaction_trigger, item_reference, program, program_output, video_metadata_call, video_metadata_call_output, video_read_call, video_read_call_output", type: invalid_request_error, param: null, code: null } }
+      - id: system-output
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/responses, body: { model: m-fixture, input: [{ role: developer, content: [{ type: output_text, text: "dev-${run.id}" }] }] } }
+        expect:
+          equal:
+            $.status: 400
+            "$.headers.x-proctor-sim[0]": refused
+            $.body: { error: { message: "input.0.content.0.type: a developer message's content part is one of input_text, input_image, input_file, got \"output_text\"", type: invalid_request_error, param: null, code: null } }
+      - id: assistant-mixed
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/responses, body: { model: m-fixture, input: [{ role: user, content: "mixed-${run.id}" }, { role: assistant, content: [{ type: output_text, text: Hi. }, { type: input_text, text: Again. }] }] } }
+        expect:
+          equal:
+            $.status: 400
+            "$.headers.x-proctor-sim[0]": refused
+            $.body: { error: { message: "input.1.content.1.type: an assistant message's content parts are all output_text and refusal, or all input_text, input_image, input_file, got input_text after output_text", type: invalid_request_error, param: null, code: null } }
+      - id: documented
+        do: app.request
+        identity: anonymous
+        with:
+          method: POST
+          path: /v1/responses
+          body:
+            model: m-fixture
+            instructions: Answer briefly.
+            tools: [{ type: function, name: get_weather }]
+            input:
+              - { role: developer, content: [{ type: input_text, text: Be kind. }] }
+              - { role: user, content: [{ type: input_text, text: "documented-${run.id}" }, { type: input_image, image_url: "https://example.com/a.png", detail: auto }, { type: input_audio, file_id: file-audio }] }
+              - { role: assistant, content: [{ type: input_text, text: Earlier answer. }] }
+              - { type: reasoning, id: rs_fixture, summary: [] }
+              - { id: msg_fixture }
+        expect:
+          equal: { $.status: 200, "$.body.output[0].content[0].text": It is sunny. }
+      - id: unread-prompt
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /prompted/v1/responses, body: { model: m-fixture, input: [{ role: user, content: [{ type: text, text: "hello-${run.id}" }] }] } }
+        expect:
+          equal:
+            $.status: 400
+            "$.headers.x-proctor-sim[0]": refused
+            $.body: { error: { message: "input.0.content.0.type: a user message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got \"text\"; the route's prompt_matches, first_prompt_matches or system_matches can't read the prompt from a part the API doesn't document", type: invalid_request_error, param: null, code: null } }
+      - id: read-prompt
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /prompted/v1/responses, body: { model: m-fixture, input: [{ role: user, content: [{ type: input_text, text: "hello-${run.id}" }] }] } }
+        expect: { equal: { $.status: 200, "$.body.output[0].content[0].text": Hello back. } }

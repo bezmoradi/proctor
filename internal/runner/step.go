@@ -254,7 +254,15 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 				sr.Message = fmt.Sprintf("sample %d: %s", n, perr.Message)
 			}
 			if errors.Is(ctx.Err(), context.Canceled) {
-				sr.Reason = ReasonAborted
+				whole := n - 1
+				sr.Reason, sr.Samples = ReasonAborted, 0
+				if t.mode != "" {
+					sr.Samples = whole
+				}
+				sr.Message = interruptedMessage(time.Since(start), t.mode != "", whole, perr.Message)
+				if whole > 0 {
+					r.showLastSample(&sr, last, op, t)
+				}
 			}
 			return sr
 		}
@@ -269,6 +277,11 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			r.chooseAlternative(&s, alts, op)
 		}
 		last = s
+		if _, known := hs.firstActs[name]; !known && h.official == model.OfficialFake && op.Kind == protocol.KindAct {
+			if seq, ok := wholeNumber(mapField(s.fact, lastSeqName)); ok {
+				hs.firstActs[name] = fakeAct{step: st.ID, seq: seq}
+			}
+		}
 		if sr.local == nil {
 			sr.local = &scrubber{}
 		}
@@ -298,14 +311,15 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			timer.Stop()
 			sr.DurationMS = millis(time.Since(start))
 			sr.Result, sr.Reason = Error, ReasonAborted
-			sr.Message = fmt.Sprintf("the run was interrupted after %d samples", n)
+			sr.Message = interruptedMessage(time.Since(start), true, n, "")
+			r.showLastSample(&sr, last, op, t)
 			return sr
 		case <-timer.C:
 		}
 	}
 	if len(last.leaks) > 0 {
 		r.keepFact(&sr, last.fact, op.Redact, t)
-		return leakFailure(sr, last.leaks, n, t, h)
+		return leakFailure(sr, last.leaks, n, t, h, readScope{fact: last.fact, act: hs.firstActs[name], acted: hs.firstActs[name].step != ""})
 	}
 	if sr.Phase == PhaseVerification && len(r.implying) > 0 {
 		sr.Implied = r.imply(last.fact, op, vars)
@@ -318,20 +332,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	r.keepFact(&sr, last.fact, op.Redact, t)
 	sr.Result = Pass
 	if t.mode == modeNever {
-		for i := range last.asserts {
-			a := &last.asserts[i]
-			switch {
-			case a.vacuous:
-			case last.pass:
-				a.Result = Fail
-				a.Message = "held, but never requires that the expectations don't all hold"
-			case a.Result != Pass:
-				a.Result = Pass
-				a.Message = "did not hold, as never requires: " + a.Message
-			default:
-				a.Message = "held, but not together with every other expectation"
-			}
-		}
+		judgeNever(last)
 		switch {
 		case last.vacuous:
 			sr.Result = Fail
@@ -447,7 +448,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	return sr
 }
 
-func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResult {
+func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host, scope readScope) StepResult {
 	first := leaks[0]
 	sr.Result, sr.Reason = Fail, ReasonSecretInTelemetry
 	sr.Message = fmt.Sprintf("%s is in the telemetry at %s (shown as %s): whoever can read the telemetry can read it", first.what, first.path, redacted)
@@ -474,6 +475,15 @@ func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResu
 		sr.Reason = ReasonSecretInStorage
 		sr.Message = fmt.Sprintf("%s is in the page's web storage at %s (shown as %s): every script the page runs can read it", first.what, first.path, redacted)
 	}
+	fake := h.official == model.OfficialFake
+	if fake {
+		if when := scope.sent(h.name, first.path); when != "" {
+			sr.Message += "; " + when
+		}
+		if lead := scope.wider(h.name); lead != "" {
+			sr.Message = lead + "; " + sr.Message
+		}
+	}
 	if t.mode != "" {
 		sr.Message += fmt.Sprintf("; the step failed at sample %d without sampling again, since a value already sent can't be taken back", n)
 	}
@@ -481,8 +491,12 @@ func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host) StepResu
 		sr.Message += fmt.Sprintf("; %d places hold a known value, listed below", len(leaks))
 	}
 	for _, l := range leaks {
+		msg := l.what + " is in this text"
+		if when := scope.sent(h.name, l.path); fake && when != "" {
+			msg += "; " + when
+		}
 		sr.Assertions = append(sr.Assertions, Assertion{Kind: "secret_scan", Target: l.path, Actual: redacted, Present: true, Result: Fail,
-			Message: l.what + " is in this text"})
+			Message: msg})
 	}
 	return sr
 }
@@ -921,4 +935,47 @@ func hasControl(s string) bool {
 		}
 	}
 	return false
+}
+
+func judgeNever(last sampleResult) {
+	for i := range last.asserts {
+		a := &last.asserts[i]
+		switch {
+		case a.vacuous:
+		case last.pass:
+			a.Result = Fail
+			a.Message = "held, but never requires that the expectations don't all hold"
+		case a.Result != Pass:
+			a.Result = Pass
+			a.Message = "did not hold, as never requires: " + a.Message
+		default:
+			a.Message = "held, but not together with every other expectation"
+		}
+	}
+}
+
+func (r *Runner) showLastSample(sr *StepResult, last sampleResult, op protocol.Operation, t timing) {
+	r.keepFact(sr, last.fact, op.Redact, t)
+	if t.mode == modeNever {
+		judgeNever(last)
+	}
+	sr.Assertions = append(sr.Assertions, last.asserts...)
+}
+
+func interruptedMessage(elapsed time.Duration, sampling bool, whole int, driverError string) string {
+	m := fmt.Sprintf("the run was interrupted %s into the step", elapsed.Round(time.Millisecond))
+	if sampling {
+		unit := "samples"
+		if whole == 1 {
+			unit = "sample"
+		}
+		m += fmt.Sprintf(", after %d whole %s", whole, unit)
+		if whole > 0 {
+			m += "; the last whole sample is shown"
+		}
+	}
+	if driverError != "" {
+		m += "; " + driverError
+	}
+	return m
 }

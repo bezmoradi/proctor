@@ -28,8 +28,9 @@ const (
 var (
 	simTopKeys     = []string{"version", "redact", "headers", "cors", "intercept", "routes"}
 	simRouteKeys   = []string{"id", "match", "validate", "record", "respond"}
-	simMatchKeys   = []string{"method", "path", "host", "query", "headers", "body", "body_paths", "form", "anthropic", "openai"}
-	simRespondKeys = []string{"status", "headers", "json", "text", "file", "anthropic", "openai", "delay"}
+	simAIKinds     = []string{"anthropic", "openai", "openai_responses"}
+	simMatchKeys   = append([]string{"method", "path", "host", "query", "headers", "body", "body_paths", "form"}, simAIKinds...)
+	simRespondKeys = append([]string{"status", "headers", "json", "text", "file", "error", "delay"}, simAIKinds...)
 	simValueNames  = [simValueKinds]string{"query", "headers", "form"}
 	simRedactKeys  = []string{"headers", "json_paths", "query", "form"}
 	simParam       = regexp.MustCompile(`^\{[A-Za-z_][A-Za-z0-9_]*\}$`)
@@ -636,7 +637,10 @@ func (r *simRoute) parseRespond(n *yaml.Node) error {
 	if f, ok := scalarText(nodeChild(n, "file")); ok {
 		r.answer, r.file = "file", f
 	}
-	for _, kind := range []string{"anthropic", "openai"} {
+	if e, ok := scalarText(nodeChild(n, "error")); ok {
+		r.answer, r.text = "error", e
+	}
+	for _, kind := range simAIKinds {
 		if a := nodeChild(n, kind); a != nil {
 			v, err := nodeValue(a)
 			if err != nil {
@@ -1080,10 +1084,10 @@ func answerChanges(bFile, hFile string, b, h *simRoute, bt, ht map[string]gitrep
 	switch {
 	case b.answer != h.answer:
 		out = append(out, "answer: "+answerText(b)+" -> "+answerText(h))
-	case b.answer == "json", b.answer == "anthropic", b.answer == "openai":
+	case b.answer == "json", b.answer == "anthropic", b.answer == "openai", b.answer == "openai_responses":
 		out = append(out, jsonPaths(b.answer, b.json, h.json)...)
-	case b.answer == "text" && b.text != h.text:
-		out = append(out, "text: "+strconv.Quote(b.text)+" -> "+strconv.Quote(h.text))
+	case (b.answer == "text" || b.answer == "error") && b.text != h.text:
+		out = append(out, b.answer+": "+strconv.Quote(b.text)+" -> "+strconv.Quote(h.text))
 	case b.answer == "file":
 		bp, hp := path.Join(path.Dir(bFile), b.file), path.Join(path.Dir(hFile), h.file)
 		switch {
@@ -1101,10 +1105,10 @@ func answerChanges(bFile, hFile string, b, h *simRoute, bt, ht map[string]gitrep
 
 func answerText(r *simRoute) string {
 	switch r.answer {
-	case "json", "anthropic", "openai":
+	case "json", "anthropic", "openai", "openai_responses":
 		return r.answer + " " + canonical(r.json)
-	case "text":
-		return "text " + strconv.Quote(r.text)
+	case "text", "error":
+		return r.answer + " " + strconv.Quote(r.text)
 	case "file":
 		return "file " + strconv.Quote(r.file)
 	}

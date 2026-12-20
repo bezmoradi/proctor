@@ -1,0 +1,16 @@
+project: discover-list-memory
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        size:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-list-memory/app/size.sh]
+          kind: observe
+          targets: [sizes]
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -1,0 +1,21 @@
+version: 1
+routes:
+  - id: responses
+    match: { method: POST, path: /v1/responses, openai_responses: { turn: first, tools_include: [get_weather], system_matches: Answer briefly. } }
+    validate: openai_responses
+    respond:
+      openai_responses:
+        text: Looking it up.
+        function_calls: [{ call_id: call_fixture, name: get_weather, arguments: { city: Paris } }]
+        usage: { input_tokens: 40, output_tokens: 9, input_tokens_details: { cached_tokens: 32, cache_write_tokens: 8 }, output_tokens_details: { reasoning_tokens: 5 } }
+  - id: followup
+    match: { method: POST, path: /v1/responses, openai_responses: { turn: followup } }
+    validate: openai_responses
+    respond: { openai_responses: { text: It is sunny. } }
+  - id: messages
+    match: { method: POST, path: /v1/messages, anthropic: { turn: first } }
+    validate: anthropic
+    respond: { error: anthropic.not_found, headers: { retry-after: "2" } }
+  - id: prompted
+    match: { method: POST, path: /prompted/v1/responses, openai_responses: { prompt_matches: "(?s).*hello.*" } }
+    respond: { openai_responses: { text: Hello back. } }

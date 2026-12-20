@@ -92,14 +92,15 @@ func bindingUserAgents(sides ...map[string]bindingDoc) []userAgent {
 
 func firstDetection(was, now []byte, agents []userAgent, named bool) (int, string, string, int) {
 	old := map[string]int{}
-	for _, l := range splitLines(was) {
-		old[l]++
-	}
+	eachLine(was, func(_ int, l []byte) {
+		old[string(l)]++
+	})
 	first, text, why, more := 0, "", "", 0
-	for i, l := range splitLines(now) {
+	eachLine(now, func(i int, b []byte) {
+		l := string(b)
 		if old[l] > 0 {
 			old[l]--
-			continue
+			return
 		}
 		t, w := detection(l, agents, named)
 		switch {
@@ -109,7 +110,7 @@ func firstDetection(was, now []byte, agents []userAgent, named bool) (int, strin
 		default:
 			more++
 		}
-	}
+	})
 	return first, text, why, more
 }
 
@@ -124,15 +125,4 @@ func detection(line string, agents []userAgent, named bool) (string, string) {
 		}
 	}
 	return "", ""
-}
-
-func splitLines(data []byte) []string {
-	if len(data) == 0 {
-		return nil
-	}
-	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimSuffix(l, "\r")
-	}
-	return lines
 }

@@ -1,0 +1,17 @@
+project: validation-prose
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'echo "$1"', say]
+          kind: observe
+          extra_args: 1
+        stop:
+          program: sh
+          args: [-c, "echo stopped"]
+          kind: act
+          targets: [checks]

@@ -1,0 +1,10 @@
+version: 1
+seeds: [1]
+budget: { cases: 40, wall: 5m, shrink: 60 }
+cases:
+  - table: SLUG-T01
+    domains:
+      text: { text: { min: 1, max: 8, classes: [ascii, unicode, spaces] } }
+  - table: FEE-T01
+    domains:
+      amount: { int: { min: 0, max: 100000 } }

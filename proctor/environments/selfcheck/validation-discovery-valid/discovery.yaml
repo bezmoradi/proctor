@@ -4,7 +4,7 @@ budget: { cases: 200, wall: 20m, shrink: 0 }
 cases:
   - table: DV-T01
     domains:
-      word: { text: { min: 0, max: 120, classes: [ascii, unicode, control, spaces] } }
+      word: { text: { min: 0, max: 120, classes: [ascii, unicode, spaces] } }
       said: { enum: { values: [hello, "7", 7, true] } }
     required: [word.empty, word.max, word.spaces, said.each]
     max_discard: 0.2

@@ -83,7 +83,8 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.approved_head: null
             $.stdout_json.protected_changes: 0
-            $.stdout_json.reason: "the tested commit makes no protected change and changes no file a cli command's program or arguments name, so nothing needs approval"
+            $.stdout_json.suppression_files: 0
+            $.stdout_json.reason: "the tested commit makes no protected change, changes no file a cli command's program or arguments name, and adds no lint or type-check suppression in application code, so nothing needs approval"
   - id: APR-004
     name: ci approval refuses a -c at the repository's root (MODE-01, exit 3), and a tested commit whose proctor.yaml or cli policy can't be read, since the files its cli commands name can't be counted (exit 4)
     steps:
@@ -111,3 +112,142 @@ scenarios:
             $.exit_code: 4
             $.stdout_text: ""
             $.stderr_text: "proctor ci approval: INT-23: the policy of the cli driver cli can't be read: commands.free.program isn't text, so the files its commands name can't be compared with the base; fix the cli driver's policy in proctor.yaml so validate accepts it\n"
+
+  - id: APR-005
+    name: ci approval counts a file outside the protected paths that gains a lint or type-check suppression as needing approval, as INT-26 does, owned by proctor.yaml's owners when no CODEOWNERS rule covers it
+    steps:
+      - id: suppression-reviewed-by-another
+        do: cli.run
+        with: { command: approve-clisuppress }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: null, $.stdout_json.protected_changes: 0, $.stdout_json.suppression_files: 1, $.stdout_json.reason: "no code owner approved head 7e663b18c4783b2b07ddca5b88997f56a873ddd5 for app/server.go" }
+      - id: suppression-reviewed-by-config-owner
+        do: cli.run
+        with: { command: approve-clisuppressowner }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.approved_head: 7e663b18c4783b2b07ddca5b88997f56a873ddd5, $.stdout_json.how: review, $.stdout_json.by: [owner], $.stdout_json.suppression_files: 1 }
+
+  - id: APR-006
+    name: an authoritative rehearsal of a commit that adds a suppression in application code is refused INT-26, naming the file and line, unless --approved-head names the head; a commit without one isn't
+    steps:
+      - id: not-approved
+        do: cli.run
+        with: { command: rehearse-suppress }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/server.go, line: 4 }], $.stdout_json.trust.approved_head: null }
+          length: { $.stdout_json.violations: 2 }
+          matches:
+            $.stdout_json.violations[0]: "INT-04: .*"
+            $.stdout_json.violations[1]: "INT-26: the tested commit adds 1 suppression in application code \\(app/server\\.go:4\\), .* have a code owner approve head 6ac90f596f8760db747fa9d40e7572ee3ae56665, then the trusted job runs again with --approved-head 6ac90f596f8760db747fa9d40e7572ee3ae56665"
+      - id: approved
+        do: cli.run
+        with: { command: rehearse-suppress-approved }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/server.go, line: 4 }], $.stdout_json.trust.approved_head: 6ac90f596f8760db747fa9d40e7572ee3ae56665 }
+          length: { $.stdout_json.violations: 1 }
+          matches: { "$.stdout_json.violations[0]": "INT-04: .*" }
+      - id: no-suppression
+        do: cli.run
+        with: { command: rehearse-readme }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [] }
+          length: { $.stdout_json.violations: 1 }
+          matches: { "$.stdout_json.violations[0]": "INT-04: .*" }
+
+  - id: APR-007
+    name: a suppression in a file over 1 MiB, or in one holding a NUL byte, is listed by proctor diff as suppression_added and refused INT-26 by an authoritative rehearsal, as in any other file
+    steps:
+      - id: diff-big
+        do: cli.run
+        with: { command: diff-suppressbig }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/big.go, kind: suppression_added, detail: 'line 20002 adds //nolint: "func run(c interface{ Close() error }) { c.Close() } //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+      - id: rehearse-big
+        do: cli.run
+        with: { command: rehearse-suppressbig }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/big.go, line: 20002 }] }
+          matches: { "$.stdout_json.violations[1]": "INT-26: the tested commit adds 1 suppression in application code \\(app/big\\.go:20002\\), .*" }
+      - id: diff-nul
+        do: cli.run
+        with: { command: diff-suppressnul }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/blob.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+      - id: rehearse-nul
+        do: cli.run
+        with: { command: rehearse-suppressnul }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/blob.go, line: 4 }] }
+          matches: { "$.stdout_json.violations[1]": "INT-26: the tested commit adds 1 suppression in application code \\(app/blob\\.go:4\\), .*" }
+
+  - id: APR-008
+    name: a file moved out of documentation, or copied from a protected file or from application code, into application code counts its suppressions as added, listed by proctor diff and refused INT-26 by an authoritative rehearsal; a file of application code renamed without a change adds none
+    steps:
+      - id: diff-moved-from-documentation
+        do: cli.run
+        with: { command: diff-movedoc }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/run.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+      - id: rehearse-moved-from-documentation
+        do: cli.run
+        with: { command: rehearse-movedoc }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/run.go, line: 4 }] }
+          length: { $.stdout_json.violations: 2 }
+          matches: { "$.stdout_json.violations[1]": "INT-26: the tested commit adds 1 suppression in application code \\(app/run\\.go:4\\), .*" }
+      - id: diff-copied-from-protected
+        do: cli.run
+        with: { command: diff-copyprotected }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/close.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+      - id: rehearse-copied-from-protected
+        do: cli.run
+        with: { command: rehearse-copyprotected }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4, $.stdout_json.trust.suppressions_added: [{ path: app/close.go, line: 4 }] }
+          length: { $.stdout_json.violations: 2 }
+          matches: { "$.stdout_json.violations[1]": "INT-26: the tested commit adds 1 suppression in application code \\(app/close\\.go:4\\), .*" }
+      - id: diff-copied-within-application
+        do: cli.run
+        with: { command: diff-copyapp }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/copy.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+      - id: diff-renamed-within-application
+        do: cli.run
+        with: { command: diff-renameapp }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.diff.weakenings: [] }
+
+  - id: APR-009
+    name: proctor diff reads a changed 10 MB lock file in application code for suppressions in seconds, not the 20 s of CPU that running every marker's pattern on every line took, and still lists the one it holds
+    steps:
+      - id: diff-large
+        do: cli.run
+        with: { command: diff-suppresslarge }
+        timeout: 10s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "PROCTOR WEAKENING: app/lock.json: suppression_added: line 100002 adds //nolint: " }

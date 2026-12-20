@@ -1,0 +1,8 @@
+version: 1
+seeds: [1]
+budget: { cases: 4, wall: 5m, shrink: 0 }
+cases:
+  - table: FILE-T02
+    domains:
+      settings: { file: { from: environments/base.yaml, edits: 3 } }
+expectations: [LEFT-001, PAT-001]

@@ -1,0 +1,2 @@
+specifications:
+  - { id: close, path: specs/close.yaml }

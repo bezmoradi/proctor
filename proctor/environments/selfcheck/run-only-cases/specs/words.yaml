@@ -1,0 +1,19 @@
+scenarios:
+  - id: OC-001
+    name: says hello
+    steps:
+      - id: say
+        do: cli.run
+        with: { command: say, args: [hello] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+tables:
+  - id: OC-T01
+    name: says each word
+    columns: [case, word]
+    do: cli.run
+    with: { command: say, args: ["${row.word}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.word}\n" } }
+    rows:
+      - [oc-a, alpha]
+      - [oc-b, beta]
+      - [oc-c, gamma]

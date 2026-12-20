@@ -119,6 +119,7 @@ type engine struct {
 	imp       *implications
 	dirty     string
 	src       string
+	from      integrity.Source
 	ran       []*ranRows
 	reference *side
 	controls  []FaultControl
@@ -164,7 +165,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Outcome{Generator: Generator{Version: GeneratorVersion, Campaign: p.CampaignSum}, Seeds: append([]int64{}, c.Seeds...), Families: []Family{}, Counterexamples: []Counterexample{},
+	out := &Outcome{Generator: Generator{Campaign: p.CampaignSum}, Seeds: append([]int64{}, c.Seeds...), Families: []Family{}, Counterexamples: []Counterexample{},
 		Budget: budget, Logs: p.Copy.LogDir}
 	if !p.replaying() {
 		out.Catalogue = newCatalogue(c.Catalogue)
@@ -239,6 +240,9 @@ func (e *engine) work(ctx context.Context) {
 			e.scenarios[sc.ID] = scenarioRef{path: sf.Path, spec: sf.Spec, sc: sc}
 		}
 	}
+	if !e.probe(ctx) {
+		return
+	}
 	if e.p.replaying() {
 		e.replay(ctx)
 	} else {
@@ -263,6 +267,25 @@ func (e *engine) work(ctx context.Context) {
 	}
 }
 
+func (e *engine) probe(ctx context.Context) bool {
+	_, err := e.run(ctx, e.base, nil, false, nil)
+	if err == nil {
+		return true
+	}
+	if v, ok := errors.AsType[*violationError](err); ok {
+		e.out.refused = runner.ExitIntegrity
+		e.stop = "the drivers refused the configuration before any part ran, as proctor run would: " + v.Error()
+		return false
+	}
+	if se, ok := errors.AsType[*runner.SetupError](err); ok && se.ExitCode == runner.ExitInvalid {
+		e.out.refused = se.ExitCode
+		e.stop = "the drivers refused the configuration before any part ran, as proctor run would: " + se.Error()
+		return false
+	}
+	e.stop = "the drivers couldn't start before any part ran: " + err.Error()
+	return false
+}
+
 func (e *engine) note(format string, args ...any) {
 	if e.p.Progress != nil {
 		e.p.Progress(fmt.Sprintf(format, args...))
@@ -275,7 +298,7 @@ func (e *engine) ref(table string) (*tableRef, error) {
 		return nil, fmt.Errorf("no listed specification has a table %s", table)
 	}
 	if r.raw == nil {
-		data, err := os.ReadFile(filepath.Join(e.dir, filepath.FromSlash(r.spec)))
+		data, err := e.read(r.spec)
 		if err != nil {
 			return nil, err
 		}
@@ -283,7 +306,7 @@ func (e *engine) ref(table string) (*tableRef, error) {
 		r.keys = map[string]bool{}
 		for i := range r.table.Rows {
 			if n := &r.table.Rows[i]; n.Kind == yaml.SequenceNode && len(n.Content) > 1 {
-				key, err := cellsKey(n.Content[1:], nil)
+				key, err := cellsKey(n.Content[1:], nil, nil)
 				if err != nil {
 					return nil, fmt.Errorf("%s: table %s row %d: %w", r.spec, table, i+1, err)
 				}
@@ -297,20 +320,32 @@ func (e *engine) ref(table string) (*tableRef, error) {
 	return r, nil
 }
 
-type overlay struct {
-	integrity.WorkTreeSource
-	files map[string][]byte
+func (e *engine) source() integrity.Source {
+	if e.from != nil {
+		return e.from
+	}
+	return integrity.WorkTreeSource{Root: e.dir}
 }
 
-func (o overlay) ReadFile(p string) ([]byte, bool, error) {
-	if data, ok := o.files[p]; ok {
-		return data, true, nil
+func (e *engine) read(p string) ([]byte, error) {
+	data, ok, err := e.source().ReadFile(p)
+	if err != nil {
+		return nil, err
 	}
-	return o.WorkTreeSource.ReadFile(p)
+	if !ok {
+		return nil, fmt.Errorf("%s doesn't exist", p)
+	}
+	return data, nil
 }
 
 func (e *engine) load(files map[string][]byte) *integrity.Report {
-	return integrity.Load(overlay{Root: e.dir, files: files}, e.p.ConfigPath)
+	src, err := integrity.Overlay(e.source(), files)
+	if err != nil {
+		rep := &integrity.Report{}
+		rep.AddInvalid("INT-15", e.p.ConfigPath, err.Error())
+		return rep
+	}
+	return integrity.Load(src, e.p.ConfigPath)
 }
 
 func (e *engine) loadSpec(r *tableRef, rows []*row) *integrity.Report {
@@ -388,9 +423,13 @@ func flow(n *yaml.Node) (string, error) {
 	return strings.TrimSuffix(string(data), "\n"), nil
 }
 
-func cellsKey(cells []*yaml.Node, files map[int][]byte) (string, error) {
+func cellsKey(cells []*yaml.Node, files map[int][]byte, unwritten map[int]string) (string, error) {
 	parts := make([]string, len(cells))
 	for i, c := range cells {
+		if k, ok := unwritten[i]; ok {
+			parts[i] = k
+			continue
+		}
 		if data, ok := files[i]; ok {
 			sum := sha256.Sum256(data)
 			parts[i] = "file:" + hex.EncodeToString(sum[:])
@@ -408,6 +447,7 @@ func cellsKey(cells []*yaml.Node, files map[int][]byte) (string, error) {
 func (e *engine) runRows(ctx context.Context, r *tableRef, rows []*row) map[string]rowResult {
 	res := map[string]rowResult{}
 	e.runSet(ctx, r, rows, res)
+	e.removeFiles(rows, e.dir)
 	return res
 }
 
@@ -474,9 +514,9 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 			res[rows[0].id] = rowResult{status: rowDiscarded, refused: true, reason: reason}
 			return
 		}
-		e.stop = "the generated cases couldn't run: " + err.Error()
+		why := e.cantRun("the generated cases couldn't run", err)
 		for _, rw := range rows {
-			res[rw.id] = rowResult{status: rowNotRun, reason: e.stop}
+			res[rw.id] = rowResult{status: rowNotRun, reason: why}
 		}
 		return
 	}
@@ -558,10 +598,13 @@ func (e *engine) families() ([]*family, error) {
 		}
 		f := &family{ref: r, cfg: cf, seen: map[string]bool{}, exercised: map[string]bool{},
 			rep: &Family{Table: cf.Table, Specification: r.spec, Seeds: []SeedCounts{}, MaxDiscard: cf.MaxDiscard, Exercised: []string{}}}
-		for _, name := range r.table.Columns[1:] {
-			col := &column{name: name, dom: cf.Domains[name]}
+		for ci, name := range r.table.Columns[1:] {
+			col := &column{name: name, dom: cf.Domains[name], asText: textColumn(r.table, ci+1)}
+			if col.dom.Int != nil {
+				col.hints = e.hints(r.table, ci+1)
+			}
 			if d := col.dom.File; d != nil {
-				data, err := os.ReadFile(filepath.Join(e.dir, filepath.FromSlash(e.root+"/"+d.From)))
+				data, err := e.read(e.root + "/" + d.From)
 				if err != nil {
 					return nil, fmt.Errorf("table %s column %s: %v", cf.Table, name, err)
 				}
@@ -582,6 +625,21 @@ func (e *engine) families() ([]*family, error) {
 	return out, nil
 }
 
+func textColumn(t *model.Table, at int) bool {
+	seen := false
+	for i := range t.Rows {
+		n := &t.Rows[i]
+		if n.Kind != yaml.SequenceNode || at >= len(n.Content) {
+			return false
+		}
+		if c := n.Content[at]; c.Kind != yaml.ScalarNode || c.ShortTag() != "!!str" {
+			return false
+		}
+		seen = true
+	}
+	return seen
+}
+
 func (e *engine) generate(ctx context.Context) {
 	if len(e.p.Campaign.Cases) == 0 {
 		return
@@ -594,6 +652,7 @@ func (e *engine) generate(ctx context.Context) {
 	c := e.p.Campaign
 	total := *c.Budget.Cases
 	var found []*found
+	nexts := map[int64]int{}
 	for _, seed := range c.Seeds {
 		next := 0
 		for fi, f := range fams {
@@ -602,7 +661,7 @@ func (e *engine) generate(ctx context.Context) {
 			g := newGen(seed, f.cfg.Table)
 			targets := make([][]func(*gen) value, len(f.cols))
 			for i, col := range f.cols {
-				targets[i] = col.targets(g)
+				targets[i] = col.targets(g, (n+3)/4)
 			}
 			made := 0
 			for made < n && e.haltReason(ctx) == "" {
@@ -668,12 +727,13 @@ func (e *engine) generate(ctx context.Context) {
 			}
 			f.rep.Seeds = append(f.rep.Seeds, sc)
 		}
+		nexts[seed] = next
 	}
 	if e.cut && ctx.Err() == nil && e.stop == "" && e.dirty == "" {
 		e.out.Truncated = "budget.wall (" + c.Budget.Wall + ") ran out before every requested case ran"
 	}
-	for _, fd := range found {
-		e.shrinkOne(ctx, fd)
+	for i := 0; i < len(found); i++ {
+		found = e.shrinkOne(ctx, found, i, nexts)
 	}
 	for _, f := range fams {
 		e.out.Families = append(e.out.Families, f.summary())
@@ -733,14 +793,20 @@ func (e *engine) build(f *family, id string, seed int64, vals []value) (*row, er
 	rw := &row{id: id, seed: seed, vals: vals, node: &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}}
 	rw.node.Content = append(rw.node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: id})
 	contents := map[int][]byte{}
+	unwritten := map[int]string{}
 	for i, col := range f.cols {
 		v := vals[i]
 		p := ""
 		if col.file != nil {
 			if v.file == nil || v.file.problem != "" {
 				rw.bad = "column " + col.name + ": the file couldn't be built from " + col.file.from
+				unwritten[i] = "unbuilt:"
 				if v.file != nil {
 					rw.bad += ": " + v.file.problem
+					unwritten[i] += v.file.problem
+					for _, ed := range v.file.edits {
+						unwritten[i] += "\x00" + ed.String()
+					}
 				}
 				rw.node.Content = append(rw.node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ""})
 				continue
@@ -753,10 +819,16 @@ func (e *engine) build(f *family, id string, seed int64, vals []value) (*row, er
 			rw.files = append(rw.files, File{Column: col.name, Path: p, Edits: edits, Content: string(v.file.content)})
 			contents[i] = v.file.content
 		}
-		rw.node.Content = append(rw.node.Content, col.cell(v, p))
+		cell, err := col.cell(v, p, true)
+		if err != nil {
+			rw.bad = err.Error()
+			unwritten[i] = "unwritten:" + v.key()
+			cell = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ""}
+		}
+		rw.node.Content = append(rw.node.Content, cell)
 		rw.hits = append(rw.hits, col.hits(v)...)
 	}
-	key, err := cellsKey(rw.node.Content[1:], contents)
+	key, err := cellsKey(rw.node.Content[1:], contents, unwritten)
 	if err != nil {
 		return nil, fmt.Errorf("table %s case %s: %w", f.cfg.Table, id, err)
 	}
@@ -798,9 +870,26 @@ func (f *family) classHit(col *column, class string) bool {
 	return true
 }
 
-func (e *engine) shrinkOne(ctx context.Context, fd *found) {
+func (e *engine) shrinkOne(ctx context.Context, list []*found, at int, nexts map[int64]int) []*found {
+	fd := list[at]
 	ce := &e.out.Counterexamples[fd.at]
-	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, func(cand *row) attempt {
+	again := func(rw *row) (rowResult, bool) {
+		r := e.runRows(e.wall, fd.fam.ref, []*row{rw})[rw.id]
+		return r, r.status == rowFailed && r.sig.same(fd.sig) && r.left == ce.Invariant
+	}
+	confirm := *e.p.Campaign.Budget.Shrink > 0 && ce.Invariant == ""
+	if confirm && e.haltReason(ctx) == "" {
+		if r, same := again(fd.row); !same && e.haltReason(ctx) == "" {
+			ce.Shrink = Shrink{Result: ShrinkFlaky, Attempts: 1, Reason: "run again before shrinking, the row " + rowOutcome(r) + ", so it wasn't shrunk"}
+			e.note("%s %s failed once and not again: flaky", ce.Table, ce.Case)
+			return list
+		}
+	}
+	budget := *e.p.Campaign.Budget.Shrink
+	if confirm {
+		budget = max(0, budget-1-confirmRuns)
+	}
+	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, budget, func(cand *row) attempt {
 		r := e.runRows(e.wall, fd.fam.ref, []*row{cand})[cand.id]
 		if r.refused || cand.bad != "" {
 			return attempt{}
@@ -808,10 +897,57 @@ func (e *engine) shrinkOne(ctx context.Context, fd *found) {
 		if r.invariant {
 			return attempt{counted: true, stop: r.reason}
 		}
+		if r.status == rowFailed && !r.sig.same(fd.sig) && r.left == "" {
+			list = e.foundShrinking(list, fd, cand, r.sig, nexts)
+		}
 		return attempt{counted: true, keep: r.status == rowFailed && r.sig.same(fd.sig)}
 	})
+	ce = &e.out.Counterexamples[fd.at]
+	if confirm {
+		s.Attempts++
+	}
+	for range confirmRuns {
+		if !confirm || cur == fd.row || s.Result == ShrinkStopped || s.Result == ShrinkFlaky || e.haltReason(ctx) != "" {
+			break
+		}
+		s.Attempts++
+		if r, same := again(cur); !same && e.haltReason(ctx) == "" {
+			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk row "+rowOutcome(r)+", so the original row, which failed twice, is kept"
+			cur = fd.row
+		}
+	}
 	ce.Shrunk, ce.Shrink = cur.report(), s
 	e.note("shrank %s %s: %s after %d runs", ce.Table, ce.Case, s.Result, s.Attempts)
+	return list
+}
+
+const confirmRuns = 5
+
+func rowOutcome(r rowResult) string {
+	switch r.status {
+	case rowPassed:
+		return "passed"
+	case rowFailed:
+		return "failed another assertion: " + r.sig.Message
+	}
+	return "didn't run to a result: " + r.reason
+}
+
+func (e *engine) foundShrinking(list []*found, from *found, cand *row, sig Assertion, nexts map[int64]int) []*found {
+	for _, fd := range list {
+		if fd.fam == from.fam && fd.sig.same(sig) && e.out.Counterexamples[fd.at].Invariant == "" {
+			return list
+		}
+	}
+	nexts[cand.seed]++
+	rw, err := e.build(from.fam, fmt.Sprintf("gen-%d-%d", cand.seed, nexts[cand.seed]), cand.seed, cand.vals)
+	if err != nil {
+		return list
+	}
+	list = e.caught(list, from.fam, rw, sig, "")
+	e.out.Counterexamples[list[len(list)-1].at].FoundShrinking = e.out.Counterexamples[from.at].Case
+	e.note("shrinking %s %s found another failure: %s", from.fam.cfg.Table, e.out.Counterexamples[from.at].Case, rw.id)
+	return list
 }
 
 type attempt struct {
@@ -820,29 +956,27 @@ type attempt struct {
 	stop    string
 }
 
-func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, try func(*row) attempt) (*row, Shrink) {
-	budget := *e.p.Campaign.Budget.Shrink
+type rowMove func(cur []value) func(k int) ([]value, bool)
+
+func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, budget int, try func(*row) attempt) (*row, Shrink) {
 	cur := start
 	tried := map[string]bool{cur.key: true}
 	s := Shrink{Result: ShrinkMinimal}
-	for {
-		improved := false
-		for ci, col := range fam.cols {
-			next := col.candidates(cur.vals[ci])
+	pass := func(moves []rowMove) (improved bool, done bool) {
+		for _, move := range moves {
+			next := move(cur.vals)
 			for k := 0; ; k++ {
-				v, ok := next(k)
+				vals, ok := next(k)
 				if !ok {
 					break
 				}
-				if col.file != nil && (v.file == nil || v.file.problem != "") {
+				if vals == nil {
 					continue
 				}
-				vals := slices.Clone(cur.vals)
-				vals[ci] = v
 				cand, err := e.build(fam, cur.id, cur.seed, vals)
 				if err != nil {
 					s.Result, s.Reason = ShrinkStopped, err.Error()
-					return cur, s
+					return improved, true
 				}
 				if tried[cand.key] {
 					continue
@@ -850,11 +984,11 @@ func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, try fun
 				tried[cand.key] = true
 				if s.Attempts >= budget {
 					s.Result = ShrinkBudgetSpent
-					return cur, s
+					return improved, true
 				}
 				if why := e.haltReason(ctx); why != "" {
 					s.Result, s.Reason = ShrinkStopped, why
-					return cur, s
+					return improved, true
 				}
 				t := try(cand)
 				if !t.counted {
@@ -863,23 +997,81 @@ func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, try fun
 				s.Attempts++
 				if t.stop != "" {
 					s.Result, s.Reason = ShrinkStopped, t.stop
-					return cur, s
+					return improved, true
 				}
 				if t.keep {
 					cur, improved = cand, true
-					next = col.candidates(cur.vals[ci])
-					k = -1
+					next = move(cur.vals)
+					k--
 				}
 				if why := e.haltReason(ctx); why != "" {
 					s.Result, s.Reason = ShrinkStopped, why
-					return cur, s
+					return improved, true
 				}
 			}
 		}
-		if !improved {
+		return improved, false
+	}
+	moves := fam.moves()
+	for {
+		if improved, done := pass(moves); done || !improved {
 			return cur, s
 		}
 	}
+}
+
+func (f *family) moves() []rowMove {
+	var out []rowMove
+	for ci := range f.cols {
+		out = append(out, f.columnMove(ci))
+		out = append(out, f.tradeMoves(ci)...)
+	}
+	return out
+}
+
+func (f *family) columnMove(ci int) rowMove {
+	col := f.cols[ci]
+	return func(cur []value) func(k int) ([]value, bool) {
+		next := col.candidates(cur[ci])
+		return func(k int) ([]value, bool) {
+			v, ok := next(k)
+			if !ok || col.file != nil && (v.file == nil || v.file.problem != "") {
+				return nil, ok
+			}
+			vals := slices.Clone(cur)
+			vals[ci] = v
+			return vals, true
+		}
+	}
+}
+
+func (f *family) tradeMoves(i int) []rowMove {
+	simpler := f.cols[i]
+	if simpler.dom.Int == nil {
+		return nil
+	}
+	var out []rowMove
+	for j := i + 1; j < len(f.cols); j++ {
+		if d := f.cols[j].dom.Int; d != nil {
+			out = append(out, func(cur []value) func(k int) ([]value, bool) {
+				far := *d.Max
+				if cur[j].num < nearestZero(*d.Min, *d.Max) {
+					far = *d.Min
+				}
+				next := simpler.candidates(cur[i])
+				return func(k int) ([]value, bool) {
+					v, ok := next(k)
+					if !ok {
+						return nil, false
+					}
+					vals := slices.Clone(cur)
+					vals[i], vals[j] = v, value{num: far}
+					return vals, true
+				}
+			})
+		}
+	}
+	return out
 }
 
 func (e *engine) rowFrom(r *tableRef, id string, saved Row) (*row, error) {
@@ -1054,13 +1246,24 @@ type keyResult struct {
 }
 
 func (o *Outcome) finish(p Plan) {
-	seeds := make([]string, len(o.Seeds))
-	for i, s := range o.Seeds {
-		seeds[i] = strconv.FormatInt(s, 10)
+	if o.refused != 0 {
+		o.Complete, o.ExitCode, o.Summary = false, o.refused, "no part ran: "+o.Stopped
+		return
 	}
 	if p.replaying() {
 		o.finishReplay(p)
-		return
+	} else {
+		o.finishRun(p)
+	}
+	if o.violated {
+		o.Complete, o.ExitCode, o.Summary = false, runner.ExitIntegrity, "no result counts: "+o.Stopped
+	}
+}
+
+func (o *Outcome) finishRun(p Plan) {
+	seeds := make([]string, len(o.Seeds))
+	for i, s := range o.Seeds {
+		seeds[i] = strconv.FormatInt(s, 10)
 	}
 	c := p.Campaign
 	found := 0

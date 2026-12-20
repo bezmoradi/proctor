@@ -1,0 +1,17 @@
+project: discover-shrink-trade
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        price:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-shrink-trade/app/price.sh]
+          kind: observe
+          targets: [prices]
+          extra_args: 2
+environment:
+  up: env/up.sh
+  down: env/down.sh

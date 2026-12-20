@@ -1,0 +1,14 @@
+project: drivers-ai-errors-retired
+manifest: manifest.yaml
+drivers:
+  app:
+    official: http
+    policy:
+      sim_target: true
+      reads:
+        - { method: POST, path: /v1/messages }
+  vendor:
+    official: fake
+    policy: { mode: http }
+identities:
+  anonymous: { type: none }

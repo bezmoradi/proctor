@@ -1,0 +1,3 @@
+specifications:
+  - id: ticks
+    path: specs/ticks.yaml

@@ -3,6 +3,7 @@ package integrity
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"path"
 	"regexp"
@@ -55,6 +56,7 @@ var discoveryGenerators = []string{"cases", "sequences", "differential"}
 var discoveryOpaque = map[string]map[string]bool{
 	"implications": {"if": true, "then": true},
 	"faults":       {"fail": true, "respond": true},
+	"sequences":    {"absent": true},
 }
 
 var environmentVarName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
@@ -186,11 +188,12 @@ func (r *Report) discoveryNulls(p string, top *yaml.Node) bool {
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				k, v := n.Content[i], n.Content[i+1]
 				switch {
+				case opaque[k.Value]:
 				case v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null":
 					r.add(Invalid, rule, p, "line %d: %s has no value; give it, or leave the key out", k.Line, k.Value)
 					found = true
-				case !opaque[k.Value]:
-					walk(v, rule, nil)
+				default:
+					walk(v, rule, opaque)
 				}
 			}
 		case yaml.SequenceNode:
@@ -392,7 +395,7 @@ func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *mode
 	if t != nil && len(t.Columns) > 0 {
 		for _, col := range t.Columns[1:] {
 			if _, ok := fam.Domains[col]; !ok && len(fam.Domains) > 0 {
-				f.add(dscCases, "%s: column %s has no domain; give it one of text, int, enum and file", where, col)
+				f.add(dscCases, "%s: column %s has no domain; give it one of text, int, enum, file and list", where, col)
 			}
 		}
 		for _, col := range sortedKeys(fam.Domains) {
@@ -412,21 +415,23 @@ func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *mode
 		kinds := dom.Kinds()
 		if len(kinds) != 1 {
 			if len(kinds) == 0 {
-				f.add(dscCases, "%s gives none of text, int, enum and file; give one", dw)
+				f.add(dscCases, "%s gives none of text, int, enum, file and list; give one", dw)
 			} else {
-				f.add(dscCases, "%s gives %s; give exactly one of text, int, enum and file", dw, strings.Join(kinds, " and "))
+				f.add(dscCases, "%s gives %s; give exactly one of text, int, enum, file and list", dw, strings.Join(kinds, " and "))
 			}
 			continue
 		}
 		switch {
 		case dom.Text != nil:
-			f.checkText(dw, dom.Text)
+			f.checkText(dscCases, dw, dom.Text)
 		case dom.Int != nil:
-			f.checkInt(dw, dom.Int)
+			f.checkInt(dscCases, dw, dom.Int)
 		case dom.Enum != nil:
-			f.checkEnum(dw, dom.Enum)
+			f.checkEnum(dscCases, dw, dom.Enum)
 		case dom.File != nil:
-			f.checkFile(dw, dom.File)
+			f.checkFile(dscCases, dw, dom.File)
+		case dom.List != nil:
+			f.checkList(dscCases, dw, dom.List)
 		}
 		if t != nil && (len(t.Columns) == 0 || col == t.Columns[0] || !slices.Contains(t.Columns, col)) {
 			continue
@@ -452,7 +457,7 @@ func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *mode
 	}
 }
 
-func (f *discoveryFile) checkText(dw string, d *model.TextDomain) {
+func (f *discoveryFile) checkText(rule, dw string, d *model.TextDomain) {
 	bounded := true
 	for _, b := range []struct {
 		name string
@@ -460,63 +465,100 @@ func (f *discoveryFile) checkText(dw string, d *model.TextDomain) {
 	}{{"min", d.Min}, {"max", d.Max}} {
 		switch {
 		case b.v == nil:
-			f.add(dscCases, "%s: text.%s is required: a length from 0 to %d characters", dw, b.name, model.MaxTextDomainLength)
+			f.add(rule, "%s: text.%s is required: a length from 0 to %d characters", dw, b.name, model.MaxTextDomainLength)
 			bounded = false
 		case *b.v < 0 || *b.v > model.MaxTextDomainLength:
-			f.add(dscCases, "%s: text.%s is %d; give a length from 0 to %d characters", dw, b.name, *b.v, model.MaxTextDomainLength)
+			f.add(rule, "%s: text.%s is %d; give a length from 0 to %d characters", dw, b.name, *b.v, model.MaxTextDomainLength)
 			bounded = false
 		}
 	}
 	if bounded && *d.Min > *d.Max {
-		f.add(dscCases, "%s: text.min %d is above text.max %d; correct one of them", dw, *d.Min, *d.Max)
+		f.add(rule, "%s: text.min %d is above text.max %d; correct one of them", dw, *d.Min, *d.Max)
 	}
 	if len(d.Classes) == 0 {
-		f.add(dscCases, "%s: text.classes is required: list one or more of %s", dw, strings.Join(model.TextClasses, ", "))
+		f.add(rule, "%s: text.classes is required: list one or more of %s", dw, strings.Join(model.TextClasses, ", "))
 	}
 	seen := map[string]int{}
 	for i, c := range d.Classes {
 		if first, dup := seen[c]; dup {
-			f.add(dscCases, "%s: text.classes lists %s twice (classes[%d] and classes[%d]); list it once", dw, c, first, i)
+			f.add(rule, "%s: text.classes lists %s twice (classes[%d] and classes[%d]); list it once", dw, c, first, i)
 			continue
 		}
 		seen[c] = i
 		if !slices.Contains(model.TextClasses, c) {
-			f.add(dscCases, "%s: text.classes[%d] %q isn't a class of text; use %s", dw, i, c, strings.Join(model.TextClasses, ", "))
+			f.add(rule, "%s: text.classes[%d] %q isn't a class of text; use %s", dw, i, c, strings.Join(model.TextClasses, ", "))
 		}
 	}
 }
 
-func (f *discoveryFile) checkInt(dw string, d *model.IntDomain) {
+func (f *discoveryFile) checkList(rule, dw string, d *model.ListDomain) {
+	bounded := true
+	for _, b := range []struct {
+		name string
+		v    *int
+	}{{"min", d.Min}, {"max", d.Max}} {
+		switch {
+		case b.v == nil:
+			f.add(rule, "%s: list.%s is required: a number of items from 0 to %d", dw, b.name, model.MaxListLength)
+			bounded = false
+		case *b.v < 0 || *b.v > model.MaxListLength:
+			f.add(rule, "%s: list.%s is %d; give a number of items from 0 to %d", dw, b.name, *b.v, model.MaxListLength)
+			bounded = false
+		}
+	}
+	if bounded && *d.Min > *d.Max {
+		f.add(rule, "%s: list.min %d is above list.max %d; correct one of them", dw, *d.Min, *d.Max)
+	}
+	if d.Of == nil {
+		f.add(rule, "%s: list.of is required: the domain of each item, text, int or enum", dw)
+		return
+	}
+	ow := dw + ": list.of"
+	switch kinds := d.Of.Kinds(); {
+	case len(kinds) != 1:
+		f.add(rule, "%s gives %s; give exactly one of text, int and enum", ow, nameList(kinds))
+	case d.Of.Text != nil:
+		f.checkText(rule, ow, d.Of.Text)
+	case d.Of.Int != nil:
+		f.checkInt(rule, ow, d.Of.Int)
+	case d.Of.Enum != nil:
+		f.checkEnum(rule, ow, d.Of.Enum)
+	default:
+		f.add(rule, "%s is a %s domain, which a list's items can't take; give text, int or enum", ow, kinds[0])
+	}
+}
+
+func (f *discoveryFile) checkInt(rule, dw string, d *model.IntDomain) {
 	if d.Min == nil {
-		f.add(dscCases, "%s: int.min is required: the smallest value to generate", dw)
+		f.add(rule, "%s: int.min is required: the smallest value to generate", dw)
 	}
 	if d.Max == nil {
-		f.add(dscCases, "%s: int.max is required: the largest value to generate", dw)
+		f.add(rule, "%s: int.max is required: the largest value to generate", dw)
 	}
 	bounded := d.Min != nil && d.Max != nil
 	if bounded && *d.Min > *d.Max {
-		f.add(dscCases, "%s: int.min %d is above int.max %d; correct one of them", dw, *d.Min, *d.Max)
+		f.add(rule, "%s: int.min %d is above int.max %d; correct one of them", dw, *d.Min, *d.Max)
 		bounded = false
 	}
 	if d.Boundaries != nil && len(d.Boundaries) == 0 {
-		f.add(dscCases, "%s: int.boundaries is an empty list; give the values to generate, or leave the key out", dw)
+		f.add(rule, "%s: int.boundaries is an empty list; give the values to generate, or leave the key out", dw)
 	}
 	seen := map[int64]int{}
 	for i, b := range d.Boundaries {
 		if first, dup := seen[b]; dup {
-			f.add(dscCases, "%s: int.boundaries lists %d twice (boundaries[%d] and boundaries[%d]); list it once", dw, b, first, i)
+			f.add(rule, "%s: int.boundaries lists %d twice (boundaries[%d] and boundaries[%d]); list it once", dw, b, first, i)
 			continue
 		}
 		seen[b] = i
 		if bounded && (b < *d.Min || b > *d.Max) {
-			f.add(dscCases, "%s: int.boundaries[%d] %d is outside min %d and max %d, so it would never be generated; correct it, or widen the range", dw, i, b, *d.Min, *d.Max)
+			f.add(rule, "%s: int.boundaries[%d] %d is outside min %d and max %d, so it would never be generated; correct it, or widen the range", dw, i, b, *d.Min, *d.Max)
 		}
 	}
 }
 
-func (f *discoveryFile) checkEnum(dw string, d *model.EnumDomain) {
+func (f *discoveryFile) checkEnum(rule, dw string, d *model.EnumDomain) {
 	if len(d.Values) == 0 || len(d.Values) > model.MaxEnumValues {
-		f.add(dscCases, "%s: enum.values lists %d values; list 1 to %d", dw, len(d.Values), model.MaxEnumValues)
+		f.add(rule, "%s: enum.values lists %d values; list 1 to %d", dw, len(d.Values), model.MaxEnumValues)
 	}
 	seen := map[string]int{}
 	for i := range d.Values {
@@ -524,54 +566,54 @@ func (f *discoveryFile) checkEnum(dw string, d *model.EnumDomain) {
 		key, err := model.CellKey(v)
 		switch {
 		case err != nil:
-			f.add(dscCases, "%s: enum.values[%d] (line %d) %v; list single values, as a table's cells hold them", dw, i, v.Line, err)
+			f.add(rule, "%s: enum.values[%d] (line %d) %v; list single values, as a table's cells hold them", dw, i, v.Line, err)
 			continue
 		case model.HoldsRowRef(v.Value):
-			f.add(dscCases, "%s: enum.values[%d] %s holds ${row...}, which no cell can hold (TBL-05); write the value itself", dw, i, model.ShowCell(key))
+			f.add(rule, "%s: enum.values[%d] %s holds ${row...}, which no cell can hold (TBL-05); write the value itself", dw, i, model.ShowCell(key))
 			continue
 		}
 		if first, dup := seen[key]; dup {
-			f.add(dscCases, "%s: enum.values lists %s twice (values[%d] and values[%d]); list it once", dw, model.ShowCell(key), first, i)
+			f.add(rule, "%s: enum.values lists %s twice (values[%d] and values[%d]); list it once", dw, model.ShowCell(key), first, i)
 			continue
 		}
 		seen[key] = i
 	}
 }
 
-func (f *discoveryFile) checkFile(dw string, d *model.FileDomain) {
+func (f *discoveryFile) checkFile(rule, dw string, d *model.FileDomain) {
 	switch {
 	case d.Edits == nil:
-		f.add(dscCases, "%s: file.edits is required: the most small edits made to the file for one case, 1 to %d", dw, model.MaxFileEdits)
+		f.add(rule, "%s: file.edits is required: the most small edits made to the file for one case, 1 to %d", dw, model.MaxFileEdits)
 	case *d.Edits < 1 || *d.Edits > model.MaxFileEdits:
-		f.add(dscCases, "%s: file.edits is %d; give 1 to %d, the most small edits made to the file for one case", dw, *d.Edits, model.MaxFileEdits)
+		f.add(rule, "%s: file.edits is %d; give 1 to %d, the most small edits made to the file for one case", dw, *d.Edits, model.MaxFileEdits)
 	}
 	if d.From == "" {
-		f.add(dscCases, "%s: file.from is required: a YAML file under %s/environments/ that the edits start from", dw, f.r.ProtectedRoot)
+		f.add(rule, "%s: file.from is required: a YAML file under %s/environments/ that the edits start from", dw, f.r.ProtectedRoot)
 		return
 	}
 	if err := checkRelPath(d.From); err != nil {
-		f.add(dscCases, "%s: file.from: %v; give a path relative to %s/, under environments/", dw, err, f.r.ProtectedRoot)
+		f.add(rule, "%s: file.from: %v; give a path relative to %s/, under environments/", dw, err, f.r.ProtectedRoot)
 		return
 	}
 	if !strings.HasPrefix(d.From, "environments/") {
-		f.add(dscCases, "%s: file.from %s isn't under environments/; give a file under %s/environments/, which no specification reads as its own", dw, d.From, f.r.ProtectedRoot)
+		f.add(rule, "%s: file.from %s isn't under environments/; give a file under %s/environments/, which no specification reads as its own", dw, d.From, f.r.ProtectedRoot)
 		return
 	}
 	full := f.r.ProtectedRoot + "/" + d.From
 	data, ok, err := f.src.ReadFile(full)
 	switch {
 	case err != nil:
-		f.add(dscCases, "%s: cannot read file.from %s: %v", dw, full, err)
+		f.add(rule, "%s: cannot read file.from %s: %v", dw, full, err)
 		return
 	case !ok:
-		f.add(dscCases, "%s: file.from names %s, which isn't there; create it, or correct the path", dw, full)
+		f.add(rule, "%s: file.from names %s, which isn't there; create it, or correct the path", dw, full)
 		return
 	}
 	var n yaml.Node
 	if err := yaml.Unmarshal(data, &n); err != nil {
-		f.add(dscCases, "%s: file.from %s isn't YAML: %v; the edits start from a YAML file", dw, full, err)
+		f.add(rule, "%s: file.from %s isn't YAML: %v; the edits start from a YAML file", dw, full, err)
 	} else if len(n.Content) == 0 {
-		f.add(dscCases, "%s: file.from %s is empty; give a YAML file with content for the edits to change", dw, full)
+		f.add(rule, "%s: file.from %s is empty; give a YAML file with content for the edits to change", dw, full)
 	}
 }
 
@@ -643,7 +685,7 @@ func (f *discoveryFile) checkImplications() {
 			f.add(dscChecks, "%s: then states no claim; give what must hold when if holds, written as a step's expect", where)
 		default:
 			mark := len(f.r.Findings)
-			f.r.checkExpect(f.p, where+": then", "then can never hold", im.Then)
+			f.r.checkExpect(f.p, where+": then", "then can never hold", true, im.Then)
 			for j := mark; j < len(f.r.Findings); j++ {
 				f.r.Findings[j].Rule = dscChecks
 			}
@@ -738,6 +780,141 @@ func (f *discoveryFile) checkSequences() {
 			f.add(dscSequences, "%s: length is required: the fewest and most steps in a sequence, such as { min: 2, max: 8 }", where)
 		case l.Min < 1 || l.Max > model.MaxSequenceLength || l.Min > l.Max:
 			f.add(dscSequences, "%s: length is { min: %d, max: %d }; give 1 <= min <= max <= %d", where, l.Min, l.Max, model.MaxSequenceLength)
+		}
+		f.checkSequenceArguments(where, sq, sc)
+	}
+}
+
+func (f *discoveryFile) checkSequenceArguments(where string, sq model.Sequence, sc *model.Scenario) {
+	steps := map[string]*model.Step{}
+	if sc != nil {
+		for i := range sc.Steps {
+			steps[sc.Steps[i].ID] = &sc.Steps[i]
+		}
+	}
+	if sq.Arguments != nil && len(sq.Arguments) == 0 {
+		f.add(dscSequences, "%s: arguments is an empty mapping; give an operation the paths in its with that take generated values, or leave the key out", where)
+	}
+	if sq.Domains != nil && len(sq.Domains) == 0 {
+		f.add(dscSequences, "%s: domains is an empty mapping; give each argument a domain, or leave the key out", where)
+	}
+	used := map[string]bool{}
+	for _, op := range sortedKeys(sq.Arguments) {
+		args := sq.Arguments[op]
+		aw := where + ": arguments." + op
+		if !slices.Contains(sq.Operations, op) {
+			f.add(dscSequences, "%s: %s isn't one of operations (%s); give arguments only to an operation", aw, op, nameList(sq.Operations))
+			continue
+		}
+		if len(args) == 0 {
+			f.add(dscSequences, "%s is empty; name each argument and the path in the step's with that takes it, such as { key: $.args[1] }", aw)
+		}
+		paths := map[string]string{}
+		for _, name := range sortedKeys(args) {
+			used[name] = true
+			if !expr.VarName(name) {
+				f.add(dscSequences, "%s: argument %q isn't a name of letters, digits and _; rename it", aw, name)
+			} else if _, ok := sq.Domains[name]; !ok {
+				f.add(dscSequences, "%s: argument %s has no domain; give it one under domains", aw, name)
+			}
+			raw := args[name]
+			p, err := expr.ParsePath(raw)
+			if err != nil || !strings.HasPrefix(raw, "$.") {
+				f.add(dscSequences, "%s: argument %s: %q isn't a path into the step's with, such as $.args[1]", aw, name, raw)
+				continue
+			}
+			c := p.String()
+			if other, dup := paths[c]; dup {
+				f.add(dscSequences, "%s: arguments %s and %s both name %s; give each its own path", aw, other, name, raw)
+				continue
+			}
+			paths[c] = name
+			if st := steps[op]; st != nil {
+				v, err := p.ValueAt(st.With)
+				switch {
+				case err != nil:
+					f.add(dscSequences, "%s: argument %s: step %s's with has no value at %s, which the generated value would replace (%v); give the step a value there", aw, name, op, raw, err)
+				case v == nil:
+				default:
+					switch v.(type) {
+					case string, int, int64, float64, bool:
+					default:
+						f.add(dscSequences, "%s: argument %s: step %s's with holds a list or mapping at %s; name a single value", aw, name, op, raw)
+					}
+				}
+			}
+		}
+	}
+	for _, name := range sortedKeys(sq.Domains) {
+		dom := sq.Domains[name]
+		dw := where + ": domains." + name
+		if !used[name] {
+			f.add(dscSequences, "%s: no operation's arguments name %s; remove it, or give it to an argument", dw, name)
+		}
+		kinds := dom.Kinds()
+		switch {
+		case len(kinds) != 1:
+			f.add(dscSequences, "%s gives %s; give exactly one of text, int and enum", dw, nameList(kinds))
+		case dom.Text != nil:
+			f.checkText(dscSequences, dw, dom.Text)
+		case dom.Int != nil:
+			f.checkInt(dscSequences, dw, dom.Int)
+		case dom.Enum != nil:
+			f.checkEnum(dscSequences, dw, dom.Enum)
+		default:
+			f.add(dscSequences, "%s is a %s domain, which a sequence's argument can't take; give text, int or enum", dw, kinds[0])
+		}
+	}
+	f.checkSequenceModel(where, sq, steps)
+}
+
+func (f *discoveryFile) checkSequenceModel(where string, sq model.Sequence, steps map[string]*model.Step) {
+	m := sq.Model
+	if m == nil {
+		return
+	}
+	mw := where + ": model"
+	if len(sq.Arguments) == 0 {
+		f.add(dscSequences, "%s needs arguments: a model keeps the value each write gives a key, so its operations need their key and value from arguments", mw)
+	}
+	if len(m.Writes) == 0 || len(m.Reads) == 0 {
+		f.add(dscSequences, "%s needs writes and reads: a model without a read checks nothing, and one without a write has nothing to check", mw)
+	}
+	roles := map[string]string{}
+	need := func(role, op string, args ...string) {
+		if prev, dup := roles[op]; dup {
+			f.add(dscSequences, "%s: %s is in both %s and %s; give an operation one role", mw, op, prev, role)
+			return
+		}
+		roles[op] = role
+		if !slices.Contains(sq.Operations, op) {
+			f.add(dscSequences, "%s.%s: %s isn't one of operations (%s)", mw, role, op, nameList(sq.Operations))
+			return
+		}
+		for _, a := range args {
+			if _, ok := sq.Arguments[op][a]; !ok {
+				f.add(dscSequences, "%s.%s: %s has no argument %s, which the model reads; give it one under arguments.%s", mw, role, op, a, op)
+			}
+		}
+	}
+	for _, op := range m.Writes {
+		need("writes", op, model.ModelKey, model.ModelValue)
+	}
+	for _, op := range m.Deletes {
+		need("deletes", op, model.ModelKey)
+	}
+	for _, op := range sortedKeys(m.Reads) {
+		rd := m.Reads[op]
+		need("reads", op, model.ModelKey)
+		rw := mw + ".reads." + op
+		if _, err := expr.ParsePath(rd.Fact); err != nil || !strings.HasPrefix(rd.Fact, "$.") {
+			f.add(dscSequences, "%s: fact %q isn't a path into the step's fact, such as $.stdout_json.value; give the path that holds the value read", rw, rd.Fact)
+		}
+		if rd.Absent.Kind == 0 {
+			f.add(dscSequences, "%s: absent is required: the value at fact when no write gave the key one, such as null", rw)
+		}
+		if st := steps[op]; st != nil && len(st.ExpectOneOf) > 0 {
+			f.add(dscSequences, "%s: step %s uses expect_one_of; a read the model checks needs expect, which the model's claim on fact joins", rw, op)
 		}
 	}
 }
@@ -931,6 +1108,11 @@ func (r *Report) discoveryFeatures(used map[string]string) {
 		{"faults", d.Faults != nil},
 		{"implications", d.Implications != nil},
 		{"sequences", d.Sequences != nil},
+		{"list_domain", slices.ContainsFunc(d.Cases, func(cf model.CaseFamily) bool {
+			return slices.ContainsFunc(slices.Collect(maps.Values(cf.Domains)), func(dm model.Domain) bool { return dm.List != nil })
+		})},
+		{"sequence_arguments", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Arguments != nil })},
+		{"sequence_model", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Model != nil })},
 	} {
 		if _, ok := used["discover."+u.key]; !ok && u.used {
 			used["discover."+u.key] = r.DiscoveryPath + " " + u.key

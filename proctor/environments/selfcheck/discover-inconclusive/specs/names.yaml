@@ -4,8 +4,13 @@ tables:
     do: cli.run
     with: { command: name, args: ["${row.name}"] }
     expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
+    cleanup:
+      - id: tidy
+        do: cli.run
+        with: { command: name, args: [""] }
+        eventually: { within: 1s, every: 200ms }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
     columns: [case, name]
     rows:
       - [N-201, a]
       - [N-202, abcdefghijklmnopqrst]
-

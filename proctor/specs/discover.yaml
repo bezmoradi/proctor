@@ -13,7 +13,6 @@ scenarios:
             $.stdout_json.command: discover
             $.stdout_json.mode: local
             $.stdout_json.complete: true
-            $.stdout_json.generator.version: 1
             $.stdout_json.seeds: [1]
             $.stdout_json.families[0].table: NAME-T01
             $.stdout_json.families[0].requested: 12
@@ -63,7 +62,7 @@ scenarios:
           length: { $.stdout_json.families: 2 }
 
   - id: DSC-003
-    name: a campaign whose every generated case the checks refuse is inconclusive, exit 2, never a pass, and names the required class nothing exercised
+    name: a campaign whose every generated case is discarded, here by a cleanup that never passes, is inconclusive, exit 2, never a pass, and names the required class nothing exercised
     steps:
       - id: json
         do: cli.run
@@ -77,11 +76,11 @@ scenarios:
             $.stdout_json.families[0].generated: 10
             $.stdout_json.families[0].discarded: 10
             $.stdout_json.families[0].executed: 0
-            $.stdout_json.families[0].required: [{ class: name.control, exercised: false }]
+            $.stdout_json.families[0].required: [{ class: name.max, exercised: false }]
             $.stdout_json.inconclusive:
               - "table NAME-T03, seed 1: no generated case ran to a pass or a failure"
-              - "table NAME-T03: required class name.control wasn't exercised by any generated case that ran"
-          matches: { "$.stdout_json.families[0].discards[0].reason": "refused by the drivers' checks: CLI-03: .*" }
+              - "table NAME-T03: required class name.max wasn't exercised by any generated case that ran"
+          matches: { "$.stdout_json.families[0].discards[0].reason": "ERROR cleanup_failed at cleanup step tidy: .*" }
 
   - id: DSC-004
     name: a saved report's counterexample replays row for row, and its promoted row fails again when run without the generator
@@ -230,11 +229,11 @@ scenarios:
             $.stdout_json.counterexamples: []
             $.stdout_json.families[0].executed: 5
             $.stdout_json.implications:
-              - { id: boxes-row, on: ORD-T01, status: exercised, facts: 8, applied: 8, held: 7, failed: 1 }
+              - { id: boxes-row, on: ORD-T01, status: exercised, facts: 8, applied: 8, held: 6, failed: 2 }
               - { id: boxes-scenario, on: ORD-001, status: exercised, facts: 1, applied: 1, held: 0, failed: 1 }
             $.stdout_json.implication_counterexamples:
               - { implication: boxes-scenario, on: ORD-001, scenario: ORD-001, step: order, assertion: { step: order, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" } }
-              - { implication: boxes-row, on: ORD-T01, scenario: gen-1-2, table: ORD-T01, row: { row: "[gen-1-2, 1]" }, step: case, assertion: { step: case, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" } }
+              - { implication: boxes-row, on: ORD-T01, scenario: gen-1-2, table: ORD-T01, row: { row: "[gen-1-2, 1]" }, step: case, assertion: { step: case, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" }, also_failed: [gen-1-4] }
             $.stdout_json.summary: found no counterexample in 5 generated cases that ran, from seeds 1; implications found 2 counterexample(s) in 9 fact(s), 2 of 2 implication(s) exercised
       - id: terminal
         do: cli.run
@@ -244,7 +243,7 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains:
             $.stdout_text:
-              - "  implication boxes-row on ORD-T01: exercised; 8 fact(s), if matched 8, then held 7, failed 1\n"
+              - "  implication boxes-row on ORD-T01: exercised; 8 fact(s), if matched 8, then held 6, failed 2\n"
               - "IMPLICATION  boxes-row on ORD-T01, scenario gen-1-2, step case: at_least $.stdout_json.boxes: below the bound: expected at least 1, got 0\n  row: [gen-1-2, 1]\n"
 
   - id: DSC-014
@@ -288,13 +287,13 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.sequences[0].status: ran
-            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 1, discarded: 0, executed: 5, passed: 4, failed: 1, not_run: 0 }]
-            $.stdout_json.sequence_counterexamples[0].case: seq-1-4
+            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 0, discarded: 0, executed: 6, passed: 4, failed: 2, not_run: 0 }]
+            $.stdout_json.sequence_counterexamples[0].case: seq-1-3
             $.stdout_json.sequence_counterexamples[0].catch: { kind: step, step: 5, operation: read, assertion: { step: read.2, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } }
-            $.stdout_json.sequence_counterexamples[0].original: [create, read, rename, rename, read]
+            $.stdout_json.sequence_counterexamples[0].original: [create, read, rename, rename, read, rename]
             $.stdout_json.sequence_counterexamples[0].shrunk: [create, rename, rename, read]
             $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
-            $.stdout_json.summary: sequences found 1 counterexample(s) in 5 generated sequence(s) that ran, from seeds 1
+            $.stdout_json.summary: sequences found 1 counterexample(s) in 6 generated sequence(s) that ran, from seeds 1
           length: { $.stdout_json.sequence_counterexamples: 1 }
       - id: terminal
         do: cli.run
@@ -304,8 +303,8 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains:
             $.stdout_text:
-              - "SEQUENCE  user-lifecycle case seq-1-4 (seed 1): step 5 (read): matches $.stdout_json.name: doesn't match the pattern"
-              - "  original: create, read, rename, rename, read\n  shrunk:   create, rename, rename, read  (minimal after "
+              - "SEQUENCE  user-lifecycle case seq-1-3 (seed 1): step 5 (read): matches $.stdout_json.name: doesn't match the pattern"
+              - "  original: create, read, rename, rename, read, rename\n  shrunk:   create, rename, rename, read  (minimal after "
 
   - id: DSC-017
     name: sequences whose every composed order passes, with the invariants checked after each step, find nothing and exit 0
@@ -319,8 +318,8 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
             $.stdout_json.sequences[0].status: ran
-            $.stdout_json.sequences[0].executed: 3
-            $.stdout_json.summary: sequences found 0 counterexample(s) in 3 generated sequence(s) that ran, from seeds 1
+            $.stdout_json.sequences[0].executed: 4
+            $.stdout_json.summary: sequences found 0 counterexample(s) in 4 generated sequence(s) that ran, from seeds 1
           absent: [$.stdout_json.sequence_counterexamples, $.stdout_json.inconclusive]
 
   - id: DSC-018
@@ -351,12 +350,12 @@ scenarios:
             $.stdout_json.result: counterexample
             $.stdout_json.replayed[0].key: sequences
             $.stdout_json.replayed[0].sequence: user-lifecycle
-            $.stdout_json.replayed[0].case: seq-1-4
+            $.stdout_json.replayed[0].case: seq-1-3
             $.stdout_json.replayed[0].status: reproduces
             $.stdout_json.replayed[0].runs[0]: { input: shrunk, status: reproduces, catch: { kind: step, step: 4, operation: read, assertion: { step: read, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } } }
             $.stdout_json.replayed[0].runs[1].input: original
             $.stdout_json.replayed[0].runs[1].status: reproduces
-            $.stdout_json.promoted[0].case: seq-1-4
+            $.stdout_json.promoted[0].case: seq-1-3
             $.stdout_json.promoted[0].input: shrunk
             $.stdout_json.promoted[0].rerun: reproduces
           matches: { $.stdout_json.summary: "replayed 1 of 1 sequence counterexample\\(s\\) from .*/report\\.json: 1 reproduce" }
@@ -1132,9 +1131,446 @@ scenarios:
             $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-5, éééééééééé]"
             $.stdout_json.counterexamples[0].shrink.result: minimal
             $.stdout_json.counterexamples[1].table: COUNT-T01
-            $.stdout_json.counterexamples[1].case: gen-1-9
-            $.stdout_json.counterexamples[1].original.row: "[gen-1-9, 12]"
-            $.stdout_json.counterexamples[1].also_failed: [gen-1-7, gen-1-10, gen-1-12]
-            $.stdout_json.counterexamples[1].shrunk.row: "[gen-1-9, 10]"
+            $.stdout_json.counterexamples[1].case: gen-1-11
+            $.stdout_json.counterexamples[1].original.row: "[gen-1-11, 12]"
+            $.stdout_json.counterexamples[1].also_failed: [gen-1-9, gen-1-12]
+            $.stdout_json.counterexamples[1].shrunk.row: "[gen-1-11, 10]"
             $.stdout_json.counterexamples[1].shrink.result: minimal
           length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-106
+    name: a generated file is removed from the copy once its case has run, so it never reaches a later part of the campaign, and a matches pattern with literal text is changed by adding ~ to its last literal, so a pattern that ends in .* isn't reported as checking nothing
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-leftover/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.expectations.baselines[0]: { scenario: LEFT-001, specification: proctor/environments/selfcheck/discover-leftover/specs/files.yaml, status: passed }
+            $.stdout_json.expectations.results[1].status: killed
+            $.stdout_json.expectations.results[3].matcher: matches
+            $.stdout_json.expectations.results[3].mutated: '"(?-s:.*hello~.*)"'
+            $.stdout_json.expectations.results[3].status: killed
+            $.stdout_json.expectations.checks_nothing: 0
+            $.stdout_json.expectations.inconclusive: 0
+
+  - id: DSC-107
+    name: an int domain is written as text where the table's own rows hold the column as text, so it reaches a command's arguments, and a text shrinks to é where a, the first simpler character, no longer fails
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-fixes/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].table: SLUG-T01
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-19, 'é ']"
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+            $.stdout_json.counterexamples[1].table: FEE-T01
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-35, "1000"]'
+            $.stdout_json.counterexamples[1].shrink.result: minimal
+            $.stdout_json.families[1].discarded: 0
+          length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-108
+    name: validate refuses a campaign whose domains give values the table's step can't take, such as a control character in a command's argument, instead of discover discarding every such case
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: validate-discover-sample }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "DSC-10  proctor/environments/selfcheck/discover-sample-refused/discovery.yaml: cases: a row made of the values the domains give first is refused" }
+
+  - id: DSC-109
+    name: a configuration the drivers refuse makes discover invalid once, before any part runs, as proctor run is, instead of a discard for every generated case
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-refused-config/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.complete: false
+            $.stdout_json.families: []
+          matches: { $.stdout_json.summary: "^no part ran: the drivers refused the configuration before any part ran, as proctor run would: driver cli: configure was refused: .*README\\.md.*" }
+
+  - id: DSC-110
+    name: a sequence's operations draw their arguments, the model writes each read's expectation from the writes and deletes before it, and shrinking makes the arguments simple after deleting steps, so a write lost after a delete shrinks to three steps
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-model/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].sequence: KV-SEQ
+            $.stdout_json.sequence_counterexamples[0].catch.kind: step
+            $.stdout_json.sequence_counterexamples[0].catch.operation: get
+            $.stdout_json.sequence_counterexamples[0].catch.assertion.target: $.stdout_json.value
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["del {key: a}", "put {key: a, value: 0}", "get {key: a}"]
+            $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-111
+    name: a sequence with arguments replays from its report and its promoted scenario holds the generated values in its steps' with and the model's expectation in its read, and fails again from the file
+    steps:
+      - id: promote
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-model/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+          contains:
+            $.stderr_text:
+              - "with: {command: kv-put, args: [a, \"0\"]}"
+              - "expect: {equal: {$.exit_code: 0, $.stdout_json.value: 0}}"
+
+  - id: DSC-112
+    name: a list domain generates empty, shortest, longest and duplicate lists, writes a list as JSON text where the table's rows hold the column as text, and shrinks by dropping items and making each one simple
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-list/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.families[0].required: [{ class: items.empty, exercised: true }, { class: items.max, exercised: true }, { class: items.duplicates, exercised: true }]
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-2, '[0,0,0,0]']"
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 10 }
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-113
+    name: a counterexample that passes when run again before shrinking is flaky, kept as it failed and never shrunk, instead of a shrink that spends its budget on tries passing by chance
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-flaky/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrink: { result: flaky, attempts: 1, reason: "run again before shrinking, the row passed, so it wasn't shrunk" }
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-114
+    name: a shrinking try that fails another assertion becomes a counterexample of its own, with a case id of its own and the case whose shrinking found it, and is shrunk in turn
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-twobugs/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-6, "500"]'
+            $.stdout_json.counterexamples[1].case: gen-1-7
+            $.stdout_json.counterexamples[1].original.row: '[gen-1-7, "303"]'
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-7, "300"]'
+            $.stdout_json.counterexamples[1].found_while_shrinking: gen-1-6
+            $.stdout_json.counterexamples[1].assertion.kind: equal
+            $.stdout_json.counterexamples[1].shrink.result: minimal
+          length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-115
+    name: shrinking moves a list's int items towards 0 together, so a pair that fails only together shrinks to [1, -1], and tries the same step again after a kept try, so an int threshold shrinks to the threshold itself within the budget
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-moves/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].table: PAIR-T01
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-13, '[1,-1]']"
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 20 }
+            $.stdout_json.counterexamples[1].table: LIMIT-T01
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-27, "1000"]'
+            $.stdout_json.counterexamples[1].shrink: { result: minimal, attempts: 31 }
+          length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-116
+    name: a shrunk row is run again after shrinking, and when one of those runs, here the second, passes the shrink is flaky and the original row, which failed twice, is kept
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-flaky-after/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].original.row: '[gen-1-1, ''SSVK\}(Dk)b5G,-BwI@'']'
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-1, ''SSVK\}(Dk)b5G,-BwI@'']'
+            $.stdout_json.counterexamples[0].shrink: { result: flaky, attempts: 12, reason: "run again after shrinking, the shrunk row passed, so the original row, which failed twice, is kept" }
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-117
+    name: shrinking trades an int column for a later one, making the earlier column simpler while the later goes to the end of its range, so a product that overflows shrinks to [21475, 100000], not a local minimum such as [25315, 84831]
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-trade/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].original.row: '[gen-1-29, "31394", "84831"]'
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-29, "21475", "100000"]'
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 75 }
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-118
+    name: sequences mostly take their longest length and reuse an argument value an earlier step drew, so a write lost after two writes and a delete is found in 60 sequences, and shrinking makes a value several steps share simpler in all of them, so key b becomes a everywhere
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-steps/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].case: seq-1-5
+            $.stdout_json.sequence_counterexamples[0].original: ["get {key: a}", "put {key: b, value: 0}", "put {key: b, value: 3}", "del {key: b}", "get {key: b}", "get {key: b}", "put {key: b, value: 2}", "get {key: b}", "del {key: b}", "del {key: b}"]
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["put {key: a, value: 0}", "put {key: a, value: 0}", "del {key: a}", "put {key: a, value: 1}", "get {key: a}"]
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 41 }
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-119
+    name: shrinking a sequence trades an int argument for a later one, making the earlier value simpler while the later goes to the end of its range, so two writes whose sum must reach 3 shrink to values 0 and 3, not 3 and 0
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-seqtrade/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["put {key: a, value: 0}", "put {key: a, value: 3}", "get {key: a}"]
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 16 }
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-120
+    name: shrinking a sequence makes a value that two arguments of different names share simpler in both at once, so a transfer from an account to itself shrinks to account A, not B, when moving either argument alone makes the transfer pass
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-bank/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].case: seq-3-7
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["transfer {amount: 1, from: A, to: A}", total]
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 23 }
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-121
+    name: a shrunk row is run up to five times more after shrinking, so a row that fails its first five runs and then passes is flaky, not minimal, and the original row is kept
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-flaky-late/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-1, ''SSVK\}(Dk)b5G,-BwI@'']'
+            $.stdout_json.counterexamples[0].shrink: { result: flaky, attempts: 15, reason: "run again after shrinking, the shrunk row passed, so the original row, which failed twice, is kept" }
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-122
+    name: an int column's first values include the numbers one below and above each value the table's rows give it, and each whole number in a catalogue requirement that names the table with its neighbours, so defects just past a row's 1000 and a requirement's 5000 are found without a boundaries key
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-hints/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-1, "1001"]'
+            $.stdout_json.counterexamples[0].assertion.kind: at_least
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-4, "5001"]'
+            $.stdout_json.counterexamples[1].assertion.kind: equal
+          length: { $.stdout_json.counterexamples: 2 }
+
+
+  - id: DSC-124
+    name: a replay whose configuration the drivers refuse is invalid, as a run's is, instead of an error that replayed nothing
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-refused-config/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/bug-partial.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.complete: false
+          matches: { $.stdout_json.summary: "^no part ran: the drivers refused the configuration before any part ran, as proctor run would: driver cli: configure was refused: .*README\\.md.*" }
+
+  - id: DSC-123
+    name: a driver program replaced after the first runs makes discover stop with an integrity violation, as proctor run does, instead of discarding every later run and calling the counterexample it found flaky
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-tampered }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 4
+            $.stdout_json.result: integrity_violation
+            $.stdout_json.complete: false
+            $.stdout_json.families[0].discarded: 0
+            $.stdout_json.counterexamples[0].shrink.result: stopped
+          at_least:
+            $.stdout_json.families[0].not_run: 1
+          matches:
+            $.stdout_json.summary: "^no result counts: an integrity violation stopped the run, as it stops proctor run: driver cli: .*proctor-driver-cli has checksum .*\\(INT-17\\)$"
+            $.stdout_json.counterexamples[0].shrink.reason: "^an integrity violation stopped the run, as it stops proctor run: driver cli: .*\\(INT-17\\)$"
+
+  - id: DSC-125
+    name: without invariants, generated sequences run many to a run, as generated rows do, so the drivers start once for them instead of once for each
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-seq-batch }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.sequences[0].executed: 6
+          matches: { $.stderr_text: "^runs: 2\n$" }
+
+  - id: DSC-126
+    name: shrinking a text keeps every later byte where it was, by trying first the simplest character of the same UTF-8 length and joining two characters into one of their joint length, so a text that fails where its 12th byte ends shrinks to the 4 characters that fail
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-shrink-bytes/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.counterexamples[0].table: LABEL-T01
+            $.stdout_json.counterexamples[0].case: gen-1-4
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-4, "\U0001F600\U0001F600é€"]'
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-127
+    name: generated sequences write a progress line on stderr as each batch of 25 finishes, as generated rows do, instead of one line once every sequence of the entry has run
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config-progress, args: [proctor/environments/selfcheck/discover-seq-progress/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.sequences[0].executed: 38
+          matches:
+            $.stderr_text: "^proctor discover: sequences TICK-SEQ: template TICK-001: ran\nproctor discover: seed 1 sequence TICK-SEQ: 25 sequences: 25 passed, 0 failed, 0 discarded, 0 not run \\([0-9]+\\.[0-9]s\\)\nproctor discover: seed 1 sequence TICK-SEQ: 13 sequences: 13 passed, 0 failed, 0 discarded, 0 not run \\([0-9]+\\.[0-9]s\\)\n$"
+
+  - id: DSC-128
+    name: a generated text holding ${ is written into its cell as $${, the literal form, so the row passes the checks and the command gets ${ as drawn, instead of the campaign being refused (DSC-10) and such rows never tested
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-literal/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.counterexamples[0].case: gen-3-1
+            $.stdout_json.counterexamples[0].assertion: { step: case, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" }
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-3-1, '$$$${']"
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+            $.stdout_json.families[0].discarded: 0
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-129
+    name: a generated sequence argument holding ${ reaches the command as drawn, instead of being refused by the drivers' checks and the sequence discarded
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-seq-literal/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.sequences[0].discarded: 0
+            $.stdout_json.sequence_counterexamples[0].case: seq-2-7
+            $.stdout_json.sequence_counterexamples[0].catch.assertion: { step: say, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" }
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["say {text: '$${'}"]
+            $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-130
+    name: a list whose JSON text can't be written, such as one holding an enum's .nan, is refused with that reason, instead of being written as an empty text and run as one
+    steps:
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-list-nan/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INVALID   DSC-10  proctor/environments/selfcheck/discover-list-nan/discovery.yaml: cases: the first generated rows couldn't be made to check them: table ECHO-T35 case gen-1-1: column items: its list couldn't be written as JSON text: json: unsupported value: NaN\n" }
+
+  - id: DSC-131
+    name: each generated row whose list can't be written, such as one holding an enum's .nan, is discarded with its reason, and only a row drawn with the same values counts as a duplicate, so the counts match a campaign whose sixth enum value can be written
+    steps:
+      - id: counts
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-list-nan-rows/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.families[0].generated: 40
+            $.stdout_json.families[0].duplicate: 15
+            $.stdout_json.families[0].discarded: 9
+            $.stdout_json.families[0].executed: 16
+            $.stdout_json.families[0].discards:
+              - { case: gen-1-6, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-8, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-13, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-16, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-21, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-22, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-27, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-30, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+              - { case: gen-1-40, reason: "column items: its list couldn't be written as JSON text: json: unsupported value: NaN" }
+
+  - id: DSC-132
+    name: shrinking a list of 300 texts of 400 characters builds each item's tries only as they run, so proctor discover stays under 120 MB, where building them all first took about 300 MB
+    steps:
+      - id: memory
+        do: cli.run
+        with: { command: discover-list-memory }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text:
+              - "PASS     MEM-001    proctor discover shrinks a list of 300 texts of 400 characters in under 120 MB\n"
+              - "Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 4\n"
+              - "RESULT: PASSED (exit 0, local, non-authoritative)\n"

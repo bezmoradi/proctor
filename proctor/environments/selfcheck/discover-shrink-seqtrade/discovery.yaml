@@ -1,0 +1,17 @@
+version: 1
+seeds: [1]
+budget: { cases: 40, wall: 5m, shrink: 60 }
+sequences:
+  - id: KV-SEQ
+    from: KV-001
+    operations: [put, get]
+    length: { min: 1, max: 6 }
+    arguments:
+      put: { key: "$.args[0]", value: "$.args[1]" }
+      get: { key: "$.args[0]" }
+    domains:
+      key: { enum: { values: [a, b] } }
+      value: { int: { min: 0, max: 3 } }
+    model:
+      writes: [put]
+      reads: { get: { fact: $.stdout_json.value, absent: null } }

@@ -1,0 +1,10 @@
+tables:
+  - id: SIZE-T01
+    name: every size up to 100 is small
+    do: cli.run
+    with: { command: size, args: ["${row.n}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "small\n" } }
+    columns: [case, n]
+    rows:
+      - [S-001, "1"]
+      - [S-002, "20"]

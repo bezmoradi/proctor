@@ -141,7 +141,11 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	dc := &driverCheck{}
 	if rep.Config != nil {
-		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)})
+		opt := runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)}
+		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, opt)
+		if dc.setup == nil && o.replay == "" {
+			checkSamples(ctx, rep, src, nil, opt)
+		}
 	}
 	code = rep.ExitCode()
 	if dc.setup != nil && dc.setup.ExitCode > code {
@@ -322,6 +326,8 @@ func discoverResult(out *discover.Outcome) string {
 		return discover.ResultNothingFound
 	case out.ExitCode == exitFailed:
 		return discover.ResultCounterexample
+	case out.ExitCode >= exitInvalid:
+		return resultName(out.ExitCode)
 	case out.Stopped != "":
 		return discover.ResultError
 	}
@@ -340,7 +346,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 			seeds[i] = strconv.FormatInt(s, 10)
 		}
 		fmt.Fprintf(w, "Seeds:           %s (budget: %d cases a seed, wall %s, shrink %d runs)\n", strings.Join(seeds, ", "), out.Budget.Cases, safe(out.Budget.Wall), out.Budget.Shrink)
-		fmt.Fprintf(w, "Generator:       version %d, campaign sha256 %s\n", out.Generator.Version, out.Generator.Campaign)
+		fmt.Fprintf(w, "Generator:       campaign sha256 %s\n", out.Generator.Campaign)
 	}
 	if doc.Replay != "" {
 		fmt.Fprintf(w, "Replay:          %s\n", safe(doc.Replay))
@@ -386,13 +392,16 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		} else {
 			fmt.Fprintf(w, ": step %s: %s\n", safe(ce.Assertion.Step), safe(foundLine(ce.Assertion)))
 		}
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d runs", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), ce.Shrink.Attempts)
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d run%s", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), ce.Shrink.Attempts, plural(ce.Shrink.Attempts))
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
 		}
 		fmt.Fprintln(w, ")")
 		if len(ce.Also) > 0 {
 			fmt.Fprintf(w, "  the same assertion also failed in: %s\n", safe(strings.Join(ce.Also, ", ")))
+		}
+		if ce.FoundShrinking != "" {
+			fmt.Fprintf(w, "  found while shrinking %s\n", safe(ce.FoundShrinking))
 		}
 	}
 	writeDiscoverStateFound(w, out)
@@ -519,7 +528,7 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 			fmt.Fprintf(w, " (seed %d)", d.Seed)
 		}
 		fmt.Fprintf(w, ": step %s: %s: application %s, reference %s\n", safe(d.Step), safe(d.Path), safe(cutLine(show(d.Application))), safe(cutLine(show(d.Reference))))
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d runs", safe(cutLine(d.Original.Row)), safe(cutLine(d.Shrunk.Row)), safe(d.Shrink.Result), d.Shrink.Attempts)
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d run%s", safe(cutLine(d.Original.Row)), safe(cutLine(d.Shrunk.Row)), safe(d.Shrink.Result), d.Shrink.Attempts, plural(d.Shrink.Attempts))
 		if d.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(d.Shrink.Reason))
 		}

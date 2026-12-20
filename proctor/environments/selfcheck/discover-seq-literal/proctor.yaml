@@ -1,0 +1,23 @@
+project: discover-seq-literal
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        echo:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-seq-literal/app/echo.sh]
+          kind: observe
+          targets: [echoes]
+          extra_args: 1
+          file_args: []
+        reset:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-seq-literal/app/reset.sh]
+          kind: act
+          targets: [echoes]
+environment:
+  up: env/up.sh
+  down: env/down.sh

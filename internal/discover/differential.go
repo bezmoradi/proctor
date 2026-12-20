@@ -245,6 +245,7 @@ func (e *engine) writeRowFiles(rw *row) error {
 }
 
 func (e *engine) compareRows(ctx context.Context, r *tableRef, rows []*row) map[string]compared {
+	defer e.removeFiles(rows, e.dir, e.reference.dir)
 	out := map[string]compared{}
 	want := map[string]bool{}
 	var ready []*row
@@ -301,9 +302,9 @@ func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec s
 				}
 				return out
 			}
-			e.stop = "the cases couldn't run against " + who + ": " + err.Error()
+			why := e.cantRun("the cases couldn't run against "+who, err)
 			for id := range want {
-				out[id] = compared{status: rowNotRun, reason: e.stop}
+				out[id] = compared{status: rowNotRun, reason: why}
 			}
 			return out
 		}
@@ -382,7 +383,7 @@ func (e *engine) compareOne(a, b runner.ScenarioResult) compared {
 
 func (e *engine) shrinkDiff(ctx context.Context, fd *diffFound) {
 	d := &e.out.Differential.Counterexamples[fd.at]
-	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, func(cand *row) attempt {
+	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, *e.p.Campaign.Budget.Shrink, func(cand *row) attempt {
 		c := e.compareRows(e.wall, fd.fam.ref, []*row{cand})[cand.id]
 		switch c.status {
 		case diffDiffers:

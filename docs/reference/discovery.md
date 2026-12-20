@@ -7,7 +7,7 @@ A discovery campaign says what `proctor discover` looks for beyond the cases the
 discovery: discovery.yaml
 ```
 
-`proctor discover` reads the file; it never changes a verdict, and what it finds comes back as candidate rows and scenarios for a code owner to add. `proctor validate` checks the file whenever `proctor.yaml` names it, and refuses every problem with exit 3 (DSC-01 to DSC-09, [Rules](rules.md#discovery-campaigns-dsc)). The file is exempt from INT-05, like the dimensions file.
+`proctor discover` reads the file; it never changes a verdict, and what it finds comes back as candidate rows and scenarios for a code owner to add. `proctor validate` checks the file whenever `proctor.yaml` names it, and refuses every problem with exit 3 (DSC-01 to DSC-10, [Rules](rules.md#discovery-campaigns-dsc)). The file is exempt from INT-05, like the dimensions file.
 
 `proctor diff` compares the campaign on both sides and lists what checks less as weakenings: `discovery_removed`, `discovery_bound_narrowed`, `discovery_budget_lowered` and `discovery_seed_removed`; seeds replaced without the list getting shorter are `discovery_seed_replaced`, a change that still needs approval but isn't a weakening ([proctor diff kinds](diff.md#proctor-diff-kinds)).
 
@@ -79,16 +79,17 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | Key | What it holds | Limits |
 |---|---|---|
 | `table` | The id of a table in a listed specification | Required; each table once |
-| `domains` | One domain for each of the table's columns but the first, which holds the case id: exactly one of `text`, `int`, `enum` and `file` | Required; every such column, and no other |
+| `domains` | One domain for each of the table's columns but the first, which holds the case id: exactly one of `text`, `int`, `enum`, `file` and `list` | Required; every such column, and no other |
 | `required` | The classes a run must exercise, from those the domains declare | Optional; each declared, none twice |
 | `max_discard` | The most of the distinct generated cases, as a fraction, that may be [discarded](../guides/discovery.md#how-a-run-goes) before the run is inconclusive | Optional; a number from 0 to 1. Without it there is no limit, but a seed whose every generated case was discarded is inconclusive whatever `max_discard` says |
 
 | Domain | Fields | Limits | Classes it declares |
 |---|---|---|---|
 | `text` | `min` and `max`, the length in characters; `classes`, the kinds of character: `ascii`, `unicode`, `control`, `spaces` | All required; lengths 0 to 1048576, `min` at most `max`; `classes` not empty, none twice | `<column>.empty` (only when `min` is 0), `<column>.min`, `<column>.max`, and `<column>.<class>` for each class listed |
-| `int` | `min` and `max`; optional `boundaries`, values worth trying | `min` and `max` required, whole numbers, `min` at most `max`; `boundaries` distinct and between them | `<column>.min`, `<column>.max`, and `<column>.boundaries` when `boundaries` is given |
+| `int` | `min` and `max`; optional `boundaries`, values worth trying; the value is a number, or text when every row of the table holds the column as text ([Choosing domains](../guides/discovery.md#choosing-domains)) | `min` and `max` required, whole numbers, `min` at most `max`; `boundaries` distinct and between them | `<column>.min`, `<column>.max`, and `<column>.boundaries` when `boundaries` is given |
 | `enum` | `values`, the values a cell may hold | 1 to 1000 single values, compared as cells are (`7` and `"7"` differ), none twice, none holding `${row...}` | `<column>.each` |
 | `file` | `from`, a YAML file the cell's file starts from; `edits`, the most small edits made to it for one case | `from` a clean path relative to `proctor/` under `environments/`, there and parsing as YAML; `edits` 1 to 10 | `<column>.edited` |
+| `list` | `of`, the domain of each item, `text`, `int` or `enum`; `min` and `max`, the number of items; the value is a list, or its JSON text, such as `"[0,3]"`, when every row of the table holds the column as text | All required; `min` and `max` 0 to 1000, `min` at most `max`; `of` checked as its own kind | `<column>.empty` (only when `min` is 0), `<column>.min`, `<column>.max`, `<column>.duplicates` |
 
 ### Implications
 
@@ -107,6 +108,9 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | `from` | The template scenario | Required; a scenario with a `cleanup`, not a table |
 | `operations` | The template's steps a sequence is made of, by id | 1 to 50 distinct ids of the scenario's `steps` |
 | `length` | `min` and `max`, the fewest and most steps in a sequence | Required; `1 <= min <= max <= 50` |
+| `arguments` | For an operation, each argument's name and the path in its step's `with` whose value the argument replaces, such as `{ key: "$.args[0]" }` | Optional; keyed by operations; each name a word of letters, digits and `_` with a domain in `domains`; each path starts `$.`, names one value the step's `with` already holds, a single value, not a list or mapping, and is named once per operation |
+| `domains` | Each argument's domain, `text`, `int` or `enum`, as in `cases` | Required with `arguments`, one for each name `arguments` uses, and no other; no `file` |
+| `model` | A map of keys to values that `writes`, `deletes` and `reads`, each listing operations, keep, from which each read's expectation is written ([Sequences](../guides/discovery.md#sequences)) | Optional; needs `arguments`, at least one write and one read, and each operation in one role; a write needs the arguments `key` and `value`, a delete and a read `key`; `reads` gives each read its `fact`, the path of the value it reads, and `absent`, that value when no write gave the key one, which may be `null`; a read's step uses `expect`, not `expect_one_of` |
 
 ### Faults
 

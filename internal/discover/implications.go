@@ -2,7 +2,6 @@ package discover
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -141,11 +140,7 @@ func (e *engine) implicationRuns(ctx context.Context) {
 		}
 		_, err := e.run(e.wall, e.base, []runner.SpecFile{{Path: p, Spec: &cp}}, false, nil)
 		if err != nil {
-			if se, ok := errors.AsType[*runner.SetupError](err); ok {
-				e.stop = "the scenarios implications are checked on couldn't run: " + strings.Join(se.Msgs, "; ")
-			} else {
-				e.stop = "the scenarios implications are checked on couldn't run: " + err.Error()
-			}
+			e.cantRun("the scenarios implications are checked on couldn't run", err)
 			return
 		}
 		e.note("implications: ran %d scenario(s) of %s: %s", len(scs), p, strings.Join(ids, ", "))

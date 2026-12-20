@@ -1,0 +1,23 @@
+project: discover-shrink-moves
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        pairs:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-shrink-moves/app/pairs.sh]
+          kind: observe
+          targets: [pairs]
+          extra_args: 1
+        limit:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-shrink-moves/app/limit.sh]
+          kind: observe
+          targets: [limits]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

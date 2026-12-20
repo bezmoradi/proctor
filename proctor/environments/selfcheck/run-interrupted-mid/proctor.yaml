@@ -1,0 +1,14 @@
+project: run-interrupted-mid
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        state:
+          program: sh
+          args: [-c, 'if [ -e "$TMPDIR/sampled" ]; then sleep 30; fi; : > "$TMPDIR/sampled"; echo pending']
+          kind: observe
+environment:
+  up: env/up.sh
+  down: env/down.sh

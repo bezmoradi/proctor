@@ -1,0 +1,29 @@
+version: 1
+seeds: [1]
+budget: { cases: 10, wall: 5m, shrink: 10 }
+sequences:
+  - id: KV-BAD
+    from: KV-001
+    operations: [put, del, get]
+    length: { min: 1, max: 4 }
+    arguments:
+      put: { key: "$.args[0]", value: "$.args[5]" }
+      gone: { key: "$.args[0]" }
+      del: { key: "args[0]", "bad name": "$.args[0]" }
+      get: { key: "$.args[0]", other: "$.args[0]" }
+    domains:
+      key: { enum: { values: [a, b] } }
+      value: { file: { from: environments/x.yaml, edits: 1 } }
+      other: { int: { min: 0, max: 3 } }
+      spare: { text: { min: 1, max: 3, classes: [ascii] } }
+    model:
+      writes: [put, del]
+      deletes: [del]
+      reads: { get: { fact: "stdout" }, gone: { fact: $.stdout_json.value, absent: 0 } }
+  - id: KV-NOARGS
+    from: KV-001
+    operations: [put, get]
+    length: { min: 1, max: 4 }
+    model:
+      writes: [put]
+      reads: { get: { fact: $.stdout_json.value, absent: null } }

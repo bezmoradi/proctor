@@ -250,8 +250,7 @@ func (e *engine) runFault(ref scenarioRef, stepText string) (rowResult, *bool) {
 		if reason, ok := refusedByDrivers(err); ok {
 			return rowResult{status: rowDiscarded, refused: true, reason: reason}, nil
 		}
-		e.stop = "the scenarios with a fault couldn't run: " + err.Error()
-		return rowResult{status: rowNotRun, reason: e.stop}, nil
+		return rowResult{status: rowNotRun, reason: e.cantRun("the scenarios with a fault couldn't run", err)}, nil
 	}
 	i := slices.IndexFunc(run.Scenarios, func(r runner.ScenarioResult) bool { return r.ID == sc.ID })
 	if i < 0 {

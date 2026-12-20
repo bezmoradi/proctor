@@ -1,0 +1,8 @@
+version: 1
+seeds: [1]
+budget: { cases: 12, wall: 5m, shrink: 30 }
+sequences:
+  - id: MARK-SEQ
+    from: MARK-001
+    operations: [mark, seen]
+    length: { min: 1, max: 2 }

@@ -1,0 +1,19 @@
+tables:
+  - id: PAIR-T01
+    name: a list of up to 12 numbers is summed
+    do: cli.run
+    with: { command: pairs, args: ["${row.items}"] }
+    expect: { equal: { $.exit_code: 0 }, at_least: { $.stdout_json.count: 0 } }
+    columns: [case, items]
+    rows:
+      - [P-001, "[]"]
+      - [P-002, "[1,2,3]"]
+  - id: LIMIT-T01
+    name: an amount up to 100000 is accepted
+    do: cli.run
+    with: { command: limit, args: ["${row.amount}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
+    columns: [case, amount]
+    rows:
+      - [L-001, "0"]
+      - [L-002, "500"]

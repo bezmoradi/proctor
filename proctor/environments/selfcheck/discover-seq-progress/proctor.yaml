@@ -1,0 +1,21 @@
+project: discover-seq-progress
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        tick:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-seq-progress/app/tick.sh]
+          kind: observe
+          targets: [ticks]
+        reset:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-seq-progress/app/tick.sh]
+          kind: act
+          targets: [ticks]
+environment:
+  up: env/up.sh
+  down: env/down.sh
