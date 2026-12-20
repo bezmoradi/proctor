@@ -2,7 +2,9 @@ package commands
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,7 +69,7 @@ func badFlagValue(name, kind, s string) string {
 	case "stringSlice":
 		items, err := csv.NewReader(strings.NewReader(s)).Read()
 		if err != nil {
-			return fmt.Sprintf("%s %q isn't a list of values separated by commas: %v", name, s, err)
+			return fmt.Sprintf("%s %q isn't a list of values separated by commas: a value that holds a comma or a double quote goes in double quotes, with each double quote in it written twice", name, s)
 		}
 		for _, item := range items {
 			if strings.TrimSpace(item) == "" {
@@ -78,10 +80,32 @@ func badFlagValue(name, kind, s string) string {
 		d, err := time.ParseDuration(s)
 		switch {
 		case err != nil:
-			return fmt.Sprintf("%s %q isn't a duration: %v", name, s, err)
+			return fmt.Sprintf("%s takes a duration with a unit, such as 500ms, 30s or 2m, got %q", name, s)
 		case d <= 0:
 			return fmt.Sprintf("%s must be a positive duration, got %s", name, d)
 		}
+	case "int":
+		if _, err := strconv.Atoi(s); err != nil {
+			if errors.Is(err, strconv.ErrRange) {
+				return fmt.Sprintf("%s takes a whole number, such as 2, and %q is too large", name, s)
+			}
+			return fmt.Sprintf("%s takes a whole number, such as 2, got %q", name, s)
+		}
+	case "bool":
+		if _, err := strconv.ParseBool(s); err != nil {
+			return fmt.Sprintf("%s takes true or false, got %q; %s alone means true", name, s, name)
+		}
 	}
 	return ""
+}
+
+func flagValueError(err error) error {
+	var bad *pflag.InvalidValueError
+	if !errors.As(err, &bad) {
+		return err
+	}
+	if p := badFlagValue("--"+bad.GetFlag().Name, bad.GetFlag().Value.Type(), bad.GetValue()); p != "" {
+		return errors.New(p)
+	}
+	return err
 }

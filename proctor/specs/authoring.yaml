@@ -1,0 +1,32 @@
+scenarios:
+  - id: AUT-001
+    name: a flag value that doesn't parse is refused with what the flag takes and an example, never with Go's parse error
+    steps:
+      - id: whole-number
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --instances, "1.5"] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances takes a whole number, such as 2, got \"1.5\"\nRun 'proctor run --help' for usage.\n" }
+      - id: too-large
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --instances, "99999999999999999999"] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances takes a whole number, such as 2, and \"99999999999999999999\" is too large\nRun 'proctor run --help' for usage.\n" }
+      - id: duration
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --start-timeout, soon] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --start-timeout takes a duration with a unit, such as 500ms, 30s or 2m, got \"soon\"\nRun 'proctor run --help' for usage.\n" }
+      - id: bool
+        do: cli.run
+        with: { command: commands-proctor, args: [validate, --json=maybe] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+            $.stderr_text: "proctor validate: --json takes true or false, got \"maybe\"; --json alone means true\nRun 'proctor validate --help' for usage.\n"
+      - id: list
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --only, "a\"b"] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only \"a\\\"b\" isn't a list of values separated by commas: a value that holds a comma or a double quote goes in double quotes, with each double quote in it written twice\nRun 'proctor run --help' for usage.\n" }
