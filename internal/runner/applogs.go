@@ -202,7 +202,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		case e.Count == nil && seen[i] == 0:
 			x.Result, x.Problem = Fail, "expected log not seen"
 		case e.Count != nil && seen[i] != *e.Count:
-			x.Result, x.Problem = Fail, fmt.Sprintf("expected log not seen exactly %d time(s); seen %d time(s)", *e.Count, seen[i])
+			x.Result, x.Problem = Fail, fmt.Sprintf("expected log not seen exactly %s; seen %s", counted(*e.Count, "time", "times"), counted(seen[i], "time", "times"))
 		}
 		if x.Result == Fail {
 			unseen++
@@ -211,17 +211,17 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	}
 	var parts []string
 	if res.UnexpectedCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d unexpected log line(s) at a failing level", res.UnexpectedCount))
+		parts = append(parts, counted(res.UnexpectedCount, "unexpected log line", "unexpected log lines")+" at a failing level")
 		if res.UnexpectedCount > len(res.Unexpected) {
 			parts[0] += fmt.Sprintf(" (the first %d are listed)", len(res.Unexpected))
 		}
 		parts[0] += ": fix what logs them, or list them in expect_logs when the scenario should cause them"
 	}
 	if unseen > 0 {
-		parts = append(parts, fmt.Sprintf("%d expected log(s) not seen", unseen))
+		parts = append(parts, counted(unseen, "expected log", "expected logs")+" not seen")
 	}
 	if res.SecretLines > 0 {
-		parts = append([]string{fmt.Sprintf("%d line(s) hold %s", res.SecretLines, strings.Join(res.Secrets, ", "))}, parts...)
+		parts = append([]string{counted(res.SecretLines, "line holds", "lines hold") + " " + strings.Join(res.Secrets, ", ")}, parts...)
 	}
 	r.logSeen += res.SecretLines
 	if len(w.notes) > 0 {
@@ -235,22 +235,22 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	switch {
 	case r.logOTel && res.UnparsedCount > 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
-		errs = append(errs, fmt.Sprintf("%d of the %d log record(s) received during the scenario have no severity (no severity_number and no severity_text), so they weren't judged; the first is under first_unparsed. Give every record a severity, or set app_logs.unparsed: allow", res.UnparsedCount, len(win.Lines)))
+		errs = append(errs, fmt.Sprintf("%d of the %s received during the scenario have no severity (no severity_number and no severity_text), so they weren't judged; the first is under first_unparsed. Give every record a severity, or set app_logs.unparsed: allow", res.UnparsedCount, counted(len(win.Lines), "log record", "log records")))
 	case r.logOTel && res.UnparsedCount > 0 && res.LinesParsed == 0:
 		if unseen > 0 {
-			res.Message += fmt.Sprintf("; none of the %d log record(s) received during the scenario has a severity, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", res.UnparsedCount)
+			res.Message += fmt.Sprintf("; none of the %s received during the scenario has a severity, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", counted(res.UnparsedCount, "log record", "log records"))
 		}
 	case r.logOTel:
 		res.FirstUnparsed = ""
 	case nonEmpty > 0 && res.LinesParsed == 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
-		errs = append(errs, fmt.Sprintf("none of the %d line(s) written during the scenario reads as %s with a %q field, so the log wasn't checked; the first is under first_unparsed. Check app_logs.format and app_logs.level_field, or set app_logs.unparsed: allow if the log also holds lines in another format, such as a runtime's or an emulator's", nonEmpty, r.logRules.Format, r.logRules.LevelField))
+		errs = append(errs, fmt.Sprintf("none of the %s written during the scenario reads as %s with a %q field, so the log wasn't checked; the first is under first_unparsed. Check app_logs.format and app_logs.level_field, or set app_logs.unparsed: allow if the log also holds lines in another format, such as a runtime's or an emulator's", counted(nonEmpty, "line", "lines"), r.logRules.Format, r.logRules.LevelField))
 	case res.UnparsedCount > 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
-		errs = append(errs, fmt.Sprintf("%d of the %d line(s) written during the scenario don't read as %s with a %q field, so they weren't checked; the first is under first_unparsed. Fix the line's format, or set app_logs.unparsed: allow", res.UnparsedCount, nonEmpty, r.logRules.Format, r.logRules.LevelField))
+		errs = append(errs, fmt.Sprintf("%d of the %s written during the scenario don't read as %s with a %q field, so they weren't checked; the first is under first_unparsed. Fix the line's format, or set app_logs.unparsed: allow", res.UnparsedCount, counted(nonEmpty, "line", "lines"), r.logRules.Format, r.logRules.LevelField))
 	case res.UnparsedCount > 0 && res.LinesParsed == 0:
 		if unseen > 0 {
-			res.Message += fmt.Sprintf("; none of the %d line(s) written during the scenario reads as %s with a %q field, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", nonEmpty, r.logRules.Format, r.logRules.LevelField)
+			res.Message += fmt.Sprintf("; none of the %s written during the scenario reads as %s with a %q field, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", counted(nonEmpty, "line", "lines"), r.logRules.Format, r.logRules.LevelField)
 		}
 	default:
 		res.FirstUnparsed = ""
@@ -259,7 +259,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		if cause == "" {
 			cause = CauseAppLogsUnmapped
 		}
-		errs = append(errs, fmt.Sprintf("%d line(s) have a numeric level that app_logs.level_numbers doesn't map (the first is %s), so they weren't judged; that line is under first_unmapped. Map every number the application writes", res.UnmappedCount, res.UnmappedLevel))
+		errs = append(errs, fmt.Sprintf("%s a numeric level that app_logs.level_numbers doesn't map (the first is %s), so they weren't judged; that line is under first_unmapped. Map every number the application writes", counted(res.UnmappedCount, "line has", "lines have"), res.UnmappedLevel))
 	}
 	switch {
 	case cause == "":
@@ -386,7 +386,7 @@ func (r *Runner) scanWholeLog() *LogSecrets {
 	}
 	if outside := total - r.logSeen; outside > 0 {
 		res.Result, res.Lines, res.Secrets = Fail, outside, found
-		res.Message = fmt.Sprintf("%d line(s) of the application's log hold %s outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret", outside, strings.Join(found, ", "))
+		res.Message = fmt.Sprintf("%s %s outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret", counted(outside, "line of the application's log holds", "lines of the application's log hold"), strings.Join(found, ", "))
 	}
 	return res
 }
@@ -422,4 +422,11 @@ func resultRank(r Result) int {
 		return 1
 	}
 	return 0
+}
+
+func counted(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }

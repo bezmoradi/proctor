@@ -13,4 +13,4 @@ environment:
   prepare: env/prepare.sh
   up: env/up.sh
   down: env/down.sh
-  instances: { max: 2 }
+  instances: { max: 3 }

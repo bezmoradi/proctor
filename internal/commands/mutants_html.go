@@ -250,7 +250,7 @@ func outsideFolder(p, root string, force bool, forceHint string) (string, bool, 
 			if forceHint != "" {
 				hint = ", " + forceHint
 			}
-			return "", false, fmt.Errorf("%s isn't empty (%d entries); give a new or empty folder%s", p, len(entries), hint)
+			return "", false, fmt.Errorf("%s isn't empty (%s); give a new or empty folder%s", p, entryCount(len(entries)), hint)
 		}
 	}
 	real, err := filepath.EvalSymlinks(existing)

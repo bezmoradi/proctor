@@ -21,7 +21,11 @@ type Diff struct {
 }
 
 func (d Diff) Changed() string {
-	return fmt.Sprintf("%d lines changed (-%d +%d)", d.Removed+d.Added, d.Removed, d.Added)
+	n, noun := d.Removed+d.Added, "lines"
+	if n == 1 {
+		noun = "line"
+	}
+	return fmt.Sprintf("%d %s changed (-%d +%d)", n, noun, d.Removed, d.Added)
 }
 
 func lines(b []byte) []string {

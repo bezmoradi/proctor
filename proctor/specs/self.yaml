@@ -506,7 +506,7 @@ scenarios:
         with: { command: run-logsecrets-plain }
         expect:
           equal: { $.exit_code: 1 }
-          contains: { $.stdout_text: "FAIL     application log: 1 line(s) of the application's log hold the value of binding drivers.cli.PW_env outside every scenario's window" }
+          contains: { $.stdout_text: "FAIL     application log: 1 line of the application's log holds the value of binding drivers.cli.PW_env outside every scenario's window" }
           matches: { $.stdout_text: "[^~]+" }
 
   - id: SELF-028

@@ -405,7 +405,7 @@ func pickApprovals(doc *receivedDoc, ids []string) ([]choice, []string, error) {
 		es, ok := byID[id]
 		switch {
 		case !ok:
-			return nil, nil, fmt.Errorf("%s has no received transcript or log in this run; the run made %d transcripts and %d logs", id, len(doc.Transcripts), len(doc.Logs))
+			return nil, nil, fmt.Errorf("%s has no received transcript or log in this run; the run made %s and %s", id, countOf(len(doc.Transcripts), "transcript"), countOf(len(doc.Logs), "log"))
 		case seen[id]:
 			return nil, nil, fmt.Errorf("%s is named twice", id)
 		}

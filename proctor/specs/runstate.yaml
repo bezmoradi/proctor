@@ -350,7 +350,7 @@ scenarios:
             $.stdout_json.scenarios[1].result: FAIL
             $.stdout_json.scenarios[1].reason: app_logs
             $.stdout_json.scenarios[1].app_logs.expected[0].problem: expected log not seen
-            $.stdout_json.scenarios[1].app_logs.message: "1 expected log(s) not seen; none of the 1 line(s) written during the scenario reads as json with a \"level\" field, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed"
+            $.stdout_json.scenarios[1].app_logs.message: "1 expected log not seen; none of the 1 line written during the scenario reads as json with a \"level\" field, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed"
             $.stdout_json.scenarios[2].result: PASS
             $.stdout_json.scenarios[2].app_logs.unparsed_count: 1
             $.stdout_json.scenarios[2].app_logs.expected[0].message: { errorType: Error, errorMessage: boom }

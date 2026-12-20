@@ -362,7 +362,7 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 	default:
 		var parts, rules []string
 		if held.files > 0 {
-			parts = append(parts, fmt.Sprintf("%d file(s)", held.files))
+			parts = append(parts, countOf(held.files, "file"))
 			rule := "a file runs whole on one instance"
 			if held.couldSplit {
 				rule += ", unless its manifest entry has split: " + model.SplitScenarios
@@ -370,16 +370,23 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 			rules = append(rules, rule)
 		}
 		if held.groups > 0 {
-			parts = append(parts, fmt.Sprintf("%d group(s)", held.groups))
+			parts = append(parts, countOf(held.groups, "group"))
 			rules = append(rules, "a group's files run together on one instance")
 		}
 		if held.split > 0 {
-			parts = append(parts, fmt.Sprintf("%d scenario(s) or table(s) of split files", held.split))
+			parts = append(parts, splitCount(held.split))
 			rules = append(rules, "a split file's scenario runs on one instance, and its table with the tables that share its setup")
 		}
 		why = fmt.Sprintf("the selection holds %s to share out, and %s", andList(parts), strings.Join(rules, "; "))
 	}
-	return fmt.Sprintf("%d instance(s), not the %d asked for: %s", used, asked, why)
+	return fmt.Sprintf("%s, not the %d asked for: %s", countOf(used, "instance"), asked, why)
+}
+
+func splitCount(n int) string {
+	if n == 1 {
+		return "1 scenario or table of a split file"
+	}
+	return fmt.Sprintf("%d scenarios or tables of split files", n)
 }
 
 func andList(parts []string) string {
@@ -832,7 +839,7 @@ func writeTail(w io.Writer, indent, log string, lines []string) {
 		fmt.Fprintf(w, "%s%s is empty\n", indent, safe(filepath.Base(log)))
 		return
 	}
-	fmt.Fprintf(w, "%sthe last %d line(s) of %s:\n", indent, len(lines), safe(filepath.Base(log)))
+	fmt.Fprintf(w, "%sthe last %s of %s:\n", indent, countOf(len(lines), "line"), safe(filepath.Base(log)))
 	for _, line := range lines {
 		fmt.Fprintf(w, "%s  %s\n", indent, safe(line))
 	}

@@ -70,14 +70,14 @@ func AddLeftOver(queue *Queue, parts []Part) {
 		}
 		msg := p.StopMessage
 		if msg == "" && p.Stopped != ReasonAborted {
-			msg = fmt.Sprintf("instance %d (%s) stopped (%s) before it took this file from the queue, and no other instance took it", p.Instance.Index, p.Instance.Name, p.Stopped)
+			msg = fmt.Sprintf("instance %d (%s) stopped (%s) before it took the scenario's file from the queue, and no other instance took it", p.Instance.Index, p.Instance.Name, p.Stopped)
 		}
 		AddNotRun(p.Outcome, rest, p.Stopped, msg)
 		return
 	}
 	for _, p := range parts {
 		if p.Outcome != nil && p.Code != 0 {
-			AddNotRun(p.Outcome, rest, ReasonInstanceNotStarted, "no instance started, so no instance took this file; why each didn't is given once, on its instance's line above (instances.runs[].problem in JSON)")
+			AddNotRun(p.Outcome, rest, ReasonInstanceNotStarted, "no instance started, so no instance took the scenario's file; why each didn't is given once, on its instance's line above (instances.runs[].problem in JSON)")
 			return
 		}
 	}
