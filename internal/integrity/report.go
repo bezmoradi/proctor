@@ -100,6 +100,7 @@ type Report struct {
 	limits          limits
 	incomplete      map[string]bool
 	unread          map[*model.Step]bool
+	savedIn         map[string]string
 	manifestPartial bool
 	repeating       bool
 	fixtures        bool

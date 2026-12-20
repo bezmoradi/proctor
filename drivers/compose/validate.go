@@ -112,6 +112,8 @@ func (v *validation) checkExtra(args map[string]any, j *job) []string {
 	case !isList:
 		v.add(argsRule, "$.with.args", "args must be a list of texts, not %s", show(raw))
 		return nil
+	case len(list) == 0:
+		return nil
 	case j.ExtraArgs == 0:
 		v.add(argsRule, "$.with.args", "job %s takes no arguments from a step (extra_args is 0); its fixed args are %s", j.Name, show(j.Args))
 		return nil

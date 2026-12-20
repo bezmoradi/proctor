@@ -288,6 +288,8 @@ func (v *validation) checkExtra(args map[string]any, c *command) []string {
 	case !isList:
 		v.add(argsRule, "$.with.args", "args must be a list of texts, not %s", show(raw))
 		return nil
+	case len(list) == 0:
+		return nil
 	case c.ExtraArgs == 0:
 		v.add(argsRule, "$.with.args", "command %s takes no arguments from a step (extra_args is 0); its fixed args are %s", c.Name, show(c.Args))
 		return nil

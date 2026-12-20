@@ -622,6 +622,11 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		if len(rejected) > 0 {
 			notCounted = "; not counted: " + strings.Join(rejected, "; ")
 		}
+		if d.at.row {
+			r.add(Invalid, StateCheckRule, p, "%s acts, but its row is one step, built from the table's do, so no later step can check the state it changed: give the table steps, with a later step in each row that observes it (see Rows of several steps in the specifications guide)%s%s. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
+				stepIn(where, st.ID, d.at.row), reads, notCounted)
+			continue
+		}
 		r.add(Invalid, StateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed: add a later step that observes it%s%s. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use ${run.id}, a ${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
 			stepIn(where, st.ID, d.at.row), reads, notCounted)
 	}

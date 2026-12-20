@@ -62,3 +62,18 @@ scenarios:
               - "\n\nNote: Until every listed specification is read whole, the checks that need the whole set are skipped: "
           excludes:
             $.stdout_text: [missing required key, unsupported method, EXE-07, "; until every listed", "the top level", "KEY-001 steps[0] (read)"]
+  - id: AUT-004
+    name: validation says fill's range, that a value another scenario saved doesn't carry over, how a one-step row that acts gets its state check, takes an empty args list for a command with no extra_args, and words EXE-19 plainly
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/aut-refs/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "EXE-02  proctor/environments/selfcheck/aut-refs/specs/refs.yaml: scenario REF-001 steps[0] (create): with: $${fill(0)}: fill(N) takes N from 1 to 16777216 (16 MiB)\n"
+              - "scenario REF-002 steps[0] (read): with: $${item} isn't saved by an earlier step of this scenario; scenario REF-001 saves item, but a saved value doesn't carry from one scenario to another: save it in an earlier step of this one, or in a fixture step, which every scenario reads as $${fixture.item}\n"
+              - "EXE-07  proctor/environments/selfcheck/aut-refs/specs/refs.yaml: table REF-T01 case ref_a acts, but its row is one step, built from the table's do, so no later step can check the state it changed: give the table steps, with a later step in each row that observes it (see Rows of several steps in the specifications guide)"
+              - "8 words that don't start with a capital letter and end with ., ! or ?, so EXE-19"
+          excludes: { $.stdout_text: [CLI-03, unsupported reference] }

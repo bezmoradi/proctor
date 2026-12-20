@@ -1,0 +1,11 @@
+project: aut-refs
+manifest: manifest.yaml
+drivers:
+  http: { official: http }
+  cli:
+    official: cli
+    policy:
+      commands:
+        status: { program: "true", args: [], kind: observe }
+identities:
+  anonymous: { type: none }
