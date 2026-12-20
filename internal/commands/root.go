@@ -76,7 +76,7 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 		if err.Error() == "unknown flag: --version" {
 			return fmt.Errorf("%w; to print the version, run proctor version", err)
 		}
-		return err
+		return flagValueError(err)
 	})
 	root.SetArgs(args)
 	cmd, err := root.ExecuteC()

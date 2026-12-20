@@ -1,0 +1,8 @@
+project: aut-diff
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        status: { program: "true", args: [], kind: observe, extra_args: 1 }

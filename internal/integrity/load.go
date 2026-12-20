@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -162,8 +163,9 @@ func Load(src Source, configPath string) *Report {
 			if !strictyaml.UnknownKeysOnly(err) {
 				continue
 			}
+			r.markUnread(&spec, err)
 		}
-		for _, pr := range spec.ExpandTables(strictyaml.Decode) {
+		for _, pr := range spec.ExpandTables(strictyaml.DecodeNode) {
 			note := ""
 			if pr.Rule == "INT-15" {
 				note = r.setIncomplete(full)
@@ -521,6 +523,34 @@ func gitFileProblem(p string) string {
 	return ""
 }
 
+var stepPath = regexp.MustCompile(`^scenarios\[(\d+)\]\.(setup|steps|cleanup)\[(\d+)\]`)
+
+func (r *Report) markUnread(spec *model.Spec, err error) {
+	var list strictyaml.Errors
+	if !errors.As(err, &list) {
+		return
+	}
+	for _, e := range list {
+		m := stepPath.FindStringSubmatch(e.Where)
+		if m == nil {
+			continue
+		}
+		i, _ := strconv.Atoi(m[1])
+		j, _ := strconv.Atoi(m[3])
+		if i >= len(spec.Scenarios) {
+			continue
+		}
+		sc := &spec.Scenarios[i]
+		steps := map[string][]model.Step{"setup": sc.Setup, "steps": sc.Steps, "cleanup": sc.Cleanup}[m[2]]
+		if j < len(steps) {
+			if r.unread == nil {
+				r.unread = map[*model.Step]bool{}
+			}
+			r.unread[&steps[j]] = true
+		}
+	}
+}
+
 func (r *Report) addYAML(rule, p string, err error, note string) {
 	var list strictyaml.Errors
 	if !errors.As(err, &list) {
@@ -631,10 +661,10 @@ func (r *Report) validateAppLogs(c *model.Config) {
 		r.add(Invalid, "EXE-10", p, "app_logs.unparsed %q isn't strict or allow; give one of them, or leave it out for strict", a.Unparsed)
 	}
 	if a.FlushWait != "" {
-		d, err := time.ParseDuration(a.FlushWait)
+		d, err := model.ParseDuration(a.FlushWait)
 		switch {
-		case err != nil || d <= 0:
-			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait %q isn't a positive duration, such as 300ms or 1.5s", a.FlushWait)
+		case err != nil:
+			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait: %v", err)
 		case d > model.MaxFlushWait:
 			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait %s is longer than %s, the most a scenario waits for the application's last log lines; give a shorter one", d, model.MaxFlushWait)
 		}
@@ -710,20 +740,8 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 	}
 }
 
-var durationPattern = regexp.MustCompile(`^([0-9]+(\.[0-9]+)?(ms|s|m))+$`)
-
 func parseDuration(s string) (time.Duration, error) {
-	if !durationPattern.MatchString(s) {
-		return 0, fmt.Errorf("%q is not a duration with a unit (ms, s or m), such as 500ms or 10s", s)
-	}
-	d, err := time.ParseDuration(s)
-	if err != nil {
-		return 0, fmt.Errorf("%q is not a duration: %v", s, err)
-	}
-	if d <= 0 {
-		return 0, fmt.Errorf("%q must be longer than zero", s)
-	}
-	return d, nil
+	return model.ParseDuration(s)
 }
 
 func sha(b []byte) string {

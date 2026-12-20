@@ -151,6 +151,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.policy_paths` | `proctor diff` lists each changed path of a driver's policy, with its old and new values, under `driver_policy_changed` | No |
 | `diff.protection_narrowed` | `proctor diff` lists `protection_narrowed` for a narrowed `protected_paths` or a changed `protected_owners` | No |
 | `diff.redaction_added` | `proctor diff` lists `redaction_added` | No |
+| `diff.same_output_equal` | A removed `equal` on an output's text that the step replaces with an `equal` on the whole of the same output read as JSON, such as `$.stdout_text` with `$.stdout_json`, is a change, not `assertion_removed`; an `equal` on a value holding a removed `excludes`, `keys`, `length`, `unordered`, `any`, `none` or `count`, or a `contains` with references, checks it ([`proctor diff` kinds](diff.md#proctor-diff-kinds)) | No |
 | `diff.saved_value_expected` | `proctor diff` lists an expected value that became a reference to a saved value as `assertion_weakened` | No |
 | `diff.scenario_kills_no_mutant` | With a mutants file, `proctor diff` lists each added scenario or table case no mutant names in `killed_by` as information, never as a weakening ([Information](diff.md#information)) | No |
 | `diff.scenario_name` | A scenario or table whose `name` changed is listed with the other changes as `name` | No |
@@ -220,6 +221,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `drivers.start_timeout` | `--start-timeout`, the time a driver has to start and answer `hello`, 3 minutes unless given, apart from the call timeout | No: a flag |
 | `drivers.stopped_at_end` | A driver that stopped when no scenario ran after it is named, with where it stopped, in the report's `stopped_at_end` and a terminal line ([Reports](reports.md)) | No |
 | `dsc10.samples` | `validate` and `discover` run the rows a campaign's domains give first through the same checks a run makes, and refuse a domain whose values the table's step can't take (DSC-10) ([How a run goes](../guides/discovery.md#how-a-run-goes)) | No |
+| `durations.hours` | A [duration](specifications.md#durations) takes `h`, such as `1h30m`, wherever it takes `ms`, `s` and `m`, and `budget.wall` is at most `24h` | Yes: a duration in hours in a step or `proctor.yaml` |
 | `dynamodb.delete` | `dynamodb.delete`, a destructive act on one item by its whole key, with an optional `condition` ([DynamoDB updates and deletes](drivers/aws.md#dynamodb-updates-and-deletes)) | Yes: `dynamodb.delete` |
 | `dynamodb.sets` | DynamoDB sets written and read as `{ $ss: [...] }`, `{ $ns: [...] }` and `{ $bs: [...] }` instead of lists (DDB-05) | Partly: a dynamodb step's `with`, expectation or save that names `$ss`, `$ns` or `$bs`; not a claim that relies on a set reading as an object without naming its key |
 | `dynamodb.update` | `dynamodb.update`, a destructive act that writes and removes attributes of one existing item, with an optional `condition` (DDB-04) | Yes: `dynamodb.update` |
@@ -443,6 +445,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `rep13.sigterm` | SIGTERM stops a run as SIGINT does | No |
 | `rep14.panic_internal` | A panic inside a scenario makes it ERROR `internal`, and the run goes on | No |
 | `report.always` | A report is written on every exit, atomically | No |
+| `report.any_closest_actual` | A failed `any` that claims values of the elements reports its closest element as `actual`, not the whole list, and a claim on an empty list says the list is empty | No |
 | `report.assertion_at` | An assertion whose path holds a filter or negative index gives the path it resolved to in `at` | No |
 | `report.assertion_differences` | A failed `equal`, `unordered` or `matches` says in `differences` where the value differs, and the terminal cuts a value longer than 200 bytes | No |
 | `report.assertion_redacted` | An assertion's `redacted` says why each value it shows as `[redacted]` because of its path is hidden | No |

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -110,17 +111,7 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	if len(r.Findings)+len(errs)+len(warnings) > 0 {
 		fmt.Fprintln(w)
 	}
-	for _, f := range r.Findings {
-		label := "INVALID  "
-		if f.Kind == integrity.Violation {
-			label = "INTEGRITY"
-		}
-		loc := f.Path
-		if loc != "" {
-			loc += ": "
-		}
-		fmt.Fprintf(w, "%s %-7s %s%s\n", label, safe(f.Rule), safe(loc), safe(f.Message))
-	}
+	notes := writeFindings(w, r.Findings)
 	for _, m := range errs {
 		fmt.Fprintf(w, "%s %s\n", setupLabel(dc.setup.ExitCode), safe(m))
 	}
@@ -132,6 +123,9 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 		fmt.Fprintf(w, "WARNING   %-7s %s%s\n", safe(f.Rule), safe(loc), safe(f.Message))
 	}
 	writeShutdownProblems(w, dc.drivers)
+	for _, n := range notes {
+		fmt.Fprintf(w, "\nNote: %s\n", safe(n))
+	}
 	writeRequiresBlock(w, r)
 	if dc.requiresNote {
 		writeRequiresNote(w, r)
@@ -141,6 +135,55 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	}
 	fmt.Fprintf(w, "\nRESULT: %s (exit %d, %s)\n", strings.ToUpper(result), code, localMode)
 	return code
+}
+
+func writeFindings(w io.Writer, findings []integrity.Finding) []string {
+	type shared struct{ kind, rule, detail string }
+	key := func(f integrity.Finding) shared {
+		_, detail := f.Shared()
+		return shared{findingLabel(f.Kind), f.Rule, detail}
+	}
+	groups := map[shared][]string{}
+	for _, f := range findings {
+		if subject, detail := f.Shared(); detail != "" {
+			if f.Path != "" {
+				subject = f.Path + ": " + subject
+			}
+			groups[key(f)] = append(groups[key(f)], subject)
+		}
+	}
+	var notes []string
+	printed := map[shared]bool{}
+	for _, f := range findings {
+		label := findingLabel(f.Kind)
+		loc := f.Path
+		if loc != "" {
+			loc += ": "
+		}
+		if k := key(f); k.detail != "" && len(groups[k]) > 1 {
+			if !printed[k] {
+				printed[k] = true
+				fmt.Fprintf(w, "%s %-7s %s, in %d places:\n", label, safe(f.Rule), safe(k.detail), len(groups[k]))
+				for _, subject := range groups[k] {
+					fmt.Fprintf(w, "%18s- %s\n", "", safe(subject))
+				}
+			}
+			continue
+		}
+		msg, note := f.WithoutNote()
+		if note != "" && !slices.Contains(notes, note) {
+			notes = append(notes, note)
+		}
+		fmt.Fprintf(w, "%s %-7s %s%s\n", label, safe(f.Rule), safe(loc), safe(msg))
+	}
+	return notes
+}
+
+func findingLabel(k integrity.Kind) string {
+	if k == integrity.Violation {
+		return "INTEGRITY"
+	}
+	return "INVALID  "
 }
 
 func writeRequiresBlock(w io.Writer, r *integrity.Report) {
@@ -164,12 +207,12 @@ func writeRequiresNote(w io.Writer, r *integrity.Report) {
 	} else {
 		fmt.Fprintf(w, "add this block to it:\n\nrequires:\n  proctor: %s\n", safe(strconv.Quote(v)))
 	}
-	if lines := requiresReasons(r, v); len(lines) > 0 {
+	if lines := requiresReasons(r, v, "The block above names"); len(lines) > 0 {
 		fmt.Fprintf(w, "\n%s\n", strings.Join(lines, "\n"))
 	}
 }
 
-func requiresReasons(r *integrity.Report, value string) []string {
+func requiresReasons(r *integrity.Report, value, names string) []string {
 	n, ok := r.Need()
 	b := integrity.RunningSeries()
 	var lines []string
@@ -182,9 +225,9 @@ func requiresReasons(r *integrity.Report, value string) []string {
 	switch {
 	case value == "" || ok && n.Lowest.Requires() == value:
 	case b.Development:
-		lines = append(lines, fmt.Sprintf("requires.proctor names %s, the series of %s, which this proctor (%s), a development build, follows: a release of another series refuses the specifications.", value, b.At, safe(integrity.Running.Version)))
+		lines = append(lines, fmt.Sprintf("%s %s, the series of %s, which this proctor (%s), a development build, follows: a release of another series refuses the specifications.", names, value, b.At, safe(integrity.Running.Version)))
 	default:
-		lines = append(lines, fmt.Sprintf("requires.proctor names %s, the series of this build: a release of another series refuses the specifications.", value))
+		lines = append(lines, fmt.Sprintf("%s %s, the series of this build: a release of another series refuses the specifications.", names, value))
 	}
 	return append(lines, nextSeriesHint(n, value)...)
 }

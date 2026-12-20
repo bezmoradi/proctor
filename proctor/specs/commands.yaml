@@ -1223,7 +1223,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: invalid
             $.stdout_json.mode: local
-            $.stdout_json.errors: ["invalid argument \"soon\" for \"--up-timeout\" flag: time: invalid duration \"soon\""]
+            $.stdout_json.errors: ["--up-timeout takes a duration with a unit, such as 500ms, 30s or 2m, got \"soon\""]
       - id: drivers-pin
         do: cli.run
         with: { command: pin-flags, args: [--json, --nope] }
@@ -1237,7 +1237,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 3
-            $.stdout_json: { command: env up, result: invalid, exit_code: 3, errors: ["invalid argument \"one\" for \"--instance\" flag: strconv.ParseInt: parsing \"one\": invalid syntax"] }
+            $.stdout_json: { command: env up, result: invalid, exit_code: 3, errors: ["--instance takes a whole number, such as 2, got \"one\""] }
       - id: env-status
         do: cli.run
         with: { command: commands-proctor, args: [env, status, --json, extra] }

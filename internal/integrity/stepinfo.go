@@ -30,6 +30,7 @@ type described struct {
 	opener   *model.Step
 	openedAt int
 	started  bool
+	unsure   bool
 }
 
 func (d described) acts() bool { return d.known && d.info.Kind == kindAct }
@@ -310,6 +311,11 @@ func markCheckedSetup(ds []described, c *model.Config, checked map[model.StepRef
 	}
 }
 
+func withPath(p string) bool {
+	p = strings.TrimPrefix(p, "$.")
+	return p == "with" || strings.HasPrefix(p, "with.") || strings.HasPrefix(p, "with[")
+}
+
 func waived(at stepAt, rule string) bool {
 	w, has := at.step.Waive[rule]
 	return has && waivable[rule] && strings.TrimSpace(w.Reason) != "" && w.Covers(at.ref.Scenario)
@@ -332,7 +338,8 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 	opened := map[string]handle{}
 	for k, at := range ats {
 		d := described{at: at, fired: map[string]bool{}, notFired: map[string]string{}, order: k, openedAt: -1}
-		r.quietly(at.quiet, func() {
+		d.unsure = r.unread[at.step]
+		r.quietly(at.quiet || r.unread[at.step], func() {
 			st := at.step
 			where := fmt.Sprintf("%s (%s)", at.label, st.ID)
 			driver, _, doOK := model.SplitDo(st.Do)
@@ -348,6 +355,9 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 				if rule == "" {
 					rule = "EXE-01"
 				}
+				if rule == "EXE-01" && withPath(pr.Path) {
+					d.unsure = true
+				}
 				if rule == "AUTH-06" && acceptedVariant(st, c) {
 					continue
 				}
@@ -358,11 +368,11 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 				if waived(at, rule) {
 					continue
 				}
-				msg := pr.Message
+				subject := where
 				if pr.Path != "" {
-					msg = pr.Path + ": " + msg
+					subject += ": " + pr.Path
 				}
-				r.add(Invalid, rule, p, "%s: %s", where, msg)
+				r.addShared(Invalid, rule, p, subject, pr.Message)
 			}
 			switch in.Kind {
 			case kindAct, kindObserve, kindCompute:
@@ -557,6 +567,10 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 			d.notFired[StateCheckRule] = "the step doesn't act, so it needs no state check"
 			continue
 		}
+		if d.unsure {
+			d.fired[StateCheckRule] = true
+			continue
+		}
 		if d.info.NoStateChange {
 			driver, _, _ := model.SplitDo(st.Do)
 			d.notFired[StateCheckRule] = fmt.Sprintf("driver %s says %s changes no state, so the step needs no state check", driver, st.Do)
@@ -607,6 +621,11 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		notCounted := ""
 		if len(rejected) > 0 {
 			notCounted = "; not counted: " + strings.Join(rejected, "; ")
+		}
+		if d.at.row {
+			r.add(Invalid, StateCheckRule, p, "%s acts, but its row is one step, built from the table's do, so no later step can check the state it changed: give the table steps, with a later step in each row that observes it (see Rows of several steps in the specifications guide)%s%s. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
+				stepIn(where, st.ID, d.at.row), reads, notCounted)
+			continue
 		}
 		r.add(Invalid, StateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed: add a later step that observes it%s%s. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use ${run.id}, a ${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
 			stepIn(where, st.ID, d.at.row), reads, notCounted)

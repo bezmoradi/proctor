@@ -1,0 +1,15 @@
+project: aut-claims
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        fixed:
+          program: sh
+          args: [-c, "printf '%s' '{\"items\":[{\"a\":1,\"b\":\"one\"},{\"a\":2,\"b\":\"two\"},{\"a\":3,\"b\":\"three\"}],\"l\":[]}'"]
+          kind: observe
+          targets: [checks]
+environment:
+  up: env/up.sh
+  down: env/down.sh

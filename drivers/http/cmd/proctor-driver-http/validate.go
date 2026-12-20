@@ -106,7 +106,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 			v.r.Kind = protocol.KindObserve
 		}
 		v.r.Destructive = destructive(method) || declaredDestructive
-	} else {
+	} else if args["method"] != nil {
 		v.add("EXE-01", "$.with.method", "unsupported method %s; use one of %s", show(args["method"]), strings.Join(methods, ", "))
 	}
 

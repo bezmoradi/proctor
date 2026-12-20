@@ -17,6 +17,14 @@ At run time, a `none` claim, or a `count` whose `is` reference holds 0, fails wh
 
 A `waive` on a table's step written as its reason alone must apply in every row. A waiver for some rows names them, `waive: { EXE-09: { rows: [t01_remove_item], reason: <text> } }`: validation refuses a named row the rule doesn't apply to, a row it applies to that the list leaves out, and an unknown case id, and `proctor diff` reports each row the list newly covers as `rule_waived`.
 
+### How findings read
+
+A finding from reading a file names its line and the place in the file as a path of keys and list indexes, such as `line 12: unknown key "absnet" in scenarios[0].steps[0].expect, did you mean "absent"?` or `line 11: scenarios[0].steps[0].expect.keys["$.body"]: expected a list, got the text "a"`; an unknown key close to an allowed one names it. A step with an unknown key, or whose `with` its driver refuses, gets no further findings that follow from it, such as a missing expectation or a missing state check (EXE-07), since what the step meant can't be known; fixing the key brings them back if they hold. When several steps get the same explanation from a driver, `proctor validate` prints it once, followed by the steps it applies to, and the checks a file that doesn't read whole holds back are named once, in a `Note:` after the findings; the JSON report keeps each finding's whole message.
+
+### Durations
+
+Every duration in a specification or `proctor.yaml`, such as `timeout`, `wait`, `eventually.within`, `every`, `time_limits.max_window`, `fixtures.refresh.before_expiry`, `app_logs.flush_wait` and the discovery file's `budget.wall`, is one or more numbers each followed by a unit, `ms`, `s`, `m` or `h`, such as `500ms`, `10s`, `2m` or `1h30m`; each key's own bounds still apply. A bare number, such as `10` or `"10"`, is refused with the unit to add.
+
 ## Values an earlier run left
 
 FIX-05 takes each text an act sends, in its driver's `data` paths or anywhere in `with` for a driver without them, and each later step that expects it. A step expects a value when it is the text of an `equal`, an `unordered` member or a claim of `any`, `none` or `count`, when a `contains` text is part of it, or when a `matches` pattern matches it and spells part of it: text every match must hold, such as `widget-` in `^widget-[0-9]+$`, is part of the value, as a `contains` text would be. A pattern of only classes and repeats, such as `[0-9]{6}`, checks the value's form, which `${run.id}` in the value wouldn't change, so it doesn't expect the value. A claim that rules a value out, a `none` claim such as `none: { $.body.projects: { name: demo-2 } }`, `absent`, `excludes` or `differs`, doesn't expect it: what an earlier run left can only make it fail, never pass (feature `fix05.positive_claims`).

@@ -646,7 +646,7 @@ func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mut
 		}
 		var spec model.Spec
 		if strictyaml.Decode(data, &spec) == nil {
-			if len(spec.ExpandTables(strictyaml.Decode)) > 0 {
+			if len(spec.ExpandTables(strictyaml.DecodeNode)) > 0 {
 				unparsed = append(unparsed, p)
 			}
 			for _, pr := range spec.CanonicalPaths() {
@@ -2573,6 +2573,11 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify, never bool) {
 				})
 				continue
 			}
+			if alt := sameOutputEqual(a, h); alt != "" && verify && !forbids {
+				take(func(x assertion) bool { return x.matcher == "equal" && x.path == alt })
+				d.change(name, a.shown(), "(replaced by equal "+alt+" "+canonical(h.Equal[alt])+", which fixes the same output)")
+				continue
+			}
 			if cover := coveringEqual(a, h); cover != "" {
 				take(func(x assertion) bool { return x.matcher == "equal" && x.path == cover })
 				if forbids {
@@ -2817,6 +2822,24 @@ func coveringEqual(a assertion, h *model.Expect) string {
 	return ""
 }
 
+var outputViews = map[string][]string{
+	"$.stdout_text": {"$.stdout_json", "$.stdout_jsonl"},
+	"$.stderr_text": {"$.stderr_json", "$.stderr_jsonl"},
+	"$.body_text":   {"$.body"},
+}
+
+func sameOutputEqual(a assertion, h *model.Expect) string {
+	if a.matcher != "equal" || h == nil {
+		return ""
+	}
+	for _, alt := range outputViews[a.path] {
+		if v, ok := h.Equal[alt]; ok && len(appAnswerRefs(v)) == 0 {
+			return alt
+		}
+	}
+	return ""
+}
+
 func unfixedBy(a assertion, h *model.Expect) string {
 	if h == nil {
 		return ""
@@ -2856,15 +2879,76 @@ func impliedBy(a assertion, rel string, held any, found bool, whole any) bool {
 	case "contains":
 		text, isText := held.(string)
 		texts, _, quant, ok := model.ContainsTexts(a.value)
-		if !found || !isText || !ok || quant != "" || !literal(held) || !literal(a.value) {
+		if !found || !isText || !ok || quant != "" {
 			return false
 		}
 		for _, t := range texts {
-			if !strings.Contains(text, t) {
+			if !holdsWhole(text, t) {
 				return false
 			}
 		}
 		return true
+	case "excludes":
+		texts, _, ok := model.TextList(a.value)
+		if !found || !ok || !literal(held) {
+			return false
+		}
+		for _, t := range texts {
+			if !literal(t) || expr.Decide("excludes", t, held, nil) != expr.Holds {
+				return false
+			}
+		}
+		return true
+	case "keys":
+		obj, isObj := held.(map[string]any)
+		want, isKeys := a.value.([]string)
+		return found && isObj && isKeys && expr.Decide("keys", want, obj, nil) == expr.Holds
+	case "length":
+		list, isList := held.([]any)
+		lo, hi, ok := lengthRange(a.value)
+		return found && isList && ok && int64(len(list)) >= lo && (hi < 0 || int64(len(list)) <= hi)
+	case "unordered":
+		list, isList := held.([]any)
+		want, isWant := a.value.([]any)
+		return found && isList && isWant && literal(held) && literal(want) && expr.SameMultiset(want, list)
+	case "any":
+		list, isList := held.([]any)
+		claim, isClaim := a.value.(map[string]any)
+		if !found || !isList || !isClaim || !literal(held) || !literal(claim) {
+			return false
+		}
+		for _, e := range list {
+			if matched, _ := claimOn(e, claim); matched {
+				return true
+			}
+		}
+		return false
+	case "none":
+		list, isList := held.([]any)
+		claim, isClaim := a.value.(map[string]any)
+		if !found || !isList || !isClaim || !literal(held) || !literal(claim) {
+			return false
+		}
+		for _, e := range list {
+			if matched, judged := claimOn(e, claim); !judged || matched {
+				return false
+			}
+		}
+		return true
+	case "count":
+		list, isList := held.([]any)
+		cm, isCount := a.value.(model.CountMatch)
+		want, isNumber := expr.Number(cm.Is)
+		if !found || !isList || !isCount || !isNumber || !literal(held) || !literal(cm.Where) || !literal(cm.Is) {
+			return false
+		}
+		n := int64(0)
+		for _, e := range list {
+			if matched, _ := claimOn(e, cm.Where); matched {
+				n++
+			}
+		}
+		return want.IsInt() && want.Num().IsInt64() && want.Num().Int64() == n
 	case "at_least", "at_most":
 		want, wantOK := expr.Number(a.value)
 		got, gotOK := expr.Number(held)
@@ -2877,6 +2961,58 @@ func impliedBy(a assertion, rel string, held any, found bool, whole any) bool {
 		return got.Cmp(want) <= 0
 	}
 	return false
+}
+
+var heldRef = regexp.MustCompile(`\$\{[^}]*\}`)
+
+func holdsWhole(text, part string) bool {
+	if part == "" {
+		return true
+	}
+	refs := heldRef.FindAllStringIndex(text, -1)
+	for from := 0; from <= len(text)-len(part); {
+		i := strings.Index(text[from:], part)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(part)
+		split := false
+		for _, r := range refs {
+			if r[0] < end && start < r[1] && (r[0] < start || r[1] > end) {
+				split = true
+				break
+			}
+		}
+		if !split {
+			return true
+		}
+		from = start + 1
+	}
+	return false
+}
+
+func claimOn(e any, claim map[string]any) (matched, judged bool) {
+	if len(claim) == 0 {
+		return false, false
+	}
+	matched = true
+	for k, v := range claim {
+		got, found := e, true
+		if k != model.ElementKey {
+			p, err := expr.ParsePath("$." + k)
+			if err != nil {
+				return false, false
+			}
+			got, found = p.Select(e)
+		}
+		if !found {
+			return false, false
+		}
+		if !expr.Equal(v, got) {
+			matched = false
+		}
+	}
+	return matched, true
 }
 
 func under(q, p string) (string, bool) {

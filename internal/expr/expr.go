@@ -122,6 +122,9 @@ func References(s string) ([]string, error) {
 		return nil, err
 	}
 	for _, n := range names {
+		if err := FillOutOfRange(n); err != nil {
+			return nil, err
+		}
 		if n != RunID && !IsUUID(n) && !IsInstance(n) && n != RepeatIndex && !varName.MatchString(n) && !IsFill(n) && !IsSecret(n) && !IsTime(n) && !IsHMAC(n) {
 			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${uuid.<label>}, ${instance.index}, ${instance.name}, ${instance.dir}, ${repeat.index}, ${fill(N)}, ${secret.name}, ${time.now}, ${time.today}, ${hmac.sha256(...)} and ${name} for values saved by earlier steps", n)
 		}
@@ -165,8 +168,9 @@ func ReferencesIn(v any) ([]string, error) {
 }
 
 var (
-	fillRE   = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
-	secretRE = regexp.MustCompile(`^secret\.([A-Za-z_][A-Za-z0-9_]*)$`)
+	fillRE      = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
+	fillShapeRE = regexp.MustCompile(`^fill\(-?[0-9]+\)$`)
+	secretRE    = regexp.MustCompile(`^secret\.([A-Za-z_][A-Za-z0-9_]*)$`)
 )
 
 const MaxFill = 16 << 20
@@ -178,6 +182,13 @@ func IsFill(ref string) bool {
 	}
 	n, _ := strconv.Atoi(m[1])
 	return n <= MaxFill
+}
+
+func FillOutOfRange(ref string) error {
+	if !fillShapeRE.MatchString(ref) || IsFill(ref) {
+		return nil
+	}
+	return fmt.Errorf("${%s}: fill(N) takes N from 1 to %d (16 MiB)", ref, MaxFill)
 }
 
 func IsSecret(ref string) bool { return secretRE.MatchString(ref) }

@@ -1,0 +1,5 @@
+specifications:
+  - { id: keys, path: specs/keys.yaml }
+  - { id: kinds, path: specs/kinds.yaml }
+  - { id: rows, path: specs/rows.yaml }
+  - { id: times, path: specs/times.yaml }

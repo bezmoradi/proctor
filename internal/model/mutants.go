@@ -21,7 +21,7 @@ type Mutant struct {
 type Edit struct {
 	File    string `yaml:"file" json:"file"`
 	Find    string `yaml:"find" json:"find"`
-	Replace string `yaml:"replace" json:"replace"`
+	Replace string `yaml:"replace" json:"replace" strictyaml:"empty_when_left_out"`
 	Count   *int   `yaml:"count" json:"count,omitempty"`
 	Line    *int   `yaml:"line" json:"line,omitempty"`
 }

@@ -1,0 +1,6 @@
+project: aut-messages
+manifest: manifest.yaml
+drivers:
+  http: { official: http }
+identities:
+  anonymous: { type: none }

@@ -1,0 +1,15 @@
+project: aut-mutants
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        labels:
+          program: sh
+          args: [-c, "cat proctor/environments/selfcheck/diffmut-app/labels.txt"]
+          kind: observe
+          targets: [labels]
+mutation:
+  mutants: mutants.yaml
+protected_paths: [proctor/environments/selfcheck/diffmut-app/labels.txt]

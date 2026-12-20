@@ -46,5 +46,5 @@ func (r *Report) checkProse(p, where, k, t string) {
 }
 
 func fmtProse(where, k, t string, words int) string {
-	return fmt.Sprintf("%s: contains of %s looks for %q, %d words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with", where, k, t, words)
+	return fmt.Sprintf("%s: contains of %s looks for %q, %d words that don't start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with", where, k, t, words)
 }

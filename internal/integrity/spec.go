@@ -115,6 +115,19 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 			r.add(Invalid, "INT-02", p, "tables[%d]: invalid table id %q; a table id, like a scenario id, is a letter or digit followed by up to 127 letters, digits, '.', '_' or '-'", i, id)
 		}
 	}
+	r.savedIn = map[string]string{}
+	for i := range s.Scenarios {
+		sc := &s.Scenarios[i]
+		for _, list := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup} {
+			for _, st := range list {
+				for name := range st.Save {
+					if _, seen := r.savedIn[name]; !seen {
+						r.savedIn[name] = sc.ID
+					}
+				}
+			}
+		}
+	}
 	logTables := map[string]bool{}
 	logRefTables := map[string]bool{}
 	local := map[string]string{}
@@ -1310,6 +1323,8 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		case saved[name]:
 		case name+"." == expr.UUIDPrefix:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; for a random UUID, write ${%s<label>}, such as ${%sevent}, which is the same wherever the scenario uses that label", where, name, expr.UUIDPrefix, expr.UUIDPrefix)
+		case sc != nil && r.savedIn[name] != "" && r.savedIn[name] != sc.ID:
+			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; scenario %s saves %s, but a saved value doesn't carry from one scenario to another: save it in an earlier step of this one, or in a fixture step, which every scenario reads as ${%s%s}", where, name, r.savedIn[name], name, expr.FixturePrefix, name)
 		default:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; save it in an earlier step, or correct the name", where, name)
 		}
@@ -1337,6 +1352,8 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		} else if i := indexOf(sc.Case.Columns, col); i < 1 {
 			r.add(Invalid, "TBL-05", p, "%s: ${%s} isn't one of the table's columns; name one of them, or add the column", where, name)
 		}
+	case expr.FillOutOfRange(name) != nil:
+		r.add(Invalid, "EXE-02", p, "%s: %v", where, expr.FillOutOfRange(name))
 	default:
 		ident, value, ok := identityRef(name)
 		if !ok {

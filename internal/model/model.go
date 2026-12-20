@@ -135,7 +135,7 @@ type AppLogs struct {
 	LevelNumbers map[string]string `yaml:"level_numbers"`
 	Unparsed     string            `yaml:"unparsed"`
 	Approved     *ApprovedLogs     `yaml:"approved"`
-	FlushWait    string            `yaml:"flush_wait" json:"FlushWait,omitempty"`
+	FlushWait    string            `yaml:"flush_wait" json:"FlushWait,omitempty" strictyaml:"duration"`
 }
 
 const (
@@ -146,7 +146,7 @@ const (
 
 func (a *AppLogs) FlushWaitFor(otel bool) time.Duration {
 	if a != nil && a.FlushWait != "" {
-		if d, err := time.ParseDuration(a.FlushWait); err == nil && d > 0 && d <= MaxFlushWait {
+		if d, err := ParseDuration(a.FlushWait); err == nil && d <= MaxFlushWait {
 			return d
 		}
 	}
@@ -298,8 +298,8 @@ type IdentityType struct {
 }
 
 type TimeLimits struct {
-	MaxWindow string `yaml:"max_window"`
-	MaxCall   string `yaml:"max_call"`
+	MaxWindow string `yaml:"max_window" strictyaml:"duration"`
+	MaxCall   string `yaml:"max_call" strictyaml:"duration"`
 }
 
 const DefaultMaxCall = 60 * time.Second
@@ -308,9 +308,9 @@ func (t *TimeLimits) MaxCallLimit() (time.Duration, error) {
 	if t == nil || t.MaxCall == "" {
 		return DefaultMaxCall, nil
 	}
-	d, err := time.ParseDuration(t.MaxCall)
-	if err != nil || d <= 0 {
-		return 0, fmt.Errorf("time_limits.max_call %q is not a positive duration", t.MaxCall)
+	d, err := ParseDuration(t.MaxCall)
+	if err != nil {
+		return 0, fmt.Errorf("time_limits.max_call: %w", err)
 	}
 	return d, nil
 }
@@ -465,19 +465,19 @@ type Step struct {
 	Eventually   *Within             `yaml:"eventually"`
 	Consistently *Window             `yaml:"consistently"`
 	Never        *Window             `yaml:"never"`
-	Timeout      string              `yaml:"timeout,omitempty"`
+	Timeout      string              `yaml:"timeout,omitempty" strictyaml:"duration"`
 	Save         map[string]SaveFrom `yaml:"save"`
 	Waive        map[string]Waiver   `yaml:"waive"`
 	UnlessPassed yaml.Node           `yaml:"unless_passed,omitempty"`
 	Retry        *Retry              `yaml:"retry,omitempty"`
 	ExpectOneOf  []Expect            `yaml:"expect_one_of,omitempty"`
-	Wait         string              `yaml:"wait,omitempty"`
+	Wait         string              `yaml:"wait,omitempty" strictyaml:"duration"`
 	Repeat       *Repeat             `yaml:"repeat,omitempty"`
 }
 
 type Repeat struct {
 	Times int    `yaml:"times" json:"times"`
-	Every string `yaml:"every" json:"every,omitempty"`
+	Every string `yaml:"every" json:"every,omitempty" strictyaml:"duration"`
 	Check string `yaml:"check" json:"check,omitempty"`
 }
 
@@ -497,8 +497,8 @@ func (r *Repeat) LastOnly() bool { return r != nil && r.Check == RepeatCheckLast
 
 type Retry struct {
 	While  *Expect `yaml:"while" json:"while"`
-	Within string  `yaml:"within" json:"within"`
-	Every  string  `yaml:"every" json:"every,omitempty"`
+	Within string  `yaml:"within" json:"within" strictyaml:"duration"`
+	Every  string  `yaml:"every" json:"every,omitempty" strictyaml:"duration"`
 }
 
 func (s Step) Expects() []*Expect {
@@ -532,13 +532,13 @@ func (s Step) UnlessPassedName() string {
 }
 
 type Within struct {
-	Within string `yaml:"within" json:"within"`
-	Every  string `yaml:"every" json:"every,omitempty"`
+	Within string `yaml:"within" json:"within" strictyaml:"duration"`
+	Every  string `yaml:"every" json:"every,omitempty" strictyaml:"duration"`
 }
 
 type Window struct {
-	For   string `yaml:"for" json:"for"`
-	Every string `yaml:"every" json:"every,omitempty"`
+	For   string `yaml:"for" json:"for" strictyaml:"duration"`
+	Every string `yaml:"every" json:"every,omitempty" strictyaml:"duration"`
 }
 
 type Expect struct {

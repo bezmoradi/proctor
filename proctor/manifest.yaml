@@ -23,3 +23,5 @@ specifications:
     path: specs/robustness.yaml
   - id: output
     path: specs/output.yaml
+  - id: authoring
+    path: specs/authoring.yaml

@@ -1,0 +1,121 @@
+scenarios:
+  - id: AUT-001
+    name: a flag value that doesn't parse is refused with what the flag takes and an example, never with Go's parse error
+    steps:
+      - id: whole-number
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --instances, "1.5"] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances takes a whole number, such as 2, got \"1.5\"\nRun 'proctor run --help' for usage.\n" }
+      - id: too-large
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --instances, "99999999999999999999"] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances takes a whole number, such as 2, and \"99999999999999999999\" is too large\nRun 'proctor run --help' for usage.\n" }
+      - id: duration
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --start-timeout, soon] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --start-timeout takes a duration with a unit, such as 500ms, 30s or 2m, got \"soon\"\nRun 'proctor run --help' for usage.\n" }
+      - id: bool
+        do: cli.run
+        with: { command: commands-proctor, args: [validate, --json=maybe] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_text: ""
+            $.stderr_text: "proctor validate: --json takes true or false, got \"maybe\"; --json alone means true\nRun 'proctor validate --help' for usage.\n"
+      - id: list
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --only, "a\"b"] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only \"a\\\"b\" isn't a list of values separated by commas: a value that holds a comma or a double quote goes in double quotes, with each double quote in it written twice\nRun 'proctor run --help' for usage.\n" }
+  - id: AUT-002
+    name: validate of a configuration with no requires calls the series it suggests the block's, never one the configuration names
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/run/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\nNote: proctor/environments/selfcheck/run/proctor.yaml has no requires, so " }
+          matches: { $.stdout_text: "(?s).*\nThe block above names [0-9]+\\.[0-9]+, the series of .*" }
+          excludes: { $.stdout_text: requires.proctor names }
+  - id: AUT-003
+    name: validation names where a misspelt key or a value of the wrong kind is, the key meant, and a duration's unit, adds no findings that follow from a misspelt key, and says a shared explanation and the skipped whole-set checks once
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/aut-messages/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INT-15  proctor/environments/selfcheck/aut-messages/specs/keys.yaml: line 9: unknown key \"expcet\" in scenarios[0].steps[0], did you mean \"expect\"? (allowed: id, do, "
+              - "INT-15  proctor/environments/selfcheck/aut-messages/specs/kinds.yaml: line 11: scenarios[0].steps[0].expect.keys[\"$.body\"]: expected a list, got the text \"a\"\n"
+              - "INT-15  proctor/environments/selfcheck/aut-messages/specs/kinds.yaml: line 12: scenarios[0].steps[0].eventually.within: expected a duration with a unit (ms, s, m or h), such as 10ms or 10s, got the number 10\n"
+              - "INT-15  proctor/environments/selfcheck/aut-messages/specs/rows.yaml: table ROW-T01 case one: line 9: unknown key \"nope\" in expect, did you mean \"none\"? (allowed: "
+              - "TIME-07 proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[0] (hours): eventually.within is 1h0m0s, longer than time_limits.max_window (10m0s); "
+              - "TIME-07 proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[0] (hours): eventually.every: \"500\" has no unit; give a duration with a unit (ms, s, m or h), such as 500ms or 500s\n"
+              - "EXE-01  proctor/environments/selfcheck/aut-messages/specs/keys.yaml: scenario KEY-002 steps[0] (read): with: unknown key \"methd\", did you mean \"method\"? (allowed: "
+              - "so they don't count, in 2 places:\n                  - proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[0] (hours): $.expect\n                  - proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[1] (again): $.expect\n"
+              - "\n\nNote: Until every listed specification is read whole, the checks that need the whole set are skipped: "
+          excludes:
+            $.stdout_text: [missing required key, unsupported method, EXE-07, "; until every listed", "the top level", "KEY-001 steps[0] (read)"]
+  - id: AUT-004
+    name: validation says fill's range, that a value another scenario saved doesn't carry over, how a one-step row that acts gets its state check, takes an empty args list for a command with no extra_args, and words EXE-19 plainly
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/aut-refs/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "EXE-02  proctor/environments/selfcheck/aut-refs/specs/refs.yaml: scenario REF-001 steps[0] (create): with: $${fill(0)}: fill(N) takes N from 1 to 16777216 (16 MiB)\n"
+              - "scenario REF-002 steps[0] (read): with: $${item} isn't saved by an earlier step of this scenario; scenario REF-001 saves item, but a saved value doesn't carry from one scenario to another: save it in an earlier step of this one, or in a fixture step, which every scenario reads as $${fixture.item}\n"
+              - "EXE-07  proctor/environments/selfcheck/aut-refs/specs/refs.yaml: table REF-T01 case ref_a acts, but its row is one step, built from the table's do, so no later step can check the state it changed: give the table steps, with a later step in each row that observes it (see Rows of several steps in the specifications guide)"
+              - "8 words that don't start with a capital letter and end with ., ! or ?, so EXE-19"
+          excludes: { $.stdout_text: [CLI-03, unsupported reference] }
+  - id: AUT-005
+    name: diff takes an equal on the same path that implies a removed excludes, none, count, keys or contains with a reference, or an equal of the whole JSON that replaces one of the text of the same output, as a change, and still reports each replacement it can't show implied as a weakening
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/aut-diff/base, --head-dir, proctor/environments/selfcheck/aut-diff/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.weakenings: 5
+            $.stdout_json.diff.weakenings[0]: { scenario: N-001, step: a, kind: assertion_weakened, detail: contains $.stderr_text became equal $.stderr_text, assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[1].scenario: N-002
+            $.stdout_json.diff.weakenings[2].scenario: N-003
+            $.stdout_json.diff.weakenings[3].scenario: N-004
+            $.stdout_json.diff.weakenings[4]: { scenario: N-005, step: a, kind: assertion_removed, detail: equal $.stdout_text is no longer asserted, assertions_lost: 1 }
+            $.stdout_json.diff.expectation_changes[0]: { scenario: D-002, step: a, what: contains $.stderr_text, from: "\"boom $${run.id}\"", to: (covered by equal $.stderr_text) }
+            $.stdout_json.diff.expectation_changes[1]: { scenario: D-003, step: a, what: equal $.stdout_text, from: "\"\"", to: "(replaced by equal $.stdout_json {\"ok\":true}, which fixes the same output)" }
+            $.stdout_json.diff.expectation_changes[2]: { scenario: D-004, step: a, what: excludes $.stdout_text, from: "\"error\"", to: (covered by equal $.stdout_text) }
+            $.stdout_json.diff.expectation_changes[3]: { scenario: D-005, step: a, what: none $.stdout_json.items, from: "{\"state\":\"failed\"}", to: (covered by equal $.stdout_json.items) }
+            $.stdout_json.diff.expectation_changes[4]: { scenario: D-006, step: a, what: count $.stdout_json.items, from: "{\"where\":{\"state\":\"done\"},\"is\":1}", to: (covered by equal $.stdout_json.items) }
+            $.stdout_json.diff.expectation_changes[5]: { scenario: D-007, step: a, what: keys $.stdout_json, from: "[\"a\"]", to: (covered by equal $.stdout_json) }
+  - id: AUT-006
+    name: an empty replace in a mutant's edit is refused with the advice to leave it out, which deletes find
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/aut-mutants/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INVALID   MUT-01  proctor/environments/selfcheck/aut-mutants/mutants.yaml: line 4: [0].edits[0].replace is empty text, which is what leaving the key out gives; leave it out\n" }
+  - id: AUT-007
+    name: a failed any reports its closest element as what came back, not the whole list, and a claim on an empty list says the list is empty
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [--json, -c, proctor/environments/selfcheck/aut-claims/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[0].steps[0].assertions[1]: { kind: any, target: $.stdout_json.items, expected: { a: 2, b: three }, actual: { a: 2, b: two }, present: true, result: FAIL, message: "none of the 3 elements has these values; the closest, element [1], has 1 of the 2 claimed values and differs at b", differences: ["$.stdout_json.items[1].b: expected \"three\", got \"two\""] }
+            $.stdout_json.scenarios[0].steps[1].assertions[1].message: the list is empty; expected 1
