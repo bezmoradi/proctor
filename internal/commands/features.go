@@ -442,6 +442,7 @@ var features = []feature{
 	{"rep13.sigterm", "0.1.0"},
 	{"rep14.panic_internal", "0.1.0"},
 	{"report.always", "0.1.0"},
+	{"report.any_closest_actual", "0.25.0"},
 	{"report.assertion_at", "0.8.0"},
 	{"report.assertion_differences", "0.8.0"},
 	{"report.assertion_redacted", "0.8.0"},

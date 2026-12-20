@@ -107,3 +107,15 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "INVALID   MUT-01  proctor/environments/selfcheck/aut-mutants/mutants.yaml: line 4: [0].edits[0].replace is empty text, which is what leaving the key out gives; leave it out\n" }
+  - id: AUT-007
+    name: a failed any reports its closest element as what came back, not the whole list, and a claim on an empty list says the list is empty
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [--json, -c, proctor/environments/selfcheck/aut-claims/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[0].steps[0].assertions[1]: { kind: any, target: $.stdout_json.items, expected: { a: 2, b: three }, actual: { a: 2, b: two }, present: true, result: FAIL, message: "none of the 3 elements has these values; the closest, element [1], has 1 of the 2 claimed values and differs at b", differences: ["$.stdout_json.items[1].b: expected \"three\", got \"two\""] }
+            $.stdout_json.scenarios[0].steps[1].assertions[1].message: the list is empty; expected 1

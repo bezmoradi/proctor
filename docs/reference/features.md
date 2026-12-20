@@ -445,6 +445,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `rep13.sigterm` | SIGTERM stops a run as SIGINT does | No |
 | `rep14.panic_internal` | A panic inside a scenario makes it ERROR `internal`, and the run goes on | No |
 | `report.always` | A report is written on every exit, atomically | No |
+| `report.any_closest_actual` | A failed `any` that claims values of the elements reports its closest element as `actual`, not the whole list, and a claim on an empty list says the list is empty | No |
 | `report.assertion_at` | An assertion whose path holds a filter or negative index gives the path it resolved to in `at` | No |
 | `report.assertion_differences` | A failed `equal`, `unordered` or `matches` says in `differences` where the value differs, and the terminal cuts a value longer than 200 bytes | No |
 | `report.assertion_redacted` | An assertion's `redacted` says why each value it shows as `[redacted]` because of its path is hidden | No |

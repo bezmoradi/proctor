@@ -396,9 +396,9 @@ func vacuousMessage(m missingKey, target string) string {
 	return fmt.Sprintf("%s: no element has %s. A missing %s isn't read as \"not this value\", since the claim would then pass whenever the elements stop carrying %s; add a claim that some element has it (any, or count with is above 0, on %s), or, if no element should, assert what the elements are instead (for example count them by type)", head, m.part, m.part, m.part, m.key)
 }
 
-func (r *Runner) closest(c check, list []any, red []string) (string, explainer) {
+func (r *Runner) closest(c check, list []any, red []string) (string, explainer, int) {
 	if len(list) == 0 || len(c.subs) == 0 {
-		return "", nil
+		return "", nil, -1
 	}
 	best, most := 0, -1
 	for i, el := range list {
@@ -440,7 +440,7 @@ func (r *Runner) closest(c check, list []any, red []string) (string, explainer) 
 		msg = fmt.Sprintf("; element [%d] differs at %s%s", best, keys[0], hint)
 	}
 	if r.hiddenTarget(c.target, red) {
-		return msg, nil
+		return msg, nil, best
 	}
 	el, elem := list[best], fmt.Sprintf("%s[%d]", c.target, best)
 	return msg, func(sc *scrubber) []string {
@@ -458,7 +458,14 @@ func (r *Runner) closest(c check, list []any, red []string) (string, explainer) 
 			r.differ(p, s.want, got, red, &out)
 		}
 		return out.render(sc)
+	}, best
+}
+
+func elementsText(n int, has string) string {
+	if n == 0 {
+		return "the list is empty"
 	}
+	return fmt.Sprintf("none of the %d elements %s", n, has)
 }
 
 func matchesAll(subs []subCheck, el any) bool {
@@ -813,7 +820,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 				}
 			}
 			a.Actual = len(at)
-			matched := fmt.Sprintf("none of the %d elements has these values", len(list))
+			matched := elementsText(len(list), "has these values")
 			if len(at) > 0 {
 				matched = fmt.Sprintf("%d of the %d elements have these values: %s", len(at), len(list), strings.Join(at, ", "))
 			}
@@ -859,11 +866,14 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			switch {
 			case c.kind == "any" && idx < 0:
 				a.Actual = list
-				fail(fmt.Sprintf("none of the %d elements %s", len(list), has))
+				fail(elementsText(len(list), has))
 				if !c.bare {
-					why, explain := r.closest(c, list, red)
+					why, explain, best := r.closest(c, list, red)
 					a.Message += why
 					a.explain = explain
+					if best >= 0 {
+						a.Actual, elem = list[best], fmt.Sprintf("%s[%d]", c.target, best)
+					}
 				}
 			case c.kind == "any":
 				a.Actual, elem = list[idx], fmt.Sprintf("%s[%d]", c.target, idx)
