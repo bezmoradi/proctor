@@ -418,7 +418,7 @@ func (r *Runner) redactedWhy(c check, a Assertion, elem string, red []string) []
 		}
 		switch x := v.(type) {
 		case string, json.Number, int, int64, uint64, float64:
-			if r.sensitiveAt(p) {
+			if p.sensitive() {
 				add(p, r.sensitiveWhy(p))
 			}
 		case map[string]any:
@@ -431,7 +431,7 @@ func (r *Runner) redactedWhy(c check, a Assertion, elem string, red []string) []
 			}
 		}
 	}
-	target := newRedactPath(c.target)
+	target := r.newRedactPath(c.target)
 	switch c.kind {
 	case "keys":
 		switch {
@@ -447,7 +447,7 @@ func (r *Runner) redactedWhy(c check, a Assertion, elem string, red []string) []
 		}
 		at := target
 		if _, isList := a.Actual.([]any); !isList && c.kind != "count" {
-			at = newRedactPath(elem)
+			at = r.newRedactPath(elem)
 		}
 		if _, isCount := a.Actual.(int); !isCount {
 			walk(at, a.Actual)
