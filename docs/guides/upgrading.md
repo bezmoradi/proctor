@@ -9,7 +9,7 @@ Proctor isn't backward compatible: each release series, such as 0.24, reads only
 - In CI, move the series the job installs, `setup-proctor`'s `version` or the variable the workflow gives it, such as `PROCTOR_SERIES`, in the same change ([In CI](install.md#in-ci)). `report verdict --proctor-version` takes the release `setup-proctor` installed, its `version` output, not the series.
 - The pull request that moves the series can't pass with the base commit's environment, whose `proctor.yaml` names the old series (ENV-07): it always needs a code owner's approval and `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken)).
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
-- The [driver protocol](../reference/driver-protocol.md) is version 2 in every series on this page, so a repository driver needs no edit unless its series says so.
+- The [driver protocol](../reference/driver-protocol.md) has been version 2 since 0.8.0, so a repository driver needs no edit after 0.8 unless its series says so.
 
 ## 0.24 to 0.25
 
@@ -118,4 +118,4 @@ Proctor isn't backward compatible: each release series, such as 0.24, reads only
 
 ## 0.7 to 0.8
 
-0.8 is the first series `requires.proctor` names: replace `">=0.7.0"` with `"0.8"`, delete every `version:` key from `proctor.yaml`, the manifest and specifications, and follow the [0.8.0 release notes](https://github.com/bezmoradi/proctor/releases/tag/v0.8.0), which list every edit, such as `waive: { EXE-07: <reason> }` for `no_state_check` and `official: fake` for the stub drivers.
+0.8 is the first series `requires.proctor` names: replace `">=0.7.0"` with `"0.8"`, delete every `version:` key from `proctor.yaml`, the manifest and specifications, move each repository driver to driver protocol version 2 ([Protocol upgrades](repository-drivers.md#protocol-upgrades)), and follow the [0.8.0 release notes](https://github.com/bezmoradi/proctor/releases/tag/v0.8.0), which list every edit, such as `waive: { EXE-07: <reason> }` for `no_state_check` and `official: fake` for the stub drivers.
