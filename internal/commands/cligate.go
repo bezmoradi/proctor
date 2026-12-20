@@ -10,10 +10,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
+
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 )
 
 const (
@@ -56,7 +57,7 @@ func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integ
 	case ch == nil:
 		why = append(why, "the tested commit's protected changes against the base couldn't be read")
 	case ch.Count() > 0:
-		why = append(why, fmt.Sprintf("the tested commit makes %d protected change(s), which a cli command may run or read", ch.Count()))
+		why = append(why, fmt.Sprintf("the tested commit makes %s, which a cli command may run or read", model.Count(ch.Count(), "protected change")))
 	}
 	files, err := cliFilesChanged(repo, base, tested, rep.Config, drivers)
 	var unread *policyUnreadable
@@ -76,7 +77,7 @@ func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integ
 		if len(why) > 0 {
 			subject = "it"
 		}
-		why = append(why, fmt.Sprintf("%s changes %d file(s) a cli command's program or arguments name (%s)", subject, len(files), strings.Join(ar.Trust.CLIFilesChanged, ", ")))
+		why = append(why, fmt.Sprintf("%s changes %s a cli command's program or arguments name (%s)", subject, model.Count(len(files), "file"), strings.Join(ar.Trust.CLIFilesChanged, ", ")))
 	}
 	switch {
 	case len(why) == 0:
@@ -365,7 +366,7 @@ func checkWrapperMounts(cfg *model.Config, b *model.Binding, private []privatePl
 				}
 			}
 			if len(onPath) > 0 {
-				invalid("MODE-06: the binding's drivers.%s.wrapper %s %s holds %s on PATH (%s), so a command in the wrapper could put a program there that the job's host then runs; mount no folder on PATH, or one that holds it, with --rw", name, flag, mount, countOf(len(onPath), "folder"), strings.Join(firstN(onPath, 5), ", "))
+				invalid("MODE-06: the binding's drivers.%s.wrapper %s %s holds %s on PATH (%s), so a command in the wrapper could put a program there that the job's host then runs; mount no folder on PATH, or one that holds it, with --rw", name, flag, mount, model.Count(len(onPath), "folder"), strings.Join(firstN(onPath, 5), ", "))
 			}
 		}
 	}

@@ -1,6 +1,6 @@
 # Driver reference
 
-Each official driver's operations, facts, policy, binding and limits, and the simulators, are on the page of its family below. A driver of your own is a [repository driver](../guides/repository-drivers.md), and every driver speaks the [driver protocol](driver-protocol.md). An official driver refuses a URL in its binding, such as a `base_url` or an `endpoint`, whose port isn't a number from 1 to 65535 when it reads the binding (exit 3), so a run stops at once instead of waiting out `--ready-timeout`, and `proctor validate --reuse-instance` finds it too.
+Each official driver's operations, facts, policy, binding and limits, and the simulators, are on the page of its family below. A driver of your own is a [repository driver](../guides/repository-drivers.md), and every driver speaks the [driver protocol](driver-protocol.md). An official driver refuses a URL in its binding, such as a `base_url` or an `endpoint`, whose port isn't a number from 1 to 65535 when it reads the binding (exit 3), so a run stops at once instead of waiting out `--ready-timeout`, and `proctor validate --reuse-instance` finds it too. Every duration an official driver or sim reads, in its policy, a step's `with` or a settings file, is written as in [Durations](specifications.md#durations), such as `500ms` or `1h30m`.
 
 ## APIs
 

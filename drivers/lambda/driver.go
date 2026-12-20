@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
 	"github.com/bezmoradi/proctor/protocol/urlport"
@@ -308,10 +309,10 @@ func (d *Driver) parsePolicy(raw any) error {
 			bad("functions.%s.shows needs url: true: only a lambda.url read can show another function's invocations", alias)
 		}
 		if f.Timeout != "" {
-			t, err := time.ParseDuration(f.Timeout)
+			t, err := duration.Parse(f.Timeout)
 			switch {
 			case err != nil:
-				bad("functions.%s.timeout %q isn't a duration such as 15s", alias, f.Timeout)
+				bad("functions.%s.timeout %q isn't a duration with a unit (ms, s, m or h), such as 15s", alias, f.Timeout)
 			case t < time.Second || t > MaxTimeout || t%time.Second != 0:
 				bad("functions.%s.timeout must be a whole number of seconds from 1s to %s, as a Lambda function's timeout is, not %s", alias, "15m", f.Timeout)
 			default:

@@ -1351,9 +1351,9 @@ func (o *Outcome) casesResult(c *model.Discovery, seeds []string) keyResult {
 		}
 	}
 	if k.found > 0 {
-		k.summary = fmt.Sprintf("found %d counterexample(s) in %d generated cases that ran, from seeds %s", k.found, o.Executed, strings.Join(seeds, ", "))
+		k.summary = fmt.Sprintf("found %s in %s that ran, %s", model.Count(k.found, "counterexample"), model.Count(o.Executed, "generated case"), fromSeeds(seeds))
 	} else {
-		k.summary = fmt.Sprintf("found no counterexample in %d generated cases that ran, from seeds %s", o.Executed, strings.Join(seeds, ", "))
+		k.summary = fmt.Sprintf("found no counterexample in %s that ran, %s", model.Count(o.Executed, "generated case"), fromSeeds(seeds))
 	}
 	return k
 }

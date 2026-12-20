@@ -25,3 +25,5 @@ specifications:
     path: specs/output.yaml
   - id: authoring
     path: specs/authoring.yaml
+  - id: leftovers
+    path: specs/leftovers.yaml

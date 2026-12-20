@@ -802,7 +802,7 @@ scenarios:
               - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[2].match.method: method must be the method name the program's request has, such as roots/list" }
               - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[2].delay: delay must be 1ms to 1m, not 2m" }
               - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[3].match.params: params must map paths in the request's params, such as $.name, to an exact JSON value, { matches: <RE2> } or { contains: <value> }" }
-              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[3].delay: delay must be a duration such as 200ms, not \"soon\"" }
+              - { rule: CLI-07, message: "scenario RI-001 steps[1] (start): $.with.answers[3].delay: delay must be a duration with a unit (ms, s, m or h), such as 200ms, not \"soon\"" }
               - { rule: CLI-07, message: "scenario RI-001 steps[2] (plain): $.with.answers: answers is for a command with rpc: lines; command plain doesn't speak JSON-RPC" }
               - { rule: CLI-07, message: "scenario RI-001 steps[3] (nothing): $.with.method: method is required: the method to call, such as tools/list, or reply_to to answer the program's request" }
               - { rule: CLI-07, message: "scenario RI-001 steps[4] (mixed): $.with.method: method is for a request or a notification; a reply to the program's request takes reply_to and result or error" }

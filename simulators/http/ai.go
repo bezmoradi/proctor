@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -507,7 +509,7 @@ func buildAIStream(v any, at string) (*aiStream, error) {
 	s := &aiStream{stopAfter: -1}
 	if x, ok := m["pause"]; ok {
 		t, isText := x.(string)
-		d, err := time.ParseDuration(t)
+		d, err := duration.Parse(t)
 		if !isText || err != nil || d < MinDelay || d > MaxDelay {
 			return nil, fmt.Errorf("%s.pause must be a duration from 1ms to 10m, such as 200ms", at)
 		}
@@ -523,7 +525,7 @@ func buildAIStream(v any, at string) (*aiStream, error) {
 	}
 	if x, ok := m["stall"]; ok {
 		t, isText := x.(string)
-		d, err := time.ParseDuration(t)
+		d, err := duration.Parse(t)
 		if !isText || err != nil || d < MinDelay || d > MaxDelay {
 			return nil, fmt.Errorf("%s.stall must be a duration from 1ms to 10m, such as 30s", at)
 		}

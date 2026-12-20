@@ -104,9 +104,9 @@ func approvedChanges(repo Source, bt, ht map[string]gitrepo.Entry, configPath st
 		c := ExpectationChange{Scenario: id, What: what + p}
 		switch {
 		case !inBase:
-			c.From, c.To = "none", fmt.Sprintf("added, %d lines", d.Added)
+			c.From, c.To = "none", "added, "+model.Count(d.Added, "line")
 		case !inHead:
-			c.From, c.To = fmt.Sprintf("%d lines", d.Removed), reason
+			c.From, c.To = model.Count(d.Removed, "line"), reason
 		default:
 			c.From, c.To = "sha256 "+shortSHA(was), d.Changed()+", sha256 "+shortSHA(now)
 		}

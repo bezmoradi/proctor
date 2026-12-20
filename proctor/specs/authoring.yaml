@@ -16,7 +16,7 @@ scenarios:
         do: cli.run
         with: { command: commands-proctor, args: [run, --start-timeout, soon] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --start-timeout takes a duration with a unit, such as 500ms, 30s or 2m, got \"soon\"\nRun 'proctor run --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --start-timeout takes a duration with a unit (ms, s, m or h), such as 500ms, 30s or 2m, got \"soon\"\nRun 'proctor run --help' for usage.\n" }
       - id: bool
         do: cli.run
         with: { command: commands-proctor, args: [validate, --json=maybe] }
@@ -91,7 +91,7 @@ scenarios:
             $.stdout_json.diff.weakenings[1].scenario: N-002
             $.stdout_json.diff.weakenings[2].scenario: N-003
             $.stdout_json.diff.weakenings[3].scenario: N-004
-            $.stdout_json.diff.weakenings[4]: { scenario: N-005, step: a, kind: assertion_removed, detail: equal $.stdout_text is no longer asserted, assertions_lost: 1 }
+            $.stdout_json.diff.weakenings[4]: { scenario: N-005, step: a, kind: assertion_removed, detail: "equal $.stdout_text is no longer asserted; the step now asserts equal $.stdout_json.ok, on the same output read as JSON, which doesn't fix the whole of it", assertions_lost: 1 }
             $.stdout_json.diff.expectation_changes[0]: { scenario: D-002, step: a, what: contains $.stderr_text, from: "\"boom $${run.id}\"", to: (covered by equal $.stderr_text) }
             $.stdout_json.diff.expectation_changes[1]: { scenario: D-003, step: a, what: equal $.stdout_text, from: "\"\"", to: "(replaced by equal $.stdout_json {\"ok\":true}, which fixes the same output)" }
             $.stdout_json.diff.expectation_changes[2]: { scenario: D-004, step: a, what: excludes $.stdout_text, from: "\"error\"", to: (covered by equal $.stdout_text) }
@@ -106,7 +106,7 @@ scenarios:
         with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/aut-mutants/proctor.yaml] }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "INVALID   MUT-01  proctor/environments/selfcheck/aut-mutants/mutants.yaml: line 4: [0].edits[0].replace is empty text, which is what leaving the key out gives; leave it out\n" }
+          contains: { $.stdout_text: "INVALID   MUT-01  proctor/environments/selfcheck/aut-mutants/mutants.yaml: line 4: mutants[0].edits[0].replace is empty text, which is what leaving the key out gives; leave it out\n" }
   - id: AUT-007
     name: a failed any reports its closest element as what came back, not the whole list, and a claim on an empty list says the list is empty
     steps:

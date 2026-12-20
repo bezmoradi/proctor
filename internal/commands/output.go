@@ -572,7 +572,7 @@ func osNote(out *runner.Outcome) string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("; %s not run on %s (%s)", countOf(n, "scenario"), runtime.GOOS, runner.ReasonOSNotListed)
+	return fmt.Sprintf("; %s not run on %s (%s)", model.Count(n, "scenario"), runtime.GOOS, runner.ReasonOSNotListed)
 }
 
 func oneNotRunReason(out *runner.Outcome) (string, []string, bool) {

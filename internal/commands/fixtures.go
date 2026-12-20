@@ -19,8 +19,11 @@ func writeFixturesLine(w io.Writer, out *runner.Outcome) {
 				failed = rf.Before
 			}
 		}
-		if passed > 0 {
-			line += fmt.Sprintf(", refreshed %d time(s)", passed)
+		switch {
+		case passed == 1:
+			line += ", refreshed once"
+		case passed > 1:
+			line += fmt.Sprintf(", refreshed %d times", passed)
 		}
 		line += ")"
 		if fr.Reason != "" {

@@ -107,8 +107,10 @@ func protectionNarrowed(repo Source, configPath string, was, now []string, bt, h
 		detail := fmt.Sprintf("protected_paths entry %s was removed or narrowed", e)
 		if len(files) == 0 {
 			detail += "; it protected no file at base, but a file added under it later would have needed approval"
+		} else if len(files) == 1 {
+			detail += "; 1 file it protected at base no longer is, so a later change to it needs no approval and proctor diff won't list it"
 		} else {
-			detail += fmt.Sprintf("; %d file(s) it protected at base no longer are, so a later change to them needs no approval and proctor diff won't list it", len(files))
+			detail += fmt.Sprintf("; %d files it protected at base no longer are, so a later change to them needs no approval and proctor diff won't list it", len(files))
 		}
 		out = append(out, Weakening{Kind: "protection_narrowed", Detail: detail, Changes: files})
 	}

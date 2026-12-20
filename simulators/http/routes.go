@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"go.yaml.in/yaml/v3"
 )
@@ -785,7 +786,7 @@ func (r *Route) buildRespond(s *respondSpec, n, routeNode *yaml.Node, dir string
 		r.file, r.fileName, r.hasFile = b, s.File, true
 	}
 	if s.Delay != "" {
-		d, err := time.ParseDuration(s.Delay)
+		d, err := duration.Parse(s.Delay)
 		if err != nil || d < MinDelay || d > MaxDelay {
 			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "delay"), at), "route %s: delay %q must be a duration from 1ms to 10m, such as 200ms", r.ID, s.Delay)
 		}

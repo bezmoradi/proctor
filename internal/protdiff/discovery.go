@@ -55,7 +55,7 @@ func readDiscovery(repo Source, tree map[string]gitrepo.Entry, c *model.Config, 
 	if err != nil {
 		return s, err
 	}
-	s.problem = decodeProblem(data, &s.file)
+	s.problem = decodeProblem(data, "", &s.file)
 	s.decoded = s.problem == ""
 	return s, nil
 }

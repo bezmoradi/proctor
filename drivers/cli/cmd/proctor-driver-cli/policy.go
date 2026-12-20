@@ -15,6 +15,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -384,10 +385,10 @@ func (c *command) checkMerged() []string {
 }
 
 func parseTimeout(s string) (time.Duration, error) {
-	d, err := time.ParseDuration(s)
+	d, err := duration.Parse(s)
 	switch {
 	case err != nil:
-		return 0, fmt.Errorf("timeout %q isn't a duration such as 30s", s)
+		return 0, fmt.Errorf("timeout %q isn't a duration with a unit (ms, s, m or h), such as 30s", s)
 	case d <= 0 || d > maxTimeout:
 		return 0, fmt.Errorf("timeout must be above 0 and at most %s", maxTimeout)
 	}
@@ -395,10 +396,10 @@ func parseTimeout(s string) (time.Duration, error) {
 }
 
 func parseGrace(s string) (time.Duration, error) {
-	d, err := time.ParseDuration(s)
+	d, err := duration.Parse(s)
 	switch {
 	case err != nil:
-		return 0, fmt.Errorf("grace %q isn't a duration such as 5s", s)
+		return 0, fmt.Errorf("grace %q isn't a duration with a unit (ms, s, m or h), such as 5s", s)
 	case d < 0 || d > maxGrace:
 		return 0, fmt.Errorf("grace must be 0s to %s", maxGrace)
 	}

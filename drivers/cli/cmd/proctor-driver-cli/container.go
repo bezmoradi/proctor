@@ -14,9 +14,10 @@ import (
 	"sync"
 	"time"
 
+	"proctor/drivers/cli/sandbox"
+
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
-	"proctor/drivers/cli/sandbox"
 )
 
 const (

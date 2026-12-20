@@ -19,6 +19,7 @@ import (
 	"proctor/internal/github"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/model"
 	"proctor/internal/protdiff"
 )
 
@@ -412,7 +413,7 @@ func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead st
 		reason += "; " + teamNote
 	}
 	if stale > 0 {
-		reason += fmt.Sprintf("; %s approved an earlier head only, which doesn't count after a push", countOf(stale, "reviewer"))
+		reason += fmt.Sprintf("; %s approved an earlier head only, which doesn't count after a push", model.Count(stale, "reviewer"))
 	}
 	if o.label == "" {
 		res.Reason = reason

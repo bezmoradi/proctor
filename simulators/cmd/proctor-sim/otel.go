@@ -17,13 +17,9 @@ import (
 )
 
 func runOtel(args []string) {
-	flags := flag.NewFlagSet("proctor-sim otel", flag.ExitOnError)
+	flags := flag.NewFlagSet("proctor-sim otel", flag.ContinueOnError)
 	addr := flags.String("addr", "127.0.0.1:4318", "address for OTLP/HTTP (protobuf and JSON) and the read API")
-	_ = flags.Parse(args)
-	if flags.NArg() > 0 {
-		fmt.Fprintf(os.Stderr, "proctor-sim otel: unexpected argument %q\n", flags.Arg(0))
-		os.Exit(2)
-	}
+	parseFlags(flags, args)
 	logger := log.New(os.Stderr, "proctor-sim otel: ", log.LstdFlags|log.LUTC)
 
 	ln, err := net.Listen("tcp", *addr)

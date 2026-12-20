@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bufbuild/protocompile"
 	"github.com/bufbuild/protocompile/linker"
 	"github.com/bufbuild/protocompile/reporter"
@@ -570,7 +571,7 @@ func (rs *Routes) buildRespond(r *Route, s *respondSpec, n, routeNode *yaml.Node
 		r.status = a
 	}
 	if s.Delay != "" {
-		d, err := time.ParseDuration(s.Delay)
+		d, err := duration.Parse(s.Delay)
 		if err != nil || d < MinDelay || d > MaxDelay {
 			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "delay"), at), "route %s: delay %q must be a duration from 1ms to 10m, such as 200ms", r.ID, s.Delay)
 		}

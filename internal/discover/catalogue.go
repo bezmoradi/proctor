@@ -80,7 +80,7 @@ func (e *engine) catalogue() {
 		en.Result = entryResult(en.Checks)
 		count[en.Result]++
 	}
-	e.note("catalogue: %d requirement(s): %d checked, %d counterexample, %d drift", len(entries), count[CatalogueChecked], count[CatalogueCounterexample], count[CatalogueDrift])
+	e.note("catalogue: %s: %d checked, %d counterexample, %d drift", model.Count(len(entries), "requirement"), count[CatalogueChecked], count[CatalogueCounterexample], count[CatalogueDrift])
 }
 
 type invariantSeen struct {
@@ -249,6 +249,6 @@ func (o *Outcome) catalogueResult() keyResult {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("catalogue %s: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run", en.ID))
 		}
 	}
-	k.summary = fmt.Sprintf("ran the checks of %d catalogue requirement(s): %d checked, %d counterexample, %d drift", len(o.Catalogue), checked, k.found, drift)
+	k.summary = fmt.Sprintf("ran the checks of %s: %d checked, %d counterexample, %d drift", model.Count(len(o.Catalogue), "catalogue requirement"), checked, k.found, drift)
 	return k
 }

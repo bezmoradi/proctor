@@ -73,7 +73,7 @@ runs `proctor/discovery.yaml` ([Discovering cases](../../docs/guides/discovery.m
 - `sequences` runs sequences of create, rename and read made of `USR-SEQ-01`'s steps, whose delete stays outside `operations` since a read can't follow it.
 - `faults` makes the avatar service answer 503 to USR-001 and USR-002, and wait 3 seconds before it answers USR-002, which both must still pass, since a read without an avatar still answers 200; and answer 503 to AVT-001, which must notice it.
 
-On the unchanged sample, on a machine with nothing else running, it finds nothing and exits 0 after about ten minutes. Its `budget.wall` is 15 minutes, so on a busy machine, where each seed's sequences can take six minutes or more, it can stop before every case ran: `RESULT: INCONCLUSIVE (exit 2)`, naming `budget.wall`, with the cases that didn't run. `USR-STATE-01`, `USR-SEQ-01` and `AVT-001` also run with the others in `proctor run`.
+On the unchanged sample it finds nothing and exits 0 after about ten minutes on an idle machine; its `budget.wall` of `30m` leaves room for a busy CI runner, where the campaign ends INCONCLUSIVE (exit 2) only when it runs out of time. `USR-STATE-01`, `USR-SEQ-01` and `AVT-001` also run with the others in `proctor run`.
 
 The committed campaign leaves out `differential`, since its reference is an image you build first. To compare this checkout with a build of another commit, such as `main`, which is a regression baseline that says what changed, not which side is right ([Comparing with a reference](../../docs/guides/discovery.md#comparing-with-a-reference)), build that commit's app as a local image, add a `differential` to the campaign, run discover, and restore the campaign:
 

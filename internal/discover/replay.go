@@ -302,7 +302,7 @@ func (e *engine) replayCase(ce Counterexample) Replayed {
 func (o *Outcome) finishReplay(p Plan) {
 	var parts []string
 	repro, discarded, missing := 0, 0, 0
-	part := func(key, what, original string, asked int) {
+	part := func(key, one, many, original string, asked int) {
 		if asked == 0 {
 			return
 		}
@@ -324,7 +324,14 @@ func (o *Outcome) finishReplay(p Plan) {
 				o.Inconclusive = append(o.Inconclusive, rp.String()+", "+InputLabel(rp.Key, rp.Runs[i].Input)+": discarded: "+rp.Runs[i].Reason)
 			}
 		}
-		text := fmt.Sprintf("replayed %d of %d %s from %s: %d reproduce", n, asked, what, p.ReplayFrom, r)
+		what, reproduce := many, "reproduce"
+		if asked == 1 {
+			what = one
+		}
+		if r == 1 {
+			reproduce = "reproduces"
+		}
+		text := fmt.Sprintf("replayed %d of %d %s from %s: %d %s", n, asked, what, p.ReplayFrom, r, reproduce)
 		if only > 0 {
 			text += fmt.Sprintf(", %d of them only with the %s, not the shrunk one", only, original)
 		}
@@ -335,16 +342,16 @@ func (o *Outcome) finishReplay(p Plan) {
 		repro, discarded, missing = repro+r, discarded+d, missing+asked-n
 	}
 	s := p.Replay
-	part(KeyCases, "counterexample(s) of cases", "original row", len(s.Counterexamples))
-	part(KeySequences, "sequence counterexample(s)", "original steps", len(s.Sequences))
-	part(KeyFaults, "fault counterexample(s)", "", len(s.Faults))
-	part(KeyDifferential, "difference(s)", "original row", len(s.Differences))
+	part(KeyCases, "counterexample of cases", "counterexamples of cases", "original row", len(s.Counterexamples))
+	part(KeySequences, "sequence counterexample", "sequence counterexamples", "original steps", len(s.Sequences))
+	part(KeyFaults, "fault counterexample", "fault counterexamples", "", len(s.Faults))
+	part(KeyDifferential, "difference", "differences", "original row", len(s.Differences))
 	o.Summary = strings.Join(parts, "; ")
 	if o.dirty != "" {
 		o.Inconclusive = append(o.Inconclusive, leftDirty+o.dirty)
 	}
 	if missing > 0 && o.Stopped == "" {
-		o.Inconclusive = append(o.Inconclusive, fmt.Sprintf("%d counterexample(s) of the report weren't replayed", missing))
+		o.Inconclusive = append(o.Inconclusive, fmt.Sprintf("%s of the report %s replayed", model.Count(missing, "counterexample"), werent(missing)))
 	}
 	if o.Stopped != "" {
 		o.Inconclusive = append(o.Inconclusive, o.Stopped)
@@ -432,4 +439,11 @@ func (e *engine) promotePath(name string) (string, error) {
 
 func promotedFaultName(fault, scenario string) string {
 	return promotedFaultPrefix + fault + promotedFaultJoin + scenario + ".yaml"
+}
+
+func werent(n int) string {
+	if n == 1 {
+		return "wasn't"
+	}
+	return "weren't"
 }

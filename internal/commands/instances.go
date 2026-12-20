@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,13 +24,16 @@ import (
 )
 
 const (
-	instancesBase = "proctor-instances"
-	upMarker      = "up.started"
-	recoverLog    = "recover.log"
-	instancesRule = "ENV-02"
-	checkoutsDir  = "checkouts"
-	checkoutKey   = 16
-	sharedDir     = "shared"
+	instancesBase     = "proctor-instances"
+	upMarker          = "up.started"
+	recoverLog        = "recover.log"
+	instancesRule     = "ENV-02"
+	checkoutsDir      = "checkouts"
+	checkoutRecord    = "checkout"
+	checkoutsLock     = "checkouts.lock"
+	maxCheckoutRecord = 4 << 10
+	checkoutKey       = 16
+	sharedDir         = "shared"
 )
 
 type instanceRun struct {
@@ -276,6 +280,11 @@ func checkoutFolder(base, repoDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock))
+	if err != nil {
+		return "", fmt.Errorf("the lock on %s: %w", checkoutsDir, err)
+	}
+	defer release()
 	sum := sha256.Sum256([]byte(root))
 	dir := filepath.Join(base, checkoutsDir)
 	here := filepath.Join(dir, hex.EncodeToString(sum[:])[:checkoutKey])
@@ -284,7 +293,92 @@ func checkoutFolder(base, repoDir string) (string, error) {
 			return "", err
 		}
 	}
+	if recorded, err := recordedCheckout(here); err != nil || recorded != root {
+		if err := writePrivate(filepath.Join(here, checkoutRecord), []byte(root+"\n")); err != nil {
+			return "", fmt.Errorf("recording the checkout's path: %w", err)
+		}
+	}
 	return here, nil
+}
+
+func recordedCheckout(here string) (string, error) {
+	f, err := os.OpenFile(filepath.Join(here, checkoutRecord), os.O_RDONLY|noFollow|nonBlock, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%s isn't a regular file", f.Name())
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxCheckoutRecord+1))
+	if err != nil {
+		return "", err
+	}
+	path, ok := strings.CutSuffix(string(data), "\n")
+	if !ok || len(data) > maxCheckoutRecord || !filepath.IsAbs(path) || strings.ContainsAny(path, "\n\x00") {
+		return "", fmt.Errorf("%s doesn't hold one absolute path", f.Name())
+	}
+	return path, nil
+}
+
+func pruneCheckouts(base string) error {
+	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock))
+	if err != nil {
+		return nil
+	}
+	defer release()
+	locks, err := filepath.Glob(filepath.Join(base, "slot-*.lock"))
+	if err != nil {
+		return err
+	}
+	var kept []string
+	for _, l := range locks {
+		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(l), "slot-"), ".lock"))
+		if err != nil {
+			return nil
+		}
+		s, busy, err := lifecycle.AcquireSlot(base, n)
+		if err != nil || busy {
+			return nil
+		}
+		s.Release()
+	}
+	for n := 1; n <= model.MaxSlots; n++ {
+		if _, err := os.Lstat(filepath.Join(slotHome(base, n), keptFile)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		k, err := readKept(slotHome(base, n))
+		if err != nil {
+			return nil
+		}
+		kept = append(kept, k.Checkout)
+	}
+	dir := filepath.Join(base, checkoutsDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		if !e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+			continue
+		}
+		here := filepath.Join(dir, e.Name())
+		path, err := recordedCheckout(here)
+		if err != nil || slices.Contains(kept, path) {
+			continue
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := os.RemoveAll(here); err != nil {
+			return fmt.Errorf("removing %s, the state of the checkout %s, which no longer exists: %w; remove the folder", here, path, err)
+		}
+	}
+	return nil
 }
 
 func freshFolder(p string) error {
@@ -362,7 +456,7 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 	default:
 		var parts, rules []string
 		if held.files > 0 {
-			parts = append(parts, countOf(held.files, "file"))
+			parts = append(parts, model.Count(held.files, "file"))
 			rule := "a file runs whole on one instance"
 			if held.couldSplit {
 				rule += ", unless its manifest entry has split: " + model.SplitScenarios
@@ -370,7 +464,7 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 			rules = append(rules, rule)
 		}
 		if held.groups > 0 {
-			parts = append(parts, countOf(held.groups, "group"))
+			parts = append(parts, model.Count(held.groups, "group"))
 			rules = append(rules, "a group's files run together on one instance")
 		}
 		if held.split > 0 {
@@ -379,7 +473,7 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 		}
 		why = fmt.Sprintf("the selection holds %s to share out, and %s", andList(parts), strings.Join(rules, "; "))
 	}
-	return fmt.Sprintf("%s, not the %d asked for: %s", countOf(used, "instance"), asked, why)
+	return fmt.Sprintf("%s, not the %d asked for: %s", model.Count(used, "instance"), asked, why)
 }
 
 func splitCount(n int) string {
@@ -508,7 +602,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	var slots *lifecycle.Slots
 	if o.reuse > 0 {
 		var busy bool
-		slots, busy, err = lifecycle.AcquireSlot(base, o.reuse)
+		slots, busy, err = acquireSlot(base, o.reuse)
 		switch {
 		case err != nil:
 			return setup(exitError, "instance slots: "+err.Error())
@@ -522,7 +616,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	} else {
 		var code int
 		var msg string
-		if slots, code, msg = takeSlots(base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+countOf(used, "free instance number")); slots == nil {
+		if slots, code, msg = takeSlots(base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+model.Count(used, "free instance number")); slots == nil {
 			return setup(code, msg)
 		}
 	}
@@ -842,7 +936,7 @@ func writeTail(w io.Writer, indent, log string, lines []string) {
 		fmt.Fprintf(w, "%s%s is empty\n", indent, safe(filepath.Base(log)))
 		return
 	}
-	fmt.Fprintf(w, "%sthe last %s of %s:\n", indent, countOf(len(lines), "line"), safe(filepath.Base(log)))
+	fmt.Fprintf(w, "%sthe last %s of %s:\n", indent, model.Count(len(lines), "line"), safe(filepath.Base(log)))
 	for _, line := range lines {
 		fmt.Fprintf(w, "%s  %s\n", indent, safe(line))
 	}

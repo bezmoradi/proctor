@@ -18,7 +18,7 @@ import (
 )
 
 func runOIDC(args []string) {
-	flags := flag.NewFlagSet("proctor-sim oidc", flag.ExitOnError)
+	flags := flag.NewFlagSet("proctor-sim oidc", flag.ContinueOnError)
 	addr := flags.String("addr", "127.0.0.1:18196", "address to listen on")
 	configFile := flags.String("file", "", "the configuration file: clients, users and lifetimes (required)")
 	issuer := flags.String("issuer", "", "the issuer URL the application reaches the sim at, such as http://oidc-sim:18196 (default: http:// or https:// and --addr)")
@@ -26,13 +26,10 @@ func runOIDC(args []string) {
 	keyFile := flags.String("key", "", "TLS: your own PEM private key (with --cert)")
 	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
 	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
-	_ = flags.Parse(args)
+	parseFlags(flags, args)
 	fail := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "proctor-sim oidc: "+format+"\n", args...)
 		os.Exit(2)
-	}
-	if flags.NArg() > 0 {
-		fail("unexpected argument %q", flags.Arg(0))
 	}
 	if *configFile == "" {
 		fail("--file FILE is required")

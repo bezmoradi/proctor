@@ -42,7 +42,7 @@ func approvalsRefreshed(repo Source, configPath string, extra []string, bt, ht m
 			return nil, err
 		}
 		out = append(out, Weakening{Scenario: id, File: p, Kind: "approval_refreshed_with_code",
-			Detail: fmt.Sprintf("the %s for %s: %s, in the same change as %d file(s) outside the protected tree (%s); the approval may now record what the changed code does instead of checking it against what was agreed, so judge the code change against the old approval", what, id, change, len(code), someOf(code, 3))})
+			Detail: fmt.Sprintf("the %s for %s: %s, in the same change as %s outside the protected tree (%s); the approval may now record what the changed code does instead of checking it against what was agreed, so judge the code change against the old approval", what, id, change, model.Count(len(code), "file"), someOf(code, 3))})
 	}
 	return out, nil
 }

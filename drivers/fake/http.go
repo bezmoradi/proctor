@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -244,12 +245,12 @@ func validateHTTPFail(p protocol.ValidateParams) protocol.ValidateResult {
 		pr.add(RuleArgs, "$.with", "give json or text, not both")
 	}
 	if s, ok := m["delay"].(string); ok && !refs.Has(s) {
-		if d, err := time.ParseDuration(s); err != nil || d < MinDelay || d > MaxDelay {
+		if d, err := duration.Parse(s); err != nil || d < MinDelay || d > MaxDelay {
 			pr.add(RuleArgs, "$.with.delay", "delay %q must be a duration from 1ms to 10m, such as 5s", s)
 		}
 	}
 	if s, ok := m["for"].(string); ok && !refs.Has(s) {
-		if d, err := time.ParseDuration(s); err != nil || d < MinFor || d > MaxFor {
+		if d, err := duration.Parse(s); err != nil || d < MinFor || d > MaxFor {
 			pr.add(RuleArgs, "$.with.for", "for %q must be a duration from 1s to 1h, such as 5m", s)
 		}
 	}
@@ -291,7 +292,7 @@ func validateRespond(p protocol.ValidateParams) protocol.ValidateResult {
 	if s, ok := m["for"].(string); ok {
 		if refs.Has(s) {
 			pr.add(RuleArgs, "$.with.for", "for can't be a reference; write it out")
-		} else if d, err := time.ParseDuration(s); err != nil || d < MinFor || d > MaxFor {
+		} else if d, err := duration.Parse(s); err != nil || d < MinFor || d > MaxFor {
 			pr.add(RuleArgs, "$.with.for", "for %q must be a duration from 1s to 1h, such as 5m", s)
 		}
 	}
@@ -330,7 +331,7 @@ func validateAnswer(pr problems, at string, a map[string]any) {
 	if s, ok := a["delay"].(string); ok {
 		if refs.Has(s) {
 			pr.add(RuleArgs, at+".delay", "delay can't be a reference; write it out")
-		} else if d, err := time.ParseDuration(s); err != nil || d < MinDelay || d > MaxDelay {
+		} else if d, err := duration.Parse(s); err != nil || d < MinDelay || d > MaxDelay {
 			pr.add(RuleArgs, at+".delay", "delay %q must be a duration from 1ms to 10m, such as 200ms", s)
 		}
 	}
@@ -486,7 +487,7 @@ func validateStream(pr problems, at string, st map[string]any) {
 		}
 		if refs.Has(s) {
 			pr.add(RuleArgs, at+"."+k, "%s can't be a reference; write it out", k)
-		} else if d, err := time.ParseDuration(s); err != nil || d < MinDelay || d > MaxDelay {
+		} else if d, err := duration.Parse(s); err != nil || d < MinDelay || d > MaxDelay {
 			pr.add(RuleArgs, at+"."+k, "%s %q must be a duration from 1ms to 10m, such as 200ms", k, s)
 		}
 	}
@@ -547,7 +548,7 @@ func parseFor(v any) (time.Duration, error) {
 		return DefaultFor, nil
 	}
 	s, _ := v.(string)
-	d, err := time.ParseDuration(s)
+	d, err := duration.Parse(s)
 	if err != nil || d < MinFor || d > MaxFor {
 		return 0, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: for %q must be a duration from 1s to 1h", RuleArgs, s)
 	}
@@ -558,7 +559,7 @@ func parseDelay(v *string) (int64, error) {
 	if v == nil {
 		return 0, nil
 	}
-	dl, err := time.ParseDuration(*v)
+	dl, err := duration.Parse(*v)
 	if err != nil || dl < MinDelay || dl > MaxDelay {
 		return 0, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: delay %q must be a duration from 1ms to 10m", RuleArgs, *v)
 	}

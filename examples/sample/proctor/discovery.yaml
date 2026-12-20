@@ -1,6 +1,6 @@
 version: 1
 seeds: [1, 2]
-budget: { cases: 20, wall: 15m, shrink: 50 }
+budget: { cases: 20, wall: 30m, shrink: 50 }
 cases:
   - table: USR-T01
     domains:

@@ -8,10 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"proctor/drivers/cli/sandbox"
 	"proctor/drivers/cli/terminal"
+
+	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 )
 
 var Version = "0.0.0-dev"

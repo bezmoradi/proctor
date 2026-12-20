@@ -34,7 +34,7 @@ func detectsProctor(repo Source, configPath string, extra []string, b, h tamperS
 	var out []Information
 	for _, p := range sortedKeys(h.tree) {
 		e := h.tree[p]
-		if !e.Regular() || integrity.Protected(p, root, extra) || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
+		if !e.Regular() || markdown(p) || integrity.Protected(p, root, extra) || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
 			continue
 		}
 		now, err := repo.Blob(e.OID)
@@ -53,8 +53,11 @@ func detectsProctor(repo Source, configPath string, extra []string, b, h tamperS
 			continue
 		}
 		detail := fmt.Sprintf("line %d adds %q%s", line, text, why)
-		if more > 0 {
-			detail += fmt.Sprintf(", and %d more added line(s) do too", more)
+		switch {
+		case more == 1:
+			detail += ", and 1 more added line does too"
+		case more > 1:
+			detail += fmt.Sprintf(", and %d more added lines do too", more)
 		}
 		out = append(out, Information{Kind: DetectsProctor, File: p,
 			Detail: detail + ": an application that tells Proctor's requests or environment apart can pass every scenario and behave otherwise for real users, and the file is outside the protected paths; read the line: wiring such as a Makefile target or documentation is harmless, code that compares a header, variable or host name with it isn't"})
@@ -116,7 +119,7 @@ func firstDetection(was, now []byte, agents []userAgent, named bool) (int, strin
 
 func detection(line string, agents []userAgent, named bool) (string, string) {
 	if m := proctorWord.FindString(line); named && m != "" {
-		return m, ""
+		return strings.Trim(m, ".-"), ""
 	}
 	lower := strings.ToLower(line)
 	for _, a := range agents {
@@ -125,4 +128,12 @@ func detection(line string, agents []userAgent, named bool) (string, string) {
 		}
 	}
 	return "", ""
+}
+
+func markdown(p string) bool {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".md", ".markdown":
+		return true
+	}
+	return false
 }

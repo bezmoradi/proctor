@@ -254,7 +254,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 	}
 	if o.set("instance") {
 		var busy bool
-		slots, busy, err = lifecycle.AcquireSlot(base, o.instance)
+		slots, busy, err = acquireSlot(base, o.instance)
 		switch {
 		case err != nil:
 			fmt.Fprintf(stderr, "proctor env up: instance slots: %s\n", safe(err.Error()))

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"proctor/internal/model"
 	"sort"
 	"strings"
 	"time"
@@ -147,7 +148,7 @@ func (o OTel) Since(m Mark) (Window, error) {
 	case ans.Stats.NextLogSeq < m.seq:
 		return Window{}, fmt.Errorf("the receiver's next log sequence number went from %d back to %d while the scenario ran, so it was restarted and log records may be missing", m.seq, ans.Stats.NextLogSeq)
 	case ans.Stats.Refused.Logs > m.refused:
-		return Window{}, fmt.Errorf("the receiver refused %d log record(s) while the scenario ran (it was full, or a record was too large), and a refused record could be an error", ans.Stats.Refused.Logs-m.refused)
+		return Window{}, fmt.Errorf("the receiver refused %s while the scenario ran (it was full, or a record was too large), and a refused record could be an error", model.Count(int(ans.Stats.Refused.Logs-m.refused), "log record"))
 	case *ans.Matched != len(ans.Records):
 		return Window{}, fmt.Errorf("the receiver matched %d log records but returned %d", *ans.Matched, len(ans.Records))
 	}

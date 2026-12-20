@@ -18,20 +18,17 @@ import (
 )
 
 func runWs(args []string) {
-	flags := flag.NewFlagSet("proctor-sim ws", flag.ExitOnError)
+	flags := flag.NewFlagSet("proctor-sim ws", flag.ContinueOnError)
 	addr := flags.String("addr", "127.0.0.1:18195", "address to listen on")
 	routesFile := flags.String("file", "", "the route file (required)")
 	certFile := flags.String("cert", "", "TLS: your own PEM certificate (with --key)")
 	keyFile := flags.String("key", "", "TLS: your own PEM private key (with --cert)")
 	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
 	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
-	_ = flags.Parse(args)
+	parseFlags(flags, args)
 	fail := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "proctor-sim ws: "+format+"\n", args...)
 		os.Exit(2)
-	}
-	if flags.NArg() > 0 {
-		fail("unexpected argument %q", flags.Arg(0))
 	}
 	if *routesFile == "" {
 		fail("--file FILE is required")

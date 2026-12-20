@@ -42,8 +42,8 @@ func sideProblems(what, base, baseProblem, head, headProblem string) string {
 	return strings.Join(parts, ", and ")
 }
 
-func decodeProblem(data []byte, v any) string {
-	if err := strictyaml.Decode(data, v); err != nil {
+func decodeProblem(data []byte, root string, v any) string {
+	if err := strictyaml.DecodeRoot(data, root, v); err != nil {
 		return err.Error()
 	}
 	return ""
@@ -66,7 +66,7 @@ func readMutants(repo Source, tree map[string]gitrepo.Entry, c *model.Config, co
 	if err != nil {
 		return s, err
 	}
-	s.problem = decodeProblem(data, &s.list)
+	s.problem = decodeProblem(data, "mutants", &s.list)
 	s.decoded = s.problem == ""
 	return s, nil
 }

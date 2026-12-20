@@ -220,7 +220,11 @@ func (e *MissingConfigError) Error() string {
 	if head == WorkingTree {
 		head = "the working tree"
 	}
-	return fmt.Sprintf("%s is in neither %s nor %s, so nothing tells which files are protected; give --config the configuration's path from the repository's root, letter case included, and compare versions that hold it", e.Path, e.Base, head)
+	where := fmt.Sprintf("is in neither %s nor %s", e.Base, head)
+	if e.Base == e.Head {
+		where = "isn't in " + e.Base
+	}
+	return fmt.Sprintf("%s %s, so nothing tells which files are protected; give --config the configuration's path from the repository's root, letter case included, and compare versions that hold it", e.Path, where)
 }
 
 func (e *RequiresError) Error() string {
@@ -258,7 +262,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	}
 	root := path.Dir(configPath)
 	if root == "." || root == "" {
-		return nil, fmt.Errorf("configuration %q must sit inside a protected root directory", configPath)
+		return nil, fmt.Errorf("configuration %q must sit inside a protected root folder", configPath)
 	}
 
 	_, inBase := bt[configPath]
@@ -1962,7 +1966,7 @@ func compareSteps(id string, b, h *model.Scenario, bc, hc *model.Config) ([]Weak
 				break
 			}
 			ms = append(ms, moves...)
-			d.change("step", "verification step", fmt.Sprintf("removed; %d of %d assertion(s) moved to %s", len(moves), lost, movedTo(moves)))
+			d.change("step", "verification step", fmt.Sprintf("removed; %d of %s moved to %s", len(moves), model.Count(lost, "assertion"), movedTo(moves)))
 			for _, hid := range movedTargets(moves) {
 				t := &stepDiff{scenario: d.scenario, step: sid + " -> " + hid, bc: bc, hc: hc}
 				t.compareTimeout(bs.step.Timeout, hm[hid].step.Timeout)
@@ -2606,7 +2610,7 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify, never bool) {
 				}
 				d.weaken("assertion_weakened", 0, "%s became %s", name, strings.Join(others, " and "))
 			default:
-				d.weaken("assertion_removed", 1, "%s is no longer asserted%s", name, unfixedBy(a, h))
+				d.weaken("assertion_removed", 1, "%s is no longer asserted%s%s", name, unfixedBy(a, h), gainedOnSameOutput(a, headList))
 			}
 		}
 	}
@@ -2838,6 +2842,21 @@ func sameOutputEqual(a assertion, h *model.Expect) string {
 		}
 	}
 	return ""
+}
+
+func gainedOnSameOutput(a assertion, headList []assertion) string {
+	var gained []string
+	for _, alt := range outputViews[a.path] {
+		for _, x := range headList {
+			if _, ok := under(x.path, alt); ok && !slices.Contains(gained, x.label()) {
+				gained = append(gained, x.label())
+			}
+		}
+	}
+	if len(gained) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; the step now asserts %s, on the same output read as JSON, which doesn't fix the whole of it", someOf(gained, 3))
 }
 
 func unfixedBy(a assertion, h *model.Expect) string {

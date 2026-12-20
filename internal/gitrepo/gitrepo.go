@@ -70,6 +70,13 @@ func Open(dir string) (*Repo, error) {
 	case !fi.IsDir():
 		return nil, fmt.Errorf("%s isn't a folder", dir)
 	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if top, ok := topLevels.Load(abs); ok {
+		return &Repo{dir: top.(string)}, nil
+	}
 	r := &Repo{dir: dir}
 	out, err := r.git(nil, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -79,8 +86,11 @@ func Open(dir string) (*Repo, error) {
 		return nil, err
 	}
 	r.dir = strings.TrimSpace(string(out))
+	topLevels.Store(abs, r.dir)
 	return r, nil
 }
+
+var topLevels sync.Map
 
 func plainFolder(dir string) (string, bool) {
 	abs, err := filepath.Abs(dir)

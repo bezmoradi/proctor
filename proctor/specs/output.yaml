@@ -165,7 +165,7 @@ scenarios:
         with: { command: diffmut-diff-text, args: [--base-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base, --head-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head, --brief] }
         expect:
           equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: ", 0 protected file(s) changed in proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head against proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base; a code owner must approve each weakening above, and proctor diff without --brief lists every change.\n" }
+          contains: { $.stdout_text: ", 0 protected files changed in proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head against proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base; a code owner must approve each weakening above, and proctor diff without --brief lists every change.\n" }
 
   - id: OUT-009
     name: a run on several instances lists a driver whose line and proofs are the same on every instance once, with its proofs

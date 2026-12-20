@@ -1,8 +1,12 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -54,4 +58,50 @@ func usage(got string) {
 	}
 	fmt.Fprintln(os.Stderr, usageLine)
 	os.Exit(2)
+}
+
+func parseFlags(flags *flag.FlagSet, args []string) {
+	flags.SetOutput(io.Discard)
+	err := flags.Parse(args)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		fmt.Printf("usage: %s [flags]\n", flags.Name())
+		flags.SetOutput(os.Stdout)
+		flags.PrintDefaults()
+		os.Exit(0)
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "%s: %s; %s -h lists its flags\n", flags.Name(), flagProblem(err), flags.Name())
+		os.Exit(2)
+	case flags.NArg() > 0:
+		fmt.Fprintf(os.Stderr, "%s: unexpected argument %q\n", flags.Name(), flags.Arg(0))
+		os.Exit(2)
+	}
+}
+
+var (
+	undefinedFlag = regexp.MustCompile(`^flag provided but not defined: -+(.+)$`)
+	flagNeedsArg  = regexp.MustCompile(`^flag needs an argument: -+(.+)$`)
+	badBoolValue  = regexp.MustCompile(`^invalid boolean value (".*") for -+([^:]+): `)
+	badBoolFlag   = regexp.MustCompile(`^invalid boolean flag ([^:]+): `)
+	badFlagSyntax = regexp.MustCompile(`^bad flag syntax: (.+)$`)
+)
+
+func flagProblem(err error) string {
+	msg := err.Error()
+	if m := undefinedFlag.FindStringSubmatch(msg); m != nil {
+		return "unknown flag --" + m[1]
+	}
+	if m := flagNeedsArg.FindStringSubmatch(msg); m != nil {
+		return "--" + m[1] + " needs a value"
+	}
+	if m := badBoolValue.FindStringSubmatch(msg); m != nil {
+		return "--" + m[2] + " takes true or false, or no value for true, not " + m[1]
+	}
+	if m := badBoolFlag.FindStringSubmatch(msg); m != nil {
+		return "--" + m[1] + " takes true or false, or no value for true"
+	}
+	if m := badFlagSyntax.FindStringSubmatch(msg); m != nil {
+		return fmt.Sprintf("%q isn't a flag; write --name or --name=value", m[1])
+	}
+	return msg
 }
