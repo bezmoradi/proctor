@@ -146,6 +146,8 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	}
 	switch {
 	case out.Stopped != "":
+	case out.Baseline.Verdict != Passed && ctx.Err() != nil:
+		out.Stopped = "the run was interrupted during the baseline (the unchanged copy), so no mutant ran"
 	case out.Baseline.Verdict != Passed:
 		out.Stopped = "the baseline (the unchanged copy) didn't pass, so no mutant ran: " + describe(out.Baseline)
 	case out.Baseline.infraStop != "":
