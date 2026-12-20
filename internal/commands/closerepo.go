@@ -8,9 +8,9 @@ import (
 	"proctor/internal/gitrepo"
 )
 
-func closeRepo(repo *gitrepo.Repo, stderr io.Writer) {
+func closeRepo(repo *gitrepo.Repo, who string, stderr io.Writer) {
 	if err := repo.Close(); err != nil {
-		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "%s: %s\n", who, safe(err.Error()))
 	}
 }
 

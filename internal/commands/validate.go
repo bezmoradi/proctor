@@ -75,7 +75,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		}
 		repoDir, inGit = plain.Dir, false
 	} else {
-		defer closeRepo(repo, stderr)
+		defer closeRepo(repo, "proctor validate", stderr)
 		repoDir = repo.Dir()
 	}
 	var src integrity.Source = integrity.WorkTreeSource{Root: repoDir}

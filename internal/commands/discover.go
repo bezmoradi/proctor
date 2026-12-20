@@ -70,12 +70,12 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	defer stop()
 	defer func() {
 		if v := recover(); v != nil {
-			code = reportInternal(v, o.report, false, o.json, stdout, stderr)
+			code = reportInternal("proctor discover", v, o.report, false, o.json, stdout, stderr)
 		}
 	}()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor discover: "+safe(msg))
-		return reportRefusal(o.report, false, o.json, exitInvalid, msg, stdout, stderr)
+		return reportRefusal("proctor discover", o.report, false, o.json, exitInvalid, msg, stdout, stderr)
 	}
 	if o.authoritative {
 		return refuse("--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict")
@@ -103,7 +103,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if err != nil {
 		return refuse(openRefusal(err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor discover", stderr)
 	promote := ""
 	if o.promote != "" {
 		root, err := repoRoot(repo.Dir())
@@ -123,7 +123,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		promote = real
 	}
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
-		return emitLocal(o.report, o.json, stdout, stderr, render)
+		return emitLocal("proctor discover", o.report, o.json, stdout, stderr, render)
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
@@ -165,7 +165,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("--replay " + o.replay + " holds differences from a reference, but " + rep.DiscoveryPath + " has no differential, so there is no reference to start")
 	}
 	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}
-	ci, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-discover", times, stderr)
+	ci, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover", times, stderr)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -186,7 +186,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	scrubs := []*runner.SharedScrub{ci.opt.Scrub}
 	if diff != nil && (o.replay == "" || len(replay.Differences) > 0) {
-		rc, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-discover-reference", times, stderr)
+		rc, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover-reference", times, stderr)
 		if err != nil {
 			return refuse("the reference: " + err.Error())
 		}
@@ -218,7 +218,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor discover: "+safe(err.Error()))
-		return reportRefusal(o.report, false, o.json, exitError, err.Error(), stdout, stderr)
+		return reportRefusal("proctor discover", o.report, false, o.json, exitError, err.Error(), stdout, stderr)
 	}
 	scripts := []*workcopy.Script{out.Prepare, out.Up, out.Down}
 	if out.Differential != nil {

@@ -72,7 +72,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	if err != nil {
 		return refuse(exitInvalid, fmt.Sprintf("the report's repository %s can't be opened: %v", doc.Provenance.Repository, err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor mutants html", stderr)
 	root, err := filepath.EvalSymlinks(repo.Dir())
 	if err != nil {
 		return refuse(exitInvalid, err.Error())

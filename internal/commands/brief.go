@@ -40,14 +40,14 @@ type briefDoc struct {
 	Selection *runner.Selection       `json:"selection"`
 }
 
-func emitBrief(report string, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
+func emitBrief(who, report string, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
 	var buf bytes.Buffer
 	code := render(&buf, true)
 	if buf.Len() == 0 {
 		code = max(code, exitError)
 	} else if report != "" {
 		if err := writePrivate(report, buf.Bytes()); err != nil {
-			fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+			fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 			if code == exitOK {
 				code = exitError
 			}

@@ -72,12 +72,12 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	defer stop()
 	defer func() {
 		if v := recover(); v != nil {
-			code = reportInternal(v, o.report, false, o.json, stdout, stderr)
+			code = reportInternal("proctor mutate", v, o.report, false, o.json, stdout, stderr)
 		}
 	}()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(msg))
-		return reportRefusal(o.report, false, false, exitInvalid, msg, stdout, stderr)
+		return reportRefusal("proctor mutate", o.report, false, false, exitInvalid, msg, stdout, stderr)
 	}
 	if o.authoritative {
 		return refuse("--authoritative isn't available: mutate runs in local mode only, and an authoritative run doesn't run mutants (OD-15)")
@@ -99,9 +99,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if err != nil {
 		return refuse(openRefusal(err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor mutate", stderr)
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
-		return emitLocal(o.report, o.json, stdout, stderr, render)
+		return emitLocal("proctor mutate", o.report, o.json, stdout, stderr, render)
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
@@ -145,7 +145,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			baseline = onlyScenarios(specs, baselineIDs)
 		}
 	}
-	ci, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-mutant", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
+	ci, err := openCopyInstance(ctx, "proctor mutate", rep, repo.Dir(), "proctor-mutant", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -177,7 +177,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
-		return reportRefusal(o.report, false, false, exitError, err.Error(), stdout, stderr)
+		return reportRefusal("proctor mutate", o.report, false, false, exitError, err.Error(), stdout, stderr)
 	}
 	fillMutateTails(out, ci.opt.Scrub)
 	aborted := ctx.Err() != nil

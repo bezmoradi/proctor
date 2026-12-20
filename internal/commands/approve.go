@@ -93,7 +93,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	if err != nil {
 		return refuse("%s", openRefusal(err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor approve", stderr)
 	root, err := repoRoot(repo.Dir())
 	if err != nil {
 		return refuse("%v", err)

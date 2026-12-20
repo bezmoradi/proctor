@@ -664,7 +664,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	}
 	if rd != nil {
 		if err := rd.finish(out, rep, "local", ""); err != nil {
-			fmt.Fprintf(stderr, "proctor: writing the received transcripts' manifest: %s\n", safe(err.Error()))
+			fmt.Fprintf(stderr, "proctor run: writing the received transcripts' manifest: %s\n", safe(err.Error()))
 			out.ExitCode = runner.WorseExit(out.ExitCode, exitError)
 			out.Result = resultName(out.ExitCode)
 		}

@@ -149,21 +149,21 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	if o.report == "" {
 		msg := "--report is required with --authoritative (MODE-05)"
 		fmt.Fprintln(stderr, "proctor run: "+msg)
-		return refusalReport("", mode, o.c.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor run", "", mode, o.c.json, exitInvalid, msg, stdout, stderr)
 	}
 	fenceTools(o.c.repo)
 	if _, err := toolpath.Look("git"); err != nil {
 		if _, ok := errors.AsType[*toolpath.FencedError](err); ok {
 			fmt.Fprintf(stderr, "proctor run: %s\n", safe(err.Error()))
-			return refusalReport(o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
+			return refusalReport("proctor run", o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
 		}
 	}
 	repo, err := gitrepo.Open(o.c.repo)
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(openRefusal(err)))
-		return refusalReport(o.report, mode, o.c.json, exitInvalid, openRefusal(err), stdout, stderr)
+		return refusalReport("proctor run", o.report, mode, o.c.json, exitInvalid, openRefusal(err), stdout, stderr)
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor run", stderr)
 	o.repoDir = repo.Dir()
 	ar := newAuthReport(mode)
 	violate := func(rule, format string, args ...any) {
@@ -249,7 +249,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		rep = integrity.CheckCommit(repo, tested, o.c.config)
 		if msg := reportInProtected(o.report, repo.Dir(), rep); msg != "" {
 			fmt.Fprintln(stderr, "proctor run: "+safe(msg))
-			return refusalReport("", mode, o.c.json, exitInvalid, msg, stdout, stderr)
+			return refusalReport("proctor run", "", mode, o.c.json, exitInvalid, msg, stdout, stderr)
 		}
 		for _, f := range rep.Findings {
 			msg := f.Rule + ": " + strings.TrimPrefix(f.Path+": ", ": ") + f.Message
@@ -427,7 +427,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		err = writePrivate(o.report, append(data, '\n'))
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "proctor run: writing the report: %s\n", safe(err.Error()))
 		return exitError
 	}
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" && !o.rehearse {
@@ -435,7 +435,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			writeSummary(f, ar, rep, o.c.config)
 			f.Close()
 		} else {
-			fmt.Fprintf(stderr, "proctor: not writing the job summary: %s\n", safe(err.Error()))
+			fmt.Fprintf(stderr, "proctor run: not writing the job summary: %s\n", safe(err.Error()))
 		}
 	}
 	if o.c.json {

@@ -109,13 +109,13 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	defer stop()
 	defer func() {
 		if v := recover(); v != nil {
-			code = internalReport(v, o.report, o.mode(), o.json, stdout, stderr)
+			code = internalReport("proctor run", v, o.report, o.mode(), o.json, stdout, stderr)
 		}
 	}()
 	c := o.common
 	refuse := func(prefix, msg string) int {
 		fmt.Fprintln(stderr, prefix+safe(msg))
-		return refusalReport(o.report, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor run", o.report, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
 	}
 	if o.report != "" {
 		if err := checkReportPath(o.report); err != nil {
@@ -195,7 +195,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if err != nil {
 		return refuse("proctor run: ", openRefusal(err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor run", stderr)
 	o.tree = readTreeState(repo)
 	if o.set("browser-screenshots") {
 		dir, err := screenshotsFolder(o.screenshots, repo.Dir())
@@ -206,9 +206,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
 		if o.brief {
-			return emitBrief(o.report, stdout, stderr, render)
+			return emitBrief("proctor run", o.report, stdout, stderr, render)
 		}
-		return emitLocal(o.report, c.json, stdout, stderr, render)
+		return emitLocal("proctor run", o.report, c.json, stdout, stderr, render)
 	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, c.config)
 	if msg := reportInProtected(o.report, repo.Dir(), rep); msg != "" {
@@ -330,7 +330,7 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 	return writeJSON(w, stderr, "proctor run", doc, out.ExitCode)
 }
 
-func emitLocal(report string, asJSON bool, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
+func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
 	code := render(stdout, asJSON)
 	if report == "" {
 		return code
@@ -341,7 +341,7 @@ func emitLocal(report string, asJSON bool, stdout, stderr io.Writer, render func
 		return max(code, exitError)
 	}
 	if err := writePrivate(report, buf.Bytes()); err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		if code == exitOK {
 			return exitError
 		}
@@ -363,17 +363,17 @@ func (o runOptions) mode() string {
 	return ""
 }
 
-func reportInternal(v any, report string, authoritative, asJSON bool, stdout, stderr io.Writer) int {
+func reportInternal(who string, v any, report string, authoritative, asJSON bool, stdout, stderr io.Writer) int {
 	mode := ""
 	if authoritative {
 		mode = authoritativeMode
 	}
-	return internalReport(v, report, mode, asJSON, stdout, stderr)
+	return internalReport(who, v, report, mode, asJSON, stdout, stderr)
 }
 
-func internalReport(v any, report, authMode string, asJSON bool, stdout, stderr io.Writer) int {
+func internalReport(who string, v any, report, authMode string, asJSON bool, stdout, stderr io.Writer) int {
 	msg := safe("Proctor failed internally (a panic, recovered): " + fmt.Sprint(v))
-	fmt.Fprintln(stderr, "proctor: "+msg)
+	fmt.Fprintln(stderr, who+": "+msg)
 	var doc any = map[string]any{"result": resultName(exitError), "exit_code": exitError, "mode": "local", "reason": runner.ReasonInternal, "errors": []string{msg}}
 	if authMode != "" {
 		ar := newAuthReport(authMode)
@@ -384,7 +384,7 @@ func internalReport(v any, report, authMode string, asJSON bool, stdout, stderr 
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		return exitError
 	}
 	data = append(data, '\n')
@@ -393,21 +393,21 @@ func internalReport(v any, report, authMode string, asJSON bool, stdout, stderr 
 	}
 	if report != "" {
 		if err := writePrivate(report, data); err != nil {
-			fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+			fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		}
 	}
 	return exitError
 }
 
-func reportRefusal(report string, authoritative, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
+func reportRefusal(who, report string, authoritative, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
 	mode := ""
 	if authoritative {
 		mode = authoritativeMode
 	}
-	return refusalReport(report, mode, asJSON, code, msg, stdout, stderr)
+	return refusalReport(who, report, mode, asJSON, code, msg, stdout, stderr)
 }
 
-func refusalReport(report, authMode string, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
+func refusalReport(who, report, authMode string, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
 	if report == "" && !asJSON {
 		return code
 	}
@@ -424,7 +424,7 @@ func refusalReport(report, authMode string, asJSON bool, code int, msg string, s
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		return code
 	}
 	data = append(data, '\n')
@@ -435,7 +435,7 @@ func refusalReport(report, authMode string, asJSON bool, code int, msg string, s
 		return code
 	}
 	if err := writePrivate(report, data); err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 	}
 	return code
 }

@@ -32,7 +32,7 @@ type copyInstance struct {
 	slots       *lifecycle.Slots
 }
 
-func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, error) {
+func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, error) {
 	envPrepare, envUp, envDown := rep.EnvironmentScripts()
 	base, err := instancesFolder(rep.Config.InstancePrefix(), repoDir)
 	if err != nil {
@@ -68,7 +68,7 @@ func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefi
 		return nil, fmt.Errorf("instance folder: %w", err)
 	}
 	if recovered != "" {
-		fmt.Fprintf(stderr, "proctor: %s; see %s\n", recovered, filepath.Join(home, recoverLog))
+		fmt.Fprintf(stderr, "%s: %s; see %s\n", who, recovered, filepath.Join(home, recoverLog))
 	}
 	ci := &copyInstance{inst: inst, shared: shared, slots: slots,
 		env: workcopy.Env{Prefix: prefix, Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker), InstanceDir: inst.Dir,

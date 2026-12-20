@@ -200,7 +200,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 		}
 		repoDir = plain.Dir
 	} else {
-		defer closeRepo(r, stderr)
+		defer closeRepo(r, "proctor drivers pin", stderr)
 		repoDir = r.Dir()
 	}
 	config := o.config

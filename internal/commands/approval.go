@@ -124,7 +124,7 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	if err != nil {
 		return fail(exitInvalid, "%s", openRefusal(err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor ci approval", stderr)
 	head, err := repo.ResolveCommit("HEAD")
 	if err != nil {
 		return fail(exitIntegrity, "%s: the checkout: %s; run it in a Git checkout of the commit the event is about", commitRule(err), err.Error())
