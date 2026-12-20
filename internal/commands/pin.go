@@ -361,8 +361,11 @@ func pinDrivers(doc *yaml.Node, config string, names []string) ([]pinDriver, err
 			}
 		}
 	}
-	if len(imageNames) == 0 {
-		return nil, pinFail(exitInvalid, "%s declares no repository driver with an image, so there is nothing to pin; give one image: <name>:<tag>, such as python:3.13-slim, and run proctor drivers pin again", config)
+	withImages := func() string {
+		if len(imageNames) == 0 {
+			return "no repository driver it declares has an image"
+		}
+		return "its repository drivers with an image are " + strings.Join(imageNames, ", ")
 	}
 	want := imageNames
 	if len(names) > 0 {
@@ -371,14 +374,19 @@ func pinDrivers(doc *yaml.Node, config string, names []string) ([]pinDriver, err
 			d, ok := byName[n]
 			switch {
 			case !ok:
-				return nil, pinFail(exitInvalid, "%s declares no driver %q; its drivers with an image are %s", config, n, strings.Join(imageNames, ", "))
+				return nil, pinFail(exitInvalid, "%s declares no driver %q; %s", config, n, withImages())
+			case mappingValue(d, "official") != nil:
+				return nil, pinFail(exitInvalid, "driver %s is an official driver, which comes with Proctor and has no image; drivers pin pins repository drivers' images; %s", n, withImages())
 			case mappingValue(d, "image") == nil:
-				return nil, pinFail(exitInvalid, "driver %s has no image to pin; its drivers with an image are %s", n, strings.Join(imageNames, ", "))
+				return nil, pinFail(exitInvalid, "driver %s has no image to pin; %s", n, withImages())
 			case slices.Contains(want, n):
 				return nil, pinFail(exitInvalid, "driver %s is named twice", n)
 			}
 			want = append(want, n)
 		}
+	}
+	if len(want) == 0 {
+		return nil, pinFail(exitInvalid, "%s declares no repository driver with an image, so there is nothing to pin; give one image: <name>:<tag>, such as python:3.13-slim, and run proctor drivers pin again", config)
 	}
 	var out []pinDriver
 	for _, name := range want {
