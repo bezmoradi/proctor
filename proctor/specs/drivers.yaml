@@ -837,6 +837,18 @@ scenarios:
             "$.stdout_json.scenarios[1].result": PASS
             "$.stdout_json.scenarios[2].id": SIG-003
             "$.stdout_json.scenarios[2].result": PASS
+            "$.stdout_json.scenarios[2].steps[0].result": PASS
+            "$.stdout_json.scenarios[2].steps[1].result": PASS
+            "$.stdout_json.scenarios[2].steps[1].assertions[0].actual": "ready\n"
+            "$.stdout_json.scenarios[2].steps[2].result": PASS
+            "$.stdout_json.scenarios[2].steps[3].result": PASS
+            "$.stdout_json.scenarios[2].steps[3].assertions[1].actual": "T\n"
+            "$.stdout_json.scenarios[2].steps[4].result": PASS
+            "$.stdout_json.scenarios[2].steps[5].result": PASS
+            "$.stdout_json.scenarios[2].steps[5].assertions[1].actual": "ready\n"
+            "$.stdout_json.scenarios[2].steps[6].result": PASS
+            "$.stdout_json.scenarios[2].steps[7].result": PASS
+            "$.stdout_json.scenarios[2].steps[7].assertions[2].actual": "ready\nresumed\n"
             "$.stdout_json.scenarios[3].id": SIG-004
             "$.stdout_json.scenarios[3].result": PASS
             "$.stdout_json.scenarios[4].id": SIG-005
