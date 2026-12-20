@@ -972,7 +972,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		fmt.Fprintf(w, "Workflow:        unverified\n")
 	}
 	fmt.Fprintf(w, "Workflow changed: %v\n", ar.Trust.WorkflowChanged)
-	if note := envNote(ar.Trust.Environment); note != "" {
+	if note := envNote(ar.Trust.Environment); note != "" && ar.Instances != nil {
 		fmt.Fprintf(w, "Environment:     %s\n", note)
 	}
 	if ar.Instances != nil {
@@ -1065,7 +1065,7 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	}
 	fmt.Fprintln(w, ".")
 	fmt.Fprintln(w)
-	if note := envNote(ar.Trust.Environment); note != "" {
+	if note := envNote(ar.Trust.Environment); note != "" && ar.Instances != nil {
 		fmt.Fprintf(w, "Environment: %s.\n\n", md(note))
 	}
 	if ar.Instances != nil {

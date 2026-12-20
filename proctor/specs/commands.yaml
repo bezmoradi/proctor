@@ -723,3 +723,14 @@ scenarios:
           equal: { $.exit_code: 2 }
           contains: { $.stdout_text: "PROCTOR ERROR: instance 1 (script-timeout-01): the up script timed out after 1s (--up-timeout); see " }
 
+  - id: CMD-018
+    name: a rehearsal that stops before its environment's scripts run doesn't say they started it
+    steps:
+      - id: rehearsal-unknown-commit
+        do: cli.run
+        with: { command: commands-auth, args: [--rehearse, --base, HEAD, --commit, proctor-selfcheck-no-such-commit] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4 }
+          contains: { $.stdout_text: "INTEGRITY INT-09: tested commit: commit \"proctor-selfcheck-no-such-commit\" is not available in this repository" }
+          excludes: { $.stdout_text: "Environment:" }
