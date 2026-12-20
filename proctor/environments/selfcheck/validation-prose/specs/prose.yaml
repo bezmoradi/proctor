@@ -58,3 +58,9 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           contains: { $.stdout_text: "of them can't change what the app allows today" }
+      - id: lower
+        do: cli.run
+        with: { command: say, args: ["iOS users can change what the app allows on their phones."] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "iOS users can change what the app allows on their phones." }

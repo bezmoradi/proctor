@@ -1748,7 +1748,7 @@ scenarios:
             $.stdout_json.report.findings: 2
 
   - id: VAL-069
-    name: validate warns, without failing, about a contains of eight or more words of a sentence that isn't the whole sentence, and not about a whole sentence, a shorter text, a text holding a path or a saved value, or one a never step forbids or a retry.while waits out, and warns at each step that holds the same text (EXE-19)
+    name: validate warns, without failing, about a contains of eight or more words of a sentence that isn't the whole sentence, and not about a whole sentence, a shorter text, a text holding a path or a saved value, or one a never step forbids or a retry.while waits out, warns at each step that holds the same text, and says that a whole sentence starting with a lower-case letter counts (EXE-19)
     steps:
       - id: json
         do: cli.run
@@ -1758,11 +1758,12 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: passed
             $.stdout_json.report.findings: null
-            $.stdout_json.report.warnings[0]: { rule: EXE-19, path: proctor/environments/selfcheck/validation-prose/specs/prose.yaml, message: "scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words of a sentence that don't start with a capital letter and end with ., ! or ?, so a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with" }
-            $.stdout_json.report.warnings[1].message: "scenario P-001 steps[4] (saved): contains of $.stdout_text looks for \"asked whether they can change what the app allows\", 9 words of a sentence that don't start with a capital letter and end with ., ! or ?, so a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
-            $.stdout_json.report.warnings[2].message: "scenario P-003 steps[0] (again): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words of a sentence that don't start with a capital letter and end with ., ! or ?, so a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
+            $.stdout_json.report.warnings[0]: { rule: EXE-19, path: proctor/environments/selfcheck/validation-prose/specs/prose.yaml, message: "scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with" }
+            $.stdout_json.report.warnings[1].message: "scenario P-001 steps[4] (saved): contains of $.stdout_text looks for \"asked whether they can change what the app allows\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
+            $.stdout_json.report.warnings[2].message: "scenario P-003 steps[0] (again): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
+            $.stdout_json.report.warnings[3].message: "scenario P-003 steps[1] (lower): contains of $.stdout_text looks for \"iOS users can change what the app allows on their phones.\", 11 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
           length:
-            $.stdout_json.report.warnings: 3
+            $.stdout_json.report.warnings: 4
       - id: text
         do: cli.run
         with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/validation-prose/proctor.yaml] }
