@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -135,6 +136,25 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		newCICmd(stdout, stderr),
 		newVersionCmd(stdout, stderr),
 	)
+	root.SetHelpCommand(newHelpCmd(stdout, stderr))
 	recordGivenValues(root)
 	return root
+}
+
+func newHelpCmd(stdout, stderr io.Writer) *cobra.Command {
+	return &cobra.Command{
+		Use:   "help [command]",
+		Short: "Print the help of proctor or of the command named",
+		Args:  cobra.ArbitraryArgs,
+		RunE: func(c *cobra.Command, args []string) error {
+			cmd, rest, err := c.Root().Find(args)
+			if err != nil || len(rest) > 0 {
+				fmt.Fprintf(stderr, "proctor help: no command %q; run proctor help for the list of commands\n", strings.Join(args, " "))
+				return exitCode(exitInvalid)
+			}
+			cmd.InitDefaultHelpFlag()
+			cmd.SetOut(stdout)
+			return cmd.Help()
+		},
+	}
 }
