@@ -778,3 +778,31 @@ scenarios:
             $.exit_code: 3
           contains:
             $.stdout_text: "PROCTOR INVALID: instance 1 (selfcheck-binding-bad-port-01): driver api: configure was refused: invalid_request: connection: base_url has an invalid port \"99999\": give a port from 1 to 65535, or leave it out for the scheme's own\n"
+
+  - id: CMD-022
+    name: proctor approve without --received takes the newest run of its own checkout, not a newer run of another checkout of the same project
+    steps:
+      - id: start
+        do: cli.start
+        as: approve
+        with: { command: approve-other-checkout, cols: 200, rows: 50 }
+        expect: { equal: { $.started: true } }
+      - id: prompt
+        do: cli.screen
+        on: approve
+        eventually: { within: 60s, every: 200ms }
+        expect:
+          contains: { $.text: "Approve proctor/approved/s/A-001.transcript.yaml? [y/N]" }
+          excludes: { $.text: "come from the repository" }
+      - id: decline
+        do: cli.stdin
+        on: approve
+        with: { keys: [Enter] }
+        expect: { equal: { $.closed: false } }
+      - id: done
+        do: cli.screen
+        on: approve
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          equal: { $.exited: true, $.exit_code: 0 }
+          contains: { $.text: "0 of 1 written. Review them in the pull request like any protected change.\napprove exit 0" }

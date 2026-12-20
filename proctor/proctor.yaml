@@ -283,6 +283,13 @@ drivers:
           program: sh
           args: [-c, 'd=$(mktemp -d) || exit 9; cd "$d" && git init -q || exit 9; proctor init --base-url http://127.0.0.1:99999 > /dev/null; echo "exit $?"; ls; cd / && rm -rf "$d"']
           kind: observe
+        approve-other-checkout:
+          program: sh
+          args: [-c, 't=$(mktemp -d) || exit 9; export TMPDIR="$t"; for c in one two; do mkdir "$t/$c" && cp -R proctor/environments/selfcheck/approve-checkouts/proctor "$t/$c/" && (cd "$t/$c" && git init -q && git add -A && git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -qm fixture && proctor run --no-progress > /dev/null; [ $? -eq 1 ]) || exit 9; done; cd "$t/one" && proctor approve A-001; echo "approve exit $?"; cd / && rm -rf "$t"']
+          kind: act
+          targets: [approval]
+          start: true
+          terminal: true
         verdict-local-dirty:
           program: sh
           args: [-c, 'd=$(mktemp -d) && r=$(mktemp -d) || exit 9; cp -R proctor/environments/selfcheck/verdict-dirty/proctor "$d/" && cd "$d" && git init -q && git add -A && git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -qm fixture || exit 9; touch untracked.txt; proctor run --no-progress --report "$r/dirty.json" > /dev/null; echo "dirty run exit $?"; proctor report verdict "$r/dirty.json" --mode local --allow-unproven sandbox; echo "dirty verdict exit $?"; rm untracked.txt; proctor run --no-progress --report "$r/clean.json" > /dev/null; echo "clean run exit $?"; proctor report verdict "$r/clean.json" --mode local --allow-unproven sandbox; echo "clean verdict exit $?"; cd / && rm -rf "$d" "$r"']
