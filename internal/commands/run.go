@@ -97,10 +97,10 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
 	f.IntVar(&o.instances, "instances", 1, "start this many instances of the environment, each taking the next specification from one shared queue, largest first, when it finishes one, and report them as one run; at most environment.instances.max, in an authoritative run the base commit's")
-	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode, with environment: run against instance N, which proctor env up left up, without running prepare, up or down")
+	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode: run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --authoritative: NAME=VALUE, or NAME to pass on Proctor's own value, given to the environment scripts the run starts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG, LC_ALL and Docker's variables, such as DOCKER_HOST; repeat it for each variable")
-	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "with environment: time limit for each run of the prepare and up scripts")
-	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "with environment: time limit for each run of the down script")
+	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for each run of the prepare and up scripts")
+	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for each run of the down script")
 	f.StringVar(&o.screenshots, "browser-screenshots", "", "local mode only: folder, outside the repository, where Proctor saves a PNG of the page when a browser step on a page fails or errors, and names it in the step's evidence; a screenshot isn't redacted and shows whatever the page showed ("+screenshotsRule+")")
 	f.StringVar(&o.received, "received", "", "folder, outside the repository and new or empty, for the received transcripts and logs of scenarios with transcript: true or approved_log: true (default: a new folder under $TMPDIR/proctor-received/<project>/)")
 	return cmd

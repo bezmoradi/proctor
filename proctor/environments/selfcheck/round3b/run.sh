@@ -82,6 +82,11 @@ link-dotdot-outside-git)
 	proctor validate -r link/.. >"$tmp/stdout" 2>&1
 	echo "from a repository: exit $? INT-15: $(grep -c 'INT-15' "$tmp/stdout")"
 	;;
+help-environment)
+	for c in run validate; do
+		echo "$c: $(proctor "$c" --help | grep -c 'with environment')"
+	done
+	;;
 *)
 	echo "unknown case $1" >&2
 	exit 9

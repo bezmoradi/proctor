@@ -86,3 +86,14 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "proctor run: --ready-timeout must be a positive duration, got 0.0\n" }
+  - id: R3B-008
+    name: "--help of run and validate doesn't say \"with environment:\", since every configuration has an environment (ENV-08)"
+    steps:
+      - id: help_environment
+        do: cli.run
+        with: { command: round3b, args: [help-environment] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "run: 0\nvalidate: 0\n"

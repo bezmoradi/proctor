@@ -46,7 +46,7 @@ contacting the application.`,
 	}
 	addCommon(cmd, &o.common)
 	cmd.Flags().StringVar(&o.commit, "commit", "", "read files from this commit instead of the working tree")
-	cmd.Flags().IntVar(&o.instance, "reuse-instance", 0, "with environment: start the drivers with the binding and PROCTOR_ENV_FILE of instance N, which proctor env up left up, and that instance's ${instance.*} values, as run --reuse-instance does before it sends anything, without contacting the application")
+	cmd.Flags().IntVar(&o.instance, "reuse-instance", 0, "start the drivers with the binding and PROCTOR_ENV_FILE of instance N, which proctor env up left up, and that instance's ${instance.*} values, as run --reuse-instance does before it sends anything, without contacting the application")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	return cmd
 }
