@@ -283,8 +283,7 @@ func capRefusal(s *lifecycle.Shortage, config, need string) string {
 	if free == 0 {
 		freeText = fmt.Sprintf("none of 1 to %d is free", s.Limit)
 	}
-	return fmt.Sprintf("%s, and %s: %s allows %s of this project up at once on this machine (environment.instances.max, 1 when it isn't set), and %s; free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (%s)",
-		need, freeText, config, model.Count(s.Limit, "instance"), andList(held), instancesRule)
+	return instanceLimitRefusal(need+", and "+freeText, config, s.Limit, ", and "+andList(held), "free a number")
 }
 
 func numbered(ns []int) string {

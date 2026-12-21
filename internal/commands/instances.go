@@ -150,6 +150,14 @@ func sensitiveEnv() []string {
 	return out
 }
 
+func instanceLimitRefusal(lead, config string, limit int, detail, instead string) string {
+	return fmt.Sprintf("%s: %s%s; %s, or, %s (%s)", lead, model.InstancesAllowed(config, limit), detail, instead, model.RaiseInstancesMax, instancesRule)
+}
+
+func tooManyInstances(n int, config string, limit int) string {
+	return instanceLimitRefusal(fmt.Sprintf("--instances %d is too many", n), config, limit, "", fmt.Sprintf("give at most %d", limit))
+}
+
 func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	env := rep.Config.Environment
 	n := o.instances
@@ -157,7 +165,7 @@ func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	case n < 1:
 		return "--instances must be at least 1 (" + instancesRule + ")"
 	case n > env.MaxInstances():
-		return fmt.Sprintf("--instances %d is more than %s allows: %s of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most %d, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (%s)", n, rep.ConfigPath, model.Count(env.MaxInstances(), "instance"), env.MaxInstances(), instancesRule)
+		return tooManyInstances(n, rep.ConfigPath, env.MaxInstances())
 	}
 	if err := lifecycle.Supported(); err != nil {
 		return err.Error()

@@ -110,7 +110,7 @@ differential-one-instance)
 	cp -R "$src/proctor/environments/selfcheck/discover-differential-clean" proctor || exit 9
 	sed '/instances: { max: 2 }/d' proctor/proctor.yaml >"$tmp/p.yaml" && cat "$tmp/p.yaml" >proctor/proctor.yaml || exit 9
 	commit one
-	proctor validate 2>&1 | grep -o 'differential starts the reference on an instance of its own.*instances.max (1 when it isn.t set) is 1 in proctor/proctor.yaml'
+	proctor validate 2>&1 | grep -o 'DSC-07  proctor/discovery.yaml: differential starts.*'
 	;;
 parents)
 	commit one

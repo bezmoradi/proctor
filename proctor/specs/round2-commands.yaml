@@ -86,7 +86,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "differential starts the reference on an instance of its own beside the one discover runs on, but environment.instances.max (1 when it isn't set) is 1 in proctor/proctor.yaml\n"
+            $.stdout_text: "DSC-07  proctor/discovery.yaml: differential starts the reference on an instance of its own beside the one discover runs on, but proctor/proctor.yaml allows 1 instance of this project up at once on this machine (environment.instances.max, 1 when it isn't set); once each instance's up script gives it its own state, such as its own host ports, container names and database, raise instances.max to at least 2\n"
   - id: R2C-009
     name: "an authoritative run with --pr-head names a commit's parents in the singular for one and the plural otherwise (INT-09)"
     steps:
