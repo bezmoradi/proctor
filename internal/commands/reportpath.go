@@ -154,6 +154,22 @@ var asciiForms = map[rune]string{
 	'\uFB06': "st",
 	'\u037E': ";",
 	'\u1FEF': "`",
+	'\u200C': "",
+	'\u200D': "",
+	'\u200E': "",
+	'\u200F': "",
+	'\u202A': "",
+	'\u202B': "",
+	'\u202C': "",
+	'\u202D': "",
+	'\u202E': "",
+	'\u206A': "",
+	'\u206B': "",
+	'\u206C': "",
+	'\u206D': "",
+	'\u206E': "",
+	'\u206F': "",
+	'\uFEFF': "",
 }
 
 func foldsToASCII(mixed, ascii string) bool {
@@ -436,7 +452,7 @@ func gitDirPart(ph physicalPath) (string, bool) {
 	sep := string(filepath.Separator)
 	parts := strings.Split(ph.path(), sep)
 	for i, part := range parts {
-		if strings.EqualFold(part, ".git") {
+		if foldsToASCII(part, ".git") {
 			return strings.Join(parts[:i+1], sep), true
 		}
 	}

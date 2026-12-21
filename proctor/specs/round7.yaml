@@ -21,3 +21,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "ß.json: exit 3 written no: 1\nſs.json: exit 3 written no: 1\nﬁle.json: exit 3 written no: 1\n"
+  - id: R7-003
+    name: "a new --report name that is a missing .gitmodules once U+200C, which HFS+ ignores in a name, is left out, and a --received folder that is .git by the same rule, are refused on every system and never written"
+    steps:
+      - id: ignored
+        do: cli.run
+        with: { command: round7, args: [ignored] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "report: exit 3 written no: 1\nreceived: exit 3 written no: 1\n"

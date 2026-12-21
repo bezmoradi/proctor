@@ -27,6 +27,8 @@ acute=$(printf 's\305\233.json')
 sharp=$(printf '\303\237.json')
 longs=$(printf '\305\277s.json')
 fi=$(printf '\357\254\201le.json')
+joined=$(printf '.git\342\200\214modules')
+gitdir=$(printf '.g\342\200\214it')
 
 written() {
 	if [ -e "$1" ]; then echo yes; else echo no; fi
@@ -47,6 +49,14 @@ beyond-ascii)
 	proctor run --no-progress --received "$r/$docs" >"$tmp/stderr" 2>&1
 	code=$?
 	echo "received $docs: exit $code written $(written "$r/$docs"): $(counted 'is inside the protected paths')"
+	;;
+ignored)
+	proctor run --no-progress --only nosuch --report "$joined" >/dev/null 2>"$tmp/stderr"
+	code=$?
+	echo "report: exit $code written $(written "$joined"): $(counted 'is inside the protected paths')"
+	proctor run --no-progress --received "$tmp/$gitdir" >"$tmp/stderr" 2>&1
+	code=$?
+	echo "received: exit $code written $(written "$tmp/$gitdir"): $(counted 'a Git directory')"
 	;;
 folds)
 	for name in "$sharp" "$longs" "$fi"; do
