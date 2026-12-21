@@ -15,3 +15,67 @@ scenarios:
             $.stdout_json.scenarios[0].steps[0].assertions[1].message: "the filter [?@.id=='z'] doesn't pick the 1 element of $.stdout_json.one; it must pick exactly one"
             $.stdout_json.scenarios[0].steps[1].assertions[1].message: "the filter [?@.id=='z'] picks no element, since $.stdout_json.empty is empty; it must pick exactly one"
             $.stdout_json.scenarios[0].steps[2].assertions[1].message: "the one element the filter picks doesn't contain the expected text"
+  - id: R2E-002
+    name: a scalar where a mapping belongs, in a scenario's step or a table's expect, is refused at its key path as expected a mapping, not with the decoder's Go type
+    steps:
+      - id: step
+        do: cli.run
+        with: { command: round2e-validate, args: [map] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "\nINVALID   INT-15  proctor/specs/health.yaml: line 15: scenarios[0].steps[0].expect.length: expected a mapping, got a number 3\n" }
+          excludes: { $.stdout_text: "interface {}" }
+      - id: table
+        do: cli.run
+        with: { command: round2e-validate, args: [table] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "\nINVALID   INT-15  proctor/specs/health.yaml: table HLT-T01 case a: line 23: expect.length: expected a mapping, got a number 3\n" }
+          excludes: { $.stdout_text: "interface {}" }
+      - id: sim
+        do: cli.run
+        with: { command: commands-sim, args: [oidc, --file=proctor/environments/selfcheck/round2e/sim-oidc.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_text: ""
+            $.stderr_text: "proctor-sim oidc: proctor/environments/selfcheck/round2e/sim-oidc.yaml: line 5: expected a mapping, got a number 3\n"
+  - id: R2E-003
+    name: true or false where another kind belongs is shown as the value given, not as true or false followed by it
+    steps:
+      - id: number
+        do: cli.run
+        with: { command: round2e-validate, args: [bool] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "\nINVALID   INT-15  proctor/specs/health.yaml: line 19: scenarios[0].steps[1].repeat.times: expected a whole number, got true\n" }
+      - id: text
+        do: cli.run
+        with: { command: round2e-validate, args: [text] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "\nINVALID   INT-15  proctor/specs/health.yaml: line 15: scenarios[0].steps[1].id: expected text, got true; quote it, as \"true\", if you mean the text\n" }
+      - id: cell
+        do: cli.run
+        with: { command: round2e-validate, args: [cell] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "(the dimension has true, unquoted; a cell must be written as the dimension writes it)"
+              - "(the dimension has the number 2; a cell must be written as the dimension writes it)"
+      - id: sim
+        do: cli.run
+        with: { command: commands-sim, args: [http, --file=proctor/environments/selfcheck/round2e/sim-routes.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_text: ""
+            $.stderr_text: "proctor-sim http: proctor/environments/selfcheck/round2e/sim-routes.yaml: line 5: expected a whole number, got true\n"

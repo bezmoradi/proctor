@@ -259,7 +259,7 @@ func only(doc *yaml.Node, root reflect.Type, line int, match func(p placed) bool
 
 var (
 	unknownField = regexp.MustCompile(`field (\S+) not found in type ([\w.\[\]*]+)`)
-	badValue     = regexp.MustCompile("(?s)cannot unmarshal !!(\\w+)(?: `(.*)`)? into ([\\w.\\[\\]*]+)")
+	badValue     = regexp.MustCompile("(?s)cannot unmarshal !!(\\w+)(?: `(.*)`)? into ([^`]+)$")
 	lineMsg      = regexp.MustCompile(`(?s)^line (\d+): (.*)$`)
 	duplicate    = regexp.MustCompile(`already defined at line \d+$|^field \S+ already set in type `)
 )
@@ -370,6 +370,8 @@ func (sc schema) badValue(e *Error, g []string, doc *yaml.Node, root reflect.Typ
 	switch {
 	case value != nil && value.Kind == yaml.ScalarNode && g[1] == "str":
 		got = fmt.Sprintf("the text %q", value.Value)
+	case value != nil && value.Kind == yaml.ScalarNode && g[1] == "bool":
+		got = value.Value
 	case value != nil && value.Kind == yaml.ScalarNode:
 		got += " " + value.Value
 	case cut && g[1] == "str":
@@ -378,6 +380,8 @@ func (sc schema) badValue(e *Error, g []string, doc *yaml.Node, root reflect.Typ
 		got += fmt.Sprintf(" that starts with %s", strings.TrimSuffix(shown, yamlCutMark))
 	case g[1] == "str":
 		got = fmt.Sprintf("the text %q", shown)
+	case g[1] == "bool" && shown != "":
+		got = shown
 	case shown != "":
 		got += " " + shown
 	}
@@ -538,12 +542,15 @@ func notDuration(n *yaml.Node) string {
 }
 
 func notText(n *yaml.Node) string {
-	got := map[string]string{"!!int": "a number", "!!float": "a number", "!!bool": "true or false", "!!null": "null", "!!timestamp": "a date"}[n.Tag]
+	switch n.Tag {
+	case "!!null":
+		return "expected text, got null; give the value, or leave the key out"
+	case "!!bool":
+		return fmt.Sprintf("expected text, got %s; quote it, as %q, if you mean the text", n.Value, n.Value)
+	}
+	got := map[string]string{"!!int": "a number", "!!float": "a number", "!!timestamp": "a date"}[n.Tag]
 	if got == "" {
 		got = n.Tag
-	}
-	if n.Tag == "!!null" {
-		return "expected text, got null; give the value, or leave the key out"
 	}
 	return fmt.Sprintf("expected text, got %s (%s); quote it, as %q, if you mean the text", n.Value, got, n.Value)
 }

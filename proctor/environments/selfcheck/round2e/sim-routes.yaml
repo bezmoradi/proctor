@@ -1,0 +1,5 @@
+version: 1
+routes:
+  - id: a
+    match: { method: GET, path: /a }
+    respond: { status: true }
