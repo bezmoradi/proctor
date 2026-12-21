@@ -478,7 +478,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		if sel.RerunFailed != "" {
 			how = append(how, "--rerun-failed "+safe(sel.RerunFailed))
 		}
-		fmt.Fprintf(w, "Selection:       %d of %d scenarios (%s): a partial run, never a full pass\n", sel.Selected, sel.Total, strings.Join(how, ", "))
+		fmt.Fprintf(w, "Selection:       %d of %s (%s): a partial run, never a full pass\n", sel.Selected, model.Count(sel.Total, "scenario"), strings.Join(how, ", "))
 	}
 	fmt.Fprintln(w)
 	for _, v := range out.Violations {
@@ -556,11 +556,11 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	sel := out.Selection
 	switch {
 	case allStopped && sel != nil:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios selected, every one NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total, safe(stoppedBy))
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %s selected, every one NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, model.Count(sel.Total, "scenario"), safe(stoppedBy))
 	case allStopped:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; every scenario NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, safe(stoppedBy))
 	case sel != nil:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios selected%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total, osNote(out))
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %s selected%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, model.Count(sel.Total, "scenario"), osNote(out))
 	default:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, osNote(out))
 	}
