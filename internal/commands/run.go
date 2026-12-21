@@ -346,6 +346,7 @@ func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render
 		return max(render(stdout, asJSON), exitError)
 	}
 	err := writePrivate(report, buf.Bytes())
+	rendered := code
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		if code == exitOK {
@@ -356,7 +357,7 @@ func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render
 	case !asJSON && err != nil:
 		var text bytes.Buffer
 		render(&text, false)
-		writeUnwrittenText(stdout, text.String(), code, "writing the report: "+err.Error())
+		writeUnwrittenText(stdout, text.String(), rendered, code, "writing the report: "+err.Error())
 	case !asJSON:
 		render(stdout, false)
 	case err != nil:
@@ -370,18 +371,25 @@ func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render
 	return code
 }
 
-func writeUnwrittenText(w io.Writer, text string, code int, msg string) {
-	head, tail := text, ""
+func writeUnwrittenText(w io.Writer, text string, rendered, code int, msg string) {
+	head, line, tail := text, fmt.Sprintf("RESULT: %s (exit %d, %s)\n", strings.ToUpper(resultName(code)), code, localMode), ""
 	if i := strings.LastIndex(text, "RESULT: "); i == 0 || i > 0 && text[i-1] == '\n' {
-		head, tail = text[:i], text[i:]
-		if j := strings.IndexByte(tail, '\n'); j >= 0 {
-			tail = tail[j+1:]
-		} else {
-			tail = ""
+		head, line = text[:i], text[i:]
+		if j := strings.IndexByte(line, '\n'); j >= 0 {
+			line, tail = line[:j+1], line[j+1:]
+		}
+		if code != rendered {
+			exit := fmt.Sprintf(" (exit %d", rendered)
+			if k := strings.Index(line, exit); k >= 0 {
+				line = fmt.Sprintf("RESULT: %s (exit %d", strings.ToUpper(resultName(code)), code) + line[k+len(exit):]
+			}
 		}
 	}
+	if !strings.HasSuffix(line, "\n") {
+		line += "\n"
+	}
 	fmt.Fprint(w, head)
-	fmt.Fprintf(w, "ERROR    %s\nRESULT: %s (exit %d, %s)\n%s", safe(msg), strings.ToUpper(resultName(code)), code, localMode, tail)
+	fmt.Fprintf(w, "ERROR    %s\n%s%s", safe(msg), line, tail)
 }
 
 func unwrittenReport(who string, data []byte, code int, msg string, stdout, stderr io.Writer) int {

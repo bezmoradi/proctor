@@ -31,6 +31,7 @@ run() {
 	echo "exit $?"
 }
 
+case=$1
 case $1 in
 diff-missing-commit)
 	commit one
@@ -242,7 +243,7 @@ rehearse-series-moved)
 	commit head
 	run proctor run --authoritative --rehearse --base HEAD~1 --report "$tmp/r.json"
 	;;
-text-local-report-gone)
+text-local-report-gone | text-local-report-gone-selected)
 	mkdir "$tmp/rd" || exit 9
 	rm -rf proctor/specs/* || exit 9
 	cat >proctor/proctor.yaml <<'YAML'
@@ -262,7 +263,9 @@ YAML
 	printf 'scenarios:\n  - id: HEL-001\n    name: says hello\n    steps:\n      - id: hello\n        do: cli.run\n        with: { command: hello }\n        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\\n" } }\n' >proctor/specs/hello.yaml
 	printf '#!/bin/sh\nset -eu\nrm -rf "$RD"\nprintf "environment: %%s\\n" "$PROCTOR_INSTANCE_NAME" >"$PROCTOR_INSTANCE_DIR/binding.yaml"\n' >proctor/env/up.sh
 	commit one
-	RD=$tmp/rd proctor run --no-progress --report "$tmp/rd/r.json"
+	set --
+	[ "$case" = text-local-report-gone-selected ] && set -- --only HEL-001
+	RD=$tmp/rd proctor run --no-progress --report "$tmp/rd/r.json" "$@"
 	;;
 *)
 	echo "run.sh: no case $1" >&2
