@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -77,4 +78,49 @@ func nearestConfig(top, start string) (string, error) {
 			return "", nil
 		}
 	}
+}
+
+type namedCommit struct{ what, commit string }
+
+func nearestDiffers(repo *gitrepo.Repo, repoArg, config string, commits ...namedCommit) string {
+	top, err := filepath.EvalSymlinks(repo.Dir())
+	if err != nil {
+		return "MODE-01: the repository's top level: " + err.Error() + "; give -c"
+	}
+	abs, err := filepath.Abs(repoArg)
+	if err != nil {
+		return "MODE-01: -r: " + err.Error() + "; give -c"
+	}
+	start, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "MODE-01: -r: " + err.Error() + "; give -c"
+	}
+	rel, err := filepath.Rel(top, start)
+	from := filepath.ToSlash(rel)
+	if err != nil || from == ".." || strings.HasPrefix(from, "../") {
+		from = "."
+	}
+	for _, c := range commits {
+		if c.commit == "" {
+			continue
+		}
+		tree, err := repo.Tree(c.commit)
+		if err != nil {
+			return fmt.Sprintf("MODE-01: reading %s %s to find its nearest %s: %v; give -c", c.what, c.commit, defaultConfig, err)
+		}
+		found := defaultConfig
+		for d := from; ; d = path.Dir(d) {
+			if _, ok := tree[path.Join(d, defaultConfig)]; ok {
+				found = path.Join(d, defaultConfig)
+				break
+			}
+			if d == "." {
+				break
+			}
+		}
+		if found != config {
+			return fmt.Sprintf("MODE-01: without -c, the nearest %s from %s is %s in the working tree but %s in %s %s, so the change would choose the suite that judges it; give -c with the configuration's path from the repository's top level", defaultConfig, from, config, found, c.what, c.commit)
+		}
+	}
+	return ""
 }

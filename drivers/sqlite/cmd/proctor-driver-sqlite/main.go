@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/sqlite"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/sqlite"
 )
 
 func main() {

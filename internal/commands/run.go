@@ -117,11 +117,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintln(stderr, prefix+safe(msg))
 		return refusalReport("proctor run", o.report, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
 	}
-	if o.report != "" {
-		if err := checkReportPath(o.report); err != nil {
-			o.report = ""
-			return refuse("proctor run: ", "--report "+err.Error())
-		}
+	var refused string
+	if o.report, refused = screenReport("proctor run", o.report, c.repo, c.config, stderr); refused != "" {
+		return refuse("proctor run: ", refused)
 	}
 	if o.badFlags != "" {
 		return refuse("proctor run: ", o.badFlags)
@@ -178,7 +176,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		if o.set("commit") {
 			commitFlag = "--commit"
 		}
-		return runAuthoritative(ctx, authOptions{c: c, commit: o.commit, commitFlag: commitFlag, base: o.base, prHead: o.prHead, report: o.report,
+		return runAuthoritative(ctx, authOptions{c: c, nearest: !o.set("config"), commit: o.commit, commitFlag: commitFlag, base: o.base, prHead: o.prHead, report: o.report,
 			received: o.received, readyTimeout: o.readyTimeout, progress: progress, progressOut: stderr, progressOff: o.noProgress,
 			startTimeout: o.startTimeout, rehearse: o.rehearse, instances: o.instances,
 			approved: o.approved, brief: o.brief, event: o.githubEvent, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
@@ -211,7 +209,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return emitLocal("proctor run", o.report, c.json, stdout, stderr, render)
 	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, c.config)
-	if msg := reportInProtected(o.report, repo.Dir(), rep); msg != "" {
+	if msg := loadedReportRefusal(o.report, repo.Dir(), rep); msg != "" {
 		o.report = ""
 		return refuse("proctor run: ", msg)
 	}
@@ -348,6 +346,7 @@ func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render
 		return max(render(stdout, asJSON), exitError)
 	}
 	err := writePrivate(report, buf.Bytes())
+	rendered := code
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		if code == exitOK {
@@ -358,7 +357,7 @@ func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render
 	case !asJSON && err != nil:
 		var text bytes.Buffer
 		render(&text, false)
-		writeUnwrittenText(stdout, text.String(), code, "writing the report: "+err.Error())
+		writeUnwrittenText(stdout, text.String(), rendered, code, "writing the report: "+err.Error())
 	case !asJSON:
 		render(stdout, false)
 	case err != nil:
@@ -372,18 +371,25 @@ func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render
 	return code
 }
 
-func writeUnwrittenText(w io.Writer, text string, code int, msg string) {
-	head, tail := text, ""
+func writeUnwrittenText(w io.Writer, text string, rendered, code int, msg string) {
+	head, line, tail := text, fmt.Sprintf("RESULT: %s (exit %d, %s)\n", strings.ToUpper(resultName(code)), code, localMode), ""
 	if i := strings.LastIndex(text, "RESULT: "); i == 0 || i > 0 && text[i-1] == '\n' {
-		head, tail = text[:i], text[i:]
-		if j := strings.IndexByte(tail, '\n'); j >= 0 {
-			tail = tail[j+1:]
-		} else {
-			tail = ""
+		head, line = text[:i], text[i:]
+		if j := strings.IndexByte(line, '\n'); j >= 0 {
+			line, tail = line[:j+1], line[j+1:]
+		}
+		if code != rendered {
+			exit := fmt.Sprintf(" (exit %d", rendered)
+			if k := strings.Index(line, exit); k >= 0 {
+				line = fmt.Sprintf("RESULT: %s (exit %d", strings.ToUpper(resultName(code)), code) + line[k+len(exit):]
+			}
 		}
 	}
+	if !strings.HasSuffix(line, "\n") {
+		line += "\n"
+	}
 	fmt.Fprint(w, head)
-	fmt.Fprintf(w, "ERROR    %s\nRESULT: %s (exit %d, %s)\n%s", safe(msg), strings.ToUpper(resultName(code)), code, localMode, tail)
+	fmt.Fprintf(w, "ERROR    %s\n%s%s", safe(msg), line, tail)
 }
 
 func unwrittenReport(who string, data []byte, code int, msg string, stdout, stderr io.Writer) int {
@@ -761,39 +767,4 @@ func addDriverFlags(cmd *cobra.Command, inImages *bool, start *time.Duration) {
 	f := cmd.Flags()
 	f.BoolVar(inImages, "drivers-in-images", false, "local mode: run each repository driver's command in its image, with its folder mounted read-only, as an authoritative run does, instead of on this machine")
 	f.DurationVar(start, "start-timeout", runner.DefaultStartTimeout, "how long a driver may take to answer hello each time it starts, such as while a compiled driver builds")
-}
-
-func reportInProtected(report, repoDir string, rep *integrity.Report) string {
-	if report == "" || rep == nil || rep.ProtectedRoot == "" {
-		return ""
-	}
-	root, err := repoRoot(repoDir)
-	if err != nil {
-		return "--report " + report + ": the repository's folder: " + err.Error()
-	}
-	abs, err := filepath.Abs(report)
-	if err != nil {
-		return "--report " + report + ": " + err.Error()
-	}
-	parent, err := filepath.EvalSymlinks(filepath.Dir(abs))
-	if err != nil {
-		return "--report " + report + ": " + err.Error()
-	}
-	rel, err := filepath.Rel(root, filepath.Join(parent, filepath.Base(abs)))
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return ""
-	}
-	var extra []string
-	if rep.Config != nil {
-		extra = rep.Config.ProtectedPaths
-	}
-	rel = filepath.ToSlash(rel)
-	if !integrity.Protected(rel, rep.ProtectedRoot, extra) {
-		return ""
-	}
-	where := ""
-	if rel != filepath.ToSlash(filepath.Clean(report)) {
-		where = " (" + rel + " from the repository's top level)"
-	}
-	return fmt.Sprintf("--report %s%s is inside the protected paths of %s; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository", report, where, rep.ConfigPath)
 }

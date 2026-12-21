@@ -31,6 +31,7 @@ run() {
 	echo "exit $?"
 }
 
+case=$1
 case $1 in
 diff-missing-commit)
 	commit one
@@ -154,6 +155,45 @@ report-protected)
 	ls proctor/r.json .github/r.json 2>/dev/null
 	echo "listed $?"
 	;;
+report-identity)
+	mkdir .github || exit 9
+	commit one
+	upper=proctor
+	top=$r
+	if [ proctor/proctor.yaml -ef PROCTOR/proctor.yaml ] && [ "$r" -ef "$tmp/REPO" ]; then
+		upper=PROCTOR
+		top=$tmp/REPO
+	fi
+	try() {
+		proctor "$@" --no-progress >"$tmp/out" 2>&1
+		code=$?
+		if grep -q 'is inside the protected paths of proctor/proctor.yaml' "$tmp/out"; then
+			echo "protected, exit $code"
+		else
+			echo "exit $code"
+		fi
+	}
+	try run --ready-timeout 1s --report "$upper/r1.json"
+	try run --ready-timeout 1s --report "$top/proctor/r2.json"
+	try run --ready-timeout 1s --report Codeowners
+	try run --report proctor/r3.json --ready-timeout 0
+	try mutate --report proctor/r4.json --mutants ,
+	try run --report proctor/r5.json --only ""
+	try run --report proctor/r6.json -c ./proctor/proctor.yaml
+	try run --json --report proctor/r7.json ""
+	echo "written: $(find . -path ./.git -prune -o -type f \( -iname 'r[0-9].json' -o -iname codeowners \) -print | sort | tr '\n' ' ')"
+	;;
+nearest-base)
+	mkdir sub || exit 9
+	cp -R proctor sub/ || exit 9
+	echo app >sub/app.txt
+	commit base
+	git rm -rq sub/proctor || exit 9
+	commit head
+	cd sub || exit 9
+	run proctor diff --base HEAD~1
+	run proctor diff --base HEAD~1 -c proctor/proctor.yaml | grep -E '^(Configuration|exit)'
+	;;
 report-array)
 	echo '[1]' >"$tmp/report.json"
 	run proctor report show HLT-001 "$tmp/report.json"
@@ -203,7 +243,7 @@ rehearse-series-moved)
 	commit head
 	run proctor run --authoritative --rehearse --base HEAD~1 --report "$tmp/r.json"
 	;;
-text-local-report-gone)
+text-local-report-gone | text-local-report-gone-selected)
 	mkdir "$tmp/rd" || exit 9
 	rm -rf proctor/specs/* || exit 9
 	cat >proctor/proctor.yaml <<'YAML'
@@ -223,7 +263,9 @@ YAML
 	printf 'scenarios:\n  - id: HEL-001\n    name: says hello\n    steps:\n      - id: hello\n        do: cli.run\n        with: { command: hello }\n        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\\n" } }\n' >proctor/specs/hello.yaml
 	printf '#!/bin/sh\nset -eu\nrm -rf "$RD"\nprintf "environment: %%s\\n" "$PROCTOR_INSTANCE_NAME" >"$PROCTOR_INSTANCE_DIR/binding.yaml"\n' >proctor/env/up.sh
 	commit one
-	RD=$tmp/rd proctor run --no-progress --report "$tmp/rd/r.json"
+	set --
+	[ "$case" = text-local-report-gone-selected ] && set -- --only HEL-001
+	RD=$tmp/rd proctor run --no-progress --report "$tmp/rd/r.json" "$@"
 	;;
 *)
 	echo "run.sh: no case $1" >&2

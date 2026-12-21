@@ -5,12 +5,13 @@ import (
 	"io"
 	"strings"
 
+	"proctor/internal/model"
 	"proctor/internal/runner"
 )
 
 func writeFixturesLine(w io.Writer, out *runner.Outcome) {
 	for _, fr := range out.Fixtures {
-		line := fmt.Sprintf("%s (%d steps, %.1fs", fr.Result, len(fr.Steps), fr.DurationMS/1000)
+		line := fmt.Sprintf("%s (%s, %.1fs", fr.Result, model.Count(len(fr.Steps), "step"), fr.DurationMS/1000)
 		passed, failed := 0, ""
 		for _, rf := range fr.Refreshes {
 			if rf.Result == runner.Pass {

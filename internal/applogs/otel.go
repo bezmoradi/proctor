@@ -9,12 +9,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"proctor/internal/model"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/urlport"
+	"proctor/internal/model"
 )
 
 const (

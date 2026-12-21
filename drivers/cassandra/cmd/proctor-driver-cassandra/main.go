@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/cassandra"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/cassandra"
 )
 
 func main() {

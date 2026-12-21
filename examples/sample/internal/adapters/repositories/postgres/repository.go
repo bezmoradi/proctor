@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bezmoradi/proctor/examples/sample/internal/core/user/domain"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/bezmoradi/proctor/examples/sample/internal/core/user/domain"
 )
 
 const tableName = "users"

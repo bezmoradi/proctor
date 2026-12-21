@@ -746,7 +746,7 @@ func (e *engine) generate(ctx context.Context) {
 				sc.Executed += passed + failed
 				sc.Discarded += discarded
 				sc.NotRun += notRun
-				e.note("seed %d table %s: %d cases: %d passed, %d failed, %d discarded, %d not run (%.1fs)", seed, f.cfg.Table, len(batch), passed, failed, discarded, notRun, time.Since(began).Seconds())
+				e.note("seed %d table %s: %s: %d passed, %d failed, %d discarded, %d not run (%.1fs)", seed, f.cfg.Table, model.Count(len(batch), "case"), passed, failed, discarded, notRun, time.Since(began).Seconds())
 			}
 			if made < n || sc.NotRun > 0 {
 				e.cut = true
@@ -943,7 +943,7 @@ func (e *engine) shrinkOne(ctx context.Context, list []*found, at int, nexts map
 		}
 	}
 	ce.Shrunk, ce.Shrink = cur.report(), s
-	e.note("shrank %s %s: %s after %d runs", ce.Table, ce.Case, s.Result, s.Attempts)
+	e.note("shrank %s %s: %s after %s", ce.Table, ce.Case, s.Result, model.Count(s.Attempts, "run"))
 	return list
 }
 
@@ -1110,7 +1110,7 @@ func (e *engine) rowFrom(r *tableRef, id string, saved Row) (*row, error) {
 	}
 	n := doc.Content[0]
 	if len(n.Content) != len(r.table.Columns) {
-		return nil, fmt.Errorf("its row has %d cells, but table %s has %d columns", len(n.Content), r.table.ID, len(r.table.Columns))
+		return nil, fmt.Errorf("its row has %s, but table %s has %s", model.Count(len(n.Content), "cell"), r.table.ID, model.Count(len(r.table.Columns), "column"))
 	}
 	if first := n.Content[0]; first.Kind != yaml.ScalarNode || first.Value != id {
 		return nil, fmt.Errorf("its row's first cell isn't the case id %s", id)

@@ -13,10 +13,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/bezmoradi/proctor/protocol/urlport"
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/urlport"
 	"proctor/internal/integrity"
 )
 

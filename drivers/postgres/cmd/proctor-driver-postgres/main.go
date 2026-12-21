@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/postgres"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/postgres"
 )
 
 func main() {

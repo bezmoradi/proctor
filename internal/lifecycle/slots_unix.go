@@ -5,6 +5,7 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,7 +18,22 @@ type Slots struct {
 	files   []*os.File
 }
 
+const slotsLock = "slots.lock"
+
+func lockSlots(dir string) (func(), error) {
+	release, err := Lock(context.Background(), filepath.Join(dir, slotsLock))
+	if err != nil {
+		return nil, fmt.Errorf("the lock on the instance numbers: %w", err)
+	}
+	return release, nil
+}
+
 func AcquireSlots(dir string, n, limit int, taken func(int) bool) (*Slots, error) {
+	release, err := lockSlots(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	s := &Slots{}
 	short := &Shortage{Asked: n, Limit: limit}
 	for i := 1; i <= limit && len(s.Indexes) < n; i++ {
@@ -45,11 +61,30 @@ func AcquireSlots(dir string, n, limit int, taken func(int) bool) (*Slots, error
 }
 
 func AcquireSlot(dir string, i int) (*Slots, bool, error) {
+	release, err := lockSlots(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
 	f, busy, err := lockSlot(dir, i)
 	if err != nil || busy {
 		return nil, busy, err
 	}
 	return &Slots{Indexes: []int{i}, files: []*os.File{f}}, false, nil
+}
+
+func SlotHeld(dir string, i int) (bool, error) {
+	release, err := lockSlots(dir)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	f, busy, err := lockSlot(dir, i)
+	if err != nil || busy {
+		return busy, err
+	}
+	f.Close()
+	return false, nil
 }
 
 func lockSlot(dir string, i int) (*os.File, bool, error) {

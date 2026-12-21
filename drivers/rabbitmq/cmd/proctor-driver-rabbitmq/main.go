@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/rabbitmq"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/rabbitmq"
 )
 
 func main() {

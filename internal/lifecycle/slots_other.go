@@ -16,6 +16,10 @@ func AcquireSlot(dir string, i int) (*Slots, bool, error) {
 	return nil, false, Supported()
 }
 
+func SlotHeld(dir string, i int) (bool, error) {
+	return false, Supported()
+}
+
 func (s *Slots) Release() {}
 
 func Lock(ctx context.Context, path string) (func(), error) {

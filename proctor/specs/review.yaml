@@ -1,0 +1,34 @@
+scenarios:
+  - id: RVW-001
+    name: run and mutate refuse a --report path that is inside the protected paths by file identity, whatever its letter case, also when a flag or the configuration's path is refused first, and write no report there
+    steps:
+      - id: identity
+        do: cli.run
+        with: { command: refusals, args: [report-identity] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "protected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nexit 3\nexit 3\nwritten: \n"
+  - id: RVW-002
+    name: without -c, proctor diff refuses when the nearest proctor/proctor.yaml in the base commit isn't the one in the working tree, such as when the change deletes a subfolder's suite, and -c still compares the suite it names
+    steps:
+      - id: deleted
+        do: cli.run
+        with: { command: refusals, args: [nearest-base] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor diff: MODE-01: without -c, the nearest proctor/proctor.yaml from sub is proctor/proctor.yaml in the working tree but sub/proctor/proctor.yaml in the base commit HEAD~1, so the change would choose the suite that judges it; give -c with the configuration's path from the repository's top level\nexit 3\nConfiguration: proctor/proctor.yaml\nexit 0\n"
+  - id: RVW-003
+    name: a partial local run whose --report can't be written at the end keeps its own RESULT line, with the selection, and changes only the result and the exit code
+    steps:
+      - id: selected
+        do: cli.run
+        with: { command: refusals, args: [text-local-report-gone-selected] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "(?s).*\nScenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2\nERROR    writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\nRESULT: ERROR \\(exit 2, local, non-authoritative; 1 of 1 scenario selected\\)\n$"

@@ -34,7 +34,7 @@ func detectsProctor(repo Source, configPath string, extra []string, b, h tamperS
 	var out []Information
 	for _, p := range sortedKeys(h.tree) {
 		e := h.tree[p]
-		if !e.Regular() || markdown(p) || integrity.Protected(p, root, extra) || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
+		if !e.Regular() || documentation(p) || integrity.Protected(p, root, extra) || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
 			continue
 		}
 		now, err := repo.Blob(e.OID)
@@ -130,10 +130,10 @@ func detection(line string, agents []userAgent, named bool) (string, string) {
 	return "", ""
 }
 
-func markdown(p string) bool {
+func documentation(p string) bool {
 	switch strings.ToLower(path.Ext(p)) {
 	case ".md", ".markdown":
-		return true
+		return !strings.Contains(p, "/") || strings.HasPrefix(p, "docs/")
 	}
 	return false
 }

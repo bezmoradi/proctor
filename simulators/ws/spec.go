@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
-
 	"proctor/simulators/simyaml"
 )
 

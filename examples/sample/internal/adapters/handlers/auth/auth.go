@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
-
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
 )
 
 const signingMethod = "HS256"

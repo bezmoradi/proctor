@@ -8,12 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/simprobe"
 	grpclib "google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
+
+	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
 
 var Version = "0.0.0-dev"

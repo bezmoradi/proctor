@@ -452,9 +452,12 @@ func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 			entry.LeftUp = true
 			parts = append(parts, fmt.Sprintf("left up by a run or proctor env up that never ran down; the next one to take number %d runs down first, or proctor env down --instance %d does", i, i))
 		}
-		if slots, busy, err := lifecycle.AcquireSlot(base, i); err == nil && !busy {
-			slots.Release()
-		} else if busy {
+		busy, err := lifecycle.SlotHeld(base, i)
+		switch {
+		case err != nil:
+			fmt.Fprintf(stderr, "proctor env status: instance slots: %s\n", safe(err.Error()))
+			code = exitError
+		case busy:
 			entry.InUse = true
 			parts = append(parts, "in use by a run now")
 		}
@@ -465,8 +468,8 @@ func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 		*rep.Status = append(*rep.Status, entry)
 		fmt.Fprintf(stdout, "Instance:        instance %d (%s); %s\n", i, safe(entry.Name), safe(strings.Join(parts, "; ")))
 	}
-	if n == 0 {
+	if n == 0 && code == exitOK {
 		fmt.Fprintf(stdout, "No instance of %s is up.\n", safe(site.scripts.prefix))
 	}
-	return exitOK
+	return code
 }

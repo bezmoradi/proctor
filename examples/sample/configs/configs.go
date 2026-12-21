@@ -3,9 +3,9 @@ package configs
 import (
 	"path/filepath"
 
-	"github.com/bezmoradi/proctor/examples/sample/tools"
-
 	"github.com/joho/godotenv"
+
+	"github.com/bezmoradi/proctor/examples/sample/tools"
 )
 
 func LoadEnv() {

@@ -108,6 +108,15 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
 			}
 		}
+		if !o.set("config") {
+			commits := []namedCommit{{"the base commit", base}}
+			if !o.workingTree {
+				commits = append(commits, namedCommit{"the head commit", head})
+			}
+			if msg := nearestDiffers(repo, c.repo, c.config, commits...); msg != "" {
+				return refuse(exitInvalid, msg)
+			}
+		}
 		src = repo
 		if o.workingTree {
 			src = protdiff.NewWorktree(repo, c.config)

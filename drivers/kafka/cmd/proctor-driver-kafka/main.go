@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/kafka"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/kafka"
 )
 
 func main() {

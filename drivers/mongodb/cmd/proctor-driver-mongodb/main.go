@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/mongodb"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/mongodb"
 )
 
 func main() {

@@ -166,7 +166,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		mode = rehearsalLabel
 	}
 	if sel := d.Selection; sel != nil {
-		mode += fmt.Sprintf("; %d of %d scenarios selected", sel.Selected, sel.Total)
+		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, model.Count(sel.Total, "scenario"))
 	}
 	fmt.Fprintf(w, "RESULT: %s%s (exit %d, %s)\n", strings.ToUpper(result), counts, code, mode)
 }

@@ -173,7 +173,7 @@ func BaseForTestMerge(repo *gitrepo.Repo, merge, prHead string) (string, error) 
 		return "", err
 	}
 	if len(parents) != 2 {
-		return "", fmt.Errorf("commit %s has %d parents; a test merge has exactly 2, so check out GitHub's test merge of the pull request, with fetch-depth: 2", m, len(parents))
+		return "", fmt.Errorf("commit %s has %s; a test merge has exactly 2, so check out GitHub's test merge of the pull request, with fetch-depth: 2", m, model.Count(len(parents), "parent"))
 	}
 	if parents[1] != h {
 		return "", fmt.Errorf("second parent of %s is %s, not the pull request head %s; give --pr-head the head of the pull request whose test merge is checked out", m, parents[1], h)
@@ -1495,7 +1495,7 @@ func compareExpectLogs(scenario string, b, h []model.LogExpectation, bLevels, hL
 		case now == nil:
 			weaken("log_count_removed", "expect_logs %s: any number of such lines is now accepted; before, they also matched %s %s, whose count allowed exactly %d", what, strings.ToUpper(by.Level), canonical(by.Message), *was)
 		case *now > *was:
-			weaken("log_count_raised", "expect_logs %s: %d such lines are now accepted; before, they also matched %s %s, whose count allowed exactly %d", what, *now, strings.ToUpper(by.Level), canonical(by.Message), *was)
+			weaken("log_count_raised", "expect_logs %s: %s are now accepted; before, they also matched %s %s, whose count allowed exactly %d", what, model.Count(*now, "such line"), strings.ToUpper(by.Level), canonical(by.Message), *was)
 		}
 	}
 	return out

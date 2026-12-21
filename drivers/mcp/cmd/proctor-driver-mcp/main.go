@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/mcp"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/mcp"
 )
 
 func main() {

@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/desktop"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/desktop"
 )
 
 func main() {

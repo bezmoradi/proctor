@@ -4,13 +4,14 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
-	"proctor/internal/model"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"proctor/internal/model"
 )
 
 const refusesFlagValuesItself = "proctor.refuses-flag-values-itself"

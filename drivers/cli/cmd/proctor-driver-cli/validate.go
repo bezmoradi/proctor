@@ -8,11 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"proctor/drivers/cli/terminal"
-
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/refs"
+	"proctor/drivers/cli/terminal"
 )
 
 const exitCodePath = "$.exit_code"

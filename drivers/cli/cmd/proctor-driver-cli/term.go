@@ -10,9 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"proctor/drivers/cli/terminal"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/cli/terminal"
 )
 
 const (

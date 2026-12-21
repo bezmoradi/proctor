@@ -13,8 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"github.com/coder/websocket"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"maps"
+
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 )

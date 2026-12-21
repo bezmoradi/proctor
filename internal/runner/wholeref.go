@@ -3,10 +3,9 @@ package runner
 import (
 	"encoding/json"
 
-	"proctor/internal/expr"
-
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"proctor/internal/expr"
 )
 
 func textWhereText(argsSchema, written, resolved any) any {

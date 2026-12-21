@@ -25,14 +25,31 @@ var CodeownersPaths = []string{".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWN
 var repoMetaPaths = []string{".gitattributes", ".gitmodules", ".lfsconfig"}
 
 func Protected(p, root string, extra []string) bool {
-	if strings.HasPrefix(p, root+"/") || strings.HasPrefix(p, ".github/") {
+	parts := strings.Split(p, "/")
+	return ProtectedParts(parts, len(parts), root, extra)
+}
+
+func ProtectedParts(parts []string, exact int, root string, extra []string) bool {
+	starts := func(prefix string, longer bool) bool {
+		want := strings.Split(prefix, "/")
+		if len(parts) < len(want) || longer && len(parts) == len(want) {
+			return false
+		}
+		for i, w := range want {
+			if i < exact && parts[i] != w || i >= exact && !strings.EqualFold(parts[i], w) {
+				return false
+			}
+		}
 		return true
 	}
-	if slices.Contains(repoMetaPaths, p) || slices.Contains(CodeownersPaths, p) {
+	is := func(name string) bool {
+		return len(parts) == strings.Count(name, "/")+1 && starts(name, false)
+	}
+	if starts(root, true) || starts(".github", true) || slices.ContainsFunc(repoMetaPaths, is) || slices.ContainsFunc(CodeownersPaths, is) {
 		return true
 	}
 	for _, e := range extra {
-		if p == e || (strings.HasSuffix(e, "/") && strings.HasPrefix(p, e)) {
+		if folder, ok := strings.CutSuffix(e, "/"); ok && starts(folder, true) || is(e) {
 			return true
 		}
 	}

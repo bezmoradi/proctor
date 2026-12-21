@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"proctor/simulators/simyaml"
 	"reflect"
 	"regexp"
 	"slices"
@@ -21,9 +20,11 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/fakerec"
-	"go.yaml.in/yaml/v3"
+	"proctor/simulators/simyaml"
 )
 
 const (

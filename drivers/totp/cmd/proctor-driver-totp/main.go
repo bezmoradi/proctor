@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/totp"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/totp"
 )
 
 func main() {

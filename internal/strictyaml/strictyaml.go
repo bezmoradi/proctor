@@ -11,8 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	protoschema "github.com/bezmoradi/proctor/protocol/schema"
 	"go.yaml.in/yaml/v3"
+
+	protoschema "github.com/bezmoradi/proctor/protocol/schema"
 )
 
 type Error struct {

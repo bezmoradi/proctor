@@ -3,12 +3,13 @@ package simhttp
 import (
 	"fmt"
 	"net/http"
-	"proctor/simulators/simyaml"
 	"regexp"
 	"sort"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"proctor/simulators/simyaml"
 )
 
 const CORSRoute = "(cors)"
