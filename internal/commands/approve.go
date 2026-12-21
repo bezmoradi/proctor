@@ -42,7 +42,9 @@ func newApproveCmd(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 	var o approveOptions
 	cmd := &cobra.Command{
 		Use:   "approve [<scenario id>...]",
-		Short: "Show each received transcript's or log's difference from the approved one and, when you answer y, write it into approved/",
+		Short: "Show received transcripts and logs that differ, and approve them",
+		Long: `Shows each received transcript's or log's difference from the approved one and, when you answer
+y, writes it into approved/.`,
 		Example: `  proctor approve RPT-001 RPT-002
   proctor approve --all --received "$TMPDIR/proctor-received/demo/0a1b2c3d4e5f"`,
 		RunE: func(cmd *cobra.Command, args []string) error {

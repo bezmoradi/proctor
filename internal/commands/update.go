@@ -20,6 +20,7 @@ import (
 
 	"proctor/internal/github"
 	"proctor/internal/integrity"
+	"proctor/internal/toolpath"
 )
 
 var UpdateRepo = "bezmoradi/proctor"
@@ -246,15 +247,10 @@ func newerThanRunning(tag string) string {
 }
 
 func installDirPrefix() string {
-	exe, err := os.Executable()
+	dir, err := toolpath.OwnFolder()
 	if err != nil {
 		return ""
 	}
-	exe, err = filepath.EvalSymlinks(exe)
-	if err != nil {
-		return ""
-	}
-	dir := filepath.Dir(exe)
 	if !filepath.IsAbs(dir) || safe(dir) != dir {
 		return ""
 	}

@@ -69,7 +69,8 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Run every listed scenario against a running application",
 		Example: `  proctor run
   proctor run --instances 2
-  proctor run --authoritative --instances 2 --pr-head "$PR_HEAD" --report "$RUNNER_TEMP/report.json"
+  proctor run --authoritative --instances 2 --pr-head "$PR_HEAD" \
+    --report "$RUNNER_TEMP/report.json"
   proctor run --authoritative --rehearse --base main --report /tmp/report.json`,
 		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "run"},
@@ -225,7 +226,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		if o.set("reuse-instance") {
 			return refuse("proctor run: ", "--reuse-instance needs environment: { up, down } in "+rep.ConfigPath+" ("+keptRule+")")
 		}
-		return refuse("proctor run: ", rep.ConfigPath+" has no environment: a local run starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs (proctor init writes a pair to start from); add them, then run proctor run ("+localEnvRule+")")
+		return refuse("proctor run: ", rep.ConfigPath+" has no environment: a local run starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs, as docs/guides/environments.md shows; add them, then run proctor run ("+localEnvRule+")")
 	}
 	if msg := instancesRefusal(rep, o); msg != "" {
 		return refuse("proctor run: ", msg)
@@ -752,7 +753,21 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 	}
 	var problems []string
 	if len(unknown) > 0 {
-		problems = append(problems, fmt.Sprintf("--only names %s, but no scenario, table, table case or specification has that id", strings.Join(unknown, ", ")))
+		msg := fmt.Sprintf("--only names %s, but no scenario, table, table case or specification has that id", strings.Join(unknown, ", "))
+		var known []string
+		for _, f := range all {
+			known = append(known, rep.SpecIDs[f.Path])
+			for _, sc := range f.Spec.Scenarios {
+				known = append(known, sc.ID)
+				if sc.Case != nil {
+					known = append(known, sc.Case.Table, sc.Case.Label())
+				}
+			}
+		}
+		if s := didYouMean(otherCase(unknown, known)); s != "" {
+			msg += "; " + s
+		}
+		problems = append(problems, msg)
 	}
 	if len(gone) > 0 {
 		problems = append(problems, fmt.Sprintf("--rerun-failed %s names %s, which no listed specification holds any longer; run the whole suite, or give --only the ids to run", rerun, strings.Join(gone, ", ")))

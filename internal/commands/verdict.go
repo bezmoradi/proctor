@@ -37,7 +37,7 @@ func newReportVerdictCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o verdictOptions
 	cmd := &cobra.Command{
 		Use:   "verdict REPORT",
-		Short: "Accept or reject a saved JSON report as a pipeline's final gate: a passing, complete run of the expected mode, commit, run, attempt and version",
+		Short: "Accept or reject a saved JSON report as a pipeline's final gate",
 		Long: `Accepts the report only when it is one JSON object, read from a regular file, that says the run
 passed: the expected mode, result passed with exit code 0, not aborted, not a selection of the
 scenarios, at least one scenario and every one PASS, no violation or error, every proof a driver
@@ -50,7 +50,8 @@ was cancelled, without reading the report, and rejects it.
 
 Exit codes: 0 accepted, 1 rejected, 3 a report that can't be read as one or a bad flag. See
 docs/guides/ci-github.md.`,
-		Example: `  proctor report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" --github --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"
+		Example: `  proctor report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" --github \
+    --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"
   proctor report verdict report.json --mode local --commit "$(git rev-parse HEAD)"`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -268,16 +269,7 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	notPass := notPassing(doc)
 	result, _ := str(doc, "result")
 	ec, ecOK := doc["exit_code"].(float64)
-	if result != "passed" || !ecOK || ec != 0 {
-		msg := fmt.Sprintf("the run's result is %q with exit_code %v, not passed with 0", result, doc["exit_code"])
-		if ecOK && ec == 0 {
-			msg = fmt.Sprintf("the run's result is %q, not passed", result)
-		}
-		if result != partialResult && len(notPass) == 0 {
-			msg += "; fix what the run's output reports, as docs/guides/failures.md describes, and run again"
-		}
-		v.fail("%s", msg)
-	}
+	resultAt := len(v.unmet)
 	if a, present := doc["aborted"]; present && a != false {
 		v.fail("the run was aborted (aborted: %v); run again and let it finish", a)
 	}
@@ -299,6 +291,17 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 		v.fail("the report has no scenarios, so it shows nothing passed; check that the manifest lists the specifications and the run selected them")
 	case len(notPass) > 0:
 		v.fail("%s didn't pass: %s; fix what failed, as docs/guides/failures.md describes, and run again", model.Count(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
+	}
+	consistent := ecOK && (result == resultName(int(ec)) || result == partialResult && ec == exitOK)
+	if (result != "passed" || !ecOK || ec != 0) && (!consistent || len(v.unmet) == resultAt) {
+		msg := fmt.Sprintf("the run's result is %q with exit_code %v, not passed with 0", result, doc["exit_code"])
+		if ecOK && ec == 0 {
+			msg = fmt.Sprintf("the run's result is %q, not passed", result)
+		}
+		if result != partialResult && len(notPass) == 0 {
+			msg += "; fix what the run's output reports, as docs/guides/failures.md describes, and run again"
+		}
+		v.unmet = slices.Insert(v.unmet, resultAt, msg)
 	}
 	checkScenarioEntries(doc, scenarios, v)
 	if _, ok := doc["drivers"].([]any); !ok && doc["drivers"] == nil && mode == authoritativeMode {

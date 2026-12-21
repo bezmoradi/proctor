@@ -3,6 +3,8 @@ package model
 import (
 	"fmt"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -40,6 +42,26 @@ func missesOnlyUnit(s string) bool {
 	}
 	_, err = time.ParseDuration(s + "s")
 	return err == nil
+}
+
+func FormatDuration(d time.Duration) string {
+	d = d.Round(time.Millisecond)
+	if d < time.Second {
+		return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+	}
+	var b strings.Builder
+	if h := d / time.Hour; h > 0 {
+		b.WriteString(strconv.FormatInt(int64(h), 10) + "h")
+		d -= h * time.Hour
+	}
+	if m := d / time.Minute; m > 0 {
+		b.WriteString(strconv.FormatInt(int64(m), 10) + "m")
+		d -= m * time.Minute
+	}
+	if d > 0 {
+		b.WriteString(strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "s")
+	}
+	return b.String()
 }
 
 func (s Step) Durations() []string {

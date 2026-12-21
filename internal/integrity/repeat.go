@@ -20,7 +20,7 @@ func (r *Report) checkWait(p, where string, st *model.Step) {
 	case err != nil:
 		r.add(Invalid, waitRule, p, "%s: wait: %v", where, err)
 	case d > r.limits.maxWindow:
-		r.add(Invalid, waitRule, p, "%s: wait is %s, longer than time_limits.max_window (%s); raise max_window in proctor.yaml, where review sees it, or wait for what the step needs with eventually", where, d, r.limits.maxWindow)
+		r.add(Invalid, waitRule, p, "%s: wait is %s, longer than time_limits.max_window (%s); raise max_window in proctor.yaml, where review sees it, or wait for what the step needs with eventually", where, model.FormatDuration(d), model.FormatDuration(r.limits.maxWindow))
 	}
 }
 
@@ -58,12 +58,12 @@ func (r *Report) checkRepeat(p, where string, at stepAt, st *model.Step) {
 		r.add(Invalid, waitRule, p, "%s: repeat.every: %v", where, err)
 		return
 	case every < minInterval:
-		r.add(Invalid, waitRule, p, "%s: repeat.every is %s, shorter than %s, the shortest every; leave every out to send the repetitions back to back", where, every, minInterval)
+		r.add(Invalid, waitRule, p, "%s: repeat.every is %s, shorter than %s, the shortest every; leave every out to send the repetitions back to back", where, model.FormatDuration(every), model.FormatDuration(minInterval))
 	}
 	if rp.Times < 2 || rp.Times > maxSamples {
 		return
 	}
 	if span := time.Duration(rp.Times-1) * every; span > r.limits.maxWindow || span/time.Duration(rp.Times-1) != every {
-		r.add(Invalid, waitRule, p, "%s: repeat of %d every %s spans %s from the first repetition to the last, longer than time_limits.max_window (%s); give fewer times or a shorter every", where, rp.Times, every, span, r.limits.maxWindow)
+		r.add(Invalid, waitRule, p, "%s: repeat of %d every %s spans %s from the first repetition to the last, longer than time_limits.max_window (%s); give fewer times or a shorter every", where, rp.Times, model.FormatDuration(every), model.FormatDuration(span), model.FormatDuration(r.limits.maxWindow))
 	}
 }

@@ -427,7 +427,7 @@ scenarios:
         do: cli.run
         with: { command: commands-report, args: [show, NOPE, proctor/environments/selfcheck/run/report.json] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report show: proctor/environments/selfcheck/run/report.json has no scenario, table or table case \"NOPE\"\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report show: proctor/environments/selfcheck/run/report.json has no scenario, table or table case \"NOPE\"; report show takes scenario, table and table case ids, not specification ids\n" }
       - id: show-missing
         do: cli.run
         with: { command: commands-report, args: [show, R-002, /tmp/proctor-commands-nowhere.json] }
@@ -817,8 +817,8 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "first up exit 0\nsecond up exit 3\nup 2 exit 3\nINVALID   this run needs 1 free instance number, and none of 1 to 1 is free: environment.instances.max (1 when it isn't set) is 1 in proctor/environments/selfcheck/instances-cap/proctor.yaml, the most instances of this project up at once on this machine, and instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it); free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\nRESULT: INVALID (exit 3, local, non-authoritative)\nRESULT: PASSED (exit 0, local, non-authoritative)\ndown exit 0\nRESULT: PASSED (exit 0, local, non-authoritative)\n"
-            $.stderr_text: "proctor env up: an instance kept up needs a free instance number, and none of 1 to 1 is free: environment.instances.max (1 when it isn't set) is 1 in proctor/environments/selfcheck/instances-cap/proctor.yaml, the most instances of this project up at once on this machine, and instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it); free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\nproctor env up: --instance 2 is above environment.instances.max (1 when it isn't set), 1 in proctor/environments/selfcheck/instances-cap/proctor.yaml, the most instances of this project up at once on this machine, so its numbers are 1 to 1; give one of them, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\n"
+            $.stdout_text: "first up exit 0\nsecond up exit 3\nup 2 exit 3\nINVALID   this run needs 1 free instance number, and none of 1 to 1 is free: proctor/environments/selfcheck/instances-cap/proctor.yaml allows 1 instance of this project up at once on this machine (environment.instances.max, 1 when it isn't set), and instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it); free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\nRESULT: INVALID (exit 3, local, non-authoritative)\nRESULT: PASSED (exit 0, local, non-authoritative)\ndown exit 0\nRESULT: PASSED (exit 0, local, non-authoritative)\n"
+            $.stderr_text: "proctor env up: an instance kept up needs a free instance number, and none of 1 to 1 is free: proctor/environments/selfcheck/instances-cap/proctor.yaml allows 1 instance of this project up at once on this machine (environment.instances.max, 1 when it isn't set), and instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it); free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\nproctor env up: --instance 2 is out of range: proctor/environments/selfcheck/instances-cap/proctor.yaml allows 1 instance of this project up at once on this machine (environment.instances.max, 1 when it isn't set), so its numbers are 1 to 1; give one of them, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\n"
 
   - id: CMD-024
     name: a commit the repository doesn't have is INT-08, and the message tells a repository with no commit yet from a name that matches none, without Git's own exit status
@@ -849,7 +849,7 @@ scenarios:
             $.stdout_text: "proctor validate: --commit: commit \"nope\" isn't in this repository; check the name, or fetch the commit\nexit 3\n"
 
   - id: CMD-025
-    name: diff refuses a -c that names nothing inside a folder as MODE-01 (exit 3), as validate and ci approval do, and -r beside --base-dir and --head-dir
+    name: diff refuses a -c with no folder in its path as MODE-01 (exit 3), as validate and ci approval do, validate a -c that names a folder, and diff -r beside --base-dir and --head-dir
     steps:
       - id: config-root
         do: cli.run
@@ -858,14 +858,13 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "proctor diff: MODE-01: --config \"proctor.yaml\" names nothing inside a folder, but proctor.yaml sits in a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root\nexit 3\n"
+            $.stdout_text: "proctor diff: MODE-01: --config \"proctor.yaml\" has no folder in its path, but proctor.yaml must sit inside a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root\nexit 3\n"
       - id: validate-folder
         do: cli.run
         with: { command: refusals, args: [validate-config-folder] }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: "INVALID   MODE-01 proctor: --config \"proctor\" names nothing inside a folder, but proctor.yaml sits in a protected folder of its own;" }
+          equal: { $.exit_code: 0, $.stdout_text: "proctor validate: MODE-01: -c proctor names a folder, not a file; give the path of the proctor.yaml in it from the repository's top level, such as proctor/proctor.yaml\nexit 3\n" }
       - id: folders-repo
         do: cli.run
         with: { command: refusals, args: [diff-folders-repo] }
@@ -1090,32 +1089,32 @@ scenarios:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor env: unknown flag: --bogus\nRun 'proctor env --help' for usage.\n" }
 
   - id: CMD-034
-    name: the long help of report verdict, ci approval, env and sims download wraps every line at 96 characters, and env's help says which instances env status lists as the reference does
+    name: the help of every command wraps every line at 96 characters, its flags, examples and command list included, and env's help says which instances env status lists, as the reference does
     steps:
+      - id: every-command
+        do: cli.run
+        with: { command: audit-help-width }
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: "" }
+          matches: { $.stdout_text: "\\Achecked [1-9][0-9]+ help pages\n\\z" }
       - id: verdict
         do: cli.run
         with: { command: commands-proctor, args: [report, verdict, --help] }
         expect:
           equal: { $.exit_code: 0, $.stderr_text: "" }
-          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\\n)+Usage:(?s:.*)" }
-      - id: approval
-        do: cli.run
-        with: { command: commands-proctor, args: [ci, approval, --help] }
-        expect:
-          equal: { $.exit_code: 0, $.stderr_text: "" }
-          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\\n)+Usage:(?s:.*)" }
-      - id: sims
-        do: cli.run
-        with: { command: commands-proctor, args: [sims, download, --help] }
-        expect:
-          equal: { $.exit_code: 0, $.stderr_text: "" }
-          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\\n)+Usage:(?s:.*)" }
+          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\n)+Usage:\n(?:[^\\n]{0,96}\n)*\\z" }
       - id: env
         do: cli.run
         with: { command: commands-proctor, args: [env, --help] }
         expect:
           equal: { $.exit_code: 0, $.stderr_text: "" }
-          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\\n)+Usage:(?s:.*)\\n  status +List the project's instances that are kept up, left up by a run that never ran its down, or held by a run\\n  up (?s:.*)" }
+          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\n)+Usage:(?s:.*)\n  status +List the project's instances that are kept up, left up or held by a run\n  up (?s:.*)" }
+      - id: env-status
+        do: cli.run
+        with: { command: commands-proctor, args: [env, status, --help] }
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: "" }
+          matches: { $.stdout_text: "\\ALists the project's instances that are kept up, left up by a run that never ran its down, or\nheld by a run\\.\n\nUsage:\n(?s:.*)" }
 
   - id: CMD-035
     name: proctor-sim prints its usage on stdout with exit 0 when asked for it, names what is wrong before the usage line otherwise, and refuses an argument its otel and ses modes don't take instead of starting
@@ -1316,11 +1315,8 @@ scenarios:
         with: { command: commands-proctor, args: [validate, --json, -c, proctor/environments/selfcheck/nowhere/proctor.yaml] }
         expect:
           equal:
-            $.exit_code: 4
-            $.stdout_json.report.specifications: []
-            $.stdout_json.report.scenario_ids: []
-            $.stdout_json.report.unlisted: []
-            $.stdout_json.report.findings[0].rule: INT-01
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["MODE-01: -c proctor/environments/selfcheck/nowhere/proctor.yaml names no file; give the path of proctor.yaml from the repository's top level, such as proctor/proctor.yaml"] }
       - id: report-show
         do: cli.run
         with: { command: commands-report, args: [show, --json, HLT-001, /tmp/proctor-selfcheck-nowhere.json] }

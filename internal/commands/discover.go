@@ -39,7 +39,10 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o discoverOptions
 	cmd := &cobra.Command{
 		Use:   "discover",
-		Short: "Run the discovery campaign's catalogue checks, checkpoints, implications, sequences, generated table cases, faults and comparison with a reference against the application from a copy of the working tree, and report each counterexample",
+		Short: "Search the application for counterexamples the specifications miss",
+		Long: `Runs the discovery campaign's catalogue checks, checkpoints, implications, sequences, generated
+table cases, faults and comparison with a reference against the application from a copy of the
+working tree, and reports each counterexample.`,
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,
@@ -82,7 +85,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return refuse(refused)
 	}
 	if o.authoritative {
-		return refuse("--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict")
+		return refuse("--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict (OD-15)")
 	}
 	if name := ciVariable(); name != "" {
 		return refuse(name + " is set: proctor discover runs in local mode only, never in CI, since its scripts build and start the application from a copy of the working tree")
@@ -429,7 +432,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 			fmt.Fprintf(w, "INCONCLUSIVE  %s\n", safe(r))
 		}
 	}
-	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), (time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second))
+	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), model.FormatDuration((time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second)))
 	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode)
 	return doc.ExitCode
 }

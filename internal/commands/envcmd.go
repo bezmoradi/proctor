@@ -32,7 +32,7 @@ type envOptions struct {
 func newEnvCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "env",
-		Short: "Start, stop and list instances of proctor.yaml's environment that stay up between runs",
+		Short: "Start, stop and list instances of the environment that stay up between runs",
 		Long: `Starts an instance of the environment that proctor.yaml's environment scripts define and leaves
 it up, so proctor run --reuse-instance N runs against it as often as needed, and stops it again.
 The scripts run exactly as proctor run runs them: the same instance numbers, folders, variables,
@@ -158,8 +158,10 @@ func newEnvDownCmd(stdout, stderr io.Writer) *cobra.Command {
 func newEnvStatusCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o envOptions
 	cmd := &cobra.Command{
-		Use:         "status",
-		Short:       "List the project's instances that are kept up, left up by a run that never ran its down, or held by a run",
+		Use:   "status",
+		Short: "List the project's instances that are kept up, left up or held by a run",
+		Long: `Lists the project's instances that are kept up, left up by a run that never ran its down, or
+held by a run.`,
 		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "env status"},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -249,7 +251,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 	var slots *lifecycle.Slots
 	var err error
 	if o.set("instance") && o.instance > limit {
-		fmt.Fprintf(stderr, "proctor env up: --instance %d is above environment.instances.max (1 when it isn't set), %d in %s, the most instances of this project up at once on this machine, so its numbers are 1 to %d; give one of them, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (%s)\n", o.instance, limit, safe(site.rep.ConfigPath), limit, instancesRule)
+		fmt.Fprintf(stderr, "proctor env up: --instance %d is out of range: %s allows %s of this project up at once on this machine (environment.instances.max, 1 when it isn't set), so its numbers are 1 to %d; give one of them, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (%s)\n", o.instance, safe(site.rep.ConfigPath), model.Count(limit, "instance"), limit, instancesRule)
 		return exitInvalid
 	}
 	if o.set("instance") {

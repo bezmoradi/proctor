@@ -44,7 +44,9 @@ func newInitCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o initOptions
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Write a starting proctor/ folder in the current folder: proctor.yaml, the manifest, one specification and the environment scripts up.sh and down.sh",
+		Short: "Write a starting proctor/ folder in the current folder",
+		Long: `Writes a starting proctor/ folder in the current folder: proctor.yaml, the manifest, one
+specification and the environment scripts up.sh and down.sh.`,
 		Example: `  proctor init
   proctor init --project shop-api --base-url http://127.0.0.1:3000 --ready-path /healthz`,
 		Args: noArgs,
@@ -307,7 +309,7 @@ func withRequires(files []initFile) ([]initFile, []string) {
 	case !b.Known:
 		note = []string{fmt.Sprintf("%s has no requires: this proctor (%s) was built from a clone without Proctor's release tags, so it doesn't know its release series. Add requires.proctor with the series of the release you run, as proctor version prints it, such as \"X.Y\".", config, safe(Version))}
 	case b.Development:
-		note = append([]string{fmt.Sprintf("%s requires proctor %s.", config, strconv.Quote(v))}, requiresReasons(r, v, "requires.proctor names")...)
+		note = []string{fmt.Sprintf("%s requires proctor %s, the series this development build (%s) follows.", config, strconv.Quote(v), safe(Version))}
 	}
 	out := make([]initFile, len(files))
 	for i, f := range files {

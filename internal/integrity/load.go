@@ -55,7 +55,7 @@ func ConfigPathProblem(configPath string) string {
 		return fmt.Sprintf("--config: %v; give the path of proctor.yaml from the repository's root, inside a folder of its own, such as proctor/proctor.yaml", err)
 	}
 	if path.Dir(configPath) == "." {
-		return fmt.Sprintf("--config %q names nothing inside a folder, but proctor.yaml sits in a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root", configPath)
+		return fmt.Sprintf("--config %q has no folder in its path, but proctor.yaml must sit inside a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root", configPath)
 	}
 	return ""
 }
@@ -666,7 +666,7 @@ func (r *Report) validateAppLogs(c *model.Config) {
 		case err != nil:
 			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait: %v", err)
 		case d > model.MaxFlushWait:
-			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait %s is longer than %s, the most a scenario waits for the application's last log lines; give a shorter one", d, model.MaxFlushWait)
+			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait %s is longer than %s, the most a scenario waits for the application's last log lines; give a shorter one", model.FormatDuration(d), model.FormatDuration(model.MaxFlushWait))
 		}
 	}
 	if a.LevelNumbers != nil && len(a.LevelNumbers) == 0 {
@@ -729,7 +729,7 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 		}
 	}
 	if minInterval > r.limits.maxWindow {
-		r.add(Invalid, "TIME-07", p, "time_limits.max_window (%s) is shorter than %s, the shortest every; raise max_window", r.limits.maxWindow, minInterval)
+		r.add(Invalid, "TIME-07", p, "time_limits.max_window (%s) is shorter than %s, the shortest every; raise max_window", model.FormatDuration(r.limits.maxWindow), model.FormatDuration(minInterval))
 	}
 	if tl.MaxCall != "" {
 		if d, err := parseDuration(tl.MaxCall); err != nil {

@@ -405,4 +405,4 @@ Never change a table's `expect` or a scenario's expectations to make a counterex
 
 ## Flags
 
-`proctor discover`'s flags, and the progress lines it writes on stderr, are in [Commands and flags](../reference/cli.md#commands-and-flags). It is refused, with exit 3, when `CI` or `GITHUB_ACTIONS` is set, with `--authoritative`, and when `proctor.yaml` gives no `discovery` or no `environment`.
+`proctor discover`'s flags, and the progress lines it writes on stderr, are in [Commands and flags](../reference/cli.md#commands-and-flags). It is refused, with exit 3, when `CI` or `GITHUB_ACTIONS` is set, with `--authoritative` (OD-15), and when `proctor.yaml` gives no `discovery` or no `environment`.

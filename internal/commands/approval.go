@@ -49,7 +49,7 @@ func newCIApprovalCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o approvalOptions
 	cmd := &cobra.Command{
 		Use:   "approval",
-		Short: "Print whether a code owner approved this GitHub Actions job's pull request head, as JSON for run --approved-head",
+		Short: "Print whether a code owner approved this job's pull request head, as JSON",
 		Long: `Reads the job's event as run --github-event does, counts the protected changes between the base
 and the checked-out commit from Git objects, as proctor diff does, and the files a cli command's
 program or fixed args name that it changes, protected or not, as run's INT-23 check does, and
@@ -83,8 +83,9 @@ commit (MODE-01), a bad event or variable (MODE-07), or a tested proctor.yaml of
 another release series (INT-22); 4 the checkout doesn't match the event (INT-09), the clone
 lacks a commit (INT-08), or the tested commit's proctor.yaml can't be read, under the rule
 validate gives, or its cli policy can't (INT-23). See docs/guides/ci-github.md.`,
-		Example: `  approved=$(proctor ci approval --label review-override --owner octocat | jq -r '.approved_head // empty')`,
-		Args:    noArgs,
+		Example: `  approved=$(proctor ci approval --label review-override --owner octocat |
+    jq -r '.approved_head // empty')`,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.nearest = !cmd.Flags().Changed("config")
 			return exitWith(ciApproval(cmd.Context(), o, stdout, stderr))

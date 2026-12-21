@@ -193,7 +193,7 @@ scenarios:
             $.stdout_json.report.findings[14].message: "scenario E-006 steps[2] (half): eventually.every is 900ms, more than half of eventually.within (1s)"
             $.stdout_json.report.findings[15].message: "scenario E-006 steps[3] (fast): consistently.every is 10ms, shorter than 100ms, the shortest every"
             $.stdout_json.report.findings[16].message: "scenario E-006 steps[4] (saves): save can't be used with never"
-            $.stdout_json.report.findings[17].message: "scenario E-006 steps[5] (long): timeout is 5m0s, longer than time_limits.max_call (1m0s, the default when proctor.yaml doesn't set it)"
+            $.stdout_json.report.findings[17].message: "scenario E-006 steps[5] (long): timeout is 5m, longer than time_limits.max_call (1m, the default when proctor.yaml doesn't set it)"
             $.stdout_json.report.findings[18].message: "scenario E-006 steps[6] (unitless): timeout: \"5\" has no unit; give a duration with a unit (ms, s, m or h), such as 5ms or 5s"
             $.stdout_json.report.findings[20].message: "scenario E-001 steps[0] (touch): this step acts, so it must state at least one expectation"
             $.stdout_json.report.findings[21].message: "scenario E-004 steps[0] (misspelt): expect.absent: $.stdout_jsn: the fact of cli.run can't hold this path ($ has no field stdout_jsn;"
@@ -659,7 +659,7 @@ scenarios:
           equal:
             $.exit_code: 3
           contains:
-            $.stdout_text: "INVALID   --instances 3 is more than environment.instances.max (2) in the base commit's proctor.yaml, whose environment scripts start the instances; give at most 2, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (ENV-02)\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n"
+            $.stdout_text: "INVALID   --instances 3 is more than the base commit's proctor.yaml, whose environment scripts start the instances, allows at once (2: environment.instances.max, 1 when it isn't set); give at most 2, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (ENV-02)\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n"
       - id: no-max
         do: cli.run
         with: { command: validation-features-unsafe }
@@ -680,7 +680,7 @@ scenarios:
           equal:
             $.exit_code: 3
           contains:
-            $.stdout_text: "MODE-01 proctor.yaml: --config \"proctor.yaml\" names nothing inside a folder, but proctor.yaml sits in a protected folder of its own"
+            $.stdout_text: "MODE-01 proctor.yaml: --config \"proctor.yaml\" has no folder in its path, but proctor.yaml must sit inside a protected folder of its own"
 
   - id: VAL-019
     name: validation refuses a manifest whose placed files aren't at its start or end, an unknown place, a bad group name, a placed file in a group, and an approved transcript no scenario owns

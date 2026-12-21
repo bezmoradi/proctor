@@ -28,6 +28,15 @@ func (v *givenValue) Set(s string) error {
 
 func recordGivenValues(cmd *cobra.Command) {
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if f.Value.Type() == "duration" {
+			d, err := time.ParseDuration(f.DefValue)
+			if err != nil {
+				panic(fmt.Sprintf("--%s has the default %q, which isn't a duration: %v", f.Name, f.DefValue, err))
+			}
+			if d != 0 {
+				f.DefValue = model.FormatDuration(d)
+			}
+		}
 		if f.Value.Type() != "bool" {
 			f.Value = &givenValue{Value: f.Value}
 		}
@@ -80,7 +89,7 @@ func badFlagValue(name, kind, s string) string {
 		}
 	case "duration":
 		if d, err := time.ParseDuration(s); err == nil && d <= 0 {
-			return fmt.Sprintf("%s must be a positive duration, got %s", name, d)
+			return fmt.Sprintf("%s must be a positive duration, got %s", name, s)
 		}
 		if _, err := model.ParseDuration(s); err != nil {
 			return fmt.Sprintf("%s takes a duration with a unit (%s), such as 500ms, 30s or 2m, got %q", name, model.DurationUnits, s)

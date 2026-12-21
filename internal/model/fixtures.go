@@ -46,7 +46,7 @@ func (r *Refresh) Margin() (time.Duration, error) {
 	case err != nil:
 		return 0, fmt.Errorf("fixtures.refresh.before_expiry: %w", err)
 	case d < MinBeforeExpiry || d > MaxBeforeExpiry:
-		return 0, fmt.Errorf("fixtures.refresh.before_expiry %s must be from %s to %s", d, MinBeforeExpiry, MaxBeforeExpiry)
+		return 0, fmt.Errorf("fixtures.refresh.before_expiry %s must be from %s to %s", FormatDuration(d), FormatDuration(MinBeforeExpiry), FormatDuration(MaxBeforeExpiry))
 	}
 	return d, nil
 }

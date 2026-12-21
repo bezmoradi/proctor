@@ -22,6 +22,7 @@ import (
 	"proctor/internal/expr"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
+	"proctor/internal/toolpath"
 )
 
 type Result string
@@ -578,14 +579,11 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 		o.Instance = &in
 	}
 	if o.DriverDir == "" {
-		exe, err := os.Executable()
+		dir, err := toolpath.OwnFolder()
 		if err != nil {
 			return o, fmt.Errorf("cannot find the folder of the proctor program: %v", err)
 		}
-		if real, err := filepath.EvalSymlinks(exe); err == nil {
-			exe = real
-		}
-		o.DriverDir = filepath.Dir(exe)
+		o.DriverDir = dir
 	}
 	abs, err := filepath.Abs(o.DriverDir)
 	if err != nil {
@@ -1432,7 +1430,7 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			case pe.Data.Cause == CauseNotConfigured:
 				return fmt.Sprintf("driver %s: not_configured: %s; not retried, because waiting won't fix how the driver was configured", h.name, pe.Message)
 			case rctx.Err() != nil && ctx.Err() == nil:
-				return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, r.opt.ReadyTimeout, last)
+				return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, model.FormatDuration(r.opt.ReadyTimeout), last)
 			case brokenClient(err):
 				return fmt.Sprintf("driver %s: %s", h.name, pe.Message)
 			}
@@ -1451,7 +1449,7 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			if ctx.Err() != nil {
 				return fmt.Sprintf("driver %s: the run was interrupted while waiting: %s", h.name, last)
 			}
-			return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, r.opt.ReadyTimeout, last)
+			return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, model.FormatDuration(r.opt.ReadyTimeout), last)
 		case <-time.After(readyPause):
 		}
 	}

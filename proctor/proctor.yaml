@@ -580,3 +580,25 @@ drivers:
           kind: observe
           extra_args: 1
           file_args: []
+        audit-init:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/init.sh]
+          kind: observe
+        audit-sims:
+          program: proctor
+          args: [sims, download, --platform, linux/amd64]
+          kind: observe
+          extra_args: 1
+        audit-repo-link:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/repo-link.sh]
+          kind: observe
+        audit-no-config:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/no-config.sh]
+          kind: observe
+          extra_args: 3
+        audit-help-width:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/help-width.sh]
+          kind: observe

@@ -38,7 +38,9 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o mutateOptions
 	cmd := &cobra.Command{
 		Use:   "mutate",
-		Short: "Build and run each declared mutant of the application from a copy of the working tree, and check that the specifications fail it",
+		Short: "Run each declared mutant and check that the specifications fail it",
+		Long: `Builds and runs each declared mutant of the application from a copy of the working tree, and
+checks that the specifications fail it.`,
 		Example: `  proctor mutate
   proctor mutate --mutants M-01,M-02 --report /tmp/mutate.json
   proctor mutate --mutants M-03 --only USR-001 --only USR-002
@@ -277,7 +279,7 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 	c := doc.Counts
 	fmt.Fprintf(w, "\nMutants: %d   killed %d   survived %d   killed_elsewhere %d   error %d   not_run %d   (%s)\n",
 		len(doc.Mutants), c[mutate.Killed], c[mutate.Survived], c[mutate.KilledElsewhere], c[mutate.Errored], c[mutate.NotRun],
-		(time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second))
+		model.FormatDuration((time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second)))
 	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(doc.Result), doc.ExitCode)
 	return doc.ExitCode
 }
@@ -556,6 +558,9 @@ func selectMutation(rep *integrity.Report, chosen, picked []string) ([]model.Mut
 func scenarioHint(rep *integrity.Report, id string) string {
 	if _, _, err := selectScenarios(rep, []string{id}, ""); err == nil {
 		return "; it names a scenario, table or specification: --mutants picks mutants, and --only picks the scenarios they run against, as run --only does"
+	}
+	if s := didYouMean(otherCase([]string{id}, mutantIDs(rep.Mutants))); s != "" {
+		return "; " + s
 	}
 	return ""
 }

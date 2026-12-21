@@ -257,7 +257,7 @@ func (r *Runner) refreshFixtures(ctx context.Context, before string, done, total
 			sr.Result, sr.Reason = Error, reason
 			rf.Result, rf.Reason = Error, reason
 			if reason == ReasonFixtureRefreshFailed {
-				rf.Message = fmt.Sprintf("fixture step %s, run again because %s (within before_expiry %s), didn't pass, so the remaining scenarios%s are NOT_RUN %s", st.ID, strings.Join(why, " and "), fs.margin, r.instanceNote(), ReasonFixtureRefreshFailed)
+				rf.Message = fmt.Sprintf("fixture step %s, run again because %s (within before_expiry %s), didn't pass, so the remaining scenarios%s are NOT_RUN %s", st.ID, strings.Join(why, " and "), model.FormatDuration(fs.margin), r.instanceNote(), ReasonFixtureRefreshFailed)
 				fs.notice = fmt.Sprintf("the fixture refresh before %s didn't pass%s, so this scenario didn't run; the refresh is under fixtures.refreshes", before, r.instanceNote())
 			}
 		} else {

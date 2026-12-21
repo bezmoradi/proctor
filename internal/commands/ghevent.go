@@ -253,9 +253,11 @@ func (ev *ghEvent) commits(repo *gitrepo.Repo, head, headFlag string) (base, prH
 func newCICmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ci",
-		Short: "Decide from a GitHub Actions job's event and GitHub's API whether its pull request head is approved",
-		Args:  noArgs,
-		RunE:  parentHelp(stderr),
+		Short: "Decide from a GitHub Actions job's event whether its pull request is approved",
+		Long: `Decides from a GitHub Actions job's event and GitHub's API whether its pull request head is
+approved.`,
+		Args: noArgs,
+		RunE: parentHelp(stderr),
 	}
 	cmd.AddCommand(newCIApprovalCmd(stdout, stderr))
 	return cmd

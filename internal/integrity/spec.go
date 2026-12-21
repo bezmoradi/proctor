@@ -638,7 +638,7 @@ func (r *Report) checkTimeout(p, where string, st *model.Step, c *model.Config) 
 		if c.TimeLimits == nil || c.TimeLimits.MaxCall == "" {
 			note = ", the default when proctor.yaml doesn't set it"
 		}
-		r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or shorten the timeout", where, d, r.limits.maxCall, note)
+		r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or shorten the timeout", where, model.FormatDuration(d), model.FormatDuration(r.limits.maxCall), note)
 	}
 }
 
@@ -648,7 +648,7 @@ func (r *Report) checkDriverTimeout(p, where string, st *model.Step, in model.St
 	}
 	if st.Timeout != "" {
 		if d, err := parseDuration(st.Timeout); err == nil && d > in.Timeout {
-			r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than %s (%s), at which the driver stops the call anyway; shorten the step's timeout, or raise that one in proctor.yaml", where, d, in.TimeoutFrom, in.Timeout)
+			r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than %s (%s), at which the driver stops the call anyway; shorten the step's timeout, or raise that one in proctor.yaml", where, model.FormatDuration(d), in.TimeoutFrom, model.FormatDuration(in.Timeout))
 		}
 		return
 	}
@@ -660,7 +660,7 @@ func (r *Report) checkDriverTimeout(p, where string, st *model.Step, in model.St
 	if c.TimeLimits == nil || c.TimeLimits.MaxCall == "" {
 		note = ", the default when proctor.yaml doesn't set it"
 	}
-	r.add(Invalid, "TIME-13", p, "%s: the step sets no timeout, so its deadline is %s (%s), longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or shorten that timeout", where, in.TimeoutFrom, in.Timeout, limit, note)
+	r.add(Invalid, "TIME-13", p, "%s: the step sets no timeout, so its deadline is %s (%s), longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or shorten that timeout", where, in.TimeoutFrom, model.FormatDuration(in.Timeout), model.FormatDuration(limit), note)
 }
 
 func (r *Report) checkTime(p, where string, st *model.Step, laterRow bool) {
@@ -705,9 +705,9 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	} else if werr != nil {
 		r.add(Invalid, "TIME-07", p, "%s: %s.%s: %v", where, t.name, t.field, werr)
 	} else if window > r.limits.maxWindow {
-		r.add(Invalid, "TIME-07", p, "%s: %s.%s is %s, longer than time_limits.max_window (%s); shorten it, or raise max_window in proctor.yaml, where review sees it", where, t.name, t.field, window, r.limits.maxWindow)
+		r.add(Invalid, "TIME-07", p, "%s: %s.%s is %s, longer than time_limits.max_window (%s); shorten it, or raise max_window in proctor.yaml, where review sees it", where, t.name, t.field, model.FormatDuration(window), model.FormatDuration(r.limits.maxWindow))
 	}
-	every, label := defaultEvery, fmt.Sprintf("%s.every (default %s)", t.name, defaultEvery)
+	every, label := defaultEvery, fmt.Sprintf("%s.every (default %s)", t.name, model.FormatDuration(defaultEvery))
 	var eerr error
 	if t.every != "" {
 		label = t.name + ".every"
@@ -719,13 +719,13 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 		return
 	}
 	if every < minInterval {
-		r.add(Invalid, "TIME-07", p, "%s: %s is %s, shorter than %s, the shortest every; give a longer every", where, label, every, minInterval)
+		r.add(Invalid, "TIME-07", p, "%s: %s is %s, shorter than %s, the shortest every; give a longer every", where, label, model.FormatDuration(every), model.FormatDuration(minInterval))
 	}
 	if werr != nil || t.window == "" {
 		return
 	}
 	if every*2 > window {
-		r.add(Invalid, "TIME-07", p, "%s: %s is %s, more than half of %s.%s (%s); give a shorter every or a longer window", where, label, every, t.name, t.field, window)
+		r.add(Invalid, "TIME-07", p, "%s: %s is %s, more than half of %s.%s (%s); give a shorter every or a longer window", where, label, model.FormatDuration(every), t.name, t.field, model.FormatDuration(window))
 		return
 	}
 	samples := int64(window/every) + 1
@@ -734,7 +734,7 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	}
 	if samples > maxSamples {
 		r.add(Invalid, "TIME-07", p, "%s: %s.%s %s sampled every %s schedules %d samples, more than %d, the most one check may take; give a longer every or a shorter window",
-			where, t.name, t.field, window, every, samples, maxSamples)
+			where, t.name, t.field, model.FormatDuration(window), model.FormatDuration(every), samples, maxSamples)
 	}
 }
 
