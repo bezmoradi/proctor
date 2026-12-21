@@ -1,6 +1,6 @@
 # Upgrading
 
-Proctor isn't backward compatible: each release series, such as 0.24, reads only projects written for it, and refuses one written for another with INT-22 ([Requirements](install.md#requirements)). This page lists, for each series, what a project must change to move up to it from the series before. To move up several series, make the edits of each series in between, oldest first.
+Proctor isn't backward compatible: each release series, such as 0.25, reads only projects written for it, and refuses one written for another with INT-22 ([Requirements](install.md#requirements)). This page lists, for each series, what a project must change to move up to it from the series before. To move up several series, make the edits of each series in between, oldest first.
 
 ## Every move
 
