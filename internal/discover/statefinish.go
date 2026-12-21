@@ -18,7 +18,7 @@ func (o *Outcome) implicationsResult(c *model.Discovery) keyResult {
 		if im.Status == ImplicationExercised {
 			exercised++
 		} else {
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("implication %s: unexercised: its if matched none of the %s of %s that ran", im.ID, model.Count(im.Facts, "fact"), im.On))
+			k.inconclusive = append(k.inconclusive, "implication "+im.ID+": unexercised: "+unmatched(im.Facts, im.On))
 		}
 		for _, pr := range im.Problems {
 			k.inconclusive = append(k.inconclusive, "implication "+im.ID+": "+pr)
@@ -58,4 +58,14 @@ func fromSeeds(seeds []string) string {
 		return "from seed " + seeds[0]
 	}
 	return "from seeds " + strings.Join(seeds, ", ")
+}
+
+func unmatched(facts int, on string) string {
+	switch facts {
+	case 0:
+		return "no fact of " + on + " ran, so its if matched none"
+	case 1:
+		return "its if didn't match the 1 fact of " + on + " that ran"
+	}
+	return fmt.Sprintf("its if matched none of the %d facts of %s that ran", facts, on)
 }

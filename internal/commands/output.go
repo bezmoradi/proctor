@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 	"proctor/internal/runner"
@@ -708,7 +709,7 @@ func writeWaitNote(w io.Writer, out *runner.Outcome) {
 	if n == 0 {
 		return
 	}
-	fmt.Fprintf(w, "\nNote: %s paused %s in all before running (wait); a wait checks nothing\n", model.Count(n, "step"), model.FormatDuration(time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond)))
+	fmt.Fprintf(w, "\nNote: %s paused %s in all before running (wait); a wait checks nothing\n", model.Count(n, "step"), duration.Format(time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond)))
 }
 
 func dirtyNote(sc runner.ScenarioResult) string {
@@ -1118,7 +1119,7 @@ func actionText(st runner.StepResult) string {
 func paceText(st runner.StepResult) string {
 	var parts []string
 	if st.WaitedMS > 0 {
-		parts = append(parts, "waited "+model.FormatDuration(time.Duration(st.WaitedMS*float64(time.Millisecond))))
+		parts = append(parts, "waited "+duration.Format(time.Duration(st.WaitedMS*float64(time.Millisecond)).Round(time.Millisecond)))
 	}
 	if n := len(st.Repetitions); n > 0 {
 		p := model.Count(n, "repetition")

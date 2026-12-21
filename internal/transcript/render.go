@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/model"
 )
 
@@ -92,7 +93,7 @@ func (d Doc) Tree() map[string]any {
 			m["fact"] = s.Fact
 		}
 		if s.Poll != nil {
-			m["poll"] = map[string]any{"mode": s.Poll.Mode, "window": model.FormatDuration(s.Poll.Window)}
+			m["poll"] = map[string]any{"mode": s.Poll.Mode, "window": duration.Format(s.Poll.Window)}
 		}
 		if len(s.Saved) > 0 {
 			saved := make([]any, len(s.Saved))

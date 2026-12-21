@@ -10,10 +10,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	protoschema "github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -259,7 +259,7 @@ func only(doc *yaml.Node, root reflect.Type, line int, match func(p placed) bool
 
 var (
 	unknownField = regexp.MustCompile(`field (\S+) not found in type ([\w.\[\]*]+)`)
-	badValue     = regexp.MustCompile("(?s)cannot unmarshal !!(\\w+)(?: `(.*)`)? into ([\\w.\\[\\]*]+)")
+	badValue     = regexp.MustCompile("(?s)cannot unmarshal !!(\\w+)(?: `(.*)`)? into ([^`]+)$")
 	lineMsg      = regexp.MustCompile(`(?s)^line (\d+): (.*)$`)
 	duplicate    = regexp.MustCompile(`already defined at line \d+$|^field \S+ already set in type `)
 )
@@ -370,6 +370,8 @@ func (sc schema) badValue(e *Error, g []string, doc *yaml.Node, root reflect.Typ
 	switch {
 	case value != nil && value.Kind == yaml.ScalarNode && g[1] == "str":
 		got = fmt.Sprintf("the text %q", value.Value)
+	case value != nil && value.Kind == yaml.ScalarNode && g[1] == "bool":
+		got = value.Value
 	case value != nil && value.Kind == yaml.ScalarNode:
 		got += " " + value.Value
 	case cut && g[1] == "str":
@@ -378,6 +380,8 @@ func (sc schema) badValue(e *Error, g []string, doc *yaml.Node, root reflect.Typ
 		got += fmt.Sprintf(" that starts with %s", strings.TrimSuffix(shown, yamlCutMark))
 	case g[1] == "str":
 		got = fmt.Sprintf("the text %q", shown)
+	case g[1] == "bool" && shown != "":
+		got = shown
 	case shown != "":
 		got += " " + shown
 	}
@@ -438,7 +442,7 @@ var (
 	rawNode     = reflect.TypeFor[yaml.Node]()
 )
 
-const durationKind = "a duration with a unit (ms, s, m or h)"
+const durationKind = "a duration with a unit (" + duration.Units + ")"
 
 func checkText(n *yaml.Node, t reflect.Type, at []int, field string, add func(*Error)) {
 	for t.Kind() == reflect.Pointer {
@@ -529,7 +533,7 @@ func notDuration(n *yaml.Node) string {
 	case "!!null":
 		return "expected " + durationKind + ", got null; give the value, or leave the key out"
 	case "!!int", "!!float":
-		if missesOnlyUnit(n.Value) {
+		if duration.MissesOnlyUnit(n.Value) {
 			return fmt.Sprintf("expected %s, such as %sms or %ss, got the number %s", durationKind, n.Value, n.Value, n.Value)
 		}
 		return fmt.Sprintf("expected %s, such as 10s, got the number %s", durationKind, n.Value)
@@ -537,27 +541,16 @@ func notDuration(n *yaml.Node) string {
 	return fmt.Sprintf("expected %s, such as 10s, got %s", durationKind, n.Value)
 }
 
-var unitlessPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
-
-func missesOnlyUnit(s string) bool {
-	if !unitlessPattern.MatchString(s) {
-		return false
-	}
-	ms, err := time.ParseDuration(s + "ms")
-	if err != nil || ms <= 0 {
-		return false
-	}
-	_, err = time.ParseDuration(s + "s")
-	return err == nil
-}
-
 func notText(n *yaml.Node) string {
-	got := map[string]string{"!!int": "a number", "!!float": "a number", "!!bool": "true or false", "!!null": "null", "!!timestamp": "a date"}[n.Tag]
+	switch n.Tag {
+	case "!!null":
+		return "expected text, got null; give the value, or leave the key out"
+	case "!!bool":
+		return fmt.Sprintf("expected text, got %s; quote it, as %q, if you mean the text", n.Value, n.Value)
+	}
+	got := map[string]string{"!!int": "a number", "!!float": "a number", "!!timestamp": "a date"}[n.Tag]
 	if got == "" {
 		got = n.Tag
-	}
-	if n.Tag == "!!null" {
-		return "expected text, got null; give the value, or leave the key out"
 	}
 	return fmt.Sprintf("expected text, got %s (%s); quote it, as %q, if you mean the text", n.Value, got, n.Value)
 }

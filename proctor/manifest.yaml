@@ -37,3 +37,5 @@ specifications:
     path: specs/final.yaml
   - id: round2-commands
     path: specs/round2-commands.yaml
+  - id: round2-engine
+    path: specs/round2-engine.yaml

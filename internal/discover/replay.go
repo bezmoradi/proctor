@@ -324,14 +324,7 @@ func (o *Outcome) finishReplay(p Plan) {
 				o.Inconclusive = append(o.Inconclusive, rp.String()+", "+InputLabel(rp.Key, rp.Runs[i].Input)+": discarded: "+rp.Runs[i].Reason)
 			}
 		}
-		what, reproduce := many, "reproduce"
-		if asked == 1 {
-			what = one
-		}
-		if r == 1 {
-			reproduce = "reproduces"
-		}
-		text := fmt.Sprintf("replayed %d of %d %s from %s: %d %s", n, asked, what, p.ReplayFrom, r, reproduce)
+		text := fmt.Sprintf("replayed %d of %d %s from %s: %d %s", n, asked, model.Plural(asked, one, many), p.ReplayFrom, r, model.Plural(r, "reproduces", "reproduce"))
 		if only > 0 {
 			text += fmt.Sprintf(", %d of them only with the %s, not the shrunk one", only, original)
 		}

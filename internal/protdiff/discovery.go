@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
 )
@@ -227,8 +227,8 @@ func wallLowered(was, now string) bool {
 	if was == now {
 		return false
 	}
-	w, errW := time.ParseDuration(was)
-	n, errN := time.ParseDuration(now)
+	w, errW := duration.Parse(was)
+	n, errN := duration.Parse(now)
 	if errW != nil || errN != nil {
 		return true
 	}

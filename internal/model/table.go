@@ -195,7 +195,7 @@ func (s *Spec) ExpandTables(decode NodeDecoder) []Problem {
 				}
 			}
 			if len(given) > 0 {
-				add("TBL-01", "%s: steps lists each row's steps, so the table can't also have %s; move %s into the steps", where, joinAnd(given), pronoun(len(given)))
+				add("TBL-01", "%s: steps lists each row's steps, so the table can't also have %s; move %s into the steps", where, joinAnd(given), Plural(len(given), "it", "them"))
 				continue
 			}
 			if len(t.Steps) == 0 {
@@ -453,13 +453,6 @@ func joinAnd(list []string) string {
 		return strings.Join(list, "")
 	}
 	return strings.Join(list[:len(list)-1], ", ") + " and " + list[len(list)-1]
-}
-
-func pronoun(n int) string {
-	if n == 1 {
-		return "it"
-	}
-	return "them"
 }
 
 func (t *Table) hasStepKey(k string) bool {

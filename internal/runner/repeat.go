@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 )
@@ -26,7 +27,7 @@ type Repetition struct {
 func (r *Runner) step(ctx context.Context, ref model.StepRef, st model.Step, sr StepResult, vars expr.Vars, hs *handleSet) StepResult {
 	name, _, _ := model.SplitDo(st.Do)
 	if h := r.sess.hosts[name]; st.Wait != "" && h != nil && h.stopped == "" {
-		d, err := time.ParseDuration(st.Wait)
+		d, err := duration.Parse(st.Wait)
 		if err != nil || d <= 0 {
 			sr.Result, sr.Cause, sr.Message = Error, CauseInvalidRequest, fmt.Sprintf("wait %q is not a positive duration", st.Wait)
 			return sr
@@ -36,7 +37,7 @@ func (r *Runner) step(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		sr.WaitedMS = millis(time.Since(start))
 		if !ok {
 			sr.Result, sr.Reason = Error, ReasonAborted
-			sr.Message = fmt.Sprintf("the run was interrupted during the step's wait of %s, so nothing was sent", model.FormatDuration(d))
+			sr.Message = fmt.Sprintf("the run was interrupted during the step's wait of %s, so nothing was sent", duration.Format(d))
 			return sr
 		}
 	}
@@ -76,7 +77,7 @@ func (r *Runner) repeat(ctx context.Context, ref model.StepRef, st model.Step, b
 	}
 	var every time.Duration
 	if rp.Every != "" {
-		d, err := time.ParseDuration(rp.Every)
+		d, err := duration.Parse(rp.Every)
 		if err != nil || d <= 0 {
 			return fail("repeat.every %q is not a positive duration", rp.Every)
 		}

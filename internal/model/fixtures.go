@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/expr"
 )
 
@@ -46,7 +47,7 @@ func (r *Refresh) Margin() (time.Duration, error) {
 	case err != nil:
 		return 0, fmt.Errorf("fixtures.refresh.before_expiry: %w", err)
 	case d < MinBeforeExpiry || d > MaxBeforeExpiry:
-		return 0, fmt.Errorf("fixtures.refresh.before_expiry %s must be from %s to %s", FormatDuration(d), FormatDuration(MinBeforeExpiry), FormatDuration(MaxBeforeExpiry))
+		return 0, fmt.Errorf("fixtures.refresh.before_expiry %s must be from %s to %s", duration.Format(d), duration.Format(MinBeforeExpiry), duration.Format(MaxBeforeExpiry))
 	}
 	return d, nil
 }
