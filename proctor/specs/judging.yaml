@@ -51,7 +51,7 @@ scenarios:
             $.stdout_json.scenarios[0].steps[9].result: FAIL
             $.stdout_json.scenarios[0].steps[9].assertions[1].kind: count
             $.stdout_json.scenarios[0].steps[9].assertions[1].result: FAIL
-            $.stdout_json.scenarios[0].steps[9].assertions[1].message: "1 of the 2 elements have these values: [0]; expected 2"
+            $.stdout_json.scenarios[0].steps[9].assertions[1].message: "1 of the 2 elements has these values: [0]; expected 2"
             $.stdout_json.scenarios[0].steps[10].result: FAIL
             $.stdout_json.scenarios[0].steps[10].assertions[1].kind: matches
             $.stdout_json.scenarios[0].steps[10].assertions[1].result: FAIL
@@ -88,7 +88,7 @@ scenarios:
             $.stdout_json.scenarios[1].steps[0].result: PASS
             $.stdout_json.scenarios[1].steps[0].assertions[15].kind: count
             $.stdout_json.scenarios[1].steps[0].assertions[15].result: PASS
-            $.stdout_json.scenarios[1].steps[0].assertions[15].message: "1 of the 2 elements have these values: [0]"
+            $.stdout_json.scenarios[1].steps[0].assertions[15].message: "1 of the 2 elements has these values: [0]"
           length: { "$.stdout_json.scenarios[1].steps[0].assertions": 16 }
 
   - id: JDG-003
