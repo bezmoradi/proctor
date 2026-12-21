@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 
 	"proctor/internal/toolpath"
 )
@@ -123,7 +124,7 @@ func givenAbs(dir string) string {
 
 func NearestGitHolder(real string) (string, bool) {
 	for d := real; ; d = filepath.Dir(d) {
-		if _, err := os.Lstat(filepath.Join(d, ".git")); !errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			return d, true
 		}
 		if filepath.Dir(d) == d {

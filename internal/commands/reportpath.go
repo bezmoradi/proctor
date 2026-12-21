@@ -14,6 +14,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/spf13/cobra"
+
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
@@ -462,7 +464,7 @@ func gitDirPart(ph physicalPath) (string, bool) {
 	return "", false
 }
 
-func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR bool) error {
+func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR bool, also ...protection) error {
 	outside := "give a folder outside "
 	if fromTMPDIR {
 		outside = "set TMPDIR to a folder outside "
@@ -474,7 +476,7 @@ func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR boo
 	if err != nil {
 		return invalidPath("%s: %v", given, err)
 	}
-	for _, h := range holders {
+	for _, h := range append(holders, also...) {
 		if h.gitDir != "" {
 			return invalidPath("%s", h.gitDirRefusal(given, outside+"it"))
 		}
@@ -516,16 +518,55 @@ func screenTempFolder(base, root, kept string) error {
 	return nil
 }
 
-func screenTMPDIR() error {
+func screenTMPDIR(cmd *cobra.Command, top string, stderr io.Writer) error {
+	const remedy = "; set TMPDIR to a folder that exists"
 	given, real, err := lifecycle.TempFolder()
-	if err != nil {
-		return fmt.Errorf("the temporary folder: %w", err)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("TMPDIR %s doesn't exist%s", given, remedy)
+	case errors.Is(err, syscall.ENOTDIR):
+		return fmt.Errorf("TMPDIR %s is inside a file, not a folder%s", given, remedy)
+	case err != nil:
+		return fmt.Errorf("TMPDIR %s can't be read: %w%s", given, pathCause(err), remedy)
+	}
+	fi, err := os.Stat(real)
+	switch {
+	case err != nil:
+		return fmt.Errorf("TMPDIR %s can't be read: %w%s", given, pathCause(err), remedy)
+	case !fi.IsDir():
+		return fmt.Errorf("TMPDIR %s isn't a folder%s", given, remedy)
 	}
 	ph, err := resolvePhysical(real)
 	if err != nil {
 		return fmt.Errorf("TMPDIR %s: %w", given, err)
 	}
-	return screenFolder("TMPDIR "+given, ph, tempRoot, true)
+	own, err := commandProtection(cmd, top, stderr)
+	if err != nil {
+		return err
+	}
+	return screenFolder("TMPDIR "+given, ph, tempRoot, true, own...)
+}
+
+func commandProtection(cmd *cobra.Command, top string, stderr io.Writer) ([]protection, error) {
+	config := cmd.Flags().Lookup("config")
+	if top == "" || config == nil || comparesFolders(cmd) {
+		return nil, nil
+	}
+	if !config.Changed {
+		_, err := os.Lstat(filepath.Join(top, filepath.FromSlash(config.Value.String())))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+	}
+	repo, err := gitrepo.Open(cmd.Flags().Lookup("repo").Value.String())
+	if err != nil {
+		return nil, fmt.Errorf("-r: %w", err)
+	}
+	p, err := runProtection(cmd.CommandPath(), repo, config.Value.String(), true, stderr)
+	if err != nil {
+		return nil, err
+	}
+	return []protection{p}, nil
 }
 
 func screenReport(who, given, repoArg, config string, configKnown bool, stderr io.Writer) (reportTarget, string) {
