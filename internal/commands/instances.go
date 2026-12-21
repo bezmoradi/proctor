@@ -341,11 +341,9 @@ func pruneCheckouts(base string) error {
 		if err != nil {
 			return nil
 		}
-		s, busy, err := lifecycle.AcquireSlot(base, n)
-		if err != nil || busy {
+		if busy, err := lifecycle.SlotHeld(base, n); err != nil || busy {
 			return nil
 		}
-		s.Release()
 	}
 	for n := 1; n <= model.MaxSlots; n++ {
 		if _, err := os.Lstat(filepath.Join(slotHome(base, n), keptFile)); errors.Is(err, fs.ErrNotExist) {
