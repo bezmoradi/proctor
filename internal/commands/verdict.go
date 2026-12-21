@@ -269,16 +269,7 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	notPass := notPassing(doc)
 	result, _ := str(doc, "result")
 	ec, ecOK := doc["exit_code"].(float64)
-	if result != "passed" || !ecOK || ec != 0 {
-		msg := fmt.Sprintf("the run's result is %q with exit_code %v, not passed with 0", result, doc["exit_code"])
-		if ecOK && ec == 0 {
-			msg = fmt.Sprintf("the run's result is %q, not passed", result)
-		}
-		if result != partialResult && len(notPass) == 0 {
-			msg += "; fix what the run's output reports, as docs/guides/failures.md describes, and run again"
-		}
-		v.fail("%s", msg)
-	}
+	resultAt := len(v.unmet)
 	if a, present := doc["aborted"]; present && a != false {
 		v.fail("the run was aborted (aborted: %v); run again and let it finish", a)
 	}
@@ -300,6 +291,17 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 		v.fail("the report has no scenarios, so it shows nothing passed; check that the manifest lists the specifications and the run selected them")
 	case len(notPass) > 0:
 		v.fail("%s didn't pass: %s; fix what failed, as docs/guides/failures.md describes, and run again", model.Count(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
+	}
+	consistent := ecOK && (result == resultName(int(ec)) || result == partialResult && ec == exitOK)
+	if (result != "passed" || !ecOK || ec != 0) && (!consistent || len(v.unmet) == resultAt) {
+		msg := fmt.Sprintf("the run's result is %q with exit_code %v, not passed with 0", result, doc["exit_code"])
+		if ecOK && ec == 0 {
+			msg = fmt.Sprintf("the run's result is %q, not passed", result)
+		}
+		if result != partialResult && len(notPass) == 0 {
+			msg += "; fix what the run's output reports, as docs/guides/failures.md describes, and run again"
+		}
+		v.unmet = slices.Insert(v.unmet, resultAt, msg)
 	}
 	checkScenarioEntries(doc, scenarios, v)
 	if _, ok := doc["drivers"].([]any); !ok && doc["drivers"] == nil && mode == authoritativeMode {
