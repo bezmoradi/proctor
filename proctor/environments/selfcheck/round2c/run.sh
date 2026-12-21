@@ -65,6 +65,10 @@ report-bad-config)
 		echo
 	done
 	;;
+config-under-file)
+	commit one
+	run proctor validate -c proctor/proctor.yaml/x.yaml
+	;;
 temp-shown)
 	mkdir "$tmp/treal" || exit 9
 	ln -s "$tmp/treal" "$tmp/tlink" || exit 9

@@ -123,11 +123,7 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 			if err != nil {
 				return &startRefusal{err.Error()}
 			}
-			msg, err := configFileRefusal(cmd, top)
-			if err != nil {
-				return &startRefusal{err.Error()}
-			}
-			if msg != "" {
+			if msg := configFileRefusal(cmd, top); msg != "" {
 				return &startRefusal{msg}
 			}
 			if wantsUpdateCheck(cmd) {

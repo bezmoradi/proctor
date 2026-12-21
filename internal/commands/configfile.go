@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -25,36 +26,37 @@ var worktreeConfig = map[string]string{
 	"proctor env status":  "",
 }
 
-func configFileRefusal(cmd *cobra.Command, top string) (string, error) {
+func configFileRefusal(cmd *cobra.Command, top string) string {
 	commitFlag, reads := worktreeConfig[cmd.CommandPath()]
 	if !reads || commitFlag != "" && cmd.Flags().Changed(commitFlag) {
-		return "", nil
+		return ""
 	}
 	f := cmd.Flags().Lookup("config")
 	config := f.Value.String()
 	atTop := path.Dir(config) == "."
 	if integrity.ConfigPathProblem(config) != "" && !atTop {
-		return "", nil
+		return ""
 	}
 	if top == "" {
 		dir := cmd.Flags().Lookup("repo").Value.String()
 		if fi, err := os.Stat(dir); cmd.CommandPath() != "proctor validate" || err != nil || !fi.IsDir() {
-			return "", nil
+			return ""
 		}
 		top = dir
 	}
 	fi, err := os.Lstat(filepath.Join(top, filepath.FromSlash(config)))
+	missing := errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 	switch {
-	case errors.Is(err, fs.ErrNotExist) && atTop:
-		return "", nil
-	case errors.Is(err, fs.ErrNotExist) && !f.Changed:
-		return fmt.Sprintf("MODE-01: there is no %s in this folder or a folder above it, up to the repository's top level; run proctor init to write one, or give the path of proctor.yaml with -c", defaultConfig), nil
-	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Sprintf("MODE-01: -c %s names no file; give the path of proctor.yaml from the repository's top level, such as %s", config, defaultConfig), nil
+	case missing && atTop:
+		return ""
+	case missing && !f.Changed:
+		return fmt.Sprintf("MODE-01: there is no %s in this folder or a folder above it, up to the repository's top level; run proctor init to write one, or give the path of proctor.yaml with -c", defaultConfig)
+	case missing:
+		return fmt.Sprintf("MODE-01: -c %s names no file; give the path of proctor.yaml from the repository's top level, such as %s", config, defaultConfig)
 	case err != nil:
-		return "", fmt.Errorf("-c %s: %w", config, err)
+		return fmt.Sprintf("MODE-01: -c %s can't be read: %v", config, pathCause(err))
 	case fi.IsDir():
-		return fmt.Sprintf("MODE-01: -c %s names a folder, not a file; give the path of the proctor.yaml in it from the repository's top level, such as %s", config, path.Join(config, "proctor.yaml")), nil
+		return fmt.Sprintf("MODE-01: -c %s names a folder, not a file; give the path of the proctor.yaml in it from the repository's top level, such as %s", config, path.Join(config, "proctor.yaml"))
 	}
-	return "", nil
+	return ""
 }
