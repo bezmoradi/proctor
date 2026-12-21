@@ -84,7 +84,7 @@ func dockerOutput(ctx context.Context, docker string, timeout time.Duration, arg
 			msg = msg[i+1:]
 		}
 		if ctx.Err() != nil {
-			return nil, fmt.Errorf("docker %s didn't finish within %s", args[0], timeout)
+			return nil, fmt.Errorf("docker %s didn't finish within %s", args[0], model.FormatDuration(timeout))
 		}
 		if msg == "" {
 			return nil, err

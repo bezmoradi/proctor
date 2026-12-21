@@ -55,7 +55,7 @@ scenarios:
               - "INT-15  proctor/environments/selfcheck/aut-messages/specs/kinds.yaml: line 11: scenarios[0].steps[0].expect.keys[\"$.body\"]: expected a list, got the text \"a\"\n"
               - "INT-15  proctor/environments/selfcheck/aut-messages/specs/kinds.yaml: line 12: scenarios[0].steps[0].eventually.within: expected a duration with a unit (ms, s, m or h), such as 10ms or 10s, got the number 10\n"
               - "INT-15  proctor/environments/selfcheck/aut-messages/specs/rows.yaml: table ROW-T01 case one: line 9: unknown key \"nope\" in expect, did you mean \"none\"? (allowed: "
-              - "TIME-07 proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[0] (hours): eventually.within is 1h0m0s, longer than time_limits.max_window (10m0s); "
+              - "TIME-07 proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[0] (hours): eventually.within is 1h, longer than time_limits.max_window (10m); "
               - "TIME-07 proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[0] (hours): eventually.every: \"500\" has no unit; give a duration with a unit (ms, s, m or h), such as 500ms or 500s\n"
               - "EXE-01  proctor/environments/selfcheck/aut-messages/specs/keys.yaml: scenario KEY-002 steps[0] (read): with: unknown key \"methd\", did you mean \"method\"? (allowed: "
               - "so they don't count, in 2 places:\n                  - proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[0] (hours): $.expect\n                  - proctor/environments/selfcheck/aut-messages/specs/times.yaml: scenario TIM-001 steps[1] (again): $.expect\n"

@@ -193,7 +193,7 @@ scenarios:
             $.stdout_json.report.findings[14].message: "scenario E-006 steps[2] (half): eventually.every is 900ms, more than half of eventually.within (1s)"
             $.stdout_json.report.findings[15].message: "scenario E-006 steps[3] (fast): consistently.every is 10ms, shorter than 100ms, the shortest every"
             $.stdout_json.report.findings[16].message: "scenario E-006 steps[4] (saves): save can't be used with never"
-            $.stdout_json.report.findings[17].message: "scenario E-006 steps[5] (long): timeout is 5m0s, longer than time_limits.max_call (1m0s, the default when proctor.yaml doesn't set it)"
+            $.stdout_json.report.findings[17].message: "scenario E-006 steps[5] (long): timeout is 5m, longer than time_limits.max_call (1m, the default when proctor.yaml doesn't set it)"
             $.stdout_json.report.findings[18].message: "scenario E-006 steps[6] (unitless): timeout: \"5\" has no unit; give a duration with a unit (ms, s, m or h), such as 5ms or 5s"
             $.stdout_json.report.findings[20].message: "scenario E-001 steps[0] (touch): this step acts, so it must state at least one expectation"
             $.stdout_json.report.findings[21].message: "scenario E-004 steps[0] (misspelt): expect.absent: $.stdout_jsn: the fact of cli.run can't hold this path ($ has no field stdout_jsn;"

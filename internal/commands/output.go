@@ -708,7 +708,7 @@ func writeWaitNote(w io.Writer, out *runner.Outcome) {
 	if n == 0 {
 		return
 	}
-	fmt.Fprintf(w, "\nNote: %d step%s paused %s in all before running (wait); a wait checks nothing\n", n, plural(n), time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond))
+	fmt.Fprintf(w, "\nNote: %d step%s paused %s in all before running (wait); a wait checks nothing\n", n, plural(n), model.FormatDuration(time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond)))
 }
 
 func dirtyNote(sc runner.ScenarioResult) string {

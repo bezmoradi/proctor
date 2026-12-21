@@ -339,18 +339,18 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			sr.Message = fmt.Sprintf("at sample %d a claim can't be judged, because %s, so never can't tell whether the expectations held", n, vacuity)
 		case last.pass:
 			sr.Result = Fail
-			sr.Message = fmt.Sprintf("the expectations all held at sample %d, after %s; never requires that they don't for %s", n, elapsed, t.window)
+			sr.Message = fmt.Sprintf("the expectations all held at sample %d, after %s; never requires that they don't for %s", n, model.FormatDuration(elapsed), model.FormatDuration(t.window))
 		}
 	} else if !last.pass || t.mode == modeRetry && stillBusy {
 		sr.Result = Fail
 		switch t.mode {
 		case modeEventually:
-			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%d samples); the last sample is shown", t.window, n)
+			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%d samples); the last sample is shown", model.FormatDuration(t.window), n)
 		case modeConsistently:
-			sr.Message = fmt.Sprintf("sample %d, after %s of the %s window, didn't meet the expectations", n, elapsed, t.window)
+			sr.Message = fmt.Sprintf("sample %d, after %s of the %s window, didn't meet the expectations", n, model.FormatDuration(elapsed), model.FormatDuration(t.window))
 		case modeRetry:
 			if stillBusy {
-				sr.Message = fmt.Sprintf("the act still gave the answer retry.while waits out after %d tries in %s", n, elapsed)
+				sr.Message = fmt.Sprintf("the act still gave the answer retry.while waits out after %d tries in %s", n, model.FormatDuration(elapsed))
 			}
 		}
 		if alts != nil && sr.Message == "" {
@@ -601,7 +601,7 @@ func (r *Runner) callTimeoutOf(ref model.StepRef, st model.Step) (time.Duration,
 		return 0, err
 	}
 	if d > limit {
-		return 0, fmt.Errorf("timeout %s is longer than time_limits.max_call (%s)", d, limit)
+		return 0, fmt.Errorf("timeout %s is longer than time_limits.max_call (%s)", model.FormatDuration(d), model.FormatDuration(limit))
 	}
 	return d, nil
 }
@@ -963,7 +963,7 @@ func (r *Runner) showLastSample(sr *StepResult, last sampleResult, op protocol.O
 }
 
 func interruptedMessage(elapsed time.Duration, sampling bool, whole int, driverError string) string {
-	m := fmt.Sprintf("the run was interrupted %s into the step", elapsed.Round(time.Millisecond))
+	m := fmt.Sprintf("the run was interrupted %s into the step", model.FormatDuration(elapsed.Round(time.Millisecond)))
 	if sampling {
 		unit := "samples"
 		if whole == 1 {

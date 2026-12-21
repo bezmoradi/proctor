@@ -32,7 +32,7 @@ func (s *Script) OK() bool { return s != nil && s.ExitCode == 0 && s.Error == ""
 func (s *Script) Problem() string {
 	switch {
 	case s.TimedOut:
-		return fmt.Sprintf("timed out after %s (%s)", s.limit.Time, s.limit.Flag)
+		return fmt.Sprintf("timed out after %s (%s)", model.FormatDuration(s.limit.Time), s.limit.Flag)
 	case s.Stopped:
 		return "was interrupted"
 	case s.Error != "" && s.ExitCode == -1:

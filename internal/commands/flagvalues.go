@@ -79,7 +79,7 @@ func badFlagValue(name, kind, s string) string {
 		}
 	case "duration":
 		if d, err := time.ParseDuration(s); err == nil && d <= 0 {
-			return fmt.Sprintf("%s must be a positive duration, got %s", name, d)
+			return fmt.Sprintf("%s must be a positive duration, got %s", name, s)
 		}
 		if _, err := model.ParseDuration(s); err != nil {
 			return fmt.Sprintf("%s takes a duration with a unit (%s), such as 500ms, 30s or 2m, got %q", name, model.DurationUnits, s)

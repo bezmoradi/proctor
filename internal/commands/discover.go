@@ -431,7 +431,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 			fmt.Fprintf(w, "INCONCLUSIVE  %s\n", safe(r))
 		}
 	}
-	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), (time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second))
+	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), model.FormatDuration((time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second)))
 	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode)
 	return doc.ExitCode
 }

@@ -279,7 +279,7 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 	c := doc.Counts
 	fmt.Fprintf(w, "\nMutants: %d   killed %d   survived %d   killed_elsewhere %d   error %d   not_run %d   (%s)\n",
 		len(doc.Mutants), c[mutate.Killed], c[mutate.Survived], c[mutate.KilledElsewhere], c[mutate.Errored], c[mutate.NotRun],
-		(time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second))
+		model.FormatDuration((time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second)))
 	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(doc.Result), doc.ExitCode)
 	return doc.ExitCode
 }
