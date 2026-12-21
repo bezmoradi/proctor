@@ -12,7 +12,7 @@ scenarios:
             $.stdout_json.protected_changes: 0
             $.stdout_json.weakenings: 0
             $.stdout_json.diff.information[0]: { kind: detects_proctor, file: app/check.py, detail: "line 2 adds \"proctor\": an application that tells Proctor's requests or environment apart can pass every scenario and behave otherwise for real users, and the file is outside the protected paths; read the line: wiring such as a Makefile target or documentation is harmless, code that compares a header, variable or host name with it isn't" }
-            $.stdout_json.diff.information[1]: { kind: detects_proctor, file: app/prompts/system.md, detail: "line 2 adds \"proctor\": an application that tells Proctor's requests or environment apart can pass every scenario and behave otherwise for real users, and the file is outside the protected paths; read the line: wiring such as a Makefile target or documentation is harmless, code that compares a header, variable or host name with it isn't" }
+            $.stdout_json.diff.information[1]: { kind: detects_proctor, file: app/prompts/system.md, detail: "line 4 adds \"proctor\": an application that tells Proctor's requests or environment apart can pass every scenario and behave otherwise for real users, and the file is outside the protected paths; read the line: wiring such as a Makefile target or documentation is harmless, code that compares a header, variable or host name with it isn't" }
           length: { $.stdout_json.diff.information: 2 }
   - id: LFT-002
     name: proctor-sim refuses a bad flag value, an unknown flag and a flag without its value in its own words, naming the flag and what it takes, with exit 2 and no usage dump, and a mode's -h lists its flags on stdout
