@@ -38,6 +38,9 @@ func recordGivenValues(cmd *cobra.Command) {
 			}
 		}
 		if f.Value.Type() != "bool" {
+			if f.DefValue == "[]" {
+				f.DefValue = ""
+			}
 			f.Value = &givenValue{Value: f.Value}
 		}
 	})

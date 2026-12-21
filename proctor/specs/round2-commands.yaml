@@ -43,6 +43,17 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "proctor validate: MODE-01: -c proctor/proctor.yaml/x.yaml names no file; give the path of proctor.yaml from the repository's top level, such as proctor/proctor.yaml\nexit 3\n"
+  - id: R2C-005
+    name: "--help shows no (default []) for list flags"
+    steps:
+      - id: help_defaults
+        do: cli.run
+        with: { command: round2c, args: [help-defaults] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "run: 0\nmutate: 0\ndiscover: 0\n"
   - id: R2C-006
     name: "the env report's dir and logs and the missing-binding message name the instance folder under TMPDIR as it was given, through its symbolic link"
     steps:

@@ -69,6 +69,11 @@ config-under-file)
 	commit one
 	run proctor validate -c proctor/proctor.yaml/x.yaml
 	;;
+help-defaults)
+	for c in run mutate discover; do
+		printf '%s: %s\n' "$c" "$(proctor "$c" --help | grep -c 'default \[\]')"
+	done
+	;;
 temp-shown)
 	mkdir "$tmp/treal" || exit 9
 	ln -s "$tmp/treal" "$tmp/tlink" || exit 9
