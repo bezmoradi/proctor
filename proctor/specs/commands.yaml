@@ -642,8 +642,8 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: invalid
-            $.stdout_json.errors: ["--start-timeout must be a positive duration, got 0s; --up-timeout must be a positive duration, got -1s"]
-            $.stderr_text: "proctor run: --start-timeout must be a positive duration, got 0s; --up-timeout must be a positive duration, got -1s\n"
+            $.stdout_json.errors: ["--start-timeout must be a positive duration, got 0; --up-timeout must be a positive duration, got -1s"]
+            $.stderr_text: "proctor run: --start-timeout must be a positive duration, got 0; --up-timeout must be a positive duration, got -1s\n"
       - id: rehearsal-commit
         do: cli.run
         with: { command: commands-auth, args: [--rehearse, --base, HEAD, --commit, ""] }
@@ -688,7 +688,7 @@ scenarios:
         do: cli.run
         with: { command: discover-flags, args: [--start-timeout, "0"] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor discover: --start-timeout must be a positive duration, got 0s\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor discover: --start-timeout must be a positive duration, got 0\n" }
       - id: approval-label
         do: cli.run
         with: { command: approval-flags, args: [--label, ""] }
@@ -700,12 +700,12 @@ scenarios:
         expect:
           equal:
             $.exit_code: 3
-            $.stdout_json: { command: env up, result: invalid, exit_code: 3, errors: ["--up-timeout must be a positive duration, got 0s"] }
+            $.stdout_json: { command: env up, result: invalid, exit_code: 3, errors: ["--up-timeout must be a positive duration, got 0"] }
       - id: pin-start-timeout
         do: cli.run
         with: { command: pin-flags, args: [--start-timeout, "0"] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor drivers pin: --start-timeout must be a positive duration, got 0s\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor drivers pin: --start-timeout must be a positive duration, got 0\n" }
       - id: verdict-commit
         do: cli.run
         with: { command: commands-report, args: [verdict, /tmp/proctor-commands-nowhere.json, --commit, ""] }
