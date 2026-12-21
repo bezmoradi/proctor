@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+const Units = "ms, s, m or h"
+
 var (
 	pattern         = regexp.MustCompile(`^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$`)
 	unitlessPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
@@ -15,10 +17,10 @@ var (
 
 func Parse(s string) (time.Duration, error) {
 	if !pattern.MatchString(s) {
-		if missesOnlyUnit(s) {
-			return 0, fmt.Errorf("%q has no unit; give a duration with a unit (ms, s, m or h), such as %sms or %ss", s, s, s)
+		if MissesOnlyUnit(s) {
+			return 0, fmt.Errorf("%q has no unit; give a duration with a unit (%s), such as %sms or %ss", s, Units, s, s)
 		}
-		return 0, fmt.Errorf("%q isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m", s)
+		return 0, fmt.Errorf("%q isn't a duration with a unit (%s), such as 500ms, 10s or 1h30m", s, Units)
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil {
@@ -27,7 +29,7 @@ func Parse(s string) (time.Duration, error) {
 	return d, nil
 }
 
-func missesOnlyUnit(s string) bool {
+func MissesOnlyUnit(s string) bool {
 	if !unitlessPattern.MatchString(s) {
 		return false
 	}

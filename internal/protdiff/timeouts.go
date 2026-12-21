@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"proctor/internal/model"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -80,7 +80,7 @@ func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 		case b == "":
 			wait := h
 			if kind.margin > 0 && herr == nil {
-				wait = model.FormatDuration(hd + kind.margin)
+				wait = duration.Format(hd + kind.margin)
 			}
 			weaken("%s %s was added; steps that run it without a timeout of their own now wait up to %s instead of the default call timeout, and a step's own timeout may be that long", what, h, wait)
 		case h == "":
@@ -98,7 +98,7 @@ const defaultNote = " (the default)"
 
 func orDefaultTimeout(t string, fallback time.Duration) string {
 	if t == "" {
-		return model.FormatDuration(fallback) + defaultNote
+		return duration.Format(fallback) + defaultNote
 	}
 	return t
 }

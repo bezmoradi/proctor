@@ -3,6 +3,7 @@ package protdiff
 import (
 	"fmt"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/model"
 )
 
@@ -51,5 +52,5 @@ func refreshText(f *model.Fixtures) string {
 	if err != nil {
 		return fmt.Sprintf("before_expiry %q", f.Refresh.BeforeExpiry)
 	}
-	return "before_expiry " + model.FormatDuration(m)
+	return "before_expiry " + duration.Format(m)
 }

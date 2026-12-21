@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 )
@@ -36,7 +37,7 @@ func (r *Runner) step(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		sr.WaitedMS = millis(time.Since(start))
 		if !ok {
 			sr.Result, sr.Reason = Error, ReasonAborted
-			sr.Message = fmt.Sprintf("the run was interrupted during the step's wait of %s, so nothing was sent", model.FormatDuration(d))
+			sr.Message = fmt.Sprintf("the run was interrupted during the step's wait of %s, so nothing was sent", duration.Format(d))
 			return sr
 		}
 	}

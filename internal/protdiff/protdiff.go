@@ -16,6 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
@@ -1272,10 +1273,10 @@ func compareConfig(b, h *model.Config) []Weakening {
 		}
 	default:
 		if hl.maxWindow > bl.maxWindow {
-			weaken("max_window_longer", "time_limits.max_window %s became %s; time checks may now wait or watch longer", model.FormatDuration(bl.maxWindow), model.FormatDuration(hl.maxWindow))
+			weaken("max_window_longer", "time_limits.max_window %s became %s; time checks may now wait or watch longer", duration.Format(bl.maxWindow), duration.Format(hl.maxWindow))
 		}
 		if hl.maxCall > bl.maxCall {
-			weaken("max_call_longer", "time_limits.max_call %s became %s; the default call timeout and a step's timeout may now let a call wait longer before it errors", model.FormatDuration(bl.maxCall), model.FormatDuration(hl.maxCall))
+			weaken("max_call_longer", "time_limits.max_call %s became %s; the default call timeout and a step's timeout may now let a call wait longer before it errors", duration.Format(bl.maxCall), duration.Format(hl.maxCall))
 		}
 	}
 	var bp, hp []string
@@ -1416,7 +1417,7 @@ func compareAppLogs(b, h *model.AppLogs) []Weakening {
 		otel bool
 	}{{"app_logs.file", false}, {"app_logs.otel", true}} {
 		if was, now := b.FlushWaitFor(src.otel), h.FlushWaitFor(src.otel); now < was {
-			shorter = append(shorter, fmt.Sprintf("%s instead of %s with %s", model.FormatDuration(now), model.FormatDuration(was), src.name))
+			shorter = append(shorter, fmt.Sprintf("%s instead of %s with %s", duration.Format(now), duration.Format(was), src.name))
 		}
 	}
 	if len(shorter) > 0 {

@@ -257,7 +257,7 @@ func parseAnswers(raw any) ([]answerRule, []problem) {
 			d, err := duration.Parse(s)
 			switch {
 			case !isText:
-				typed(at+".delay", "delay must be a duration with a unit (ms, s, m or h), such as 200ms, not %s", show(raw))
+				typed(at+".delay", "delay must be a duration with a unit (%s), such as 200ms, not %s", duration.Units, show(raw))
 			case err != nil:
 				bad(at+".delay", "delay: %v", err)
 			case d < minAnswerDelay || d > maxAnswerDelay:

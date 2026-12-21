@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/model"
 )
 
@@ -34,7 +35,7 @@ func recordGivenValues(cmd *cobra.Command) {
 				panic(fmt.Sprintf("--%s has the default %q, which isn't a duration: %v", f.Name, f.DefValue, err))
 			}
 			if d != 0 {
-				f.DefValue = model.FormatDuration(d)
+				f.DefValue = duration.Format(d)
 			}
 		}
 		if f.Value.Type() != "bool" {
@@ -92,7 +93,7 @@ func badFlagValue(name, kind, s string) string {
 			return fmt.Sprintf("%s must be a positive duration, got %s", name, s)
 		}
 		if _, err := model.ParseDuration(s); err != nil {
-			return fmt.Sprintf("%s takes a duration with a unit (%s), such as 500ms, 30s or 2m, got %q", name, model.DurationUnits, s)
+			return fmt.Sprintf("%s takes a duration with a unit (%s), such as 500ms, 30s or 2m, got %q", name, duration.Units, s)
 		}
 	case "int":
 		if _, err := strconv.Atoi(s); err != nil {

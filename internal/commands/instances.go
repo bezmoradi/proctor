@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
@@ -938,7 +939,7 @@ func writeTail(w io.Writer, indent, log string, lines []string) {
 
 func scriptLine(s *lifecycle.Script) string {
 	if s.OK() {
-		return "ok " + model.FormatDuration(time.Duration(s.DurationMS)*time.Millisecond)
+		return "ok " + duration.Format(time.Duration(s.DurationMS)*time.Millisecond)
 	}
 	return safe(s.Problem())
 }

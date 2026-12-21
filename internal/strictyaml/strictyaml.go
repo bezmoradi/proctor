@@ -10,10 +10,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	protoschema "github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -438,7 +438,7 @@ var (
 	rawNode     = reflect.TypeFor[yaml.Node]()
 )
 
-const durationKind = "a duration with a unit (ms, s, m or h)"
+const durationKind = "a duration with a unit (" + duration.Units + ")"
 
 func checkText(n *yaml.Node, t reflect.Type, at []int, field string, add func(*Error)) {
 	for t.Kind() == reflect.Pointer {
@@ -529,26 +529,12 @@ func notDuration(n *yaml.Node) string {
 	case "!!null":
 		return "expected " + durationKind + ", got null; give the value, or leave the key out"
 	case "!!int", "!!float":
-		if missesOnlyUnit(n.Value) {
+		if duration.MissesOnlyUnit(n.Value) {
 			return fmt.Sprintf("expected %s, such as %sms or %ss, got the number %s", durationKind, n.Value, n.Value, n.Value)
 		}
 		return fmt.Sprintf("expected %s, such as 10s, got the number %s", durationKind, n.Value)
 	}
 	return fmt.Sprintf("expected %s, such as 10s, got %s", durationKind, n.Value)
-}
-
-var unitlessPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
-
-func missesOnlyUnit(s string) bool {
-	if !unitlessPattern.MatchString(s) {
-		return false
-	}
-	ms, err := time.ParseDuration(s + "ms")
-	if err != nil || ms <= 0 {
-		return false
-	}
-	_, err = time.ParseDuration(s + "s")
-	return err == nil
 }
 
 func notText(n *yaml.Node) string {
