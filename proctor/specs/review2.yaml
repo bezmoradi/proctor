@@ -80,3 +80,13 @@ scenarios:
             $.stdout_json.scenarios[1].app_logs.message: "1 line has a numeric level that app_logs.level_numbers doesn't map (30), so it wasn't judged; it is under first_unmapped. Map every number the application writes"
             $.stdout_json.scenarios[2].app_logs.message: 1 expected log not seen
             $.stdout_json.scenarios[2].app_logs.expected[0].problem: expected log not seen exactly 1 time; seen 2 times
+  - id: MRD-005
+    name: a driver's policy duration that doesn't parse is refused with the parser's own reason, so an overlong one isn't called a duration without a unit
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-driver-durations/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "INVALID   driver cli: configure was refused: invalid_request: policy: commands.bare: timeout: \"5\" has no unit; give a duration with a unit (ms, s, m or h), such as 5ms or 5s; policy: commands.over: timeout: \"9999999999h\" is longer than the longest duration, about 2562047h (CLI-01)\n"
