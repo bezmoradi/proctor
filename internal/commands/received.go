@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
@@ -219,7 +220,7 @@ func checkReceivedFlag(flag, root string) (string, bool, error) {
 }
 
 func entryCount(n int) string {
-	return fmt.Sprintf("%d %s", n, model.Plural(n, "entry", "entries"))
+	return fmt.Sprintf("%d %s", n, plural.Word(n, "entry", "entries"))
 }
 
 func defaultReceivedBase(project string) (string, string, error) {

@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/discover"
-	"proctor/internal/model"
 )
 
 func writeDiscoverState(w io.Writer, out *discover.Outcome) {
@@ -16,7 +16,7 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 		for i, k := range cp.Checked {
 			steps[i] = strconv.Itoa(k)
 		}
-		checked := fmt.Sprintf("none of its %s", model.Count(cp.Steps, "step"))
+		checked := fmt.Sprintf("none of its %s", plural.Count(cp.Steps, "step"))
 		switch len(steps) {
 		case 0:
 		case 1:
@@ -33,7 +33,7 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 		}
 	}
 	for _, im := range out.Implications {
-		fmt.Fprintf(w, "\n  implication %s on %s: %s; %s, if matched %d, then held %d, failed %d\n", safe(im.ID), safe(im.On), im.Status, model.Count(im.Facts, "fact"), im.Applied, im.Held, im.Failed)
+		fmt.Fprintf(w, "\n  implication %s on %s: %s; %s, if matched %d, then held %d, failed %d\n", safe(im.ID), safe(im.On), im.Status, plural.Count(im.Facts, "fact"), im.Applied, im.Held, im.Failed)
 		for _, p := range im.Problems {
 			fmt.Fprintf(w, "    %s\n", safe(cutLine(p)))
 		}
@@ -76,7 +76,7 @@ func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
 		} else {
 			fmt.Fprintf(w, ": step %d (%s): %s\n", c.Step, safe(c.Operation), safe(foundLine(c.Assertion)))
 		}
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(strings.Join(ce.Original, ", "))), safe(cutLine(strings.Join(ce.Shrunk, ", "))), safe(ce.Shrink.Result), model.Count(ce.Shrink.Attempts, "run"))
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(strings.Join(ce.Original, ", "))), safe(cutLine(strings.Join(ce.Shrunk, ", "))), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
 		}

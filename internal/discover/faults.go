@@ -8,6 +8,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 	"proctor/internal/runner"
@@ -300,7 +301,7 @@ func (outcome *FaultsOutcome) result() keyResult {
 		return keyResult{}
 	}
 	k := keyResult{found: outcome.Counterexamples}
-	k.summary = fmt.Sprintf("ran %d of %s with a fault: %d as expected, %s, %d unexercised", outcome.Ran, model.Count(len(outcome.Runs), "scenario"), outcome.AsExpected, model.Count(outcome.Counterexamples, "counterexample"), outcome.Unexercised)
+	k.summary = fmt.Sprintf("ran %d of %s with a fault: %d as expected, %s, %d unexercised", outcome.Ran, plural.Count(len(outcome.Runs), "scenario"), outcome.AsExpected, plural.Count(outcome.Counterexamples, "counterexample"), outcome.Unexercised)
 	for _, fr := range outcome.Runs {
 		if fr.Verdict == VerdictInconclusive || fr.Verdict == VerdictUnexercised {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("fault %s on scenario %s: %s", fr.Fault, fr.Scenario, fr.Reason))

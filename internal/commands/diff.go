@@ -8,9 +8,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
-	"proctor/internal/model"
 	"proctor/internal/protdiff"
 )
 
@@ -253,7 +253,7 @@ func writeWeakenings(w io.Writer, ws []protdiff.Weakening, config string) {
 	for _, wk := range ws {
 		line := fmt.Sprintf("  %-20s %s: %s", safe(wk.Kind), safe(weakeningPlace(wk, config)), safe(wk.Detail))
 		if wk.AssertionsLost > 0 {
-			line += " (" + model.Count(wk.AssertionsLost, "assertion") + " lost)"
+			line += " (" + plural.Count(wk.AssertionsLost, "assertion") + " lost)"
 		}
 		fmt.Fprintln(w, line)
 		for _, ch := range wk.Changes {
@@ -278,7 +278,7 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 	for _, wk := range res.Weakenings {
 		line := "PROCTOR WEAKENING: " + wk.Place(config) + ": " + wk.Kind
 		if wk.AssertionsLost > 0 {
-			line += " (" + model.Count(wk.AssertionsLost, "assertion") + " lost)"
+			line += " (" + plural.Count(wk.AssertionsLost, "assertion") + " lost)"
 		}
 		detail := []rune(strings.TrimRight(wk.Detail, ". "))
 		if len(detail) > briefDetailLimit {
@@ -309,7 +309,7 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 	default:
 		where = fmt.Sprintf("in %s against %s", shortID(res.Head), shortID(res.Base))
 	}
-	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %s, %s, %s, %s changed %s; %s, and proctor diff without --brief lists every change.", model.Count(len(res.Weakenings), "weakening"), changedActions(len(res.Expectations)), model.Count(len(res.Added), "added step"), model.Count(res.Count(), "protected file"), where, approveWhat(res.Count()))))
+	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %s, %s, %s, %s changed %s; %s, and proctor diff without --brief lists every change.", plural.Count(len(res.Weakenings), "weakening"), changedActions(len(res.Expectations)), plural.Count(len(res.Added), "added step"), plural.Count(res.Count(), "protected file"), where, approveWhat(res.Count()))))
 }
 
 func approveWhat(changed int) string {
@@ -429,7 +429,7 @@ func diffEvent(o *diffOptions, stderr io.Writer) (int, string) {
 func scenarioLine(s protdiff.ScenarioChange) string {
 	line := fmt.Sprintf("%-9s %s  %s", s.Change, s.ID, s.File)
 	if s.FromID != "" && s.Kept != nil && s.NotKept != nil {
-		line += fmt.Sprintf(" (from %s: %s kept as they were, %d changed, moved or lost)", s.FromID, model.Count(*s.Kept, "assertion"), *s.NotKept)
+		line += fmt.Sprintf(" (from %s: %s kept as they were, %d changed, moved or lost)", s.FromID, plural.Count(*s.Kept, "assertion"), *s.NotKept)
 	}
 	if s.FromFile != "" {
 		line += " (from " + s.FromFile + ")"

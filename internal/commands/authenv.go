@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
@@ -284,7 +285,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	if !o.brief && iq.fewer != "" {
 		fmt.Fprintf(o.progressOut, "proctor run: %s\n", iq.fewer)
 	}
-	slots, code, msg := takeSlots(place.base, used, e.MaxInstances(), be.origin.what+"'s proctor.yaml", "this run needs "+model.Count(used, "free instance number"))
+	slots, code, msg := takeSlots(place.base, used, e.MaxInstances(), be.origin.what+"'s proctor.yaml", "this run needs "+plural.Count(used, "free instance number"))
 	if slots == nil {
 		return stopped(code, msg)
 	}

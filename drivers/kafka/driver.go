@@ -506,10 +506,3 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	}
 	return d.messages(p, start)
 }
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}

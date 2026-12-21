@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
 	"proctor/internal/transcript"
@@ -104,9 +105,9 @@ func approvedChanges(repo Source, bt, ht map[string]gitrepo.Entry, configPath st
 		c := ExpectationChange{Scenario: id, What: what + p}
 		switch {
 		case !inBase:
-			c.From, c.To = "none", "added, "+model.Count(d.Added, "line")
+			c.From, c.To = "none", "added, "+plural.Count(d.Added, "line")
 		case !inHead:
-			c.From, c.To = model.Count(d.Removed, "line"), reason
+			c.From, c.To = plural.Count(d.Removed, "line"), reason
 		default:
 			c.From, c.To = "sha256 "+shortSHA(was), d.Changed()+", sha256 "+shortSHA(now)
 		}

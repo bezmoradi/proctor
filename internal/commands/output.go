@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 	"proctor/internal/runner"
@@ -244,7 +245,7 @@ func nextSeriesHint(n integrity.ReleaseNeed, value string) []string {
 
 func unreleasedHint(n integrity.ReleaseNeed) string {
 	b := integrity.RunningSeries()
-	head := fmt.Sprintf("These specifications use %s, which %s in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), model.Plural(len(n.Unreleased), "isn't", "aren't"), safe(integrity.Running.Version), b.At)
+	head := fmt.Sprintf("These specifications use %s, which %s in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), plural.Word(len(n.Unreleased), "isn't", "aren't"), safe(integrity.Running.Version), b.At)
 	if n.WithinSeries() {
 		return head + fmt.Sprintf("%s, the release it is labelled for.", n.Lowest)
 	}
@@ -475,7 +476,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		if sel.RerunFailed != "" {
 			how = append(how, "--rerun-failed "+safe(sel.RerunFailed))
 		}
-		fmt.Fprintf(w, "Selection:       %d of %s (%s): a partial run, never a full pass\n", sel.Selected, model.Count(sel.Total, "scenario"), strings.Join(how, ", "))
+		fmt.Fprintf(w, "Selection:       %d of %s (%s): a partial run, never a full pass\n", sel.Selected, plural.Count(sel.Total, "scenario"), strings.Join(how, ", "))
 	}
 	fmt.Fprintln(w)
 	for _, v := range out.Violations {
@@ -553,11 +554,11 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	sel := out.Selection
 	switch {
 	case allStopped && sel != nil:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %s selected, every one NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, model.Count(sel.Total, "scenario"), safe(stoppedBy))
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %s selected, every one NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, plural.Count(sel.Total, "scenario"), safe(stoppedBy))
 	case allStopped:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; every scenario NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, safe(stoppedBy))
 	case sel != nil:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %s selected%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, model.Count(sel.Total, "scenario"), osNote(out))
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %s selected%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, plural.Count(sel.Total, "scenario"), osNote(out))
 	default:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, osNote(out))
 	}
@@ -569,7 +570,7 @@ func osNote(out *runner.Outcome) string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("; %s not run on %s (%s)", model.Count(n, "scenario"), runtime.GOOS, runner.ReasonOSNotListed)
+	return fmt.Sprintf("; %s not run on %s (%s)", plural.Count(n, "scenario"), runtime.GOOS, runner.ReasonOSNotListed)
 }
 
 func oneNotRunReason(out *runner.Outcome) (string, []string, bool) {
@@ -638,7 +639,7 @@ func writeAllNotRun(w io.Writer, out *runner.Outcome, reason string, msgs []stri
 			steps += len(sc.Steps)
 		}
 	}
-	fmt.Fprintf(w, "NOT_RUN  all %s and their %s  (%s); the JSON report (--json, --report) lists each one\n", model.Count(n, "scenario"), model.Count(steps, "step"), safe(reason))
+	fmt.Fprintf(w, "NOT_RUN  all %s and their %s  (%s); the JSON report (--json, --report) lists each one\n", plural.Count(n, "scenario"), plural.Count(steps, "step"), safe(reason))
 	for _, m := range msgs {
 		fmt.Fprintf(w, "           %s\n", safe(m))
 	}
@@ -705,7 +706,7 @@ func writeWaitNote(w io.Writer, out *runner.Outcome) {
 	if n == 0 {
 		return
 	}
-	fmt.Fprintf(w, "\nNote: %s paused %s in all before running (wait); a wait checks nothing\n", model.Count(n, "step"), duration.Format(time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond)))
+	fmt.Fprintf(w, "\nNote: %s paused %s in all before running (wait); a wait checks nothing\n", plural.Count(n, "step"), duration.Format(time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond)))
 }
 
 func dirtyNote(sc runner.ScenarioResult) string {
@@ -947,7 +948,7 @@ func writeUnexpected(w io.Writer, lines []runner.AppLogLine) {
 			if g.last != "" {
 				last = ", the last at " + safe(g.last)
 			}
-			fmt.Fprintf(w, "                    and %d more unexpected %s with the same level and message%s\n", g.more, model.Plural(g.more, "line", "lines"), last)
+			fmt.Fprintf(w, "                    and %d more unexpected %s with the same level and message%s\n", g.more, plural.Word(g.more, "line", "lines"), last)
 		}
 	}
 }
@@ -1103,7 +1104,7 @@ func actionText(st runner.StepResult) string {
 		t += ": " + safe(a.Summary)
 	}
 	if st.Samples > 0 {
-		t += " [" + model.Count(st.Samples, "sample") + "]"
+		t += " [" + plural.Count(st.Samples, "sample") + "]"
 	}
 	return t
 }
@@ -1114,7 +1115,7 @@ func paceText(st runner.StepResult) string {
 		parts = append(parts, "waited "+duration.Format(time.Duration(st.WaitedMS*float64(time.Millisecond)).Round(time.Millisecond)))
 	}
 	if n := len(st.Repetitions); n > 0 {
-		p := model.Count(n, "repetition")
+		p := plural.Count(n, "repetition")
 		unjudged := 0
 		for _, r := range st.Repetitions {
 			if r.Unjudged {

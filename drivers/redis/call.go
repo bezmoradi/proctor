@@ -15,6 +15,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const (
@@ -96,7 +97,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
-	summary := fmt.Sprintf("keys matching %s -> %d %s", a.Match, fact["count"], plural(fact["count"].(int), "key", "keys"))
+	summary := fmt.Sprintf("keys matching %s -> %d %s", a.Match, fact["count"], plural.Word(fact["count"].(int), "key", "keys"))
 	if fact["overflow"] == true {
 		summary += " (overflow)"
 	}
@@ -107,13 +108,6 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	}}, nil
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
 func keySummary(key string, fact map[string]any) string {
 	if fact["exists"] != true {
 		return fmt.Sprintf("key %s -> doesn't exist", key)
@@ -122,11 +116,11 @@ func keySummary(key string, fact map[string]any) string {
 	var what string
 	switch fact["type"] {
 	case "string":
-		what = fmt.Sprintf("string of %d %s", size, plural(int(size), "byte", "bytes"))
+		what = fmt.Sprintf("string of %d %s", size, plural.Word(int(size), "byte", "bytes"))
 	case "hash":
-		what = fmt.Sprintf("hash of %d %s", size, plural(int(size), "field", "fields"))
+		what = fmt.Sprintf("hash of %d %s", size, plural.Word(int(size), "field", "fields"))
 	default:
-		what = fmt.Sprintf("%s of %d %s", fact["type"], size, plural(int(size), "element", "elements"))
+		what = fmt.Sprintf("%s of %d %s", fact["type"], size, plural.Word(int(size), "element", "elements"))
 	}
 	ttl := "no expiry"
 	if t := fact["ttl_ms"].(int64); t >= 0 {

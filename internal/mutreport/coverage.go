@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"proctor/internal/model"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 type block struct {
@@ -80,7 +80,7 @@ func ReadCoverage(profile, root string, files []string) (*Profile, error) {
 		return nil, fmt.Errorf("--coverage %s has no blocks", profile)
 	}
 	if len(c.blocks) == 0 {
-		return nil, fmt.Errorf("--coverage %s names none of the repository's files (%s, none under the module paths in its go.mod files); was it made from this repository?", profile, model.Count(c.entries, "block"))
+		return nil, fmt.Errorf("--coverage %s names none of the repository's files (%s, none under the module paths in its go.mod files); was it made from this repository?", profile, plural.Count(c.entries, "block"))
 	}
 	return c, nil
 }

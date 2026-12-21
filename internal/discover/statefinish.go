@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
 )
 
@@ -24,7 +25,7 @@ func (o *Outcome) implicationsResult(c *model.Discovery) keyResult {
 			k.inconclusive = append(k.inconclusive, "implication "+im.ID+": "+pr)
 		}
 	}
-	k.summary = fmt.Sprintf("implications found %s in %s, %d of %s exercised", model.Count(k.found, "counterexample"), model.Count(facts, "fact"), exercised, model.Count(len(c.Implications), "implication"))
+	k.summary = fmt.Sprintf("implications found %s in %s, %d of %s exercised", plural.Count(k.found, "counterexample"), plural.Count(facts, "fact"), exercised, plural.Count(len(c.Implications), "implication"))
 	return k
 }
 
@@ -46,10 +47,10 @@ func (o *Outcome) sequencesResult(c *model.Discovery, seeds []string) keyResult 
 			}
 		}
 		if sq.NotRun > 0 {
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("sequence %s: %d of the %s weren't run: %s", sq.ID, sq.NotRun, model.Count(sq.Requested, "requested sequence"), sq.Reason))
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("sequence %s: %d of the %s weren't run: %s", sq.ID, sq.NotRun, plural.Count(sq.Requested, "requested sequence"), sq.Reason))
 		}
 	}
-	k.summary = fmt.Sprintf("sequences found %s in %s that ran, %s", model.Count(k.found, "counterexample"), model.Count(ran, "generated sequence"), fromSeeds(seeds))
+	k.summary = fmt.Sprintf("sequences found %s in %s that ran, %s", plural.Count(k.found, "counterexample"), plural.Count(ran, "generated sequence"), fromSeeds(seeds))
 	return k
 }
 

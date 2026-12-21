@@ -850,14 +850,3 @@ func SplitDo(do string) (driver, op string, ok bool) {
 	}
 	return driver, op, true
 }
-
-func Count(n int, noun string) string {
-	return strconv.Itoa(n) + " " + Plural(n, noun, noun+"s")
-}
-
-func Plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}

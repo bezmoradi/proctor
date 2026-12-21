@@ -9,7 +9,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"github.com/bezmoradi/proctor/protocol/duration"
-	"proctor/internal/model"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 var (
@@ -49,15 +49,15 @@ func cliTimeoutsLonger(name string, was, now any) ([]Weakening, any, any, bool) 
 	if b != h && len(inherit) > 0 {
 		dropDefault(wasRest, clipolicy.Timeout)
 		dropDefault(nowRest, clipolicy.Timeout)
-		inherits := model.Plural(len(inherit), "inherits", "inherit")
+		inherits := plural.Word(len(inherit), "inherits", "inherit")
 		if h == "" {
 			inherits = "inherited"
 		}
-		who := fmt.Sprintf("%s %s %s it", model.Plural(len(inherit), "command", "commands"), strings.Join(inherit, ", "), inherits)
+		who := fmt.Sprintf("%s %s %s it", plural.Word(len(inherit), "command", "commands"), strings.Join(inherit, ", "), inherits)
 		if len(own) > 0 {
-			who += fmt.Sprintf(" (%s %s own)", strings.Join(own, ", "), model.Plural(len(own), "sets its", "set their"))
+			who += fmt.Sprintf(" (%s %s own)", strings.Join(own, ", "), plural.Word(len(own), "sets its", "set their"))
 		}
-		them := model.Plural(len(inherit), "it", "them")
+		them := plural.Word(len(inherit), "it", "them")
 		bd, berr := duration.Parse(b)
 		hd, herr := duration.Parse(h)
 		switch {
@@ -170,10 +170,10 @@ func cliNote(line string, commands map[string]clipolicy.Command) string {
 		inherit, own := reachedBy(commands, key)
 		reach := "reaches no command"
 		if len(inherit) > 0 {
-			reach = fmt.Sprintf("reaches %s %s", model.Plural(len(inherit), "command", "commands"), strings.Join(inherit, ", "))
+			reach = fmt.Sprintf("reaches %s %s", plural.Word(len(inherit), "command", "commands"), strings.Join(inherit, ", "))
 		}
 		if len(own) > 0 {
-			reach += fmt.Sprintf("; %s %s own", strings.Join(own, ", "), model.Plural(len(own), "sets its", "set their"))
+			reach += fmt.Sprintf("; %s %s own", strings.Join(own, ", "), plural.Word(len(own), "sets its", "set their"))
 		}
 		return " (" + reach + ")"
 	}

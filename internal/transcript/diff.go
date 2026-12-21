@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"proctor/internal/model"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const (
@@ -25,11 +25,11 @@ type Diff struct {
 func (d Diff) Changed() string {
 	switch {
 	case d.Removed > 0 && d.Added > 0:
-		return fmt.Sprintf("%s removed and %d added", model.Count(d.Removed, "line"), d.Added)
+		return fmt.Sprintf("%s removed and %d added", plural.Count(d.Removed, "line"), d.Added)
 	case d.Removed > 0:
-		return model.Count(d.Removed, "line") + " removed"
+		return plural.Count(d.Removed, "line") + " removed"
 	case d.Added > 0:
-		return model.Count(d.Added, "line") + " added"
+		return plural.Count(d.Added, "line") + " added"
 	}
 	return "no line changed"
 }

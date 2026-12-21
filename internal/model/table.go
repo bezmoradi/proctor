@@ -9,6 +9,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -195,7 +196,7 @@ func (s *Spec) ExpandTables(decode NodeDecoder) []Problem {
 				}
 			}
 			if len(given) > 0 {
-				add("TBL-01", "%s: steps lists each row's steps, so the table can't also have %s; move %s into the steps", where, joinAnd(given), Plural(len(given), "it", "them"))
+				add("TBL-01", "%s: steps lists each row's steps, so the table can't also have %s; move %s into the steps", where, joinAnd(given), plural.Word(len(given), "it", "them"))
 				continue
 			}
 			if len(t.Steps) == 0 {
@@ -356,7 +357,7 @@ func (s *Spec) ExpandTables(decode NodeDecoder) []Problem {
 				continue
 			}
 			if len(row.Content) != len(t.Columns) {
-				add("TBL-03", "%s: has %s, but the table has %s; give one cell per column", rw, Count(len(row.Content), "cell"), Count(len(t.Columns), "column"))
+				add("TBL-03", "%s: has %s, but the table has %s; give one cell per column", rw, plural.Count(len(row.Content), "cell"), plural.Count(len(t.Columns), "column"))
 				continue
 			}
 			idCell := row.Content[0]

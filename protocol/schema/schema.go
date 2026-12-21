@@ -14,6 +14,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -52,13 +53,6 @@ func IsRef(v any) bool {
 	}
 	_, whole := refs.Whole(s)
 	return whole
-}
-
-func counted(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return strconv.Itoa(n) + " " + word + "s"
 }
 
 func holdsRef(s string) bool {
@@ -311,18 +305,18 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 		chars := utf8.RuneCountInString(s)
 		measured := !refs || !holdsRef(s)
 		if measured && n.minLength != nil && chars < *n.minLength {
-			add("must be at least %s long, not %d", counted(*n.minLength, "character"), chars)
+			add("must be at least %s long, not %d", plural.Count(*n.minLength, "character"), chars)
 		}
 		if measured && n.maxLength != nil && chars > *n.maxLength {
-			add("must be at most %s long, not %d", counted(*n.maxLength, "character"), chars)
+			add("must be at most %s long, not %d", plural.Count(*n.maxLength, "character"), chars)
 		}
 	}
 	if l, ok := v.([]any); ok {
 		if n.minItems != nil && len(l) < *n.minItems {
-			add("must have at least %s, not %d", counted(*n.minItems, "item"), len(l))
+			add("must have at least %s, not %d", plural.Count(*n.minItems, "item"), len(l))
 		}
 		if n.maxItems != nil && len(l) > *n.maxItems {
-			add("must have at most %s, not %d", counted(*n.maxItems, "item"), len(l))
+			add("must have at most %s, not %d", plural.Count(*n.maxItems, "item"), len(l))
 		}
 	}
 	switch val := v.(type) {

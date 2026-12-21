@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -825,7 +826,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			a.Actual = len(at)
 			matched := elementsText(len(list), "has these values")
 			if len(at) > 0 {
-				matched = fmt.Sprintf("%d of the %s %s these values: %s", len(at), model.Count(len(list), "element"), model.Plural(len(at), "has", "have"), strings.Join(at, ", "))
+				matched = fmt.Sprintf("%d of the %s %s these values: %s", len(at), plural.Count(len(list), "element"), plural.Word(len(at), "has", "have"), strings.Join(at, ", "))
 			}
 			key, vacuous := keyInNoElement(c.subs, list)
 			switch {
@@ -1839,7 +1840,7 @@ func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Asserti
 		}
 	case c.quant == model.ContainsSome && passed == 0:
 		a.Actual = texts
-		a.Result, a.Message = Fail, model.Plural(len(picks), "the one element the filter picks doesn't contain the expected text", fmt.Sprintf("none of the %d elements the filter picks contains the expected text", len(picks)))
+		a.Result, a.Message = Fail, plural.Word(len(picks), "the one element the filter picks doesn't contain the expected text", fmt.Sprintf("none of the %d elements the filter picks contains the expected text", len(picks)))
 	}
 	return r.redactAssertion(a, c, elem, red)
 }
@@ -1859,5 +1860,5 @@ func notText(kind string, got any) string {
 }
 
 func pickedOne(n int) string {
-	return model.Plural(n, "the one element the filter picks", fmt.Sprintf("one of the %d elements the filter picks", n))
+	return plural.Word(n, "the one element the filter picks", fmt.Sprintf("one of the %d elements the filter picks", n))
 }

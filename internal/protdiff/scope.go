@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"proctor/internal/model"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 type scopeKey struct {
@@ -111,10 +111,10 @@ func (d *scopeDiff) compareList(sk scopeKey, owner string, wasPol, nowPol map[st
 		where = owner + "'s " + sk.key
 	}
 	if added := missingFrom(nowL, wasL); len(added) > 0 {
-		d.widened("%s gained %s %s: steps may now %s %s", where, model.Plural(len(added), sk.noun, sk.nouns), strings.Join(added, ", "), sk.verb, model.Plural(len(added), "it", "them"))
+		d.widened("%s gained %s %s: steps may now %s %s", where, plural.Word(len(added), sk.noun, sk.nouns), strings.Join(added, ", "), sk.verb, plural.Word(len(added), "it", "them"))
 	}
 	if removed := missingFrom(wasL, nowL); len(removed) > 0 {
-		d.lost("driver_scope_narrowed", "%s lost %s %s", where, model.Plural(len(removed), sk.noun, sk.nouns), strings.Join(removed, ", "))
+		d.lost("driver_scope_narrowed", "%s lost %s %s", where, plural.Word(len(removed), sk.noun, sk.nouns), strings.Join(removed, ", "))
 	}
 }
 
@@ -195,7 +195,7 @@ func entryLists(kind scopeDriver, entry map[string]any) (string, bool) {
 			return "", false
 		}
 		if len(list) > 0 {
-			parts = append(parts, fmt.Sprintf("%s %s %s", sk.verb, model.Plural(len(list), sk.noun, sk.nouns), strings.Join(list, ", ")))
+			parts = append(parts, fmt.Sprintf("%s %s %s", sk.verb, plural.Word(len(list), sk.noun, sk.nouns), strings.Join(list, ", ")))
 		}
 	}
 	if len(parts) == 0 {

@@ -7,8 +7,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
-	"proctor/internal/model"
 	"proctor/internal/runner"
 )
 
@@ -156,7 +156,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	case s == nil || s.Scenarios == 0:
 		counts = ": no scenario was run"
 	default:
-		counts = fmt.Sprintf(": %d failed, %s, %d not run, %d passed of %s", s.Failed, model.Count(s.Errors, "error"), s.NotRun, s.Passed, model.Count(s.Scenarios, "scenario"))
+		counts = fmt.Sprintf(": %d failed, %s, %d not run, %d passed of %s", s.Failed, plural.Count(s.Errors, "error"), s.NotRun, s.Passed, plural.Count(s.Scenarios, "scenario"))
 	}
 	mode := localMode
 	switch d.Mode {
@@ -166,7 +166,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		mode = rehearsalLabel
 	}
 	if sel := d.Selection; sel != nil {
-		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, model.Count(sel.Total, "scenario"))
+		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, plural.Count(sel.Total, "scenario"))
 	}
 	fmt.Fprintf(w, "RESULT: %s%s (exit %d, %s)\n", strings.ToUpper(result), counts, code, mode)
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
@@ -324,7 +325,7 @@ func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe fu
 		case run.ExitCode == 0:
 			res.Verdict = Passed
 		case len(res.Failed) > 0:
-			res.Verdict, res.Message = Failed, model.Count(len(res.Failed), "scenario")+" failed on the unchanged copy"
+			res.Verdict, res.Message = Failed, plural.Count(len(res.Failed), "scenario")+" failed on the unchanged copy"
 		default:
 			res.Verdict, res.Message = Errored, fmt.Sprintf("the run ended %s (exit %d)", run.Result, run.ExitCode)
 		}

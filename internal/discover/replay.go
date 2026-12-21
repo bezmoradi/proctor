@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
 )
 
@@ -324,7 +325,7 @@ func (o *Outcome) finishReplay(p Plan) {
 				o.Inconclusive = append(o.Inconclusive, rp.String()+", "+InputLabel(rp.Key, rp.Runs[i].Input)+": discarded: "+rp.Runs[i].Reason)
 			}
 		}
-		text := fmt.Sprintf("replayed %d of %d %s from %s: %d %s", n, asked, model.Plural(asked, one, many), p.ReplayFrom, r, model.Plural(r, "reproduces", "reproduce"))
+		text := fmt.Sprintf("replayed %d of %d %s from %s: %d %s", n, asked, plural.Word(asked, one, many), p.ReplayFrom, r, plural.Word(r, "reproduces", "reproduce"))
 		if only > 0 {
 			text += fmt.Sprintf(", %d of them only with the %s, not the shrunk one", only, original)
 		}
@@ -344,7 +345,7 @@ func (o *Outcome) finishReplay(p Plan) {
 		o.Inconclusive = append(o.Inconclusive, leftDirty+o.dirty)
 	}
 	if missing > 0 && o.Stopped == "" {
-		o.Inconclusive = append(o.Inconclusive, fmt.Sprintf("%s of the report %s replayed", model.Count(missing, "counterexample"), werent(missing)))
+		o.Inconclusive = append(o.Inconclusive, fmt.Sprintf("%s of the report %s replayed", plural.Count(missing, "counterexample"), werent(missing)))
 	}
 	if o.Stopped != "" {
 		o.Inconclusive = append(o.Inconclusive, o.Stopped)

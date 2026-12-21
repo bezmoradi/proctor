@@ -11,6 +11,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -387,14 +388,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 }
 
 func markerProblem(markers, args int) string {
-	return fmt.Sprintf("the query has %d ? %s and args has %d %s; give one value in args for each ?", markers, plural(markers, "marker", "markers"), args, plural(args, "value", "values"))
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
+	return fmt.Sprintf("the query has %d ? %s and args has %d %s; give one value in args for each ?", markers, plural.Word(markers, "marker", "markers"), args, plural.Word(args, "value", "values"))
 }
 
 func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {

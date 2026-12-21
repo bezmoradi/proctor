@@ -1,6 +1,8 @@
 #!/bin/sh
 set -u
+export GIT_AUTHOR_NAME=selfcheck GIT_AUTHOR_EMAIL=selfcheck@example.invalid GIT_COMMITTER_NAME=selfcheck GIT_COMMITTER_EMAIL=selfcheck@example.invalid
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+src=$(pwd)
 tmp=$(mktemp -d) || exit 9
 tmp=$(cd "$tmp" && pwd -P) || exit 9
 trap 'rm -rf "$tmp"' EXIT
@@ -86,6 +88,14 @@ help-environment)
 	for c in run validate; do
 		echo "$c: $(proctor "$c" --help | grep -c 'with environment')"
 	done
+	;;
+sequence-batch-of-one)
+	f=proctor/environments/selfcheck/discover-seq-progress
+	mkdir -p "$(dirname "$f")" || exit 9
+	cp -R "$src/$f" "$f" || exit 9
+	sed 's/cases: 40/cases: 27/' "$f/discovery.yaml" >"$tmp/d.yaml" && cat "$tmp/d.yaml" >"$f/discovery.yaml" || exit 9
+	git add -A && git commit -qm one || exit 9
+	proctor discover --json -c "$f/proctor.yaml" 2>&1 >/dev/null | sed -n 's/^proctor discover: seed 1 sequence TICK-SEQ: \(.*\) (.*s)$/\1/p'
 	;;
 *)
 	echo "unknown case $1" >&2

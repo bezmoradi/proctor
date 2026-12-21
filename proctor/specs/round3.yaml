@@ -97,3 +97,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "run: 0\nvalidate: 0\n"
+  - id: R3B-009
+    name: "discover's progress line for a batch of one generated sequence counts it in the singular"
+    steps:
+      - id: sequence_batch_of_one
+        do: cli.run
+        with: { command: round3b, args: [sequence-batch-of-one] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "25 sequences: 25 passed, 0 failed, 0 discarded, 0 not run\n1 sequence: 1 passed, 0 failed, 0 discarded, 0 not run\n"
