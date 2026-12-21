@@ -114,13 +114,19 @@ type protection struct {
 
 func reportProtections(who, repoArg, config string, configKnown bool, report physicalPath, stderr io.Writer) ([]protection, error) {
 	var out []protection
-	unknown := "-r " + repoArg + " isn't a folder in a Git repository"
-	if repo, err := gitrepo.Open(repoArg); err == nil {
+	repo, err := gitrepo.Open(repoArg)
+	unknown := ""
+	switch _, plain := errors.AsType[*gitrepo.NotRepositoryError](err); {
+	case plain:
+		unknown = "-r " + repoArg + " isn't a folder in a Git repository"
+	case err != nil:
+		unknown = "-r " + repoArg + ": " + err.Error()
+	default:
 		p, err := runProtection(who, repo, config, configKnown, stderr)
 		if err != nil {
 			return nil, err
 		}
-		out, unknown = append(out, p), ""
+		out = append(out, p)
 	}
 	holder, err := holderProtection(who, report, unknown, stderr)
 	if err != nil || holder.top == "" || len(out) > 0 && sameFolder(out[0].top, holder.top) {
@@ -165,8 +171,18 @@ func holderProtection(who string, report physicalPath, unknown string, stderr io
 		folder = filepath.Dir(folder)
 	}
 	repo, err := gitrepo.Open(folder)
-	if err != nil {
+	if _, plain := errors.AsType[*gitrepo.NotRepositoryError](err); plain {
 		return protection{}, nil
+	}
+	if err != nil {
+		top, found := gitrepo.NearestGitHolder(folder)
+		if !found {
+			return protection{}, nil
+		}
+		if unknown == "" {
+			unknown = "Git can't open the repository that holds it: " + err.Error()
+		}
+		return protection{top: top, config: "the repository " + top, unknown: unknown}, nil
 	}
 	defer closeRepo(repo, who, stderr)
 	top, err := repoRoot(repo.Dir())

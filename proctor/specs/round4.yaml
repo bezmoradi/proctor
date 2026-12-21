@@ -1,0 +1,12 @@
+scenarios:
+  - id: R4-001
+    name: "a --report inside a repository Git can't open is withheld, since Proctor can't read its protected paths, whether -r names that repository or another, and one outside it is written"
+    steps:
+      - id: broken_repository
+        do: cli.run
+        with: { command: round4, args: [broken-repository] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "-r in it: exit 3 written no: 1\n-r in it, outside its protected folder: exit 3 written no: 1\n-r in it, outside it: exit 3 written yes\nanother -r: exit 3 written no: 1\n"

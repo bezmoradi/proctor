@@ -85,7 +85,7 @@ func Open(dir string) (*Repo, error) {
 	r := &Repo{dir: abs}
 	out, err := r.git(nil, "rev-parse", "--show-toplevel")
 	if err != nil {
-		if plainFolder(abs) && strings.Contains(err.Error(), "not a git repository") {
+		if _, found := NearestGitHolder(abs); !found && strings.Contains(err.Error(), "not a git repository") {
 			return nil, &NotRepositoryError{Dir: abs, Given: givenAbs(dir)}
 		}
 		return nil, err
@@ -108,13 +108,13 @@ func givenAbs(dir string) string {
 	return wd + string(filepath.Separator) + dir
 }
 
-func plainFolder(real string) bool {
+func NearestGitHolder(real string) (string, bool) {
 	for d := real; ; d = filepath.Dir(d) {
 		if _, err := os.Lstat(filepath.Join(d, ".git")); !errors.Is(err, fs.ErrNotExist) {
-			return false
+			return d, true
 		}
 		if filepath.Dir(d) == d {
-			return true
+			return "", false
 		}
 	}
 }
