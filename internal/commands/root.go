@@ -126,6 +126,11 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 			if msg := configFileRefusal(cmd, top); msg != "" {
 				return &startRefusal{msg}
 			}
+			if cmd.Flags().Lookup("repo") != nil {
+				if err := screenTMPDIR(); err != nil {
+					return &startRefusal{err.Error()}
+				}
+			}
 			if wantsUpdateCheck(cmd) {
 				u.start(cmd, top)
 			}

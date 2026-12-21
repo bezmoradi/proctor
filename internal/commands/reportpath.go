@@ -24,11 +24,15 @@ type outputKind int
 const (
 	reportFile outputKind = iota
 	writtenFolder
+	tempRoot
 )
 
 func (k outputKind) protectedBy() func(parts []string, root string, extra []string, same integrity.SameName) bool {
-	if k == writtenFolder {
+	switch k {
+	case writtenFolder:
 		return integrity.FolderMeetsProtected
+	case tempRoot:
+		return integrity.FolderInProtected
 	}
 	return integrity.ProtectedParts
 }
@@ -445,6 +449,8 @@ func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR boo
 			return invalidPath("%s: %v", given, err)
 		case unreadable:
 			return invalidPath("%s is inside the repository %s, and Proctor couldn't read its protected paths (%s), so it can't show that the folder is outside them: %sthat repository", given, h.top, h.unknown, outside)
+		case protected && kind == tempRoot:
+			return invalidPath("%s%s is inside the protected paths of %s; Proctor writes nothing among them, so no run changes the files another run checks: %sthem", given, fromTop(rel, given), h.config, outside)
 		case protected:
 			return invalidPath("%s%s is inside the protected paths of %s, or holds some of them; Proctor writes nothing among them, so no run changes the files another run checks: %sthem, such as one outside that repository", given, fromTop(rel, given), h.config, outside)
 		}
@@ -473,6 +479,18 @@ func screenTempFolder(base, root, kept string) error {
 		return invalidPath("the temporary folder %s is inside the repository %s, and %s: set TMPDIR to a folder outside that repository", shown, root, kept)
 	}
 	return nil
+}
+
+func screenTMPDIR() error {
+	given, real, err := lifecycle.TempFolder()
+	if err != nil {
+		return fmt.Errorf("the temporary folder: %w", err)
+	}
+	ph, err := resolvePhysical(real)
+	if err != nil {
+		return fmt.Errorf("TMPDIR %s: %w", given, err)
+	}
+	return screenFolder("TMPDIR "+given, ph, tempRoot, true)
 }
 
 func screenReport(who, given, repoArg, config string, configKnown bool, stderr io.Writer) (reportTarget, string) {

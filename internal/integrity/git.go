@@ -34,6 +34,10 @@ func ProtectedParts(parts []string, root string, extra []string, same SameName) 
 	return protectedBy(parts, root, extra, same, true)
 }
 
+func FolderInProtected(parts []string, root string, extra []string, same SameName) bool {
+	return protectedBy(parts, root, extra, same, false)
+}
+
 func FolderMeetsProtected(parts []string, root string, extra []string, same SameName) bool {
 	meets := func(entry string) bool {
 		if entry == "" {
