@@ -3,17 +3,19 @@ package model
 import (
 	"fmt"
 	"regexp"
-	"strconv"
 	"time"
 )
 
 const DurationUnits = "ms, s, m or h"
 
-var durationPattern = regexp.MustCompile(`^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$`)
+var (
+	durationPattern = regexp.MustCompile(`^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$`)
+	unitlessPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+)
 
 func ParseDuration(s string) (time.Duration, error) {
 	if !durationPattern.MatchString(s) {
-		if _, err := strconv.ParseFloat(s, 64); err == nil {
+		if missesOnlyUnit(s) {
 			return 0, fmt.Errorf("%q has no unit; give a duration with a unit (%s), such as %sms or %ss", s, DurationUnits, s, s)
 		}
 		return 0, fmt.Errorf("%q isn't a duration with a unit (%s), such as 500ms, 10s or 1h30m", s, DurationUnits)
@@ -26,6 +28,18 @@ func ParseDuration(s string) (time.Duration, error) {
 		return 0, fmt.Errorf("%q must be longer than zero", s)
 	}
 	return d, nil
+}
+
+func missesOnlyUnit(s string) bool {
+	if !unitlessPattern.MatchString(s) {
+		return false
+	}
+	ms, err := time.ParseDuration(s + "ms")
+	if err != nil || ms <= 0 {
+		return false
+	}
+	_, err = time.ParseDuration(s + "s")
+	return err == nil
 }
 
 func (s Step) Durations() []string {

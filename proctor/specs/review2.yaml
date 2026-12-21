@@ -1,0 +1,25 @@
+scenarios:
+  - id: MRD-001
+    name: a duration without a unit is told to add one only when that gives a valid duration, and otherwise gets the general example
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-durations/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INT-15  proctor/environments/selfcheck/mrd-durations/specs/numbers.yaml: line 11: scenarios[0].steps[0].timeout: expected a duration with a unit (ms, s, m or h), such as 10s, got the number -5\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-durations/specs/numbers.yaml: line 18: scenarios[0].steps[1].timeout: expected a duration with a unit (ms, s, m or h), such as 10s, got the number .inf\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-durations/specs/numbers.yaml: line 25: scenarios[0].steps[2].timeout: expected a duration with a unit (ms, s, m or h), such as 10s, got the number 0\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-durations/specs/numbers.yaml: line 32: scenarios[0].steps[3].timeout: expected a duration with a unit (ms, s, m or h), such as 10s, got the number 1e3\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-durations/specs/numbers.yaml: line 39: scenarios[0].steps[4].timeout: expected a duration with a unit (ms, s, m or h), such as 5ms or 5s, got the number 5\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[0] (s1): timeout: \"0\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[1] (s2): timeout: \"-5\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[2] (s3): timeout: \"1e3\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[3] (s4): timeout: \"NaN\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[4] (s5): timeout: \"0.0000000001\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[5] (s6): timeout: \"99999999999999999999\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[6] (s7): timeout: \"5\" has no unit; give a duration with a unit (ms, s, m or h), such as 5ms or 5s\n"
+          excludes:
+            $.stdout_text: [-5ms, .infms, " 0ms", 1e3ms, NaNms, 0.0000000001ms, 99999999999999999999ms]
