@@ -63,7 +63,7 @@ func WithoutFix(err error) string {
 func LocateAtLine(text, find string, line int) (int, error) {
 	start, end, lines := lineBounds(text, line)
 	if start < 0 {
-		return 0, &EditError{Problem: fmt.Sprintf("the edit didn't apply: find not at line %d (the file has %d lines)", line, lines), Fix: "update line to where find is now"}
+		return 0, &EditError{Problem: fmt.Sprintf("the edit didn't apply: find not at line %d (the file has %s)", line, Count(lines, "line")), Fix: "update line to where find is now"}
 	}
 	var at []int
 	for i := start; i < end; i++ {
@@ -120,7 +120,7 @@ func ApplyEdits(text string, edits []Edit, index []int) (string, error) {
 			from += i + len(e.Find)
 		}
 		if len(found) != e.Times() {
-			return "", &EditError{Where: fmt.Sprintf("edits[%d]", index[k]), Problem: fmt.Sprintf("the edit didn't apply: found %d times, expected %d", len(found), e.Times()), Fix: "update find or count to the file as it is now"}
+			return "", &EditError{Where: fmt.Sprintf("edits[%d]", index[k]), Problem: fmt.Sprintf("the edit didn't apply: found %s, expected %d", Count(len(found), "time"), e.Times()), Fix: "update find or count to the file as it is now"}
 		}
 		spans = append(spans, found...)
 	}

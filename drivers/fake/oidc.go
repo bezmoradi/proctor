@@ -137,7 +137,7 @@ func (d *Driver) login(ctx context.Context, p protocol.CallParams) (protocol.Cal
 				s, _ := raw.(string)
 				dur, err := duration.Parse(s)
 				if err != nil {
-					return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: lifetimes.%s %q isn't a duration with a unit (ms, s, m or h), such as 15m", RuleArgs, name, s)
+					return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: lifetimes.%s: %v", RuleArgs, name, err)
 				}
 				ms[name] = dur.Milliseconds()
 			}

@@ -58,7 +58,12 @@ func OrNode(n, fallback *yaml.Node) *yaml.Node {
 
 var (
 	unknownField = regexp.MustCompile(`field (\S+) not found in type ([\w.\[\]*]+)`)
-	badValue     = regexp.MustCompile("cannot unmarshal !!(\\w+)(?: `([^`]*)`)? into ([\\w.\\[\\]*]+)")
+	badValue     = regexp.MustCompile("(?s)cannot unmarshal !!(\\w+)(?: `(.*?)`)? into ([\\w.\\[\\]*]+)")
+)
+
+const (
+	yamlCutLen  = 10
+	yamlCutMark = "..."
 )
 
 type shape struct {
@@ -94,8 +99,17 @@ func Explain(err error, root reflect.Type) string {
 		if got == "" {
 			got = "!!" + g[1]
 		}
-		if g[2] != "" {
-			got += " " + g[2]
+		shown, cut := g[2], len(g[2]) == yamlCutLen && strings.HasSuffix(g[2], yamlCutMark)
+		start := strings.TrimSuffix(shown, yamlCutMark)
+		switch {
+		case cut && g[1] == "str":
+			got = fmt.Sprintf("text that starts with %q", start)
+		case cut:
+			got += " that starts with " + start
+		case g[1] == "str":
+			got = fmt.Sprintf("the text %q", shown)
+		case shown != "":
+			got += " " + shown
 		}
 		return "expected " + want + ", got " + got
 	})

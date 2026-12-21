@@ -186,7 +186,7 @@ func (j *job) check() []string {
 		d, err := duration.Parse(j.Timeout)
 		switch {
 		case err != nil:
-			bad("timeout %q isn't a duration with a unit (ms, s, m or h), such as 30s", j.Timeout)
+			bad("timeout: %v", err)
 		case d <= 0 || d > maxTimeout:
 			bad("timeout must be above 0 and at most %s", maxTimeout)
 		default:
@@ -198,7 +198,7 @@ func (j *job) check() []string {
 		d, err := duration.Parse(*j.Grace)
 		switch {
 		case err != nil:
-			bad("grace %q isn't a duration with a unit (ms, s, m or h), such as 5s", *j.Grace)
+			bad("grace: %v", err)
 		case d < 0 || d > maxGrace:
 			bad("grace must be 0s to %s", maxGrace)
 		case j.limit > 0 && d > j.limit/2:

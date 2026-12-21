@@ -1,0 +1,6 @@
+project: mrd-yaml-driver
+manifest: manifest.yaml
+drivers:
+  k8s: { command: [python3, main.py], image: python, operations: [x.y] }
+identities:
+  anonymous: { type: none }

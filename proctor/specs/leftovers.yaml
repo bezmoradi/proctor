@@ -51,7 +51,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           contains:
-            $.stdout_text: "INVALID   driver cli: configure was refused: invalid_request: policy: commands.micro: timeout \"1500us\" isn't a duration with a unit (ms, s, m or h), such as 30s; policy: commands.negative: grace \"-1s\" isn't a duration with a unit (ms, s, m or h), such as 5s (CLI-01)\n"
+            $.stdout_text: "INVALID   driver cli: configure was refused: invalid_request: policy: commands.micro: timeout: \"1500us\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m; policy: commands.negative: grace: \"-1s\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m (CLI-01)\n"
   - id: LFT-004
     name: EXE-07 names the target an act's state check should read as the step wrote it, with its ${run.id}, not with each reference shown as {}
     steps:

@@ -312,7 +312,7 @@ func (d *Driver) parsePolicy(raw any) error {
 			t, err := duration.Parse(f.Timeout)
 			switch {
 			case err != nil:
-				bad("functions.%s.timeout %q isn't a duration with a unit (ms, s, m or h), such as 15s", alias, f.Timeout)
+				bad("functions.%s.timeout: %v", alias, err)
 			case t < time.Second || t > MaxTimeout || t%time.Second != 0:
 				bad("functions.%s.timeout must be a whole number of seconds from 1s to %s, as a Lambda function's timeout is, not %s", alias, "15m", f.Timeout)
 			default:

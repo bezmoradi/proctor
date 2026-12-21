@@ -29,3 +29,5 @@ specifications:
     path: specs/leftovers.yaml
   - id: review
     path: specs/review.yaml
+  - id: review2
+    path: specs/review2.yaml

@@ -1833,13 +1833,13 @@ func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Asserti
 		switch {
 		case !sel.Found:
 			a.Present = false
-			a.Result, a.Message = Fail, fmt.Sprintf("%s, one of the %d elements the filter picks, is %s", c.target, len(picks), notPresent)
+			a.Result, a.Message = Fail, fmt.Sprintf("%s, %s, is %s", c.target, pickedOne(len(picks)), notPresent)
 		case !isText:
 			a.Actual = sel.Value
-			a.Result, a.Message = Fail, fmt.Sprintf("%s, one of the %d elements the filter picks, is not text", c.target, len(picks))
+			a.Result, a.Message = Fail, fmt.Sprintf("%s, %s, is not text", c.target, pickedOne(len(picks)))
 		default:
 			a.Actual = text
-			a.Result, a.Message = Fail, fmt.Sprintf("%s, one of the %d elements the filter picks, doesn't contain the expected text (%d of %d do)", c.target, len(picks), passed, len(picks))
+			a.Result, a.Message = Fail, fmt.Sprintf("%s, %s, doesn't contain the expected text (%d of %d do)", c.target, pickedOne(len(picks)), passed, len(picks))
 		}
 	case c.quant == model.ContainsSome && passed == 0:
 		a.Actual = texts
@@ -1860,4 +1860,8 @@ func notText(kind string, got any) string {
 		return fmt.Sprintf("not text but a list; %s reads %s, so claim an element or a text field below it", kind, reads)
 	}
 	return "not text"
+}
+
+func pickedOne(n int) string {
+	return model.Plural(n, "the one element the filter picks", fmt.Sprintf("one of the %d elements the filter picks", n))
 }

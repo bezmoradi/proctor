@@ -1,0 +1,42 @@
+scenarios:
+  - id: ONE-001
+    name: one of two lines doesn't parse
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ["{\"level\":\"INFO\",\"msg\":\"ok\"}\nnot a JSON line ${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last, args: ["2"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "{\"level\":\"INFO\",\"msg\":\"ok\"}\nnot a JSON line ${run.id}" }
+
+  - id: ONE-002
+    name: one line has a numeric level nothing maps
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ["{\"level\":30,\"msg\":\"n\"}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last, args: ["1"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "{\"level\":30,\"msg\":\"n\"}\n" } }
+
+  - id: ONE-003
+    name: a log expected once is seen twice
+    expect_logs:
+      - { level: ERROR, message: boom, count: 1 }
+    steps:
+      - id: log
+        do: cli.run
+        with: { command: log, args: ["{\"level\":\"ERROR\",\"msg\":\"boom\",\"run\":\"${run.id}\"}\n{\"level\":\"ERROR\",\"msg\":\"boom\",\"run\":\"${run.id}\"}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: last
+        do: cli.run
+        with: { command: last, args: ["2"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "{\"level\":\"ERROR\",\"msg\":\"boom\",\"run\":\"${run.id}\"}\n{\"level\":\"ERROR\",\"msg\":\"boom\",\"run\":\"${run.id}\"}" }

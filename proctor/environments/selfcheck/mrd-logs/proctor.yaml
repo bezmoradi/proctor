@@ -1,0 +1,25 @@
+project: mrd-logs
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        log:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; printf "%s\n" "$1" >>"$d/mrd-logs-${instance.name}/app.log"', log]
+          kind: act
+          targets: [log]
+          extra_args: 1
+        last:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; tail -n "$1" "$d/mrd-logs-${instance.name}/app.log"', last]
+          kind: observe
+          targets: [log]
+          extra_args: 1
+app_logs:
+  flush_wait: 50ms
+  level_numbers: { 50: ERROR }
+environment:
+  up: env/up.sh
+  down: env/down.sh

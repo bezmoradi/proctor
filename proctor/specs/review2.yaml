@@ -1,0 +1,119 @@
+scenarios:
+  - id: MRD-001
+    name: a duration without a unit is told to add one only when that gives a valid duration, and otherwise gets the general example
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-durations/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INT-15  proctor/environments/selfcheck/mrd-durations/specs/numbers.yaml: line 11: scenarios[0].steps[0].timeout: expected a duration with a unit (ms, s, m or h), such as 10s, got the number -5\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-durations/specs/numbers.yaml: line 18: scenarios[0].steps[1].timeout: expected a duration with a unit (ms, s, m or h), such as 10s, got the number .inf\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-durations/specs/numbers.yaml: line 25: scenarios[0].steps[2].timeout: expected a duration with a unit (ms, s, m or h), such as 10s, got the number 0\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-durations/specs/numbers.yaml: line 32: scenarios[0].steps[3].timeout: expected a duration with a unit (ms, s, m or h), such as 10s, got the number 1e3\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-durations/specs/numbers.yaml: line 39: scenarios[0].steps[4].timeout: expected a duration with a unit (ms, s, m or h), such as 5ms or 5s, got the number 5\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[0] (s1): timeout: \"0\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[1] (s2): timeout: \"-5\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[2] (s3): timeout: \"1e3\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[3] (s4): timeout: \"NaN\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[4] (s5): timeout: \"0.0000000001\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[5] (s6): timeout: \"99999999999999999999\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m\n"
+              - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[6] (s7): timeout: \"5\" has no unit; give a duration with a unit (ms, s, m or h), such as 5ms or 5s\n"
+          excludes:
+            $.stdout_text: [-5ms, .infms, " 0ms", 1e3ms, NaNms, 0.0000000001ms, 99999999999999999999ms]
+  - id: MRD-002
+    name: a value of the wrong kind is located at its own key, also on a flow-style line with siblings of the same kind, and quoted whole, however long it is
+    steps:
+      - id: manifest
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-yaml-manifest/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-manifest/manifest.yaml: line 2: specifications[0]: expected a mapping, got the text \"specs/listed.yaml\"\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-manifest/manifest.yaml: line 3: specifications[1]: expected a mapping, got the text \"short.yaml\"\n"
+      - id: values
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-yaml-values/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-values/specs/values.yaml: line 11: scenarios[0].steps[0].repeat.times: expected a whole number, got the text \"twelve times over\"\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-values/specs/values.yaml: line 18: scenarios[0].steps[1].repeat.times: expected a whole number, got the text \"a`b\"\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-values/specs/values.yaml: line 25: scenarios[0].steps[2].eventually: expected a mapping, got a number 123456789012\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-values/specs/values.yaml: line 26: scenarios[0].steps[3].expect.present: expected a list, got a mapping\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-values/specs/values.yaml: line 27: scenarios[0].steps[4].repeat.times: expected a whole number, got the text \"x\"\n"
+      - id: driver
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-yaml-driver/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INT-15  proctor/environments/selfcheck/mrd-yaml-driver/proctor.yaml: line 4: drivers.k8s.operations: expected a mapping, got a list\n" }
+  - id: MRD-003
+    name: a mistake in the expect a one-step table's rows share is reported once, at the table's id or, without one, at its place in the file
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-tables/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INT-15  proctor/environments/selfcheck/mrd-tables/specs/named.yaml: table TT-1 case c1: line 8: unknown key \"equl\" in expect, did you mean \"equal\"? "
+              - "INT-15  proctor/environments/selfcheck/mrd-tables/specs/unnamed.yaml: tables[0] case c1: line 7: unknown key \"equl\" in expect, did you mean \"equal\"? "
+          excludes:
+            $.stdout_text: [case c2, case c3, "table  case"]
+  - id: MRD-004
+    name: the application-log check's messages agree with a count of one
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [--json, -c, proctor/environments/selfcheck/mrd-logs/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[0].app_logs.message: "1 of the 2 lines written during the scenario doesn't read as json with a \"level\" field, so it wasn't checked; it is under first_unparsed. Fix the line's format, or set app_logs.unparsed: allow"
+            $.stdout_json.scenarios[1].app_logs.message: "1 line has a numeric level that app_logs.level_numbers doesn't map (30), so it wasn't judged; it is under first_unmapped. Map every number the application writes"
+            $.stdout_json.scenarios[2].app_logs.message: 1 expected log not seen
+            $.stdout_json.scenarios[2].app_logs.expected[0].problem: expected log not seen exactly 1 time; seen 2 times
+  - id: MRD-005
+    name: a driver's policy duration that doesn't parse is refused with the parser's own reason, so an overlong one isn't called a duration without a unit
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-driver-durations/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "INVALID   driver cli: configure was refused: invalid_request: policy: commands.bare: timeout: \"5\" has no unit; give a duration with a unit (ms, s, m or h), such as 5ms or 5s; policy: commands.over: timeout: \"9999999999h\" is longer than the longest duration, about 2562047h (CLI-01)\n"
+  - id: MRD-006
+    name: proctor-sim ses refuses an empty verified identity instead of accepting every sender, and help and version refuse an argument after them
+    steps:
+      - id: empty-identity
+        do: cli.run
+        with: { command: commands-sim, args: [ses, --identity=] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim ses: --identity can't be \"\": each identity must be a domain or an address, and none may be empty; leave --identity out to accept every sender; proctor-sim ses -h lists its flags\n" }
+      - id: empty-item
+        do: cli.run
+        with: { command: commands-sim, args: [ses, "--identity=a.example,,b.example"] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim ses: --identity can't be \"a.example,,b.example\": each identity must be a domain or an address, and none may be empty; leave --identity out to accept every sender; proctor-sim ses -h lists its flags\n" }
+      - id: help-argument
+        do: cli.run
+        with: { command: commands-sim, args: [help, extra] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim help: unexpected argument \"extra\"\n" }
+      - id: version-argument
+        do: cli.run
+        with: { command: commands-sim, args: [version, extra] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim version: unexpected argument \"extra\"\n" }

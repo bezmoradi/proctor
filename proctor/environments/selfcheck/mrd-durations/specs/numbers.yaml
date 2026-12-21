@@ -1,0 +1,39 @@
+scenarios:
+  - id: NUM-001
+    name: timeouts given as numbers
+    steps:
+      - id: s1
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }
+        timeout: -5
+      - id: s2
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }
+        timeout: .inf
+      - id: s3
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }
+        timeout: 0
+      - id: s4
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }
+        timeout: 1e3
+      - id: s5
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }
+        timeout: 5

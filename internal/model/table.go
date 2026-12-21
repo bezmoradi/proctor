@@ -341,7 +341,11 @@ func (s *Spec) ExpandTables(decode NodeDecoder) []Problem {
 		fail := func(rule, caseID, at string, err error) {
 			if k := at + "\x00" + err.Error(); !failed[k] {
 				failed[k] = true
-				add(rule, "%s case %s %s: %v", where, caseID, at, err)
+				if at == "" {
+					add(rule, "%s case %s: %v", where, caseID, err)
+				} else {
+					add(rule, "%s case %s %s: %v", where, caseID, at, err)
+				}
 			}
 		}
 		for ri := range t.Rows {
@@ -352,7 +356,7 @@ func (s *Spec) ExpandTables(decode NodeDecoder) []Problem {
 				continue
 			}
 			if len(row.Content) != len(t.Columns) {
-				add("TBL-03", "%s: has %d cells, but the table has %d columns; give one cell per column", rw, len(row.Content), len(t.Columns))
+				add("TBL-03", "%s: has %s, but the table has %s; give one cell per column", rw, Count(len(row.Content), "cell"), Count(len(t.Columns), "column"))
 				continue
 			}
 			idCell := row.Content[0]
@@ -388,7 +392,7 @@ func (s *Spec) ExpandTables(decode NodeDecoder) []Problem {
 				steps, ok = rowSteps(t.Steps, "steps", cells, caseID, decode, fail)
 			} else {
 				var step Step
-				step, ok = t.singleStep(cells, caseID, decode, add)
+				step, ok = t.singleStep(cells, caseID, decode, fail)
 				steps = []Step{step}
 			}
 			if !ok {
@@ -410,7 +414,7 @@ func (s *Spec) ExpandTables(decode NodeDecoder) []Problem {
 				Row      *yaml.Node `yaml:"row"`
 			}{cleanTable(base), st, g.teardown, clean(row)})
 			if err != nil {
-				add("INT-15", "case %s: %v", caseID, err)
+				add("INT-15", "%s case %s: %v", where, caseID, err)
 				continue
 			}
 			if scopes[g.key] == "" {
@@ -488,36 +492,36 @@ func (t *Table) hasStepKey(k string) bool {
 	return false
 }
 
-func (t *Table) singleStep(cells map[string]*yaml.Node, caseID string, decode NodeDecoder, add func(string, string, ...any)) (Step, bool) {
+func (t *Table) singleStep(cells map[string]*yaml.Node, caseID string, decode NodeDecoder, fail func(rule, caseID, at string, err error)) (Step, bool) {
 	step := Step{ID: "case", Do: t.Do, Waive: t.Waive, Expect: &Expect{},
 		Eventually: t.Eventually, Consistently: t.Consistently, Never: t.Never, Timeout: t.Timeout, Wait: t.Wait, Repeat: t.Repeat}
 	var err error
 	if step.Identity, err = substituteText(t.Identity, cells); err != nil {
-		add("TBL-05", "case %s: identity: %v", caseID, err)
+		fail("TBL-05", caseID, "identity", err)
 		return step, false
 	}
 	if step.Variant, err = substituteText(t.Variant, cells); err != nil {
-		add("TBL-05", "case %s: variant: %v", caseID, err)
+		fail("TBL-05", caseID, "variant", err)
 		return step, false
 	}
 	if t.With.Kind != 0 {
 		with, err := substitute(&t.With, cells)
 		if err != nil {
-			add("TBL-05", "case %s: with: %v", caseID, err)
+			fail("TBL-05", caseID, "with", err)
 			return step, false
 		}
 		if err := decode(with, &t.With, "with", &step.With); err != nil {
-			add("INT-15", "table %s case %s: %v", t.ID, caseID, err)
+			fail("INT-15", caseID, "", err)
 			return step, false
 		}
 	}
 	exp, err := substitute(&t.Expect, cells)
 	if err != nil {
-		add("TBL-05", "case %s: expect: %v", caseID, err)
+		fail("TBL-05", caseID, "expect", err)
 		return step, false
 	}
 	if err := decode(exp, &t.Expect, "expect", step.Expect); err != nil {
-		add("INT-15", "table %s case %s: %v", t.ID, caseID, err)
+		fail("INT-15", caseID, "", err)
 		return step, false
 	}
 	return step, true

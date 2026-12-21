@@ -388,7 +388,7 @@ func parseTimeout(s string) (time.Duration, error) {
 	d, err := duration.Parse(s)
 	switch {
 	case err != nil:
-		return 0, fmt.Errorf("timeout %q isn't a duration with a unit (ms, s, m or h), such as 30s", s)
+		return 0, fmt.Errorf("timeout: %w", err)
 	case d <= 0 || d > maxTimeout:
 		return 0, fmt.Errorf("timeout must be above 0 and at most %s", maxTimeout)
 	}
@@ -399,7 +399,7 @@ func parseGrace(s string) (time.Duration, error) {
 	d, err := duration.Parse(s)
 	switch {
 	case err != nil:
-		return 0, fmt.Errorf("grace %q isn't a duration with a unit (ms, s, m or h), such as 5s", s)
+		return 0, fmt.Errorf("grace: %w", err)
 	case d < 0 || d > maxGrace:
 		return 0, fmt.Errorf("grace must be 0s to %s", maxGrace)
 	}

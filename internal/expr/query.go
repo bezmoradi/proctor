@@ -103,7 +103,7 @@ func (m Miss) Error() string {
 	case m.NotList != "":
 		return fmt.Sprintf("%s is %s, not a list, so the filter %s picks no element", m.List, m.NotList, m.Filter)
 	case len(m.Matches) == 0:
-		return fmt.Sprintf("the filter %s picks none of the %d elements of %s; it must pick exactly one", m.Filter, m.Len, m.List)
+		return fmt.Sprintf("the filter %s picks none of the %s of %s; it must pick exactly one", m.Filter, elements(m.Len), m.List)
 	}
 	at := make([]string, len(m.Matches))
 	for i, n := range m.Matches {
@@ -116,7 +116,7 @@ func (m Miss) NonePicked() string {
 	if m.NotList != "" {
 		return m.Error()
 	}
-	return fmt.Sprintf("the filter %s picks none of the %d elements of %s", m.Filter, m.Len, m.List)
+	return fmt.Sprintf("the filter %s picks none of the %s of %s", m.Filter, elements(m.Len), m.List)
 }
 
 type Selection struct {
@@ -293,4 +293,11 @@ func (p Path) LookupEach(doc any) ([]Selection, *Miss) {
 	}
 	walk(doc, 0, Path{})
 	return out, miss
+}
+
+func elements(n int) string {
+	if n == 1 {
+		return "1 element"
+	}
+	return fmt.Sprintf("%d elements", n)
 }
