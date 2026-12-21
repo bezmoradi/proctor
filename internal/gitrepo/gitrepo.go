@@ -93,7 +93,7 @@ func Open(dir string) (*Repo, error) {
 	r := &Repo{dir: abs}
 	out, err := r.git(nil, "rev-parse", "--show-toplevel")
 	if err != nil {
-		if _, found := NearestGitHolder(abs); !found && strings.Contains(err.Error(), "not a git repository") {
+		if _, found := NearestGitHolder(abs); !found && foundNoRepository(err) {
 			return nil, &NotRepositoryError{Dir: abs, Given: givenAbs(dir)}
 		}
 		return nil, err
@@ -104,6 +104,11 @@ func Open(dir string) (*Repo, error) {
 }
 
 var topLevels sync.Map
+
+func foundNoRepository(err error) bool {
+	ge, ok := errors.AsType[*gitError](err)
+	return ok && strings.HasPrefix(ge.msg, "fatal: not a git repository")
+}
 
 func givenAbs(dir string) string {
 	if filepath.IsAbs(dir) {
@@ -403,13 +408,30 @@ func (r *Repo) WorkingPaths() ([]string, error) {
 }
 
 func GitDirAt(dir string) (string, bool, error) {
-	out, err := (&Repo{dir: dir}).git(nil, "rev-parse", "--is-inside-git-dir", "--absolute-git-dir")
+	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return "", false, err
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) != 2 {
-		return "", false, fmt.Errorf("git rev-parse printed %q, not two lines", out)
+	out, err := (&Repo{dir: real}).git(nil, "rev-parse", "--absolute-git-dir")
+	switch {
+	case foundNoRepository(err):
+		return "", false, nil
+	case err != nil:
+		return "", false, err
 	}
-	return lines[1], lines[0] == "true", nil
+	gitDir, err := os.Stat(strings.TrimSuffix(string(out), "\n"))
+	if err != nil {
+		return "", false, err
+	}
+	for d := real; ; d = filepath.Dir(d) {
+		fi, err := os.Stat(d)
+		switch {
+		case err != nil:
+			return "", false, err
+		case os.SameFile(fi, gitDir):
+			return d, true, nil
+		case filepath.Dir(d) == d:
+			return "", false, nil
+		}
+	}
 }

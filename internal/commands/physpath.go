@@ -20,6 +20,18 @@ func (p physicalPath) path() string {
 	return filepath.Join(append([]string{p.existing}, p.missing...)...)
 }
 
+func (ph physicalPath) folder(kind outputKind) string {
+	if len(ph.missing) > 0 {
+		return ph.existing
+	}
+	if kind != reportFile {
+		if fi, err := os.Stat(ph.existing); err == nil && fi.IsDir() {
+			return ph.existing
+		}
+	}
+	return filepath.Dir(ph.existing)
+}
+
 func isSeparator(r rune) bool {
 	return r < utf8.RuneSelf && os.IsPathSeparator(uint8(r))
 }
