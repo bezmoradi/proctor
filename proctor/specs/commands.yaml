@@ -849,7 +849,7 @@ scenarios:
             $.stdout_text: "proctor validate: --commit: commit \"nope\" isn't in this repository; check the name, or fetch the commit\nexit 3\n"
 
   - id: CMD-025
-    name: diff refuses a -c that names nothing inside a folder as MODE-01 (exit 3), as validate and ci approval do, and -r beside --base-dir and --head-dir
+    name: diff refuses a -c with no folder in its path as MODE-01 (exit 3), as validate and ci approval do, validate a -c that names a folder, and diff -r beside --base-dir and --head-dir
     steps:
       - id: config-root
         do: cli.run
@@ -858,14 +858,13 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "proctor diff: MODE-01: --config \"proctor.yaml\" names nothing inside a folder, but proctor.yaml sits in a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root\nexit 3\n"
+            $.stdout_text: "proctor diff: MODE-01: --config \"proctor.yaml\" has no folder in its path, but proctor.yaml must sit inside a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root\nexit 3\n"
       - id: validate-folder
         do: cli.run
         with: { command: refusals, args: [validate-config-folder] }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: "INVALID   MODE-01 proctor: --config \"proctor\" names nothing inside a folder, but proctor.yaml sits in a protected folder of its own;" }
+          equal: { $.exit_code: 0, $.stdout_text: "proctor validate: -c proctor names a folder, not a file; give the path of the proctor.yaml in it from the repository's top level, such as proctor/proctor.yaml (MODE-01)\nexit 3\n" }
       - id: folders-repo
         do: cli.run
         with: { command: refusals, args: [diff-folders-repo] }
@@ -1316,11 +1315,8 @@ scenarios:
         with: { command: commands-proctor, args: [validate, --json, -c, proctor/environments/selfcheck/nowhere/proctor.yaml] }
         expect:
           equal:
-            $.exit_code: 4
-            $.stdout_json.report.specifications: []
-            $.stdout_json.report.scenario_ids: []
-            $.stdout_json.report.unlisted: []
-            $.stdout_json.report.findings[0].rule: INT-01
+            $.exit_code: 3
+            $.stdout_json: { result: invalid, exit_code: 3, errors: ["-c proctor/environments/selfcheck/nowhere/proctor.yaml names no file; give the path of proctor.yaml from the repository's top level, such as proctor/proctor.yaml (MODE-01)"] }
       - id: report-show
         do: cli.run
         with: { command: commands-report, args: [show, --json, HLT-001, /tmp/proctor-selfcheck-nowhere.json] }

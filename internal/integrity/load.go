@@ -55,7 +55,7 @@ func ConfigPathProblem(configPath string) string {
 		return fmt.Sprintf("--config: %v; give the path of proctor.yaml from the repository's root, inside a folder of its own, such as proctor/proctor.yaml", err)
 	}
 	if path.Dir(configPath) == "." {
-		return fmt.Sprintf("--config %q names nothing inside a folder, but proctor.yaml sits in a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root", configPath)
+		return fmt.Sprintf("--config %q has no folder in its path, but proctor.yaml must sit inside a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root", configPath)
 	}
 	return ""
 }

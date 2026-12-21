@@ -41,3 +41,17 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.errors: ["--only names r-001, NOPE, but no scenario, table, table case or specification has that id; did you mean R-001?"]
+  - id: AUD-005
+    name: a command that reads the working tree refuses a -c that names no file, and a repository with no proctor/proctor.yaml, as a usage error (exit 3, MODE-01), not as an integrity violation
+    steps:
+      - id: validate-default
+        do: cli.run
+        with: { command: audit-no-config, args: [validate] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor validate: there is no proctor/proctor.yaml in this folder or a folder above it, up to the repository's top level; run proctor init to write one, or give the path of proctor.yaml with -c (MODE-01)\n" }
+      - id: run-typo
+        do: cli.run
+        with: { command: audit-no-config, args: [run, -c, proctor/nope.yaml] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor run: -c proctor/nope.yaml names no file; give the path of proctor.yaml from the repository's top level, such as proctor/proctor.yaml (MODE-01)\n" }

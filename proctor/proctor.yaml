@@ -593,3 +593,8 @@ drivers:
           program: sh
           args: [proctor/environments/selfcheck/audit/repo-link.sh]
           kind: observe
+        audit-no-config:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/no-config.sh]
+          kind: observe
+          extra_args: 3
