@@ -261,6 +261,9 @@ func screenReport(who, given, repoArg, config string, configKnown bool, stderr i
 	if last, _ := utf8.DecodeLastRuneInString(given); isSeparator(last) {
 		return t, "--report " + given + " ends in a separator, so it names a folder; give the path of the report file"
 	}
+	if base := given[strings.LastIndexFunc(given, isSeparator)+1:]; base == "." || base == ".." {
+		return t, "--report " + given + " ends in \"" + base + "\", so it names a folder; give the path of the report file"
+	}
 	ph, err := resolvePhysical(given)
 	if err != nil {
 		return t, "--report " + given + ": " + err.Error()

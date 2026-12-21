@@ -21,3 +21,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "codeowners: exit 3 CODEOWNERS changed: []\nA: exit 3 CODEOWNERS changed: [] A written: yes\n"
+  - id: R4-003
+    name: "a --report that ends in . or .., or that goes up from a file with .., is refused and nothing is written"
+    steps:
+      - id: dot_parts
+        do: cli.run
+        with: { command: round4, args: [dot-parts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exit 3\nproctor run: --report @TMP@/out/r.json/. ends in \".\", so it names a folder; give the path of the report file\nexit 3\nproctor run: --report @TMP@/out/r.json/.. ends in \"..\", so it names a folder; give the path of the report file\nexit 3\nproctor run: --report @TMP@/out/f/. ends in \".\", so it names a folder; give the path of the report file\nexit 3\nproctor run: --report @TMP@/out/f/../r.json: @TMP@/out/f isn't a folder\nentries: [f] f: kept\n"

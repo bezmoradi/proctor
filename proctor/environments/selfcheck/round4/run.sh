@@ -41,6 +41,18 @@ hard-link)
 	proctor run --no-progress --only nosuch --report A >/dev/null 2>&1
 	echo "A: exit $? CODEOWNERS changed: [$(git status --porcelain CODEOWNERS)] A written: $(cmp -s A CODEOWNERS && echo no || echo yes)"
 	;;
+dot-parts)
+	git add -A && git commit -qm one || exit 9
+	o=$tmp/out
+	mkdir "$o" || exit 9
+	echo kept >"$o/f" || exit 9
+	for p in "$o/r.json/." "$o/r.json/.." "$o/f/." "$o/f/../r.json"; do
+		proctor run --no-progress --only nosuch --report "$p" >/dev/null 2>"$tmp/stderr"
+		echo "exit $?"
+		sed "s|$tmp|@TMP@|g" "$tmp/stderr"
+	done
+	echo "entries: [$(ls -A "$o")] f: $(head -c 4 "$o/f")"
+	;;
 *)
 	echo "unknown case $1" >&2
 	exit 9

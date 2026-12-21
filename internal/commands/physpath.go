@@ -62,13 +62,20 @@ func resolvePhysical(given string) (physicalPath, error) {
 			shown = "/" + shown
 		}
 		switch {
-		case part == ".":
-		case len(missing) > 0 && part == "..":
+		case len(missing) > 0 && (part == "." || part == ".."):
 			return physicalPath{}, fmt.Errorf("%s doesn't exist", shownFolder(shown))
 		case len(missing) > 0:
 			missing = append(missing, part)
-		case part == "..":
-			cur = filepath.Dir(cur)
+		case part == "." || part == "..":
+			fi, err := os.Stat(cur)
+			switch {
+			case err != nil:
+				return physicalPath{}, fmt.Errorf("%s: %w", shownFolder(shown), pathCause(err))
+			case !fi.IsDir():
+				return physicalPath{}, fmt.Errorf("%s isn't a folder", shownFolder(shown))
+			case part == "..":
+				cur = filepath.Dir(cur)
+			}
 		default:
 			next := filepath.Join(cur, part)
 			fi, err := os.Lstat(next)
