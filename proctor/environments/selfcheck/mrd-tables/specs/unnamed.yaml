@@ -1,0 +1,12 @@
+tables:
+  - name: a typo in the expect every row shares, in a table without an id
+    do: http.request
+    identity: anonymous
+    with: { method: GET, path: "/items/${row.id}" }
+    expect:
+      equl: { $.status: 200 }
+    columns: [case, id]
+    rows:
+      - [c1, a]
+      - [c2, b]
+      - [c3, c]

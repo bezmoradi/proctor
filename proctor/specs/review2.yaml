@@ -53,3 +53,17 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: "INT-15  proctor/environments/selfcheck/mrd-yaml-driver/proctor.yaml: line 4: drivers.k8s.operations: expected a mapping, got a list\n" }
+  - id: MRD-003
+    name: a mistake in the expect a one-step table's rows share is reported once, at the table's id or, without one, at its place in the file
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-tables/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INT-15  proctor/environments/selfcheck/mrd-tables/specs/named.yaml: table TT-1 case c1: line 8: unknown key \"equl\" in expect, did you mean \"equal\"? "
+              - "INT-15  proctor/environments/selfcheck/mrd-tables/specs/unnamed.yaml: tables[0] case c1: line 7: unknown key \"equl\" in expect, did you mean \"equal\"? "
+          excludes:
+            $.stdout_text: [case c2, case c3, "table  case"]
