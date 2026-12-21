@@ -42,3 +42,13 @@ linters:
         - -QF1002
         - -S1011
         - -ST1005
+
+formatters:
+  enable:
+    - gci
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/bezmoradi/proctor,proctor)
