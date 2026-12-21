@@ -221,7 +221,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "4"]
         timeout: 60s
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances 4 is more than environment.instances.max (3) in proctor/environments/selfcheck/instances/proctor.yaml; give at most 3, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (ENV-02)\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --instances 4 is more than proctor/environments/selfcheck/instances/proctor.yaml allows: 3 instances of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most 3, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (ENV-02)\n" }
       - id: zero
         do: cli.run
         with:
@@ -236,7 +236,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --instances, "2"]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: --instances 2 is more than environment.instances.max (1) in proctor/environments/selfcheck/commands-paths/proctor.yaml; give at most 1, " }
+          contains: { $.stderr_text: "proctor run: --instances 2 is more than proctor/environments/selfcheck/commands-paths/proctor.yaml allows: 1 instance of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most 1, " }
       - id: timings
         do: cli.run
         with:

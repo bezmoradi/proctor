@@ -156,7 +156,7 @@ func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	case n < 1:
 		return "--instances must be at least 1 (" + instancesRule + ")"
 	case n > env.MaxInstances():
-		return fmt.Sprintf("--instances %d is more than environment.instances.max (%d) in %s; give at most %d, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (%s)", n, env.MaxInstances(), rep.ConfigPath, env.MaxInstances(), instancesRule)
+		return fmt.Sprintf("--instances %d is more than %s allows: %s of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most %d, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (%s)", n, rep.ConfigPath, model.Count(env.MaxInstances(), "instance"), env.MaxInstances(), instancesRule)
 	}
 	if err := lifecycle.Supported(); err != nil {
 		return err.Error()

@@ -248,7 +248,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	e := be.cfg.Environment
 	if o.instances > e.MaxInstances() {
-		return stopped(exitInvalid, fmt.Sprintf("--instances %d is more than %s's proctor.yaml, whose environment scripts start the instances, allows at once (%d: environment.instances.max, 1 when it isn't set); give at most %d, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (%s)", o.instances, be.origin.what, e.MaxInstances(), e.MaxInstances(), instancesRule))
+		return stopped(exitInvalid, fmt.Sprintf("--instances %d is more than %s's proctor.yaml, whose environment scripts start the instances, allows at once (%s: environment.instances.max, 1 when it isn't set); give at most %d, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (%s)", o.instances, be.origin.what, model.Count(e.MaxInstances(), "instance"), e.MaxInstances(), instancesRule))
 	}
 	place, what, err := openEnvPlace(be.cfg.InstancePrefix(), o.repoDir)
 	if err != nil {
