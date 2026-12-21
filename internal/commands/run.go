@@ -240,15 +240,16 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, err, screenshotsRule)
 	}
-	target, parent, err := ph.target(flag)
+	target, _, err := ph.target(flag)
 	if err != nil {
 		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, err, screenshotsRule)
 	}
-	if insideRepo(parent, target, root) {
-		return "", fmt.Errorf("%s %s is inside the repository; screenshots aren't redacted, so they are written outside it, where they can't be committed by mistake: give a folder outside it (%s)", what, flag, screenshotsRule)
-	}
-	if err := screenFolder(flag, ph); err != nil {
+	inside, err := screenOutputFolder(flag, ph, root, false)
+	switch {
+	case err != nil:
 		return "", fmt.Errorf("%s %v (%s)", what, err, screenshotsRule)
+	case inside:
+		return "", fmt.Errorf("%s %s is inside the repository; screenshots aren't redacted, so they are written outside it, where they can't be committed by mistake: give a folder outside it (%s)", what, flag, screenshotsRule)
 	}
 	if err := os.Mkdir(target, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, pathCause(err), screenshotsRule)

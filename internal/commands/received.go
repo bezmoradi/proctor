@@ -166,19 +166,7 @@ func below(d string, top fs.FileInfo) ([]string, bool) {
 	}
 }
 
-func refuseInside(what, shown, existing, real, root string) error {
-	if insideRepo(existing, real, root) {
-		return invalidPath("%s %s is inside the repository; received transcripts are written outside it, so a run never changes the checkout and they can't be committed by mistake", what, shown)
-	}
-	ph, err := resolvePhysical(real)
-	if err != nil {
-		return invalidPath("%s %s: %v", what, shown, err)
-	}
-	if err := screenFolder(shown, ph); err != nil {
-		return invalidPath("%s %v", what, err)
-	}
-	return nil
-}
+const receivedOutside = "received transcripts are written outside it, so a run never changes the checkout and they can't be committed by mistake"
 
 func privateFolder(p string) error {
 	shown := lifecycle.ShownPath(p)
@@ -208,14 +196,28 @@ func privateFolder(p string) error {
 }
 
 func checkReceivedFlag(flag, root string) (string, bool, error) {
-	target, parent, err := resolveTarget(flag)
+	ph, err := resolvePhysical(flag)
 	if err != nil {
 		return "", false, invalidPath("--received %s: %v", flag, err)
+	}
+	target, _, err := ph.target(flag)
+	if err != nil {
+		return "", false, invalidPath("--received %s: %v", flag, err)
+	}
+	screen := func() error {
+		inside, err := screenOutputFolder(flag, ph, root, false)
+		switch {
+		case err != nil:
+			return invalidPath("--received %v", err)
+		case inside:
+			return invalidPath("--received %s is inside the repository; %s", flag, receivedOutside)
+		}
+		return nil
 	}
 	fi, err := os.Lstat(target)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return target, true, refuseInside("--received", flag, parent, target, root)
+		return target, true, screen()
 	case err != nil:
 		return "", false, fmt.Errorf("--received %s: %w", flag, pathCause(err))
 	case fi.Mode()&fs.ModeSymlink != 0:
@@ -223,19 +225,20 @@ func checkReceivedFlag(flag, root string) (string, bool, error) {
 	case !fi.IsDir():
 		return "", false, invalidPath("--received %s isn't a folder", flag)
 	}
-	return target, false, refuseInside("--received", flag, target, target, root)
+	return target, false, screen()
 }
 
 func entryCount(n int) string {
 	return fmt.Sprintf("%d %s", n, plural.Word(n, "entry", "entries"))
 }
 
-func defaultReceivedBase(project string) (string, string, error) {
-	tmp, real, err := lifecycle.TempFolder()
+func defaultReceivedBase(project, root string) (string, error) {
+	_, real, err := lifecycle.TempFolder()
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-	return tmp, filepath.Join(real, receivedBase, projectSegment(project)), nil
+	base := filepath.Join(real, receivedBase, projectSegment(project))
+	return base, screenTempFolder(base, root, receivedOutside)
 }
 
 func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) (*receivedDir, error) {
@@ -274,11 +277,8 @@ func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) 
 	if !needed {
 		return nil, nil
 	}
-	tmp, base, err := defaultReceivedBase(rep.Config.Project)
+	base, err := defaultReceivedBase(rep.Config.Project, root)
 	if err != nil {
-		return nil, err
-	}
-	if err := refuseInside("the temporary folder", tmp, tmp, base, root); err != nil {
 		return nil, err
 	}
 	for _, p := range []string{filepath.Dir(base), base} {

@@ -261,7 +261,7 @@ func planFiles(rep *integrity.Report, files []runner.SpecFile) []lifecycle.PlanF
 }
 
 func instancesFolder(project, repoDir string) (string, error) {
-	tmp, real, err := lifecycle.TempFolder()
+	_, real, err := lifecycle.TempFolder()
 	if err != nil {
 		return "", err
 	}
@@ -270,16 +270,8 @@ func instancesFolder(project, repoDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	shown := filepath.Join(tmp, instancesBase, model.InstanceBase(project))
-	if insideRepo(tmp, base, root) {
-		return "", invalidPath("the temporary folder %s is inside the repository (%s); instance folders are kept outside it", shown, root)
-	}
-	ph, err := resolvePhysical(base)
-	if err != nil {
-		return "", invalidPath("the temporary folder %s: %v", shown, err)
-	}
-	if err := screenFolder(shown, ph); err != nil {
-		return "", invalidPath("the temporary folder %v", err)
+	if err := screenTempFolder(base, root, "instance folders are kept outside it"); err != nil {
+		return "", err
 	}
 	for _, p := range []string{filepath.Dir(base), base} {
 		if err := privateFolder(p); err != nil {

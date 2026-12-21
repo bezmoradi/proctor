@@ -16,6 +16,7 @@ import (
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 )
 
 type outputKind int
@@ -381,19 +382,46 @@ func (p protection) judge(t *reportTarget, ph physicalPath) string {
 	return fmt.Sprintf("--report %s%s is inside the protected paths of %s; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository", t.given, fromTop(rel, t.given), p.config)
 }
 
-func screenFolder(given string, ph physicalPath) error {
-	holder, err := holderProtection(ph.existing, "")
+func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR bool) error {
+	outside := "give a folder outside "
+	if fromTMPDIR {
+		outside = "set TMPDIR to a folder outside "
+	}
+	h, err := holderProtection(ph.existing, "")
 	if err != nil {
 		return invalidPath("%s: %v", given, err)
 	}
-	rel, protected, unreadable, err := holder.find(ph, writtenFolder)
+	rel, protected, unreadable, err := h.find(ph, kind)
 	switch {
 	case err != nil:
 		return invalidPath("%s: %v", given, err)
 	case unreadable:
-		return invalidPath("%s is inside the repository %s, and Proctor couldn't read its protected paths (%s), so it can't show that the folder is outside them: give a folder outside that repository", given, holder.top, holder.unknown)
+		return invalidPath("%s is inside the repository %s, and Proctor couldn't read its protected paths (%s), so it can't show that the folder is outside them: %sthat repository", given, h.top, h.unknown, outside)
 	case protected:
-		return invalidPath("%s%s is inside the protected paths of %s, or holds some of them; Proctor writes nothing among them, so a run never changes the files a run checks: give a folder outside them, such as one outside that repository", given, fromTop(rel, given), holder.config)
+		return invalidPath("%s%s is inside the protected paths of %s, or holds some of them; Proctor writes nothing among them, so no run changes the files another run checks: %sthem, such as one outside that repository", given, fromTop(rel, given), h.config, outside)
+	}
+	return nil
+}
+
+func screenOutputFolder(shown string, ph physicalPath, root string, fromTMPDIR bool) (bool, error) {
+	if insideRepo(ph.existing, ph.path(), root) {
+		return true, nil
+	}
+	return false, screenFolder(shown, ph, writtenFolder, fromTMPDIR)
+}
+
+func screenTempFolder(base, root, kept string) error {
+	shown := lifecycle.ShownPath(base)
+	ph, err := resolvePhysical(base)
+	if err != nil {
+		return invalidPath("the temporary folder %s: %v", shown, err)
+	}
+	inside, err := screenOutputFolder(shown, ph, root, true)
+	switch {
+	case err != nil:
+		return invalidPath("the temporary folder %v", err)
+	case inside:
+		return invalidPath("the temporary folder %s is inside the repository %s, and %s: set TMPDIR to a folder outside that repository", shown, root, kept)
 	}
 	return nil
 }
