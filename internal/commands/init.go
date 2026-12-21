@@ -18,6 +18,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol/urlport"
 	"proctor/internal/integrity"
+	"proctor/internal/model"
 )
 
 const (
@@ -359,11 +360,8 @@ func initPlan(files []initFile) (fresh bool, err error) {
 		}
 	}
 	if len(exist) > 0 {
-		verb, pronoun := "exists", "it"
-		if len(exist) > 1 {
-			verb, pronoun = "exist", "them"
-		}
-		return false, fmt.Errorf("%s already %s, and init never overwrites a file; move %s away, or edit the folder yourself", strings.Join(exist, ", "), verb, pronoun)
+		n := len(exist)
+		return false, fmt.Errorf("%s already %s, and init never overwrites a file; move %s away, or edit the folder yourself", strings.Join(exist, ", "), model.Plural(n, "exists", "exist"), model.Plural(n, "it", "them"))
 	}
 	return false, nil
 }

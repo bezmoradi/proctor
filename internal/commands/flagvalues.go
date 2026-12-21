@@ -6,13 +6,11 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
-	"proctor/internal/model"
 )
 
 const refusesFlagValuesItself = "proctor.refuses-flag-values-itself"
@@ -30,7 +28,7 @@ func (v *givenValue) Set(s string) error {
 func recordGivenValues(cmd *cobra.Command) {
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
 		if f.Value.Type() == "duration" {
-			d, err := time.ParseDuration(f.DefValue)
+			d, err := duration.Parse(f.DefValue)
 			if err != nil {
 				panic(fmt.Sprintf("--%s has the default %q, which isn't a duration: %v", f.Name, f.DefValue, err))
 			}
@@ -92,10 +90,12 @@ func badFlagValue(name, kind, s string) string {
 			}
 		}
 	case "duration":
-		if d, err := time.ParseDuration(s); err == nil && d <= 0 {
+		length := strings.TrimPrefix(s, "-")
+		d, err := duration.Parse(length)
+		switch {
+		case err == nil && (d == 0 || length != s), length != "" && strings.Trim(length, "0") == "":
 			return fmt.Sprintf("%s must be a positive duration, got %s", name, s)
-		}
-		if _, err := model.ParseDuration(s); err != nil {
+		case err != nil:
 			return fmt.Sprintf("%s takes a duration with a unit (%s), such as 500ms, 30s or 2m, got %q", name, duration.Units, s)
 		}
 	case "int":

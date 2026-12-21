@@ -279,11 +279,7 @@ func capRefusal(s *lifecycle.Shortage, config, need string) string {
 	if n := s.Limit - len(s.Kept) - len(s.Busy); n > 0 {
 		free = n
 	}
-	verb := "are"
-	if free == 1 {
-		verb = "is"
-	}
-	freeText := fmt.Sprintf("only %d of 1 to %d %s free", free, s.Limit, verb)
+	freeText := fmt.Sprintf("only %d of 1 to %d %s free", free, s.Limit, model.Plural(free, "is", "are"))
 	if free == 0 {
 		freeText = fmt.Sprintf("none of 1 to %d is free", s.Limit)
 	}

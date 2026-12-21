@@ -244,11 +244,7 @@ func nextSeriesHint(n integrity.ReleaseNeed, value string) []string {
 
 func unreleasedHint(n integrity.ReleaseNeed) string {
 	b := integrity.RunningSeries()
-	verb := "isn't"
-	if len(n.Unreleased) > 1 {
-		verb = "aren't"
-	}
-	head := fmt.Sprintf("These specifications use %s, which %s in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), verb, safe(integrity.Running.Version), b.At)
+	head := fmt.Sprintf("These specifications use %s, which %s in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), model.Plural(len(n.Unreleased), "isn't", "aren't"), safe(integrity.Running.Version), b.At)
 	if n.WithinSeries() {
 		return head + fmt.Sprintf("%s, the release it is labelled for.", n.Lowest)
 	}
@@ -951,11 +947,7 @@ func writeUnexpected(w io.Writer, lines []runner.AppLogLine) {
 			if g.last != "" {
 				last = ", the last at " + safe(g.last)
 			}
-			noun := "line"
-			if g.more > 1 {
-				noun = "lines"
-			}
-			fmt.Fprintf(w, "                    and %d more unexpected %s with the same level and message%s\n", g.more, noun, last)
+			fmt.Fprintf(w, "                    and %d more unexpected %s with the same level and message%s\n", g.more, model.Plural(g.more, "line", "lines"), last)
 		}
 	}
 }

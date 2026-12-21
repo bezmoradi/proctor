@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"proctor/internal/model"
 	"proctor/internal/runner"
 )
 
@@ -54,11 +55,8 @@ func passesWithHelpText(list []runner.PassWithHelp) string {
 			groups = append(groups, shortList(ids, shown)+" ("+g.text+")")
 		}
 	}
-	noun := "passes"
-	if len(scenarios) == 1 {
-		noun = "pass"
-	}
-	return fmt.Sprintf("%d %s relied on sampling, each still a PASS: %s; the report's summary.passes_with_help lists each step", len(scenarios), noun, strings.Join(groups, "; "))
+	n := len(scenarios)
+	return fmt.Sprintf("%d %s relied on sampling, each still a PASS: %s; the report's summary.passes_with_help lists each step", n, model.Plural(n, "pass", "passes"), strings.Join(groups, "; "))
 }
 
 func writePassesWithHelp(w io.Writer, list []runner.PassWithHelp) {
