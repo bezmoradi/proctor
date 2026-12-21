@@ -21,7 +21,7 @@ func newSimsCmd(stdout, stderr io.Writer) *cobra.Command {
 	var platform string
 	download := &cobra.Command{
 		Use:   "download --platform linux/ARCH [DIR]",
-		Short: "Get this build's Linux proctor-sim and proctor-spy, each checked against the SHA-256 this proctor holds, and print their folder",
+		Short: "Get this build's Linux proctor-sim and proctor-spy and print their folder",
 		Long: `Gets this build's proctor-sim and proctor-spy for linux/amd64 or linux/arm64, the platform
 Docker runs, a Mac's included, for containers to mount, and prints the absolute path of the
 folder that holds them. Each program is checked against the SHA-256 this proctor holds, which

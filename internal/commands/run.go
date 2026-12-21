@@ -69,7 +69,8 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Run every listed scenario against a running application",
 		Example: `  proctor run
   proctor run --instances 2
-  proctor run --authoritative --instances 2 --pr-head "$PR_HEAD" --report "$RUNNER_TEMP/report.json"
+  proctor run --authoritative --instances 2 --pr-head "$PR_HEAD" \
+    --report "$RUNNER_TEMP/report.json"
   proctor run --authoritative --rehearse --base main --report /tmp/report.json`,
 		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "run"},

@@ -598,3 +598,7 @@ drivers:
           args: [proctor/environments/selfcheck/audit/no-config.sh]
           kind: observe
           extra_args: 3
+        audit-help-width:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/help-width.sh]
+          kind: observe

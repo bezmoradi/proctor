@@ -39,7 +39,10 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o discoverOptions
 	cmd := &cobra.Command{
 		Use:   "discover",
-		Short: "Run the discovery campaign's catalogue checks, checkpoints, implications, sequences, generated table cases, faults and comparison with a reference against the application from a copy of the working tree, and report each counterexample",
+		Short: "Search the application for counterexamples the specifications miss",
+		Long: `Runs the discovery campaign's catalogue checks, checkpoints, implications, sequences, generated
+table cases, faults and comparison with a reference against the application from a copy of the
+working tree, and reports each counterexample.`,
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,

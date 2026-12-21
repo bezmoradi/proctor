@@ -44,7 +44,9 @@ func newInitCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o initOptions
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Write a starting proctor/ folder in the current folder: proctor.yaml, the manifest, one specification and the environment scripts up.sh and down.sh",
+		Short: "Write a starting proctor/ folder in the current folder",
+		Long: `Writes a starting proctor/ folder in the current folder: proctor.yaml, the manifest, one
+specification and the environment scripts up.sh and down.sh.`,
 		Example: `  proctor init
   proctor init --project shop-api --base-url http://127.0.0.1:3000 --ready-path /healthz`,
 		Args: noArgs,

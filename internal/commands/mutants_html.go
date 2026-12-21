@@ -40,7 +40,9 @@ func newMutantsHTMLCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o mutantsHTMLOptions
 	cmd := &cobra.Command{
 		Use:   "html REPORT --out DIR",
-		Short: "Draw the JSON report proctor mutate --report wrote as HTML pages: a summary, and each mutated file's source with its mutants",
+		Short: "Draw proctor mutate's JSON report as HTML pages",
+		Long: `Draws the JSON report proctor mutate --report wrote as HTML pages: a summary, and each mutated
+file's source with its mutants.`,
 		Example: `  proctor mutants html /tmp/mutate.json --out /tmp/mutate-html
   proctor mutants html /tmp/mutate.json --out /tmp/mutate-html --coverage /tmp/cover.txt --force`,
 		Args: cobra.ArbitraryArgs,

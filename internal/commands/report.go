@@ -22,7 +22,7 @@ type reportOptions struct {
 func newReportCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "report",
-		Short: "Read a saved JSON report: one scenario's steps, or whether a pipeline may accept it",
+		Short: "Read a saved JSON report: one scenario's steps, or whether a pipeline accepts it",
 		Args:  noArgs,
 		RunE:  parentHelp(stderr),
 	}
@@ -34,7 +34,9 @@ func newReportShowCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o reportOptions
 	cmd := &cobra.Command{
 		Use:   "show ID... REPORT",
-		Short: "Print each named scenario, table or table case from the JSON report proctor run wrote with --report or --json, with its steps, expected and actual values, as a run's terminal output does",
+		Short: "Print named scenarios, tables or table cases from a saved JSON report",
+		Long: `Prints each named scenario, table or table case from the JSON report proctor run wrote with
+--report or --json, with its steps, expected and actual values, as a run's terminal output does.`,
 		Example: `  proctor report show USR-001 /tmp/report.json
   proctor report show u5_fail U5-TABLE /tmp/report.json`,
 		Args: cobra.ArbitraryArgs,

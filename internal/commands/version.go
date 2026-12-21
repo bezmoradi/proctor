@@ -13,7 +13,9 @@ func newVersionCmd(stdout, stderr io.Writer) *cobra.Command {
 	var listFeatures, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "version",
-		Short: "Print Proctor's version, and with --features the features this build has and the release that brought each",
+		Short: "Print Proctor's version, or with --features the features this build has",
+		Long: `Prints Proctor's version, and with --features the features this build has and the release that
+brought each.`,
 		Example: `  proctor version
   proctor version --features
   proctor version --json`,

@@ -38,7 +38,9 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o mutateOptions
 	cmd := &cobra.Command{
 		Use:   "mutate",
-		Short: "Build and run each declared mutant of the application from a copy of the working tree, and check that the specifications fail it",
+		Short: "Run each declared mutant and check that the specifications fail it",
+		Long: `Builds and runs each declared mutant of the application from a copy of the working tree, and
+checks that the specifications fail it.`,
 		Example: `  proctor mutate
   proctor mutate --mutants M-01,M-02 --report /tmp/mutate.json
   proctor mutate --mutants M-03 --only USR-001 --only USR-002

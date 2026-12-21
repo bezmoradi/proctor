@@ -32,7 +32,9 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o validateOptions
 	cmd := &cobra.Command{
 		Use:   "validate",
-		Short: "Check the configuration, manifest and specifications, with each driver's own checks, without contacting the application",
+		Short: "Check the configuration, manifest and specifications without the application",
+		Long: `Checks the configuration, manifest and specifications, with each driver's own checks, without
+contacting the application.`,
 		Example: `  proctor validate
   proctor validate --reuse-instance 1
   proctor validate --commit HEAD~1 --json`,

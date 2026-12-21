@@ -27,7 +27,9 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o diffOptions
 	cmd := &cobra.Command{
 		Use:   "diff",
-		Short: "List every changed protected file and scenario between two commits, two folders, or the base and the working tree, weakenings first",
+		Short: "List the changed protected files and scenarios, weakenings first",
+		Long: `Lists every changed protected file and scenario between two commits, two folders, or the base
+and the working tree, weakenings first.`,
 		Example: `  proctor diff --base main
   proctor diff --head "$TEST_MERGE" --pr-head "$PR_HEAD" --json
   proctor diff --github-event --json

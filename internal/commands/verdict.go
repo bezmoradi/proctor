@@ -37,7 +37,7 @@ func newReportVerdictCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o verdictOptions
 	cmd := &cobra.Command{
 		Use:   "verdict REPORT",
-		Short: "Accept or reject a saved JSON report as a pipeline's final gate: a passing, complete run of the expected mode, commit, run, attempt and version",
+		Short: "Accept or reject a saved JSON report as a pipeline's final gate",
 		Long: `Accepts the report only when it is one JSON object, read from a regular file, that says the run
 passed: the expected mode, result passed with exit code 0, not aborted, not a selection of the
 scenarios, at least one scenario and every one PASS, no violation or error, every proof a driver
@@ -50,7 +50,8 @@ was cancelled, without reading the report, and rejects it.
 
 Exit codes: 0 accepted, 1 rejected, 3 a report that can't be read as one or a bad flag. See
 docs/guides/ci-github.md.`,
-		Example: `  proctor report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" --github --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"
+		Example: `  proctor report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" --github \
+    --needs "$NEEDS" --proctor-version "$PROCTOR_VERSION"
   proctor report verdict report.json --mode local --commit "$(git rev-parse HEAD)"`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
