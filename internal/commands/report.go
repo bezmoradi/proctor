@@ -107,7 +107,7 @@ func reportShow(o reportOptions, args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		if !found {
-			return refuse(fmt.Sprintf("%s has no scenario, table or table case %q", path, id))
+			return refuse(fmt.Sprintf("%s has no scenario, table or table case %q; report show takes scenario, table and table case ids, not specification ids", path, id))
 		}
 	}
 	if o.json {

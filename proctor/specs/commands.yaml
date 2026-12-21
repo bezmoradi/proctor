@@ -427,7 +427,7 @@ scenarios:
         do: cli.run
         with: { command: commands-report, args: [show, NOPE, proctor/environments/selfcheck/run/report.json] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report show: proctor/environments/selfcheck/run/report.json has no scenario, table or table case \"NOPE\"\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor report show: proctor/environments/selfcheck/run/report.json has no scenario, table or table case \"NOPE\"; report show takes scenario, table and table case ids, not specification ids\n" }
       - id: show-missing
         do: cli.run
         with: { command: commands-report, args: [show, R-002, /tmp/proctor-commands-nowhere.json] }
