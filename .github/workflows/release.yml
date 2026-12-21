@@ -191,9 +191,20 @@ jobs:
 
           TODO: say what a repository driver must change for it."
             fi
+            if git diff --quiet "$previous" "$TAG" -- actions/; then
+              action="setup-proctor: unchanged since $previous."
+            else
+              rc=$?
+              [ "$rc" = 1 ]
+              action="setup-proctor: changed since $previous (\`git diff $previous $TAG -- actions/\`).
+
+          TODO: say what a workflow that uses setup-proctor must change for it, or that it needs no edit."
+            fi
             breaking="TODO: list each change since $previous that a suite, binding, workflow or driver must be edited for, with the edit.
 
           A CI job that installs a series, such as with \`PROCTOR_SERIES\` for \`setup-proctor\`, names \`\"$series\"\`.
+
+          $action
 
           $protocol
 
