@@ -65,7 +65,7 @@ func configFileRefusal(cmd *cobra.Command, top string) string {
 	spelled, err := spelledOnDisk(top, config)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("MODE-01: -c %s can't be read: %v", config, pathCause(err))
+		return "MODE-01: " + configSpellingProblem(config, err)
 	case spelled != config:
 		return fmt.Sprintf("MODE-01: -c %s is %s on disk; give -c %s, spelled as the file system spells it, since Git and the protected paths tell names apart by letter case", config, spelled, spelled)
 	}

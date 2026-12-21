@@ -91,7 +91,23 @@ func nameOnDisk(dir, name string) (string, bool, error) {
 	case 1:
 		return same[0], true, nil
 	}
-	return "", false, fmt.Errorf("%s is a file that %s lists under %d names, %s, hard links to one file, so Proctor can't tell which of them it is; give it as the folder lists it", name, dir, len(same), strings.Join(same, ", "))
+	return "", false, &hardLinkError{name: name, dir: dir, names: same}
+}
+
+type hardLinkError struct {
+	name, dir string
+	names     []string
+}
+
+func (e *hardLinkError) Error() string {
+	return fmt.Sprintf("%s is a file that %s lists under %d names, %s, hard links to one file, so Proctor can't tell which of them it is; give it as the folder lists it", e.name, e.dir, len(e.names), strings.Join(e.names, ", "))
+}
+
+func configSpellingProblem(config string, err error) string {
+	if hl, ok := errors.AsType[*hardLinkError](err); ok {
+		return fmt.Sprintf("-c %s names a file that %s lists under %d names (%s: hard links to one file), so Proctor can't tell which proctor.yaml it is; give -c as the folder lists it", config, hl.dir, len(hl.names), strings.Join(hl.names, ", "))
+	}
+	return "-c " + config + " can't be read: " + pathCause(err).Error()
 }
 
 func spelledOnDisk(top, rel string) (string, error) {
@@ -175,7 +191,7 @@ func runProtection(who string, repo *gitrepo.Repo, config string, configKnown bo
 	default:
 		spelled, err := spelledOnDisk(top, config)
 		if err != nil {
-			p.unknown = "-c " + config + " can't be read: " + pathCause(err).Error()
+			p.unknown = configSpellingProblem(config, err)
 			break
 		}
 		p.config = spelled
