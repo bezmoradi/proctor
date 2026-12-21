@@ -49,13 +49,13 @@ func cliTimeoutsLonger(name string, was, now any) ([]Weakening, any, any, bool) 
 	if b != h && len(inherit) > 0 {
 		dropDefault(wasRest, clipolicy.Timeout)
 		dropDefault(nowRest, clipolicy.Timeout)
-		inherits := "inherit" + verbEnding(len(inherit))
+		inherits := model.Plural(len(inherit), "inherits", "inherit")
 		if h == "" {
 			inherits = "inherited"
 		}
-		who := fmt.Sprintf("%s %s %s it", nounFor("command", len(inherit)), strings.Join(inherit, ", "), inherits)
+		who := fmt.Sprintf("%s %s %s it", model.Plural(len(inherit), "command", "commands"), strings.Join(inherit, ", "), inherits)
 		if len(own) > 0 {
-			who += fmt.Sprintf(" (%s set%s %s own)", strings.Join(own, ", "), verbEnding(len(own)), pronoun(len(own)))
+			who += fmt.Sprintf(" (%s %s own)", strings.Join(own, ", "), model.Plural(len(own), "sets its", "set their"))
 		}
 		them := model.Plural(len(inherit), "it", "them")
 		bd, berr := duration.Parse(b)
@@ -104,20 +104,6 @@ func fromDefaults(c clipolicy.Command) string {
 		return " (from defaults.timeout)"
 	}
 	return ""
-}
-
-func verbEnding(n int) string {
-	if n == 1 {
-		return "s"
-	}
-	return ""
-}
-
-func pronoun(n int) string {
-	if n == 1 {
-		return "its"
-	}
-	return "their"
 }
 
 func defaultsValue(policy any, key string) string {
@@ -184,10 +170,10 @@ func cliNote(line string, commands map[string]clipolicy.Command) string {
 		inherit, own := reachedBy(commands, key)
 		reach := "reaches no command"
 		if len(inherit) > 0 {
-			reach = fmt.Sprintf("reaches %s %s", nounFor("command", len(inherit)), strings.Join(inherit, ", "))
+			reach = fmt.Sprintf("reaches %s %s", model.Plural(len(inherit), "command", "commands"), strings.Join(inherit, ", "))
 		}
 		if len(own) > 0 {
-			reach += fmt.Sprintf("; %s set%s %s own", strings.Join(own, ", "), verbEnding(len(own)), pronoun(len(own)))
+			reach += fmt.Sprintf("; %s %s own", strings.Join(own, ", "), model.Plural(len(own), "sets its", "set their"))
 		}
 		return " (" + reach + ")"
 	}

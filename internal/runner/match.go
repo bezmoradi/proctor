@@ -825,11 +825,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			a.Actual = len(at)
 			matched := elementsText(len(list), "has these values")
 			if len(at) > 0 {
-				verb := "have"
-				if len(at) == 1 {
-					verb = "has"
-				}
-				matched = fmt.Sprintf("%d of the %s %s these values: %s", len(at), model.Count(len(list), "element"), verb, strings.Join(at, ", "))
+				matched = fmt.Sprintf("%d of the %s %s these values: %s", len(at), model.Count(len(list), "element"), model.Plural(len(at), "has", "have"), strings.Join(at, ", "))
 			}
 			key, vacuous := keyInNoElement(c.subs, list)
 			switch {
@@ -1843,7 +1839,7 @@ func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Asserti
 		}
 	case c.quant == model.ContainsSome && passed == 0:
 		a.Actual = texts
-		a.Result, a.Message = Fail, fmt.Sprintf("none of the %s the filter picks contains the expected text", model.Count(len(picks), "element"))
+		a.Result, a.Message = Fail, model.Plural(len(picks), "the one element the filter picks doesn't contain the expected text", fmt.Sprintf("none of the %d elements the filter picks contains the expected text", len(picks)))
 	}
 	return r.redactAssertion(a, c, elem, red)
 }

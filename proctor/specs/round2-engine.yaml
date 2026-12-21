@@ -1,0 +1,17 @@
+scenarios:
+  - id: R2E-001
+    name: a filter that picks no element of a list of one, or of an empty list, and a some through a filter that picks one element say so in words that fit the count
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/round2e/one-element/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: failed
+            $.stdout_json.scenarios[0].steps[0].assertions[1].message: "the filter [?@.id=='z'] doesn't pick the 1 element of $.stdout_json.one; it must pick exactly one"
+            $.stdout_json.scenarios[0].steps[1].assertions[1].message: "the filter [?@.id=='z'] picks no element, since $.stdout_json.empty is empty; it must pick exactly one"
+            $.stdout_json.scenarios[0].steps[2].assertions[1].message: "the one element the filter picks doesn't contain the expected text"

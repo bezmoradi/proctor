@@ -966,11 +966,7 @@ func (r *Runner) showLastSample(sr *StepResult, last sampleResult, op protocol.O
 func interruptedMessage(elapsed time.Duration, sampling bool, whole int, driverError string) string {
 	m := fmt.Sprintf("the run was interrupted %s into the step", duration.Format(elapsed.Round(time.Millisecond)))
 	if sampling {
-		unit := "samples"
-		if whole == 1 {
-			unit = "sample"
-		}
-		m += fmt.Sprintf(", after %d whole %s", whole, unit)
+		m += ", after " + model.Count(whole, "whole sample")
 		if whole > 0 {
 			m += "; the last whole sample is shown"
 		}

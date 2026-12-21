@@ -238,19 +238,21 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		errs = append(errs, fmt.Sprintf("%d of the %s received during the scenario %s no severity (no severity_number and no severity_text), so %s judged; %s under first_unparsed. Give every record a severity, or set app_logs.unparsed: allow", res.UnparsedCount, model.Count(len(win.Lines), "log record"), model.Plural(res.UnparsedCount, "has", "have"), model.Plural(res.UnparsedCount, "it wasn't", "they weren't"), model.Plural(res.UnparsedCount, "it is", "the first is")))
 	case r.logOTel && res.UnparsedCount > 0 && res.LinesParsed == 0:
 		if unseen > 0 {
-			res.Message += fmt.Sprintf("; none of the %s received during the scenario has a severity, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", model.Count(res.UnparsedCount, "log record"))
+			res.Message += "; " + model.Plural(res.UnparsedCount,
+				"the 1 log record received during the scenario has no severity, and app_logs.unparsed: allow skipped it; it is under first_unparsed",
+				fmt.Sprintf("none of the %d log records received during the scenario has a severity, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", res.UnparsedCount))
 		}
 	case r.logOTel:
 		res.FirstUnparsed = ""
 	case nonEmpty > 0 && res.LinesParsed == 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
-		errs = append(errs, fmt.Sprintf("none of the %s written during the scenario reads as %s with a %q field, so the log wasn't checked; the first is under first_unparsed. Check app_logs.format and app_logs.level_field, or set app_logs.unparsed: allow if the log also holds lines in another format, such as a runtime's or an emulator's", model.Count(nonEmpty, "line"), r.logRules.Format, r.logRules.LevelField))
+		errs = append(errs, fmt.Sprintf("%s as %s with a %q field, so the log wasn't checked; %s under first_unparsed. Check app_logs.format and app_logs.level_field, or set app_logs.unparsed: allow if the log also holds lines in another format, such as a runtime's or an emulator's", noLineReads(nonEmpty), r.logRules.Format, r.logRules.LevelField, model.Plural(nonEmpty, "it is", "the first is")))
 	case res.UnparsedCount > 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
 		errs = append(errs, fmt.Sprintf("%d of the %s written during the scenario %s as %s with a %q field, so %s checked; %s under first_unparsed. Fix the line's format, or set app_logs.unparsed: allow", res.UnparsedCount, model.Count(nonEmpty, "line"), model.Plural(res.UnparsedCount, "doesn't read", "don't read"), r.logRules.Format, r.logRules.LevelField, model.Plural(res.UnparsedCount, "it wasn't", "they weren't"), model.Plural(res.UnparsedCount, "it is", "the first is")))
 	case res.UnparsedCount > 0 && res.LinesParsed == 0:
 		if unseen > 0 {
-			res.Message += fmt.Sprintf("; none of the %s written during the scenario reads as %s with a %q field, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", model.Count(nonEmpty, "line"), r.logRules.Format, r.logRules.LevelField)
+			res.Message += fmt.Sprintf("; %s as %s with a %q field, and app_logs.unparsed: allow skipped %s; %s under first_unparsed", noLineReads(nonEmpty), r.logRules.Format, r.logRules.LevelField, model.Plural(nonEmpty, "it", "them all"), model.Plural(nonEmpty, "it is", "the first is"))
 		}
 	default:
 		res.FirstUnparsed = ""
@@ -422,4 +424,8 @@ func resultRank(r Result) int {
 		return 1
 	}
 	return 0
+}
+
+func noLineReads(n int) string {
+	return model.Plural(n, "the 1 line written during the scenario doesn't read", fmt.Sprintf("none of the %d lines written during the scenario reads", n))
 }
