@@ -1,6 +1,6 @@
 #!/bin/sh
 case "$1" in
-map | table | bool | text | cell) ;;
+durations | map | table | bool | text | cell) ;;
 *) echo "validate.sh: unknown case $1" >&2; exit 9 ;;
 esac
 d=$(mktemp -d "${TMPDIR:-/tmp}/round2e.XXXXXX") || exit 9
@@ -9,6 +9,26 @@ cd "$d" || exit 9
 git init -q || exit 9
 proctor init --base-url http://127.0.0.1:1 >/dev/null || exit 9
 case "$1" in
+durations)
+	echo 'time_limits: { max_call: 1m1.118s, max_window: 1m1.235s }' >>proctor/proctor.yaml || exit 9
+	cat >>proctor/specs/health.yaml <<'SPEC' || exit 9
+        timeout: 2m
+      - id: settle
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /readyz }
+        eventually: { within: 5m }
+        expect:
+          equal: { $.status: 200 }
+      - id: poll
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /readyz }
+        eventually: { within: 5s, every: 0.4ms }
+        expect:
+          equal: { $.status: 200 }
+SPEC
+	;;
 map)
 	cat >>proctor/specs/health.yaml <<'SPEC' || exit 9
           length: 3

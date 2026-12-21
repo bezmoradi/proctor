@@ -79,3 +79,19 @@ scenarios:
             $.exit_code: 2
             $.stdout_text: ""
             $.stderr_text: "proctor-sim http: proctor/environments/selfcheck/round2e/sim-routes.yaml: line 5: expected a whole number, got true\n"
+  - id: R2E-004
+    name: a duration with a fraction of a second is shown exactly, in the grammar it was given in, and one under a millisecond is shown as such, never as 0ms
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: round2e-validate, args: [durations] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "\nINVALID   TIME-13 proctor/specs/health.yaml: scenario HLT-001 steps[0] (ready): timeout is 2m, longer than time_limits.max_call (1m1.118s); raise max_call"
+              - "\nINVALID   TIME-07 proctor/specs/health.yaml: scenario HLT-001 steps[1] (settle): eventually.within is 5m, longer than time_limits.max_window (1m1.235s); shorten it"
+              - "\nINVALID   TIME-07 proctor/specs/health.yaml: scenario HLT-001 steps[2] (poll): eventually.every is 0.4ms, shorter than 100ms, the shortest every; give a longer every\n"
+              - "\nINVALID   TIME-07 proctor/specs/health.yaml: scenario HLT-001 steps[2] (poll): eventually.within 5s sampled every 0.4ms schedules 12501 samples, more than 1000"
+          excludes: { $.stdout_text: ["999999", " 0ms"] }

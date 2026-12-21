@@ -42,21 +42,42 @@ func MissesOnlyUnit(s string) bool {
 }
 
 func Format(d time.Duration) string {
-	d = d.Round(time.Millisecond)
-	if d < time.Second {
-		return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+	if d < 0 {
+		return "-" + formatLength(uint64(-(d+1))+1)
+	}
+	return formatLength(uint64(d))
+}
+
+func formatLength(n uint64) string {
+	const (
+		millisecond = uint64(time.Millisecond)
+		second      = uint64(time.Second)
+		minute      = uint64(time.Minute)
+		hour        = uint64(time.Hour)
+	)
+	if n < second {
+		return decimal(n/millisecond, n%millisecond, 6) + "ms"
 	}
 	var b strings.Builder
-	if h := d / time.Hour; h > 0 {
-		b.WriteString(strconv.FormatInt(int64(h), 10) + "h")
-		d -= h * time.Hour
+	if h := n / hour; h > 0 {
+		b.WriteString(strconv.FormatUint(h, 10) + "h")
+		n %= hour
 	}
-	if m := d / time.Minute; m > 0 {
-		b.WriteString(strconv.FormatInt(int64(m), 10) + "m")
-		d -= m * time.Minute
+	if m := n / minute; m > 0 {
+		b.WriteString(strconv.FormatUint(m, 10) + "m")
+		n %= minute
 	}
-	if d > 0 {
-		b.WriteString(strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "s")
+	if n > 0 {
+		b.WriteString(decimal(n/second, n%second, 9) + "s")
 	}
 	return b.String()
+}
+
+func decimal(whole, fraction uint64, digits int) string {
+	s := strconv.FormatUint(whole, 10)
+	if fraction == 0 {
+		return s
+	}
+	f := strconv.FormatUint(fraction, 10)
+	return s + "." + strings.TrimRight(strings.Repeat("0", digits-len(f))+f, "0")
 }
