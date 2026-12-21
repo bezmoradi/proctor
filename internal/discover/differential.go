@@ -9,6 +9,7 @@ import (
 
 	"proctor/internal/expr"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
@@ -120,7 +121,7 @@ func (e *engine) withReference(ctx context.Context, fn func()) {
 		return
 	}
 	d := e.p.Campaign.Differential
-	do := &DifferentialOutcome{Reference: slices.Sorted(maps.Keys(d.Reference.EnvironmentVar)), Compare: d.Compare, Logs: e.p.Reference.Copy.LogDir, Tables: []DiffTable{}, Counterexamples: []Difference{}}
+	do := &DifferentialOutcome{Reference: slices.Sorted(maps.Keys(d.Reference.EnvironmentVar)), Compare: d.Compare, Logs: lifecycle.ShownPath(e.p.Reference.Copy.LogDir), Tables: []DiffTable{}, Counterexamples: []Difference{}}
 	e.out.Differential = do
 	cp := e.p.Reference.Copy.Start(ctx, e.src, referenceLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
 		e.reference = &side{dir: dir, env: env, run: e.p.Reference.Run}

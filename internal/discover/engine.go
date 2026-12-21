@@ -175,7 +175,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	}
 	handed := false
 	out := &Outcome{Generator: Generator{Campaign: p.CampaignSum}, Seeds: append([]int64{}, c.Seeds...), Families: []Family{}, Counterexamples: []Counterexample{},
-		Budget: budget, Logs: p.Copy.LogDir}
+		Budget: budget, Logs: lifecycle.ShownPath(p.Copy.LogDir)}
 	if !p.replaying() {
 		out.Catalogue = newCatalogue(c.Catalogue)
 	}

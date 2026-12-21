@@ -63,12 +63,12 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 	if err := homeFolder(home, inst.Dir, kept); err != nil {
 		slots.Release()
 		if recovered != "" {
-			return nil, fmt.Errorf("instance folder: %w; %s, and its log is %s", err, recovered, kept)
+			return nil, fmt.Errorf("instance folder: %w; %s, and its log is %s", err, recovered, lifecycle.ShownPath(kept))
 		}
 		return nil, fmt.Errorf("instance folder: %w", err)
 	}
 	if recovered != "" {
-		fmt.Fprintf(stderr, "%s: %s; see %s\n", who, recovered, filepath.Join(home, recoverLog))
+		fmt.Fprintf(stderr, "%s: %s; see %s\n", who, recovered, lifecycle.ShownPath(filepath.Join(home, recoverLog)))
 	}
 	ci := &copyInstance{inst: inst, shared: shared, slots: slots,
 		env: workcopy.Env{Prefix: prefix, Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker), InstanceDir: inst.Dir,

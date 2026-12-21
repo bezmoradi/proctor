@@ -602,3 +602,7 @@ drivers:
           program: sh
           args: [proctor/environments/selfcheck/audit/help-width.sh]
           kind: observe
+        final-temp-link:
+          program: sh
+          args: [proctor/environments/selfcheck/final/temp-link.sh]
+          kind: observe

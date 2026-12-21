@@ -1,0 +1,11 @@
+scenarios:
+  - id: FIN-001
+    name: env up names the instance's folder and binding under TMPDIR as it was given, through its symbolic link, not as the path the link resolves to
+    steps:
+      - id: up
+        do: cli.run
+        with: { command: final-temp-link }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "Folder:          @TMP@/link/proctor-instances/repo/01 (its logs and state)\nBinding:         @TMP@/link/proctor-instances/repo/01/state/binding.yaml\n" }

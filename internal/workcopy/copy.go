@@ -40,7 +40,7 @@ func (e Env) Prepare(ctx context.Context, path, lock, repoDir, sharedDir string)
 	logPath := filepath.Join(e.LogDir, "prepare.log")
 	release, err := lifecycle.Lock(ctx, lock)
 	if err != nil {
-		return &Script{Path: path, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
+		return &Script{Path: path, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: lifecycle.ShownPath(logPath)}
 	}
 	defer release()
 	s := e.script(ctx, nil, path, repoDir, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+sharedDir, lifecycle.CheckoutVar+"="+repoDir), e.UpLimit, logPath)
@@ -50,11 +50,11 @@ func (e Env) Prepare(ctx context.Context, path, lock, repoDir, sharedDir string)
 func (e Env) script(ctx context.Context, g *lifecycle.Group, path, workDir string, env []string, limit lifecycle.Limit, logPath string) Script {
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: logPath}
+		return Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: lifecycle.ShownPath(logPath)}
 	}
 	defer f.Close()
 	s := g.Run(ctx, path, workDir, nil, env, limit, f)
-	s.Log = logPath
+	s.Log = lifecycle.ShownPath(logPath)
 	return Script{Script: s}
 }
 

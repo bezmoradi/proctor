@@ -76,7 +76,7 @@ const (
 )
 
 func runScript(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, limit lifecycle.Limit, env []string) *scriptRun {
-	return &scriptRun{Script: runLogged(ctx, g, path, workDir, logPath, limit, env), Log: logPath}
+	return &scriptRun{Script: runLogged(ctx, g, path, workDir, logPath, limit, env), Log: lifecycle.ShownPath(logPath)}
 }
 
 func (s *scriptRun) failure(what string, hide []string) string {
@@ -251,11 +251,7 @@ func planFiles(rep *integrity.Report, files []runner.SpecFile) []lifecycle.PlanF
 }
 
 func instancesFolder(project, repoDir string) (string, error) {
-	tmp, err := filepath.Abs(os.TempDir())
-	if err != nil {
-		return "", err
-	}
-	real, err := filepath.EvalSymlinks(tmp)
+	tmp, real, err := lifecycle.TempFolder()
 	if err != nil {
 		return "", err
 	}
@@ -265,7 +261,7 @@ func instancesFolder(project, repoDir string) (string, error) {
 		return "", err
 	}
 	if insideRepo(tmp, base, root) {
-		return "", invalidPath("the temporary folder %s is inside the repository (%s); instance folders are kept outside it", base, root)
+		return "", invalidPath("the temporary folder %s is inside the repository (%s); instance folders are kept outside it", filepath.Join(tmp, instancesBase, model.InstanceBase(project)), root)
 	}
 	for _, p := range []string{filepath.Dir(base), base} {
 		if err := privateFolder(p); err != nil {

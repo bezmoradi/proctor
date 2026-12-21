@@ -129,7 +129,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 			out.Leftovers = append(out.Leftovers, src)
 		}
 	}()
-	out.Logs = p.Copy.LogDir
+	out.Logs = lifecycle.ShownPath(p.Copy.LogDir)
 	total := len(p.Mutants)
 	if p.Prepare != "" {
 		out.Prepare = p.Copy.Prepare(ctx, p.Prepare, p.PrepareLock, p.RepoDir, p.SharedDir)

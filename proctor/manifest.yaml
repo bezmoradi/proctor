@@ -33,3 +33,5 @@ specifications:
     path: specs/review2.yaml
   - id: audit
     path: specs/audit.yaml
+  - id: final
+    path: specs/final.yaml

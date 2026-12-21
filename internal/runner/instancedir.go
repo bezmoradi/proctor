@@ -42,19 +42,22 @@ func makeInstanceDir(checkout string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if real, err := filepath.EvalSymlinks(tmp); err == nil {
-		tmp = real
+	real, err := filepath.EvalSymlinks(tmp)
+	if err != nil {
+		return "", err
 	}
 	if checkout != "" {
-		root, err := filepath.Abs(checkout)
-		if err == nil {
-			if real, err := filepath.EvalSymlinks(root); err == nil {
-				root = real
-			}
-			if rel, err := filepath.Rel(root, tmp); err == nil && (rel == "." || filepath.IsLocal(rel)) {
-				return "", fmt.Errorf("the temporary folder %s is inside the repository (%s); set TMPDIR to a folder outside it", tmp, root)
-			}
+		given, err := filepath.Abs(checkout)
+		if err != nil {
+			return "", err
+		}
+		root, err := filepath.EvalSymlinks(given)
+		if err != nil {
+			return "", err
+		}
+		if rel, err := filepath.Rel(root, real); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+			return "", fmt.Errorf("the temporary folder %s is inside the repository (%s); set TMPDIR to a folder outside it", tmp, given)
 		}
 	}
-	return os.MkdirTemp(tmp, "proctor-instance-")
+	return os.MkdirTemp(real, "proctor-instance-")
 }
