@@ -580,3 +580,7 @@ drivers:
           kind: observe
           extra_args: 1
           file_args: []
+        audit-init:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/init.sh]
+          kind: observe

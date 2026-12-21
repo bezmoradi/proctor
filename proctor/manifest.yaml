@@ -27,3 +27,5 @@ specifications:
     path: specs/authoring.yaml
   - id: leftovers
     path: specs/leftovers.yaml
+  - id: audit
+    path: specs/audit.yaml

@@ -1,0 +1,11 @@
+scenarios:
+  - id: AUD-001
+    name: proctor init prints at most one line about requires between the files it wrote and the next steps, with no release arithmetic
+    steps:
+      - id: init
+        do: cli.run
+        with: { command: audit-init }
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: "" }
+          matches: { $.stdout_text: "(?s)Wrote:\n(  [^\n]+\n)+\n([^\n]+\n\n)?Next:\n.*" }
+          excludes: { $.stdout_text: "The lowest release with every feature" }
