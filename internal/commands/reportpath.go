@@ -260,11 +260,30 @@ func reportProtections(who, repoArg, config string, configKnown bool, report phy
 	if len(report.missing) == 0 {
 		folder = filepath.Dir(folder)
 	}
-	holder, err := holderProtection(folder, unknown)
-	if err != nil || holder.top == "" || len(out) > 0 && sameFolder(out[0].top, holder.top) {
-		return out, err
+	holders, err := holderProtections(folder, unknown)
+	for _, h := range holders {
+		if len(out) > 0 && sameFolder(out[0].top, h.top) {
+			continue
+		}
+		out = append(out, h)
 	}
-	return append(out, holder), nil
+	return out, err
+}
+
+func holderProtections(folder, unknown string) ([]protection, error) {
+	var out []protection
+	for {
+		p, err := holderProtection(folder, unknown)
+		if err != nil || p.top == "" {
+			return out, err
+		}
+		out = append(out, p)
+		up := filepath.Dir(p.top)
+		if up == p.top {
+			return out, nil
+		}
+		folder = up
+	}
 }
 
 func sameFolder(a, b string) bool {
@@ -387,18 +406,20 @@ func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR boo
 	if fromTMPDIR {
 		outside = "set TMPDIR to a folder outside "
 	}
-	h, err := holderProtection(ph.existing, "")
+	holders, err := holderProtections(ph.existing, "")
 	if err != nil {
 		return invalidPath("%s: %v", given, err)
 	}
-	rel, protected, unreadable, err := h.find(ph, kind)
-	switch {
-	case err != nil:
-		return invalidPath("%s: %v", given, err)
-	case unreadable:
-		return invalidPath("%s is inside the repository %s, and Proctor couldn't read its protected paths (%s), so it can't show that the folder is outside them: %sthat repository", given, h.top, h.unknown, outside)
-	case protected:
-		return invalidPath("%s%s is inside the protected paths of %s, or holds some of them; Proctor writes nothing among them, so no run changes the files another run checks: %sthem, such as one outside that repository", given, fromTop(rel, given), h.config, outside)
+	for _, h := range holders {
+		rel, protected, unreadable, err := h.find(ph, kind)
+		switch {
+		case err != nil:
+			return invalidPath("%s: %v", given, err)
+		case unreadable:
+			return invalidPath("%s is inside the repository %s, and Proctor couldn't read its protected paths (%s), so it can't show that the folder is outside them: %sthat repository", given, h.top, h.unknown, outside)
+		case protected:
+			return invalidPath("%s%s is inside the protected paths of %s, or holds some of them; Proctor writes nothing among them, so no run changes the files another run checks: %sthem, such as one outside that repository", given, fromTop(rel, given), h.config, outside)
+		}
 	}
 	return nil
 }
