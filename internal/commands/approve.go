@@ -236,11 +236,8 @@ func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 		}
 		return dir, nil
 	}
-	tmp, base, err := defaultReceivedBase(rep.Config.Project)
+	base, err := defaultReceivedBase(rep.Config.Project, root)
 	if err != nil {
-		return "", err
-	}
-	if err := refuseInside("the temporary folder", tmp, tmp, base, root); err != nil {
 		return "", err
 	}
 	entries, err := os.ReadDir(base)

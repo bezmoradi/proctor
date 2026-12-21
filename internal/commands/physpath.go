@@ -106,14 +106,6 @@ func (e *missingFolderError) Error() string {
 	return "its folder " + e.folder + " doesn't exist; create it first"
 }
 
-func resolveTarget(given string) (target, parent string, err error) {
-	ph, err := resolvePhysical(given)
-	if err != nil {
-		return "", "", err
-	}
-	return ph.target(given)
-}
-
 func (ph physicalPath) target(given string) (target, parent string, err error) {
 	switch len(ph.missing) {
 	case 0:

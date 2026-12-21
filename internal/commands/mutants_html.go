@@ -231,11 +231,10 @@ func outsideFolder(p, root string, force bool, forceHint string) (string, bool, 
 	if err != nil {
 		return "", false, fmt.Errorf("%s: %w", p, err)
 	}
-	target, parent, err := ph.target(p)
+	target, _, err := ph.target(p)
 	if err != nil {
 		return "", false, fmt.Errorf("%s: %w", p, err)
 	}
-	existing := parent
 	fi, err := os.Lstat(target)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -246,7 +245,6 @@ func outsideFolder(p, root string, force bool, forceHint string) (string, bool, 
 	case !fi.IsDir():
 		return "", false, fmt.Errorf("%s isn't a folder", p)
 	default:
-		existing = target
 		entries, err := os.ReadDir(target)
 		if err != nil {
 			return "", false, fmt.Errorf("%s: %w", p, pathCause(err))
@@ -259,10 +257,8 @@ func outsideFolder(p, root string, force bool, forceHint string) (string, bool, 
 			return "", false, fmt.Errorf("%s isn't empty (%s); give a new or empty folder%s", p, entryCount(len(entries)), hint)
 		}
 	}
-	if insideRepo(existing, target, root) {
-		return target, true, nil
-	}
-	return target, false, screenFolder(p, ph)
+	inside, err := screenOutputFolder(p, ph, root, false)
+	return target, inside, err
 }
 
 func readMutatedSources(root string, files []string, ms []mutate.Result) (map[string]string, error) {

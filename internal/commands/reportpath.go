@@ -8,16 +8,38 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
+	"unicode"
 	"unicode/utf8"
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 )
 
-func outputParts(ph physicalPath, top string, folder bool) ([]string, bool, error) {
+type outputKind int
+
+const (
+	reportFile outputKind = iota
+	writtenFolder
+	tempRoot
+)
+
+func (k outputKind) protectedBy() func(parts []string, root string, extra []string, same integrity.SameName) bool {
+	switch k {
+	case writtenFolder:
+		return integrity.FolderMeetsProtected
+	case tempRoot:
+		return integrity.FolderInProtected
+	}
+	return integrity.ProtectedParts
+}
+
+func outputParts(ph physicalPath, top string, kind outputKind) ([]string, bool, error) {
 	dir, tail := ph.existing, ph.missing
-	if len(tail) == 0 && !folder {
+	if len(tail) == 0 && kind == reportFile {
 		dir, tail = filepath.Dir(dir), []string{filepath.Base(dir)}
 	}
 	tfi, err := os.Stat(top)
@@ -31,31 +53,107 @@ func outputParts(ph physicalPath, top string, folder bool) ([]string, bool, erro
 	return append(parts, tail...), true, nil
 }
 
-func protectedOutput(ph physicalPath, top, root string, extra []string, folder bool) (string, bool, error) {
-	parts, inside, err := outputParts(ph, top, folder)
+func protectedOutput(ph physicalPath, top, root string, extra []string, kind outputKind) (string, bool, error) {
+	parts, inside, err := outputParts(ph, top, kind)
 	if err != nil || !inside {
 		return "", false, err
 	}
-	exact := 0
-	for cur := top; exact < len(parts); exact++ {
-		name, found, err := nameOnDisk(cur, parts[exact])
+	names := &namesOnDisk{top: top, parts: parts}
+	for cur := top; names.exact < len(parts); names.exact++ {
+		name, found, err := nameOnDisk(cur, parts[names.exact])
 		if err != nil {
 			return "", false, err
 		}
 		if !found {
 			break
 		}
-		parts[exact] = name
+		parts[names.exact] = name
 		cur = filepath.Join(cur, name)
 	}
-	protected := integrity.ProtectedParts
-	if folder {
-		protected = integrity.FolderMeetsProtected
+	protected := kind.protectedBy()(parts, root, extra, names.same)
+	if names.err != nil {
+		return "", false, names.err
 	}
-	if !protected(parts, exact, root, extra) {
+	if !protected {
 		return "", false, nil
 	}
 	return path.Join(parts...), true, nil
+}
+
+type namesOnDisk struct {
+	top   string
+	parts []string
+	exact int
+	err   error
+}
+
+func (n *namesOnDisk) same(i int, part string, entry []string) bool {
+	w := entry[i]
+	if part == w || n.err != nil {
+		return true
+	}
+	if i < n.exact {
+		name, found, err := nameOnDisk(filepath.Join(append([]string{n.top}, n.parts[:i]...)...), w)
+		if hl, ok := errors.AsType[*hardLinkError](err); ok {
+			return slices.Contains(hl.names, part)
+		}
+		if err != nil {
+			n.err = err
+			return true
+		}
+		return found && name == part
+	}
+	if strings.EqualFold(part, w) {
+		return true
+	}
+	_, err := os.Lstat(filepath.Join(append([]string{n.top}, entry...)...))
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		return mayBeOtherForm(part, w)
+	}
+	n.err = err
+	return true
+}
+
+func mayBeOtherForm(a, b string) bool {
+	switch aASCII, bASCII := isASCII(a), isASCII(b); {
+	case aASCII && bASCII:
+		return false
+	case aASCII:
+		return asciiInOrder(b, a)
+	case bASCII:
+		return asciiInOrder(a, b)
+	}
+	return true
+}
+
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiInOrder(mixed, ascii string) bool {
+	j := 0
+	for i := range len(mixed) {
+		c := mixed[i]
+		if c >= utf8.RuneSelf {
+			continue
+		}
+		for j < len(ascii) && unicode.ToLower(rune(ascii[j])) != unicode.ToLower(rune(c)) {
+			j++
+		}
+		if j == len(ascii) {
+			return false
+		}
+		j++
+	}
+	return true
 }
 
 func nameOnDisk(dir, name string) (string, bool, error) {
@@ -78,7 +176,10 @@ func nameOnDisk(dir, name string) (string, bool, error) {
 	var same []string
 	for _, e := range entries {
 		efi, err := os.Lstat(filepath.Join(dir, e.Name()))
-		if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
 			return "", false, err
 		}
 		if os.SameFile(efi, fi) {
@@ -140,7 +241,7 @@ func (t reportTarget) noteWithheld(who string, stderr io.Writer) {
 type protection struct {
 	top, root, config string
 	extra             []string
-	unknown           string
+	unknown, gitDir   string
 }
 
 func reportProtections(who, repoArg, config string, configKnown bool, report physicalPath, stderr io.Writer) ([]protection, error) {
@@ -163,11 +264,30 @@ func reportProtections(who, repoArg, config string, configKnown bool, report phy
 	if len(report.missing) == 0 {
 		folder = filepath.Dir(folder)
 	}
-	holder, err := holderProtection(folder, unknown)
-	if err != nil || holder.top == "" || len(out) > 0 && sameFolder(out[0].top, holder.top) {
-		return out, err
+	holders, err := holderProtections(folder, unknown)
+	for _, h := range holders {
+		if h.gitDir == "" && len(out) > 0 && sameFolder(out[0].top, h.top) {
+			continue
+		}
+		out = append(out, h)
 	}
-	return append(out, holder), nil
+	return out, err
+}
+
+func holderProtections(folder, unknown string) ([]protection, error) {
+	var out []protection
+	for {
+		p, err := holderProtection(folder, unknown)
+		if err != nil || p.top == "" && p.gitDir == "" {
+			return out, err
+		}
+		out = append(out, p)
+		up := filepath.Dir(p.top)
+		if p.gitDir != "" || up == p.top {
+			return out, nil
+		}
+		folder = up
+	}
 }
 
 func sameFolder(a, b string) bool {
@@ -206,6 +326,9 @@ func holderProtection(folder, unknown string) (p protection, err error) {
 		return protection{}, nil
 	}
 	if err != nil {
+		if gitDir, inside, gerr := gitrepo.GitDirAt(folder); gerr == nil && inside {
+			return protection{gitDir: gitDir}, nil
+		}
 		top, found := gitrepo.NearestGitHolder(folder)
 		if !found {
 			return protection{}, nil
@@ -247,15 +370,15 @@ func (p *protection) fromReport(rep *integrity.Report) {
 	p.root, p.extra = rep.ProtectedRoot, rep.Config.ProtectedPaths
 }
 
-func (p protection) find(ph physicalPath, folder bool) (rel string, protected, unreadable bool, err error) {
+func (p protection) find(ph physicalPath, kind outputKind) (rel string, protected, unreadable bool, err error) {
 	if p.top == "" {
 		return "", false, false, nil
 	}
 	if p.unknown != "" {
-		_, inside, err := outputParts(ph, p.top, folder)
+		_, inside, err := outputParts(ph, p.top, kind)
 		return "", false, inside, err
 	}
-	rel, protected, err = protectedOutput(ph, p.top, p.root, p.extra, folder)
+	rel, protected, err = protectedOutput(ph, p.top, p.root, p.extra, kind)
 	return rel, protected, false, err
 }
 
@@ -270,7 +393,11 @@ func fromTop(rel, given string) string {
 }
 
 func (p protection) judge(t *reportTarget, ph physicalPath) string {
-	rel, protected, unreadable, err := p.find(ph, false)
+	if p.gitDir != "" {
+		t.path = ""
+		return gitDirRefusal("--report "+t.given, p.gitDir, "give a path outside it")
+	}
+	rel, protected, unreadable, err := p.find(ph, reportFile)
 	switch {
 	case err != nil:
 		return "--report " + t.given + ": " + err.Error()
@@ -285,21 +412,85 @@ func (p protection) judge(t *reportTarget, ph physicalPath) string {
 	return fmt.Sprintf("--report %s%s is inside the protected paths of %s; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository", t.given, fromTop(rel, t.given), p.config)
 }
 
-func screenFolder(given string, ph physicalPath) error {
-	holder, err := holderProtection(ph.existing, "")
+func gitDirRefusal(what, dir, fix string) string {
+	return fmt.Sprintf("%s is inside %s, a Git directory, where Git keeps the repository's own files; Proctor writes nothing there: %s", what, dir, fix)
+}
+
+func gitDirPart(ph physicalPath) (string, bool) {
+	sep := string(filepath.Separator)
+	parts := strings.Split(ph.path(), sep)
+	for i, part := range parts {
+		if strings.EqualFold(part, ".git") {
+			return strings.Join(parts[:i+1], sep), true
+		}
+	}
+	return "", false
+}
+
+func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR bool) error {
+	outside := "give a folder outside "
+	if fromTMPDIR {
+		outside = "set TMPDIR to a folder outside "
+	}
+	if dir, ok := gitDirPart(ph); ok {
+		return invalidPath("%s", gitDirRefusal(given, dir, outside+"it"))
+	}
+	holders, err := holderProtections(ph.existing, "")
 	if err != nil {
 		return invalidPath("%s: %v", given, err)
 	}
-	rel, protected, unreadable, err := holder.find(ph, true)
-	switch {
-	case err != nil:
-		return invalidPath("%s: %v", given, err)
-	case unreadable:
-		return invalidPath("%s is inside the repository %s, and Proctor couldn't read its protected paths (%s), so it can't show that the folder is outside them: give a folder outside that repository", given, holder.top, holder.unknown)
-	case protected:
-		return invalidPath("%s%s is inside the protected paths of %s, or holds some of them; Proctor writes nothing among them, so a run never changes the files a run checks: give a folder outside them, such as one outside that repository", given, fromTop(rel, given), holder.config)
+	for _, h := range holders {
+		if h.gitDir != "" {
+			return invalidPath("%s", gitDirRefusal(given, h.gitDir, outside+"it"))
+		}
+		rel, protected, unreadable, err := h.find(ph, kind)
+		switch {
+		case err != nil:
+			return invalidPath("%s: %v", given, err)
+		case unreadable:
+			return invalidPath("%s is inside the repository %s, and Proctor couldn't read its protected paths (%s), so it can't show that the folder is outside them: %sthat repository", given, h.top, h.unknown, outside)
+		case protected && kind == tempRoot:
+			return invalidPath("%s%s is inside the protected paths of %s; Proctor writes nothing among them, so no run changes the files another run checks: %sthem", given, fromTop(rel, given), h.config, outside)
+		case protected:
+			return invalidPath("%s%s is inside the protected paths of %s, or holds some of them; Proctor writes nothing among them, so no run changes the files another run checks: %sthem, such as one outside that repository", given, fromTop(rel, given), h.config, outside)
+		}
 	}
 	return nil
+}
+
+func screenOutputFolder(shown string, ph physicalPath, root string, fromTMPDIR bool) (bool, error) {
+	if insideRepo(ph.existing, ph.path(), root) {
+		return true, nil
+	}
+	return false, screenFolder(shown, ph, writtenFolder, fromTMPDIR)
+}
+
+func screenTempFolder(base, root, kept string) error {
+	shown := lifecycle.ShownPath(base)
+	ph, err := resolvePhysical(base)
+	if err != nil {
+		return invalidPath("the temporary folder %s: %v", shown, err)
+	}
+	inside, err := screenOutputFolder(shown, ph, root, true)
+	switch {
+	case err != nil:
+		return invalidPath("the temporary folder %v", err)
+	case inside:
+		return invalidPath("the temporary folder %s is inside the repository %s, and %s: set TMPDIR to a folder outside that repository", shown, root, kept)
+	}
+	return nil
+}
+
+func screenTMPDIR() error {
+	given, real, err := lifecycle.TempFolder()
+	if err != nil {
+		return fmt.Errorf("the temporary folder: %w", err)
+	}
+	ph, err := resolvePhysical(real)
+	if err != nil {
+		return fmt.Errorf("TMPDIR %s: %w", given, err)
+	}
+	return screenFolder("TMPDIR "+given, ph, tempRoot, true)
 }
 
 func screenReport(who, given, repoArg, config string, configKnown bool, stderr io.Writer) (reportTarget, string) {
@@ -316,6 +507,9 @@ func screenReport(who, given, repoArg, config string, configKnown bool, stderr i
 	ph, err := resolvePhysical(given)
 	if err != nil {
 		return t, "--report " + given + ": " + err.Error()
+	}
+	if dir, ok := gitDirPart(ph); ok {
+		return t, gitDirRefusal("--report "+given, dir, "give a path outside it")
 	}
 	ps, err := reportProtections(who, repoArg, config, configKnown, ph, stderr)
 	if err != nil {
