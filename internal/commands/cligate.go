@@ -299,17 +299,17 @@ func privatePlaces(o authOptions) []privatePlace {
 const pathPlace = "PATH"
 
 func resolvedPath(p string) string {
-	abs, err := filepath.Abs(p)
+	ph, err := resolvePhysical(p)
 	if err != nil {
+		if abs, err := filepath.Abs(p); err == nil {
+			return abs
+		}
 		return filepath.Clean(p)
 	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
+	if real, err := filepath.EvalSymlinks(ph.path()); err == nil {
 		return real
 	}
-	if dir, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
-		return filepath.Join(dir, filepath.Base(abs))
-	}
-	return abs
+	return ph.path()
 }
 
 func pathWithin(p, dir string) bool {

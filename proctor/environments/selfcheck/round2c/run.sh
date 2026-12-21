@@ -118,6 +118,29 @@ parents)
 	git commit -q --allow-empty -m two || exit 9
 	proctor run --authoritative --pr-head HEAD --json --report "$tmp/r1.json" 2>/dev/null | grep -o 'INT-09: commit [0-9a-f]* has [^;]*;' | sed 's/[0-9a-f]\{40\}/SHA/'
 	;;
+wrapper-report-link)
+	rm -rf proctor/specs/* || exit 9
+	cat >proctor/proctor.yaml <<'YAML'
+project: round2c-wrapper-report-link
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        hello: { program: sh, args: [-c, echo hello], kind: observe }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+YAML
+	printf 'specifications:\n  - { id: hello, path: specs/hello.yaml }\n' >proctor/manifest.yaml
+	printf 'scenarios:\n  - id: HEL-001\n    name: says hello\n    steps:\n      - id: hello\n        do: cli.run\n        with: { command: hello }\n        expect: { equal: { $.exit_code: 0 } }\n' >proctor/specs/hello.yaml
+	printf '#!/bin/sh\nset -eu\nprintf "environment: e\\ndrivers:\\n  cli:\\n    wrapper: [/bin/sh, --rw, %%s, --]\\n" "$MOUNT" >"$PROCTOR_INSTANCE_DIR/binding.yaml"\n' >proctor/env/up.sh
+	commit one
+	mkdir -p "$tmp/mounted/sub" || exit 9
+	ln -s "$tmp/mounted/sub" "$tmp/out/link" || exit 9
+	proctor run --authoritative --rehearse --base HEAD --report "$tmp/out/link/../r.json" --environment-var MOUNT="$tmp/mounted" 2>&1 | grep -o 'MODE-06: --report [^ ]* and the binding.s drivers.cli.wrapper --rw [^ ]* overlap' | sed "s|$tmp|@TMP@|g"
+	;;
 *)
 	echo "run.sh: no case $1" >&2
 	exit 9

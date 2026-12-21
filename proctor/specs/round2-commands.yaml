@@ -98,3 +98,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "INT-09: commit SHA has 0 parents;\nINT-09: commit SHA has 0 parents;\nINT-09: commit SHA has 1 parent;\nINT-09: commit SHA has 1 parent;\n"
+  - id: R2C-010
+    name: "an authoritative rehearsal reads --report through its symbolic links before the .. when it checks the cli wrapper's mounts, so a report the system writes into a folder the wrapper mounts is refused (MODE-06)"
+    steps:
+      - id: wrapper_report_link
+        do: cli.run
+        with: { command: round2c, args: [wrapper-report-link] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "MODE-06: --report @TMP@/out/link/../r.json and the binding's drivers.cli.wrapper --rw @TMP@/mounted overlap\n"
