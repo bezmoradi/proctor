@@ -98,7 +98,7 @@ func (p envPlace) life(s envScripts, slot, count int, run *instanceRun) *instanc
 	vars := s.env("PROCTOR_INSTANCE="+strconv.Itoa(slot), "PROCTOR_INSTANCES="+strconv.Itoa(count), "PROCTOR_INSTANCE_NAME="+in.Name,
 		"PROCTOR_INSTANCE_DIR="+in.Dir, lifecycle.EnvFileVar+"="+envFile, lifecycle.SharedDirVar+"="+p.shared,
 		lifecycle.CheckoutVar+"="+s.checkout)
-	run.Index, run.Name, run.Dir, run.Logs = in.Index, in.Name, in.Dir, home
+	run.Index, run.Name, run.Dir, run.Logs = in.Index, in.Name, lifecycle.ShownPath(in.Dir), lifecycle.ShownPath(home)
 	return &instanceLife{p: p, s: s, in: in, home: home, envFile: envFile, vars: vars, run: run}
 }
 
@@ -107,7 +107,7 @@ func (l *instanceLife) recoverDown(ctx context.Context, timeout time.Duration, h
 	l.run.Recovered = runScript(context.WithoutCancel(ctx), nil, l.s.down, l.s.workDir, kept, downLimit(timeout), l.vars)
 	hide := append(lifecycle.EnvFileSecrets(l.envFile), hidden...)
 	if err := homeFolder(l.home, l.in.Dir, kept); err != nil {
-		return fmt.Errorf("%w; the down script it ran first logged to %s", err, kept)
+		return fmt.Errorf("%w; the down script it ran first logged to %s", err, lifecycle.ShownPath(kept))
 	}
 	l.run.Recovered.Log = lifecycle.ShownPath(filepath.Join(l.home, recoverLog))
 	l.run.Recovered.failure("down", hide)

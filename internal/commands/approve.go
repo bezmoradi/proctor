@@ -23,6 +23,7 @@ import (
 	"proctor/internal/applogs"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 	"proctor/internal/transcript"
@@ -139,11 +140,12 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	if err != nil {
 		return refuse("%v", err)
 	}
+	shown := lifecycle.ShownPath(dir)
 	if doc.Repository != root {
-		return refuse("the received transcripts in %s come from the repository %s, not %s; give --received with the Received: folder a run in %s printed", dir, doc.Repository, root, root)
+		return refuse("the received transcripts in %s come from the repository %s, not %s; give --received with the Received: folder a run in %s printed", shown, doc.Repository, root, root)
 	}
 	if doc.Config != rep.ConfigPath {
-		return refuse("the received transcripts in %s were made with %s, not %s; give --received with the Received: folder a run of %s printed", dir, doc.Config, rep.ConfigPath, rep.ConfigPath)
+		return refuse("the received transcripts in %s were made with %s, not %s; give --received with the Received: folder a run of %s printed", shown, doc.Config, rep.ConfigPath, rep.ConfigPath)
 	}
 	if changed := compareInputs(doc.Inputs, inputHashes(rep)); len(changed) > 0 {
 		for _, c := range changed {
@@ -173,7 +175,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		}
 		todo = append(todo, a)
 	}
-	fmt.Fprintf(stdout, "Received:  %s (run %s, %s mode)\n", safe(dir), safe(doc.RunID), safe(doc.Mode))
+	fmt.Fprintf(stdout, "Received:  %s (run %s, %s mode)\n", safe(shown), safe(doc.RunID), safe(doc.Mode))
 	fmt.Fprintln(stdout, "Proctor can't tell whether a person answers; the approval that counts is the code-owner review of each changed file under approved/.")
 	for _, n := range notes {
 		fmt.Fprintf(stdout, "skipped   %s\n", safe(n))
@@ -242,7 +244,7 @@ func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 	}
 	entries, err := os.ReadDir(base)
 	if err != nil {
-		return "", fmt.Errorf("no received transcripts in %s (%v); run proctor run first, or give --received with the Received: folder proctor run printed", base, err)
+		return "", fmt.Errorf("no received transcripts in %s (%v); run proctor run first, or give --received with the Received: folder proctor run printed", lifecycle.ShownPath(base), pathCause(err))
 	}
 	newest, at := "", int64(0)
 	others, unreadable := 0, 0
@@ -269,7 +271,7 @@ func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 		}
 	}
 	if newest == "" {
-		why := fmt.Sprintf("no run of %s in %s left received transcripts under %s", rep.ConfigPath, root, base)
+		why := fmt.Sprintf("no run of %s in %s left received transcripts under %s", rep.ConfigPath, root, lifecycle.ShownPath(base))
 		if others > 0 {
 			why += fmt.Sprintf(" (%s from another checkout or configuration of project %s)", model.Count(others, "run"), rep.Config.Project)
 		}

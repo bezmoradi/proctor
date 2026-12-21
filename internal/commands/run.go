@@ -20,6 +20,7 @@ import (
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 	"proctor/internal/strictyaml"
@@ -501,7 +502,7 @@ func checkReportPath(given string, ph physicalPath) (string, error) {
 func readBindingFile(p string) ([]byte, error) {
 	data, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("binding: the up script wrote none; it must write the binding to $PROCTOR_INSTANCE_DIR/binding.yaml, here %s (see docs/guides/environments.md)", p)
+		return nil, fmt.Errorf("binding: the up script wrote none; it must write the binding to $PROCTOR_INSTANCE_DIR/binding.yaml, here %s (see docs/guides/environments.md)", lifecycle.ShownPath(p))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("binding: %v", err)

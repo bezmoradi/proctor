@@ -65,6 +65,18 @@ report-bad-config)
 		echo
 	done
 	;;
+temp-shown)
+	mkdir "$tmp/treal" || exit 9
+	ln -s "$tmp/treal" "$tmp/tlink" || exit 9
+	commit one
+	export TMPDIR=$tmp/tlink
+	proctor env up --json >"$tmp/up.json" 2>/dev/null
+	grep -E '"(dir|logs|log)":' "$tmp/up.json" | sed "s|$tmp|@TMP@|g; s/^ *//"
+	proctor env down >/dev/null 2>&1 || exit 9
+	printf '#!/bin/sh\nexit 0\n' >proctor/env/up.sh
+	commit two
+	proctor run --no-progress 2>&1 | grep -o 'here [^ ]*' | sed "s|$tmp|@TMP@|g"
+	;;
 *)
 	echo "run.sh: no case $1" >&2
 	exit 9

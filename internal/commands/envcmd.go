@@ -442,8 +442,8 @@ func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 			if k.Checkout == site.repoDir {
 				here = ", this checkout"
 			}
-			entry.KeptSince, entry.Checkout, entry.ThisCheckout = k.Since, k.Checkout, k.Checkout == site.repoDir
-			parts = append(parts, fmt.Sprintf("kept up since %s, started from %s%s; run against it with proctor run --reuse-instance %d", k.Since, k.Checkout, here, i))
+			entry.KeptSince, entry.Checkout, entry.ThisCheckout = k.Since, lifecycle.ShownPath(k.Checkout), k.Checkout == site.repoDir
+			parts = append(parts, fmt.Sprintf("kept up since %s, started from %s%s; run against it with proctor run --reuse-instance %d", k.Since, entry.Checkout, here, i))
 		case !errors.Is(kerr, fs.ErrNotExist):
 			entry.KeptProblem = kerr.Error()
 			parts = append(parts, "kept up, but its record can't be read: "+kerr.Error())

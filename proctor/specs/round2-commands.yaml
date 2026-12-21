@@ -32,3 +32,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "exit 4\nproctor run: -r: folder @TMP@/nowhere doesn't exist; this command reads Git, so give -r a folder inside a Git repository\nexit 3\nexit 3\nproctor run: MODE-01: -c proctor/nosuch.yaml names no file; give the path of proctor.yaml from the repository's top level, such as proctor/proctor.yaml\nexit 3\nproctor run: no report written to e.json: it is inside the repository, and Proctor couldn't read the protected paths (-c ./x/../p.yaml isn't the path of a proctor.yaml in a folder of its own), so it can't show that the report would be outside them; give a path outside the repository\nexit 3\nwritten: @TMP@/a.json @TMP@/b.json @TMP@/c.json @TMP@/d.json \na: \"mode\": \"authoritative\" \"result\": \"integrity_violation\" MODE-01 \nb: \"mode\": \"local\" \"result\": \"invalid\" doesn't exist \nc: \"mode\": \"local\" \"result\": \"invalid\" MODE-01 \nd: \"mode\": \"local\" \"result\": \"invalid\" MODE-01 \n"
+  - id: R2C-006
+    name: "the env report's dir and logs and the missing-binding message name the instance folder under TMPDIR as it was given, through its symbolic link"
+    steps:
+      - id: temp_shown
+        do: cli.run
+        with: { command: round2c, args: [temp-shown] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "\"dir\": \"@TMP@/tlink/proctor-instances/round2c-temp-shown/01/state\",\n\"logs\": \"@TMP@/tlink/proctor-instances/round2c-temp-shown/01\",\n\"log\": \"@TMP@/tlink/proctor-instances/round2c-temp-shown/01/up.log\"\nhere @TMP@/tlink/proctor-instances/round2c-temp-shown/01/state/binding.yaml\n"
