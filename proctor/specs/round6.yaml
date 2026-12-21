@@ -1,0 +1,45 @@
+scenarios:
+  - id: R6-001
+    name: "--report into an existing folder or a new name with characters beyond ASCII, where every protected entry at its place exists, and --received into another repository's existing folder of such a name are written, and a missing name that may be a missing protected_paths entry is still refused"
+    steps:
+      - id: unicode
+        do: cli.run
+        with: { command: round6, args: [unicode] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "文档/r.json: exit 3 written yes: 0\n报告: exit 3 written yes: 0\nλ.md: exit 3 written yes: 0\nk/ß.json: exit 3 written no: 1\nreceived 文档/out: exit 2 written yes: 0\n"
+  - id: R6-002
+    name: "--report and --received inside a repository made in another repository's protected folder are judged by the outer repository too, refused and never written"
+    steps:
+      - id: nested
+        do: cli.run
+        with: { command: round6, args: [nested] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "report: exit 3 written no: 1\nreceived: exit 3 written no: 1\n"
+  - id: R6-003
+    name: "--report and --received inside -r's .git, another repository's .git or a bare repository, or a report named .git, are refused as a Git directory and never written"
+    steps:
+      - id: git-dir
+        do: cli.run
+        with: { command: round6, args: [git-dir] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: ".git/r.json: exit 3 written no: 1\n@TMP@/r/.git/r.json: exit 3 written no: 1\n@TMP@/bare.git/r.json: exit 3 written no: 1\nsub/.git: exit 3 written no: 1\nreceived @TMP@/r/.git/rcv: exit 3 written no: 1\nreceived @TMP@/bare.git/rcv: exit 3 written no: 1\n"
+  - id: R6-004
+    name: "a TMPDIR inside another repository's protected paths is refused by run and validate before they start, and a refusal TMPDIR causes asks to set TMPDIR, not to give a folder"
+    steps:
+      - id: tmpdir
+        do: cli.run
+        with: { command: round6, args: [tmpdir] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "run: exit 3 written no: 1\nvalidate: exit 3: 1\ninside -r: exit 3 written no: 1\n"
