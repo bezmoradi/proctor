@@ -151,7 +151,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	var budget *Budget
 	if b := c.Budget; b != nil {
 		var err error
-		if wall, err = time.ParseDuration(b.Wall); err != nil {
+		if wall, err = model.ParseDuration(b.Wall); err != nil {
 			return nil, fmt.Errorf("budget.wall: %v", err)
 		}
 		budget = &Budget{Cases: *b.Cases, Wall: b.Wall, Shrink: *b.Shrink}

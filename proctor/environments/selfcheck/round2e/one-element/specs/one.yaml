@@ -1,0 +1,16 @@
+scenarios:
+  - id: ONE-001
+    name: a filter that picks no element of a list of one, or of an empty list, says so in words that fit the count
+    steps:
+      - id: none-of-one
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.one[?@.id=='z'].note": ready } }
+      - id: none-of-empty
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0, "$.stdout_json.empty[?@.id=='z'].note": ready } }
+      - id: some-of-one
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, contains: { "$.stdout_json.one[?@.id=='a'].note": { some: late } } }

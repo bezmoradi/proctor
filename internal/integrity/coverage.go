@@ -94,22 +94,22 @@ type dimension struct {
 func (d dimension) hint(key string) string {
 	_, text, _ := strings.Cut(key, "\x00")
 	if other, ok := d.byText[text]; ok && other != key {
-		return fmt.Sprintf(" (the dimension has %s, %s; a cell must be written as the dimension writes it)", model.ShowCell(other), kindText(other))
+		return fmt.Sprintf(" (the dimension has %s; a cell must be written as the dimension writes it)", cellText(other))
 	}
 	return ""
 }
 
-func kindText(key string) string {
-	tag, _, _ := strings.Cut(key, "\x00")
+func cellText(key string) string {
+	tag, value, _ := strings.Cut(key, "\x00")
 	switch tag {
 	case "!!str":
-		return "text"
+		return "the text " + model.ShowCell(key)
 	case "!!int", "!!float":
-		return "a number"
+		return "the number " + value
 	case "!!bool":
-		return "true or false"
+		return value + ", unquoted"
 	}
-	return tag
+	return value + " (" + tag + ")"
 }
 
 func (r *Report) checkCoverage(p string, d *model.Dimensions, tables []coverTable) {

@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"proctor/internal/model"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/toolpath"
 )
 
@@ -163,7 +163,7 @@ func run(ctx context.Context, g *Group, path, workDir string, args, env []string
 	case <-timer.C:
 		s.TimedOut = true
 		err = stop()
-		s.Error = "timed out after " + model.FormatDuration(limit.Time) + "; its process group was killed"
+		s.Error = "timed out after " + duration.Format(limit.Time) + "; its process group was killed"
 	case <-ctx.Done():
 		s.Stopped = true
 		err = stop()

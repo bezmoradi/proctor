@@ -3,8 +3,8 @@ package protdiff
 import (
 	"fmt"
 	"strings"
-	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/model"
 )
 
@@ -12,8 +12,8 @@ func (d *stepDiff) compareWait(b, h string) {
 	if b == h {
 		return
 	}
-	bd, berr := time.ParseDuration(b)
-	hd, herr := time.ParseDuration(h)
+	bd, berr := duration.Parse(b)
+	hd, herr := duration.Parse(h)
 	switch {
 	case b == "":
 		d.weaken("step_wait_longer", 0, "wait %s added; the step now runs %s later, so what it checks has that long to settle, which can hide a race it used to catch", h, h)

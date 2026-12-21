@@ -1109,7 +1109,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
             $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-text/specs/text.yaml, message: "line 3: scenarios[0].name: expected text, got 7 (a number); quote it, as \"7\", if you mean the text" }
-            $.stdout_json.report.findings[1].message: "line 5: scenarios[0].steps[0].id: expected text, got true (true or false); quote it, as \"true\", if you mean the text"
+            $.stdout_json.report.findings[1].message: "line 5: scenarios[0].steps[0].id: expected text, got true; quote it, as \"true\", if you mean the text"
             $.stdout_json.report.findings[2].rule: "INT-15"
           contains:
             $.stdout_json.report.findings[2].message: "line 7: scenarios[0].steps[0].timeout is empty text; give it a value, or leave the key out where it is optional"

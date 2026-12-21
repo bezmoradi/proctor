@@ -9,7 +9,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"proctor/internal/model"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const pkceOptional = "optional"
@@ -158,7 +158,7 @@ func parseOIDCFile(p string, doc *yaml.Node) (*oidcFile, error) {
 	for _, l := range oidcLifetimes {
 		f.lifetimes[l.name] = l.def
 		if s, ok := scalarText(nodeChild(lt, l.name)); ok {
-			d, err := time.ParseDuration(s)
+			d, err := duration.Parse(s)
 			if err != nil {
 				return nil, fmt.Errorf("lifetimes.%s: %v", l.name, err)
 			}
@@ -270,9 +270,9 @@ func compareOIDC(b, h *oidcFile) ([]Weakening, []ExpectationChange) {
 		was, now := b.lifetimes[l.name], h.lifetimes[l.name]
 		switch {
 		case now > was:
-			longer = append(longer, fmt.Sprintf("%s: %s -> %s", l.name, model.FormatDuration(was), model.FormatDuration(now)))
+			longer = append(longer, fmt.Sprintf("%s: %s -> %s", l.name, duration.Format(was), duration.Format(now)))
 		case now < was:
-			change("sim_lifetime_shorter", l.name+" "+model.FormatDuration(was), model.FormatDuration(now))
+			change("sim_lifetime_shorter", l.name+" "+duration.Format(was), duration.Format(now))
 		}
 	}
 	if len(longer) > 0 {

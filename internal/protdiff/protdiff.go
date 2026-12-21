@@ -16,6 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
@@ -1272,10 +1273,10 @@ func compareConfig(b, h *model.Config) []Weakening {
 		}
 	default:
 		if hl.maxWindow > bl.maxWindow {
-			weaken("max_window_longer", "time_limits.max_window %s became %s; time checks may now wait or watch longer", model.FormatDuration(bl.maxWindow), model.FormatDuration(hl.maxWindow))
+			weaken("max_window_longer", "time_limits.max_window %s became %s; time checks may now wait or watch longer", duration.Format(bl.maxWindow), duration.Format(hl.maxWindow))
 		}
 		if hl.maxCall > bl.maxCall {
-			weaken("max_call_longer", "time_limits.max_call %s became %s; the default call timeout and a step's timeout may now let a call wait longer before it errors", model.FormatDuration(bl.maxCall), model.FormatDuration(hl.maxCall))
+			weaken("max_call_longer", "time_limits.max_call %s became %s; the default call timeout and a step's timeout may now let a call wait longer before it errors", duration.Format(bl.maxCall), duration.Format(hl.maxCall))
 		}
 	}
 	var bp, hp []string
@@ -1416,7 +1417,7 @@ func compareAppLogs(b, h *model.AppLogs) []Weakening {
 		otel bool
 	}{{"app_logs.file", false}, {"app_logs.otel", true}} {
 		if was, now := b.FlushWaitFor(src.otel), h.FlushWaitFor(src.otel); now < was {
-			shorter = append(shorter, fmt.Sprintf("%s instead of %s with %s", model.FormatDuration(now), model.FormatDuration(was), src.name))
+			shorter = append(shorter, fmt.Sprintf("%s instead of %s with %s", duration.Format(now), duration.Format(was), src.name))
 		}
 	}
 	if len(shorter) > 0 {
@@ -1560,7 +1561,7 @@ func limitsOf(tl *model.TimeLimits) limits {
 		if s == "" {
 			return
 		}
-		d, err := time.ParseDuration(s)
+		d, err := duration.Parse(s)
 		if err != nil || d <= 0 {
 			l.err = s
 			return
@@ -2438,8 +2439,8 @@ func (d *stepDiff) compareTime(b, h model.Step) {
 		return
 	}
 	what := bt.construct + "." + bt.field
-	bw, berr := time.ParseDuration(bt.window)
-	hw, herr := time.ParseDuration(ht.window)
+	bw, berr := duration.Parse(bt.window)
+	hw, herr := duration.Parse(ht.window)
 	switch {
 	case berr != nil || herr != nil:
 		d.change(what, bt.window, ht.window)
@@ -2452,8 +2453,8 @@ func (d *stepDiff) compareTime(b, h model.Step) {
 	}
 	be, hev := orDefault(bt.every), orDefault(ht.every)
 	what = bt.construct + ".every"
-	bd, berr := time.ParseDuration(be)
-	hd, herr := time.ParseDuration(hev)
+	bd, berr := duration.Parse(be)
+	hd, herr := duration.Parse(hev)
 	switch {
 	case berr != nil || herr != nil:
 		d.change(what, be, hev)
@@ -2468,8 +2469,8 @@ func (d *stepDiff) compareTimeout(b, h string) {
 	if b == h {
 		return
 	}
-	bd, berr := time.ParseDuration(b)
-	hd, herr := time.ParseDuration(h)
+	bd, berr := duration.Parse(b)
+	hd, herr := duration.Parse(h)
 	switch {
 	case b == "":
 		d.weaken("step_timeout_longer", 0, "timeout %s added; the step may now wait up to %s for each call, where before it had its driver's timeout for the call, such as a cli command's timeout, or else the default call timeout", h, h)
