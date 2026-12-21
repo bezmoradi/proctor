@@ -401,3 +401,15 @@ func (r *Repo) WorkingPaths() ([]string, error) {
 	sort.Strings(paths)
 	return paths, nil
 }
+
+func GitDirAt(dir string) (string, bool, error) {
+	out, err := (&Repo{dir: dir}).git(nil, "rev-parse", "--is-inside-git-dir", "--absolute-git-dir")
+	if err != nil {
+		return "", false, err
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 2 {
+		return "", false, fmt.Errorf("git rev-parse printed %q, not two lines", out)
+	}
+	return lines[1], lines[0] == "true", nil
+}

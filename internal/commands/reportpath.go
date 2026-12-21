@@ -237,7 +237,7 @@ func (t reportTarget) noteWithheld(who string, stderr io.Writer) {
 type protection struct {
 	top, root, config string
 	extra             []string
-	unknown           string
+	unknown, gitDir   string
 }
 
 func reportProtections(who, repoArg, config string, configKnown bool, report physicalPath, stderr io.Writer) ([]protection, error) {
@@ -262,7 +262,7 @@ func reportProtections(who, repoArg, config string, configKnown bool, report phy
 	}
 	holders, err := holderProtections(folder, unknown)
 	for _, h := range holders {
-		if len(out) > 0 && sameFolder(out[0].top, h.top) {
+		if h.gitDir == "" && len(out) > 0 && sameFolder(out[0].top, h.top) {
 			continue
 		}
 		out = append(out, h)
@@ -274,12 +274,12 @@ func holderProtections(folder, unknown string) ([]protection, error) {
 	var out []protection
 	for {
 		p, err := holderProtection(folder, unknown)
-		if err != nil || p.top == "" {
+		if err != nil || p.top == "" && p.gitDir == "" {
 			return out, err
 		}
 		out = append(out, p)
 		up := filepath.Dir(p.top)
-		if up == p.top {
+		if p.gitDir != "" || up == p.top {
 			return out, nil
 		}
 		folder = up
@@ -322,6 +322,9 @@ func holderProtection(folder, unknown string) (p protection, err error) {
 		return protection{}, nil
 	}
 	if err != nil {
+		if gitDir, inside, gerr := gitrepo.GitDirAt(folder); gerr == nil && inside {
+			return protection{gitDir: gitDir}, nil
+		}
 		top, found := gitrepo.NearestGitHolder(folder)
 		if !found {
 			return protection{}, nil
@@ -386,6 +389,10 @@ func fromTop(rel, given string) string {
 }
 
 func (p protection) judge(t *reportTarget, ph physicalPath) string {
+	if p.gitDir != "" {
+		t.path = ""
+		return gitDirRefusal("--report "+t.given, p.gitDir, "give a path outside it")
+	}
 	rel, protected, unreadable, err := p.find(ph, reportFile)
 	switch {
 	case err != nil:
@@ -401,16 +408,37 @@ func (p protection) judge(t *reportTarget, ph physicalPath) string {
 	return fmt.Sprintf("--report %s%s is inside the protected paths of %s; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository", t.given, fromTop(rel, t.given), p.config)
 }
 
+func gitDirRefusal(what, dir, fix string) string {
+	return fmt.Sprintf("%s is inside %s, a Git directory, where Git keeps the repository's own files; Proctor writes nothing there: %s", what, dir, fix)
+}
+
+func gitDirPart(ph physicalPath) (string, bool) {
+	sep := string(filepath.Separator)
+	parts := strings.Split(ph.path(), sep)
+	for i, part := range parts {
+		if strings.EqualFold(part, ".git") {
+			return strings.Join(parts[:i+1], sep), true
+		}
+	}
+	return "", false
+}
+
 func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR bool) error {
 	outside := "give a folder outside "
 	if fromTMPDIR {
 		outside = "set TMPDIR to a folder outside "
+	}
+	if dir, ok := gitDirPart(ph); ok {
+		return invalidPath("%s", gitDirRefusal(given, dir, outside+"it"))
 	}
 	holders, err := holderProtections(ph.existing, "")
 	if err != nil {
 		return invalidPath("%s: %v", given, err)
 	}
 	for _, h := range holders {
+		if h.gitDir != "" {
+			return invalidPath("%s", gitDirRefusal(given, h.gitDir, outside+"it"))
+		}
 		rel, protected, unreadable, err := h.find(ph, kind)
 		switch {
 		case err != nil:
@@ -461,6 +489,9 @@ func screenReport(who, given, repoArg, config string, configKnown bool, stderr i
 	ph, err := resolvePhysical(given)
 	if err != nil {
 		return t, "--report " + given + ": " + err.Error()
+	}
+	if dir, ok := gitDirPart(ph); ok {
+		return t, gitDirRefusal("--report "+given, dir, "give a path outside it")
 	}
 	ps, err := reportProtections(who, repoArg, config, configKnown, ph, stderr)
 	if err != nil {
