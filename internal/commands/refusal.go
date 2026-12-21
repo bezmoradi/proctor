@@ -49,8 +49,10 @@ func refusedBeforeStart(cmd *cobra.Command, msg string, stdout, stderr io.Writer
 	switch {
 	case path == "proctor run" || path == "proctor mutate" || path == "proctor discover":
 		report := ""
-		if f := cmd.Flags().Lookup("report"); f != nil && f.Changed && checkReportPath(f.Value.String()) == nil {
-			report = f.Value.String()
+		if f := cmd.Flags().Lookup("report"); f != nil && f.Changed {
+			if _, err := resolveConfig(cmd, stderr); err == nil {
+				report, _ = screenReport(path, f.Value.String(), cmd.Flags().Lookup("repo").Value.String(), cmd.Flags().Lookup("config").Value.String(), stderr)
+			}
 		}
 		return refusalReport(path, report, refusedRunMode(cmd), true, exitInvalid, msg, stdout, stderr)
 	case path == "proctor drivers pin":

@@ -266,7 +266,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	var rep *integrity.Report
 	if tested != "" {
 		rep = integrity.CheckCommit(repo, tested, o.c.config)
-		if msg := reportInProtected(o.report, repo.Dir(), rep); msg != "" {
+		if msg := loadedReportRefusal(o.report, repo.Dir(), rep); msg != "" {
 			fmt.Fprintln(stderr, "proctor run: "+safe(msg))
 			return refusalReport("proctor run", "", mode, o.c.json, exitInvalid, msg, stdout, stderr)
 		}

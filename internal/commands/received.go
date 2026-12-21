@@ -145,14 +145,21 @@ func insideRepo(existing, real, root string) bool {
 	if err != nil {
 		return true
 	}
-	for d := existing; ; {
-		if dfi, err := os.Stat(d); err == nil && os.SameFile(dfi, rfi) {
-			return true
+	_, inside := below(existing, rfi)
+	return inside
+}
+
+func below(d string, top fs.FileInfo) ([]string, bool) {
+	var parts []string
+	for {
+		if dfi, err := os.Stat(d); err == nil && os.SameFile(dfi, top) {
+			return parts, true
 		}
 		up := filepath.Dir(d)
 		if up == d {
-			return false
+			return nil, false
 		}
+		parts = append([]string{filepath.Base(d)}, parts...)
 		d = up
 	}
 }

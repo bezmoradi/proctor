@@ -1,0 +1,12 @@
+scenarios:
+  - id: RVW-001
+    name: run and mutate refuse a --report path that is inside the protected paths by file identity, whatever its letter case, also when a flag or the configuration's path is refused first, and write no report there
+    steps:
+      - id: identity
+        do: cli.run
+        with: { command: refusals, args: [report-identity] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "protected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nexit 3\nexit 3\nwritten: \n"

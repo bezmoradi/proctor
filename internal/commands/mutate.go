@@ -79,17 +79,15 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(msg))
 		return reportRefusal("proctor mutate", o.report, false, o.json, exitInvalid, msg, stdout, stderr)
 	}
+	var refused string
+	if o.report, refused = screenReport("proctor mutate", o.report, o.repo, o.config, stderr); refused != "" {
+		return refuse(refused)
+	}
 	if o.authoritative {
 		return refuse("--authoritative isn't available: mutate runs in local mode only, and an authoritative run doesn't run mutants (OD-15)")
 	}
 	if name := ciVariable(); name != "" {
 		return refuse(name + " is set: proctor mutate runs in local mode only, never in CI, since its scripts build and start the application from a copy of the working tree")
-	}
-	if o.report != "" {
-		if err := checkReportPath(o.report); err != nil {
-			o.report = ""
-			return refuse("--report " + err.Error())
-		}
 	}
 	if o.badFlags != "" {
 		return refuse(o.badFlags)
@@ -105,7 +103,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
-	if msg := reportInProtected(o.report, repo.Dir(), rep); msg != "" {
+	if msg := loadedReportRefusal(o.report, repo.Dir(), rep); msg != "" {
 		o.report = ""
 		return refuse(msg)
 	}

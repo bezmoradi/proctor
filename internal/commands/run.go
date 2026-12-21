@@ -117,11 +117,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintln(stderr, prefix+safe(msg))
 		return refusalReport("proctor run", o.report, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
 	}
-	if o.report != "" {
-		if err := checkReportPath(o.report); err != nil {
-			o.report = ""
-			return refuse("proctor run: ", "--report "+err.Error())
-		}
+	var refused string
+	if o.report, refused = screenReport("proctor run", o.report, c.repo, c.config, stderr); refused != "" {
+		return refuse("proctor run: ", refused)
 	}
 	if o.badFlags != "" {
 		return refuse("proctor run: ", o.badFlags)
@@ -211,7 +209,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return emitLocal("proctor run", o.report, c.json, stdout, stderr, render)
 	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, c.config)
-	if msg := reportInProtected(o.report, repo.Dir(), rep); msg != "" {
+	if msg := loadedReportRefusal(o.report, repo.Dir(), rep); msg != "" {
 		o.report = ""
 		return refuse("proctor run: ", msg)
 	}
@@ -761,39 +759,4 @@ func addDriverFlags(cmd *cobra.Command, inImages *bool, start *time.Duration) {
 	f := cmd.Flags()
 	f.BoolVar(inImages, "drivers-in-images", false, "local mode: run each repository driver's command in its image, with its folder mounted read-only, as an authoritative run does, instead of on this machine")
 	f.DurationVar(start, "start-timeout", runner.DefaultStartTimeout, "how long a driver may take to answer hello each time it starts, such as while a compiled driver builds")
-}
-
-func reportInProtected(report, repoDir string, rep *integrity.Report) string {
-	if report == "" || rep == nil || rep.ProtectedRoot == "" {
-		return ""
-	}
-	root, err := repoRoot(repoDir)
-	if err != nil {
-		return "--report " + report + ": the repository's folder: " + err.Error()
-	}
-	abs, err := filepath.Abs(report)
-	if err != nil {
-		return "--report " + report + ": " + err.Error()
-	}
-	parent, err := filepath.EvalSymlinks(filepath.Dir(abs))
-	if err != nil {
-		return "--report " + report + ": " + err.Error()
-	}
-	rel, err := filepath.Rel(root, filepath.Join(parent, filepath.Base(abs)))
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return ""
-	}
-	var extra []string
-	if rep.Config != nil {
-		extra = rep.Config.ProtectedPaths
-	}
-	rel = filepath.ToSlash(rel)
-	if !integrity.Protected(rel, rep.ProtectedRoot, extra) {
-		return ""
-	}
-	where := ""
-	if rel != filepath.ToSlash(filepath.Clean(report)) {
-		where = " (" + rel + " from the repository's top level)"
-	}
-	return fmt.Sprintf("--report %s%s is inside the protected paths of %s; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository", report, where, rep.ConfigPath)
 }

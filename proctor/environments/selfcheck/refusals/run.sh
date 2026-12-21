@@ -154,6 +154,34 @@ report-protected)
 	ls proctor/r.json .github/r.json 2>/dev/null
 	echo "listed $?"
 	;;
+report-identity)
+	mkdir .github || exit 9
+	commit one
+	upper=proctor
+	top=$r
+	if [ proctor/proctor.yaml -ef PROCTOR/proctor.yaml ] && [ "$r" -ef "$tmp/REPO" ]; then
+		upper=PROCTOR
+		top=$tmp/REPO
+	fi
+	try() {
+		proctor "$@" --no-progress >"$tmp/out" 2>&1
+		code=$?
+		if grep -q 'is inside the protected paths of proctor/proctor.yaml' "$tmp/out"; then
+			echo "protected, exit $code"
+		else
+			echo "exit $code"
+		fi
+	}
+	try run --ready-timeout 1s --report "$upper/r1.json"
+	try run --ready-timeout 1s --report "$top/proctor/r2.json"
+	try run --ready-timeout 1s --report Codeowners
+	try run --report proctor/r3.json --ready-timeout 0
+	try mutate --report proctor/r4.json --mutants ,
+	try run --report proctor/r5.json --only ""
+	try run --report proctor/r6.json -c ./proctor/proctor.yaml
+	try run --json --report proctor/r7.json ""
+	echo "written: $(find . -path ./.git -prune -o -type f \( -iname 'r[0-9].json' -o -iname codeowners \) -print | sort | tr '\n' ' ')"
+	;;
 report-array)
 	echo '[1]' >"$tmp/report.json"
 	run proctor report show HLT-001 "$tmp/report.json"
