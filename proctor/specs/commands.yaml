@@ -1222,7 +1222,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: invalid
             $.stdout_json.mode: local
-            $.stdout_json.errors: ["--up-timeout takes a duration with a unit (ms, s, m or h), such as 500ms, 30s or 2m, got \"soon\""]
+            $.stdout_json.errors: ["--up-timeout: \"soon\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m"]
       - id: drivers-pin
         do: cli.run
         with: { command: pin-flags, args: [--json, --nope] }

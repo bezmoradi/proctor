@@ -65,3 +65,24 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "outside Git: exit 3 INT-15: 1\nfrom a repository: exit 3 INT-15: 1\n"
+  - id: R3B-007
+    name: "a duration flag that doesn't parse gets the duration grammar's own message: a value without a unit is told which units, one too long the longest duration, and 0.0 is told to be positive as 0 is"
+    steps:
+      - id: no_unit
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --ready-timeout=1.5] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor run: --ready-timeout: \"1.5\" has no unit; give a duration with a unit (ms, s, m or h), such as 1.5ms or 1.5s\n" }
+      - id: too_long
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --ready-timeout=99999999h] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor run: --ready-timeout: \"99999999h\" is longer than the longest duration, about 2562047h\n" }
+      - id: zero_fraction
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --ready-timeout=0.0] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor run: --ready-timeout must be a positive duration, got 0.0\n" }
