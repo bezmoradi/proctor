@@ -27,6 +27,15 @@ func (v *givenValue) Set(s string) error {
 
 func recordGivenValues(cmd *cobra.Command) {
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if f.Value.Type() == "duration" {
+			d, err := time.ParseDuration(f.DefValue)
+			if err != nil {
+				panic(fmt.Sprintf("--%s has the default %q, which isn't a duration: %v", f.Name, f.DefValue, err))
+			}
+			if d != 0 {
+				f.DefValue = model.FormatDuration(d)
+			}
+		}
 		if f.Value.Type() != "bool" {
 			f.Value = &givenValue{Value: f.Value}
 		}
