@@ -251,7 +251,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 	var slots *lifecycle.Slots
 	var err error
 	if o.set("instance") && o.instance > limit {
-		fmt.Fprintf(stderr, "proctor env up: --instance %d is above environment.instances.max (1 when it isn't set), %d in %s, the most instances of this project up at once on this machine, so its numbers are 1 to %d; give one of them, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (%s)\n", o.instance, limit, safe(site.rep.ConfigPath), limit, instancesRule)
+		fmt.Fprintf(stderr, "proctor env up: --instance %d is out of range: %s allows %s of this project up at once on this machine (environment.instances.max, 1 when it isn't set), so its numbers are 1 to %d; give one of them, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (%s)\n", o.instance, safe(site.rep.ConfigPath), model.Count(limit, "instance"), limit, instancesRule)
 		return exitInvalid
 	}
 	if o.set("instance") {

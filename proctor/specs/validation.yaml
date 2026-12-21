@@ -659,7 +659,7 @@ scenarios:
           equal:
             $.exit_code: 3
           contains:
-            $.stdout_text: "INVALID   --instances 3 is more than environment.instances.max (2) in the base commit's proctor.yaml, whose environment scripts start the instances; give at most 2, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (ENV-02)\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n"
+            $.stdout_text: "INVALID   --instances 3 is more than the base commit's proctor.yaml, whose environment scripts start the instances, allows at once (2: environment.instances.max, 1 when it isn't set); give at most 2, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (ENV-02)\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n"
       - id: no-max
         do: cli.run
         with: { command: validation-features-unsafe }
