@@ -1561,7 +1561,7 @@ func limitsOf(tl *model.TimeLimits) limits {
 		if s == "" {
 			return
 		}
-		d, err := time.ParseDuration(s)
+		d, err := duration.Parse(s)
 		if err != nil || d <= 0 {
 			l.err = s
 			return
@@ -2439,8 +2439,8 @@ func (d *stepDiff) compareTime(b, h model.Step) {
 		return
 	}
 	what := bt.construct + "." + bt.field
-	bw, berr := time.ParseDuration(bt.window)
-	hw, herr := time.ParseDuration(ht.window)
+	bw, berr := duration.Parse(bt.window)
+	hw, herr := duration.Parse(ht.window)
 	switch {
 	case berr != nil || herr != nil:
 		d.change(what, bt.window, ht.window)
@@ -2453,8 +2453,8 @@ func (d *stepDiff) compareTime(b, h model.Step) {
 	}
 	be, hev := orDefault(bt.every), orDefault(ht.every)
 	what = bt.construct + ".every"
-	bd, berr := time.ParseDuration(be)
-	hd, herr := time.ParseDuration(hev)
+	bd, berr := duration.Parse(be)
+	hd, herr := duration.Parse(hev)
 	switch {
 	case berr != nil || herr != nil:
 		d.change(what, be, hev)
@@ -2469,8 +2469,8 @@ func (d *stepDiff) compareTimeout(b, h string) {
 	if b == h {
 		return
 	}
-	bd, berr := time.ParseDuration(b)
-	hd, herr := time.ParseDuration(h)
+	bd, berr := duration.Parse(b)
+	hd, herr := duration.Parse(h)
 	switch {
 	case b == "":
 		d.weaken("step_timeout_longer", 0, "timeout %s added; the step may now wait up to %s for each call, where before it had its driver's timeout for the call, such as a cli command's timeout, or else the default call timeout", h, h)

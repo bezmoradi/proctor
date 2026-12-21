@@ -74,8 +74,8 @@ func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 		if kind.fallback > 0 {
 			b, h = orDefaultTimeout(b, kind.fallback), orDefaultTimeout(h, kind.fallback)
 		}
-		bd, berr := time.ParseDuration(strings.TrimSuffix(b, defaultNote))
-		hd, herr := time.ParseDuration(strings.TrimSuffix(h, defaultNote))
+		bd, berr := duration.Parse(strings.TrimSuffix(b, defaultNote))
+		hd, herr := duration.Parse(strings.TrimSuffix(h, defaultNote))
 		switch {
 		case b == "":
 			wait := h

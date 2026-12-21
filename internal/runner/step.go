@@ -40,14 +40,14 @@ func timingOf(st model.Step) (timing, error) {
 	parse := func(mode, field, window, every string) error {
 		n++
 		t.mode = mode
-		d, err := time.ParseDuration(window)
+		d, err := duration.Parse(window)
 		if err != nil || d <= 0 {
 			return fmt.Errorf("%s.%s %q is not a positive duration", mode, field, window)
 		}
 		t.window = d
 		t.every = defaultEvery
 		if every != "" {
-			e, err := time.ParseDuration(every)
+			e, err := duration.Parse(every)
 			if err != nil || e <= 0 {
 				return fmt.Errorf("%s.every %q is not a positive duration", mode, every)
 			}
@@ -593,7 +593,7 @@ func (r *Runner) callTimeoutOf(ref model.StepRef, st model.Step) (time.Duration,
 		}
 		return r.opt.CallTimeout, nil
 	}
-	d, err := time.ParseDuration(st.Timeout)
+	d, err := duration.Parse(st.Timeout)
 	if err != nil || d <= 0 {
 		return 0, fmt.Errorf("timeout %q is not a positive duration", st.Timeout)
 	}

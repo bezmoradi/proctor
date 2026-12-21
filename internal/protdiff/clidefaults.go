@@ -6,9 +6,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"proctor/internal/model"
 )
 
 var (
@@ -56,9 +57,9 @@ func cliTimeoutsLonger(name string, was, now any) ([]Weakening, any, any, bool) 
 		if len(own) > 0 {
 			who += fmt.Sprintf(" (%s set%s %s own)", strings.Join(own, ", "), verbEnding(len(own)), pronoun(len(own)))
 		}
-		them := itOrThem(len(inherit))
-		bd, berr := time.ParseDuration(b)
-		hd, herr := time.ParseDuration(h)
+		them := model.Plural(len(inherit), "it", "them")
+		bd, berr := duration.Parse(b)
+		hd, herr := duration.Parse(h)
 		switch {
 		case b == "":
 			weaken("defaults.timeout %s was added; %s, so steps that run %s without a timeout of their own now wait up to %s instead of the default call timeout, and a step's own timeout may be that long", h, who, them, h)
@@ -82,8 +83,8 @@ func cliTimeoutsLonger(name string, was, now any) ([]Weakening, any, any, bool) 
 		}
 		what := fmt.Sprintf("command %s's timeout", command)
 		bShown, hShown := b+fromDefaults(wasC), h+fromDefaults(nowC)
-		bd, berr := time.ParseDuration(b)
-		hd, herr := time.ParseDuration(h)
+		bd, berr := duration.Parse(b)
+		hd, herr := duration.Parse(h)
 		switch {
 		case b == "":
 			weaken("%s %s was added; steps that run it without a timeout of their own now wait up to %s instead of the default call timeout, and a step's own timeout may be that long", what, hShown, h)

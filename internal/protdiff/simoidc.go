@@ -158,7 +158,7 @@ func parseOIDCFile(p string, doc *yaml.Node) (*oidcFile, error) {
 	for _, l := range oidcLifetimes {
 		f.lifetimes[l.name] = l.def
 		if s, ok := scalarText(nodeChild(lt, l.name)); ok {
-			d, err := time.ParseDuration(s)
+			d, err := duration.Parse(s)
 			if err != nil {
 				return nil, fmt.Errorf("lifetimes.%s: %v", l.name, err)
 			}
