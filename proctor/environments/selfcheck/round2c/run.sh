@@ -118,6 +118,15 @@ parents)
 	git commit -q --allow-empty -m two || exit 9
 	proctor run --authoritative --pr-head HEAD --json --report "$tmp/r1.json" 2>/dev/null | grep -o 'INT-09: commit [0-9a-f]* has [^;]*;' | sed 's/[0-9a-f]\{40\}/SHA/'
 	;;
+repo-link)
+	mkdir -p sub/deeper || exit 9
+	cp -R proctor sub/ || exit 9
+	commit one
+	ln -s "$r/sub/deeper" "$tmp/out/link" || exit 9
+	cd "$tmp/out" || exit 9
+	run proctor validate -r link/..
+	grep '^Configuration:' "$tmp/stdout"
+	;;
 wrapper-report-link)
 	rm -rf proctor/specs/* || exit 9
 	cat >proctor/proctor.yaml <<'YAML'

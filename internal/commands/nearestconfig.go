@@ -39,11 +39,7 @@ func resolveConfig(cmd *cobra.Command, stderr io.Writer) (string, error) {
 	if config == nil || config.Changed || cmd.Flags().Changed("base-dir") || cmd.Flags().Changed("head-dir") {
 		return top, nil
 	}
-	abs, err := filepath.Abs(repoFlag.Value.String())
-	if err != nil {
-		return "", fmt.Errorf("-r: %w", err)
-	}
-	start, err := filepath.EvalSymlinks(abs)
+	start, err := realFolder(repoFlag.Value.String())
 	if err != nil {
 		return "", fmt.Errorf("-r: %w", err)
 	}
@@ -87,11 +83,7 @@ func nearestDiffers(repo *gitrepo.Repo, repoArg, config string, commits ...named
 	if err != nil {
 		return "MODE-01: the repository's top level: " + err.Error() + "; give -c"
 	}
-	abs, err := filepath.Abs(repoArg)
-	if err != nil {
-		return "MODE-01: -r: " + err.Error() + "; give -c"
-	}
-	start, err := filepath.EvalSymlinks(abs)
+	start, err := realFolder(repoArg)
 	if err != nil {
 		return "MODE-01: -r: " + err.Error() + "; give -c"
 	}

@@ -130,3 +130,14 @@ func pathCause(err error) error {
 	}
 	return err
 }
+
+func realFolder(given string) (string, error) {
+	ph, err := resolvePhysical(given)
+	if err != nil {
+		return "", err
+	}
+	if len(ph.missing) > 0 {
+		return "", fmt.Errorf("%s doesn't exist", given)
+	}
+	return filepath.EvalSymlinks(ph.existing)
+}

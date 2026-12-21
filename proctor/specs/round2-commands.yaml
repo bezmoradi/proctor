@@ -109,3 +109,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "MODE-06: --report @TMP@/out/link/../r.json and the binding's drivers.cli.wrapper --rw @TMP@/mounted overlap\n"
+  - id: R2C-011
+    name: "the nearest proctor/proctor.yaml is looked for from -r as the system reads it, so -r link/.. starts from the folder above the link's target"
+    steps:
+      - id: repo_link
+        do: cli.run
+        with: { command: round2c, args: [repo-link] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exit 0\nConfiguration:   sub/proctor/proctor.yaml\n"
