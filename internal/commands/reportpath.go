@@ -154,22 +154,16 @@ var asciiForms = map[rune]string{
 	'\uFB06': "st",
 	'\u037E': ";",
 	'\u1FEF': "`",
-	'\u200C': "",
-	'\u200D': "",
-	'\u200E': "",
-	'\u200F': "",
-	'\u202A': "",
-	'\u202B': "",
-	'\u202C': "",
-	'\u202D': "",
-	'\u202E': "",
-	'\u206A': "",
-	'\u206B': "",
-	'\u206C': "",
-	'\u206D': "",
-	'\u206E': "",
-	'\u206F': "",
-	'\uFEFF': "",
+}
+
+var neverIgnorable = &unicode.RangeTable{
+	R16: []unicode.Range16{{Lo: 0xFFF9, Hi: 0xFFFB, Stride: 1}},
+	R32: []unicode.Range32{{Lo: 0x13430, Hi: 0x13440, Stride: 1}},
+}
+
+func defaultIgnorable(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) &&
+		!unicode.In(r, unicode.White_Space, unicode.Prepended_Concatenation_Mark, neverIgnorable)
 }
 
 func foldsToASCII(mixed, ascii string) bool {
@@ -177,6 +171,9 @@ func foldsToASCII(mixed, ascii string) bool {
 	for _, r := range mixed {
 		if r < utf8.RuneSelf {
 			folded.WriteRune(unicode.ToLower(r))
+			continue
+		}
+		if defaultIgnorable(r) {
 			continue
 		}
 		form, ok := asciiForms[r]
