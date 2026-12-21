@@ -121,16 +121,16 @@ func (c *Client) call(ctx context.Context, method string, params any, result any
 	}
 	raw, err := json.Marshal(params)
 	if err != nil {
-		return &Error{Code: CodeInvalidParams, Message: fmt.Sprintf("cannot encode %s params: %v", method, err), Data: ErrorData{Cause: CauseInvalidRequest}}
+		return &Error{Code: CodeInvalidParams, Message: fmt.Sprintf("cannot encode the %q request's params: %v", method, err), Data: ErrorData{Cause: CauseInvalidRequest}}
 	}
 	c.nextID++
 	id := c.nextID
 	b, err := json.Marshal(Request{JSONRPC: JSONRPC, ID: id, Method: method, Params: raw})
 	if err != nil {
-		return &Error{Code: CodeInvalidParams, Message: fmt.Sprintf("cannot encode %s: %v", method, err), Data: ErrorData{Cause: CauseInvalidRequest}}
+		return &Error{Code: CodeInvalidParams, Message: fmt.Sprintf("cannot encode the %q request: %v", method, err), Data: ErrorData{Cause: CauseInvalidRequest}}
 	}
 	if len(b) > MaxMessage {
-		return &Error{Code: CodeInvalidRequest, Message: fmt.Sprintf("the %s request is larger than 16 MiB", method), Data: ErrorData{Cause: CauseInvalidRequest}}
+		return &Error{Code: CodeInvalidRequest, Message: fmt.Sprintf("the %q request is larger than 16 MiB", method), Data: ErrorData{Cause: CauseInvalidRequest}}
 	}
 	b = append(b, '\n')
 	written := make(chan error, 1)
@@ -141,7 +141,7 @@ func (c *Client) call(ctx context.Context, method string, params any, result any
 	select {
 	case err := <-written:
 		if err != nil {
-			return c.fail("cannot send %s to the driver: %v%s", method, err, c.exitDetail())
+			return c.fail("cannot send the %q request to the driver: %v%s", method, err, c.exitDetail())
 		}
 	case <-ctx.Done():
 		return c.expire(ctx, method)
@@ -150,9 +150,9 @@ func (c *Client) call(ctx context.Context, method string, params any, result any
 	case line, ok := <-c.lines:
 		if !ok {
 			if errors.Is(c.readErr, errTooLarge) {
-				return c.fail("the driver's answer to %s is larger than 16 MiB", method)
+				return c.fail("the driver's answer to its %q request is larger than 16 MiB", method)
 			}
-			return c.fail("the driver stopped before answering %s%s", method, c.exitDetail())
+			return c.fail("the driver stopped before answering its %q request%s", method, c.exitDetail())
 		}
 		return c.answer(line, id, method, result)
 	case <-ctx.Done():
@@ -163,23 +163,23 @@ func (c *Client) call(ctx context.Context, method string, params any, result any
 func (c *Client) answer(line []byte, id int, method string, result any) error {
 	env, err := envelope(line, "jsonrpc", "id", "result", "error")
 	if err != nil {
-		return c.fail("unreadable answer to %s: %v", method, err)
+		return c.fail("unreadable answer to the %q request: %v", method, err)
 	}
 	got, err := messageID(env)
 	if err != nil {
-		return c.fail("unreadable answer to %s: %v", method, err)
+		return c.fail("unreadable answer to the %q request: %v", method, err)
 	}
 	if got != id {
-		return c.fail("the answer to %s has id %d, expected %d", method, got, id)
+		return c.fail("the answer to the %q request has id %d, expected %d", method, got, id)
 	}
 	hasResult, hasError := present(env["result"]), present(env["error"])
 	if hasResult == hasError {
-		return c.fail("the answer to %s must have exactly one of result and error", method)
+		return c.fail("the answer to the %q request must have exactly one of result and error", method)
 	}
 	if hasError {
 		var e Error
 		if err := decodeStrict(env["error"], &e); err != nil {
-			return c.fail("unreadable error in the answer to %s: %v", method, err)
+			return c.fail("unreadable error in the answer to the %q request: %v", method, err)
 		}
 		if !slices.Contains(Causes, e.Data.Cause) {
 			e.Message = fmt.Sprintf("the driver reported unknown cause %q: %s", e.Data.Cause, e.Message)
@@ -191,7 +191,7 @@ func (c *Client) answer(line []byte, id int, method string, result any) error {
 		return nil
 	}
 	if err := decodeStrict(env["result"], result); err != nil {
-		return &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("unreadable result of %s: %v", method, err), Data: ErrorData{Cause: CauseDriverFailed}, local: ErrDriverFailed}
+		return &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("unreadable result of the %q request: %v", method, err), Data: ErrorData{Cause: CauseDriverFailed}, local: ErrDriverFailed}
 	}
 	return nil
 }
@@ -199,10 +199,10 @@ func (c *Client) answer(line []byte, id int, method string, result any) error {
 func (c *Client) expire(ctx context.Context, method string) error {
 	c.kill()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		c.broken = &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("the driver was stopped after it didn't answer %s before the deadline", method), Data: ErrorData{Cause: CauseDriverFailed}, local: ErrDriverFailed}
-		return &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("the driver didn't answer %s before the deadline and was stopped", method), Data: ErrorData{Cause: CauseTimeout}, local: ErrTimeout}
+		c.broken = &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("the driver was stopped after it didn't answer its %q request before the deadline", method), Data: ErrorData{Cause: CauseDriverFailed}, local: ErrDriverFailed}
+		return &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("the driver didn't answer its %q request before the deadline and was stopped", method), Data: ErrorData{Cause: CauseTimeout}, local: ErrTimeout}
 	}
-	c.broken = &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("the driver was stopped because %s was cancelled", method), Data: ErrorData{Cause: CauseDriverFailed}, local: errors.Join(ErrDriverFailed, ctx.Err())}
+	c.broken = &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("the driver was stopped because its %q request was cancelled", method), Data: ErrorData{Cause: CauseDriverFailed}, local: errors.Join(ErrDriverFailed, ctx.Err())}
 	return c.broken
 }
 

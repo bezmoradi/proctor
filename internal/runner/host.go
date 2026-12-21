@@ -583,7 +583,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 		h.startMS = max(time.Since(began).Milliseconds(), 1)
 	}
 	if err := protocol.Decode(hello, &h.hello); err != nil {
-		probs.add(ExitError, "driver %s: hello failed: unreadable result of hello: %v%s", h.name, err, sess.stderrHint(c))
+		probs.add(ExitError, "driver %s: hello failed: unreadable result of the \"hello\" request: %v%s", h.name, err, sess.stderrHint(c))
 		return
 	}
 	if msgs := checkHello(h); len(msgs) > 0 {
