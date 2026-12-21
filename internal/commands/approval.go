@@ -26,6 +26,7 @@ import (
 type approvalOptions struct {
 	repo, config, label string
 	owners              []string
+	nearest             bool
 }
 
 type approvalResult struct {
@@ -77,13 +78,15 @@ protected_changes and suppression_files. The token needs contents: read and pull
 and actions: read with --label. GITHUB_API_URL and GITHUB_GRAPHQL_URL name the API.
 
 Exit codes: 0 decided, approved or not; 2 GitHub's API failed; 3 a bad flag, such as a -c that
-isn't a clean path (MODE-01), a bad event or variable (MODE-07), or a tested proctor.yaml of
+isn't a clean path, or without -c a nearest proctor.yaml that differs in the base or tested
+commit (MODE-01), a bad event or variable (MODE-07), or a tested proctor.yaml of
 another release series (INT-22); 4 the checkout doesn't match the event (INT-09), the clone
 lacks a commit (INT-08), or the tested commit's proctor.yaml can't be read, under the rule
 validate gives, or its cli policy can't (INT-23). See docs/guides/ci-github.md.`,
 		Example: `  approved=$(proctor ci approval --label review-override --owner octocat | jq -r '.approved_head // empty')`,
 		Args:    noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.nearest = !cmd.Flags().Changed("config")
 			return exitWith(ciApproval(cmd.Context(), o, stdout, stderr))
 		},
 	}
@@ -133,6 +136,11 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	base, prHead, err := ev.commits(repo, head, checkedOut)
 	if err != nil {
 		return fail(eventExit(err), "%s", err.Error())
+	}
+	if o.nearest {
+		if msg := nearestDiffers(repo, o.repo, o.config, namedCommit{"the base commit", base}, namedCommit{"the tested commit", head}); msg != "" {
+			return fail(exitInvalid, "%s", msg)
+		}
 	}
 	ch, err := protdiff.Compute(repo, base, head, o.config)
 	if refused, ok := errors.AsType[*protdiff.RequiresError](err); ok {

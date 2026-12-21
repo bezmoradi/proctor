@@ -182,6 +182,17 @@ report-identity)
 	try run --json --report proctor/r7.json ""
 	echo "written: $(find . -path ./.git -prune -o -type f \( -iname 'r[0-9].json' -o -iname codeowners \) -print | sort | tr '\n' ' ')"
 	;;
+nearest-base)
+	mkdir sub || exit 9
+	cp -R proctor sub/ || exit 9
+	echo app >sub/app.txt
+	commit base
+	git rm -rq sub/proctor || exit 9
+	commit head
+	cd sub || exit 9
+	run proctor diff --base HEAD~1
+	run proctor diff --base HEAD~1 -c proctor/proctor.yaml | grep -E '^(Configuration|exit)'
+	;;
 report-array)
 	echo '[1]' >"$tmp/report.json"
 	run proctor report show HLT-001 "$tmp/report.json"

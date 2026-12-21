@@ -10,3 +10,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "protected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nexit 3\nexit 3\nwritten: \n"
+  - id: RVW-002
+    name: without -c, proctor diff refuses when the nearest proctor/proctor.yaml in the base commit isn't the one in the working tree, such as when the change deletes a subfolder's suite, and -c still compares the suite it names
+    steps:
+      - id: deleted
+        do: cli.run
+        with: { command: refusals, args: [nearest-base] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor diff: MODE-01: without -c, the nearest proctor/proctor.yaml from sub is proctor/proctor.yaml in the working tree but sub/proctor/proctor.yaml in the base commit HEAD~1, so the change would choose the suite that judges it; give -c with the configuration's path from the repository's top level\nexit 3\nConfiguration: proctor/proctor.yaml\nexit 0\n"

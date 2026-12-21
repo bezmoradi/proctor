@@ -30,6 +30,7 @@ import (
 
 type authOptions struct {
 	c                         common
+	nearest                   bool
 	commit, base, prHead      string
 	commitFlag                string
 	report, received, repoDir string
@@ -263,6 +264,11 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		ar.Trust.Environment = envFromApproved
 	}
 
+	if o.nearest {
+		if msg := nearestDiffers(repo, o.c.repo, o.c.config, namedCommit{"the base commit", base}, namedCommit{"the tested commit", tested}); msg != "" {
+			invalid("%s", msg)
+		}
+	}
 	var rep *integrity.Report
 	if tested != "" {
 		rep = integrity.CheckCommit(repo, tested, o.c.config)

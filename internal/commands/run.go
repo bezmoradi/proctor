@@ -176,7 +176,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		if o.set("commit") {
 			commitFlag = "--commit"
 		}
-		return runAuthoritative(ctx, authOptions{c: c, commit: o.commit, commitFlag: commitFlag, base: o.base, prHead: o.prHead, report: o.report,
+		return runAuthoritative(ctx, authOptions{c: c, nearest: !o.set("config"), commit: o.commit, commitFlag: commitFlag, base: o.base, prHead: o.prHead, report: o.report,
 			received: o.received, readyTimeout: o.readyTimeout, progress: progress, progressOut: stderr, progressOff: o.noProgress,
 			startTimeout: o.startTimeout, rehearse: o.rehearse, instances: o.instances,
 			approved: o.approved, brief: o.brief, event: o.githubEvent, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
