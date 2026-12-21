@@ -90,3 +90,30 @@ scenarios:
           equal: { $.exit_code: 3 }
           contains:
             $.stdout_text: "INVALID   driver cli: configure was refused: invalid_request: policy: commands.bare: timeout: \"5\" has no unit; give a duration with a unit (ms, s, m or h), such as 5ms or 5s; policy: commands.over: timeout: \"9999999999h\" is longer than the longest duration, about 2562047h (CLI-01)\n"
+  - id: MRD-006
+    name: proctor-sim ses refuses an empty verified identity instead of accepting every sender, and help and version refuse an argument after them
+    steps:
+      - id: empty-identity
+        do: cli.run
+        with: { command: commands-sim, args: [ses, --identity=] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim ses: --identity can't be \"\": each identity must be a domain or an address, and none may be empty; leave --identity out to accept every sender; proctor-sim ses -h lists its flags\n" }
+      - id: empty-item
+        do: cli.run
+        with: { command: commands-sim, args: [ses, "--identity=a.example,,b.example"] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim ses: --identity can't be \"a.example,,b.example\": each identity must be a domain or an address, and none may be empty; leave --identity out to accept every sender; proctor-sim ses -h lists its flags\n" }
+      - id: help-argument
+        do: cli.run
+        with: { command: commands-sim, args: [help, extra] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim help: unexpected argument \"extra\"\n" }
+      - id: version-argument
+        do: cli.run
+        with: { command: commands-sim, args: [version, extra] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim version: unexpected argument \"extra\"\n" }

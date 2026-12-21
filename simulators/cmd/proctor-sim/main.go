@@ -37,8 +37,10 @@ func main() {
 	case "mcp":
 		runMCP(args)
 	case "version", "--version":
+		noArguments(os.Args[1], args)
 		fmt.Println(Version)
 	case "-h", "--help", "help":
+		noArguments(os.Args[1], args)
 		fmt.Println(usageLine)
 	default:
 		usage(os.Args[1])
@@ -58,6 +60,13 @@ func usage(got string) {
 	}
 	fmt.Fprintln(os.Stderr, usageLine)
 	os.Exit(2)
+}
+
+func noArguments(command string, args []string) {
+	if len(args) > 0 {
+		fmt.Fprintf(os.Stderr, "proctor-sim %s: unexpected argument %q\n", command, args[0])
+		os.Exit(2)
+	}
 }
 
 func parseFlags(flags *flag.FlagSet, args []string) {
@@ -84,6 +93,7 @@ var (
 	badBoolValue  = regexp.MustCompile(`^invalid boolean value (".*") for -+([^:]+): `)
 	badBoolFlag   = regexp.MustCompile(`^invalid boolean flag ([^:]+): `)
 	badFlagSyntax = regexp.MustCompile(`^bad flag syntax: (.+)$`)
+	badFlagValue  = regexp.MustCompile(`^invalid value (".*") for flag -+([^:]+): (.+)$`)
 )
 
 func flagProblem(err error) string {
@@ -99,6 +109,9 @@ func flagProblem(err error) string {
 	}
 	if m := badBoolFlag.FindStringSubmatch(msg); m != nil {
 		return "--" + m[1] + " takes true or false, or no value for true"
+	}
+	if m := badFlagValue.FindStringSubmatch(msg); m != nil {
+		return "--" + m[2] + " can't be " + m[1] + ": " + m[3]
 	}
 	if m := badFlagSyntax.FindStringSubmatch(msg); m != nil {
 		return fmt.Sprintf("%q isn't a flag; write --name or --name=value", m[1])

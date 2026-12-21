@@ -23,9 +23,11 @@ func (l *list) String() string { return strings.Join(*l, ",") }
 
 func (l *list) Set(v string) error {
 	for p := range strings.SplitSeq(v, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			*l = append(*l, p)
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return errors.New("each identity must be a domain or an address, and none may be empty; leave --identity out to accept every sender")
 		}
+		*l = append(*l, p)
 	}
 	return nil
 }
