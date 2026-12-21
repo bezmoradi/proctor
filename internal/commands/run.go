@@ -251,12 +251,12 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 		return "", fmt.Errorf("%s %v (%s)", what, err, screenshotsRule)
 	}
 	if err := os.Mkdir(target, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return "", fmt.Errorf("%s %s: %v", what, flag, pathCause(err))
+		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, pathCause(err), screenshotsRule)
 	}
 	fi, err := os.Lstat(target)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("%s %s: %v", what, flag, pathCause(err))
+		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, pathCause(err), screenshotsRule)
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return "", fmt.Errorf("%s %s is a symbolic link; give a real folder (%s)", what, flag, screenshotsRule)
 	case !fi.IsDir():
