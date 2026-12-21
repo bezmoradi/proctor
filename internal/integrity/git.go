@@ -31,9 +31,27 @@ func Protected(p, root string, extra []string) bool {
 }
 
 func ProtectedParts(parts []string, exact int, root string, extra []string) bool {
-	return protectedBy(parts, root, extra, func(i int, part, w string) bool {
+	return protectedBy(parts, root, extra, onDiskMatch(exact))
+}
+
+func FolderMeetsProtected(parts []string, exact int, root string, extra []string) bool {
+	same := onDiskMatch(exact)
+	meets := func(entry string) bool {
+		want := strings.Split(strings.TrimSuffix(entry, "/"), "/")
+		for i := range min(len(want), len(parts)) {
+			if !same(i, parts[i], want[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	return meets(root) || meets(".github") || slices.ContainsFunc(repoMetaPaths, meets) || slices.ContainsFunc(CodeownersPaths, meets) || slices.ContainsFunc(extra, meets)
+}
+
+func onDiskMatch(exact int) func(i int, part, w string) bool {
+	return func(i int, part, w string) bool {
 		return i < exact && part == w || i >= exact && strings.EqualFold(part, w) || mayBeOtherForm(part, w)
-	})
+	}
 }
 
 func mayBeOtherForm(a, b string) bool {

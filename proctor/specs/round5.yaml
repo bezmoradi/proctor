@@ -1,0 +1,56 @@
+scenarios:
+  - id: R5-001
+    name: "run --received naming a folder inside another repository's protected paths, by its spelling on disk, a missing name in other letter case or another Unicode form, or inside a repository Git can't open, is refused and never made, and one outside them is made"
+    steps:
+      - id: received
+        do: cli.run
+        with: { command: round5, args: [received] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "x: exit 3 written no: 1\n.GitHub: exit 3 written no: 1\nß: exit 3 written no: 1\nx: exit 3 written no: 1\nfree: exit 2 written yes: 0\n"
+  - id: R5-002
+    name: "run --browser-screenshots naming a folder inside another repository's protected paths, another repository's top level, which holds them, or a folder in a repository Git can't open is refused and never made"
+    steps:
+      - id: screenshots
+        do: cli.run
+        with: { command: round5, args: [screenshots] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "s: exit 3 written no: 1\nr: exit 3 written yes: 1\ns: exit 3 written no: 1\n"
+  - id: R5-003
+    name: "discover --promote naming a folder inside another repository's protected paths or in a repository Git can't open is refused and never made"
+    steps:
+      - id: promote
+        do: cli.run
+        with: { command: round5, args: [promote] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "p: exit 3 written no: 1\np: exit 3 written no: 1\n"
+  - id: R5-004
+    name: "mutants html --out naming a missing folder that another repository's .github may be, or a folder in a repository Git can't open, is refused and never made, and one outside the protected paths is written"
+    steps:
+      - id: html
+        do: cli.run
+        with: { command: round5, args: [html] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: ".GitHub: exit 3 written no: 1\nh: exit 3 written no: 1\nh: exit 0 written yes: 0\n"
+  - id: R5-005
+    name: "a TMPDIR inside another repository's protected paths, or in a repository Git can't open, is refused before any instance folder is made there"
+    steps:
+      - id: tmpdir
+        do: cli.run
+        with: { command: round5, args: [tmpdir] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor: exit 3 written no: 1\nb: exit 3 written no: 1\n"
