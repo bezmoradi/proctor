@@ -44,6 +44,14 @@ func (e *NotRepositoryError) Error() string {
 	return e.Given + " isn't in a Git repository"
 }
 
+type NoFolderError struct {
+	Problem string
+}
+
+func (e *NoFolderError) Error() string {
+	return e.Problem
+}
+
 type MissingCommitError struct {
 	Rev string
 	Why string
@@ -65,11 +73,11 @@ func Open(dir string) (*Repo, error) {
 	fi, err := os.Stat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Errorf("folder %s doesn't exist", dir)
+		return nil, &NoFolderError{Problem: "folder " + dir + " doesn't exist"}
 	case err != nil:
 		return nil, err
 	case !fi.IsDir():
-		return nil, fmt.Errorf("%s isn't a folder", dir)
+		return nil, &NoFolderError{Problem: dir + " isn't a folder"}
 	}
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {

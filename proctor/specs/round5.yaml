@@ -54,3 +54,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "proctor: exit 3 written no: 1\nb: exit 3 written no: 1\n"
+  - id: R5-006
+    name: "a -r in a repository whose .git/config doesn't parse is refused with Git's error and the advice to make git status work there, not to give a folder inside a Git repository"
+    steps:
+      - id: open
+        do: cli.run
+        with: { command: round5, args: [open] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "run: exit 3 git status: 1 reads Git: 0\nenv status: exit 3 git status: 1 reads Git: 0\n"

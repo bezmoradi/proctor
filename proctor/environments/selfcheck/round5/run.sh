@@ -74,6 +74,15 @@ tmpdir)
 		echo "$(basename "$t"): exit $code written $(written "$t/proctor-instances"): $(refusals)"
 	done
 	;;
+open)
+	opened() {
+		echo "$1: exit $2 git status: $(grep -c "^proctor $1: -r: .*; Proctor can't read that repository until git status works in that folder\$" "$tmp/stderr") reads Git: $(grep -c 'this command reads Git' "$tmp/stderr")"
+	}
+	proctor run -r "$b" >/dev/null 2>"$tmp/stderr"
+	opened run $?
+	proctor env status -r "$b" >/dev/null 2>"$tmp/stderr"
+	opened "env status" $?
+	;;
 *)
 	echo "unknown case $1" >&2
 	exit 9
