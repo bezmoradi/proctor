@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 )
@@ -221,11 +222,7 @@ func entryCount(n int) string {
 }
 
 func defaultReceivedBase(project string) (string, string, error) {
-	tmp, err := filepath.Abs(os.TempDir())
-	if err != nil {
-		return "", "", err
-	}
-	real, err := filepath.EvalSymlinks(tmp)
+	tmp, real, err := lifecycle.TempFolder()
 	if err != nil {
 		return "", "", err
 	}

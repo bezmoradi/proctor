@@ -9,6 +9,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 )
 
@@ -38,11 +39,7 @@ func usesInstanceDir(cfg *model.Config, specs []SpecFile) bool {
 }
 
 func makeInstanceDir(checkout string) (string, error) {
-	tmp, err := filepath.Abs(os.TempDir())
-	if err != nil {
-		return "", err
-	}
-	real, err := filepath.EvalSymlinks(tmp)
+	tmp, real, err := lifecycle.TempFolder()
 	if err != nil {
 		return "", err
 	}
