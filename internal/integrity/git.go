@@ -31,10 +31,6 @@ func Protected(p, root string, extra []string) bool {
 type SameName func(i int, part string, entry []string) bool
 
 func ProtectedParts(parts []string, root string, extra []string, same SameName) bool {
-	return protectedBy(parts, root, extra, same, true)
-}
-
-func FolderInProtected(parts []string, root string, extra []string, same SameName) bool {
 	return protectedBy(parts, root, extra, same, false)
 }
 

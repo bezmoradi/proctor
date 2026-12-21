@@ -28,11 +28,8 @@ const (
 )
 
 func (k outputKind) protectedBy() func(parts []string, root string, extra []string, same integrity.SameName) bool {
-	switch k {
-	case writtenFolder:
+	if k == writtenFolder {
 		return integrity.FolderMeetsProtected
-	case tempRoot:
-		return integrity.FolderInProtected
 	}
 	return integrity.ProtectedParts
 }
