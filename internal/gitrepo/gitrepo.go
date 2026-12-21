@@ -36,11 +36,12 @@ func (e Entry) Regular() bool {
 var oidPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 type NotRepositoryError struct {
-	Dir string
+	Dir   string
+	Given string
 }
 
 func (e *NotRepositoryError) Error() string {
-	return e.Dir + " isn't in a Git repository"
+	return e.Given + " isn't in a Git repository"
 }
 
 type MissingCommitError struct {
@@ -85,7 +86,7 @@ func Open(dir string) (*Repo, error) {
 	out, err := r.git(nil, "rev-parse", "--show-toplevel")
 	if err != nil {
 		if plainFolder(abs) && strings.Contains(err.Error(), "not a git repository") {
-			return nil, &NotRepositoryError{Dir: abs}
+			return nil, &NotRepositoryError{Dir: abs, Given: givenAbs(dir)}
 		}
 		return nil, err
 	}
@@ -95,6 +96,17 @@ func Open(dir string) (*Repo, error) {
 }
 
 var topLevels sync.Map
+
+func givenAbs(dir string) string {
+	if filepath.IsAbs(dir) {
+		return dir
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return dir
+	}
+	return wd + string(filepath.Separator) + dir
+}
 
 func plainFolder(real string) bool {
 	for d := real; ; d = filepath.Dir(d) {
