@@ -32,6 +32,7 @@ type mutateOptions struct {
 	inImages                             bool
 	set                                  func(name string) bool
 	badFlags                             string
+	reportTo                             reportTarget
 }
 
 func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -74,15 +75,16 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	defer stop()
 	defer func() {
 		if v := recover(); v != nil {
-			code = reportInternal("proctor mutate", v, o.report, false, o.json, stdout, stderr)
+			code = reportInternal("proctor mutate", v, o.reportTo.path, false, o.json, stdout, stderr)
 		}
 	}()
+	defer func() { o.reportTo.noteWithheld("proctor mutate", stderr) }()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(msg))
-		return reportRefusal("proctor mutate", o.report, false, o.json, exitInvalid, msg, stdout, stderr)
+		return reportRefusal("proctor mutate", o.reportTo.path, false, o.json, exitInvalid, msg, stdout, stderr)
 	}
 	var refused string
-	if o.report, refused = screenReport("proctor mutate", o.report, o.repo, o.config, stderr); refused != "" {
+	if o.reportTo, refused = screenReport("proctor mutate", o.report, o.repo, o.config, true, stderr); refused != "" {
 		return refuse(refused)
 	}
 	if o.authoritative {
@@ -101,14 +103,10 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	defer closeRepo(repo, "proctor mutate", stderr)
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
-		return emitLocal("proctor mutate", o.report, o.json, stdout, stderr, render)
+		return emitLocal("proctor mutate", o.reportTo.path, o.json, stdout, stderr, render)
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
-	if msg := loadedReportRefusal(o.report, repo.Dir(), rep); msg != "" {
-		o.report = ""
-		return refuse(msg)
-	}
 	rep.CheckWorkTree(repo)
 	rep.CheckDriverFolders(repo.Dir())
 	if rep.Config != nil && rep.Config.Mutation == nil {
@@ -177,7 +175,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
-		return reportRefusal("proctor mutate", o.report, false, o.json, exitError, err.Error(), stdout, stderr)
+		return reportRefusal("proctor mutate", o.reportTo.path, false, o.json, exitError, err.Error(), stdout, stderr)
 	}
 	fillMutateTails(out, ci.opt.Scrub)
 	aborted := ctx.Err() != nil

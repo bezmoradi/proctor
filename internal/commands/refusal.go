@@ -44,17 +44,23 @@ func wantsJSON(cmd *cobra.Command, args []string) bool {
 	return *asJSON
 }
 
-func refusedBeforeStart(cmd *cobra.Command, msg string, stdout, stderr io.Writer) int {
+func refusedBeforeStart(cmd *cobra.Command, msg string, asJSON bool, stdout, stderr io.Writer) int {
 	path := cmd.CommandPath()
 	switch {
 	case path == "proctor run" || path == "proctor mutate" || path == "proctor discover":
-		report := ""
+		var t reportTarget
 		if f := cmd.Flags().Lookup("report"); f != nil && f.Changed {
-			if _, err := resolveConfig(cmd, stderr); err == nil {
-				report, _ = screenReport(path, f.Value.String(), cmd.Flags().Lookup("repo").Value.String(), cmd.Flags().Lookup("config").Value.String(), stderr)
+			_, err := resolveConfig(cmd, stderr)
+			var refused string
+			t, refused = screenReport(path, f.Value.String(), cmd.Flags().Lookup("repo").Value.String(), cmd.Flags().Lookup("config").Value.String(), err == nil, stderr)
+			if refused != "" {
+				fmt.Fprintf(stderr, "%s: no report written: %s\n", path, safe(refused))
 			}
 		}
-		return refusalReport(path, report, refusedRunMode(cmd), true, exitInvalid, msg, stdout, stderr)
+		defer t.noteWithheld(path, stderr)
+		return refusalReport(path, t.path, refusedRunMode(cmd), asJSON, exitInvalid, msg, stdout, stderr)
+	case !asJSON:
+		return exitInvalid
 	case path == "proctor drivers pin":
 		return writeJSON(stdout, stderr, path, pinResult{Config: cmd.Flags().Lookup("config").Value.String(), Drivers: []pinDriver{}, Result: resultName(exitInvalid), ExitCode: exitInvalid, Errors: []string{safe(msg)}}, exitInvalid)
 	case cmd.HasParent() && cmd.Parent().CommandPath() == "proctor env":

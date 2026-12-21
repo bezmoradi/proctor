@@ -35,3 +35,5 @@ specifications:
     path: specs/audit.yaml
   - id: final
     path: specs/final.yaml
+  - id: round2-commands
+    path: specs/round2-commands.yaml

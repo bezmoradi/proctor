@@ -198,37 +198,26 @@ func privateFolder(p string) error {
 }
 
 func checkReceivedFlag(flag, root string) (string, bool, error) {
-	abs, err := filepath.Abs(flag)
+	target, parent, err := resolveTarget(flag)
 	if err != nil {
-		return "", false, err
+		return "", false, invalidPath("--received %s: %v", flag, err)
 	}
-	abs = filepath.Clean(abs)
-	fi, err := os.Lstat(abs)
+	fi, err := os.Lstat(target)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		parent := filepath.Dir(abs)
-		pfi, err := os.Stat(parent)
-		if err != nil || !pfi.IsDir() {
-			return "", false, invalidPath("--received %s: its folder %s doesn't exist; create it first", flag, parent)
-		}
-		real, err := filepath.EvalSymlinks(parent)
-		if err != nil {
-			return "", false, err
-		}
-		target := filepath.Join(real, filepath.Base(abs))
 		return target, true, refuseInside("--received", flag, parent, target, root)
 	case err != nil:
-		return "", false, err
+		return "", false, fmt.Errorf("--received %s: %w", flag, pathCause(err))
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return "", false, invalidPath("--received %s is a symbolic link; give a real folder, new or empty", flag)
 	case !fi.IsDir():
 		return "", false, invalidPath("--received %s isn't a folder", flag)
 	}
-	real, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", false, err
-	}
-	return real, false, refuseInside("--received", flag, abs, real, root)
+	return target, false, refuseInside("--received", flag, target, target, root)
+}
+
+func entryCount(n int) string {
+	return fmt.Sprintf("%d %s", n, model.Plural(n, "entry", "entries"))
 }
 
 func defaultReceivedBase(project string) (string, string, error) {
@@ -260,7 +249,7 @@ func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) 
 				return nil, err
 			}
 			if len(entries) > 0 {
-				return nil, invalidPath("--received %s isn't empty (%s); give a new or empty folder, so proctor approve reads only this run's files", flag, fmt.Sprintf("%d %s", len(entries), model.Plural(len(entries), "entry", "entries")))
+				return nil, invalidPath("--received %s isn't empty (%s); give a new or empty folder, so proctor approve reads only this run's files", flag, entryCount(len(entries)))
 			}
 		}
 		if !needed {

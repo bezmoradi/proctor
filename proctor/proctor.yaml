@@ -602,6 +602,11 @@ drivers:
           program: sh
           args: [proctor/environments/selfcheck/audit/help-width.sh]
           kind: observe
+        round2c:
+          program: sh
+          args: [proctor/environments/selfcheck/round2c/run.sh]
+          kind: observe
+          extra_args: 1
         final-temp-link:
           program: sh
           args: [proctor/environments/selfcheck/final/temp-link.sh]

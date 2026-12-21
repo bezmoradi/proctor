@@ -9,7 +9,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "protected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nexit 3\nexit 3\nwritten: \n"
+            $.stdout_text: "protected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nprotected, exit 3\nexit 3\nprotected, exit 3\nwritten: \n"
   - id: RVW-002
     name: without -c, proctor diff refuses when the nearest proctor/proctor.yaml in the base commit isn't the one in the working tree, such as when the change deletes a subfolder's suite, and -c still compares the suite it names
     steps:

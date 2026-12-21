@@ -9,7 +9,7 @@ import (
 )
 
 func writePrivate(path string, data []byte) (err error) {
-	if err := refuseNonRegular(path); err != nil {
+	if err := refuseNonRegular(path, path); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".proctor-*")
@@ -43,21 +43,21 @@ func writePrivate(path string, data []byte) (err error) {
 	return os.Rename(tmp, path)
 }
 
-func refuseNonRegular(path string) error {
+func refuseNonRegular(shown, path string) error {
 	fi, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
 	case err != nil:
-		return err
+		return fmt.Errorf("%s: %w", shown, pathCause(err))
 	case fi.Mode().IsRegular():
 		return nil
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return fmt.Errorf("%s is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path", path)
+		return fmt.Errorf("%s is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path", shown)
 	case fi.IsDir():
-		return fmt.Errorf("%s is a folder; give the path of the report file", path)
+		return fmt.Errorf("%s is a folder; give the path of the report file", shown)
 	}
-	return fmt.Errorf("%s isn't a regular file (%s); Proctor writes a report only to a new path or over a regular file", path, fi.Mode().Type())
+	return fmt.Errorf("%s isn't a regular file (%s); Proctor writes a report only to a new path or over a regular file", shown, fi.Mode().Type())
 }
 
 func openAppend(path string) (*os.File, error) {

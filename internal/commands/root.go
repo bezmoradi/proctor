@@ -94,10 +94,7 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 		} else {
 			fmt.Fprintf(stderr, "%s: %s\nRun '%s --help' for usage.\n", path, safe(err.Error()), path)
 		}
-		if !wantsJSON(cmd, args) {
-			return exitInvalid
-		}
-		return refusedBeforeStart(cmd, err.Error(), stdout, stderr)
+		return refusedBeforeStart(cmd, err.Error(), wantsJSON(cmd, args), stdout, stderr)
 	}
 }
 

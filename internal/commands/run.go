@@ -11,7 +11,6 @@ import (
 	"maps"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -47,6 +46,7 @@ type runOptions struct {
 	set                                 func(name string) bool
 	badFlags                            string
 	tree                                treeState
+	reportTo                            reportTarget
 }
 
 type treeState struct {
@@ -110,16 +110,17 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	defer stop()
 	defer func() {
 		if v := recover(); v != nil {
-			code = internalReport("proctor run", v, o.report, o.mode(), o.json, stdout, stderr)
+			code = internalReport("proctor run", v, o.reportTo.path, o.mode(), o.json, stdout, stderr)
 		}
 	}()
+	defer func() { o.reportTo.noteWithheld("proctor run", stderr) }()
 	c := o.common
 	refuse := func(prefix, msg string) int {
 		fmt.Fprintln(stderr, prefix+safe(msg))
-		return refusalReport("proctor run", o.report, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor run", o.reportTo.path, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
 	}
 	var refused string
-	if o.report, refused = screenReport("proctor run", o.report, c.repo, c.config, stderr); refused != "" {
+	if o.reportTo, refused = screenReport("proctor run", o.report, c.repo, c.config, true, stderr); refused != "" {
 		return refuse("proctor run: ", refused)
 	}
 	if o.badFlags != "" {
@@ -177,7 +178,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		if o.set("commit") {
 			commitFlag = "--commit"
 		}
-		return runAuthoritative(ctx, authOptions{c: c, nearest: !o.set("config"), commit: o.commit, commitFlag: commitFlag, base: o.base, prHead: o.prHead, report: o.report,
+		return runAuthoritative(ctx, authOptions{c: c, nearest: !o.set("config"), commit: o.commit, commitFlag: commitFlag, base: o.base, prHead: o.prHead, report: o.report, reportTo: &o.reportTo,
 			received: o.received, readyTimeout: o.readyTimeout, progress: progress, progressOut: stderr, progressOff: o.noProgress,
 			startTimeout: o.startTimeout, rehearse: o.rehearse, instances: o.instances,
 			approved: o.approved, brief: o.brief, event: o.githubEvent, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
@@ -205,15 +206,11 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
 		if o.brief {
-			return emitBrief("proctor run", o.report, stdout, stderr, render)
+			return emitBrief("proctor run", o.reportTo.path, stdout, stderr, render)
 		}
-		return emitLocal("proctor run", o.report, c.json, stdout, stderr, render)
+		return emitLocal("proctor run", o.reportTo.path, c.json, stdout, stderr, render)
 	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, c.config)
-	if msg := loadedReportRefusal(o.report, repo.Dir(), rep); msg != "" {
-		o.report = ""
-		return refuse("proctor run: ", msg)
-	}
 	rep.CheckWorkTree(repo)
 	rep.CheckDriverFolders(repo.Dir())
 	if code := rep.ExitCode(); code != exitOK {
@@ -238,39 +235,28 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	abs, err := filepath.Abs(flag)
+	target, parent, err := resolveTarget(flag)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, err, screenshotsRule)
 	}
-	abs = filepath.Clean(abs)
-	parent := filepath.Dir(abs)
-	pfi, err := os.Stat(parent)
-	if err != nil || !pfi.IsDir() {
-		return "", fmt.Errorf("%s %s: its folder %s doesn't exist; create it first (%s)", what, flag, parent, screenshotsRule)
-	}
-	realParent, err := filepath.EvalSymlinks(parent)
-	if err != nil {
-		return "", err
-	}
-	target := filepath.Join(realParent, filepath.Base(abs))
 	if insideRepo(parent, target, root) {
 		return "", fmt.Errorf("%s %s is inside the repository; screenshots aren't redacted, so they are written outside it, where they can't be committed by mistake: give a folder outside it (%s)", what, flag, screenshotsRule)
 	}
 	if err := os.Mkdir(target, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return "", fmt.Errorf("%s %s: %v", what, target, err)
+		return "", fmt.Errorf("%s %s: %v", what, flag, pathCause(err))
 	}
 	fi, err := os.Lstat(target)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("%s %s: %v", what, target, err)
+		return "", fmt.Errorf("%s %s: %v", what, flag, pathCause(err))
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return "", fmt.Errorf("%s %s is a symbolic link; give a real folder (%s)", what, target, screenshotsRule)
+		return "", fmt.Errorf("%s %s is a symbolic link; give a real folder (%s)", what, flag, screenshotsRule)
 	case !fi.IsDir():
-		return "", fmt.Errorf("%s %s isn't a folder; give a folder (%s)", what, target, screenshotsRule)
+		return "", fmt.Errorf("%s %s isn't a folder; give a folder (%s)", what, flag, screenshotsRule)
 	case !ownedByMe(fi):
-		return "", fmt.Errorf("%s %s belongs to another user; give a folder of your own (%s)", what, target, screenshotsRule)
+		return "", fmt.Errorf("%s %s belongs to another user; give a folder of your own (%s)", what, flag, screenshotsRule)
 	case fi.Mode().Perm()&0o077 != 0:
-		return "", fmt.Errorf("%s %s can be read or written by other users (mode %s); screenshots aren't redacted, so give a folder only you can use, such as one made with mkdir -m 700 (%s)", what, target, fi.Mode().Perm(), screenshotsRule)
+		return "", fmt.Errorf("%s %s can be read or written by other users (mode %s); screenshots aren't redacted, so give a folder only you can use, such as one made with mkdir -m 700 (%s)", what, flag, fi.Mode().Perm(), screenshotsRule)
 	}
 	return target, nil
 }
@@ -490,26 +476,26 @@ func refusalReport(who, report, authMode string, asJSON bool, code int, msg stri
 	return code
 }
 
-func checkReportPath(path string) error {
-	if err := refuseNonRegular(path); err != nil {
-		return err
-	}
-	dir := filepath.Dir(path)
-	fi, err := os.Stat(dir)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%s: its folder %s doesn't exist; create it first", path, dir)
-	case err != nil:
-		return err
-	case !fi.IsDir():
-		return fmt.Errorf("%s: %s isn't a folder", path, dir)
-	}
-	f, err := os.CreateTemp(dir, ".proctor-*")
+func checkReportPath(given string, ph physicalPath) (string, error) {
+	target, parent, err := ph.target(given)
 	if err != nil {
-		return fmt.Errorf("%s: its folder %s can't be written: %w", path, dir, err)
+		return "", fmt.Errorf("%s: %w", given, err)
 	}
-	f.Close()
-	return os.Remove(f.Name())
+	if err := refuseNonRegular(given, target); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(parent, ".proctor-*")
+	if err != nil {
+		return "", fmt.Errorf("%s: its folder %s can't be written: %w", given, shownFolder(given), pathCause(err))
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(f.Name())
+		return "", fmt.Errorf("%s: its folder %s can't be written: %w", given, shownFolder(given), err)
+	}
+	if err := os.Remove(f.Name()); err != nil {
+		return "", fmt.Errorf("%s: its folder %s: %w", given, shownFolder(given), err)
+	}
+	return target, nil
 }
 
 func readBindingFile(p string) ([]byte, error) {

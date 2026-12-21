@@ -31,6 +31,7 @@ type discoverOptions struct {
 	startTimeout              time.Duration
 	inImages                  bool
 	badFlags                  string
+	reportTo                  reportTarget
 }
 
 const maxDiscoverReport = 64 << 20
@@ -73,15 +74,16 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	defer stop()
 	defer func() {
 		if v := recover(); v != nil {
-			code = reportInternal("proctor discover", v, o.report, false, o.json, stdout, stderr)
+			code = reportInternal("proctor discover", v, o.reportTo.path, false, o.json, stdout, stderr)
 		}
 	}()
+	defer func() { o.reportTo.noteWithheld("proctor discover", stderr) }()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor discover: "+safe(msg))
-		return reportRefusal("proctor discover", o.report, false, o.json, exitInvalid, msg, stdout, stderr)
+		return reportRefusal("proctor discover", o.reportTo.path, false, o.json, exitInvalid, msg, stdout, stderr)
 	}
 	var refused string
-	if o.report, refused = screenReport("proctor discover", o.report, o.repo, o.config, stderr); refused != "" {
+	if o.reportTo, refused = screenReport("proctor discover", o.report, o.repo, o.config, true, stderr); refused != "" {
 		return refuse(refused)
 	}
 	if o.authoritative {
@@ -124,14 +126,10 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		promote = real
 	}
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
-		return emitLocal("proctor discover", o.report, o.json, stdout, stderr, render)
+		return emitLocal("proctor discover", o.reportTo.path, o.json, stdout, stderr, render)
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
-	if msg := loadedReportRefusal(o.report, repo.Dir(), rep); msg != "" {
-		o.report = ""
-		return refuse(msg)
-	}
 	rep.CheckWorkTree(repo)
 	rep.CheckDriverFolders(repo.Dir())
 	if rep.Config != nil && rep.Config.Discovery == "" {
@@ -216,7 +214,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor discover: "+safe(err.Error()))
-		return reportRefusal("proctor discover", o.report, false, o.json, exitError, err.Error(), stdout, stderr)
+		return reportRefusal("proctor discover", o.reportTo.path, false, o.json, exitError, err.Error(), stdout, stderr)
 	}
 	scripts := []*workcopy.Script{out.Prepare, out.Up, out.Down}
 	if out.Differential != nil {

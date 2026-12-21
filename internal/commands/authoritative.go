@@ -34,6 +34,7 @@ type authOptions struct {
 	commit, base, prHead      string
 	commitFlag                string
 	report, received, repoDir string
+	reportTo                  *reportTarget
 	driverFolders             map[string]string
 	baseDrivers               *baseDrivers
 	withheld                  map[string]string
@@ -175,13 +176,13 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	if _, err := toolpath.Look("git"); err != nil {
 		if _, ok := errors.AsType[*toolpath.FencedError](err); ok {
 			fmt.Fprintf(stderr, "proctor run: %s\n", safe(err.Error()))
-			return refusalReport("proctor run", o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
+			return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
 		}
 	}
 	repo, err := gitrepo.Open(o.c.repo)
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(openRefusal(err)))
-		return refusalReport("proctor run", o.report, mode, o.c.json, exitInvalid, openRefusal(err), stdout, stderr)
+		return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, exitInvalid, openRefusal(err), stdout, stderr)
 	}
 	defer closeRepo(repo, "proctor run", stderr)
 	o.repoDir = repo.Dir()
@@ -272,7 +273,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	var rep *integrity.Report
 	if tested != "" {
 		rep = integrity.CheckCommit(repo, tested, o.c.config)
-		if msg := loadedReportRefusal(o.report, repo.Dir(), rep); msg != "" {
+		if msg := commitReportRefusal(o.reportTo, repo.Dir(), rep); msg != "" {
 			fmt.Fprintln(stderr, "proctor run: "+safe(msg))
 			return refusalReport("proctor run", "", mode, o.c.json, exitInvalid, msg, stdout, stderr)
 		}
@@ -304,7 +305,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		ar.Provenance.Environment = "unnamed"
 	}
 
-	if base != "" && tested != "" {
+	if base != "" && tested != "" && integrity.ConfigPathProblem(o.c.config) == "" {
 		var missing *protdiff.MissingConfigError
 		if ch, err := protdiff.ComputeCheckedHead(repo, base, tested, o.c.config); errors.As(err, &missing) {
 			violate("INT-01", "%s", missing.Error())
@@ -448,8 +449,13 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	ar.Provenance.EndedAt = time.Now().UTC().Format(time.RFC3339Nano)
 
 	data, err := json.MarshalIndent(ar, "", "  ")
-	if err == nil {
-		err = writePrivate(o.report, append(data, '\n'))
+	switch {
+	case err != nil:
+	case o.reportTo.path == "":
+		err = fmt.Errorf("%s: %s", o.report, o.reportTo.withheld)
+		o.reportTo.withheld = ""
+	default:
+		err = writePrivate(o.reportTo.path, append(data, '\n'))
 	}
 	if err != nil {
 		msg := "writing the report: " + err.Error()

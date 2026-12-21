@@ -1,0 +1,72 @@
+#!/bin/sh
+set -u
+export GIT_AUTHOR_NAME=selfcheck GIT_AUTHOR_EMAIL=selfcheck@example.invalid GIT_COMMITTER_NAME=selfcheck GIT_COMMITTER_EMAIL=selfcheck@example.invalid
+export GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+tmp=$(mktemp -d) || exit 9
+tmp=$(cd "$tmp" && pwd -P) || exit 9
+trap 'rm -rf "$tmp"' EXIT
+r=$tmp/repo
+mkdir "$r" "$tmp/out" || exit 9
+cd "$r" || exit 9
+git init -q -b main || exit 9
+proctor init --project "round2c-$1" >/dev/null || exit 9
+
+commit() {
+	git add -A && git commit -qm "$1" || exit 9
+}
+
+run() {
+	"$@" >"$tmp/stdout" 2>"$tmp/stderr"
+	code=$?
+	sed "s|$tmp|@TMP@|g" "$tmp/stderr"
+	echo "exit $code"
+}
+
+written() {
+	echo "written: $(find "$@" -type f -name '*.json' 2>/dev/null | sed "s|$tmp|@TMP@|g" | sort | tr '\n' ' ')"
+}
+
+case $1 in
+report-link)
+	commit one
+	ln -s "$r/proctor/specs" "$tmp/out/link" || exit 9
+	cd "$tmp/out" || exit 9
+	run proctor run -r "$r" --no-progress --report link/../r1.json --only nosuch
+	cd link || exit 9
+	run proctor run -r "$r" --no-progress --report ../r2.json --only nosuch
+	cd "$r" || exit 9
+	written proctor
+	mkdir "$tmp/away" || exit 9
+	ln -s "$tmp/away" in || exit 9
+	run proctor run --no-progress --browser-screenshots in/../shots --only nosuch
+	ls -d "$tmp/shots" 2>/dev/null | sed "s|$tmp|@TMP@|"
+	;;
+report-protected-paths)
+	printf 'protected_paths: ["golden/"]\n' >>proctor/proctor.yaml
+	mkdir golden && touch golden/.keep || exit 9
+	commit one
+	run proctor run --report golden/r1.json --brief --json
+	run proctor run --report golden/r2.json --authoritative
+	run proctor run --report proctor/nosuch/r3.json
+	run proctor run --report .GitHub/r4.json
+	written golden proctor .github .GitHub
+	;;
+report-bad-config)
+	commit one
+	run proctor run --authoritative --base HEAD --report "$tmp/a.json" -c proctor.yaml
+	run proctor run --report "$tmp/b.json" -r "$tmp/nowhere"
+	run proctor mutate --report "$tmp/c.json" -c ./x/../p.yaml
+	run proctor run --report "$tmp/d.json" -c proctor/nosuch.yaml
+	run proctor run --report e.json -c ./x/../p.yaml
+	written "$tmp" -maxdepth 1
+	for f in a b c d; do
+		printf '%s: ' "$f"
+		grep -Eo '"(result|mode)": "[a-z_]+"|MODE-01|MODE-05|INT-08|doesn.t exist' "$tmp/$f.json" | sort -u | tr '\n' ' '
+		echo
+	done
+	;;
+*)
+	echo "run.sh: no case $1" >&2
+	exit 9
+	;;
+esac

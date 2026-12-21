@@ -127,13 +127,13 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 		inputs = append(inputs, o.coverage)
 	}
 	for _, p := range pages {
-		target := filepath.Join(out, p.Name)
-		if err := refuseNonRegular(target); err != nil {
+		target, shown := filepath.Join(out, p.Name), filepath.Join(o.out, p.Name)
+		if err := refuseNonRegular(shown, target); err != nil {
 			return refuse(exitInvalid, err.Error())
 		}
 		for _, in := range inputs {
 			if sameFile(target, in) {
-				return refuse(exitInvalid, fmt.Sprintf("%s would overwrite the input %s; choose another --out", target, in))
+				return refuse(exitInvalid, fmt.Sprintf("%s would overwrite the input %s; choose another --out", shown, in))
 			}
 		}
 	}
@@ -141,7 +141,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 		return refuse(exitError, err.Error())
 	}
 	if fi, err := os.Lstat(out); err != nil || !fi.IsDir() {
-		return refuse(exitError, fmt.Sprintf("%s isn't a folder any more", out))
+		return refuse(exitError, fmt.Sprintf("--out %s isn't a folder any more", o.out))
 	}
 	for _, p := range pages {
 		if err := writePrivate(filepath.Join(out, p.Name), p.Data); err != nil {
@@ -151,7 +151,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	for _, w := range warnings {
 		fmt.Fprintln(stderr, "proctor mutants html: warning: "+safe(w))
 	}
-	fmt.Fprintf(stdout, "Wrote %d files (%d file pages) to %s; open %s\n", len(pages), len(pages)-1, safe(out), safe(filepath.Join(out, "index.html")))
+	fmt.Fprintf(stdout, "Wrote %s (%s) to %s; open %s\n", model.Count(len(pages), "file"), model.Count(len(pages)-1, "file page"), safe(o.out), safe(filepath.Join(o.out, "index.html")))
 	return exitOK
 }
 
@@ -227,47 +227,35 @@ func htmlOutDir(p, root string, force bool) (string, error) {
 }
 
 func outsideFolder(p, root string, force bool, forceHint string) (string, bool, error) {
-	abs, err := filepath.Abs(p)
+	target, parent, err := resolveTarget(p)
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("%s: %w", p, err)
 	}
-	abs = filepath.Clean(abs)
-	existing := abs
-	fi, err := os.Lstat(abs)
+	existing := parent
+	fi, err := os.Lstat(target)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		existing = filepath.Dir(abs)
-		pfi, err := os.Stat(existing)
-		if err != nil || !pfi.IsDir() {
-			return "", false, fmt.Errorf("%s: its folder %s doesn't exist; create it first", p, existing)
-		}
 	case err != nil:
-		return "", false, err
+		return "", false, fmt.Errorf("%s: %w", p, pathCause(err))
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return "", false, fmt.Errorf("%s is a symbolic link; give a real folder, new or empty", p)
 	case !fi.IsDir():
 		return "", false, fmt.Errorf("%s isn't a folder", p)
 	default:
-		entries, err := os.ReadDir(abs)
+		existing = target
+		entries, err := os.ReadDir(target)
 		if err != nil {
-			return "", false, err
+			return "", false, fmt.Errorf("%s: %w", p, pathCause(err))
 		}
 		if len(entries) > 0 && !force {
 			hint := ""
 			if forceHint != "" {
 				hint = ", " + forceHint
 			}
-			return "", false, fmt.Errorf("%s isn't empty (%s); give a new or empty folder%s", p, fmt.Sprintf("%d %s", len(entries), model.Plural(len(entries), "entry", "entries")), hint)
+			return "", false, fmt.Errorf("%s isn't empty (%s); give a new or empty folder%s", p, entryCount(len(entries)), hint)
 		}
 	}
-	real, err := filepath.EvalSymlinks(existing)
-	if err != nil {
-		return "", false, err
-	}
-	if existing != abs {
-		real = filepath.Join(real, filepath.Base(abs))
-	}
-	return real, insideRepo(existing, real, root), nil
+	return target, insideRepo(existing, target, root), nil
 }
 
 func readMutatedSources(root string, files []string, ms []mutate.Result) (map[string]string, error) {

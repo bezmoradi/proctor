@@ -1,0 +1,34 @@
+scenarios:
+  - id: R2C-001
+    name: "--report is read the way the system reads it: a .. after a symbolic link, or a relative path from a shell folder inside a link, that reaches the protected paths is refused and nothing is written there, and --browser-screenshots goes where the system's path goes"
+    steps:
+      - id: report_link
+        do: cli.run
+        with: { command: round2c, args: [report-link] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor run: --report link/../r1.json (proctor/r1.json from the repository's top level) is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor run: --report ../r2.json (proctor/r2.json from the repository's top level) is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nwritten: \nexit 3\n@TMP@/shots\n"
+  - id: R2C-002
+    name: "a --report inside a protected_paths folder, or in a protected folder that doesn't exist yet, is refused before any other refusal, and no report is written there"
+    steps:
+      - id: report_protected_paths
+        do: cli.run
+        with: { command: round2c, args: [report-protected-paths] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "proctor run: --report golden/r1.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor run: --report golden/r2.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor run: --report proctor/nosuch/r3.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor run: --report .GitHub/r4.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nwritten: \n"
+  - id: R2C-003
+    name: "a bad -c or -r keeps --report: the refusal is written to a report outside the repository, an authoritative run reports MODE-01 instead of asking for --report, a refusal before the command starts writes it without --json, and a report inside the repository is withheld with a line saying why"
+    steps:
+      - id: report_bad_config
+        do: cli.run
+        with: { command: round2c, args: [report-bad-config] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exit 4\nproctor run: -r: folder @TMP@/nowhere doesn't exist; this command reads Git, so give -r a folder inside a Git repository\nexit 3\nexit 3\nproctor run: MODE-01: -c proctor/nosuch.yaml names no file; give the path of proctor.yaml from the repository's top level, such as proctor/proctor.yaml\nexit 3\nproctor run: no report written to e.json: it is inside the repository, and Proctor couldn't read the protected paths (-c ./x/../p.yaml isn't the path of a proctor.yaml in a folder of its own), so it can't show that the report would be outside them; give a path outside the repository\nexit 3\nwritten: @TMP@/a.json @TMP@/b.json @TMP@/c.json @TMP@/d.json \na: \"mode\": \"authoritative\" \"result\": \"integrity_violation\" MODE-01 \nb: \"mode\": \"local\" \"result\": \"invalid\" doesn't exist \nc: \"mode\": \"local\" \"result\": \"invalid\" MODE-01 \nd: \"mode\": \"local\" \"result\": \"invalid\" MODE-01 \n"
