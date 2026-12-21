@@ -234,6 +234,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `env.json` | `proctor env up`, `env down` and `env status` take `--json` ([Reports](reports.md#the-env-report)) | No: a flag |
 | `env01.project` | `project` is required and holds an ASCII letter or digit, since instance names start with it; there is no default name (ENV-01) | No |
 | `env08.environment_required` | A local `run` refuses a configuration without `environment` (ENV-08) | No |
+| `env08.everywhere` | `validate`, and `mutate`, `discover`, `approve` and `env`, refuse a configuration without `environment` as a local `run` does, with one ENV-08 finding; `mutate` no longer gives MUT-01 for it | No |
 | `environment` | `environment`: `proctor run` starts and stops the environment with your scripts (ENV-01) | Yes: `environment` |
 | `environment.checkout` | `PROCTOR_CHECKOUT`, the checkout under test, for `prepare`, `up` and `down`, which in an authoritative run don't run in it | Partly: an `environment` script, or a `.sh` file under `proctor/` one names, whose text names `PROCTOR_CHECKOUT` ([Requirements](../guides/install.md#requirements)) |
 | `environment.prepare` | `environment.prepare`, a script run once before the instances start | Yes: `environment.prepare` |

@@ -6,3 +6,4 @@ drivers:
     policy:
       functions:
         api: { shows: [api, ghost], timeout: 2.5s }
+environment: { up: env/up.sh, down: env/down.sh }

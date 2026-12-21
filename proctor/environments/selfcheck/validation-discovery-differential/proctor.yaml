@@ -13,3 +13,4 @@ drivers:
           targets: [words]
           extra_args: 1
 
+environment: { up: env/up.sh, down: env/down.sh, instances: { max: 2 } }

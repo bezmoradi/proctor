@@ -4,3 +4,4 @@ drivers:
   k8s: { command: [python3, main.py], image: python, operations: [x.y] }
 identities:
   anonymous: { type: none }
+environment: { up: env/up.sh, down: env/down.sh }

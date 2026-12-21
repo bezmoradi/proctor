@@ -691,7 +691,7 @@ scenarios:
           contains: { $.stderr_text: "proctor mutate: mutant M-03 has killed_by X-001, which --only leaves out; select it too, or leave the mutant out with --mutants" }
 
   - id: DIF-012
-    name: validation refuses mutants whose edits don't apply once, including to a file protected_paths lists outside the proctor folder, that edit a file in the proctor folder, or name an unknown scenario, an id in the wrong form, a duplicate id or nothing to change, and a mutation without environment (MUT-01)
+    name: validation refuses mutants whose edits don't apply once, including to a file protected_paths lists outside the proctor folder, that edit a file in the proctor folder, or name an unknown scenario, an id in the wrong form, a duplicate id or nothing to change (MUT-01), and a mutation without environment once, as ENV-08
     steps:
       - id: twice
         do: cli.run
@@ -776,13 +776,14 @@ scenarios:
         with: { command: diffmut-validate-mutants }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml: mutation needs environment: { up, down }: proctor mutate starts the application from each copy with the environment's scripts; add them" }
+          contains: { $.stdout_text: "ENV-08  proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml: there is no environment: Proctor starts the application with environment: { up, down }" }
+          excludes: { $.stdout_text: mutation needs environment }
       - id: count-all
         do: cli.run
         with: { command: diffmut-validate-mutants }
         expect:
           equal: { $.exit_code: 3 }
-          matches: { $.stdout_text: "(?s).*\\n\\n(?:INVALID   MUT-01  [^\\n]*\\n){15}\\nRESULT: INVALID .*" }
+          matches: { $.stdout_text: "(?s).*\\n\\nINVALID   ENV-08  [^\\n]*\\n(?:INVALID   MUT-01  [^\\n]*\\n){14}\\nRESULT: INVALID .*" }
 
   - id: DIF-013
     name: proctor mutants html refuses a call without a report, a report older than the HTML report and a report whose counts don't match its mutants, and proctor mutate html is no command

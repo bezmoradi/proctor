@@ -62,6 +62,6 @@ scenarios:
         do: cli.run
         with: { command: run-no-environment }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "where the application runs, as docs/guides/environments.md shows; add them, then run proctor run (ENV-08)\n" }
-          excludes: { $.stderr_text: proctor init }
+          equal: { $.exit_code: 3, $.stderr_text: "" }
+          contains: { $.stdout_text: "where the application runs, as docs/guides/environments.md shows; add them\n" }
+          excludes: { $.stdout_text: proctor init }

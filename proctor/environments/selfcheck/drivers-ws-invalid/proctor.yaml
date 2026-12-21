@@ -4,3 +4,4 @@ drivers:
   stream:
     official: fake
     policy: { mode: ws }
+environment: { up: env/up.sh, down: env/down.sh }

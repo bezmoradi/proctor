@@ -137,9 +137,6 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if rep.Config != nil && rep.Config.Discovery == "" {
 		return refuse(o.config + " has no discovery key, so there is no campaign to run; add one that names the discovery file, as the discovery guide shows")
 	}
-	if rep.Config != nil && rep.Config.Environment == nil {
-		return refuse("proctor discover needs environment: { up, down } in " + o.config + ", since it brings the application up from a copy of the working tree")
-	}
 	files, err := workcopy.ListFiles(repo.Dir())
 	if err != nil {
 		return refuse(err.Error())

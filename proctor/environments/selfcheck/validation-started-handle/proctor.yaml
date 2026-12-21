@@ -35,3 +35,4 @@ relations:
       - { driver: ws, target: "/rooms/{}" }
 identities:
   anonymous: { type: none }
+environment: { up: env/up.sh, down: env/down.sh }

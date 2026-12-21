@@ -53,3 +53,4 @@ drivers:
           args: [-c, "echo stamped"]
           kind: observe
           targets: [stamp]
+environment: { up: env/up.sh, down: env/down.sh }

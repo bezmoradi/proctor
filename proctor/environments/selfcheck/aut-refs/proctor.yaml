@@ -9,3 +9,4 @@ drivers:
         status: { program: "true", args: [], kind: observe }
 identities:
   anonymous: { type: none }
+environment: { up: env/up.sh, down: env/down.sh }

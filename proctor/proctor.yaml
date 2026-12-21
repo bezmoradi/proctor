@@ -100,7 +100,7 @@ drivers:
           kind: observe
         run-no-environment:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/drivers-accepted/proctor.yaml, --instances, "2"]
+          args: [run, -c, proctor/environments/selfcheck/final/no-environment/proctor.yaml, --instances, "2"]
           kind: observe
         run-logsecrets:
           program: proctor

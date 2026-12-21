@@ -11,3 +11,4 @@ fixtures:
       identity: anonymous
       with: { method: POST, path: "/seed/${run.id" }
       expect: { equal: { $.status: 204 } }
+environment: { up: env/up.sh, down: env/down.sh }

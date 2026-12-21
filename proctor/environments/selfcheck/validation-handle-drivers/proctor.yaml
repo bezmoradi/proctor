@@ -14,3 +14,4 @@ drivers:
           targets: [checks]
 identities:
   anonymous: { type: none }
+environment: { up: env/up.sh, down: env/down.sh }

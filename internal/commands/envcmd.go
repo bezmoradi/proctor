@@ -200,12 +200,9 @@ func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
 		}
 		return nil, max(rep.ExitCode(), exitInvalid)
 	}
-	if rep.Config.Environment == nil {
-		return refuse(exitInvalid, "proctor env needs environment: { up, down } in "+rep.ConfigPath+", the scripts that start and stop the environment ("+keptRule+")")
-	}
 	var bad []string
 	for _, f := range rep.Findings {
-		if f.Rule == "ENV-01" {
+		if f.Rule == "ENV-01" || f.Rule == "ENV-08" {
 			bad = append(bad, f.Rule+": "+strings.TrimPrefix(f.Path+": ", ": ")+f.Message)
 		}
 	}

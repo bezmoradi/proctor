@@ -13,3 +13,4 @@ drivers:
 mutation:
   mutants: mutants.yaml
 protected_paths: [proctor/environments/selfcheck/diffmut-app/labels.txt]
+environment: { up: env/up.sh, down: env/down.sh }

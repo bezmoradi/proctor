@@ -18,3 +18,4 @@ relations:
   - act: { driver: http, target: "/api/tools/{}" }
     shows:
       - { driver: api, target: routes/tools }
+environment: { up: env/up.sh, down: env/down.sh }

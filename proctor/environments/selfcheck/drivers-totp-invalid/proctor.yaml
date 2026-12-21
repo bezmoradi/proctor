@@ -3,3 +3,4 @@ manifest: manifest.yaml
 secrets: [seed]
 drivers:
   totp: { official: totp }
+environment: { up: env/up.sh, down: env/down.sh }

@@ -6,3 +6,4 @@ drivers:
     policy:
       commands:
         status: { program: "true", args: [], kind: observe, extra_args: 1 }
+environment: { up: env/up.sh, down: env/down.sh }

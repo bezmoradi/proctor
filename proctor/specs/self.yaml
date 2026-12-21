@@ -118,7 +118,7 @@ scenarios:
           matches: { $.stdout_text: "(?s).*\nINVALID   INT-22  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: requires names no proctor; [^\n]*, or remove requires\nINVALID   INT-15  proctor/environments/selfcheck/requires-missing/proctor\\.yaml: line 4: unknown key \"features\" in requires \\(allowed: proctor\\)\n\nRESULT: INVALID .*" }
 
   - id: SELF-010
-    name: "without requires, validate names the lowest release with every feature the specifications use, here a number fact's matches only the cli driver's fact schema shows, in its note and as report.lowest_release, also with --commit, and counts a path's features in a fake's where"
+    name: "without requires, validate names the lowest release with every feature the specifications use, here an excludes on a number fact, which only the cli driver's fact schema shows, in its note and as report.lowest_release, also with --commit, and counts a path's features in a fake's where"
     steps:
       - id: validate
         do: cli.run
@@ -126,14 +126,14 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           contains: { $.stdout_text: "\nNote: proctor/environments/selfcheck/requires-unlisted/proctor.yaml has no requires, so neither a Proctor of another release series nor an earlier release without a feature these specifications use is refused before it misreads them (INT-22); " }
-          matches: { $.stdout_text: "(?s).*\nThe lowest release with every feature these specifications use is 0\\.4\\.0, which brought matchers\\.matches_numbers \\(proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 step ok\\)\\.\n.*\nRESULT: PASSED .*" }
+          matches: { $.stdout_text: "(?s).*\nThe lowest release with every feature these specifications use is 0\\.8\\.0, which brought matchers\\.excludes_values \\(proctor/environments/selfcheck/requires-unlisted/specs/requires-unlisted\\.yaml scenario Q-002 step ok\\)\\.\n.*\nRESULT: PASSED .*" }
       - id: validate-json
         do: cli.run
         with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/requires-unlisted/proctor.yaml, --json] }
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.report.lowest_release: 0.4.0
+            $.stdout_json.report.lowest_release: 0.8.0
       - id: where-json
         do: cli.run
         with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/requires-where/proctor.yaml, --json] }
@@ -147,7 +147,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.report.lowest_release: 0.4.0
+            $.stdout_json.report.lowest_release: 0.8.0
           matches: { $.stdout_json.report.commit: "^[0-9a-f]{40}$" }
       - id: features
         do: cli.run
@@ -348,9 +348,9 @@ scenarios:
         do: cli.run
         with: { command: run-no-environment }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: proctor/environments/selfcheck/drivers-accepted/proctor.yaml has no environment: a local run starts the application with environment: { up, down }" }
-          matches: { $.stderr_text: "(?s).*\\(ENV-08\\)\n" }
+          equal: { $.exit_code: 3, $.stderr_text: "" }
+          contains: { $.stdout_text: "\nINVALID   ENV-08  proctor/environments/selfcheck/final/no-environment/proctor.yaml: there is no environment: Proctor starts the application with environment: { up, down }" }
+          excludes: { $.stdout_text: ENV-02 }
 
   - id: SELF-021
     name: a cleanup act is sent again while it answers busy, and a cleanup step accepts one of several outcomes

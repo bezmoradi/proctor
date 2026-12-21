@@ -33,3 +33,4 @@ drivers:
     official: cli
     policy_from: nosuch
 invariants: []
+environment: { up: env/up.sh, down: env/down.sh }

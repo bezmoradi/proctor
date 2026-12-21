@@ -120,7 +120,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		opt := runner.Options{RepoDir: repoDir, ProtectedRoot: r.ProtectedRoot, InImages: o.inImages, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout}
 		var b *model.Binding
 		var bound *runner.SetupError
-		if o.set("reuse-instance") {
+		if o.set("reuse-instance") && r.Config.Environment != nil {
 			var in *model.Instance
 			var lookup func(string) (string, bool)
 			in, lookup, bound = keptInstance(r, repoDir, o.instance)
@@ -216,9 +216,6 @@ func checkMutation(r *integrity.Report, repoDir string, src integrity.Source, li
 func keptInstance(r *integrity.Report, repoDir string, n int) (*model.Instance, func(string) (string, bool), *runner.SetupError) {
 	refuse := func(code int, msg string) (*model.Instance, func(string) (string, bool), *runner.SetupError) {
 		return nil, nil, &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
-	}
-	if r.Config.Environment == nil {
-		return refuse(exitInvalid, "--reuse-instance needs environment: { up, down } in "+r.ConfigPath+" ("+keptRule+")")
 	}
 	if err := lifecycle.Supported(); err != nil {
 		return refuse(exitInvalid, err.Error())

@@ -25,3 +25,4 @@ drivers:
         - { label: com.docker.compose.project, value: "p-*" }
 identities:
   anonymous: { type: none }
+environment: { up: env/up.sh, down: env/down.sh }

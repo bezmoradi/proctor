@@ -15,3 +15,4 @@ drivers:
           args: [-c, "echo stopped"]
           kind: act
           targets: [checks]
+environment: { up: env/up.sh, down: env/down.sh }

@@ -20,3 +20,4 @@ invariants:
     identity: nobody
     with: { command: ok }
     expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+environment: { up: env/up.sh, down: env/down.sh }

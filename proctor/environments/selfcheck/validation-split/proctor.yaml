@@ -11,3 +11,4 @@ drivers:
           extra_args: 1
           kind: observe
           step_env: [CI]
+environment: { up: env/up.sh, down: env/down.sh }

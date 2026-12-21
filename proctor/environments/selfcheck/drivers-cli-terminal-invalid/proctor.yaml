@@ -18,3 +18,4 @@ drivers:
           kind: act
           targets: [screen]
           start: true
+environment: { up: env/up.sh, down: env/down.sh }

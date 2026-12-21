@@ -222,12 +222,6 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return write(w, stderr, asJSON, "RUN", rep, dc, code, resultName(code))
 		})
 	}
-	if rep.Config.Environment == nil {
-		if o.set("reuse-instance") {
-			return refuse("proctor run: ", "--reuse-instance needs environment: { up, down } in "+rep.ConfigPath+" ("+keptRule+")")
-		}
-		return refuse("proctor run: ", rep.ConfigPath+" has no environment: a local run starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs, as docs/guides/environments.md shows; add them, then run proctor run ("+localEnvRule+")")
-	}
 	if msg := instancesRefusal(rep, o); msg != "" {
 		return refuse("proctor run: ", msg)
 	}
@@ -235,8 +229,6 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Screenshots: o.screenshots}
 	return runInstances(ctx, o, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
 }
-
-const localEnvRule = "ENV-08"
 
 const screenshotsRule = "MODE-08"
 

@@ -34,3 +34,4 @@ drivers:
           targets: [store]
           destructive: true
           env: [WORK]
+environment: { up: env/up.sh, down: env/down.sh }

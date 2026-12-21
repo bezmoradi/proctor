@@ -28,9 +28,6 @@ func (r *Report) loadMutation(src Source, c *model.Config) {
 		return
 	}
 	p := r.ConfigPath
-	if c.Environment == nil {
-		r.add(Invalid, "MUT-01", p, "mutation needs environment: { up, down }: proctor mutate starts the application from each copy with the environment's scripts; add them")
-	}
 	switch {
 	case m.Mutants == "":
 		r.add(Invalid, "MUT-01", p, "mutation.mutants is required")

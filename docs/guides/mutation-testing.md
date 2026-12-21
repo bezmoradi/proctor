@@ -19,7 +19,7 @@ mutation:
   mutants: mutants.yaml            # under proctor/, so it is protected like the specifications
 ```
 
-`mutation` holds only `mutants`, and needs `environment`: a `mutation` without it is refused (exit 3, MUT-01). How each copy starts is under [How mutate runs the environment's scripts](#how-mutate-runs-the-environments-scripts).
+`mutation` holds only `mutants`; `mutate` starts each copy with the `environment` scripts, which every `proctor.yaml` must give (exit 3, ENV-08). How each copy starts is under [How mutate runs the environment's scripts](#how-mutate-runs-the-environments-scripts).
 
 ```yaml
 # proctor/mutants.yaml
