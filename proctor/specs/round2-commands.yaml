@@ -76,3 +76,25 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "Wrote 2 files (1 file page) to @TMP@/pages; open @TMP@/pages/index.html\n"
+  - id: R2C-008
+    name: "validate refuses a differential campaign while environment.instances.max is 1 (DSC-07)"
+    steps:
+      - id: differential_one_instance
+        do: cli.run
+        with: { command: round2c, args: [differential-one-instance] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "differential starts the reference on an instance of its own beside the one discover runs on, but environment.instances.max (1 when it isn't set) is 1 in proctor/proctor.yaml\n"
+  - id: R2C-009
+    name: "an authoritative run with --pr-head names a commit's parents in the singular for one and the plural otherwise (INT-09)"
+    steps:
+      - id: parents
+        do: cli.run
+        with: { command: round2c, args: [parents] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "INT-09: commit SHA has 0 parents;\nINT-09: commit SHA has 0 parents;\nINT-09: commit SHA has 1 parent;\nINT-09: commit SHA has 1 parent;\n"

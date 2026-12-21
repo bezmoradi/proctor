@@ -143,7 +143,7 @@ scenarios:
             $.stdout_json.protected_changes: null
           matches:
             $.stdout_json.provenance.pr_head: "[0-9a-f]{40}"
-            $.stdout_json.violations[0]: "INT-09: (commit [0-9a-f]{40} has [0-9]+ parents?; a test merge has exactly 2, so check out GitHub's test merge of the pull request, with fetch-depth: 2|second parent of [0-9a-f]{40} is [0-9a-f]{40}, not the pull request head [0-9a-f]{40}; give --pr-head the head of the pull request whose test merge is checked out)"
+            $.stdout_json.violations[0]: "INT-09: (commit [0-9a-f]{40} has (1 parent|([02-9]|[1-9][0-9]+) parents); a test merge has exactly 2, so check out GitHub's test merge of the pull request, with fetch-depth: 2|second parent of [0-9a-f]{40} is [0-9a-f]{40}, not the pull request head [0-9a-f]{40}; give --pr-head the head of the pull request whose test merge is checked out)"
           length: { $.stdout_json.scenarios: 0, $.stdout_json.drivers: 0 }
           absent: [$.stdout_json.trust.protected_differs_from_pr_head]
 

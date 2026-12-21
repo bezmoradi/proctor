@@ -2,6 +2,7 @@
 set -u
 export GIT_AUTHOR_NAME=selfcheck GIT_AUTHOR_EMAIL=selfcheck@example.invalid GIT_COMMITTER_NAME=selfcheck GIT_COMMITTER_EMAIL=selfcheck@example.invalid
 export GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+src=$(pwd)
 tmp=$(mktemp -d) || exit 9
 tmp=$(cd "$tmp" && pwd -P) || exit 9
 trap 'rm -rf "$tmp"' EXIT
@@ -103,6 +104,19 @@ mutants-pages)
 {"result":"passed","exit_code":0,"mode":"local","command":"mutate","provenance":{"proctor_version":"0.24.0","repository":"$r","config":"proctor/proctor.yaml","mutants":"proctor/mutants.yaml"},"baseline":{"id":"baseline","verdict":"passed","failed_scenarios":[],"duration_ms":1},"mutants":[{"id":"M-01","verdict":"killed","edits":[{"file":"app.txt","find":"a","replace":"b"}],"files":[{"file":"app.txt","sha256_before":"$before","sha256_after":"$after"}],"failed_scenarios":["HLT-001"],"duration_ms":1}],"counts":{"killed":1}}
 REPORT
 	proctor mutants html "$tmp/report.json" --out "$tmp/pages" | sed "s|$tmp|@TMP@|g"
+	;;
+differential-one-instance)
+	rm -rf proctor || exit 9
+	cp -R "$src/proctor/environments/selfcheck/discover-differential-clean" proctor || exit 9
+	sed '/instances: { max: 2 }/d' proctor/proctor.yaml >"$tmp/p.yaml" && cat "$tmp/p.yaml" >proctor/proctor.yaml || exit 9
+	commit one
+	proctor validate 2>&1 | grep -o 'differential starts the reference on an instance of its own.*instances.max (1 when it isn.t set) is 1 in proctor/proctor.yaml'
+	;;
+parents)
+	commit one
+	proctor run --authoritative --pr-head HEAD --json --report "$tmp/r0.json" 2>/dev/null | grep -o 'INT-09: commit [0-9a-f]* has [^;]*;' | sed 's/[0-9a-f]\{40\}/SHA/'
+	git commit -q --allow-empty -m two || exit 9
+	proctor run --authoritative --pr-head HEAD --json --report "$tmp/r1.json" 2>/dev/null | grep -o 'INT-09: commit [0-9a-f]* has [^;]*;' | sed 's/[0-9a-f]\{40\}/SHA/'
 	;;
 *)
 	echo "run.sh: no case $1" >&2
