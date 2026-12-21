@@ -17,3 +17,11 @@ scenarios:
         with: { command: audit-sims, args: [proctor/manifest.yaml] }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor sims download: DIR proctor/manifest.yaml is a file, not a folder; give a folder, or a path where one can be made\n" }
+  - id: AUD-003
+    name: proctor diff names a -r folder outside Git as it was given, through its symbolic link, not as the path the link resolves to
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: audit-repo-link }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: -r: @TMP@/link isn't in a Git repository; this command reads Git, so give -r a folder inside a Git repository, or compare two folders with --base-dir and --head-dir\n" }

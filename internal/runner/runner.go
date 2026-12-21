@@ -22,6 +22,7 @@ import (
 	"proctor/internal/expr"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
+	"proctor/internal/toolpath"
 )
 
 type Result string
@@ -578,14 +579,11 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 		o.Instance = &in
 	}
 	if o.DriverDir == "" {
-		exe, err := os.Executable()
+		dir, err := toolpath.OwnFolder()
 		if err != nil {
 			return o, fmt.Errorf("cannot find the folder of the proctor program: %v", err)
 		}
-		if real, err := filepath.EvalSymlinks(exe); err == nil {
-			exe = real
-		}
-		o.DriverDir = filepath.Dir(exe)
+		o.DriverDir = dir
 	}
 	abs, err := filepath.Abs(o.DriverDir)
 	if err != nil {

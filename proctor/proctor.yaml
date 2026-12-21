@@ -589,3 +589,7 @@ drivers:
           args: [sims, download, --platform, linux/amd64]
           kind: observe
           extra_args: 1
+        audit-repo-link:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/repo-link.sh]
+          kind: observe

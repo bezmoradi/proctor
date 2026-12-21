@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"proctor/internal/lifecycle"
+	"proctor/internal/toolpath"
 )
 
 //go:embed linux.sum
@@ -97,14 +98,10 @@ func simsPins(platform string) (string, []pinnedProgram, error) {
 }
 
 func localSims(arch string, pins []pinnedProgram) (string, error) {
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
+	dir, err := toolpath.OwnFolder()
 	if err != nil {
-		return "", nil
+		return "", fmt.Errorf("can't find the folder of this proctor, where the programs may sit: %v", err)
 	}
-	dir := filepath.Dir(exe)
 	places := []string{filepath.Join(dir, simsLocalPrefix+arch)}
 	if runtime.GOOS == "linux" && runtime.GOARCH == arch {
 		places = append(places, dir)

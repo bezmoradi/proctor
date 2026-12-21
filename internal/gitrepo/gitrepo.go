@@ -36,11 +36,12 @@ func (e Entry) Regular() bool {
 var oidPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 type NotRepositoryError struct {
-	Dir string
+	Dir   string
+	Given string
 }
 
 func (e *NotRepositoryError) Error() string {
-	return e.Dir + " isn't in a Git repository"
+	return e.Given + " isn't in a Git repository"
 }
 
 type MissingCommitError struct {
@@ -81,7 +82,7 @@ func Open(dir string) (*Repo, error) {
 	out, err := r.git(nil, "rev-parse", "--show-toplevel")
 	if err != nil {
 		if plain, ok := plainFolder(dir); ok && strings.Contains(err.Error(), "not a git repository") {
-			return nil, &NotRepositoryError{Dir: plain}
+			return nil, &NotRepositoryError{Dir: plain, Given: abs}
 		}
 		return nil, err
 	}
