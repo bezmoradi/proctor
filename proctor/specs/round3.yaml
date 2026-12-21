@@ -54,3 +54,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "exit 3\nproctor run: --report @TMP@/out/r.json/ ends in a separator, so it names a folder; give the path of the report file\nentries: []\n"
+  - id: R3B-006
+    name: "-r link/.. naming a folder outside Git is read the way the system reads it, so validate checks the folder above the link's target, also when run from inside a repository"
+    steps:
+      - id: link_dotdot_outside_git
+        do: cli.run
+        with: { command: round3b, args: [link-dotdot-outside-git] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "outside Git: exit 3 INT-15: 1\nfrom a repository: exit 3 INT-15: 1\n"

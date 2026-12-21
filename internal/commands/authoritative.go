@@ -812,11 +812,8 @@ const checkoutFence = "inside the repository checkout"
 
 func fenceTools(repoArg string) {
 	var fences []toolpath.Fence
-	if dir, err := filepath.Abs(repoArg); err == nil {
+	if dir, err := physicalFolder(repoArg); err == nil {
 		fences = append(fences, toolpath.Fence{Dir: dir, Why: checkoutFence, Tree: true})
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			dir = real
-		}
 		for d := dir; ; d = filepath.Dir(d) {
 			if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
 				fences = append(fences, toolpath.Fence{Dir: d, Why: checkoutFence, Tree: true})
@@ -828,6 +825,14 @@ func fenceTools(repoArg string) {
 		}
 	}
 	toolpath.Restrict(fences...)
+}
+
+func physicalFolder(dir string) (string, error) {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(real)
 }
 
 func programFences(b *model.Binding) []toolpath.Fence {

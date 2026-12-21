@@ -42,7 +42,11 @@ func configFileRefusal(cmd *cobra.Command, top string) string {
 		if fi, err := os.Stat(dir); cmd.CommandPath() != "proctor validate" || err != nil || !fi.IsDir() {
 			return ""
 		}
-		top = dir
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return fmt.Sprintf("MODE-01: -r %s can't be read: %v", dir, pathCause(err))
+		}
+		top = real
 	}
 	fi, err := os.Lstat(filepath.Join(top, filepath.FromSlash(config)))
 	missing := errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)

@@ -8,6 +8,7 @@ r=$tmp/repo
 mkdir "$r" || exit 9
 cd "$r" || exit 9
 git init -q -b main || exit 9
+proctor init --project "round3b-$1" >/dev/null || exit 9
 
 case $1 in
 report-folder-untouched)
@@ -20,7 +21,6 @@ report-folder-untouched)
 	echo "entries: [$(ls -A out)]"
 	;;
 config-case)
-	proctor init --project round3b-config-case >/dev/null || exit 9
 	mkdir sub || exit 9
 	cp -R proctor sub/ || exit 9
 	git add -A && git commit -qm one || exit 9
@@ -34,7 +34,6 @@ config-case)
 	echo "-r sub: exit $? written: $(ls sub/proctor/c4.json 2>/dev/null)"
 	;;
 unicode-form)
-	proctor init --project round3b-unicode-form >/dev/null || exit 9
 	nfc=$(printf 'caf\303\251.json')
 	nfd=$(printf 'cafe\314\201.json')
 	printf 'protected_paths: ["%s", "%s"]\n' "$nfc" "x$nfd" >>proctor/proctor.yaml || exit 9
@@ -49,7 +48,6 @@ unicode-form)
 	done
 	;;
 other-repo)
-	proctor init --project round3b-other-repo >/dev/null || exit 9
 	git add -A && git commit -qm one || exit 9
 	u=$tmp/u
 	mkdir "$u" || exit 9
@@ -63,13 +61,26 @@ other-repo)
 	echo "outside its protected paths: exit $? written: $(ls "$r/z3.json" 2>/dev/null | sed "s|$tmp|@TMP@|")"
 	;;
 trailing-slash)
-	proctor init --project round3b-trailing-slash >/dev/null || exit 9
 	git add -A && git commit -qm one || exit 9
 	mkdir "$tmp/out" || exit 9
 	proctor run --no-progress --only nosuch --report "$tmp/out/r.json/" >/dev/null 2>"$tmp/stderr"
 	echo "exit $?"
 	sed "s|$tmp|@TMP@|g" "$tmp/stderr"
 	echo "entries: [$(ls -A "$tmp/out")]"
+	;;
+link-dotdot-outside-git)
+	c=$tmp/cwd
+	mkdir "$c" "$tmp/plain" "$tmp/plain/sub" || exit 9
+	cp -R proctor "$c/" || exit 9
+	cp -R proctor "$tmp/plain/" || exit 9
+	printf 'broken: [\n' >>"$tmp/plain/proctor/proctor.yaml" || exit 9
+	ln -s "$tmp/plain/sub" "$c/link" || exit 9
+	cd "$c" || exit 9
+	proctor validate -r link/.. >"$tmp/stdout" 2>&1
+	echo "outside Git: exit $? INT-15: $(grep -c 'INT-15' "$tmp/stdout")"
+	git init -q -b main || exit 9
+	proctor validate -r link/.. >"$tmp/stdout" 2>&1
+	echo "from a repository: exit $? INT-15: $(grep -c 'INT-15' "$tmp/stdout")"
 	;;
 *)
 	echo "unknown case $1" >&2
