@@ -21,3 +21,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "proctor diff: MODE-01: without -c, the nearest proctor/proctor.yaml from sub is proctor/proctor.yaml in the working tree but sub/proctor/proctor.yaml in the base commit HEAD~1, so the change would choose the suite that judges it; give -c with the configuration's path from the repository's top level\nexit 3\nConfiguration: proctor/proctor.yaml\nexit 0\n"
+  - id: RVW-003
+    name: a partial local run whose --report can't be written at the end keeps its own RESULT line, with the selection, and changes only the result and the exit code
+    steps:
+      - id: selected
+        do: cli.run
+        with: { command: refusals, args: [text-local-report-gone-selected] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "(?s).*\nScenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2\nERROR    writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\nRESULT: ERROR \\(exit 2, local, non-authoritative; 1 of 1 scenario selected\\)\n$"
