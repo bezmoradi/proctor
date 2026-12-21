@@ -15,9 +15,9 @@ import (
 	"proctor/internal/integrity"
 )
 
-func reportParts(ph physicalPath, top string) ([]string, bool, error) {
+func outputParts(ph physicalPath, top string, folder bool) ([]string, bool, error) {
 	dir, tail := ph.existing, ph.missing
-	if len(tail) == 0 {
+	if len(tail) == 0 && !folder {
 		dir, tail = filepath.Dir(dir), []string{filepath.Base(dir)}
 	}
 	tfi, err := os.Stat(top)
@@ -31,16 +31,16 @@ func reportParts(ph physicalPath, top string) ([]string, bool, error) {
 	return append(parts, tail...), true, nil
 }
 
-func protectedReport(ph physicalPath, top, root string, extra []string) (string, error) {
-	parts, inside, err := reportParts(ph, top)
+func protectedOutput(ph physicalPath, top, root string, extra []string, folder bool) (string, bool, error) {
+	parts, inside, err := outputParts(ph, top, folder)
 	if err != nil || !inside {
-		return "", err
+		return "", false, err
 	}
 	exact := 0
 	for cur := top; exact < len(parts); exact++ {
 		name, found, err := nameOnDisk(cur, parts[exact])
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		if !found {
 			break
@@ -48,10 +48,14 @@ func protectedReport(ph physicalPath, top, root string, extra []string) (string,
 		parts[exact] = name
 		cur = filepath.Join(cur, name)
 	}
-	if !integrity.ProtectedParts(parts, exact, root, extra) {
-		return "", nil
+	protected := integrity.ProtectedParts
+	if folder {
+		protected = integrity.FolderMeetsProtected
 	}
-	return path.Join(parts...), nil
+	if !protected(parts, exact, root, extra) {
+		return "", false, nil
+	}
+	return path.Join(parts...), true, nil
 }
 
 func nameOnDisk(dir, name string) (string, bool, error) {
@@ -87,7 +91,23 @@ func nameOnDisk(dir, name string) (string, bool, error) {
 	case 1:
 		return same[0], true, nil
 	}
-	return "", false, fmt.Errorf("%s is a file that %s lists under %d names, %s, hard links to one file, so Proctor can't tell which of them it is; give it as the folder lists it", name, dir, len(same), strings.Join(same, ", "))
+	return "", false, &hardLinkError{name: name, dir: dir, names: same}
+}
+
+type hardLinkError struct {
+	name, dir string
+	names     []string
+}
+
+func (e *hardLinkError) Error() string {
+	return fmt.Sprintf("%s is a file that %s lists under %d names, %s, hard links to one file, so Proctor can't tell which of them it is; give it as the folder lists it", e.name, e.dir, len(e.names), strings.Join(e.names, ", "))
+}
+
+func configSpellingProblem(config string, err error) string {
+	if hl, ok := errors.AsType[*hardLinkError](err); ok {
+		return fmt.Sprintf("-c %s names a file that %s lists under %d names (%s: hard links to one file), so Proctor can't tell which proctor.yaml it is; give -c as the folder lists it", config, hl.dir, len(hl.names), strings.Join(hl.names, ", "))
+	}
+	return "-c " + config + " can't be read: " + pathCause(err).Error()
 }
 
 func spelledOnDisk(top, rel string) (string, error) {
@@ -139,7 +159,11 @@ func reportProtections(who, repoArg, config string, configKnown bool, report phy
 		}
 		out = append(out, p)
 	}
-	holder, err := holderProtection(who, report, unknown, stderr)
+	folder := report.existing
+	if len(report.missing) == 0 {
+		folder = filepath.Dir(folder)
+	}
+	holder, err := holderProtection(folder, unknown)
 	if err != nil || holder.top == "" || len(out) > 0 && sameFolder(out[0].top, holder.top) {
 		return out, err
 	}
@@ -167,7 +191,7 @@ func runProtection(who string, repo *gitrepo.Repo, config string, configKnown bo
 	default:
 		spelled, err := spelledOnDisk(top, config)
 		if err != nil {
-			p.unknown = "-c " + config + " can't be read: " + pathCause(err).Error()
+			p.unknown = configSpellingProblem(config, err)
 			break
 		}
 		p.config = spelled
@@ -176,11 +200,7 @@ func runProtection(who string, repo *gitrepo.Repo, config string, configKnown bo
 	return p, nil
 }
 
-func holderProtection(who string, report physicalPath, unknown string, stderr io.Writer) (protection, error) {
-	folder := report.existing
-	if len(report.missing) == 0 {
-		folder = filepath.Dir(folder)
-	}
+func holderProtection(folder, unknown string) (p protection, err error) {
 	repo, err := gitrepo.Open(folder)
 	if _, plain := errors.AsType[*gitrepo.NotRepositoryError](err); plain {
 		return protection{}, nil
@@ -195,12 +215,16 @@ func holderProtection(who string, report physicalPath, unknown string, stderr io
 		}
 		return protection{top: top, config: "the repository " + top, unknown: unknown}, nil
 	}
-	defer closeRepo(repo, who, stderr)
+	defer func() {
+		if cerr := repo.Close(); cerr != nil {
+			err = errors.Join(err, fmt.Errorf("closing the repository that holds it: %w", cerr))
+		}
+	}()
 	top, err := repoRoot(repo.Dir())
 	if err != nil {
 		return protection{}, fmt.Errorf("the folder of its repository: %w", err)
 	}
-	p := protection{top: top, config: "the repository " + top, unknown: unknown}
+	p = protection{top: top, config: "the repository " + top, unknown: unknown}
 	if p.unknown != "" {
 		return p, nil
 	}
@@ -223,34 +247,59 @@ func (p *protection) fromReport(rep *integrity.Report) {
 	p.root, p.extra = rep.ProtectedRoot, rep.Config.ProtectedPaths
 }
 
-func (p protection) judge(t *reportTarget, ph physicalPath) string {
+func (p protection) find(ph physicalPath, folder bool) (rel string, protected, unreadable bool, err error) {
 	if p.top == "" {
-		return ""
+		return "", false, false, nil
 	}
 	if p.unknown != "" {
-		_, inside, err := reportParts(ph, p.top)
-		switch {
-		case err != nil:
-			return "--report " + t.given + ": " + err.Error()
-		case inside:
-			t.withheld = "it is inside the repository, and Proctor couldn't read the protected paths (" + p.unknown + "), so it can't show that the report would be outside them; give a path outside the repository"
-			t.path = ""
-		}
-		return ""
+		_, inside, err := outputParts(ph, p.top, folder)
+		return "", false, inside, err
 	}
-	rel, err := protectedReport(ph, p.top, p.root, p.extra)
+	rel, protected, err = protectedOutput(ph, p.top, p.root, p.extra, folder)
+	return rel, protected, false, err
+}
+
+func fromTop(rel, given string) string {
+	switch rel {
+	case filepath.ToSlash(filepath.Clean(given)):
+		return ""
+	case "":
+		return " (the repository's top level)"
+	}
+	return " (" + rel + " from the repository's top level)"
+}
+
+func (p protection) judge(t *reportTarget, ph physicalPath) string {
+	rel, protected, unreadable, err := p.find(ph, false)
 	switch {
 	case err != nil:
 		return "--report " + t.given + ": " + err.Error()
-	case rel == "":
+	case unreadable:
+		t.withheld = "it is inside the repository, and Proctor couldn't read the protected paths (" + p.unknown + "), so it can't show that the report would be outside them; give a path outside the repository"
+		t.path = ""
+		return ""
+	case !protected:
 		return ""
 	}
 	t.path = ""
-	where := ""
-	if rel != filepath.ToSlash(filepath.Clean(t.given)) {
-		where = " (" + rel + " from the repository's top level)"
+	return fmt.Sprintf("--report %s%s is inside the protected paths of %s; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository", t.given, fromTop(rel, t.given), p.config)
+}
+
+func screenFolder(given string, ph physicalPath) error {
+	holder, err := holderProtection(ph.existing, "")
+	if err != nil {
+		return invalidPath("%s: %v", given, err)
 	}
-	return fmt.Sprintf("--report %s%s is inside the protected paths of %s; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository", t.given, where, p.config)
+	rel, protected, unreadable, err := holder.find(ph, true)
+	switch {
+	case err != nil:
+		return invalidPath("%s: %v", given, err)
+	case unreadable:
+		return invalidPath("%s is inside the repository %s, and Proctor couldn't read its protected paths (%s), so it can't show that the folder is outside them: give a folder outside that repository", given, holder.top, holder.unknown)
+	case protected:
+		return invalidPath("%s%s is inside the protected paths of %s, or holds some of them; Proctor writes nothing among them, so a run never changes the files a run checks: give a folder outside them, such as one outside that repository", given, fromTop(rel, given), holder.config)
+	}
+	return nil
 }
 
 func screenReport(who, given, repoArg, config string, configKnown bool, stderr io.Writer) (reportTarget, string) {

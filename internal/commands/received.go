@@ -170,6 +170,13 @@ func refuseInside(what, shown, existing, real, root string) error {
 	if insideRepo(existing, real, root) {
 		return invalidPath("%s %s is inside the repository; received transcripts are written outside it, so a run never changes the checkout and they can't be committed by mistake", what, shown)
 	}
+	ph, err := resolvePhysical(real)
+	if err != nil {
+		return invalidPath("%s %s: %v", what, shown, err)
+	}
+	if err := screenFolder(shown, ph); err != nil {
+		return invalidPath("%s %v", what, err)
+	}
 	return nil
 }
 

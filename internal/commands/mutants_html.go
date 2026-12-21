@@ -227,7 +227,11 @@ func htmlOutDir(p, root string, force bool) (string, error) {
 }
 
 func outsideFolder(p, root string, force bool, forceHint string) (string, bool, error) {
-	target, parent, err := resolveTarget(p)
+	ph, err := resolvePhysical(p)
+	if err != nil {
+		return "", false, fmt.Errorf("%s: %w", p, err)
+	}
+	target, parent, err := ph.target(p)
 	if err != nil {
 		return "", false, fmt.Errorf("%s: %w", p, err)
 	}
@@ -255,7 +259,10 @@ func outsideFolder(p, root string, force bool, forceHint string) (string, bool, 
 			return "", false, fmt.Errorf("%s isn't empty (%s); give a new or empty folder%s", p, entryCount(len(entries)), hint)
 		}
 	}
-	return target, insideRepo(existing, target, root), nil
+	if insideRepo(existing, target, root) {
+		return target, true, nil
+	}
+	return target, false, screenFolder(p, ph)
 }
 
 func readMutatedSources(root string, files []string, ms []mutate.Result) (map[string]string, error) {

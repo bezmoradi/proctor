@@ -270,8 +270,16 @@ func instancesFolder(project, repoDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	shown := filepath.Join(tmp, instancesBase, model.InstanceBase(project))
 	if insideRepo(tmp, base, root) {
-		return "", invalidPath("the temporary folder %s is inside the repository (%s); instance folders are kept outside it", filepath.Join(tmp, instancesBase, model.InstanceBase(project)), root)
+		return "", invalidPath("the temporary folder %s is inside the repository (%s); instance folders are kept outside it", shown, root)
+	}
+	ph, err := resolvePhysical(base)
+	if err != nil {
+		return "", invalidPath("the temporary folder %s: %v", shown, err)
+	}
+	if err := screenFolder(shown, ph); err != nil {
+		return "", invalidPath("the temporary folder %v", err)
 	}
 	for _, p := range []string{filepath.Dir(base), base} {
 		if err := privateFolder(p); err != nil {
