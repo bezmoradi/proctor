@@ -355,7 +355,7 @@ func (s *Spec) ExpandTables(decode NodeDecoder) []Problem {
 				continue
 			}
 			if len(row.Content) != len(t.Columns) {
-				add("TBL-03", "%s: has %d cells, but the table has %d columns; give one cell per column", rw, len(row.Content), len(t.Columns))
+				add("TBL-03", "%s: has %s, but the table has %s; give one cell per column", rw, Count(len(row.Content), "cell"), Count(len(t.Columns), "column"))
 				continue
 			}
 			idCell := row.Content[0]

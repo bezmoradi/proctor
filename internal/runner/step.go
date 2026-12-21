@@ -345,12 +345,12 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		sr.Result = Fail
 		switch t.mode {
 		case modeEventually:
-			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%d samples); the last sample is shown", t.window, n)
+			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%s); the last sample is shown", t.window, model.Count(n, "sample"))
 		case modeConsistently:
 			sr.Message = fmt.Sprintf("sample %d, after %s of the %s window, didn't meet the expectations", n, elapsed, t.window)
 		case modeRetry:
 			if stillBusy {
-				sr.Message = fmt.Sprintf("the act still gave the answer retry.while waits out after %d tries in %s", n, elapsed)
+				sr.Message = fmt.Sprintf("the act still gave the answer retry.while waits out after %d %s in %s", n, model.Plural(n, "try", "tries"), elapsed)
 			}
 		}
 		if alts != nil && sr.Message == "" {

@@ -444,7 +444,7 @@ scenarios:
             $.stdout_json.scenarios[2].id: P-003
             $.stdout_json.scenarios[2].steps[0].result: FAIL
             $.stdout_json.scenarios[2].steps[0].assertions[1].message: "the claimed value is text, and no element of $.stdout_json.objs is text, so the claim can't fail (EXE-11): claim a value of the kind the list holds, or add a claim that some element is text (any, or count with is above 0)"
-            $.stdout_json.scenarios[2].steps[1].assertions[1].message: "none of the 1 elements has these values; the closest, element [0], has 1 of the 2 claimed values and differs at h (a claimed object is compared whole, as equal compares it, so it must have exactly these keys; to claim one of its keys, give that key's path as the claim key, such as h.x)"
+            $.stdout_json.scenarios[2].steps[1].assertions[1].message: "none of the 1 element has these values; the closest, element [0], has 1 of the 2 claimed values and differs at h (a claimed object is compared whole, as equal compares it, so it must have exactly these keys; to claim one of its keys, give that key's path as the claim key, such as h.x)"
             $.stdout_json.scenarios[2].steps[1].assertions[1].differences: ["$.stdout_json.objs[0].h.y: not expected; got 2"]
             $.stdout_json.scenarios[2].steps[2].assertions[1].message: $.stdout_json.body.user.token contains the excluded text at byte 4 of 10
             $.stdout_json.scenarios[2].steps[2].assertions[1].actual: "[redacted]"

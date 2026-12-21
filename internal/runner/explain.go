@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"proctor/internal/expr"
+	"proctor/internal/model"
 )
 
 const (
@@ -191,7 +192,7 @@ func (r *Runner) differ(p redactPath, want, got any, red []string, out *diffs) {
 
 func (r *Runner) listItems(p redactPath, want, got []any, red []string, out *diffs) {
 	if len(want)*len(got) > maxMultisetWork {
-		out.add(difference{format: fmt.Sprintf("%s: expected %d elements, got %d; the lists are too long to pair their elements", p.canonical, len(want), len(got))})
+		out.add(difference{format: fmt.Sprintf("%s: expected %s, got %d; the lists are too long to pair their elements", p.canonical, model.Count(len(want), "element"), len(got))})
 		return
 	}
 	used := make([]bool, len(got))
@@ -224,7 +225,7 @@ func (r *Runner) listItems(p redactPath, want, got []any, red []string, out *dif
 		return
 	}
 	if len(want) != len(got) {
-		out.add(difference{format: fmt.Sprintf("%s: expected %d elements, got %d", p.canonical, len(want), len(got))})
+		out.add(difference{format: fmt.Sprintf("%s: expected %s, got %d", p.canonical, model.Count(len(want), "element"), len(got))})
 	}
 	for _, i := range missing {
 		out.add(difference{format: fmt.Sprintf("%s: missing %%s (expected element [%d])", p.canonical, i), values: []any{r.redactAt(p.index(i), want[i], red)}})

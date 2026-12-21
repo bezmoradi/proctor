@@ -150,7 +150,7 @@ func (o OTel) Since(m Mark) (Window, error) {
 	case ans.Stats.Refused.Logs > m.refused:
 		return Window{}, fmt.Errorf("the receiver refused %s while the scenario ran (it was full, or a record was too large), and a refused record could be an error", model.Count(int(ans.Stats.Refused.Logs-m.refused), "log record"))
 	case *ans.Matched != len(ans.Records):
-		return Window{}, fmt.Errorf("the receiver matched %d log records but returned %d", *ans.Matched, len(ans.Records))
+		return Window{}, fmt.Errorf("the receiver matched %s but returned %d", model.Count(*ans.Matched, "log record"), len(ans.Records))
 	}
 	var w Window
 	for _, rec := range ans.Records {

@@ -67,3 +67,16 @@ scenarios:
               - "INT-15  proctor/environments/selfcheck/mrd-tables/specs/unnamed.yaml: tables[0] case c1: line 7: unknown key \"equl\" in expect, did you mean \"equal\"? "
           excludes:
             $.stdout_text: [case c2, case c3, "table  case"]
+  - id: MRD-004
+    name: the application-log check's messages agree with a count of one
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [--json, -c, proctor/environments/selfcheck/mrd-logs/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[0].app_logs.message: "1 of the 2 lines written during the scenario doesn't read as json with a \"level\" field, so it wasn't checked; it is under first_unparsed. Fix the line's format, or set app_logs.unparsed: allow"
+            $.stdout_json.scenarios[1].app_logs.message: "1 line has a numeric level that app_logs.level_numbers doesn't map (30), so it wasn't judged; it is under first_unmapped. Map every number the application writes"
+            $.stdout_json.scenarios[2].app_logs.message: 1 expected log not seen
+            $.stdout_json.scenarios[2].app_logs.expected[0].problem: expected log not seen exactly 1 time; seen 2 times
