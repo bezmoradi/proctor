@@ -23,3 +23,33 @@ scenarios:
               - "TIME-13 proctor/environments/selfcheck/mrd-durations/specs/texts.yaml: scenario TXT-001 steps[6] (s7): timeout: \"5\" has no unit; give a duration with a unit (ms, s, m or h), such as 5ms or 5s\n"
           excludes:
             $.stdout_text: [-5ms, .infms, " 0ms", 1e3ms, NaNms, 0.0000000001ms, 99999999999999999999ms]
+  - id: MRD-002
+    name: a value of the wrong kind is located at its own key, also on a flow-style line with siblings of the same kind, and quoted whole, however long it is
+    steps:
+      - id: manifest
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-yaml-manifest/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-manifest/manifest.yaml: line 2: specifications[0]: expected a mapping, got the text \"specs/listed.yaml\"\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-manifest/manifest.yaml: line 3: specifications[1]: expected a mapping, got the text \"short.yaml\"\n"
+      - id: values
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-yaml-values/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-values/specs/values.yaml: line 11: scenarios[0].steps[0].repeat.times: expected a whole number, got the text \"twelve times over\"\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-values/specs/values.yaml: line 18: scenarios[0].steps[1].repeat.times: expected a whole number, got the text \"a`b\"\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-values/specs/values.yaml: line 25: scenarios[0].steps[2].eventually: expected a mapping, got a number 123456789012\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-values/specs/values.yaml: line 26: scenarios[0].steps[3].expect.present: expected a list, got a mapping\n"
+              - "INT-15  proctor/environments/selfcheck/mrd-yaml-values/specs/values.yaml: line 27: scenarios[0].steps[4].repeat.times: expected a whole number, got the text \"x\"\n"
+      - id: driver
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/mrd-yaml-driver/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INT-15  proctor/environments/selfcheck/mrd-yaml-driver/proctor.yaml: line 4: drivers.k8s.operations: expected a mapping, got a list\n" }

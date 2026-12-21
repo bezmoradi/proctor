@@ -179,39 +179,93 @@ func joinKey(path, key string) string {
 	return path + "." + key
 }
 
-func find(n *yaml.Node, line int, match func(n *yaml.Node, key bool) bool) []int {
+type placed struct {
+	n   *yaml.Node
+	t   reflect.Type
+	at  []int
+	key bool
+}
+
+func onLine(n *yaml.Node, t reflect.Type, at []int, line int, out *[]placed) {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if n.Line == line {
+		*out = append(*out, placed{n: n, t: t, at: slices.Clone(at)})
+	}
+	if n.Kind == yaml.AliasNode {
+		return
+	}
+	if t != nil && (t == rawNode || reflect.PointerTo(t).Implements(unmarshaler)) {
+		t = nil
+	}
 	switch n.Kind {
 	case yaml.SequenceNode:
+		var elem reflect.Type
+		if t != nil && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array) {
+			elem = t.Elem()
+		}
 		for i, c := range n.Content {
-			if c.Line == line && match(c, false) {
-				return []int{i}
-			}
-			if at := find(c, line, match); at != nil {
-				return append([]int{i}, at...)
-			}
+			onLine(c, elem, append(slices.Clone(at), i), line, out)
 		}
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
-			if k.Line == line && match(k, true) {
-				return []int{i}
+			if k.Line == line {
+				*out = append(*out, placed{n: k, t: t, at: append(slices.Clone(at), i), key: true})
 			}
-			if v.Line == line && match(v, false) {
-				return []int{i + 1}
+			onLine(v, valueType(t, k.Value), append(slices.Clone(at), i+1), line, out)
+		}
+	}
+}
+
+func valueType(t reflect.Type, key string) reflect.Type {
+	if t == nil {
+		return nil
+	}
+	switch t.Kind() {
+	case reflect.Map:
+		return t.Elem()
+	case reflect.Struct:
+		for f := range t.Fields() {
+			tag, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+			if tag == "" {
+				tag = strings.ToLower(f.Name)
 			}
-			if at := find(v, line, match); at != nil {
-				return append([]int{i + 1}, at...)
+			if tag == key && f.IsExported() {
+				return f.Type
 			}
 		}
 	}
 	return nil
 }
 
+func only(doc *yaml.Node, root reflect.Type, line int, match func(p placed) bool) *placed {
+	var all []placed
+	onLine(doc, root, nil, line, &all)
+	var hit *placed
+	for i := range all {
+		if !match(all[i]) {
+			continue
+		}
+		if hit != nil {
+			return nil
+		}
+		hit = &all[i]
+	}
+	return hit
+}
+
 var (
 	unknownField = regexp.MustCompile(`field (\S+) not found in type ([\w.\[\]*]+)`)
-	badValue     = regexp.MustCompile("cannot unmarshal !!(\\w+)(?: `([^`]*)`)? into ([\\w.\\[\\]*]+)")
+	badValue     = regexp.MustCompile("(?s)cannot unmarshal !!(\\w+)(?: `(.*)`)? into ([\\w.\\[\\]*]+)")
 	lineMsg      = regexp.MustCompile(`(?s)^line (\d+): (.*)$`)
 	duplicate    = regexp.MustCompile(`already defined at line \d+$|^field \S+ already set in type `)
+)
+
+const (
+	yamlCutLen  = 10
+	yamlCutMark = "..."
 )
 
 type schema struct {
@@ -236,22 +290,27 @@ func explain(err error, root reflect.Type, doc *yaml.Node) Errors {
 		}
 		if g := unknownField.FindStringSubmatch(e.Msg); g != nil && g[0] == e.Msg {
 			e.Unknown = true
-			sc.unknown(e, g[1], g[2], doc)
+			sc.unknown(e, g[1], g[2], doc, root)
 		} else if g := badValue.FindStringSubmatch(e.Msg); g != nil && g[0] == e.Msg {
-			sc.badValue(e, g, doc)
+			sc.badValue(e, g, doc, root)
 		}
 		out = append(out, e)
 	}
 	return out
 }
 
-func (sc schema) unknown(e *Error, key, typ string, doc *yaml.Node) {
+func (sc schema) unknown(e *Error, key, typ string, doc *yaml.Node, root reflect.Type) {
 	allowed := sc.keys[typ]
 	tail := ""
 	if len(allowed) > 0 {
 		tail = " (allowed: " + strings.Join(allowed, ", ") + ")"
 	}
-	at := find(doc, e.Line, func(n *yaml.Node, isKey bool) bool { return isKey && n.Value == key })
+	var at []int
+	if p := only(doc, root, e.Line, func(p placed) bool {
+		return p.key && p.n.Value == key && (p.t == nil || p.t.String() == typ)
+	}); p != nil {
+		at = p.at
+	}
 	var given []string
 	if at != nil {
 		if parent, _ := follow(doc, at[:len(at)-1], ""); parent != nil {
@@ -286,29 +345,43 @@ func (sc schema) unknown(e *Error, key, typ string, doc *yaml.Node) {
 	}
 }
 
-func (sc schema) badValue(e *Error, g []string, doc *yaml.Node) {
+func (sc schema) badValue(e *Error, g []string, doc *yaml.Node, root reflect.Type) {
 	want := sc.kinds[g[3]]
 	if want == "" {
 		want = "another kind of value"
 	}
-	got := map[string]string{"str": "text", "int": "a number", "float": "a number", "bool": "true or false", "seq": "a list", "map": "a mapping", "null": "null", "timestamp": "a date"}[g[1]]
-	if got == "" {
-		got = "!!" + g[1]
+	kind := map[string]string{"str": "text", "int": "a number", "float": "a number", "bool": "true or false", "seq": "a list", "map": "a mapping", "null": "null", "timestamp": "a date"}[g[1]]
+	if kind == "" {
+		kind = "!!" + g[1]
 	}
+	shown, cut := g[2], len(g[2]) == yamlCutLen && strings.HasSuffix(g[2], yamlCutMark)
+	var value *yaml.Node
+	var at []int
+	if p := only(doc, root, e.Line, func(p placed) bool {
+		if p.key || p.n.ShortTag() != "!!"+g[1] || p.t != nil && p.t.String() != g[3] {
+			return false
+		}
+		return p.n.Kind != yaml.ScalarNode || p.n.Value == shown || cut && len(p.n.Value) > yamlCutLen && strings.HasPrefix(p.n.Value, strings.TrimSuffix(shown, yamlCutMark))
+	}); p != nil {
+		value, at = p.n, p.at
+	}
+	got := kind
 	switch {
+	case value != nil && value.Kind == yaml.ScalarNode && g[1] == "str":
+		got = fmt.Sprintf("the text %q", value.Value)
+	case value != nil && value.Kind == yaml.ScalarNode:
+		got += " " + value.Value
+	case cut && g[1] == "str":
+		got = fmt.Sprintf("text that starts with %q", strings.TrimSuffix(shown, yamlCutMark))
+	case cut:
+		got += fmt.Sprintf(" that starts with %s", strings.TrimSuffix(shown, yamlCutMark))
 	case g[1] == "str":
-		got = fmt.Sprintf("the text %q", g[2])
-	case g[2] != "":
-		got += " " + g[2]
+		got = fmt.Sprintf("the text %q", shown)
+	case shown != "":
+		got += " " + shown
 	}
 	msg := "expected " + want + ", got " + got
 	e.Msg = msg
-	at := find(doc, e.Line, func(n *yaml.Node, isKey bool) bool {
-		if isKey || n.ShortTag() != "!!"+g[1] {
-			return false
-		}
-		return n.Kind != yaml.ScalarNode || n.Value == g[2]
-	})
 	if at == nil {
 		return
 	}

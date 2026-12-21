@@ -1,0 +1,6 @@
+project: mrd-yaml-manifest
+manifest: manifest.yaml
+drivers:
+  http: { official: http }
+identities:
+  anonymous: { type: none }

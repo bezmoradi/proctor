@@ -1,0 +1,27 @@
+scenarios:
+  - id: VAL-001
+    name: values of the wrong kind, long and with a backquote
+    steps:
+      - id: long-text
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }
+        repeat: { times: "twelve times over", every: 1s }
+      - id: backquote
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }
+        repeat: { times: "a`b", every: 1s }
+      - id: long-number
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }
+        eventually: 123456789012
+      - { id: flow, do: http.request, identity: anonymous, with: { method: GET, path: /items }, expect: { equal: { $.status: 200 }, present: { $.body: a } } }
+      - { id: flow-text, do: http.request, identity: anonymous, with: { method: GET, path: /items }, expect: { equal: { $.status: 200 } }, repeat: { times: x, every: x } }
