@@ -437,7 +437,8 @@ const maxShownDiscards = 10
 func writeDiscards(w io.Writer, discards []discover.Discard) {
 	for i, d := range discards {
 		if i == maxShownDiscards {
-			fmt.Fprintf(w, "    ... %s more in the JSON report\n", model.Count(len(discards)-maxShownDiscards, "discard"))
+			more := len(discards) - maxShownDiscards
+			fmt.Fprintf(w, "    ... %d more %s in the JSON report\n", more, model.Plural(more, "discard", "discards"))
 			return
 		}
 		fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
