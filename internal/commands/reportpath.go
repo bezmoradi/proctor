@@ -71,12 +71,23 @@ func nameOnDisk(dir, name string) (string, bool, error) {
 			return name, true, nil
 		}
 	}
+	var same []string
 	for _, e := range entries {
-		if efi, err := os.Lstat(filepath.Join(dir, e.Name())); err == nil && os.SameFile(efi, fi) {
-			return e.Name(), true, nil
+		efi, err := os.Lstat(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return "", false, err
+		}
+		if os.SameFile(efi, fi) {
+			same = append(same, e.Name())
 		}
 	}
-	return "", false, fmt.Errorf("%s is in %s under no name that folder lists", name, dir)
+	switch len(same) {
+	case 0:
+		return "", false, fmt.Errorf("%s is in %s under no name that folder lists", name, dir)
+	case 1:
+		return same[0], true, nil
+	}
+	return "", false, fmt.Errorf("%s is a file that %s lists under %d names, %s, hard links to one file, so Proctor can't tell which of them it is; give it as the folder lists it", name, dir, len(same), strings.Join(same, ", "))
 }
 
 func spelledOnDisk(top, rel string) (string, error) {

@@ -10,3 +10,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "-r in it: exit 3 written no: 1\n-r in it, outside its protected folder: exit 3 written no: 1\n-r in it, outside it: exit 3 written yes\nanother -r: exit 3 written no: 1\n"
+  - id: R4-002
+    name: "--report codeowners where CODEOWNERS has a hard link is refused, never written over CODEOWNERS, and --report naming the link as listed replaces only the link"
+    steps:
+      - id: hard_link
+        do: cli.run
+        with: { command: round4, args: [hard-link] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "codeowners: exit 3 CODEOWNERS changed: []\nA: exit 3 CODEOWNERS changed: [] A written: yes\n"

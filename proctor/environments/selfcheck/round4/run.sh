@@ -32,6 +32,15 @@ broken-repository)
 	proctor run --no-progress --only nosuch --report "$r/proctor/z4.json" >/dev/null 2>"$tmp/stderr"
 	echo "another -r: exit $? written $(written "$r/proctor/z4.json"): $(grep -c "(Git can't open the repository that holds it: " "$tmp/stderr")"
 	;;
+hard-link)
+	echo '* @o' >CODEOWNERS || exit 9
+	ln CODEOWNERS A || exit 9
+	git add proctor CODEOWNERS && git commit -qm one || exit 9
+	proctor run --no-progress --only nosuch --report codeowners >/dev/null 2>&1
+	echo "codeowners: exit $? CODEOWNERS changed: [$(git status --porcelain CODEOWNERS)]"
+	proctor run --no-progress --only nosuch --report A >/dev/null 2>&1
+	echo "A: exit $? CODEOWNERS changed: [$(git status --porcelain CODEOWNERS)] A written: $(cmp -s A CODEOWNERS && echo no || echo yes)"
+	;;
 *)
 	echo "unknown case $1" >&2
 	exit 9
