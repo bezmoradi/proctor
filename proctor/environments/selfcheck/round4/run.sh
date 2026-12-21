@@ -53,6 +53,23 @@ dot-parts)
 	done
 	echo "entries: [$(ls -A "$o")] f: $(head -c 4 "$o/f")"
 	;;
+unicode-fold)
+	ss=$(printf '\303\237.json')
+	semi=$(printf 'a\315\276b.json')
+	cjk=$(printf '\350\261\210.json')
+	cjkc=$(printf '\357\244\200.json')
+	naive=$(printf 'na\303\257ve.json')
+	printf 'protected_paths: ["ss.json", "a;b.json", "k/%s"]\n' "$cjkc" >>proctor/proctor.yaml || exit 9
+	git add -A && git commit -qm one || exit 9
+	proctor validate >/dev/null 2>&1 || exit 9
+	mkdir k || exit 9
+	for name in "$ss" "$semi" "k/$cjk" "$naive"; do
+		proctor run --no-progress --only nosuch --report "$name" >/dev/null 2>"$tmp/stderr"
+		code=$?
+		echo "exit $code written $(written "$name"): $(grep -c 'is inside the protected paths' "$tmp/stderr")"
+		rm -f "$name"
+	done
+	;;
 *)
 	echo "unknown case $1" >&2
 	exit 9

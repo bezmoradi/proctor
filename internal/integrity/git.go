@@ -36,13 +36,16 @@ func ProtectedParts(parts []string, exact int, root string, extra []string) bool
 	})
 }
 
-const (
-	hangulJamoFirst = 0x1100
-	hangulJamoLast  = 0x11FF
-)
-
 func mayBeOtherForm(a, b string) bool {
-	return !isASCII(a) && !isASCII(b) && (decomposed(a) || decomposed(b))
+	switch aASCII, bASCII := isASCII(a), isASCII(b); {
+	case aASCII && bASCII:
+		return false
+	case aASCII:
+		return asciiInOrder(b, a)
+	case bASCII:
+		return asciiInOrder(a, b)
+	}
+	return true
 }
 
 func isASCII(s string) bool {
@@ -54,13 +57,22 @@ func isASCII(s string) bool {
 	return true
 }
 
-func decomposed(s string) bool {
-	for _, r := range s {
-		if unicode.Is(unicode.M, r) || r >= hangulJamoFirst && r <= hangulJamoLast {
-			return true
+func asciiInOrder(mixed, ascii string) bool {
+	j := 0
+	for i := range len(mixed) {
+		c := mixed[i]
+		if c >= utf8.RuneSelf {
+			continue
 		}
+		for j < len(ascii) && unicode.ToLower(rune(ascii[j])) != unicode.ToLower(rune(c)) {
+			j++
+		}
+		if j == len(ascii) {
+			return false
+		}
+		j++
 	}
-	return false
+	return true
 }
 
 func protectedBy(parts []string, root string, extra []string, same func(i int, part, w string) bool) bool {
