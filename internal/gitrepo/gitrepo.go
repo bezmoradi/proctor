@@ -98,7 +98,7 @@ func Open(dir string) (*Repo, error) {
 		}
 		return nil, err
 	}
-	r.dir = strings.TrimSpace(string(out))
+	r.dir = strings.TrimSuffix(string(out), "\n")
 	topLevels.Store(abs, r.dir)
 	return r, nil
 }
