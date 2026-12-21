@@ -11,8 +11,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
@@ -27,22 +25,23 @@ var CodeownersPaths = []string{".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWN
 var repoMetaPaths = []string{".gitattributes", ".gitmodules", ".lfsconfig"}
 
 func Protected(p, root string, extra []string) bool {
-	return protectedBy(strings.Split(p, "/"), root, extra, func(_ int, part, w string) bool { return part == w })
+	return protectedBy(strings.Split(p, "/"), root, extra, func(i int, part string, entry []string) bool { return part == entry[i] }, true)
 }
 
-func ProtectedParts(parts []string, exact int, root string, extra []string) bool {
-	return protectedBy(parts, root, extra, onDiskMatch(exact))
+type SameName func(i int, part string, entry []string) bool
+
+func ProtectedParts(parts []string, root string, extra []string, same SameName) bool {
+	return protectedBy(parts, root, extra, same, true)
 }
 
-func FolderMeetsProtected(parts []string, exact int, root string, extra []string) bool {
-	same := onDiskMatch(exact)
+func FolderMeetsProtected(parts []string, root string, extra []string, same SameName) bool {
 	meets := func(entry string) bool {
 		if entry == "" {
 			return false
 		}
 		want := strings.Split(strings.TrimSuffix(entry, "/"), "/")
 		for i := range min(len(want), len(parts)) {
-			if !same(i, parts[i], want[i]) {
+			if !same(i, parts[i], want[:i+1]) {
 				return false
 			}
 		}
@@ -51,59 +50,14 @@ func FolderMeetsProtected(parts []string, exact int, root string, extra []string
 	return meets(root) || meets(".github") || slices.ContainsFunc(repoMetaPaths, meets) || slices.ContainsFunc(CodeownersPaths, meets) || slices.ContainsFunc(extra, meets)
 }
 
-func onDiskMatch(exact int) func(i int, part, w string) bool {
-	return func(i int, part, w string) bool {
-		return i < exact && part == w || i >= exact && strings.EqualFold(part, w) || mayBeOtherForm(part, w)
-	}
-}
-
-func mayBeOtherForm(a, b string) bool {
-	switch aASCII, bASCII := isASCII(a), isASCII(b); {
-	case aASCII && bASCII:
-		return false
-	case aASCII:
-		return asciiInOrder(b, a)
-	case bASCII:
-		return asciiInOrder(a, b)
-	}
-	return true
-}
-
-func isASCII(s string) bool {
-	for i := range len(s) {
-		if s[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
-}
-
-func asciiInOrder(mixed, ascii string) bool {
-	j := 0
-	for i := range len(mixed) {
-		c := mixed[i]
-		if c >= utf8.RuneSelf {
-			continue
-		}
-		for j < len(ascii) && unicode.ToLower(rune(ascii[j])) != unicode.ToLower(rune(c)) {
-			j++
-		}
-		if j == len(ascii) {
-			return false
-		}
-		j++
-	}
-	return true
-}
-
-func protectedBy(parts []string, root string, extra []string, same func(i int, part, w string) bool) bool {
+func protectedBy(parts []string, root string, extra []string, same SameName, inside bool) bool {
 	starts := func(prefix string, longer bool) bool {
 		want := strings.Split(prefix, "/")
 		if len(parts) < len(want) || longer && len(parts) == len(want) {
 			return false
 		}
-		for i, w := range want {
-			if !same(i, parts[i], w) {
+		for i := range want {
+			if !same(i, parts[i], want[:i+1]) {
 				return false
 			}
 		}
@@ -112,11 +66,11 @@ func protectedBy(parts []string, root string, extra []string, same func(i int, p
 	is := func(name string) bool {
 		return len(parts) == strings.Count(name, "/")+1 && starts(name, false)
 	}
-	if root != "" && starts(root, true) || starts(".github", true) || slices.ContainsFunc(repoMetaPaths, is) || slices.ContainsFunc(CodeownersPaths, is) {
+	if root != "" && starts(root, inside) || starts(".github", inside) || slices.ContainsFunc(repoMetaPaths, is) || slices.ContainsFunc(CodeownersPaths, is) {
 		return true
 	}
 	for _, e := range extra {
-		if folder, ok := strings.CutSuffix(e, "/"); ok && starts(folder, true) || is(e) {
+		if folder, ok := strings.CutSuffix(e, "/"); ok && starts(folder, inside) || is(e) {
 			return true
 		}
 	}

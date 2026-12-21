@@ -8,16 +8,33 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
+	"unicode"
 	"unicode/utf8"
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 )
 
-func outputParts(ph physicalPath, top string, folder bool) ([]string, bool, error) {
+type outputKind int
+
+const (
+	reportFile outputKind = iota
+	writtenFolder
+)
+
+func (k outputKind) protectedBy() func(parts []string, root string, extra []string, same integrity.SameName) bool {
+	if k == writtenFolder {
+		return integrity.FolderMeetsProtected
+	}
+	return integrity.ProtectedParts
+}
+
+func outputParts(ph physicalPath, top string, kind outputKind) ([]string, bool, error) {
 	dir, tail := ph.existing, ph.missing
-	if len(tail) == 0 && !folder {
+	if len(tail) == 0 && kind == reportFile {
 		dir, tail = filepath.Dir(dir), []string{filepath.Base(dir)}
 	}
 	tfi, err := os.Stat(top)
@@ -31,31 +48,107 @@ func outputParts(ph physicalPath, top string, folder bool) ([]string, bool, erro
 	return append(parts, tail...), true, nil
 }
 
-func protectedOutput(ph physicalPath, top, root string, extra []string, folder bool) (string, bool, error) {
-	parts, inside, err := outputParts(ph, top, folder)
+func protectedOutput(ph physicalPath, top, root string, extra []string, kind outputKind) (string, bool, error) {
+	parts, inside, err := outputParts(ph, top, kind)
 	if err != nil || !inside {
 		return "", false, err
 	}
-	exact := 0
-	for cur := top; exact < len(parts); exact++ {
-		name, found, err := nameOnDisk(cur, parts[exact])
+	names := &namesOnDisk{top: top, parts: parts}
+	for cur := top; names.exact < len(parts); names.exact++ {
+		name, found, err := nameOnDisk(cur, parts[names.exact])
 		if err != nil {
 			return "", false, err
 		}
 		if !found {
 			break
 		}
-		parts[exact] = name
+		parts[names.exact] = name
 		cur = filepath.Join(cur, name)
 	}
-	protected := integrity.ProtectedParts
-	if folder {
-		protected = integrity.FolderMeetsProtected
+	protected := kind.protectedBy()(parts, root, extra, names.same)
+	if names.err != nil {
+		return "", false, names.err
 	}
-	if !protected(parts, exact, root, extra) {
+	if !protected {
 		return "", false, nil
 	}
 	return path.Join(parts...), true, nil
+}
+
+type namesOnDisk struct {
+	top   string
+	parts []string
+	exact int
+	err   error
+}
+
+func (n *namesOnDisk) same(i int, part string, entry []string) bool {
+	w := entry[i]
+	if part == w || n.err != nil {
+		return true
+	}
+	if i < n.exact {
+		name, found, err := nameOnDisk(filepath.Join(append([]string{n.top}, n.parts[:i]...)...), w)
+		if hl, ok := errors.AsType[*hardLinkError](err); ok {
+			return slices.Contains(hl.names, part)
+		}
+		if err != nil {
+			n.err = err
+			return true
+		}
+		return found && name == part
+	}
+	if strings.EqualFold(part, w) {
+		return true
+	}
+	_, err := os.Lstat(filepath.Join(append([]string{n.top}, entry...)...))
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		return mayBeOtherForm(part, w)
+	}
+	n.err = err
+	return true
+}
+
+func mayBeOtherForm(a, b string) bool {
+	switch aASCII, bASCII := isASCII(a), isASCII(b); {
+	case aASCII && bASCII:
+		return false
+	case aASCII:
+		return asciiInOrder(b, a)
+	case bASCII:
+		return asciiInOrder(a, b)
+	}
+	return true
+}
+
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiInOrder(mixed, ascii string) bool {
+	j := 0
+	for i := range len(mixed) {
+		c := mixed[i]
+		if c >= utf8.RuneSelf {
+			continue
+		}
+		for j < len(ascii) && unicode.ToLower(rune(ascii[j])) != unicode.ToLower(rune(c)) {
+			j++
+		}
+		if j == len(ascii) {
+			return false
+		}
+		j++
+	}
+	return true
 }
 
 func nameOnDisk(dir, name string) (string, bool, error) {
@@ -78,7 +171,10 @@ func nameOnDisk(dir, name string) (string, bool, error) {
 	var same []string
 	for _, e := range entries {
 		efi, err := os.Lstat(filepath.Join(dir, e.Name()))
-		if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
 			return "", false, err
 		}
 		if os.SameFile(efi, fi) {
@@ -247,15 +343,15 @@ func (p *protection) fromReport(rep *integrity.Report) {
 	p.root, p.extra = rep.ProtectedRoot, rep.Config.ProtectedPaths
 }
 
-func (p protection) find(ph physicalPath, folder bool) (rel string, protected, unreadable bool, err error) {
+func (p protection) find(ph physicalPath, kind outputKind) (rel string, protected, unreadable bool, err error) {
 	if p.top == "" {
 		return "", false, false, nil
 	}
 	if p.unknown != "" {
-		_, inside, err := outputParts(ph, p.top, folder)
+		_, inside, err := outputParts(ph, p.top, kind)
 		return "", false, inside, err
 	}
-	rel, protected, err = protectedOutput(ph, p.top, p.root, p.extra, folder)
+	rel, protected, err = protectedOutput(ph, p.top, p.root, p.extra, kind)
 	return rel, protected, false, err
 }
 
@@ -270,7 +366,7 @@ func fromTop(rel, given string) string {
 }
 
 func (p protection) judge(t *reportTarget, ph physicalPath) string {
-	rel, protected, unreadable, err := p.find(ph, false)
+	rel, protected, unreadable, err := p.find(ph, reportFile)
 	switch {
 	case err != nil:
 		return "--report " + t.given + ": " + err.Error()
@@ -290,7 +386,7 @@ func screenFolder(given string, ph physicalPath) error {
 	if err != nil {
 		return invalidPath("%s: %v", given, err)
 	}
-	rel, protected, unreadable, err := holder.find(ph, true)
+	rel, protected, unreadable, err := holder.find(ph, writtenFolder)
 	switch {
 	case err != nil:
 		return invalidPath("%s: %v", given, err)
