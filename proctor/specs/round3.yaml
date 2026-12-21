@@ -1,0 +1,12 @@
+scenarios:
+  - id: R3B-001
+    name: "--report's folder is checked for writing without creating anything in it, so a run that withholds the report leaves its folder untouched"
+    steps:
+      - id: report_folder_untouched
+        do: cli.run
+        with: { command: round3b, args: [report-folder-untouched] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exit 3\nno report written to out/r.json\nchanged: []\nentries: []\n"

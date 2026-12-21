@@ -485,16 +485,8 @@ func checkReportPath(given string, ph physicalPath) (string, error) {
 	if err := refuseNonRegular(given, target); err != nil {
 		return "", err
 	}
-	f, err := os.CreateTemp(parent, ".proctor-*")
-	if err != nil {
-		return "", fmt.Errorf("%s: its folder %s can't be written: %w", given, shownFolder(given), pathCause(err))
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(f.Name())
+	if err := folderWritable(parent); err != nil {
 		return "", fmt.Errorf("%s: its folder %s can't be written: %w", given, shownFolder(given), err)
-	}
-	if err := os.Remove(f.Name()); err != nil {
-		return "", fmt.Errorf("%s: its folder %s: %w", given, shownFolder(given), err)
 	}
 	return target, nil
 }
