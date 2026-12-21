@@ -10,8 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"google.golang.org/grpc/metadata"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (

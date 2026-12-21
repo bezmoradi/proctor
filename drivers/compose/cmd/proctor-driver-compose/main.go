@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/compose"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/compose"
 )
 
 func main() {

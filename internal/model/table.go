@@ -7,8 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bezmoradi/proctor/protocol/refs"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 type Table struct {

@@ -6,9 +6,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"proctor/drivers/fake"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/fake"
 )
 
 func main() {

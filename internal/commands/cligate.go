@@ -10,11 +10,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
-
-	"github.com/bezmoradi/proctor/protocol/clipolicy"
 )
 
 const (

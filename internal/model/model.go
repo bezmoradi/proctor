@@ -10,8 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezmoradi/proctor/protocol/refs"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 )
 

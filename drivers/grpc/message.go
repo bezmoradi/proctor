@@ -8,13 +8,14 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bezmoradi/proctor/protocol/refs"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 	"google.golang.org/protobuf/types/known/anypb"
+
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 var jsonPosRE = regexp.MustCompile(`\(line [0-9]+:[0-9]+\): `)

@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"proctor/simulators/simyaml"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"proctor/simulators/simyaml"
 )
 
 const (

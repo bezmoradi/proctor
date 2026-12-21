@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/grpc"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/grpc"
 )
 
 func main() {

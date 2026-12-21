@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"proctor/simulators/simyaml"
 	"reflect"
 	"regexp"
 	"slices"
@@ -16,8 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezmoradi/proctor/protocol/duration"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"proctor/simulators/simyaml"
 )
 
 const (

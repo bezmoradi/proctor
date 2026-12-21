@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"proctor/simulators/simyaml"
 	"regexp"
 	"slices"
 	"sort"
@@ -15,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"proctor/simulators/simyaml"
 )
 
 const (

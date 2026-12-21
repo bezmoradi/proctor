@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 	"proctor/internal/model"
-
-	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 func secretArgProblems(do string, with any, allowed []string, repository bool, said []model.Problem) []model.Problem {

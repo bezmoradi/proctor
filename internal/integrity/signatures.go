@@ -1,10 +1,10 @@
 package integrity
 
 import (
-	"proctor/internal/expr"
 	"slices"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
+	"proctor/internal/expr"
 )
 
 func (r *Report) checkSignatures(p, where string, with any) {

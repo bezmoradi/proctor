@@ -4,9 +4,9 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
-
 	"go.opentelemetry.io/contrib/bridges/otelslog"
+
+	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
 )
 
 const scope = "github.com/bezmoradi/proctor/examples/sample"

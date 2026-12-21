@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezmoradi/proctor/protocol/fakerec"
 	_ "google.golang.org/genproto/googleapis/rpc/errdetails"
 	spb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
@@ -26,6 +25,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (

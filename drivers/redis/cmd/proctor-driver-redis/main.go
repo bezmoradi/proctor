@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/redis"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/redis"
 )
 
 func main() {

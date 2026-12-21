@@ -6,8 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
-
 	"github.com/google/uuid"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
@@ -20,6 +18,8 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+
+	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
 )
 
 const serviceVersion = "0.1.0"

@@ -2,10 +2,11 @@ package protdiff
 
 import (
 	"fmt"
-	"proctor/internal/model"
 	"regexp"
 	"slices"
 	"strconv"
+
+	"proctor/internal/model"
 )
 
 const rootPath = "(policy)"

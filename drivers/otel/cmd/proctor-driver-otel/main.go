@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/otel"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/otel"
 )
 
 func main() {

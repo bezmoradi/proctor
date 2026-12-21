@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bezmoradi/proctor/examples/sample/internal/core/user/domain"
-
 	"github.com/google/uuid"
+
+	"github.com/bezmoradi/proctor/examples/sample/internal/core/user/domain"
 )
 
 const Version = 1

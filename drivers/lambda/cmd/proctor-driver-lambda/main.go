@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	"proctor/drivers/lambda"
-
 	"github.com/bezmoradi/proctor/protocol"
+	"proctor/drivers/lambda"
 )
 
 func main() {

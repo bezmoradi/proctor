@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
-
 	"proctor/simulators/simyaml"
 )
 
