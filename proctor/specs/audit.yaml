@@ -55,3 +55,13 @@ scenarios:
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
           contains: { $.stderr_text: "proctor run: -c proctor/nope.yaml names no file; give the path of proctor.yaml from the repository's top level, such as proctor/proctor.yaml (MODE-01)\n" }
+  - id: AUD-006
+    name: a local run of a configuration without environment points at the environments guide, not at proctor init, which refuses a folder whose proctor.yaml exists
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: run-no-environment }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "where the application runs, as docs/guides/environments.md shows; add them, then run proctor run (ENV-08)\n" }
+          excludes: { $.stderr_text: proctor init }

@@ -228,7 +228,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		if o.set("reuse-instance") {
 			return refuse("proctor run: ", "--reuse-instance needs environment: { up, down } in "+rep.ConfigPath+" ("+keptRule+")")
 		}
-		return refuse("proctor run: ", rep.ConfigPath+" has no environment: a local run starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs (proctor init writes a pair to start from); add them, then run proctor run ("+localEnvRule+")")
+		return refuse("proctor run: ", rep.ConfigPath+" has no environment: a local run starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs, as docs/guides/environments.md shows; add them, then run proctor run ("+localEnvRule+")")
 	}
 	if msg := instancesRefusal(rep, o); msg != "" {
 		return refuse("proctor run: ", msg)
