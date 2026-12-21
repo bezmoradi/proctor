@@ -25,3 +25,19 @@ scenarios:
         with: { command: audit-repo-link }
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor diff: -r: @TMP@/link isn't in a Git repository; this command reads Git, so give -r a folder inside a Git repository, or compare two folders with --base-dir and --head-dir\n" }
+  - id: AUD-004
+    name: an id that differs from a known one only in letter case gets that one suggested, by mutate --mutants and by run --only
+    steps:
+      - id: mutants
+        do: cli.run
+        with: { command: diffmut-mutate, args: [--mutants, m-01] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stderr_text: "proctor mutate: --mutants names \"m-01\", which isn't a mutant in proctor/environments/selfcheck/diffmut-mutate/mutants.yaml; did you mean M-01?" }
+      - id: only
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, "r-001,NOPE", --json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.errors: ["--only names r-001, NOPE, but no scenario, table, table case or specification has that id; did you mean R-001?"]

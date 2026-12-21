@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -50,6 +51,10 @@ func suggestion(parent *cobra.Command, name, prefix string) string {
 	for i := range s {
 		s[i] = prefix + s[i]
 	}
+	return didYouMean(s)
+}
+
+func didYouMean(s []string) string {
 	switch len(s) {
 	case 0:
 		return ""
@@ -57,6 +62,18 @@ func suggestion(parent *cobra.Command, name, prefix string) string {
 		return "did you mean " + s[0] + "?"
 	}
 	return "did you mean " + strings.Join(s[:len(s)-1], ", ") + " or " + s[len(s)-1] + "?"
+}
+
+func otherCase(ids, known []string) []string {
+	var out []string
+	for _, k := range known {
+		for _, id := range ids {
+			if k != id && strings.EqualFold(k, id) && !slices.Contains(out, k) {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
 }
 
 func quotedArgs(args []string) string {

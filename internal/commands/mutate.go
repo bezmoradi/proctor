@@ -559,6 +559,9 @@ func scenarioHint(rep *integrity.Report, id string) string {
 	if _, _, err := selectScenarios(rep, []string{id}, ""); err == nil {
 		return "; it names a scenario, table or specification: --mutants picks mutants, and --only picks the scenarios they run against, as run --only does"
 	}
+	if s := didYouMean(otherCase([]string{id}, mutantIDs(rep.Mutants))); s != "" {
+		return "; " + s
+	}
 	return ""
 }
 

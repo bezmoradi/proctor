@@ -746,7 +746,21 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 	}
 	var problems []string
 	if len(unknown) > 0 {
-		problems = append(problems, fmt.Sprintf("--only names %s, but no scenario, table, table case or specification has that id", strings.Join(unknown, ", ")))
+		msg := fmt.Sprintf("--only names %s, but no scenario, table, table case or specification has that id", strings.Join(unknown, ", "))
+		var known []string
+		for _, f := range all {
+			known = append(known, rep.SpecIDs[f.Path])
+			for _, sc := range f.Spec.Scenarios {
+				known = append(known, sc.ID)
+				if sc.Case != nil {
+					known = append(known, sc.Case.Table, sc.Case.Label())
+				}
+			}
+		}
+		if s := didYouMean(otherCase(unknown, known)); s != "" {
+			msg += "; " + s
+		}
+		problems = append(problems, msg)
 	}
 	if len(gone) > 0 {
 		problems = append(problems, fmt.Sprintf("--rerun-failed %s names %s, which no listed specification holds any longer; run the whole suite, or give --only the ids to run", rerun, strings.Join(gone, ", ")))
