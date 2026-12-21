@@ -1,0 +1,23 @@
+scenarios:
+  - id: R7-001
+    name: "in a repository with no top-level .gitmodules or .lfsconfig, a new --report or --received name holding a character beyond ASCII that case folding and normalization can't make ASCII, such as 报告, λ or the ś of sś.json beside a missing protected ss.json, is never taken for a missing ASCII protected entry: it is written, or refused only for its missing folder"
+    steps:
+      - id: beyond-ascii
+        do: cli.run
+        with: { command: round7, args: [beyond-ascii] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "报告/r.json: exit 3 written no: 0 1\n报告.json: exit 3 written yes: 0 0\nλ.json: exit 3 written yes: 0 0\nsś.json: exit 3 written yes: 0 0\nreceived 文档: exit 2 written yes: 0\n"
+  - id: R7-002
+    name: "a new --report name that case folding makes a missing protected_paths entry, ß.json or ſs.json for ss.json and ﬁle.json for file.json, is still refused and never written"
+    steps:
+      - id: folds
+        do: cli.run
+        with: { command: round7, args: [folds] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "ß.json: exit 3 written no: 1\nſs.json: exit 3 written no: 1\nﬁle.json: exit 3 written no: 1\n"
