@@ -9,3 +9,11 @@ scenarios:
           equal: { $.exit_code: 0, $.stderr_text: "" }
           matches: { $.stdout_text: "(?s)Wrote:\n(  [^\n]+\n)+\n([^\n]+\n\n)?Next:\n.*" }
           excludes: { $.stdout_text: "The lowest release with every feature" }
+  - id: AUD-002
+    name: proctor sims download refuses a DIR that is a file with exit 3, saying it is a file, before it reads or downloads anything
+    steps:
+      - id: file
+        do: cli.run
+        with: { command: audit-sims, args: [proctor/manifest.yaml] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor sims download: DIR proctor/manifest.yaml is a file, not a folder; give a folder, or a path where one can be made\n" }

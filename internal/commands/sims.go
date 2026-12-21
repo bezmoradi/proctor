@@ -55,6 +55,12 @@ docs/reference/drivers/fakes.md#simulators-in-containers.`,
 				fmt.Fprintf(stderr, "proctor sims download: %s\n", safe(err.Error()))
 				return exitCode(exitError)
 			}
+			if len(args) == 1 {
+				if msg := simsDirRefusal(args[0]); msg != "" {
+					fmt.Fprintf(stderr, "proctor sims download: %s\n", safe(msg))
+					return exitCode(exitInvalid)
+				}
+			}
 			arch, pins, err := simsPins(platform)
 			if err != nil {
 				return fail(err)

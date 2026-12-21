@@ -584,3 +584,8 @@ drivers:
           program: sh
           args: [proctor/environments/selfcheck/audit/init.sh]
           kind: observe
+        audit-sims:
+          program: proctor
+          args: [sims, download, --platform, linux/amd64]
+          kind: observe
+          extra_args: 1
