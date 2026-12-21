@@ -78,7 +78,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return reportRefusal("proctor discover", o.report, false, o.json, exitInvalid, msg, stdout, stderr)
 	}
 	if o.authoritative {
-		return refuse("--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict")
+		return refuse("--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict (OD-15)")
 	}
 	if name := ciVariable(); name != "" {
 		return refuse(name + " is set: proctor discover runs in local mode only, never in CI, since its scripts build and start the application from a copy of the working tree")

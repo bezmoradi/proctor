@@ -124,7 +124,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 3
-            $.stdout_json.errors: ["--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict"]
+            $.stdout_json.errors: ["--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict (OD-15)"]
       - id: no-campaign
         do: cli.run
         with: { command: discover-no-campaign }
