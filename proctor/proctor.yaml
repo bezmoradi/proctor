@@ -640,3 +640,8 @@ drivers:
           args: [proctor/environments/selfcheck/round6/run.sh]
           kind: observe
           extra_args: 1
+        round7:
+          program: sh
+          args: [proctor/environments/selfcheck/round7/run.sh]
+          kind: observe
+          extra_args: 1

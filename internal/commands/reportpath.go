@@ -122,9 +122,9 @@ func mayBeOtherForm(a, b string) bool {
 	case aASCII && bASCII:
 		return false
 	case aASCII:
-		return asciiInOrder(b, a)
+		return foldsToASCII(b, a)
 	case bASCII:
-		return asciiInOrder(a, b)
+		return foldsToASCII(a, b)
 	}
 	return true
 }
@@ -138,22 +138,54 @@ func isASCII(s string) bool {
 	return true
 }
 
-func asciiInOrder(mixed, ascii string) bool {
-	j := 0
-	for i := range len(mixed) {
-		c := mixed[i]
-		if c >= utf8.RuneSelf {
+var asciiForms = map[rune]string{
+	'\u0130': "i",
+	'\u0131': "i",
+	'\u017F': "s",
+	'\u00DF': "ss",
+	'\u1E9E': "ss",
+	'\u212A': "k",
+	'\uFB00': "ff",
+	'\uFB01': "fi",
+	'\uFB02': "fl",
+	'\uFB03': "ffi",
+	'\uFB04': "ffl",
+	'\uFB05': "st",
+	'\uFB06': "st",
+	'\u037E': ";",
+	'\u1FEF': "`",
+	'\u200C': "",
+	'\u200D': "",
+	'\u200E': "",
+	'\u200F': "",
+	'\u202A': "",
+	'\u202B': "",
+	'\u202C': "",
+	'\u202D': "",
+	'\u202E': "",
+	'\u206A': "",
+	'\u206B': "",
+	'\u206C': "",
+	'\u206D': "",
+	'\u206E': "",
+	'\u206F': "",
+	'\uFEFF': "",
+}
+
+func foldsToASCII(mixed, ascii string) bool {
+	var folded strings.Builder
+	for _, r := range mixed {
+		if r < utf8.RuneSelf {
+			folded.WriteRune(unicode.ToLower(r))
 			continue
 		}
-		for j < len(ascii) && unicode.ToLower(rune(ascii[j])) != unicode.ToLower(rune(c)) {
-			j++
-		}
-		if j == len(ascii) {
+		form, ok := asciiForms[r]
+		if !ok {
 			return false
 		}
-		j++
+		folded.WriteString(form)
 	}
-	return true
+	return folded.String() == strings.ToLower(ascii)
 }
 
 func nameOnDisk(dir, name string) (string, bool, error) {
@@ -420,7 +452,7 @@ func gitDirPart(ph physicalPath) (string, bool) {
 	sep := string(filepath.Separator)
 	parts := strings.Split(ph.path(), sep)
 	for i, part := range parts {
-		if strings.EqualFold(part, ".git") {
+		if foldsToASCII(part, ".git") {
 			return strings.Join(parts[:i+1], sep), true
 		}
 	}

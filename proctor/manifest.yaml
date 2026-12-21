@@ -47,3 +47,5 @@ specifications:
     path: specs/round5.yaml
   - id: round6
     path: specs/round6.yaml
+  - id: round7
+    path: specs/round7.yaml
