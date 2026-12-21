@@ -71,12 +71,23 @@ func nameOnDisk(dir, name string) (string, bool, error) {
 			return name, true, nil
 		}
 	}
+	var same []string
 	for _, e := range entries {
-		if efi, err := os.Lstat(filepath.Join(dir, e.Name())); err == nil && os.SameFile(efi, fi) {
-			return e.Name(), true, nil
+		efi, err := os.Lstat(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return "", false, err
+		}
+		if os.SameFile(efi, fi) {
+			same = append(same, e.Name())
 		}
 	}
-	return "", false, fmt.Errorf("%s is in %s under no name that folder lists", name, dir)
+	switch len(same) {
+	case 0:
+		return "", false, fmt.Errorf("%s is in %s under no name that folder lists", name, dir)
+	case 1:
+		return same[0], true, nil
+	}
+	return "", false, fmt.Errorf("%s is a file that %s lists under %d names, %s, hard links to one file, so Proctor can't tell which of them it is; give it as the folder lists it", name, dir, len(same), strings.Join(same, ", "))
 }
 
 func spelledOnDisk(top, rel string) (string, error) {
@@ -114,13 +125,19 @@ type protection struct {
 
 func reportProtections(who, repoArg, config string, configKnown bool, report physicalPath, stderr io.Writer) ([]protection, error) {
 	var out []protection
-	unknown := "-r " + repoArg + " isn't a folder in a Git repository"
-	if repo, err := gitrepo.Open(repoArg); err == nil {
+	repo, err := gitrepo.Open(repoArg)
+	unknown := ""
+	switch _, plain := errors.AsType[*gitrepo.NotRepositoryError](err); {
+	case plain:
+		unknown = "-r " + repoArg + " isn't a folder in a Git repository"
+	case err != nil:
+		unknown = "-r " + repoArg + ": " + err.Error()
+	default:
 		p, err := runProtection(who, repo, config, configKnown, stderr)
 		if err != nil {
 			return nil, err
 		}
-		out, unknown = append(out, p), ""
+		out = append(out, p)
 	}
 	holder, err := holderProtection(who, report, unknown, stderr)
 	if err != nil || holder.top == "" || len(out) > 0 && sameFolder(out[0].top, holder.top) {
@@ -165,8 +182,18 @@ func holderProtection(who string, report physicalPath, unknown string, stderr io
 		folder = filepath.Dir(folder)
 	}
 	repo, err := gitrepo.Open(folder)
-	if err != nil {
+	if _, plain := errors.AsType[*gitrepo.NotRepositoryError](err); plain {
 		return protection{}, nil
+	}
+	if err != nil {
+		top, found := gitrepo.NearestGitHolder(folder)
+		if !found {
+			return protection{}, nil
+		}
+		if unknown == "" {
+			unknown = "Git can't open the repository that holds it: " + err.Error()
+		}
+		return protection{top: top, config: "the repository " + top, unknown: unknown}, nil
 	}
 	defer closeRepo(repo, who, stderr)
 	top, err := repoRoot(repo.Dir())
@@ -233,6 +260,9 @@ func screenReport(who, given, repoArg, config string, configKnown bool, stderr i
 	}
 	if last, _ := utf8.DecodeLastRuneInString(given); isSeparator(last) {
 		return t, "--report " + given + " ends in a separator, so it names a folder; give the path of the report file"
+	}
+	if base := given[strings.LastIndexFunc(given, isSeparator)+1:]; base == "." || base == ".." {
+		return t, "--report " + given + " ends in \"" + base + "\", so it names a folder; give the path of the report file"
 	}
 	ph, err := resolvePhysical(given)
 	if err != nil {
