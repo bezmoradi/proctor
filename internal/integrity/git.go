@@ -37,6 +37,9 @@ func ProtectedParts(parts []string, exact int, root string, extra []string) bool
 func FolderMeetsProtected(parts []string, exact int, root string, extra []string) bool {
 	same := onDiskMatch(exact)
 	meets := func(entry string) bool {
+		if entry == "" {
+			return false
+		}
 		want := strings.Split(strings.TrimSuffix(entry, "/"), "/")
 		for i := range min(len(want), len(parts)) {
 			if !same(i, parts[i], want[i]) {
@@ -109,7 +112,7 @@ func protectedBy(parts []string, root string, extra []string, same func(i int, p
 	is := func(name string) bool {
 		return len(parts) == strings.Count(name, "/")+1 && starts(name, false)
 	}
-	if starts(root, true) || starts(".github", true) || slices.ContainsFunc(repoMetaPaths, is) || slices.ContainsFunc(CodeownersPaths, is) {
+	if root != "" && starts(root, true) || starts(".github", true) || slices.ContainsFunc(repoMetaPaths, is) || slices.ContainsFunc(CodeownersPaths, is) {
 		return true
 	}
 	for _, e := range extra {
