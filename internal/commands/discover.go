@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/discover"
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
@@ -346,7 +347,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		for i, s := range out.Seeds {
 			seeds[i] = strconv.FormatInt(s, 10)
 		}
-		fmt.Fprintf(w, "Seeds:           %s (budget: %s a seed, wall %s, shrink %s)\n", strings.Join(seeds, ", "), model.Count(out.Budget.Cases, "case"), safe(out.Budget.Wall), model.Count(out.Budget.Shrink, "run"))
+		fmt.Fprintf(w, "Seeds:           %s (budget: %s a seed, wall %s, shrink %s)\n", strings.Join(seeds, ", "), plural.Count(out.Budget.Cases, "case"), safe(out.Budget.Wall), plural.Count(out.Budget.Shrink, "run"))
 		fmt.Fprintf(w, "Generator:       campaign sha256 %s\n", out.Generator.Campaign)
 	}
 	if doc.Replay != "" {
@@ -394,7 +395,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		} else {
 			fmt.Fprintf(w, ": step %s: %s\n", safe(ce.Assertion.Step), safe(foundLine(ce.Assertion)))
 		}
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), model.Count(ce.Shrink.Attempts, "run"))
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
 		}
@@ -439,7 +440,7 @@ func writeDiscards(w io.Writer, discards []discover.Discard) {
 	for i, d := range discards {
 		if i == maxShownDiscards {
 			more := len(discards) - maxShownDiscards
-			fmt.Fprintf(w, "    ... %d more %s in the JSON report\n", more, model.Plural(more, "discard", "discards"))
+			fmt.Fprintf(w, "    ... %d more %s in the JSON report\n", more, plural.Word(more, "discard", "discards"))
 			return
 		}
 		fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
@@ -466,7 +467,7 @@ func writeFaults(w io.Writer, outcome *discover.FaultsOutcome) {
 	if outcome == nil {
 		return
 	}
-	fmt.Fprintf(w, "\n  faults: %d planned: %d ran, %d as expected, %s, %d unexercised, %d discarded, %d not run\n", len(outcome.Runs), outcome.Ran, outcome.AsExpected, model.Count(outcome.Counterexamples, "counterexample"), outcome.Unexercised, outcome.Discarded, outcome.NotRun)
+	fmt.Fprintf(w, "\n  faults: %d planned: %d ran, %d as expected, %s, %d unexercised, %d discarded, %d not run\n", len(outcome.Runs), outcome.Ran, outcome.AsExpected, plural.Count(outcome.Counterexamples, "counterexample"), outcome.Unexercised, outcome.Discarded, outcome.NotRun)
 	for _, c := range outcome.Controls {
 		fmt.Fprintf(w, "    %s without a fault: %s", safe(c.Scenario), c.Status)
 		if a := c.Assertion; a != nil {
@@ -519,7 +520,7 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 	}
 	writeScriptTails(w, "      ", do.Up, do.Down)
 	for _, t := range do.Tables {
-		fmt.Fprintf(w, "    table %s: %s, compared %d, differing %d, discarded %d, not run %d\n", safe(t.Table), model.Count(t.Cases, "case"), t.Compared, t.Differing, t.Discarded, t.NotRun)
+		fmt.Fprintf(w, "    table %s: %s, compared %d, differing %d, discarded %d, not run %d\n", safe(t.Table), plural.Count(t.Cases, "case"), t.Compared, t.Differing, t.Discarded, t.NotRun)
 		writeDiscards(w, t.Discards)
 	}
 	show := func(f discover.FactAt) string {
@@ -534,7 +535,7 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 			fmt.Fprintf(w, " (seed %d)", d.Seed)
 		}
 		fmt.Fprintf(w, ": step %s: %s: application %s, reference %s\n", safe(d.Step), safe(d.Path), safe(cutLine(show(d.Application))), safe(cutLine(show(d.Reference))))
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(d.Original.Row)), safe(cutLine(d.Shrunk.Row)), safe(d.Shrink.Result), model.Count(d.Shrink.Attempts, "run"))
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(d.Original.Row)), safe(cutLine(d.Shrunk.Row)), safe(d.Shrink.Result), plural.Count(d.Shrink.Attempts, "run"))
 		if d.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(d.Shrink.Reason))
 		}

@@ -12,8 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
-	"proctor/internal/model"
 	"proctor/internal/mutate"
 	"proctor/internal/mutreport"
 	"proctor/internal/workcopy"
@@ -151,7 +151,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	for _, w := range warnings {
 		fmt.Fprintln(stderr, "proctor mutants html: warning: "+safe(w))
 	}
-	fmt.Fprintf(stdout, "Wrote %s (%s) to %s; open %s\n", model.Count(len(pages), "file"), model.Count(len(pages)-1, "file page"), safe(o.out), safe(filepath.Join(o.out, "index.html")))
+	fmt.Fprintf(stdout, "Wrote %s (%s) to %s; open %s\n", plural.Count(len(pages), "file"), plural.Count(len(pages)-1, "file page"), safe(o.out), safe(filepath.Join(o.out, "index.html")))
 	return exitOK
 }
 

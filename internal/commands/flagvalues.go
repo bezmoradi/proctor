@@ -93,10 +93,11 @@ func badFlagValue(name, kind, s string) string {
 		length := strings.TrimPrefix(s, "-")
 		d, err := duration.Parse(length)
 		switch {
-		case err == nil && (d == 0 || length != s), length != "" && strings.Trim(length, "0") == "":
+		case err == nil && (d == 0 || length != s), err != nil && zeroNumber(length):
 			return fmt.Sprintf("%s must be a positive duration, got %s", name, s)
 		case err != nil:
-			return fmt.Sprintf("%s takes a duration with a unit (%s), such as 500ms, 30s or 2m, got %q", name, duration.Units, s)
+			_, err = duration.Parse(s)
+			return name + ": " + err.Error()
 		}
 	case "int":
 		if _, err := strconv.Atoi(s); err != nil {
@@ -122,4 +123,9 @@ func flagValueError(err error) error {
 		return errors.New(p)
 	}
 	return err
+}
+
+func zeroNumber(s string) bool {
+	f, err := strconv.ParseFloat(s, 64)
+	return err == nil && f == 0 && strings.Trim(s, "0123456789.") == ""
 }

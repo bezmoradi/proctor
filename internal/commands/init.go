@@ -16,9 +16,9 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 	"proctor/internal/integrity"
-	"proctor/internal/model"
 )
 
 const (
@@ -361,7 +361,7 @@ func initPlan(files []initFile) (fresh bool, err error) {
 	}
 	if len(exist) > 0 {
 		n := len(exist)
-		return false, fmt.Errorf("%s already %s, and init never overwrites a file; move %s away, or edit the folder yourself", strings.Join(exist, ", "), model.Plural(n, "exists", "exist"), model.Plural(n, "it", "them"))
+		return false, fmt.Errorf("%s already %s, and init never overwrites a file; move %s away, or edit the folder yourself", strings.Join(exist, ", "), plural.Word(n, "exists", "exist"), plural.Word(n, "it", "them"))
 	}
 	return false, nil
 }

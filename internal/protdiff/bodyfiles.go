@@ -8,6 +8,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
 )
@@ -55,7 +56,7 @@ func (s bodyFileSide) content(p string) (sum, shown string, err error) {
 	}
 	h := sha256.Sum256(data)
 	sum = hex.EncodeToString(h[:])
-	return sum, fmt.Sprintf("%s sha256 %s (%s)", p, sum, model.Count(len(data), "byte")), nil
+	return sum, fmt.Sprintf("%s sha256 %s (%s)", p, sum, plural.Count(len(data), "byte")), nil
 }
 
 func bodyFileChanges(base, head bodyFileSide, bs, hs map[string]scenarioVersion, renames map[string]renameMatch) ([]ExpectationChange, error) {
@@ -113,7 +114,7 @@ func shownWith(with any) string {
 	shown := fmt.Sprintf("[%d base64 characters]", len(compact))
 	if b, err := base64.StdEncoding.Strict().DecodeString(compact); err == nil {
 		h := sha256.Sum256(b)
-		shown = fmt.Sprintf("[%s, sha256 %s]", model.Count(len(b), "byte"), hex.EncodeToString(h[:]))
+		shown = fmt.Sprintf("[%s, sha256 %s]", plural.Count(len(b), "byte"), hex.EncodeToString(h[:]))
 	}
 	cp[bodyBase64Key] = shown
 	return canonical(cp)

@@ -12,6 +12,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const groupDead = "Dead"
@@ -168,7 +169,7 @@ func (d *Driver) groupOffsets(ctx context.Context, p protocol.CallParams, start 
 		"partitions": parts,
 	}
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{
-		Summary:         fmt.Sprintf("%s -> %s, %d %s, lag %d", on, st.state, st.members, plural(st.members, "member", "members"), total),
+		Summary:         fmt.Sprintf("%s -> %s, %d %s, lag %d", on, st.state, st.members, plural.Word(st.members, "member", "members"), total),
 		ResponseExcerpt: strings.Join(lines, "\n"),
 		DurationMS:      time.Since(start).Milliseconds(),
 	}}, nil

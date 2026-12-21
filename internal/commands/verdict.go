@@ -14,7 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"proctor/internal/model"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/runner"
 )
 
@@ -196,7 +196,7 @@ func reportVerdict(o verdictOptions, args []string, stdout, stderr io.Writer) in
 	if code == exitInvalid {
 		what = "REJECTED: the report can't be read as one Proctor report"
 	}
-	fmt.Fprintf(stdout, "%s (%s, REP-13): %s\n", what, safe(report), model.Count(len(v.unmet), "unmet condition"))
+	fmt.Fprintf(stdout, "%s (%s, REP-13): %s\n", what, safe(report), plural.Count(len(v.unmet), "unmet condition"))
 	for _, msg := range v.unmet {
 		if annotate {
 			fmt.Fprintf(stdout, "::error title=Proctor verdict::%s\n", workflowEscape(safe(msg)))
@@ -271,7 +271,7 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	}
 	for _, key := range []string{"violations", "errors"} {
 		if list, ok := doc[key].([]any); ok && len(list) > 0 {
-			v.fail("the report has %s in %s; fix each, as the run's output says, and run again", model.Count(len(list), strings.TrimSuffix(key, "s")), key)
+			v.fail("the report has %s in %s; fix each, as the run's output says, and run again", plural.Count(len(list), strings.TrimSuffix(key, "s")), key)
 		} else if !ok && doc[key] != nil {
 			v.fail("the report's %s isn't a list; give the verdict the JSON report the run wrote with --report", key)
 		}
@@ -283,7 +283,7 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	case len(scenarios) == 0:
 		v.fail("the report has no scenarios, so it shows nothing passed; check that the manifest lists the specifications and the run selected them")
 	case len(notPass) > 0:
-		v.fail("%s didn't pass: %s; fix what failed, as docs/guides/failures.md describes, and run again", model.Count(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
+		v.fail("%s didn't pass: %s; fix what failed, as docs/guides/failures.md describes, and run again", plural.Count(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
 	}
 	consistent := ecOK && (result == resultName(int(ec)) || result == partialResult && ec == exitOK)
 	if (result != "passed" || !ecOK || ec != 0) && (!consistent || len(v.unmet) == resultAt) {
@@ -343,7 +343,7 @@ func checkSummary(doc map[string]any, scenarios []any, v *verdictCheck) {
 	case !ok:
 		v.fail("the report's summary.scenarios is %s, not a number, so nothing counts its scenarios; give the verdict the JSON report the run wrote with --report", jsonKind(summary["scenarios"]))
 	case scenarios != nil && n != float64(distinctScenarios(scenarios)):
-		v.fail("the summary counts %v scenarios, but the report lists %s; give the verdict the JSON report the run wrote with --report", n, model.Count(distinctScenarios(scenarios), "different scenario"))
+		v.fail("the summary counts %v scenarios, but the report lists %s; give the verdict the JSON report the run wrote with --report", n, plural.Count(distinctScenarios(scenarios), "different scenario"))
 	}
 	list, ok := summary["integrity_violations"].([]any)
 	_, present := summary["integrity_violations"]
@@ -353,7 +353,7 @@ func checkSummary(doc map[string]any, scenarios []any, v *verdictCheck) {
 	case !ok && summary["integrity_violations"] != nil:
 		v.fail("the report's summary.integrity_violations isn't a list; give the verdict the JSON report the run wrote with --report")
 	case len(list) > 0 && len(list) != countList(doc["violations"]):
-		v.fail("the summary lists %s; fix each, as the run's output says, and run again", model.Count(len(list), "integrity violation"))
+		v.fail("the summary lists %s; fix each, as the run's output says, and run again", plural.Count(len(list), "integrity violation"))
 	}
 }
 
@@ -525,7 +525,7 @@ func checkProofs(required, allowed []string, doc map[string]any, v *verdictCheck
 		v.fail("%s", msg)
 	}
 	if len(bad) > 0 {
-		v.fail("%s didn't hold (%s); a failed proof is never allowed: fix what it reports and run again", model.Count(len(bad), "proof"), strings.Join(firstN(bad, 10), ", "))
+		v.fail("%s didn't hold (%s); a failed proof is never allowed: fix what it reports and run again", plural.Count(len(bad), "proof"), strings.Join(firstN(bad, 10), ", "))
 	}
 	for _, r := range required {
 		if seen[r] > 0 {
@@ -599,7 +599,7 @@ func checkOwnerless(doc map[string]any, v *verdictCheck) {
 			paths = append(paths, s)
 		}
 	}
-	v.fail("the change modifies, adds or removes %s that no rule in the base commit's CODEOWNERS gives an owner (trust.unowned_protected_changes: %s; INT-25), so GitHub merges it without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, and run again", model.Count(len(list), "protected file"), strings.Join(firstN(paths, 10), ", "))
+	v.fail("the change modifies, adds or removes %s that no rule in the base commit's CODEOWNERS gives an owner (trust.unowned_protected_changes: %s; INT-25), so GitHub merges it without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, and run again", plural.Count(len(list), "protected file"), strings.Join(firstN(paths, 10), ", "))
 }
 
 func checkSuppressionsApproved(doc, prov map[string]any, v *verdictCheck) {
@@ -616,7 +616,7 @@ func checkSuppressionsApproved(doc, prov map[string]any, v *verdictCheck) {
 		head, _ = str(prov, "tested_commit")
 	}
 	if approved, _ := str(obj(doc, "trust"), "approved_head"); approved == "" || approved != head {
-		v.fail("the change adds %s in application code (trust.suppressions_added; INT-26), and the report doesn't show that a code owner approved head %q (trust.approved_head); have a code owner approve it, then run the trusted job again with --approved-head", model.Count(len(list), "suppression"), head)
+		v.fail("the change adds %s in application code (trust.suppressions_added; INT-26), and the report doesn't show that a code owner approved head %q (trust.approved_head); have a code owner approve it, then run the trusted job again with --approved-head", plural.Count(len(list), "suppression"), head)
 	}
 }
 
@@ -631,7 +631,7 @@ func acceptedLine(o verdictOptions, doc map[string]any) string {
 	prov := obj(doc, "provenance")
 	version, _ := str(prov, "proctor_version")
 	scenarios, _ := doc["scenarios"].([]any)
-	line := fmt.Sprintf("ACCEPTED: a passing %s report, %s, Proctor %s", o.mode, model.Count(distinctScenarios(scenarios), "scenario"), version)
+	line := fmt.Sprintf("ACCEPTED: a passing %s report, %s, Proctor %s", o.mode, plural.Count(distinctScenarios(scenarios), "scenario"), version)
 	if o.mode == authoritativeMode {
 		tested, _ := str(prov, "tested_commit")
 		base, _ := str(prov, "base")

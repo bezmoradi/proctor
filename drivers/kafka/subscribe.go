@@ -18,6 +18,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const (
@@ -321,7 +322,7 @@ func (d *Driver) subscribe(ctx context.Context, p protocol.CallParams, start tim
 		Fact:   map[string]any{"subscribed": true, "topics": topics, "partitions": partitions},
 		Handle: id,
 		Evidence: protocol.Evidence{
-			Summary:        fmt.Sprintf("%s on %s -> reading %d %s from %s as %s, in no consumer group", what, d.conn.where(), partitions, plural(partitions, "partition", "partitions"), startText(since), id),
+			Summary:        fmt.Sprintf("%s on %s -> reading %d %s from %s as %s, in no consumer group", what, d.conn.where(), partitions, plural.Word(partitions, "partition", "partitions"), startText(since), id),
 			RequestExcerpt: strings.Join(starts, "\n"),
 			DurationMS:     time.Since(start).Milliseconds(),
 		},

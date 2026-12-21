@@ -1,0 +1,110 @@
+scenarios:
+  - id: R3B-001
+    name: "--report's folder is checked for writing without creating anything in it, so a run that withholds the report leaves its folder untouched"
+    steps:
+      - id: report_folder_untouched
+        do: cli.run
+        with: { command: round3b, args: [report-folder-untouched] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exit 3\nno report written to out/r.json\nchanged: []\nentries: []\n"
+  - id: R3B-002
+    name: "a -c or -r in other letter case than the file system's doesn't move the protected folder: --report there is refused and nothing is written, also in an authoritative run's refusal"
+    steps:
+      - id: config_case
+        do: cli.run
+        with: { command: round3b, args: [config-case] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "-c PROCTOR: exit 3 written: \nauthoritative -c PROCTOR: exit 3 written: \n-r SUB: exit 3 written: \n-r sub: exit 3 written: \n"
+  - id: R3B-003
+    name: "a --report name in another Unicode form than a protected_paths entry, composed or decomposed, is refused as inside the protected paths"
+    steps:
+      - id: unicode_form
+        do: cli.run
+        with: { command: round3b, args: [unicode-form] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exit 3 written no: 1\nexit 3 written no: 1\nexit 3 written no: 1\nexit 3 written no: 1\n"
+  - id: R3B-004
+    name: "a --report inside another repository's protected folder is refused, also when a parse error drops -r, and one outside them is written"
+    steps:
+      - id: other_repo
+        do: cli.run
+        with: { command: round3b, args: [other-repo] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "-r dropped: exit 3 written: \n-r another repository: exit 3 written: \noutside its protected paths: exit 3 written: @TMP@/repo/z3.json\n"
+  - id: R3B-005
+    name: "a --report that ends in a separator names a folder, so it is refused and nothing is written"
+    steps:
+      - id: trailing_slash
+        do: cli.run
+        with: { command: round3b, args: [trailing-slash] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exit 3\nproctor run: --report @TMP@/out/r.json/ ends in a separator, so it names a folder; give the path of the report file\nentries: []\n"
+  - id: R3B-006
+    name: "-r link/.. naming a folder outside Git is read the way the system reads it, so validate checks the folder above the link's target, also when run from inside a repository"
+    steps:
+      - id: link_dotdot_outside_git
+        do: cli.run
+        with: { command: round3b, args: [link-dotdot-outside-git] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "outside Git: exit 3 INT-15: 1\nfrom a repository: exit 3 INT-15: 1\n"
+  - id: R3B-007
+    name: "a duration flag that doesn't parse gets the duration grammar's own message: a value without a unit is told which units, one too long the longest duration, and 0.0 is told to be positive as 0 is"
+    steps:
+      - id: no_unit
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --ready-timeout=1.5] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor run: --ready-timeout: \"1.5\" has no unit; give a duration with a unit (ms, s, m or h), such as 1.5ms or 1.5s\n" }
+      - id: too_long
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --ready-timeout=99999999h] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor run: --ready-timeout: \"99999999h\" is longer than the longest duration, about 2562047h\n" }
+      - id: zero_fraction
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --ready-timeout=0.0] }
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "" }
+          contains: { $.stderr_text: "proctor run: --ready-timeout must be a positive duration, got 0.0\n" }
+  - id: R3B-008
+    name: "--help of run and validate doesn't say \"with environment:\", since every configuration has an environment (ENV-08)"
+    steps:
+      - id: help_environment
+        do: cli.run
+        with: { command: round3b, args: [help-environment] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "run: 0\nvalidate: 0\n"
+  - id: R3B-009
+    name: "discover's progress line for a batch of one generated sequence counts it in the singular"
+    steps:
+      - id: sequence_batch_of_one
+        do: cli.run
+        with: { command: round3b, args: [sequence-batch-of-one] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "25 sequences: 25 passed, 0 failed, 0 discarded, 0 not run\n1 sequence: 1 passed, 0 failed, 0 discarded, 0 not run\n"

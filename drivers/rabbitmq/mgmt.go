@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
@@ -193,7 +194,7 @@ func (d *Driver) readyQueues(ctx context.Context) (protocol.ReadyResult, bool) {
 		}
 	}
 	if len(missing) > 0 {
-		return protocol.ReadyResult{Detail: fmt.Sprintf("the management API at %s doesn't show %s %s in vhost %s yet; the driver waits for the application or the environment to declare %s. If %s exists, user %s can't see the vhost: give it the monitoring tag and access with no permissions, rabbitmqctl set_permissions -p %s %s '^$' '^$' '^$'", d.conn.mgmt.where(), plural(len(missing), "queue", "queues"), strings.Join(missing, ", "), d.conn.vhost, plural(len(missing), "it", "them"), plural(len(missing), "it", "one"), d.conn.mgmt.user, shellQuote(d.conn.vhost), shellQuote(d.conn.mgmt.user))}, true
+		return protocol.ReadyResult{Detail: fmt.Sprintf("the management API at %s doesn't show %s %s in vhost %s yet; the driver waits for the application or the environment to declare %s. If %s exists, user %s can't see the vhost: give it the monitoring tag and access with no permissions, rabbitmqctl set_permissions -p %s %s '^$' '^$' '^$'", d.conn.mgmt.where(), plural.Word(len(missing), "queue", "queues"), strings.Join(missing, ", "), d.conn.vhost, plural.Word(len(missing), "it", "them"), plural.Word(len(missing), "it", "one"), d.conn.mgmt.user, shellQuote(d.conn.vhost), shellQuote(d.conn.mgmt.user))}, true
 	}
 	return protocol.ReadyResult{}, false
 }

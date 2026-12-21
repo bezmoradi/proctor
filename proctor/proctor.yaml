@@ -620,3 +620,8 @@ drivers:
           args: [proctor/environments/selfcheck/round2e/validate.sh]
           kind: observe
           extra_args: 1
+        round3b:
+          program: sh
+          args: [proctor/environments/selfcheck/round3b/run.sh]
+          kind: observe
+          extra_args: 1

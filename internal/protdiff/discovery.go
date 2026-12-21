@@ -12,6 +12,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
 )
@@ -76,7 +77,7 @@ func (d *discoveryDiff) narrowed(entry, field, was, now, why string) {
 
 func (d *discoveryDiff) dropped(entry, field string, gone []string, one, many string) {
 	if len(gone) > 0 {
-		d.add(kindDiscoveryBoundNarrowed, entry, "%s no longer lists %s; %s", field, strings.Join(gone, ", "), model.Plural(len(gone), one, many))
+		d.add(kindDiscoveryBoundNarrowed, entry, "%s no longer lists %s; %s", field, strings.Join(gone, ", "), plural.Word(len(gone), one, many))
 	}
 }
 
@@ -503,7 +504,7 @@ func (d *discoveryDiff) faults(was, now []model.Fault) {
 		entry := "fault " + b.ID
 		hi, kept := head[b.ID]
 		if !kept {
-			d.add(kindDiscoveryRemoved, entry, "it was removed, so %s no longer %s with the fault", strings.Join(b.Scenarios, ", "), model.Plural(len(b.Scenarios), "runs", "run"))
+			d.add(kindDiscoveryRemoved, entry, "it was removed, so %s no longer %s with the fault", strings.Join(b.Scenarios, ", "), plural.Word(len(b.Scenarios), "runs", "run"))
 			continue
 		}
 		h := &now[hi]

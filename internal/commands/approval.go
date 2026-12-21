@@ -16,10 +16,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/github"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
-	"proctor/internal/model"
 	"proctor/internal/protdiff"
 )
 
@@ -422,7 +422,7 @@ func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead st
 		reason += "; " + teamNote
 	}
 	if stale > 0 {
-		reason += fmt.Sprintf("; %s approved an earlier head only, which doesn't count after a push", model.Count(stale, "reviewer"))
+		reason += fmt.Sprintf("; %s approved an earlier head only, which doesn't count after a push", plural.Count(stale, "reviewer"))
 	}
 	if o.label == "" {
 		res.Reason = reason

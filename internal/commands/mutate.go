@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
@@ -286,7 +287,7 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 func resultLine(r mutate.Result) string {
 	s := string(r.Verdict)
 	if r.Summary != nil {
-		s += fmt.Sprintf(" (%s: passed %d, failed %d, errors %d, not run %d)", model.Count(r.Summary.Scenarios, "scenario"), r.Summary.Passed, r.Summary.Failed, r.Summary.Errors, r.Summary.NotRun)
+		s += fmt.Sprintf(" (%s: passed %d, failed %d, errors %d, not run %d)", plural.Count(r.Summary.Scenarios, "scenario"), r.Summary.Passed, r.Summary.Failed, r.Summary.Errors, r.Summary.NotRun)
 	}
 	if r.Message != "" {
 		s += "; " + r.Message
@@ -450,7 +451,7 @@ func (p *mutateProgress) event(ev mutate.Event) {
 	case len(r.Failed) > 0:
 		line += "  failed: " + safe(strings.Join(r.Failed, ", "))
 	case r.Summary != nil && r.Verdict == mutate.Passed:
-		line += fmt.Sprintf("  %s passed", model.Count(r.Summary.Passed, "scenario"))
+		line += fmt.Sprintf("  %s passed", plural.Count(r.Summary.Passed, "scenario"))
 	}
 	if r.Message != "" {
 		line += "  " + safe(r.Message+scriptLogs(*r))

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/urlport"
-	"proctor/internal/model"
 )
 
 const (
@@ -148,9 +148,9 @@ func (o OTel) Since(m Mark) (Window, error) {
 	case ans.Stats.NextLogSeq < m.seq:
 		return Window{}, fmt.Errorf("the receiver's next log sequence number went from %d back to %d while the scenario ran, so it was restarted and log records may be missing", m.seq, ans.Stats.NextLogSeq)
 	case ans.Stats.Refused.Logs > m.refused:
-		return Window{}, fmt.Errorf("the receiver refused %s while the scenario ran (it was full, or a record was too large), and a refused record could be an error", model.Count(int(ans.Stats.Refused.Logs-m.refused), "log record"))
+		return Window{}, fmt.Errorf("the receiver refused %s while the scenario ran (it was full, or a record was too large), and a refused record could be an error", plural.Count(int(ans.Stats.Refused.Logs-m.refused), "log record"))
 	case *ans.Matched != len(ans.Records):
-		return Window{}, fmt.Errorf("the receiver matched %s but returned %d", model.Count(*ans.Matched, "log record"), len(ans.Records))
+		return Window{}, fmt.Errorf("the receiver matched %s but returned %d", plural.Count(*ans.Matched, "log record"), len(ans.Records))
 	}
 	var w Window
 	for _, rec := range ans.Records {

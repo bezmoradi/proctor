@@ -1,6 +1,9 @@
 package integrity
 
-import "proctor/internal/model"
+import (
+	"github.com/bezmoradi/proctor/protocol/plural"
+	"proctor/internal/model"
+)
 
 const (
 	retryRule = "EXE-15"
@@ -32,7 +35,7 @@ func (r *Report) checkOneOf(p, where string, st *model.Step) {
 	case st.Expect != nil:
 		r.add(Invalid, oneOfRule, p, "%s: give expect or expect_one_of, not both", where)
 	case len(st.ExpectOneOf) < 2:
-		r.add(Invalid, oneOfRule, p, "%s: expect_one_of lists %s; list at least two, or use expect", where, model.Count(len(st.ExpectOneOf), "expectation"))
+		r.add(Invalid, oneOfRule, p, "%s: expect_one_of lists %s; list at least two, or use expect", where, plural.Count(len(st.ExpectOneOf), "expectation"))
 	}
 	for i := range st.ExpectOneOf {
 		if st.ExpectOneOf[i].Count() == 0 {

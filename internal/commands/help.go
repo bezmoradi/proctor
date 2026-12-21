@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"proctor/internal/model"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/runner"
 )
 
@@ -56,7 +56,7 @@ func passesWithHelpText(list []runner.PassWithHelp) string {
 		}
 	}
 	n := len(scenarios)
-	return fmt.Sprintf("%d %s relied on sampling, each still a PASS: %s; the report's summary.passes_with_help lists each step", n, model.Plural(n, "pass", "passes"), strings.Join(groups, "; "))
+	return fmt.Sprintf("%d %s relied on sampling, each still a PASS: %s; the report's summary.passes_with_help lists each step", n, plural.Word(n, "pass", "passes"), strings.Join(groups, "; "))
 }
 
 func writePassesWithHelp(w io.Writer, list []runner.PassWithHelp) {

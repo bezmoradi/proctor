@@ -651,7 +651,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances 3 is more than proctor/environments/selfcheck/validation-run/proctor.yaml allows: 2 instances of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most 2, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (ENV-02)"
+            $.stderr_text: "--instances 3 is too many: proctor/environments/selfcheck/validation-run/proctor.yaml allows 2 instances of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most 2, or, once each instance's up script gives it its own state, such as its own host ports, container names and database, raise instances.max (ENV-02)"
       - id: authoritative
         do: cli.run
         with: { command: validation-run-authoritative-instances }
@@ -659,7 +659,7 @@ scenarios:
           equal:
             $.exit_code: 3
           contains:
-            $.stdout_text: "INVALID   --instances 3 is more than the base commit's proctor.yaml, whose environment scripts start the instances, allows at once (2 instances: environment.instances.max, 1 when it isn't set); give at most 2, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (ENV-02)\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n"
+            $.stdout_text: "INVALID   --instances 3 is too many: the base commit's proctor.yaml allows 2 instances of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most 2, or, once each instance's up script gives it its own state, such as its own host ports, container names and database, raise instances.max (ENV-02)\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n"
       - id: no-max
         do: cli.run
         with: { command: validation-features-unsafe }
@@ -668,7 +668,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances 2 is more than proctor/environments/selfcheck/validation-features/proctor.yaml allows: 1 instance of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most 1, "
+            $.stderr_text: "--instances 2 is too many: proctor/environments/selfcheck/validation-features/proctor.yaml allows 1 instance of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most 1, "
 
   - id: VAL-018
     name: validate refuses a proctor.yaml at the repository root

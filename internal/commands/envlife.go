@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
@@ -279,12 +280,11 @@ func capRefusal(s *lifecycle.Shortage, config, need string) string {
 	if n := s.Limit - len(s.Kept) - len(s.Busy); n > 0 {
 		free = n
 	}
-	freeText := fmt.Sprintf("only %d of 1 to %d %s free", free, s.Limit, model.Plural(free, "is", "are"))
+	freeText := fmt.Sprintf("only %d of 1 to %d %s free", free, s.Limit, plural.Word(free, "is", "are"))
 	if free == 0 {
 		freeText = fmt.Sprintf("none of 1 to %d is free", s.Limit)
 	}
-	return fmt.Sprintf("%s, and %s: %s allows %s of this project up at once on this machine (environment.instances.max, 1 when it isn't set), and %s; free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (%s)",
-		need, freeText, config, model.Count(s.Limit, "instance"), andList(held), instancesRule)
+	return instanceLimitRefusal(need+", and "+freeText, config, s.Limit, ", and "+andList(held), "free a number")
 }
 
 func numbered(ns []int) string {

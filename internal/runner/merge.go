@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
 )
 
@@ -278,10 +279,10 @@ func (o *Outcome) checkCoverage(want []SpecFile, placed map[string]bool, parts [
 	}
 	sort.Strings(twice)
 	if len(missing) > 0 {
-		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances left out %s, so the run checked less than one run would: %s; this is a bug in Proctor, so report it with the run's report", CoverageRule, model.Count(len(missing), "selected scenario"), strings.Join(missing, ", ")))
+		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances left out %s, so the run checked less than one run would: %s; this is a bug in Proctor, so report it with the run's report", CoverageRule, plural.Count(len(missing), "selected scenario"), strings.Join(missing, ", ")))
 	}
 	if len(twice) > 0 {
-		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances ran %s more often than the selection asks: %s; this is a bug in Proctor, so report it with the run's report", CoverageRule, model.Count(len(twice), "scenario"), strings.Join(twice, ", ")))
+		o.Violations = append(o.Violations, fmt.Sprintf("%s: the instances ran %s more often than the selection asks: %s; this is a bug in Proctor, so report it with the run's report", CoverageRule, plural.Count(len(twice), "scenario"), strings.Join(twice, ", ")))
 	}
 }
 

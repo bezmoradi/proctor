@@ -20,6 +20,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/applogs"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
@@ -273,10 +274,10 @@ func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 	if newest == "" {
 		why := fmt.Sprintf("no run of %s in %s left received transcripts under %s", rep.ConfigPath, root, lifecycle.ShownPath(base))
 		if others > 0 {
-			why += fmt.Sprintf(" (%s from another checkout or configuration of project %s)", model.Count(others, "run"), rep.Config.Project)
+			why += fmt.Sprintf(" (%s from another checkout or configuration of project %s)", plural.Count(others, "run"), rep.Config.Project)
 		}
 		if unreadable > 0 {
-			why += fmt.Sprintf(" (%s whose %s couldn't be read)", model.Count(unreadable, "run"), receivedManifest)
+			why += fmt.Sprintf(" (%s whose %s couldn't be read)", plural.Count(unreadable, "run"), receivedManifest)
 		}
 		return "", fmt.Errorf("%s; run proctor run here first, or give --received with the Received: folder proctor run printed", why)
 	}
@@ -416,7 +417,7 @@ func pickApprovals(doc *receivedDoc, ids []string) ([]choice, []string, error) {
 		es, ok := byID[id]
 		switch {
 		case !ok:
-			return nil, nil, fmt.Errorf("%s has no received transcript or log in this run; the run made %s and %s", id, model.Count(len(doc.Transcripts), "transcript"), model.Count(len(doc.Logs), "log"))
+			return nil, nil, fmt.Errorf("%s has no received transcript or log in this run; the run made %s and %s", id, plural.Count(len(doc.Transcripts), "transcript"), plural.Count(len(doc.Logs), "log"))
 		case seen[id]:
 			return nil, nil, fmt.Errorf("%s is named twice", id)
 		}

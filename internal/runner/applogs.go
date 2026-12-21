@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/applogs"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -202,7 +203,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		case e.Count == nil && seen[i] == 0:
 			x.Result, x.Problem = Fail, "expected log not seen"
 		case e.Count != nil && seen[i] != *e.Count:
-			x.Result, x.Problem = Fail, fmt.Sprintf("expected log not seen exactly %s; seen %s", model.Count(*e.Count, "time"), model.Count(seen[i], "time"))
+			x.Result, x.Problem = Fail, fmt.Sprintf("expected log not seen exactly %s; seen %s", plural.Count(*e.Count, "time"), plural.Count(seen[i], "time"))
 		}
 		if x.Result == Fail {
 			unseen++
@@ -211,17 +212,17 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	}
 	var parts []string
 	if res.UnexpectedCount > 0 {
-		parts = append(parts, model.Count(res.UnexpectedCount, "unexpected log line")+" at a failing level")
+		parts = append(parts, plural.Count(res.UnexpectedCount, "unexpected log line")+" at a failing level")
 		if res.UnexpectedCount > len(res.Unexpected) {
 			parts[0] += fmt.Sprintf(" (the first %d are listed)", len(res.Unexpected))
 		}
 		parts[0] += ": fix what logs them, or list them in expect_logs when the scenario should cause them"
 	}
 	if unseen > 0 {
-		parts = append(parts, model.Count(unseen, "expected log")+" not seen")
+		parts = append(parts, plural.Count(unseen, "expected log")+" not seen")
 	}
 	if res.SecretLines > 0 {
-		parts = append([]string{fmt.Sprintf("%d %s %s", res.SecretLines, model.Plural(res.SecretLines, "line holds", "lines hold"), strings.Join(res.Secrets, ", "))}, parts...)
+		parts = append([]string{fmt.Sprintf("%d %s %s", res.SecretLines, plural.Word(res.SecretLines, "line holds", "lines hold"), strings.Join(res.Secrets, ", "))}, parts...)
 	}
 	r.logSeen += res.SecretLines
 	if len(w.notes) > 0 {
@@ -235,10 +236,10 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	switch {
 	case r.logOTel && res.UnparsedCount > 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
-		errs = append(errs, fmt.Sprintf("%d of the %s received during the scenario %s no severity (no severity_number and no severity_text), so %s judged; %s under first_unparsed. Give every record a severity, or set app_logs.unparsed: allow", res.UnparsedCount, model.Count(len(win.Lines), "log record"), model.Plural(res.UnparsedCount, "has", "have"), model.Plural(res.UnparsedCount, "it wasn't", "they weren't"), model.Plural(res.UnparsedCount, "it is", "the first is")))
+		errs = append(errs, fmt.Sprintf("%d of the %s received during the scenario %s no severity (no severity_number and no severity_text), so %s judged; %s under first_unparsed. Give every record a severity, or set app_logs.unparsed: allow", res.UnparsedCount, plural.Count(len(win.Lines), "log record"), plural.Word(res.UnparsedCount, "has", "have"), plural.Word(res.UnparsedCount, "it wasn't", "they weren't"), plural.Word(res.UnparsedCount, "it is", "the first is")))
 	case r.logOTel && res.UnparsedCount > 0 && res.LinesParsed == 0:
 		if unseen > 0 {
-			res.Message += "; " + model.Plural(res.UnparsedCount,
+			res.Message += "; " + plural.Word(res.UnparsedCount,
 				"the 1 log record received during the scenario has no severity, and app_logs.unparsed: allow skipped it; it is under first_unparsed",
 				fmt.Sprintf("none of the %d log records received during the scenario has a severity, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", res.UnparsedCount))
 		}
@@ -246,13 +247,13 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		res.FirstUnparsed = ""
 	case nonEmpty > 0 && res.LinesParsed == 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
-		errs = append(errs, fmt.Sprintf("%s as %s with a %q field, so the log wasn't checked; %s under first_unparsed. Check app_logs.format and app_logs.level_field, or set app_logs.unparsed: allow if the log also holds lines in another format, such as a runtime's or an emulator's", noLineReads(nonEmpty), r.logRules.Format, r.logRules.LevelField, model.Plural(nonEmpty, "it is", "the first is")))
+		errs = append(errs, fmt.Sprintf("%s as %s with a %q field, so the log wasn't checked; %s under first_unparsed. Check app_logs.format and app_logs.level_field, or set app_logs.unparsed: allow if the log also holds lines in another format, such as a runtime's or an emulator's", noLineReads(nonEmpty), r.logRules.Format, r.logRules.LevelField, plural.Word(nonEmpty, "it is", "the first is")))
 	case res.UnparsedCount > 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
-		errs = append(errs, fmt.Sprintf("%d of the %s written during the scenario %s as %s with a %q field, so %s checked; %s under first_unparsed. Fix the line's format, or set app_logs.unparsed: allow", res.UnparsedCount, model.Count(nonEmpty, "line"), model.Plural(res.UnparsedCount, "doesn't read", "don't read"), r.logRules.Format, r.logRules.LevelField, model.Plural(res.UnparsedCount, "it wasn't", "they weren't"), model.Plural(res.UnparsedCount, "it is", "the first is")))
+		errs = append(errs, fmt.Sprintf("%d of the %s written during the scenario %s as %s with a %q field, so %s checked; %s under first_unparsed. Fix the line's format, or set app_logs.unparsed: allow", res.UnparsedCount, plural.Count(nonEmpty, "line"), plural.Word(res.UnparsedCount, "doesn't read", "don't read"), r.logRules.Format, r.logRules.LevelField, plural.Word(res.UnparsedCount, "it wasn't", "they weren't"), plural.Word(res.UnparsedCount, "it is", "the first is")))
 	case res.UnparsedCount > 0 && res.LinesParsed == 0:
 		if unseen > 0 {
-			res.Message += fmt.Sprintf("; %s as %s with a %q field, and app_logs.unparsed: allow skipped %s; %s under first_unparsed", noLineReads(nonEmpty), r.logRules.Format, r.logRules.LevelField, model.Plural(nonEmpty, "it", "them all"), model.Plural(nonEmpty, "it is", "the first is"))
+			res.Message += fmt.Sprintf("; %s as %s with a %q field, and app_logs.unparsed: allow skipped %s; %s under first_unparsed", noLineReads(nonEmpty), r.logRules.Format, r.logRules.LevelField, plural.Word(nonEmpty, "it", "them all"), plural.Word(nonEmpty, "it is", "the first is"))
 		}
 	default:
 		res.FirstUnparsed = ""
@@ -261,7 +262,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		if cause == "" {
 			cause = CauseAppLogsUnmapped
 		}
-		errs = append(errs, fmt.Sprintf("%d %s a numeric level that app_logs.level_numbers doesn't map (%s%s), so %s judged; %s under first_unmapped. Map every number the application writes", res.UnmappedCount, model.Plural(res.UnmappedCount, "line has", "lines have"), model.Plural(res.UnmappedCount, "", "the first is "), res.UnmappedLevel, model.Plural(res.UnmappedCount, "it wasn't", "they weren't"), model.Plural(res.UnmappedCount, "it is", "the first is")))
+		errs = append(errs, fmt.Sprintf("%d %s a numeric level that app_logs.level_numbers doesn't map (%s%s), so %s judged; %s under first_unmapped. Map every number the application writes", res.UnmappedCount, plural.Word(res.UnmappedCount, "line has", "lines have"), plural.Word(res.UnmappedCount, "", "the first is "), res.UnmappedLevel, plural.Word(res.UnmappedCount, "it wasn't", "they weren't"), plural.Word(res.UnmappedCount, "it is", "the first is")))
 	}
 	switch {
 	case cause == "":
@@ -388,7 +389,7 @@ func (r *Runner) scanWholeLog() *LogSecrets {
 	}
 	if outside := total - r.logSeen; outside > 0 {
 		res.Result, res.Lines, res.Secrets = Fail, outside, found
-		res.Message = fmt.Sprintf("%d %s %s outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret", outside, model.Plural(outside, "line of the application's log holds", "lines of the application's log hold"), strings.Join(found, ", "))
+		res.Message = fmt.Sprintf("%d %s %s outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret", outside, plural.Word(outside, "line of the application's log holds", "lines of the application's log hold"), strings.Join(found, ", "))
 	}
 	return res
 }
@@ -427,5 +428,5 @@ func resultRank(r Result) int {
 }
 
 func noLineReads(n int) string {
-	return model.Plural(n, "the 1 line written during the scenario doesn't read", fmt.Sprintf("none of the %d lines written during the scenario reads", n))
+	return plural.Word(n, "the 1 line written during the scenario doesn't read", fmt.Sprintf("none of the %d lines written during the scenario reads", n))
 }

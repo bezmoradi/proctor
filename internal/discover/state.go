@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
 )
 
@@ -117,7 +118,7 @@ func (o *Outcome) checkpointsResult(c *model.Discovery) keyResult {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the %s were discarded, so the invariants weren't checked after %s", cp.Scenario, stepPrefixes(steps), thoseSteps(len(steps))))
 		}
 	}
-	k.summary = fmt.Sprintf("checkpoints caught %d of %s, with the invariants checked after %s", k.found, model.Count(len(c.Checkpoints), "scenario"), model.Count(checked, "step"))
+	k.summary = fmt.Sprintf("checkpoints caught %d of %s, with the invariants checked after %s", k.found, plural.Count(len(c.Checkpoints), "scenario"), plural.Count(checked, "step"))
 	return k
 }
 

@@ -71,18 +71,22 @@ func Open(dir string) (*Repo, error) {
 	case !fi.IsDir():
 		return nil, fmt.Errorf("%s isn't a folder", dir)
 	}
-	abs, err := filepath.Abs(dir)
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	abs, err := filepath.Abs(real)
 	if err != nil {
 		return nil, err
 	}
 	if top, ok := topLevels.Load(abs); ok {
 		return &Repo{dir: top.(string)}, nil
 	}
-	r := &Repo{dir: dir}
+	r := &Repo{dir: abs}
 	out, err := r.git(nil, "rev-parse", "--show-toplevel")
 	if err != nil {
-		if plain, ok := plainFolder(dir); ok && strings.Contains(err.Error(), "not a git repository") {
-			return nil, &NotRepositoryError{Dir: plain, Given: abs}
+		if plainFolder(abs) && strings.Contains(err.Error(), "not a git repository") {
+			return nil, &NotRepositoryError{Dir: abs, Given: givenAbs(dir)}
 		}
 		return nil, err
 	}
@@ -93,24 +97,24 @@ func Open(dir string) (*Repo, error) {
 
 var topLevels sync.Map
 
-func plainFolder(dir string) (string, bool) {
-	abs, err := filepath.Abs(dir)
+func givenAbs(dir string) string {
+	if filepath.IsAbs(dir) {
+		return dir
+	}
+	wd, err := os.Getwd()
 	if err != nil {
-		return "", false
+		return dir
 	}
-	real, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", false
-	}
-	if fi, err := os.Stat(real); err != nil || !fi.IsDir() {
-		return "", false
-	}
+	return wd + string(filepath.Separator) + dir
+}
+
+func plainFolder(real string) bool {
 	for d := real; ; d = filepath.Dir(d) {
 		if _, err := os.Lstat(filepath.Join(d, ".git")); !errors.Is(err, fs.ErrNotExist) {
-			return "", false
+			return false
 		}
 		if filepath.Dir(d) == d {
-			return real, true
+			return true
 		}
 	}
 }

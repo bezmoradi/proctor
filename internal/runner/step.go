@@ -14,6 +14,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -346,12 +347,12 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		sr.Result = Fail
 		switch t.mode {
 		case modeEventually:
-			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%s); the last sample is shown", duration.Format(t.window), model.Count(n, "sample"))
+			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%s); the last sample is shown", duration.Format(t.window), plural.Count(n, "sample"))
 		case modeConsistently:
 			sr.Message = fmt.Sprintf("sample %d, after %s of the %s window, didn't meet the expectations", n, duration.Format(elapsed), duration.Format(t.window))
 		case modeRetry:
 			if stillBusy {
-				sr.Message = fmt.Sprintf("the act still gave the answer retry.while waits out after %d %s in %s", n, model.Plural(n, "try", "tries"), duration.Format(elapsed))
+				sr.Message = fmt.Sprintf("the act still gave the answer retry.while waits out after %d %s in %s", n, plural.Word(n, "try", "tries"), duration.Format(elapsed))
 			}
 		}
 		if alts != nil && sr.Message == "" {
@@ -966,7 +967,7 @@ func (r *Runner) showLastSample(sr *StepResult, last sampleResult, op protocol.O
 func interruptedMessage(elapsed time.Duration, sampling bool, whole int, driverError string) string {
 	m := fmt.Sprintf("the run was interrupted %s into the step", duration.Format(elapsed.Round(time.Millisecond)))
 	if sampling {
-		m += ", after " + model.Count(whole, "whole sample")
+		m += ", after " + plural.Count(whole, "whole sample")
 		if whole > 0 {
 			m += "; the last whole sample is shown"
 		}

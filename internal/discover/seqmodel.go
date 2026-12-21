@@ -9,6 +9,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 )
@@ -129,7 +130,7 @@ func (c *column) parse(n *yaml.Node) (value, error) {
 		}
 		t := []rune(n.Value)
 		if len(t) < *d.Text.Min || len(t) > *d.Text.Max {
-			return value{}, fmt.Errorf("%q has %d characters, outside %d to %d", n.Value, len(t), *d.Text.Min, *d.Text.Max)
+			return value{}, fmt.Errorf("%q has %s, outside %d to %d", n.Value, plural.Count(len(t), "character"), *d.Text.Min, *d.Text.Max)
 		}
 		for _, r := range t {
 			if !c.listed(r) {

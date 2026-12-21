@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -58,22 +57,42 @@ func resolveConfig(cmd *cobra.Command, stderr io.Writer) (string, error) {
 }
 
 func nearestConfig(top, start string) (string, error) {
-	for d := start; ; d = filepath.Dir(d) {
-		rel, err := filepath.Rel(top, d)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return "", nil
-		}
-		p := filepath.Join(d, filepath.FromSlash(defaultConfig))
-		_, err = os.Lstat(p)
+	from, inside, err := relOnDisk(top, start)
+	if err != nil || !inside {
+		return "", err
+	}
+	for d := from; ; d = path.Dir(d) {
+		rel := path.Join(d, defaultConfig)
+		_, err := os.Lstat(filepath.Join(top, filepath.FromSlash(rel)))
 		switch {
 		case err == nil:
-			return filepath.ToSlash(filepath.Join(rel, filepath.FromSlash(defaultConfig))), nil
+			found, err := spelledOnDisk(top, rel)
+			if err != nil {
+				return "", fmt.Errorf("looking for the nearest %s: %w; give -c", defaultConfig, err)
+			}
+			return found, nil
 		case !errors.Is(err, fs.ErrNotExist):
 			return "", fmt.Errorf("looking for the nearest %s: %w; give -c", defaultConfig, err)
-		case d == top || filepath.Dir(d) == d:
+		case d == ".":
 			return "", nil
 		}
 	}
+}
+
+func relOnDisk(top, dir string) (string, bool, error) {
+	tfi, err := os.Stat(top)
+	if err != nil {
+		return "", false, fmt.Errorf("the repository's top level: %w", err)
+	}
+	parts, inside := below(dir, tfi)
+	if !inside {
+		return "", false, nil
+	}
+	rel, err := spelledOnDisk(top, path.Join(append([]string{"."}, parts...)...))
+	if err != nil {
+		return "", false, fmt.Errorf("the path from the repository's top level: %w", err)
+	}
+	return rel, true, nil
 }
 
 type namedCommit struct{ what, commit string }
@@ -87,9 +106,11 @@ func nearestDiffers(repo *gitrepo.Repo, repoArg, config string, commits ...named
 	if err != nil {
 		return "MODE-01: -r: " + err.Error() + "; give -c"
 	}
-	rel, err := filepath.Rel(top, start)
-	from := filepath.ToSlash(rel)
-	if err != nil || from == ".." || strings.HasPrefix(from, "../") {
+	from, inside, err := relOnDisk(top, start)
+	if err != nil {
+		return "MODE-01: -r: " + err.Error() + "; give -c"
+	}
+	if !inside {
 		from = "."
 	}
 	for _, c := range commits {

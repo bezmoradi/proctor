@@ -116,7 +116,7 @@ scenarios:
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/output-kept/proctor.yaml, --brief] }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "free a number, or, once each instance's up script gives it its own state, such as its own host ports, raise instances.max (ENV-02)\n" }
+          contains: { $.stdout_text: "free a number, or, once each instance's up script gives it its own state, such as its own host ports, container names and database, raise instances.max (ENV-02)\n" }
       - id: down
         do: cli.run
         with: { command: commands-proctor, args: [env, down, --config=proctor/environments/selfcheck/output-kept/proctor.yaml] }

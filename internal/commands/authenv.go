@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
@@ -248,7 +249,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	e := be.cfg.Environment
 	if o.instances > e.MaxInstances() {
-		return stopped(exitInvalid, fmt.Sprintf("--instances %d is more than %s's proctor.yaml, whose environment scripts start the instances, allows at once (%s: environment.instances.max, 1 when it isn't set); give at most %d, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (%s)", o.instances, be.origin.what, model.Count(e.MaxInstances(), "instance"), e.MaxInstances(), instancesRule))
+		return stopped(exitInvalid, tooManyInstances(o.instances, be.origin.what+"'s proctor.yaml", e.MaxInstances()))
 	}
 	place, what, err := openEnvPlace(be.cfg.InstancePrefix(), o.repoDir)
 	if err != nil {
@@ -284,7 +285,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	if !o.brief && iq.fewer != "" {
 		fmt.Fprintf(o.progressOut, "proctor run: %s\n", iq.fewer)
 	}
-	slots, code, msg := takeSlots(place.base, used, e.MaxInstances(), be.origin.what+"'s proctor.yaml", "this run needs "+model.Count(used, "free instance number"))
+	slots, code, msg := takeSlots(place.base, used, e.MaxInstances(), be.origin.what+"'s proctor.yaml", "this run needs "+plural.Count(used, "free instance number"))
 	if slots == nil {
 		return stopped(code, msg)
 	}
