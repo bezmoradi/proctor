@@ -92,7 +92,7 @@ func (d Doc) Tree() map[string]any {
 			m["fact"] = s.Fact
 		}
 		if s.Poll != nil {
-			m["poll"] = map[string]any{"mode": s.Poll.Mode, "window": s.Poll.Window.String()}
+			m["poll"] = map[string]any{"mode": s.Poll.Mode, "window": model.FormatDuration(s.Poll.Window)}
 		}
 		if len(s.Saved) > 0 {
 			saved := make([]any, len(s.Saved))

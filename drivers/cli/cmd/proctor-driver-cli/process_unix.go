@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -98,7 +100,7 @@ func signalGroup(group int, name string) error {
 		case errors.Is(err, syscall.EPERM) && time.Now().Before(reaped):
 			time.Sleep(zombiePoll)
 		case errors.Is(err, syscall.EPERM):
-			return fmt.Errorf("%w: for %s, the group held no process the driver may signal, only ones of another user or ones that exited and no parent reaped", err, zombieWait)
+			return fmt.Errorf("%w: for %s, the group held no process the driver may signal, only ones of another user or ones that exited and no parent reaped", err, duration.Format(zombieWait))
 		default:
 			return err
 		}

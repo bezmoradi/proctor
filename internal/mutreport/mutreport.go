@@ -475,7 +475,7 @@ func score(c map[mutate.Verdict]int) string {
 }
 
 func duration(ms int64) string {
-	return (time.Duration(ms) * time.Millisecond).Round(100 * time.Millisecond).String()
+	return model.FormatDuration((time.Duration(ms) * time.Millisecond).Round(100 * time.Millisecond))
 }
 
 func groupEdits(edits []model.Edit) (map[string][]int, []string) {

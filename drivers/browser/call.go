@@ -18,6 +18,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const hidden = "[hidden]"
@@ -639,7 +640,7 @@ func (d *Driver) click(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	if a.WaitFor != "" {
 		fact["wait_for_met"] = unmet == ""
 		if unmet != "" {
-			summary += fmt.Sprintf("; %s in %s", unmet, time.Since(start).Round(100*time.Millisecond))
+			summary += fmt.Sprintf("; %s in %s", unmet, duration.Format(time.Since(start).Round(100*time.Millisecond)))
 		}
 	}
 	return protocol.CallResult{

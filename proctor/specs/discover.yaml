@@ -1585,7 +1585,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "(?s).*\nUp:              was interrupted\nDown:            ok [0-9]+s\n.*\n\nStopped: the up script was interrupted; see [^\n]*/discover\\.up\\.log\n\nABORTED  the run was interrupted \\(SIGINT or SIGTERM\\)\n\nNo part ran: the up script was interrupted; see [^\n]*/discover\\.up\\.log \\([0-9]+s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "(?s).*\nUp:              was interrupted\nDown:            ok [0-9][0-9hm.]*s\n.*\n\nStopped: the up script was interrupted; see [^\n]*/discover\\.up\\.log\n\nABORTED  the run was interrupted \\(SIGINT or SIGTERM\\)\n\nNo part ran: the up script was interrupted; see [^\n]*/discover\\.up\\.log \\([0-9]+s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
       - id: json
         do: cli.run
         with: { command: discover-config, args: [proctor/environments/selfcheck/discover-up-interrupted/proctor.yaml] }

@@ -131,7 +131,7 @@ func (j *job) checkStart() []string {
 	if !j.Start || j.grace <= maxStartGrace {
 		return nil
 	}
-	return []string{fmt.Sprintf("grace %s is longer than %s, the most a job a step starts may have, since the driver waits for it when the scenario ends and Proctor waits at most 11 s for that close", j.grace, maxStartGrace)}
+	return []string{fmt.Sprintf("grace %s is longer than %s, the most a job a step starts may have, since the driver waits for it when the scenario ends and Proctor waits at most 11 s for that close", duration.Format(j.grace), duration.Format(maxStartGrace))}
 }
 
 func (j *job) check() []string {
@@ -188,7 +188,7 @@ func (j *job) check() []string {
 		case err != nil:
 			bad("timeout: %v", err)
 		case d <= 0 || d > maxTimeout:
-			bad("timeout must be above 0 and at most %s", maxTimeout)
+			bad("timeout must be above 0 and at most %s", duration.Format(maxTimeout))
 		default:
 			j.limit = d
 		}
@@ -200,9 +200,9 @@ func (j *job) check() []string {
 		case err != nil:
 			bad("grace: %v", err)
 		case d < 0 || d > maxGrace:
-			bad("grace must be 0s to %s", maxGrace)
+			bad("grace must be 0s to %s", duration.Format(maxGrace))
 		case j.limit > 0 && d > j.limit/2:
-			bad("grace %s is more than half of timeout %s; the job must have at least half its timeout before its stop signal, so shorten grace or raise timeout", d, j.limit)
+			bad("grace %s is more than half of timeout %s; the job must have at least half its timeout before its stop signal, so shorten grace or raise timeout", duration.Format(d), duration.Format(j.limit))
 		default:
 			j.grace = d
 		}

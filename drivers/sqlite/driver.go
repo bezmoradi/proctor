@@ -197,7 +197,7 @@ func dbTimeout(name, text string) (time.Duration, []protocol.Problem) {
 	case err != nil:
 		return QueryTimeout, []protocol.Problem{{Rule: "DB-08", Message: fmt.Sprintf("policy: database %q: timeout: %v", name, err)}}
 	case d <= 0 || d > MaxTimeout:
-		return QueryTimeout, []protocol.Problem{{Rule: "DB-08", Message: fmt.Sprintf("policy: database %q: timeout must be above 0 and at most %s, not %s", name, MaxTimeout, d)}}
+		return QueryTimeout, []protocol.Problem{{Rule: "DB-08", Message: fmt.Sprintf("policy: database %q: timeout must be above 0 and at most %s, not %s", name, duration.Format(MaxTimeout), duration.Format(d))}}
 	}
 	return d, nil
 }

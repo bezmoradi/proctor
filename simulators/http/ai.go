@@ -583,7 +583,7 @@ func (s *aiStream) describe() string {
 		parts = append(parts, fmt.Sprintf("stopped after %d events", s.stopAfter))
 	}
 	if s.stall > 0 {
-		parts = append(parts, "then stalled "+s.stall.String())
+		parts = append(parts, "then stalled "+duration.Format(s.stall))
 	}
 	switch {
 	case s.hasError:
@@ -592,7 +592,7 @@ func (s *aiStream) describe() string {
 		parts = append(parts, "then the connection dropped")
 	}
 	if s.pause > 0 {
-		parts = append(parts, "paused "+s.pause.String()+" between events")
+		parts = append(parts, "paused "+duration.Format(s.pause)+" between events")
 	}
 	if s.split > 0 {
 		parts = append(parts, fmt.Sprintf("split into writes of 1 to %d bytes per event", s.split))

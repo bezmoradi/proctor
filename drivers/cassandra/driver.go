@@ -221,7 +221,7 @@ func parsePolicy(raw any) ([]string, map[string]*conn, error) {
 			case err != nil:
 				bad(ruleTimeout, "connection %q: timeout: %v", name, err)
 			case t <= 0 || t > MaxTimeout:
-				bad(ruleTimeout, "connection %q: timeout must be above 0 and at most %s, not %s", name, MaxTimeout, t)
+				bad(ruleTimeout, "connection %q: timeout must be above 0 and at most %s, not %s", name, duration.Format(MaxTimeout), duration.Format(t))
 			default:
 				timeout = t
 			}

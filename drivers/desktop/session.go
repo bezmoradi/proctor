@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -112,7 +113,7 @@ func startSession(ctx context.Context, w *wrapper, helper []byte) (*session, err
 		}
 	case <-sctx.Done():
 		s.kill()
-		return nil, protocol.Errorf(protocol.CauseUnreachable, "the session through the wrapper %s didn't start the helper in time (the step's deadline, or %s at most)%s; check that the container it names is running and has python3 (%s)", w.path, startTimeout, s.said(), SessionRule)
+		return nil, protocol.Errorf(protocol.CauseUnreachable, "the session through the wrapper %s didn't start the helper in time (the step's deadline, or %s at most)%s; check that the container it names is running and has python3 (%s)", w.path, duration.Format(startTimeout), s.said(), SessionRule)
 	}
 	return s, nil
 }

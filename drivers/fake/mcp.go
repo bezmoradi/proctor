@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -274,7 +275,7 @@ func (d *Driver) mcpScript(ctx context.Context, p protocol.CallParams) (protocol
 		target:  func(out map[string]any) string { return serversTarget + "/" + textOf(out, "server") },
 		unknown: []string{"unknown_server"}, advice: "name a server the sim's file has, or add it there",
 		summary: func(c controlResult) string {
-			return fmt.Sprintf("script (server %s, for %s) -> script %s answers the server's sessions until %s%s, after entry %d", c.target, short(ttl), c.id, c.expiresAt, pushed, c.lastSeq)
+			return fmt.Sprintf("script (server %s, for %s) -> script %s answers the server's sessions until %s%s, after entry %d", c.target, duration.Format(ttl), c.id, c.expiresAt, pushed, c.lastSeq)
 		},
 	}, req, "server "+server)
 }

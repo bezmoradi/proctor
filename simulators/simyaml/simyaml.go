@@ -109,19 +109,7 @@ func Duration(v any, at Path, what string, least, most time.Duration, example st
 			return d, nil
 		}
 	}
-	return 0, ErrAt(at, "%s must be a duration from %s to %s, such as %s", what, short(least), short(most), example)
-}
-
-func short(d time.Duration) string {
-	switch {
-	case d >= time.Hour && d%time.Hour == 0:
-		return fmt.Sprintf("%dh", d/time.Hour)
-	case d >= time.Minute && d%time.Minute == 0:
-		return fmt.Sprintf("%dm", d/time.Minute)
-	case d >= time.Second && d%time.Second == 0:
-		return fmt.Sprintf("%ds", d/time.Second)
-	}
-	return d.String()
+	return 0, ErrAt(at, "%s must be a duration from %s to %s, such as %s", what, duration.Format(least), duration.Format(most), example)
 }
 
 func SortedKeys[V any](m map[string]V) []string {

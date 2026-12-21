@@ -501,21 +501,9 @@ func (c *Config) buildLifetimes(s lifetimeSpec, n *yaml.Node) error {
 		}
 		d, err := duration.Parse(v)
 		if err != nil || d < r.Min || d > r.Max {
-			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, r.Name), n), "lifetimes.%s %q must be a duration from %s to %s", r.Name, v, short(r.Min), short(r.Max))
+			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, r.Name), n), "lifetimes.%s %q must be a duration from %s to %s", r.Name, v, duration.Format(r.Min), duration.Format(r.Max))
 		}
 		*c.Lifetimes.field(r.Name) = d
 	}
 	return nil
-}
-
-func short(d time.Duration) string {
-	switch {
-	case d >= time.Hour && d%time.Hour == 0:
-		return fmt.Sprintf("%dh", d/time.Hour)
-	case d >= time.Minute && d%time.Minute == 0:
-		return fmt.Sprintf("%dm", d/time.Minute)
-	case d >= time.Second && d%time.Second == 0:
-		return fmt.Sprintf("%ds", d/time.Second)
-	}
-	return d.String()
 }

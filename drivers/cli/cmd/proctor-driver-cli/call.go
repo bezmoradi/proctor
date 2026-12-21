@@ -17,6 +17,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/jsonl"
 )
 
@@ -221,7 +222,7 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 	pid := proc.pid
 	lifetime := "until the scenario ends"
 	if c.limit > 0 {
-		lifetime = fmt.Sprintf("until the scenario ends or its timeout of %s", c.limit)
+		lifetime = fmt.Sprintf("until the scenario ends or its timeout of %s", duration.Format(c.limit))
 	}
 	return protocol.CallResult{
 		Fact:   map[string]any{"command": c.Name, "pid": pid, "started": true},
@@ -538,14 +539,14 @@ func summary(c *command, o outcome, deadline time.Duration) string {
 		s = fmt.Sprintf("%s command %s was ended by SIG%s in %d ms", c.Kind, c.Name, o.signal, o.duration.Milliseconds())
 	}
 	if o.timedOut {
-		limit, advice := fmt.Sprintf("the step's deadline of %s", deadline), "set a longer timeout on the step, or give the command a timeout in the cli driver's policy in proctor.yaml, which steps without a timeout of their own then wait for"
+		limit, advice := fmt.Sprintf("the step's deadline of %s", duration.Format(deadline)), "set a longer timeout on the step, or give the command a timeout in the cli driver's policy in proctor.yaml, which steps without a timeout of their own then wait for"
 		switch {
 		case c.limit > 0 && c.limit <= deadline && c.inherits(clipolicy.Timeout):
-			limit, advice = fmt.Sprintf("the command's timeout of %s (%s)", c.limit, c.place(clipolicy.Timeout)), "raise defaults.timeout in the cli driver's policy in proctor.yaml, or give the command a timeout of its own"
+			limit, advice = fmt.Sprintf("the command's timeout of %s (%s)", duration.Format(c.limit), c.place(clipolicy.Timeout)), "raise defaults.timeout in the cli driver's policy in proctor.yaml, or give the command a timeout of its own"
 		case c.limit > 0 && c.limit <= deadline:
-			limit, advice = fmt.Sprintf("the command's timeout of %s", c.limit), "raise its timeout in the cli driver's policy in proctor.yaml"
+			limit, advice = fmt.Sprintf("the command's timeout of %s", duration.Format(c.limit)), "raise its timeout in the cli driver's policy in proctor.yaml"
 		case c.limit > 0:
-			advice = fmt.Sprintf("set a longer timeout on the step, up to the command's timeout of %s (%s), or remove it to wait that long", c.limit, c.place(clipolicy.Timeout))
+			advice = fmt.Sprintf("set a longer timeout on the step, up to the command's timeout of %s (%s), or remove it to wait that long", duration.Format(c.limit), c.place(clipolicy.Timeout))
 		}
 		s = fmt.Sprintf("%s command %s %s, after %d ms; to give it longer, %s", c.Kind, c.Name, stopText(o, limit), o.duration.Milliseconds(), advice)
 	}
@@ -563,13 +564,13 @@ func stopText(o outcome, limit string) string {
 	case !o.termed:
 		return "was killed with its process group at " + limit
 	case o.killed:
-		return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and was killed with it at that limit, still running", o.grace.Round(time.Millisecond), limit)
+		return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and was killed with it at that limit, still running", duration.Format(o.grace.Round(time.Millisecond)), limit)
 	}
 	end := fmt.Sprintf("exit code %d", o.exitCode)
 	if o.signal != "" {
 		end = "ended by SIG" + o.signal
 	}
-	return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and ended within it, %s", o.grace.Round(time.Millisecond), limit, end)
+	return fmt.Sprintf("got SIGTERM with its process group %s before %s, its grace, and ended within it, %s", duration.Format(o.grace.Round(time.Millisecond)), limit, end)
 }
 
 func (d *driver) requestExcerpt(pr prepared) string {

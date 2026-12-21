@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -446,19 +447,19 @@ func summary(j *job, o outcome, deadline time.Duration) string {
 		s += ", stopped by the kernel for running out of memory"
 	}
 	if o.timedOut {
-		limit, advice := fmt.Sprintf("the step's deadline of %s", deadline), "set a longer timeout on the step, or give the job a timeout in the compose driver's policy in proctor.yaml, which steps without a timeout of their own then wait for"
+		limit, advice := fmt.Sprintf("the step's deadline of %s", duration.Format(deadline)), "set a longer timeout on the step, or give the job a timeout in the compose driver's policy in proctor.yaml, which steps without a timeout of their own then wait for"
 		switch {
 		case j.limit > 0 && j.limit <= deadline:
-			limit, advice = fmt.Sprintf("the job's timeout of %s", j.limit), "raise its timeout in the compose driver's policy in proctor.yaml"
+			limit, advice = fmt.Sprintf("the job's timeout of %s", duration.Format(j.limit)), "raise its timeout in the compose driver's policy in proctor.yaml"
 		case j.limit > 0:
-			advice = fmt.Sprintf("set a longer timeout on the step, up to the job's timeout of %s, or remove it to wait that long", j.limit)
+			advice = fmt.Sprintf("set a longer timeout on the step, up to the job's timeout of %s, or remove it to wait that long", duration.Format(j.limit))
 		}
 		how := "was killed at " + limit
 		switch {
 		case o.termed && o.killed:
-			how = fmt.Sprintf("got its stop signal %s before %s, its grace, and was killed at that limit, still running", o.grace.Round(time.Millisecond), limit)
+			how = fmt.Sprintf("got its stop signal %s before %s, its grace, and was killed at that limit, still running", duration.Format(o.grace.Round(time.Millisecond)), limit)
 		case o.termed:
-			how = fmt.Sprintf("got its stop signal %s before %s, its grace, and ended within it, exit code %d", o.grace.Round(time.Millisecond), limit, o.exitCode)
+			how = fmt.Sprintf("got its stop signal %s before %s, its grace, and ended within it, exit code %d", duration.Format(o.grace.Round(time.Millisecond)), limit, o.exitCode)
 		}
 		s = fmt.Sprintf("job %s %s, after %d ms; its container was removed; to give it longer, %s", j.Name, how, o.duration.Milliseconds(), advice)
 	}

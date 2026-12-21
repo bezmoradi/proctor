@@ -322,7 +322,7 @@ scenarios:
             $.stdout_json.diff.weakenings[21].kind: app_log_level_removed
           contains:
             $.stdout_json.diff.weakenings[12].detail: credential variant expired is now accepted
-            $.stdout_json.diff.weakenings[13].detail: max_window 1m0s became 5m0s
+            $.stdout_json.diff.weakenings[13].detail: max_window 1m became 5m
             $.stdout_json.diff.weakenings[14].detail: max_call 10s became 30s
             $.stdout_json.diff.weakenings[15].detail: redaction.json_paths entry $.body.token was removed
             $.stdout_json.diff.weakenings[16].detail: redaction.headers entry X-Secret was removed

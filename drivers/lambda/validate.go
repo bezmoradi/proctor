@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
@@ -70,7 +71,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	v.r.Uses = []string{entryPrefix + alias}
 	if f.timeout > 0 {
 		v.r.TimeoutMS = (f.timeout + AnswerMargin).Milliseconds()
-		v.r.TimeoutFrom = fmt.Sprintf("function %s's timeout of %s plus %s for its answer", alias, f.timeout, AnswerMargin)
+		v.r.TimeoutFrom = fmt.Sprintf("function %s's timeout of %s plus %s for its answer", alias, duration.Format(f.timeout), duration.Format(AnswerMargin))
 	}
 	if p.Op == OpInvoke {
 		target := targetPrefix + alias

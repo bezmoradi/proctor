@@ -5,6 +5,8 @@ import (
 	"maps"
 	"strings"
 	"time"
+
+	"proctor/internal/model"
 )
 
 const (
@@ -78,7 +80,7 @@ func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 		case b == "":
 			wait := h
 			if kind.margin > 0 && herr == nil {
-				wait = (hd + kind.margin).String()
+				wait = model.FormatDuration(hd + kind.margin)
 			}
 			weaken("%s %s was added; steps that run it without a timeout of their own now wait up to %s instead of the default call timeout, and a step's own timeout may be that long", what, h, wait)
 		case h == "":
@@ -96,7 +98,7 @@ const defaultNote = " (the default)"
 
 func orDefaultTimeout(t string, fallback time.Duration) string {
 	if t == "" {
-		return fallback.String() + defaultNote
+		return model.FormatDuration(fallback) + defaultNote
 	}
 	return t
 }

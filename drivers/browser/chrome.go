@@ -16,6 +16,8 @@ import (
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/remote"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 type lastingError struct{ msg string }
@@ -188,7 +190,7 @@ func (e *engine) probe(ctx context.Context, open func(context.Context) error) er
 	case <-p.done:
 		return p.err
 	case <-ctx.Done():
-		msg := fmt.Sprintf("still opening one after %s", time.Since(p.began).Round(100*time.Millisecond))
+		msg := fmt.Sprintf("still opening one after %s", duration.Format(time.Since(p.began).Round(100*time.Millisecond)))
 		if before != nil {
 			msg += fmt.Sprintf("; the try before failed: %v", before)
 		}

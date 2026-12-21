@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
@@ -187,7 +188,7 @@ func compileProtos(pol policy) (*schemaSet, []string) {
 			out = append(out, fmt.Sprintf("the protos don't compile: %s", e))
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			out = append(out, fmt.Sprintf("compiling the protos took longer than %s", compileWait))
+			out = append(out, fmt.Sprintf("compiling the protos took longer than %s", duration.Format(compileWait)))
 		}
 		return nil, out
 	}

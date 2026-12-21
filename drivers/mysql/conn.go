@@ -18,6 +18,7 @@ import (
 	gomysql "github.com/go-sql-driver/mysql"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -82,7 +83,7 @@ func (c *conn) classify(ctx context.Context, err error, what string) *protocol.E
 			state = ", SQLSTATE " + string(me.SQLState[:])
 		}
 		if me.Number == errQueryTimeout || me.Number == errStatementTimeout || me.Number == errQueryInterrupted {
-			return protocol.Errorf(protocol.CauseTimeout, "%s: %s (error %d%s); the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the mysql driver's policy in proctor.yaml", what, c.scrub(me.Message), me.Number, state, c.name, c.timeout)
+			return protocol.Errorf(protocol.CauseTimeout, "%s: %s (error %d%s); the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the mysql driver's policy in proctor.yaml", what, c.scrub(me.Message), me.Number, state, c.name, duration.Format(c.timeout))
 		}
 		return protocol.Errorf(protocol.CauseQueryError, "%s: %s (error %d%s)", what, c.scrub(me.Message), me.Number, state)
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil:
@@ -239,15 +240,15 @@ func (c *conn) run(ctx context.Context, q string, args []any) ([]string, [][]any
 	}
 	switch {
 	case after > before:
-		return nil, nil, protocol.Errorf(protocol.CauseTimeout, "query: the server stopped the query at its time limit of %s (%s went up), and its answer can be what it had by then, such as 1 from an interrupted SLEEP() or 0 from BENCHMARK(); %s", timeout.Round(time.Millisecond), c.exceededStatus(), c.limitAdvice())
+		return nil, nil, protocol.Errorf(protocol.CauseTimeout, "query: the server stopped the query at its time limit of %s (%s went up), and its answer can be what it had by then, such as 1 from an interrupted SLEEP() or 0 from BENCHMARK(); %s", duration.Format(timeout.Round(time.Millisecond)), c.exceededStatus(), c.limitAdvice())
 	case elapsed >= timeout:
-		return nil, nil, protocol.Errorf(protocol.CauseTimeout, "query: the query took %s, as long as its time limit of %s, so the server may have cut it short; %s", elapsed.Round(time.Millisecond), timeout.Round(time.Millisecond), c.limitAdvice())
+		return nil, nil, protocol.Errorf(protocol.CauseTimeout, "query: the query took %s, as long as its time limit of %s, so the server may have cut it short; %s", duration.Format(elapsed.Round(time.Millisecond)), duration.Format(timeout.Round(time.Millisecond)), c.limitAdvice())
 	}
 	return cols, out, nil
 }
 
 func (c *conn) limitAdvice() string {
-	return fmt.Sprintf("the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the mysql driver's policy in proctor.yaml", c.name, c.timeout)
+	return fmt.Sprintf("the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the mysql driver's policy in proctor.yaml", c.name, duration.Format(c.timeout))
 }
 
 func (c *conn) exceededStatus() string {

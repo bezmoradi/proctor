@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"proctor/internal/model"
 )
 
 const pkceOptional = "optional"
@@ -268,9 +270,9 @@ func compareOIDC(b, h *oidcFile) ([]Weakening, []ExpectationChange) {
 		was, now := b.lifetimes[l.name], h.lifetimes[l.name]
 		switch {
 		case now > was:
-			longer = append(longer, fmt.Sprintf("%s: %s -> %s", l.name, was, now))
+			longer = append(longer, fmt.Sprintf("%s: %s -> %s", l.name, model.FormatDuration(was), model.FormatDuration(now)))
 		case now < was:
-			change("sim_lifetime_shorter", l.name+" "+was.String(), now.String())
+			change("sim_lifetime_shorter", l.name+" "+model.FormatDuration(was), model.FormatDuration(now))
 		}
 	}
 	if len(longer) > 0 {

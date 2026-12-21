@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -80,7 +82,7 @@ func (f *Fault) describe() string {
 	case f.Spec.Status > 0:
 		return fmt.Sprintf("fault %d", f.Spec.Status)
 	}
-	return "fault delay " + (time.Duration(f.Spec.DelayMS) * time.Millisecond).String()
+	return "fault delay " + duration.Format(time.Duration(f.Spec.DelayMS)*time.Millisecond)
 }
 
 type Faults struct {

@@ -942,7 +942,7 @@ func writeTail(w io.Writer, indent, log string, lines []string) {
 
 func scriptLine(s *lifecycle.Script) string {
 	if s.OK() {
-		return fmt.Sprintf("ok %s", (time.Duration(s.DurationMS) * time.Millisecond).Round(time.Second))
+		return "ok " + model.FormatDuration(time.Duration(s.DurationMS)*time.Millisecond)
 	}
 	return safe(s.Problem())
 }

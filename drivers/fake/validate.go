@@ -99,7 +99,7 @@ func checkDuration(pr problems, path string, v any, lo, hi time.Duration, exampl
 		return
 	}
 	if d, err := duration.Parse(s); err != nil || d < lo || d > hi {
-		pr.add(RuleArgs, path, "%s %q must be a duration from %s to %s, such as %s", path[strings.LastIndex(path, ".")+1:], s, short(lo), short(hi), example)
+		pr.add(RuleArgs, path, "%s %q must be a duration from %s to %s, such as %s", path[strings.LastIndex(path, ".")+1:], s, duration.Format(lo), duration.Format(hi), example)
 	}
 }
 

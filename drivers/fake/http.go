@@ -596,7 +596,7 @@ func (d *Driver) httpFail(ctx context.Context, p protocol.CallParams) (protocol.
 	var parts []string
 	if delay > 0 {
 		req["delay_ms"] = delay
-		parts = append(parts, "delay "+(time.Duration(delay)*time.Millisecond).String())
+		parts = append(parts, "delay "+duration.Format(time.Duration(delay)*time.Millisecond))
 	}
 	if a.Status != nil {
 		req["status"] = *a.Status
@@ -619,7 +619,7 @@ func (d *Driver) httpFail(ctx context.Context, p protocol.CallParams) (protocol.
 		req["times"] = *a.Times
 		parts = append(parts, fmt.Sprintf("%d times", *a.Times))
 	}
-	parts = append(parts, "for "+short(ttl))
+	parts = append(parts, "for "+duration.Format(ttl))
 	return d.post(ctx, control{
 		op: OpFail, path: FaultsPath, noun: "fault",
 		target:  func(out map[string]any) string { return routesTarget + "/" + textOf(out, "route") },
@@ -700,7 +700,7 @@ func (d *Driver) respond(ctx context.Context, p protocol.CallParams) (protocol.C
 			if then == ThenKeep {
 				after = "then the last of them again"
 			}
-			return fmt.Sprintf("respond (route %s: %d answers, %s, for %s) -> answers %s until %s, after request %d", c.target, len(answers), after, short(ttl), c.id, c.expiresAt, c.lastSeq)
+			return fmt.Sprintf("respond (route %s: %d answers, %s, for %s) -> answers %s until %s, after request %d", c.target, len(answers), after, duration.Format(ttl), c.id, c.expiresAt, c.lastSeq)
 		},
 	}, req, "route "+a.Route)
 }

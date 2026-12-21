@@ -20,6 +20,7 @@ import (
 	"github.com/ncruces/go-sqlite3"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -405,7 +406,7 @@ func (s *session) classify(err error, what string) error {
 	case s.denied != "":
 		return protocol.Errorf(protocol.CauseQueryError, "%s: %s (%s)", what, s.denied, queryRule)
 	case errors.Is(err, sqlite3.INTERRUPT):
-		return protocol.Errorf(protocol.CauseTimeout, "%s: interrupted; the driver stops a query at database %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the sqlite driver's policy in proctor.yaml", what, s.db.name, s.db.timeout)
+		return protocol.Errorf(protocol.CauseTimeout, "%s: interrupted; the driver stops a query at database %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the sqlite driver's policy in proctor.yaml", what, s.db.name, duration.Format(s.db.timeout))
 	case errors.Is(err, sqlite3.BUSY):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: the database stayed locked until the deadline: %v", what, err)
 	case errors.Is(err, sqlite3.TOOBIG):

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -260,7 +262,7 @@ func (c *Client) Close() error {
 			}
 		case <-time.After(c.grace):
 			if err == nil {
-				err = fmt.Errorf("the driver didn't exit within %v of shutdown, so Proctor killed it", c.grace)
+				err = fmt.Errorf("the driver didn't exit within %v of shutdown, so Proctor killed it", duration.Format(c.grace))
 			}
 		}
 	}

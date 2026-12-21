@@ -1118,7 +1118,7 @@ func actionText(st runner.StepResult) string {
 func paceText(st runner.StepResult) string {
 	var parts []string
 	if st.WaitedMS > 0 {
-		parts = append(parts, "waited "+time.Duration(st.WaitedMS*float64(time.Millisecond)).Round(time.Millisecond).String())
+		parts = append(parts, "waited "+model.FormatDuration(time.Duration(st.WaitedMS*float64(time.Millisecond))))
 	}
 	if n := len(st.Repetitions); n > 0 {
 		p := fmt.Sprintf("%d repetition%s", n, plural(n))

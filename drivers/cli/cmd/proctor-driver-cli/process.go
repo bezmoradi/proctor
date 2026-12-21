@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -424,7 +425,7 @@ func (p *process) halt(grace time.Duration) (failed, others []string) {
 				failed = append(failed, fmt.Sprintf("its SIGTERM or the SIGCONT after it failed after %d ms: %v", time.Since(began).Milliseconds(), err))
 			}
 		} else {
-			p.setPhase(fmt.Sprintf("waiting up to its grace of %s for it to exit after SIGTERM", grace))
+			p.setPhase(fmt.Sprintf("waiting up to its grace of %s for it to exit after SIGTERM", duration.Format(grace)))
 			t := time.NewTimer(grace)
 			select {
 			case <-p.waited:
@@ -448,7 +449,7 @@ func (p *process) halt(grace time.Duration) (failed, others []string) {
 	select {
 	case <-p.waited:
 	case <-t.C:
-		others = append(others, fmt.Sprintf("the program (pid %d%s) didn't end within %s of SIGKILL", p.pid, p.where, reapWait))
+		others = append(others, fmt.Sprintf("the program (pid %d%s) didn't end within %s of SIGKILL", p.pid, p.where, duration.Format(reapWait)))
 	}
 	p.inMu.Lock()
 	p.inClosed = true
@@ -498,26 +499,26 @@ func (p *process) fact() (map[string]any, string) {
 	}
 	stdout, stdoutTotal, stdoutDone := p.stdout.snapshot()
 	stderr, stderrTotal, stderrDone := p.stderr.snapshot()
-	duration := end.Sub(p.start)
+	ran := end.Sub(p.start)
 	fact := map[string]any{
 		"command":     p.c.Name,
 		"exited":      exited,
-		"duration_ms": duration.Milliseconds(),
+		"duration_ms": ran.Milliseconds(),
 		"timed_out":   timedOut,
 		"killed":      killed,
 	}
 	addStreams(fact, stdout, stdoutTotal, stdoutDone, stderr, stderrTotal, stderrDone, exited && stdoutDone)
-	state := fmt.Sprintf("is running after %d ms", duration.Milliseconds())
+	state := fmt.Sprintf("is running after %d ms", ran.Milliseconds())
 	if exited {
 		fact["exit_code"] = code
 		used.add(fact)
-		state = fmt.Sprintf("exited %d after %d ms", code, duration.Milliseconds())
+		state = fmt.Sprintf("exited %d after %d ms", code, ran.Milliseconds())
 		if sig != "" {
 			fact["signal"] = sig
-			state = fmt.Sprintf("was ended by SIG%s after %d ms", sig, duration.Milliseconds())
+			state = fmt.Sprintf("was ended by SIG%s after %d ms", sig, ran.Milliseconds())
 		}
 		if timedOut {
-			state += fmt.Sprintf(", stopped at its timeout of %s", p.c.limit)
+			state += fmt.Sprintf(", stopped at its timeout of %s", duration.Format(p.c.limit))
 		}
 	}
 	return fact, fmt.Sprintf("command %s (pid %d%s) %s; stdout %d bytes, stderr %d bytes", p.c.Name, p.pid, p.where, state, stdoutTotal, stderrTotal)
