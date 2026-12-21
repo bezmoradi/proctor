@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
@@ -25,18 +27,50 @@ var CodeownersPaths = []string{".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWN
 var repoMetaPaths = []string{".gitattributes", ".gitmodules", ".lfsconfig"}
 
 func Protected(p, root string, extra []string) bool {
-	parts := strings.Split(p, "/")
-	return ProtectedParts(parts, len(parts), root, extra)
+	return protectedBy(strings.Split(p, "/"), root, extra, func(_ int, part, w string) bool { return part == w })
 }
 
 func ProtectedParts(parts []string, exact int, root string, extra []string) bool {
+	return protectedBy(parts, root, extra, func(i int, part, w string) bool {
+		return i < exact && part == w || i >= exact && strings.EqualFold(part, w) || mayBeOtherForm(part, w)
+	})
+}
+
+const (
+	hangulJamoFirst = 0x1100
+	hangulJamoLast  = 0x11FF
+)
+
+func mayBeOtherForm(a, b string) bool {
+	return !isASCII(a) && !isASCII(b) && (decomposed(a) || decomposed(b))
+}
+
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func decomposed(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.M, r) || r >= hangulJamoFirst && r <= hangulJamoLast {
+			return true
+		}
+	}
+	return false
+}
+
+func protectedBy(parts []string, root string, extra []string, same func(i int, part, w string) bool) bool {
 	starts := func(prefix string, longer bool) bool {
 		want := strings.Split(prefix, "/")
 		if len(parts) < len(want) || longer && len(parts) == len(want) {
 			return false
 		}
 		for i, w := range want {
-			if i < exact && parts[i] != w || i >= exact && !strings.EqualFold(parts[i], w) {
+			if !same(i, parts[i], w) {
 				return false
 			}
 		}

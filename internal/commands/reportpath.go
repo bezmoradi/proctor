@@ -8,6 +8,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
+	"unicode/utf8"
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
@@ -77,6 +79,23 @@ func nameOnDisk(dir, name string) (string, bool, error) {
 	return "", false, fmt.Errorf("%s is in %s under no name that folder lists", name, dir)
 }
 
+func spelledOnDisk(top, rel string) (string, error) {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	cur := top
+	for i, part := range parts {
+		if part == "." {
+			continue
+		}
+		name, found, err := nameOnDisk(cur, part)
+		if err != nil || !found {
+			return path.Join(parts...), err
+		}
+		parts[i] = name
+		cur = filepath.Join(cur, name)
+	}
+	return path.Join(parts...), nil
+}
+
 type reportTarget struct {
 	given, path, withheld string
 }
@@ -93,33 +112,78 @@ type protection struct {
 	unknown           string
 }
 
-func worktreeProtection(who, repoArg, config string, configKnown bool, report physicalPath, stderr io.Writer) (protection, error) {
-	repo, err := gitrepo.Open(repoArg)
-	unknown := ""
-	if err != nil {
-		folder := report.existing
-		if len(report.missing) == 0 {
-			folder = filepath.Dir(folder)
+func reportProtections(who, repoArg, config string, configKnown bool, report physicalPath, stderr io.Writer) ([]protection, error) {
+	var out []protection
+	unknown := "-r " + repoArg + " isn't a folder in a Git repository"
+	if repo, err := gitrepo.Open(repoArg); err == nil {
+		p, err := runProtection(who, repo, config, configKnown, stderr)
+		if err != nil {
+			return nil, err
 		}
-		if repo, err = gitrepo.Open(folder); err != nil {
-			return protection{}, nil
-		}
-		unknown = "-r " + repoArg + " isn't a folder in a Git repository"
+		out, unknown = append(out, p), ""
 	}
+	holder, err := holderProtection(who, report, unknown, stderr)
+	if err != nil || holder.top == "" || len(out) > 0 && sameFolder(out[0].top, holder.top) {
+		return out, err
+	}
+	return append(out, holder), nil
+}
+
+func sameFolder(a, b string) bool {
+	afi, aerr := os.Stat(a)
+	bfi, berr := os.Stat(b)
+	return aerr == nil && berr == nil && os.SameFile(afi, bfi)
+}
+
+func runProtection(who string, repo *gitrepo.Repo, config string, configKnown bool, stderr io.Writer) (protection, error) {
 	defer closeRepo(repo, who, stderr)
 	top, err := repoRoot(repo.Dir())
 	if err != nil {
 		return protection{}, fmt.Errorf("the repository's folder: %w", err)
 	}
-	p := protection{top: top, config: config, unknown: unknown}
+	p := protection{top: top, config: config}
 	switch {
-	case p.unknown != "":
 	case !configKnown:
 		p.unknown = "Proctor couldn't tell which proctor.yaml to read"
 	case integrity.ConfigPathProblem(config) != "":
 		p.unknown = "-c " + config + " isn't the path of a proctor.yaml in a folder of its own"
 	default:
-		p.fromReport(integrity.LoadConfig(integrity.WorkTreeSource{Root: repo.Dir()}, config))
+		spelled, err := spelledOnDisk(top, config)
+		if err != nil {
+			p.unknown = "-c " + config + " can't be read: " + pathCause(err).Error()
+			break
+		}
+		p.config = spelled
+		p.fromReport(integrity.LoadConfig(integrity.WorkTreeSource{Root: repo.Dir()}, spelled))
+	}
+	return p, nil
+}
+
+func holderProtection(who string, report physicalPath, unknown string, stderr io.Writer) (protection, error) {
+	folder := report.existing
+	if len(report.missing) == 0 {
+		folder = filepath.Dir(folder)
+	}
+	repo, err := gitrepo.Open(folder)
+	if err != nil {
+		return protection{}, nil
+	}
+	defer closeRepo(repo, who, stderr)
+	top, err := repoRoot(repo.Dir())
+	if err != nil {
+		return protection{}, fmt.Errorf("the folder of its repository: %w", err)
+	}
+	p := protection{top: top, config: "the repository " + top, unknown: unknown}
+	if p.unknown != "" {
+		return p, nil
+	}
+	rel, err := nearestConfig(top, folder)
+	switch {
+	case err != nil:
+		p.unknown = err.Error()
+	case rel != "":
+		p.config = rel + " in the repository " + top
+		p.fromReport(integrity.LoadConfig(integrity.WorkTreeSource{Root: repo.Dir()}, rel))
 	}
 	return p, nil
 }
@@ -167,16 +231,21 @@ func screenReport(who, given, repoArg, config string, configKnown bool, stderr i
 	if given == "" {
 		return t, ""
 	}
+	if last, _ := utf8.DecodeLastRuneInString(given); isSeparator(last) {
+		return t, "--report " + given + " ends in a separator, so it names a folder; give the path of the report file"
+	}
 	ph, err := resolvePhysical(given)
 	if err != nil {
 		return t, "--report " + given + ": " + err.Error()
 	}
-	p, err := worktreeProtection(who, repoArg, config, configKnown, ph, stderr)
+	ps, err := reportProtections(who, repoArg, config, configKnown, ph, stderr)
 	if err != nil {
 		return t, "--report " + given + ": " + err.Error()
 	}
-	if msg := p.judge(&t, ph); msg != "" {
-		return t, msg
+	for _, p := range ps {
+		if msg := p.judge(&t, ph); msg != "" {
+			return t, msg
+		}
 	}
 	target, err := checkReportPath(given, ph)
 	if err != nil {

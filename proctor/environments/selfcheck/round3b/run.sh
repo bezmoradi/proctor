@@ -19,6 +19,58 @@ report-folder-untouched)
 	echo "changed: [$(find out -maxdepth 0 -newer "$tmp/marker")]"
 	echo "entries: [$(ls -A out)]"
 	;;
+config-case)
+	proctor init --project round3b-config-case >/dev/null || exit 9
+	mkdir sub || exit 9
+	cp -R proctor sub/ || exit 9
+	git add -A && git commit -qm one || exit 9
+	proctor run -c PROCTOR/proctor.yaml --no-progress --only nosuch --report proctor/c1.json >/dev/null 2>&1
+	echo "-c PROCTOR: exit $? written: $(ls proctor/c1.json 2>/dev/null)"
+	proctor run -c PROCTOR/proctor.yaml --authoritative --instances 0 --report proctor/c2.json >/dev/null 2>&1
+	echo "authoritative -c PROCTOR: exit $? written: $(ls proctor/c2.json 2>/dev/null)"
+	proctor run -r SUB --no-progress --only nosuch --report sub/proctor/c3.json >/dev/null 2>&1
+	echo "-r SUB: exit $? written: $(ls sub/proctor/c3.json 2>/dev/null)"
+	proctor run -r sub --no-progress --only nosuch --report sub/proctor/c4.json >/dev/null 2>&1
+	echo "-r sub: exit $? written: $(ls sub/proctor/c4.json 2>/dev/null)"
+	;;
+unicode-form)
+	proctor init --project round3b-unicode-form >/dev/null || exit 9
+	nfc=$(printf 'caf\303\251.json')
+	nfd=$(printf 'cafe\314\201.json')
+	printf 'protected_paths: ["%s", "%s"]\n' "$nfc" "x$nfd" >>proctor/proctor.yaml || exit 9
+	git add -A && git commit -qm one || exit 9
+	proctor validate >/dev/null 2>&1 || exit 9
+	for name in "$nfc" "$nfd" "x$nfc" "x$nfd"; do
+		proctor run --no-progress --only nosuch --report "$name" >/dev/null 2>"$tmp/stderr"
+		code=$?
+		if [ -e "$name" ]; then w=yes; else w=no; fi
+		echo "exit $code written $w: $(grep -c 'is inside the protected paths' "$tmp/stderr")"
+		rm -f "$name"
+	done
+	;;
+other-repo)
+	proctor init --project round3b-other-repo >/dev/null || exit 9
+	git add -A && git commit -qm one || exit 9
+	u=$tmp/u
+	mkdir "$u" || exit 9
+	git -C "$u" init -q -b main || exit 9
+	cd "$u" || exit 9
+	proctor run --report "$r/proctor/z1.json" --bogus -r "$r" >/dev/null 2>"$tmp/stderr"
+	echo "-r dropped: exit $? written: $(ls "$r/proctor/z1.json" 2>/dev/null | sed "s|$tmp|@TMP@|")"
+	proctor run -r "$u" --only nosuch --report "$r/proctor/z2.json" >/dev/null 2>&1
+	echo "-r another repository: exit $? written: $(ls "$r/proctor/z2.json" 2>/dev/null | sed "s|$tmp|@TMP@|")"
+	proctor run -r "$u" --only nosuch --report "$r/z3.json" >/dev/null 2>&1
+	echo "outside its protected paths: exit $? written: $(ls "$r/z3.json" 2>/dev/null | sed "s|$tmp|@TMP@|")"
+	;;
+trailing-slash)
+	proctor init --project round3b-trailing-slash >/dev/null || exit 9
+	git add -A && git commit -qm one || exit 9
+	mkdir "$tmp/out" || exit 9
+	proctor run --no-progress --only nosuch --report "$tmp/out/r.json/" >/dev/null 2>"$tmp/stderr"
+	echo "exit $?"
+	sed "s|$tmp|@TMP@|g" "$tmp/stderr"
+	echo "entries: [$(ls -A "$tmp/out")]"
+	;;
 *)
 	echo "unknown case $1" >&2
 	exit 9

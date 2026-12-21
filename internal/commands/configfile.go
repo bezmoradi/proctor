@@ -58,5 +58,12 @@ func configFileRefusal(cmd *cobra.Command, top string) string {
 	case fi.IsDir():
 		return fmt.Sprintf("MODE-01: -c %s names a folder, not a file; give the path of the proctor.yaml in it from the repository's top level, such as %s", config, path.Join(config, "proctor.yaml"))
 	}
+	spelled, err := spelledOnDisk(top, config)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("MODE-01: -c %s can't be read: %v", config, pathCause(err))
+	case spelled != config:
+		return fmt.Sprintf("MODE-01: -c %s is %s on disk; give -c %s, spelled as the file system spells it, since Git and the protected paths tell names apart by letter case", config, spelled, spelled)
+	}
 	return ""
 }
