@@ -172,7 +172,7 @@ func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 			}
 		}
 		if len(gone) > 0 {
-			weaken("dimension "+name, "dimension_value_removed", "%s no longer in the dimension; a table covering a set that uses it no longer needs a row for %s", shownValues(gone), plural(len(gone), "it", "them"))
+			weaken("dimension "+name, "dimension_value_removed", "%s no longer in the dimension; a table covering a set that uses it no longer needs a row for %s", shownValues(gone), model.Plural(len(gone), "it", "them"))
 		}
 	}
 	for _, name := range sortedKeys(bd.Sets) {
@@ -198,7 +198,7 @@ func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 					}
 				}
 				if len(gone) > 0 {
-					weaken("set "+name, "dimension_value_removed", "column %s takes dimension %s instead of %s, which lacks %s; rows for %s are no longer needed", col, hdim, wd, shownValues(gone), plural(len(gone), "it", "them"))
+					weaken("set "+name, "dimension_value_removed", "column %s takes dimension %s instead of %s, which lacks %s; rows for %s are no longer needed", col, hdim, wd, shownValues(gone), model.Plural(len(gone), "it", "them"))
 				}
 			}
 		}
@@ -238,11 +238,4 @@ func columnsText(c model.SetColumns) string {
 		parts[i] = n + " (" + c.Dimension[n] + ")"
 	}
 	return strings.Join(parts, " × ")
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"proctor/internal/gitrepo"
+	"proctor/internal/model"
 	"proctor/internal/mutate"
 	"proctor/internal/mutreport"
 	"proctor/internal/workcopy"
@@ -256,7 +257,7 @@ func outsideFolder(p, root string, force bool, forceHint string) (string, bool, 
 			if forceHint != "" {
 				hint = ", " + forceHint
 			}
-			return "", false, fmt.Errorf("%s isn't empty (%s); give a new or empty folder%s", p, entryCount(len(entries)), hint)
+			return "", false, fmt.Errorf("%s isn't empty (%s); give a new or empty folder%s", p, fmt.Sprintf("%d %s", len(entries), model.Plural(len(entries), "entry", "entries")), hint)
 		}
 	}
 	real, err := filepath.EvalSymlinks(existing)

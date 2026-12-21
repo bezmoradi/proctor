@@ -606,3 +606,7 @@ drivers:
           program: sh
           args: [proctor/environments/selfcheck/final/temp-link.sh]
           kind: observe
+        final-one-of:
+          program: sh
+          args: [proctor/environments/selfcheck/final/one-of.sh]
+          kind: observe

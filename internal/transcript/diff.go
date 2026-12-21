@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"proctor/internal/model"
 )
 
 const (
@@ -23,20 +25,13 @@ type Diff struct {
 func (d Diff) Changed() string {
 	switch {
 	case d.Removed > 0 && d.Added > 0:
-		return fmt.Sprintf("%s removed and %d added", lineCount(d.Removed), d.Added)
+		return fmt.Sprintf("%s removed and %d added", model.Count(d.Removed, "line"), d.Added)
 	case d.Removed > 0:
-		return lineCount(d.Removed) + " removed"
+		return model.Count(d.Removed, "line") + " removed"
 	case d.Added > 0:
-		return lineCount(d.Added) + " added"
+		return model.Count(d.Added, "line") + " added"
 	}
 	return "no line changed"
-}
-
-func lineCount(n int) string {
-	if n == 1 {
-		return "1 line"
-	}
-	return fmt.Sprintf("%d lines", n)
 }
 
 func lines(b []byte) []string {

@@ -260,7 +260,7 @@ func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) 
 				return nil, err
 			}
 			if len(entries) > 0 {
-				return nil, invalidPath("--received %s isn't empty (%s); give a new or empty folder, so proctor approve reads only this run's files", flag, entryCount(len(entries)))
+				return nil, invalidPath("--received %s isn't empty (%s); give a new or empty folder, so proctor approve reads only this run's files", flag, fmt.Sprintf("%d %s", len(entries), model.Plural(len(entries), "entry", "entries")))
 			}
 		}
 		if !needed {

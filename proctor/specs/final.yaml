@@ -9,3 +9,13 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           contains: { $.stdout_text: "Folder:          @TMP@/link/proctor-instances/repo/01 (its logs and state)\nBinding:         @TMP@/link/proctor-instances/repo/01/state/binding.yaml\n" }
+  - id: FIN-002
+    name: an expect_one_of that lists no expectation says so in the plural
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: final-one-of }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INVALID   EXE-16  proctor/specs/health.yaml: scenario HLT-001 cleanup[0] (tidy): expect_one_of lists 0 expectations; list at least two, or use expect\n" }

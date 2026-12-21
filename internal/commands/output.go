@@ -641,7 +641,7 @@ func writeAllNotRun(w io.Writer, out *runner.Outcome, reason string, msgs []stri
 			steps += len(sc.Steps)
 		}
 	}
-	fmt.Fprintf(w, "NOT_RUN  all %d scenario%s and their %d step%s  (%s); the JSON report (--json, --report) lists each one\n", n, plural(n), steps, plural(steps), safe(reason))
+	fmt.Fprintf(w, "NOT_RUN  all %s and their %s  (%s); the JSON report (--json, --report) lists each one\n", model.Count(n, "scenario"), model.Count(steps, "step"), safe(reason))
 	for _, m := range msgs {
 		fmt.Fprintf(w, "           %s\n", safe(m))
 	}
@@ -708,7 +708,7 @@ func writeWaitNote(w io.Writer, out *runner.Outcome) {
 	if n == 0 {
 		return
 	}
-	fmt.Fprintf(w, "\nNote: %d step%s paused %s in all before running (wait); a wait checks nothing\n", n, plural(n), model.FormatDuration(time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond)))
+	fmt.Fprintf(w, "\nNote: %s paused %s in all before running (wait); a wait checks nothing\n", model.Count(n, "step"), model.FormatDuration(time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond)))
 }
 
 func dirtyNote(sc runner.ScenarioResult) string {
@@ -1110,7 +1110,7 @@ func actionText(st runner.StepResult) string {
 		t += ": " + safe(a.Summary)
 	}
 	if st.Samples > 0 {
-		t += fmt.Sprintf(" [%d sample%s]", st.Samples, plural(st.Samples))
+		t += " [" + model.Count(st.Samples, "sample") + "]"
 	}
 	return t
 }
@@ -1121,7 +1121,7 @@ func paceText(st runner.StepResult) string {
 		parts = append(parts, "waited "+model.FormatDuration(time.Duration(st.WaitedMS*float64(time.Millisecond))))
 	}
 	if n := len(st.Repetitions); n > 0 {
-		p := fmt.Sprintf("%d repetition%s", n, plural(n))
+		p := model.Count(n, "repetition")
 		unjudged := 0
 		for _, r := range st.Repetitions {
 			if r.Unjudged {
@@ -1137,13 +1137,6 @@ func paceText(st runner.StepResult) string {
 		return ""
 	}
 	return " [" + strings.Join(parts, "; ") + "]"
-}
-
-func plural(n int) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
 }
 
 const excludedContext = 80
