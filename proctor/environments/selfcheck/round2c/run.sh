@@ -22,6 +22,14 @@ run() {
 	echo "exit $code"
 }
 
+sha() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum | cut -d' ' -f1
+	else
+		shasum -a 256 | cut -d' ' -f1
+	fi
+}
+
 written() {
 	echo "written: $(find "$@" -type f -name '*.json' 2>/dev/null | sed "s|$tmp|@TMP@|g" | sort | tr '\n' ' ')"
 }
@@ -85,6 +93,16 @@ temp-shown)
 	printf '#!/bin/sh\nexit 0\n' >proctor/env/up.sh
 	commit two
 	proctor run --no-progress 2>&1 | grep -o 'here [^ ]*' | sed "s|$tmp|@TMP@|g"
+	;;
+mutants-pages)
+	echo a >app.txt
+	commit one
+	before=$(sha <app.txt)
+	after=$(printf 'b\n' | sha)
+	cat >"$tmp/report.json" <<REPORT
+{"result":"passed","exit_code":0,"mode":"local","command":"mutate","provenance":{"proctor_version":"0.24.0","repository":"$r","config":"proctor/proctor.yaml","mutants":"proctor/mutants.yaml"},"baseline":{"id":"baseline","verdict":"passed","failed_scenarios":[],"duration_ms":1},"mutants":[{"id":"M-01","verdict":"killed","edits":[{"file":"app.txt","find":"a","replace":"b"}],"files":[{"file":"app.txt","sha256_before":"$before","sha256_after":"$after"}],"failed_scenarios":["HLT-001"],"duration_ms":1}],"counts":{"killed":1}}
+REPORT
+	proctor mutants html "$tmp/report.json" --out "$tmp/pages" | sed "s|$tmp|@TMP@|g"
 	;;
 *)
 	echo "run.sh: no case $1" >&2

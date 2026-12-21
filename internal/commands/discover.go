@@ -345,7 +345,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		for i, s := range out.Seeds {
 			seeds[i] = strconv.FormatInt(s, 10)
 		}
-		fmt.Fprintf(w, "Seeds:           %s (budget: %d cases a seed, wall %s, shrink %d runs)\n", strings.Join(seeds, ", "), out.Budget.Cases, safe(out.Budget.Wall), out.Budget.Shrink)
+		fmt.Fprintf(w, "Seeds:           %s (budget: %s a seed, wall %s, shrink %s)\n", strings.Join(seeds, ", "), model.Count(out.Budget.Cases, "case"), safe(out.Budget.Wall), model.Count(out.Budget.Shrink, "run"))
 		fmt.Fprintf(w, "Generator:       campaign sha256 %s\n", out.Generator.Campaign)
 	}
 	if doc.Replay != "" {
@@ -437,7 +437,7 @@ const maxShownDiscards = 10
 func writeDiscards(w io.Writer, discards []discover.Discard) {
 	for i, d := range discards {
 		if i == maxShownDiscards {
-			fmt.Fprintf(w, "    ... %d more discards in the JSON report\n", len(discards)-maxShownDiscards)
+			fmt.Fprintf(w, "    ... %s more in the JSON report\n", model.Count(len(discards)-maxShownDiscards, "discard"))
 			return
 		}
 		fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
@@ -517,7 +517,7 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 	}
 	writeScriptTails(w, "      ", do.Up, do.Down)
 	for _, t := range do.Tables {
-		fmt.Fprintf(w, "    table %s: %d cases, compared %d, differing %d, discarded %d, not run %d\n", safe(t.Table), t.Cases, t.Compared, t.Differing, t.Discarded, t.NotRun)
+		fmt.Fprintf(w, "    table %s: %s, compared %d, differing %d, discarded %d, not run %d\n", safe(t.Table), model.Count(t.Cases, "case"), t.Compared, t.Differing, t.Discarded, t.NotRun)
 		writeDiscards(w, t.Discards)
 	}
 	show := func(f discover.FactAt) string {

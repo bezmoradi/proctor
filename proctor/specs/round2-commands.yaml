@@ -65,3 +65,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "\"dir\": \"@TMP@/tlink/proctor-instances/round2c-temp-shown/01/state\",\n\"logs\": \"@TMP@/tlink/proctor-instances/round2c-temp-shown/01\",\n\"log\": \"@TMP@/tlink/proctor-instances/round2c-temp-shown/01/up.log\"\nhere @TMP@/tlink/proctor-instances/round2c-temp-shown/01/state/binding.yaml\n"
+  - id: R2C-007
+    name: "mutants html counts one file page in the singular and names the --out folder as given"
+    steps:
+      - id: mutants_pages
+        do: cli.run
+        with: { command: round2c, args: [mutants-pages] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "Wrote 2 files (1 file page) to @TMP@/pages; open @TMP@/pages/index.html\n"
