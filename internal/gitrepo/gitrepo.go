@@ -179,7 +179,7 @@ func (r *Repo) Parents(commit string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var parents []string
+	parents := []string{}
 	for line := range strings.SplitSeq(string(out), "\n") {
 		if line == "" {
 			break
