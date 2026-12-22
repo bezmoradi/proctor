@@ -279,6 +279,7 @@ var features = []feature{
 	{"fs.folder_type", "0.8.0"},
 	{"fs.jsonl", "0.21.0"},
 	{"fs.tree_after", "0.8.0"},
+	{"git.minimum", "0.26.0"},
 	{"grpc", "0.8.0"},
 	{"grpc.health", "0.8.0"},
 	{"grpc.sim_target", "0.8.0"},

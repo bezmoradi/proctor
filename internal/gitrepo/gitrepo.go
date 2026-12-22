@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-
-	"proctor/internal/toolpath"
 )
 
 type Repo struct {
@@ -195,9 +193,9 @@ func (r *Repo) MergeBases(a, b string) ([]string, error) {
 	if !oidPattern.MatchString(a) || !oidPattern.MatchString(b) {
 		return nil, fmt.Errorf("merge base of %q and %q: both must be full commit IDs", a, b)
 	}
-	git, err := toolpath.Look("git")
+	git, err := programFor("merge-base")
 	if err != nil {
-		return nil, fmt.Errorf("git merge-base: %w", err)
+		return nil, err
 	}
 	cmd := exec.Command(git, "-C", r.dir, "merge-base", "--all", "--end-of-options", a, b)
 	cmd.Env = cleanEnv()
@@ -337,11 +335,11 @@ func (r *Repo) git(stdin *bytes.Buffer, args ...string) ([]byte, error) {
 }
 
 func runGit(dir string, env, config []string, stdin *bytes.Buffer, args ...string) ([]byte, error) {
-	git, err := toolpath.Look("git")
+	git, err := programFor(args[0])
 	if err != nil {
-		return nil, fmt.Errorf("git %s: %w", args[0], err)
+		return nil, err
 	}
-	full := []string{"-C", dir, "-c", "core.quotePath=false", "-c", "advice.sparseIndexExpanded=false"}
+	full := []string{"-C", dir, "-c", "core.quotePath=false", "-c", "advice.sparseIndexExpanded=false", "-c", "core.fsmonitor=false"}
 	for _, c := range config {
 		full = append(full, "-c", c)
 	}

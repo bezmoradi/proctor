@@ -73,7 +73,7 @@ main() {
 
 	command -v curl >/dev/null 2>&1 || stop "curl isn't installed. Install curl and run this again."
 	command -v tar >/dev/null 2>&1 || stop "tar isn't installed. Install tar and run this again."
-	command -v git >/dev/null 2>&1 || stop "git isn't installed, and Proctor reads your repository with it. Install git and run this again."
+	command -v git >/dev/null 2>&1 || stop "git isn't installed, and Proctor reads your repository with it. Install Git 2.41 or newer and run this again."
 	if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
 		stop "neither sha256sum nor shasum is installed, so the download can't be checked. Install coreutils (or perl's shasum) and run this again."
 	fi

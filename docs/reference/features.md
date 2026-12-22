@@ -282,6 +282,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `fs.folder_type` | The fs driver reports a folder's `type` as `folder`, not `dir`; `type` is `file`, `folder`, `symlink` or `other` ([File checks](drivers/programs.md#file-checks)) | No |
 | `fs.jsonl` | `fs.read` takes `format: jsonl`, which gives `jsonl`, one record per line, and `jsonl_tail`, a last line without a newline ([File checks](drivers/programs.md#file-checks)) | Yes: `format: jsonl` in an `fs.read` step, a claim on `jsonl` or `jsonl_tail` |
 | `fs.tree_after` | `fs.tree` takes `after`, a path, and lists only the entries that sort after it, and its fact gives `last_path` to save as the mark ([File checks](drivers/programs.md#file-checks)) | Yes: `after` in an `fs.tree` step |
+| `git.minimum` | Every command that reads the repository refuses a Git older than 2.41 before it starts (exit 3), naming the version it found ([Git](../guides/install.md#git)) | No |
 | `grpc` | The grpc driver: `grpc.call` calls unary and streaming methods of a gRPC API that `.proto` files inside `proctor/` define, with the policy declaring what each method reads or changes ([grpc](drivers/apis.md#grpc)) | Yes: `official: grpc` |
 | `grpc.health` | The grpc policy's `health`, which waits for `grpc.health.v1.Health/Check` to answer `SERVING` | Yes: `health` |
 | `grpc.sim_target` | The grpc policy's `sim_target: true`, which lets `target` be a Proctor sim (SIM-02) | Yes: `sim_target` |

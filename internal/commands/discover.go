@@ -136,7 +136,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if rep.Config != nil && rep.Config.Discovery == "" {
 		return refuse(o.config + " has no discovery key, so there is no campaign to run; add one that names the discovery file, as the discovery guide shows")
 	}
-	files, err := workcopy.ListFiles(repo.Dir())
+	files, err := repo.WorkingPaths()
 	if err != nil {
 		return refuse(err.Error())
 	}

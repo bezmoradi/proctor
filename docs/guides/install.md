@@ -13,6 +13,12 @@ The script:
 
 `latest` is the newest published release that isn't a prerelease; `releases/download/v<version>/install.sh` installs that version.
 
+## Git
+
+Proctor reads your repository with the `git` on `PATH` and needs Git 2.41 or newer. Every command that reads a repository refuses an older one, or one whose version it can't read, before it starts (exit 3), such as `proctor validate: /usr/bin/git is Git 2.39.5, and Proctor needs Git 2.41 or newer; install it in a folder on PATH, before any other git`. An older Git can't read a commit's Git attributes, which the checks for INT-14 and `provenance.worktree_dirty` need, and one before 2.32 also reads your own Git settings, which can hide a file from INT-05.
+
+Debian 12, Ubuntu 22.04 and the Git of older Xcode versions are below it: use Debian 13 or Ubuntu 24.04, or install a newer Git, such as from the `git-core` PPA on Ubuntu or Homebrew on macOS. For a `proctor` in a container, it is the image's Git that counts.
+
 ## Install somewhere else
 
 Set `PROCTOR_INSTALL_DIR` to the folder:

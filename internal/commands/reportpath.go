@@ -19,7 +19,6 @@ import (
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
-	"proctor/internal/toolpath"
 )
 
 type outputKind int
@@ -534,7 +533,10 @@ func screenTMPDIR(cmd *cobra.Command, top string, stderr io.Writer) error {
 	if comparesFolders(cmd) {
 		return nil
 	}
-	if _, err := toolpath.Look("git"); err != nil {
+	if _, err := gitrepo.Program(); err != nil {
+		if _, ok := errors.AsType[*gitrepo.VersionError](err); ok {
+			return err
+		}
 		return fmt.Errorf("git can't be run: %w; this command reads Git, so install it in a folder on PATH", err)
 	}
 	const remedy = "; set TMPDIR to a folder that exists"
