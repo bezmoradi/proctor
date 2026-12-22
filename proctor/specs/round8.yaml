@@ -76,3 +76,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: ".github: exit 3 written no: 1\n.GitHub: exit 3 written no: 1\nk2: exit 3 written no: 1\nproctor: exit 3 written no: 1\ndocs: exit 3 written yes: 0\nk: exit 3 written yes: 0\nvalidate: exit 0\n"
+  - id: R8-008
+    name: "validate reads a repository whose folder name ends in a space"
+    steps:
+      - id: trailing-space
+        do: cli.run
+        with: { command: round8, args: [trailing-space] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "validate: exit 0\n"

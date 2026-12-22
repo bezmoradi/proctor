@@ -146,6 +146,12 @@ folder-name)
 	proctor validate >/dev/null 2>&1
 	echo "validate: exit $?"
 	;;
+trailing-space)
+	mv "$u" "$tmp/u " || exit 9
+	cd "$tmp/u " || exit 9
+	proctor validate >/dev/null 2>&1
+	echo "validate: exit $?"
+	;;
 *)
 	echo "unknown case $1" >&2
 	exit 9
