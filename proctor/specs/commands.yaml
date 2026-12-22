@@ -1293,6 +1293,7 @@ scenarios:
       - id: diff-same
         do: cli.run
         with: { command: commands-proctor, args: [diff, --json, --base, HEAD] }
+        timeout: 60s
         expect:
           equal:
             $.exit_code: 0
