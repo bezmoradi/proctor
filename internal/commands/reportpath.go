@@ -19,26 +19,31 @@ import (
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
+	"proctor/internal/toolpath"
 )
 
 type outputKind int
 
 const (
 	reportFile outputKind = iota
+	reportInFolderPlace
 	writtenFolder
 	tempRoot
 )
 
 func (k outputKind) protectedBy() func(parts []string, root string, extra []string, same integrity.SameName) bool {
-	if k == writtenFolder {
+	switch k {
+	case writtenFolder:
 		return integrity.FolderMeetsProtected
+	case reportInFolderPlace:
+		return integrity.HoldsProtected
 	}
 	return integrity.ProtectedParts
 }
 
 func outputParts(ph physicalPath, top string, kind outputKind) ([]string, bool, error) {
 	dir, tail := ph.existing, ph.missing
-	if len(tail) == 0 && kind == reportFile {
+	if len(tail) == 0 && (kind == reportFile || kind == reportInFolderPlace) {
 		dir, tail = filepath.Dir(dir), []string{filepath.Base(dir)}
 	}
 	tfi, err := os.Stat(top)
@@ -441,6 +446,13 @@ func (p protection) judge(t *reportTarget, ph physicalPath) string {
 		t.path = ""
 		return ""
 	case !protected:
+		rel, holds, _, err := p.find(ph, reportInFolderPlace)
+		switch {
+		case err != nil:
+			return refused("--report " + t.given + ": " + err.Error())
+		case holds:
+			return refused(fmt.Sprintf("--report %s%s would be a file in the place of a folder that holds protected paths of %s; give a path outside them, such as one outside the repository", t.given, fromTop(rel, t.given), p.config))
+		}
 		return ""
 	}
 	return refused(fmt.Sprintf("--report %s%s is inside the protected paths of %s; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository", t.given, fromTop(rel, t.given), p.config))
@@ -519,6 +531,12 @@ func screenTempFolder(base, root, kept string) error {
 }
 
 func screenTMPDIR(cmd *cobra.Command, top string, stderr io.Writer) error {
+	if comparesFolders(cmd) {
+		return nil
+	}
+	if _, err := toolpath.Look("git"); err != nil {
+		return fmt.Errorf("git can't be run: %w; this command reads Git, so install it in a folder on PATH", err)
+	}
 	const remedy = "; set TMPDIR to a folder that exists"
 	given, real, err := lifecycle.TempFolder()
 	switch {
@@ -536,6 +554,9 @@ func screenTMPDIR(cmd *cobra.Command, top string, stderr io.Writer) error {
 	case !fi.IsDir():
 		return fmt.Errorf("TMPDIR %s isn't a folder%s", given, remedy)
 	}
+	if _, err := os.Lstat(filepath.Join(real, ".git")); errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("TMPDIR %s can't be read: %w; set TMPDIR to a folder you can read and write", given, pathCause(err))
+	}
 	ph, err := resolvePhysical(real)
 	if err != nil {
 		return fmt.Errorf("TMPDIR %s: %w", given, err)
@@ -549,7 +570,7 @@ func screenTMPDIR(cmd *cobra.Command, top string, stderr io.Writer) error {
 
 func commandProtection(cmd *cobra.Command, top string, stderr io.Writer) ([]protection, error) {
 	config := cmd.Flags().Lookup("config")
-	if top == "" || config == nil || comparesFolders(cmd) {
+	if top == "" || config == nil {
 		return nil, nil
 	}
 	if !config.Changed {

@@ -12,7 +12,7 @@ for d in "$u" "$r"; do
 	git -C "$d" init -q -b main || exit 9
 	(cd "$d" && proctor init --project "round8-$(basename "$d")" >/dev/null) || exit 9
 done
-printf 'protected_paths: ["k2/"]\n' >>"$u/proctor/proctor.yaml" || exit 9
+printf 'protected_paths: ["k2/", "a/b/", "q/ss.json"]\n' >>"$u/proctor/proctor.yaml" || exit 9
 awk '{ print } /^    name: / && !done { print "    transcript: true"; done = 1 }' "$u/proctor/specs/health.yaml" >"$tmp/health.yaml" || exit 9
 mv "$tmp/health.yaml" "$u/proctor/specs/health.yaml" || exit 9
 printf '#!/bin/sh\nexit 1\n' >"$u/proctor/env/up.sh" || exit 9
@@ -137,11 +137,11 @@ ignorable)
 	done
 	;;
 folder-name)
-	for name in .github .GitHub k2 proctor docs k; do
+	for name in .github .GitHub k2 proctor a q docs k; do
 		proctor run --no-progress --only nosuch --report "$name" >/dev/null 2>"$tmp/stderr"
 		code=$?
 		if [ -f "$name" ]; then file=yes; else file=no; fi
-		echo "$name: exit $code written $file: $(counted 'is inside the protected paths of proctor/proctor.yaml')"
+		echo "$name: exit $code written $file: $(counted 'is inside the protected paths of proctor/proctor.yaml') $(counted 'would be a file in the place of a folder that holds protected paths of proctor/proctor.yaml')"
 	done
 	proctor validate >/dev/null 2>&1
 	echo "validate: exit $?"
@@ -151,6 +151,21 @@ trailing-space)
 	cd "$tmp/u " || exit 9
 	proctor validate >/dev/null 2>&1
 	echo "validate: exit $?"
+	;;
+no-git)
+	mkdir "$tmp/bin" && ln -s "$(command -v proctor)" "$tmp/bin/proctor" || exit 9
+	(PATH=$tmp/bin && proctor diff --base-dir "$u" --head-dir "$u" >/dev/null 2>"$tmp/stderr")
+	echo "folders: exit $?: $(counted .)"
+	(PATH=$tmp/bin && proctor validate >/dev/null 2>"$tmp/stderr")
+	echo "validate: exit $?: $(counted "git can't be run: .*; this command reads Git, so install it in a folder on PATH\$")"
+	;;
+tmpdir-unreadable)
+	mkdir "$tmp/np" && chmod 0 "$tmp/np" || exit 9
+	if [ -x "$tmp/np" ]; then
+		tmpdir "$tmp/np" 'TMPDIR' | sed 's/^/read anyway: /'
+	else
+		tmpdir "$tmp/np" "TMPDIR .*/np can't be read: permission denied; set TMPDIR to a folder you can read and write\$" | sed 's/^/unreadable: /'
+	fi
 	;;
 linked-config)
 	ln proctor/proctor.yaml proctor/other.yaml || exit 9
