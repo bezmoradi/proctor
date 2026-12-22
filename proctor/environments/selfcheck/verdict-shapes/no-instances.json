@@ -52,6 +52,7 @@
   }
  ],
  "provenance": {
-  "proctor_version": "0.10.0"
+  "proctor_version": "0.10.0",
+  "worktree_dirty": false
  }
 }

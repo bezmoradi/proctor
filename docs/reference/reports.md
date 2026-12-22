@@ -148,23 +148,29 @@ Every local report, one that stops early included, has `trust` and `summary`.
 
 #### Provenance
 
-The commit fields let [`proctor report verdict --commit`](../guides/ci-github.md#the-verdict) tie a local report to a commit (feature `report.local_commit`). A local verdict refuses a report that names a commit but whose `worktree_dirty` isn't `false`, since what ran wasn't that commit alone.
+The commit fields let [`proctor report verdict --commit`](../guides/ci-github.md#the-verdict) tie a local report to a commit (feature `report.local_commit`). A local verdict refuses a report whose `worktree_dirty` isn't `false`, since what ran wasn't a commit alone.
 
-`worktree_dirty` doesn't rest on `git status` alone, which Git can be told to keep quiet (feature `report.worktree_compared`). When `git status` shows nothing, Proctor also reads every tracked file and compares it with what a checkout of the commit writes, with the commit's own `.gitattributes` (line endings, `ident`, encodings) and none of the repository's local settings. So it is `true` for:
+`run` compares the working tree with the commit twice: before it starts anything, and again after the run's last scenario, before that instance's `down`. `worktree_dirty` is `true` when either comparison finds a difference, or when HEAD names another commit the second time (feature `report.worktree_compared`). With `--reuse-instance` and in an interrupted run the second one runs too; with several instances it runs once, when the last one has finished its scenarios, so it also sees what an earlier instance's `down` left. A tree that already differed at the start isn't compared again. An edit undone before the second comparison isn't seen, so change nothing in the tree while a run is going, or check a fresh checkout in CI.
+
+A comparison doesn't rest on `git status` alone, which Git can be told to keep quiet. Unless `git status` shows a staged change or a file that isn't tracked, Proctor also reads every tracked file and compares it with what a checkout of the commit writes, with the commit's own `.gitattributes` (line endings, `ident`, encodings) and none of the repository's local settings. So it is `true` for:
 
 - a tracked file whose content, executable bit or symbolic link differs, or that isn't there, even under `git update-index --skip-worktree` or `--assume-unchanged`, in a sparse checkout, or behind a setting in `.git/config` or `.git/info/attributes`, such as `core.fileMode`, `core.symlinks`, `core.autocrlf`, `core.fsmonitor` or a filter;
+- a staged change, even when the file itself is as the commit has it;
 - a file that isn't tracked and that no `.gitignore` file in the tree ignores, even one `.git/info/exclude` or `core.excludesFile` lists;
+- a `.gitignore` file that isn't in the commit, even one that ignores itself, since it can hide other added files. One in a folder that a committed `.gitignore` file ignores doesn't count: tools write one into their caches, such as `.venv/` or `.ruff_cache/`, so have a committed rule ignore the folder itself;
 - a submodule checked out at another commit, or whose own tree differs in one of these ways. One that isn't checked out, its folder empty, doesn't count.
 
-A Git LFS file passes as its pointer or as the content its pointer names. A file that another filter rewrites on checkout, such as git-crypt's, counts as changed, since Proctor runs no filter from the repository's settings. When the comparison fails, `worktree_dirty` is `true` and `run` says why on stderr. It never writes to the repository, and takes time only with the number and size of the tracked files: a few seconds for 90,000 files of 1 GB in all.
+A Git LFS file passes as its pointer or as the content its pointer names. A file that another filter rewrites on checkout, such as git-crypt's, counts as changed, since Proctor runs no filter from the repository's settings. When a comparison fails, or Proctor can't read HEAD, `worktree_dirty` is `true` and `run` says why on stderr. A comparison never writes to the repository. Its time grows with the number and size of the tracked files, a few seconds for 90,000 files of 1 GB in all, and with the number of files in ignored folders, where it looks for `.gitignore` files: about a second for 100,000.
+
+`run` says on stderr what differs, naming one file, when `git status` doesn't show it and when the tree or HEAD changed during the run. So a run whose own scripts, application or scenarios write a file into the checkout is refused by the verdict, unless a committed `.gitignore` file ignores that file: build output, a log, a cache such as `__pycache__/`, a lock file or a generated file that the run rewrites, also when `down` removes it or puts it back. Have a committed `.gitignore` file ignore what the run writes, or write it outside the repository, such as in `PROCTOR_INSTANCE_DIR`.
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `proctor_version` | text | | the version of the `proctor` that ran |
 | `config` | text | | the configuration's path |
 | `sha256` | object | | the SHA-256 of each protected input read, by path |
-| `commit` | text | left out in a repository without one | the commit checked out when the run started |
-| `worktree_dirty` | boolean | | `true` when the working tree then differed from `commit` or had untracked files that no `.gitignore` file ignores, or couldn't be read |
+| `commit` | text | left out in a repository with no commit yet, and when Proctor can't read HEAD, where `worktree_dirty` is `true` | the full ID of the commit checked out when the run started |
+| `worktree_dirty` | boolean | | `true` when the working tree differed from `commit`, as above, when the run started or after its last scenario, when HEAD moved in between, or when either couldn't be read |
 | `inputs` | object | | the time limits and variables the run was given: [Inputs](#inputs) |
 
 #### Inputs
@@ -176,9 +182,11 @@ A Git LFS file passes as its pointer or as the content its pointer names. A file
 | `time_limits` | object | | each time limit that applied, as a duration such as `1m30s`, a default included, below |
 | `environment_vars` | object | | each variable `--environment-var` passed to the environment's scripts, by name, with its state; `{}` in local mode, which doesn't take the flag |
 | `proctor_environment` | object | | the variables of Proctor's own environment that the run could use, by name, with their state, below |
-| `binding_variables` | list of objects | | each variable a binding names, such as a driver's `password_env`, an identity's `token_env` or a secret's `env`: `instance`, whose binding it is, `name`, `state` and `from`, `env_file` when `up` wrote it to `PROCTOR_ENV_FILE`, or `proctor` when it comes from Proctor's own environment; `[]` when no binding was read |
+| `binding_variables` | list of objects | | each variable a binding names, such as a driver's `password_env`, an identity's `token_env` or a secret's `env`: `instance`, whose binding it is, `name`, or `binding_key` when the name isn't shown, below, `state` and `from`, `env_file` when `up` wrote it to `PROCTOR_ENV_FILE`, or `proctor` when it comes from Proctor's own environment; `[]` when no binding was read |
 
 `time_limits` holds `ready_timeout`, `start_timeout`, `up_timeout` and `down_timeout`, the [flags](cli.md#commands-and-flags) of those names, without the last two in a run with `--reuse-instance`, which runs no script. Once the configuration was read it also holds `max_call` and `max_window`, from `time_limits` in `proctor.yaml`, and `call_timeout`, the limit of a call when neither its step nor its driver gives one: 10 s, or `max_call` when that is shorter. A step's own `timeout` is in its specification, whose hash is in `sha256`, and a limit nothing can set belongs to the release, `proctor_version`.
+
+A binding can hold a value by mistake where a variable's name belongs. So the report, and the message that a variable isn't set, show that text only when it is the name of a variable that is set or is written like one: upper-case letters, digits and `_`, with no part between two `_` longer than 15 characters, or 10 with a digit in it. They never show text that contains a value of 4 characters or more that Proctor knows as sensitive: one a binding's variable holds, or one of a variable with a name such as `DB_PASSWORD` in Proctor's environment, `--environment-var` or `PROCTOR_ENV_FILE`. The report then gives `binding_key`, the place in the binding, such as `drivers.db.password_env`, instead of `name`, and the message names that place too.
 
 `proctor_environment` holds:
 
@@ -435,7 +443,7 @@ An instance:
 | `up`, `down` | object | when they ran | `path`, `exit_code`, `timed_out`, `interrupted`, `error`, `duration_ms`, `log`, the path of its log, and, when it failed, `log_tail`, the log's last lines, [scrubbed](../guides/environments.md#logs-numbers-and-what-is-left-running) |
 | `recovered_down` | object | when the run before on that number never finished its own `down` | the same fields, for the `down` run first |
 | `left_running` | list of text | when there are any | each process `up` or `down` left in their process group, as `name (pid N)`, which Proctor stopped after `down` |
-| `kept` | boolean | when true | the run ran against an instance [kept up](../guides/environments.md#keep-an-environment-up) by `proctor env up`, with `--reuse-instance`, without `prepare`, `up` or `down`, and the instance stays up |
+| `kept` | boolean | | `true` when the run ran against an instance [kept up](../guides/environments.md#keep-an-environment-up) by `proctor env up`, with `--reuse-instance`, without `prepare`, `up` or `down`, and the instance stays up |
 | `problem` | text | when it didn't start | why, given once for the scenarios NOT_RUN `instance_not_started` on it |
 
 ### The authoritative report

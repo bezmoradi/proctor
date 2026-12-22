@@ -303,10 +303,16 @@ drivers:
           program: sh
           args: [-c, 'd=$(mktemp -d) && r=$(mktemp -d) || exit 9; cp -R proctor/environments/selfcheck/verdict-dirty/proctor "$d/" && cd "$d" && git init -q && git add -A && git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -qm fixture || exit 9; touch untracked.txt; proctor run --no-progress --report "$r/dirty.json" > /dev/null; echo "dirty run exit $?"; proctor report verdict "$r/dirty.json" --mode local --allow-unproven sandbox; echo "dirty verdict exit $?"; rm untracked.txt; proctor run --no-progress --report "$r/clean.json" > /dev/null; echo "clean run exit $?"; proctor report verdict "$r/clean.json" --mode local --allow-unproven sandbox; echo "clean verdict exit $?"; cd / && rm -rf "$d" "$r"']
           kind: observe
-        verdict-local-hidden:
+        verdict-trees:
           program: sh
-          args: [-c, 'd=$(mktemp -d) && mkdir "$d/base" || exit 9; cp -R proctor/environments/selfcheck/verdict-dirty/proctor "$d/base/" && cd "$d/base" && git init -q && echo one > app.txt && git add -A && git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -qm fixture || exit 9; for m in clean ignored skip-worktree assume-unchanged deleted sparse exclude filemode filter; do git clone -q "$d/base" "$d/$m" && cd "$d/$m" || exit 9; case $m in clean) ;; ignored) echo "*.log" > .gitignore; git add .gitignore; git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -qm ignore; echo x > a.log ;; skip-worktree|assume-unchanged) git update-index "--$m" app.txt; echo two > app.txt ;; deleted) git update-index --skip-worktree app.txt; rm app.txt ;; sparse) mkdir other; echo x > other/f; git add other; git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -qm other; git sparse-checkout set --cone --sparse-index proctor ;; exclude) echo extra.txt >> .git/info/exclude; echo x > extra.txt ;; filemode) git config core.fileMode false; chmod +x app.txt ;; filter) git config filter.hide.clean "echo one"; echo "app.txt filter=hide" > .git/info/attributes; echo two > app.txt; git add app.txt ;; esac; echo "$m: git status shows $(git status --porcelain | wc -l | tr -d " ")"; proctor run --no-progress --report "$d/$m.json" > /dev/null; echo "  run exit $?"; proctor report verdict "$d/$m.json" --mode local --allow-unproven sandbox > /dev/null; echo "  verdict exit $?"; done; cd / && rm -rf "$d"']
+          args: [proctor/environments/selfcheck/verdict-dirty/trees.sh]
           kind: observe
+          extra_args: 9
+        verdict-edited:
+          program: sh
+          args: [proctor/environments/selfcheck/verdict-shapes/edited.sh]
+          kind: observe
+          extra_args: 9
         git-versions:
           program: sh
           args: [-c, 'd=$(mktemp -d) && mkdir "$d/bin" && real=$(command -v git) || exit 9; printf "#!/bin/sh\n[ \"\$1\" != version ] || { echo \"\$SELFCHECK_GIT\"; exit; }\nexec \"%s\" \"\$@\"\n" "$real" > "$d/bin/git" && chmod +x "$d/bin/git" || exit 9; export PATH="$d/bin:$PATH"; for v in "git version 2.41.0" "git version 2.50.1 (Apple Git-155)" "git version 3.0.0-rc1" "git version 2.40.4" "git version 2.9.5" "git version 1.99.0" "git 2.50.1" ""; do export SELFCHECK_GIT="$v"; o=$(proctor validate -c proctor/environments/selfcheck/verdict-dirty/proctor/proctor.yaml 2>&1); s=$?; echo "[$v] validate exit $s"; [ $s -eq 0 ] || printf "%s\n" "$o" | sed "s#$d#DIR#g"; done; export SELFCHECK_GIT="git version 2.39.5"; proctor run --authoritative --rehearse --base HEAD --report "$d/report.json" -c proctor/environments/selfcheck/verdict-dirty/proctor/proctor.yaml 2>&1 | head -n 1 | sed "s#$d#DIR#g"; rm -rf "$d"']
@@ -371,6 +377,10 @@ drivers:
           args: [proctor/environments/selfcheck/report-inputs/run.sh]
           kind: observe
           extra_args: 1
+        report-binding-names:
+          program: sh
+          args: [proctor/environments/selfcheck/report-inputs/names.sh]
+          kind: observe
         commands-auth-instances:
           program: sh
           args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, --authoritative, --rehearse, -c, proctor/environments/selfcheck/auth-instances/proctor.yaml, --base, HEAD, --instances, "2", --report, "@TMP@/report.json", --json]

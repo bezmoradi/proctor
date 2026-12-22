@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -221,7 +222,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if out.Differential != nil {
 		scripts = append(scripts, out.Differential.Up, out.Differential.Down)
 	}
-	fillScriptTails(scrubs, append(sensitiveEnv(), out.Hidden()...), scripts...)
+	fillScriptTails(scrubs, append(runner.SensitiveValues(os.Environ()), out.Hidden()...), scripts...)
 	aborted := ctx.Err() != nil
 	if aborted && out.ExitCode == exitOK {
 		out.ExitCode = exitError

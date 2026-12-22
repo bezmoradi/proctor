@@ -46,10 +46,11 @@ type timeLimits struct {
 }
 
 type bindingVariable struct {
-	Instance int    `json:"instance"`
-	Name     string `json:"name"`
-	From     string `json:"from"`
-	State    string `json:"state"`
+	Instance   int    `json:"instance"`
+	Name       string `json:"name,omitempty"`
+	BindingKey string `json:"binding_key,omitempty"`
+	From       string `json:"from"`
+	State      string `json:"state"`
 }
 
 func newRunInputs(ready, start time.Duration, given, names []string) *runInputs {
@@ -112,17 +113,21 @@ func variableState(value string, set bool) string {
 	return variableSet
 }
 
-func bindingVariables(instance int, b *model.Binding, written map[string]string) []bindingVariable {
+func bindingVariables(instance int, b *model.Binding, env *runner.BindingEnv) []bindingVariable {
 	var out []bindingVariable
-	for _, name := range b.EnvNames() {
-		v := bindingVariable{Instance: instance, Name: name, From: fromEnvFile}
-		value, ok := written[name]
-		if !ok {
+	names := env.Names(b)
+	for _, ref := range b.EnvRefs() {
+		v := bindingVariable{Instance: instance, Name: ref.Name, From: fromEnvFile, State: variableState(env.Lookup(ref.Name))}
+		if _, written := env.Written[ref.Name]; !written {
 			v.From = fromProctor
-			value, ok = os.LookupEnv(name)
 		}
-		v.State = variableState(value, ok)
-		out = append(out, v)
+		if !names.Shown(ref.Name) {
+			v.Name, v.BindingKey = "", ref.Key
+		}
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
 	}
+	slices.SortStableFunc(out, func(x, y bindingVariable) int { return strings.Compare(x.Name, y.Name) })
 	return out
 }

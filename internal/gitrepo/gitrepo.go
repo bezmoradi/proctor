@@ -52,8 +52,9 @@ func (e *NoFolderError) Error() string {
 }
 
 type MissingCommitError struct {
-	Rev string
-	Why string
+	Rev       string
+	Why       string
+	NoCommits bool
 }
 
 func (e *MissingCommitError) Error() string {
@@ -160,7 +161,7 @@ func (r *Repo) missingCommit(rev string) error {
 		return fmt.Errorf("commit %q isn't in this repository, and listing its commits failed: %w", rev, err)
 	}
 	if len(bytes.TrimSpace(listed)) == 0 {
-		return &MissingCommitError{Rev: rev, Why: ", which has no commit yet; commit first"}
+		return &MissingCommitError{Rev: rev, Why: ", which has no commit yet; commit first", NoCommits: true}
 	}
 	shallow, err := r.git(nil, "rev-parse", "--is-shallow-repository")
 	if err != nil {

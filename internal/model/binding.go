@@ -1,7 +1,6 @@
 package model
 
 import (
-	"maps"
 	"slices"
 	"strings"
 )
@@ -17,26 +16,57 @@ type Binding struct {
 	AppLogs     *BindingAppLogs            `yaml:"app_logs"`
 }
 
-func (b *Binding) EnvNames() []string {
-	names := map[string]bool{}
-	for _, conn := range b.Drivers {
+type EnvRef struct {
+	Key  string
+	Name string
+}
+
+func DriverEnvRef(driver, key, name string) EnvRef {
+	return EnvRef{Key: "drivers." + driver + "." + key, Name: name}
+}
+
+func TokenEnvRef(identity, name string) EnvRef {
+	return EnvRef{Key: "identities." + identity + ".token_env", Name: name}
+}
+
+func VariantTokenEnvRef(identity, variant, name string) EnvRef {
+	return EnvRef{Key: "identities." + identity + ".variants." + variant + ".token_env", Name: name}
+}
+
+func VariantHeaderEnvRef(identity, variant, name string) EnvRef {
+	return EnvRef{Key: "identities." + identity + ".variants." + variant + ".header_env", Name: name}
+}
+
+func SecretEnvRef(secret, name string) EnvRef {
+	return EnvRef{Key: "secrets." + secret + ".env", Name: name}
+}
+
+func (b *Binding) EnvRefs() []EnvRef {
+	var refs []EnvRef
+	add := func(ref EnvRef) {
+		if ref.Name != "" {
+			refs = append(refs, ref)
+		}
+	}
+	for driver, conn := range b.Drivers {
 		for key, v := range conn {
 			if name, ok := v.(string); ok && strings.HasSuffix(key, "_env") {
-				names[name] = true
+				add(DriverEnvRef(driver, key, name))
 			}
 		}
 	}
-	for _, id := range b.Identities {
-		names[id.TokenEnv] = true
-		for _, v := range id.Variants {
-			names[v.TokenEnv], names[v.HeaderEnv] = true, true
+	for identity, id := range b.Identities {
+		add(TokenEnvRef(identity, id.TokenEnv))
+		for variant, v := range id.Variants {
+			add(VariantTokenEnvRef(identity, variant, v.TokenEnv))
+			add(VariantHeaderEnvRef(identity, variant, v.HeaderEnv))
 		}
 	}
-	for _, s := range b.Secrets {
-		names[s.Env] = true
+	for secret, s := range b.Secrets {
+		add(SecretEnvRef(secret, s.Env))
 	}
-	delete(names, "")
-	return slices.Sorted(maps.Keys(names))
+	slices.SortFunc(refs, func(x, y EnvRef) int { return strings.Compare(x.Key, y.Key) })
+	return refs
 }
 
 type BindingAppLogs struct {

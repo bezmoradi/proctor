@@ -5,7 +5,7 @@ drivers:
     official: cli
     policy:
       commands:
-        hello: { program: sh, args: [-c, "echo hello"], kind: observe }
+        hello: { program: sh, args: [-c, "[ ! -f .git/during ] || . ./.git/during; echo hello"], kind: observe }
 environment:
   up: env/up.sh
   down: env/down.sh

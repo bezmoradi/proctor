@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -315,7 +316,7 @@ func mutantLine(r mutate.Result) string {
 }
 
 func fillMutateTails(out *mutate.Outcome, scrub *runner.SharedScrub) {
-	hidden := sensitiveEnv()
+	hidden := runner.SensitiveValues(os.Environ())
 	fillScriptTails([]*runner.SharedScrub{scrub}, hidden, out.Prepare)
 	results := []*mutate.Result{&out.Baseline}
 	for i := range out.Mutants {

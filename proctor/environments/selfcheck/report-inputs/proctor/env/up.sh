@@ -10,7 +10,7 @@ environment: $PROCTOR_INSTANCE_NAME
 drivers:
   cli:
     wrapper: ["$dir/wrapper"]
-    TOKEN_env: INPUTS_TOKEN
+    TOKEN_env: ${INPUTS_NAME:-INPUTS_TOKEN}
 secrets:
   api: { env: INPUTS_API }
 image: { built_digest: "$digest", running_digest: "$digest" }

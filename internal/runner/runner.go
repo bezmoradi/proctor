@@ -525,7 +525,7 @@ type SpecFile struct {
 type Options struct {
 	CallTimeout   time.Duration
 	ReadyTimeout  time.Duration
-	LookupEnv     func(string) (string, bool)
+	Env           *BindingEnv
 	Authoritative bool
 	DriverDir     string
 	RepoDir       string
@@ -579,9 +579,6 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 		limit = model.DefaultMaxCall
 	}
 	o.CallTimeout = DefaultCallTimeout(limit)
-	if o.LookupEnv == nil {
-		o.LookupEnv = func(string) (string, bool) { return "", false }
-	}
 	if o.Instance == nil {
 		in := model.NewInstance(cfg.InstancePrefix(), 1)
 		o.Instance = &in
@@ -778,8 +775,8 @@ func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef
 	return rep.CleanupGuards
 }
 
-func CheckCredentials(cfg *model.Config, b *model.Binding, lookup func(string) (string, bool)) *SetupError {
-	r := &Runner{cfg: cfg, b: b, opt: Options{LookupEnv: lookup}, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
+func CheckCredentials(cfg *model.Config, b *model.Binding, env *BindingEnv) *SetupError {
+	r := &Runner{cfg: cfg, b: b, opt: Options{Env: env}, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
 		values: map[string]string{}, scrub: &scrubber{}}
 	var probs problems
 	r.loadCredentials(&probs)
@@ -791,8 +788,8 @@ func CheckCredentials(cfg *model.Config, b *model.Binding, lookup func(string) (
 
 func (r *Runner) loadCredentials(probs *problems) {
 	bad := func(format string, args ...any) { probs.add(ExitInvalid, format, args...) }
-	lookup := r.opt.LookupEnv
 	cfg, b := r.cfg, r.b
+	names := r.opt.Env.Names(b)
 	holder := map[string]string{}
 	for _, name := range sortedKeys(b.Identities) {
 		id, ok := cfg.Identities[name]
@@ -836,13 +833,13 @@ func (r *Runner) loadCredentials(probs *problems) {
 		}
 	}
 	owner := map[string]string{}
-	load := func(who, key, env, scheme, prefix, identity, variant string) {
-		tok, ok := lookup(env)
+	load := func(who, key string, env model.EnvRef, scheme, prefix, identity, variant string) {
+		tok, ok := r.opt.Env.Lookup(env.Name)
 		switch {
 		case !ok || tok == "":
-			bad("%s: environment variable %s is not set; set it to the credential, on one line (AUTH-03)", who, env)
+			bad("%s: %s; set it to the credential, on one line (AUTH-03)", who, names.notSet(env, inBinding(env)))
 		case strings.ContainsAny(tok, "\r\n"):
-			bad("%s: the value in %s contains a line break; set it to the credential, on one line (AUTH-03)", who, env)
+			bad("%s: the value in %s contains a line break; set it to the credential, on one line (AUTH-03)", who, names.variable(env))
 		case owner[prefix+tok] != "":
 			bad("%s and %s send the same credential; each identity and credential variant needs its own (AUTH-03)", owner[prefix+tok], who)
 		default:
@@ -878,7 +875,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 				bad("binding: identity %q (bearer) needs token_env", name)
 				continue
 			}
-			load(fmt.Sprintf("identity %q", name), credKey(name, ""), bi.TokenEnv, protocol.SchemeBearer, "Bearer ", name, "")
+			load(fmt.Sprintf("identity %q", name), credKey(name, ""), model.TokenEnvRef(name, bi.TokenEnv), protocol.SchemeBearer, "Bearer ", name, "")
 		}
 	}
 	for _, iv := range variants {
@@ -891,9 +888,9 @@ func (r *Runner) loadCredentials(probs *problems) {
 		case !ok || (bv.TokenEnv == "") == (bv.HeaderEnv == ""):
 			bad("binding: identity %q needs exactly one of variants.%s.token_env or variants.%s.header_env", iv[0], iv[1], iv[1])
 		case bv.TokenEnv != "":
-			load(who, credKey(iv[0], iv[1]), bv.TokenEnv, protocol.SchemeBearer, "Bearer ", iv[0], iv[1])
+			load(who, credKey(iv[0], iv[1]), model.VariantTokenEnvRef(iv[0], iv[1], bv.TokenEnv), protocol.SchemeBearer, "Bearer ", iv[0], iv[1])
 		default:
-			load(who, credKey(iv[0], iv[1]), bv.HeaderEnv, protocol.SchemeHeader, "", iv[0], iv[1])
+			load(who, credKey(iv[0], iv[1]), model.VariantHeaderEnvRef(iv[0], iv[1], bv.HeaderEnv), protocol.SchemeHeader, "", iv[0], iv[1])
 		}
 	}
 	for _, name := range sortedKeys(b.Secrets) {
@@ -911,9 +908,10 @@ func (r *Runner) loadCredentials(probs *problems) {
 			bad("binding: secret %q needs env", name)
 			continue
 		}
-		v, ok := lookup(bs.Env)
+		v, ok := r.opt.Env.Lookup(bs.Env)
 		if !ok || v == "" {
-			bad("secret %q: environment variable %s is not set", name, bs.Env)
+			ref := model.SecretEnvRef(name, bs.Env)
+			bad("secret %q: %s", name, names.notSet(ref, inBinding(ref)))
 			continue
 		}
 		r.secrets["secret."+name] = v
@@ -926,7 +924,7 @@ func (r *Runner) knowBound() {
 		if env == "" {
 			return ""
 		}
-		v, ok := r.opt.LookupEnv(env)
+		v, ok := r.opt.Env.Lookup(env)
 		if !ok || strings.ContainsAny(v, "\r\n") {
 			return ""
 		}

@@ -279,7 +279,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 	doc := &instancesDoc{Runs: make([]instanceRun, 1)}
 	rep.Instances = doc
 	l := site.place.life(site.scripts, slots.Indexes[0], 1, &doc.Runs[0])
-	hidden := sensitiveEnv()
+	hidden := runner.SensitiveValues(os.Environ())
 	scrub := runner.NewSharedScrub()
 	show := func(code int) int {
 		doc.finish(scrub)
@@ -378,7 +378,7 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 		}
 	}
 	worst := exitOK
-	hidden := sensitiveEnv()
+	hidden := runner.SensitiveValues(os.Environ())
 	scrub := runner.NewSharedScrub()
 	for _, i := range targets {
 		slots, busy, err := lifecycle.AcquireSlot(base, i)

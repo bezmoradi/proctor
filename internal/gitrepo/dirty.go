@@ -11,9 +11,12 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,62 +27,164 @@ const (
 	ownerExecutable = 0o100
 	maxLFSPointer   = 1024
 	lfsPointerStart = "version https://git-lfs.github.com/spec/v1\n"
+
+	ignoreFile     = ".gitignore"
+	modifiedInTree = " M "
+	statusWidth    = 3
+	ruleFields     = 4
+	noneIgnored    = 1
 )
 
-func (r *Repo) Dirty(commit string) (bool, error) {
-	shown, err := r.git(nil, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
-	if err != nil || len(shown) > 0 {
-		return len(shown) > 0, err
-	}
-	untracked, err := runGit(r.dir, cleanEnv(), []string{"core.ignoreCase=false", "core.precomposeUnicode=true"}, nil,
-		"ls-files", "-z", "--others", "--exclude-per-directory=.gitignore")
-	if err != nil || len(untracked) > 0 {
-		return len(untracked) > 0, err
-	}
-	if commit == "" {
-		return false, nil
-	}
-	return r.differsFrom(commit)
+type Difference struct {
+	What   string
+	Hidden bool
 }
 
-func (r *Repo) differsFrom(commit string) (bool, error) {
-	tree, err := r.Tree(commit)
+func (r *Repo) Compare(commit string) (*Difference, error) {
+	shown, err := r.git(nil, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
 	if err != nil {
-		return false, err
+		return nil, err
 	}
+	modified := map[string]bool{}
+	for rec := range strings.SplitSeq(strings.TrimSuffix(string(shown), "\x00"), "\x00") {
+		if rec == "" {
+			break
+		}
+		path, unstaged := strings.CutPrefix(rec, modifiedInTree)
+		if !unstaged {
+			return &Difference{What: shownChange(rec)}, nil
+		}
+		modified[path] = true
+	}
+	added, err := r.unforgiving(nil, "ls-files", "-z", "--others", "--exclude-per-directory="+ignoreFile)
+	if err != nil {
+		return nil, err
+	}
+	if first, _, found := strings.Cut(string(added), "\x00"); found {
+		return &Difference{What: first + " isn't in the commit, and no .gitignore file ignores it", Hidden: true}, nil
+	}
+	tree := map[string]Entry{}
+	if commit != "" {
+		if tree, err = r.Tree(commit); err != nil {
+			return nil, err
+		}
+	}
+	hiding, err := r.addedIgnoreFile(tree)
+	if err != nil {
+		return nil, err
+	}
+	if hiding != "" {
+		return &Difference{What: hiding + " isn't in the commit, and it can hide other files that aren't; commit it, or have a committed .gitignore file ignore its folder", Hidden: true}, nil
+	}
+	path, err := r.differsFrom(commit, tree)
+	if err != nil || path == "" {
+		return nil, err
+	}
+	return &Difference{What: path + " isn't as the commit has it", Hidden: !modified[path]}, nil
+}
+
+func shownChange(rec string) string {
+	status, path := rec[:min(len(rec), statusWidth)], rec[min(len(rec), statusWidth):]
+	switch {
+	case strings.HasPrefix(status, "??"):
+		return path + " isn't in the commit, and no .gitignore file ignores it"
+	case strings.HasPrefix(status, " "):
+		return path + " has a change that isn't committed"
+	}
+	return path + " has a staged change that isn't committed"
+}
+
+func (r *Repo) unforgiving(stdin *bytes.Buffer, args ...string) ([]byte, error) {
+	return runGit(r.dir, cleanEnv(), []string{"core.ignoreCase=false"}, stdin, args...)
+}
+
+func (r *Repo) addedIgnoreFile(tree map[string]Entry) (string, error) {
+	listed, err := r.unforgiving(nil, "ls-files", "-z", "--others", "--", ":(top,glob,icase)**/"+ignoreFile)
+	if err != nil {
+		return "", err
+	}
+	var files []string
+	var folders bytes.Buffer
+	for file := range strings.SplitSeq(strings.TrimSuffix(string(listed), "\x00"), "\x00") {
+		switch folder := path.Dir(file); {
+		case !strings.EqualFold(path.Base(file), ignoreFile):
+		case folder == ".":
+			return file, nil
+		default:
+			files = append(files, file)
+			folders.WriteString(folder + "\x00")
+		}
+	}
+	if len(files) == 0 {
+		return "", nil
+	}
+	rules, err := r.unforgiving(&folders, "check-ignore", "-z", "--stdin", "--no-index", "--verbose", "--non-matching")
+	if ge, ok := errors.AsType[*gitError](err); ok && ge.code == noneIgnored {
+		return files[0], nil
+	}
+	if err != nil {
+		return "", err
+	}
+	fields := strings.Split(strings.TrimSuffix(string(rules), "\x00"), "\x00")
+	if len(fields) != ruleFields*len(files) {
+		return "", fmt.Errorf("git check-ignore printed %d fields for %d folders", len(fields), len(files))
+	}
+	for i, file := range files {
+		source, pattern := fields[ruleFields*i], fields[ruleFields*i+2]
+		if _, committed := tree[source]; !committed || strings.HasPrefix(pattern, "!") {
+			return file, nil
+		}
+	}
+	return "", nil
+}
+
+func (r *Repo) differsFrom(commit string, tree map[string]Entry) (string, error) {
 	c := &checkout{repo: r, commit: commit}
 	defer c.close()
-	entries := make(chan Entry)
+	type item struct {
+		at    int
+		entry Entry
+	}
+	paths := slices.Sorted(maps.Keys(tree))
+	items := make(chan item)
 	stop := make(chan struct{})
-	var once sync.Once
-	var differs bool
+	var mu sync.Mutex
+	first := len(paths)
 	var failed error
 	var wg sync.WaitGroup
 	for range runtime.GOMAXPROCS(0) {
 		wg.Go(func() {
-			for e := range entries {
-				same, err := c.holds(e)
-				if err != nil || !same {
-					once.Do(func() {
-						differs, failed = err == nil, err
-						close(stop)
-					})
-					return
+			for it := range items {
+				same, err := c.holds(it.entry)
+				if err == nil && same {
+					continue
 				}
+				mu.Lock()
+				if first == len(paths) {
+					close(stop)
+				}
+				if it.at < first {
+					first, failed = it.at, err
+				}
+				mu.Unlock()
+				return
 			}
 		})
 	}
 feed:
-	for _, e := range tree {
+	for i, p := range paths {
 		select {
-		case entries <- e:
+		case items <- item{at: i, entry: tree[p]}:
 		case <-stop:
 			break feed
 		}
 	}
-	close(entries)
+	close(items)
 	wg.Wait()
-	return differs, failed
+	if failed != nil || first == len(paths) {
+		return "", failed
+	}
+	return paths[first], nil
 }
 
 type checkout struct {
@@ -138,8 +243,8 @@ func holdsSubmodule(path string, fi fs.FileInfo, oid string) (bool, error) {
 	if err != nil || head != oid {
 		return false, err
 	}
-	dirty, err := sub.Dirty(head)
-	return !dirty, err
+	differs, err := sub.Compare(head)
+	return differs == nil, err
 }
 
 func (c *checkout) holdsFile(path string, e Entry) (bool, error) {

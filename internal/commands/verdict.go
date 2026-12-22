@@ -46,11 +46,12 @@ driver reports proven unless --allow-unproven names it, and in authoritative mod
 workflow identity for the tested commit, run and attempt the report names, the configuration,
 time limits and variables the run was given, and no changed protected file that no CODEOWNERS
 rule at the base gives an owner. In local mode the run must have started its own instances, not
-reused one that env up kept up, and a report that names a commit must have run on a working
-tree that is that commit. The flags add what the report must match. It prints every condition
-the report doesn't meet, as ::error:: lines when GITHUB_ACTIONS is true. ACCEPTED
-names each proof that --allow-unproven let through, and says when protected changes still need
-an approval that the verdict doesn't check.
+reused one that env up kept up, and its working tree must have been the commit checked out, with
+nothing added, when the run started and when its last scenario ended. The flags add what the
+report must match. It prints every condition the report doesn't meet, as ::error:: lines when
+GITHUB_ACTIONS is true. ACCEPTED names the commit, or says that a local report names none, names
+each proof that --allow-unproven let through, and says when protected changes still need an
+approval that the verdict doesn't check.
 When every job in --needs that didn't succeed was cancelled, it says in one line that the run
 was cancelled, without reading the report, and rejects it.
 
@@ -321,15 +322,22 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 		checkAuthoritativeVerdict(o, doc, prov, v)
 	}
 	if o.mode == "local" {
-		commit, _ := str(prov, "commit")
+		named, present := prov["commit"]
+		commit, _ := named.(string)
 		switch {
+		case present && !fullSHA.MatchString(commit):
+			v.fail("the report's commit (provenance.commit) is %s, not a full commit ID, so it can't be tied to a commit; give the verdict the JSON report the run wrote with --report", textShown(named))
 		case o.commit != "" && commit == "":
 			v.fail("the report names no tested commit (provenance.commit), so it can't be tied to %s; run on a commit, in a Git checkout", o.commit)
 		case o.commit != "" && commit != o.commit:
 			v.fail("the report tested commit %s, not %s; give the verdict the report of the run on that commit", commit, o.commit)
 		}
-		if d, ok := prov["worktree_dirty"].(bool); commit != "" && (!ok || d) {
-			v.fail("the working tree had uncommitted changes or untracked files when the run started (provenance.worktree_dirty isn't false), so the report isn't for commit %s alone; commit them, or remove them or have a .gitignore file ignore them, and run again. When git status shows none, look for a difference Git was told to hide: git ls-files -v lists the files under skip-worktree (S), as in a sparse checkout, and assume-unchanged (a lower-case letter), and .git/info/ and .git/config can hold the other settings", commit)
+		if prov["worktree_dirty"] != false {
+			tested := "a commit"
+			if commit != "" {
+				tested = "commit " + commit
+			}
+			v.fail("the working tree had uncommitted changes or untracked files when the run started or when its last scenario ended, or couldn't be compared with its commit (provenance.worktree_dirty isn't false), so the report isn't for %s alone; commit them, or remove them or have a committed .gitignore file ignore them, and run again without changing the working tree meanwhile. When git status shows none, proctor run says on stderr what differs: a file that changed during the run, a .gitignore file that isn't committed, or a difference Git was told to hide, where git ls-files -v lists the files under skip-worktree (S), as in a sparse checkout, and assume-unchanged (a lower-case letter), and .git/info/ and .git/config can hold the other settings", tested)
 		}
 	}
 	if o.set("proctor-version") {
@@ -463,8 +471,14 @@ func checkFreshInstances(doc map[string]any, v *verdictCheck) {
 		switch {
 		case reused:
 			kept = append(kept, fmt.Sprintf("instances.runs[%d].kept", i))
-		case present && !ok:
+			continue
+		case !present:
+			shape = append(shape, fmt.Sprintf("instances.runs[%d].kept is missing", i))
+		case !ok:
 			shape = append(shape, fmt.Sprintf("instances.runs[%d].kept is %s, not true or false", i, jsonKind(k)))
+		}
+		if !scriptPassed(run["up"]) {
+			shape = append(shape, fmt.Sprintf("instances.runs[%d].up isn't a script that passed", i))
 		}
 	}
 	if len(shape) > 0 {
@@ -473,6 +487,19 @@ func checkFreshInstances(doc map[string]any, v *verdictCheck) {
 	if len(kept) > 0 {
 		v.fail("the run reused an instance that proctor env up kept up (%s), which may not be running the commit's code; run on a fresh instance, without --reuse-instance", strings.Join(firstN(kept, 10), ", "))
 	}
+}
+
+func scriptPassed(v any) bool {
+	script, _ := v.(map[string]any)
+	if script["exit_code"] != float64(exitOK) {
+		return false
+	}
+	for _, key := range []string{"error", "timed_out", "interrupted"} {
+		if _, present := script[key]; present {
+			return false
+		}
+	}
+	return true
 }
 
 func distinctScenarios(scenarios []any) int {
@@ -666,7 +693,8 @@ func checkInputs(prov map[string]any, v *verdictCheck) {
 		from, _ := str(bv, "from")
 		state, _ := str(bv, "state")
 		instance, _ := bv["instance"].(float64)
-		if name == "" || instance < 1 || from != fromEnvFile && from != fromProctor || !variableStates[state] {
+		key, _ := str(bv, "binding_key")
+		if (name == "") == (key == "") || instance < 1 || from != fromEnvFile && from != fromProctor || !variableStates[state] {
 			bad = append(bad, fmt.Sprintf("binding_variables[%d]", i))
 		}
 	}
@@ -738,6 +766,8 @@ func acceptedLine(o verdictOptions, doc map[string]any, unproven []string) strin
 		line += fmt.Sprintf(", tested %s, base %s, run %s attempt %s", tested, base, runID, attempt)
 	} else if c, _ := str(prov, "commit"); c != "" {
 		line += ", commit " + c
+	} else {
+		line += ", and it names no commit"
 	}
 	if n, ok := obj(doc, "summary")["protected_changes"].(float64); ok {
 		line += ", " + plural.Count(int(n), "protected change")
@@ -749,6 +779,13 @@ func acceptedLine(o verdictOptions, doc map[string]any, unproven []string) strin
 		line += fmt.Sprintf("; unproven, let through by --allow-unproven: %s", strings.Join(unproven, ", "))
 	}
 	return line
+}
+
+func textShown(v any) string {
+	if s, ok := v.(string); ok {
+		return strconv.Quote(s)
+	}
+	return jsonKind(v)
 }
 
 func jsonKind(v any) string {

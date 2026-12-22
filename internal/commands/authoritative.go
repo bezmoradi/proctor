@@ -407,7 +407,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	stopped := len(ar.Violations)+len(ar.Errors) > 0
 	if stopped && ctx.Err() == nil && rep != nil && rep.Config != nil {
-		v, e := runner.Precheck(rep.Config, nil, runner.Options{Authoritative: true, LookupEnv: os.LookupEnv, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
+		v, e := runner.Precheck(rep.Config, nil, runner.Options{Authoritative: true, Env: &runner.BindingEnv{}, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
 		ar.Violations = append(ar.Violations, v...)
 		ar.Errors = append(ar.Errors, e...)
 	}
@@ -656,7 +656,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	homes := runner.NewDriverHomes(false)
 	defer homes.Close()
-	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, LookupEnv: runs[0].lookup, Authoritative: true, Homes: homes, Progress: o.progress, RepoDir: o.repoDir, DriverFolders: o.driverFolders, DriverCommit: commit, Withheld: o.withheld,
+	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, Env: runs[0].env, Authoritative: true, Homes: homes, Progress: o.progress, RepoDir: o.repoDir, DriverFolders: o.driverFolders, DriverCommit: commit, Withheld: o.withheld,
 		Checkout: o.repoDir, ProtectedRoot: rep.ProtectedRoot, Instance: &runs[0].life.in, Scrub: o.scrub}
 	refused := func(se *runner.SetupError) int {
 		if se.ExitCode == exitIntegrity {
@@ -723,7 +723,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	for k, r := range runs {
 		iopt := opt
 		iopt.Instance = &r.life.in
-		iopt.LookupEnv = r.lookup
+		iopt.Env = r.env
 		if k > 0 {
 			iopt.Described = nil
 		}

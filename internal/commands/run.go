@@ -46,24 +46,64 @@ type runOptions struct {
 	upTimeout, downTimeout              time.Duration
 	set                                 func(name string) bool
 	badFlags                            string
-	tree                                treeState
+	tree                                *treeState
 	reportTo                            reportTarget
 }
 
 type treeState struct {
+	repo   *gitrepo.Repo
 	commit string
 	dirty  bool
 }
 
-func readTreeState(repo *gitrepo.Repo, stderr io.Writer) treeState {
-	var t treeState
-	t.commit, _ = repo.ResolveCommit("HEAD")
-	dirty, err := repo.Dirty(t.commit)
-	if err != nil {
-		fmt.Fprintf(stderr, "proctor run: comparing the working tree with the commit failed, so the report says provenance.worktree_dirty: true: %s\n", safe(err.Error()))
+const markedDirty = "so the report says provenance.worktree_dirty: true, which proctor report verdict refuses"
+
+func readTreeState(repo *gitrepo.Repo, stderr io.Writer) *treeState {
+	t := &treeState{repo: repo}
+	commit, differs, err := t.read()
+	switch {
+	case err != nil:
+		fmt.Fprintf(stderr, "proctor run: comparing the working tree with its commit failed, %s: %s\n", markedDirty, safe(err.Error()))
+	case differs != nil && differs.Hidden:
+		fmt.Fprintf(stderr, "proctor run: the working tree differs from its commit in a way git status doesn't show, %s: %s\n", markedDirty, safe(differs.What))
 	}
-	t.dirty = dirty || err != nil
+	t.commit, t.dirty = commit, err != nil || differs != nil
 	return t
+}
+
+func (t *treeState) read() (string, *gitrepo.Difference, error) {
+	commit, err := t.repo.ResolveCommit("HEAD")
+	if missing, ok := errors.AsType[*gitrepo.MissingCommitError](err); err != nil && (!ok || !missing.NoCommits) {
+		return "", nil, err
+	}
+	differs, err := t.repo.Compare(commit)
+	return commit, differs, err
+}
+
+func (t *treeState) readAgain() string {
+	if t.dirty {
+		return ""
+	}
+	commit, differs, err := t.read()
+	switch {
+	case err != nil:
+		t.dirty = true
+		return fmt.Sprintf("comparing the working tree with its commit after the last scenario failed, %s: %s", markedDirty, err)
+	case commit != t.commit:
+		t.dirty = true
+		return fmt.Sprintf("another commit was checked out while the run was going, %s: HEAD was %s and is %s; run again, and change nothing in the working tree until the run ends", markedDirty, commitShown(t.commit), commitShown(commit))
+	case differs != nil:
+		t.dirty = true
+		return fmt.Sprintf("the working tree changed while the run was going, %s: %s. Run again, and change nothing in the working tree until the run ends; if the environment's scripts or the application wrote the file, have a committed .gitignore file ignore it, or write it outside the repository", markedDirty, differs.What)
+	}
+	return ""
+}
+
+func commitShown(commit string) string {
+	if commit == "" {
+		return "no commit"
+	}
+	return commit
 }
 
 func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -226,7 +266,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if msg := instancesRefusal(rep, o); msg != "" {
 		return refuse("proctor run: ", msg)
 	}
-	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repo.Dir(),
+	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), Env: &runner.BindingEnv{}, RepoDir: repo.Dir(),
 		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Screenshots: o.screenshots}
 	return runInstances(ctx, o, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
 }
@@ -273,7 +313,7 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 	return target, nil
 }
 
-func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Outcome, tree treeState, inputs *runInputs, instances *instancesDoc) int {
+func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Outcome, tree *treeState, inputs *runInputs, instances *instancesDoc) int {
 	prov := map[string]any{
 		"proctor_version": Version,
 		"config":          rep.ConfigPath,
