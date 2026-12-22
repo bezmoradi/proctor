@@ -38,6 +38,8 @@ const (
 	sharedDir         = "shared"
 )
 
+const reusedNote = "already up, kept by proctor env up, so it may not be running this checkout's current code"
+
 type instanceRun struct {
 	Index          int        `json:"index"`
 	Name           string     `json:"name"`
@@ -893,7 +895,7 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 		}
 		switch {
 		case r.Kept && r.Up == nil:
-			line += "; already up, and left up"
+			line += "; " + reusedNote + "; left up"
 		case r.Kept:
 			line += "; kept up"
 		}

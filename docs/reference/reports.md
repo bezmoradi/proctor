@@ -150,13 +150,21 @@ Every local report, one that stops early included, has `trust` and `summary`.
 
 The commit fields let [`proctor report verdict --commit`](../guides/ci-github.md#the-verdict) tie a local report to a commit (feature `report.local_commit`). A local verdict refuses a report that names a commit but whose `worktree_dirty` isn't `false`, since what ran wasn't that commit alone.
 
+`worktree_dirty` doesn't rest on `git status` alone, which Git can be told to keep quiet (feature `report.worktree_compared`). When `git status` shows nothing, Proctor also reads every tracked file and compares it with what a checkout of the commit writes, with the commit's own `.gitattributes` (line endings, `ident`, encodings) and none of the repository's local settings. So it is `true` for:
+
+- a tracked file whose content, executable bit or symbolic link differs, or that isn't there, even under `git update-index --skip-worktree` or `--assume-unchanged`, in a sparse checkout, or behind a setting in `.git/config` or `.git/info/attributes`, such as `core.fileMode`, `core.symlinks`, `core.autocrlf`, `core.fsmonitor` or a filter;
+- a file that isn't tracked and that no `.gitignore` file in the tree ignores, even one `.git/info/exclude` or `core.excludesFile` lists;
+- a submodule checked out at another commit, or whose own tree differs in one of these ways. One that isn't checked out, its folder empty, doesn't count.
+
+A Git LFS file passes as its pointer or as the content its pointer names. A file that another filter rewrites on checkout, such as git-crypt's, counts as changed, since Proctor runs no filter from the repository's settings. When the comparison fails, `worktree_dirty` is `true` and `run` says why on stderr. It never writes to the repository, and takes time only with the number and size of the tracked files: a few seconds for 90,000 files of 1 GB in all.
+
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `proctor_version` | text | | the version of the `proctor` that ran |
 | `config` | text | | the configuration's path |
 | `sha256` | object | | the SHA-256 of each protected input read, by path |
 | `commit` | text | left out in a repository without one | the commit checked out when the run started |
-| `worktree_dirty` | boolean | | `true` when the working tree then had changes or untracked files Git doesn't ignore, or couldn't be read |
+| `worktree_dirty` | boolean | | `true` when the working tree then differed from `commit` or had untracked files that no `.gitignore` file ignores, or couldn't be read |
 
 #### Summary
 

@@ -333,13 +333,20 @@ func (r *Repo) Attributes(commit string, paths []string) (map[string]map[string]
 }
 
 func (r *Repo) git(stdin *bytes.Buffer, args ...string) ([]byte, error) {
+	return runGit(r.dir, cleanEnv(), nil, stdin, args...)
+}
+
+func runGit(dir string, env, config []string, stdin *bytes.Buffer, args ...string) ([]byte, error) {
 	git, err := toolpath.Look("git")
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w", args[0], err)
 	}
-	full := append([]string{"-C", r.dir, "-c", "core.quotePath=false", "-c", "advice.sparseIndexExpanded=false"}, args...)
-	cmd := exec.Command(git, full...)
-	cmd.Env = cleanEnv()
+	full := []string{"-C", dir, "-c", "core.quotePath=false", "-c", "advice.sparseIndexExpanded=false"}
+	for _, c := range config {
+		full = append(full, "-c", c)
+	}
+	cmd := exec.Command(git, append(full, args...)...)
+	cmd.Env = env
 	if stdin != nil {
 		cmd.Stdin = stdin
 	}
@@ -380,14 +387,6 @@ func cleanEnv() []string {
 		"GIT_OPTIONAL_LOCKS=0",
 		"LC_ALL=C",
 	)
-}
-
-func (r *Repo) Dirty() (bool, error) {
-	out, err := r.git(nil, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
-	if err != nil {
-		return false, err
-	}
-	return len(out) > 0, nil
 }
 
 func (r *Repo) WorkingPaths() ([]string, error) {

@@ -14,6 +14,7 @@
  ],
  "summary": {
   "scenarios": 1,
+  "protected_changes": 0,
   "integrity_violations": []
  },
  "drivers": [],

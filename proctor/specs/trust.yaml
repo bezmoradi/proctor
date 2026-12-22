@@ -185,3 +185,46 @@ scenarios:
         expect:
           equal: { $.exit_code: 1 }
           contains: { $.stdout_text: "the report doesn't list the suppressions the change adds in application code (trust.suppressions_added)" }
+
+  - id: TRP-007
+    name: proctor report verdict names in ACCEPTED each proof --allow-unproven let through and says that it doesn't check the approval of the protected changes it counts, adds neither when there is none, and refuses a report whose summary.protected_changes isn't a count
+    steps:
+      - id: relied
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-relied.json, --allow-unproven=sandbox, --allow-unproven=containers/read_only] }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "ACCEPTED: a passing authoritative report, 1 scenario, Proctor 0.10.0, tested 0123456789abcdef0123456789abcdef01234567, base 89abcdef0123456789abcdef0123456789abcdef, run 42 attempt 1, 2 protected changes, and this verdict doesn't check that a code owner approved them; unproven, let through by --allow-unproven: cli/sandbox, containers/read_only\n" }
+      - id: neither
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative.json, --allow-unproven=sandbox] }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "ACCEPTED: a passing authoritative report, 1 scenario, Proctor 0.10.0, tested 0123456789abcdef0123456789abcdef01234567, base 89abcdef0123456789abcdef0123456789abcdef, run 42 attempt 1, 0 protected changes\n" }
+      - id: text
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-protected-text.json] }
+        expect:
+          equal: { $.exit_code: 1, $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/authoritative-protected-text.json, REP-13): 1 unmet condition\n  the report's summary.protected_changes is a string, not a count, so nothing shows how many protected changes need a code owner's approval; give the verdict the JSON report the run wrote with --report\n" }
+      - id: missing
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-protected-missing.json] }
+        expect:
+          equal: { $.exit_code: 1, $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/authoritative-protected-missing.json, REP-13): 1 unmet condition\n  the report's summary.protected_changes is missing, not a count, so nothing shows how many protected changes need a code owner's approval; give the verdict the JSON report the run wrote with --report\n" }
+
+  - id: TRP-008
+    name: proctor report verdict --mode local refuses a report that says an instance was kept up, one whose kept isn't true or false and one that lists no instances
+    steps:
+      - id: kept
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/kept.json, --mode=local, --allow-unproven=sandbox] }
+        expect:
+          equal: { $.exit_code: 1, $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/kept.json, REP-13): 1 unmet condition\n  the run reused an instance that proctor env up kept up (instances.runs[0].kept), which may not be running the commit's code; run on a fresh instance, without --reuse-instance\n" }
+      - id: text
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/kept-text.json, --mode=local, --allow-unproven=sandbox] }
+        expect:
+          equal: { $.exit_code: 1, $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/kept-text.json, REP-13): 1 unmet condition\n  the report's instances.runs[0].kept is a string, not true or false, so nothing shows that the run started the instance it tested; give the verdict the JSON report the run wrote with --report\n" }
+      - id: no-instances
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/no-instances.json, --mode=local, --allow-unproven=sandbox] }
+        expect:
+          equal: { $.exit_code: 1, $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/no-instances.json, REP-13): 1 unmet condition\n  the report lists no instances (instances.runs), so nothing shows that the run started the instance it tested; give the verdict the JSON report the run wrote with --report\n" }

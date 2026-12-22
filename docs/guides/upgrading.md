@@ -11,6 +11,12 @@ Proctor isn't backward compatible: each release series, such as 0.25, reads only
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
 - The [driver protocol](../reference/driver-protocol.md) has been version 2 since 0.8.0, so a repository driver needs no edit after 0.8 unless its series says so.
 
+## 0.25 to 0.26
+
+- `report verdict --mode local` refuses a report of a run with `--reuse-instance`: give it the report of a plain `proctor run`, which starts its own instance ([The verdict](ci-github.md#the-verdict)).
+- `provenance.worktree_dirty` is `true`, so a local verdict refuses the report, for a difference that `git status` was told to hide, such as a sparse checkout, a file under `git update-index --skip-worktree`, or one listed only in `.git/info/exclude` or `core.excludesFile` ([Provenance](../reference/reports.md#provenance)). Check the whole commit out, and list files to ignore in a committed `.gitignore`.
+- `report verdict` prints more at the end of its `ACCEPTED` line, and `run --brief --reuse-instance` a `PROCTOR NOTE:` line: a script that compares either whole takes the new text.
+
 ## 0.24 to 0.25
 
 - `environment` is required: `validate` refuses a `proctor.yaml` without it with one ENV-08 finding (exit 3), and so do `mutate`, `discover`, `approve` and `env`, where only a local `run` refused it and `validate` passed. `mutate` reports it as ENV-08, not MUT-01, and `run --reuse-instance`, `validate --reuse-instance` and `env` as ENV-08, not ENV-06. A suite that only validated, such as a fixture checked by another suite, gives `environment: { up, down }` with scripts, which `proctor init` writes ([Environments](environments.md)).

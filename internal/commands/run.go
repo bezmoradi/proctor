@@ -55,10 +55,13 @@ type treeState struct {
 	dirty  bool
 }
 
-func readTreeState(repo *gitrepo.Repo) treeState {
+func readTreeState(repo *gitrepo.Repo, stderr io.Writer) treeState {
 	var t treeState
 	t.commit, _ = repo.ResolveCommit("HEAD")
-	dirty, err := repo.Dirty()
+	dirty, err := repo.Dirty(t.commit)
+	if err != nil {
+		fmt.Fprintf(stderr, "proctor run: comparing the working tree with the commit failed, so the report says provenance.worktree_dirty: true: %s\n", safe(err.Error()))
+	}
 	t.dirty = dirty || err != nil
 	return t
 }
@@ -197,7 +200,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("proctor run: ", openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor run", stderr)
-	o.tree = readTreeState(repo)
+	o.tree = readTreeState(repo, stderr)
 	if o.set("browser-screenshots") {
 		dir, err := screenshotsFolder(o.screenshots, repo.Dir())
 		if err != nil {

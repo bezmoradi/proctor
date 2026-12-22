@@ -608,7 +608,7 @@ scenarios:
           contains:
             $.stdout_text: "dirty run exit 0\nREJECTED ("
           matches:
-            $.stdout_text: "(?s).*, REP-13\\): 1 unmet condition\n  the working tree had uncommitted changes or untracked files when the run started \\(provenance\\.worktree_dirty isn't false\\), so the report isn't for commit [0-9a-f]{40} alone; commit them, or remove them or have Git ignore them, and run again\ndirty verdict exit 1\nclean run exit 0\nACCEPTED: a passing local report, 1 scenario, Proctor [^,]+, commit [0-9a-f]{40}\nclean verdict exit 0\n"
+            $.stdout_text: "(?s).*, REP-13\\): 1 unmet condition\n  the working tree had uncommitted changes or untracked files when the run started \\(provenance\\.worktree_dirty isn't false\\), so the report isn't for commit [0-9a-f]{40} alone; commit them, or remove them or have a \\.gitignore file ignore them, and run again\\. When git status shows none, look for a difference Git was told to hide: git ls-files -v lists the files under skip-worktree \\(S\\), as in a sparse checkout, and assume-unchanged \\(a lower-case letter\\), and \\.git/info/ and \\.git/config can hold the other settings\ndirty verdict exit 1\nclean run exit 0\nACCEPTED: a passing local report, 1 scenario, Proctor [^,]+, commit [0-9a-f]{40}; unproven, let through by --allow-unproven: cli/sandbox\nclean verdict exit 0\n"
 
   - id: RST-021
     name: a run interrupted while its instances' up scripts run, local or rehearsed, marks every scenario NOT_RUN aborted and its report aborted and says so in --brief, and env up interrupted the same way reports aborted
@@ -688,3 +688,27 @@ scenarios:
           equal: { $.exit_code: 2 }
           matches:
             $.stdout_text: "^PROCTOR NOT_RUN: N-001 \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT or SIGTERM\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 1 not run, 0 passed of 1 scenario \\(exit 2, local, non-authoritative\\)\n$"
+
+  - id: RST-024
+    name: a working tree that differs from its commit is refused by proctor report verdict --mode local although git status shows nothing, whether the file is under skip-worktree or assume-unchanged, deleted, left out by a sparse checkout, listed in .git/info/exclude, or hidden by core.fileMode or a filter in .git/config, while a clean clone and one with a file the committed .gitignore ignores are accepted
+    steps:
+      - id: verdicts
+        do: cli.run
+        with: { command: verdict-local-hidden }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "clean: git status shows 0\n  run exit 0\n  verdict exit 0\nignored: git status shows 0\n  run exit 0\n  verdict exit 0\nskip-worktree: git status shows 0\n  run exit 0\n  verdict exit 1\nassume-unchanged: git status shows 0\n  run exit 0\n  verdict exit 1\ndeleted: git status shows 0\n  run exit 0\n  verdict exit 1\nsparse: git status shows 0\n  run exit 0\n  verdict exit 1\nexclude: git status shows 0\n  run exit 0\n  verdict exit 1\nfilemode: git status shows 0\n  run exit 0\n  verdict exit 1\nfilter: git status shows 0\n  run exit 0\n  verdict exit 1\n"
+
+  - id: RST-025
+    name: a run on an instance proctor env up keeps up says that it may not be running the checkout's current code, in its full and its brief output, and proctor report verdict --mode local refuses its report and accepts a fresh run's
+    steps:
+      - id: verdicts
+        do: cli.run
+        with: { command: verdict-local-kept }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "up exit 0\nInstance:        instance 1 (selfcheck-verdict-dirty-01): s; already up, kept by proctor env up, so it may not be running this checkout's current code; left up\nRESULT: PASSED (exit 0, local, non-authoritative)\nPROCTOR NOTE: instance 1 (selfcheck-verdict-dirty-01): already up, kept by proctor env up, so it may not be running this checkout's current code\nRESULT: PASSED: 0 failed, 0 errors, 0 not run, 1 passed of 1 scenario (exit 0, local, non-authoritative)\n  the run reused an instance that proctor env up kept up (instances.runs[0].kept), which may not be running the commit's code; run on a fresh instance, without --reuse-instance\ndown exit 0\nfresh verdict exit 0\n"
