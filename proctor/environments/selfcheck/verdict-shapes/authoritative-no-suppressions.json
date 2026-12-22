@@ -27,6 +27,13 @@
   "unowned_protected_changes": []
  },
  "provenance": {
+  "config": "proctor/proctor.yaml",
+  "inputs": {
+   "time_limits": { "ready_timeout": "30s", "start_timeout": "3m", "up_timeout": "45m", "down_timeout": "10m", "call_timeout": "10s", "max_call": "1m", "max_window": "10m" },
+   "environment_vars": { "APP_IMAGE": "set" },
+   "proctor_environment": { "PATH": "set", "DOCKER_HOST": "not_set" },
+   "binding_variables": [{ "instance": 1, "name": "API_TOKEN", "from": "env_file", "state": "set" }]
+  },
   "proctor_version": "0.10.0",
   "tested_commit": "0123456789abcdef0123456789abcdef01234567",
   "base": "89abcdef0123456789abcdef0123456789abcdef",

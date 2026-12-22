@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/runner"
 )
@@ -42,13 +43,14 @@ func newReportVerdictCmd(stdout, stderr io.Writer) *cobra.Command {
 run passed: the expected mode, result passed with exit code 0, not aborted, not a selection of
 the scenarios, at least one scenario and every one PASS, no violation or error, every proof a
 driver reports proven unless --allow-unproven names it, and in authoritative mode a verified
-workflow identity for the tested commit, run and attempt the report names, and no changed
-protected file that no CODEOWNERS rule at the base gives an owner. In local mode the run must
-have started its own instances, not reused one that env up kept up, and a report that names a
-commit must have run on a working tree that is that commit. The flags add what the report must
-match. It prints every condition the report doesn't meet, as ::error:: lines when
-GITHUB_ACTIONS is true. ACCEPTED names each proof that --allow-unproven let through, and says
-when protected changes still need an approval that the verdict doesn't check.
+workflow identity for the tested commit, run and attempt the report names, the configuration,
+time limits and variables the run was given, and no changed protected file that no CODEOWNERS
+rule at the base gives an owner. In local mode the run must have started its own instances, not
+reused one that env up kept up, and a report that names a commit must have run on a working
+tree that is that commit. The flags add what the report must match. It prints every condition
+the report doesn't meet, as ::error:: lines when GITHUB_ACTIONS is true. ACCEPTED
+names each proof that --allow-unproven let through, and says when protected changes still need
+an approval that the verdict doesn't check.
 When every job in --needs that didn't succeed was cancelled, it says in one line that the run
 was cancelled, without reading the report, and rejects it.
 
@@ -621,8 +623,56 @@ func checkAuthoritativeVerdict(o verdictOptions, doc, prov map[string]any, v *ve
 	} else if o.set("protected-changes") && n != float64(o.protected) {
 		v.fail("the report counts %s (summary.protected_changes), not the %d the trusted job found between the commits; give the verdict the report of the run on the same base and tested commit", plural.Count(int(n), "protected change"), o.protected)
 	}
+	checkInputs(prov, v)
 	checkOwnerless(doc, v)
 	checkSuppressionsApproved(doc, prov, v)
+}
+
+func checkInputs(prov map[string]any, v *verdictCheck) {
+	if config, _ := str(prov, "config"); config == "" {
+		v.fail("the report doesn't name the configuration it ran (provenance.config), so nothing shows which suite passed; run with a Proctor that writes it")
+	}
+	inputs := obj(prov, "inputs")
+	if inputs == nil {
+		v.fail("the report doesn't record the variables and time limits the run was given (provenance.inputs), which can change its result; run with a Proctor that writes them")
+		return
+	}
+	var bad []string
+	limits := obj(inputs, "time_limits")
+	for _, name := range timeLimitNames {
+		text, _ := str(limits, name)
+		if d, err := duration.Parse(text); err != nil || d <= 0 {
+			bad = append(bad, "time_limits."+name)
+		}
+	}
+	for _, key := range []string{"environment_vars", "proctor_environment"} {
+		states, ok := inputs[key].(map[string]any)
+		if !ok {
+			bad = append(bad, key)
+		}
+		for _, name := range sortedNames(states) {
+			if state, _ := str(states, name); !variableStates[state] {
+				bad = append(bad, key+"."+name)
+			}
+		}
+	}
+	bound, ok := inputs["binding_variables"].([]any)
+	if !ok {
+		bad = append(bad, "binding_variables")
+	}
+	for i, b := range bound {
+		bv, _ := b.(map[string]any)
+		name, _ := str(bv, "name")
+		from, _ := str(bv, "from")
+		state, _ := str(bv, "state")
+		instance, _ := bv["instance"].(float64)
+		if name == "" || instance < 1 || from != fromEnvFile && from != fromProctor || !variableStates[state] {
+			bad = append(bad, fmt.Sprintf("binding_variables[%d]", i))
+		}
+	}
+	if len(bad) > 0 {
+		v.fail("the report's provenance.inputs lacks a value, or holds one no run writes, at %s, so it doesn't show what the run was given; give the verdict the JSON report the run wrote with --report", strings.Join(firstN(bad, 10), ", "))
+	}
 }
 
 func countShown(v any) string {

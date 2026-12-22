@@ -400,6 +400,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		b, sum := authBinding(ar, o.repoDir, rep, l.in.Text(s.binding), privatePlaces(o), iviolate, iinvalid)
 		l.run.BindingSHA256 = sum
 		l.run.Target, l.run.bound = b.Environment, true
+		ar.Provenance.Inputs.BindingVariables = append(ar.Provenance.Inputs.BindingVariables, bindingVariables(l.in.Index, b, written)...)
 		if k == 0 {
 			firstEnv = ar.Provenance.Environment
 		}

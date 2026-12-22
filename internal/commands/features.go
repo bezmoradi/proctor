@@ -461,6 +461,7 @@ var features = []feature{
 	{"report.first_failure", "0.1.0"},
 	{"report.handle_close_failed", "0.8.0"},
 	{"report.handle_close_gone", "0.8.0"},
+	{"report.inputs", "0.26.0"},
 	{"report.instance_problem_once", "0.8.0"},
 	{"report.json_one_document", "0.25.0"},
 	{"report.leading_wildcard_differences", "0.20.0"},

@@ -44,7 +44,7 @@ type limits struct {
 	maxCall   time.Duration
 }
 
-var defaultLimits = limits{maxWindow: 10 * time.Minute, maxCall: model.DefaultMaxCall}
+var defaultLimits = limits{maxWindow: model.DefaultMaxWindow, maxCall: model.DefaultMaxCall}
 
 const (
 	minInterval = 100 * time.Millisecond

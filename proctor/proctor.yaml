@@ -362,6 +362,11 @@ drivers:
           args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, --authoritative, -c, proctor/environments/selfcheck/run/proctor.yaml, --report, "@TMP@/report.json"]
           kind: observe
           extra_args: 12
+        report-inputs:
+          program: sh
+          args: [proctor/environments/selfcheck/report-inputs/run.sh]
+          kind: observe
+          extra_args: 1
         commands-auth-instances:
           program: sh
           args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, --authoritative, --rehearse, -c, proctor/environments/selfcheck/auth-instances/proctor.yaml, --base, HEAD, --instances, "2", --report, "@TMP@/report.json", --json]

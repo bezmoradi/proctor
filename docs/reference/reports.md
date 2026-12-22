@@ -165,6 +165,28 @@ A Git LFS file passes as its pointer or as the content its pointer names. A file
 | `sha256` | object | | the SHA-256 of each protected input read, by path |
 | `commit` | text | left out in a repository without one | the commit checked out when the run started |
 | `worktree_dirty` | boolean | | `true` when the working tree then differed from `commit` or had untracked files that no `.gitignore` file ignores, or couldn't be read |
+| `inputs` | object | | the time limits and variables the run was given: [Inputs](#inputs) |
+
+#### Inputs
+
+`provenance.inputs`, in a local and an authoritative report, records what can change a run's result from outside the commit and isn't elsewhere in the report (feature `report.inputs`). It names each variable and says whether it was `set`, `empty` or `not_set`, never its value or a hash of it, since a value can be a secret and a report can be public.
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `time_limits` | object | | each time limit that applied, as a duration such as `1m30s`, a default included, below |
+| `environment_vars` | object | | each variable `--environment-var` passed to the environment's scripts, by name, with its state; `{}` in local mode, which doesn't take the flag |
+| `proctor_environment` | object | | the variables of Proctor's own environment that the run could use, by name, with their state, below |
+| `binding_variables` | list of objects | | each variable a binding names, such as a driver's `password_env`, an identity's `token_env` or a secret's `env`: `instance`, whose binding it is, `name`, `state` and `from`, `env_file` when `up` wrote it to `PROCTOR_ENV_FILE`, or `proctor` when it comes from Proctor's own environment; `[]` when no binding was read |
+
+`time_limits` holds `ready_timeout`, `start_timeout`, `up_timeout` and `down_timeout`, the [flags](cli.md#commands-and-flags) of those names, without the last two in a run with `--reuse-instance`, which runs no script. Once the configuration was read it also holds `max_call` and `max_window`, from `time_limits` in `proctor.yaml`, and `call_timeout`, the limit of a call when neither its step nor its driver gives one: 10 s, or `max_call` when that is shorter. A step's own `timeout` is in its specification, whose hash is in `sha256`, and a limit nothing can set belongs to the release, `proctor_version`.
+
+`proctor_environment` holds:
+
+- in an authoritative run or a rehearsal, the variables [the scripts get](../guides/ci-github.md#the-environment-from-the-base-commit) without asking, such as `PATH` and `DOCKER_HOST`, some of which the drivers get too; for the scripts, one of the same name in `environment_vars` wins. An authoritative run adds `GITHUB_API_URL`, the address it asks to check CODEOWNERS;
+- in a local run, the same names. The scripts get every other variable of Proctor's environment too, which the report doesn't list, since it would describe the machine of whoever ran it: a result that depends on one needs `--environment-var` in an authoritative run or a rehearsal, whose report names it;
+- with `--reuse-instance`, only those the drivers can get, since no script ran. The report doesn't show what `proctor env up` was given.
+
+The report has no hash of `proctor-sim`, `proctor-spy` or another program the environment's scripts start: Proctor doesn't start them and can't see which file ran, so it records the scripts' hashes and the names of the variables passed to them. To pin a sim, start it from an image by digest in a protected file, or have `up` check its SHA-256.
 
 #### Summary
 
@@ -452,6 +474,7 @@ An instance:
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
+| `config` | text | unless the run was refused before it started | the configuration's path |
 | `repository`, `tested_commit`, `parents`, `base` | text, text, list of text, text | | the repository, the commit tested and its parents, and the base commit |
 | `pr_head` | text | with a pull request head | the pull request's head |
 | `image` | object | when the binding gives one | the binding's `image`: `built_digest` and `running_digest` |
@@ -463,6 +486,7 @@ An instance:
 | `ci_run_id`, `ci_run_attempt` | text | in GitHub Actions | the workflow run and its attempt |
 | `run_id` | text | once the run started | the run's ID |
 | `started_at`, `ended_at` | text | | when it started and ended |
+| `inputs` | object | unless the run was refused before it started | the time limits and variables the run was given: [Inputs](#inputs); `report verdict` rejects a report without it or `config` |
 
 A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fields with `mode: rehearsal`, `trust.reason`, `trust.skipped` (each check it skipped, with its rule), and `skipped` as `trust.workflow_identity` and `trust.workflow_changed`.
 

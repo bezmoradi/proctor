@@ -663,6 +663,8 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	parts := make([]runner.Part, len(insts))
 	placedFiles := append(append([]runner.SpecFile{}, queue.First...), queue.Last...)
 	hidden := sensitiveEnv()
+	inputs := localInputs(o, rep.Config)
+	bound := make([][]bindingVariable, len(insts))
 	if o.reuse == 0 {
 		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden)
 	}
@@ -736,6 +738,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				return
 			}
 			run.Target, run.bound = b.Environment, true
+			bound[k] = bindingVariables(in.Index, b, written)
 			iopt := opt
 			iopt.Instance = &in
 			iopt.Progress = p
@@ -764,6 +767,9 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	}
 	wg.Wait()
 	caught.raise()
+	for _, vars := range bound {
+		inputs.BindingVariables = append(inputs.BindingVariables, vars...)
+	}
 	runner.AddLeftOver(queue, parts)
 	out := runner.Merge(opt.RunID, parts, files, placed, manifestOrder(rep))
 	out.ScrubWith(opt.Scrub)
@@ -791,7 +797,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		}
 	}
 	return emit(func(w io.Writer, asJSON bool) int {
-		return writeInstancesRun(w, stderr, asJSON, rep, out, doc, o.tree)
+		return writeInstancesRun(w, stderr, asJSON, rep, out, doc, o.tree, inputs)
 	})
 }
 
@@ -849,9 +855,9 @@ func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath s
 	return g.Run(ctx, path, workDir, nil, env, limit, f)
 }
 
-func writeInstancesRun(w, stderr io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState) int {
+func writeInstancesRun(w, stderr io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState, inputs *runInputs) int {
 	if asJSON {
-		return writeLocalRunDoc(w, stderr, rep, out, tree, map[string]any{"instances": doc})
+		return writeLocalRunDoc(w, stderr, rep, out, tree, inputs, doc)
 	}
 	shown := *out
 	if shown.Target == "" && !slices.ContainsFunc(doc.Runs, func(r instanceRun) bool { return r.bound }) {

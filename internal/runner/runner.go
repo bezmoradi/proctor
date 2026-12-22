@@ -562,6 +562,10 @@ type Progress struct {
 	Reason       string
 }
 
+func DefaultCallTimeout(maxCall time.Duration) time.Duration {
+	return min(defaultCallTimeout, maxCall)
+}
+
 func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 	var tl *model.TimeLimits
 	if cfg != nil {
@@ -571,7 +575,7 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 	if err != nil {
 		limit = model.DefaultMaxCall
 	}
-	o.CallTimeout = min(defaultCallTimeout, limit)
+	o.CallTimeout = DefaultCallTimeout(limit)
 	if o.LookupEnv == nil {
 		o.LookupEnv = func(string) (string, bool) { return "", false }
 	}

@@ -228,3 +228,66 @@ scenarios:
         with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/no-instances.json, --mode=local, --allow-unproven=sandbox] }
         expect:
           equal: { $.exit_code: 1, $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/no-instances.json, REP-13): 1 unmet condition\n  the report lists no instances (instances.runs), so nothing shows that the run started the instance it tested; give the verdict the JSON report the run wrote with --report\n" }
+
+  - id: TRP-009
+    name: an authoritative rehearsal's report and a local run's name the variables the run was given, say for each whether it was set, empty or not set and never show a value, and give every time limit that applied, defaults included
+    steps:
+      - id: rehearsal
+        do: cli.run
+        with: { command: report-inputs, args: [rehearsal] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.mode: rehearsal
+            $.stdout_json.summary.passed: 2
+            $.stdout_json.provenance.config: proctor/proctor.yaml
+            $.stdout_json.provenance.parents: []
+            $.stdout_json.provenance.inputs.time_limits: { ready_timeout: 21s, start_timeout: 1m30s, up_timeout: 50s, down_timeout: 10m, call_timeout: 5s, max_call: 5s, max_window: 10m }
+            $.stdout_json.provenance.inputs.environment_vars: { INPUTS_LICENSE: set, INPUTS_PASSWORD: set, INPUTS_EMPTY: empty }
+            $.stdout_json.provenance.inputs.proctor_environment.PATH: set
+            $.stdout_json.provenance.inputs.proctor_environment.DOCKER_CONTEXT: not_set
+            $.stdout_json.provenance.inputs.binding_variables:
+              - { instance: 1, name: INPUTS_API, from: env_file, state: set }
+              - { instance: 1, name: INPUTS_TOKEN, from: proctor, state: set }
+              - { instance: 2, name: INPUTS_API, from: env_file, state: set }
+              - { instance: 2, name: INPUTS_TOKEN, from: proctor, state: set }
+          absent: [$.stdout_json.provenance.inputs.proctor_environment.INPUTS_TOKEN]
+      - id: local
+        do: cli.run
+        with: { command: report-inputs, args: [local] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.mode: local
+            $.stdout_json.provenance.inputs.time_limits: { ready_timeout: 30s, start_timeout: 3m, up_timeout: 45m, down_timeout: 55s, call_timeout: 5s, max_call: 5s, max_window: 10m }
+            $.stdout_json.provenance.inputs.environment_vars: {}
+            $.stdout_json.provenance.inputs.proctor_environment.PATH: set
+            $.stdout_json.provenance.inputs.proctor_environment.DOCKER_CONTEXT: not_set
+            $.stdout_json.provenance.inputs.binding_variables:
+              - { instance: 1, name: INPUTS_API, from: env_file, state: set }
+              - { instance: 1, name: INPUTS_TOKEN, from: proctor, state: set }
+          absent: [$.stdout_json.provenance.inputs.proctor_environment.INPUTS_LICENSE]
+      - id: bad-name
+        do: cli.run
+        with: { command: commands-auth, args: [--rehearse, --base, HEAD, --environment-var, A=1, --environment-var, "not-a-name=hidden-value", --json] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.errors: ["--environment-var number 2 of 2: give NAME=VALUE or NAME, the name letters, digits and _, not starting with a digit; it isn't shown, since it can hold a secret (ENV-07)"]
+          excludes: { $.stdout_text: hidden-value, $.stderr_text: hidden-value }
+
+  - id: TRP-010
+    name: proctor report verdict refuses an authoritative report that doesn't record its configuration and what the run was given, or records it in a form no run writes
+    steps:
+      - id: missing
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-no-inputs.json] }
+        expect:
+          equal: { $.exit_code: 1, $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/authoritative-no-inputs.json, REP-13): 2 unmet conditions\n  the report doesn't name the configuration it ran (provenance.config), so nothing shows which suite passed; run with a Proctor that writes it\n  the report doesn't record the variables and time limits the run was given (provenance.inputs), which can change its result; run with a Proctor that writes them\n" }
+      - id: malformed
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-bad-inputs.json] }
+        expect:
+          equal: { $.exit_code: 1, $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/authoritative-bad-inputs.json, REP-13): 1 unmet condition\n  the report's provenance.inputs lacks a value, or holds one no run writes, at time_limits.ready_timeout, time_limits.start_timeout, time_limits.up_timeout, environment_vars.APP_IMAGE, proctor_environment, binding_variables[0], so it doesn't show what the run was given; give the verdict the JSON report the run wrote with --report\n" }

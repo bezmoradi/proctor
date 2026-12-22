@@ -303,7 +303,10 @@ type TimeLimits struct {
 	MaxCall   string `yaml:"max_call" strictyaml:"duration"`
 }
 
-const DefaultMaxCall = 60 * time.Second
+const (
+	DefaultMaxCall   = 60 * time.Second
+	DefaultMaxWindow = 10 * time.Minute
+)
 
 func (t *TimeLimits) MaxCallLimit() (time.Duration, error) {
 	if t == nil || t.MaxCall == "" {
@@ -312,6 +315,17 @@ func (t *TimeLimits) MaxCallLimit() (time.Duration, error) {
 	d, err := ParseDuration(t.MaxCall)
 	if err != nil {
 		return 0, fmt.Errorf("time_limits.max_call: %w", err)
+	}
+	return d, nil
+}
+
+func (t *TimeLimits) MaxWindowLimit() (time.Duration, error) {
+	if t == nil || t.MaxWindow == "" {
+		return DefaultMaxWindow, nil
+	}
+	d, err := ParseDuration(t.MaxWindow)
+	if err != nil {
+		return 0, fmt.Errorf("time_limits.max_window: %w", err)
 	}
 	return d, nil
 }

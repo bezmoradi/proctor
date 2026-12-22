@@ -142,6 +142,7 @@ type authTrust struct {
 }
 
 type authProvenance struct {
+	Config         string                         `json:"config,omitempty"`
 	Repository     string                         `json:"repository"`
 	TestedCommit   string                         `json:"tested_commit"`
 	Parents        []string                       `json:"parents"`
@@ -158,6 +159,7 @@ type authProvenance struct {
 	RunID          string                         `json:"run_id,omitempty"`
 	StartedAt      string                         `json:"started_at"`
 	EndedAt        string                         `json:"ended_at"`
+	Inputs         *runInputs                     `json:"inputs,omitempty"`
 }
 
 func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writer) int {
@@ -188,6 +190,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	defer closeRepo(repo, "proctor run", stderr)
 	o.repoDir = repo.Dir()
 	ar := newAuthReport(mode)
+	ar.Provenance.Config, ar.Provenance.Inputs = o.c.config, authoritativeInputs(o)
 	violate := func(rule, format string, args ...any) {
 		ar.Violations = append(ar.Violations, rule+": "+fmt.Sprintf(format, args...))
 	}
@@ -212,7 +215,11 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	ar.Provenance.TestedCommit = tested
 	if tested != "" {
-		ar.Provenance.Parents, _ = repo.Parents(tested)
+		if parents, err := repo.Parents(tested); err != nil {
+			violate("INT-08", "reading the tested commit's parents: %v; check that this clone has the whole commit, and fetch it if not", err)
+		} else {
+			ar.Provenance.Parents = parents
+		}
 	}
 	base, prHead := "", ""
 	switch {
@@ -294,6 +301,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 
 	if rep != nil && rep.Config != nil {
+		ar.Provenance.Inputs.configured(rep.Config)
 		o.withheld, o.baseDrivers = driversFromBase(repo, base, tested, rep, ar, o.c.config, violate)
 		o.withheld = withOSHeld(o.withheld, rep)
 	}
@@ -362,7 +370,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 
 	token := os.Getenv("GITHUB_TOKEN")
-	api := os.Getenv("GITHUB_API_URL")
+	api := os.Getenv(githubAPIVar)
 	if api == "" {
 		api = "https://api.github.com"
 	}
@@ -613,7 +621,7 @@ func newAuthReport(mode string) *authReport {
 	ar := &authReport{Mode: mode, Violations: []string{}, Errors: []string{}, Drivers: []runner.DriverInfo{}, Scenarios: []runner.ScenarioResult{}}
 	ar.Trust = authTrust{WorkflowIdentity: "unverified", WorkflowChanged: "unknown", CodeownersErrors: []string{}, UnownedProtectedPaths: []string{},
 		RepositoryDriversFromBase: []string{}, RepositoryDriversNotInBase: []string{}, CLICommands: cliNotYet, CLIFilesChanged: []string{}}
-	ar.Provenance = authProvenance{ProctorVersion: Version, StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	ar.Provenance = authProvenance{ProctorVersion: Version, Parents: []string{}, StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
 		CIRunID: os.Getenv("GITHUB_RUN_ID"), CIRunAttempt: os.Getenv("GITHUB_RUN_ATTEMPT"), Repository: os.Getenv("GITHUB_REPOSITORY")}
 	if mode == rehearsalMode {
 		ar.Trust.Reason, ar.Trust.Skipped = rehearsalReason, []string{skippedIdentity, skippedCodeowners}

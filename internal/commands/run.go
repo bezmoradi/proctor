@@ -273,12 +273,13 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 	return target, nil
 }
 
-func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Outcome, tree treeState, extra map[string]any) int {
+func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Outcome, tree treeState, inputs *runInputs, instances *instancesDoc) int {
 	prov := map[string]any{
 		"proctor_version": Version,
 		"config":          rep.ConfigPath,
 		"sha256":          rep.Hashes,
 		"worktree_dirty":  tree.dirty,
+		"inputs":          inputs,
 	}
 	if tree.commit != "" {
 		prov["commit"] = tree.commit
@@ -295,6 +296,7 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 		"violations": append([]string{}, out.Violations...),
 		"summary":    out.Summary,
 		"scenarios":  out.Scenarios,
+		"instances":  instances,
 	}
 	if out.Drivers != nil {
 		doc["drivers"] = out.Drivers
@@ -323,7 +325,6 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 	if out.Aborted {
 		doc["aborted"] = true
 	}
-	maps.Copy(doc, extra)
 	return writeJSON(w, stderr, "proctor run", doc, out.ExitCode)
 }
 

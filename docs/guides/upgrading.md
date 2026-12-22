@@ -15,6 +15,7 @@ Proctor isn't backward compatible: each release series, such as 0.25, reads only
 
 - `report verdict --mode local` refuses a report of a run with `--reuse-instance`: give it the report of a plain `proctor run`, which starts its own instance ([The verdict](ci-github.md#the-verdict)).
 - `provenance.worktree_dirty` is `true`, so a local verdict refuses the report, for a difference that `git status` was told to hide, such as a sparse checkout, a file under `git update-index --skip-worktree`, or one listed only in `.git/info/exclude` or `core.excludesFile` ([Provenance](../reference/reports.md#provenance)). Check the whole commit out, and list files to ignore in a committed `.gitignore`.
+- `report verdict` rejects an authoritative report without `provenance.config` and `provenance.inputs`, which 0.26 writes: a job that keeps an older report runs again ([Inputs](../reference/reports.md#inputs)). `inputs` names the variables the run was given, never their values.
 - `report verdict` prints more at the end of its `ACCEPTED` line, and `run --brief --reuse-instance` a `PROCTOR NOTE:` line: a script that compares either whole takes the new text.
 
 ## 0.24 to 0.25

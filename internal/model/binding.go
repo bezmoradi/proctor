@@ -1,5 +1,11 @@
 package model
 
+import (
+	"maps"
+	"slices"
+	"strings"
+)
+
 type Binding struct {
 	Drivers     map[string]map[string]any  `yaml:"drivers"`
 	Identities  map[string]BindingIdentity `yaml:"identities"`
@@ -9,6 +15,28 @@ type Binding struct {
 	Images      map[string]*BindingImage   `yaml:"images"`
 	Programs    map[string]*BindingProgram `yaml:"programs"`
 	AppLogs     *BindingAppLogs            `yaml:"app_logs"`
+}
+
+func (b *Binding) EnvNames() []string {
+	names := map[string]bool{}
+	for _, conn := range b.Drivers {
+		for key, v := range conn {
+			if name, ok := v.(string); ok && strings.HasSuffix(key, "_env") {
+				names[name] = true
+			}
+		}
+	}
+	for _, id := range b.Identities {
+		names[id.TokenEnv] = true
+		for _, v := range id.Variants {
+			names[v.TokenEnv], names[v.HeaderEnv] = true, true
+		}
+	}
+	for _, s := range b.Secrets {
+		names[s.Env] = true
+	}
+	delete(names, "")
+	return slices.Sorted(maps.Keys(names))
 }
 
 type BindingAppLogs struct {

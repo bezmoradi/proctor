@@ -1,0 +1,128 @@
+package commands
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"proctor/internal/lifecycle"
+	"proctor/internal/model"
+	"proctor/internal/runner"
+)
+
+const (
+	variableSet    = "set"
+	variableEmpty  = "empty"
+	variableNotSet = "not_set"
+
+	fromEnvFile = "env_file"
+	fromProctor = "proctor"
+
+	githubAPIVar = "GITHUB_API_URL"
+)
+
+var (
+	variableStates = map[string]bool{variableSet: true, variableEmpty: true, variableNotSet: true}
+	timeLimitNames = []string{"ready_timeout", "start_timeout", "up_timeout", "down_timeout", "call_timeout", "max_call", "max_window"}
+)
+
+type runInputs struct {
+	TimeLimits         timeLimits        `json:"time_limits"`
+	EnvironmentVars    map[string]string `json:"environment_vars"`
+	ProctorEnvironment map[string]string `json:"proctor_environment"`
+	BindingVariables   []bindingVariable `json:"binding_variables"`
+}
+
+type timeLimits struct {
+	Ready     string `json:"ready_timeout"`
+	Start     string `json:"start_timeout"`
+	Up        string `json:"up_timeout,omitempty"`
+	Down      string `json:"down_timeout,omitempty"`
+	Call      string `json:"call_timeout,omitempty"`
+	MaxCall   string `json:"max_call,omitempty"`
+	MaxWindow string `json:"max_window,omitempty"`
+}
+
+type bindingVariable struct {
+	Instance int    `json:"instance"`
+	Name     string `json:"name"`
+	From     string `json:"from"`
+	State    string `json:"state"`
+}
+
+func newRunInputs(ready, start time.Duration, given, names []string) *runInputs {
+	in := &runInputs{TimeLimits: timeLimits{Ready: duration.Format(ready), Start: duration.Format(start)},
+		EnvironmentVars: map[string]string{}, ProctorEnvironment: map[string]string{}, BindingVariables: []bindingVariable{}}
+	for _, kv := range given {
+		name, value, _ := strings.Cut(kv, "=")
+		in.EnvironmentVars[name] = variableState(value, true)
+	}
+	for _, name := range names {
+		in.ProctorEnvironment[name] = variableState(os.LookupEnv(name))
+	}
+	return in
+}
+
+func authoritativeInputs(o authOptions) *runInputs {
+	names := slices.Clone(lifecycle.MinimalNames)
+	if !o.rehearse {
+		names = append(names, githubAPIVar)
+	}
+	in := newRunInputs(o.readyTimeout, o.startTimeout, o.envVars, names)
+	in.scriptLimits(o.upTimeout, o.downTimeout)
+	return in
+}
+
+func localInputs(o runOptions, cfg *model.Config) *runInputs {
+	names := lifecycle.MinimalNames
+	if o.reuse != 0 {
+		names = runner.DriverEnvNames
+	}
+	in := newRunInputs(o.readyTimeout, o.startTimeout, nil, names)
+	if o.reuse == 0 {
+		in.scriptLimits(o.upTimeout, o.downTimeout)
+	}
+	in.configured(cfg)
+	return in
+}
+
+func (in *runInputs) scriptLimits(up, down time.Duration) {
+	in.TimeLimits.Up, in.TimeLimits.Down = duration.Format(up), duration.Format(down)
+}
+
+func (in *runInputs) configured(cfg *model.Config) {
+	maxCall, callErr := cfg.TimeLimits.MaxCallLimit()
+	maxWindow, windowErr := cfg.TimeLimits.MaxWindowLimit()
+	if callErr != nil || windowErr != nil {
+		return
+	}
+	in.TimeLimits.Call = duration.Format(runner.DefaultCallTimeout(maxCall))
+	in.TimeLimits.MaxCall, in.TimeLimits.MaxWindow = duration.Format(maxCall), duration.Format(maxWindow)
+}
+
+func variableState(value string, set bool) string {
+	switch {
+	case !set:
+		return variableNotSet
+	case value == "":
+		return variableEmpty
+	}
+	return variableSet
+}
+
+func bindingVariables(instance int, b *model.Binding, written map[string]string) []bindingVariable {
+	var out []bindingVariable
+	for _, name := range b.EnvNames() {
+		v := bindingVariable{Instance: instance, Name: name, From: fromEnvFile}
+		value, ok := written[name]
+		if !ok {
+			v.From = fromProctor
+			value, ok = os.LookupEnv(name)
+		}
+		v.State = variableState(value, ok)
+		out = append(out, v)
+	}
+	return out
+}
