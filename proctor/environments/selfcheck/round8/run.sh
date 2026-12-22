@@ -152,6 +152,18 @@ trailing-space)
 	proctor validate >/dev/null 2>&1
 	echo "validate: exit $?"
 	;;
+linked-config)
+	ln proctor/proctor.yaml proctor/other.yaml || exit 9
+	if [ -e proctor/PROCTOR.YAML ]; then
+		names='letter case ignored'
+		want='^proctor validate: MODE-01: -c proctor/PROCTOR.YAML names a file that .*/proctor lists under 2 names (other.yaml, proctor.yaml: hard links to one file), so Proctor can.t tell which proctor.yaml it is; give -c as the folder lists it$'
+	else
+		names='letter case kept'
+		want='^proctor validate: MODE-01: -c proctor/PROCTOR.YAML names no file; '
+	fi
+	proctor validate -c proctor/PROCTOR.YAML >"$tmp/stderr" 2>&1
+	echo "$names: exit $?: $(counted "$want")"
+	;;
 *)
 	echo "unknown case $1" >&2
 	exit 9

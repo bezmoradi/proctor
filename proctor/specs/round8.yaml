@@ -87,3 +87,13 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "validate: exit 0\n"
+  - id: R8-009
+    name: "a -c in other letter case that reaches proctor.yaml under two hard-linked names is refused as MODE-01, naming both, where the file system ignores letter case, as macOS's does; where it keeps letter case, as Linux's does, the same -c is refused as naming no file"
+    steps:
+      - id: linked-config
+        do: cli.run
+        with: { command: round8, args: [linked-config] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "letter case (ignored|kept): exit 3: 1\\n" }
