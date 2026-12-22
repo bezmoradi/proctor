@@ -140,6 +140,7 @@ scenarios:
       - id: run
         do: cli.run
         with: { command: runstate-invariants }
+        timeout: 60s
         expect:
           equal:
             $.exit_code: 2
