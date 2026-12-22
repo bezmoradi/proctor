@@ -373,6 +373,7 @@ func cleanEnv() []string {
 	}
 	return append(env,
 		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_DISCOVERY_ACROSS_FILESYSTEM=1",
 		"GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_TERMINAL_PROMPT=0",

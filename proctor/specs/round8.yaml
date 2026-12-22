@@ -66,7 +66,7 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: "report .git\u00admodules: exit 3 written no: 1\nreport .git\u2060modules: exit 3 written no: 1\nreport .lfs\u034fconfig: exit 3 written no: 1\nreport .git\ufe0fattributes: exit 3 written no: 1\nreceived @TMP@/.g\u00adit: exit 3 written no: 1\nreport .git\u00a0modules: exit 3 written yes: 0\nreport .git\u0600modules: exit 3 written yes: 0\n"
   - id: R8-007
-    name: "a --report that names a protected folder itself, .github, .GitHub, a protected_paths folder or the configuration's own, is refused and never written, --report docs is written, and validate still passes afterwards"
+    name: "a --report that names a protected folder itself, .github, .GitHub, a protected_paths folder or the configuration's own, or a missing folder that holds a protected_paths entry, is refused and never written, --report docs is written, and validate still passes afterwards"
     steps:
       - id: folder-name
         do: cli.run
@@ -75,7 +75,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: ".github: exit 3 written no: 1\n.GitHub: exit 3 written no: 1\nk2: exit 3 written no: 1\nproctor: exit 3 written no: 1\ndocs: exit 3 written yes: 0\nk: exit 3 written yes: 0\nvalidate: exit 0\n"
+            $.stdout_text: ".github: exit 3 written no: 1 0\n.GitHub: exit 3 written no: 1 0\nk2: exit 3 written no: 1 0\nproctor: exit 3 written no: 1 0\na: exit 3 written no: 0 1\nq: exit 3 written no: 0 1\ndocs: exit 3 written yes: 0 0\nk: exit 3 written yes: 0 0\nvalidate: exit 0\n"
   - id: R8-008
     name: "validate reads a repository whose folder name ends in a space"
     steps:
@@ -97,3 +97,24 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           matches: { $.stdout_text: "letter case (ignored|kept): exit 3: 1\\n" }
+  - id: R8-010
+    name: "without git on PATH, diff --base-dir --head-dir compares two folders, and validate says git can't be run, never that TMPDIR is wrong"
+    steps:
+      - id: no-git
+        do: cli.run
+        with: { command: round8, args: [no-git] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "folders: exit 0: 0\nvalidate: exit 3: 1\n"
+  - id: R8-011
+    name: "a TMPDIR the user may not read is refused as unreadable, not as inside a repository; root, who may read any folder, is not refused"
+    steps:
+      - id: tmpdir-unreadable
+        do: cli.run
+        with: { command: round8, args: [tmpdir-unreadable] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(unreadable: TMPDIR @TMP@/np: exit 3: 1|read anyway: TMPDIR @TMP@/np: exit 0: 0)\\n" }

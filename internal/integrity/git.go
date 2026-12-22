@@ -50,6 +50,21 @@ func FolderMeetsProtected(parts []string, root string, extra []string, same Same
 	return meets(root) || meets(".github") || slices.ContainsFunc(repoMetaPaths, meets) || slices.ContainsFunc(CodeownersPaths, meets) || slices.ContainsFunc(extra, meets)
 }
 
+func HoldsProtected(parts []string, root string, extra []string, same SameName) bool {
+	return slices.ContainsFunc(protectedDirs(root, extra), func(dir string) bool {
+		want := strings.Split(dir, "/")
+		if len(parts) != len(want) {
+			return false
+		}
+		for i := range want {
+			if !same(i, parts[i], want[:i+1]) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
 func protectedBy(parts []string, root string, extra []string, same SameName, inside bool) bool {
 	starts := func(prefix string, longer bool) bool {
 		want := strings.Split(prefix, "/")
