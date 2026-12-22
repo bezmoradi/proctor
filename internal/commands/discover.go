@@ -13,7 +13,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/discover"
 	"proctor/internal/expr"
@@ -429,7 +428,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 			fmt.Fprintf(w, "INCONCLUSIVE  %s\n", safe(r))
 		}
 	}
-	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), duration.Format((time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second)))
+	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), campaignTime(doc.Provenance.DurationMS))
 	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode)
 	return doc.ExitCode
 }

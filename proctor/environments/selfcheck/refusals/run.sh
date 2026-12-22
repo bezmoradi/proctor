@@ -152,8 +152,10 @@ report-protected)
 	run proctor run --no-progress --report proctor/r.json
 	run proctor mutate --no-progress --report .github/r.json
 	(cd proctor/specs && run proctor discover --no-progress --report ../r.json)
-	ls proctor/r.json .github/r.json 2>/dev/null
-	echo "listed $?"
+	for f in proctor/r.json .github/r.json; do
+		[ -e "$f" ] && echo "$f written"
+	done
+	echo "looked"
 	;;
 report-identity)
 	mkdir .github || exit 9
@@ -236,10 +238,11 @@ json-local-report-gone)
 	RD=$tmp/rd proctor run --json --no-progress --ready-timeout 1s --report "$tmp/rd/r.json"
 	;;
 rehearse-series-moved)
-	series=$(sed -n 's/^  proctor: "\(.*\)"$/\1/p' proctor/proctor.yaml)
-	sed 's/^  proctor: ".*"$/  proctor: "0.1"/' proctor/proctor.yaml >"$tmp/proctor.yaml" && cat "$tmp/proctor.yaml" >proctor/proctor.yaml || exit 9
+	cp proctor/proctor.yaml "$tmp/head.yaml" || exit 9
+	sed '/^requires:$/d; /^  proctor: ".*"$/d' "$tmp/head.yaml" >"$tmp/base.yaml" || exit 9
+	{ printf 'requires:\n  proctor: "0.1"\n'; cat "$tmp/base.yaml"; } >proctor/proctor.yaml || exit 9
 	commit base
-	sed "s/^  proctor: \"0.1\"\$/  proctor: \"$series\"/" proctor/proctor.yaml >"$tmp/proctor.yaml" && cat "$tmp/proctor.yaml" >proctor/proctor.yaml || exit 9
+	cat "$tmp/head.yaml" >proctor/proctor.yaml || exit 9
 	commit head
 	run proctor run --authoritative --rehearse --base HEAD~1 --report "$tmp/r.json"
 	;;

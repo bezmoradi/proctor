@@ -1169,7 +1169,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "proctor run: --report proctor/r.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor mutate: --report .github/r.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor discover: --report ../r.json (proctor/r.json from the repository's top level) is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nlisted 1\n"
+            $.stdout_text: "proctor run: --report proctor/r.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor mutate: --report .github/r.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nproctor discover: --report ../r.json (proctor/r.json from the repository's top level) is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nlooked\n"
 
   - id: CMD-038
     name: with --json, a command refused before it starts, for a flag it doesn't know or whose value it can't take or an argument it doesn't take, prints one JSON document on stdout with result, exit_code and errors, and its message on stderr
@@ -1284,8 +1284,12 @@ scenarios:
         expect:
           equal:
             $.exit_code: 4
-            $.stdout_json: { result: integrity_violation, exit_code: 4, errors: ["INT-08: commit \"proctor-selfcheck-nowhere\" isn't in this repository; check the name, or fetch the commit"] }
-            $.stderr_text: "proctor diff: INT-08: commit \"proctor-selfcheck-nowhere\" isn't in this repository; check the name, or fetch the commit\n"
+            $.stdout_json.result: integrity_violation
+            $.stdout_json.exit_code: 4
+          length: { $.stdout_json.errors: 1 }
+          matches:
+            "$.stdout_json.errors[0]": "INT-08: commit \"proctor-selfcheck-nowhere\" isn't in this repository(; check the name, or fetch the commit|, a shallow clone; fetch it, or check out with fetch-depth: 0)"
+            $.stderr_text: "proctor diff: INT-08: commit \"proctor-selfcheck-nowhere\" isn't in this repository(; check the name, or fetch the commit|, a shallow clone; fetch it, or check out with fetch-depth: 0)\n"
       - id: diff-same
         do: cli.run
         with: { command: commands-proctor, args: [diff, --json, --base, HEAD] }
