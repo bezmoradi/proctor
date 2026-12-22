@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -134,9 +135,9 @@ func (d *Driver) login(ctx context.Context, p protocol.CallParams) (protocol.Cal
 			ms := map[string]any{}
 			for name, raw := range l {
 				s, _ := raw.(string)
-				dur, err := time.ParseDuration(s)
+				dur, err := duration.Parse(s)
 				if err != nil {
-					return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: lifetimes.%s %q is not a duration", RuleArgs, name, s)
+					return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: lifetimes.%s: %v", RuleArgs, name, err)
 				}
 				ms[name] = dur.Milliseconds()
 			}
@@ -157,7 +158,7 @@ func (d *Driver) login(ctx context.Context, p protocol.CallParams) (protocol.Cal
 		target:  func(out map[string]any) string { return clientsTarget + "/" + textOf(out, "client") },
 		unknown: []string{"unknown_client", "unknown_user"}, advice: "name a client or user the sim's configuration has, or add it there",
 		summary: func(c controlResult) string {
-			return fmt.Sprintf("login (client %s, for %s) -> login %s %s until %s, after request %d", c.target, short(ttl), c.id, how, c.expiresAt, c.lastSeq)
+			return fmt.Sprintf("login (client %s, for %s) -> login %s %s until %s, after request %d", c.target, duration.Format(ttl), c.id, how, c.expiresAt, c.lastSeq)
 		},
 	}, req, "client "+client)
 }

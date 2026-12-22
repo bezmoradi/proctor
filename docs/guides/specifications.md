@@ -125,6 +125,7 @@ time_limits: { max_call: 120s }
   with: { method: POST, path: /api/exports, body: { name: "x-${run.id}" } }
   expect:
     equal: { $.status: 202, $.body.state: started }
+# ... and a later step that reads the export it started (EXE-07)
 ```
 
 `max_call` defaults to 60 s. Validation refuses (exit 3, TIME-13) a step timeout longer than it or than its driver's limit for the call ([a cli command's `timeout`](../reference/drivers/programs.md#cli-checks), a [cassandra](../reference/drivers/databases.md#cassandra-checks), [mongodb](../reference/drivers/databases.md#mongodb-checks), [mysql](../reference/drivers/databases.md#mysql-checks) or [postgres](../reference/drivers/databases.md#postgresql-checks) connection's `timeout`, [a sqlite database's `timeout`](../reference/drivers/databases.md#sqlite-checks), or [a lambda function's `timeout` and 2 s](../reference/drivers/aws.md#lambda)), zero, negative or without a unit, and a driver's limit longer than it for a step without a timeout of its own, so the longest wait is always in a protected file. `proctor diff` lists a raised `max_call` as `max_call_longer`, a step timeout added, raised or removed as `step_timeout_longer` (a lowered one is a changed expectation), and a longer limit in a driver's policy as `driver_timeout_longer`.
@@ -133,7 +134,7 @@ The driver gets the step's timeout as its deadline. One that answers in time wit
 
 ## Pacing and repeating a step
 
-A step can pause before it is sent, with `wait`, and be sent several times, with `repeat`. A lockout after five wrong codes is one step sent five times, then a step that finds the account locked:
+A step can pause before it is sent, with `wait`, and be sent several times, with `repeat`. A lockout after five wrong codes is one step sent five times, then a step that finds the account locked, and a read of the challenge that is the state check of both (EXE-07):
 
 ```yaml
 - id: wrong-code
@@ -150,6 +151,12 @@ A step can pause before it is sent, with `wait`, and be sent several times, with
   with: { method: POST, path: /api/verify, body: { challenge: "${challenge}", code: "${valid_code}" } }
   expect:
     equal: { $.status: 423, $.body.code: locked }
+- id: challenge-locked
+  do: http.request
+  identity: anonymous
+  with: { method: GET, path: "/api/verify/${challenge}" }
+  expect:
+    equal: { $.status: 200, $.body.state: locked }
 ```
 
 `wait: <duration>` pauses before the step is sent, once, and is at most `time_limits.max_window` (TIME-15). It is for what the application measures in time, such as a rate limit's window or a debounce. It checks nothing: it adds no assertion and no TIME-05 notice. A pause written as `consistently` on a read nobody needed claims a check that wasn't wanted, so write it as `wait`; a wait for something to happen is `eventually` on the read that shows it. A step that isn't sent, such as an act after an earlier failure, doesn't wait, and an interrupt during the wait makes the step ERROR `aborted` with nothing sent. The report gives the time paused as the step's `waited_ms`, and the run prints one `Note:` line with the number of steps that paused and the total. The step's line, in a run's terminal output and in `proctor report show`, ends `[waited 300ms]` (feature `report.show_pacing`).
@@ -231,7 +238,7 @@ A row's steps are checked as a scenario's are: a later step of the row checks an
 
 A table's `setup` runs once, before its first row. `cleanup` runs after each row, as a scenario's does (see [Cleanup](#cleanup)), and can undo what that row made: `${row.<column>}` fills in its `identity`, `variant`, `with`, `expect`, `expect_one_of` and `retry`'s `while`, and it can use the values the row saved (feature `tables.cleanup_row`). `teardown` runs once, after the table's last row, to undo what `setup` made. A run of only some rows, such as with `--only`, runs teardown after the last of them, or, when that row doesn't run, on its own once setup has run.
 
-Teardown steps follow cleanup's rules: they run whatever happened, a failed setup included; one that fails turns the row it ran after from PASS into ERROR `cleanup_failed`, and is reported apart like a cleanup step; a destructive act on a fixed target that EXE-09 accepts because earlier steps guard it is NOT_RUN `cleanup_unguarded` after a step of the table didn't pass or an earlier row's handle didn't close ([Handles](../reference/driver-protocol.md#handles)), unless only setup steps guard it and one of them passed. The report lists them in that row's `steps`, with `phase: teardown`, and the terminal as `teardown <step id>`; they aren't in the row's transcript. Validation refuses (exit 3) `${row...}` and a value a row's step saves in teardown (TBL-05), a teardown that opens or uses a handle (HND-08), an `unless_passed` there that doesn't name a setup step and an empty teardown (EXE-14). Feature `tables.teardown`.
+Teardown steps follow cleanup's rules: they run whatever happened, a failed setup included; one that fails turns the row it ran after from PASS into ERROR `cleanup_failed`, and is reported apart like a cleanup step; a destructive act on a fixed target that EXE-09 accepts because earlier steps guard it is NOT_RUN `cleanup_unguarded` after a step of the table didn't pass or an earlier row's handle didn't close ([Handles](../reference/driver-protocol.md#handles)), unless only setup steps guard it and one of them passed. The report lists them in that row's `steps`, with `phase: teardown`, and the terminal as `case <case id> teardown <step id>`, the case being that row's, as it names a table's setup and cleanup steps `case <case id> setup <step id>` and `case <case id> cleanup <step id>`; they aren't in the row's transcript. Validation refuses (exit 3) `${row...}` and a value a row's step saves in teardown (TBL-05), a teardown that opens or uses a handle (HND-08), an `unless_passed` there that doesn't name a setup step and an empty teardown (EXE-14). Feature `tables.teardown`.
 
 Since setup runs once, a cleanup step that undoes it leaves the later rows without it. Validation refuses (exit 3, TBL-09) a cleanup step that acts destructively on the same target in every row, using no `${row...}` and no value a row saves, when a setup step acts on that target, as the drivers report their targets, or the target is built from a value setup saves (feature `tbl09.cleanup_undoes_setup`). It sees only what the drivers report: a cleanup act its driver doesn't call destructive, or one whose target is named differently from the setup's, isn't caught, so put what undoes setup in `teardown`.
 
@@ -271,12 +278,18 @@ tables:
     with: { method: "${row.method}", path: "${row.route}", body: {} }
     expect:
       equal: { $.status: 405 }
+    waive:
+      EXE-07: a refused method changes nothing; CART-001 to CART-004 check what these routes store
+      EXE-09: each route refuses the method before it reads or removes anything
     covers: wrong_method
     columns: [case, route, method]
     rows:
       - [t05_put_add_item, /api/add-item, PUT]
       - [t05_delete_add_item, /api/add-item, DELETE]
+      # ... a row for each other combination of wrong_method
 ```
+
+A row built from `do` is one step, so a row that acts, as each row of CART-T05 does, has no later step to check what it changed (EXE-07), and a `PUT` or `DELETE` on a fixed route is destructive (EXE-09). A table that checks a refusal waives both with its reasons, as here, or gives each row `steps`, with a read before the refused request and the same read after it ([Checking that a refused act changed nothing](#checking-that-a-refused-act-changed-nothing)).
 
 Across the tables that cover a set (in any listed file), every combination of the set's dimensions, minus its `except` entries, must have exactly one row. A matrix too large to run whole can be sampled: a set's `mode` asks for less than every combination.
 
@@ -401,6 +414,7 @@ A cleanup act sent while the application still finishes an earlier request, such
 A cleanup step may also accept one of several outcomes, when the scenario can leave its resource in more than one valid state, such as already removed: `expect_one_of` lists two or more expectations and passes on the first that holds; when none does, the step fails and the report shows every one's assertions, each target prefixed `expect_one_of[<n>]`:
 
 ```yaml
+  cleanup:
     - id: remove
       do: http.request
       identity: anonymous
@@ -608,7 +622,7 @@ Retention windows, "the last N days", expiry and freshness depend on the date. W
 - id: window
   do: http.request
   identity: anonymous
-  with: { method: GET, path: "/v1/status/api-${run.id}" }
+  with: { method: GET, path: "/v1/samples/api-${run.id}/window" }
   expect: { equal: { $.status: 200, $.body.first_day: "${time.today-89d}" } }
 ```
 

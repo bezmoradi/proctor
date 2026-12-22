@@ -69,3 +69,4 @@ drivers:
     policy:
       keys: ["session:*", "unused:*"]
       channels: ["orders.*"]
+environment: { up: env/up.sh, down: env/down.sh }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 var Version = "0.0.0-dev"
@@ -370,7 +371,7 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 		return err
 	case <-t.C:
 	}
-	return protocol.Errorf(protocol.CauseTimeout, "job %s: closing it didn't finish within %s, the most the driver takes so it answers before Proctor stops it, since Docker was slow to stop or remove its container %s; the driver goes on removing it, and its watcher removes it when the driver ends (%s)", proc.j.Name, closeBudget, proc.name, processRule)
+	return protocol.Errorf(protocol.CauseTimeout, "job %s: closing it didn't finish within %s, the most the driver takes so it answers before Proctor stops it, since Docker was slow to stop or remove its container %s; the driver goes on removing it, and its watcher removes it when the driver ends (%s)", proc.j.Name, duration.Format(closeBudget), proc.name, processRule)
 }
 
 func (d *Driver) Shutdown() {

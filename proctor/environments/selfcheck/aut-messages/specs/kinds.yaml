@@ -1,0 +1,12 @@
+scenarios:
+  - id: KND-001
+    name: values of the wrong kind
+    steps:
+      - id: read
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }
+          keys: { $.body: a }
+        eventually: { within: 10, every: 500ms }

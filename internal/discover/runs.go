@@ -193,6 +193,15 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 	if sc.Reason == runner.ReasonAborted && e.wall.Err() != nil {
 		return stateRun{status: runNotRun, reason: e.notRunReason()}
 	}
+	if sc.Result == runner.NotRun {
+		msg := sc.Message
+		for _, st := range sc.Steps {
+			if msg == "" {
+				msg = st.Message
+			}
+		}
+		return stateRun{status: runDiscarded, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + ": " + msg)}
+	}
 	if sc.Cleanup == runner.Fail || sc.Cleanup == runner.Error {
 		return stateRun{status: runDiscarded, reason: "its cleanup step " + sc.CleanupFailure + " didn't pass"}
 	}

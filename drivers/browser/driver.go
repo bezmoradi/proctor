@@ -13,6 +13,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
+	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
 var Version = "0.0.0-dev"
@@ -505,6 +506,8 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		bad("connection: base_url must be an http or https URL")
 	case base.Host == "":
 		bad("connection: base_url has no host")
+	case urlport.Check(base) != nil:
+		bad("connection: base_url has an invalid %v", urlport.Check(base))
 	case base.User != nil || base.RawQuery != "" || base.Fragment != "" || base.ForceQuery:
 		bad("connection: base_url can't contain credentials, a query or a fragment")
 	}
@@ -516,7 +519,7 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	}
 	if c.RemoteURL != "" {
 		r, err := url.Parse(c.RemoteURL)
-		if err != nil || r.Host == "" || r.User != nil || r.Fragment != "" || hasControl(c.RemoteURL) {
+		if err != nil || r.Host == "" || urlport.Check(r) != nil || r.User != nil || r.Fragment != "" || hasControl(c.RemoteURL) {
 			bad("connection: remote_url %q must be a ws, wss, http or https address of a DevTools endpoint, without credentials", c.RemoteURL)
 		}
 	}

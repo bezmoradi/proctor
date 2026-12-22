@@ -30,6 +30,7 @@ type described struct {
 	opener   *model.Step
 	openedAt int
 	started  bool
+	unsure   bool
 }
 
 func (d described) acts() bool { return d.known && d.info.Kind == kindAct }
@@ -310,6 +311,11 @@ func markCheckedSetup(ds []described, c *model.Config, checked map[model.StepRef
 	}
 }
 
+func withPath(p string) bool {
+	p = strings.TrimPrefix(p, "$.")
+	return p == "with" || strings.HasPrefix(p, "with.") || strings.HasPrefix(p, "with[")
+}
+
 func waived(at stepAt, rule string) bool {
 	w, has := at.step.Waive[rule]
 	return has && waivable[rule] && strings.TrimSpace(w.Reason) != "" && w.Covers(at.ref.Scenario)
@@ -332,7 +338,8 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 	opened := map[string]handle{}
 	for k, at := range ats {
 		d := described{at: at, fired: map[string]bool{}, notFired: map[string]string{}, order: k, openedAt: -1}
-		r.quietly(at.quiet, func() {
+		d.unsure = r.unread[at.step]
+		r.quietly(at.quiet || r.unread[at.step], func() {
 			st := at.step
 			where := fmt.Sprintf("%s (%s)", at.label, st.ID)
 			driver, _, doOK := model.SplitDo(st.Do)
@@ -348,6 +355,9 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 				if rule == "" {
 					rule = "EXE-01"
 				}
+				if rule == "EXE-01" && withPath(pr.Path) {
+					d.unsure = true
+				}
 				if rule == "AUTH-06" && acceptedVariant(st, c) {
 					continue
 				}
@@ -358,11 +368,11 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 				if waived(at, rule) {
 					continue
 				}
-				msg := pr.Message
+				subject := where
 				if pr.Path != "" {
-					msg = pr.Path + ": " + msg
+					subject += ": " + pr.Path
 				}
-				r.add(Invalid, rule, p, "%s: %s", where, msg)
+				r.addShared(Invalid, rule, p, subject, pr.Message)
 			}
 			switch in.Kind {
 			case kindAct, kindObserve, kindCompute:
@@ -510,15 +520,15 @@ func stateCheckFor(act, later described, c *model.Config) (bool, string, []relat
 		if uses := relationsFor(act, later, c); len(uses) > 0 {
 			return true, "", uses
 		}
-		return false, fmt.Sprintf("%s; it reads %s, and counts only through a relation in proctor.yaml saying that the act changes what it reads, such as relations: [%s] (declare it only if the code shows it)", other, strings.Join(later.info.Targets, ", "), suggestedRelation(act, later, c)), nil
+		return false, fmt.Sprintf("%s; it reads %s, and counts only through a relation in proctor.yaml saying that the act changes what it reads, such as relations: [%s] (declare it only if the code shows it)", other, strings.Join(writtenTargets(later), ", "), suggestedRelation(act, later, c)), nil
 	}
 	switch {
 	case len(act.info.Targets) == 0 && len(later.info.Targets) == 0:
 		return true, "", nil
 	case len(act.info.Targets) == 0:
-		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with step %s's %s", actDriver, act.at.step.ID, st.ID, strings.Join(later.info.Targets, ", ")), nil
+		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with step %s's %s", actDriver, act.at.step.ID, st.ID, strings.Join(writtenTargets(later), ", ")), nil
 	case len(later.info.Targets) == 0:
-		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(act.info.Targets, ", ")), nil
+		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(writtenTargets(act), ", ")), nil
 	}
 	for _, a := range act.info.Targets {
 		if contains(later.info.Shows, a) {
@@ -530,7 +540,7 @@ func stateCheckFor(act, later described, c *model.Config) (bool, string, []relat
 			}
 		}
 	}
-	return false, fmt.Sprintf("step %s reads %s, which isn't %s%s", st.ID, strings.Join(later.info.Targets, ", "), strings.Join(act.info.Targets, ", "), pathKin(act, "it")), nil
+	return false, fmt.Sprintf("step %s reads %s, which isn't %s%s", st.ID, strings.Join(writtenTargets(later), ", "), strings.Join(writtenTargets(act), ", "), pathKin(act, "it")), nil
 }
 
 func pathKin(d described, read string) string {
@@ -555,6 +565,10 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		st := d.at.step
 		if !d.acts() {
 			d.notFired[StateCheckRule] = "the step doesn't act, so it needs no state check"
+			continue
+		}
+		if d.unsure {
+			d.fired[StateCheckRule] = true
 			continue
 		}
 		if d.info.NoStateChange {
@@ -602,11 +616,16 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		}
 		reads := ""
 		if len(d.info.Targets) > 0 {
-			reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", strings.Join(d.info.Targets, ", "), pathKin(d, "the read"))
+			reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", strings.Join(writtenTargets(d), ", "), pathKin(d, "the read"))
 		}
 		notCounted := ""
 		if len(rejected) > 0 {
 			notCounted = "; not counted: " + strings.Join(rejected, "; ")
+		}
+		if d.at.row {
+			r.add(Invalid, StateCheckRule, p, "%s acts, but its row is one step, built from the table's do, so no later step can check the state it changed: give the table steps, with a later step in each row that observes it (see Rows of several steps in the specifications guide)%s%s. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
+				stepIn(where, st.ID, d.at.row), reads, notCounted)
+			continue
 		}
 		r.add(Invalid, StateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed: add a later step that observes it%s%s. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use ${run.id}, a ${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
 			stepIn(where, st.ID, d.at.row), reads, notCounted)
@@ -640,7 +659,7 @@ func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, str
 	case len(act.info.Targets) == 0:
 		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with", actDriver, act.at.step.ID), nil
 	case len(earlier.info.Targets) == 0:
-		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(act.info.Targets, ", ")), nil
+		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(writtenTargets(act), ", ")), nil
 	}
 	for _, a := range act.info.Targets {
 		if contains(earlier.info.Shows, a) {
@@ -651,7 +670,7 @@ func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, str
 	case len(act.info.ExactTargets) == 0:
 		return false, "", nil
 	case len(earlier.info.ExactTargets) == 0:
-		return false, fmt.Sprintf("step %s reads %s, but driver %s reports no exact_targets for it, so it doesn't show that it reads %s as written", st.ID, strings.Join(earlier.info.Targets, ", "), earlierDriver, strings.Join(writtenTargets(act), ", ")), nil
+		return false, fmt.Sprintf("step %s reads %s, but driver %s reports no exact_targets for it, so it doesn't show that it reads %s as written", st.ID, strings.Join(writtenTargets(earlier), ", "), earlierDriver, strings.Join(writtenTargets(act), ", ")), nil
 	}
 	for _, a := range act.info.ExactTargets {
 		for _, o := range earlier.info.ExactTargets {
@@ -679,7 +698,7 @@ func guardAcross(act, earlier described, c *model.Config) (bool, string, []relat
 	}
 	rel := model.Relation{Act: model.RelationEnd{Driver: c.PolicyGroup(actDriver), Target: guardTargets(act)[0]}}
 	suggested := rel.Entry(model.RelationEnd{Driver: c.PolicyGroup(earlierDriver), Target: earlier.info.Targets[0]})
-	return false, fmt.Sprintf("%s; it reads %s, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, %s, and whose shows names what the read reports, such as relations: [%s] (declare it only if both reach the same thing)", other, strings.Join(earlier.info.Targets, ", "), strings.Join(guardTargets(act), ", "), suggested), nil
+	return false, fmt.Sprintf("%s; it reads %s, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, %s, and whose shows names what the read reports, such as relations: [%s] (declare it only if both reach the same thing)", other, strings.Join(writtenTargets(earlier), ", "), strings.Join(guardTargets(act), ", "), suggested), nil
 }
 
 func guardTargets(act described) []string {

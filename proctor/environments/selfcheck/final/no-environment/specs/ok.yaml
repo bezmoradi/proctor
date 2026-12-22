@@ -1,0 +1,9 @@
+scenarios:
+  - id: NOV-001
+    name: the command answers
+    steps:
+      - id: ok
+        do: cli.run
+        with: { command: ok }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "ok\n" }

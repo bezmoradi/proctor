@@ -51,7 +51,7 @@ func eventFail(rule, format string, args ...any) error {
 
 func eventExit(err error) int {
 	var ee *eventError
-	if errors.As(err, &ee) && ee.rule == "INT-09" {
+	if errors.As(err, &ee) && (ee.rule == "INT-08" || ee.rule == "INT-09") {
 		return exitIntegrity
 	}
 	return exitInvalid
@@ -96,6 +96,19 @@ func decodeOne(data []byte, v any) error {
 		return errors.New("it holds more than one JSON value")
 	}
 	return nil
+}
+
+func jsonProblem(err error) string {
+	if te, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+		if te.Field == "" {
+			return "it holds a JSON " + te.Value + ", not an object"
+		}
+		return "its " + te.Field + " holds a JSON " + te.Value + " of the wrong kind"
+	}
+	if se, ok := errors.AsType[*json.SyntaxError](err); ok {
+		return fmt.Sprintf("it isn't JSON at byte %d: %s", se.Offset, strings.TrimPrefix(se.Error(), "json: "))
+	}
+	return strings.TrimPrefix(err.Error(), "json: ")
 }
 
 func readGitHubEvent() (*ghEvent, error) {
@@ -143,7 +156,7 @@ func readGitHubEvent() (*ghEvent, error) {
 		} `json:"merge_group"`
 	}
 	if err := decodeOne(data, &doc); err != nil {
-		return nil, eventFail("MODE-07", "the event file (GITHUB_EVENT_PATH) isn't one JSON object: %v; leave GITHUB_EVENT_PATH as GitHub sets it", err)
+		return nil, eventFail("MODE-07", "the event file (GITHUB_EVENT_PATH) isn't one JSON object: %s; leave GITHUB_EVENT_PATH as GitHub sets it", jsonProblem(err))
 	}
 	field := func(v *string, what string) (string, error) {
 		if v == nil || *v == "" {
@@ -196,18 +209,23 @@ func readGitHubEvent() (*ghEvent, error) {
 	return ev, nil
 }
 
-func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string, err error) {
+const checkedOut = ""
+
+func (ev *ghEvent) commits(repo *gitrepo.Repo, head, headFlag string) (base, prHead string, err error) {
 	if head != ev.sha {
+		if headFlag != checkedOut {
+			return "", "", eventFail("INT-09", "the commit %s names is %s, but GITHUB_SHA, the commit the %s event is about, is %s; give %s GITHUB_SHA, or leave it out to take the checked-out commit", headFlag, head, ev.name, ev.sha, headFlag)
+		}
 		return "", "", eventFail("INT-09", "the commit checked out is %s, but GITHUB_SHA, the commit the %s event is about, is %s; check out GITHUB_SHA, as actions/checkout does by default", head, ev.name, ev.sha)
 	}
 	if ev.isPR {
 		prHead, err = repo.ResolveCommit(ev.prHead)
 		if err != nil {
-			return "", "", eventFail("INT-09", "pull request head: %v", err)
+			return "", "", eventFail(commitRule(err), "pull request head: %v", err)
 		}
 		base, err = protdiff.BaseForTestMerge(repo, head, prHead)
 		if err != nil {
-			return "", "", eventFail("INT-09", "%v", err)
+			return "", "", eventFail(commitRule(err), "%v", err)
 		}
 		return base, prHead, nil
 	}
@@ -217,7 +235,7 @@ func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string
 	}
 	base, err = repo.ResolveCommit(ev.base)
 	if err != nil {
-		return "", "", eventFail("INT-09", "%s: %v", what, err)
+		return "", "", eventFail(commitRule(err), "%s: %v", what, err)
 	}
 	if base == head {
 		return "", "", eventFail("INT-09", "%s is the tested commit %s itself, so there is nothing to compare; run on an event whose base differs from the commit it tests", what, head)
@@ -235,9 +253,11 @@ func (ev *ghEvent) commits(repo *gitrepo.Repo, head string) (base, prHead string
 func newCICmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ci",
-		Short: "Decide from a GitHub Actions job's event and GitHub's API whether its pull request head is approved",
-		Args:  cobra.NoArgs,
-		RunE:  parentHelp(stderr),
+		Short: "Decide from a GitHub Actions job's event whether its pull request is approved",
+		Long: `Decides from a GitHub Actions job's event and GitHub's API whether its pull request head is
+approved.`,
+		Args: noArgs,
+		RunE: parentHelp(stderr),
 	}
 	cmd.AddCommand(newCIApprovalCmd(stdout, stderr))
 	return cmd

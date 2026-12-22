@@ -193,8 +193,8 @@ scenarios:
             $.stdout_json.report.findings[14].message: "scenario E-006 steps[2] (half): eventually.every is 900ms, more than half of eventually.within (1s)"
             $.stdout_json.report.findings[15].message: "scenario E-006 steps[3] (fast): consistently.every is 10ms, shorter than 100ms, the shortest every"
             $.stdout_json.report.findings[16].message: "scenario E-006 steps[4] (saves): save can't be used with never"
-            $.stdout_json.report.findings[17].message: "scenario E-006 steps[5] (long): timeout is 5m0s, longer than time_limits.max_call (1m0s, the default when proctor.yaml doesn't set it)"
-            $.stdout_json.report.findings[18].message: "scenario E-006 steps[6] (unitless): timeout: \"5\" is not a duration with a unit"
+            $.stdout_json.report.findings[17].message: "scenario E-006 steps[5] (long): timeout is 5m, longer than time_limits.max_call (1m, the default when proctor.yaml doesn't set it)"
+            $.stdout_json.report.findings[18].message: "scenario E-006 steps[6] (unitless): timeout: \"5\" has no unit; give a duration with a unit (ms, s, m or h), such as 5ms or 5s"
             $.stdout_json.report.findings[20].message: "scenario E-001 steps[0] (touch): this step acts, so it must state at least one expectation"
             $.stdout_json.report.findings[21].message: "scenario E-004 steps[0] (misspelt): expect.absent: $.stdout_jsn: the fact of cli.run can't hold this path ($ has no field stdout_jsn;"
             $.stdout_json.report.findings[22].message: "scenario E-004 steps[1] (kind): expect.length: $.stdout_text: length needs a list, but the fact of cli.run holds string there"
@@ -352,7 +352,7 @@ scenarios:
             $.stdout_json.report.findings[0].message: "listed in the manifest but not found (paths must match byte for byte)"
             $.stdout_json.report.findings[4].message: "the specification defines no scenarios"
           matches:
-            $.stdout_json.report.findings[1].message: "specifications\\[2\\]: path \"\\.\\./run/specs/run\\.yaml\" leaves its directory.*"
+            $.stdout_json.report.findings[1].message: "specifications\\[2\\]: path \"\\.\\./run/specs/run\\.yaml\" leaves its folder.*"
             $.stdout_json.report.findings[2].message: "specifications\\[3\\]: path \"/etc/hosts\\.yaml\" is absolute.*"
             $.stdout_json.report.findings[3].message: "specifications\\[4\\]: path \"specs/\\./ok\\.yaml\" is not in clean form.*"
           length:
@@ -397,10 +397,10 @@ scenarios:
             $.stdout_json.report.findings[10].rule: "INT-12"
             $.stdout_json.report.findings[10].path: "proctor/environments/selfcheck/validation-yaml/specs/old.yaml"
           contains:
-            $.stdout_json.report.findings[0].message: "line 3: expected text, got a list"
+            $.stdout_json.report.findings[0].message: "line 3: scenarios[0].name: expected text, got a list"
             $.stdout_json.report.findings[1].message: "line 4: unknown key \"colour\" in scenarios"
-            $.stdout_json.report.findings[2].message: "line 8: unknown key \"retries\" in setup or steps or cleanup"
-            $.stdout_json.report.findings[3].message: "line 12: unknown key \"absnet\" in expect"
+            $.stdout_json.report.findings[2].message: "line 8: unknown key \"retries\" in scenarios[0].steps[0] (allowed: "
+            $.stdout_json.report.findings[3].message: "line 12: unknown key \"absnet\" in scenarios[0].steps[0].expect, did you mean \"absent\"? (allowed: "
             $.stdout_json.report.findings[4].message: "line 8: anchor &same is not allowed"
             $.stdout_json.report.findings[5].message: "line 12: alias is not allowed"
             $.stdout_json.report.findings[6].message: "line 9: merge key << is not allowed"
@@ -424,7 +424,7 @@ scenarios:
             $.stdout_json.report.findings[0].rule: "INT-15"
             $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-typo-manifest/manifest.yaml"
           contains:
-            $.stdout_json.report.findings[0].message: "line 1: unknown key \"specificatons\" in the top level (allowed: specifications)"
+            $.stdout_json.report.findings[0].message: "line 1: unknown key \"specificatons\" in the top level, did you mean \"specifications\"? (allowed: specifications)"
           length:
             $.stdout_json.report.findings: 1
       - id: specification
@@ -437,7 +437,7 @@ scenarios:
             $.stdout_json.report.findings[0].rule: "INT-15"
             $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-typo-spec/specs/say.yaml"
           contains:
-            $.stdout_json.report.findings[0].message: "line 1: unknown key \"scenarois\" in the top level (allowed: scenarios, tables)"
+            $.stdout_json.report.findings[0].message: "line 1: unknown key \"scenarois\" in the top level, did you mean \"scenarios\"? (allowed: scenarios, tables)"
           length:
             $.stdout_json.report.findings: 1
 
@@ -451,7 +451,7 @@ scenarios:
           equal:
             $.exit_code: 3
           matches:
-            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: proctor/environments/selfcheck/validation-requires/newer\\.yaml is written for Proctor 999\\.0 \\(requires\\.proctor\\), and this Proctor is [^\n]*\\. Install 999\\.0 with curl -fsSL https://github\\.com/bezmoradi/proctor/releases/download/v999\\.0\\.0/install\\.sh \\| sh [^\n]*\n\nRESULT: INVALID .*"
+            $.stdout_text: "(?s).*Specifications:  0   Scenarios: 0 .*\nINVALID   INT-22  proctor/environments/selfcheck/validation-requires/newer\\.yaml: written for Proctor 999\\.0 \\(requires\\.proctor\\), and this Proctor is [^\n]*\\. Install 999\\.0 with curl -fsSL https://github\\.com/bezmoradi/proctor/releases/download/v999\\.0\\.0/install\\.sh \\| sh [^\n]*\n\nRESULT: INVALID .*"
       - id: form
         do: cli.run
         with: { command: validation-requires-form }
@@ -627,12 +627,12 @@ scenarios:
             $.stdout_json.report.findings[6].message: "redaction.headers[0]: \"X Api Key\" is not a header name"
             $.stdout_json.report.findings[7].message: "redaction.headers[2]: \"x-token\" repeats redaction.headers[1]"
             $.stdout_json.report.findings[8].message: "time_limits.max_window (50ms) is shorter than 100ms, the shortest every"
-            $.stdout_json.report.findings[9].message: "time_limits.max_call: \"soon\" is not a duration with a unit"
+            $.stdout_json.report.findings[9].message: "time_limits.max_call: \"soon\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m"
             $.stdout_json.report.findings[10].message: "app_logs.levels lists error twice"
             $.stdout_json.report.findings[11].message: "app_logs.levels[2] is empty"
             $.stdout_json.report.findings[12].message: "identity_check needs an http driver"
             $.stdout_json.report.findings[14].message: "identity_check.user_id: JSONPath \"id\" must start with $"
-            $.stdout_json.report.findings[15].message: "environment.up: path \"../outside/up.sh\" leaves its directory"
+            $.stdout_json.report.findings[15].message: "environment.up: path \"../outside/up.sh\" leaves its folder"
             $.stdout_json.report.findings[16].message: "environment.down is required"
             $.stdout_json.report.findings[17].message: "environment.instances.max must be from 1 to 32, got 33"
           matches:
@@ -651,7 +651,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances 3 is more than environment.instances.max (2) in proctor/environments/selfcheck/validation-run/proctor.yaml; give at most 2, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (ENV-02)"
+            $.stderr_text: "--instances 3 is too many: proctor/environments/selfcheck/validation-run/proctor.yaml allows 2 instances of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most 2, or, once each instance's up script gives it its own state, such as its own host ports, container names and database, raise instances.max (ENV-02)"
       - id: authoritative
         do: cli.run
         with: { command: validation-run-authoritative-instances }
@@ -659,7 +659,7 @@ scenarios:
           equal:
             $.exit_code: 3
           contains:
-            $.stdout_text: "INVALID   --instances 3 is more than environment.instances.max (2) in the base commit's proctor.yaml, whose environment scripts start the instances; give at most 2, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (ENV-02)\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n"
+            $.stdout_text: "INVALID   --instances 3 is too many: the base commit's proctor.yaml allows 2 instances of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most 2, or, once each instance's up script gives it its own state, such as its own host ports, container names and database, raise instances.max (ENV-02)\n\nNo scenario was run.\nRESULT: INVALID (exit 3, rehearsal, non-authoritative)\n"
       - id: no-max
         do: cli.run
         with: { command: validation-features-unsafe }
@@ -668,7 +668,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_text: ""
           contains:
-            $.stderr_text: "--instances 2 is more than environment.instances.max (1) in proctor/environments/selfcheck/validation-features/proctor.yaml; give at most 1, "
+            $.stderr_text: "--instances 2 is too many: proctor/environments/selfcheck/validation-features/proctor.yaml allows 1 instance of this project up at once on this machine (environment.instances.max, 1 when it isn't set); give at most 1, "
 
   - id: VAL-018
     name: validate refuses a proctor.yaml at the repository root
@@ -680,7 +680,7 @@ scenarios:
           equal:
             $.exit_code: 3
           contains:
-            $.stdout_text: "MODE-01 proctor.yaml: proctor.yaml must sit inside a protected root directory, not at the repository root"
+            $.stdout_text: "MODE-01 proctor.yaml: --config \"proctor.yaml\" has no folder in its path, but proctor.yaml must sit inside a protected folder of its own"
 
   - id: VAL-019
     name: validation refuses a manifest whose placed files aren't at its start or end, an unknown place, a bad group name, a placed file in a group, and an approved transcript no scenario owns
@@ -953,7 +953,7 @@ scenarios:
             $.stdout_json.report.findings[2].message: "scenario S-PATTERN step wrong-code sends \"order-7\" and step attempts expects only part of it (matches \"order-[0-9]+\" on $.body.ref)"
           matches:
             $.stdout_json.report.findings[1].message: 'scenario S-PATTERN step wrong-code acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/mfa, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: .*; step attempts reads what step wrong-code changed, but neither its inputs nor its expectations use a value tied to step wrong-code: .*the whole of a value step wrong-code sends.* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
-            $.stdout_json.report.findings[3].message: 'scenario S-LATE step post acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/rooms/\{\}/messages, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can''t see what arrived before; open the handle before the act\. The read counts with .* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
+            $.stdout_json.report.findings[3].message: 'scenario S-LATE step post acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/rooms/\$\{run\.id\}/messages, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can''t see what arrived before; open the handle before the act\. The read counts with .* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
             $.stdout_json.report.findings[4].message: 'scenario S-OTHER step seed acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/items/defaults, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step after reads what step seed changed, but neither its inputs nor its expectations use a value tied to step seed.* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
           length:
             $.stdout_json.report.findings: 5
@@ -1022,7 +1022,7 @@ scenarios:
             $.stdout_json.result: "invalid"
             $.stdout_json.report.findings[0].rule: "EXE-07"
           matches:
-            $.stdout_json.report.findings[0].message: 'scenario S-LATE step post acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/rooms/\{\}/messages, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can''t see what arrived before; open the handle before the act\. The read counts with .* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
+            $.stdout_json.report.findings[0].message: 'scenario S-LATE step post acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy \(policy_from\), that reads /api/rooms/\$\{run\.id\}/messages, a path above or below it, or a path its driver''s policy says the read shows \(shows\), or on another driver, that reads a target a relation in proctor\.yaml says this act shows \(relations\); not counted: step heard reads what has arrived on handle room, which step connect opened after step post, so it can''t see what arrived before; open the handle before the act\. The read counts with .* Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check'
           length:
             $.stdout_json.report.findings: 1
 
@@ -1108,11 +1108,11 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-text/specs/text.yaml, message: "line 3: expected text, got 7 (a number); quote it, as \"7\", if you mean the text" }
-            $.stdout_json.report.findings[1].message: "line 5: expected text, got true (true or false); quote it, as \"true\", if you mean the text"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-text/specs/text.yaml, message: "line 3: scenarios[0].name: expected text, got 7 (a number); quote it, as \"7\", if you mean the text" }
+            $.stdout_json.report.findings[1].message: "line 5: scenarios[0].steps[0].id: expected text, got true; quote it, as \"true\", if you mean the text"
             $.stdout_json.report.findings[2].rule: "INT-15"
           contains:
-            $.stdout_json.report.findings[2].message: "line 7: timeout is empty text; give it a value, or leave the key out where it is optional"
+            $.stdout_json.report.findings[2].message: "line 7: scenarios[0].steps[0].timeout is empty text; give it a value, or leave the key out where it is optional"
           length:
             $.stdout_json.report.findings: 3
 
@@ -1165,7 +1165,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: "passed"
-            $.stdout_json.report.findings: null
+            $.stdout_json.report.findings: []
             $.stdout_json.report.discovery: "proctor/environments/selfcheck/validation-discovery-valid/discovery.yaml"
 
   - id: VAL-041
@@ -1178,7 +1178,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-path/proctor.yaml, message: "discovery: path \"../discovery.yaml\" leaves its directory; give a path relative to proctor/environments/selfcheck/validation-discovery-path/, such as discovery: discovery.yaml" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-path/proctor.yaml, message: "discovery: path \"../discovery.yaml\" leaves its folder; give a path relative to proctor/environments/selfcheck/validation-discovery-path/, such as discovery: discovery.yaml" }
           length:
             $.stdout_json.report.findings: 1
       - id: collide
@@ -1232,8 +1232,8 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 2: expected a whole number, got text two" }
-            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 7: unknown key \"extra\" in text (allowed: min, max, classes)" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 2: seeds[1]: expected a whole number, got the text \"two\"" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 7: unknown key \"extra\" in cases[0].domains.word.text (allowed: min, max, classes)" }
             $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-01, path: proctor/environments/selfcheck/validation-discovery-unknown/discovery.yaml, message: "line 9: unknown key \"campaign\" in the top level (allowed: version, seeds, budget, cases, checkpoints, implications, sequences, faults, expectations, differential, catalogue)" }
           length:
             $.stdout_json.report.findings: 3
@@ -1277,7 +1277,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-discovery-novalue/proctor.yaml, message: "line 3: expected text, got null; give the value, or leave the key out" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-discovery-novalue/proctor.yaml, message: "line 3: discovery: expected text, got null; give the value, or leave the key out" }
           length:
             $.stdout_json.report.findings: 1
 
@@ -1295,7 +1295,7 @@ scenarios:
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "seeds[0] is 0; a seed is a whole number from 1 to 9223372036854775807" }
             $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "seeds lists 5 twice (seeds[1] and seeds[2]); list each seed once" }
             $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.cases is 10001; give 1 to 10000" }
-            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.wall is 1441m; give 1s to 1440m (a day)" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.wall is 1441m; give 1s to 24h" }
             $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.shrink is -1; give 0 to 10000" }
           length:
             $.stdout_json.report.findings: 6
@@ -1308,7 +1308,7 @@ scenarios:
             $.stdout_json.result: "invalid"
             $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "seeds is required with sequences: list 1 to 16 seeds, such as seeds: [1, 2, 3]" }
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.cases is required: the most generated cases to run for each seed, 1 to 10000" }
-            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.wall: \"2h\" is not a duration with a unit (ms, s or m), such as 500ms or 10s" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.wall: \"2d\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m" }
             $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.shrink is required: the most runs spent shrinking each counterexample, 0 to 10000" }
           length:
             $.stdout_json.report.findings: 4
@@ -1331,7 +1331,7 @@ scenarios:
             $.stdout_json.result: "invalid"
             $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-unused/discovery.yaml, message: "seeds is only for cases, sequences and differential, which the file doesn't give; remove seeds" }
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-unused/discovery.yaml, message: "budget is only for cases, sequences and differential, which the file doesn't give; remove budget" }
-            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-unused/discovery.yaml, message: "budget.wall is 999ms; give 1s to 1440m (a day)" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-unused/discovery.yaml, message: "budget.wall is 999ms; give 1s to 24h" }
           length:
             $.stdout_json.report.findings: 3
 
@@ -1385,7 +1385,7 @@ scenarios:
             $.stdout_json.report.findings[37]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): domain h: file.from names proctor/environments/selfcheck/validation-discovery-cases/environments/none.yaml, which isn't there; create it, or correct the path" }
             $.stdout_json.report.findings[38]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[5] (table DC-T04): max_discard is NaN; give a number from 0 to 1, the most of the generated cases the checks may refuse" }
             $.stdout_json.report.findings[39]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[6] (table DC-T01): domain said: file.from is required: a YAML file under proctor/environments/selfcheck/validation-discovery-cases/environments/ that the edits start from" }
-            $.stdout_json.report.findings[40]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[6] (table DC-T01): domain word: file.from: path \"../outside.yaml\" leaves its directory; give a path relative to proctor/environments/selfcheck/validation-discovery-cases/, under environments/" }
+            $.stdout_json.report.findings[40]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-discovery-cases/discovery.yaml, message: "cases[6] (table DC-T01): domain word: file.from: path \"../outside.yaml\" leaves its folder; give a path relative to proctor/environments/selfcheck/validation-discovery-cases/, under environments/" }
           length:
             $.stdout_json.report.findings: 41
 
@@ -1428,7 +1428,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-then-keys/discovery.yaml, message: "line 6: unknown key \"equals\" in then (allowed: equal, present, absent, keys, length, unordered, any, none, contains, count, matches, excludes, differs, at_least, at_most)" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-then-keys/discovery.yaml, message: "line 6: unknown key \"equals\" in implications[0].then, did you mean \"equal\"? (allowed: equal, present, absent, keys, length, unordered, any, none, contains, count, matches, excludes, differs, at_least, at_most)" }
           length:
             $.stdout_json.report.findings: 1
 
@@ -1601,7 +1601,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-discovery-incomplete/specs/words.yaml, message: "line 4: unknown key \"owner\" in scenarios (allowed: id, name, setup, steps, cleanup, expect_logs, transcript, approved_log, os); until every listed specification is read whole, the checks that need the whole set are skipped: policy entries, relations and coverage sets nothing uses, setup no verification step exercises (FIX-08), approved files no scenario owns, a mutant's killed_by naming a scenario no listed specification holds, and the scenarios, tables, invariants and mutants the discovery file names" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-discovery-incomplete/specs/words.yaml, message: "line 4: unknown key \"owner\" in scenarios[0] (allowed: id, name, setup, steps, cleanup, expect_logs, transcript, approved_log, os); until every listed specification is read whole, the checks that need the whole set are skipped: policy entries, relations and coverage sets nothing uses, setup no verification step exercises (FIX-08), approved files no scenario owns, a mutant's killed_by naming a scenario no listed specification holds, and the scenarios, tables, invariants and mutants the discovery file names" }
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-incomplete/discovery.yaml, message: "catalogue[0] (P-01): checked_by lists DI-001 twice (checked_by[1] and checked_by[2]); list it once" }
           length:
             $.stdout_json.report.findings: 2
@@ -1696,8 +1696,8 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-decimal/discovery.yaml, message: "line 2: expected a whole number, got a number 1.0" }
-            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-decimal/discovery.yaml, message: "line 3: expected a whole number, got a number 30.5" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-decimal/discovery.yaml, message: "line 2: seeds[0]: expected a whole number, got a number 1.0" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-decimal/discovery.yaml, message: "line 3: budget.cases: expected a whole number, got a number 30.5" }
           length:
             $.stdout_json.report.findings: 2
 
@@ -1711,10 +1711,10 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-whole-numbers/specs/words.yaml, message: "line 8: expected a whole number, got a number 2.5" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-whole-numbers/specs/words.yaml, message: "line 8: scenarios[0].steps[0].repeat.times: expected a whole number, got a number 2.5" }
             $.stdout_json.report.findings[1].rule: INT-15
           matches:
-            $.stdout_json.report.findings[1].message: "line 13: expected a whole number, got null; give the value, or leave the key out; until every listed specification is read whole, .*"
+            $.stdout_json.report.findings[1].message: "line 13: scenarios\\[0\\]\\.steps\\[1\\]\\.repeat\\.times: expected a whole number, got null; give the value, or leave the key out; until every listed specification is read whole, .*"
           length:
             $.stdout_json.report.findings: 2
 
@@ -1757,11 +1757,11 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: passed
-            $.stdout_json.report.findings: null
-            $.stdout_json.report.warnings[0]: { rule: EXE-19, path: proctor/environments/selfcheck/validation-prose/specs/prose.yaml, message: "scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with" }
-            $.stdout_json.report.warnings[1].message: "scenario P-001 steps[4] (saved): contains of $.stdout_text looks for \"asked whether they can change what the app allows\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
-            $.stdout_json.report.warnings[2].message: "scenario P-003 steps[0] (again): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
-            $.stdout_json.report.warnings[3].message: "scenario P-003 steps[1] (lower): contains of $.stdout_text looks for \"iOS users can change what the app allows on their phones.\", 11 words that don't both start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
+            $.stdout_json.report.findings: []
+            $.stdout_json.report.warnings[0]: { rule: EXE-19, path: proctor/environments/selfcheck/validation-prose/specs/prose.yaml, message: "scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words that don't start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with" }
+            $.stdout_json.report.warnings[1].message: "scenario P-001 steps[4] (saved): contains of $.stdout_text looks for \"asked whether they can change what the app allows\", 9 words that don't start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
+            $.stdout_json.report.warnings[2].message: "scenario P-003 steps[0] (again): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words that don't start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
+            $.stdout_json.report.warnings[3].message: "scenario P-003 steps[1] (lower): contains of $.stdout_text looks for \"iOS users can change what the app allows on their phones.\", 11 words that don't start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lower-case letter; a wrong word before or after them, such as a negation, still passes; claim the whole sentence with equal, or use matches with what it must start and end with"
           length:
             $.stdout_json.report.warnings: 4
       - id: text
@@ -1770,3 +1770,22 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           contains: { $.stdout_text: "\nWARNING   EXE-19  proctor/environments/selfcheck/validation-prose/specs/prose.yaml: scenario P-001 steps[0] (fragment): contains of $.stdout_text looks for \"of them can't change what the app allows today\", 9 words" }
+
+  - id: VAL-070
+    name: validation refuses a reference opened in a step's with without its closing brace, in a fixture, setup, steps, cleanup and a table's with, naming where it is, and accepts the escaped form as literal text (EXE-02)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-unclosed-ref/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: EXE-02, path: proctor/environments/selfcheck/validation-unclosed-ref/proctor.yaml, message: "fixtures.steps[0] (seed): with.path: unclosed $${ in \"/seed/$${run.id\": end the reference with }, or write $$$${ for a literal $${" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: EXE-02, path: proctor/environments/selfcheck/validation-unclosed-ref/specs/unclosed.yaml, message: "table U-T: unclosed $${ in \"/items/$${row.word\": end the reference with }, or write $$$${ for a literal $${" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: EXE-02, path: proctor/environments/selfcheck/validation-unclosed-ref/specs/unclosed.yaml, message: "scenario U-001 setup[0] (before): with.body.name: unclosed $${ in \"setup-$${run.id\": end the reference with }, or write $$$${ for a literal $${" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: EXE-02, path: proctor/environments/selfcheck/validation-unclosed-ref/specs/unclosed.yaml, message: "scenario U-001 steps[0] (header): with.headers.X-Trace: unclosed $${ in \"v$${run.id\": end the reference with }, or write $$$${ for a literal $${" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: EXE-02, path: proctor/environments/selfcheck/validation-unclosed-ref/specs/unclosed.yaml, message: "scenario U-001 cleanup[0] (after): with.path: unclosed $${ in \"/items/$${run.id\": end the reference with }, or write $$$${ for a literal $${" }
+            $.stdout_json.report.findings[5].rule: FIX-08
+          length:
+            $.stdout_json.report.findings: 6

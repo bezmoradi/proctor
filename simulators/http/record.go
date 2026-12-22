@@ -4,12 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"proctor/simulators/simyaml"
 	"slices"
 	"strings"
 
-	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"proctor/simulators/simyaml"
 )
 
 const (

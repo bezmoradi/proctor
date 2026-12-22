@@ -1,6 +1,6 @@
 # Driver reference
 
-Each official driver's operations, facts, policy, binding and limits, and the simulators, are on the page of its family below. A driver of your own is a [repository driver](../guides/repository-drivers.md), and every driver speaks the [driver protocol](driver-protocol.md).
+Each official driver's operations, facts, policy, binding and limits, and the simulators, are on the page of its family below. A driver of your own is a [repository driver](../guides/repository-drivers.md), and every driver speaks the [driver protocol](driver-protocol.md). An official driver refuses a URL in its binding, such as a `base_url` or an `endpoint`, whose port isn't a number from 1 to 65535 when it reads the binding (exit 3), so a run stops at once instead of waiting out `--ready-timeout`, and `proctor validate --reuse-instance` finds it too. Every duration an official driver or sim reads, in its policy, a step's `with` or a settings file, is written as in [Durations](specifications.md#durations), such as `500ms` or `1h30m`.
 
 ## APIs
 
@@ -67,7 +67,7 @@ Each official driver's operations, facts, policy, binding and limits, and the si
 - [`mail`](drivers/fakes.md#mail-fakes): a mail provider over SMTP and IMAP.
 - [`ses`](drivers/fakes.md#ses-fakes): Amazon SES, for the email the application sends through its API.
 - [`grpc`](drivers/fakes.md#grpc-fakes): a gRPC service the application calls.
+- [`mcp`](drivers/fakes.md#mcp-fakes): an MCP server the application connects to as a client.
 - [`otel`](drivers/telemetry.md): an OpenTelemetry receiver, which the `otel` driver reads the spans and log records the application exported to.
 
-The same driver reads a [fake you write yourself](drivers/fakes.md#fakes-you-write), in any language (mode `custom`), and the runs [`proctor-spy`](drivers/fakes.md#programs-the-application-starts) records of a program the application starts (mode `spy`).
-- [Simulators in containers](drivers/fakes.md#simulators-in-containers): running a simulator in a container, and reaching one from a client that refuses private addresses or ignores the proxy.
+The same driver reads a [fake you write yourself](drivers/fakes.md#fakes-you-write), in any language (mode `custom`), and the runs [`proctor-spy`](drivers/fakes.md#programs-the-application-starts) records of a program the application starts (mode `spy`). [Simulators in containers](drivers/fakes.md#simulators-in-containers) says how to run a simulator in a container, and how to reach one from a client that refuses private addresses or ignores the proxy.

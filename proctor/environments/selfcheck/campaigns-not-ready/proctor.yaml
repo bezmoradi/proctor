@@ -1,0 +1,12 @@
+project: campaigns-not-ready
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  http: { official: http }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+identities:
+  anonymous: { type: none }
+mutation:
+  mutants: mutants.yaml

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 )
 
@@ -56,7 +57,7 @@ func (r *Runner) explainValues(target string, want, got any, red []string) expla
 	}
 	return func(s *scrubber) []string {
 		var out diffs
-		r.differ(newRedactPath(target), want, got, red, &out)
+		r.differ(r.newRedactPath(target), want, got, red, &out)
 		return out.render(s)
 	}
 }
@@ -125,7 +126,7 @@ func (r *Runner) explainUnordered(target string, want, got []any, red []string) 
 	}
 	return func(s *scrubber) []string {
 		var out diffs
-		r.listItems(newRedactPath(target), want, got, red, &out)
+		r.listItems(r.newRedactPath(target), want, got, red, &out)
 		return out.render(s)
 	}
 }
@@ -191,7 +192,7 @@ func (r *Runner) differ(p redactPath, want, got any, red []string, out *diffs) {
 
 func (r *Runner) listItems(p redactPath, want, got []any, red []string, out *diffs) {
 	if len(want)*len(got) > maxMultisetWork {
-		out.add(difference{format: fmt.Sprintf("%s: expected %d elements, got %d; the lists are too long to pair their elements", p.canonical, len(want), len(got))})
+		out.add(difference{format: fmt.Sprintf("%s: expected %s, got %d; the lists are too long to pair their elements", p.canonical, plural.Count(len(want), "element"), len(got))})
 		return
 	}
 	used := make([]bool, len(got))
@@ -224,7 +225,7 @@ func (r *Runner) listItems(p redactPath, want, got []any, red []string, out *dif
 		return
 	}
 	if len(want) != len(got) {
-		out.add(difference{format: fmt.Sprintf("%s: expected %d elements, got %d", p.canonical, len(want), len(got))})
+		out.add(difference{format: fmt.Sprintf("%s: expected %s, got %d", p.canonical, plural.Count(len(want), "element"), len(got))})
 	}
 	for _, i := range missing {
 		out.add(difference{format: fmt.Sprintf("%s: missing %%s (expected element [%d])", p.canonical, i), values: []any{r.redactAt(p.index(i), want[i], red)}})
@@ -253,9 +254,9 @@ func (d *diffs) render(s *scrubber) []string {
 	out := make([]string, 0, min(len(d.list), maxDifferences+1))
 	for i, e := range d.list {
 		if i == maxDifferences {
-			more := fmt.Sprintf("and %d other differences", len(d.list)-maxDifferences)
+			more := "and " + plural.Count(len(d.list)-maxDifferences, "other difference")
 			if d.capped {
-				more = fmt.Sprintf("and more than %d other differences", len(d.list)-maxDifferences)
+				more = "and more than " + plural.Count(len(d.list)-maxDifferences, "other difference")
 			}
 			out = append(out, more)
 			break
@@ -325,7 +326,7 @@ func reachDifference(s *scrubber, text string, rc reach) string {
 		return rest + " gets furthest from inside a hidden value, so where isn't shown: it would tell how the hidden value ends"
 	}
 	if rc.to >= len(text) {
-		return fmt.Sprintf("%s matches from %s to the text's end, %d bytes, and expects more after %s", rest, position(text, from), len(text), s.window(text, len(text), -stopContext))
+		return fmt.Sprintf("%s matches from %s to the text's end, %s, and expects more after %s", rest, position(text, from), plural.Count(len(text), "byte"), s.window(text, len(text), -stopContext))
 	}
 	to, toInside := s.outside(text, rc.to)
 	end := "to"
@@ -404,7 +405,7 @@ func patternDifference(s *scrubber, text string, at int) string {
 	case text == "":
 		return "the text is empty, and the pattern needs at least one character"
 	case at >= len(text):
-		return fmt.Sprintf("the whole text, %d bytes, matches the start of the pattern, which expects more after %s", len(text), s.window(text, at, -stopContext))
+		return fmt.Sprintf("the whole text, %s, matches the start of the pattern, which expects more after %s", plural.Count(len(text), "byte"), s.window(text, at, -stopContext))
 	}
 	at, inside := s.outside(text, at)
 	what := "the pattern stops matching at"

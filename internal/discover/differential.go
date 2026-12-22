@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
@@ -115,12 +117,12 @@ func (e *engine) keepRan(f *family, batch []*row, res map[string]rowResult) {
 }
 
 func (e *engine) withReference(ctx context.Context, fn func()) {
-	d := e.p.Campaign.Differential
-	if d == nil || e.p.replaying() && len(e.p.Replay.Differences) == 0 {
+	if !e.p.referenced() {
 		fn()
 		return
 	}
-	do := &DifferentialOutcome{Reference: slices.Sorted(maps.Keys(d.Reference.EnvironmentVar)), Compare: d.Compare, Logs: e.p.Reference.Copy.LogDir, Tables: []DiffTable{}, Counterexamples: []Difference{}}
+	d := e.p.Campaign.Differential
+	do := &DifferentialOutcome{Reference: slices.Sorted(maps.Keys(d.Reference.EnvironmentVar)), Compare: d.Compare, Logs: lifecycle.ShownPath(e.p.Reference.Copy.LogDir), Tables: []DiffTable{}, Counterexamples: []Difference{}}
 	e.out.Differential = do
 	cp := e.p.Reference.Copy.Start(ctx, e.src, referenceLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
 		e.reference = &side{dir: dir, env: env, run: e.p.Reference.Run}
@@ -183,7 +185,7 @@ func (e *engine) runDifferential(ctx context.Context) {
 			for _, rw := range batch {
 				found = e.tally(&dt, found, cf, rw, res[rw.id])
 			}
-			e.note("differential table %s: %d cases compared", table, len(batch))
+			e.note("differential table %s: %s compared", table, plural.Count(len(batch), "case"))
 		}
 		for _, fd := range found {
 			e.shrinkDiff(ctx, fd)
@@ -394,7 +396,7 @@ func (e *engine) shrinkDiff(ctx context.Context, fd *diffFound) {
 		return attempt{}
 	})
 	d.Shrunk, d.Shrink = cur.report(), s
-	e.note("shrank differential %s %s: %s after %d runs", d.Table, d.Case, s.Result, s.Attempts)
+	e.note("shrank differential %s %s: %s after %s", d.Table, d.Case, s.Result, plural.Count(s.Attempts, "run"))
 }
 
 func (do *DifferentialOutcome) result(c *model.Discovery) keyResult {
@@ -412,13 +414,13 @@ func (do *DifferentialOutcome) result(c *model.Discovery) keyResult {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %d cases were discarded, more than max_discard %v allows", t.Table, t.Discarded, t.Cases, *t.MaxDiscard))
 		}
 		if t.NotRun > 0 {
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %d cases weren't compared", t.Table, t.NotRun, t.Cases))
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %s weren't compared", t.Table, t.NotRun, plural.Count(t.Cases, "case")))
 		}
 	}
 	if len(do.Tables) == 0 {
 		k.inconclusive = append(k.inconclusive, "differential: no table was compared")
 	}
-	k.summary = fmt.Sprintf("compared %d case(s) against the reference: %d difference(s)", n, len(do.Counterexamples))
+	k.summary = fmt.Sprintf("compared %s against the reference: %s", plural.Count(n, "case"), plural.Count(len(do.Counterexamples), "difference"))
 	return k
 }
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
@@ -32,20 +33,25 @@ type mutateOptions struct {
 	startTimeout                         time.Duration
 	inImages                             bool
 	set                                  func(name string) bool
+	badFlags                             string
+	reportTo                             reportTarget
 }
 
 func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o mutateOptions
 	cmd := &cobra.Command{
 		Use:   "mutate",
-		Short: "Build and run each declared mutant of the application from a copy of the working tree, and check that the specifications fail it",
+		Short: "Run each declared mutant and check that the specifications fail it",
+		Long: `Builds and runs each declared mutant of the application from a copy of the working tree, and
+checks that the specifications fail it.`,
 		Example: `  proctor mutate
   proctor mutate --mutants M-01,M-02 --report /tmp/mutate.json
   proctor mutate --mutants M-03 --only USR-001 --only USR-002
   proctor mutate --killed-by-only`,
-		Args: cobra.NoArgs,
+		Args:        noArgs,
+		Annotations: map[string]string{refusesFlagValuesItself: "mutate"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.set = cmd.Flags().Changed
+			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)
 			return exitWith(mutateRun(o, stdout, stderr))
 		},
 	}
@@ -55,9 +61,9 @@ func newMutateCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringSliceVar(&o.only, "only", nil, "run every copy against just these scenarios, tables, table cases or specification ids, as run --only takes them (comma-separated or repeated); every selected mutant's killed_by must be among them")
 	f.StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
 	f.BoolVar(&o.keepGoing, "keep-going", false, "go on to the next mutant after an up script fails (never after a down script fails or an up script times out)")
-	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "time limit for each run of the up script")
-	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "time limit for each run of the down script")
-	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
+	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for each run of the prepare and up scripts")
+	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for each run of the down script")
+	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.BoolVar(&o.killedByOnly, "killed-by-only", false, "run each mutant that has killed_by against only those scenarios, so a scenario that kills a mutant it doesn't name goes unseen (no killed_elsewhere)")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each copy finishes")
@@ -71,45 +77,35 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	defer stop()
 	defer func() {
 		if v := recover(); v != nil {
-			code = reportInternal(v, o.report, false, o.json, stdout, stderr)
+			code = reportInternal("proctor mutate", v, o.reportTo.path, false, o.json, stdout, stderr)
 		}
 	}()
+	defer func() { o.reportTo.noteWithheld("proctor mutate", stderr) }()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(msg))
-		return reportRefusal(o.report, false, false, exitInvalid, msg, stdout, stderr)
+		return reportRefusal("proctor mutate", o.reportTo.path, false, o.json, exitInvalid, msg, stdout, stderr)
+	}
+	var refused string
+	if o.reportTo, refused = screenReport("proctor mutate", o.report, o.repo, o.config, true, stderr); refused != "" {
+		return refuse(refused)
 	}
 	if o.authoritative {
 		return refuse("--authoritative isn't available: mutate runs in local mode only, and an authoritative run doesn't run mutants (OD-15)")
 	}
-	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
-		if _, set := os.LookupEnv(name); set {
-			return refuse(name + " is set: proctor mutate runs in local mode only, never in CI, since its scripts build and start the application from a copy of the working tree")
-		}
+	if name := ciVariable(); name != "" {
+		return refuse(name + " is set: proctor mutate runs in local mode only, never in CI, since its scripts build and start the application from a copy of the working tree")
 	}
-	if o.report != "" {
-		if err := checkReportPath(o.report); err != nil {
-			fmt.Fprintln(stderr, "proctor mutate: --report "+safe(err.Error()))
-			return exitInvalid
-		}
+	if o.badFlags != "" {
+		return refuse(o.badFlags)
 	}
-	if o.upTimeout <= 0 || o.downTimeout <= 0 || o.readyTimeout <= 0 {
-		return refuse("--up-timeout, --down-timeout and --ready-timeout must be positive")
-	}
-	chosen, err := idList("--mutants", o.mutants)
-	if err != nil {
-		return refuse(err.Error())
-	}
-	picked, err := idList("--only", o.only)
-	if err != nil {
-		return refuse(err.Error())
-	}
+	chosen, picked := idList(o.mutants), idList(o.only)
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		return refuse(err.Error())
+		return refuse(openRefusal(err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor mutate", stderr)
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
-		return emitLocal(o.report, o.json, stdout, stderr, render)
+		return emitLocal("proctor mutate", o.reportTo.path, o.json, stdout, stderr, render)
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
@@ -149,7 +145,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			baseline = onlyScenarios(specs, baselineIDs)
 		}
 	}
-	ci, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-mutant", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
+	ci, err := openCopyInstance(ctx, "proctor mutate", rep, repo.Dir(), "proctor-mutant", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -181,7 +177,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
-		return reportRefusal(o.report, false, false, exitError, err.Error(), stdout, stderr)
+		return reportRefusal("proctor mutate", o.reportTo.path, false, o.json, exitError, err.Error(), stdout, stderr)
 	}
 	fillMutateTails(out, ci.opt.Scrub)
 	aborted := ctx.Err() != nil
@@ -256,7 +252,7 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 		fmt.Fprintf(w, "                 %s\n", safe(failureLine(f)))
 	}
 	if e := doc.Baseline.FirstError; e != nil && doc.Baseline.Verdict == mutate.Errored {
-		fmt.Fprintf(w, "                 %s\n", safe("first error: "+errorLine(*e)))
+		fmt.Fprintf(w, "                 %s\n", safe("first error: "+e.Line()))
 	}
 	fmt.Fprintln(w)
 	for _, r := range doc.Mutants {
@@ -265,7 +261,7 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("by "+failureLine(f)))
 		}
 		if r.FirstError != nil && r.Verdict == mutate.Errored {
-			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("first error: "+errorLine(*r.FirstError)))
+			fmt.Fprintf(w, "  %-12s %-16s %s\n", "", "", safe("first error: "+r.FirstError.Line()))
 		}
 		if r.Verdict != mutate.NotRun {
 			writeScriptTails(w, strings.Repeat(" ", 32), r.Up, r.Down)
@@ -283,15 +279,23 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 	c := doc.Counts
 	fmt.Fprintf(w, "\nMutants: %d   killed %d   survived %d   killed_elsewhere %d   error %d   not_run %d   (%s)\n",
 		len(doc.Mutants), c[mutate.Killed], c[mutate.Survived], c[mutate.KilledElsewhere], c[mutate.Errored], c[mutate.NotRun],
-		(time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second))
+		campaignTime(doc.Provenance.DurationMS))
 	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(doc.Result), doc.ExitCode)
 	return doc.ExitCode
+}
+
+func campaignTime(ms int64) string {
+	d := time.Duration(ms) * time.Millisecond
+	if d >= time.Second {
+		d = d.Round(time.Second)
+	}
+	return duration.Format(d)
 }
 
 func resultLine(r mutate.Result) string {
 	s := string(r.Verdict)
 	if r.Summary != nil {
-		s += fmt.Sprintf(" (%d scenario%s: passed %d, failed %d, errors %d, not run %d)", r.Summary.Scenarios, plural(r.Summary.Scenarios), r.Summary.Passed, r.Summary.Failed, r.Summary.Errors, r.Summary.NotRun)
+		s += fmt.Sprintf(" (%s: passed %d, failed %d, errors %d, not run %d)", plural.Count(r.Summary.Scenarios, "scenario"), r.Summary.Passed, r.Summary.Failed, r.Summary.Errors, r.Summary.NotRun)
 	}
 	if r.Message != "" {
 		s += "; " + r.Message
@@ -421,41 +425,6 @@ func killedByUnion(mutants []model.Mutant) ([]string, string) {
 	return ids, ""
 }
 
-func errorLine(f mutate.Failure) string {
-	s := f.Scenario
-	switch {
-	case f.Table != "" && f.Step != "":
-		s = "table " + f.Table
-	case f.Table != "":
-		s = "table " + f.Table + " case " + f.Scenario
-	}
-	if f.Step != "" {
-		phase := "step"
-		if f.Phase != "" && f.Phase != runner.PhaseVerification {
-			phase = f.Phase
-		}
-		if f.Case != "" {
-			s += " case " + f.Case
-		}
-		s += " " + phase + " " + f.Step
-	}
-	s += ": " + string(f.Result)
-	var why []string
-	if f.Reason != "" {
-		why = append(why, f.Reason)
-	}
-	if f.Cause != "" {
-		why = append(why, "cause "+f.Cause)
-	}
-	if len(why) > 0 {
-		s += " (" + strings.Join(why, ", ") + ")"
-	}
-	if f.Message != "" {
-		s += ": " + f.Message
-	}
-	return s
-}
-
 func onlyScenarios(specs []runner.SpecFile, ids []string) []runner.SpecFile {
 	want := map[string]bool{}
 	for _, id := range ids {
@@ -490,13 +459,13 @@ func (p *mutateProgress) event(ev mutate.Event) {
 	case len(r.Failed) > 0:
 		line += "  failed: " + safe(strings.Join(r.Failed, ", "))
 	case r.Summary != nil && r.Verdict == mutate.Passed:
-		line += fmt.Sprintf("  %d scenario%s passed", r.Summary.Passed, plural(r.Summary.Passed))
+		line += fmt.Sprintf("  %s passed", plural.Count(r.Summary.Passed, "scenario"))
 	}
 	if r.Message != "" {
 		line += "  " + safe(r.Message+scriptLogs(*r))
 	}
 	if r.FirstError != nil && r.Verdict == mutate.Errored {
-		line += "; first error: " + safe(errorLine(*r.FirstError))
+		line += "; first error: " + safe(r.FirstError.Line())
 	}
 	fmt.Fprintln(p.w, line)
 }
@@ -533,20 +502,16 @@ func (p *mutateProgress) close() {
 	p.halt()
 }
 
-func idList(flag string, raw []string) ([]string, error) {
+func idList(raw []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, part := range raw {
-		id := strings.TrimSpace(part)
-		if id == "" {
-			return nil, fmt.Errorf("%s has an empty id; give ids separated by commas or repeat the flag", flag)
-		}
-		if !seen[id] {
+		if id := strings.TrimSpace(part); !seen[id] {
 			seen[id] = true
 			out = append(out, id)
 		}
 	}
-	return out, nil
+	return out
 }
 
 func selectMutation(rep *integrity.Report, chosen, picked []string) ([]model.Mutant, []runner.SpecFile, error) {
@@ -601,6 +566,9 @@ func selectMutation(rep *integrity.Report, chosen, picked []string) ([]model.Mut
 func scenarioHint(rep *integrity.Report, id string) string {
 	if _, _, err := selectScenarios(rep, []string{id}, ""); err == nil {
 		return "; it names a scenario, table or specification: --mutants picks mutants, and --only picks the scenarios they run against, as run --only does"
+	}
+	if s := didYouMean(otherCase([]string{id}, mutantIDs(rep.Mutants))); s != "" {
+		return "; " + s
 	}
 	return ""
 }

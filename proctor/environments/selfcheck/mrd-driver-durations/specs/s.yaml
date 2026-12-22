@@ -1,0 +1,8 @@
+scenarios:
+  - id: DUR-001
+    name: runs a command
+    steps:
+      - id: a
+        do: cli.run
+        with: { command: fine }
+        expect: { equal: { $.exit_code: 0 } }

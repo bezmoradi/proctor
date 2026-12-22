@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"time"
 
 	"proctor/internal/lifecycle"
 )
@@ -23,8 +22,8 @@ type Env struct {
 	Marker      string
 	InstanceDir string
 	Env         []string
-	UpTimeout   time.Duration
-	DownTimeout time.Duration
+	UpLimit     lifecycle.Limit
+	DownLimit   lifecycle.Limit
 }
 
 type Copy struct {
@@ -41,21 +40,21 @@ func (e Env) Prepare(ctx context.Context, path, lock, repoDir, sharedDir string)
 	logPath := filepath.Join(e.LogDir, "prepare.log")
 	release, err := lifecycle.Lock(ctx, lock)
 	if err != nil {
-		return &Script{Path: path, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: logPath}
+		return &Script{Path: path, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: lifecycle.ShownPath(logPath)}
 	}
 	defer release()
-	s := e.script(ctx, nil, path, repoDir, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+sharedDir, lifecycle.CheckoutVar+"="+repoDir), e.UpTimeout, logPath)
+	s := e.script(ctx, nil, path, repoDir, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+sharedDir, lifecycle.CheckoutVar+"="+repoDir), e.UpLimit, logPath)
 	return &s
 }
 
-func (e Env) script(ctx context.Context, g *lifecycle.Group, path, workDir string, env []string, timeout time.Duration, logPath string) Script {
+func (e Env) script(ctx context.Context, g *lifecycle.Group, path, workDir string, env []string, limit lifecycle.Limit, logPath string) Script {
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: logPath}
+		return Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error(), Log: lifecycle.ShownPath(logPath)}
 	}
 	defer f.Close()
-	s := g.Run(ctx, path, workDir, nil, env, timeout, f)
-	s.Log = logPath
+	s := g.Run(ctx, path, workDir, nil, env, limit, f)
+	s.Log = lifecycle.ShownPath(logPath)
 	return Script{Script: s}
 }
 
@@ -67,16 +66,24 @@ func (e Env) Start(ctx context.Context, src, label string, vars func(dir string)
 		c.Stop = "the copy for " + label + " couldn't be created: " + err.Error()
 		return c
 	}
+	if err := clone(src, dir); err != nil {
+		c.Problem = "cannot copy the working tree: " + err.Error()
+		c.Stop = "the copy for " + label + " couldn't be made: " + err.Error()
+		if err := RemoveTree(dir); err != nil {
+			c.Leftovers = append(c.Leftovers, dir)
+		}
+		return c
+	}
+	return e.StartIn(ctx, dir, label, vars, edit, body)
+}
+
+func (e Env) StartIn(ctx context.Context, dir, label string, vars func(dir string) []string, edit func(dir string) error,
+	body func(ctx context.Context, dir string, env map[string]string)) (c Copy) {
 	defer func() {
 		if err := RemoveTree(dir); err != nil {
 			c.Leftovers = append(c.Leftovers, dir)
 		}
 	}()
-	if err := clone(src, dir); err != nil {
-		c.Problem = "cannot copy the working tree: " + err.Error()
-		c.Stop = "the copy for " + label + " couldn't be made: " + err.Error()
-		return c
-	}
 	if edit != nil {
 		if err := edit(dir); err != nil {
 			c.Problem = err.Error()
@@ -123,7 +130,7 @@ func (e Env) Start(ctx context.Context, src, label string, vars func(dir string)
 			return c
 		}
 	}
-	c.Up = new(e.script(ctx, group, up, dir, env, e.UpTimeout, filepath.Join(e.LogDir, label+".up.log")))
+	c.Up = new(e.script(ctx, group, up, dir, env, e.UpLimit, filepath.Join(e.LogDir, label+".up.log")))
 	c.Interrupted = ctx.Err() != nil
 	if c.Up.OK() {
 		vars, err := lifecycle.ReadEnvFile(envFile)
@@ -135,7 +142,7 @@ func (e Env) Start(ctx context.Context, src, label string, vars func(dir string)
 	} else {
 		c.Problem = "the up script " + c.Up.Problem()
 	}
-	c.Down = new(e.script(context.WithoutCancel(ctx), group, down, dir, env, e.DownTimeout, filepath.Join(e.LogDir, label+".down.log")))
+	c.Down = new(e.script(context.WithoutCancel(ctx), group, down, dir, env, e.DownLimit, filepath.Join(e.LogDir, label+".down.log")))
 	left, gerr := group.Stop()
 	c.LeftRunning = left
 	if gerr != nil {

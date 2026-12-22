@@ -10,6 +10,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/drivers/cli/sandbox"
 	"proctor/drivers/cli/terminal"
 )
@@ -626,7 +627,7 @@ func (d *driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	case <-t.C:
 	}
 	what, since := proc.phase()
-	return protocol.Errorf(protocol.CauseTimeout, "command %s: closing it didn't finish within %s, the most the driver takes so it answers before Proctor stops it: it was %s, for %d ms; the driver goes on stopping it, and its keeper kills the group when the driver ends (%s)", proc.c.Name, closeBudget, what, since.Milliseconds(), processRule)
+	return protocol.Errorf(protocol.CauseTimeout, "command %s: closing it didn't finish within %s, the most the driver takes so it answers before Proctor stops it: it was %s, for %d ms; the driver goes on stopping it, and its keeper kills the group when the driver ends (%s)", proc.c.Name, duration.Format(closeBudget), what, since.Milliseconds(), processRule)
 }
 
 func main() {

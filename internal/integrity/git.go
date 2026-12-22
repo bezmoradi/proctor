@@ -25,14 +25,67 @@ var CodeownersPaths = []string{".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWN
 var repoMetaPaths = []string{".gitattributes", ".gitmodules", ".lfsconfig"}
 
 func Protected(p, root string, extra []string) bool {
-	if strings.HasPrefix(p, root+"/") || strings.HasPrefix(p, ".github/") {
+	return protectedBy(strings.Split(p, "/"), root, extra, func(i int, part string, entry []string) bool { return part == entry[i] }, true)
+}
+
+type SameName func(i int, part string, entry []string) bool
+
+func ProtectedParts(parts []string, root string, extra []string, same SameName) bool {
+	return protectedBy(parts, root, extra, same, false)
+}
+
+func FolderMeetsProtected(parts []string, root string, extra []string, same SameName) bool {
+	meets := func(entry string) bool {
+		if entry == "" {
+			return false
+		}
+		want := strings.Split(strings.TrimSuffix(entry, "/"), "/")
+		for i := range min(len(want), len(parts)) {
+			if !same(i, parts[i], want[:i+1]) {
+				return false
+			}
+		}
 		return true
 	}
-	if slices.Contains(repoMetaPaths, p) || slices.Contains(CodeownersPaths, p) {
+	return meets(root) || meets(".github") || slices.ContainsFunc(repoMetaPaths, meets) || slices.ContainsFunc(CodeownersPaths, meets) || slices.ContainsFunc(extra, meets)
+}
+
+func HoldsProtected(parts []string, root string, extra []string, same SameName) bool {
+	return slices.ContainsFunc(protectedDirs(root, extra), func(dir string) bool {
+		want := strings.Split(dir, "/")
+		if len(parts) != len(want) {
+			return false
+		}
+		for i := range want {
+			if !same(i, parts[i], want[:i+1]) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func protectedBy(parts []string, root string, extra []string, same SameName, inside bool) bool {
+	starts := func(prefix string, longer bool) bool {
+		want := strings.Split(prefix, "/")
+		if len(parts) < len(want) || longer && len(parts) == len(want) {
+			return false
+		}
+		for i := range want {
+			if !same(i, parts[i], want[:i+1]) {
+				return false
+			}
+		}
+		return true
+	}
+	is := func(name string) bool {
+		return len(parts) == strings.Count(name, "/")+1 && starts(name, false)
+	}
+	if root != "" && starts(root, inside) || starts(".github", inside) || slices.ContainsFunc(repoMetaPaths, is) || slices.ContainsFunc(CodeownersPaths, is) {
 		return true
 	}
 	for _, e := range extra {
-		if p == e || (strings.HasSuffix(e, "/") && strings.HasPrefix(p, e)) {
+		if folder, ok := strings.CutSuffix(e, "/"); ok && starts(folder, inside) || is(e) {
 			return true
 		}
 	}
@@ -62,7 +115,7 @@ func checkRelPath(p string) error {
 		return fmt.Errorf("path %q contains a backslash or NUL", p)
 	}
 	if slices.Contains(strings.Split(p, "/"), "..") {
-		return fmt.Errorf("path %q leaves its directory", p)
+		return fmt.Errorf("path %q leaves its folder", p)
 	}
 	if path.Clean(p) != p || p == "." {
 		return fmt.Errorf("path %q is not in clean form (expected %q)", p, path.Clean(p))
@@ -132,7 +185,7 @@ func (r *Report) checkTree(t treeView) {
 	for _, d := range protectedDirs(r.ProtectedRoot, extra) {
 		if e, ok := t.entries[d]; ok && !reported[d] {
 			reported[d] = true
-			r.add(Violation, "INT-13", d, "should be a directory holding protected inputs, but is a %s (mode %s); make it a real folder holding the files themselves", kindOf(e), e.Mode)
+			r.add(Violation, "INT-13", d, "should be a folder holding protected inputs, but is a %s (mode %s); make it a real folder holding the files themselves", kindOf(e), e.Mode)
 		}
 	}
 
@@ -282,12 +335,24 @@ func isSpecCandidate(p string, r *Report) bool {
 	return true
 }
 
+const (
+	kindSymlink   = "symbolic link"
+	kindFolder    = "folder"
+	kindFile      = "file"
+	kindDeleted   = "deleted file"
+	kindUnderLink = "file under a symbolic link"
+)
+
 func kindOf(e gitrepo.Entry) string {
 	switch {
 	case e.Mode == "120000":
-		return "symlink"
+		return kindSymlink
 	case e.Type == "commit":
 		return "submodule"
+	case e.Type == "tree":
+		return kindFolder
+	case e.Type == "blob":
+		return kindFile
 	default:
 		return e.Type
 	}

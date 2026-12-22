@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/handlers/auth"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/handlers/health"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/handlers/middleware"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/observability"
 	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
-
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 func Serve(ctx context.Context, app http.Handler, logger shared.Logger, checks ...health.Check) error {

@@ -10,9 +10,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
@@ -123,7 +125,11 @@ func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string,
 		if len(why) > 0 {
 			reason = " (" + strings.Join(why, "; ") + ")"
 		}
-		invalid("%s: an authoritative run starts the environment of %s %s, whose %s can't be read%s; %s", baseEnvRule, origin.what, commit, config, reason, origin.fix)
+		fix := origin.fix
+		if origin.from == envFromBase && slices.ContainsFunc(lr.Findings, func(f integrity.Finding) bool { return f.Rule == "INT-22" }) {
+			fix = "a pull request that moves the suite to another series gets this, since the base still names the old one; a code owner approves the pull request, and the run gives --approved-head with its head (docs/guides/ci-github.md#when-the-bases-environment-is-broken)"
+		}
+		invalid("%s: an authoritative run starts the environment of %s %s, whose %s can't be read%s; %s", baseEnvRule, origin.what, commit, config, reason, fix)
 		return nil
 	}
 	if lr.Config.Environment == nil {
@@ -231,7 +237,11 @@ type authInstance struct {
 func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, be *copiedEnv, repo *gitrepo.Repo,
 	violate func(rule, format string, args ...any), invalid func(format string, args ...any)) (code int, out *runner.Outcome) {
 	stopped := func(c int, msg string) (int, *runner.Outcome) {
-		ar.Errors = append(ar.Errors, msg)
+		if c == exitError {
+			ar.failure(msg)
+		} else {
+			ar.Errors = append(ar.Errors, msg)
+		}
 		return c, nil
 	}
 	if err := lifecycle.Supported(); err != nil {
@@ -239,7 +249,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	e := be.cfg.Environment
 	if o.instances > e.MaxInstances() {
-		return stopped(exitInvalid, fmt.Sprintf("--instances %d is more than environment.instances.max (%d) in %s's proctor.yaml, whose environment scripts start the instances; give at most %d, or, once each instance's up script gives it its own state, such as its own database and host ports, raise instances.max there (%s)", o.instances, e.MaxInstances(), be.origin.what, e.MaxInstances(), instancesRule))
+		return stopped(exitInvalid, tooManyInstances(o.instances, be.origin.what+"'s proctor.yaml", e.MaxInstances()))
 	}
 	place, what, err := openEnvPlace(be.cfg.InstancePrefix(), o.repoDir)
 	if err != nil {
@@ -275,9 +285,9 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	if !o.brief && iq.fewer != "" {
 		fmt.Fprintf(o.progressOut, "proctor run: %s\n", iq.fewer)
 	}
-	slots, err := lifecycle.AcquireSlots(place.base, used, model.MaxSlots, keptAt(place.base))
-	if err != nil {
-		return stopped(exitError, "instance slots: "+err.Error())
+	slots, code, msg := takeSlots(place.base, used, e.MaxInstances(), be.origin.what+"'s proctor.yaml", "this run needs "+plural.Count(used, "free instance number"))
+	if slots == nil {
+		return stopped(code, msg)
 	}
 	defer slots.Release()
 	doc := &instancesDoc{Runs: make([]instanceRun, used)}
@@ -292,7 +302,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	defer doc.finish(scrub)
 	notStarted := func(c int, k int, why string) (int, *runner.Outcome) {
 		if lives[k].run.Problem == "" {
-			lives[k].run.Problem = why
+			lives[k].run.Problem, lives[k].run.code = why, c
 		}
 		for _, l := range lives {
 			if l.run.Problem == "" {
@@ -301,6 +311,12 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		}
 		lives[k].run.Specifications = ranIDs(rep, files)
 		ns := runner.InstanceNotStarted(files, lives[k].in)
+		switch {
+		case ctx.Err() != nil:
+			ns = runner.Interrupted(files)
+		case doc.PrepareProblem != "":
+			ns = runner.PrepareFailed(files)
+		}
 		ns.ExitCode, ns.Result, ns.RunID = c, resultName(c), runner.NewRunID()
 		ar.Scenarios, ar.Tables, ar.Summary = ns.Scenarios, ns.Tables, &ns.Summary
 		ar.Provenance.RunID = ns.RunID
@@ -319,7 +335,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	doc.Prepare, doc.PrepareProblem = place.prepare(ctx, s, used, o.upTimeout, hidden)
 	if doc.PrepareProblem != "" {
 		for _, l := range lives {
-			l.run.Problem = "not started, because the prepare script failed"
+			l.run.Problem = doc.notStarted()
 		}
 		return notStarted(exitError, 0, doc.PrepareProblem)
 	}

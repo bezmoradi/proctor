@@ -208,7 +208,7 @@ func getJSON(ctx context.Context, c *http.Client, u, auth string, v any) error {
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return errors.New(scrubURL(err.Error()))
+		return &TransportError{Msg: scrubURL(err.Error())}
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
@@ -227,6 +227,10 @@ func getJSON(ctx context.Context, c *http.Client, u, auth string, v any) error {
 	return nil
 }
 
+type TransportError struct{ Msg string }
+
+func (e *TransportError) Error() string { return e.Msg }
+
 type StatusError struct{ Code int }
 
 func (e *StatusError) Error() string { return fmt.Sprintf("HTTP status %d", e.Code) }
@@ -243,8 +247,8 @@ type CodeownersError struct {
 }
 
 func CodeownersErrors(ctx context.Context, c *http.Client, apiURL, repo, token, ref string) ([]CodeownersError, error) {
-	if !regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`).MatchString(repo) {
-		return nil, fmt.Errorf("repository %q isn't owner/name", repo)
+	if err := CheckRepository(repo); err != nil {
+		return nil, fmt.Errorf("repository %w", err)
 	}
 	u := strings.TrimRight(apiURL, "/") + "/repos/" + repo + "/codeowners/errors?ref=" + url.QueryEscape(ref)
 	var resp struct {

@@ -22,6 +22,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -217,7 +218,7 @@ func (c *conn) classify(err error, what string) *protocol.Error {
 	var se mongo.ServerError
 	switch {
 	case errors.As(err, &ce) && ce.Code == 50:
-		return protocol.Errorf(protocol.CauseTimeout, "%s: %s; the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the mongodb driver's policy in proctor.yaml", what, c.scrub(ce.Message), c.name, c.timeout)
+		return protocol.Errorf(protocol.CauseTimeout, "%s: %s; the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the mongodb driver's policy in proctor.yaml", what, c.scrub(ce.Message), c.name, duration.Format(c.timeout))
 	case mongo.IsTimeout(err) || errors.Is(err, context.DeadlineExceeded):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out", what)
 	case errors.As(err, &ce):

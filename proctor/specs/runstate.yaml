@@ -119,7 +119,7 @@ scenarios:
             $.stdout_json.scenarios[7].result: FAIL
             $.stdout_json.scenarios[7].reason: transcript_changed
             $.stdout_json.scenarios[7].transcript.result: changed
-            $.stdout_json.scenarios[7].transcript.lines_changed: 4 lines changed (-2 +2)
+            $.stdout_json.scenarios[7].transcript.lines_changed: 2 lines removed and 2 added
           matches:
             $.stdout_json.scenarios[7].transcript.diff[3]: '-      stdout_text: "approved-\$\{run\.id\}\\n"'
             $.stdout_json.scenarios[7].transcript.diff[4]: '\+      stdout_text: "changed-\$\{run\.id\}\\n"'
@@ -140,6 +140,7 @@ scenarios:
       - id: run
         do: cli.run
         with: { command: runstate-invariants }
+        timeout: 60s
         expect:
           equal:
             $.exit_code: 2
@@ -350,7 +351,7 @@ scenarios:
             $.stdout_json.scenarios[1].result: FAIL
             $.stdout_json.scenarios[1].reason: app_logs
             $.stdout_json.scenarios[1].app_logs.expected[0].problem: expected log not seen
-            $.stdout_json.scenarios[1].app_logs.message: "1 expected log(s) not seen; none of the 1 line(s) written during the scenario reads as json with a \"level\" field, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed"
+            $.stdout_json.scenarios[1].app_logs.message: "1 expected log not seen; the 1 line written during the scenario doesn't read as json with a \"level\" field, and app_logs.unparsed: allow skipped it; it is under first_unparsed"
             $.stdout_json.scenarios[2].result: PASS
             $.stdout_json.scenarios[2].app_logs.unparsed_count: 1
             $.stdout_json.scenarios[2].app_logs.expected[0].message: { errorType: Error, errorMessage: boom }
@@ -471,7 +472,7 @@ scenarios:
             $.stdout_json.scenarios[0].steps[0].result: PASS
             $.stdout_json.scenarios[0].handles[0].name: held
             $.stdout_json.scenarios[0].handles[0].close: failed
-            $.stdout_json.scenarios[0].handles[0].message: "timeout: the driver didn't answer close before the deadline and was stopped; Proctor started driver holder again before R-002"
+            $.stdout_json.scenarios[0].handles[0].message: "timeout: the driver didn't answer its \"close\" request before the deadline and was stopped; Proctor started driver holder again before R-002"
             $.stdout_json.scenarios[1].id: R-002
             $.stdout_json.scenarios[1].result: PASS
             $.stdout_json.scenarios[2].id: R-003
@@ -493,7 +494,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           contains:
-            $.stdout_text: "           close held (driver holder, opened by open): failed: timeout: the driver didn't answer close before the deadline and was stopped; Proctor started driver holder again before R-002\nPASS     R-002 "
+            $.stdout_text: "           close held (driver holder, opened by open): failed: timeout: the driver didn't answer its \"close\" request before the deadline and was stopped; Proctor started driver holder again before R-002\nPASS     R-002 "
           matches:
             $.stdout_text: "(?s).*\n\nDriver holder stopped at R-001/close held and was started again before R-002\\.\n.*"
       - id: features
@@ -568,8 +569,8 @@ scenarios:
             $.stdout_json.scenarios[1].result: NOT_RUN
             $.stdout_json.scenarios[1].reason: aborted
           matches:
-            $.stdout_json.scenarios[0].steps[1].message: "^the run was interrupted [0-9.]+m?s into the step, after (1 whole sample|([2-9]|[1-9][0-9]+) whole samples); the last whole sample is shown(; the driver was stopped because call was cancelled)?$"
-            $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: [^\n]*\\(aborted, cause interrupted\\)\n                    the run was interrupted [0-9.]+m?s into the step, after (1 whole sample|([2-9]|[1-9][0-9]+) whole samples); the last whole sample is shown(; the driver was stopped because call was cancelled)?\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"
+            $.stdout_json.scenarios[0].steps[1].message: "^the run was interrupted [0-9.]+m?s into the step, after (1 whole sample|([2-9]|[1-9][0-9]+) whole samples); the last whole sample is shown(; the driver was stopped because its \"call\" request was cancelled)?$"
+            $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: [^\n]*\\(aborted, cause interrupted\\)\n                    the run was interrupted [0-9.]+m?s into the step, after (1 whole sample|([2-9]|[1-9][0-9]+) whole samples); the last whole sample is shown(; the driver was stopped because its \"call\" request was cancelled)?\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"
           at_least:
             $.stdout_json.scenarios[0].steps[1].duration_ms: 500
   - id: RST-019
@@ -592,5 +593,98 @@ scenarios:
             $.stdout_json.scenarios[0].steps[0].samples: 1
             $.stdout_json.scenarios[0].steps[0].assertions[1]: { kind: equal, target: $.stdout_text, expected: "settled\n", actual: "pending\n", present: true, result: FAIL, message: value differs, differences: ["the texts first differ at line 1, column 1 (byte 0 of 8): expected \"settled\\n\", got \"pending\\n\""] }
           matches:
-            $.stdout_json.scenarios[0].steps[0].message: "^the run was interrupted [0-9.]+m?s into the step, after 1 whole sample; the last whole sample is shown; the driver was stopped because call was cancelled$"
-            $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: observe command state exited 0 in [0-9]+ ms \\[1 sample\\]  \\(aborted, cause interrupted\\)\n                    the run was interrupted [0-9.]+m?s into the step, after 1 whole sample; the last whole sample is shown; the driver was stopped because call was cancelled\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"
+            $.stdout_json.scenarios[0].steps[0].message: "^the run was interrupted [0-9.]+m?s into the step, after 1 whole sample; the last whole sample is shown; the driver was stopped because its \"call\" request was cancelled$"
+            $.stderr_text: "(?s)run exit 2\n.*\n           ERROR    settle  cli\\.run: observe command state exited 0 in [0-9]+ ms \\[1 sample\\]  \\(aborted, cause interrupted\\)\n                    the run was interrupted [0-9.]+m?s into the step, after 1 whole sample; the last whole sample is shown; the driver was stopped because its \"call\" request was cancelled\n                    equal \\$\\.stdout_text: value differs: expected \"settled\\\\n\", got \"pending\\\\n\"\n.*"
+
+  - id: RST-020
+    name: proctor report verdict --mode local refuses a report that names a commit while the working tree had an untracked file, saying why, and accepts the same run from a clean tree
+    steps:
+      - id: verdicts
+        do: cli.run
+        with: { command: verdict-local-dirty }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text: "dirty run exit 0\nREJECTED ("
+          matches:
+            $.stdout_text: "(?s).*, REP-13\\): 1 unmet condition\n  the working tree had uncommitted changes or untracked files when the run started \\(provenance\\.worktree_dirty isn't false\\), so the report isn't for commit [0-9a-f]{40} alone; commit them, or remove them or have Git ignore them, and run again\ndirty verdict exit 1\nclean run exit 0\nACCEPTED: a passing local report, 1 scenario, Proctor [^,]+, commit [0-9a-f]{40}\nclean verdict exit 0\n"
+
+  - id: RST-021
+    name: a run interrupted while its instances' up scripts run, local or rehearsed, marks every scenario NOT_RUN aborted and its report aborted and says so in --brief, and env up interrupted the same way reports aborted
+    steps:
+      - id: brief
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-up/proctor.yaml, --instances, "2", --brief] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR ERROR: instance 2 \\(interrupted-up-02\\): the up script was interrupted; see [^\n]*/interrupted-up/02/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT or SIGTERM\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, local, non-authoritative\\)\n$"
+      - id: json
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-up/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.aborted: true
+            $.stdout_json.scenarios[0].reason: aborted
+            $.stdout_json.scenarios[1].reason: aborted
+            $.stdout_json.scenarios[2].reason: aborted
+          matches:
+            $.stdout_json.instances.runs[0].problem: "^the up script was interrupted; see [^ ]*/interrupted-up/01/up\\.log$"
+      - id: rehearsal
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-up/proctor.yaml, --authoritative, --rehearse, --base, HEAD, --report, "@TMP@/report.json", --brief] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT or SIGTERM\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, rehearsal, non-authoritative\\)\n$"
+      - id: env-up
+        do: cli.run
+        with: { command: commands-proctor, args: [env, up, --config=proctor/environments/selfcheck/interrupted-up/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.aborted: true
+            $.stdout_json.instances.runs[0].up.interrupted: true
+
+  - id: RST-022
+    name: a run interrupted while its prepare script runs marks every scenario NOT_RUN aborted and its report aborted, and says once why no instance started
+    steps:
+      - id: brief
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-prepare/proctor.yaml, --instances, "2", --brief] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "^PROCTOR ERROR: prepare: the prepare script was interrupted; see [^\n]*/prepare\\.log\nPROCTOR NOT_RUN: all 2 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT or SIGTERM\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 2 not run, 0 passed of 2 scenarios \\(exit 2, local, non-authoritative\\)\n$"
+      - id: json
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-prepare/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.aborted: true
+            $.stdout_json.scenarios[0].reason: aborted
+            $.stdout_json.scenarios[1].reason: aborted
+            $.stdout_json.instances.runs[0].problem: not started, because the prepare script was interrupted
+
+  - id: RST-023
+    name: a run interrupted while it waits for its target to be ready marks the scenario NOT_RUN aborted, not environment_not_ready, and its report aborted
+    steps:
+      - id: brief
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-ready/proctor.yaml, --ready-timeout, 60s, --brief] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "^PROCTOR NOT_RUN: N-001 \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT or SIGTERM\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 1 not run, 0 passed of 1 scenario \\(exit 2, local, non-authoritative\\)\n$"

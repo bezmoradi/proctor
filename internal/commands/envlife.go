@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
@@ -72,7 +73,7 @@ func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout 
 		return nil, "the prepare script couldn't take its lock: " + err.Error()
 	}
 	defer release()
-	sr := runScript(ctx, nil, s.prepare, s.workDir, filepath.Join(p.here, "prepare.log"), timeout,
+	sr := runScript(ctx, nil, s.prepare, s.workDir, filepath.Join(p.here, "prepare.log"), upLimit(timeout),
 		s.env("PROCTOR_INSTANCES="+strconv.Itoa(count), lifecycle.SharedDirVar+"="+p.shared, lifecycle.CheckoutVar+"="+s.checkout))
 	if why := sr.failure("prepare", hidden); why != "" {
 		return sr, why + "; see " + sr.Log
@@ -98,18 +99,18 @@ func (p envPlace) life(s envScripts, slot, count int, run *instanceRun) *instanc
 	vars := s.env("PROCTOR_INSTANCE="+strconv.Itoa(slot), "PROCTOR_INSTANCES="+strconv.Itoa(count), "PROCTOR_INSTANCE_NAME="+in.Name,
 		"PROCTOR_INSTANCE_DIR="+in.Dir, lifecycle.EnvFileVar+"="+envFile, lifecycle.SharedDirVar+"="+p.shared,
 		lifecycle.CheckoutVar+"="+s.checkout)
-	run.Index, run.Name, run.Dir, run.Logs = in.Index, in.Name, in.Dir, home
+	run.Index, run.Name, run.Dir, run.Logs = in.Index, in.Name, lifecycle.ShownPath(in.Dir), lifecycle.ShownPath(home)
 	return &instanceLife{p: p, s: s, in: in, home: home, envFile: envFile, vars: vars, run: run}
 }
 
 func (l *instanceLife) recoverDown(ctx context.Context, timeout time.Duration, hidden []string) error {
 	kept := filepath.Join(l.p.base, model.InstanceNumber(l.in.Index)+"."+recoverLog)
-	l.run.Recovered = runScript(context.WithoutCancel(ctx), nil, l.s.down, l.s.workDir, kept, timeout, l.vars)
+	l.run.Recovered = runScript(context.WithoutCancel(ctx), nil, l.s.down, l.s.workDir, kept, downLimit(timeout), l.vars)
 	hide := append(lifecycle.EnvFileSecrets(l.envFile), hidden...)
 	if err := homeFolder(l.home, l.in.Dir, kept); err != nil {
-		return err
+		return fmt.Errorf("%w; the down script it ran first logged to %s", err, lifecycle.ShownPath(kept))
 	}
-	l.run.Recovered.Log = filepath.Join(l.home, recoverLog)
+	l.run.Recovered.Log = lifecycle.ShownPath(filepath.Join(l.home, recoverLog))
 	l.run.Recovered.failure("down", hide)
 	return nil
 }
@@ -128,7 +129,7 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 		return exitError, err.Error()
 	}
 	l.group = group
-	l.run.Up = runScript(ctx, group, l.s.up, l.s.workDir, filepath.Join(l.home, "up.log"), timeout, l.vars)
+	l.run.Up = runScript(ctx, group, l.s.up, l.s.workDir, filepath.Join(l.home, "up.log"), upLimit(timeout), l.vars)
 	if why := l.run.Up.failure("up", append(lifecycle.EnvFileSecrets(l.envFile), hidden...)); why != "" {
 		return exitError, why + "; see " + l.run.Up.Log
 	}
@@ -137,7 +138,7 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 
 func (l *instanceLife) stopDown(ctx context.Context, timeout time.Duration, hidden []string) string {
 	defer os.Remove(l.envFile)
-	l.run.Down = runScript(context.WithoutCancel(ctx), l.group, l.s.down, l.s.workDir, filepath.Join(l.home, "down.log"), timeout, l.vars)
+	l.run.Down = runScript(context.WithoutCancel(ctx), l.group, l.s.down, l.s.workDir, filepath.Join(l.home, "down.log"), downLimit(timeout), l.vars)
 	left, err := l.group.Stop()
 	l.run.LeftRunning = left
 	if err != nil {
@@ -207,6 +208,14 @@ func dropKept(home string) {
 	_ = os.Remove(filepath.Join(home, keptFile))
 }
 
+func upLimit(d time.Duration) lifecycle.Limit {
+	return lifecycle.Limit{Time: d, Flag: "--up-timeout"}
+}
+
+func downLimit(d time.Duration) lifecycle.Limit {
+	return lifecycle.Limit{Time: d, Flag: "--down-timeout"}
+}
+
 func instanceFlagRefusal(flag string, n int) string {
 	if n < 1 || n > model.MaxSlots {
 		return fmt.Sprintf("--%s must be from 1 to %d, the instance numbers a project's runs share (%s)", flag, model.MaxSlots, keptRule)
@@ -230,4 +239,61 @@ func shellWord(s string) string {
 
 func slotHome(base string, slot int) string {
 	return filepath.Join(base, model.InstanceNumber(slot))
+}
+
+func acquireSlot(base string, n int) (*lifecycle.Slots, bool, error) {
+	if err := pruneCheckouts(base); err != nil {
+		return nil, false, err
+	}
+	return lifecycle.AcquireSlot(base, n)
+}
+
+func takeSlots(base string, asked, limit int, config, need string) (*lifecycle.Slots, int, string) {
+	if err := pruneCheckouts(base); err != nil {
+		return nil, exitError, "instance slots: " + err.Error()
+	}
+	slots, err := lifecycle.AcquireSlots(base, asked, limit, keptAt(base))
+	var short *lifecycle.Shortage
+	switch {
+	case errors.As(err, &short):
+		return nil, exitInvalid, capRefusal(short, config, need)
+	case err != nil:
+		return nil, exitError, "instance slots: " + err.Error()
+	}
+	return slots, exitOK, ""
+}
+
+func capRefusal(s *lifecycle.Shortage, config, need string) string {
+	var held []string
+	switch len(s.Kept) {
+	case 0:
+	case 1:
+		n := s.Kept[0]
+		held = append(held, fmt.Sprintf("instance %d is kept up (proctor run --reuse-instance %d runs against it, and proctor env down --instance %d stops it)", n, n, n))
+	default:
+		held = append(held, numbered(s.Kept)+" kept up (proctor run --reuse-instance N runs against one, and proctor env down --instance N stops it)")
+	}
+	if len(s.Busy) > 0 {
+		held = append(held, numbered(s.Busy)+" held by another run of this project on this machine until it ends")
+	}
+	free := 0
+	if n := s.Limit - len(s.Kept) - len(s.Busy); n > 0 {
+		free = n
+	}
+	freeText := fmt.Sprintf("only %d of 1 to %d %s free", free, s.Limit, plural.Word(free, "is", "are"))
+	if free == 0 {
+		freeText = fmt.Sprintf("none of 1 to %d is free", s.Limit)
+	}
+	return instanceLimitRefusal(need+", and "+freeText, config, s.Limit, ", and "+andList(held), "free a number")
+}
+
+func numbered(ns []int) string {
+	parts := make([]string, len(ns))
+	for i, n := range ns {
+		parts[i] = strconv.Itoa(n)
+	}
+	if len(ns) == 1 {
+		return "instance " + parts[0] + " is"
+	}
+	return "instances " + andList(parts) + " are"
 }

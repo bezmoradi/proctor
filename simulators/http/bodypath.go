@@ -1,11 +1,12 @@
 package simhttp
 
 import (
-	"proctor/simulators/simyaml"
 	"sort"
 
-	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"proctor/simulators/simyaml"
 )
 
 const MaxBodyPaths = fakerec.MaxWhere

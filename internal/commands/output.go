@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 	"proctor/internal/runner"
@@ -110,17 +113,7 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	if len(r.Findings)+len(errs)+len(warnings) > 0 {
 		fmt.Fprintln(w)
 	}
-	for _, f := range r.Findings {
-		label := "INVALID  "
-		if f.Kind == integrity.Violation {
-			label = "INTEGRITY"
-		}
-		loc := f.Path
-		if loc != "" {
-			loc += ": "
-		}
-		fmt.Fprintf(w, "%s %-7s %s%s\n", label, safe(f.Rule), safe(loc), safe(f.Message))
-	}
+	notes := writeFindings(w, r.Findings)
 	for _, m := range errs {
 		fmt.Fprintf(w, "%s %s\n", setupLabel(dc.setup.ExitCode), safe(m))
 	}
@@ -132,6 +125,9 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 		fmt.Fprintf(w, "WARNING   %-7s %s%s\n", safe(f.Rule), safe(loc), safe(f.Message))
 	}
 	writeShutdownProblems(w, dc.drivers)
+	for _, n := range notes {
+		fmt.Fprintf(w, "\nNote: %s\n", safe(n))
+	}
 	writeRequiresBlock(w, r)
 	if dc.requiresNote {
 		writeRequiresNote(w, r)
@@ -141,6 +137,55 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	}
 	fmt.Fprintf(w, "\nRESULT: %s (exit %d, %s)\n", strings.ToUpper(result), code, localMode)
 	return code
+}
+
+func writeFindings(w io.Writer, findings []integrity.Finding) []string {
+	type shared struct{ kind, rule, detail string }
+	key := func(f integrity.Finding) shared {
+		_, detail := f.Shared()
+		return shared{findingLabel(f.Kind), f.Rule, detail}
+	}
+	groups := map[shared][]string{}
+	for _, f := range findings {
+		if subject, detail := f.Shared(); detail != "" {
+			if f.Path != "" {
+				subject = f.Path + ": " + subject
+			}
+			groups[key(f)] = append(groups[key(f)], subject)
+		}
+	}
+	var notes []string
+	printed := map[shared]bool{}
+	for _, f := range findings {
+		label := findingLabel(f.Kind)
+		loc := f.Path
+		if loc != "" {
+			loc += ": "
+		}
+		if k := key(f); k.detail != "" && len(groups[k]) > 1 {
+			if !printed[k] {
+				printed[k] = true
+				fmt.Fprintf(w, "%s %-7s %s, in %d places:\n", label, safe(f.Rule), safe(k.detail), len(groups[k]))
+				for _, subject := range groups[k] {
+					fmt.Fprintf(w, "%18s- %s\n", "", safe(subject))
+				}
+			}
+			continue
+		}
+		msg, note := f.WithoutNote()
+		if note != "" && !slices.Contains(notes, note) {
+			notes = append(notes, note)
+		}
+		fmt.Fprintf(w, "%s %-7s %s%s\n", label, safe(f.Rule), safe(loc), safe(msg))
+	}
+	return notes
+}
+
+func findingLabel(k integrity.Kind) string {
+	if k == integrity.Violation {
+		return "INTEGRITY"
+	}
+	return "INVALID  "
 }
 
 func writeRequiresBlock(w io.Writer, r *integrity.Report) {
@@ -182,9 +227,9 @@ func requiresReasons(r *integrity.Report, value string) []string {
 	switch {
 	case value == "" || ok && n.Lowest.Requires() == value:
 	case b.Development:
-		lines = append(lines, fmt.Sprintf("requires.proctor names %s, the series of %s, which this proctor (%s), a development build, follows: a release of another series refuses the specifications.", value, b.At, safe(integrity.Running.Version)))
+		lines = append(lines, fmt.Sprintf("The block above names %s, the series of %s, which this proctor (%s), a development build, follows: a release of another series refuses the specifications.", value, b.At, safe(integrity.Running.Version)))
 	default:
-		lines = append(lines, fmt.Sprintf("requires.proctor names %s, the series of this build: a release of another series refuses the specifications.", value))
+		lines = append(lines, fmt.Sprintf("The block above names %s, the series of this build: a release of another series refuses the specifications.", value))
 	}
 	return append(lines, nextSeriesHint(n, value)...)
 }
@@ -200,11 +245,7 @@ func nextSeriesHint(n integrity.ReleaseNeed, value string) []string {
 
 func unreleasedHint(n integrity.ReleaseNeed) string {
 	b := integrity.RunningSeries()
-	verb := "isn't"
-	if len(n.Unreleased) > 1 {
-		verb = "aren't"
-	}
-	head := fmt.Sprintf("These specifications use %s, which %s in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), verb, safe(integrity.Running.Version), b.At)
+	head := fmt.Sprintf("These specifications use %s, which %s in a release yet: this proctor (%s) is a development build after %s, so requires.proctor names ", strings.Join(n.Unreleased, ", "), plural.Word(len(n.Unreleased), "isn't", "aren't"), safe(integrity.Running.Version), b.At)
 	if n.WithinSeries() {
 		return head + fmt.Sprintf("%s, the release it is labelled for.", n.Lowest)
 	}
@@ -226,71 +267,78 @@ func writeDrivers(w io.Writer, drivers []runner.DriverInfo) {
 		return
 	}
 	fmt.Fprintln(w, "Drivers:")
+	width := 0
 	seen := map[int]bool{}
 	for _, d := range drivers {
 		seen[d.Instance] = true
+		width = max(width, len(safe(d.Name)))
 	}
 	many := len(seen) > 1
-	in := map[string]map[int]bool{}
-	starts := map[string][]int64{}
-	for _, d := range drivers {
-		if len(d.Proofs) == 0 {
-			l := driverLine(d)
-			if in[l] == nil {
-				in[l] = map[int]bool{}
-			}
-			in[l][d.Instance] = true
-			starts[l] = append(starts[l], d.StartMS)
-		}
-	}
-	shared := func(d runner.DriverInfo) bool {
-		return many && len(d.Proofs) == 0 && len(in[driverLine(d)]) == len(seen)
-	}
-	shown := map[string]bool{}
-	for _, d := range drivers {
-		if l := driverLine(d); shared(d) && !shown[l] {
-			shown[l] = true
-			fmt.Fprintln(w, l+startText(starts[l]...)+"  (all instances)")
-		}
-	}
-	for _, d := range drivers {
-		if shared(d) {
-			continue
-		}
-		line := driverLine(d) + startText(d.StartMS)
-		if many {
-			line += fmt.Sprintf("  (instance %d)", d.Instance)
-		}
-		fmt.Fprintln(w, line)
+	block := func(d runner.DriverInfo) string {
+		lines := []string{driverLine(d, width)}
 		for _, p := range d.Proofs {
 			if p.Failed() {
 				continue
 			}
-			line := fmt.Sprintf("  %-14s proof %s: %s", "", safe(p.Name), safe(p.Status))
+			line := fmt.Sprintf("  %-*s proof %s: %s", width, "", safe(p.Name), safe(p.Status))
 			if p.Detail != "" {
 				line += " (" + safe(p.Detail) + ")"
 			}
-			fmt.Fprintln(w, line)
+			lines = append(lines, line)
+		}
+		return strings.Join(lines, "\n")
+	}
+	in := map[string]map[int]bool{}
+	starts := map[string][]int64{}
+	for _, d := range drivers {
+		b := block(d)
+		if in[b] == nil {
+			in[b] = map[int]bool{}
+		}
+		in[b][d.Instance] = true
+		starts[b] = append(starts[b], d.StartMS)
+	}
+	shared := func(b string) bool { return many && len(in[b]) == len(seen) }
+	shown := map[string]bool{}
+	for _, d := range drivers {
+		b := block(d)
+		if shared(b) {
+			if shown[b] {
+				continue
+			}
+			shown[b] = true
+			head, rest, _ := strings.Cut(b, "\n")
+			fmt.Fprintln(w, head+startText(starts[b]...)+"  (all instances)")
+			if rest != "" {
+				fmt.Fprintln(w, rest)
+			}
+			continue
+		}
+		head, rest, _ := strings.Cut(b, "\n")
+		line := head + startText(d.StartMS)
+		if many {
+			line += fmt.Sprintf("  (instance %d)", d.Instance)
+		}
+		fmt.Fprintln(w, line)
+		if rest != "" {
+			fmt.Fprintln(w, rest)
 		}
 	}
 }
 
-func driverLine(d runner.DriverInfo) string {
+func driverLine(d runner.DriverInfo, width int) string {
 	if d.Official != "" {
 		sum := d.SHA256
 		if len(sum) > 16 {
 			sum = sum[:16]
 		}
-		kind, origin := "", ""
-		if d.Name != d.Official {
-			kind = " " + safe(d.Official)
-		}
+		origin := ""
 		if d.Origin != runner.OriginOfficial {
 			origin = "  " + safe(orDash(d.Origin))
 		}
-		return fmt.Sprintf("  %-14s official%s %s%s  sha256 %s", safe(d.Name), kind, safe(orDash(d.Version)), origin, safe(orDash(sum)))
+		return fmt.Sprintf("  %-*s official %s %s%s  sha256 %s", width, safe(d.Name), safe(d.Official), safe(orDash(d.Version)), origin, safe(orDash(sum)))
 	}
-	line := fmt.Sprintf("  %-14s %s  %s", safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)))
+	line := fmt.Sprintf("  %-*s %s  %s", width, safe(d.Name), safe(programOf(d)), safe(orDash(d.Version)))
 	if d.SourceCommit != "" {
 		line += "  source from base " + safe(shortCommit(d.SourceCommit))
 	}
@@ -428,7 +476,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		if sel.RerunFailed != "" {
 			how = append(how, "--rerun-failed "+safe(sel.RerunFailed))
 		}
-		fmt.Fprintf(w, "Selection:       %d of %d scenarios (%s): a partial run, never a full pass\n", sel.Selected, sel.Total, strings.Join(how, ", "))
+		fmt.Fprintf(w, "Selection:       %d of %s (%s): a partial run, never a full pass\n", sel.Selected, plural.Count(sel.Total, "scenario"), strings.Join(how, ", "))
 	}
 	fmt.Fprintln(w)
 	for _, v := range out.Violations {
@@ -493,7 +541,6 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		writeHandles(w, sc)
 		writeAppLogs(w, sc.AppLogs)
 	}
-	writeSamplingNote(w, out)
 	writeWaitNote(w, out)
 	writeLogSecrets(w, out.LogSecrets)
 	s := out.Summary
@@ -507,11 +554,11 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	sel := out.Selection
 	switch {
 	case allStopped && sel != nil:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios selected, every one NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total, safe(stoppedBy))
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %s selected, every one NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, plural.Count(sel.Total, "scenario"), safe(stoppedBy))
 	case allStopped:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; every scenario NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, safe(stoppedBy))
 	case sel != nil:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %d scenarios selected%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, sel.Total, osNote(out))
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %s selected%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, plural.Count(sel.Total, "scenario"), osNote(out))
 	default:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, osNote(out))
 	}
@@ -523,7 +570,7 @@ func osNote(out *runner.Outcome) string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("; %s not run on %s (%s)", countOf(n, "scenario"), runtime.GOOS, runner.ReasonOSNotListed)
+	return fmt.Sprintf("; %s not run on %s (%s)", plural.Count(n, "scenario"), runtime.GOOS, runner.ReasonOSNotListed)
 }
 
 func oneNotRunReason(out *runner.Outcome) (string, []string, bool) {
@@ -582,12 +629,17 @@ func quietAppLogs(al *runner.AppLogResult) bool {
 }
 
 func writeAllNotRun(w io.Writer, out *runner.Outcome, reason string, msgs []string) {
-	steps := 0
+	steps, n := 0, 0
+	seen := map[string]bool{}
 	for _, sc := range out.Scenarios {
-		steps += len(sc.Steps)
+		k := sc.Spec + "\x00" + sc.Table + "\x00" + sc.ID
+		if !seen[k] {
+			seen[k] = true
+			n++
+			steps += len(sc.Steps)
+		}
 	}
-	n := len(out.Scenarios)
-	fmt.Fprintf(w, "NOT_RUN  all %d scenario%s and their %d step%s  (%s); the JSON report (--json, --report) lists each one\n", n, plural(n), steps, plural(steps), safe(reason))
+	fmt.Fprintf(w, "NOT_RUN  all %s and their %s  (%s); the JSON report (--json, --report) lists each one\n", plural.Count(n, "scenario"), plural.Count(steps, "step"), safe(reason))
 	for _, m := range msgs {
 		fmt.Fprintf(w, "           %s\n", safe(m))
 	}
@@ -614,7 +666,10 @@ func anyStarted(out *runner.Outcome) bool {
 	return false
 }
 
-const abortedNote = "ABORTED  the run was interrupted (SIGINT or SIGTERM); no scenario started after it"
+const (
+	abortedWhy  = "the run was interrupted (SIGINT or SIGTERM); no scenario started after it"
+	abortedNote = "ABORTED  " + abortedWhy
+)
 
 func writeIdentityCheck(w io.Writer, ic *runner.IdentityCheck) {
 	if ic == nil {
@@ -638,21 +693,6 @@ func writeIdentityCheck(w io.Writer, ic *runner.IdentityCheck) {
 	fmt.Fprintf(w, "Identity check:  %s\n", line)
 }
 
-func writeSamplingNote(w io.Writer, out *runner.Outcome) {
-	n := 0
-	for _, sc := range out.Scenarios {
-		for _, st := range sc.Steps {
-			if st.Notice != "" {
-				n++
-			}
-		}
-	}
-	if n == 0 {
-		return
-	}
-	fmt.Fprintf(w, "\nNote: %d consistently/never check%s passed on samples; a change between samples, or after a window, can't be seen (TIME-05)\n", n, plural(n))
-}
-
 func writeWaitNote(w io.Writer, out *runner.Outcome) {
 	n, total := 0, 0.0
 	for _, sc := range out.Scenarios {
@@ -666,7 +706,7 @@ func writeWaitNote(w io.Writer, out *runner.Outcome) {
 	if n == 0 {
 		return
 	}
-	fmt.Fprintf(w, "\nNote: %d step%s paused %s in all before running (wait); a wait checks nothing\n", n, plural(n), time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond))
+	fmt.Fprintf(w, "\nNote: %s paused %s in all before running (wait); a wait checks nothing\n", plural.Count(n, "step"), duration.Format(time.Duration(total*float64(time.Millisecond)).Round(time.Millisecond)))
 }
 
 func dirtyNote(sc runner.ScenarioResult) string {
@@ -731,6 +771,23 @@ func stepLabel(st runner.StepResult) string {
 }
 
 func writeFirstFailure(w io.Writer, sc runner.ScenarioResult) {
+	if sc.Result == runner.Error {
+		for _, st := range sc.Steps {
+			if st.Result != runner.Error {
+				continue
+			}
+			line := stepLabel(st) + " errored first"
+			if st.Cause != "" {
+				line += " (cause " + safe(st.Cause) + ")"
+			}
+			if claim := firstClaim(st); claim != "" {
+				line += ": " + safe(claim)
+			}
+			fmt.Fprintf(w, "           cause: %s\n", line)
+			return
+		}
+		return
+	}
 	if sc.Result != runner.Fail || sc.FirstFailure == "" {
 		return
 	}
@@ -891,11 +948,7 @@ func writeUnexpected(w io.Writer, lines []runner.AppLogLine) {
 			if g.last != "" {
 				last = ", the last at " + safe(g.last)
 			}
-			noun := "line"
-			if g.more > 1 {
-				noun = "lines"
-			}
-			fmt.Fprintf(w, "                    and %d more unexpected %s with the same level and message%s\n", g.more, noun, last)
+			fmt.Fprintf(w, "                    and %d more unexpected %s with the same level and message%s\n", g.more, plural.Word(g.more, "line", "lines"), last)
 		}
 	}
 }
@@ -1051,7 +1104,7 @@ func actionText(st runner.StepResult) string {
 		t += ": " + safe(a.Summary)
 	}
 	if st.Samples > 0 {
-		t += fmt.Sprintf(" [%d sample%s]", st.Samples, plural(st.Samples))
+		t += " [" + plural.Count(st.Samples, "sample") + "]"
 	}
 	return t
 }
@@ -1059,10 +1112,10 @@ func actionText(st runner.StepResult) string {
 func paceText(st runner.StepResult) string {
 	var parts []string
 	if st.WaitedMS > 0 {
-		parts = append(parts, "waited "+time.Duration(st.WaitedMS*float64(time.Millisecond)).Round(time.Millisecond).String())
+		parts = append(parts, "waited "+duration.Format(time.Duration(st.WaitedMS*float64(time.Millisecond)).Round(time.Millisecond)))
 	}
 	if n := len(st.Repetitions); n > 0 {
-		p := fmt.Sprintf("%d repetition%s", n, plural(n))
+		p := plural.Count(n, "repetition")
 		unjudged := 0
 		for _, r := range st.Repetitions {
 			if r.Unjudged {
@@ -1078,13 +1131,6 @@ func paceText(st runner.StepResult) string {
 		return ""
 	}
 	return " [" + strings.Join(parts, "; ") + "]"
-}
-
-func plural(n int) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
 }
 
 const excludedContext = 80

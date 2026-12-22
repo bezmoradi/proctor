@@ -1,0 +1,15 @@
+project: round2e-one-element
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        fixed:
+          program: sh
+          args: [-c, "printf '%s' '{\"one\":[{\"id\":\"a\",\"note\":\"ready\"}],\"empty\":[]}'"]
+          kind: observe
+          targets: [checks]
+environment:
+  up: env/up.sh
+  down: env/down.sh

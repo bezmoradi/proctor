@@ -58,7 +58,12 @@ func OrNode(n, fallback *yaml.Node) *yaml.Node {
 
 var (
 	unknownField = regexp.MustCompile(`field (\S+) not found in type ([\w.\[\]*]+)`)
-	badValue     = regexp.MustCompile("cannot unmarshal !!(\\w+)(?: `([^`]*)`)? into ([\\w.\\[\\]*]+)")
+	badValue     = regexp.MustCompile("(?s)^(.*)cannot unmarshal !!(\\w+)(?: `(.*)`)? into ([^`]+)$")
+)
+
+const (
+	yamlCutLen  = 10
+	yamlCutMark = "..."
 )
 
 type shape struct {
@@ -70,11 +75,15 @@ type shape struct {
 func Explain(err error, root reflect.Type) string {
 	sc := shape{where: map[string][]string{}, keys: map[string][]string{}, kinds: map[string]string{}}
 	sc.walk(root, "the top level", map[reflect.Type]bool{})
-	msg := err.Error()
-	msg = strings.TrimPrefix(msg, "yaml: unmarshal errors:\n  ")
-	msg = strings.ReplaceAll(msg, "\n  ", "; ")
-	msg = unknownField.ReplaceAllStringFunc(msg, func(m string) string {
-		g := unknownField.FindStringSubmatch(m)
+	lines := strings.Split(strings.TrimPrefix(err.Error(), "yaml: unmarshal errors:\n  "), "\n  ")
+	for i, line := range lines {
+		lines[i] = sc.explainLine(line)
+	}
+	return strings.Join(lines, "; ")
+}
+
+func (sc shape) explainLine(line string) string {
+	if g := unknownField.FindStringSubmatch(line); g != nil {
 		out := fmt.Sprintf("unknown key %q", g[1])
 		if w := sc.where[g[2]]; len(w) > 0 {
 			out += " in " + strings.Join(w, " or ")
@@ -82,24 +91,35 @@ func Explain(err error, root reflect.Type) string {
 		if k := sc.keys[g[2]]; len(k) > 0 {
 			out += " (allowed: " + strings.Join(k, ", ") + ")"
 		}
-		return out
-	})
-	msg = badValue.ReplaceAllStringFunc(msg, func(m string) string {
-		g := badValue.FindStringSubmatch(m)
-		want := sc.kinds[g[3]]
-		if want == "" {
-			want = "another kind of value"
-		}
-		got := map[string]string{"str": "text", "int": "a number", "float": "a number", "bool": "true or false", "seq": "a list", "map": "a mapping", "null": "null", "timestamp": "a date"}[g[1]]
-		if got == "" {
-			got = "!!" + g[1]
-		}
-		if g[2] != "" {
-			got += " " + g[2]
-		}
-		return "expected " + want + ", got " + got
-	})
-	return msg
+		return strings.Replace(line, g[0], out, 1)
+	}
+	g := badValue.FindStringSubmatch(line)
+	if g == nil {
+		return line
+	}
+	want := sc.kinds[g[4]]
+	if want == "" {
+		want = "another kind of value"
+	}
+	got := map[string]string{"str": "text", "int": "a number", "float": "a number", "bool": "true or false", "seq": "a list", "map": "a mapping", "null": "null", "timestamp": "a date"}[g[2]]
+	if got == "" {
+		got = "!!" + g[2]
+	}
+	shown, cut := g[3], len(g[3]) == yamlCutLen && strings.HasSuffix(g[3], yamlCutMark)
+	start := strings.TrimSuffix(shown, yamlCutMark)
+	switch {
+	case cut && g[2] == "str":
+		got = fmt.Sprintf("text that starts with %q", start)
+	case cut:
+		got += " that starts with " + start
+	case g[2] == "str":
+		got = fmt.Sprintf("the text %q", shown)
+	case g[2] == "bool" && shown != "":
+		got = shown
+	case shown != "":
+		got += " " + shown
+	}
+	return g[1] + "expected " + want + ", got " + got
 }
 
 func (sc shape) walk(t reflect.Type, where string, seen map[reflect.Type]bool) {

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/discover"
 )
 
@@ -15,11 +16,15 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 		for i, k := range cp.Checked {
 			steps[i] = strconv.Itoa(k)
 		}
-		checked := "none"
-		if len(steps) > 0 {
-			checked = strings.Join(steps, ", ")
+		checked := fmt.Sprintf("none of its %s", plural.Count(cp.Steps, "step"))
+		switch len(steps) {
+		case 0:
+		case 1:
+			checked = fmt.Sprintf("step %s of %d", steps[0], cp.Steps)
+		default:
+			checked = fmt.Sprintf("steps %s of %d", strings.Join(steps, ", "), cp.Steps)
 		}
-		fmt.Fprintf(w, "\n  checkpoint %s (%s): %s; invariants checked after step(s) %s of %d\n", safe(cp.Scenario), safe(cp.Specification), cp.Status, checked, cp.Steps)
+		fmt.Fprintf(w, "\n  checkpoint %s (%s): %s; invariants checked after %s\n", safe(cp.Scenario), safe(cp.Specification), cp.Status, checked)
 		for _, d := range cp.Discards {
 			fmt.Fprintf(w, "    step %d discarded: %s\n", d.Step, safe(cutLine(d.Reason)))
 		}
@@ -28,7 +33,7 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 		}
 	}
 	for _, im := range out.Implications {
-		fmt.Fprintf(w, "\n  implication %s on %s: %s; %d fact(s), if matched %d, then held %d, failed %d\n", safe(im.ID), safe(im.On), im.Status, im.Facts, im.Applied, im.Held, im.Failed)
+		fmt.Fprintf(w, "\n  implication %s on %s: %s; %s, if matched %d, then held %d, failed %d\n", safe(im.ID), safe(im.On), im.Status, plural.Count(im.Facts, "fact"), im.Applied, im.Held, im.Failed)
 		for _, p := range im.Problems {
 			fmt.Fprintf(w, "    %s\n", safe(cutLine(p)))
 		}
@@ -71,7 +76,7 @@ func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
 		} else {
 			fmt.Fprintf(w, ": step %d (%s): %s\n", c.Step, safe(c.Operation), safe(foundLine(c.Assertion)))
 		}
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d run%s", safe(cutLine(strings.Join(ce.Original, ", "))), safe(cutLine(strings.Join(ce.Shrunk, ", "))), safe(ce.Shrink.Result), ce.Shrink.Attempts, plural(ce.Shrink.Attempts))
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(strings.Join(ce.Original, ", "))), safe(cutLine(strings.Join(ce.Shrunk, ", "))), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
 		}

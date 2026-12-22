@@ -16,6 +16,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
@@ -43,7 +45,7 @@ type ScenarioChange struct {
 }
 
 type Weakening struct {
-	Scenario       string   `json:"scenario"`
+	Scenario       string   `json:"scenario,omitempty"`
 	Step           string   `json:"step,omitempty"`
 	Driver         string   `json:"driver,omitempty"`
 	Mutant         string   `json:"mutant,omitempty"`
@@ -90,10 +92,32 @@ type Result struct {
 	Added        []AddedStep         `json:"added_steps,omitempty"`
 	Information  []Information       `json:"information,omitempty"`
 
-	Unparsed []string `json:"unparsed,omitempty"`
-
 	routeFiles   map[string]bool
 	suppressions []Suppression
+}
+
+func (r Result) MarshalJSON() ([]byte, error) {
+	type fields Result
+	f := fields(r)
+	if f.Files == nil {
+		f.Files = []FileChange{}
+	}
+	if f.Scenarios == nil {
+		f.Scenarios = []ScenarioChange{}
+	}
+	if f.Weakenings == nil {
+		f.Weakenings = []Weakening{}
+	}
+	if f.Drivers == nil {
+		f.Drivers = []DriverChange{}
+	}
+	if f.Expectations == nil {
+		f.Expectations = []ExpectationChange{}
+	}
+	if f.Moves == nil {
+		f.Moves = []AssertionMove{}
+	}
+	return json.Marshal(f)
 }
 
 type Suppression struct {
@@ -151,7 +175,7 @@ func BaseForTestMerge(repo *gitrepo.Repo, merge, prHead string) (string, error) 
 		return "", err
 	}
 	if len(parents) != 2 {
-		return "", fmt.Errorf("commit %s has %d parents; a test merge has exactly 2, so check out GitHub's test merge of the pull request, with fetch-depth: 2", m, len(parents))
+		return "", fmt.Errorf("commit %s has %s; a test merge has exactly 2, so check out GitHub's test merge of the pull request, with fetch-depth: 2", m, plural.Count(len(parents), "parent"))
 	}
 	if parents[1] != h {
 		return "", fmt.Errorf("second parent of %s is %s, not the pull request head %s; give --pr-head the head of the pull request whose test merge is checked out", m, parents[1], h)
@@ -198,13 +222,17 @@ func (e *MissingConfigError) Error() string {
 	if head == WorkingTree {
 		head = "the working tree"
 	}
-	return fmt.Sprintf("%s is in neither %s nor %s, so nothing tells which files are protected; give --config the configuration's path from the repository's root, letter case included, and compare versions that hold it", e.Path, e.Base, head)
+	where := fmt.Sprintf("is in neither %s nor %s", e.Base, head)
+	if e.Base == e.Head {
+		where = "isn't in " + e.Base
+	}
+	return fmt.Sprintf("%s %s, so nothing tells which files are protected; give --config the configuration's path from the repository's root, letter case included, and compare versions that hold it", e.Path, where)
 }
 
 func (e *RequiresError) Error() string {
 	msgs := make([]string, len(e.Findings))
 	for i, f := range e.Findings {
-		msgs[i] = f.Rule + ": " + f.Message
+		msgs[i] = f.Rule + ": " + f.Path + ": " + f.Message
 	}
 	return strings.Join(msgs, "; ")
 }
@@ -236,7 +264,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	}
 	root := path.Dir(configPath)
 	if root == "." || root == "" {
-		return nil, fmt.Errorf("configuration %q must sit inside a protected root directory", configPath)
+		return nil, fmt.Errorf("configuration %q must sit inside a protected root folder", configPath)
 	}
 
 	_, inBase := bt[configPath]
@@ -303,7 +331,6 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	}
 	sort.Slice(res.Files, func(i, j int) bool { return res.Files[i].Path < res.Files[j].Path })
 
-	res.Weakenings, res.Expectations, res.Moves, res.Drivers = []Weakening{}, []ExpectationChange{}, []AssertionMove{}, []DriverChange{}
 	bc, bFound, bLoose, err := readConfig(repo, bt, configPath)
 	if err != nil {
 		return nil, err
@@ -418,9 +445,29 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 				Detail: fmt.Sprintf("the %s's %s: %s (%s), so only the first spelling was compared, and a change to the second isn't reported; read the file diff for it", d.side, x.file, x.problem.Message, x.problem.Rule)})
 		}
 	}
-	res.Unparsed = dedupe(append(bSet.unparsed, hSet.unparsed...))
+	unparsed := map[string]bool{}
+	for _, d := range []struct {
+		side string
+		set  scenarioSet
+	}{{"base", bSet}, {"head", hSet}} {
+		for _, p := range dedupe(d.set.unparsed) {
+			if be, he := bt[p], ht[p]; unparsed[p] || be.OID == he.OID && be.Mode == he.Mode {
+				continue
+			}
+			unparsed[p] = true
+			res.Weakenings = append(res.Weakenings, Weakening{File: p, Kind: "not_analysed",
+				Detail: fmt.Sprintf("the %s's copy doesn't parse, so its scenarios weren't compared or listed as removed or added; fix it, as validation refuses it, or read its diff", d.side)})
+		}
+	}
 	renames := pairRenames(bs, hs)
-	res.Scenarios = append(compareScenarios(bs, hs, renames), compareOrder(renamedOrder(bSet.order, renames), hSet.order)...)
+	var compared []ScenarioChange
+	for _, c := range append(compareScenarios(bs, hs, renames), compareOrder(renamedOrder(bSet.order, renames), hSet.order)...) {
+		if (c.Change == "removed" || c.Change == "added") && unparsed[c.File] {
+			continue
+		}
+		compared = append(compared, c)
+	}
+	res.Scenarios = compared
 	logTables := map[string]bool{}
 	transcriptTables := map[string]bool{}
 	logOptTables := map[string]bool{}
@@ -605,7 +652,7 @@ func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mut
 		}
 		var spec model.Spec
 		if strictyaml.Decode(data, &spec) == nil {
-			if len(spec.ExpandTables(strictyaml.Decode)) > 0 {
+			if len(spec.ExpandTables(strictyaml.DecodeNode)) > 0 {
 				unparsed = append(unparsed, p)
 			}
 			for _, pr := range spec.CanonicalPaths() {
@@ -1227,10 +1274,10 @@ func compareConfig(b, h *model.Config) []Weakening {
 		}
 	default:
 		if hl.maxWindow > bl.maxWindow {
-			weaken("max_window_longer", "time_limits.max_window %s became %s; time checks may now wait or watch longer", bl.maxWindow, hl.maxWindow)
+			weaken("max_window_longer", "time_limits.max_window %s became %s; time checks may now wait or watch longer", duration.Format(bl.maxWindow), duration.Format(hl.maxWindow))
 		}
 		if hl.maxCall > bl.maxCall {
-			weaken("max_call_longer", "time_limits.max_call %s became %s; the default call timeout and a step's timeout may now let a call wait longer before it errors", bl.maxCall, hl.maxCall)
+			weaken("max_call_longer", "time_limits.max_call %s became %s; the default call timeout and a step's timeout may now let a call wait longer before it errors", duration.Format(bl.maxCall), duration.Format(hl.maxCall))
 		}
 	}
 	var bp, hp []string
@@ -1371,7 +1418,7 @@ func compareAppLogs(b, h *model.AppLogs) []Weakening {
 		otel bool
 	}{{"app_logs.file", false}, {"app_logs.otel", true}} {
 		if was, now := b.FlushWaitFor(src.otel), h.FlushWaitFor(src.otel); now < was {
-			shorter = append(shorter, fmt.Sprintf("%s instead of %s with %s", now, was, src.name))
+			shorter = append(shorter, fmt.Sprintf("%s instead of %s with %s", duration.Format(now), duration.Format(was), src.name))
 		}
 	}
 	if len(shorter) > 0 {
@@ -1450,7 +1497,7 @@ func compareExpectLogs(scenario string, b, h []model.LogExpectation, bLevels, hL
 		case now == nil:
 			weaken("log_count_removed", "expect_logs %s: any number of such lines is now accepted; before, they also matched %s %s, whose count allowed exactly %d", what, strings.ToUpper(by.Level), canonical(by.Message), *was)
 		case *now > *was:
-			weaken("log_count_raised", "expect_logs %s: %d such lines are now accepted; before, they also matched %s %s, whose count allowed exactly %d", what, *now, strings.ToUpper(by.Level), canonical(by.Message), *was)
+			weaken("log_count_raised", "expect_logs %s: %s are now accepted; before, they also matched %s %s, whose count allowed exactly %d", what, plural.Count(*now, "such line"), strings.ToUpper(by.Level), canonical(by.Message), *was)
 		}
 	}
 	return out
@@ -1515,7 +1562,7 @@ func limitsOf(tl *model.TimeLimits) limits {
 		if s == "" {
 			return
 		}
-		d, err := time.ParseDuration(s)
+		d, err := duration.Parse(s)
 		if err != nil || d <= 0 {
 			l.err = s
 			return
@@ -1921,7 +1968,7 @@ func compareSteps(id string, b, h *model.Scenario, bc, hc *model.Config) ([]Weak
 				break
 			}
 			ms = append(ms, moves...)
-			d.change("step", "verification step", fmt.Sprintf("removed; %d of %d assertion(s) moved to %s", len(moves), lost, movedTo(moves)))
+			d.change("step", "verification step", fmt.Sprintf("removed; %d of %s moved to %s", len(moves), plural.Count(lost, "assertion"), movedTo(moves)))
 			for _, hid := range movedTargets(moves) {
 				t := &stepDiff{scenario: d.scenario, step: sid + " -> " + hid, bc: bc, hc: hc}
 				t.compareTimeout(bs.step.Timeout, hm[hid].step.Timeout)
@@ -2393,8 +2440,8 @@ func (d *stepDiff) compareTime(b, h model.Step) {
 		return
 	}
 	what := bt.construct + "." + bt.field
-	bw, berr := time.ParseDuration(bt.window)
-	hw, herr := time.ParseDuration(ht.window)
+	bw, berr := duration.Parse(bt.window)
+	hw, herr := duration.Parse(ht.window)
 	switch {
 	case berr != nil || herr != nil:
 		d.change(what, bt.window, ht.window)
@@ -2407,8 +2454,8 @@ func (d *stepDiff) compareTime(b, h model.Step) {
 	}
 	be, hev := orDefault(bt.every), orDefault(ht.every)
 	what = bt.construct + ".every"
-	bd, berr := time.ParseDuration(be)
-	hd, herr := time.ParseDuration(hev)
+	bd, berr := duration.Parse(be)
+	hd, herr := duration.Parse(hev)
 	switch {
 	case berr != nil || herr != nil:
 		d.change(what, be, hev)
@@ -2423,8 +2470,8 @@ func (d *stepDiff) compareTimeout(b, h string) {
 	if b == h {
 		return
 	}
-	bd, berr := time.ParseDuration(b)
-	hd, herr := time.ParseDuration(h)
+	bd, berr := duration.Parse(b)
+	hd, herr := duration.Parse(h)
 	switch {
 	case b == "":
 		d.weaken("step_timeout_longer", 0, "timeout %s added; the step may now wait up to %s for each call, where before it had its driver's timeout for the call, such as a cli command's timeout, or else the default call timeout", h, h)
@@ -2532,6 +2579,11 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify, never bool) {
 				})
 				continue
 			}
+			if alt := sameOutputEqual(a, h); alt != "" && verify && !forbids {
+				take(func(x assertion) bool { return x.matcher == "equal" && x.path == alt })
+				d.change(name, a.shown(), "(replaced by equal "+alt+" "+canonical(h.Equal[alt])+", which fixes the same output)")
+				continue
+			}
 			if cover := coveringEqual(a, h); cover != "" {
 				take(func(x assertion) bool { return x.matcher == "equal" && x.path == cover })
 				if forbids {
@@ -2560,7 +2612,7 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify, never bool) {
 				}
 				d.weaken("assertion_weakened", 0, "%s became %s", name, strings.Join(others, " and "))
 			default:
-				d.weaken("assertion_removed", 1, "%s is no longer asserted%s", name, unfixedBy(a, h))
+				d.weaken("assertion_removed", 1, "%s is no longer asserted%s%s", name, unfixedBy(a, h), gainedOnSameOutput(a, headList))
 			}
 		}
 	}
@@ -2776,6 +2828,39 @@ func coveringEqual(a assertion, h *model.Expect) string {
 	return ""
 }
 
+var outputViews = map[string][]string{
+	"$.stdout_text": {"$.stdout_json", "$.stdout_jsonl"},
+	"$.stderr_text": {"$.stderr_json", "$.stderr_jsonl"},
+	"$.body_text":   {"$.body"},
+}
+
+func sameOutputEqual(a assertion, h *model.Expect) string {
+	if a.matcher != "equal" || h == nil {
+		return ""
+	}
+	for _, alt := range outputViews[a.path] {
+		if v, ok := h.Equal[alt]; ok && len(appAnswerRefs(v)) == 0 {
+			return alt
+		}
+	}
+	return ""
+}
+
+func gainedOnSameOutput(a assertion, headList []assertion) string {
+	var gained []string
+	for _, alt := range outputViews[a.path] {
+		for _, x := range headList {
+			if _, ok := under(x.path, alt); ok && !slices.Contains(gained, x.label()) {
+				gained = append(gained, x.label())
+			}
+		}
+	}
+	if len(gained) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; the step now asserts %s, on the same output read as JSON, which doesn't fix the whole of it", someOf(gained, 3))
+}
+
 func unfixedBy(a assertion, h *model.Expect) string {
 	if h == nil {
 		return ""
@@ -2815,15 +2900,76 @@ func impliedBy(a assertion, rel string, held any, found bool, whole any) bool {
 	case "contains":
 		text, isText := held.(string)
 		texts, _, quant, ok := model.ContainsTexts(a.value)
-		if !found || !isText || !ok || quant != "" || !literal(held) || !literal(a.value) {
+		if !found || !isText || !ok || quant != "" {
 			return false
 		}
 		for _, t := range texts {
-			if !strings.Contains(text, t) {
+			if !holdsWhole(text, t) {
 				return false
 			}
 		}
 		return true
+	case "excludes":
+		texts, _, ok := model.TextList(a.value)
+		if !found || !ok || !literal(held) {
+			return false
+		}
+		for _, t := range texts {
+			if !literal(t) || expr.Decide("excludes", t, held, nil) != expr.Holds {
+				return false
+			}
+		}
+		return true
+	case "keys":
+		obj, isObj := held.(map[string]any)
+		want, isKeys := a.value.([]string)
+		return found && isObj && isKeys && expr.Decide("keys", want, obj, nil) == expr.Holds
+	case "length":
+		list, isList := held.([]any)
+		lo, hi, ok := lengthRange(a.value)
+		return found && isList && ok && int64(len(list)) >= lo && (hi < 0 || int64(len(list)) <= hi)
+	case "unordered":
+		list, isList := held.([]any)
+		want, isWant := a.value.([]any)
+		return found && isList && isWant && literal(held) && literal(want) && expr.SameMultiset(want, list)
+	case "any":
+		list, isList := held.([]any)
+		claim, isClaim := a.value.(map[string]any)
+		if !found || !isList || !isClaim || !literal(held) || !literal(claim) {
+			return false
+		}
+		for _, e := range list {
+			if matched, _ := claimOn(e, claim); matched {
+				return true
+			}
+		}
+		return false
+	case "none":
+		list, isList := held.([]any)
+		claim, isClaim := a.value.(map[string]any)
+		if !found || !isList || !isClaim || !literal(held) || !literal(claim) {
+			return false
+		}
+		for _, e := range list {
+			if matched, judged := claimOn(e, claim); !judged || matched {
+				return false
+			}
+		}
+		return true
+	case "count":
+		list, isList := held.([]any)
+		cm, isCount := a.value.(model.CountMatch)
+		want, isNumber := expr.Number(cm.Is)
+		if !found || !isList || !isCount || !isNumber || !literal(held) || !literal(cm.Where) || !literal(cm.Is) {
+			return false
+		}
+		n := int64(0)
+		for _, e := range list {
+			if matched, _ := claimOn(e, cm.Where); matched {
+				n++
+			}
+		}
+		return want.IsInt() && want.Num().IsInt64() && want.Num().Int64() == n
 	case "at_least", "at_most":
 		want, wantOK := expr.Number(a.value)
 		got, gotOK := expr.Number(held)
@@ -2836,6 +2982,58 @@ func impliedBy(a assertion, rel string, held any, found bool, whole any) bool {
 		return got.Cmp(want) <= 0
 	}
 	return false
+}
+
+var heldRef = regexp.MustCompile(`\$\{[^}]*\}`)
+
+func holdsWhole(text, part string) bool {
+	if part == "" {
+		return true
+	}
+	refs := heldRef.FindAllStringIndex(text, -1)
+	for from := 0; from <= len(text)-len(part); {
+		i := strings.Index(text[from:], part)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(part)
+		split := false
+		for _, r := range refs {
+			if r[0] < end && start < r[1] && (r[0] < start || r[1] > end) {
+				split = true
+				break
+			}
+		}
+		if !split {
+			return true
+		}
+		from = start + 1
+	}
+	return false
+}
+
+func claimOn(e any, claim map[string]any) (matched, judged bool) {
+	if len(claim) == 0 {
+		return false, false
+	}
+	matched = true
+	for k, v := range claim {
+		got, found := e, true
+		if k != model.ElementKey {
+			p, err := expr.ParsePath("$." + k)
+			if err != nil {
+				return false, false
+			}
+			got, found = p.Select(e)
+		}
+		if !found {
+			return false, false
+		}
+		if !expr.Equal(v, got) {
+			matched = false
+		}
+	}
+	return matched, true
 }
 
 func under(q, p string) (string, bool) {

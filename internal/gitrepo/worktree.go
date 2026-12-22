@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 type WorkingFile struct {
@@ -112,7 +114,7 @@ func (r *Repo) WorkingTree() (map[string]Entry, map[string]WorkingFile, error) {
 	}
 	oids := strings.Fields(string(out))
 	if len(oids) != len(regular) {
-		return nil, nil, fmt.Errorf("git hash-object printed %d IDs for %d files", len(oids), len(regular))
+		return nil, nil, fmt.Errorf("git hash-object printed %s for %s", plural.Count(len(oids), "ID"), plural.Count(len(regular), "file"))
 	}
 	for i, p := range regular {
 		if !oidPattern.MatchString(oids[i]) {

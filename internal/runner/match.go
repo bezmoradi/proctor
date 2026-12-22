@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -396,9 +397,9 @@ func vacuousMessage(m missingKey, target string) string {
 	return fmt.Sprintf("%s: no element has %s. A missing %s isn't read as \"not this value\", since the claim would then pass whenever the elements stop carrying %s; add a claim that some element has it (any, or count with is above 0, on %s), or, if no element should, assert what the elements are instead (for example count them by type)", head, m.part, m.part, m.part, m.key)
 }
 
-func (r *Runner) closest(c check, list []any, red []string) (string, explainer) {
+func (r *Runner) closest(c check, list []any, red []string) (string, explainer, int) {
 	if len(list) == 0 || len(c.subs) == 0 {
-		return "", nil
+		return "", nil, -1
 	}
 	best, most := 0, -1
 	for i, el := range list {
@@ -440,7 +441,7 @@ func (r *Runner) closest(c check, list []any, red []string) (string, explainer) 
 		msg = fmt.Sprintf("; element [%d] differs at %s%s", best, keys[0], hint)
 	}
 	if r.hiddenTarget(c.target, red) {
-		return msg, nil
+		return msg, nil, best
 	}
 	el, elem := list[best], fmt.Sprintf("%s[%d]", c.target, best)
 	return msg, func(sc *scrubber) []string {
@@ -449,7 +450,7 @@ func (r *Runner) closest(c check, list []any, red []string) (string, explainer) 
 			if s.path.Query() {
 				continue
 			}
-			p := newRedactPath(elem + whereSuffix(s.key))
+			p := r.newRedactPath(elem + whereSuffix(s.key))
 			got, ok := s.path.Select(el)
 			if !ok {
 				out.add(difference{format: p.canonical + ": missing; expected %s", values: []any{r.redactAt(p, s.want, red)}})
@@ -458,7 +459,17 @@ func (r *Runner) closest(c check, list []any, red []string) (string, explainer) 
 			r.differ(p, s.want, got, red, &out)
 		}
 		return out.render(sc)
+	}, best
+}
+
+func elementsText(n int, has string) string {
+	if n == 0 {
+		return "the list is empty"
 	}
+	if n == 1 {
+		return "the 1 element " + map[string]string{"has these values": "doesn't have these values", "is this value": "isn't this value"}[has]
+	}
+	return fmt.Sprintf("none of the %d elements %s", n, has)
 }
 
 func matchesAll(subs []subCheck, el any) bool {
@@ -813,9 +824,9 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 				}
 			}
 			a.Actual = len(at)
-			matched := fmt.Sprintf("none of the %d elements has these values", len(list))
+			matched := elementsText(len(list), "has these values")
 			if len(at) > 0 {
-				matched = fmt.Sprintf("%d of the %d elements have these values: %s", len(at), len(list), strings.Join(at, ", "))
+				matched = fmt.Sprintf("%d of the %s %s these values: %s", len(at), plural.Count(len(list), "element"), plural.Word(len(at), "has", "have"), strings.Join(at, ", "))
 			}
 			key, vacuous := keyInNoElement(c.subs, list)
 			switch {
@@ -859,11 +870,14 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			switch {
 			case c.kind == "any" && idx < 0:
 				a.Actual = list
-				fail(fmt.Sprintf("none of the %d elements %s", len(list), has))
+				fail(elementsText(len(list), has))
 				if !c.bare {
-					why, explain := r.closest(c, list, red)
+					why, explain, best := r.closest(c, list, red)
 					a.Message += why
 					a.explain = explain
+					if best >= 0 {
+						a.Actual, elem = list[best], fmt.Sprintf("%s[%d]", c.target, best)
+					}
 				}
 			case c.kind == "any":
 				a.Actual, elem = list[idx], fmt.Sprintf("%s[%d]", c.target, idx)
@@ -1360,32 +1374,113 @@ func whereSuffix(k string) string {
 }
 
 type redactPath struct {
-	canonical, dotted string
+	canonical, dotted  string
+	names, dottedNames pathNameState
+	headers            map[string]bool
+	parsed, header     bool
+}
+
+type pathNameState struct {
+	count                             int
+	last                              string
+	lastSensitive, lastCredential     bool
+	sensitiveBefore, credentialBefore bool
+}
+
+func (s pathNameState) with(text string) pathNameState {
+	for _, name := range pathNames(text) {
+		s = s.push(name)
+	}
+	return s
+}
+
+func (s pathNameState) push(name string) pathNameState {
+	if s.count > 0 {
+		s.sensitiveBefore = s.sensitiveBefore || s.lastSensitive
+		s.credentialBefore = s.credentialBefore || s.lastCredential
+	}
+	s.count++
+	s.last = name
+	s.lastSensitive = SensitiveName(name)
+	s.lastCredential = s.lastSensitive && credentialKey(name)
+	return s
+}
+
+func (s pathNameState) withField(name string) pathNameState {
+	if name == "" || strings.ContainsAny(name, ".[") {
+		return s.with("." + name)
+	}
+	if indexPart(name) {
+		return s
+	}
+	return s.push(name)
+}
+
+func (s pathNameState) sensitive() bool {
+	switch {
+	case s.count == 0:
+		return false
+	case s.lastSensitive:
+		return true
+	case describingKey(s.last):
+		return false
+	}
+	return s.sensitiveBefore
+}
+
+func (s pathNameState) ownSensitive() bool {
+	return s.count > 0 && s.lastSensitive
+}
+
+func (s pathNameState) wrapped() bool {
+	if s.count < 2 || describingKey(s.last) {
+		return false
+	}
+	return s.credentialBefore
 }
 
 func (p redactPath) child(name string) redactPath {
-	return redactPath{canonical: expr.Child(p.canonical, name), dotted: p.dotted + "." + name}
+	canonical := expr.Child(p.canonical, name)
+	c := redactPath{canonical: canonical, dotted: p.dotted + "." + name, headers: p.headers, dottedNames: p.dottedNames.withField(name)}
+	suffix := canonical[len(p.canonical):]
+	if p.parsed && strings.HasPrefix(suffix, ".") {
+		c.names = p.names.push(name)
+		c.parsed, c.header = true, p.header || headerName(name, p.headers)
+		return c
+	}
+	c.names = p.names.with(suffix)
+	segs, err := expr.ParsePath("$" + suffix)
+	if !p.parsed || err != nil || len(segs.Segments()) != 1 || segs.Segments()[0].IsIndex {
+		c.parsed, c.header = parseHeaderKey(canonical, p.headers)
+		return c
+	}
+	c.parsed, c.header = true, p.header || headerName(segs.Segments()[0].Name, p.headers)
+	return c
 }
 
 func (p redactPath) index(i int) redactPath {
-	at := fmt.Sprintf("[%d]", i)
-	return redactPath{canonical: p.canonical + at, dotted: p.dotted + at}
+	at := "[" + strconv.Itoa(i) + "]"
+	c := redactPath{canonical: p.canonical + at, dotted: p.dotted + at, names: p.names, dottedNames: p.dottedNames, headers: p.headers, parsed: p.parsed, header: p.header}
+	if !p.parsed || i < 0 {
+		c.parsed, c.header = parseHeaderKey(c.canonical, p.headers)
+	}
+	return c
 }
 
 func (r *Runner) listedAt(p redactPath, red []string) bool {
 	return r.listedPath(p.canonical, red) || r.listedPath(p.dotted, red)
 }
 
-func (r *Runner) sensitiveAt(p redactPath) bool {
-	return sensitivePath(p.canonical) || sensitivePath(p.dotted) || r.headerKeyPath(p.canonical)
+func (p redactPath) sensitive() bool {
+	return p.names.sensitive() || p.dottedNames.sensitive() || p.header
 }
 
-func (r *Runner) ownSensitiveAt(p redactPath) bool {
-	return ownSensitive(p.canonical) || ownSensitive(p.dotted)
+func (p redactPath) ownSensitive() bool {
+	return p.names.ownSensitive() || p.dottedNames.ownSensitive()
 }
 
-func (r *Runner) wrappedAt(p redactPath) bool {
-	return wrapped(p.canonical) || wrapped(p.dotted)
+func (p redactPath) wrapped() bool {
+	return p.names.wrapped() || p.dottedNames.wrapped()
 }
 
 func (r *Runner) sensitiveTarget(p string) bool {
@@ -1393,16 +1488,21 @@ func (r *Runner) sensitiveTarget(p string) bool {
 }
 
 func (r *Runner) headerKeyPath(p string) bool {
-	parsed, err := expr.ParsePath(p)
+	_, header := parseHeaderKey(p, r.headers)
+	return header
+}
+
+func parseHeaderKey(p string, headers map[string]bool) (parsed, header bool) {
+	path, err := expr.ParsePath(p)
 	if err != nil {
-		return false
+		return false, false
 	}
-	for _, seg := range parsed.Segments() {
-		if !seg.IsIndex && headerName(seg.Name, r.headers) {
-			return true
+	for _, seg := range path.Segments() {
+		if !seg.IsIndex && headerName(seg.Name, headers) {
+			return true, true
 		}
 	}
-	return false
+	return true, false
 }
 
 func headerName(name string, headers map[string]bool) bool {
@@ -1422,25 +1522,28 @@ func dottedHeader(name string, headers map[string]bool) bool {
 	return false
 }
 
-func newRedactPath(path string) redactPath {
+func (r *Runner) newRedactPath(path string) redactPath {
 	p, err := expr.ParsePath(path)
 	if err != nil {
-		return redactPath{canonical: path, dotted: path}
+		return redactPath{canonical: path, dotted: path, names: pathNameState{}.with(path), dottedNames: pathNameState{}.with(path), headers: r.headers}
 	}
 	var dotted strings.Builder
 	dotted.WriteString("$")
+	header := false
 	for _, seg := range p.Segments() {
 		if seg.IsIndex {
 			fmt.Fprintf(&dotted, "[%d]", seg.Index)
 		} else {
 			dotted.WriteString("." + seg.Name)
+			header = header || headerName(seg.Name, r.headers)
 		}
 	}
-	return redactPath{canonical: path, dotted: dotted.String()}
+	return redactPath{canonical: path, dotted: dotted.String(), names: pathNameState{}.with(path), dottedNames: pathNameState{}.with(dotted.String()),
+		headers: r.headers, parsed: true, header: header}
 }
 
 func (r *Runner) redactValue(path string, v any, red []string) any {
-	return r.redactAt(newRedactPath(path), v, red)
+	return r.redactAt(r.newRedactPath(path), v, red)
 }
 
 func (r *Runner) redactAt(path redactPath, v any, red []string) any {
@@ -1452,7 +1555,7 @@ func (r *Runner) redactAt(path redactPath, v any, red []string) any {
 	}
 	switch x := v.(type) {
 	case string, json.Number, int, int64, uint64, float64:
-		if r.sensitiveAt(path) {
+		if path.sensitive() {
 			return redacted
 		}
 	case map[string]any:
@@ -1472,7 +1575,7 @@ func (r *Runner) redactAt(path redactPath, v any, red []string) any {
 }
 
 func (r *Runner) scrubRedacted(path string, v any, red []string) {
-	r.scrubAt(newRedactPath(path), v, red)
+	r.scrubAt(r.newRedactPath(path), v, red)
 }
 
 func (r *Runner) scrubAt(path redactPath, v any, red []string) {
@@ -1482,11 +1585,11 @@ func (r *Runner) scrubAt(path redactPath, v any, red []string) {
 	}
 	switch x := v.(type) {
 	case string:
-		if r.sensitiveAt(path) {
+		if path.sensitive() {
 			r.scrub.add(x)
 		}
 	case json.Number:
-		if r.sensitiveAt(path) {
+		if path.sensitive() {
 			r.scrub.addNumber(x.String())
 		}
 	case map[string]any:
@@ -1502,7 +1605,7 @@ func (r *Runner) scrubAt(path redactPath, v any, red []string) {
 
 func (r *Runner) scrubFact(fact any, red []string) *scrubber {
 	local := &scrubber{}
-	r.scrubFactAt(newRedactPath("$"), fact, red, local)
+	r.scrubFactAt(r.newRedactPath("$"), fact, red, local)
 	return local
 }
 
@@ -1514,16 +1617,16 @@ func (r *Runner) scrubFactAt(path redactPath, v any, red []string, local *scrubb
 	switch x := v.(type) {
 	case string:
 		switch {
-		case r.headerKeyPath(path.canonical) || (r.ownSensitiveAt(path) || r.wrappedAt(path)) && !plainWord(x):
+		case path.header || (path.ownSensitive() || path.wrapped()) && !plainWord(x):
 			r.scrub.add(x)
-		case r.sensitiveAt(path):
+		case path.sensitive():
 			local.add(x)
 		}
 	case json.Number:
 		switch {
-		case r.headerKeyPath(path.canonical) || r.ownSensitiveAt(path):
+		case path.header || path.ownSensitive():
 			r.scrub.addNumber(x.String())
-		case r.sensitiveAt(path):
+		case path.sensitive():
 			local.addNumber(x.String())
 		}
 	case map[string]any:
@@ -1667,15 +1770,6 @@ func pathNames(p string) []string {
 	return names
 }
 
-func wrapped(p string) bool {
-	names := pathNames(p)
-	n := len(names)
-	if n < 2 || describingKey(names[n-1]) {
-		return false
-	}
-	return slices.ContainsFunc(names[:n-1], credentialKey)
-}
-
 func credentialKey(name string) bool {
 	if !SensitiveName(name) {
 		return false
@@ -1695,23 +1789,7 @@ func credentialKey(name string) bool {
 }
 
 func sensitivePath(p string) bool {
-	names := pathNames(p)
-	if len(names) == 0 {
-		return false
-	}
-	leaf := names[len(names)-1]
-	if SensitiveName(leaf) {
-		return true
-	}
-	if describingKey(leaf) {
-		return false
-	}
-	return slices.ContainsFunc(names[:len(names)-1], SensitiveName)
-}
-
-func ownSensitive(p string) bool {
-	names := pathNames(p)
-	return len(names) > 0 && SensitiveName(names[len(names)-1])
+	return pathNameState{}.with(p).sensitive()
 }
 
 func describingKey(name string) bool {
@@ -1752,17 +1830,17 @@ func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Asserti
 		switch {
 		case !sel.Found:
 			a.Present = false
-			a.Result, a.Message = Fail, fmt.Sprintf("%s, one of the %d elements the filter picks, is %s", c.target, len(picks), notPresent)
+			a.Result, a.Message = Fail, fmt.Sprintf("%s, %s, is %s", c.target, pickedOne(len(picks)), notPresent)
 		case !isText:
 			a.Actual = sel.Value
-			a.Result, a.Message = Fail, fmt.Sprintf("%s, one of the %d elements the filter picks, is not text", c.target, len(picks))
+			a.Result, a.Message = Fail, fmt.Sprintf("%s, %s, is not text", c.target, pickedOne(len(picks)))
 		default:
 			a.Actual = text
-			a.Result, a.Message = Fail, fmt.Sprintf("%s, one of the %d elements the filter picks, doesn't contain the expected text (%d of %d do)", c.target, len(picks), passed, len(picks))
+			a.Result, a.Message = Fail, fmt.Sprintf("%s, %s, doesn't contain the expected text (%d of %d do)", c.target, pickedOne(len(picks)), passed, len(picks))
 		}
 	case c.quant == model.ContainsSome && passed == 0:
 		a.Actual = texts
-		a.Result, a.Message = Fail, fmt.Sprintf("none of the %d elements the filter picks contains the expected text", len(picks))
+		a.Result, a.Message = Fail, plural.Word(len(picks), "the one element the filter picks doesn't contain the expected text", fmt.Sprintf("none of the %d elements the filter picks contains the expected text", len(picks)))
 	}
 	return r.redactAssertion(a, c, elem, red)
 }
@@ -1779,4 +1857,8 @@ func notText(kind string, got any) string {
 		return fmt.Sprintf("not text but a list; %s reads %s, so claim an element or a text field below it", kind, reads)
 	}
 	return "not text"
+}
+
+func pickedOne(n int) string {
+	return plural.Word(n, "the one element the filter picks", fmt.Sprintf("one of the %d elements the filter picks", n))
 }

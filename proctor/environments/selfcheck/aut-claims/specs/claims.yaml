@@ -1,0 +1,12 @@
+scenarios:
+  - id: CLM-001
+    name: a failed any and a count on an empty list
+    steps:
+      - id: any
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, any: { $.stdout_json.items: { a: 2, b: three } } }
+      - id: count
+        do: cli.run
+        with: { command: fixed }
+        expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.l: { where: { a: 1 }, is: 1 } } }

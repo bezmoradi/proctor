@@ -18,3 +18,4 @@ drivers:
           kind: act
           targets: [words]
 
+environment: { up: env/up.sh, down: env/down.sh }

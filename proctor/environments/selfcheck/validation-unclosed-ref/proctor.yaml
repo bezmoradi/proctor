@@ -1,0 +1,14 @@
+project: validation-unclosed-ref
+manifest: manifest.yaml
+drivers:
+  api: { official: http }
+identities:
+  anonymous: { type: none }
+fixtures:
+  steps:
+    - id: seed
+      do: api.request
+      identity: anonymous
+      with: { method: POST, path: "/seed/${run.id" }
+      expect: { equal: { $.status: 204 } }
+environment: { up: env/up.sh, down: env/down.sh }

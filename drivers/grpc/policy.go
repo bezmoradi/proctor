@@ -8,18 +8,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/schema"
-	"github.com/bezmoradi/proctor/protocol/simprobe"
 	"github.com/bufbuild/protocompile"
 	"github.com/bufbuild/protocompile/linker"
 	"github.com/bufbuild/protocompile/reporter"
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/reflect/protoregistry"
-
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	_ "google.golang.org/genproto/googleapis/rpc/errdetails"
 	_ "google.golang.org/genproto/googleapis/rpc/status"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+
+	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
 
 const (
@@ -187,7 +188,7 @@ func compileProtos(pol policy) (*schemaSet, []string) {
 			out = append(out, fmt.Sprintf("the protos don't compile: %s", e))
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			out = append(out, fmt.Sprintf("compiling the protos took longer than %s", compileWait))
+			out = append(out, fmt.Sprintf("compiling the protos took longer than %s", duration.Format(compileWait)))
 		}
 		return nil, out
 	}

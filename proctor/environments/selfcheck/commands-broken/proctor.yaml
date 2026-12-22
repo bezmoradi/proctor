@@ -1,7 +1,7 @@
 project: commands-broken
 manifest: manifest.yaml
-requires:
 drivers:
   gone:
     command: [bin/proctor-driver-gone]
     operations: { read: observe }
+environment: { up: env/up.sh, down: env/down.sh }

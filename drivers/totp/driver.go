@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
@@ -284,7 +285,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 				limit = fmt.Sprintf(", and raise time_limits.max_call in proctor.yaml to it if that is lower (%ds unless it is set)", DefaultMaxCall)
 			}
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "%s: the next unused code for this secret is for the time step that starts in %s, after this step's deadline in %s. The driver hands out each time step's code at most once per run, since a server may refuse a code used before, and %s%s; give the step a timeout of at least %ds (the %ds period and a margin), such as timeout: %ds%s",
-				WaitRule, wait.Round(100*time.Millisecond), time.Until(deadline).Round(100*time.Millisecond), why, future, need, s.period, need, limit)
+				WaitRule, duration.Format(wait.Round(100*time.Millisecond)), duration.Format(time.Until(deadline).Round(100*time.Millisecond)), why, future, need, s.period, need, limit)
 		}
 		timer := time.NewTimer(wait)
 		select {

@@ -24,18 +24,15 @@ import (
 const relayReadLimit = simmcp.MaxFill + simmcp.MaxMessageRead
 
 func runMCP(args []string) {
-	flags := flag.NewFlagSet("proctor-sim mcp", flag.ExitOnError)
+	flags := flag.NewFlagSet("proctor-sim mcp", flag.ContinueOnError)
 	addr := flags.String("addr", "127.0.0.1:18196", "address to listen on")
 	file := flags.String("file", "", "the sim's file (required, unless --connect)")
 	connect := flags.String("connect", "", "relay: the address of a running proctor-sim mcp, such as http://127.0.0.1:18196; with --server, speak MCP's stdio transport on stdin and stdout for that server")
 	server := flags.String("server", "", "relay: the id of the server in the sim's file to speak for (with --connect)")
-	_ = flags.Parse(args)
+	parseFlags(flags, args)
 	fail := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "proctor-sim mcp: "+format+"\n", args...)
 		os.Exit(2)
-	}
-	if flags.NArg() > 0 {
-		fail("unexpected argument %q", flags.Arg(0))
 	}
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -58,7 +55,7 @@ func runMCP(args []string) {
 	logger := log.New(os.Stderr, "proctor-sim mcp: ", log.LstdFlags|log.LUTC)
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim mcp: %v\n", err)
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -83,7 +80,7 @@ func runMCP(args []string) {
 	}()
 	logger.Printf("version %s listening on http://%s, control API http://%s/%s/ (%d servers from %s, sha256 %s)", Version, ln.Addr(), ln.Addr(), simmcp.ControlRoot, len(f.Servers), *file, f.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim mcp: %v\n", err)
 		os.Exit(1)
 	}
 	<-done

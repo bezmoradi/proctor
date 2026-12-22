@@ -13,7 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 )
@@ -145,95 +147,98 @@ func insideRepo(existing, real, root string) bool {
 	if err != nil {
 		return true
 	}
-	for d := existing; ; {
-		if dfi, err := os.Stat(d); err == nil && os.SameFile(dfi, rfi) {
-			return true
+	_, inside := below(existing, rfi)
+	return inside
+}
+
+func below(d string, top fs.FileInfo) ([]string, bool) {
+	var parts []string
+	for {
+		if dfi, err := os.Stat(d); err == nil && os.SameFile(dfi, top) {
+			return parts, true
 		}
 		up := filepath.Dir(d)
 		if up == d {
-			return false
+			return nil, false
 		}
+		parts = append([]string{filepath.Base(d)}, parts...)
 		d = up
 	}
 }
 
-func refuseInside(what, existing, real, root string) error {
-	if insideRepo(existing, real, root) {
-		return invalidPath("%s %s is inside the repository (%s); received transcripts are written outside it, so a run never changes the checkout and they can't be committed by mistake", what, real, root)
-	}
-	return nil
-}
+const receivedOutside = "received transcripts are written outside it, so a run never changes the checkout and they can't be committed by mistake"
 
 func privateFolder(p string) error {
+	shown := lifecycle.ShownPath(p)
 	fi, err := os.Lstat(p)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if err := os.Mkdir(p, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-			return err
+			return fmt.Errorf("%s: %w", shown, pathCause(err))
 		}
 		if fi, err = os.Lstat(p); err != nil {
-			return err
+			return fmt.Errorf("%s: %w", shown, pathCause(err))
 		}
 	case err != nil:
-		return err
+		return fmt.Errorf("%s: %w", shown, pathCause(err))
 	}
 	switch {
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return invalidPath("%s is a symbolic link; Proctor writes only into real folders", p)
+		return invalidPath("%s is a symbolic link; Proctor writes only into real folders", shown)
 	case !fi.IsDir():
-		return invalidPath("%s isn't a folder", p)
+		return invalidPath("%s isn't a folder", shown)
 	case !ownedByMe(fi):
-		return invalidPath("%s belongs to another user; Proctor writes only into folders of your own", p)
+		return invalidPath("%s belongs to another user; Proctor writes only into folders of your own", shown)
 	case fi.Mode().Perm()&0o022 != 0:
-		return invalidPath("%s can be written by other users (mode %s); Proctor writes only into folders only you can write", p, fi.Mode().Perm())
+		return invalidPath("%s can be written by other users (mode %s); Proctor writes only into folders only you can write", shown, fi.Mode().Perm())
 	}
 	return nil
 }
 
 func checkReceivedFlag(flag, root string) (string, bool, error) {
-	abs, err := filepath.Abs(flag)
+	ph, err := resolvePhysical(flag)
 	if err != nil {
-		return "", false, err
+		return "", false, invalidPath("--received %s: %v", flag, err)
 	}
-	abs = filepath.Clean(abs)
-	fi, err := os.Lstat(abs)
+	target, _, err := ph.target(flag)
+	if err != nil {
+		return "", false, invalidPath("--received %s: %v", flag, err)
+	}
+	screen := func() error {
+		inside, err := screenOutputFolder(flag, ph, root, false)
+		switch {
+		case err != nil:
+			return invalidPath("--received %v", err)
+		case inside:
+			return invalidPath("--received %s is inside the repository; %s", flag, receivedOutside)
+		}
+		return nil
+	}
+	fi, err := os.Lstat(target)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		parent := filepath.Dir(abs)
-		pfi, err := os.Stat(parent)
-		if err != nil || !pfi.IsDir() {
-			return "", false, invalidPath("--received %s: its folder %s doesn't exist; create it first", flag, parent)
-		}
-		real, err := filepath.EvalSymlinks(parent)
-		if err != nil {
-			return "", false, err
-		}
-		target := filepath.Join(real, filepath.Base(abs))
-		return target, true, refuseInside("--received", parent, target, root)
+		return target, true, screen()
 	case err != nil:
-		return "", false, err
+		return "", false, fmt.Errorf("--received %s: %w", flag, pathCause(err))
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return "", false, invalidPath("--received %s is a symbolic link; give a real folder, new or empty", flag)
 	case !fi.IsDir():
 		return "", false, invalidPath("--received %s isn't a folder", flag)
 	}
-	real, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", false, err
-	}
-	return real, false, refuseInside("--received", abs, real, root)
+	return target, false, screen()
 }
 
-func defaultReceivedBase(project string) (string, string, error) {
-	tmp, err := filepath.Abs(os.TempDir())
+func entryCount(n int) string {
+	return fmt.Sprintf("%d %s", n, plural.Word(n, "entry", "entries"))
+}
+
+func defaultReceivedBase(project, root string) (string, error) {
+	_, real, err := lifecycle.TempFolder()
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-	real, err := filepath.EvalSymlinks(tmp)
-	if err != nil {
-		return "", "", err
-	}
-	return tmp, filepath.Join(real, receivedBase, projectSegment(project)), nil
+	base := filepath.Join(real, receivedBase, projectSegment(project))
+	return base, screenTempFolder(base, root, receivedOutside)
 }
 
 func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) (*receivedDir, error) {
@@ -244,20 +249,24 @@ func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) 
 	needed := wantsTranscripts(rep)
 	if flag != "" {
 		dir, isNew, err := checkReceivedFlag(flag, root)
-		if err != nil || !needed {
+		if err != nil {
 			return nil, err
 		}
-		if isNew {
-			if err := os.Mkdir(dir, 0o700); err != nil {
-				return nil, err
-			}
-		} else {
+		if !isNew {
 			entries, err := os.ReadDir(dir)
 			if err != nil {
 				return nil, err
 			}
 			if len(entries) > 0 {
-				return nil, invalidPath("--received %s isn't empty (%d entries); give a new or empty folder, so proctor approve reads only this run's files", flag, len(entries))
+				return nil, invalidPath("--received %s isn't empty (%s); give a new or empty folder, so proctor approve reads only this run's files", flag, entryCount(len(entries)))
+			}
+		}
+		if !needed {
+			return nil, nil
+		}
+		if isNew {
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				return nil, err
 			}
 		}
 		if err := privateFolder(dir); err != nil {
@@ -268,11 +277,8 @@ func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) 
 	if !needed {
 		return nil, nil
 	}
-	tmp, base, err := defaultReceivedBase(rep.Config.Project)
+	base, err := defaultReceivedBase(rep.Config.Project, root)
 	if err != nil {
-		return nil, err
-	}
-	if err := refuseInside("the temporary folder", tmp, base, root); err != nil {
 		return nil, err
 	}
 	for _, p := range []string{filepath.Dir(base), base} {
@@ -350,6 +356,6 @@ func (d *receivedDir) finish(out *runner.Outcome, rep *integrity.Report, mode, c
 	if err != nil {
 		return err
 	}
-	out.Received = d.dir
+	out.Received = lifecycle.ShownPath(d.dir)
 	return writePrivate(filepath.Join(d.dir, receivedManifest), append(data, '\n'))
 }

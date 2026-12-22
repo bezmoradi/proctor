@@ -1,0 +1,7 @@
+project: aut-messages
+manifest: manifest.yaml
+drivers:
+  http: { official: http }
+identities:
+  anonymous: { type: none }
+environment: { up: env/up.sh, down: env/down.sh }

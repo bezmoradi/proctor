@@ -95,7 +95,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_text: ""
-            $.stderr_text: "proctor ci approval: MODE-01: -c \"proctor.yaml\" isn't the clean path of proctor.yaml inside a folder of its own; give the path from the repository's root, such as proctor/proctor.yaml\n"
+            $.stderr_text: "proctor ci approval: MODE-01: --config \"proctor.yaml\" has no folder in its path, but proctor.yaml must sit inside a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root\n"
       - id: config-unreadable
         do: cli.run
         with: { command: approve-clibadkey }
@@ -167,7 +167,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/big.go, kind: suppression_added, detail: 'line 20002 adds //nolint: "func run(c interface{ Close() error }) { c.Close() } //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+            $.stdout_json.diff.weakenings: [{ file: app/big.go, kind: suppression_added, detail: 'line 20002 adds //nolint: "func run(c interface{ Close() error }) { c.Close() } //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
       - id: rehearse-big
         do: cli.run
         with: { command: rehearse-suppressbig }
@@ -182,7 +182,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/blob.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+            $.stdout_json.diff.weakenings: [{ file: app/blob.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
       - id: rehearse-nul
         do: cli.run
         with: { command: rehearse-suppressnul }
@@ -201,7 +201,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/run.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+            $.stdout_json.diff.weakenings: [{ file: app/run.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
       - id: rehearse-moved-from-documentation
         do: cli.run
         with: { command: rehearse-movedoc }
@@ -217,7 +217,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/close.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+            $.stdout_json.diff.weakenings: [{ file: app/close.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
       - id: rehearse-copied-from-protected
         do: cli.run
         with: { command: rehearse-copyprotected }
@@ -233,7 +233,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.diff.weakenings: [{ scenario: "", file: app/copy.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
+            $.stdout_json.diff.weakenings: [{ file: app/copy.go, kind: suppression_added, detail: 'line 4 adds //nolint: "c.Close() //nolint:errcheck", which silences a lint, type or static-analysis check instead of fixing what it found', assertions_lost: 0 }]
       - id: diff-renamed-within-application
         do: cli.run
         with: { command: diff-renameapp }

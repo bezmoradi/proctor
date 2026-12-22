@@ -1,0 +1,20 @@
+project: output-drivers
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        hello:
+          program: sh
+          args: [-c, echo hello]
+          kind: observe
+  release_notes_reader:
+    official: cli
+    policy:
+      commands:
+        hello:
+          program: sh
+          args: [-c, echo hello]
+          kind: observe
+environment: { up: env/up.sh, down: env/down.sh }

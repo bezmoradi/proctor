@@ -13,6 +13,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -476,7 +477,7 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 		}
 	}
 	if len(missing) > 0 {
-		return protocol.ReadyResult{Detail: fmt.Sprintf("%s: %s %s exist yet; the driver waits for the application or the environment to declare %s", d.conn.where(), strings.Join(missing, ", "), plural(len(missing), "doesn't", "don't"), plural(len(missing), "it", "them"))}, nil
+		return protocol.ReadyResult{Detail: fmt.Sprintf("%s: %s %s exist yet; the driver waits for the application or the environment to declare %s", d.conn.where(), strings.Join(missing, ", "), plural.Word(len(missing), "doesn't", "don't"), plural.Word(len(missing), "it", "them"))}, nil
 	}
 	if r, done := d.readyQueues(ctx); done {
 		return r, nil
@@ -520,13 +521,6 @@ func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
 		return context.WithCancel(ctx)
 	}
 	return context.WithTimeout(ctx, CallTimeout)
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }
 
 func sortedKeys[V any](m map[string]V) []string {

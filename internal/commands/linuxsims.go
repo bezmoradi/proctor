@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"proctor/internal/lifecycle"
+	"proctor/internal/toolpath"
 )
 
 //go:embed linux.sum
@@ -97,14 +98,10 @@ func simsPins(platform string) (string, []pinnedProgram, error) {
 }
 
 func localSims(arch string, pins []pinnedProgram) (string, error) {
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
+	dir, err := toolpath.OwnFolder()
 	if err != nil {
-		return "", nil
+		return "", fmt.Errorf("can't find the folder of this proctor, where the programs may sit: %v", err)
 	}
-	dir := filepath.Dir(exe)
 	places := []string{filepath.Join(dir, simsLocalPrefix+arch)}
 	if runtime.GOOS == "linux" && runtime.GOARCH == arch {
 		places = append(places, dir)
@@ -193,15 +190,18 @@ func cachedSims(arch string, pins []pinnedProgram, stderr io.Writer) (string, er
 	if problem == nil {
 		return dest, nil
 	}
-	left, _ := filepath.Glob(filepath.Join(root, ".linux-"+arch+"-*"))
+	left, err := filepath.Glob(filepath.Join(root, ".linux-"+arch+"-*"))
+	if err != nil {
+		return "", err
+	}
 	for _, l := range left {
-		os.RemoveAll(l)
+		removeLeftover(l, stderr)
 	}
 	tmp, err := os.MkdirTemp(root, ".linux-"+arch+"-")
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(tmp)
+	defer removeLeftover(tmp, stderr)
 	written, err := writeLinuxSims(ctx, tmp, arch, pins, "")
 	if err != nil {
 		return "", err
@@ -215,7 +215,7 @@ func cachedSims(arch string, pins []pinnedProgram, stderr io.Writer) (string, er
 		if err := os.Rename(dest, old); err != nil {
 			return "", err
 		}
-		defer os.RemoveAll(old)
+		defer removeLeftover(old, stderr)
 	}
 	if err := os.Rename(tmp, dest); err != nil {
 		return "", err
@@ -226,6 +226,12 @@ func cachedSims(arch string, pins []pinnedProgram, stderr io.Writer) (string, er
 		fmt.Fprintf(stderr, "proctor sims download: downloaded %s for linux/%s from release %s into %s, each matching its pinned SHA-256\n", strings.Join(written, ", "), arch, Version, dest)
 	}
 	return dest, nil
+}
+
+func removeLeftover(dir string, stderr io.Writer) {
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintf(stderr, "proctor sims download: the temporary download folder %s couldn't be removed (%v); remove it by hand\n", dir, err)
+	}
 }
 
 func cacheProblem(dest string, pins []pinnedProgram) error {
@@ -406,15 +412,29 @@ func verifiedTemp(dir, name, sum string, r io.Reader) (string, error) {
 	return tmp.Name(), nil
 }
 
-func simsFolder(dir string) error {
+func simsDirRefusal(dir string) string {
 	fi, err := os.Lstat(dir)
 	switch {
-	case err == nil && (fi.Mode()&fs.ModeSymlink != 0 || !fi.IsDir()):
-		return fmt.Errorf("%s isn't a folder, or is a symbolic link", dir)
-	case err == nil:
-		return nil
+	case err != nil:
+		return ""
+	case fi.Mode()&fs.ModeSymlink != 0:
+		return fmt.Sprintf("DIR %s is a symbolic link, which sims download never writes through; give the folder it points to, or a new one", dir)
+	case !fi.IsDir():
+		return fmt.Sprintf("DIR %s is %s, not a folder; give a folder, or a path where one can be made", dir, notFolder(fi.Mode()))
+	}
+	return ""
+}
+
+func simsFolder(dir string) error {
+	_, err := os.Lstat(dir)
+	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return os.MkdirAll(dir, 0o700)
+	case err != nil:
+		return err
 	}
-	return err
+	if msg := simsDirRefusal(dir); msg != "" {
+		return errors.New(msg)
+	}
+	return nil
 }

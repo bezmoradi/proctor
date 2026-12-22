@@ -14,6 +14,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 )
@@ -598,7 +599,7 @@ func (eo *ExpectationsOutcome) result() keyResult {
 		return keyResult{}
 	}
 	k := keyResult{found: eo.ChecksNothing}
-	k.summary = fmt.Sprintf("changed the expectations of %d scenario(s), one at a time: %d expectation(s) killed, %d check nothing, %d not mutated, %d inconclusive", len(eo.Baselines), eo.Killed, eo.ChecksNothing, eo.NotMutated, eo.Inconclusive)
+	k.summary = fmt.Sprintf("changed the expectations of %s, one at a time: %s killed, %d check nothing, %d not mutated, %d inconclusive", plural.Count(len(eo.Baselines), "scenario"), plural.Count(eo.Killed, "expectation"), eo.ChecksNothing, eo.NotMutated, eo.Inconclusive)
 	for _, b := range eo.Baselines {
 		if b.Status != rowPassed {
 			k.inconclusive = append(k.inconclusive, "expectations of scenario "+b.Scenario+": "+baselineNotPassed+baselineWhy(b))

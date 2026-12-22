@@ -15,6 +15,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -194,7 +195,7 @@ func (c *command) checkStart() []string {
 		msgs = append(msgs, "start is only for an act command: a process a step starts runs on after the step, so it changes what later steps see, and a later step checks it (EXE-07)")
 	}
 	if c.grace > maxStartGrace {
-		msgs = append(msgs, fmt.Sprintf("grace %s (%s) is longer than %s, the most a command a step starts may have, since the driver waits for it when the scenario ends and Proctor waits at most 11 s for that close; shorten grace", c.grace, c.place(clipolicy.Grace), maxStartGrace))
+		msgs = append(msgs, fmt.Sprintf("grace %s (%s) is longer than %s, the most a command a step starts may have, since the driver waits for it when the scenario ends and Proctor waits at most 11 s for that close; shorten grace", duration.Format(c.grace), c.place(clipolicy.Grace), duration.Format(maxStartGrace)))
 	}
 	if !canStop {
 		msgs = append(msgs, "start needs process groups, which only Unix systems have, so the driver could not stop what a started command leaves running; run a command with start: true on Linux or macOS")
@@ -339,7 +340,7 @@ func (s *settings) checkDefaults() []string {
 	limit, lerr := parseTimeout(s.Timeout)
 	if s.Grace != nil && s.Timeout != "" && lerr == nil {
 		if g, err := parseGrace(*s.Grace); err == nil && g > limit/2 {
-			msgs = append(msgs, fmt.Sprintf("grace %s is more than half of timeout %s; a command must have at least half its timeout before SIGTERM, so shorten grace or raise timeout", g, limit))
+			msgs = append(msgs, fmt.Sprintf("grace %s is more than half of timeout %s; a command must have at least half its timeout before SIGTERM, so shorten grace or raise timeout", duration.Format(g), duration.Format(limit)))
 		}
 	}
 	return msgs
@@ -376,7 +377,7 @@ func (c *command) checkMerged() []string {
 			c.grace = d
 			bothDefaults := c.inherits(clipolicy.Grace) && c.inherits(clipolicy.Timeout)
 			if c.limit > 0 && d > c.limit/2 && !bothDefaults {
-				msgs = append(msgs, fmt.Sprintf("grace %s (%s) is more than half of timeout %s (%s); the command must have at least half its timeout before SIGTERM, so shorten grace or raise timeout", d, c.place(clipolicy.Grace), c.limit, c.place(clipolicy.Timeout)))
+				msgs = append(msgs, fmt.Sprintf("grace %s (%s) is more than half of timeout %s (%s); the command must have at least half its timeout before SIGTERM, so shorten grace or raise timeout", duration.Format(d), c.place(clipolicy.Grace), duration.Format(c.limit), c.place(clipolicy.Timeout)))
 			}
 		}
 	}
@@ -384,23 +385,23 @@ func (c *command) checkMerged() []string {
 }
 
 func parseTimeout(s string) (time.Duration, error) {
-	d, err := time.ParseDuration(s)
+	d, err := duration.Parse(s)
 	switch {
 	case err != nil:
-		return 0, fmt.Errorf("timeout %q isn't a duration such as 30s", s)
+		return 0, fmt.Errorf("timeout: %w", err)
 	case d <= 0 || d > maxTimeout:
-		return 0, fmt.Errorf("timeout must be above 0 and at most %s", maxTimeout)
+		return 0, fmt.Errorf("timeout must be above 0 and at most %s", duration.Format(maxTimeout))
 	}
 	return d, nil
 }
 
 func parseGrace(s string) (time.Duration, error) {
-	d, err := time.ParseDuration(s)
+	d, err := duration.Parse(s)
 	switch {
 	case err != nil:
-		return 0, fmt.Errorf("grace %q isn't a duration such as 5s", s)
+		return 0, fmt.Errorf("grace: %w", err)
 	case d < 0 || d > maxGrace:
-		return 0, fmt.Errorf("grace must be 0s to %s", maxGrace)
+		return 0, fmt.Errorf("grace must be 0s to %s", duration.Format(maxGrace))
 	}
 	return d, nil
 }

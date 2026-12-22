@@ -9,3 +9,4 @@ drivers:
           args: [-c, "echo ok"]
           kind: observe
           targets: [checks]
+environment: { up: env/up.sh, down: env/down.sh }

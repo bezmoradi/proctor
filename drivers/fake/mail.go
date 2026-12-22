@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -296,7 +297,7 @@ func (d *Driver) mailFail(ctx context.Context, p protocol.CallParams) (protocol.
 		op: OpFail, path: FaultsPath, noun: "fault",
 		target: func(out map[string]any) string { return textOf(out, "target") },
 		summary: func(c controlResult) string {
-			return fmt.Sprintf("fail (%s, for %s) -> fault %s until %s, after entry %d", what, short(ttl), c.id, c.expiresAt, c.lastSeq)
+			return fmt.Sprintf("fail (%s, for %s) -> fault %s until %s, after entry %d", what, duration.Format(ttl), c.id, c.expiresAt, c.lastSeq)
 		},
 	}, req, what)
 }
@@ -324,7 +325,7 @@ func (d *Driver) seed(ctx context.Context, p protocol.CallParams) (protocol.Call
 		},
 		unknown: []string{"unknown_user", "unknown_folder"}, advice: "name a user and folder the sim's configuration has, or add them there",
 		summary: func(c controlResult) string {
-			return fmt.Sprintf("seed (%s, for %s) -> seed %s put %d messages there until %s, after entry %d", c.target, short(ttl), c.id, len(list), c.expiresAt, c.lastSeq)
+			return fmt.Sprintf("seed (%s, for %s) -> seed %s put %d messages there until %s, after entry %d", c.target, duration.Format(ttl), c.id, len(list), c.expiresAt, c.lastSeq)
 		},
 	}, req, user+"/"+folder)
 }

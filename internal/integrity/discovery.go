@@ -347,11 +347,11 @@ func (f *discoveryFile) checkSeeds() {
 		f.add(dscBudget, "budget.cases is %d; give 1 to %d", *b.Cases, model.MaxDiscoveryCases)
 	}
 	if b.Wall == "" {
-		f.add(dscBudget, "budget.wall is required: the longest the campaign may take, from 1s to 1440m (a day), such as 20m")
+		f.add(dscBudget, "budget.wall is required: the longest the campaign may take, from 1s to 24h, such as 20m")
 	} else if w, err := parseDuration(b.Wall); err != nil {
 		f.add(dscBudget, "budget.wall: %v", err)
 	} else if w < minDiscoveryWall || w > maxDiscoveryWall {
-		f.add(dscBudget, "budget.wall is %s; give 1s to 1440m (a day)", b.Wall)
+		f.add(dscBudget, "budget.wall is %s; give 1s to 24h", b.Wall)
 	}
 	switch {
 	case b.Shrink == nil:
@@ -1005,6 +1005,9 @@ func (f *discoveryFile) checkDifferential() {
 	df := f.d.Differential
 	if df == nil {
 		return
+	}
+	if n := f.c.Environment.MaxInstances(); f.c.Environment != nil && n < 2 {
+		f.add(dscDifferential, "differential starts the reference on an instance of its own beside the one discover runs on, but %s; %s to at least 2", model.InstancesAllowed(f.r.ConfigPath, n), model.RaiseInstancesMax)
 	}
 	if df.Reference == nil || len(df.Reference.EnvironmentVar) == 0 {
 		f.add(dscDifferential, "differential.reference.environment_var is required: the environment variables that start the reference instead of the application, such as { APP_IMAGE: ref }")

@@ -1,0 +1,11 @@
+project: leftovers-durations
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        micro: { program: "true", args: [], kind: observe, timeout: 1500us }
+        negative: { program: "true", args: [], kind: observe, grace: "-1s" }
+        fine: { program: "true", args: [], kind: observe, timeout: 1m30s, grace: 0s }
+environment: { up: env/up.sh, down: env/down.sh }

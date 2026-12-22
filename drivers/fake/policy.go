@@ -233,7 +233,11 @@ func simFileProofOf(want *simFile, gotSHA string, gotFiles map[string]string, fi
 	}
 	detail := fmt.Sprintf("the sim serves %s, sha256 %s", want.Path, want.SHA256)
 	if len(want.Files) > 0 {
-		detail += fmt.Sprintf(", and the %d files beside it", len(want.Files))
+		if len(want.Files) == 1 {
+			detail += ", and the file beside it"
+		} else {
+			detail += fmt.Sprintf(", and the %d files beside it", len(want.Files))
+		}
 	}
 	return protocol.Proof{Name: simFileProof, Status: protocol.ProofProven, Detail: detail}
 }

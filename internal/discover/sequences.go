@@ -10,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 )
@@ -370,7 +371,7 @@ func (e *engine) sequences(ctx context.Context) {
 				sc.Executed += passed + failed
 				sc.Discarded += discarded
 				sc.NotRun += notRun
-				e.note("seed %d sequence %s: %d sequences: %d passed, %d failed, %d discarded, %d not run (%.1fs)", seed, en.cfg.ID, passed+failed+discarded+notRun, passed, failed, discarded, notRun, time.Since(began).Seconds())
+				e.note("seed %d sequence %s: %s: %d passed, %d failed, %d discarded, %d not run (%.1fs)", seed, en.cfg.ID, plural.Count(passed+failed+discarded+notRun, "sequence"), passed, failed, discarded, notRun, time.Since(began).Seconds())
 				batch, drawnDiscarded, drawnNotRun = nil, 0, 0
 			}
 			for made := range n {
@@ -450,7 +451,7 @@ func (e *engine) shrinkSequence(ctx context.Context, list []*seqFound, at int, n
 	})
 	at2 := &e.out.SequenceCounterexamples[fd.at]
 	at2.Shrunk, at2.Shrink = cur, s
-	e.note("shrank sequence %s %s: %s after %d runs", ce.Sequence, ce.Case, s.Result, s.Attempts)
+	e.note("shrank sequence %s %s: %s after %s", ce.Sequence, ce.Case, s.Result, plural.Count(s.Attempts, "run"))
 	return list
 }
 

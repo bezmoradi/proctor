@@ -32,11 +32,13 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o validateOptions
 	cmd := &cobra.Command{
 		Use:   "validate",
-		Short: "Check the configuration, manifest and specifications, with each driver's own checks, without contacting the application",
+		Short: "Check the configuration, manifest and specifications without the application",
+		Long: `Checks the configuration, manifest and specifications, with each driver's own checks, without
+contacting the application.`,
 		Example: `  proctor validate
   proctor validate --reuse-instance 1
   proctor validate --commit HEAD~1 --json`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
 			return exitWith(validate(o, stdout, stderr))
@@ -44,34 +46,37 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 	}
 	addCommon(cmd, &o.common)
 	cmd.Flags().StringVar(&o.commit, "commit", "", "read files from this commit instead of the working tree")
-	cmd.Flags().IntVar(&o.instance, "reuse-instance", 0, "with environment: start the drivers with the binding and PROCTOR_ENV_FILE of instance N, which proctor env up left up, and that instance's ${instance.*} values, as run --reuse-instance does before it sends anything, without contacting the application")
+	cmd.Flags().IntVar(&o.instance, "reuse-instance", 0, "start the drivers with the binding and PROCTOR_ENV_FILE of instance N, which proctor env up left up, and that instance's ${instance.*} values, as run --reuse-instance does before it sends anything, without contacting the application")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	return cmd
 }
 
 func validate(o validateOptions, stdout, stderr io.Writer) int {
 	c, commit := o.common, o.commit
+	refuse := func(msg string) int {
+		return refuseCommand(stdout, stderr, "proctor validate", c.json, exitInvalid, msg)
+	}
 	if o.set("reuse-instance") {
 		if commit != "" {
-			fmt.Fprintf(stderr, "proctor validate: --reuse-instance starts the drivers with the binding and PROCTOR_ENV_FILE that instance's up script wrote, on the working tree, so it doesn't go with --commit (%s)\n", keptRule)
-			return exitInvalid
+			return refuse("--reuse-instance starts the drivers with the binding and PROCTOR_ENV_FILE that instance's up script wrote, on the working tree, so it doesn't go with --commit (" + keptRule + ")")
 		}
 		if msg := instanceFlagRefusal("reuse-instance", o.instance); msg != "" {
-			fmt.Fprintln(stderr, "proctor validate: "+msg)
-			return exitInvalid
+			return refuse(msg)
 		}
 	}
 	repoDir, inGit := "", true
 	repo, err := gitrepo.Open(c.repo)
 	if err != nil {
 		var plain *gitrepo.NotRepositoryError
-		if commit != "" || !errors.As(err, &plain) {
-			fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
-			return exitInvalid
+		switch {
+		case !errors.As(err, &plain):
+			return refuse("-r: " + err.Error())
+		case commit != "":
+			return refuse("-r: " + err.Error() + "; --commit reads Git, so give -r a folder inside a Git repository, or leave --commit out to read the folder as it is")
 		}
 		repoDir, inGit = plain.Dir, false
 	} else {
-		defer closeRepo(repo, stderr)
+		defer closeRepo(repo, "proctor validate", stderr)
 		repoDir = repo.Dir()
 	}
 	var src integrity.Source = integrity.WorkTreeSource{Root: repoDir}
@@ -79,8 +84,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	if commit != "" {
 		cs, err = integrity.NewCommitSource(repo, commit)
 		if err != nil {
-			fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
-			return exitInvalid
+			return refuse("--commit: " + err.Error())
 		}
 		src = cs
 	}
@@ -116,7 +120,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		opt := runner.Options{RepoDir: repoDir, ProtectedRoot: r.ProtectedRoot, InImages: o.inImages, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout}
 		var b *model.Binding
 		var bound *runner.SetupError
-		if o.set("reuse-instance") {
+		if o.set("reuse-instance") && r.Config.Environment != nil {
 			var in *model.Instance
 			var lookup func(string) (string, bool)
 			in, lookup, bound = keptInstance(r, repoDir, o.instance)
@@ -212,9 +216,6 @@ func checkMutation(r *integrity.Report, repoDir string, src integrity.Source, li
 func keptInstance(r *integrity.Report, repoDir string, n int) (*model.Instance, func(string) (string, bool), *runner.SetupError) {
 	refuse := func(code int, msg string) (*model.Instance, func(string) (string, bool), *runner.SetupError) {
 		return nil, nil, &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
-	}
-	if r.Config.Environment == nil {
-		return refuse(exitInvalid, "--reuse-instance needs environment: { up, down } in "+r.ConfigPath+" ("+keptRule+")")
 	}
 	if err := lifecycle.Supported(); err != nil {
 		return refuse(exitInvalid, err.Error())

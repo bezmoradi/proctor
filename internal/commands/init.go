@@ -16,6 +16,8 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/urlport"
 	"proctor/internal/integrity"
 )
 
@@ -43,10 +45,12 @@ func newInitCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o initOptions
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Write a starting proctor/ folder in the current folder: proctor.yaml, the manifest, one specification and the environment scripts up.sh and down.sh",
+		Short: "Write a starting proctor/ folder in the current folder",
+		Long: `Writes a starting proctor/ folder in the current folder: proctor.yaml, the manifest, one
+specification and the environment scripts up.sh and down.sh.`,
 		Example: `  proctor init
   proctor init --project shop-api --base-url http://127.0.0.1:3000 --ready-path /healthz`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.projectSet = cmd.Flags().Changed("project")
 			return exitWith(initRun(o, stdout, stderr))
@@ -83,7 +87,11 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 	}
 	inGit, outer := gitRootOf(real)
 	if outer != "" {
-		return refuse(exitInvalid, fmt.Sprintf("this folder is inside the Git repository at %s, and Proctor reads proctor/ at the repository's root; run proctor init there", outer))
+		at := outer
+		if rel, err := filepath.Rel(real, outer); err == nil {
+			at = rel
+		}
+		return refuse(exitInvalid, fmt.Sprintf("this folder is inside the Git repository whose top level is %s, and proctor init writes proctor/ only at a repository's top level; run proctor init there", at))
 	}
 	if !o.projectSet {
 		o.project = projectSegment(filepath.Base(real))
@@ -163,6 +171,8 @@ func checkInitBaseURL(s string) error {
 		return errors.New("--base-url isn't a URL")
 	case u.Host == "":
 		return errors.New("--base-url has no host")
+	case urlport.Check(u) != nil:
+		return fmt.Errorf("--base-url has an invalid %v", urlport.Check(u))
 	case u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery:
 		return errors.New("--base-url can't contain credentials, a query or a fragment")
 	}
@@ -300,7 +310,7 @@ func withRequires(files []initFile) ([]initFile, []string) {
 	case !b.Known:
 		note = []string{fmt.Sprintf("%s has no requires: this proctor (%s) was built from a clone without Proctor's release tags, so it doesn't know its release series. Add requires.proctor with the series of the release you run, as proctor version prints it, such as \"X.Y\".", config, safe(Version))}
 	case b.Development:
-		note = append([]string{fmt.Sprintf("%s requires proctor %s.", config, strconv.Quote(v))}, requiresReasons(r, v)...)
+		note = []string{fmt.Sprintf("%s requires proctor %s, the series this development build (%s) follows.", config, strconv.Quote(v), safe(Version))}
 	}
 	out := make([]initFile, len(files))
 	for i, f := range files {
@@ -350,11 +360,8 @@ func initPlan(files []initFile) (fresh bool, err error) {
 		}
 	}
 	if len(exist) > 0 {
-		verb, pronoun := "exists", "it"
-		if len(exist) > 1 {
-			verb, pronoun = "exist", "them"
-		}
-		return false, fmt.Errorf("%s already %s, and init never overwrites a file; move %s away, or edit the folder yourself", strings.Join(exist, ", "), verb, pronoun)
+		n := len(exist)
+		return false, fmt.Errorf("%s already %s, and init never overwrites a file; move %s away, or edit the folder yourself", strings.Join(exist, ", "), plural.Word(n, "exists", "exist"), plural.Word(n, "it", "them"))
 	}
 	return false, nil
 }

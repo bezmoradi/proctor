@@ -8,7 +8,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
+	"proctor/internal/integrity"
 	"proctor/internal/protdiff"
 )
 
@@ -25,13 +27,15 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o diffOptions
 	cmd := &cobra.Command{
 		Use:   "diff",
-		Short: "List every changed protected file and scenario between two commits, two folders, or the base and the working tree, weakenings first",
-		Example: `  proctor diff --base main --head HEAD
+		Short: "List the changed protected files and scenarios, weakenings first",
+		Long: `Lists every changed protected file and scenario between two commits, two folders, or the base
+and the working tree, weakenings first.`,
+		Example: `  proctor diff --base main
   proctor diff --head "$TEST_MERGE" --pr-head "$PR_HEAD" --json
   proctor diff --github-event --json
   proctor diff --base-dir /tmp/before --head-dir /tmp/after
   proctor diff --base origin/main --working-tree --brief`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set = cmd.Flags().Changed
 			return exitWith(diff(o, stdout, stderr))
@@ -39,7 +43,7 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 	}
 	addCommon(cmd, &o.common)
 	cmd.Flags().StringVar(&o.base, "base", "", "the base commit, whose protected files the head's are compared with; instead of --pr-head")
-	cmd.Flags().StringVar(&o.head, "head", "", "the head commit, or GitHub's test merge commit when --pr-head is given; with --github-event, HEAD when not given")
+	cmd.Flags().StringVar(&o.head, "head", "", "the head commit, or GitHub's test merge commit when --pr-head is given; HEAD when not given")
 	cmd.Flags().StringVar(&o.prHead, "pr-head", "", "the pull request head, instead of --base: --head is then GitHub's test merge of it, whose first parent is the base it is compared with")
 	cmd.Flags().StringVar(&o.baseDir, "base-dir", "", "compare two folders instead of two commits: the folder holding the base's files, read without Git")
 	cmd.Flags().StringVar(&o.headDir, "head-dir", "", "the folder holding the head's files, given with --base-dir")
@@ -50,54 +54,69 @@ func newDiffCmd(stdout, stderr io.Writer) *cobra.Command {
 }
 
 func diff(o diffOptions, stdout, stderr io.Writer) int {
+	refuse := func(code int, msgs ...string) int {
+		return refuseCommand(stdout, stderr, "proctor diff", o.json, code, msgs...)
+	}
 	if o.githubEvent {
-		if code := diffEvent(&o, stderr); code != exitOK {
-			return code
+		if code, msg := diffEvent(&o, stderr); code != exitOK {
+			return refuse(code, msg)
 		}
 	}
-	c, base, head, prHead := o.common, o.base, o.head, o.prHead
 	folders := o.baseDir != "" || o.headDir != ""
-	if folders && (o.baseDir == "" || o.headDir == "" || head != "" || base != "" || prHead != "" || o.workingTree) ||
-		o.workingTree && (base == "" || head != "" || prHead != "") ||
-		!folders && !o.workingTree && (head == "" || (base == "") == (prHead == "")) {
-		fmt.Fprintln(stderr, "proctor diff: give --head and exactly one of --base or --pr-head, or --base-dir and --head-dir without them, or --base and --working-tree without the others")
-		return exitInvalid
+	if msg := diffModeProblem(o, folders); msg != "" {
+		return refuse(exitInvalid, msg)
+	}
+	if !folders && !o.workingTree && o.head == "" {
+		o.head = "HEAD"
+	}
+	c, base, head, prHead := o.common, o.base, o.head, o.prHead
+	if folders && o.set("repo") {
+		return refuse(exitInvalid, "-r names a Git repository, and --base-dir and --head-dir are read without Git; drop -r, and give --config the configuration's path inside each folder")
 	}
 	if o.brief && c.json {
-		fmt.Fprintln(stderr, "proctor diff: --brief and --json are two output forms; give one")
-		return exitInvalid
+		return refuse(exitInvalid, "--brief and --json are two output forms; give one")
+	}
+	if msg := integrity.ConfigPathProblem(c.config); msg != "" {
+		return refuse(exitInvalid, "MODE-01: "+msg)
 	}
 	var src protdiff.Source
 	if folders {
 		dirs := protdiff.NewFolders()
 		for _, d := range []string{o.baseDir, o.headDir} {
 			if _, err := dirs.ResolveCommit(d); err != nil {
-				fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))
-				return exitInvalid
+				return refuse(exitInvalid, err.Error())
 			}
 		}
 		src, base, head = dirs, o.baseDir, o.headDir
 	} else {
 		repo, err := gitrepo.Open(c.repo)
 		if err != nil {
-			fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
-			return exitInvalid
+			return refuse(exitInvalid, openRefusal(err)+", or compare two folders with --base-dir and --head-dir")
 		}
-		defer closeRepo(repo, stderr)
+		defer closeRepo(repo, "proctor diff", stderr)
 		switch {
 		case o.workingTree:
 			if base, err = protdiff.MergeBase(repo, base, "HEAD"); err != nil {
-				return diffBaseError(stdout, stderr, c.json, err)
+				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
 			}
 			head = protdiff.WorkingTree
 		case prHead != "":
 			base, err = protdiff.BaseForTestMerge(repo, head, prHead)
 			if err != nil {
-				return diffBaseError(stdout, stderr, c.json, err)
+				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
 			}
 		default:
 			if err := protdiff.CheckMergeBase(repo, base, head); err != nil {
-				return diffBaseError(stdout, stderr, c.json, err)
+				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
+			}
+		}
+		if !o.set("config") {
+			commits := []namedCommit{{"the base commit", base}}
+			if !o.workingTree {
+				commits = append(commits, namedCommit{"the head commit", head})
+			}
+			if msg := nearestDiffers(repo, c.repo, c.config, commits...); msg != "" {
+				return refuse(exitInvalid, msg)
 			}
 		}
 		src = repo
@@ -110,20 +129,26 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	var missing *protdiff.MissingConfigError
 	switch {
 	case errors.As(err, &refused):
-		return diffRequires(stdout, stderr, c.json, refused)
+		msgs := make([]string, len(refused.Findings))
+		for i, f := range refused.Findings {
+			msgs[i] = f.Rule + ": " + f.Path + ": " + f.Message
+		}
+		return refuse(exitInvalid, msgs...)
 	case errors.As(err, &missing):
-		return diffMissingConfig(stdout, stderr, c.json, missing)
+		return refuse(exitIntegrity, "INT-01: "+missing.Error())
+	case err != nil && folders:
+		return refuse(exitIntegrity, "INT-08: "+err.Error())
 	case err != nil:
-		return diffError(stdout, stderr, c.json, err)
+		return refuse(exitIntegrity, "INT-08: "+err.Error()+gitReadFix)
 	}
 	if c.json {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": resultName(exitOK), "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res}, exitOK)
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": diffCompared, "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res}, exitOK)
 	}
 	if o.brief {
 		writeBrief(stdout, res, c.config, o)
 		return exitOK
 	}
-	fmt.Fprintf(stdout, "PROCTOR DIFF\n\nBase: %s\nHead: %s\n\n", safe(res.Base), safe(res.Head))
+	fmt.Fprintf(stdout, "PROCTOR DIFF\n\nConfiguration: %s\nBase: %s\nHead: %s\n\n", safe(c.config), safe(res.Base), safe(res.Head))
 	if res.Count() == 0 {
 		writeWeakenings(stdout, res.Weakenings, c.config)
 		if len(res.Information) > 0 {
@@ -181,11 +206,41 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "  "+safe(moveLine(m)))
 		}
 	}
-	for _, u := range res.Unparsed {
-		fmt.Fprintf(stdout, "  scenarios not compared (file doesn't parse on one side): %s\n", safe(u))
-	}
 	fmt.Fprintf(stdout, "\nProtected changes against base: %d (approval required)\n", res.Count())
 	return exitOK
+}
+
+const diffModes = "--base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR"
+
+func diffModeProblem(o diffOptions, folders bool) string {
+	given := func(names ...string) string {
+		var on []string
+		for _, n := range names {
+			if o.set(n) {
+				on = append(on, "--"+n)
+			}
+		}
+		return strings.Join(on, " and ")
+	}
+	switch {
+	case folders && (o.baseDir == "" || o.headDir == ""):
+		return "--base-dir and --head-dir compare two folders, so give both"
+	case folders:
+		if g := given("base", "head", "pr-head", "working-tree"); g != "" {
+			return "--base-dir and --head-dir compare two folders, not commits; don't give " + g + " with them"
+		}
+	case o.workingTree && o.base == "":
+		return "--working-tree compares the working tree with the merge base of --base and HEAD, so give --base"
+	case o.workingTree:
+		if g := given("head", "pr-head"); g != "" {
+			return "--working-tree takes the working tree as the head; don't give " + g + " with it"
+		}
+	case o.base != "" && o.prHead != "":
+		return "--base and --pr-head are two ways to find the base; give one"
+	case o.base == "" && o.prHead == "":
+		return "name what to compare: " + diffModes
+	}
+	return ""
 }
 
 const briefDetailLimit = 160
@@ -198,7 +253,7 @@ func writeWeakenings(w io.Writer, ws []protdiff.Weakening, config string) {
 	for _, wk := range ws {
 		line := fmt.Sprintf("  %-20s %s: %s", safe(wk.Kind), safe(weakeningPlace(wk, config)), safe(wk.Detail))
 		if wk.AssertionsLost > 0 {
-			line += fmt.Sprintf(" (%d assertion(s) lost)", wk.AssertionsLost)
+			line += " (" + plural.Count(wk.AssertionsLost, "assertion") + " lost)"
 		}
 		fmt.Fprintln(w, line)
 		for _, ch := range wk.Changes {
@@ -223,13 +278,25 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 	for _, wk := range res.Weakenings {
 		line := "PROCTOR WEAKENING: " + wk.Place(config) + ": " + wk.Kind
 		if wk.AssertionsLost > 0 {
-			line += fmt.Sprintf(" (%d assertion(s) lost)", wk.AssertionsLost)
+			line += " (" + plural.Count(wk.AssertionsLost, "assertion") + " lost)"
 		}
 		detail := []rune(strings.TrimRight(wk.Detail, ". "))
 		if len(detail) > briefDetailLimit {
-			detail = append(detail[:briefDetailLimit], []rune("…")...)
+			cut := briefDetailLimit
+			if i := strings.LastIndexAny(string(detail[:cut]), " ;,"); i > 0 {
+				cut = len([]rune(string(detail[:cut])[:i]))
+			}
+			detail = append([]rune(strings.TrimRight(string(detail[:cut]), " ;,")), []rune("…")...)
 		}
-		line += ": " + string(detail) + ". If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it."
+		advice := "If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it."
+		if wk.Kind == "not_analysed" {
+			advice = "A code owner must read the file's diff and approve it."
+		}
+		sep := ". "
+		if strings.HasSuffix(string(detail), "…") {
+			sep = " "
+		}
+		line += ": " + string(detail) + sep + advice
 		fmt.Fprintln(w, safe(line))
 	}
 	writeNotes(w, res.Information)
@@ -242,7 +309,14 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 	default:
 		where = fmt.Sprintf("in %s against %s", shortID(res.Head), shortID(res.Base))
 	}
-	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %d weakening(s), %d changed action(s) or expectation(s), %d added step(s), %d protected file(s) changed %s; a code owner must approve each, and proctor diff without --brief lists every change.", len(res.Weakenings), len(res.Expectations), len(res.Added), res.Count(), where)))
+	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %s, %s, %s, %s changed %s; %s, and proctor diff without --brief lists every change.", plural.Count(len(res.Weakenings), "weakening"), changedActions(len(res.Expectations)), plural.Count(len(res.Added), "added step"), plural.Count(res.Count(), "protected file"), where, approveWhat(res.Count()))))
+}
+
+func approveWhat(changed int) string {
+	if changed == 0 {
+		return "a code owner must approve each weakening above"
+	}
+	return "a code owner must approve each"
 }
 
 func writeNotes(w io.Writer, info []protdiff.Information) {
@@ -258,41 +332,9 @@ func shortID(oid string) string {
 	return oid
 }
 
-const int08Fix = "; check that this clone has both commits (fetch-depth: 0 in CI), and that the folders compared hold only files, folders and links"
+const diffCompared = "compared"
 
-func diffError(stdout, stderr io.Writer, asJSON bool, err error) int {
-	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": err.Error() + int08Fix}, exitIntegrity)
-	}
-	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-08): %s%s\n", safe(err.Error()), int08Fix)
-	return exitIntegrity
-}
-
-func diffMissingConfig(stdout, stderr io.Writer, asJSON bool, e *protdiff.MissingConfigError) int {
-	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-01: " + e.Error()}, exitIntegrity)
-	}
-	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-01): %s\n", safe(e.Error()))
-	return exitIntegrity
-}
-
-func diffRequires(stdout, stderr io.Writer, asJSON bool, e *protdiff.RequiresError) int {
-	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": resultName(exitInvalid), "exit_code": exitInvalid, "error": e.Error()}, exitInvalid)
-	}
-	for _, f := range e.Findings {
-		fmt.Fprintf(stderr, "proctor diff: invalid (%s): %s\n", f.Rule, safe(f.Message))
-	}
-	return exitInvalid
-}
-
-func diffBaseError(stdout, stderr io.Writer, asJSON bool, err error) int {
-	if asJSON {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": "integrity_violation", "exit_code": exitIntegrity, "error": "INT-09: " + err.Error()}, exitIntegrity)
-	}
-	fmt.Fprintf(stderr, "proctor diff: integrity violation (INT-09): %s\n", safe(err.Error()))
-	return exitIntegrity
-}
+const gitReadFix = "; check that this clone holds both commits whole, and in CI check out with fetch-depth: 0"
 
 func weakeningPlace(wk protdiff.Weakening, config string) string {
 	return wk.Place(config)
@@ -346,48 +388,48 @@ func addedLine(a protdiff.AddedStep) string {
 	return line + " -> " + strings.Join(a.Expect, "; ")
 }
 
-func diffEvent(o *diffOptions, stderr io.Writer) int {
+func diffEvent(o *diffOptions, stderr io.Writer) (int, string) {
 	for _, name := range []string{"base", "pr-head", "base-dir", "head-dir", "working-tree"} {
 		if o.set(name) {
-			fmt.Fprintf(stderr, "proctor diff: MODE-07: --github-event takes the commits from the event; don't give --%s with it\n", name)
-			return exitInvalid
+			return exitInvalid, "MODE-07: --github-event takes the commits from the event; don't give --" + name + " with it"
 		}
 	}
 	ev, err := readGitHubEvent()
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))
-		return eventExit(err)
+		return eventExit(err), err.Error()
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
-		return exitInvalid
+		return exitInvalid, openRefusal(err)
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor diff", stderr)
 	if o.head == "" {
 		o.head = "HEAD"
 	}
 	head, err := repo.ResolveCommit(o.head)
 	if err == nil {
 		o.head = head
-		o.base, o.prHead, err = ev.commits(repo, head)
+		headFlag := checkedOut
+		if o.set("head") {
+			headFlag = "--head"
+		}
+		o.base, o.prHead, err = ev.commits(repo, head, headFlag)
 		if o.prHead != "" {
 			o.base = ""
 		}
 	} else {
-		err = eventFail("INT-09", "%v", err)
+		err = eventFail(commitRule(err), "--head: %v", err)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor diff: %s\n", safe(err.Error()))
-		return eventExit(err)
+		return eventExit(err), err.Error()
 	}
-	return exitOK
+	return exitOK, ""
 }
 
 func scenarioLine(s protdiff.ScenarioChange) string {
 	line := fmt.Sprintf("%-9s %s  %s", s.Change, s.ID, s.File)
 	if s.FromID != "" && s.Kept != nil && s.NotKept != nil {
-		line += fmt.Sprintf(" (from %s: %d assertion(s) kept as they were, %d changed, moved or lost)", s.FromID, *s.Kept, *s.NotKept)
+		line += fmt.Sprintf(" (from %s: %s kept as they were, %d changed, moved or lost)", s.FromID, plural.Count(*s.Kept, "assertion"), *s.NotKept)
 	}
 	if s.FromFile != "" {
 		line += " (from " + s.FromFile + ")"
@@ -408,4 +450,11 @@ func moveLine(m protdiff.AssertionMove) string {
 		line += " " + m.Value
 	}
 	return line
+}
+
+func changedActions(n int) string {
+	if n == 1 {
+		return "1 changed action or expectation"
+	}
+	return fmt.Sprintf("%d changed actions or expectations", n)
 }

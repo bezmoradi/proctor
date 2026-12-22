@@ -1,0 +1,9 @@
+scenarios:
+  - id: BP-001
+    name: the application answers its health check
+    steps:
+      - id: ready
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /healthz }
+        expect: { equal: { $.status: 200, $.body.status: ok } }

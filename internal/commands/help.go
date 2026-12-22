@@ -6,31 +6,42 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/runner"
 )
 
-var helpReasons = []struct{ reason, text string }{
-	{runner.HelpEventually, "an eventually step passed on a later sample, not its first"},
-	{runner.HelpSampled, "a consistently or never step checked only its samples, TIME-05"},
+var helpGroups = []struct {
+	reasons []string
+	text    string
+}{
+	{[]string{runner.HelpEventually}, "an eventually step passed on a later sample, not its first"},
+	{[]string{runner.HelpSampled}, "a consistently or never step checked only its samples, TIME-05"},
+	{[]string{runner.HelpEventually, runner.HelpSampled}, "both"},
 }
 
 const helpIDLimit = 5
 
-func passesWithHelpText(list []runner.PassWithHelp) (string, bool) {
+func passesWithHelpText(list []runner.PassWithHelp) string {
 	if len(list) == 0 {
-		return "", false
+		return ""
 	}
 	var scenarios []string
+	reasons := map[string][]string{}
+	for _, p := range list {
+		if !slices.Contains(scenarios, p.ID) {
+			scenarios = append(scenarios, p.ID)
+		}
+		if !slices.Contains(reasons[p.ID], p.Reason) {
+			reasons[p.ID] = append(reasons[p.ID], p.Reason)
+		}
+	}
 	var groups []string
-	budget, cut := helpIDLimit, false
-	for _, r := range helpReasons {
+	budget := helpIDLimit
+	for _, g := range helpGroups {
 		var ids []string
-		for _, p := range list {
-			if !slices.Contains(scenarios, p.ID) {
-				scenarios = append(scenarios, p.ID)
-			}
-			if p.Reason == r.reason && !slices.Contains(ids, p.ID) {
-				ids = append(ids, p.ID)
+		for _, id := range scenarios {
+			if len(reasons[id]) == len(g.reasons) && !slices.ContainsFunc(g.reasons, func(r string) bool { return !slices.Contains(reasons[id], r) }) {
+				ids = append(ids, id)
 			}
 		}
 		if len(ids) == 0 {
@@ -38,31 +49,20 @@ func passesWithHelpText(list []runner.PassWithHelp) (string, bool) {
 		}
 		shown := min(len(ids), budget)
 		budget -= shown
-		switch {
-		case shown == 0:
-			groups = append(groups, fmt.Sprintf("%d more (%s)", len(ids), r.text))
-			cut = true
-		default:
-			groups = append(groups, shortList(ids, shown)+" ("+r.text+")")
-			cut = cut || shown < len(ids)
+		if shown == 0 {
+			groups = append(groups, fmt.Sprintf("%d more (%s)", len(ids), g.text))
+		} else {
+			groups = append(groups, shortList(ids, shown)+" ("+g.text+")")
 		}
 	}
-	noun := "passes"
-	if len(scenarios) == 1 {
-		noun = "pass"
-	}
-	return fmt.Sprintf("%d %s relied on sampling, each still a PASS: %s", len(scenarios), noun, strings.Join(groups, "; ")), cut
+	n := len(scenarios)
+	return fmt.Sprintf("%d %s relied on sampling, each still a PASS: %s; the report's summary.passes_with_help lists each step", n, plural.Word(n, "pass", "passes"), strings.Join(groups, "; "))
 }
 
 func writePassesWithHelp(w io.Writer, list []runner.PassWithHelp) {
-	text, cut := passesWithHelpText(list)
-	if text == "" {
-		return
+	if text := passesWithHelpText(list); text != "" {
+		fmt.Fprintln(w, safe(text))
 	}
-	if cut {
-		text += "; the report's summary.passes_with_help, in run --json or --report FILE, lists every one"
-	}
-	fmt.Fprintln(w, safe(text))
 }
 
 func shortList(items []string, max int) string {

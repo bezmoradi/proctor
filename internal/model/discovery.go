@@ -44,7 +44,7 @@ type Discovery struct {
 
 type DiscoveryBudget struct {
 	Cases  *int   `yaml:"cases"`
-	Wall   string `yaml:"wall"`
+	Wall   string `yaml:"wall" strictyaml:"duration"`
 	Shrink *int   `yaml:"shrink"`
 }
 

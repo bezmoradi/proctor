@@ -1,0 +1,36 @@
+scenarios:
+  - id: U-001
+    name: an unclosed reference in setup, steps and cleanup
+    setup:
+      - id: before
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /items, body: { name: "setup-${run.id" } }
+        expect: { equal: { $.status: 201 } }
+    steps:
+      - id: header
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: /items, headers: { X-Trace: "v${run.id" } }
+        expect: { equal: { $.status: 200 }, present: [$.body.items] }
+      - id: escaped
+        do: api.request
+        identity: anonymous
+        with: { method: GET, path: "/echo/$${run.id" }
+        expect: { equal: { $.status: 200, $.body.path: "/echo/$${run.id" } }
+    cleanup:
+      - id: after
+        do: api.request
+        identity: anonymous
+        with: { method: DELETE, path: "/items/${run.id" }
+        expect: { equal: { $.status: 204 } }
+tables:
+  - id: U-T
+    name: an unclosed reference to a column in a table's with
+    do: api.request
+    identity: anonymous
+    with: { method: GET, path: "/items/${row.word" }
+    expect: { equal: { $.status: 200 }, present: [$.body.name] }
+    columns: [case, word]
+    rows:
+      - [U-T-1, a]

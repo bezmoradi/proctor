@@ -11,11 +11,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
@@ -23,13 +26,16 @@ import (
 )
 
 const (
-	instancesBase = "proctor-instances"
-	upMarker      = "up.started"
-	recoverLog    = "recover.log"
-	instancesRule = "ENV-02"
-	checkoutsDir  = "checkouts"
-	checkoutKey   = 16
-	sharedDir     = "shared"
+	instancesBase     = "proctor-instances"
+	upMarker          = "up.started"
+	recoverLog        = "recover.log"
+	instancesRule     = "ENV-02"
+	checkoutsDir      = "checkouts"
+	checkoutRecord    = "checkout"
+	checkoutsLock     = "checkouts.lock"
+	maxCheckoutRecord = 4 << 10
+	checkoutKey       = 16
+	sharedDir         = "shared"
 )
 
 type instanceRun struct {
@@ -46,6 +52,7 @@ type instanceRun struct {
 	LeftRunning    []string   `json:"left_running,omitempty"`
 	Kept           bool       `json:"kept,omitempty"`
 	Problem        string     `json:"problem,omitempty"`
+	code           int
 	bound          bool
 	left           []string
 }
@@ -70,8 +77,8 @@ const (
 	tailWidth = 240
 )
 
-func runScript(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, timeout time.Duration, env []string) *scriptRun {
-	return &scriptRun{Script: runLogged(ctx, g, path, workDir, logPath, timeout, env), Log: logPath}
+func runScript(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, limit lifecycle.Limit, env []string) *scriptRun {
+	return &scriptRun{Script: runLogged(ctx, g, path, workDir, logPath, limit, env), Log: lifecycle.ShownPath(logPath)}
 }
 
 func (s *scriptRun) failure(what string, hide []string) string {
@@ -144,6 +151,14 @@ func sensitiveEnv() []string {
 	return out
 }
 
+func instanceLimitRefusal(lead, config string, limit int, detail, instead string) string {
+	return fmt.Sprintf("%s: %s%s; %s, or, %s (%s)", lead, model.InstancesAllowed(config, limit), detail, instead, model.RaiseInstancesMax, instancesRule)
+}
+
+func tooManyInstances(n int, config string, limit int) string {
+	return instanceLimitRefusal(fmt.Sprintf("--instances %d is too many", n), config, limit, "", fmt.Sprintf("give at most %d", limit))
+}
+
 func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	env := rep.Config.Environment
 	n := o.instances
@@ -151,7 +166,7 @@ func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	case n < 1:
 		return "--instances must be at least 1 (" + instancesRule + ")"
 	case n > env.MaxInstances():
-		return fmt.Sprintf("--instances %d is more than environment.instances.max (%d) in %s; give at most %d, or, once each instance's up script gives it its own state, such as its own working tree, database and host ports, raise instances.max (%s)", n, env.MaxInstances(), rep.ConfigPath, env.MaxInstances(), instancesRule)
+		return tooManyInstances(n, rep.ConfigPath, env.MaxInstances())
 	}
 	if err := lifecycle.Supported(); err != nil {
 		return err.Error()
@@ -246,11 +261,7 @@ func planFiles(rep *integrity.Report, files []runner.SpecFile) []lifecycle.PlanF
 }
 
 func instancesFolder(project, repoDir string) (string, error) {
-	tmp, err := filepath.Abs(os.TempDir())
-	if err != nil {
-		return "", err
-	}
-	real, err := filepath.EvalSymlinks(tmp)
+	_, real, err := lifecycle.TempFolder()
 	if err != nil {
 		return "", err
 	}
@@ -259,8 +270,8 @@ func instancesFolder(project, repoDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if insideRepo(tmp, base, root) {
-		return "", invalidPath("the temporary folder %s is inside the repository (%s); instance folders are kept outside it", base, root)
+	if err := screenTempFolder(base, root, "instance folders are kept outside it"); err != nil {
+		return "", err
 	}
 	for _, p := range []string{filepath.Dir(base), base} {
 		if err := privateFolder(p); err != nil {
@@ -275,6 +286,11 @@ func checkoutFolder(base, repoDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock))
+	if err != nil {
+		return "", fmt.Errorf("the lock on %s: %w", checkoutsDir, err)
+	}
+	defer release()
 	sum := sha256.Sum256([]byte(root))
 	dir := filepath.Join(base, checkoutsDir)
 	here := filepath.Join(dir, hex.EncodeToString(sum[:])[:checkoutKey])
@@ -283,7 +299,90 @@ func checkoutFolder(base, repoDir string) (string, error) {
 			return "", err
 		}
 	}
+	if recorded, err := recordedCheckout(here); err != nil || recorded != root {
+		if err := writePrivate(filepath.Join(here, checkoutRecord), []byte(root+"\n")); err != nil {
+			return "", fmt.Errorf("recording the checkout's path: %w", err)
+		}
+	}
 	return here, nil
+}
+
+func recordedCheckout(here string) (string, error) {
+	f, err := os.OpenFile(filepath.Join(here, checkoutRecord), os.O_RDONLY|noFollow|nonBlock, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%s isn't a regular file", f.Name())
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxCheckoutRecord+1))
+	if err != nil {
+		return "", err
+	}
+	path, ok := strings.CutSuffix(string(data), "\n")
+	if !ok || len(data) > maxCheckoutRecord || !filepath.IsAbs(path) || strings.ContainsAny(path, "\n\x00") {
+		return "", fmt.Errorf("%s doesn't hold one absolute path", f.Name())
+	}
+	return path, nil
+}
+
+func pruneCheckouts(base string) error {
+	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock))
+	if err != nil {
+		return nil
+	}
+	defer release()
+	locks, err := filepath.Glob(filepath.Join(base, "slot-*.lock"))
+	if err != nil {
+		return err
+	}
+	var kept []string
+	for _, l := range locks {
+		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(l), "slot-"), ".lock"))
+		if err != nil {
+			return nil
+		}
+		if busy, err := lifecycle.SlotHeld(base, n); err != nil || busy {
+			return nil
+		}
+	}
+	for n := 1; n <= model.MaxSlots; n++ {
+		if _, err := os.Lstat(filepath.Join(slotHome(base, n), keptFile)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		k, err := readKept(slotHome(base, n))
+		if err != nil {
+			return nil
+		}
+		kept = append(kept, k.Checkout)
+	}
+	dir := filepath.Join(base, checkoutsDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		if !e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+			continue
+		}
+		here := filepath.Join(dir, e.Name())
+		path, err := recordedCheckout(here)
+		if err != nil || slices.Contains(kept, path) {
+			continue
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := os.RemoveAll(here); err != nil {
+			return fmt.Errorf("removing %s, the state of the checkout %s, which no longer exists: %w; remove the folder", here, path, err)
+		}
+	}
+	return nil
 }
 
 func freshFolder(p string) error {
@@ -361,7 +460,7 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 	default:
 		var parts, rules []string
 		if held.files > 0 {
-			parts = append(parts, fmt.Sprintf("%d file(s)", held.files))
+			parts = append(parts, plural.Count(held.files, "file"))
 			rule := "a file runs whole on one instance"
 			if held.couldSplit {
 				rule += ", unless its manifest entry has split: " + model.SplitScenarios
@@ -369,16 +468,23 @@ func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) strin
 			rules = append(rules, rule)
 		}
 		if held.groups > 0 {
-			parts = append(parts, fmt.Sprintf("%d group(s)", held.groups))
+			parts = append(parts, plural.Count(held.groups, "group"))
 			rules = append(rules, "a group's files run together on one instance")
 		}
 		if held.split > 0 {
-			parts = append(parts, fmt.Sprintf("%d scenario(s) or table(s) of split files", held.split))
+			parts = append(parts, splitCount(held.split))
 			rules = append(rules, "a split file's scenario runs on one instance, and its table with the tables that share its setup")
 		}
 		why = fmt.Sprintf("the selection holds %s to share out, and %s", andList(parts), strings.Join(rules, "; "))
 	}
-	return fmt.Sprintf("%d instance(s), not the %d asked for: %s", used, asked, why)
+	return fmt.Sprintf("%s, not the %d asked for: %s", plural.Count(used, "instance"), asked, why)
+}
+
+func splitCount(n int) string {
+	if n == 1 {
+		return "1 scenario or table of a split file"
+	}
+	return fmt.Sprintf("%d scenarios or tables of split files", n)
 }
 
 func andList(parts []string) string {
@@ -500,7 +606,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	var slots *lifecycle.Slots
 	if o.reuse > 0 {
 		var busy bool
-		slots, busy, err = lifecycle.AcquireSlot(base, o.reuse)
+		slots, busy, err = acquireSlot(base, o.reuse)
 		switch {
 		case err != nil:
 			return setup(exitError, "instance slots: "+err.Error())
@@ -511,8 +617,12 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			slots.Release()
 			return setup(exitInvalid, fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", o.reuse, o.reuse, keptRule))
 		}
-	} else if slots, err = lifecycle.AcquireSlots(base, used, model.MaxSlots, keptAt(base)); err != nil {
-		return setup(exitError, "instance slots: "+err.Error())
+	} else {
+		var code int
+		var msg string
+		if slots, code, msg = takeSlots(base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+plural.Count(used, "free instance number")); slots == nil {
+			return setup(code, msg)
+		}
 	}
 	defer slots.Release()
 	scripts := localScripts(rep, repoDir)
@@ -566,14 +676,22 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			run := l.run
 			parts[k] = runner.Part{Instance: in}
 			fail := func(code int, why string) {
-				run.Problem = why
+				run.Problem, run.code = why, code
 				parts[k].Code, parts[k].Problem = code, why
 				parts[k].Outcome = runner.InstanceNotStarted(placedFiles, in)
 				run.Specifications = ranIDs(rep, placedFiles)
+				switch {
+				case ctx.Err() != nil:
+					parts[k].Outcome = runner.Interrupted(placedFiles)
+					parts[k].Stopped = runner.ReasonAborted
+				case doc.PrepareProblem != "":
+					parts[k].Outcome = runner.PrepareFailed(placedFiles)
+					parts[k].Stopped, parts[k].StopMessage = runner.ReasonInstanceNotStarted, runner.PrepareFailedMessage
+				}
 			}
 			if doc.PrepareProblem != "" {
 				fail(exitError, doc.PrepareProblem)
-				run.Problem = "not started, because the prepare script failed"
+				run.Problem = doc.notStarted()
 				return
 			}
 			prefix := ""
@@ -657,9 +775,15 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			out.Result = partialResult
 		}
 	}
+	if ctx.Err() != nil {
+		out.Aborted = true
+		if out.ExitCode == exitOK {
+			out.ExitCode, out.Result = exitError, resultName(exitError)
+		}
+	}
 	if rd != nil {
 		if err := rd.finish(out, rep, "local", ""); err != nil {
-			fmt.Fprintf(stderr, "proctor: writing the received transcripts' manifest: %s\n", safe(err.Error()))
+			fmt.Fprintf(stderr, "proctor run: writing the received transcripts' manifest: %s\n", safe(err.Error()))
 			out.ExitCode = runner.WorseExit(out.ExitCode, exitError)
 			out.Result = resultName(out.ExitCode)
 		}
@@ -714,13 +838,13 @@ func (doc *instancesDoc) finish(sh *runner.SharedScrub) {
 	}
 }
 
-func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, timeout time.Duration, env []string) lifecycle.Script {
+func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath string, limit lifecycle.Limit, env []string) lifecycle.Script {
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|noFollow, 0o600)
 	if err != nil {
 		return lifecycle.Script{Path: path, ExitCode: -1, Error: "cannot open its log: " + err.Error()}
 	}
 	defer f.Close()
-	return g.Run(ctx, path, workDir, nil, env, timeout, f)
+	return g.Run(ctx, path, workDir, nil, env, limit, f)
 }
 
 func writeInstancesRun(w, stderr io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState) int {
@@ -733,6 +857,13 @@ func writeInstancesRun(w, stderr io.Writer, asJSON bool, rep *integrity.Report, 
 	}
 	writeRunWith(w, rep, &shown, localMode, func(w io.Writer) { writeInstanceLines(w, doc) })
 	return out.ExitCode
+}
+
+func (doc *instancesDoc) notStarted() string {
+	if doc.Prepare == nil || doc.Prepare.OK() {
+		return "not started, because " + doc.PrepareProblem
+	}
+	return "not started, because the prepare script " + doc.Prepare.Problem()
 }
 
 func writeInstanceLines(w io.Writer, doc *instancesDoc) {
@@ -754,8 +885,11 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 		if r.Up != nil {
 			line += "; up " + scriptLine(&r.Up.Script)
 		}
-		if r.Down != nil {
+		switch {
+		case r.Down != nil && r.Up != nil:
 			line += ", down " + scriptLine(&r.Down.Script)
+		case r.Down != nil:
+			line += "; down " + scriptLine(&r.Down.Script)
 		}
 		switch {
 		case r.Kept && r.Up == nil:
@@ -767,19 +901,29 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 			line += "; still running in up's process group, which Proctor no longer holds, so down must stop it: " + safe(strings.Join(r.left, ", "))
 		}
 		if r.Up == nil && doc.PrepareProblem != "" {
-			line += "; not started, because the prepare script failed"
+			line += "; " + doc.notStarted()
 		}
 		if len(r.LeftRunning) > 0 {
 			line += "; stopped what up or down left running: " + safe(strings.Join(r.LeftRunning, ", "))
 		}
 		fmt.Fprintf(w, "Instance:        %s\n", line)
 		if r.Problem != "" && (r.Up != nil || doc.PrepareProblem == "") {
-			fmt.Fprintf(w, "ERROR            instance %d: %s\n", r.Index, safe(r.Problem))
+			fmt.Fprintf(w, "%-17sinstance %d: %s\n", problemLabel(r.code), r.Index, safe(r.Problem))
 		}
 		for _, sr := range []*scriptRun{r.Recovered, r.Up, r.Down} {
 			writeLogTail(w, sr)
 		}
 	}
+}
+
+func problemLabel(code int) string {
+	switch code {
+	case exitInvalid:
+		return "INVALID"
+	case exitIntegrity:
+		return "INTEGRITY"
+	}
+	return "ERROR"
 }
 
 func writeLogTail(w io.Writer, s *scriptRun) {
@@ -796,7 +940,7 @@ func writeTail(w io.Writer, indent, log string, lines []string) {
 		fmt.Fprintf(w, "%s%s is empty\n", indent, safe(filepath.Base(log)))
 		return
 	}
-	fmt.Fprintf(w, "%sthe last %d line(s) of %s:\n", indent, len(lines), safe(filepath.Base(log)))
+	fmt.Fprintf(w, "%sthe last %s of %s:\n", indent, plural.Count(len(lines), "line"), safe(filepath.Base(log)))
 	for _, line := range lines {
 		fmt.Fprintf(w, "%s  %s\n", indent, safe(line))
 	}
@@ -804,7 +948,7 @@ func writeTail(w io.Writer, indent, log string, lines []string) {
 
 func scriptLine(s *lifecycle.Script) string {
 	if s.OK() {
-		return fmt.Sprintf("ok %s", (time.Duration(s.DurationMS) * time.Millisecond).Round(time.Second))
+		return "ok " + duration.Format(time.Duration(s.DurationMS)*time.Millisecond)
 	}
 	return safe(s.Problem())
 }

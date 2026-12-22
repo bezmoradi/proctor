@@ -11,7 +11,6 @@ import (
 	"maps"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -21,6 +20,7 @@ import (
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 	"proctor/internal/strictyaml"
@@ -45,7 +45,9 @@ type runOptions struct {
 	readyTimeout                        time.Duration
 	upTimeout, downTimeout              time.Duration
 	set                                 func(name string) bool
+	badFlags                            string
 	tree                                treeState
+	reportTo                            reportTarget
 }
 
 type treeState struct {
@@ -68,17 +70,19 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Run every listed scenario against a running application",
 		Example: `  proctor run
   proctor run --instances 2
-  proctor run --authoritative --instances 2 --pr-head "$PR_HEAD" --report "$RUNNER_TEMP/report.json"
+  proctor run --authoritative --instances 2 --pr-head "$PR_HEAD" \
+    --report "$RUNNER_TEMP/report.json"
   proctor run --authoritative --rehearse --base main --report /tmp/report.json`,
-		Args: cobra.NoArgs,
+		Args:        noArgs,
+		Annotations: map[string]string{refusesFlagValuesItself: "run"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.set = cmd.Flags().Changed
+			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)
 			return exitWith(run(o, stdout, stderr))
 		},
 	}
 	addCommon(cmd, &o.common)
 	f := cmd.Flags()
-	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
+	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.BoolVar(&o.authoritative, "authoritative", false, "check a commit for the trusted CI job")
 	f.BoolVar(&o.rehearse, "rehearse", false, "with --authoritative: rehearse the authoritative run on this machine, with every check but the GitHub-only ones (the job's OIDC identity and GitHub's CODEOWNERS check); the report's mode is rehearsal, which no verdict accepts, and it is refused when CI or GITHUB_ACTIONS is set")
@@ -93,10 +97,10 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
 	f.IntVar(&o.instances, "instances", 1, "start this many instances of the environment, each taking the next specification from one shared queue, largest first, when it finishes one, and report them as one run; at most environment.instances.max, in an authoritative run the base commit's")
-	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode, with environment: run against instance N, which proctor env up left up, without running prepare, up or down")
+	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode: run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --authoritative: NAME=VALUE, or NAME to pass on Proctor's own value, given to the environment scripts the run starts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG, LC_ALL and Docker's variables, such as DOCKER_HOST; repeat it for each variable")
-	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "with environment: time limit for each run of the prepare and up scripts")
-	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "with environment: time limit for each run of the down script")
+	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for each run of the prepare and up scripts")
+	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for each run of the down script")
 	f.StringVar(&o.screenshots, "browser-screenshots", "", "local mode only: folder, outside the repository, where Proctor saves a PNG of the page when a browser step on a page fails or errors, and names it in the step's evidence; a screenshot isn't redacted and shows whatever the page showed ("+screenshotsRule+")")
 	f.StringVar(&o.received, "received", "", "folder, outside the repository and new or empty, for the received transcripts and logs of scenarios with transcript: true or approved_log: true (default: a new folder under $TMPDIR/proctor-received/<project>/)")
 	return cmd
@@ -107,22 +111,21 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	defer stop()
 	defer func() {
 		if v := recover(); v != nil {
-			code = internalReport(v, o.report, o.mode(), o.json, stdout, stderr)
+			code = internalReport("proctor run", v, o.reportTo.path, o.mode(), o.json, stdout, stderr)
 		}
 	}()
+	defer func() { o.reportTo.noteWithheld("proctor run", stderr) }()
 	c := o.common
 	refuse := func(prefix, msg string) int {
 		fmt.Fprintln(stderr, prefix+safe(msg))
-		return refusalReport(o.report, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor run", o.reportTo.path, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
 	}
-	if o.report != "" {
-		if err := checkReportPath(o.report); err != nil {
-			o.report = ""
-			return refuse("proctor run: ", "--report "+err.Error())
-		}
+	var refused string
+	if o.reportTo, refused = screenReport("proctor run", o.report, c.repo, c.config, true, stderr); refused != "" {
+		return refuse("proctor run: ", refused)
 	}
-	if o.readyTimeout <= 0 || o.startTimeout <= 0 {
-		return refuse("proctor run: ", "--ready-timeout and --start-timeout must be positive")
+	if o.badFlags != "" {
+		return refuse("proctor run: ", o.badFlags)
 	}
 	if o.authoritative && o.inImages {
 		return refuse("proctor run: ", "--drivers-in-images is for local runs: an authoritative run always starts each repository driver in the image the base commit pins")
@@ -140,10 +143,8 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("proctor run: ", "--only and --rerun-failed are for local runs; an authoritative run always runs every listed scenario")
 	}
 	if o.rehearse && o.authoritative {
-		for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
-			if _, set := os.LookupEnv(name); set {
-				return refuse("proctor run: ", name+" is set: --rehearse is for a machine outside CI, and its result is never authoritative; a CI job runs proctor run --authoritative without it")
-			}
+		if name := ciVariable(); name != "" {
+			return refuse("proctor run: ", name+" is set: --rehearse is for a machine outside CI, and its result is never authoritative; a CI job runs proctor run --authoritative without it")
 		}
 	}
 	if o.authoritative && o.instances < 1 {
@@ -162,9 +163,6 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("proctor run: ", msg)
 		}
 	}
-	if o.upTimeout <= 0 || o.downTimeout <= 0 {
-		return refuse("proctor run: ", "--up-timeout and --down-timeout must be positive")
-	}
 	if o.authoritative && o.githubEvent {
 		for _, name := range []string{"base", "pr-head"} {
 			if o.set(name) {
@@ -177,10 +175,14 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		if err != nil {
 			return refuse("proctor run: ", err.Error())
 		}
-		return runAuthoritative(ctx, authOptions{c: c, commit: o.commit, base: o.base, prHead: o.prHead, report: o.report,
+		commitFlag := checkedOut
+		if o.set("commit") {
+			commitFlag = "--commit"
+		}
+		return runAuthoritative(ctx, authOptions{c: c, nearest: !o.set("config"), commit: o.commit, commitFlag: commitFlag, base: o.base, prHead: o.prHead, report: o.report, reportTo: &o.reportTo,
 			received: o.received, readyTimeout: o.readyTimeout, progress: progress, progressOut: stderr, progressOff: o.noProgress,
 			startTimeout: o.startTimeout, rehearse: o.rehearse, instances: o.instances,
-			approved: o.approved, approvedGiven: o.set("approved-head"), brief: o.brief, event: o.githubEvent, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
+			approved: o.approved, brief: o.brief, event: o.githubEvent, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
 	if o.set("environment-var") {
 		return refuse("proctor run: ", "--environment-var is only for --authoritative: a local run passes Proctor's environment on to its environment scripts, so set the variable there, as in NAME=VALUE proctor run, or try the authoritative run's flags as given with proctor run --authoritative --rehearse")
@@ -192,9 +194,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	repo, err := gitrepo.Open(c.repo)
 	if err != nil {
-		return refuse("proctor: ", err.Error())
+		return refuse("proctor run: ", openRefusal(err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor run", stderr)
 	o.tree = readTreeState(repo)
 	if o.set("browser-screenshots") {
 		dir, err := screenshotsFolder(o.screenshots, repo.Dir())
@@ -205,9 +207,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
 		if o.brief {
-			return emitBrief(o.report, stdout, stderr, render)
+			return emitBrief("proctor run", o.reportTo.path, stdout, stderr, render)
 		}
-		return emitLocal(o.report, c.json, stdout, stderr, render)
+		return emitLocal("proctor run", o.reportTo.path, c.json, stdout, stderr, render)
 	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, c.config)
 	rep.CheckWorkTree(repo)
@@ -218,12 +220,6 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return write(w, stderr, asJSON, "RUN", rep, dc, code, resultName(code))
 		})
 	}
-	if rep.Config.Environment == nil {
-		if o.set("reuse-instance") {
-			return refuse("proctor run: ", "--reuse-instance needs environment: { up, down } in "+rep.ConfigPath+" ("+keptRule+")")
-		}
-		return refuse("proctor run: ", rep.ConfigPath+" has no environment: a local run starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs (proctor init writes a pair to start from); add them, then run proctor run ("+localEnvRule+")")
-	}
 	if msg := instancesRefusal(rep, o); msg != "" {
 		return refuse("proctor run: ", msg)
 	}
@@ -232,52 +228,44 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	return runInstances(ctx, o, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
 }
 
-const localEnvRule = "ENV-08"
-
 const screenshotsRule = "MODE-08"
 
 func screenshotsFolder(flag, repoDir string) (string, error) {
 	const what = "--browser-screenshots"
-	if strings.TrimSpace(flag) == "" {
-		return "", fmt.Errorf("%s needs a folder outside the repository (%s)", what, screenshotsRule)
-	}
 	root, err := repoRoot(repoDir)
 	if err != nil {
 		return "", err
 	}
-	abs, err := filepath.Abs(flag)
+	ph, err := resolvePhysical(flag)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, err, screenshotsRule)
 	}
-	abs = filepath.Clean(abs)
-	parent := filepath.Dir(abs)
-	pfi, err := os.Stat(parent)
-	if err != nil || !pfi.IsDir() {
-		return "", fmt.Errorf("%s %s: its folder %s doesn't exist; create it first (%s)", what, flag, parent, screenshotsRule)
-	}
-	realParent, err := filepath.EvalSymlinks(parent)
+	target, _, err := ph.target(flag)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, err, screenshotsRule)
 	}
-	target := filepath.Join(realParent, filepath.Base(abs))
-	if insideRepo(parent, target, root) {
-		return "", fmt.Errorf("%s %s is inside the repository (%s); screenshots aren't redacted, so they are written outside it, where they can't be committed by mistake: give a folder outside it (%s)", what, target, root, screenshotsRule)
+	inside, err := screenOutputFolder(flag, ph, root, false)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("%s %v (%s)", what, err, screenshotsRule)
+	case inside:
+		return "", fmt.Errorf("%s %s is inside the repository; screenshots aren't redacted, so they are written outside it, where they can't be committed by mistake: give a folder outside it (%s)", what, flag, screenshotsRule)
 	}
 	if err := os.Mkdir(target, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return "", fmt.Errorf("%s %s: %v", what, target, err)
+		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, pathCause(err), screenshotsRule)
 	}
 	fi, err := os.Lstat(target)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("%s %s: %v", what, target, err)
+		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, pathCause(err), screenshotsRule)
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return "", fmt.Errorf("%s %s is a symbolic link; give a real folder (%s)", what, target, screenshotsRule)
+		return "", fmt.Errorf("%s %s is a symbolic link; give a real folder (%s)", what, flag, screenshotsRule)
 	case !fi.IsDir():
-		return "", fmt.Errorf("%s %s isn't a folder; give a folder (%s)", what, target, screenshotsRule)
+		return "", fmt.Errorf("%s %s isn't a folder; give a folder (%s)", what, flag, screenshotsRule)
 	case !ownedByMe(fi):
-		return "", fmt.Errorf("%s %s belongs to another user; give a folder of your own (%s)", what, target, screenshotsRule)
+		return "", fmt.Errorf("%s %s belongs to another user; give a folder of your own (%s)", what, flag, screenshotsRule)
 	case fi.Mode().Perm()&0o077 != 0:
-		return "", fmt.Errorf("%s %s can be read or written by other users (mode %s); screenshots aren't redacted, so give a folder only you can use, such as one made with mkdir -m 700 (%s)", what, target, fi.Mode().Perm(), screenshotsRule)
+		return "", fmt.Errorf("%s %s can be read or written by other users (mode %s); screenshots aren't redacted, so give a folder only you can use, such as one made with mkdir -m 700 (%s)", what, flag, fi.Mode().Perm(), screenshotsRule)
 	}
 	return target, nil
 }
@@ -293,21 +281,29 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 		prov["commit"] = tree.commit
 	}
 	doc := map[string]any{
-		"result":         out.Result,
-		"exit_code":      out.ExitCode,
-		"mode":           "local",
-		"trust":          localTrust,
-		"provenance":     prov,
-		"run_id":         out.RunID,
-		"target":         out.Target,
-		"readiness":      out.Readiness,
-		"violations":     out.Violations,
-		"identity_check": out.Identity,
-		"drivers":        out.Drivers,
-		"summary":        out.Summary,
-		"scenarios":      out.Scenarios,
-		"tables":         out.Tables,
-		"received":       out.Received,
+		"result":     out.Result,
+		"exit_code":  out.ExitCode,
+		"mode":       "local",
+		"trust":      localTrust,
+		"provenance": prov,
+		"run_id":     out.RunID,
+		"target":     out.Target,
+		"readiness":  out.Readiness,
+		"violations": append([]string{}, out.Violations...),
+		"summary":    out.Summary,
+		"scenarios":  out.Scenarios,
+	}
+	if out.Drivers != nil {
+		doc["drivers"] = out.Drivers
+	}
+	if out.Identity != nil {
+		doc["identity_check"] = out.Identity
+	}
+	if len(out.Tables) > 0 {
+		doc["tables"] = out.Tables
+	}
+	if out.Received != "" {
+		doc["received"] = out.Received
 	}
 	if out.Selection != nil {
 		doc["selection"] = out.Selection
@@ -328,23 +324,74 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 	return writeJSON(w, stderr, "proctor run", doc, out.ExitCode)
 }
 
-func emitLocal(report string, asJSON bool, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
-	code := render(stdout, asJSON)
+func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
 	if report == "" {
-		return code
+		return render(stdout, asJSON)
 	}
 	var buf bytes.Buffer
-	render(&buf, true)
+	code := render(&buf, true)
 	if buf.Len() == 0 {
-		return max(code, exitError)
+		return max(render(stdout, asJSON), exitError)
 	}
-	if err := writePrivate(report, buf.Bytes()); err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+	err := writePrivate(report, buf.Bytes())
+	rendered := code
+	if err != nil {
+		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		if code == exitOK {
-			return exitError
+			code = exitError
+		}
+	}
+	switch {
+	case !asJSON && err != nil:
+		var text bytes.Buffer
+		render(&text, false)
+		writeUnwrittenText(stdout, text.String(), rendered, code, "writing the report: "+err.Error())
+	case !asJSON:
+		render(stdout, false)
+	case err != nil:
+		return unwrittenReport(who, buf.Bytes(), code, "writing the report: "+err.Error(), stdout, stderr)
+	default:
+		if _, err := stdout.Write(buf.Bytes()); err != nil {
+			fmt.Fprintf(stderr, "%s: writing the JSON output: %s\n", who, safe(err.Error()))
+			return max(code, exitError)
 		}
 	}
 	return code
+}
+
+func writeUnwrittenText(w io.Writer, text string, rendered, code int, msg string) {
+	head, line, tail := text, fmt.Sprintf("RESULT: %s (exit %d, %s)\n", strings.ToUpper(resultName(code)), code, localMode), ""
+	if i := strings.LastIndex(text, "RESULT: "); i == 0 || i > 0 && text[i-1] == '\n' {
+		head, line = text[:i], text[i:]
+		if j := strings.IndexByte(line, '\n'); j >= 0 {
+			line, tail = line[:j+1], line[j+1:]
+		}
+		if code != rendered {
+			exit := fmt.Sprintf(" (exit %d", rendered)
+			if k := strings.Index(line, exit); k >= 0 {
+				line = fmt.Sprintf("RESULT: %s (exit %d", strings.ToUpper(resultName(code)), code) + line[k+len(exit):]
+			}
+		}
+	}
+	if !strings.HasSuffix(line, "\n") {
+		line += "\n"
+	}
+	fmt.Fprint(w, head)
+	fmt.Fprintf(w, "ERROR    %s\n%s%s", safe(msg), line, tail)
+}
+
+func unwrittenReport(who string, data []byte, code int, msg string, stdout, stderr io.Writer) int {
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		fmt.Fprintf(stderr, "%s: reading back the report: %s\n", who, safe(err.Error()))
+		return max(code, exitError)
+	}
+	if doc["exit_code"] != float64(code) {
+		doc["exit_code"], doc["result"] = code, resultName(code)
+	}
+	errs, _ := doc["errors"].([]any)
+	doc["errors"] = append(errs, msg)
+	return writeJSON(stdout, stderr, who, doc, code)
 }
 
 func interruptContext() (context.Context, context.CancelFunc) {
@@ -361,17 +408,17 @@ func (o runOptions) mode() string {
 	return ""
 }
 
-func reportInternal(v any, report string, authoritative, asJSON bool, stdout, stderr io.Writer) int {
+func reportInternal(who string, v any, report string, authoritative, asJSON bool, stdout, stderr io.Writer) int {
 	mode := ""
 	if authoritative {
 		mode = authoritativeMode
 	}
-	return internalReport(v, report, mode, asJSON, stdout, stderr)
+	return internalReport(who, v, report, mode, asJSON, stdout, stderr)
 }
 
-func internalReport(v any, report, authMode string, asJSON bool, stdout, stderr io.Writer) int {
+func internalReport(who string, v any, report, authMode string, asJSON bool, stdout, stderr io.Writer) int {
 	msg := safe("Proctor failed internally (a panic, recovered): " + fmt.Sprint(v))
-	fmt.Fprintln(stderr, "proctor: "+msg)
+	fmt.Fprintln(stderr, who+": "+msg)
 	var doc any = map[string]any{"result": resultName(exitError), "exit_code": exitError, "mode": "local", "reason": runner.ReasonInternal, "errors": []string{msg}}
 	if authMode != "" {
 		ar := newAuthReport(authMode)
@@ -382,7 +429,7 @@ func internalReport(v any, report, authMode string, asJSON bool, stdout, stderr 
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		return exitError
 	}
 	data = append(data, '\n')
@@ -391,21 +438,21 @@ func internalReport(v any, report, authMode string, asJSON bool, stdout, stderr 
 	}
 	if report != "" {
 		if err := writePrivate(report, data); err != nil {
-			fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+			fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		}
 	}
 	return exitError
 }
 
-func reportRefusal(report string, authoritative, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
+func reportRefusal(who, report string, authoritative, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
 	mode := ""
 	if authoritative {
 		mode = authoritativeMode
 	}
-	return refusalReport(report, mode, asJSON, code, msg, stdout, stderr)
+	return refusalReport(who, report, mode, asJSON, code, msg, stdout, stderr)
 }
 
-func refusalReport(report, authMode string, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
+func refusalReport(who, report, authMode string, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
 	if report == "" && !asJSON {
 		return code
 	}
@@ -422,7 +469,7 @@ func refusalReport(report, authMode string, asJSON bool, code int, msg string, s
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 		return code
 	}
 	data = append(data, '\n')
@@ -433,37 +480,40 @@ func refusalReport(report, authMode string, asJSON bool, code int, msg string, s
 		return code
 	}
 	if err := writePrivate(report, data); err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+		fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 	}
 	return code
 }
 
-func checkReportPath(path string) error {
-	if err := refuseNonRegular(path); err != nil {
-		return err
-	}
-	dir := filepath.Dir(path)
-	fi, err := os.Stat(dir)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%s: its folder %s doesn't exist; create it first", path, dir)
-	case err != nil:
-		return err
-	case !fi.IsDir():
-		return fmt.Errorf("%s: %s isn't a folder", path, dir)
-	}
-	f, err := os.CreateTemp(dir, ".proctor-*")
+func checkReportPath(given string, ph physicalPath) (string, error) {
+	target, parent, err := ph.target(given)
 	if err != nil {
-		return fmt.Errorf("%s: its folder %s can't be written: %w", path, dir, err)
+		return "", fmt.Errorf("%s: %w", given, err)
 	}
-	f.Close()
-	return os.Remove(f.Name())
+	if err := refuseNonRegular(given, target); err != nil {
+		return "", err
+	}
+	if err := folderWritable(parent); err != nil {
+		return "", fmt.Errorf("%s: its folder %s can't be written: %w", given, shownFolder(given), err)
+	}
+	return target, nil
+}
+
+func readBindingFile(p string) ([]byte, error) {
+	data, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("binding: the up script wrote none; it must write the binding to $PROCTOR_INSTANCE_DIR/binding.yaml, here %s (see docs/guides/environments.md)", lifecycle.ShownPath(p))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("binding: %v", err)
+	}
+	return data, nil
 }
 
 func readBinding(p string) (*model.Binding, error) {
-	data, err := os.ReadFile(p)
+	data, err := readBindingFile(p)
 	if err != nil {
-		return nil, fmt.Errorf("binding: %v", err)
+		return nil, err
 	}
 	var b model.Binding
 	if err := strictyaml.Decode(data, &b); err != nil {
@@ -506,12 +556,20 @@ func withOSHeld(held map[string]string, rep *integrity.Report) map[string]string
 }
 
 func holdRepositoryDrivers(rep *integrity.Report, opt *runner.Options) []string {
-	if rep.Config == nil || !rep.DriverPathFindings() {
+	if rep.Config == nil {
 		return nil
 	}
+	if opt.InImages {
+		for _, name := range slices.Sorted(maps.Keys(rep.Config.Drivers)) {
+			if dc := rep.Config.Drivers[name]; dc.Repository() && dc.Image == "" {
+				rep.AddInvalid("INT-12", rep.ConfigPath, runner.NoImageProblem(name, dc.Command))
+			}
+		}
+	}
 	hold := map[string]string{}
+	paths := rep.DriverPathFindings()
 	for name, dc := range rep.Config.Drivers {
-		if dc.Repository() {
+		if dc.Repository() && paths || !dc.Repository() && !slices.Contains(model.OfficialDrivers, dc.Official) {
 			hold[name] = runner.ReasonTrustViolation
 		}
 	}
@@ -612,6 +670,7 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 	for _, id := range only {
 		add(id)
 	}
+	fromReport := map[string]bool{}
 	if rerun != "" {
 		prev, err := readReport(rerun)
 		if err != nil {
@@ -620,6 +679,9 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		n := 0
 		for _, sc := range prev.Scenarios {
 			if sc.Result != runner.Pass {
+				if !want[strings.TrimSpace(sc.ID)] {
+					fromReport[strings.TrimSpace(sc.ID)] = true
+				}
 				add(sc.ID)
 				n++
 			}
@@ -658,14 +720,39 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		sel.Selected += len(cp.Scenarios)
 		out = append(out, runner.SpecFile{Path: f.Path, Spec: &cp})
 	}
-	var unknown []string
+	var unknown, gone []string
 	for _, id := range order {
-		if !matched[id] {
+		switch {
+		case matched[id]:
+		case fromReport[id]:
+			gone = append(gone, id)
+		default:
 			unknown = append(unknown, id)
 		}
 	}
+	var problems []string
 	if len(unknown) > 0 {
-		return nil, nil, fmt.Errorf("no scenario, table, table case or specification is named %s", strings.Join(unknown, ", "))
+		msg := fmt.Sprintf("--only names %s, but no scenario, table, table case or specification has that id", strings.Join(unknown, ", "))
+		var known []string
+		for _, f := range all {
+			known = append(known, rep.SpecIDs[f.Path])
+			for _, sc := range f.Spec.Scenarios {
+				known = append(known, sc.ID)
+				if sc.Case != nil {
+					known = append(known, sc.Case.Table, sc.Case.Label())
+				}
+			}
+		}
+		if s := didYouMean(otherCase(unknown, known)); s != "" {
+			msg += "; " + s
+		}
+		problems = append(problems, msg)
+	}
+	if len(gone) > 0 {
+		problems = append(problems, fmt.Sprintf("--rerun-failed %s names %s, which no listed specification holds any longer; run the whole suite, or give --only the ids to run", rerun, strings.Join(gone, ", ")))
+	}
+	if len(problems) > 0 {
+		return nil, nil, errors.New(strings.Join(problems, "; "))
 	}
 	return out, sel, nil
 }

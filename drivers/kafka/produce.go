@@ -14,6 +14,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 type produceArgs struct {
@@ -138,7 +139,7 @@ func (d *Driver) produce(ctx context.Context, p protocol.CallParams, start time.
 	if isJSON {
 		kind = "JSON"
 	}
-	summary := fmt.Sprintf("%s (%d %s of %s", what, len(value), plural(len(value), "byte", "bytes"), kind)
+	summary := fmt.Sprintf("%s (%d %s of %s", what, len(value), plural.Word(len(value), "byte", "bytes"), kind)
 	if a.Key != nil {
 		summary += ", key " + *a.Key
 	}

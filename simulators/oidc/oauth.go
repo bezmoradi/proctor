@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -365,7 +367,7 @@ func (s *Server) exchangeCode(x *exchange, cl *Client, form url.Values) {
 	case outcome == CodeUsed:
 		x.oauthError(http.StatusBadRequest, "invalid_grant", "code was already used; the sim revoked the tokens issued for it")
 	case outcome == CodeExpired:
-		x.oauthError(http.StatusBadRequest, "invalid_grant", fmt.Sprintf("code expired at %s; it lasted %s", c.Expires.UTC().Format(time.RFC3339), short(c.G.Lifetimes.Code)))
+		x.oauthError(http.StatusBadRequest, "invalid_grant", fmt.Sprintf("code expired at %s; it lasted %s", c.Expires.UTC().Format(time.RFC3339), duration.Format(c.G.Lifetimes.Code)))
 	case form.Get("redirect_uri") == "":
 		x.oauthError(http.StatusBadRequest, "invalid_request", "redirect_uri is missing; it must equal the one the authorization request sent")
 	case form.Get("redirect_uri") != c.RedirectURI:
@@ -412,7 +414,7 @@ func (s *Server) refresh(x *exchange, cl *Client, form url.Values) {
 	case st == TokenRevoked:
 		x.oauthError(http.StatusBadRequest, "invalid_grant", "refresh_token was revoked")
 	case st == TokenExpired:
-		x.oauthError(http.StatusBadRequest, "invalid_grant", fmt.Sprintf("refresh_token expired at %s; it lasted %s", t.Expires.UTC().Format(time.RFC3339), short(t.G.Lifetimes.RefreshToken)))
+		x.oauthError(http.StatusBadRequest, "invalid_grant", fmt.Sprintf("refresh_token expired at %s; it lasted %s", t.Expires.UTC().Format(time.RFC3339), duration.Format(t.G.Lifetimes.RefreshToken)))
 	case !allIn(scope, t.Scope):
 		x.oauthError(http.StatusBadRequest, "invalid_scope", fmt.Sprintf("scope may only narrow the original %q", strings.Join(t.Scope, " ")))
 	case s.store.rotate(rt) != TokenActive:

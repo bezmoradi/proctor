@@ -3,12 +3,15 @@ package protdiff
 import (
 	"fmt"
 	"strings"
+
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 type scopeKey struct {
-	key  string
-	noun string
-	verb string
+	key   string
+	noun  string
+	nouns string
+	verb  string
 }
 
 type scopeDriver struct {
@@ -22,30 +25,30 @@ type scopeDriver struct {
 const consistencyDefault = "each_quorum"
 
 var (
-	dbObjects = []scopeKey{{key: "objects", noun: "table or view", verb: "read"}}
+	dbObjects = []scopeKey{{key: "objects", noun: "table or view", nouns: "tables or views", verb: "read"}}
 
 	scopeDrivers = map[string]scopeDriver{
 		officialPostgres:  {entries: "connections", entryNoun: "connection", lists: dbObjects},
 		officialMySQL:     {entries: "connections", entryNoun: "connection", lists: dbObjects},
 		officialSQLite:    {entries: "databases", entryNoun: "database", lists: dbObjects},
-		officialMongoDB:   {entries: "connections", entryNoun: "connection", lists: []scopeKey{{key: "collections", noun: "collection", verb: "read"}}},
-		officialCassandra: {entries: "connections", entryNoun: "connection", lists: []scopeKey{{key: "tables", noun: "table", verb: "read"}}, levels: true},
-		"dynamodb":        {aliases: []scopeKey{{key: "tables", noun: "table", verb: "read and write"}}},
-		"sqs":             {aliases: []scopeKey{{key: "queues", noun: "queue", verb: "send to and read"}}},
+		officialMongoDB:   {entries: "connections", entryNoun: "connection", lists: []scopeKey{{key: "collections", noun: "collection", nouns: "collections", verb: "read"}}},
+		officialCassandra: {entries: "connections", entryNoun: "connection", lists: []scopeKey{{key: "tables", noun: "table", nouns: "tables", verb: "read"}}, levels: true},
+		"dynamodb":        {aliases: []scopeKey{{key: "tables", noun: "table", nouns: "tables", verb: "read and write"}}},
+		"sqs":             {aliases: []scopeKey{{key: "queues", noun: "queue", nouns: "queues", verb: "send to and read"}}},
 		"redis": {lists: []scopeKey{
-			{key: "keys", noun: "key pattern", verb: "read keys matching"},
-			{key: "channels", noun: "channel pattern", verb: "subscribe to channels matching"},
+			{key: "keys", noun: "key pattern", nouns: "key patterns", verb: "read keys matching"},
+			{key: "channels", noun: "channel pattern", nouns: "channel patterns", verb: "subscribe to channels matching"},
 		}},
 		"kafka": {lists: []scopeKey{
-			{key: "read_topics", noun: "topic", verb: "read"},
-			{key: "produce_topics", noun: "topic", verb: "produce to"},
-			{key: "read_groups", noun: "consumer group", verb: "read the state and committed offsets of"},
+			{key: "read_topics", noun: "topic", nouns: "topics", verb: "read"},
+			{key: "produce_topics", noun: "topic", nouns: "topics", verb: "produce to"},
+			{key: "read_groups", noun: "consumer group", nouns: "consumer groups", verb: "read the state and committed offsets of"},
 		}},
 		"rabbitmq": {lists: []scopeKey{
-			{key: "publish_exchanges", noun: "exchange", verb: "publish to"},
-			{key: "publish_queues", noun: "queue", verb: "publish to through the default exchange"},
-			{key: "bind_exchanges", noun: "exchange", verb: "bind a queue to and receive from"},
-			{key: "observe_queues", noun: "queue", verb: "read the depth and consumers of"},
+			{key: "publish_exchanges", noun: "exchange", nouns: "exchanges", verb: "publish to"},
+			{key: "publish_queues", noun: "queue", nouns: "queues", verb: "publish to through the default exchange"},
+			{key: "bind_exchanges", noun: "exchange", nouns: "exchanges", verb: "bind a queue to and receive from"},
+			{key: "observe_queues", noun: "queue", nouns: "queues", verb: "read the depth and consumers of"},
 		}},
 	}
 
@@ -108,10 +111,10 @@ func (d *scopeDiff) compareList(sk scopeKey, owner string, wasPol, nowPol map[st
 		where = owner + "'s " + sk.key
 	}
 	if added := missingFrom(nowL, wasL); len(added) > 0 {
-		d.widened("%s gained %s %s: steps may now %s %s", where, nounFor(sk.noun, len(added)), strings.Join(added, ", "), sk.verb, itOrThem(len(added)))
+		d.widened("%s gained %s %s: steps may now %s %s", where, plural.Word(len(added), sk.noun, sk.nouns), strings.Join(added, ", "), sk.verb, plural.Word(len(added), "it", "them"))
 	}
 	if removed := missingFrom(wasL, nowL); len(removed) > 0 {
-		d.lost("driver_scope_narrowed", "%s lost %s %s", where, nounFor(sk.noun, len(removed)), strings.Join(removed, ", "))
+		d.lost("driver_scope_narrowed", "%s lost %s %s", where, plural.Word(len(removed), sk.noun, sk.nouns), strings.Join(removed, ", "))
 	}
 }
 
@@ -192,7 +195,7 @@ func entryLists(kind scopeDriver, entry map[string]any) (string, bool) {
 			return "", false
 		}
 		if len(list) > 0 {
-			parts = append(parts, fmt.Sprintf("%s %s %s", sk.verb, nounFor(sk.noun, len(list)), strings.Join(list, ", ")))
+			parts = append(parts, fmt.Sprintf("%s %s %s", sk.verb, plural.Word(len(list), sk.noun, sk.nouns), strings.Join(list, ", ")))
 		}
 	}
 	if len(parts) == 0 {
@@ -306,23 +309,6 @@ func missingFrom(list, other []string) []string {
 		}
 	}
 	return out
-}
-
-func nounFor(noun string, n int) string {
-	if n == 1 {
-		return noun
-	}
-	if noun == "table or view" {
-		return "tables or views"
-	}
-	return noun + "s"
-}
-
-func itOrThem(n int) string {
-	if n == 1 {
-		return "it"
-	}
-	return "them"
 }
 
 func cloneJSON(v any) any {

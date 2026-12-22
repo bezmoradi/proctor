@@ -12,7 +12,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"proctor/simulators/simyaml"
 	"reflect"
 	"regexp"
 	"slices"
@@ -32,6 +31,9 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/dynamicpb"
 	"google.golang.org/protobuf/types/known/anypb"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"proctor/simulators/simyaml"
 )
 
 const (
@@ -570,7 +572,7 @@ func (rs *Routes) buildRespond(r *Route, s *respondSpec, n, routeNode *yaml.Node
 		r.status = a
 	}
 	if s.Delay != "" {
-		d, err := time.ParseDuration(s.Delay)
+		d, err := duration.Parse(s.Delay)
 		if err != nil || d < MinDelay || d > MaxDelay {
 			return simyaml.NodeErrAt(simyaml.OrNode(simyaml.Child(n, "delay"), at), "route %s: delay %q must be a duration from 1ms to 10m, such as 200ms", r.ID, s.Delay)
 		}

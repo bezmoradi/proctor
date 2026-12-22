@@ -14,6 +14,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -54,13 +55,6 @@ func IsRef(v any) bool {
 	return whole
 }
 
-func counted(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return strconv.Itoa(n) + " " + word + "s"
-}
-
 func holdsRef(s string) bool {
 	return refs.Has(s)
 }
@@ -79,6 +73,18 @@ func Check(schema any, value any, opts ...Option) []string {
 	if err != nil {
 		return []string{"$: the value can't be written as JSON: " + err.Error()}
 	}
+	return n.checkAll(v, opts)
+}
+
+func CheckDecoded(schema any, decoded any) []string {
+	n, errs := compileAny(schema)
+	if len(errs) > 0 {
+		return errs
+	}
+	return n.checkAll(decoded, nil)
+}
+
+func (n *node) checkAll(v any, opts []Option) []string {
 	refs := false
 	for _, o := range opts {
 		if o == AllowRefs {
@@ -299,24 +305,39 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 		chars := utf8.RuneCountInString(s)
 		measured := !refs || !holdsRef(s)
 		if measured && n.minLength != nil && chars < *n.minLength {
-			add("must be at least %s long, not %d", counted(*n.minLength, "character"), chars)
+			add("must be at least %s long, not %d", plural.Count(*n.minLength, "character"), chars)
 		}
 		if measured && n.maxLength != nil && chars > *n.maxLength {
-			add("must be at most %s long, not %d", counted(*n.maxLength, "character"), chars)
+			add("must be at most %s long, not %d", plural.Count(*n.maxLength, "character"), chars)
 		}
 	}
 	if l, ok := v.([]any); ok {
 		if n.minItems != nil && len(l) < *n.minItems {
-			add("must have at least %s, not %d", counted(*n.minItems, "item"), len(l))
+			add("must have at least %s, not %d", plural.Count(*n.minItems, "item"), len(l))
 		}
 		if n.maxItems != nil && len(l) > *n.maxItems {
-			add("must have at most %s, not %d", counted(*n.maxItems, "item"), len(l))
+			add("must have at most %s, not %d", plural.Count(*n.maxItems, "item"), len(l))
 		}
 	}
 	switch val := v.(type) {
 	case map[string]any:
+		closed := n.additional != nil && n.additional.always != nil && !*n.additional.always
+		meant := map[string]string{}
+		if closed {
+			var absent []string
+			for _, p := range sortedKeys(n.props) {
+				if _, ok := val[p]; !ok {
+					absent = append(absent, p)
+				}
+			}
+			for _, k := range sortedKeys(val) {
+				if _, ok := n.props[k]; !ok {
+					meant[k] = Closest(k, absent)
+				}
+			}
+		}
 		for _, r := range n.required {
-			if _, ok := val[r]; !ok {
+			if _, ok := val[r]; !ok && !slices.Contains(slices.Collect(maps.Values(meant)), r) {
 				add("missing required key %q", r)
 			}
 		}
@@ -328,10 +349,13 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 			if n.additional == nil {
 				continue
 			}
-			if n.additional.always != nil && !*n.additional.always {
-				if len(n.props) > 0 {
+			if closed {
+				switch {
+				case meant[k] != "":
+					add("unknown key %q, did you mean %q? (allowed: %s)", k, meant[k], strings.Join(sortedKeys(n.props), ", "))
+				case len(n.props) > 0:
 					add("unknown key %q (allowed: %s)", k, strings.Join(sortedKeys(n.props), ", "))
-				} else {
+				default:
 					add("unknown key %q (no keys are allowed)", k)
 				}
 				continue

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
@@ -119,7 +120,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if err := lifecycle.Supported(); err != nil {
 		return nil, err
 	}
-	src, err := workcopy.Snapshot(p.RepoDir, p.Files)
+	src, err := workcopy.Snapshot(p.RepoDir, workcopy.SourcePrefix, p.Files)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +130,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 			out.Leftovers = append(out.Leftovers, src)
 		}
 	}()
-	out.Logs = p.Copy.LogDir
+	out.Logs = lifecycle.ShownPath(p.Copy.LogDir)
 	total := len(p.Mutants)
 	if p.Prepare != "" {
 		out.Prepare = p.Copy.Prepare(ctx, p.Prepare, p.PrepareLock, p.RepoDir, p.SharedDir)
@@ -146,6 +147,8 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	}
 	switch {
 	case out.Stopped != "":
+	case out.Baseline.Verdict != Passed && ctx.Err() != nil:
+		out.Stopped = "the run was interrupted during the baseline (the unchanged copy), so no mutant ran"
 	case out.Baseline.Verdict != Passed:
 		out.Stopped = "the baseline (the unchanged copy) didn't pass, so no mutant ran: " + describe(out.Baseline)
 	case out.Baseline.infraStop != "":
@@ -195,6 +198,44 @@ func describe(r Result) string {
 	s := string(r.Verdict)
 	if r.Message != "" {
 		s += ": " + r.Message
+	}
+	if r.FirstError != nil && r.Verdict == Errored {
+		s += "; first error: " + r.FirstError.Line()
+	}
+	return s
+}
+
+func (f Failure) Line() string {
+	s := f.Scenario
+	switch {
+	case f.Table != "" && f.Step != "":
+		s = "table " + f.Table
+	case f.Table != "":
+		s = "table " + f.Table + " case " + f.Scenario
+	}
+	if f.Step != "" {
+		phase := "step"
+		if f.Phase != "" && f.Phase != runner.PhaseVerification {
+			phase = f.Phase
+		}
+		if f.Case != "" {
+			s += " case " + f.Case
+		}
+		s += " " + phase + " " + f.Step
+	}
+	s += ": " + string(f.Result)
+	var why []string
+	if f.Reason != "" {
+		why = append(why, f.Reason)
+	}
+	if f.Cause != "" {
+		why = append(why, "cause "+f.Cause)
+	}
+	if len(why) > 0 {
+		s += " (" + strings.Join(why, ", ") + ")"
+	}
+	if f.Message != "" {
+		s += ": " + f.Message
 	}
 	return s
 }
@@ -250,9 +291,9 @@ func upStop(up *workcopy.Script, label string, mutant, keepGoing, interrupted bo
 	case !mutant || interrupted:
 		return stop
 	case up.TimedOut && keepGoing:
-		return stop + "; --keep-going goes on only after an up that exits non-zero, never after one that times out: give up more time with --up-timeout, or leave the mutant out with --mutants"
+		return stop + "; --keep-going goes on only after an up that exits non-zero, never after one that times out: raise that limit, or leave the mutant out with --mutants"
 	case up.TimedOut:
-		return stop + "; the mutants after it didn't run: give up more time with --up-timeout, or leave the mutant out with --mutants"
+		return stop + "; the mutants after it didn't run: raise that limit, or leave the mutant out with --mutants"
 	case keepGoing:
 		return ""
 	}
@@ -284,7 +325,7 @@ func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe fu
 		case run.ExitCode == 0:
 			res.Verdict = Passed
 		case len(res.Failed) > 0:
-			res.Verdict, res.Message = Failed, fmt.Sprintf("%d scenario(s) failed on the unchanged copy", len(res.Failed))
+			res.Verdict, res.Message = Failed, plural.Count(len(res.Failed), "scenario")+" failed on the unchanged copy"
 		default:
 			res.Verdict, res.Message = Errored, fmt.Sprintf("the run ended %s (exit %d)", run.Result, run.ExitCode)
 		}
@@ -343,9 +384,6 @@ func firstError(run *runner.Outcome) *Failure {
 				f.Phase, f.Step, f.Case, f.Result = st.Phase, st.ID, st.Case, st.Result
 				f.Reason, f.Cause, f.Message = st.Reason, st.Cause, st.Message
 				break
-			}
-			if f.Message == "" && sc.Reason == runner.ReasonEnvironmentNotReady {
-				f.Message = run.Readiness
 			}
 			return &f
 		}

@@ -43,3 +43,4 @@ fixtures:
       do: cli.run
       with: { command: stop }
       expect: { equal: { $.exit_code: 0, $.stdout_text: "stopped\n", "$['stdout_text']": "x" } }
+environment: { up: env/up.sh, down: env/down.sh }

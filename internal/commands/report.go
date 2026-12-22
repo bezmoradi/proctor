@@ -2,8 +2,10 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -20,8 +22,8 @@ type reportOptions struct {
 func newReportCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "report",
-		Short: "Read a saved JSON report: one scenario's steps, or whether a pipeline may accept it",
-		Args:  cobra.NoArgs,
+		Short: "Read a saved JSON report: one scenario's steps, or whether a pipeline accepts it",
+		Args:  noArgs,
 		RunE:  parentHelp(stderr),
 	}
 	cmd.AddCommand(newReportShowCmd(stdout, stderr), newReportVerdictCmd(stdout, stderr))
@@ -32,7 +34,9 @@ func newReportShowCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o reportOptions
 	cmd := &cobra.Command{
 		Use:   "show ID... REPORT",
-		Short: "Print each named scenario, table or table case from the JSON report proctor run wrote with --report or --json, with its steps, expected and actual values, as a run's terminal output does",
+		Short: "Print named scenarios, tables or table cases from a saved JSON report",
+		Long: `Prints each named scenario, table or table case from the JSON report proctor run wrote with
+--report or --json, with its steps, expected and actual values, as a run's terminal output does.`,
 		Example: `  proctor report show USR-001 /tmp/report.json
   proctor report show u5_fail U5-TABLE /tmp/report.json`,
 		Args: cobra.ArbitraryArgs,
@@ -44,8 +48,19 @@ func newReportShowCmd(stdout, stderr io.Writer) *cobra.Command {
 	return cmd
 }
 
-func readReport(path string) (*runner.Outcome, error) {
+func openReport(path string) (*os.File, error) {
 	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%s doesn't exist", path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s can't be read: %w", path, err)
+	}
+	return f, nil
+}
+
+func readReport(path string) (*runner.Outcome, error) {
+	f, err := openReport(path)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +77,7 @@ func readReport(path string) (*runner.Outcome, error) {
 		Scenarios *[]runner.ScenarioResult `json:"scenarios"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("%s isn't a Proctor report: %v", path, err)
+		return nil, fmt.Errorf("%s isn't a Proctor report: %s", path, jsonProblem(err))
 	}
 	if doc.Scenarios == nil {
 		return nil, fmt.Errorf("%s isn't a Proctor run report: it has no scenarios", path)
@@ -73,15 +88,16 @@ func readReport(path string) (*runner.Outcome, error) {
 }
 
 func reportShow(o reportOptions, args []string, stdout, stderr io.Writer) int {
+	refuse := func(msg string) int {
+		return refuseCommand(stdout, stderr, "proctor report show", o.json, exitInvalid, msg)
+	}
 	if len(args) < 2 {
-		fmt.Fprintln(stderr, "proctor report show: give the scenario, table or table case ids, then the JSON report proctor run wrote: proctor report show ID... REPORT")
-		return exitInvalid
+		return refuse("give the scenario, table or table case ids, then the JSON report proctor run wrote: proctor report show ID... REPORT")
 	}
 	ids, path := args[:len(args)-1], args[len(args)-1]
 	out, err := readReport(path)
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor report show: %s\n", safe(err.Error()))
-		return exitInvalid
+		return refuse(err.Error())
 	}
 	var picked []runner.ScenarioResult
 	for _, id := range ids {
@@ -93,12 +109,11 @@ func reportShow(o reportOptions, args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		if !found {
-			fmt.Fprintf(stderr, "proctor report show: %s has no scenario, table or table case %q\n", safe(path), safe(id))
-			return exitInvalid
+			return refuse(fmt.Sprintf("%s has no scenario, table or table case %q; report show takes scenario, table and table case ids, not specification ids", path, id))
 		}
 	}
 	if o.json {
-		return writeJSON(stdout, stderr, "proctor report show", map[string]any{"report": path, "scenarios": picked}, exitOK)
+		return writeJSON(stdout, stderr, "proctor report show", map[string]any{"result": resultName(exitOK), "exit_code": exitOK, "report": path, "scenarios": picked}, exitOK)
 	}
 	for i, sc := range picked {
 		if i > 0 {

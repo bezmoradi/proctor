@@ -1,0 +1,2 @@
+specifications:
+  - { id: unclosed, path: specs/unclosed.yaml }

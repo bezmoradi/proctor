@@ -20,9 +20,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/applogs"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 	"proctor/internal/transcript"
@@ -42,7 +44,9 @@ func newApproveCmd(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 	var o approveOptions
 	cmd := &cobra.Command{
 		Use:   "approve [<scenario id>...]",
-		Short: "Show each received transcript's or log's difference from the approved one and, when you answer y, write it into approved/",
+		Short: "Show received transcripts and logs that differ, and approve them",
+		Long: `Shows each received transcript's or log's difference from the approved one and, when you answer
+y, writes it into approved/.`,
 		Example: `  proctor approve RPT-001 RPT-002
   proctor approve --all --received "$TMPDIR/proctor-received/demo/0a1b2c3d4e5f"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -50,8 +54,8 @@ func newApproveCmd(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
-	f.StringVarP(&o.config, "config", "c", defaultConfig, "path of proctor.yaml inside the repository")
+	f.StringVarP(&o.repo, "repo", "r", ".", "repository folder")
+	addConfigFlag(f, &o.config, "")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.StringVar(&o.received, "received", "", "the folder proctor run wrote the received transcripts and logs to (default: the newest run's folder under $TMPDIR/proctor-received/<project>/)")
 	f.BoolVar(&o.all, "all", false, "every received transcript or log that differs from its approved one, or has none")
@@ -83,19 +87,17 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintln(stderr, "proctor approve: "+safe(fmt.Sprintf(format, args...)))
 		return exitInvalid
 	}
-	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
-		if _, set := os.LookupEnv(name); set {
-			return refuse("%s is set: proctor approve runs only on a person's machine, never in CI; the approval that counts is the code-owner review of the changed approved file", name)
-		}
+	if name := ciVariable(); name != "" {
+		return refuse("%s is set: proctor approve runs only on a person's machine, never in CI; the approval that counts is the code-owner review of the changed approved file", name)
 	}
 	if o.all == (len(ids) > 0) {
 		return refuse("name the scenarios or table cases to approve, or give --all, not both")
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		return refuse("%v", err)
+		return refuse("%s", openRefusal(err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor approve", stderr)
 	root, err := repoRoot(repo.Dir())
 	if err != nil {
 		return refuse("%v", err)
@@ -139,11 +141,12 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	if err != nil {
 		return refuse("%v", err)
 	}
+	shown := lifecycle.ShownPath(dir)
 	if doc.Repository != root {
-		return refuse("the received transcripts in %s come from the repository %s, not %s", dir, doc.Repository, root)
+		return refuse("the received transcripts in %s come from the repository %s, not %s; give --received with the Received: folder a run in %s printed", shown, doc.Repository, root, root)
 	}
 	if doc.Config != rep.ConfigPath {
-		return refuse("the received transcripts in %s were made with %s, not %s", dir, doc.Config, rep.ConfigPath)
+		return refuse("the received transcripts in %s were made with %s, not %s; give --received with the Received: folder a run of %s printed", shown, doc.Config, rep.ConfigPath, rep.ConfigPath)
 	}
 	if changed := compareInputs(doc.Inputs, inputHashes(rep)); len(changed) > 0 {
 		for _, c := range changed {
@@ -173,7 +176,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		}
 		todo = append(todo, a)
 	}
-	fmt.Fprintf(stdout, "Received:  %s (run %s, %s mode)\n", safe(dir), safe(doc.RunID), safe(doc.Mode))
+	fmt.Fprintf(stdout, "Received:  %s (run %s, %s mode)\n", safe(shown), safe(doc.RunID), safe(doc.Mode))
 	fmt.Fprintln(stdout, "Proctor can't tell whether a person answers; the approval that counts is the code-owner review of each changed file under approved/.")
 	for _, n := range notes {
 		fmt.Fprintf(stdout, "skipped   %s\n", safe(n))
@@ -211,7 +214,14 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		written++
 		fmt.Fprintf(stdout, "approved  %s\n", safe(a.entry.Approved))
 	}
-	fmt.Fprintf(stdout, "\n%d of %d written. Review them in the pull request like any protected change.\n", written, len(todo))
+	switch {
+	case len(todo) == 0:
+		fmt.Fprintln(stdout, "\nNothing to approve: every received transcript and log picked matches its approved one.")
+	case written == 0:
+		fmt.Fprintf(stdout, "\n0 of %d written; nothing changed under approved/.\n", len(todo))
+	default:
+		fmt.Fprintf(stdout, "\n%d of %d written. Review them in the pull request like any protected change.\n", written, len(todo))
+	}
 	return exitOK
 }
 
@@ -226,24 +236,32 @@ func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 		}
 		return dir, nil
 	}
-	tmp, base, err := defaultReceivedBase(rep.Config.Project)
+	base, err := defaultReceivedBase(rep.Config.Project, root)
 	if err != nil {
-		return "", err
-	}
-	if err := refuseInside("the temporary folder", tmp, base, root); err != nil {
 		return "", err
 	}
 	entries, err := os.ReadDir(base)
 	if err != nil {
-		return "", fmt.Errorf("no received transcripts in %s (%v); run proctor run first, or give --received", base, err)
+		return "", fmt.Errorf("no received transcripts in %s (%v); run proctor run first, or give --received with the Received: folder proctor run printed", lifecycle.ShownPath(base), pathCause(err))
 	}
 	newest, at := "", int64(0)
+	others, unreadable := 0, 0
 	for _, e := range entries {
 		if !e.IsDir() || !safeSegment.MatchString(e.Name()) {
 			continue
 		}
-		fi, err := os.Lstat(filepath.Join(base, e.Name(), receivedManifest))
+		dir := filepath.Join(base, e.Name())
+		fi, err := os.Lstat(filepath.Join(dir, receivedManifest))
 		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		doc, err := readReceivedDoc(dir)
+		switch {
+		case err != nil:
+			unreadable++
+			continue
+		case doc.Repository != root || doc.Config != rep.ConfigPath:
+			others++
 			continue
 		}
 		if t := fi.ModTime().UnixNano(); newest == "" || t > at {
@@ -251,7 +269,14 @@ func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 		}
 	}
 	if newest == "" {
-		return "", fmt.Errorf("no run under %s left a %s; run proctor run first, or give --received", base, receivedManifest)
+		why := fmt.Sprintf("no run of %s in %s left received transcripts under %s", rep.ConfigPath, root, lifecycle.ShownPath(base))
+		if others > 0 {
+			why += fmt.Sprintf(" (%s from another checkout or configuration of project %s)", plural.Count(others, "run"), rep.Config.Project)
+		}
+		if unreadable > 0 {
+			why += fmt.Sprintf(" (%s whose %s couldn't be read)", plural.Count(unreadable, "run"), receivedManifest)
+		}
+		return "", fmt.Errorf("%s; run proctor run here first, or give --received with the Received: folder proctor run printed", why)
 	}
 	return filepath.Join(base, newest), nil
 }
@@ -298,7 +323,7 @@ func readReceivedDoc(dir string) (*receivedDoc, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("%s: %v", filepath.Join(dir, receivedManifest), err)
+		return nil, fmt.Errorf("%s: %s", filepath.Join(dir, receivedManifest), jsonProblem(err))
 	}
 	if doc.Format != receivedFormat {
 		return nil, fmt.Errorf("%s: format %q isn't %s", filepath.Join(dir, receivedManifest), doc.Format, receivedFormat)
@@ -389,7 +414,7 @@ func pickApprovals(doc *receivedDoc, ids []string) ([]choice, []string, error) {
 		es, ok := byID[id]
 		switch {
 		case !ok:
-			return nil, nil, fmt.Errorf("%s has no received transcript or log in this run; the run made %d transcripts and %d logs", id, len(doc.Transcripts), len(doc.Logs))
+			return nil, nil, fmt.Errorf("%s has no received transcript or log in this run; the run made %s and %s", id, plural.Count(len(doc.Transcripts), "transcript"), plural.Count(len(doc.Logs), "log"))
 		case seen[id]:
 			return nil, nil, fmt.Errorf("%s is named twice", id)
 		}

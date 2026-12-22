@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -39,14 +41,14 @@ func timingOf(st model.Step) (timing, error) {
 	parse := func(mode, field, window, every string) error {
 		n++
 		t.mode = mode
-		d, err := time.ParseDuration(window)
+		d, err := duration.Parse(window)
 		if err != nil || d <= 0 {
 			return fmt.Errorf("%s.%s %q is not a positive duration", mode, field, window)
 		}
 		t.window = d
 		t.every = defaultEvery
 		if every != "" {
-			e, err := time.ParseDuration(every)
+			e, err := duration.Parse(every)
 			if err != nil || e <= 0 {
 				return fmt.Errorf("%s.every %q is not a positive duration", mode, every)
 			}
@@ -339,18 +341,18 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			sr.Message = fmt.Sprintf("at sample %d a claim can't be judged, because %s, so never can't tell whether the expectations held", n, vacuity)
 		case last.pass:
 			sr.Result = Fail
-			sr.Message = fmt.Sprintf("the expectations all held at sample %d, after %s; never requires that they don't for %s", n, elapsed, t.window)
+			sr.Message = fmt.Sprintf("the expectations all held at sample %d, after %s; never requires that they don't for %s", n, duration.Format(elapsed), duration.Format(t.window))
 		}
 	} else if !last.pass || t.mode == modeRetry && stillBusy {
 		sr.Result = Fail
 		switch t.mode {
 		case modeEventually:
-			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%d samples); the last sample is shown", t.window, n)
+			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%s); the last sample is shown", duration.Format(t.window), plural.Count(n, "sample"))
 		case modeConsistently:
-			sr.Message = fmt.Sprintf("sample %d, after %s of the %s window, didn't meet the expectations", n, elapsed, t.window)
+			sr.Message = fmt.Sprintf("sample %d, after %s of the %s window, didn't meet the expectations", n, duration.Format(elapsed), duration.Format(t.window))
 		case modeRetry:
 			if stillBusy {
-				sr.Message = fmt.Sprintf("the act still gave the answer retry.while waits out after %d tries in %s", n, elapsed)
+				sr.Message = fmt.Sprintf("the act still gave the answer retry.while waits out after %d %s in %s", n, plural.Word(n, "try", "tries"), duration.Format(elapsed))
 			}
 		}
 		if alts != nil && sr.Message == "" {
@@ -592,7 +594,7 @@ func (r *Runner) callTimeoutOf(ref model.StepRef, st model.Step) (time.Duration,
 		}
 		return r.opt.CallTimeout, nil
 	}
-	d, err := time.ParseDuration(st.Timeout)
+	d, err := duration.Parse(st.Timeout)
 	if err != nil || d <= 0 {
 		return 0, fmt.Errorf("timeout %q is not a positive duration", st.Timeout)
 	}
@@ -601,7 +603,7 @@ func (r *Runner) callTimeoutOf(ref model.StepRef, st model.Step) (time.Duration,
 		return 0, err
 	}
 	if d > limit {
-		return 0, fmt.Errorf("timeout %s is longer than time_limits.max_call (%s)", d, limit)
+		return 0, fmt.Errorf("timeout %s is longer than time_limits.max_call (%s)", duration.Format(d), duration.Format(limit))
 	}
 	return d, nil
 }
@@ -637,7 +639,7 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 		return sampleResult{}, asProtocolError(err)
 	}
 	if op.FactSchema != nil {
-		if msgs := schema.Check(op.FactSchema, res.Fact); len(msgs) > 0 {
+		if msgs := schema.CheckDecoded(op.FactSchema, res.Fact); len(msgs) > 0 {
 			if len(msgs) > 5 {
 				msgs = append(msgs[:5], fmt.Sprintf("and %d more", len(msgs)-5))
 			}
@@ -963,13 +965,9 @@ func (r *Runner) showLastSample(sr *StepResult, last sampleResult, op protocol.O
 }
 
 func interruptedMessage(elapsed time.Duration, sampling bool, whole int, driverError string) string {
-	m := fmt.Sprintf("the run was interrupted %s into the step", elapsed.Round(time.Millisecond))
+	m := fmt.Sprintf("the run was interrupted %s into the step", duration.Format(elapsed.Round(time.Millisecond)))
 	if sampling {
-		unit := "samples"
-		if whole == 1 {
-			unit = "sample"
-		}
-		m += fmt.Sprintf(", after %d whole %s", whole, unit)
+		m += ", after " + plural.Count(whole, "whole sample")
 		if whole > 0 {
 			m += "; the last whole sample is shown"
 		}

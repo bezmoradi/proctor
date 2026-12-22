@@ -13,3 +13,4 @@ drivers:
   vendor:
     official: fake
     policy: { mode: http }
+environment: { up: env/up.sh, down: env/down.sh }

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
 )
 
@@ -114,9 +115,23 @@ func (o *Outcome) checkpointsResult(c *model.Discovery) keyResult {
 			for i, d := range cp.Discards {
 				steps[i] = strconv.Itoa(d.Step)
 			}
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the prefixes of %s step(s) were discarded, so the invariants weren't checked after those steps", cp.Scenario, strings.Join(steps, ", ")))
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the %s were discarded, so the invariants weren't checked after %s", cp.Scenario, stepPrefixes(steps), thoseSteps(len(steps))))
 		}
 	}
-	k.summary = fmt.Sprintf("checkpoints caught %d of %d scenario(s), with the invariants checked after %d step(s)", k.found, len(c.Checkpoints), checked)
+	k.summary = fmt.Sprintf("checkpoints caught %d of %s, with the invariants checked after %s", k.found, plural.Count(len(c.Checkpoints), "scenario"), plural.Count(checked, "step"))
 	return k
+}
+
+func stepPrefixes(steps []string) string {
+	if len(steps) == 1 {
+		return "prefix of step " + steps[0]
+	}
+	return "prefixes of steps " + strings.Join(steps, ", ")
+}
+
+func thoseSteps(n int) string {
+	if n == 1 {
+		return "that step"
+	}
+	return "those steps"
 }

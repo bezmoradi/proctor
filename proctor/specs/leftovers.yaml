@@ -1,0 +1,75 @@
+scenarios:
+  - id: LFT-001
+    name: proctor diff leaves Markdown files at the top level and under docs/ out of detects_proctor, and still lists one elsewhere, such as a prompt the application reads, and a changed code line whose only edit sits beside the word proctor
+    steps:
+      - id: diff
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/leftovers/detects-docs/base, --head-dir, proctor/environments/selfcheck/leftovers/detects-docs/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: compared
+            $.stdout_json.protected_changes: 0
+            $.stdout_json.weakenings: 0
+            $.stdout_json.diff.information[0]: { kind: detects_proctor, file: app/check.py, detail: "line 2 adds \"proctor\": an application that tells Proctor's requests or environment apart can pass every scenario and behave otherwise for real users, and the file is outside the protected paths; read the line: wiring such as a Makefile target or documentation is harmless, code that compares a header, variable or host name with it isn't" }
+            $.stdout_json.diff.information[1]: { kind: detects_proctor, file: app/prompts/system.md, detail: "line 4 adds \"proctor\": an application that tells Proctor's requests or environment apart can pass every scenario and behave otherwise for real users, and the file is outside the protected paths; read the line: wiring such as a Makefile target or documentation is harmless, code that compares a header, variable or host name with it isn't" }
+          length: { $.stdout_json.diff.information: 2 }
+  - id: LFT-002
+    name: proctor-sim refuses a bad flag value, an unknown flag and a flag without its value in its own words, naming the flag and what it takes, with exit 2 and no usage dump, and a mode's -h lists its flags on stdout
+    steps:
+      - id: bad-boolean
+        do: cli.run
+        with: { command: commands-sim, args: [http, -proxy=maybe] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim http: --proxy takes true or false, or no value for true, not \"maybe\"; proctor-sim http -h lists its flags\n" }
+      - id: unknown-flag
+        do: cli.run
+        with: { command: commands-sim, args: [grpc, --nope] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim grpc: unknown flag --nope; proctor-sim grpc -h lists its flags\n" }
+      - id: missing-value
+        do: cli.run
+        with: { command: commands-sim, args: [ses, --identity] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_text: "", $.stderr_text: "proctor-sim ses: --identity needs a value; proctor-sim ses -h lists its flags\n" }
+      - id: mode-help
+        do: cli.run
+        with: { command: commands-sim, args: [mail, -h] }
+        timeout: 5s
+        expect:
+          equal: { $.exit_code: 0, $.stderr_text: "" }
+          matches: { $.stdout_text: "(?s)usage: proctor-sim mail \\[flags\\]\n.*-file string\n.*" }
+  - id: LFT-003
+    name: a driver's policy takes a duration only in Proctor's one grammar, numbers each followed by ms, s, m or h, and refuses Go's other forms, such as 1500us or -1s, naming the unit list
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/leftovers/durations/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "INVALID   driver cli: configure was refused: invalid_request: policy: commands.micro: timeout: \"1500us\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m; policy: commands.negative: grace: \"-1s\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m (CLI-01)\n"
+  - id: LFT-004
+    name: EXE-07 names the target an act's state check should read as the step wrote it, with its ${run.id}, not with each reference shown as {}
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/leftovers/exe07/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "EXE-07  proctor/environments/selfcheck/leftovers/exe07/specs/s.yaml: scenario X-001 step create acts, but no later step of the scenario checks the state it changed: add a later step that observes it, on the same driver or one sharing its policy (policy_from), that reads /api/things/$${run.id}, a path above or below it, "
+          excludes: { $.stdout_text: "/api/things/{}" }
+  - id: LFT-005
+    name: an http.request step that expects no status is refused with what to write, equal on $.status, not with the path of the missing key alone
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/leftovers/http-status/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text: "EXE-03  proctor/environments/selfcheck/leftovers/http-status/specs/s.yaml: scenario H-001 steps[0] (read): $.expect.equal: every http.request step expects its status: give equal: { $.status: <code> }, such as equal: { $.status: 200 }\n"

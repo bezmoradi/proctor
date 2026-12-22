@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -113,6 +114,19 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 			r.add(Invalid, "INT-02", p, "tables[%d]: id is required; give the table an id, as a scenario has, such as USR-T01, which its cases, reports and --only use", i)
 		case !idPattern.MatchString(id):
 			r.add(Invalid, "INT-02", p, "tables[%d]: invalid table id %q; a table id, like a scenario id, is a letter or digit followed by up to 127 letters, digits, '.', '_' or '-'", i, id)
+		}
+	}
+	r.savedIn = map[string]string{}
+	for i := range s.Scenarios {
+		sc := &s.Scenarios[i]
+		for _, list := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup} {
+			for _, st := range list {
+				for name := range st.Save {
+					if _, seen := r.savedIn[name]; !seen {
+						r.savedIn[name] = sc.ID
+					}
+				}
+			}
 		}
 	}
 	logTables := map[string]bool{}
@@ -338,6 +352,9 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 	if st.With != nil {
 		if err := checkJSONValue(st.With); err != nil {
 			r.add(Invalid, "EXE-01", p, "%s: with can't be sent as JSON: %v; quote such a value to send it as text", where, err)
+		}
+		if at, err := unclosedRef("with", st.With); err != nil {
+			r.add(Invalid, "EXE-02", p, "%s: %s: %v", where, at, err)
 		}
 	}
 	r.checkIdentity(p, where, at, c)
@@ -622,7 +639,7 @@ func (r *Report) checkTimeout(p, where string, st *model.Step, c *model.Config) 
 		if c.TimeLimits == nil || c.TimeLimits.MaxCall == "" {
 			note = ", the default when proctor.yaml doesn't set it"
 		}
-		r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or shorten the timeout", where, d, r.limits.maxCall, note)
+		r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or shorten the timeout", where, duration.Format(d), duration.Format(r.limits.maxCall), note)
 	}
 }
 
@@ -632,7 +649,7 @@ func (r *Report) checkDriverTimeout(p, where string, st *model.Step, in model.St
 	}
 	if st.Timeout != "" {
 		if d, err := parseDuration(st.Timeout); err == nil && d > in.Timeout {
-			r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than %s (%s), at which the driver stops the call anyway; shorten the step's timeout, or raise that one in proctor.yaml", where, d, in.TimeoutFrom, in.Timeout)
+			r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than %s (%s), at which the driver stops the call anyway; shorten the step's timeout, or raise that one in proctor.yaml", where, duration.Format(d), in.TimeoutFrom, duration.Format(in.Timeout))
 		}
 		return
 	}
@@ -644,7 +661,7 @@ func (r *Report) checkDriverTimeout(p, where string, st *model.Step, in model.St
 	if c.TimeLimits == nil || c.TimeLimits.MaxCall == "" {
 		note = ", the default when proctor.yaml doesn't set it"
 	}
-	r.add(Invalid, "TIME-13", p, "%s: the step sets no timeout, so its deadline is %s (%s), longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or shorten that timeout", where, in.TimeoutFrom, in.Timeout, limit, note)
+	r.add(Invalid, "TIME-13", p, "%s: the step sets no timeout, so its deadline is %s (%s), longer than time_limits.max_call (%s%s); raise max_call in proctor.yaml, where review sees it, or shorten that timeout", where, in.TimeoutFrom, duration.Format(in.Timeout), duration.Format(limit), note)
 }
 
 func (r *Report) checkTime(p, where string, st *model.Step, laterRow bool) {
@@ -689,9 +706,9 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	} else if werr != nil {
 		r.add(Invalid, "TIME-07", p, "%s: %s.%s: %v", where, t.name, t.field, werr)
 	} else if window > r.limits.maxWindow {
-		r.add(Invalid, "TIME-07", p, "%s: %s.%s is %s, longer than time_limits.max_window (%s); shorten it, or raise max_window in proctor.yaml, where review sees it", where, t.name, t.field, window, r.limits.maxWindow)
+		r.add(Invalid, "TIME-07", p, "%s: %s.%s is %s, longer than time_limits.max_window (%s); shorten it, or raise max_window in proctor.yaml, where review sees it", where, t.name, t.field, duration.Format(window), duration.Format(r.limits.maxWindow))
 	}
-	every, label := defaultEvery, fmt.Sprintf("%s.every (default %s)", t.name, defaultEvery)
+	every, label := defaultEvery, fmt.Sprintf("%s.every (default %s)", t.name, duration.Format(defaultEvery))
 	var eerr error
 	if t.every != "" {
 		label = t.name + ".every"
@@ -703,13 +720,13 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 		return
 	}
 	if every < minInterval {
-		r.add(Invalid, "TIME-07", p, "%s: %s is %s, shorter than %s, the shortest every; give a longer every", where, label, every, minInterval)
+		r.add(Invalid, "TIME-07", p, "%s: %s is %s, shorter than %s, the shortest every; give a longer every", where, label, duration.Format(every), duration.Format(minInterval))
 	}
 	if werr != nil || t.window == "" {
 		return
 	}
 	if every*2 > window {
-		r.add(Invalid, "TIME-07", p, "%s: %s is %s, more than half of %s.%s (%s); give a shorter every or a longer window", where, label, every, t.name, t.field, window)
+		r.add(Invalid, "TIME-07", p, "%s: %s is %s, more than half of %s.%s (%s); give a shorter every or a longer window", where, label, duration.Format(every), t.name, t.field, duration.Format(window))
 		return
 	}
 	samples := int64(window/every) + 1
@@ -718,7 +735,7 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	}
 	if samples > maxSamples {
 		r.add(Invalid, "TIME-07", p, "%s: %s.%s %s sampled every %s schedules %d samples, more than %d, the most one check may take; give a longer every or a shorter window",
-			where, t.name, t.field, window, every, samples, maxSamples)
+			where, t.name, t.field, duration.Format(window), duration.Format(every), samples, maxSamples)
 	}
 }
 
@@ -1224,6 +1241,30 @@ func references(v any) ([]string, error) {
 	return out, err
 }
 
+func unclosedRef(at string, v any) (string, error) {
+	switch t := v.(type) {
+	case string:
+		_, err := refs.Scan(t)
+		return at, err
+	case map[string]any:
+		for _, k := range sortedKeys(t) {
+			if _, err := refs.Scan(k); err != nil {
+				return at + " key " + strconv.Quote(k), err
+			}
+			if where, err := unclosedRef(at+"."+k, t[k]); err != nil {
+				return where, err
+			}
+		}
+	case []any:
+		for i, x := range t {
+			if where, err := unclosedRef(fmt.Sprintf("%s[%d]", at, i), x); err != nil {
+				return where, err
+			}
+		}
+	}
+	return at, nil
+}
+
 type refPlace int
 
 const (
@@ -1283,6 +1324,8 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		case saved[name]:
 		case name+"." == expr.UUIDPrefix:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; for a random UUID, write ${%s<label>}, such as ${%sevent}, which is the same wherever the scenario uses that label", where, name, expr.UUIDPrefix, expr.UUIDPrefix)
+		case sc != nil && r.savedIn[name] != "" && r.savedIn[name] != sc.ID:
+			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; scenario %s saves %s, but a saved value doesn't carry from one scenario to another: save it in an earlier step of this one, or in a fixture step, which every scenario reads as ${%s%s}", where, name, r.savedIn[name], name, expr.FixturePrefix, name)
 		default:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; save it in an earlier step, or correct the name", where, name)
 		}
@@ -1310,6 +1353,8 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		} else if i := indexOf(sc.Case.Columns, col); i < 1 {
 			r.add(Invalid, "TBL-05", p, "%s: ${%s} isn't one of the table's columns; name one of them, or add the column", where, name)
 		}
+	case expr.FillOutOfRange(name) != nil:
+		r.add(Invalid, "EXE-02", p, "%s: %v", where, expr.FillOutOfRange(name))
 	default:
 		ident, value, ok := identityRef(name)
 		if !ok {

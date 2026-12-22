@@ -100,7 +100,7 @@ drivers:
           kind: observe
         run-no-environment:
           program: proctor
-          args: [run, -c, proctor/environments/selfcheck/drivers-accepted/proctor.yaml, --instances, "2"]
+          args: [run, -c, proctor/environments/selfcheck/final/no-environment/proctor.yaml, --instances, "2"]
           kind: observe
         run-logsecrets:
           program: proctor
@@ -169,6 +169,11 @@ drivers:
           args: [proctor/environments/selfcheck/validate-edits/run.sh]
           kind: observe
           extra_args: 2
+        refusals:
+          program: sh
+          args: [proctor/environments/selfcheck/refusals/run.sh]
+          kind: observe
+          extra_args: 1
         discover-config:
           program: proctor
           args: [discover, --no-progress, --json, -c]
@@ -267,6 +272,37 @@ drivers:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "3", --no-progress, --json]
           kind: observe
+        drivers-clean-unreadable:
+          program: sh
+          args: [-c, 'H=$(mktemp -d) || exit 9; export HOME="$H" XDG_CACHE_HOME="$H/cache"; R="$XDG_CACHE_HOME/proctor/driver-homes"; [ "$(uname)" = Darwin ] && R="$H/Library/Caches/proctor/driver-homes"; o=$(proctor drivers clean 2>&1); echo "empty exit $?: $o" | sed "s#$H#HOME#"; mkdir -p "$R/x/home-y" "$R/z/home-w" && touch "$R/x/home-y/f" "$R/z/home-w/f" && chmod 000 "$R/x" || exit 9; o=$(proctor drivers clean 2>&1); echo "unreadable exit $?: $o" | sed "s#$H#HOME#"; if [ -e "$R" ]; then echo "left behind"; else echo "all removed"; fi; chmod -R u+rwx "$H"; rm -rf "$H"']
+          kind: observe
+        received-not-empty:
+          program: sh
+          args: [-c, 'd=$(mktemp -d) || exit 9; touch "$d/left-over"; o=$(proctor run --no-progress -c proctor/environments/selfcheck/verdict-dirty/proctor/proctor.yaml --received "$d" 2>&1); s=$?; printf "%s\n" "$o" | grep -E "^(INVALID|RESULT)" | sed "s#$d#DIR#"; echo "exit $s"; rm -rf "$d"']
+          kind: observe
+        binding-bad-port:
+          program: proctor
+          args: [run, -c, proctor/environments/selfcheck/binding-bad-port/proctor.yaml, --no-progress, --brief]
+          kind: observe
+        init-bad-port:
+          program: sh
+          args: [-c, 'd=$(mktemp -d) || exit 9; cd "$d" && git init -q || exit 9; proctor init --base-url http://127.0.0.1:99999 > /dev/null; echo "exit $?"; ls; cd / && rm -rf "$d"']
+          kind: observe
+        approve-other-checkout:
+          program: sh
+          args: [-c, 't=$(mktemp -d) || exit 9; export TMPDIR="$t"; for c in one two; do mkdir "$t/$c" && cp -R proctor/environments/selfcheck/approve-checkouts/proctor "$t/$c/" && (cd "$t/$c" && git init -q && git add -A && git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -qm fixture && proctor run --no-progress > /dev/null; [ $? -eq 1 ]) || exit 9; done; cd "$t/one" && proctor approve A-001; echo "approve exit $?"; cd / && rm -rf "$t"']
+          kind: act
+          targets: [approval]
+          start: true
+          terminal: true
+        instances-cap:
+          program: sh
+          args: [-c, 't=$(mktemp -d) || exit 9; export TMPDIR="$t"; c=proctor/environments/selfcheck/instances-cap/proctor.yaml; proctor env up -c $c > /dev/null 2>&1; echo "first up exit $?"; proctor env up -c $c; echo "second up exit $?"; proctor env up -c $c --instance 2; echo "up 2 exit $?"; proctor run -c $c --no-progress | grep -E "^(INVALID|RESULT)"; proctor run -c $c --no-progress --reuse-instance 1 | grep -E "^RESULT"; proctor env down -c $c > /dev/null 2>&1; echo "down exit $?"; proctor run -c $c --no-progress | grep -E "^RESULT"; rm -rf "$t"']
+          kind: observe
+        verdict-local-dirty:
+          program: sh
+          args: [-c, 'd=$(mktemp -d) && r=$(mktemp -d) || exit 9; cp -R proctor/environments/selfcheck/verdict-dirty/proctor "$d/" && cd "$d" && git init -q && git add -A && git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -qm fixture || exit 9; touch untracked.txt; proctor run --no-progress --report "$r/dirty.json" > /dev/null; echo "dirty run exit $?"; proctor report verdict "$r/dirty.json" --mode local --allow-unproven sandbox; echo "dirty verdict exit $?"; rm untracked.txt; proctor run --no-progress --report "$r/clean.json" > /dev/null; echo "clean run exit $?"; proctor report verdict "$r/clean.json" --mode local --allow-unproven sandbox; echo "clean verdict exit $?"; cd / && rm -rf "$d" "$r"']
+          kind: observe
         runstate-os-verdict:
           program: sh
           args: [-c, 'd=$(mktemp -d) || exit 9; proctor run --no-progress -c proctor/environments/selfcheck/runstate-os/proctor.yaml --report "$d/report.json" > /dev/null; echo "run exit $?"; proctor report verdict "$d/report.json" --mode=local --allow-unproven=sandbox; s=$?; rm -rf "$d"; exit $s']
@@ -276,6 +312,11 @@ drivers:
           args: [diff, --json]
           kind: observe
           extra_args: 8
+        diffmut-diff-brief:
+          program: proctor
+          args: [diff, --brief]
+          kind: observe
+          extra_args: 4
         diffmut-diff-text:
           program: proctor
           args: [diff]
@@ -296,27 +337,31 @@ drivers:
           kind: observe
           extra_args: 1
         diffmut-mutate-html:
-          program: proctor
-          args: [mutants, html, --out, /tmp/diffmut-html]
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, proctor, mutants, html, --out, "@TMP@/html"]
           kind: observe
           extra_args: 2
+        output-mutants-title:
+          program: sh
+          args: [-c, 'd=$(mktemp -d) || exit 9; proctor mutate -c proctor/environments/selfcheck/campaigns-not-ready/proctor.yaml --ready-timeout 1s --no-progress --report "$d/m.json" > /dev/null; proctor mutants html "$d/m.json" --out "$d/out" > /dev/null || exit 9; grep -o "<title>[^<]*" "$d/out/index.html"; rm -rf "$d"']
+          kind: observe
         diffmut-validate-mutants:
           program: proctor
           args: [validate, -c, proctor/environments/selfcheck/diffmut-mutants-invalid/proctor.yaml]
           kind: observe
         commands-auth:
-          program: proctor
-          args: [run, --authoritative, -c, proctor/environments/selfcheck/run/proctor.yaml, --report, /tmp/proctor-commands-auth.json]
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, --authoritative, -c, proctor/environments/selfcheck/run/proctor.yaml, --report, "@TMP@/report.json"]
           kind: observe
           extra_args: 12
         commands-auth-instances:
-          program: proctor
-          args: [run, --authoritative, --rehearse, -c, proctor/environments/selfcheck/auth-instances/proctor.yaml, --base, HEAD, --instances, "2", --report, /tmp/proctor-auth-instances.json, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, --authoritative, --rehearse, -c, proctor/environments/selfcheck/auth-instances/proctor.yaml, --base, HEAD, --instances, "2", --report, "@TMP@/report.json", --json]
           kind: observe
           extra_args: 2
         commands-run:
-          program: proctor
-          args: [run, --no-progress]
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, --no-progress]
           kind: observe
           extra_args: 12
           step_env: [SELFCHECK_BINDING]
@@ -360,7 +405,28 @@ drivers:
           program: proctor
           args: []
           kind: observe
+          extra_args: 4
+        commands-sim:
+          program: proctor-sim
+          args: []
+          kind: observe
           extra_args: 2
+        approval-flags:
+          program: proctor
+          args: [ci, approval]
+          kind: observe
+          extra_args: 2
+        discover-flags:
+          program: proctor
+          args: [discover, -c, proctor/environments/selfcheck/discover-bug/proctor.yaml, --no-progress]
+          kind: observe
+          extra_args: 2
+        pin-flags:
+          program: proctor
+          args: [drivers, pin]
+          kind: observe
+          extra_args: 2
+          file_args: []
         validation-run-one:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --no-progress, --json]
@@ -374,8 +440,8 @@ drivers:
           args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --instances, "3", --no-progress]
           kind: observe
         validation-run-authoritative-instances:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --authoritative, --rehearse, --base, HEAD, --instances, "3", --report, /tmp/proctor-validation-auth.json]
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, -c, proctor/environments/selfcheck/validation-run/proctor.yaml, --authoritative, --rehearse, --base, HEAD, --instances, "3", --report, "@TMP@/report.json"]
           kind: observe
         validation-duplicate:
           program: proctor
@@ -514,3 +580,73 @@ drivers:
           kind: observe
           extra_args: 1
           file_args: []
+        audit-init:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/init.sh]
+          kind: observe
+        audit-sims:
+          program: proctor
+          args: [sims, download, --platform, linux/amd64]
+          kind: observe
+          extra_args: 1
+        audit-repo-link:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/repo-link.sh]
+          kind: observe
+        audit-no-config:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/no-config.sh]
+          kind: observe
+          extra_args: 3
+        audit-help-width:
+          program: sh
+          args: [proctor/environments/selfcheck/audit/help-width.sh]
+          kind: observe
+        round2c:
+          program: sh
+          args: [proctor/environments/selfcheck/round2c/run.sh]
+          kind: observe
+          extra_args: 1
+        final-temp-link:
+          program: sh
+          args: [proctor/environments/selfcheck/final/temp-link.sh]
+          kind: observe
+        final-one-of:
+          program: sh
+          args: [proctor/environments/selfcheck/final/one-of.sh]
+          kind: observe
+        round2e-validate:
+          program: sh
+          args: [proctor/environments/selfcheck/round2e/validate.sh]
+          kind: observe
+          extra_args: 1
+        round3b:
+          program: sh
+          args: [proctor/environments/selfcheck/round3b/run.sh]
+          kind: observe
+          extra_args: 1
+        round4:
+          program: sh
+          args: [proctor/environments/selfcheck/round4/run.sh]
+          kind: observe
+          extra_args: 1
+        round5:
+          program: sh
+          args: [proctor/environments/selfcheck/round5/run.sh]
+          kind: observe
+          extra_args: 1
+        round6:
+          program: sh
+          args: [proctor/environments/selfcheck/round6/run.sh]
+          kind: observe
+          extra_args: 1
+        round7:
+          program: sh
+          args: [proctor/environments/selfcheck/round7/run.sh]
+          kind: observe
+          extra_args: 1
+        round8:
+          program: sh
+          args: [proctor/environments/selfcheck/round8/run.sh]
+          kind: observe
+          extra_args: 1

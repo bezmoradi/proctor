@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
+	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
 var Version = "0.0.0-dev"
@@ -307,10 +309,10 @@ func (d *Driver) parsePolicy(raw any) error {
 			bad("functions.%s.shows needs url: true: only a lambda.url read can show another function's invocations", alias)
 		}
 		if f.Timeout != "" {
-			t, err := time.ParseDuration(f.Timeout)
+			t, err := duration.Parse(f.Timeout)
 			switch {
 			case err != nil:
-				bad("functions.%s.timeout %q isn't a duration such as 15s", alias, f.Timeout)
+				bad("functions.%s.timeout: %v", alias, err)
 			case t < time.Second || t > MaxTimeout || t%time.Second != 0:
 				bad("functions.%s.timeout must be a whole number of seconds from 1s to %s, as a Lambda function's timeout is, not %s", alias, "15m", f.Timeout)
 			default:
@@ -387,8 +389,8 @@ func checkEndpoint(text string) (*url.URL, string) {
 	case host == "":
 		return nil, "names no host"
 	}
-	if p := u.Port(); p != "" && (!digitsRE.MatchString(p) || len(p) > 5) {
-		return nil, "has a port that isn't a number"
+	if err := urlport.Check(u); err != nil {
+		return nil, "has an invalid " + err.Error()
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		if !ip.IsLoopback() {

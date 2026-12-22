@@ -60,10 +60,18 @@ type WorkflowRun struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+func CheckRepository(repo string) error {
+	if !repoName.MatchString(repo) {
+		return fmt.Errorf("%q isn't owner/name", repo)
+	}
+	return nil
+}
+
 func (a *API) check() error {
+	if err := CheckRepository(a.Repo); err != nil {
+		return fmt.Errorf("GITHUB_REPOSITORY %w", err)
+	}
 	switch {
-	case !repoName.MatchString(a.Repo):
-		return fmt.Errorf("GITHUB_REPOSITORY %q isn't owner/name", a.Repo)
 	case a.Token == "":
 		return errors.New("GITHUB_TOKEN isn't set")
 	}
@@ -178,7 +186,7 @@ func (a *API) ReviewDecision(ctx context.Context, number int) (decision, head st
 	req.Header.Set("Authorization", "Bearer "+a.Token)
 	resp, err := a.Client.Do(req)
 	if err != nil {
-		return "", "", fmt.Errorf("GraphQL: %s", scrubURL(err.Error()))
+		return "", "", fmt.Errorf("GraphQL: %w", &TransportError{Msg: scrubURL(err.Error())})
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))

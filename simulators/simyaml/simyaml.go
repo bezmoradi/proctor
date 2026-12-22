@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 type Path []any
@@ -103,23 +105,11 @@ func Whole(v any, at Path, what string, least, most int64) (int, *SpecError) {
 func Duration(v any, at Path, what string, least, most time.Duration, example string) (time.Duration, *SpecError) {
 	s, ok := v.(string)
 	if ok {
-		if d, err := time.ParseDuration(s); err == nil && d >= least && d <= most {
+		if d, err := duration.Parse(s); err == nil && d >= least && d <= most {
 			return d, nil
 		}
 	}
-	return 0, ErrAt(at, "%s must be a duration from %s to %s, such as %s", what, short(least), short(most), example)
-}
-
-func short(d time.Duration) string {
-	switch {
-	case d >= time.Hour && d%time.Hour == 0:
-		return fmt.Sprintf("%dh", d/time.Hour)
-	case d >= time.Minute && d%time.Minute == 0:
-		return fmt.Sprintf("%dm", d/time.Minute)
-	case d >= time.Second && d%time.Second == 0:
-		return fmt.Sprintf("%ds", d/time.Second)
-	}
-	return d.String()
+	return 0, ErrAt(at, "%s must be a duration from %s to %s, such as %s", what, duration.Format(least), duration.Format(most), example)
 }
 
 func SortedKeys[V any](m map[string]V) []string {

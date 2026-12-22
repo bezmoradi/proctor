@@ -8,12 +8,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 type incoming struct {

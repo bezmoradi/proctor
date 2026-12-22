@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -101,22 +102,26 @@ func (d *DriverHomes) Close() {
 	d.homes = map[string]string{}
 }
 
-func CleanHomeCache() (string, error) {
-	root, err := HomeCacheDir()
+func CleanHomeCache() (root string, found bool, err error) {
+	root, err = HomeCacheDir()
 	if err != nil {
-		return "", err
+		return "", false, fmt.Errorf("cannot find this user's cache folder: %v", err)
 	}
-	homes, err := filepath.Glob(filepath.Join(root, "*", "home-*"))
-	if err != nil {
-		return root, err
+	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
+		return root, false, nil
+	} else if err != nil {
+		return root, false, fmt.Errorf("cannot read %s: %v", root, err)
 	}
-	for _, h := range homes {
-		removeState(h)
-		if _, err := os.Lstat(h); !errors.Is(err, os.ErrNotExist) {
-			return root, fmt.Errorf("%s couldn't be removed completely", h)
+	_ = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+		if err == nil && e.IsDir() {
+			_ = os.Chmod(p, 0o700)
 		}
+		return nil
+	})
+	if err := os.RemoveAll(root); err != nil {
+		return root, true, fmt.Errorf("the drivers' home folders couldn't all be removed: %v; remove what is left of %s by hand", err, root)
 	}
-	return root, nil
+	return root, true, nil
 }
 
 func KeepSlowestStart(drivers, earlier []DriverInfo) {

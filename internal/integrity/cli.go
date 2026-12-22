@@ -77,13 +77,13 @@ func (r *Report) CheckCLIPrograms(state func(p string) (FileState, error)) {
 			continue
 		}
 		st, err := state(c.program)
-		linked := st.Kind == "symlink" || st.Kind == "file under a symbolic link"
+		linked := st.Kind == kindSymlink || st.Kind == kindUnderLink
 		switch {
 		case err != nil:
 			r.add(Invalid, "CLI-01", r.ConfigPath, "%s: %v", where, err)
-		case (!st.Listed || st.Kind == "deleted file") && strings.HasPrefix(c.program, r.ProtectedRoot+"/"):
+		case (!st.Listed || st.Kind == kindDeleted) && strings.HasPrefix(c.program, r.ProtectedRoot+"/"):
 			r.add(Invalid, "CLI-01", r.ConfigPath, "%s isn't in the repository, or Git ignores it; a program under %s/ is a reviewed file, so add and commit it", where, r.ProtectedRoot)
-		case !st.Listed || st.Kind == "deleted file":
+		case !st.Listed || st.Kind == kindDeleted:
 		case linked && c.observe:
 			r.add(Invalid, "CLI-04", r.ConfigPath, "%s is reached through a symbolic link inside the repository; an observe command's program must be reached without one", where)
 		case linked:

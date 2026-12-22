@@ -124,19 +124,19 @@ scenarios:
     steps:
       - id: root-mount
         do: cli.run
-        with: { command: commands-auth, args: [--rehearse, --base, HEAD, --received, /tmp/proctor-trust-received, --environment-var, SELFCHECK_AUTH_BINDING=trust-mode06/wrapper-root.yaml] }
+        with: { command: commands-auth, args: [--rehearse, --base, HEAD, --received, "@TMP@/received", --environment-var, SELFCHECK_AUTH_BINDING=trust-mode06/wrapper-root.yaml] }
         timeout: 60s
         expect:
           equal: { $.exit_code: 4 }
           contains:
             $.stdout_text:
               - "INVALID   MODE-06: Proctor's temporary folder, TMPDIR, "
-              - "INVALID   MODE-06: --report /tmp/proctor-commands-auth.json and the binding's drivers.cli.wrapper --rw / overlap"
-              - "INVALID   MODE-06: --received /tmp/proctor-trust-received and the binding's drivers.cli.wrapper --rw / overlap"
               - "INVALID   MODE-06: Proctor's cache folder "
               - "INVALID   MODE-06: HOME "
               - "INVALID   MODE-06: the binding's drivers.cli.wrapper --rw / holds "
               - "No scenario was run."
+          matches:
+            $.stdout_text: "(?s).*\nINVALID   MODE-06: --report /[^ ]+/report\\.json and the binding's drivers\\.cli\\.wrapper --rw / overlap[^\n]*\n(?:.*\n)?INVALID   MODE-06: --received /[^ ]+/received and the binding's drivers\\.cli\\.wrapper --rw / overlap[^\n]*\n.*"
 
   - id: TRP-004
     name: INT-25 reads a CODEOWNERS rule /proctor/* as owning only the files directly in proctor/, /* as owning only those at the root, and a rule whose owners are a comment as owning nothing

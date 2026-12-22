@@ -1,2 +1,3 @@
 project: validation-empty
 manifest: manifest.yaml
+environment: { up: env/up.sh, down: env/down.sh }

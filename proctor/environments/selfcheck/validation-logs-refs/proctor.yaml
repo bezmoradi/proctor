@@ -17,3 +17,4 @@ drivers:
           kind: act
           targets: [orders]
 app_logs: {}
+environment: { up: env/up.sh, down: env/down.sh }

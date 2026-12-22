@@ -1,0 +1,19 @@
+scenarios:
+  - id: KEY-001
+    name: a misspelt key in a step
+    steps:
+      - id: read
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expectt:
+          equal: { $.status: 200, $.body.name: a }
+  - id: KEY-002
+    name: a misspelt argument
+    steps:
+      - id: read
+        do: http.request
+        identity: anonymous
+        with: { mtehod: GET, path: /items }
+        expect:
+          equal: { $.status: 200, $.body.name: a }

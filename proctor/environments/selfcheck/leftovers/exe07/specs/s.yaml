@@ -1,0 +1,9 @@
+scenarios:
+  - id: X-001
+    name: creates a thing under the run's id and reads nothing after it
+    steps:
+      - id: create
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: "/api/things/${run.id}", body: { name: "thing-${run.id}" } }
+        expect: { equal: { $.status: 201, $.body.name: "thing-${run.id}" } }

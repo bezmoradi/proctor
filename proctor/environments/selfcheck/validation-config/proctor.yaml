@@ -52,3 +52,4 @@ invariants:
     do: cli.run
     with: { command: ok }
     expect: { equal: { $.exit_code: 0, $.stdout_text: "${out}" } }
+environment: { up: env/up.sh, down: env/down.sh }

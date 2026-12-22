@@ -25,10 +25,19 @@ In short:
 # proctor/specs/users.yaml
 tables:
   - id: USR-T01
-    name: a user with a name of 1 to 100 characters is created
-    do: api.request
-    with: { method: POST, path: /users, body: { name: "${row.name}" } }
-    expect: { equal: { $.status: 201 } }
+    name: a user with a name of 1 to 100 characters is created and reads back
+    steps:
+      - id: create
+        do: api.request
+        identity: admin
+        with: { method: POST, path: /users, body: { name: "${row.name}" } }
+        expect: { equal: { $.status: 201, $.body.data.name: "${row.name}" } }
+        save: { user: $.body.data.id }
+      - id: read
+        do: api.request
+        identity: admin
+        with: { method: GET, path: "/users/${user}" }
+        expect: { equal: { $.status: 200, $.body.data.name: "${row.name}" } }
     columns: [case, name]
     rows:
       - [USR-T01-a, Ada]
@@ -77,7 +86,7 @@ A `list` column's value is a list, which a step can take whole, such as `body: {
 
 1. Proctor validates the working tree as `validate` does, and stops with its findings (exit 3 or 4) when anything is wrong, the campaign included. Both add the rows each table's domains give first, for the first seed, to the table and run the checks a run makes on them, the drivers' included, and refuse a domain whose values the step can't take (DSC-10), such as a `control` character in a command's argument, instead of discarding every generated case like it.
 2. It copies the files `git ls-files -co --exclude-standard` lists into a fresh folder under `$TMPDIR`, without `.git` and without ignored files, so a scenario whose steps run `git` or read an ignored file fails there, and the parts that run it report it as not passing unchanged; it runs the environment's `prepare`, then `up` in the copy, with one [instance](environments.md#logs-numbers-and-what-is-left-running) number, as [mutate does](mutation-testing.md#how-mutate-runs-the-environments-scripts), but once for the whole run. `up` and `down` get the same variables, without `PROCTOR_MUTANT` and `PROCTOR_MUTANT_DIR`; their logs are `discover.up.log` and `discover.down.log` in the instance's folder. With `differential`, it also starts the reference in a second copy ([Comparing with a reference](#comparing-with-a-reference)).
-3. It starts the drivers once with the unchanged specifications, as a run does. When they refuse the configuration, such as a command whose argument file a pull request could change (CLI-04), nothing runs and the result is `invalid` (exit 3), as `proctor run` gives, with the drivers' message. Each later run starts the drivers again, and when one of them is refused for an integrity violation, as `proctor run` would refuse it (exit 4), such as a driver program whose checksum no longer matches (INT-17) or a driver proof that failed, the whole run stops there: nothing more runs, of any part, shrinking stops (`stopped`), and the result is `integrity_violation` (exit 4), with the summary line `no result counts:` and the violation, whatever was found before it. A refusal by the drivers' checks of what a run sends, such as a step's argument (CLI-03), isn't a violation: that run is discarded, as below.
+3. It starts the drivers once with the unchanged specifications, as a run does. When they refuse the configuration, such as a command whose argument file a pull request could change (CLI-04), nothing runs and the result is `invalid` (exit 3), as `proctor run` gives, with the drivers' message. When a target isn't ready within `--ready-timeout`, or an interrupt comes, nothing runs either, and the result is `error` (exit 2), with the summary line `no part ran:` and the report's `readiness`, or that the run was interrupted. Each later run starts the drivers again, and when one of them is refused for an integrity violation, as `proctor run` would refuse it (exit 4), such as a driver program whose checksum no longer matches (INT-17) or a driver proof that failed, the whole run stops there: nothing more runs, of any part, shrinking stops (`stopped`), and the result is `integrity_violation` (exit 4), with the summary line `no result counts:` and the violation, whatever was found before it. A refusal by the drivers' checks of what a run sends, such as a step's argument (CLI-03), isn't a violation: that run is discarded, as below.
 4. It runs the campaign's parts in this order, all in the same copy and instance: the catalogue's checks, the checkpoints, each scenario and table an implication names that neither ran, the sequences, the generated rows of `cases`, the scenarios with a fault, the scenarios with each expectation changed, and the comparison with the reference.
 5. For `cases`, for each seed, it generates `budget.cases` rows, split evenly between the campaign's tables, the first tables taking one more when it doesn't divide. Each row's case id is `gen-<seed>-<n>`, numbered across the tables of the seed. A row equal to one of the table's rows, or to an earlier generated one, is counted as a duplicate and not run. A row with a cell that can't be written, such as a list holding an enum's `.nan`, is discarded with the reason, and is a duplicate only of an earlier one drawn with the same values.
 6. It adds the rows to the table, in memory, 25 at a time, and runs the same checks `validate` runs on the changed specification, the drivers' own checks included. A row the checks refuse is discarded, with the finding as its reason; the others run through the table, its setup, cleanup and teardown included, as `proctor run --only` would run them.
@@ -198,6 +207,7 @@ In a sequence, make that read an operation of its own, so the generator puts it 
 
 ```yaml
 # proctor/specs/ui.yaml: UI-001 opens the page in its setup; load, save and reset are clicks
+# ... UI-001's setup and its load, save and reset steps
       - id: look
         do: web.page
         on: page
@@ -207,6 +217,9 @@ In a sequence, make that read an operation of its own, so the generator puts it 
           equal: { $.selectors.status.count: 1 }
           excludes: { $.selectors.status.text: Saving }
           length: { $.failed_requests: 0, $.console_errors: 0 }
+```
+
+```yaml
 # proctor/discovery.yaml
 sequences:
   - id: UI-SEQ
@@ -238,9 +251,9 @@ faults:
 
 ```yaml
 # the step added first to USR-001 for avatars-down
-{ id: discover-fault, do: avatars.fail, as: discover_fault, with: { route: avatar, status: 503 }, expect: { equal: { $.active: true } }, save: { discover_fault_mark: $.last_seq } }
+- { id: discover-fault, do: avatars.fail, as: discover_fault, with: { route: avatar, status: 503 }, expect: { equal: { $.active: true } }, save: { discover_fault_mark: $.last_seq } }
 # and the step added first to its cleanup
-{ id: discover-fault-fired, do: avatars.received, with: { after: "${discover_fault_mark}", where: { $.fault: true } }, expect: { present: [$.count] }, eventually: { within: 1s } }
+- { id: discover-fault-fired, do: avatars.received, with: { after: "${discover_fault_mark}", where: { $.fault: true } }, expect: { present: [$.count] }, eventually: { within: 1s } }
 ```
 
 The steps' ids, the handle and the saved mark get `-1`, `_1` and so on when the scenario already uses them. Every check of the drivers but EXE-07 still runs ([How a run goes](#how-a-run-goes)), so arguments the fake refuses, such as a `fail` with status 200 (FAKE-01), or an operation the fake's mode doesn't have, discard that run with the fake's reason. Faults run one at a time, each in a scenario of its own, and the fault lasts until that scenario ends.
@@ -302,7 +315,7 @@ differential:
 ```
 
 1. Make `up` start another build when one of its environment variables says so, such as an image the sample's `up` starts instead of building one when `APP_IMAGE` is set ([examples/sample](../../examples/sample/README.md#discovery)). The variables are your environment's own: `validate` refuses a `PROCTOR_` name, since Proctor sets those for each instance itself (DSC-07).
-2. `proctor discover` starts a second copy of the working tree with its own instance number, and runs `up` there with the reference's variables added, before the first case runs and before `budget.wall` starts counting; both instances stay up for the whole run. The reference's logs are `discover-reference.up.log` and `discover-reference.down.log` in its instance's folder. When its `up` fails, discover stops with an error (exit 2).
+2. `proctor discover` starts a second copy of the working tree with its own instance number, so `instances.max` must be at least 2 ([Parallel instances](parallel-instances.md#allow-more-than-one-instance)), and runs `up` there with the reference's variables added, before the first case runs and before `budget.wall` starts counting; both instances stay up for the whole run. The reference's logs are `discover-reference.up.log` and `discover-reference.down.log` in its instance's folder. When its `up` fails, discover stops with an error (exit 2).
 3. For each table `differential.cases` names, it runs the generated rows of `cases` that ran to a pass or a failure, the same rows from the same seeds, against both instances, 25 at a time. The table's own rows aren't compared.
 4. For each step of a case's `steps` that gave a fact on both sides, in order, it reads each `compare` path from both facts. The first path that holds a value on one side and nothing on the other, or values that differ as `equal` compares them, is the case's difference; a path with `[*]` compares every value it reaches. A failing step is compared like a passing one.
 5. Cases that differ at the same table, step and path are one counterexample, shown by the simplest of them, chosen as for `cases` ([How a run goes](#how-a-run-goes)), and listing the others under it. The case is shrunk as a counterexample of `cases` is ([Shrinking](#shrinking)), keeping a try only when it differs at the same step and path.
@@ -348,7 +361,7 @@ An agent proposes entries and a code owner approves them, as for any change to `
 | 2 | `error` | `prepare`, `up` or `down` failed, the reference's included, or what the campaign runs couldn't run |
 | 3, 4 | `invalid`, `integrity_violation` | as `validate`, a refused flag or configuration, or a configuration the drivers refuse when they start; and 4 when a later run is refused for an integrity violation, whatever else happened ([How a run goes](#how-a-run-goes)) |
 
-A table without `max_discard` has no limit on its discards, but a seed of it whose every row was discarded is still inconclusive. The summary line says what was searched and nothing more, with a part for each part of the campaign, in the order the list at the top of this page gives, each after a semicolon, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3; ran 3 of 3 scenario(s) with a fault: 3 as expected, 0 counterexample(s), 0 unexercised`: no result is a claim of coverage or correctness. When the run stops before any part gives a result, such as when `up` fails, the summary line is `no part ran:` and the first reason the run is inconclusive, such as `no part ran: the up script exited 1; see …/discover.up.log`. Each table lists, per seed, the rows requested, generated, duplicate, discarded, run (passed and failed) and not run, each `required` class as exercised or not, and its first discards with their reasons; each other part lists its own results; `--json` and `--report` give every field ([The discover report](../reference/reports.md#the-discover-report)).
+A table without `max_discard` has no limit on its discards, but a seed of it whose every row was discarded is still inconclusive. The summary line, the report's `summary`, which the terminal prints above `RESULT:` with its first letter in capitals, such as `Found no counterexample in …`, says what was searched and nothing more, with a part for each part of the campaign, in the order the list at the top of this page gives, each after a semicolon, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3; ran 3 of 3 scenarios with a fault: 3 as expected, 0 counterexamples, 0 unexercised`: no result is a claim of coverage or correctness. When the run stops before any part gives a result, such as when `up` fails, the summary line is `no part ran:` and the first reason the run is inconclusive, such as `no part ran: the up script exited 1; see …/discover.up.log`. Each table lists, per seed, the rows requested, generated, duplicate, discarded, run (passed and failed) and not run, each `required` class as exercised or not, and its first discards with their reasons; each other part lists its own results; `--json` and `--report` give every field ([The discover report](../reference/reports.md#the-discover-report)).
 
 ## Replaying and promoting
 
@@ -363,7 +376,7 @@ Each run is otherwise `does_not_reproduce`, or `discarded` with the reason. A co
 
 A report is input from whoever wrote it, so replay checks it against the campaign before it runs anything. It refuses the report (exit 3) when a table, sequence, template, fault or scenario isn't an id, a case isn't an id discover generates (`gen-<seed>-<n>` for a row or a difference, `seq-<seed>-<n>` for a sequence), or a `specification` isn't a clean path inside the repository. It discards a counterexample, with the reason, when its `specification` isn't the one that holds its table or template now; when a file isn't the file discover writes for one of the table's file columns, `environments/discover-<case>-<column>.<ext>` beside the column's `from`, or a file column has none; when a sequence names an entry the campaign doesn't have, another template, or a step outside the entry's `operations`; and when a fault isn't one of the campaign's, doesn't name the scenario, or has another `expect` or step than the campaign's fault gives.
 
-`--promote DIR` writes each counterexample, after a run or a replay, to a file in `DIR`. `DIR` must be outside the repository, and new, which Proctor creates with mode 0700, or an empty folder of yours that only you can write; anything else is refused before the run starts (exit 3). Every file goes straight into `DIR`, and a name that would put one anywhere else is refused. After a run, each counterexample's shrunk row or steps are promoted; after a replay, only the counterexamples that reproduce, with the shrunk row or steps when they reproduce and the original ones when only those do.
+`--promote DIR` writes each counterexample, after a run or a replay, to a file in `DIR`. `DIR` must be outside the repository and another repository's protected paths ([Output folders](../reference/cli.md#output-folders)), and new, which Proctor creates with mode 0700, or an empty folder of yours that only you can write; anything else is refused before the run starts (exit 3). Every file goes straight into `DIR`, and a name that would put one anywhere else is refused. After a run, each counterexample's shrunk row or steps are promoted; after a replay, only the counterexamples that reproduce, with the shrunk row or steps when they reproduce and the original ones when only those do.
 
 | Counterexample | File | What it holds |
 |---|---|---|
@@ -392,4 +405,4 @@ Never change a table's `expect` or a scenario's expectations to make a counterex
 
 ## Flags
 
-`proctor discover`'s flags, and the progress lines it writes on stderr, are in [Commands and flags](../reference/cli.md#commands-and-flags). It is refused, with exit 3, when `CI` or `GITHUB_ACTIONS` is set, with `--authoritative`, and when `proctor.yaml` gives no `discovery` or no `environment`.
+`proctor discover`'s flags, and the progress lines it writes on stderr, are in [Commands and flags](../reference/cli.md#commands-and-flags). It is refused, with exit 3, when `CI` or `GITHUB_ACTIONS` is set, with `--authoritative` (OD-15), and when `proctor.yaml` gives no `discovery` or no `environment`.

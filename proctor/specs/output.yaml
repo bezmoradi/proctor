@@ -1,0 +1,202 @@
+scenarios:
+  - id: OUT-001
+    name: the line on passes that relied on sampling counts each scenario once, in one group, and no separate TIME-05 note says the same
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/output-sampling/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text: "RESULT: PASSED (exit 0, local, non-authoritative)\n3 passes relied on sampling, each still a PASS: EV-001 (an eventually step passed on a later sample, not its first); CON-001 (a consistently or never step checked only its samples, TIME-05); BOTH-001 (both); the report's summary.passes_with_help lists each step\n"
+          excludes: { $.stdout_text: "Note: " }
+
+  - id: OUT-002
+    name: the Drivers list names every official driver's kind and pads the names to the longest one
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/output-drivers/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_text: "(?s).*\nDrivers:\n  cli                  official cli [^ \n]+  sha256 [0-9a-f]{16}[^\n]*\n  release_notes_reader official cli [^ \n]+  sha256 [0-9a-f]{16}[^\n]*\n.*"
+
+  - id: OUT-003
+    name: report verdict says each unmet condition once, leaving out the run's result where a failed scenario, a violation or the selection explains it, with advice only where it fits, names the mode to give for a local report, and says why each proof is unproven
+    steps:
+      - id: partial
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/partial.json, --mode=local, --allow-unproven=cli/sandbox] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/partial.json, REP-13): 1 unmet condition\n  the run is partial: it ran a selection of the scenarios (--only or --rerun-failed), not all of them; run every scenario\n"
+      - id: failed
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/failed.json, --mode=local, --allow-unproven=cli/sandbox] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/failed.json, REP-13): 1 unmet condition\n  2 scenarios didn't pass: A-001 FAIL, T/T-001 FAIL; fix what failed, as docs/guides/failures.md describes, and run again\n"
+      - id: violated
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/violated.json, --mode=local, --allow-unproven=cli/sandbox] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/violated.json, REP-13): 1 unmet condition\n  the report has 1 violation in violations; fix each, as the run's output says, and run again\n"
+      - id: mode
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/placed.json, --allow-unproven=cli/sandbox] }
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "\n  the report's mode is \"local\", not authoritative; run in mode authoritative, or give --mode local to check a local report\n" }
+      - id: unproven
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/unproven-detail.json, --mode=local] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/unproven-detail.json, REP-13): 1 unmet condition\n  1 proof is unproven (ddb/read_only), and every proof a driver reports must be proven; the drivers say why: ddb/read_only: the DynamoDB driver can't prove the credential can't write; run with the setup that proves it where the driver says one can, or, where none can, allow it by name with --allow-unproven, as --allow-unproven ddb/read_only\n"
+
+  - id: OUT-004
+    name: run's messages give counts in the right number, a NOT_RUN line says which file no instance took, and an ERROR scenario names the step that errored first, as a FAIL does
+    steps:
+      - id: instances
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/prepare-fails/proctor.yaml, --instances, "3"] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains:
+            $.stderr_text: "proctor run: 2 instances, not the 3 asked for: the selection holds 2 files to share out, and a file runs whole on one instance\n"
+            $.stdout_text: "                 the last 1 line of prepare.log:\n"
+      - id: error-cause
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/judging-errors/proctor.yaml, --only, E-001] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains: { $.stdout_text: "\n           cause: setup prepare errored first (cause unexpected_response): equal $.exit_code: value differs: expected 0, got 1\n" }
+
+  - id: OUT-005
+    name: a local run whose --report can't be written at the end prints an ERROR line and a RESULT line for the exit it ends with, not the run's PASSED
+    steps:
+      - id: gone
+        do: cli.run
+        with: { command: refusals, args: [text-local-report-gone] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "(?s).*\nScenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2\nERROR    writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
+
+  - id: OUT-006
+    name: env up names the instance's folder and binding, env status and env down write the instance line as env up does, and run --brief prints a refusal whole
+    steps:
+      - id: up
+        do: cli.run
+        with: { command: commands-proctor, args: [env, up, --config=proctor/environments/selfcheck/output-kept/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_text: "(?s)^Instance:        instance 1 \\(output-kept-01\\); up ok [0-9][0-9hm.]*s; kept up\nConfiguration:   proctor/environments/selfcheck/output-kept/proctor\\.yaml\nFolder:          /[^\n]*/proctor-instances/output-kept/01 \\(its logs and state\\)\nBinding:         /[^\n]*/proctor-instances/output-kept/01/state/binding\\.yaml\n.*"
+      - id: status
+        do: cli.run
+        with: { command: commands-proctor, args: [env, status, --config=proctor/environments/selfcheck/output-kept/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "^Instance:        instance 1 \\(output-kept-01\\); kept up since [^\n]+\n$" }
+      - id: brief
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/output-kept/proctor.yaml, --brief] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "free a number, or, once each instance's up script gives it its own state, such as its own host ports, container names and database, raise instances.max (ENV-02)\n" }
+      - id: down
+        do: cli.run
+        with: { command: commands-proctor, args: [env, down, --config=proctor/environments/selfcheck/output-kept/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "^Instance:        instance 1 \\(output-kept-01\\); down ok [0-9][0-9hm.]*s\n$" }
+
+  - id: OUT-007
+    name: mutate's stop line names the baseline's first error, and a rehearsal's header says GitHub's repository and the workflow change were skipped, in aligned labels, and a rehearsal without --report says --report is still needed
+    steps:
+      - id: mutate
+        do: cli.run
+        with: { command: commands-proctor, args: [mutate, --config=proctor/environments/selfcheck/campaigns-not-ready/proctor.yaml, --ready-timeout=1s, --no-progress] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stdout_text: "(?s).*\nStopped: the baseline \\(the unchanged copy\\) didn't pass, so no mutant ran: error: the run ended error \\(exit 2\\); first error: N-001: NOT_RUN \\(environment_not_ready\\): not ready: driver http: [^\n]+\n.*"
+      - id: rehearsal
+        do: cli.run
+        with: { command: commands-auth, args: [--rehearse, --base, HEAD, --environment-var, SELFCHECK_AUTH_BINDING=commands-auth/programs.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 4 }
+          contains: { $.stdout_text: "\nRepository:      skipped (rehearsal)\n" }
+          matches: { $.stdout_text: "(?s).*\nWorkflow:        skipped \\(rehearsal\\)\nWorkflow change: skipped\n.*" }
+      - id: no-report
+        do: cli.run
+        with: { command: commands-proctor, args: [run, --authoritative, --rehearse] }
+        expect:
+          equal: { $.exit_code: 3, $.stderr_text: "proctor run: --report is required with --authoritative, a rehearsal included (MODE-05)\n" }
+
+  - id: OUT-008
+    name: diff --brief cuts a long weakening at a word, without a second full stop, gives a not_analysed weakening advice that fits it, and asks for approval of each weakening when no protected file changed
+    steps:
+      - id: not-analysed
+        do: cli.run
+        with: { command: diffmut-diff-brief, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/unparsed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/unparsed/head] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "so it was compared without the… A code owner must read the file's diff and approve it.\n" }
+          excludes: { $.stdout_text: "not_analysed: the head's copy doesn't parse, so its scenarios weren't compared or listed as removed or added; fix it, as validation refuses it, or read its diff. If the change wasn't meant" }
+      - id: unprotected
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base, --head-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head, --brief] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: ", 0 protected files changed in proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head against proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base; a code owner must approve each weakening above, and proctor diff without --brief lists every change.\n" }
+
+  - id: OUT-009
+    name: a run on several instances lists a driver whose line and proofs are the same on every instance once, with its proofs
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "2"] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_text: "(?s).*\nDrivers:\n  cli   official cli [^ \n]+  sha256 [0-9a-f]{16}  started in [^\n]*  \\(all instances\\)\n        proof observe_files: proven [^\n]*\n        proof sandbox: unproven [^\n]*\n  cli_b official cli [^ \n]+  sha256 [0-9a-f]{16}  started in [^\n]*  \\(all instances\\)\n        proof observe_files: proven [^\n]*\n        proof sandbox: unproven [^\n]*\nSpecifications: .*"
+
+  - id: OUT-010
+    name: the mutation report's index page is titled Summary, not the report's name twice
+    steps:
+      - id: html
+        do: cli.run
+        with: { command: output-mutants-title }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "<title>Summary - Proctor mutation report\n" }
+
+  - id: OUT-011
+    name: ENV-07 for a base whose proctor.yaml names an older series says it is what a series move gets and how to land it, not to fix the base branch
+    steps:
+      - id: moved
+        do: cli.run
+        with: { command: refusals, args: [rehearse-series-moved] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "); a pull request that moves the suite to another series gets this, since the base still names the old one; a code owner approves the pull request, and the run gives --approved-head with its head (docs/guides/ci-github.md#when-the-bases-environment-is-broken)\n" }
+          excludes: { $.stdout_text: "fix it on the base branch" }

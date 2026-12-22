@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -57,7 +58,7 @@ func (s *slot) take(ctx context.Context, what string, now func() time.Time) erro
 			why = "is still running the invocation of an earlier step that gave up waiting for it"
 		}
 		return protocol.Errorf(protocol.CauseTimeout, "%s: the function's emulator %s (%s, started %s ago), and the step's deadline came first. The Runtime Interface Emulator runs one invocation at a time and stops when it gets a second, so the driver sends the next one only once the last has ended; give the earlier step a timeout above the function's own, and set the function's timeout in the policy (functions.<alias>.timeout) to bound the wait",
-			BusyRule, why, s.what, time.Since(s.since).Round(100*time.Millisecond))
+			BusyRule, why, s.what, duration.Format(time.Since(s.since).Round(100*time.Millisecond)))
 	}
 }
 
@@ -209,7 +210,7 @@ func (d *Driver) send(ctx context.Context, e *endpoint, body []byte) (invocation
 	res, err := d.client.Do(req)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return invocation{}, protocol.Errorf(protocol.CauseTimeout, "invoking %s: no answer within the function's timeout and %s", e.alias, AnswerMargin)
+			return invocation{}, protocol.Errorf(protocol.CauseTimeout, "invoking %s: no answer within the function's timeout and %s", e.alias, duration.Format(AnswerMargin))
 		}
 		return invocation{}, protocol.Errorf(protocol.CauseUnreachable, "invoking %s at %s: %v", e.alias, e.addr, err)
 	}

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 )
@@ -48,6 +49,12 @@ func (e *Environment) MaxInstances() int {
 		return 1
 	}
 	return e.Instances.Max
+}
+
+const RaiseInstancesMax = "once each instance's up script gives it its own state, such as its own host ports, container names and database, raise instances.max"
+
+func InstancesAllowed(config string, limit int) string {
+	return fmt.Sprintf("%s allows %s of this project up at once on this machine (environment.instances.max, 1 when it isn't set)", config, plural.Count(limit, "instance"))
 }
 
 const (

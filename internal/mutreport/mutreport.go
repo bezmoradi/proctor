@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/model"
 	"proctor/internal/mutate"
 )
@@ -266,7 +267,7 @@ func Render(in Input) ([]Page, []string, error) {
 			hs, err := hunks(text, es, idx)
 			if err != nil {
 				if applied {
-					return nil, nil, &StaleError{Mutant: m.ID, File: f, Reason: err.Error()}
+					return nil, nil, &StaleError{Mutant: m.ID, File: f, Reason: model.WithoutFix(err)}
 				}
 				st.unplaced = append(st.unplaced, placement{mutant: i})
 				st.reasons[i] = err.Error()
@@ -302,7 +303,7 @@ func Render(in Input) ([]Page, []string, error) {
 	style := inlineStyle()
 	head := func(title string) headView { return headView{Title: title, Run: in.Run, Style: style} }
 	var out []Page
-	idx := indexView{headView: head("Mutation report"), Columns: columns(), Total: len(in.Mutants), Duration: duration(in.Run.DurationMS), Unplaced: homeless}
+	idx := indexView{headView: head("Summary"), Columns: columns(), Total: len(in.Mutants), Duration: elapsedText(in.Run.DurationMS), Unplaced: homeless}
 	counts := map[mutate.Verdict]int{}
 	for _, m := range in.Mutants {
 		counts[m.Verdict]++
@@ -442,7 +443,7 @@ func addVerdict(vs []verdictView, v mutate.Verdict) []verdictView {
 func mutantOf(m mutate.Result, anchor string) mutantView {
 	return mutantView{
 		verdictView: verdict(m.Verdict), Anchor: anchor, ID: m.ID, Title: m.Title,
-		Message: m.Message, KilledBy: m.KilledBy, Failed: m.Failed, Failures: failures(m.Failures), Errors: m.Errors, Duration: duration(m.DurationMS),
+		Message: m.Message, KilledBy: m.KilledBy, Failed: m.Failed, Failures: failures(m.Failures), Errors: m.Errors, Duration: elapsedText(m.DurationMS),
 	}
 }
 
@@ -474,8 +475,8 @@ func score(c map[mutate.Verdict]int) string {
 	return fmt.Sprintf("%.1f%% (%d of %d)", float64(caught)*100/float64(all), caught, all)
 }
 
-func duration(ms int64) string {
-	return (time.Duration(ms) * time.Millisecond).Round(100 * time.Millisecond).String()
+func elapsedText(ms int64) string {
+	return duration.Format((time.Duration(ms) * time.Millisecond).Round(100 * time.Millisecond))
 }
 
 func groupEdits(edits []model.Edit) (map[string][]int, []string) {

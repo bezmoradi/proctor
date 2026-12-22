@@ -115,11 +115,9 @@ type Server struct {
 }
 
 func New(version string, identities []string, logger *log.Logger) *Server {
-	ids := make([]string, 0, len(identities))
-	for _, id := range identities {
-		if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
-			ids = append(ids, id)
-		}
+	ids := make([]string, len(identities))
+	for i, id := range identities {
+		ids[i] = strings.ToLower(id)
 	}
 	return &Server{version: version, identities: ids, logger: logger}
 }

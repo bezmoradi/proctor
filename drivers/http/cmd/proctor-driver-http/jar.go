@@ -76,7 +76,10 @@ func (t *trackedJar) replayHeader(u *url.URL, name string, back int) (string, er
 	case len(earlier) == 0:
 		return "", fmt.Errorf("replay_cookie: no response in this jar has replaced or removed cookie %q, so it has no earlier value to send; nothing was sent", name)
 	case back > len(earlier):
-		return "", fmt.Errorf("replay_cookie: the jar keeps %d earlier value(s) of cookie %q, so back: %d goes further than them; nothing was sent", len(earlier), name, back)
+		if len(earlier) == 1 {
+			return "", fmt.Errorf("replay_cookie: the jar keeps 1 earlier value of cookie %q, so back: %d goes further than it; nothing was sent", name, back)
+		}
+		return "", fmt.Errorf("replay_cookie: the jar keeps %d earlier values of cookie %q, so back: %d goes further than them; nothing was sent", len(earlier), name, back)
 	}
 	current := t.jar.Cookies(u)
 	if len(valuesOf(current, name)) > 1 {

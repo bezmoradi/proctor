@@ -1,3 +1,4 @@
 project: diffmut-discovery
 manifest: manifest.yaml
 discovery: discovery.yaml
+environment: { up: env/up.sh, down: env/down.sh }

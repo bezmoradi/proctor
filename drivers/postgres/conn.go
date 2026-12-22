@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -67,7 +68,7 @@ func (c *conn) classify(ctx context.Context, err error, what string) *protocol.E
 	switch {
 	case errors.As(err, &pe):
 		if pe.Code == "57014" {
-			return protocol.Errorf(protocol.CauseTimeout, "%s: %s (SQLSTATE %s); the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the postgres driver's policy in proctor.yaml", what, c.scrub(pe.Message), pe.Code, c.name, c.timeout)
+			return protocol.Errorf(protocol.CauseTimeout, "%s: %s (SQLSTATE %s); the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the postgres driver's policy in proctor.yaml", what, c.scrub(pe.Message), pe.Code, c.name, duration.Format(c.timeout))
 		}
 		return protocol.Errorf(protocol.CauseQueryError, "%s: %s (SQLSTATE %s)", what, c.scrub(pe.Message), pe.Code)
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || pgconn.Timeout(err):

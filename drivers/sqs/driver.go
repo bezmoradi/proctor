@@ -23,6 +23,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
 var Version = "0.0.0-dev"
@@ -321,6 +322,8 @@ func (d *Driver) connect(raw any, secrets protocol.Secrets) error {
 		bad("connection: endpoint must be an http or https URL")
 	case u.Host == "":
 		bad("connection: endpoint has no host")
+	case urlport.Check(u) != nil:
+		bad("connection: endpoint has an invalid %v", urlport.Check(u))
 	case u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || (u.Path != "" && u.Path != "/"):
 		bad("connection: endpoint must be scheme://host[:port] with no credentials, path, query or fragment")
 	}

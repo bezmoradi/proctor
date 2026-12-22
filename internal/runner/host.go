@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/applogs"
@@ -566,7 +567,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 	if err != nil {
 		hint := ""
 		if errors.Is(err, protocol.ErrTimeout) {
-			hint = fmt.Sprintf("; it had %s, the --start-timeout, to start and answer hello, so a driver that builds when it starts needs a longer one", sess.opt.StartTimeout)
+			hint = fmt.Sprintf("; it had %s, the --start-timeout, to start and answer hello, so a driver that builds when it starts needs a longer one", duration.Format(sess.opt.StartTimeout))
 		}
 		probs.add(ExitError, "driver %s: hello failed: %v%s%s", h.name, err, hint, sess.stderrHint(c))
 		return
@@ -583,7 +584,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 		h.startMS = max(time.Since(began).Milliseconds(), 1)
 	}
 	if err := protocol.Decode(hello, &h.hello); err != nil {
-		probs.add(ExitError, "driver %s: hello failed: unreadable result of hello: %v%s", h.name, err, sess.stderrHint(c))
+		probs.add(ExitError, "driver %s: hello failed: unreadable result of the \"hello\" request: %v%s", h.name, err, sess.stderrHint(c))
 		return
 	}
 	if msgs := checkHello(h); len(msgs) > 0 {

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"time"
 )
 
 func Supported() error {
@@ -17,14 +16,14 @@ type Group struct{}
 
 func HoldGroup() (*Group, error) { return nil, Supported() }
 
-func (g *Group) Run(ctx context.Context, path, workDir string, args, env []string, timeout time.Duration, out *os.File) Script {
-	return RunScript(ctx, path, workDir, args, env, timeout, out)
+func (g *Group) Run(ctx context.Context, path, workDir string, args, env []string, limit Limit, out *os.File) Script {
+	return RunScript(ctx, path, workDir, args, env, limit, out)
 }
 
 func (g *Group) Stop() ([]string, error) { return nil, nil }
 
 func (g *Group) Leave() []string { return nil }
 
-func RunScript(ctx context.Context, path, workDir string, args, env []string, timeout time.Duration, out *os.File) Script {
+func RunScript(ctx context.Context, path, workDir string, args, env []string, limit Limit, out *os.File) Script {
 	return Script{Path: path, ExitCode: -1, Error: Supported().Error()}
 }

@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -39,6 +38,7 @@ var pinImageName = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9._/:-]{0,254}$`)
 type pinOptions struct {
 	common
 	startTimeout time.Duration
+	badFlags     string
 }
 
 type pinFailure struct {
@@ -68,17 +68,19 @@ type pinDriver struct {
 }
 
 type pinResult struct {
-	Config  string      `json:"config"`
-	Drivers []pinDriver `json:"drivers"`
-	Written bool        `json:"written"`
-	Result  string      `json:"result"`
+	Config   string      `json:"config"`
+	Drivers  []pinDriver `json:"drivers"`
+	Written  bool        `json:"written"`
+	Result   string      `json:"result"`
+	ExitCode int         `json:"exit_code"`
+	Errors   []string    `json:"errors,omitempty"`
 }
 
 func newDriversCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "drivers",
 		Short: "Work with the repository drivers in proctor.yaml",
-		Args:  cobra.NoArgs,
+		Args:  noArgs,
 		RunE:  parentHelp(stderr),
 	}
 	cmd.AddCommand(newDriversPinCmd(stdout, stderr), newDriversCleanCmd(stdout, stderr))
@@ -88,19 +90,23 @@ func newDriversCmd(stdout, stderr io.Writer) *cobra.Command {
 func newDriversCleanCmd(stdout, stderr io.Writer) *cobra.Command {
 	return &cobra.Command{
 		Use:   "clean",
-		Short: "Remove the home folders that drivers in their images keep between local runs, such as Go's build cache",
-		Long: `Local runs, validate, mutate, approve and drivers pin keep the home folder of each
-repository driver that runs in its image, keyed by the repository, the driver's name and
-its image, in this user's cache folder, so the next run starts warm. This removes all of
-them. Authoritative runs never use these folders.`,
-		Args: cobra.NoArgs,
+		Short: "Remove the home folders drivers in images keep between local runs",
+		Long: `Local runs, validate, mutate, discover, approve and drivers pin keep the home folder of each
+repository driver that runs in its image, keyed by the repository, the driver's name and its
+image, in this user's cache folder, so the next run starts warm. This removes all of them.
+Authoritative runs never use these folders.`,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir, err := runner.CleanHomeCache()
-			if err != nil {
+			dir, found, err := runner.CleanHomeCache()
+			switch {
+			case err != nil:
 				fmt.Fprintln(stderr, "proctor drivers clean: "+safe(err.Error()))
 				return exitWith(exitError)
+			case !found:
+				fmt.Fprintf(stdout, "No drivers' home folders to remove: %s doesn't exist.\n", safe(dir))
+			default:
+				fmt.Fprintf(stdout, "Removed the drivers' home folders in %s.\n", safe(dir))
 			}
-			fmt.Fprintf(stdout, "Removed the drivers' home folders in %s.\n", safe(dir))
 			return nil
 		},
 	}
@@ -110,16 +116,21 @@ func newDriversPinCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o pinOptions
 	cmd := &cobra.Command{
 		Use:   "pin [NAME...]",
-		Short: "Resolve each repository driver's image tag to its digest, check that the driver starts in it, and write the digest",
-		Long: `Reads the tag of each repository driver's image (or each one named), such as
-python:3.13-slim, from its registry with docker buildx imagetools, and takes the digest
-of what the tag names now. It pulls that digest, starts the driver in it as
---drivers-in-images does, with the driver's folder mounted, and checks its hello. Then it
-writes <name>:<tag>@sha256:<digest> into drivers.<name>.image, changing nothing else in
-proctor.yaml. It is refused when CI or GITHUB_ACTIONS is set.`,
+		Short: "Pin each repository driver's image tag to its digest",
+		Long: `Reads the tag of each repository driver's image (or each one named), such as python:3.13-slim,
+from its registry with docker buildx imagetools, and takes the digest of what the tag names now.
+It pulls that digest, starts the driver in it as --drivers-in-images does, with the driver's
+folder mounted, and checks its hello. Then it writes <name>:<tag>@sha256:<digest> into
+drivers.<name>.image, changing nothing else in proctor.yaml. It is refused when CI or
+GITHUB_ACTIONS is set.`,
 		Example: `  proctor drivers pin
   proctor drivers pin k8s`,
+		Annotations: map[string]string{refusesFlagValuesItself: "drivers pin"},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.badFlags = badFlagValues(cmd)
+			if o.badFlags == "" {
+				o.badFlags = blankArg(args)
+			}
 			return exitWith(driversPin(o, args, stdout, stderr))
 		},
 	}
@@ -130,19 +141,23 @@ proctor.yaml. It is refused when CI or GITHUB_ACTIONS is set.`,
 
 func driversPin(o pinOptions, names []string, stdout, stderr io.Writer) int {
 	res := pinResult{Config: o.config}
-	err := pinRun(o, names, &res, stderr)
+	rec := &lineRecorder{w: stderr}
+	err := pinRun(o, names, &res, rec)
 	var f *pinFailure
 	code := exitOK
 	switch {
 	case err == nil:
 	case errors.As(err, &f):
 		code = f.code
-		fmt.Fprintln(stderr, "proctor drivers pin: "+safe(f.msg))
+		fmt.Fprintln(rec, "proctor drivers pin: "+safe(f.msg))
 	default:
 		code = exitError
-		fmt.Fprintln(stderr, "proctor drivers pin: "+safe(err.Error()))
+		fmt.Fprintln(rec, "proctor drivers pin: "+safe(err.Error()))
 	}
-	res.Result = resultName(code)
+	for _, l := range rec.lines {
+		res.Errors = append(res.Errors, strings.TrimPrefix(l, "proctor drivers pin: "))
+	}
+	res.Result, res.ExitCode = resultName(code), code
 	if res.Drivers == nil {
 		res.Drivers = []pinDriver{}
 	}
@@ -176,29 +191,27 @@ func pinText(w io.Writer, res pinResult) {
 }
 
 func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) error {
-	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
-		if _, set := os.LookupEnv(name); set {
-			return pinFail(exitInvalid, "%s is set: digests are written only on a person's machine, never in CI, since a pin a job writes would accept whatever the tag named when the job ran; a pin counts once a code owner reviews it", name)
-		}
+	if name := ciVariable(); name != "" {
+		return pinFail(exitInvalid, "%s is set: digests are written only on a person's machine, never in CI, since a pin a job writes would accept whatever the tag named when the job ran; a pin counts once a code owner reviews it", name)
 	}
-	if o.startTimeout <= 0 {
-		return pinFail(exitInvalid, "--start-timeout must be positive")
+	if o.badFlags != "" {
+		return pinFail(exitInvalid, "%s", o.badFlags)
 	}
 	repoDir := ""
 	r, err := gitrepo.Open(o.repo)
 	if err != nil {
 		var plain *gitrepo.NotRepositoryError
 		if !errors.As(err, &plain) {
-			return pinFail(exitInvalid, "%v", err)
+			return pinFail(exitInvalid, "-r: %v", err)
 		}
 		repoDir = plain.Dir
 	} else {
-		defer closeRepo(r, stderr)
+		defer closeRepo(r, "proctor drivers pin", stderr)
 		repoDir = r.Dir()
 	}
-	config := path.Clean(filepath.ToSlash(o.config))
-	if !filepath.IsLocal(filepath.FromSlash(config)) {
-		return pinFail(exitInvalid, "--config %q isn't a clean path inside the repository", o.config)
+	config := o.config
+	if msg := integrity.ConfigPathProblem(config); msg != "" {
+		return pinFail(exitInvalid, "MODE-01: %s", msg)
 	}
 	root, err := os.OpenRoot(repoDir)
 	if err != nil {
@@ -229,7 +242,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 	rep := integrity.LoadConfig(integrity.WorkTreeSource{Root: repoDir}, config)
 	if rep.Config == nil {
 		for _, f := range rep.Findings {
-			fmt.Fprintf(stderr, "proctor drivers pin: %s %s\n", safe(f.Rule), safe(strings.TrimPrefix(f.Path+": ", ": ")+f.Message))
+			fmt.Fprintf(stderr, "proctor drivers pin: %s: %s\n", safe(f.Rule), safe(strings.TrimPrefix(f.Path+": ", ": ")+f.Message))
 		}
 		return pinFail(exitInvalid, "%s doesn't decode, so its drivers can't be started", config)
 	}
@@ -297,6 +310,7 @@ func resolveTag(ctx context.Context, docker string, d *pinDriver) error {
 	sum := sha256.Sum256(out.Bytes())
 	d.Digest = "sha256:" + hex.EncodeToString(sum[:])
 	d.Image = d.reference + "@" + d.Digest
+	d.Platforms = []string{}
 	var m struct {
 		Manifests []struct {
 			Platform *struct {
@@ -306,18 +320,19 @@ func resolveTag(ctx context.Context, docker string, d *pinDriver) error {
 			} `json:"platform"`
 		} `json:"manifests"`
 	}
-	if json.Unmarshal(out.Bytes(), &m) == nil {
-		for _, e := range m.Manifests {
-			if e.Platform == nil || e.Platform.OS == "unknown" {
-				continue
-			}
-			p := e.Platform.OS + "/" + e.Platform.Architecture
-			if e.Platform.Variant != "" {
-				p += "/" + e.Platform.Variant
-			}
-			if !slices.Contains(d.Platforms, p) {
-				d.Platforms = append(d.Platforms, p)
-			}
+	if err := json.Unmarshal(out.Bytes(), &m); err != nil {
+		return pinFail(exitError, "driver %s: the manifest docker buildx imagetools inspect --raw read for %s doesn't decode: %s; nothing was written", d.Name, d.reference, jsonProblem(err))
+	}
+	for _, e := range m.Manifests {
+		if e.Platform == nil || e.Platform.OS == "unknown" {
+			continue
+		}
+		p := e.Platform.OS + "/" + e.Platform.Architecture
+		if e.Platform.Variant != "" {
+			p += "/" + e.Platform.Variant
+		}
+		if !slices.Contains(d.Platforms, p) {
+			d.Platforms = append(d.Platforms, p)
 		}
 	}
 	return nil
@@ -355,8 +370,11 @@ func pinDrivers(doc *yaml.Node, config string, names []string) ([]pinDriver, err
 			}
 		}
 	}
-	if len(imageNames) == 0 {
-		return nil, pinFail(exitInvalid, "%s declares no repository driver with an image, so there is nothing to pin; give one image: <name>:<tag>, such as python:3.13-slim, and run proctor drivers pin again", config)
+	withImages := func() string {
+		if len(imageNames) == 0 {
+			return "no repository driver it declares has an image"
+		}
+		return "its repository drivers with an image are " + strings.Join(imageNames, ", ")
 	}
 	want := imageNames
 	if len(names) > 0 {
@@ -365,14 +383,19 @@ func pinDrivers(doc *yaml.Node, config string, names []string) ([]pinDriver, err
 			d, ok := byName[n]
 			switch {
 			case !ok:
-				return nil, pinFail(exitInvalid, "%s declares no driver %q; its drivers with an image are %s", config, n, strings.Join(imageNames, ", "))
+				return nil, pinFail(exitInvalid, "%s declares no driver %q; %s", config, n, withImages())
+			case mappingValue(d, "official") != nil:
+				return nil, pinFail(exitInvalid, "driver %s is an official driver, which comes with Proctor and has no image; drivers pin pins repository drivers' images; %s", n, withImages())
 			case mappingValue(d, "image") == nil:
-				return nil, pinFail(exitInvalid, "driver %s has no image to pin; its drivers with an image are %s", n, strings.Join(imageNames, ", "))
+				return nil, pinFail(exitInvalid, "driver %s has no image to pin; %s", n, withImages())
 			case slices.Contains(want, n):
 				return nil, pinFail(exitInvalid, "driver %s is named twice", n)
 			}
 			want = append(want, n)
 		}
+	}
+	if len(want) == 0 {
+		return nil, pinFail(exitInvalid, "%s declares no repository driver with an image, so there is nothing to pin; give one image: <name>:<tag>, such as python:3.13-slim, and run proctor drivers pin again", config)
 	}
 	var out []pinDriver
 	for _, name := range want {

@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -31,7 +32,7 @@ type copyInstance struct {
 	slots       *lifecycle.Slots
 }
 
-func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, error) {
+func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, error) {
 	envPrepare, envUp, envDown := rep.EnvironmentScripts()
 	base, err := instancesFolder(rep.Config.InstancePrefix(), repoDir)
 	if err != nil {
@@ -45,28 +46,34 @@ func openCopyInstance(ctx context.Context, rep *integrity.Report, repoDir, prefi
 	if err := privateFolder(shared); err != nil {
 		return nil, fmt.Errorf("the shared folder: %w", err)
 	}
-	slots, err := lifecycle.AcquireSlots(base, 1, model.MaxSlots, keptAt(base))
-	if err != nil {
-		return nil, fmt.Errorf("instance slots: %w", err)
+	slots, _, msg := takeSlots(base, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number")
+	if slots == nil {
+		return nil, errors.New(msg)
 	}
 	inst := model.NewInstance(rep.Config.InstancePrefix(), slots.Indexes[0])
 	home := slotHome(base, inst.Index)
 	inst.Dir = filepath.Join(home, "state")
-	kept := ""
+	kept, recovered := "", ""
 	if leftUp(home) {
 		kept = filepath.Join(base, model.InstanceNumber(inst.Index)+"."+recoverLog)
 		vars := lifecycle.ScriptEnv(append(instanceVars(inst, shared), lifecycle.EnvFileVar+"="+filepath.Join(home, "env"), lifecycle.CheckoutVar+"="+repoDir)...)
-		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repoDir, filepath.FromSlash(envDown)), repoDir, kept, t.down, vars)
-		fmt.Fprintf(stderr, "proctor: instance %d's last run never ran its down script, so it ran first: %s; see %s\n", inst.Index, scriptLine(&r), filepath.Join(home, recoverLog))
+		r := runLogged(context.WithoutCancel(ctx), nil, filepath.Join(repoDir, filepath.FromSlash(envDown)), repoDir, kept, downLimit(t.down), vars)
+		recovered = fmt.Sprintf("instance %d's last run never ran its down script, so it ran first: %s", inst.Index, scriptLine(&r))
 	}
 	if err := homeFolder(home, inst.Dir, kept); err != nil {
 		slots.Release()
+		if recovered != "" {
+			return nil, fmt.Errorf("instance folder: %w; %s, and its log is %s", err, recovered, lifecycle.ShownPath(kept))
+		}
 		return nil, fmt.Errorf("instance folder: %w", err)
+	}
+	if recovered != "" {
+		fmt.Fprintf(stderr, "%s: %s; see %s\n", who, recovered, lifecycle.ShownPath(filepath.Join(home, recoverLog)))
 	}
 	ci := &copyInstance{inst: inst, shared: shared, slots: slots,
 		env: workcopy.Env{Prefix: prefix, Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker), InstanceDir: inst.Dir,
-			Env:       instanceVars(inst, shared),
-			UpTimeout: t.up, DownTimeout: t.down},
+			Env:     instanceVars(inst, shared),
+			UpLimit: upLimit(t.up), DownLimit: downLimit(t.down)},
 		opt: runner.Options{ReadyTimeout: t.ready, StartTimeout: t.start, InImages: t.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repoDir,
 			ProtectedRoot: rep.ProtectedRoot, Scrub: runner.NewSharedScrub()},
 	}

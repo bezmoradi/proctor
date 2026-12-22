@@ -13,12 +13,16 @@ exclude:
 
 vendors:
   cobra: { in: github.com/spf13/cobra }
+  pflag: { in: github.com/spf13/pflag }
   yaml: { in: go.yaml.in/yaml/v3 }
   protocol: { in: github.com/bezmoradi/proctor/protocol }
   protocol-clipolicy: { in: github.com/bezmoradi/proctor/protocol/clipolicy }
+  protocol-duration: { in: github.com/bezmoradi/proctor/protocol/duration }
   protocol-jsonpath: { in: github.com/bezmoradi/proctor/protocol/jsonpath }
+  protocol-plural: { in: github.com/bezmoradi/proctor/protocol/plural }
   protocol-refs: { in: github.com/bezmoradi/proctor/protocol/refs }
   protocol-schema: { in: github.com/bezmoradi/proctor/protocol/schema }
+  protocol-urlport: { in: github.com/bezmoradi/proctor/protocol/urlport }
 
 components:
   expr: { in: internal/expr }
@@ -46,39 +50,45 @@ deps:
   expr:
     canUse: [protocol-jsonpath, protocol-refs]
   strictyaml:
-    canUse: [yaml]
+    canUse: [protocol-duration, protocol-schema, yaml]
   model:
     mayDependOn: [expr]
-    canUse: [protocol-refs, yaml]
+    canUse: [protocol-duration, protocol-plural, protocol-refs, yaml]
   transcript:
     mayDependOn: [expr, model]
+    canUse: [protocol-duration, protocol-plural]
   applogs:
     mayDependOn: [expr, model, transcript]
+    canUse: [protocol-plural, protocol-urlport]
   gitrepo:
     mayDependOn: [toolpath]
+    canUse: [protocol-plural]
   integrity:
     mayDependOn: [applogs, expr, gitrepo, model, strictyaml, transcript]
-    canUse: [protocol-clipolicy, protocol-refs, protocol-schema, yaml]
+    canUse: [protocol-clipolicy, protocol-duration, protocol-plural, protocol-refs, protocol-schema, yaml]
   runner:
-    mayDependOn: [applogs, expr, integrity, model, toolpath, transcript]
-    canUse: [protocol, protocol-refs, protocol-schema]
+    mayDependOn: [applogs, expr, integrity, lifecycle, model, toolpath, transcript]
+    canUse: [protocol, protocol-duration, protocol-plural, protocol-refs, protocol-schema]
   protdiff:
     mayDependOn: [expr, gitrepo, integrity, model, strictyaml, transcript]
-    canUse: [protocol-clipolicy, yaml]
+    canUse: [protocol-clipolicy, protocol-duration, protocol-plural, yaml]
   lifecycle:
     mayDependOn: [model, toolpath]
+    canUse: [protocol-duration]
   workcopy:
     mayDependOn: [lifecycle]
   mutate:
     mayDependOn: [lifecycle, model, runner, workcopy]
+    canUse: [protocol-plural]
   discover:
     mayDependOn: [expr, integrity, lifecycle, model, runner, workcopy]
-    canUse: [yaml]
+    canUse: [protocol-plural, yaml]
   mutreport:
     mayDependOn: [model, mutate]
+    canUse: [protocol-duration, protocol-plural]
   commands:
     mayDependOn: [applogs, discover, expr, github, gitrepo, integrity, lifecycle, model, mutate, mutreport, protdiff, runner, strictyaml, toolpath, transcript, workcopy]
-    canUse: [cobra, protocol-clipolicy, yaml]
+    canUse: [cobra, pflag, protocol-clipolicy, protocol-duration, protocol-plural, protocol-urlport, yaml]
   cmd:
     mayDependOn: [commands]
   checkrequired:

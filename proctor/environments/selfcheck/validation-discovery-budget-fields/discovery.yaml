@@ -1,5 +1,5 @@
 version: 1
-budget: { wall: 2h }
+budget: { wall: 2d }
 sequences:
   - id: words
     from: BF-001

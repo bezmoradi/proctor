@@ -19,7 +19,7 @@ import (
 )
 
 func runHTTP(args []string) {
-	flags := flag.NewFlagSet("proctor-sim http", flag.ExitOnError)
+	flags := flag.NewFlagSet("proctor-sim http", flag.ContinueOnError)
 	addr := flags.String("addr", "127.0.0.1:18194", "address to listen on")
 	routesFile := flags.String("file", "", "the route file (required)")
 	certFile := flags.String("cert", "", "TLS: your own PEM certificate (with --key)")
@@ -27,13 +27,10 @@ func runHTTP(args []string) {
 	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
 	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate and the route file's intercept hosts' certificates")
 	proxy := flags.Bool("proxy", false, "also take requests meant for other hosts: open a TLS tunnel for each CONNECT to a host the route file's intercept lists and answer its requests from the routes, record every other CONNECT host:port and answer it 403, and match a plain-HTTP proxy request (GET http://host/path) against the routes")
-	_ = flags.Parse(args)
+	parseFlags(flags, args)
 	fail := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "proctor-sim http: "+format+"\n", args...)
 		os.Exit(2)
-	}
-	if flags.NArg() > 0 {
-		fail("unexpected argument %q", flags.Arg(0))
 	}
 	if *routesFile == "" {
 		fail("--file FILE is required")
@@ -110,7 +107,7 @@ func runHTTP(args []string) {
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim http: %v\n", err)
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -153,7 +150,7 @@ func runHTTP(args []string) {
 	}
 	logger.Printf("version %s listening on %s://%s (%d routes from %s, sha256 %s%s)", Version, scheme, ln.Addr(), len(routes.List), *routesFile, routes.SHA256, mode)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim http: %v\n", err)
 		os.Exit(1)
 	}
 	<-done

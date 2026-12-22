@@ -19,7 +19,7 @@ import (
 )
 
 func runMail(args []string) {
-	flags := flag.NewFlagSet("proctor-sim mail", flag.ExitOnError)
+	flags := flag.NewFlagSet("proctor-sim mail", flag.ContinueOnError)
 	configFile := flags.String("file", "", "the configuration file: users, their folders and seeded messages (required)")
 	smtpAddr := flags.String("smtp", "127.0.0.1:18587", "SMTP submission with STARTTLS; empty turns it off")
 	smtpsAddr := flags.String("smtps", "", "SMTP over implicit TLS (SMTPS); empty turns it off")
@@ -31,13 +31,10 @@ func runMail(args []string) {
 	keyFile := flags.String("key", "", "TLS: your own PEM private key (with --cert)")
 	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
 	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
-	_ = flags.Parse(args)
+	parseFlags(flags, args)
 	fail := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "proctor-sim mail: "+format+"\n", args...)
 		os.Exit(2)
-	}
-	if flags.NArg() > 0 {
-		fail("unexpected argument %q", flags.Arg(0))
 	}
 	if *configFile == "" {
 		fail("--file FILE is required")
@@ -156,7 +153,7 @@ func runMail(args []string) {
 	case <-ctx.Done():
 	case err := <-errs:
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
+			fmt.Fprintf(os.Stderr, "proctor-sim mail: %v\n", err)
 			os.Exit(1)
 		}
 	}

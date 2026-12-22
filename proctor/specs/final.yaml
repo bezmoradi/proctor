@@ -1,0 +1,45 @@
+scenarios:
+  - id: FIN-001
+    name: env up names the instance's folder and binding under TMPDIR as it was given, through its symbolic link, not as the path the link resolves to
+    steps:
+      - id: up
+        do: cli.run
+        with: { command: final-temp-link }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "Folder:          @TMP@/link/proctor-instances/repo/01 (its logs and state)\nBinding:         @TMP@/link/proctor-instances/repo/01/state/binding.yaml\n" }
+  - id: FIN-002
+    name: an expect_one_of that lists no expectation says so in the plural
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: final-one-of }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "INVALID   EXE-16  proctor/specs/health.yaml: scenario HLT-001 cleanup[0] (tidy): expect_one_of lists 0 expectations; list at least two, or use expect\n" }
+  - id: FIN-003
+    name: validate refuses a configuration without environment, as run does, with one ENV-08 finding, and so do validate --reuse-instance and env
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/final/no-environment/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3, $.stderr_text: "" }
+          matches: { $.stdout_text: "(?s).*\n\nINVALID   ENV-08  proctor/environments/selfcheck/final/no-environment/proctor\\.yaml: there is no environment: Proctor starts the application with environment: \\{ up, down \\}, scripts of your own whose up writes the binding that says where the application runs, as docs/guides/environments\\.md shows; add them\n\nRESULT: INVALID \\(exit 3, local, non-authoritative\\)\n" }
+      - id: reuse-instance
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/final/no-environment/proctor.yaml, --reuse-instance, "1"] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3, $.stderr_text: "" }
+          contains: { $.stdout_text: "\n\nINVALID   ENV-08  proctor/environments/selfcheck/final/no-environment/proctor.yaml: there is no environment: " }
+          excludes: { $.stdout_text: ENV-06 }
+      - id: env-up
+        do: cli.run
+        with: { command: commands-env, args: [up, -c, proctor/environments/selfcheck/final/no-environment/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor env up: ENV-08: proctor/environments/selfcheck/final/no-environment/proctor.yaml: there is no environment: Proctor starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs, as docs/guides/environments.md shows; add them\n" }

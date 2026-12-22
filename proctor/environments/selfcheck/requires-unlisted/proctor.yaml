@@ -15,3 +15,4 @@ drivers:
           args: [-c, "true"]
           kind: act
           targets: [nothing]
+environment: { up: env/up.sh, down: env/down.sh }

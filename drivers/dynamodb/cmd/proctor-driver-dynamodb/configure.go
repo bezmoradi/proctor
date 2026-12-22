@@ -20,6 +20,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
 const (
@@ -119,6 +120,8 @@ func buildClient(raw any, secrets protocol.Secrets) (*dynamodb.Client, []string,
 		bad("connection: endpoint must be an http:// or https:// URL")
 	case u.Host == "" || u.Hostname() == "":
 		bad("connection: endpoint has no host")
+	case urlport.Check(u) != nil:
+		bad("connection: endpoint has an invalid %v", urlport.Check(u))
 	case u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || (u.Path != "" && u.Path != "/"):
 		bad("connection: endpoint must be scheme://host[:port] with no credentials, path, query or fragment")
 	}

@@ -18,7 +18,7 @@ import (
 )
 
 func runOIDC(args []string) {
-	flags := flag.NewFlagSet("proctor-sim oidc", flag.ExitOnError)
+	flags := flag.NewFlagSet("proctor-sim oidc", flag.ContinueOnError)
 	addr := flags.String("addr", "127.0.0.1:18196", "address to listen on")
 	configFile := flags.String("file", "", "the configuration file: clients, users and lifetimes (required)")
 	issuer := flags.String("issuer", "", "the issuer URL the application reaches the sim at, such as http://oidc-sim:18196 (default: http:// or https:// and --addr)")
@@ -26,13 +26,10 @@ func runOIDC(args []string) {
 	keyFile := flags.String("key", "", "TLS: your own PEM private key (with --cert)")
 	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
 	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
-	_ = flags.Parse(args)
+	parseFlags(flags, args)
 	fail := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "proctor-sim oidc: "+format+"\n", args...)
 		os.Exit(2)
-	}
-	if flags.NArg() > 0 {
-		fail("unexpected argument %q", flags.Arg(0))
 	}
 	if *configFile == "" {
 		fail("--file FILE is required")
@@ -97,7 +94,7 @@ func runOIDC(args []string) {
 	}
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim oidc: %v\n", err)
 		os.Exit(1)
 	}
 	if *issuer == "" {
@@ -137,7 +134,7 @@ func runOIDC(args []string) {
 	}
 	logger.Printf("version %s listening on %s://%s, issuer %s, signing key %s made at start (%d clients and %d users from %s, sha256 %s)", Version, scheme, ln.Addr(), *issuer, signer.Kid, len(config.Clients), len(config.Users), *configFile, config.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim oidc: %v\n", err)
 		os.Exit(1)
 	}
 	<-done

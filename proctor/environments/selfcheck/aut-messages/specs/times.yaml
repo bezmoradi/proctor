@@ -1,0 +1,17 @@
+scenarios:
+  - id: TIM-001
+    name: durations in hours and without a unit, and two steps that miss the same claim
+    steps:
+      - id: hours
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }
+        eventually: { within: 1h, every: "500" }
+      - id: again
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: /items }
+        expect:
+          equal: { $.status: 200 }

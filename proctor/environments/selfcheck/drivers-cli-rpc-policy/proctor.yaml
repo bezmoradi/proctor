@@ -17,3 +17,4 @@ drivers:
           start: true
           terminal: true
           rpc: lines
+environment: { up: env/up.sh, down: env/down.sh }

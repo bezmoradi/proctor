@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -70,12 +71,12 @@ func validateGRPCFail(p protocol.ValidateParams) protocol.ValidateResult {
 		pr.add(RuleArgs, "$.with", "give the fault: code (with an optional message), delay, or delay before a code")
 	}
 	if s, ok := m["delay"].(string); ok && !refs.Has(s) {
-		if d, err := time.ParseDuration(s); err != nil || d < MinDelay || d > MaxDelay {
+		if d, err := duration.Parse(s); err != nil || d < MinDelay || d > MaxDelay {
 			pr.add(RuleArgs, "$.with.delay", "delay %q must be a duration from 1ms to 10m, such as 5s", s)
 		}
 	}
 	if s, ok := m["for"].(string); ok && !refs.Has(s) {
-		if d, err := time.ParseDuration(s); err != nil || d < MinFor || d > MaxFor {
+		if d, err := duration.Parse(s); err != nil || d < MinFor || d > MaxFor {
 			pr.add(RuleArgs, "$.with.for", "for %q must be a duration from 1s to 1h, such as 5m", s)
 		}
 	}
@@ -114,7 +115,7 @@ func (d *Driver) grpcFail(ctx context.Context, p protocol.CallParams) (protocol.
 	var parts []string
 	if delay > 0 {
 		req["delay_ms"] = delay
-		parts = append(parts, "delay "+(time.Duration(delay)*time.Millisecond).String())
+		parts = append(parts, "delay "+duration.Format(time.Duration(delay)*time.Millisecond))
 	}
 	if a.Code != nil {
 		req["code"] = *a.Code
@@ -127,7 +128,7 @@ func (d *Driver) grpcFail(ctx context.Context, p protocol.CallParams) (protocol.
 		req["times"] = *a.Times
 		parts = append(parts, fmt.Sprintf("%d times", *a.Times))
 	}
-	parts = append(parts, "for "+short(ttl))
+	parts = append(parts, "for "+duration.Format(ttl))
 	return d.post(ctx, control{
 		op: OpFail, path: FaultsPath, noun: "fault",
 		target:  func(out map[string]any) string { return methodsTarget + "/" + textOf(out, "method") },

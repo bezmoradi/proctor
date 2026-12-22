@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 )
@@ -88,7 +89,7 @@ func (r *Runner) runFixtures(ctx context.Context, runID string, total int, stopA
 	fs := &fixtureState{scope: r.fixtureScope(runID), vars: expr.Vars{}, uuids: expr.Vars{}, expires: map[string]time.Time{}, run: &FixtureRun{Result: Pass, Steps: []StepResult{}}}
 	if r.cfg.Fixtures.Refreshes() {
 		fs.margin, _ = r.cfg.Fixtures.Refresh.Margin()
-		fs.run.BeforeExpiry = fs.margin.String()
+		fs.run.BeforeExpiry = duration.Format(fs.margin)
 	}
 	addUUIDs(fs.uuids, uuidNames(steps, nil))
 	r.fix = fs
@@ -257,11 +258,11 @@ func (r *Runner) refreshFixtures(ctx context.Context, before string, done, total
 			sr.Result, sr.Reason = Error, reason
 			rf.Result, rf.Reason = Error, reason
 			if reason == ReasonFixtureRefreshFailed {
-				rf.Message = fmt.Sprintf("fixture step %s, run again because %s (within before_expiry %s), didn't pass, so the remaining scenarios%s are NOT_RUN %s", st.ID, strings.Join(why, " and "), fs.margin, r.instanceNote(), ReasonFixtureRefreshFailed)
+				rf.Message = fmt.Sprintf("fixture step %s, run again because %s (within before_expiry %s), didn't pass, so the remaining scenarios%s are NOT_RUN %s", st.ID, strings.Join(why, " and "), duration.Format(fs.margin), r.instanceNote(), ReasonFixtureRefreshFailed)
 				fs.notice = fmt.Sprintf("the fixture refresh before %s didn't pass%s, so this scenario didn't run; the refresh is under fixtures.refreshes", before, r.instanceNote())
 			}
 		} else {
-			sr.Notice = "run again because " + strings.Join(why, " and ") + ", within before_expiry " + fs.margin.String()
+			sr.Notice = "run again because " + strings.Join(why, " and ") + ", within before_expiry " + duration.Format(fs.margin)
 		}
 		rf.Steps = append(rf.Steps, sr)
 	}

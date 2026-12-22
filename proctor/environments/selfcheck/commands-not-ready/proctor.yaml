@@ -1,6 +1,5 @@
 project: commands-not-ready
 manifest: manifest.yaml
-requires:
 drivers:
   http: { official: http }
 environment:

@@ -21,6 +21,7 @@ import (
 	gocql "github.com/apache/cassandra-gocql-driver/v2"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -309,7 +310,7 @@ func (c *conn) open(ctx context.Context) error {
 				m.s.Close()
 			}
 		}()
-		return protocol.Errorf(protocol.CauseTimeout, "connection %s to %s: connecting timed out after %s", c.name, c.bind.hostsText(), ConnectTimeout)
+		return protocol.Errorf(protocol.CauseTimeout, "connection %s to %s: connecting timed out after %s", c.name, c.bind.hostsText(), duration.Format(ConnectTimeout))
 	}
 }
 
@@ -397,7 +398,7 @@ func (c *conn) classify(ctx context.Context, err error, what string) *protocol.E
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || errors.Is(err, gocql.ErrTimeoutNoResponse):
-		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out; the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the cassandra driver's policy in proctor.yaml", what, c.name, c.timeout)
+		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out; the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the cassandra driver's policy in proctor.yaml", what, c.name, duration.Format(c.timeout))
 	}
 	return protocol.Errorf(protocol.CauseUnreachable, "%s: %s", what, c.bind.scrub(err.Error()))
 }

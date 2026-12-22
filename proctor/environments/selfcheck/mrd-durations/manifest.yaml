@@ -1,0 +1,3 @@
+specifications:
+  - { id: texts, path: specs/texts.yaml }
+  - { id: numbers, path: specs/numbers.yaml }

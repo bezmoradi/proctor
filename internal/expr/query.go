@@ -103,7 +103,7 @@ func (m Miss) Error() string {
 	case m.NotList != "":
 		return fmt.Sprintf("%s is %s, not a list, so the filter %s picks no element", m.List, m.NotList, m.Filter)
 	case len(m.Matches) == 0:
-		return fmt.Sprintf("the filter %s picks none of the %d elements of %s; it must pick exactly one", m.Filter, m.Len, m.List)
+		return m.none() + "; it must pick exactly one"
 	}
 	at := make([]string, len(m.Matches))
 	for i, n := range m.Matches {
@@ -115,6 +115,16 @@ func (m Miss) Error() string {
 func (m Miss) NonePicked() string {
 	if m.NotList != "" {
 		return m.Error()
+	}
+	return m.none()
+}
+
+func (m Miss) none() string {
+	switch m.Len {
+	case 0:
+		return fmt.Sprintf("the filter %s picks no element, since %s is empty", m.Filter, m.List)
+	case 1:
+		return fmt.Sprintf("the filter %s doesn't pick the 1 element of %s", m.Filter, m.List)
 	}
 	return fmt.Sprintf("the filter %s picks none of the %d elements of %s", m.Filter, m.Len, m.List)
 }

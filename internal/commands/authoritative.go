@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/github"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
@@ -29,24 +30,27 @@ import (
 )
 
 type authOptions struct {
-	c                           common
-	commit, base, prHead        string
-	report, received, repoDir   string
-	driverFolders               map[string]string
-	baseDrivers                 *baseDrivers
-	withheld                    map[string]string
-	readyTimeout                time.Duration
-	startTimeout                time.Duration
-	progress                    func(runner.Progress)
-	progressOut                 io.Writer
-	progressOff                 bool
-	rehearse                    bool
-	approved                    string
-	approvedGiven, event, brief bool
-	envVars                     []string
-	instances                   int
-	upTimeout, downTimeout      time.Duration
-	scrub                       *runner.SharedScrub
+	c                         common
+	nearest                   bool
+	commit, base, prHead      string
+	commitFlag                string
+	report, received, repoDir string
+	reportTo                  *reportTarget
+	driverFolders             map[string]string
+	baseDrivers               *baseDrivers
+	withheld                  map[string]string
+	readyTimeout              time.Duration
+	startTimeout              time.Duration
+	progress                  func(runner.Progress)
+	progressOut               io.Writer
+	progressOff               bool
+	rehearse                  bool
+	approved                  string
+	event, brief              bool
+	envVars                   []string
+	instances                 int
+	upTimeout, downTimeout    time.Duration
+	scrub                     *runner.SharedScrub
 }
 
 const (
@@ -100,6 +104,22 @@ type authReport struct {
 	Instances        *instancesDoc           `json:"instances,omitempty"`
 
 	runViolationsFrom int
+	failures          map[string]bool
+}
+
+func (ar *authReport) failure(msg string) {
+	if ar.failures == nil {
+		ar.failures = map[string]bool{}
+	}
+	ar.failures[msg] = true
+	ar.Errors = append(ar.Errors, msg)
+}
+
+func (ar *authReport) errorLabel(e string) string {
+	if ar.failures[e] {
+		return "ERROR    "
+	}
+	return errorLabel(ar.ExitCode)
 }
 
 type authTrust struct {
@@ -147,22 +167,25 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	if o.report == "" {
 		msg := "--report is required with --authoritative (MODE-05)"
+		if o.rehearse {
+			msg = "--report is required with --authoritative, a rehearsal included (MODE-05)"
+		}
 		fmt.Fprintln(stderr, "proctor run: "+msg)
-		return refusalReport("", mode, o.c.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor run", "", mode, o.c.json, exitInvalid, msg, stdout, stderr)
 	}
 	fenceTools(o.c.repo)
 	if _, err := toolpath.Look("git"); err != nil {
 		if _, ok := errors.AsType[*toolpath.FencedError](err); ok {
 			fmt.Fprintf(stderr, "proctor run: %s\n", safe(err.Error()))
-			return refusalReport(o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
+			return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
 		}
 	}
 	repo, err := gitrepo.Open(o.c.repo)
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor: %s\n", safe(err.Error()))
-		return refusalReport(o.report, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
+		fmt.Fprintf(stderr, "proctor run: %s\n", safe(openRefusal(err)))
+		return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, exitInvalid, openRefusal(err), stdout, stderr)
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor run", stderr)
 	o.repoDir = repo.Dir()
 	ar := newAuthReport(mode)
 	violate := func(rule, format string, args ...any) {
@@ -185,7 +208,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 
 	tested, err := repo.ResolveCommit(o.commit)
 	if err != nil {
-		violate("INT-09", "tested commit: %v", err)
+		violate(commitRule(err), "tested commit: %v", err)
 	}
 	ar.Provenance.TestedCommit = tested
 	if tested != "" {
@@ -195,9 +218,9 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	switch {
 	case o.event && event == nil:
 	case event != nil && tested != "":
-		if base, prHead, err = event.commits(repo, tested); err != nil {
+		if base, prHead, err = event.commits(repo, tested, o.commitFlag); err != nil {
 			var ee *eventError
-			if errors.As(err, &ee) && ee.rule == "INT-09" {
+			if errors.As(err, &ee) && (ee.rule == "INT-08" || ee.rule == "INT-09") {
 				violate(ee.rule, "%s", ee.msg)
 			} else {
 				invalid("%v", err)
@@ -208,25 +231,22 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		invalid("give --pr-head (the tested commit is GitHub's test merge) or --base (the head is tested directly), not both")
 	case o.prHead != "" && tested != "":
 		if prHead, err = repo.ResolveCommit(o.prHead); err != nil {
-			violate("INT-09", "pull request head: %v", err)
+			violate(commitRule(err), "pull request head: %v", err)
 		} else if base, err = protdiff.BaseForTestMerge(repo, tested, prHead); err != nil {
-			violate("INT-09", "%v", err)
+			violate(commitRule(err), "%v", err)
 		}
 	case o.base != "" && tested != "":
 		if base, err = repo.ResolveCommit(o.base); err != nil {
-			violate("INT-09", "base: %v", err)
+			violate(commitRule(err), "base: %v", err)
 		} else if err = protdiff.CheckMergeBase(repo, base, tested); err != nil {
-			violate("INT-09", "%v", err)
+			violate(commitRule(err), "%v", err)
 		}
 	case o.base == "" && o.prHead == "":
 		invalid("INT-09: --pr-head or --base is required in authoritative mode, so protected changes are found against the right base")
 	}
 	ar.Provenance.Base, ar.Provenance.PRHead = base, prHead
 	approved := ""
-	switch {
-	case o.approvedGiven && o.approved == "":
-		invalid("INT-23: --approved-head needs a commit; give the head a code owner approved")
-	case o.approvedGiven:
+	if o.approved != "" {
 		if approved, err = repo.ResolveCommit(o.approved); err != nil {
 			violate("INT-23", "--approved-head: %v", err)
 		} else {
@@ -246,9 +266,18 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		ar.Trust.Environment = envFromApproved
 	}
 
+	if o.nearest {
+		if msg := nearestDiffers(repo, o.c.repo, o.c.config, namedCommit{"the base commit", base}, namedCommit{"the tested commit", tested}); msg != "" {
+			invalid("%s", msg)
+		}
+	}
 	var rep *integrity.Report
 	if tested != "" {
 		rep = integrity.CheckCommit(repo, tested, o.c.config)
+		if msg := commitReportRefusal(o.reportTo, repo.Dir(), rep); msg != "" {
+			fmt.Fprintln(stderr, "proctor run: "+safe(msg))
+			return refusalReport("proctor run", "", mode, o.c.json, exitInvalid, msg, stdout, stderr)
+		}
 		for _, f := range rep.Findings {
 			msg := f.Rule + ": " + strings.TrimPrefix(f.Path+": ", ": ") + f.Message
 			if f.Kind == integrity.Violation {
@@ -277,7 +306,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		ar.Provenance.Environment = "unnamed"
 	}
 
-	if base != "" && tested != "" {
+	if base != "" && tested != "" && integrity.ConfigPathProblem(o.c.config) == "" {
 		var missing *protdiff.MissingConfigError
 		if ch, err := protdiff.ComputeCheckedHead(repo, base, tested, o.c.config); errors.As(err, &missing) {
 			violate("INT-01", "%s", missing.Error())
@@ -387,13 +416,13 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	case be != nil:
 		code, out = authEnvRun(ctx, o, ar, rep, be, repo, violate, invalid)
 	default:
-		ar.Errors = append(ar.Errors, "the run has no environment to start: the base commit's environment scripts weren't read; this is a bug in Proctor, so report it with the run's report")
+		ar.failure("the run has no environment to start: the base commit's environment scripts weren't read; this is a bug in Proctor, so report it with the run's report")
 		code = exitError
 	}
 	if rep != nil && rep.Config != nil && rep.Config.Requires != nil {
 		ar.RequiresProctor = rep.RequiresProctor
 	}
-	ar.Aborted = ctx.Err() != nil && (out == nil || out.Aborted)
+	ar.Aborted = ctx.Err() != nil
 	if ar.Aborted && code == exitOK {
 		code = exitError
 	}
@@ -421,19 +450,36 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	ar.Provenance.EndedAt = time.Now().UTC().Format(time.RFC3339Nano)
 
 	data, err := json.MarshalIndent(ar, "", "  ")
-	if err == nil {
-		err = writePrivate(o.report, append(data, '\n'))
+	switch {
+	case err != nil:
+	case o.reportTo.path == "":
+		err = fmt.Errorf("%s: %s", o.report, o.reportTo.withheld)
+		o.reportTo.withheld = ""
+	default:
+		err = writePrivate(o.reportTo.path, append(data, '\n'))
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
-		return exitError
+		msg := "writing the report: " + err.Error()
+		fmt.Fprintf(stderr, "proctor run: %s\n", safe(msg))
+		if code == exitOK {
+			code = exitError
+		}
+		ar.ExitCode, ar.Result = code, resultName(code)
+		ar.failure(msg)
+		if out != nil {
+			out.ExitCode, out.Result = code, ar.Result
+		}
+		if data, err = json.MarshalIndent(ar, "", "  "); err != nil {
+			fmt.Fprintf(stderr, "proctor run: writing the JSON output: %s\n", safe(err.Error()))
+			return max(code, exitError)
+		}
 	}
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" && !o.rehearse {
 		if f, err := openAppend(path); err == nil {
 			writeSummary(f, ar, rep, o.c.config)
 			f.Close()
 		} else {
-			fmt.Fprintf(stderr, "proctor: not writing the job summary: %s\n", safe(err.Error()))
+			fmt.Fprintf(stderr, "proctor run: not writing the job summary: %s\n", safe(err.Error()))
 		}
 	}
 	if o.c.json {
@@ -581,13 +627,13 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	if bd := o.baseDrivers; bd != nil && len(bd.names) > 0 && o.driverFolders == nil {
 		dir, err := os.MkdirTemp("", "proctor-base-drivers-")
 		if err != nil {
-			ar.Errors = append(ar.Errors, "taking the repository drivers from the base commit: "+err.Error())
+			ar.failure("taking the repository drivers from the base commit: " + err.Error())
 			return exitError, nil
 		}
 		defer os.RemoveAll(dir)
 		sizes, err := exportEntries(bd.repo, bd.files, dir)
 		if err != nil {
-			ar.Errors = append(ar.Errors, "taking the repository drivers from the base commit: "+err.Error())
+			ar.failure("taking the repository drivers from the base commit: " + err.Error())
 			return exitError, nil
 		}
 		folders, ok := bd.folders(dir, sizes, ar)
@@ -608,7 +654,13 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		if se.ExitCode == exitIntegrity {
 			ar.Violations = append(ar.Violations, se.Msgs...)
 		} else {
-			ar.Errors = append(ar.Errors, se.Msgs...)
+			for _, m := range se.Msgs {
+				if se.ExitCode <= exitError {
+					ar.failure(m)
+				} else {
+					ar.Errors = append(ar.Errors, m)
+				}
+			}
 		}
 		if se.ExitCode < exitError {
 			return exitError
@@ -703,7 +755,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	out := runner.Combine(opt.RunID, parts, specFiles(rep), opt.Placed, manifestOrder(rep))
 	if rd != nil {
 		if err := rd.finish(out, rep, ar.Mode, rep.Commit); err != nil {
-			ar.Errors = append(ar.Errors, "writing the received transcripts' manifest: "+err.Error())
+			ar.failure("writing the received transcripts' manifest: " + err.Error())
 			if out.ExitCode == exitOK {
 				out.ExitCode = exitError
 			}
@@ -724,9 +776,9 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 
 func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path string, private []privatePlace, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) (*model.Binding, string) {
 	b := &model.Binding{}
-	data, err := os.ReadFile(path)
+	data, err := readBindingFile(path)
 	if err != nil {
-		invalid("binding: %v", err)
+		invalid("%v", err)
 		return b, ""
 	}
 	if err := strictyaml.Decode(data, b); err != nil {
@@ -761,11 +813,8 @@ const checkoutFence = "inside the repository checkout"
 
 func fenceTools(repoArg string) {
 	var fences []toolpath.Fence
-	if dir, err := filepath.Abs(repoArg); err == nil {
+	if dir, err := physicalFolder(repoArg); err == nil {
 		fences = append(fences, toolpath.Fence{Dir: dir, Why: checkoutFence, Tree: true})
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			dir = real
-		}
 		for d := dir; ; d = filepath.Dir(d) {
 			if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
 				fences = append(fences, toolpath.Fence{Dir: d, Why: checkoutFence, Tree: true})
@@ -777,6 +826,14 @@ func fenceTools(repoArg string) {
 		}
 	}
 	toolpath.Restrict(fences...)
+}
+
+func physicalFolder(dir string) (string, error) {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(real)
 }
 
 func programFences(b *model.Binding) []toolpath.Fence {
@@ -847,7 +904,7 @@ func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any,
 	for _, f := range []struct{ path, sha string }{{wfPath, id.WorkflowSHA}, {jobPath, id.JobWorkflowSHA}} {
 		commit, err := repo.ResolveCommit(f.sha)
 		if err != nil {
-			return nil, fmt.Errorf("the workflow's commit %s isn't in the checkout (fetch-depth too small?): %v", f.sha, err)
+			return nil, fmt.Errorf("the workflow's commit: %v", err)
 		}
 		tree, err := repo.Tree(commit)
 		if err != nil {
@@ -934,7 +991,7 @@ func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result
 	if file == "" {
 		where = "the base commit has no CODEOWNERS file, so nothing gives an owner to"
 	}
-	violate("INT-25", "the change modifies, adds or removes %s, and %s %s, so GitHub merges such a change without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, such as /%s/, /.github/ and a line for each protected_paths entry, and run again", countOf(len(out), "protected file"), where, strings.Join(firstN(out, 10), ", "), root)
+	violate("INT-25", "the change modifies, adds or removes %s, and %s %s, so GitHub merges such a change without a code owner's review; on the base branch first, add a CODEOWNERS rule with an owner that covers each protected file, such as /%s/, /.github/ and a line for each protected_paths entry, and run again", plural.Count(len(out), "protected file"), where, strings.Join(firstN(out, 10), ", "), root)
 	return out
 }
 
@@ -961,7 +1018,12 @@ func changeLines(res *protdiff.Result) [][2]string {
 func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out *runner.Outcome) {
 	fmt.Fprintf(w, "PROCTOR RUN  (%s)\n\n", modeLabel(ar.Mode))
 	p := ar.Provenance
-	fmt.Fprintf(w, "Repository:      %s\n", safe(orDash(p.Repository)))
+	switch {
+	case p.Repository == "" && ar.Mode == rehearsalMode:
+		fmt.Fprintf(w, "Repository:      skipped (rehearsal)\n")
+	default:
+		fmt.Fprintf(w, "Repository:      %s\n", safe(orDash(p.Repository)))
+	}
 	fmt.Fprintf(w, "Tested commit:   %s\n", safe(orDash(p.TestedCommit)))
 	fmt.Fprintf(w, "Base:            %s\n", safe(orDash(p.Base)))
 	if p.PRHead != "" {
@@ -974,8 +1036,8 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 	} else {
 		fmt.Fprintf(w, "Workflow:        unverified\n")
 	}
-	fmt.Fprintf(w, "Workflow changed: %v\n", ar.Trust.WorkflowChanged)
-	if note := envNote(ar.Trust.Environment); note != "" {
+	fmt.Fprintf(w, "Workflow change: %v\n", ar.Trust.WorkflowChanged)
+	if note := envNote(ar.Trust.Environment); note != "" && ar.Instances != nil {
 		fmt.Fprintf(w, "Environment:     %s\n", note)
 	}
 	if ar.Instances != nil {
@@ -995,7 +1057,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		for _, wk := range ar.ProtectedChanges.Weakenings {
 			line := fmt.Sprintf("WEAKENING          %s %s: %s", safe(wk.Kind), safe(weakeningPlace(wk, rep.ConfigPath)), safe(wk.Detail))
 			if wk.AssertionsLost > 0 {
-				line += fmt.Sprintf(" (%d assertion(s) lost)", wk.AssertionsLost)
+				line += " (" + plural.Count(wk.AssertionsLost, "assertion") + " lost)"
 			}
 			fmt.Fprintln(w, line)
 			for _, ch := range wk.Changes {
@@ -1013,7 +1075,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		}
 	}
 	if n := len(ar.Trust.UnownedProtectedPaths); n > 0 && rep != nil && rep.Config != nil && len(rep.Config.ProtectedOwners) == 0 {
-		fmt.Fprintf(w, "UNOWNED            %d protected file(s): %s sets no protected_owners, so none was checked against CODEOWNERS; set it to the owners who must review them (reported only, OD-16; the report's trust.unowned_protected_paths lists them)\n", n, safe(rep.ConfigPath))
+		fmt.Fprintf(w, "UNOWNED            %s: %s sets no protected_owners, so none was checked against CODEOWNERS; set it to the owners who must review protected files (reported only, OD-16; the report's trust.unowned_protected_paths lists them)\n", plural.Count(n, "protected file"), safe(rep.ConfigPath))
 	} else {
 		for _, u := range ar.Trust.UnownedProtectedPaths {
 			fmt.Fprintf(w, "UNOWNED            %s (no owner from protected_owners: give it a CODEOWNERS rule that names one; reported only, OD-16)\n", safe(u))
@@ -1032,7 +1094,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 		fmt.Fprintf(w, "INTEGRITY %s\n", safe(v))
 	}
 	for _, e := range ar.Errors {
-		fmt.Fprintf(w, "%s %s\n", errorLabel(ar.ExitCode), safe(e))
+		fmt.Fprintf(w, "%s %s\n", ar.errorLabel(e), safe(e))
 	}
 	if rep != nil {
 		writeRequiresBlock(w, rep)
@@ -1068,7 +1130,7 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	}
 	fmt.Fprintln(w, ".")
 	fmt.Fprintln(w)
-	if note := envNote(ar.Trust.Environment); note != "" {
+	if note := envNote(ar.Trust.Environment); note != "" && ar.Instances != nil {
 		fmt.Fprintf(w, "Environment: %s.\n\n", md(note))
 	}
 	if ar.Instances != nil {
@@ -1166,7 +1228,7 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 		fmt.Fprintf(w, "- integrity violation: %s\n", md(v))
 	}
 	for _, e := range ar.Errors {
-		fmt.Fprintf(w, "- %s: %s\n", strings.ToLower(strings.TrimSpace(errorLabel(ar.ExitCode))), md(e))
+		fmt.Fprintf(w, "- %s: %s\n", strings.ToLower(strings.TrimSpace(ar.errorLabel(e))), md(e))
 	}
 	if rep != nil {
 		var b strings.Builder
@@ -1184,8 +1246,8 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 		}
 	}
 	if ar.Summary != nil {
-		if text, _ := passesWithHelpText(ar.Summary.PassesWithHelp); text != "" {
-			fmt.Fprintf(w, "\n%s (information only; `summary.passes_with_help` in the report).\n", md(text))
+		if text := passesWithHelpText(ar.Summary.PassesWithHelp); text != "" {
+			fmt.Fprintf(w, "\n%s (information only).\n", md(text))
 		}
 	}
 	if len(ar.Scenarios) > 0 {

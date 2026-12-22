@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/discover"
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
@@ -31,6 +31,8 @@ type discoverOptions struct {
 	readyTimeout              time.Duration
 	startTimeout              time.Duration
 	inImages                  bool
+	badFlags                  string
+	reportTo                  reportTarget
 }
 
 const maxDiscoverReport = 64 << 20
@@ -39,12 +41,17 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o discoverOptions
 	cmd := &cobra.Command{
 		Use:   "discover",
-		Short: "Run the discovery campaign's catalogue checks, checkpoints, implications, sequences, generated table cases, faults and comparison with a reference against the application from a copy of the working tree, and report each counterexample",
+		Short: "Search the application for counterexamples the specifications miss",
+		Long: `Runs the discovery campaign's catalogue checks, checkpoints, implications, sequences, generated
+table cases, faults and comparison with a reference against the application from a copy of the
+working tree, and reports each counterexample.`,
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,
-		Args: cobra.NoArgs,
+		Args:        noArgs,
+		Annotations: map[string]string{refusesFlagValuesItself: "discover"},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.badFlags = badFlagValues(cmd)
 			return exitWith(discoverRun(o, stdout, stderr))
 		},
 	}
@@ -53,9 +60,9 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
 	f.StringVar(&o.replay, "replay", "", "run again the counterexamples a report of proctor discover holds, row for row, instead of generating cases")
 	f.StringVar(&o.promote, "promote", "", "write each counterexample's shrunk row or faulted scenario as YAML to this folder, outside the repository and new or empty, and run it again from there")
-	f.DurationVar(&o.upTimeout, "up-timeout", 45*time.Minute, "time limit for the prepare and up scripts")
-	f.DurationVar(&o.downTimeout, "down-timeout", 10*time.Minute, "time limit for the down script")
-	f.DurationVar(&o.readyTimeout, "ready-timeout", 30*time.Second, "how long to wait for every driver to report its target ready")
+	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for the prepare and up scripts")
+	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for the down script")
+	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each batch of cases finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor discover runs in local mode only")
@@ -68,29 +75,26 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	defer stop()
 	defer func() {
 		if v := recover(); v != nil {
-			code = reportInternal(v, o.report, false, o.json, stdout, stderr)
+			code = reportInternal("proctor discover", v, o.reportTo.path, false, o.json, stdout, stderr)
 		}
 	}()
+	defer func() { o.reportTo.noteWithheld("proctor discover", stderr) }()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor discover: "+safe(msg))
-		return reportRefusal(o.report, false, o.json, exitInvalid, msg, stdout, stderr)
+		return reportRefusal("proctor discover", o.reportTo.path, false, o.json, exitInvalid, msg, stdout, stderr)
+	}
+	var refused string
+	if o.reportTo, refused = screenReport("proctor discover", o.report, o.repo, o.config, true, stderr); refused != "" {
+		return refuse(refused)
 	}
 	if o.authoritative {
-		return refuse("--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict")
+		return refuse("--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict (OD-15)")
 	}
-	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
-		if _, set := os.LookupEnv(name); set {
-			return refuse(name + " is set: proctor discover runs in local mode only, never in CI, since its scripts build and start the application from a copy of the working tree")
-		}
+	if name := ciVariable(); name != "" {
+		return refuse(name + " is set: proctor discover runs in local mode only, never in CI, since its scripts build and start the application from a copy of the working tree")
 	}
-	if o.report != "" {
-		if err := checkReportPath(o.report); err != nil {
-			fmt.Fprintln(stderr, "proctor discover: --report "+safe(err.Error()))
-			return exitInvalid
-		}
-	}
-	if o.upTimeout <= 0 || o.downTimeout <= 0 || o.readyTimeout <= 0 {
-		return refuse("--up-timeout, --down-timeout and --ready-timeout must be positive")
+	if o.badFlags != "" {
+		return refuse(o.badFlags)
 	}
 	var replay discover.Saved
 	if o.replay != "" {
@@ -101,9 +105,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		return refuse(err.Error())
+		return refuse(openRefusal(err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor discover", stderr)
 	promote := ""
 	if o.promote != "" {
 		root, err := repoRoot(repo.Dir())
@@ -115,7 +119,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		case err != nil:
 			return refuse("--promote " + err.Error())
 		case inside:
-			return refuse("--promote " + o.promote + " is inside the repository (" + root + "); write the rows outside it, so a code owner reads each one before it goes into a specification")
+			return refuse("--promote " + o.promote + " is inside the repository; write the rows outside it, so a code owner reads each one before it goes into a specification")
 		}
 		if err := privateFolder(real); err != nil {
 			return refuse("--promote " + err.Error())
@@ -123,7 +127,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		promote = real
 	}
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
-		return emitLocal(o.report, o.json, stdout, stderr, render)
+		return emitLocal("proctor discover", o.reportTo.path, o.json, stdout, stderr, render)
 	}
 	src := integrity.WorkTreeSource{Root: repo.Dir()}
 	rep := integrity.Load(src, o.config)
@@ -131,9 +135,6 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	rep.CheckDriverFolders(repo.Dir())
 	if rep.Config != nil && rep.Config.Discovery == "" {
 		return refuse(o.config + " has no discovery key, so there is no campaign to run; add one that names the discovery file, as the discovery guide shows")
-	}
-	if rep.Config != nil && rep.Config.Environment == nil {
-		return refuse("proctor discover needs environment: { up, down } in " + o.config + ", since it brings the application up from a copy of the working tree")
 	}
 	files, err := workcopy.ListFiles(repo.Dir())
 	if err != nil {
@@ -161,7 +162,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("--replay " + o.replay + " holds differences from a reference, but " + rep.DiscoveryPath + " has no differential, so there is no reference to start")
 	}
 	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}
-	ci, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-discover", times, stderr)
+	ci, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover", times, stderr)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -182,7 +183,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	scrubs := []*runner.SharedScrub{ci.opt.Scrub}
 	if diff != nil && (o.replay == "" || len(replay.Differences) > 0) {
-		rc, err := openCopyInstance(ctx, rep, repo.Dir(), "proctor-discover-reference", times, stderr)
+		rc, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover-reference", times, stderr)
 		if err != nil {
 			return refuse("the reference: " + err.Error())
 		}
@@ -214,7 +215,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor discover: "+safe(err.Error()))
-		return reportRefusal(o.report, false, o.json, exitError, err.Error(), stdout, stderr)
+		return reportRefusal("proctor discover", o.reportTo.path, false, o.json, exitError, err.Error(), stdout, stderr)
 	}
 	scripts := []*workcopy.Script{out.Prepare, out.Up, out.Down}
 	if out.Differential != nil {
@@ -239,7 +240,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 
 func readDiscoverReport(p string) (discover.Saved, error) {
 	var none discover.Saved
-	f, err := os.Open(p)
+	f, err := openReport(p)
 	if err != nil {
 		return none, err
 	}
@@ -271,7 +272,7 @@ func readDiscoverReport(p string) (discover.Saved, error) {
 		} `json:"differential"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return none, fmt.Errorf("%s isn't a report of proctor discover: %v", p, err)
+		return none, fmt.Errorf("%s isn't a report of proctor discover: %s", p, jsonProblem(err))
 	}
 	if doc.Command != "discover" || doc.Counterexamples == nil {
 		return none, fmt.Errorf("%s isn't a report of proctor discover: it has no \"command\": \"discover\" with a counterexamples list", p)
@@ -345,7 +346,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		for i, s := range out.Seeds {
 			seeds[i] = strconv.FormatInt(s, 10)
 		}
-		fmt.Fprintf(w, "Seeds:           %s (budget: %d cases a seed, wall %s, shrink %d runs)\n", strings.Join(seeds, ", "), out.Budget.Cases, safe(out.Budget.Wall), out.Budget.Shrink)
+		fmt.Fprintf(w, "Seeds:           %s (budget: %s a seed, wall %s, shrink %s)\n", strings.Join(seeds, ", "), plural.Count(out.Budget.Cases, "case"), safe(out.Budget.Wall), plural.Count(out.Budget.Shrink, "run"))
 		fmt.Fprintf(w, "Generator:       campaign sha256 %s\n", out.Generator.Campaign)
 	}
 	if doc.Replay != "" {
@@ -355,10 +356,11 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		fmt.Fprintf(w, "Prepare:         %s\n", scriptLine(&out.Prepare.Script))
 	}
 	if out.Up != nil && !out.Up.OK() || out.Down != nil && !out.Down.OK() {
-		for _, sc := range []*workcopy.Script{out.Up, out.Down} {
-			if sc != nil {
-				fmt.Fprintf(w, "Script:          %s\n", scriptLine(&sc.Script))
-			}
+		if out.Up != nil {
+			fmt.Fprintf(w, "Up:              %s\n", scriptLine(&out.Up.Script))
+		}
+		if out.Down != nil {
+			fmt.Fprintf(w, "Down:            %s\n", scriptLine(&out.Down.Script))
 		}
 	}
 	writeScriptTails(w, "                 ", out.Prepare, out.Up, out.Down)
@@ -392,7 +394,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		} else {
 			fmt.Fprintf(w, ": step %s: %s\n", safe(ce.Assertion.Step), safe(foundLine(ce.Assertion)))
 		}
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d run%s", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), ce.Shrink.Attempts, plural(ce.Shrink.Attempts))
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
 		}
@@ -422,9 +424,11 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		fmt.Fprintf(w, "Not removed: %s\n", safe(l))
 	}
 	for _, r := range out.Inconclusive {
-		fmt.Fprintf(w, "INCONCLUSIVE  %s\n", safe(r))
+		if r != out.Stopped {
+			fmt.Fprintf(w, "INCONCLUSIVE  %s\n", safe(r))
+		}
 	}
-	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), (time.Duration(doc.Provenance.DurationMS) * time.Millisecond).Round(time.Second))
+	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), campaignTime(doc.Provenance.DurationMS))
 	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode)
 	return doc.ExitCode
 }
@@ -434,7 +438,8 @@ const maxShownDiscards = 10
 func writeDiscards(w io.Writer, discards []discover.Discard) {
 	for i, d := range discards {
 		if i == maxShownDiscards {
-			fmt.Fprintf(w, "    ... %d more discards in the JSON report\n", len(discards)-maxShownDiscards)
+			more := len(discards) - maxShownDiscards
+			fmt.Fprintf(w, "    ... %d more %s in the JSON report\n", more, plural.Word(more, "discard", "discards"))
 			return
 		}
 		fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
@@ -461,7 +466,7 @@ func writeFaults(w io.Writer, outcome *discover.FaultsOutcome) {
 	if outcome == nil {
 		return
 	}
-	fmt.Fprintf(w, "\n  faults: %d run(s): %d ran, %d as expected, %d counterexample(s), %d unexercised, %d discarded, %d not run\n", len(outcome.Runs), outcome.Ran, outcome.AsExpected, outcome.Counterexamples, outcome.Unexercised, outcome.Discarded, outcome.NotRun)
+	fmt.Fprintf(w, "\n  faults: %d planned: %d ran, %d as expected, %s, %d unexercised, %d discarded, %d not run\n", len(outcome.Runs), outcome.Ran, outcome.AsExpected, plural.Count(outcome.Counterexamples, "counterexample"), outcome.Unexercised, outcome.Discarded, outcome.NotRun)
 	for _, c := range outcome.Controls {
 		fmt.Fprintf(w, "    %s without a fault: %s", safe(c.Scenario), c.Status)
 		if a := c.Assertion; a != nil {
@@ -506,14 +511,15 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 	if do.Logs != "" {
 		fmt.Fprintf(w, "    logs: %s\n", safe(do.Logs))
 	}
-	for _, sc := range []*workcopy.Script{do.Up, do.Down} {
-		if sc != nil && !sc.OK() {
-			fmt.Fprintf(w, "    script: %s\n", scriptLine(&sc.Script))
-		}
+	if do.Up != nil && !do.Up.OK() {
+		fmt.Fprintf(w, "    up: %s\n", scriptLine(&do.Up.Script))
+	}
+	if do.Down != nil && !do.Down.OK() {
+		fmt.Fprintf(w, "    down: %s\n", scriptLine(&do.Down.Script))
 	}
 	writeScriptTails(w, "      ", do.Up, do.Down)
 	for _, t := range do.Tables {
-		fmt.Fprintf(w, "    table %s: %d cases, compared %d, differing %d, discarded %d, not run %d\n", safe(t.Table), t.Cases, t.Compared, t.Differing, t.Discarded, t.NotRun)
+		fmt.Fprintf(w, "    table %s: %s, compared %d, differing %d, discarded %d, not run %d\n", safe(t.Table), plural.Count(t.Cases, "case"), t.Compared, t.Differing, t.Discarded, t.NotRun)
 		writeDiscards(w, t.Discards)
 	}
 	show := func(f discover.FactAt) string {
@@ -528,7 +534,7 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 			fmt.Fprintf(w, " (seed %d)", d.Seed)
 		}
 		fmt.Fprintf(w, ": step %s: %s: application %s, reference %s\n", safe(d.Step), safe(d.Path), safe(cutLine(show(d.Application))), safe(cutLine(show(d.Reference))))
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %d run%s", safe(cutLine(d.Original.Row)), safe(cutLine(d.Shrunk.Row)), safe(d.Shrink.Result), d.Shrink.Attempts, plural(d.Shrink.Attempts))
+		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(d.Original.Row)), safe(cutLine(d.Shrunk.Row)), safe(d.Shrink.Result), plural.Count(d.Shrink.Attempts, "run"))
 		if d.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(d.Shrink.Reason))
 		}

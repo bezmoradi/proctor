@@ -17,6 +17,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
@@ -131,6 +132,10 @@ func (p Plan) replaying() bool {
 	return p.Replay.any()
 }
 
+func (p Plan) referenced() bool {
+	return p.Campaign.Differential != nil && (!p.replaying() || len(p.Replay.Differences) > 0)
+}
+
 func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if err := lifecycle.Supported(); err != nil {
 		return nil, err
@@ -147,12 +152,12 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	var budget *Budget
 	if b := c.Budget; b != nil {
 		var err error
-		if wall, err = time.ParseDuration(b.Wall); err != nil {
+		if wall, err = model.ParseDuration(b.Wall); err != nil {
 			return nil, fmt.Errorf("budget.wall: %v", err)
 		}
 		budget = &Budget{Cases: *b.Cases, Wall: b.Wall, Shrink: *b.Shrink}
 	}
-	if c.Differential != nil && (!p.replaying() || len(p.Replay.Differences) > 0) && (p.Reference == nil || p.Show == nil) {
+	if p.referenced() && (p.Reference == nil || p.Show == nil) {
 		return nil, errors.New("the campaign has differential, but proctor discover started no reference instance for it")
 	}
 	if len(c.Expectations) > 0 && p.Show == nil {
@@ -161,16 +166,24 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if len(p.CampaignSum) != sha256.Size*2 {
 		return nil, errors.New("the campaign file's SHA-256 is missing, so the run couldn't say which campaign generated its cases")
 	}
-	src, err := workcopy.Snapshot(p.RepoDir, p.Files)
+	prefix := workcopy.SourcePrefix
+	if !p.referenced() {
+		prefix = p.Copy.Prefix
+	}
+	src, err := workcopy.Snapshot(p.RepoDir, prefix, p.Files)
 	if err != nil {
 		return nil, err
 	}
+	handed := false
 	out := &Outcome{Generator: Generator{Campaign: p.CampaignSum}, Seeds: append([]int64{}, c.Seeds...), Families: []Family{}, Counterexamples: []Counterexample{},
-		Budget: budget, Logs: p.Copy.LogDir}
+		Budget: budget, Logs: lifecycle.ShownPath(p.Copy.LogDir)}
 	if !p.replaying() {
 		out.Catalogue = newCatalogue(c.Catalogue)
 	}
 	defer func() {
+		if handed {
+			return
+		}
 		if err := workcopy.RemoveTree(src); err != nil {
 			out.Leftovers = append(out.Leftovers, src)
 		}
@@ -183,7 +196,11 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 			return out, nil
 		}
 	}
-	cp := p.Copy.Start(ctx, src, copyLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
+	start := p.Copy.Start
+	if !p.referenced() {
+		start, handed = p.Copy.StartIn, true
+	}
+	cp := start(ctx, src, copyLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
 		e := &engine{p: &p, out: out, dir: dir, env: env, tables: map[string]*tableRef{}, src: src}
 		e.withReference(ctx, func() {
 			var wctx context.Context
@@ -243,6 +260,7 @@ func (e *engine) work(ctx context.Context) {
 	if !e.probe(ctx) {
 		return
 	}
+	e.out.begun = true
 	if e.p.replaying() {
 		e.replay(ctx)
 	} else {
@@ -263,13 +281,22 @@ func (e *engine) work(ctx context.Context) {
 	e.promote(ctx)
 	e.out.dirty = e.dirty
 	if ctx.Err() != nil && e.stop == "" {
-		e.stop = "the run was interrupted (SIGINT or SIGTERM)"
+		e.stop = interruptedStop
 	}
 }
 
+const interruptedStop = "the run was interrupted (SIGINT or SIGTERM)"
+
 func (e *engine) probe(ctx context.Context) bool {
-	_, err := e.run(ctx, e.base, nil, false, nil)
-	if err == nil {
+	out, err := e.run(ctx, e.base, nil, false, nil)
+	switch {
+	case err == nil && ctx.Err() != nil:
+		e.stop = interruptedStop
+		return false
+	case err == nil && out.Readiness != "ready":
+		e.stop = "the environment wasn't ready before any part ran: " + strings.TrimPrefix(out.Readiness, "not ready: ")
+		return false
+	case err == nil:
 		return true
 	}
 	if v, ok := errors.AsType[*violationError](err); ok {
@@ -720,7 +747,7 @@ func (e *engine) generate(ctx context.Context) {
 				sc.Executed += passed + failed
 				sc.Discarded += discarded
 				sc.NotRun += notRun
-				e.note("seed %d table %s: %d cases: %d passed, %d failed, %d discarded, %d not run (%.1fs)", seed, f.cfg.Table, len(batch), passed, failed, discarded, notRun, time.Since(began).Seconds())
+				e.note("seed %d table %s: %s: %d passed, %d failed, %d discarded, %d not run (%.1fs)", seed, f.cfg.Table, plural.Count(len(batch), "case"), passed, failed, discarded, notRun, time.Since(began).Seconds())
 			}
 			if made < n || sc.NotRun > 0 {
 				e.cut = true
@@ -917,7 +944,7 @@ func (e *engine) shrinkOne(ctx context.Context, list []*found, at int, nexts map
 		}
 	}
 	ce.Shrunk, ce.Shrink = cur.report(), s
-	e.note("shrank %s %s: %s after %d runs", ce.Table, ce.Case, s.Result, s.Attempts)
+	e.note("shrank %s %s: %s after %s", ce.Table, ce.Case, s.Result, plural.Count(s.Attempts, "run"))
 	return list
 }
 
@@ -1084,7 +1111,7 @@ func (e *engine) rowFrom(r *tableRef, id string, saved Row) (*row, error) {
 	}
 	n := doc.Content[0]
 	if len(n.Content) != len(r.table.Columns) {
-		return nil, fmt.Errorf("its row has %d cells, but table %s has %d columns", len(n.Content), r.table.ID, len(r.table.Columns))
+		return nil, fmt.Errorf("its row has %s, but table %s has %s", plural.Count(len(n.Content), "cell"), r.table.ID, plural.Count(len(r.table.Columns), "column"))
 	}
 	if first := n.Content[0]; first.Kind != yaml.ScalarNode || first.Value != id {
 		return nil, fmt.Errorf("its row's first cell isn't the case id %s", id)
@@ -1250,6 +1277,10 @@ func (o *Outcome) finish(p Plan) {
 		o.Complete, o.ExitCode, o.Summary = false, o.refused, "no part ran: "+o.Stopped
 		return
 	}
+	if !o.begun && o.Stopped != "" {
+		o.Complete, o.ExitCode, o.Summary, o.Inconclusive = false, runner.ExitError, "no part ran: "+o.Stopped, []string{o.Stopped}
+		return
+	}
 	if p.replaying() {
 		o.finishReplay(p)
 	} else {
@@ -1321,9 +1352,9 @@ func (o *Outcome) casesResult(c *model.Discovery, seeds []string) keyResult {
 		}
 	}
 	if k.found > 0 {
-		k.summary = fmt.Sprintf("found %d counterexample(s) in %d generated cases that ran, from seeds %s", k.found, o.Executed, strings.Join(seeds, ", "))
+		k.summary = fmt.Sprintf("found %s in %s that ran, %s", plural.Count(k.found, "counterexample"), plural.Count(o.Executed, "generated case"), fromSeeds(seeds))
 	} else {
-		k.summary = fmt.Sprintf("found no counterexample in %d generated cases that ran, from seeds %s", o.Executed, strings.Join(seeds, ", "))
+		k.summary = fmt.Sprintf("found no counterexample in %s that ran, %s", plural.Count(o.Executed, "generated case"), fromSeeds(seeds))
 	}
 	return k
 }

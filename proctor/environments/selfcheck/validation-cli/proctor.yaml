@@ -27,3 +27,4 @@ drivers:
           kind: observe
           targets: [notes]
           extra_args: 1
+environment: { up: env/up.sh, down: env/down.sh }

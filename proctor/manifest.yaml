@@ -21,3 +21,33 @@ specifications:
     path: specs/trust.yaml
   - id: robustness
     path: specs/robustness.yaml
+  - id: output
+    path: specs/output.yaml
+  - id: authoring
+    path: specs/authoring.yaml
+  - id: leftovers
+    path: specs/leftovers.yaml
+  - id: review
+    path: specs/review.yaml
+  - id: review2
+    path: specs/review2.yaml
+  - id: audit
+    path: specs/audit.yaml
+  - id: final
+    path: specs/final.yaml
+  - id: round2-commands
+    path: specs/round2-commands.yaml
+  - id: round2-engine
+    path: specs/round2-engine.yaml
+  - id: round3
+    path: specs/round3.yaml
+  - id: round4
+    path: specs/round4.yaml
+  - id: round5
+    path: specs/round5.yaml
+  - id: round6
+    path: specs/round6.yaml
+  - id: round7
+    path: specs/round7.yaml
+  - id: round8
+    path: specs/round8.yaml

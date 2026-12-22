@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const rootPath = "(policy)"
@@ -134,7 +136,7 @@ func listDelta(was, now []any) ([]string, []string) {
 
 func policyChanged(name, why string, was, now any) Weakening {
 	paths := jsonPaths("", was, now)
-	detail := fmt.Sprintf("its policy changed at %d path(s)", len(paths))
+	detail := fmt.Sprintf("its policy changed at %s", plural.Count(len(paths), "path"))
 	if len(paths) == 0 {
 		detail = "its policy is unchanged"
 	}

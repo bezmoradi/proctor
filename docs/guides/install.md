@@ -25,7 +25,7 @@ curl -fsSL https://github.com/bezmoradi/proctor/releases/latest/download/install
 
 Run the same command again: it replaces `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy`, and leaves other files in the folder alone. `validate`, `diff` and a local `run` say when a newer release exists, and print the command that updates the programs in the folder `proctor` runs from.
 
-When the newer release is of a later series than the `requires.proctor` of the `proctor.yaml` the command read (`-c`, in the folder `-r` names), it refuses those specifications until they are moved ([Requirements](#requirements)), so the notice says so instead: it names the series they are written for and the notes of each release in between, whose "Breaking changes" section lists the edits they need, and says to set `requires.proctor` to the new series before running the command. A newer release of the series the specifications name is announced as a plain update, and one of an earlier series than theirs, which a development build can see, isn't announced.
+When the newer release is of a later series than the `requires.proctor` of the `proctor.yaml` the command read (`-c`, in the folder `-r` names), it refuses those specifications until they are moved ([Requirements](#requirements)), so the notice says so instead: it names the series they are written for and the notes of each release in between, whose "Breaking changes" section lists the edits they need, as [Upgrading](upgrading.md) does for every series, and says to set `requires.proctor` to the new series before running the command. A newer release of the series the specifications name is announced as a plain update, and one of an earlier series than theirs, which a development build can see, isn't announced.
 
 Set `PROCTOR_NO_UPDATE_CHECK=1` to turn the check off; it is also off when `CI` or `GITHUB_ACTIONS` is set, and in authoritative mode. It asks `api.github.com` for the latest release and sends only `proctor/<version>` as the User-Agent (see [Privacy](../security-model.md#privacy)).
 
@@ -70,7 +70,7 @@ In GitHub Actions, the `setup-proctor` action installs a release for the runner'
 - id: proctor
   uses: bezmoradi/proctor/actions/setup-proctor@<commit>
   with:
-    version: "0.24"
+    version: "0.25"
 - run: proctor validate
 ```
 
@@ -101,10 +101,10 @@ Elsewhere, download and check an archive as [Other ways to install](#other-ways-
 
 ```yaml
 requires:
-  proctor: "0.24"
+  proctor: "0.25"
 ```
 
-A series is a release's major and minor version, in quotes: `"0.24"` covers 0.24.0 and every later 0.24 patch. A release's version, such as `"0.24.2"`, names the same series from that release on: 0.24.2 and later 0.24 patches run the specifications, and 0.24.0 and 0.24.1 refuse them. Before 1.0, any minor release can change which keys a specification takes or what one means, so a release reads only specifications of its own series, and a patch release changes nothing a specification relies on but can add a feature. Every command that reads the configuration checks `requires` first and exits 3 (INT-22) when:
+A series is a release's major and minor version, in quotes: `"0.25"` covers 0.25.0 and every later 0.25 patch. A release's version, such as `"0.25.2"`, names the same series from that release on: 0.25.2 and later 0.25 patches run the specifications, and 0.25.0 and 0.25.1 refuse them. Before 1.0, any minor release can change which keys a specification takes or what one means, so a release reads only specifications of its own series, and a patch release changes nothing a specification relies on but can add a feature. Every command that reads the configuration checks `requires` first and exits 3 (INT-22) when:
 
 - `proctor` is neither a series nor a release's version, such as `">=0.7.0"`;
 - `requires` has no `proctor`;
@@ -113,13 +113,13 @@ A series is a release's major and minor version, in quotes: `"0.24"` covers 0.24
 
 `diff` and `ci approval` check the first three on the head's or working tree's `proctor.yaml` only, and refuse one that doesn't parse: the base's can be of an older series, in a pull request that moves the suite to a new one. They don't read the specifications for features, which `validate` and `run` do.
 
-To move a suite to a newer series, make the edits listed under "Breaking changes" in the notes of each release from the one after the suite's series to the new one, then set `proctor` to the new series.
+To move a suite to a newer series, make the edits [Upgrading](upgrading.md) lists for each series from the one after the suite's to the new one, then set `proctor` to the new series.
 
 Each feature records the release that brought it, which `proctor version --features` prints beside its name. Validation finds only the uses the specification set shows, and [Features](../reference/features.md) says for each feature whether it does; for one it doesn't find, such as a check Proctor makes, a flag or a binding key, name a release that has it by hand. Besides `proctor.yaml`, the manifest and the specifications, it reads:
 
 - the `environment` scripts, and every `.sh` or `.bash` file under `proctor/` they name, again and again up to 64 files, for `PROCTOR_SHARED_DIR`, `PROCTOR_CHECKOUT` and the programs `proctor-spy` and `proctor-sim` and the variable `PROCTOR_SPY_FILE`. A name in a comment counts too. It doesn't see a script reached any other way, such as through a variable or from a Compose file, or a sim's flags, such as `proctor-sim http --proxy`;
 - a fake's `mode`: a sim mode counts as using `sim.modes`, and modes `custom` and `spy` as using `fake.file`, mode `spy` also `spy.jsonl`.
 
-`validate --json` gives the lowest release with every feature the specifications use as `report.lowest_release`. Without `requires`, nothing is refused, and a `validate` that finds nothing else wrong ends with a note, the block to add, and that lowest release with the feature that sets it. The block names the lowest release with every feature used, or this build's series when that release is of an earlier series, since a project names the series it is written for; `"0.24"` when the newest feature used came in 0.7.0, `"0.24.2"` when one came in 0.24.2. `report.requires_proctor` gives the value with `--json`. `proctor init` writes `requires` the same way.
+`validate --json` gives the lowest release with every feature the specifications use as `report.lowest_release`. Without `requires`, nothing is refused, and a `validate` that finds nothing else wrong ends with a note, the block to add, and that lowest release with the feature that sets it. The block names the lowest release with every feature used, or this build's series when that release is of an earlier series, since a project names the series it is written for; `"0.25"` when the newest feature used came in 0.7.0, `"0.25.2"` when one came in 0.25.2. `report.requires_proctor` gives the value with `--json`. `proctor init` writes `requires` the same way.
 
-A development build, whose version names commits after a release, such as `0.9.0-26-g4c1e2f3` (ending in `-dirty-` and a hash with uncommitted changes), counts as the next release of either series: it runs specifications written for its release's series up to the next patch (`0.9` up to `"0.9.1"`) and for the next series' first release (`"0.10"`). The block it suggests, and `proctor init` writes and explains, names the lowest release with every feature used, as a release does, so it is one that exists. When the specifications use a feature no release has yet, a line says which, and the block names the release the feature is labelled for if this build runs specifications written for it, such as `"0.9.1"` after 0.9.0, or else the next series. Unless the block already names the next series, a last line says to use it, such as `"0.10"`, if the specifications rely on a change made since the release the build follows, since a removed key or a changed meaning shows in no feature. A build from a clone without Proctor's release tags, whose version starts with `0.0.0-`, doesn't know its series and refuses every `proctor`; run `git fetch --tags` and build it again. Its note and `proctor init` leave `proctor` out and say so.
+A development build, whose version names commits after a release, such as `0.9.0-26-g4c1e2f3` (ending in `-dirty-` and a hash with uncommitted changes), counts as the next release of either series: it runs specifications written for its release's series up to the next patch (`0.9` up to `"0.9.1"`) and for the next series' first release (`"0.10"`). The block it suggests, and `proctor init` writes, names the lowest release with every feature used, as a release does, so it is one that exists. When the specifications use a feature no release has yet, a line says which, and the block names the release the feature is labelled for if this build runs specifications written for it, such as `"0.9.1"` after 0.9.0, or else the next series. Unless the block already names the next series, a last line says to use it, such as `"0.10"`, if the specifications rely on a change made since the release the build follows, since a removed key or a changed meaning shows in no feature. A build from a clone without Proctor's release tags, whose version starts with `0.0.0-`, doesn't know its series and refuses every `proctor`; run `git fetch --tags` and build it again. Its note and `proctor init` leave `proctor` out and say so. A development build's `proctor init` prints one line naming the series it wrote.

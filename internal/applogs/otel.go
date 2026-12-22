@@ -12,6 +12,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/urlport"
 )
 
 const (
@@ -63,6 +66,8 @@ func CheckOTelEndpoint(endpoint string) error {
 		return errors.New("must be an http or https URL, such as http://127.0.0.1:4318")
 	case u.Host == "":
 		return errors.New("has no host")
+	case urlport.Check(u) != nil:
+		return fmt.Errorf("has an invalid %v", urlport.Check(u))
 	case u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery:
 		return errors.New("can't contain credentials, a query or a fragment")
 	}
@@ -143,9 +148,9 @@ func (o OTel) Since(m Mark) (Window, error) {
 	case ans.Stats.NextLogSeq < m.seq:
 		return Window{}, fmt.Errorf("the receiver's next log sequence number went from %d back to %d while the scenario ran, so it was restarted and log records may be missing", m.seq, ans.Stats.NextLogSeq)
 	case ans.Stats.Refused.Logs > m.refused:
-		return Window{}, fmt.Errorf("the receiver refused %d log record(s) while the scenario ran (it was full, or a record was too large), and a refused record could be an error", ans.Stats.Refused.Logs-m.refused)
+		return Window{}, fmt.Errorf("the receiver refused %s while the scenario ran (it was full, or a record was too large), and a refused record could be an error", plural.Count(int(ans.Stats.Refused.Logs-m.refused), "log record"))
 	case *ans.Matched != len(ans.Records):
-		return Window{}, fmt.Errorf("the receiver matched %d log records but returned %d", *ans.Matched, len(ans.Records))
+		return Window{}, fmt.Errorf("the receiver matched %s but returned %d", plural.Count(*ans.Matched, "log record"), len(ans.Records))
 	}
 	var w Window
 	for _, rec := range ans.Records {

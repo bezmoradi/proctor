@@ -8,13 +8,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
-	"proctor/internal/strictyaml"
 )
 
 const (
@@ -37,6 +37,7 @@ type discoverySide struct {
 	path    string
 	present bool
 	decoded bool
+	problem string
 	oid     string
 	file    model.Discovery
 }
@@ -55,9 +56,8 @@ func readDiscovery(repo Source, tree map[string]gitrepo.Entry, c *model.Config, 
 	if err != nil {
 		return s, err
 	}
-	if strictyaml.Decode(data, &s.file) == nil {
-		s.decoded = true
-	}
+	s.problem = decodeProblem(data, "", &s.file)
+	s.decoded = s.problem == ""
 	return s, nil
 }
 
@@ -77,7 +77,7 @@ func (d *discoveryDiff) narrowed(entry, field, was, now, why string) {
 
 func (d *discoveryDiff) dropped(entry, field string, gone []string, one, many string) {
 	if len(gone) > 0 {
-		d.add(kindDiscoveryBoundNarrowed, entry, "%s no longer lists %s; %s", field, strings.Join(gone, ", "), plural(len(gone), one, many))
+		d.add(kindDiscoveryBoundNarrowed, entry, "%s no longer lists %s; %s", field, strings.Join(gone, ", "), plural.Word(len(gone), one, many))
 	}
 }
 
@@ -103,7 +103,7 @@ func compareDiscovery(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.
 		return d.ws, nil, nil
 	case !bs.decoded || !hs.decoded:
 		if bs.oid != hs.oid || bs.path != hs.path {
-			d.ws = append(d.ws, Weakening{File: hs.path, Kind: "not_analysed", Detail: "the discovery file changed but one side doesn't decode as a discovery file, so its campaign wasn't compared; read the file diff"})
+			d.ws = append(d.ws, Weakening{File: hs.path, Kind: "not_analysed", Detail: "the discovery file changed, but " + sideProblems("a discovery file", bs.path, bs.problem, hs.path, hs.problem) + ", so its campaign wasn't compared; read the file diff"})
 		}
 		return d.ws, nil, nil
 	}
@@ -228,8 +228,8 @@ func wallLowered(was, now string) bool {
 	if was == now {
 		return false
 	}
-	w, errW := time.ParseDuration(was)
-	n, errN := time.ParseDuration(now)
+	w, errW := duration.Parse(was)
+	n, errN := duration.Parse(now)
 	if errW != nil || errN != nil {
 		return true
 	}
@@ -504,7 +504,7 @@ func (d *discoveryDiff) faults(was, now []model.Fault) {
 		entry := "fault " + b.ID
 		hi, kept := head[b.ID]
 		if !kept {
-			d.add(kindDiscoveryRemoved, entry, "it was removed, so %s no longer %s with the fault", strings.Join(b.Scenarios, ", "), plural(len(b.Scenarios), "runs", "run"))
+			d.add(kindDiscoveryRemoved, entry, "it was removed, so %s no longer %s with the fault", strings.Join(b.Scenarios, ", "), plural.Word(len(b.Scenarios), "runs", "run"))
 			continue
 		}
 		h := &now[hi]

@@ -2,7 +2,7 @@
 
 ## Validation
 
-There is no warning level. Every validation finding fails the command. A step can waive EXE-07, EXE-09, FIX-05 or HTTP-09, and only with a written reason, `waive: { <rule>: <reason> }`, such as `waive: { EXE-07: the session it opens lives only in the page }`. The reason must say why the rule doesn't matter there: validation refuses one shorter than 10 characters, not counting spaces around it, under the waived rule's ID. `proctor diff` lists each added waiver as a weakening.
+Every validation finding fails the command, except EXE-19's warning on a `contains` that checks part of a sentence, which changes neither the result nor the exit code ([Rules](rules.md)). A step can waive EXE-07, EXE-09, FIX-05 or HTTP-09, and only with a written reason, `waive: { <rule>: <reason> }`, such as `waive: { EXE-07: the session it opens lives only in the page }`. The reason must say why the rule doesn't matter there: validation refuses one shorter than 10 characters, not counting spaces around it, under the waived rule's ID. `proctor diff` lists each added waiver as a weakening.
 
 Validation requires:
 
@@ -16,6 +16,14 @@ Validation requires:
 At run time, a `none` claim, or a `count` whose `is` reference holds 0, fails when the list has elements but none of them has one of the claim's keys, since such a claim could never fail (EXE-11). That holds when no element has the key's parent, too: `none: { "$.messages": { json.type: error } }` fails when every frame is plain text, because "no JSON frame of type error" would then also pass when the server starts sending its errors as plain text. The message names the missing part; add a claim that some element has it (`any`, or `count` above 0), or assert what the elements are instead. A `none` claim that is a value, such as `none: { $.roles: admin }`, fails the same way when the list has elements but none of them is of the value's kind, here text, as when the roles become objects.
 
 A `waive` on a table's step written as its reason alone must apply in every row. A waiver for some rows names them, `waive: { EXE-09: { rows: [t01_remove_item], reason: <text> } }`: validation refuses a named row the rule doesn't apply to, a row it applies to that the list leaves out, and an unknown case id, and `proctor diff` reports each row the list newly covers as `rule_waived`.
+
+### How findings read
+
+A finding from reading a file names its line and the place in the file as a path of keys and list indexes, such as `line 12: unknown key "absnet" in scenarios[0].steps[0].expect, did you mean "absent"?` or `line 11: scenarios[0].steps[0].expect.keys["$.body"]: expected a list, got the text "a"`, and quotes a value of the wrong kind whole; a finding names only its line when another value on that line could be the one meant, such as the same wrong value given twice in one flow mapping. An unknown key close to an allowed one names it. A step with an unknown key, or whose `with` its driver refuses, gets no further findings that follow from it, such as a missing expectation or a missing state check (EXE-07), since what the step meant can't be known; fixing the key brings them back if they hold. When several steps get the same explanation from a driver, `proctor validate` prints it once, followed by the steps it applies to, and the checks a file that doesn't read whole holds back are named once, in a `Note:` after the findings; the JSON report keeps each finding's whole message.
+
+### Durations
+
+Every duration in a specification or `proctor.yaml`, such as `timeout`, `wait`, `eventually.within`, `every`, `time_limits.max_window`, `fixtures.refresh.before_expiry`, `app_logs.flush_wait` and the discovery file's `budget.wall`, is one or more numbers each followed by a unit, `ms`, `s`, `m` or `h`, such as `500ms`, `10s`, `2m` or `1h30m`; each key's own bounds still apply. A bare number, such as `10` or `"10"`, is refused with the unit to add. The same grammar holds for every other duration Proctor reads: a driver's policy, such as a cli command's `timeout` and `grace` or a database connection's `timeout`, a step's `with`, such as a fake's `for` and `delay` or the browser's `advance`, a sim's settings file, and a flag such as `--up-timeout`; another unit, such as `us`, a sign, such as `-1s`, and a number without digits before its point, such as `.5s`, are refused (feature `durations.one_grammar`). Messages and the terminal show durations in the same grammar, with no zero part, such as `1h`, `10m`, `1m30s`, `1.5s` or `0.4ms`: a duration you gave is shown exactly, so `1m1.118s` reads `1m1.118s` and parses back to the same value, and a time Proctor measured, such as how far into a window a sample came, is rounded to the millisecond (feature `durations.shown`).
 
 ## Values an earlier run left
 
@@ -68,6 +76,7 @@ Besides those, three matchers check text and change:
 
 ```yaml
 expect:
+  equal: { $.status: 200 }
   matches: { "$.headers.x-request-id[0]": "[0-9a-f]{16}", "$.body.order": "o-${run.id}-[0-9]+" }
   excludes: { "$.body_text": [/workspace, "https://", "@"] }
   differs: { "$.headers.x-request-id[0]": "${first_id}" }
@@ -241,7 +250,8 @@ A webhook signed the way Stripe signs one, over its timestamp and its exact body
     headers:
       Stripe-Signature: 't=${time.now:epoch},v1=${hmac.sha256(secret.webhook_key, time.now:epoch, ".", with.body_text)}'
     body_text: '{"id":"evt_${run.id}","type":"invoice.paid"}'
-  expect: { equal: { $.status: 200 } }
+  expect: { equal: { $.status: 200, $.body.received: true } }
+# ... and a later step that reads what the event changed (EXE-07)
 ```
 
 The `with.body_text` part signs the text the http driver sends as it is; a JSON `body` is serialized by the driver, so sign a `body_text` instead. GitHub's `X-Hub-Signature-256` is `sha256=${hmac.sha256(secret.<name>, with.body_text)}`. Proctor computes a signature just before the step is sent, so the key reaches no driver, and hides the signature like a secret in the terminal, the report and transcripts (`[redacted]`), though it isn't searched for in telemetry or the application's log. A signature may stand only in `with`. Validation refuses (exit 3) a malformed signature, a key that isn't `secret.<name>` and a `with.<argument>` that the step's `with` doesn't hold as text, or that holds a signature itself (EXE-02), and a secret `proctor.yaml` doesn't declare (AUTH-07). The key is the secret's text as it is: a scheme that signs with a decoded key, such as base64 after a prefix, needs the decoded key as the secret. Feature `references.hmac`.
@@ -314,6 +324,7 @@ relations:
   do: files.tree
   with: { root: data, path: config }
   expect:
+    equal: { $.exists: true }
     any: { $.entries: { path: settings.json, type: file } }
 - id: remove
   do: cli.run

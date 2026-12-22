@@ -1,9 +1,12 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 type Mutation struct {
@@ -20,7 +23,7 @@ type Mutant struct {
 type Edit struct {
 	File    string `yaml:"file" json:"file"`
 	Find    string `yaml:"find" json:"find"`
-	Replace string `yaml:"replace" json:"replace"`
+	Replace string `yaml:"replace" json:"replace" strictyaml:"empty_when_left_out"`
 	Count   *int   `yaml:"count" json:"count,omitempty"`
 	Line    *int   `yaml:"line" json:"line,omitempty"`
 }
@@ -39,10 +42,30 @@ type Span struct {
 	Start, End int
 }
 
+type EditError struct {
+	Where   string
+	Problem string
+	Fix     string
+}
+
+func (e *EditError) Error() string {
+	if e.Where == "" {
+		return e.Problem + "; " + e.Fix
+	}
+	return e.Where + ": " + e.Problem + "; " + e.Fix
+}
+
+func WithoutFix(err error) string {
+	if e, ok := errors.AsType[*EditError](err); ok {
+		return strings.TrimSuffix(err.Error(), "; "+e.Fix)
+	}
+	return err.Error()
+}
+
 func LocateAtLine(text, find string, line int) (int, error) {
 	start, end, lines := lineBounds(text, line)
 	if start < 0 {
-		return 0, fmt.Errorf("the edit didn't apply: find not at line %d (the file has %d lines); update line to where find is now", line, lines)
+		return 0, &EditError{Problem: fmt.Sprintf("the edit didn't apply: find not at line %d (the file has %s)", line, plural.Count(lines, "line")), Fix: "update line to where find is now"}
 	}
 	var at []int
 	for i := start; i < end; i++ {
@@ -52,11 +75,11 @@ func LocateAtLine(text, find string, line int) (int, error) {
 	}
 	switch len(at) {
 	case 0:
-		return 0, fmt.Errorf("the edit didn't apply: find not at line %d; update line to where find is now", line)
+		return 0, &EditError{Problem: fmt.Sprintf("the edit didn't apply: find not at line %d", line), Fix: "update line to where find is now"}
 	case 1:
 		return at[0], nil
 	}
-	return 0, fmt.Errorf("the edit didn't apply: find starts %d times on line %d; make find longer so one match starts there", len(at), line)
+	return 0, &EditError{Problem: fmt.Sprintf("the edit didn't apply: find starts %d times on line %d", len(at), line), Fix: "make find longer so one match starts there"}
 }
 
 func lineBounds(text string, line int) (start, end, lines int) {
@@ -84,7 +107,7 @@ func ApplyEdits(text string, edits []Edit, index []int) (string, error) {
 		if e.Line != nil {
 			at, err := LocateAtLine(text, e.Find, *e.Line)
 			if err != nil {
-				return "", fmt.Errorf("edits[%d]: %v", index[k], err)
+				return "", fmt.Errorf("edits[%d]: %w", index[k], err)
 			}
 			spans = append(spans, Span{Edit: k, Start: at, End: at + len(e.Find)})
 			continue
@@ -99,7 +122,7 @@ func ApplyEdits(text string, edits []Edit, index []int) (string, error) {
 			from += i + len(e.Find)
 		}
 		if len(found) != e.Times() {
-			return "", fmt.Errorf("edits[%d]: the edit didn't apply: found %d times, expected %d; update find or count to the file as it is now", index[k], len(found), e.Times())
+			return "", &EditError{Where: fmt.Sprintf("edits[%d]", index[k]), Problem: fmt.Sprintf("the edit didn't apply: found %s, expected %d", plural.Count(len(found), "time"), e.Times()), Fix: "update find or count to the file as it is now"}
 		}
 		spans = append(spans, found...)
 	}
@@ -108,12 +131,12 @@ func ApplyEdits(text string, edits []Edit, index []int) (string, error) {
 		if spans[i].Start < spans[i-1].End {
 			a, b := index[spans[i-1].Edit], index[spans[i].Edit]
 			if a == b {
-				return "", fmt.Errorf("edits[%d]: the edit didn't apply: its matches overlap; make find longer, or give line", a)
+				return "", &EditError{Where: fmt.Sprintf("edits[%d]", a), Problem: "the edit didn't apply: its matches overlap", Fix: "make find longer, or give line"}
 			}
 			if a > b {
 				a, b = b, a
 			}
-			return "", fmt.Errorf("edits[%d] and edits[%d]: the edits didn't apply: they change overlapping text of the original file; merge them into one edit", a, b)
+			return "", &EditError{Where: fmt.Sprintf("edits[%d] and edits[%d]", a, b), Problem: "the edits didn't apply: they change overlapping text of the original file", Fix: "merge them into one edit"}
 		}
 	}
 	var out strings.Builder

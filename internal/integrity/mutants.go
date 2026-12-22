@@ -28,9 +28,6 @@ func (r *Report) loadMutation(src Source, c *model.Config) {
 		return
 	}
 	p := r.ConfigPath
-	if c.Environment == nil {
-		r.add(Invalid, "MUT-01", p, "mutation needs environment: { up, down }: proctor mutate starts the application from each copy with the environment's scripts; add them")
-	}
 	switch {
 	case m.Mutants == "":
 		r.add(Invalid, "MUT-01", p, "mutation.mutants is required")
@@ -56,7 +53,7 @@ func (r *Report) loadMutation(src Source, c *model.Config) {
 	}
 	r.Hashes[full] = sha(data)
 	var mutants []model.Mutant
-	if err := strictyaml.Decode(data, &mutants); err != nil {
+	if err := strictyaml.DecodeRoot(data, "mutants", &mutants); err != nil {
 		r.addYAML("MUT-01", full, err, "")
 		return
 	}
@@ -253,12 +250,12 @@ func WorkTreeState(root string, listed map[string]bool) func(p string) (FileStat
 		fi, err := os.Lstat(full)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			st.Kind = "deleted file"
+			st.Kind = kindDeleted
 			return st, nil
 		case err != nil:
 			return st, err
 		}
-		st.Kind = fileKind(fi.Mode())
+		st.Kind = describeKind(fi.Mode())
 		if !fi.Mode().IsRegular() {
 			return st, nil
 		}
@@ -267,7 +264,7 @@ func WorkTreeState(root string, listed map[string]bool) func(p string) (FileStat
 			return st, err
 		}
 		if resolved != full {
-			st.Kind = "file under a symbolic link"
+			st.Kind = kindUnderLink
 			return st, nil
 		}
 		st.Regular, st.Exec = true, fi.Mode().Perm()&0o111 != 0
@@ -285,18 +282,6 @@ func treeState(tree map[string]gitrepo.Entry, p string) FileState {
 		return FileState{}
 	}
 	return FileState{Listed: true, Regular: e.Regular(), Exec: e.Mode == "100755", Kind: kindOf(e)}
-}
-
-func fileKind(m fs.FileMode) string {
-	switch {
-	case m&fs.ModeSymlink != 0:
-		return "symlink"
-	case m.IsDir():
-		return "directory"
-	case m.IsRegular():
-		return "regular file"
-	}
-	return "special file"
 }
 
 func dedupeStrings(in []string) []string {

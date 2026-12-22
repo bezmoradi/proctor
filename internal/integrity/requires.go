@@ -158,8 +158,8 @@ func describeWant(given string, want Release) string {
 	return fmt.Sprintf("%s or a later %s release", given, want.Series())
 }
 
-func seriesRefusal(configPath, given string, want Release, b BuildSeries) string {
-	head := fmt.Sprintf("%s is written for Proctor %s (requires.proctor), and this Proctor is %s. ", configPath, describeWant(given, want), describeRunning(b))
+func seriesRefusal(given string, want Release, b BuildSeries) string {
+	head := fmt.Sprintf("written for Proctor %s (requires.proctor), and this Proctor is %s. ", describeWant(given, want), describeRunning(b))
 	install := fmt.Sprintf("Install %s with %s (or a later %s patch from %s)", want.Requires(), InstallCommand(want), want.Series(), releasesPage())
 	switch {
 	case !b.Known:
@@ -190,7 +190,7 @@ func RequiresFindings(configPath string, data []byte) []Finding {
 }
 
 func RequiresUnreadable(configPath, why string) Finding {
-	return Finding{Kind: Invalid, Rule: requiresRule, Path: configPath, Message: fmt.Sprintf("%s can't be checked for the Proctor release it is written for: %s; correct it, then run proctor validate", configPath, why)}
+	return Finding{Kind: Invalid, Rule: requiresRule, Path: configPath, Message: fmt.Sprintf("can't be checked for the Proctor release it is written for: %s; correct it, then run proctor validate", why)}
 }
 
 func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
@@ -212,7 +212,7 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 		return false
 	}
 	if ceiling, reads := b.Ceiling(want.Series()); !reads || ceiling.Before(want) {
-		r.add(Invalid, requiresRule, configPath, "%s", seriesRefusal(configPath, given, want, b))
+		r.add(Invalid, requiresRule, configPath, "%s", seriesRefusal(given, want, b))
 		return false
 	}
 	r.minimum = &want
@@ -573,6 +573,7 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 
 func (u *featureUses) config(cfg string) {
 	c := u.c
+	u.hours(cfg, c.Durations()...)
 	if c.Requires != nil && releaseForm.MatchString(c.Requires.Proctor) {
 		u.note("requires.minimum", cfg+" requires.proctor")
 	}
@@ -818,7 +819,17 @@ func (u *featureUses) policy(official string, policy any, where string) {
 	}
 }
 
+func (u *featureUses) hours(where string, durations ...string) {
+	for _, d := range durations {
+		if strings.Contains(d, "h") {
+			u.note("durations.hours", where)
+			return
+		}
+	}
+}
+
 func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
+	u.hours(where, st.Durations()...)
 	if st.HasUnlessPassed() {
 		u.note("cleanup.unless_passed", where)
 	}

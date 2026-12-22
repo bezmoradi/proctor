@@ -18,10 +18,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/applogs"
 	"proctor/internal/expr"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
+	"proctor/internal/toolpath"
 )
 
 type Result string
@@ -97,7 +99,7 @@ const redacted = "[redacted]"
 
 const (
 	defaultCallTimeout  = 10 * time.Second
-	defaultReadyTimeout = 30 * time.Second
+	DefaultReadyTimeout = 30 * time.Second
 	DefaultStartTimeout = 3 * time.Minute
 	defaultEvery        = 500 * time.Millisecond
 	defaultExcerpt      = 4096
@@ -570,12 +572,6 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 		limit = model.DefaultMaxCall
 	}
 	o.CallTimeout = min(defaultCallTimeout, limit)
-	if o.ReadyTimeout <= 0 {
-		o.ReadyTimeout = defaultReadyTimeout
-	}
-	if o.StartTimeout <= 0 {
-		o.StartTimeout = DefaultStartTimeout
-	}
 	if o.LookupEnv == nil {
 		o.LookupEnv = func(string) (string, bool) { return "", false }
 	}
@@ -584,14 +580,11 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 		o.Instance = &in
 	}
 	if o.DriverDir == "" {
-		exe, err := os.Executable()
+		dir, err := toolpath.OwnFolder()
 		if err != nil {
 			return o, fmt.Errorf("cannot find the folder of the proctor program: %v", err)
 		}
-		if real, err := filepath.EvalSymlinks(exe); err == nil {
-			exe = real
-		}
-		o.DriverDir = filepath.Dir(exe)
+		o.DriverDir = dir
 	}
 	abs, err := filepath.Abs(o.DriverDir)
 	if err != nil {
@@ -635,6 +628,7 @@ type Runner struct {
 	queue    *Queue
 	ran      []SpecFile
 	stopped  string
+	stopMsg  string
 
 	failingInv map[string]bool
 	invOutside bool
@@ -1062,15 +1056,21 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	r.runID = runID
 	out := &Outcome{Target: r.b.Environment, RunID: runID}
 	stopAll := ""
+	notReady := func() string {
+		if ctx.Err() != nil {
+			return ReasonAborted
+		}
+		return ReasonEnvironmentNotReady
+	}
 	if msg := r.waitReady(ctx); msg != "" {
-		stopAll = ReasonEnvironmentNotReady
+		stopAll = notReady()
 		out.Readiness = "not ready: " + msg
 	} else {
 		out.Readiness = "ready"
 		v, msg := r.prove(ctx)
 		switch {
 		case msg != "":
-			stopAll = ReasonEnvironmentNotReady
+			stopAll = notReady()
 			out.Readiness = "not ready: " + msg
 		case len(v) > 0:
 			stopAll = ReasonTrustViolation
@@ -1145,6 +1145,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				switch {
 				case stopAll != "":
 					res = notRunScenario(p, sc, stopAll)
+					if stopAll == ReasonEnvironmentNotReady {
+						res.Message = out.Readiness
+					}
 				case ctx.Err() != nil:
 					res = notRunScenario(p, sc, ReasonAborted)
 				case !sc.RunsOn(runtime.GOOS):
@@ -1243,6 +1246,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	}
 	out.Aborted = ctx.Err() != nil
 	r.stopped = stopAll
+	if stopAll == ReasonEnvironmentNotReady {
+		r.stopMsg = out.Readiness
+	}
 	r.fixtureOutcome(out)
 	r.noteRestarts(out)
 	r.sess.close()
@@ -1317,7 +1323,7 @@ func (r *Runner) Stopped() (reason, message string) {
 	if r.stopped != "" && r.fix != nil && r.fix.notice != "" {
 		return r.stopped, r.fix.notice
 	}
-	return r.stopped, ""
+	return r.stopped, r.stopMsg
 }
 
 func (o *Outcome) checkStarted(specs []SpecFile) {
@@ -1425,7 +1431,7 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			case pe.Data.Cause == CauseNotConfigured:
 				return fmt.Sprintf("driver %s: not_configured: %s; not retried, because waiting won't fix how the driver was configured", h.name, pe.Message)
 			case rctx.Err() != nil && ctx.Err() == nil:
-				return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, r.opt.ReadyTimeout, last)
+				return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
 			case brokenClient(err):
 				return fmt.Sprintf("driver %s: %s", h.name, pe.Message)
 			}
@@ -1444,7 +1450,7 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			if ctx.Err() != nil {
 				return fmt.Sprintf("driver %s: the run was interrupted while waiting: %s", h.name, last)
 			}
-			return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, r.opt.ReadyTimeout, last)
+			return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
 		case <-time.After(readyPause):
 		}
 	}

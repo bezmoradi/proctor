@@ -23,6 +23,7 @@ import (
 	"github.com/twmb/franz-go/pkg/sasl/scram"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -349,7 +350,7 @@ func (d *Driver) readyGroups(ctx context.Context) ([]string, protocol.ReadyResul
 		case st.state == groupDead:
 			waiting = append(waiting, g+" (no such group yet)")
 		default:
-			waiting = append(waiting, fmt.Sprintf("%s (%s, %d %s)", g, st.state, st.members, plural(st.members, "member", "members")))
+			waiting = append(waiting, fmt.Sprintf("%s (%s, %d %s)", g, st.state, st.members, plural.Word(st.members, "member", "members")))
 		}
 	}
 	if len(denied) > 0 {

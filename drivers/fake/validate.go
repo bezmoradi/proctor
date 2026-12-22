@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/refs"
@@ -97,8 +98,8 @@ func checkDuration(pr problems, path string, v any, lo, hi time.Duration, exampl
 	if !ok || !literal(pr, path, v) {
 		return
 	}
-	if d, err := time.ParseDuration(s); err != nil || d < lo || d > hi {
-		pr.add(RuleArgs, path, "%s %q must be a duration from %s to %s, such as %s", path[strings.LastIndex(path, ".")+1:], s, short(lo), short(hi), example)
+	if d, err := duration.Parse(s); err != nil || d < lo || d > hi {
+		pr.add(RuleArgs, path, "%s %q must be a duration from %s to %s, such as %s", path[strings.LastIndex(path, ".")+1:], s, duration.Format(lo), duration.Format(hi), example)
 	}
 }
 

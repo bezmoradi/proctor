@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -215,12 +217,12 @@ func parsePolicy(raw any) ([]string, map[string]*conn, error) {
 		}
 		timeout := QueryTimeout
 		if pc.Timeout != "" {
-			t, err := time.ParseDuration(pc.Timeout)
+			t, err := duration.Parse(pc.Timeout)
 			switch {
 			case err != nil:
-				bad(ruleTimeout, "connection %q: timeout %q isn't a duration such as 30s", name, pc.Timeout)
+				bad(ruleTimeout, "connection %q: timeout: %v", name, err)
 			case t <= 0 || t > MaxTimeout:
-				bad(ruleTimeout, "connection %q: timeout must be above 0 and at most %s, not %s", name, MaxTimeout, t)
+				bad(ruleTimeout, "connection %q: timeout must be above 0 and at most %s, not %s", name, duration.Format(MaxTimeout), duration.Format(t))
 			default:
 				timeout = t
 			}
@@ -386,14 +388,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 }
 
 func markerProblem(markers, args int) string {
-	return fmt.Sprintf("the query has %d ? %s and args has %d %s; give one value in args for each ?", markers, plural(markers, "marker", "markers"), args, plural(args, "value", "values"))
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
+	return fmt.Sprintf("the query has %d ? %s and args has %d %s; give one value in args for each ?", markers, plural.Word(markers, "marker", "markers"), args, plural.Word(args, "value", "values"))
 }
 
 func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {

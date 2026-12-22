@@ -1,0 +1,9 @@
+project: selfcheck-binding-bad-port
+manifest: manifest.yaml
+drivers:
+  api: { official: http }
+identities:
+  anonymous: { type: none }
+environment:
+  up: env/up.sh
+  down: env/down.sh

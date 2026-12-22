@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
 )
 
@@ -18,13 +19,13 @@ func (o *Outcome) implicationsResult(c *model.Discovery) keyResult {
 		if im.Status == ImplicationExercised {
 			exercised++
 		} else {
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("implication %s: unexercised: its if matched none of the %d fact(s) of %s that ran", im.ID, im.Facts, im.On))
+			k.inconclusive = append(k.inconclusive, "implication "+im.ID+": unexercised: "+unmatched(im.Facts, im.On))
 		}
 		for _, pr := range im.Problems {
 			k.inconclusive = append(k.inconclusive, "implication "+im.ID+": "+pr)
 		}
 	}
-	k.summary = fmt.Sprintf("implications found %d counterexample(s) in %d fact(s), %d of %d implication(s) exercised", k.found, facts, exercised, len(c.Implications))
+	k.summary = fmt.Sprintf("implications found %s in %s, %d of %s exercised", plural.Count(k.found, "counterexample"), plural.Count(facts, "fact"), exercised, plural.Count(len(c.Implications), "implication"))
 	return k
 }
 
@@ -46,9 +47,26 @@ func (o *Outcome) sequencesResult(c *model.Discovery, seeds []string) keyResult 
 			}
 		}
 		if sq.NotRun > 0 {
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("sequence %s: %d of the %d requested sequences weren't run: %s", sq.ID, sq.NotRun, sq.Requested, sq.Reason))
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("sequence %s: %d of the %s weren't run: %s", sq.ID, sq.NotRun, plural.Count(sq.Requested, "requested sequence"), sq.Reason))
 		}
 	}
-	k.summary = fmt.Sprintf("sequences found %d counterexample(s) in %d generated sequence(s) that ran, from seeds %s", k.found, ran, strings.Join(seeds, ", "))
+	k.summary = fmt.Sprintf("sequences found %s in %s that ran, %s", plural.Count(k.found, "counterexample"), plural.Count(ran, "generated sequence"), fromSeeds(seeds))
 	return k
+}
+
+func fromSeeds(seeds []string) string {
+	if len(seeds) == 1 {
+		return "from seed " + seeds[0]
+	}
+	return "from seeds " + strings.Join(seeds, ", ")
+}
+
+func unmatched(facts int, on string) string {
+	switch facts {
+	case 0:
+		return "no fact of " + on + " ran, so its if matched none"
+	case 1:
+		return "its if didn't match the 1 fact of " + on + " that ran"
+	}
+	return fmt.Sprintf("its if matched none of the %d facts of %s that ran", facts, on)
 }

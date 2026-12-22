@@ -1,0 +1,12 @@
+tables:
+  - id: ROW-T01
+    name: a misspelt claim in a table
+    do: http.request
+    identity: anonymous
+    with: { method: GET, path: "/items/${row.id}" }
+    expect:
+      equal: { $.status: 200, $.body.name: a }
+      nope: { $.status: 200 }
+    columns: [case, id]
+    rows:
+      - [one, a]

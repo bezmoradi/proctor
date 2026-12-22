@@ -54,6 +54,7 @@ type Outcome struct {
 	hidden   []string
 	dirty    string
 	refused  int
+	begun    bool
 	violated bool
 	sources  map[string]string
 }

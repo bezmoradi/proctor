@@ -12,11 +12,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
@@ -49,17 +51,23 @@ const (
 	maxSamples  = 1000
 )
 
+func ConfigPathProblem(configPath string) string {
+	if err := checkRelPath(configPath); err != nil {
+		return fmt.Sprintf("--config: %v; give the path of proctor.yaml from the repository's root, inside a folder of its own, such as proctor/proctor.yaml", err)
+	}
+	if path.Dir(configPath) == "." {
+		return fmt.Sprintf("--config %q has no folder in its path, but proctor.yaml must sit inside a protected folder of its own; give its path from the repository's root, such as proctor/proctor.yaml, and move it into such a folder if it is at the root", configPath)
+	}
+	return ""
+}
+
 func LoadConfig(src Source, configPath string) *Report {
 	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}}
-	if err := checkRelPath(configPath); err != nil {
-		r.add(Invalid, "MODE-01", configPath, "configuration path: %v; give --config the path of proctor.yaml inside a folder of its own, such as proctor/proctor.yaml", err)
+	if msg := ConfigPathProblem(configPath); msg != "" {
+		r.add(Invalid, "MODE-01", configPath, "%s", msg)
 		return r
 	}
 	root := path.Dir(configPath)
-	if root == "." {
-		r.add(Invalid, "MODE-01", configPath, "proctor.yaml must sit inside a protected root directory, not at the repository root; move it into a folder of its own, such as proctor/proctor.yaml, and give --config that path")
-		return r
-	}
 	r.ProtectedRoot = root
 
 	if data, ok, err := src.ReadFile(configPath); err == nil && ok && !r.checkRunningBuild(configPath, data) {
@@ -156,8 +164,9 @@ func Load(src Source, configPath string) *Report {
 			if !strictyaml.UnknownKeysOnly(err) {
 				continue
 			}
+			r.markUnread(&spec, err)
 		}
-		for _, pr := range spec.ExpandTables(strictyaml.Decode) {
+		for _, pr := range spec.ExpandTables(strictyaml.DecodeNode) {
 			note := ""
 			if pr.Rule == "INT-15" {
 				note = r.setIncomplete(full)
@@ -233,8 +242,8 @@ func (r *Report) validateConfig(c *model.Config) {
 			r.validateRepository(name, d)
 		case d.Official == "":
 			r.add(Invalid, "INT-12", p, "driver %q must name its official driver (official: <name>), or give command and image for a repository driver whose source is in %s/", name, model.DriverFolder(r.ProtectedRoot, name))
-		case !driverName.MatchString(d.Official):
-			r.add(Invalid, "INT-12", p, "driver %q: invalid official driver name %q (a lower-case letter, then lower-case letters, digits or _)", name, d.Official)
+		case !slices.Contains(model.OfficialDrivers, d.Official):
+			r.add(Invalid, "INT-12", p, "driver %q: official %q names no official driver; this build's are %s", name, d.Official, strings.Join(model.OfficialDrivers, ", "))
 		}
 		if d.Official != "" && !d.Repository() && d.Operations != nil {
 			r.add(Invalid, "INT-12", p, "driver %q: operations is only for a repository driver; an official driver lists its own, so remove it", name)
@@ -515,6 +524,34 @@ func gitFileProblem(p string) string {
 	return ""
 }
 
+var stepPath = regexp.MustCompile(`^scenarios\[(\d+)\]\.(setup|steps|cleanup)\[(\d+)\]`)
+
+func (r *Report) markUnread(spec *model.Spec, err error) {
+	var list strictyaml.Errors
+	if !errors.As(err, &list) {
+		return
+	}
+	for _, e := range list {
+		m := stepPath.FindStringSubmatch(e.Where)
+		if m == nil {
+			continue
+		}
+		i, _ := strconv.Atoi(m[1])
+		j, _ := strconv.Atoi(m[3])
+		if i >= len(spec.Scenarios) {
+			continue
+		}
+		sc := &spec.Scenarios[i]
+		steps := map[string][]model.Step{"setup": sc.Setup, "steps": sc.Steps, "cleanup": sc.Cleanup}[m[2]]
+		if j < len(steps) {
+			if r.unread == nil {
+				r.unread = map[*model.Step]bool{}
+			}
+			r.unread[&steps[j]] = true
+		}
+	}
+}
+
 func (r *Report) addYAML(rule, p string, err error, note string) {
 	var list strictyaml.Errors
 	if !errors.As(err, &list) {
@@ -625,12 +662,12 @@ func (r *Report) validateAppLogs(c *model.Config) {
 		r.add(Invalid, "EXE-10", p, "app_logs.unparsed %q isn't strict or allow; give one of them, or leave it out for strict", a.Unparsed)
 	}
 	if a.FlushWait != "" {
-		d, err := time.ParseDuration(a.FlushWait)
+		d, err := model.ParseDuration(a.FlushWait)
 		switch {
-		case err != nil || d <= 0:
-			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait %q isn't a positive duration, such as 300ms or 1.5s", a.FlushWait)
+		case err != nil:
+			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait: %v", err)
 		case d > model.MaxFlushWait:
-			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait %s is longer than %s, the most a scenario waits for the application's last log lines; give a shorter one", d, model.MaxFlushWait)
+			r.add(Invalid, "EXE-10", p, "app_logs.flush_wait %s is longer than %s, the most a scenario waits for the application's last log lines; give a shorter one", duration.Format(d), duration.Format(model.MaxFlushWait))
 		}
 	}
 	if a.LevelNumbers != nil && len(a.LevelNumbers) == 0 {
@@ -693,7 +730,7 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 		}
 	}
 	if minInterval > r.limits.maxWindow {
-		r.add(Invalid, "TIME-07", p, "time_limits.max_window (%s) is shorter than %s, the shortest every; raise max_window", r.limits.maxWindow, minInterval)
+		r.add(Invalid, "TIME-07", p, "time_limits.max_window (%s) is shorter than %s, the shortest every; raise max_window", duration.Format(r.limits.maxWindow), duration.Format(minInterval))
 	}
 	if tl.MaxCall != "" {
 		if d, err := parseDuration(tl.MaxCall); err != nil {
@@ -704,20 +741,8 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 	}
 }
 
-var durationPattern = regexp.MustCompile(`^([0-9]+(\.[0-9]+)?(ms|s|m))+$`)
-
 func parseDuration(s string) (time.Duration, error) {
-	if !durationPattern.MatchString(s) {
-		return 0, fmt.Errorf("%q is not a duration with a unit (ms, s or m), such as 500ms or 10s", s)
-	}
-	d, err := time.ParseDuration(s)
-	if err != nil {
-		return 0, fmt.Errorf("%q is not a duration: %v", s, err)
-	}
-	if d <= 0 {
-		return 0, fmt.Errorf("%q must be longer than zero", s)
-	}
-	return d, nil
+	return model.ParseDuration(s)
 }
 
 func sha(b []byte) string {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
 	"proctor/internal/runner"
 )
@@ -34,20 +35,19 @@ type briefDoc struct {
 			Problem string `json:"problem"`
 		} `json:"runs"`
 	} `json:"instances"`
-	Readiness string                  `json:"readiness"`
 	Summary   *runner.Summary         `json:"summary"`
 	Scenarios []runner.ScenarioResult `json:"scenarios"`
 	Selection *runner.Selection       `json:"selection"`
 }
 
-func emitBrief(report string, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
+func emitBrief(who, report string, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
 	var buf bytes.Buffer
 	code := render(&buf, true)
 	if buf.Len() == 0 {
 		code = max(code, exitError)
 	} else if report != "" {
 		if err := writePrivate(report, buf.Bytes()); err != nil {
-			fmt.Fprintf(stderr, "proctor: writing the report: %s\n", safe(err.Error()))
+			fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))
 			if code == exitOK {
 				code = exitError
 			}
@@ -74,26 +74,26 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 			if f.Path != "" {
 				loc += " " + f.Path
 			}
-			briefLine(w, label, loc, f.Message)
+			briefFull(w, label, loc, f.Message)
 		}
 	}
 	for _, v := range d.Violations {
-		briefLine(w, "INTEGRITY", "", v)
+		briefFull(w, "INTEGRITY", "", v)
 	}
 	errLabel := strings.TrimSpace(setupLabel(d.ExitCode))
 	if d.Mode != "local" {
 		errLabel = strings.TrimSpace(errorLabel(d.ExitCode))
 	}
 	for _, e := range d.Errors {
-		briefLine(w, errLabel, "", e)
+		briefFull(w, errLabel, "", e)
 	}
 	if in := d.Instances; in != nil {
 		if in.PrepareProblem != "" {
-			briefLine(w, errLabel, "prepare", in.PrepareProblem)
+			briefFull(w, errLabel, "prepare", in.PrepareProblem)
 		}
 		for _, r := range in.Runs {
-			if r.Problem != "" {
-				briefLine(w, errLabel, fmt.Sprintf("instance %d (%s)", r.Index, r.Name), r.Problem)
+			if r.Problem != "" && in.PrepareProblem == "" {
+				briefFull(w, errLabel, fmt.Sprintf("instance %d (%s)", r.Index, r.Name), r.Problem)
 			}
 		}
 	}
@@ -121,9 +121,6 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 			continue
 		case runner.NotRun:
 			text := sc.Message
-			if text == "" && sc.Reason == runner.ReasonEnvironmentNotReady {
-				text = d.Readiness
-			}
 			key := sc.Reason + "\x00" + text
 			g := byWhy[key]
 			if g == nil {
@@ -139,13 +136,16 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	}
 	for _, g := range notRun {
 		what := shortList(g.ids, 5)
-		if len(g.ids) == len(d.Scenarios) && len(g.ids) > 1 {
-			what = fmt.Sprintf("all %d scenarios", len(g.ids))
+		if len(g.ids) == len(d.Scenarios) && d.Summary != nil && d.Summary.Scenarios > 1 {
+			what = fmt.Sprintf("all %d scenarios", d.Summary.Scenarios)
 		}
 		if g.why != "" {
 			what += " (" + g.why + ")"
 		}
 		briefLine(w, string(runner.NotRun), what, g.text)
+	}
+	if d.Aborted {
+		briefLine(w, "ABORTED", "", abortedWhy)
 	}
 	result := d.Result
 	if code != d.ExitCode {
@@ -156,7 +156,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	case s == nil || s.Scenarios == 0:
 		counts = ": no scenario was run"
 	default:
-		counts = fmt.Sprintf(": %d failed, %s, %d not run, %d passed of %s", s.Failed, countOf(s.Errors, "error"), s.NotRun, s.Passed, countOf(s.Scenarios, "scenario"))
+		counts = fmt.Sprintf(": %d failed, %s, %d not run, %d passed of %s", s.Failed, plural.Count(s.Errors, "error"), s.NotRun, s.Passed, plural.Count(s.Scenarios, "scenario"))
 	}
 	mode := localMode
 	switch d.Mode {
@@ -166,17 +166,21 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		mode = rehearsalLabel
 	}
 	if sel := d.Selection; sel != nil {
-		mode += fmt.Sprintf("; %d of %d scenarios selected", sel.Selected, sel.Total)
+		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, plural.Count(sel.Total, "scenario"))
 	}
 	fmt.Fprintf(w, "RESULT: %s%s (exit %d, %s)\n", strings.ToUpper(result), counts, code, mode)
 }
 
 func briefLine(w io.Writer, label, where, detail string) {
+	briefFull(w, label, where, shortLine(detail))
+}
+
+func briefFull(w io.Writer, label, where, detail string) {
 	line := "PROCTOR " + label + ":"
 	if where != "" {
 		line += " " + where
 	}
-	if d := shortLine(detail); d != "" {
+	if d := strings.TrimSpace(detail); d != "" {
 		if where != "" {
 			line += ":"
 		}

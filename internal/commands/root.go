@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -26,6 +28,11 @@ const (
 
 const defaultConfig = "proctor/proctor.yaml"
 
+const (
+	defaultUpTimeout   = 45 * time.Minute
+	defaultDownTimeout = 10 * time.Minute
+)
+
 type exitCode int
 
 func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
@@ -44,8 +51,8 @@ type common struct {
 
 func addCommon(cmd *cobra.Command, c *common) {
 	f := cmd.Flags()
-	f.StringVarP(&c.repo, "repo", "r", ".", "repository directory")
-	f.StringVarP(&c.config, "config", "c", defaultConfig, "path of proctor.yaml inside the repository")
+	f.StringVarP(&c.repo, "repo", "r", ".", "repository folder")
+	addConfigFlag(f, &c.config, "")
 	f.BoolVar(&c.json, "json", false, "write machine-readable JSON")
 }
 
@@ -69,10 +76,10 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 		if err.Error() == "unknown flag: --version" {
 			return fmt.Errorf("%w; to print the version, run proctor version", err)
 		}
-		return err
+		return flagValueError(err)
 	})
 	root.SetArgs(args)
-	err := root.Execute()
+	cmd, err := root.ExecuteC()
 	u.report(stderr)
 	var code exitCode
 	switch {
@@ -81,8 +88,13 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 	case errors.As(err, &code):
 		return int(code)
 	default:
-		fmt.Fprintf(stderr, "proctor: %s\nRun 'proctor --help' for usage.\n", safe(err.Error()))
-		return exitInvalid
+		path := cmd.CommandPath()
+		if _, refused := errors.AsType[*startRefusal](err); refused {
+			fmt.Fprintf(stderr, "%s: %s\n", path, safe(err.Error()))
+		} else {
+			fmt.Fprintf(stderr, "%s: %s\nRun '%s --help' for usage.\n", path, safe(err.Error()), path)
+		}
+		return refusedBeforeStart(cmd, err.Error(), wantsJSON(cmd, args), stdout, stderr)
 	}
 }
 
@@ -97,15 +109,37 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE:          parentHelp(stderr),
-		PersistentPreRun: func(cmd *cobra.Command, args []string) {
-			if wantsUpdateCheck(cmd) {
-				u.start(cmd)
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Annotations[refusesFlagValuesItself] == "" {
+				msg := badFlagValues(cmd)
+				if msg == "" {
+					msg = blankArg(args)
+				}
+				if msg != "" {
+					return &startRefusal{msg}
+				}
 			}
+			top, err := resolveConfig(cmd, stderr)
+			if err != nil {
+				return &startRefusal{err.Error()}
+			}
+			if msg := configFileRefusal(cmd, top); msg != "" {
+				return &startRefusal{msg}
+			}
+			if cmd.Flags().Lookup("repo") != nil {
+				if err := screenTMPDIR(cmd, top, stderr); err != nil {
+					return &startRefusal{err.Error()}
+				}
+			}
+			if wantsUpdateCheck(cmd) {
+				u.start(cmd, top)
+			}
+			return nil
 		},
 	}
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	root.CompletionOptions.HiddenDefaultCmd = true
+	root.SetUsageFunc(writeUsage)
 	root.AddCommand(
 		newInitCmd(stdout, stderr),
 		newValidateCmd(stdout, stderr),
@@ -122,5 +156,32 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		newCICmd(stdout, stderr),
 		newVersionCmd(stdout, stderr),
 	)
+	root.SetHelpCommand(newHelpCmd(stdout, stderr))
+	checkArgs(root, stderr)
+	recordGivenValues(root)
 	return root
+}
+
+func newHelpCmd(stdout, stderr io.Writer) *cobra.Command {
+	return &cobra.Command{
+		Use:   "help [command]",
+		Short: "Print the help of proctor or of the command named",
+		Args:  cobra.ArbitraryArgs,
+		RunE: func(c *cobra.Command, args []string) error {
+			cmd, rest, err := c.Root().Find(args)
+			if err != nil || len(rest) > 0 {
+				next := "; run proctor help for the list of commands"
+				if err == nil {
+					if s := suggestion(cmd, rest[0], strings.TrimPrefix(cmd.CommandPath()+" ", c.Root().Name()+" ")); s != "" {
+						next = "; " + s + " Run proctor help for the list of commands"
+					}
+				}
+				fmt.Fprintf(stderr, "proctor help: no command %q%s\n", strings.Join(args, " "), safe(next))
+				return exitCode(exitInvalid)
+			}
+			cmd.InitDefaultHelpFlag()
+			cmd.SetOut(stdout)
+			return cmd.Help()
+		},
+	}
 }

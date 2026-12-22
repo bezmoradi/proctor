@@ -150,6 +150,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
@@ -169,16 +173,49 @@ jobs:
           series=${VERSION%%-*}
           patch=${series##*.}
           series=${series%.*}
-          breaking='None.'
+          upgrading="[Upgrading](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/guides/upgrading.md)"
+          protocol_version() {
+            git show "$1:protocol/protocol.go" | sed -n 's/^[[:space:]]*Version[[:space:]]*=[[:space:]]*\([0-9][0-9]*\)$/\1/p'
+          }
           if [ "$patch" = 0 ]; then
-            breaking='TODO: list each change since the previous release that a suite must be edited for, with the edit.'
+            now=$(protocol_version "$TAG")
+            [ -n "$now" ]
+            previous=$(git tag -l 'v[0-9]*' --sort=-v:refname --merged "$TAG^" | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sed -n 1p)
+            [ -n "$previous" ]
+            was=$(protocol_version "$previous")
+            [ -n "$was" ]
+            if [ "$now" = "$was" ]; then
+              protocol="Driver protocol: unchanged (version $now)."
+            else
+              protocol="Driver protocol: version $now, from $was in $previous.
+
+          TODO: say what a repository driver must change for it."
+            fi
+            if git diff --quiet "$previous" "$TAG" -- actions/; then
+              action="setup-proctor: unchanged since $previous."
+            else
+              rc=$?
+              [ "$rc" = 1 ]
+              action="setup-proctor: changed since $previous (\`git diff $previous $TAG -- actions/\`).
+
+          TODO: say what a workflow that uses setup-proctor must change for it, or that it needs no edit."
+            fi
+            breaking="TODO: list each change since $previous that a suite, binding, workflow or driver must be edited for, with the edit.
+
+          A CI job that installs a series, such as with \`PROCTOR_SERIES\` for \`setup-proctor\`, names \`\"$series\"\`.
+
+          $action
+
+          $protocol
+
+          This release reads specifications whose \`requires.proctor\` is \`\"$series\"\`. To move a suite written for an earlier series, make the edits above, and those of each series in between in $upgrading, then set \`requires.proctor\` to \`\"$series\"\`."
+          else
+            breaking="None. A suite written for $series needs no edit. To move a suite written for an earlier series, follow $upgrading, then set \`requires.proctor\` to \`\"$series\"\`."
           fi
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           ## Breaking changes
 
           $breaking
-
-          This release reads specifications whose \`requires.proctor\` is \`"$series"\`. To move a suite written for an earlier series, make the edits above, and those in the notes of each release in between, then set \`requires.proctor\` to \`"$series"\`.
 
           ## Install
 

@@ -1,0 +1,12 @@
+scenarios:
+  - id: GRT-001
+    name: both drivers say hello
+    steps:
+      - id: cli
+        do: cli.run
+        with: { command: hello }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }
+      - id: notes
+        do: release_notes_reader.run
+        with: { command: hello }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }

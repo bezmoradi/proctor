@@ -21,3 +21,4 @@ drivers:
           args: [-c, "echo touched"]
           kind: act
           targets: [checks]
+environment: { up: env/up.sh, down: env/down.sh }

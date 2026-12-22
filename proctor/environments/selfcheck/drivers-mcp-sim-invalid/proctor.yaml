@@ -4,3 +4,4 @@ drivers:
   notes:
     official: fake
     policy: { mode: mcp }
+environment: { up: env/up.sh, down: env/down.sh }

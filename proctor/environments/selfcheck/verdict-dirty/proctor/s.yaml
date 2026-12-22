@@ -1,0 +1,8 @@
+scenarios:
+  - id: A-001
+    name: says hello
+    steps:
+      - id: hi
+        do: cli.run
+        with: { command: hello }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } }

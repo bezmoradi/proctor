@@ -6,9 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"proctor/simulators/simyaml"
 	"strings"
 	"time"
+
+	"proctor/simulators/simyaml"
 )
 
 const MaxAnswers = 100

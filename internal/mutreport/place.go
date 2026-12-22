@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
 )
 
@@ -35,7 +36,7 @@ func locate(text string, e model.Edit) ([][2]int, error) {
 		from += i + len(e.Find)
 	}
 	if len(out) != e.Times() {
-		return nil, fmt.Errorf("the edit didn't apply: found %d times, expected %d", len(out), e.Times())
+		return nil, fmt.Errorf("the edit didn't apply: found %s, expected %d", plural.Count(len(out), "time"), e.Times())
 	}
 	return out, nil
 }

@@ -1,0 +1,45 @@
+scenarios:
+  - id: R4-001
+    name: "a --report inside a repository Git can't open is withheld, since Proctor can't read its protected paths, whether -r names that repository or another, and one outside it is written"
+    steps:
+      - id: broken_repository
+        do: cli.run
+        with: { command: round4, args: [broken-repository] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "-r in it: exit 3 written no: 1\n-r in it, outside its protected folder: exit 3 written no: 1\n-r in it, outside it: exit 3 written yes\nanother -r: exit 3 written no: 1\n"
+  - id: R4-002
+    name: "--report codeowners where CODEOWNERS has a hard link is refused, never written over CODEOWNERS, and --report naming the link as listed replaces only the link"
+    steps:
+      - id: hard_link
+        do: cli.run
+        with: { command: round4, args: [hard-link] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "codeowners: exit 3 CODEOWNERS changed: []\nA: exit 3 CODEOWNERS changed: [] A written: yes\n"
+  - id: R4-003
+    name: "a --report that ends in . or .., or that goes up from a file with .., is refused and nothing is written"
+    steps:
+      - id: dot_parts
+        do: cli.run
+        with: { command: round4, args: [dot-parts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exit 3\nproctor run: --report @TMP@/out/r.json/. ends in \".\", so it names a folder; give the path of the report file\nexit 3\nproctor run: --report @TMP@/out/r.json/.. ends in \"..\", so it names a folder; give the path of the report file\nexit 3\nproctor run: --report @TMP@/out/f/. ends in \".\", so it names a folder; give the path of the report file\nexit 3\nproctor run: --report @TMP@/out/f/../r.json: @TMP@/out/f isn't a folder\nentries: [f] f: kept\n"
+  - id: R4-004
+    name: "a missing --report name that a file system may take as a protected_paths entry, by full case folding or a canonical singleton, is refused by its name on every system, and one whose ASCII letters can't be the entry's is written"
+    steps:
+      - id: unicode_fold
+        do: cli.run
+        with: { command: round4, args: [unicode-fold] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exit 3 written no: 1\nexit 3 written no: 1\nexit 3 written no: 1\nexit 3 written yes: 0\n"

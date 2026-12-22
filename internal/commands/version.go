@@ -13,19 +13,25 @@ func newVersionCmd(stdout, stderr io.Writer) *cobra.Command {
 	var listFeatures, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "version",
-		Short: "Print Proctor's version, and with --features the features this build has and the release that brought each",
+		Short: "Print Proctor's version, or with --features the features this build has",
+		Long: `Prints Proctor's version, and with --features the features this build has and the release that
+brought each.`,
 		Example: `  proctor version
   proctor version --features
   proctor version --json`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch {
+			case asJSON && listFeatures:
+				return exitWith(refuseCommand(stdout, stderr, "proctor version", true, exitInvalid, "--features and --json are two output forms; --json already lists the features"))
 			case asJSON:
 				return exitWith(writeJSON(stdout, stderr, "proctor version", struct {
+					Result   string            `json:"result"`
+					ExitCode int               `json:"exit_code"`
 					Version  string            `json:"version"`
 					Protocol int               `json:"protocol"`
 					Features map[string]string `json:"features"`
-				}{Version, runner.ProtocolVersion, featureReleases()}, exitOK))
+				}{resultName(exitOK), exitOK, Version, runner.ProtocolVersion, featureReleases()}, exitOK))
 			case listFeatures:
 				for _, f := range sortedFeatures() {
 					fmt.Fprintln(stdout, f.name, f.release)
@@ -37,6 +43,6 @@ func newVersionCmd(stdout, stderr io.Writer) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&listFeatures, "features", false, "print the features this build has, sorted, one per line: the name, a space and the release that brought it")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print {\"version\": ..., \"protocol\": <the driver protocol version>, \"features\": {<name>: <release>, ...}}")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the version, the driver protocol version and the features as one JSON object; not with --features")
 	return cmd
 }

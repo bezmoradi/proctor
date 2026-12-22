@@ -14,3 +14,4 @@ drivers:
         admin/reset: { kind: act, targets: [state, state] }
 identities:
   anonymous: { type: none }
+environment: { up: env/up.sh, down: env/down.sh }

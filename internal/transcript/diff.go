@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const (
@@ -21,7 +23,15 @@ type Diff struct {
 }
 
 func (d Diff) Changed() string {
-	return fmt.Sprintf("%d lines changed (-%d +%d)", d.Removed+d.Added, d.Removed, d.Added)
+	switch {
+	case d.Removed > 0 && d.Added > 0:
+		return fmt.Sprintf("%s removed and %d added", plural.Count(d.Removed, "line"), d.Added)
+	case d.Removed > 0:
+		return plural.Count(d.Removed, "line") + " removed"
+	case d.Added > 0:
+		return plural.Count(d.Added, "line") + " added"
+	}
+	return "no line changed"
 }
 
 func lines(b []byte) []string {

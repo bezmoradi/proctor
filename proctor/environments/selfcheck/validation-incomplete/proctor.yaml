@@ -13,3 +13,4 @@ drivers:
           program: sh
           args: [-c, "echo other"]
           kind: observe
+environment: { up: env/up.sh, down: env/down.sh }

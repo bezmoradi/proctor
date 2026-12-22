@@ -17,14 +17,14 @@ import (
 )
 
 func runOtel(args []string) {
-	flags := flag.NewFlagSet("proctor-sim otel", flag.ExitOnError)
+	flags := flag.NewFlagSet("proctor-sim otel", flag.ContinueOnError)
 	addr := flags.String("addr", "127.0.0.1:4318", "address for OTLP/HTTP (protobuf and JSON) and the read API")
-	_ = flags.Parse(args)
+	parseFlags(flags, args)
 	logger := log.New(os.Stderr, "proctor-sim otel: ", log.LstdFlags|log.LUTC)
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim otel: %v\n", err)
 		os.Exit(1)
 	}
 	var protocols http.Protocols
@@ -48,7 +48,7 @@ func runOtel(args []string) {
 	logger.Printf("version %s listening on http://%s for OTLP/HTTP (POST %s, %s and %s; metrics are counted and discarded); keeps at most %d spans, %d log records and %d bytes of records; a request may hold %d bytes after decompression",
 		Version, ln.Addr(), otel.TracesPath, otel.LogsPath, otel.MetricsPath, otel.MaxSpans, otel.MaxLogs, otel.MaxBytes, otel.MaxRequest)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "proctor-sim otel: %v\n", err)
 		os.Exit(1)
 	}
 }

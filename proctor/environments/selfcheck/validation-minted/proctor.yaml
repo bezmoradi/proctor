@@ -15,3 +15,4 @@ invariants:
     identity: signed_in
     with: { method: GET, path: /api/health }
     expect: { equal: { $.status: 200, $.body.ok: true } }
+environment: { up: env/up.sh, down: env/down.sh }

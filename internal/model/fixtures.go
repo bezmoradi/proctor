@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/expr"
 )
 
@@ -19,7 +20,7 @@ type Fixtures struct {
 }
 
 type Refresh struct {
-	BeforeExpiry string `yaml:"before_expiry" json:"before_expiry,omitempty"`
+	BeforeExpiry string `yaml:"before_expiry" json:"before_expiry,omitempty" strictyaml:"duration"`
 }
 
 const (
@@ -41,12 +42,12 @@ func (r *Refresh) Margin() (time.Duration, error) {
 	if r == nil || r.BeforeExpiry == "" {
 		return DefaultBeforeExpiry, nil
 	}
-	d, err := time.ParseDuration(r.BeforeExpiry)
+	d, err := ParseDuration(r.BeforeExpiry)
 	switch {
 	case err != nil:
-		return 0, fmt.Errorf("fixtures.refresh.before_expiry %q isn't a duration with a unit, such as 2m", r.BeforeExpiry)
+		return 0, fmt.Errorf("fixtures.refresh.before_expiry: %w", err)
 	case d < MinBeforeExpiry || d > MaxBeforeExpiry:
-		return 0, fmt.Errorf("fixtures.refresh.before_expiry %s must be from %s to %s", d, MinBeforeExpiry, MaxBeforeExpiry)
+		return 0, fmt.Errorf("fixtures.refresh.before_expiry %s must be from %s to %s", duration.Format(d), duration.Format(MinBeforeExpiry), duration.Format(MaxBeforeExpiry))
 	}
 	return d, nil
 }

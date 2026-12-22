@@ -20,6 +20,7 @@ import (
 
 	"proctor/internal/github"
 	"proctor/internal/integrity"
+	"proctor/internal/toolpath"
 )
 
 var UpdateRepo = "bezmoradi/proctor"
@@ -42,6 +43,15 @@ type updateCheck struct {
 	repo    string
 }
 
+func ciVariable() string {
+	for _, name := range []string{"CI", "GITHUB_ACTIONS"} {
+		if _, set := os.LookupEnv(name); set {
+			return name
+		}
+	}
+	return ""
+}
+
 func wantsUpdateCheck(cmd *cobra.Command) bool {
 	if !checkedCommands[cmd.Name()] || cmd.Parent() == nil || cmd.Parent().Parent() != nil {
 		return false
@@ -49,17 +59,18 @@ func wantsUpdateCheck(cmd *cobra.Command) bool {
 	if a, err := cmd.Flags().GetBool("authoritative"); err == nil && a {
 		return false
 	}
-	for _, env := range []string{"PROCTOR_NO_UPDATE_CHECK", "CI", "GITHUB_ACTIONS"} {
-		if os.Getenv(env) != "" {
-			return false
-		}
+	if _, off := os.LookupEnv("PROCTOR_NO_UPDATE_CHECK"); off || ciVariable() != "" {
+		return false
 	}
 	_, ok := parseVersion(Version)
 	return ok && Version != devVersion && UpdateRepo != ""
 }
 
-func (u *updateCheck) start(cmd *cobra.Command) {
-	u.repo, _ = cmd.Flags().GetString("repo")
+func (u *updateCheck) start(cmd *cobra.Command, top string) {
+	u.repo = top
+	if u.repo == "" {
+		u.repo, _ = cmd.Flags().GetString("repo")
+	}
 	u.config, _ = cmd.Flags().GetString("config")
 	u.started = time.Now()
 	u.result = make(chan string, 1)
@@ -236,15 +247,10 @@ func newerThanRunning(tag string) string {
 }
 
 func installDirPrefix() string {
-	exe, err := os.Executable()
+	dir, err := toolpath.OwnFolder()
 	if err != nil {
 		return ""
 	}
-	exe, err = filepath.EvalSymlinks(exe)
-	if err != nil {
-		return ""
-	}
-	dir := filepath.Dir(exe)
 	if !filepath.IsAbs(dir) || safe(dir) != dir {
 		return ""
 	}

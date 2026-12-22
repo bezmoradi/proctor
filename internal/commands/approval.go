@@ -6,9 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
-	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/github"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
@@ -26,6 +26,7 @@ import (
 type approvalOptions struct {
 	repo, config, label string
 	owners              []string
+	nearest             bool
 }
 
 type approvalResult struct {
@@ -48,48 +49,51 @@ func newCIApprovalCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o approvalOptions
 	cmd := &cobra.Command{
 		Use:   "approval",
-		Short: "Print whether a code owner approved this GitHub Actions job's pull request head, as JSON for run --approved-head",
-		Long: `Reads the job's event as run --github-event does, counts the protected changes between the base and
-the checked-out commit from Git objects, as proctor diff does, and the files a cli command's program
-or fixed args name that it changes, protected or not, as run's INT-23 check does, and the files
-outside the protected paths that gain a lint or type-check suppression, as run's INT-26 check does,
-and asks GitHub's API, with GITHUB_TOKEN, whether the pull request head is approved:
+		Short: "Print whether a code owner approved this job's pull request head, as JSON",
+		Long: `Reads the job's event as run --github-event does, counts the protected changes between the base
+and the checked-out commit from Git objects, as proctor diff does, and the files a cli command's
+program or fixed args name that it changes, protected or not, as run's INT-23 check does, and
+the files outside the protected paths that gain a lint or type-check suppression, as run's
+INT-26 check does, and asks GitHub's API, with GITHUB_TOKEN, whether the pull request head is
+approved:
 
   - by review: every changed protected file, or, when there is none, every changed file a cli
     command names, and every file that gains a suppression, has an approval of the head itself,
     the reviewer's latest review, by a user its rule in the base commit's CODEOWNERS names, a
     named or suppressing file no rule gives an owner counting as owned by proctor.yaml's owners,
-    since proctor.yaml declares the command and the protected files; a file a team owns
-    counts when the base branch's rules require code-owner review, at least one approval and
-    dismissal of stale approvals, and GitHub's review decision for the head is APPROVED, since a
-    job's token can't list a team's members;
-  - by label, with --label NAME: the label is on the pull request, and the last time it was added
-    was by an allowed actor (--owner LOGIN, or else a user CODEOWNERS names for every file review
-    would count), after the head was pushed: after this workflow's first run for the head since
-    the pull request was opened and since its last force push.
+    since proctor.yaml declares the command and the protected files; a file a team owns counts
+    when the base branch's rules require code-owner review, at least one approval and dismissal
+    of stale approvals, and GitHub's review decision for the head is APPROVED, since a job's
+    token can't list a team's members;
+  - by label, with --label NAME: the label is on the pull request, and the last time it was
+    added was by an allowed actor (--owner LOGIN, or else a user CODEOWNERS names for every file
+    review would count), after the head was pushed: after this workflow's first run for the head
+    since the pull request was opened and since its last force push.
 
 A merge group is approved, since only pull requests that met the branch's rules join one, and a
 tested commit that changes neither a protected file nor one a cli command names, and adds no
 suppression, needs no approval. It prints one JSON object: approved_head, the commit for run
 --approved-head, or null with reason; how (review, label or merge_group), by, at,
-protected_changes and suppression_files. The token needs
-contents: read and pull-requests: read, and actions: read with --label. GITHUB_API_URL and
-GITHUB_GRAPHQL_URL name the API.
+protected_changes and suppression_files. The token needs contents: read and pull-requests: read,
+and actions: read with --label. GITHUB_API_URL and GITHUB_GRAPHQL_URL name the API.
 
-Exit codes: 0 decided, approved or not; 2 GitHub's API failed; 3 a bad flag (MODE-01), event or
-variable (MODE-07), or a tested proctor.yaml of another release series (INT-22); 4 the checkout
-doesn't match the event (INT-09), the clone lacks a commit (INT-08), or the tested commit's
-proctor.yaml can't be read, under the rule validate gives, or its cli policy can't (INT-23).
-See docs/guides/ci-github.md.`,
-		Example: `  approved=$(proctor ci approval --label review-override --owner octocat | jq -r '.approved_head // empty')`,
-		Args:    cobra.NoArgs,
+Exit codes: 0 decided, approved or not; 2 GitHub's API failed; 3 a bad flag, such as a -c that
+isn't a clean path, or without -c a nearest proctor.yaml that differs in the base or tested
+commit (MODE-01), a bad event or variable (MODE-07), or a tested proctor.yaml of
+another release series (INT-22); 4 the checkout doesn't match the event (INT-09), the clone
+lacks a commit (INT-08), or the tested commit's proctor.yaml can't be read, under the rule
+validate gives, or its cli policy can't (INT-23). See docs/guides/ci-github.md.`,
+		Example: `  approved=$(proctor ci approval --label review-override --owner octocat |
+    jq -r '.approved_head // empty')`,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.nearest = !cmd.Flags().Changed("config")
 			return exitWith(ciApproval(cmd.Context(), o, stdout, stderr))
 		},
 	}
 	f := cmd.Flags()
-	f.StringVarP(&o.repo, "repo", "r", ".", "repository directory")
-	f.StringVarP(&o.config, "config", "c", "proctor/proctor.yaml", "path of proctor.yaml inside the repository, whose protected files, and files its cli commands name, count")
+	f.StringVarP(&o.repo, "repo", "r", ".", "repository folder")
+	addConfigFlag(f, &o.config, ", whose protected files, and files its cli commands name, count")
 	f.StringVar(&o.label, "label", "", "a label that approves the head when an allowed actor added it after the head's last push, such as review-override")
 	f.StringArrayVar(&o.owners, "owner", nil, "a GitHub login allowed to approve with --label; repeat for more; without it, a user CODEOWNERS names for every file review would count")
 	return cmd
@@ -111,8 +115,8 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	if len(o.owners) > 0 && o.label == "" {
 		return fail(exitInvalid, "--owner names who may add --label, so give --label too")
 	}
-	if dir := path.Dir(o.config); dir == "." || path.Clean(o.config) != o.config || !filepath.IsLocal(o.config) || strings.Contains(o.config, "\\") {
-		return fail(exitInvalid, "MODE-01: -c %q isn't the clean path of proctor.yaml inside a folder of its own; give the path from the repository's root, such as proctor/proctor.yaml", o.config)
+	if msg := integrity.ConfigPathProblem(o.config); msg != "" {
+		return fail(exitInvalid, "MODE-01: %s", msg)
 	}
 	ev, err := readGitHubEvent()
 	if err != nil {
@@ -123,16 +127,21 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
-		return fail(exitInvalid, "%s", err.Error())
+		return fail(exitInvalid, "%s", openRefusal(err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor ci approval", stderr)
 	head, err := repo.ResolveCommit("HEAD")
 	if err != nil {
-		return fail(exitIntegrity, "INT-09: the checkout: %s; run it in a Git checkout of the commit the event is about", err.Error())
+		return fail(exitIntegrity, "%s: the checkout: %s; run it in a Git checkout of the commit the event is about", commitRule(err), err.Error())
 	}
-	base, prHead, err := ev.commits(repo, head)
+	base, prHead, err := ev.commits(repo, head, checkedOut)
 	if err != nil {
 		return fail(eventExit(err), "%s", err.Error())
+	}
+	if o.nearest {
+		if msg := nearestDiffers(repo, o.repo, o.config, namedCommit{"the base commit", base}, namedCommit{"the tested commit", head}); msg != "" {
+			return fail(exitInvalid, "%s", msg)
+		}
 	}
 	ch, err := protdiff.Compute(repo, base, head, o.config)
 	if refused, ok := errors.AsType[*protdiff.RequiresError](err); ok {
@@ -175,15 +184,18 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 		if api.GraphQL == "" {
 			api.GraphQL = strings.TrimRight(api.URL, "/") + "/graphql"
 		}
-		if os.Getenv("GITHUB_TOKEN") == "" || os.Getenv("GITHUB_REPOSITORY") == "" {
-			return fail(exitInvalid, "GITHUB_TOKEN and GITHUB_REPOSITORY must be set: the job's token, with contents: read and pull-requests: read, asks GitHub for the reviews (INT-23)")
+		if api.Token == "" || api.Repo == "" {
+			return fail(exitInvalid, "MODE-07: GITHUB_TOKEN and GITHUB_REPOSITORY must be set: the job's token, with contents: read and pull-requests: read, asks GitHub for the reviews; pass the job's token as GITHUB_TOKEN, and leave GITHUB_REPOSITORY as GitHub sets it")
+		}
+		if err := github.CheckRepository(api.Repo); err != nil {
+			return fail(exitInvalid, "MODE-07: GITHUB_REPOSITORY %v; leave it as GitHub sets it", err)
 		}
 		if ev.number <= 0 {
 			return fail(exitInvalid, "MODE-07: the %s event file has no pull_request.number; leave GITHUB_EVENT_PATH as GitHub sets it", ev.name)
 		}
 		paths, declared := approvalPaths(ch, named, suppressed)
 		if err := decideApproval(ctx, api, ev, prHead, codeowners, paths, declared, o, res); err != nil {
-			return fail(exitError, "asking GitHub: %v; check that the job's token has contents: read, pull-requests: read and, with --label, actions: read, and run again (INT-23)", err)
+			return fail(exitError, "INT-23: asking GitHub: %v; %s", err, apiFailFix(err, api))
 		}
 	}
 	data, err := json.Marshal(res)
@@ -194,6 +206,20 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 		return fail(exitError, "writing the decision: %v", err)
 	}
 	return exitOK
+}
+
+func apiFailFix(err error, api *github.API) string {
+	if se, ok := errors.AsType[*github.StatusError](err); ok {
+		switch se.Code {
+		case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+			return "check that the job's token has contents: read, pull-requests: read and, with --label, actions: read, and run again"
+		}
+		return "GitHub's API failed; run the job again"
+	}
+	if _, ok := errors.AsType[*github.TransportError](err); ok {
+		return fmt.Sprintf("check that the job can reach GitHub's API at GITHUB_API_URL (%s) and GITHUB_GRAPHQL_URL (%s), and run again", api.URL, api.GraphQL)
+	}
+	return fmt.Sprintf("check that GITHUB_API_URL (%s) and GITHUB_GRAPHQL_URL (%s) name GitHub's API, and run again", api.URL, api.GraphQL)
 }
 
 func baseCodeowners(repo *gitrepo.Repo, base string) ([]byte, error) {
@@ -396,7 +422,7 @@ func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead st
 		reason += "; " + teamNote
 	}
 	if stale > 0 {
-		reason += fmt.Sprintf("; %s approved an earlier head only, which doesn't count after a push", countOf(stale, "reviewer"))
+		reason += fmt.Sprintf("; %s approved an earlier head only, which doesn't count after a push", plural.Count(stale, "reviewer"))
 	}
 	if o.label == "" {
 		res.Reason = reason

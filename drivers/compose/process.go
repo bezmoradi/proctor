@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -103,7 +104,7 @@ func (d *Driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 	d.procs.add(proc)
 	lifetime := "until the scenario ends"
 	if j.limit > 0 {
-		lifetime = fmt.Sprintf("until the scenario ends or its timeout of %s", j.limit)
+		lifetime = fmt.Sprintf("until the scenario ends or its timeout of %s", duration.Format(j.limit))
 	}
 	return protocol.CallResult{
 		Fact:   map[string]any{"job": j.Name, "service": pr.svc.name, "image": image, "started": true},
@@ -220,7 +221,7 @@ func (d *Driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 	out.addOutputs(fact)
 	state := fmt.Sprintf("exited %d after %d ms", out.exitCode, out.duration.Milliseconds())
 	if out.timedOut {
-		state += fmt.Sprintf(", stopped at its timeout of %s", proc.j.limit)
+		state += fmt.Sprintf(", stopped at its timeout of %s", duration.Format(proc.j.limit))
 	}
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{
 		Summary:         fmt.Sprintf("job %s %s; stdout %d bytes, stderr %d bytes", proc.j.Name, state, out.stdoutTotal, out.stderrTotal),
@@ -254,7 +255,7 @@ func (p *proc) close(grace time.Duration) error {
 	if !p.exited() {
 		_ = quick(p.d.docker, "kill", p.name)
 		if !p.reap() {
-			problems = append(problems, fmt.Sprintf("its docker compose run client didn't end within %s of being killed", 2*clientGrace))
+			problems = append(problems, fmt.Sprintf("its docker compose run client didn't end within %s of being killed", duration.Format(2*clientGrace)))
 		}
 	}
 	if p.logw != nil {

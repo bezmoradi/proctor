@@ -1,0 +1,39 @@
+scenarios:
+  - id: REF-001
+    name: saves an item id
+    steps:
+      - id: create
+        do: http.request
+        identity: anonymous
+        with: { method: POST, path: "/items/${run.id}", body: { name: "${fill(0)}" } }
+        expect: { equal: { $.status: 201, $.body.name: "x" } }
+        save: { item: $.body.id }
+      - id: read
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: "/items/${run.id}" }
+        expect:
+          equal: { $.status: 200, $.body.name: x }
+          contains: { $.body_text: one two three four five six seven eight }
+  - id: REF-002
+    name: reads an item another scenario saved, with an empty args list
+    steps:
+      - id: read
+        do: http.request
+        identity: anonymous
+        with: { method: GET, path: "/items/${item}" }
+        expect: { equal: { $.status: 200, $.body.name: x } }
+      - id: status
+        do: cli.run
+        with: { command: status, args: [] }
+        expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: ready } }
+tables:
+  - id: REF-T01
+    name: one-step rows that act
+    do: http.request
+    identity: anonymous
+    with: { method: DELETE, path: "/items/${row.id}-${run.id}" }
+    expect: { equal: { $.status: 204 } }
+    columns: [case, id]
+    rows:
+      - [ref_a, a]

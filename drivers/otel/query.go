@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 type refused struct {
@@ -201,7 +202,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		fact := baseFact(*a.Matched, len(spans), a.Services, a.AttributeKeys, a.Stats.Refused)
 		fact["spans"] = spans
 		fact["traces"] = traces
-		noun, tnoun := plural(*a.Matched, "span", "spans"), plural(len(traces), "trace", "traces")
+		noun, tnoun := plural.Word(*a.Matched, "span", "spans"), plural.Word(len(traces), "trace", "traces")
 		summary := fmt.Sprintf("spans (%s) -> %d %s of %d recorded in %d %s%s", describe(f), *a.Matched, noun, deref(a.Stats.Spans), len(traces), tnoun, overflowNote(fact))
 		return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{Summary: summary, RequestExcerpt: excerpt, DurationMS: time.Since(start).Milliseconds()}}, nil
 	}
@@ -215,7 +216,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	}
 	fact := baseFact(*a.Matched, len(logs), a.Services, a.AttributeKeys, a.Stats.Refused)
 	fact["logs"] = logs
-	summary := fmt.Sprintf("logs (%s) -> %d %s of %d recorded%s", describe(f), *a.Matched, plural(*a.Matched, "log record", "log records"), deref(a.Stats.Logs), overflowNote(fact))
+	summary := fmt.Sprintf("logs (%s) -> %d %s of %d recorded%s", describe(f), *a.Matched, plural.Word(*a.Matched, "log record", "log records"), deref(a.Stats.Logs), overflowNote(fact))
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{Summary: summary, RequestExcerpt: excerpt, DurationMS: time.Since(start).Milliseconds()}}, nil
 }
 
@@ -252,13 +253,6 @@ func deref(n *int) int {
 		return 0
 	}
 	return *n
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }
 
 func describe(f filterArgs) string {

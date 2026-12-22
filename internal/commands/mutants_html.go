@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/mutate"
 	"proctor/internal/mutreport"
@@ -29,7 +30,7 @@ func newMutantsCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mutants",
 		Short: "Draw proctor mutate's report as HTML pages",
-		Args:  cobra.NoArgs,
+		Args:  noArgs,
 		RunE:  parentHelp(stderr),
 	}
 	cmd.AddCommand(newMutantsHTMLCmd(stdout, stderr))
@@ -40,7 +41,9 @@ func newMutantsHTMLCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o mutantsHTMLOptions
 	cmd := &cobra.Command{
 		Use:   "html REPORT --out DIR",
-		Short: "Draw the JSON report proctor mutate --report wrote as HTML pages: a summary, and each mutated file's source with its mutants",
+		Short: "Draw proctor mutate's JSON report as HTML pages",
+		Long: `Draws the JSON report proctor mutate --report wrote as HTML pages: a summary, and each mutated
+file's source with its mutants.`,
 		Example: `  proctor mutants html /tmp/mutate.json --out /tmp/mutate-html
   proctor mutants html /tmp/mutate.json --out /tmp/mutate-html --coverage /tmp/cover.txt --force`,
 		Args: cobra.ArbitraryArgs,
@@ -72,7 +75,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	if err != nil {
 		return refuse(exitInvalid, fmt.Sprintf("the report's repository %s can't be opened: %v", doc.Provenance.Repository, err))
 	}
-	defer closeRepo(repo, stderr)
+	defer closeRepo(repo, "proctor mutants html", stderr)
 	root, err := filepath.EvalSymlinks(repo.Dir())
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
@@ -97,7 +100,11 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 			return refuse(exitInvalid, err.Error())
 		}
 		if n := c.Unmatched(); n > 0 {
-			warnings = append(warnings, fmt.Sprintf("%d files named in the coverage profile aren't files of the repository; they were ignored", n))
+			warning := fmt.Sprintf("%d files named in the coverage profile aren't files of the repository; they were ignored", n)
+			if n == 1 {
+				warning = "1 file named in the coverage profile isn't a file of the repository; it was ignored"
+			}
+			warnings = append(warnings, warning)
 		}
 		cov = c
 	}
@@ -120,13 +127,13 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 		inputs = append(inputs, o.coverage)
 	}
 	for _, p := range pages {
-		target := filepath.Join(out, p.Name)
-		if err := refuseNonRegular(target); err != nil {
+		target, shown := filepath.Join(out, p.Name), filepath.Join(o.out, p.Name)
+		if err := refuseNonRegular(shown, target); err != nil {
 			return refuse(exitInvalid, err.Error())
 		}
 		for _, in := range inputs {
 			if sameFile(target, in) {
-				return refuse(exitInvalid, fmt.Sprintf("%s would overwrite the input %s; choose another --out", target, in))
+				return refuse(exitInvalid, fmt.Sprintf("%s would overwrite the input %s; choose another --out", shown, in))
 			}
 		}
 	}
@@ -134,7 +141,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 		return refuse(exitError, err.Error())
 	}
 	if fi, err := os.Lstat(out); err != nil || !fi.IsDir() {
-		return refuse(exitError, fmt.Sprintf("%s isn't a folder any more", out))
+		return refuse(exitError, fmt.Sprintf("--out %s isn't a folder any more", o.out))
 	}
 	for _, p := range pages {
 		if err := writePrivate(filepath.Join(out, p.Name), p.Data); err != nil {
@@ -144,12 +151,12 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	for _, w := range warnings {
 		fmt.Fprintln(stderr, "proctor mutants html: warning: "+safe(w))
 	}
-	fmt.Fprintf(stdout, "Wrote %d files (%d file pages) to %s; open %s\n", len(pages), len(pages)-1, safe(out), safe(filepath.Join(out, "index.html")))
+	fmt.Fprintf(stdout, "Wrote %s (%s) to %s; open %s\n", plural.Count(len(pages), "file"), plural.Count(len(pages)-1, "file page"), safe(o.out), safe(filepath.Join(o.out, "index.html")))
 	return exitOK
 }
 
 func readMutateReport(p string) (*mutateDoc, error) {
-	f, err := os.Open(p)
+	f, err := openReport(p)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +176,7 @@ func readMutateReport(p string) (*mutateDoc, error) {
 	}
 	var doc mutateDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, notReport("it isn't its JSON (" + err.Error() + ")")
+		return nil, notReport(jsonProblem(err))
 	}
 	if doc.Command != "mutate" || doc.Outcome == nil || doc.Mutants == nil || doc.Counts == nil {
 		return nil, notReport("it has no \"command\": \"mutate\" with a mutants list and counts (a refused run's report has only its errors)")
@@ -220,47 +227,38 @@ func htmlOutDir(p, root string, force bool) (string, error) {
 }
 
 func outsideFolder(p, root string, force bool, forceHint string) (string, bool, error) {
-	abs, err := filepath.Abs(p)
+	ph, err := resolvePhysical(p)
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("%s: %w", p, err)
 	}
-	abs = filepath.Clean(abs)
-	existing := abs
-	fi, err := os.Lstat(abs)
+	target, _, err := ph.target(p)
+	if err != nil {
+		return "", false, fmt.Errorf("%s: %w", p, err)
+	}
+	fi, err := os.Lstat(target)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		existing = filepath.Dir(abs)
-		pfi, err := os.Stat(existing)
-		if err != nil || !pfi.IsDir() {
-			return "", false, fmt.Errorf("%s: its folder %s doesn't exist; create it first", p, existing)
-		}
 	case err != nil:
-		return "", false, err
+		return "", false, fmt.Errorf("%s: %w", p, pathCause(err))
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return "", false, fmt.Errorf("%s is a symbolic link; give a real folder, new or empty", p)
 	case !fi.IsDir():
 		return "", false, fmt.Errorf("%s isn't a folder", p)
 	default:
-		entries, err := os.ReadDir(abs)
+		entries, err := os.ReadDir(target)
 		if err != nil {
-			return "", false, err
+			return "", false, fmt.Errorf("%s: %w", p, pathCause(err))
 		}
 		if len(entries) > 0 && !force {
 			hint := ""
 			if forceHint != "" {
 				hint = ", " + forceHint
 			}
-			return "", false, fmt.Errorf("%s isn't empty (%d entries); give a new or empty folder%s", p, len(entries), hint)
+			return "", false, fmt.Errorf("%s isn't empty (%s); give a new or empty folder%s", p, entryCount(len(entries)), hint)
 		}
 	}
-	real, err := filepath.EvalSymlinks(existing)
-	if err != nil {
-		return "", false, err
-	}
-	if existing != abs {
-		real = filepath.Join(real, filepath.Base(abs))
-	}
-	return real, insideRepo(existing, real, root), nil
+	inside, err := screenOutputFolder(p, ph, root, false)
+	return target, inside, err
 }
 
 func readMutatedSources(root string, files []string, ms []mutate.Result) (map[string]string, error) {
