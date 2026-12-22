@@ -15,3 +15,9 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           at_most: { $.stdout_json.items: 0 }
+      - id: lengths
+        do: cli.run
+        with: { command: show }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_json.parts: "^[0-9]{1,9}$", $.stdout_json.items: "^[0-9]+$" }

@@ -295,6 +295,9 @@ type ScenarioResult struct {
 	InvariantErrors []StepResult `json:"invariant_errors,omitempty"`
 	DirtySince      string       `json:"dirty_since,omitempty"`
 
+	InvariantsRan    bool         `json:"-"`
+	FailedInvariants []StepResult `json:"-"`
+
 	rec      *scenarioRecord
 	logRec   *logRecord
 	logVars  *scenarioRecord

@@ -1,0 +1,43 @@
+project: discover-catalogue-unchecked
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        leave:
+          program: sh
+          args: [-c, 'touch "discover-unchecked-$1" && echo left', leave]
+          kind: act
+          targets: [files]
+          extra_args: 1
+        left:
+          program: sh
+          args: [-c, 'if [ -e "discover-unchecked-$1" ]; then echo yes; else echo no; fi', left]
+          kind: observe
+          targets: [files]
+          extra_args: 1
+        wait:
+          program: sh
+          args: [-c, 'sleep 60; echo ended']
+          kind: observe
+          timeout: 2m
+          targets: [files]
+invariants:
+  - id: no-first
+    do: cli.run
+    with: { command: left, args: [first] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "no\n" } }
+  - id: no-second
+    do: cli.run
+    with: { command: left, args: [second] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "no\n" } }
+  - id: no-third
+    do: cli.run
+    with: { command: left, args: [third] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "no\n" } }
+time_limits: { max_call: 2m }
+environment:
+  up: env/up.sh
+  down: env/down.sh

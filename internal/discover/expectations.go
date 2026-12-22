@@ -101,7 +101,21 @@ type claimSite struct {
 	nothing string
 }
 
-var counts = []json.Number{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "123456789"}
+const (
+	everyLengthTo = 40
+	longestCount  = 2000
+)
+
+var counts = countsOfManyLengths()
+
+func countsOfManyLengths() []json.Number {
+	list := []json.Number{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}
+	digits := strings.Repeat("1234567890", longestCount/10+1)
+	for n := 2; n <= everyLengthTo; n++ {
+		list = append(list, json.Number(digits[:n]))
+	}
+	return append(list, json.Number(digits[:longestCount]))
+}
 
 func (e *engine) runExpectations() {
 	ids := e.p.Campaign.Expectations

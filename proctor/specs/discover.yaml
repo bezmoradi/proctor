@@ -1610,7 +1610,7 @@ scenarios:
           excludes: { $.stdout_text: "INCONCLUSIVE" }
 
   - id: DSC-135
-    name: expectations doesn't call a bound of 0 or a pattern killed when every count meets it as written and the value was only close to it, since nothing shows it can fail, and the RESULT line gives the number of expectations no change could test, exit 0
+    name: expectations doesn't call a bound of 0 or a pattern killed when every count meets it as written and the value was only close to it, since nothing shows it can fail, calls a pattern killed that only a longer count breaks, and the RESULT line gives the number of expectations no change could test, exit 0
     steps:
       - id: json
         do: cli.run
@@ -1620,9 +1620,9 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
-            $.stdout_json.expectations.killed: 6
+            $.stdout_json.expectations.killed: 8
             $.stdout_json.expectations.checks_nothing: 0
-            $.stdout_json.expectations.not_mutated: 2
+            $.stdout_json.expectations.not_mutated: 3
             $.stdout_json.expectations.inconclusive: 0
             $.stdout_json.expectations.results[1]: { scenario: FLOOR-001, specification: proctor/environments/selfcheck/discover-expect-floor/specs/items.yaml, step: floors, matcher: at_least, path: $.stdout_json.items, original: "0", mutated: "1", status: not_mutated, reason: "the changed bound failed only because the value was close to it: every count meets the bound as written, and nothing shows that this value can be negative. If it can't, raise the bound or remove it; if it can, as a balance can, keep it" }
             $.stdout_json.expectations.results[2].path: $.stdout_json.balance
@@ -1634,7 +1634,11 @@ scenarios:
             $.stdout_json.expectations.results[5].status: killed
             $.stdout_json.expectations.results[7].matcher: at_most
             $.stdout_json.expectations.results[7].status: killed
-          length: { $.stdout_json.expectations.results: 8 }
+            $.stdout_json.expectations.results[9].original: '"^[0-9]{1,9}$"'
+            $.stdout_json.expectations.results[9].status: killed
+            $.stdout_json.expectations.results[10].original: '"^[0-9]+$"'
+            $.stdout_json.expectations.results[10].status: not_mutated
+          length: { $.stdout_json.expectations.results: 11 }
           absent: [$.stdout_json.inconclusive]
       - id: terminal
         do: cli.run
@@ -1642,7 +1646,7 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: "\nRESULT: NO COUNTEREXAMPLE (exit 0, local, non-authoritative; no change could test 2 expectations)\n" }
+          contains: { $.stdout_text: "\nRESULT: NO COUNTEREXAMPLE (exit 0, local, non-authoritative; no change could test 3 expectations)\n" }
 
   - id: DSC-136
     name: expectations reports a length's at_least of 0, which no list can fail, as checking nothing, exit 1, and says how to write an at_most of 0 so a change can test it
@@ -1685,3 +1689,20 @@ scenarios:
             $.stdout_text:
               - "    PARTLY CHECKED H-02: a word is said back, also once the store is ready\n"
               - "RESULT: INCONCLUSIVE (exit 2, local, non-authoritative)\n"
+
+  - id: DSC-138
+    name: a catalogue's invariant passes only when it was checked after every scenario of the catalogue that ran, so one the campaign's wall ended before is not run, naming the scenario, and one that failed after a scenario while another was already failing is a counterexample
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-catalogue-unchecked/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.catalogue[1].result: counterexample
+            $.stdout_json.catalogue[1].checks: [{ id: no-second, kind: invariant, status: failed, assertion: { step: no-second, kind: equal, target: $.stdout_text, message: "value differs: expected \"no\\n\", got \"yes\\n\"" } }]
+            $.stdout_json.catalogue[2].result: partly_checked
+            $.stdout_json.catalogue[2].checks[0].status: passed
+            $.stdout_json.catalogue[2].checks[1]: { id: no-third, kind: invariant, status: not_run, reason: "the run ended before the environment invariants were checked after LEFT-003, so what it left behind is unknown" }
+          any: { $.stdout_json.inconclusive: "catalogue U-03: not every check it names ran to a pass, so the requirement was checked only in part: no-third not run: the run ended before the environment invariants were checked after LEFT-003, so what it left behind is unknown" }

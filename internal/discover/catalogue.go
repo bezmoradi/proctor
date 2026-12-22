@@ -86,8 +86,9 @@ func (e *engine) catalogue() {
 }
 
 type invariantSeen struct {
-	checked bool
-	steps   map[string]runner.StepResult
+	checked   bool
+	unchecked string
+	steps     map[string]runner.StepResult
 }
 
 func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map[string]rowResult, invariantSeen) {
@@ -132,10 +133,12 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 			continue
 		}
 		res[sc.ID] = e.judge(sc).withoutCatch()
-		seen(sc.LeftStateBehind)
-		seen(sc.InvariantErrors)
-		if sc.Result != runner.NotRun {
+		seen(sc.FailedInvariants)
+		switch {
+		case sc.InvariantsRan:
 			inv.checked = true
+		case sc.Result != runner.NotRun && inv.unchecked == "":
+			inv.unchecked = sc.ID
 		}
 	}
 	for id := range want {
@@ -211,6 +214,8 @@ func judgeInvariant(ch *Check, inv invariantSeen, describe func(runner.Assertion
 		ch.Status, ch.Reason = rowDiscarded, strings.TrimSpace("it failed without a failing assertion: "+st.Reason+" "+st.Message)
 	case ok:
 		ch.Status, ch.Reason = rowDiscarded, strings.TrimSpace(string(st.Result)+" "+st.Reason+": "+st.Message)
+	case inv.unchecked != "":
+		ch.Reason = "the run ended before the environment invariants were checked after " + inv.unchecked + ", so what it left behind is unknown"
 	case inv.checked:
 		ch.Status = rowPassed
 	default:

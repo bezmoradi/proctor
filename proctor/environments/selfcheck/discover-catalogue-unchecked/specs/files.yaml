@@ -1,0 +1,54 @@
+scenarios:
+  - id: LEFT-000
+    name: nothing is there at first
+    steps:
+      - id: look
+        do: cli.run
+        with: { command: left, args: [first] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "no\n" } }
+  - id: LEFT-001
+    name: the first file is left behind
+    steps:
+      - id: before
+        do: cli.run
+        with: { command: left, args: [first] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "no\n" } }
+      - id: leave
+        do: cli.run
+        with: { command: leave, args: [first] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "left\n" } }
+      - id: after
+        do: cli.run
+        with: { command: left, args: [first] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "yes\n" } }
+  - id: LEFT-002
+    name: the second file is left behind
+    steps:
+      - id: before
+        do: cli.run
+        with: { command: left, args: [second] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "no\n" } }
+      - id: leave
+        do: cli.run
+        with: { command: leave, args: [second] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "left\n" } }
+      - id: after
+        do: cli.run
+        with: { command: left, args: [second] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "yes\n" } }
+  - id: LEFT-003
+    name: the program ends
+    steps:
+      - id: wait
+        do: cli.run
+        with: { command: wait }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ended\n" } }
+tables:
+  - id: LEFT-T01
+    name: a file nothing left isn't there
+    do: cli.run
+    with: { command: left, args: ["${row.file}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "no\n" } }
+    columns: [case, file]
+    rows:
+      - [fifth, fifth]

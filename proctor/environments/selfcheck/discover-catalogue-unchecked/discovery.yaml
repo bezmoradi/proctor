@@ -1,0 +1,21 @@
+version: 1
+seeds: [1]
+budget: { cases: 1, wall: 8s, shrink: 0 }
+cases:
+  - table: LEFT-T01
+    domains:
+      file: { enum: { values: [fourth] } }
+    required: [file.each]
+catalogue:
+  - id: U-01
+    requirement: the first and the second file are left behind
+    checked_by: [LEFT-001, LEFT-002]
+  - id: U-02
+    requirement: the program leaves no second file behind
+    checked_by: [no-second]
+  - id: U-03
+    requirement: the program says what is there and leaves no third file behind
+    checked_by: [LEFT-000, no-third]
+  - id: U-04
+    requirement: the program ends
+    checked_by: [LEFT-003]
