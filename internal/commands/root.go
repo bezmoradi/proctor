@@ -127,7 +127,7 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 				return &startRefusal{msg}
 			}
 			if cmd.Flags().Lookup("repo") != nil {
-				if err := screenTMPDIR(); err != nil {
+				if err := screenTMPDIR(cmd, top, stderr); err != nil {
 					return &startRefusal{err.Error()}
 				}
 			}

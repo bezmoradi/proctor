@@ -35,7 +35,7 @@ func resolveConfig(cmd *cobra.Command, stderr io.Writer) (string, error) {
 		return "", fmt.Errorf("the repository's top level: %w", err)
 	}
 	config := cmd.Flags().Lookup("config")
-	if config == nil || config.Changed || cmd.Flags().Changed("base-dir") || cmd.Flags().Changed("head-dir") {
+	if config == nil || config.Changed || comparesFolders(cmd) {
 		return top, nil
 	}
 	start, err := realFolder(repoFlag.Value.String())
@@ -54,6 +54,10 @@ func resolveConfig(cmd *cobra.Command, stderr io.Writer) (string, error) {
 		return "", fmt.Errorf("-c %s: %w", rel, err)
 	}
 	return top, nil
+}
+
+func comparesFolders(cmd *cobra.Command) bool {
+	return cmd.Flags().Changed("base-dir") || cmd.Flags().Changed("head-dir")
 }
 
 func nearestConfig(top, start string) (string, error) {

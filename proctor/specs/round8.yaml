@@ -1,0 +1,99 @@
+scenarios:
+  - id: R8-001
+    name: "--report, --received and TMPDIR in a worktree kept in a bare repository's folder are accepted, from another repository or from the worktree itself, while the bare repository's own files, the worktree's protected paths and those of a repository that holds the bare one are still refused"
+    steps:
+      - id: bare-checkout
+        do: cli.run
+        with: { command: round8, args: [bare-checkout] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "report @TMP@/b.git/two/r.json: exit 3 written yes: 0\nreceived @TMP@/b.git/two/rcv: exit 2 written yes: 0\nTMPDIR @TMP@/b.git/two/tmp: exit 0: 0\nreport @TMP@/b.git/r.json: exit 3 written no: 1\nreport @TMP@/b.git/two/proctor/r.json: exit 3 written no: 1\nreport @TMP@/r/proctor/b.git/two/r.json: exit 3 written no: 1\nreport @TMP@/b.git/two/own.json: exit 3 written yes: 0\n"
+  - id: R8-002
+    name: "--report, --received and TMPDIR in a Git directory whose core.worktree names its work tree, or in a bare repository whose config doesn't parse, inside -r's repository too, are refused and never written, and in a plain folder outside any repository they are accepted"
+    steps:
+      - id: git-dir
+        do: cli.run
+        with: { command: round8, args: [git-dir] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "report @TMP@/sep/r.json: exit 3 written no: 1\nreport @TMP@/sep/info/attributes: exit 3 written no: 1\nreceived @TMP@/sep/rcv: exit 3 written no: 1\nTMPDIR @TMP@/sep: exit 3: 1\nreport @TMP@/broken.git/r.json: exit 3 written no: 1\nreceived @TMP@/broken.git/rcv: exit 3 written no: 1\nTMPDIR @TMP@/broken.git: exit 3: 1\nreport @TMP@/u/held.git/r.json: exit 3 written no: 1\nreport @TMP@/plain/r.json: exit 3 written yes: 0\nreceived @TMP@/plain/rcv: exit 2 written yes: 0\nTMPDIR @TMP@/plain: exit 0: 0\n"
+  - id: R8-003
+    name: "a TMPDIR inside the protected paths of the configuration the command uses, the one -c names outside proctor/ or the nearest to -r, is refused, and one elsewhere in the same repository is accepted"
+    steps:
+      - id: tmpdir-config
+        do: cli.run
+        with: { command: round8, args: [tmpdir-config] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "TMPDIR @TMP@/r/suite/t: exit 3: 1\nTMPDIR @TMP@/r/t: exit 0: 0\nTMPDIR @TMP@/r/docs/t: exit 3: 1\nTMPDIR @TMP@/r/t: exit 0: 0\n"
+  - id: R8-004
+    name: "a TMPDIR that doesn't exist, is a file or is inside a file is refused with a message that names TMPDIR, its path and the remedy"
+    steps:
+      - id: tmpdir-missing
+        do: cli.run
+        with: { command: round8, args: [tmpdir-missing] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "TMPDIR @TMP@/none: exit 3: 1\nTMPDIR @TMP@/file: exit 3: 1\nTMPDIR @TMP@/file/in: exit 3: 1\n"
+  - id: R8-005
+    name: "a --report in a repository with a broken configuration inside another's protected folder is refused with one reason, not also reported as withheld"
+    steps:
+      - id: one-reason
+        do: cli.run
+        with: { command: round8, args: [one-reason] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "report @TMP@/r/proctor/n/r.json: exit 3 written no: 1\nwithheld: 0\n"
+  - id: R8-006
+    name: "a new --report or --received name that is a missing protected entry or .git once characters Unicode calls default ignorable, such as U+00AD, U+2060, U+034F or U+FE0F, are left out is refused and never written, and one holding U+00A0 or U+0600, which aren't, is written"
+    steps:
+      - id: ignorable
+        do: cli.run
+        with: { command: round8, args: [ignorable] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "report .git\u00admodules: exit 3 written no: 1\nreport .git\u2060modules: exit 3 written no: 1\nreport .lfs\u034fconfig: exit 3 written no: 1\nreport .git\ufe0fattributes: exit 3 written no: 1\nreceived @TMP@/.g\u00adit: exit 3 written no: 1\nreport .git\u00a0modules: exit 3 written yes: 0\nreport .git\u0600modules: exit 3 written yes: 0\n"
+  - id: R8-007
+    name: "a --report that names a protected folder itself, .github, .GitHub, a protected_paths folder or the configuration's own, is refused and never written, --report docs is written, and validate still passes afterwards"
+    steps:
+      - id: folder-name
+        do: cli.run
+        with: { command: round8, args: [folder-name] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: ".github: exit 3 written no: 1\n.GitHub: exit 3 written no: 1\nk2: exit 3 written no: 1\nproctor: exit 3 written no: 1\ndocs: exit 3 written yes: 0\nk: exit 3 written yes: 0\nvalidate: exit 0\n"
+  - id: R8-008
+    name: "validate reads a repository whose folder name ends in a space"
+    steps:
+      - id: trailing-space
+        do: cli.run
+        with: { command: round8, args: [trailing-space] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "validate: exit 0\n"
+  - id: R8-009
+    name: "a -c in other letter case that reaches proctor.yaml under two hard-linked names is refused as MODE-01, naming both, where the file system ignores letter case, as macOS's does; where it keeps letter case, as Linux's does, the same -c is refused as naming no file"
+    steps:
+      - id: linked-config
+        do: cli.run
+        with: { command: round8, args: [linked-config] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "letter case (ignored|kept): exit 3: 1\\n" }

@@ -11,10 +11,7 @@ func TempFolder() (given, real string, err error) {
 		return "", "", err
 	}
 	real, err = filepath.EvalSymlinks(given)
-	if err != nil {
-		return "", "", err
-	}
-	return given, real, nil
+	return given, real, err
 }
 
 func ShownPath(p string) string {
