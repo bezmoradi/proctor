@@ -337,7 +337,7 @@ func (r *Repo) git(stdin *bytes.Buffer, args ...string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w", args[0], err)
 	}
-	full := append([]string{"-C", r.dir, "-c", "core.quotePath=false"}, args...)
+	full := append([]string{"-C", r.dir, "-c", "core.quotePath=false", "-c", "advice.sparseIndexExpanded=false"}, args...)
 	cmd := exec.Command(git, full...)
 	cmd.Env = cleanEnv()
 	if stdin != nil {
