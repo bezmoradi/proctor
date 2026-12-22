@@ -605,7 +605,7 @@ scenarios:
             $.stdout_json.catalogue[3].checks[0].status: failed
             $.stdout_json.catalogue[3].checks[0].assertion: { step: tidy, kind: equal, target: $.stdout_text, message: "value differs: expected \"tidy\\n\", got \"untidy\\n\"" }
             $.stdout_json.catalogue[3].checks[1].status: discarded
-            $.stdout_json.summary: "ran the checks of 4 catalogue requirements: 1 checked, 3 counterexample, 0 drift"
+            $.stdout_json.summary: "ran the checks of 4 catalogue requirements: 1 checked, 3 counterexample, 0 partly checked, 0 drift"
             $.stdout_json.inconclusive: ["a run left state behind, so no later run was judged: the environment invariant tidy failed after CAT-004, so what a later run leaves behind can't be told apart from it"]
           length: { $.stdout_json.catalogue: 4, "$.stdout_json.catalogue[0].checks": 4 }
       - id: terminal
@@ -636,8 +636,8 @@ scenarios:
             $.stdout_json.catalogue[0].result: checked
             $.stdout_json.catalogue[1].result: drift
             $.stdout_json.catalogue[1].checks[0]: { id: DRIFT-002, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-drift/specs/words.yaml, status: discarded, reason: "ERROR setup_failed at setup step prepare: equal $.exit_code: value differs: expected 0, got 1" }
-            $.stdout_json.inconclusive: ["catalogue D-02: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run"]
-            $.stdout_json.summary: "ran the checks of 2 catalogue requirements: 1 checked, 0 counterexample, 1 drift"
+            $.stdout_json.inconclusive: ["catalogue D-02: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run: DRIFT-002 discarded: ERROR setup_failed at setup step prepare: equal $.exit_code: value differs: expected 0, got 1"]
+            $.stdout_json.summary: "ran the checks of 2 catalogue requirements: 1 checked, 0 counterexample, 0 partly checked, 1 drift"
 
   - id: DSC-052
     name: a campaign with cases and a catalogue runs both in one copy, and passes only when both find nothing and are conclusive
@@ -652,7 +652,7 @@ scenarios:
             $.stdout_json.result: no_counterexample
             $.stdout_json.families[0].executed: 2
             $.stdout_json.catalogue: [{ id: C-01, requirement: a word is said back as it was given, result: checked, checks: [{ id: CLEAN-001, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }, { id: CLEAN-T01, kind: table, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }] }]
-            $.stdout_json.summary: "found no counterexample in 2 generated cases that ran, from seed 1; ran the checks of 1 catalogue requirement: 1 checked, 0 counterexample, 0 drift"
+            $.stdout_json.summary: "found no counterexample in 2 generated cases that ran, from seed 1; ran the checks of 1 catalogue requirement: 1 checked, 0 counterexample, 0 partly checked, 0 drift"
 
   - id: DSC-060
     name: a fault on a route the scenario never calls never fires, so its run is unexercised and the campaign inconclusive, exit 2, never as expected
@@ -1022,7 +1022,7 @@ scenarios:
               - "CHECKS NOTHING  EXP-001 step show: at_least $.stdout_json.items 0 changed to 1: the scenario still passed with this expectation changed\n"
               - "CHECKS NOTHING  EXP-001 step show: matches $.stdout_json.id \".+\" changed to \"(?:.+).\": the scenario still passed with this expectation changed\n"
               - "CHECKS NOTHING  EXP-001 step tags: length $.stdout_json.tags at_least 1 changed to 2: the scenario still passed with this expectation changed\n"
-              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative; no change could test 1 expectation)\n"
 
   - id: DSC-101
     name: expectations whose every changed value fails the scenario are all killed, never steps and absent are reported as not mutated with the reason, and the run finds nothing, exit 0
@@ -1608,3 +1608,80 @@ scenarios:
           matches:
             $.stdout_text: "(?s).*\nNo part ran: the environment wasn't ready before any part ran: driver http: not ready after 1s: [^\n]*connection refused \\([0-9]+s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
           excludes: { $.stdout_text: "INCONCLUSIVE" }
+
+  - id: DSC-135
+    name: expectations doesn't call a bound of 0 or a pattern killed when every count meets it as written and the value was only close to it, since nothing shows it can fail, and the RESULT line gives the number of expectations no change could test, exit 0
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-floor/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.expectations.killed: 6
+            $.stdout_json.expectations.checks_nothing: 0
+            $.stdout_json.expectations.not_mutated: 2
+            $.stdout_json.expectations.inconclusive: 0
+            $.stdout_json.expectations.results[1]: { scenario: FLOOR-001, specification: proctor/environments/selfcheck/discover-expect-floor/specs/items.yaml, step: floors, matcher: at_least, path: $.stdout_json.items, original: "0", mutated: "1", status: not_mutated, reason: "the changed bound failed only because the value was close to it: every count meets the bound as written, and nothing shows that this value can be negative. If it can't, raise the bound or remove it; if it can, as a balance can, keep it" }
+            $.stdout_json.expectations.results[2].path: $.stdout_json.balance
+            $.stdout_json.expectations.results[2].status: killed
+            $.stdout_json.expectations.results[3].path: $.stdout_json.parts
+            $.stdout_json.expectations.results[3].status: killed
+            $.stdout_json.expectations.results[4]: { scenario: FLOOR-001, specification: proctor/environments/selfcheck/discover-expect-floor/specs/items.yaml, step: floors, matcher: matches, path: $.stdout_json.parts, original: '".+"', mutated: '"(?:.+)."', status: not_mutated, reason: "the changed pattern failed only because the number is short: every count meets the pattern as written, and nothing shows that this value can be anything else. Expect the number itself, a bound or a narrower pattern" }
+            $.stdout_json.expectations.results[5].path: $.stdout_json.grade
+            $.stdout_json.expectations.results[5].status: killed
+            $.stdout_json.expectations.results[7].matcher: at_most
+            $.stdout_json.expectations.results[7].status: killed
+          length: { $.stdout_json.expectations.results: 8 }
+          absent: [$.stdout_json.inconclusive]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-expect-floor/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\nRESULT: NO COUNTEREXAMPLE (exit 0, local, non-authoritative; no change could test 2 expectations)\n" }
+
+  - id: DSC-136
+    name: expectations reports a length's at_least of 0, which no list can fail, as checking nothing, exit 1, and says how to write an at_most of 0 so a change can test it
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-length/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.expectations.results[1]: { scenario: LENGTH-001, specification: proctor/environments/selfcheck/discover-expect-length/specs/items.yaml, step: range, matcher: length, path: $.stdout_json.tags, bound: at_least, original: "0", status: checks_nothing, reason: "a list never has fewer than 0 elements, so this bound can't fail; raise it, or remove it" }
+            $.stdout_json.expectations.results[4]: { scenario: LENGTH-001, specification: proctor/environments/selfcheck/discover-expect-length/specs/items.yaml, step: none, matcher: length, path: $.stdout_json.tags, bound: at_most, original: "0", status: not_mutated, reason: "no length is below 0, so there is no smaller bound to change it to; write length: 0, which says the same and can be tested" }
+          length: { $.stdout_json.expectations.results: 5 }
+
+  - id: DSC-137
+    name: a catalogue entry with a check that passed and one that didn't run to a pass is partly checked, not checked, and the run is inconclusive, exit 2, naming the check and why
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-catalogue-partly/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.catalogue[0].result: checked
+            $.stdout_json.catalogue[1].result: partly_checked
+            $.stdout_json.catalogue[1].checks[0].status: passed
+            $.stdout_json.catalogue[1].checks[1].status: discarded
+            $.stdout_json.inconclusive: ["catalogue H-02: not every check it names ran to a pass, so the requirement was checked only in part: HALF-002 discarded: ERROR setup_failed at setup step prepare: equal $.exit_code: value differs: expected 0, got 1"]
+            $.stdout_json.summary: "ran the checks of 2 catalogue requirements: 1 checked, 0 counterexample, 1 partly checked, 0 drift"
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-catalogue-partly/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains:
+            $.stdout_text:
+              - "    PARTLY CHECKED H-02: a word is said back, also once the store is ready\n"
+              - "RESULT: INCONCLUSIVE (exit 2, local, non-authoritative)\n"

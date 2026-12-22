@@ -1,12 +1,14 @@
 package discover
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
 	"regexp/syntax"
 	"slices"
 	"strconv"
@@ -15,6 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"proctor/internal/expr"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 )
@@ -35,13 +38,16 @@ const (
 	opPattern = "pattern"
 	opUp      = "up"
 	opDown    = "down"
-	opLength  = "length_down"
 
 	notMutatedNever    = "a never step's expect says what must never hold, and a correct application shows the changed value no more than the written one, so a mutant that still passes says nothing"
 	notMutatedAbsence  = "it names what must not be there, and a correct application shows the changed value no more than the written one, so a mutant that still passes says nothing"
 	notMutatedNoValue  = "it claims only that the path is there or not, with no value to change while keeping the matcher"
 	notMutatedRef      = "the value is a ${...} reference, which has no value in the specification to change"
 	baselineNotPassed  = "the scenario didn't pass unchanged, so no mutant of it can be judged: "
+	neverFails         = "a list never has fewer than 0 elements, so this bound can't fail; raise it, or remove it"
+	lengthAtMostZero   = "no length is below 0, so there is no smaller bound to change it to; write length: 0, which says the same and can be tested"
+	countLikeBound     = "the changed bound failed only because the value was close to it: every count meets the bound as written, and nothing shows that this value can be negative. If it can't, raise the bound or remove it; if it can, as a balance can, keep it"
+	countLikePattern   = "the changed pattern failed only because the number is short: every count meets the pattern as written, and nothing shows that this value can be anything else. Expect the number itself, a bound or a narrower pattern"
 	mutantPassed       = "the scenario still passed with this expectation changed"
 	mutantFailedOther  = "the scenario failed on another assertion than the changed one: "
 	mutantNotDecided   = "the run didn't decide the changed assertion: "
@@ -92,7 +98,10 @@ type claimSite struct {
 	node    *yaml.Node
 	op      string
 	why     string
+	nothing string
 }
+
+var counts = []json.Number{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "123456789"}
 
 func (e *engine) runExpectations() {
 	ids := e.p.Campaign.Expectations
@@ -172,6 +181,8 @@ func (e *engine) expectationsOf(id string, eo *ExpectationsOutcome) {
 			x.Status, x.Reason = ExpectationInconclusive, baselineNotPassed+baselineWhy(base)
 		case s.why != "":
 			x.Status, x.Reason = ExpectationNotMutated, s.why
+		case s.nothing != "":
+			x.Status, x.Reason = ExpectationChecksNothing, s.nothing
 		default:
 			e.mutant(ref, file, original, k, &x)
 		}
@@ -228,6 +239,11 @@ func (e *engine) mutant(ref scenarioRef, file string, original []byte, k int, x 
 		return
 	}
 	s := sites[k]
+	if s.node == nil {
+		x.Status, x.Reason = ExpectationNotMutated, "the specification gives no value here to change"
+		return
+	}
+	written := copyNode(s.node)
 	if why := mutate(s); why != "" {
 		x.Status, x.Reason = ExpectationNotMutated, why
 		return
@@ -279,7 +295,7 @@ func (e *engine) mutant(ref scenarioRef, file string, original []byte, k int, x 
 		x.Status, x.Reason = ExpectationInconclusive, e.cantRun("the scenarios with a changed expectation couldn't run", err)
 		return
 	}
-	e.judgeMutant(out, ref, s, x)
+	e.judgeMutant(out, ref, s, written, x)
 }
 
 func (e *engine) restoreSpec(file string, original []byte) {
@@ -288,7 +304,7 @@ func (e *engine) restoreSpec(file string, original []byte) {
 	}
 }
 
-func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, x *Expectation) {
+func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, written *yaml.Node, x *Expectation) {
 	r := e.judgeState(out, ref.sc.ID)
 	switch r.status {
 	case runHeld:
@@ -317,13 +333,57 @@ func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, 
 	if len(verification) == len(ref.sc.Steps) && failed == s.step {
 		for _, a := range verification[failed].Assertions {
 			if a.Result == runner.Fail && a.Kind == s.matcher && a.Target == s.path && sameClaim(a.Claim, s.claim) {
-				sig := e.assertion(s.stepID, a)
-				x.Status, x.Assertion = ExpectationKilled, &sig
+				why, err := everyCountMeets(s.matcher, written, a.Actual)
+				switch {
+				case err != nil:
+					x.Status, x.Reason = ExpectationInconclusive, "its value as written: "+err.Error()
+				case why != "":
+					x.Status, x.Reason = ExpectationNotMutated, why
+				default:
+					sig := e.assertion(s.stepID, a)
+					x.Status, x.Assertion = ExpectationKilled, &sig
+				}
 				return
 			}
 		}
 	}
 	x.Status, x.Reason, x.Assertion = ExpectationInconclusive, mutantFailedOther+failedLine(other), &other
+}
+
+func everyCountMeets(matcher string, written *yaml.Node, observed any) (string, error) {
+	why := ""
+	switch matcher {
+	case "at_least":
+		why = countLikeBound
+	case "matches":
+		why = countLikePattern
+	default:
+		return "", nil
+	}
+	n, isNumber := expr.Number(observed)
+	switch {
+	case isNumber && n.Sign() < 0:
+		return "", nil
+	case matcher == "matches" && (!isNumber || !n.IsInt()):
+		return "", nil
+	}
+	var want any
+	if err := written.Decode(&want); err != nil {
+		return "", err
+	}
+	var pattern *regexp.Regexp
+	if text, isText := want.(string); isText {
+		var err error
+		if pattern, err = model.MatchPattern(text); err != nil {
+			return "", err
+		}
+	}
+	for _, count := range counts {
+		if expr.Decide(matcher, want, count, pattern) != expr.Holds {
+			return "", nil
+		}
+	}
+	return why, nil
 }
 
 func failedLine(a Assertion) string {
@@ -431,8 +491,14 @@ func expectSites(ex *yaml.Node, step int, stepID string, why string) []claimSite
 					s := base
 					s.bound, s.shown, s.node = v.Content[b].Value, v.Content[b+1], v.Content[b+1]
 					s.op = opUp
-					if s.bound == BoundAtMost {
-						s.op = opLength
+					zero := isZero(s.node)
+					switch {
+					case s.bound == BoundAtMost && zero:
+						s.why = lengthAtMostZero
+					case s.bound == BoundAtMost:
+						s.op = opDown
+					case zero:
+						s.nothing = neverFails
 					}
 					add(s)
 				}
@@ -461,6 +527,15 @@ func expectSites(ex *yaml.Node, step int, stepID string, why string) []claimSite
 	return out
 }
 
+func isZero(n *yaml.Node) bool {
+	var v any
+	if n.Decode(&v) != nil {
+		return false
+	}
+	number, ok := expr.Number(v)
+	return ok && number.Sign() == 0
+}
+
 func containsTexts(v *yaml.Node) *yaml.Node {
 	if v.Kind == yaml.MappingNode && len(v.Content) == 2 {
 		return v.Content[1]
@@ -486,9 +561,6 @@ func listClaims(base claimSite, v *yaml.Node) []claimSite {
 
 func mutate(s claimSite) string {
 	n := s.node
-	if n == nil {
-		return "the specification gives no value here to change"
-	}
 	switch s.op {
 	case opValue:
 		return changeValue(n)
@@ -509,11 +581,6 @@ func mutate(s claimSite) string {
 	case opUp:
 		return shiftNumber(n, 1)
 	case opDown:
-		return shiftNumber(n, -1)
-	case opLength:
-		if n.ShortTag() == "!!int" && n.Value == "0" {
-			return "at_most 0 has no smaller length"
-		}
 		return shiftNumber(n, -1)
 	}
 	return ""

@@ -136,7 +136,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 |---|---|---|
 | `id` | The entry's id | Required, unique in the catalogue; a scenario id's form |
 | `requirement` | The requirement in words | Required, not blank |
-| `checked_by` | What checks it: scenarios, tables, table cases (`<table>/<case>`) and environment invariants, by id; never a mutant, which is a defect a check must catch, not a check | Required, not empty, none twice, each one that exists; `proctor discover` reports an entry none of whose checks ran to a pass or a failure as drift |
+| `checked_by` | What checks it: scenarios, tables, table cases (`<table>/<case>`) and environment invariants, by id; never a mutant, which is a defect a check must catch, not a check | Required, not empty, none twice, each one that exists; `proctor discover` reports an entry as checked only when every one of them ran to a pass, as partly checked when only some did, and as drift when none ran to a pass or a failure |
 
 ## How proctor discover runs it
 

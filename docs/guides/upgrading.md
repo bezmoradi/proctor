@@ -18,6 +18,8 @@ Proctor isn't backward compatible: each release series, such as 0.25, reads only
 - `report verdict` rejects an authoritative report without `provenance.config` and `provenance.inputs`, which 0.26 writes: a job that keeps an older report runs again ([Inputs](../reference/reports.md#inputs)). `inputs` names the variables the run was given, never their values.
 - `report verdict` prints more at the end of its `ACCEPTED` line, and `run --brief --reuse-instance` a `PROCTOR NOTE:` line: a script that compares either whole takes the new text.
 - Every command that reads the repository refuses a Git older than 2.41 (exit 3), such as Debian 12's 2.39: install a newer one ([Git](install.md#git)).
+- `discover` calls a catalogue entry `checked` only when every check in its `checked_by` passed. One with a check that was discarded or not run beside a pass is `partly_checked`, and the campaign inconclusive (exit 2), where it was `checked` and could exit 0: get each check it names to run ([Catalogue checks](discovery.md#catalogue-checks)). The summary's catalogue part counts them, and an `inconclusive` entry for drift names the checks.
+- `discover` reports an `at_least` of 0 or less, or a pattern every whole number matches, as `not_mutated` where it was `killed` only because the value was close to it, and a `length`'s `at_least: 0` as `checks_nothing` (exit 1) whatever the length: raise that bound, or remove it ([Expectations](discovery.md#expectations)). The `RESULT` line ends with the number of expectations no change could test, when there are any.
 
 ## 0.24 to 0.25
 

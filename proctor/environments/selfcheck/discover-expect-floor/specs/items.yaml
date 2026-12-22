@@ -1,0 +1,17 @@
+scenarios:
+  - id: FLOOR-001
+    name: an empty order is shown with its count of items, its balance, its parts and its grade
+    steps:
+      - id: floors
+        do: cli.run
+        with: { command: show }
+        expect:
+          equal: { $.exit_code: 0 }
+          at_least: { $.stdout_json.items: 0, $.stdout_json.balance: -2, $.stdout_json.parts: 5 }
+          matches: { $.stdout_json.parts: ".+", $.stdout_json.grade: ".+" }
+      - id: ceiling
+        do: cli.run
+        with: { command: show }
+        expect:
+          equal: { $.exit_code: 0 }
+          at_most: { $.stdout_json.items: 0 }

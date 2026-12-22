@@ -13,7 +13,7 @@ func writeCatalogue(w io.Writer, entries []discover.CatalogueEntry) {
 		fmt.Fprintf(w, "\n  catalogue\n")
 	}
 	for _, en := range entries {
-		fmt.Fprintf(w, "    %s %s: %s\n", strings.ToUpper(en.Result), safe(en.ID), safe(cutLine(en.Requirement)))
+		fmt.Fprintf(w, "    %s %s: %s\n", strings.ToUpper(strings.ReplaceAll(en.Result, "_", " ")), safe(en.ID), safe(cutLine(en.Requirement)))
 		for _, ch := range en.Checks {
 			line := safe(ch.ID)
 			if ch.Kind != "" {

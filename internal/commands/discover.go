@@ -43,8 +43,8 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "discover",
 		Short: "Search the application for counterexamples the specifications miss",
 		Long: `Runs the discovery campaign's catalogue checks, checkpoints, implications, sequences, generated
-table cases, faults and comparison with a reference against the application from a copy of the
-working tree, and reports each counterexample.`,
+table cases, faults, changed expectations and comparison with a reference against the
+application from a copy of the working tree, and reports each counterexample.`,
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,
@@ -429,7 +429,11 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		}
 	}
 	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), campaignTime(doc.Provenance.DurationMS))
-	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode)
+	untested := ""
+	if eo := out.Expectations; eo != nil && eo.NotMutated > 0 {
+		untested = "; no change could test " + plural.Count(eo.NotMutated, "expectation")
+	}
+	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative%s)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode, untested)
 	return doc.ExitCode
 }
 

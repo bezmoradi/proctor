@@ -1,0 +1,16 @@
+project: discover-expect-floor
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        show:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-expect-floor/app/item.sh, show]
+          kind: observe
+          targets: [items]
+environment:
+  up: env/up.sh
+  down: env/down.sh

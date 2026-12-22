@@ -13,6 +13,7 @@ import (
 const (
 	CatalogueChecked        = "checked"
 	CatalogueCounterexample = "counterexample"
+	CataloguePartlyChecked  = "partly_checked"
 	CatalogueDrift          = "drift"
 
 	catalogueNotReached = "the run stopped before the catalogue's checks ran"
@@ -81,7 +82,7 @@ func (e *engine) catalogue() {
 		en.Result = entryResult(en.Checks)
 		count[en.Result]++
 	}
-	e.note("catalogue: %s: %d checked, %d counterexample, %d drift", plural.Count(len(entries), "requirement"), count[CatalogueChecked], count[CatalogueCounterexample], count[CatalogueDrift])
+	e.note("catalogue: %s: %d checked, %d counterexample, %d partly checked, %d drift", plural.Count(len(entries), "requirement"), count[CatalogueChecked], count[CatalogueCounterexample], count[CataloguePartlyChecked], count[CatalogueDrift])
 }
 
 type invariantSeen struct {
@@ -218,19 +219,32 @@ func judgeInvariant(ch *Check, inv invariantSeen, describe func(runner.Assertion
 }
 
 func entryResult(checks []Check) string {
-	ran := false
+	passed := 0
 	for _, ch := range checks {
 		switch ch.Status {
 		case rowFailed:
 			return CatalogueCounterexample
 		case rowPassed:
-			ran = true
+			passed++
 		}
 	}
-	if ran {
+	switch passed {
+	case 0:
+		return CatalogueDrift
+	case len(checks):
 		return CatalogueChecked
 	}
-	return CatalogueDrift
+	return CataloguePartlyChecked
+}
+
+func (en CatalogueEntry) unfinished() string {
+	var out []string
+	for _, ch := range en.Checks {
+		if ch.Status != rowPassed {
+			out = append(out, fmt.Sprintf("%s %s: %s", ch.ID, strings.ReplaceAll(ch.Status, "_", " "), ch.Reason))
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 func (o *Outcome) catalogueResult() keyResult {
@@ -238,18 +252,21 @@ func (o *Outcome) catalogueResult() keyResult {
 		return keyResult{}
 	}
 	var k keyResult
-	var checked, drift int
+	var checked, partly, drift int
 	for _, en := range o.Catalogue {
 		switch en.Result {
 		case CatalogueChecked:
 			checked++
 		case CatalogueCounterexample:
 			k.found++
+		case CataloguePartlyChecked:
+			partly++
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("catalogue %s: not every check it names ran to a pass, so the requirement was checked only in part: %s", en.ID, en.unfinished()))
 		default:
 			drift++
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("catalogue %s: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run", en.ID))
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("catalogue %s: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run: %s", en.ID, en.unfinished()))
 		}
 	}
-	k.summary = fmt.Sprintf("ran the checks of %s: %d checked, %d counterexample, %d drift", plural.Count(len(o.Catalogue), "catalogue requirement"), checked, k.found, drift)
+	k.summary = fmt.Sprintf("ran the checks of %s: %d checked, %d counterexample, %d partly checked, %d drift", plural.Count(len(o.Catalogue), "catalogue requirement"), checked, k.found, partly, drift)
 	return k
 }
