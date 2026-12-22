@@ -341,9 +341,6 @@ func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, 
 	}
 	failed := slices.IndexFunc(verification, func(st runner.StepResult) bool { return st.Result != runner.Pass })
 	other := r.sig
-	if other.Step == "" && failed >= 0 {
-		other.Step = fmt.Sprintf("steps[%d]", failed)
-	}
 	if len(verification) == len(ref.sc.Steps) && failed == s.step {
 		for _, a := range verification[failed].Assertions {
 			if a.Result == runner.Fail && a.Kind == s.matcher && a.Target == s.path && sameClaim(a.Claim, s.claim) {
@@ -433,8 +430,8 @@ func claimSites(data []byte, id string) (*yaml.Node, []claimSite, error) {
 	var sites []claimSite
 	if steps := field(sc, "steps"); steps != nil {
 		for i, st := range steps.Content {
-			stepID := fmt.Sprintf("steps[%d]", i)
-			if f := field(st, "id"); f != nil && f.Value != "" {
+			stepID := ""
+			if f := field(st, "id"); f != nil {
 				stepID = f.Value
 			}
 			why := ""

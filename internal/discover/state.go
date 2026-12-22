@@ -70,13 +70,13 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 			}
 			cp.Status = CheckpointCaught
 			if k+1 < n {
-				cp.Reason = fmt.Sprintf("prefixes %d to %d weren't run: the catch left state behind that every later run meets", k+1, n-1)
+				cp.Reason = prefixesNotRun(k+1, n-1) + ": the catch left state behind that every later run meets"
 			}
 			return
 		case runFailed:
 			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: "step " + r.step + " failed, though it passed in the full run: " + r.sig.Message})
 		case runNotRun:
-			cp.Status, cp.Reason = CheckpointInconclusive, fmt.Sprintf("prefixes %d to %d weren't run: %s", k, n-1, r.reason)
+			cp.Status, cp.Reason = CheckpointInconclusive, prefixesNotRun(k, n-1)+": "+r.reason
 			return
 		default:
 			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: r.reason})
@@ -84,7 +84,7 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 		if e.dirty != "" {
 			cp.Status = CheckpointInconclusive
 			if k+1 < n {
-				cp.Reason = fmt.Sprintf("prefixes %d to %d weren't run: %s", k+1, n-1, e.dirty)
+				cp.Reason = prefixesNotRun(k+1, n-1) + ": " + e.dirty
 			}
 			return
 		}
@@ -93,6 +93,13 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 	if len(cp.Discards) > 0 {
 		cp.Status = CheckpointInconclusive
 	}
+}
+
+func prefixesNotRun(from, to int) string {
+	if from == to {
+		return fmt.Sprintf("prefix %d wasn't run", from)
+	}
+	return fmt.Sprintf("prefixes %d to %d weren't run", from, to)
 }
 
 func (o *Outcome) checkpointsResult(c *model.Discovery) keyResult {
