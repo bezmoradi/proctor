@@ -1,0 +1,8 @@
+tables:
+  - id: COL-T01
+    name: every color is known
+    do: cli.run
+    with: { command: color, args: ["${row.color}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "known\n" } }
+    columns: [case, color]
+    rows: [[C-001, amber]]

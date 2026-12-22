@@ -1,0 +1,37 @@
+project: discover-fault-failures
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  upstream:
+    official: fake
+    policy: { mode: http }
+  cli:
+    official: cli
+    policy:
+      commands:
+        greet:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-fault-failures/app/greet.sh, "${instance.name}", greet]
+          kind: observe
+          targets: [items]
+          env: [SIM_URL]
+        leak:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-fault-failures/app/greet.sh, "${instance.name}", leak]
+          kind: observe
+          targets: [items]
+          env: [SIM_URL]
+        state:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-fault-failures/app/greet.sh, "${instance.name}", state]
+          kind: observe
+          targets: [items]
+          env: [SIM_URL]
+invariants:
+  - id: no-part
+    do: cli.run
+    with: { command: state }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

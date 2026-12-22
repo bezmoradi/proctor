@@ -47,10 +47,10 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 		cp.Status, cp.Reason = CheckpointNotRun, full.reason
 		return
 	case runCaught:
-		cp.Status, cp.Reason = CheckpointInconclusive, "its full run leaves state behind (environment invariant "+full.catches[0].Invariant+"), which proctor run reports; a checkpoint looks for state that is wrong only partway through"
+		cp.Status, cp.Reason = CheckpointInconclusive, "its full run leaves state behind ("+full.leftText()+"), which proctor run reports; a checkpoint looks for state that is wrong only partway through"
 		return
 	case runFailed:
-		cp.Status, cp.Reason = CheckpointInconclusive, "its full run failed at step "+full.step+": "+full.sig.Message
+		cp.Status, cp.Reason = CheckpointInconclusive, "its full run failed at step "+full.fails[0].Step+": "+full.messageAndRest()
 		return
 	default:
 		cp.Status, cp.Reason = CheckpointInconclusive, "its full run didn't pass: "+full.reason
@@ -64,9 +64,8 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 			continue
 		case runCaught:
 			cp.Checked = append(cp.Checked, k)
-			for _, c := range r.catches {
-				c.Step, c.StepID = k, ref.sc.Steps[k-1].ID
-				cp.Catches = append(cp.Catches, c)
+			for _, fl := range r.fails {
+				cp.Catches = append(cp.Catches, CheckpointCatch{Step: k, StepID: ref.sc.Steps[k-1].ID, Invariant: fl.Invariant, Assertion: fl.Assertion})
 			}
 			cp.Status = CheckpointCaught
 			if k+1 < n {
@@ -74,7 +73,7 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 			}
 			return
 		case runFailed:
-			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: "step " + r.step + " failed, though it passed in the full run: " + r.sig.Message})
+			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: "step " + r.fails[0].Step + " failed, though it passed in the full run: " + r.messageAndRest()})
 		case runNotRun:
 			cp.Status, cp.Reason = CheckpointInconclusive, prefixesNotRun(k, n-1)+": "+r.reason
 			return

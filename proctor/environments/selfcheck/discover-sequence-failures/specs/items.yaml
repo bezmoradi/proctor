@@ -1,0 +1,52 @@
+scenarios:
+  - id: COUNT-001
+    name: a counter is started, raised and read
+    setup:
+      - id: start
+        do: cli.run
+        with: { command: start, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+    steps:
+      - id: again
+        do: cli.run
+        with: { command: start, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: bump
+        do: cli.run
+        with: { command: bump, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: read, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.a: ok, $.stdout_json.b: ok } }
+    cleanup:
+      - id: drop
+        do: cli.run
+        with: { command: drop, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: COUNT-002
+    name: a counter is started, raised and peeked at
+    setup:
+      - id: start
+        do: cli.run
+        with: { command: start, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+    steps:
+      - id: again
+        do: cli.run
+        with: { command: start, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: bump
+        do: cli.run
+        with: { command: bump, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: peek
+        do: cli.run
+        with: { command: peek, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.a: ok, $.stdout_json.b: ok } }
+    cleanup:
+      - id: drop
+        do: cli.run
+        with: { command: drop, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -380,6 +381,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 			}
 			fmt.Fprintf(w, "    required %s: %s\n", safe(rq.Class), state)
 		}
+		writeObserved(w, f.Observed)
 		writeDiscards(w, f.Discards)
 	}
 	writeCatalogue(w, out.Catalogue)
@@ -406,6 +408,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		if ce.FoundShrinking != "" {
 			fmt.Fprintf(w, "  found while shrinking %s\n", safe(ce.FoundShrinking))
 		}
+		writeFailedWith(w, "  ", ce.FailedWith)
 	}
 	writeDiscoverStateFound(w, out)
 	writeFaults(w, out.Faults)
@@ -452,7 +455,80 @@ func writeDiscards(w io.Writer, discards []discover.Discard) {
 }
 
 func foundLine(a discover.Assertion) string {
-	return cutLine(strings.TrimSpace(a.Kind+" "+a.Target) + ": " + a.Message)
+	return cutLine(a.Label() + ": " + a.Message)
+}
+
+const maxShownOthers = 10
+
+func writeOther(w io.Writer, indent, where string, a discover.Assertion) {
+	after := ""
+	if a.AfterSkippedAct {
+		after = "  (after a skipped act)"
+	}
+	fmt.Fprintf(w, "%salso fails: %s: %s%s\n", indent, safe(where), safe(foundLine(a)), after)
+}
+
+func writeMoreOthers(w io.Writer, indent string, total int) {
+	if more := total - maxShownOthers; more > 0 {
+		fmt.Fprintf(w, "%s... %s in the JSON report\n", indent, plural.Count(more, "more failure"))
+	}
+}
+
+func writeFailedWith(w io.Writer, indent string, fw discover.FailedWith) {
+	for i, f := range fw.Others {
+		if i == maxShownOthers {
+			break
+		}
+		where := f.Where()
+		if f.Case != "" {
+			where = "case " + f.Case + ", " + where
+		}
+		writeOther(w, indent, where, f.Assertion)
+	}
+	writeMoreOthers(w, indent, len(fw.Others))
+	writeSkippedCleanup(w, indent, fw.SkippedCleanup)
+}
+
+func writeSkippedCleanup(w io.Writer, indent string, ids []string) {
+	if len(ids) > 0 {
+		fmt.Fprintf(w, "%s%s, so what its steps made may remain\n", indent, safe(discover.SkippedCleanupText(ids)))
+	}
+}
+
+const (
+	maxShownPaths   = 10
+	shownValueBytes = 48
+)
+
+func writeObserved(w io.Writer, list []discover.Observed) {
+	for i, o := range list {
+		if i == maxShownPaths {
+			fmt.Fprintf(w, "    ... %s in the JSON report\n", plural.Count(len(list)-maxShownPaths, "more path"))
+			return
+		}
+		var parts []string
+		for _, v := range o.Values {
+			parts = append(parts, fmt.Sprintf("%s in %s", shortValue(v.Value), plural.Count(v.Rows, "row")))
+		}
+		if len(o.Values) == 0 && o.Distinct > 0 {
+			parts = append(parts, fmt.Sprintf("%d distinct values in %s", o.Distinct, plural.Count(o.Rows, "row")))
+		}
+		if o.Missing > 0 {
+			parts = append(parts, "nothing there in "+plural.Count(o.Missing, "row"))
+		}
+		fmt.Fprintf(w, "    saw step %s: %s: %s\n", safe(o.Step), safe(o.Path), safe(strings.Join(parts, ", ")))
+	}
+}
+
+func shortValue(v string) string {
+	if len(v) <= shownValueBytes {
+		return v
+	}
+	n := shownValueBytes
+	for n > 0 && !utf8.RuneStart(v[n]) {
+		n--
+	}
+	return v[:n] + "…"
 }
 
 func countsLine(c discover.Counts) string {
@@ -481,6 +557,7 @@ func writeFaults(w io.Writer, outcome *discover.FaultsOutcome) {
 			fmt.Fprintf(w, ": %s", safe(cutLine(c.Reason)))
 		}
 		fmt.Fprintln(w)
+		writeFailedWith(w, "      ", c.FailedWith)
 	}
 	for _, fr := range outcome.Runs {
 		if fr.Verdict == discover.VerdictCounterexample {
@@ -505,6 +582,7 @@ func writeFaults(w io.Writer, outcome *discover.FaultsOutcome) {
 			fmt.Fprintf(w, "%s\n", safe(fr.Reason))
 		}
 		fmt.Fprintf(w, "  step added first: %s\n", safe(cutLine(fr.Step)))
+		writeFailedWith(w, "  ", fr.FailedWith)
 	}
 }
 
@@ -546,6 +624,16 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 		fmt.Fprintln(w, ")")
 		if len(d.Also) > 0 {
 			fmt.Fprintf(w, "  the same step and path also differed in: %s\n", safe(strings.Join(d.Also, ", ")))
+		}
+		if d.FoundShrinking != "" {
+			fmt.Fprintf(w, "  found while shrinking %s\n", safe(d.FoundShrinking))
+		}
+		for i, o := range d.Others {
+			if i == maxShownOthers {
+				fmt.Fprintf(w, "  ... %s in the JSON report\n", plural.Count(len(d.Others)-maxShownOthers, "more difference"))
+				break
+			}
+			fmt.Fprintf(w, "  also differs: step %s: %s: application %s, reference %s\n", safe(o.Step), safe(o.Path), safe(cutLine(show(o.Application))), safe(cutLine(show(o.Reference))))
 		}
 	}
 }

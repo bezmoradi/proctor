@@ -1,0 +1,8 @@
+version: 1
+seeds: [1]
+budget: { cases: 6, wall: 5m, shrink: 20 }
+sequences:
+  - id: PUT-SEQ
+    from: PUT-001
+    operations: [put, look]
+    length: { min: 3, max: 4 }

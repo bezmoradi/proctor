@@ -70,12 +70,13 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 		out.Status, out.Reason = ReplayDiscarded, why
 		return out
 	}
-	r, c := e.runSequence(ctx, en, ce.Case, ops, true)
+	r, cs := e.runSequence(ctx, en, ce.Case, ops, ce.Catch.Kind == CatchInvariant)
+	same, reproduced := amongCatches(cs, ce.Catch)
 	switch {
-	case c != nil && c.same(ce.Catch):
-		out.Status, out.Catch = Reproduces, c
-	case c != nil:
-		out.Status, out.Catch, out.Reason = DoesNotReproduce, c, "another assertion failed"
+	case reproduced:
+		out.Status, out.Catch = Reproduces, &same
+	case len(cs) > 0:
+		out.Status, out.Catch, out.Reason = DoesNotReproduce, &cs[0], "another assertion failed"
 	case r.status == runHeld:
 		out.Status = DoesNotReproduce
 	default:
@@ -319,25 +320,17 @@ func (e *engine) rerunPromotedSequence(ctx context.Context, ce SequenceCounterex
 		fail("proctor validate didn't read the promoted scenario: " + firstFinding(rep))
 		return
 	}
-	r := e.runScenario(ctx, ref, *ref.sc, true)
+	r, cs := seqJudged(e.runScenario(ctx, ref, *ref.sc, true), ce.Shrunk)
 	pr.Rerun = DoesNotReproduce
-	switch r.status {
-	case runFailed:
-		pos := slices.Index(composedIDs(ce.Shrunk), r.step)
-		if pos >= 0 && (SequenceCatch{Kind: CatchStep, Operation: opOf(ce.Shrunk[pos]), Assertion: r.sig}).same(ce.Catch) {
-			pr.Rerun = Reproduces
-		} else {
-			pr.Reason = "another assertion failed: step " + r.step + ": " + r.sig.Message
-		}
-	case runCaught:
-		c := r.catches[0]
-		if (SequenceCatch{Kind: CatchInvariant, Invariant: c.Invariant, Assertion: c.Assertion}).same(ce.Catch) {
-			pr.Rerun = Reproduces
-		} else {
-			pr.Reason = "another environment invariant failed: " + c.Invariant
-		}
-	case runHeld:
-	default:
+	_, reproduced := amongCatches(cs, ce.Catch)
+	switch {
+	case reproduced:
+		pr.Rerun = Reproduces
+	case r.status == runFailed:
+		pr.Reason = "another assertion failed: step " + r.fails[0].Step + ": " + r.fails[0].Message
+	case r.status == runCaught:
+		pr.Reason = "another environment invariant failed: " + r.fails[0].Invariant
+	case r.status != runHeld:
 		pr.Rerun, pr.Reason = ReplayDiscarded, r.reason
 	}
 }

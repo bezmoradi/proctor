@@ -1,0 +1,19 @@
+tables:
+  - id: PUT-T01
+    name: an item of any number is put and looks right
+    steps:
+      - id: put
+        do: cli.run
+        with: { command: put, args: ["${row.n}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: look
+        do: cli.run
+        with: { command: look, args: ["${row.n}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "right\n" } }
+    cleanup:
+      - id: wipe
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "wiped\n" } }
+    columns: [case, n]
+    rows: [[P-001, "5"]]

@@ -34,7 +34,9 @@ type Check struct {
 	Status        string     `json:"status"`
 	Case          string     `json:"case,omitempty"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
+	Also          []string   `json:"also_failed,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
+	FailedWith
 }
 
 func newCatalogue(entries []model.CatalogueEntry) []CatalogueEntry {
@@ -166,8 +168,7 @@ func (e *engine) judgeCheck(ch *Check, ids []string, res map[string]rowResult, i
 func (ch *Check) set(r rowResult) {
 	ch.Status, ch.Reason = r.status, r.reason
 	if r.status == rowFailed {
-		sig := r.sig
-		ch.Assertion = &sig
+		ch.Assertion, ch.FailedWith = &r.fails[0].Assertion, besides(r.fails, r.fails[0], r.skipped)
 	}
 }
 
@@ -178,19 +179,37 @@ func (e *engine) judgeTable(ch *Check, cases []string, res map[string]rowResult)
 	}
 	var other *rowResult
 	otherCase := ""
+	listed := map[string]bool{}
 	for _, id := range cases {
 		r := res[id]
 		switch r.status {
 		case rowFailed:
-			ch.set(r)
-			ch.Case = id
-			return
+			if ch.Case == "" {
+				ch.set(r)
+				ch.Case = id
+			} else {
+				ch.Also = append(ch.Also, id)
+				for _, f := range r.fails {
+					if f.ownFailure() && !listed[f.key()] {
+						f.Case = id
+						ch.Others = append(ch.Others, f)
+					}
+				}
+			}
+			for _, f := range r.fails {
+				if f.ownFailure() {
+					listed[f.key()] = true
+				}
+			}
 		case rowPassed:
 		default:
 			if other == nil {
 				other, otherCase = &r, id
 			}
 		}
+	}
+	if ch.Case != "" {
+		return
 	}
 	if other == nil {
 		ch.Status = rowPassed
@@ -204,11 +223,14 @@ func judgeInvariant(ch *Check, inv invariantSeen, describe func(runner.Assertion
 	switch {
 	case ok && st.Result == runner.Fail:
 		ch.Status = rowFailed
+		var fails []Failure
 		for _, a := range st.Assertions {
-			if a.Result != runner.Fail {
-				continue
+			if a.Result == runner.Fail {
+				fails = append(fails, Failure{Invariant: st.ID, Assertion: assertionOf(st.ID, a, describe)})
 			}
-			ch.Assertion = &Assertion{Step: st.ID, Kind: a.Kind, Target: a.Target, Message: describe(a)}
+		}
+		if len(fails) > 0 {
+			ch.Assertion, ch.FailedWith = &fails[0].Assertion, besides(fails, fails[0], nil)
 			return
 		}
 		ch.Status, ch.Reason = rowDiscarded, strings.TrimSpace("it failed without a failing assertion: "+st.Reason+" "+st.Message)

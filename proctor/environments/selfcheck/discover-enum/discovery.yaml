@@ -1,0 +1,7 @@
+version: 1
+seeds: [5]
+budget: { cases: 3, wall: 5m, shrink: 20 }
+cases:
+  - table: COL-T01
+    domains:
+      color: { enum: { values: [amber, blue, cyan, green, pink, red, white] } }

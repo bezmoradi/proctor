@@ -460,10 +460,10 @@ func (c *column) candidates(v value) func(k int) (value, bool) {
 		return c.textCandidates(v.text)
 	case d.Enum != nil:
 		return func(k int) (value, bool) {
-			if k > 0 || v.index == 0 {
+			if k >= v.index {
 				return value{}, false
 			}
-			return value{index: 0}, true
+			return value{index: k}, true
 		}
 	case d.List != nil:
 		return c.listCandidates(v.items)

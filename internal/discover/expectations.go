@@ -70,6 +70,7 @@ type ExpectationBaseline struct {
 	Status        string     `json:"status"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
+	FailedWith
 }
 
 type Expectation struct {
@@ -85,6 +86,7 @@ type Expectation struct {
 	Status        string     `json:"status"`
 	Reason        string     `json:"reason,omitempty"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
+	Others        []Failure  `json:"other_failures,omitempty"`
 }
 
 type claimSite struct {
@@ -179,9 +181,9 @@ func (e *engine) expectationsOf(id string, eo *ExpectationsOutcome) {
 	case runHeld:
 		base.Status = rowPassed
 	case runFailed:
-		base.Status, base.Assertion = rowFailed, &r.sig
+		base.Status, base.Assertion, base.FailedWith = rowFailed, &r.fails[0].Assertion, besides(r.fails, r.fails[0], r.skipped)
 	case runCaught:
-		base.Status, base.Reason = rowDiscarded, leftReason(r.catches[0].Invariant, r.catches[0].Assertion)
+		base.Status, base.Reason = rowDiscarded, leftReason(r.fails, r.skipped)
 	default:
 		base.Status, base.Reason = r.status, r.reason
 	}
@@ -206,7 +208,7 @@ func (e *engine) expectationsOf(id string, eo *ExpectationsOutcome) {
 
 func baselineWhy(b ExpectationBaseline) string {
 	if a := b.Assertion; a != nil {
-		return failedLine(*a)
+		return failedLine(*a) + othersText(b.Others)
 	}
 	return b.Status + ": " + b.Reason
 }
@@ -325,7 +327,7 @@ func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, 
 		x.Status, x.Reason = ExpectationChecksNothing, mutantPassed
 		return
 	case runCaught:
-		x.Status, x.Reason = ExpectationInconclusive, leftReason(r.catches[0].Invariant, r.catches[0].Assertion)
+		x.Status, x.Reason = ExpectationInconclusive, leftReason(r.fails, r.skipped)
 		return
 	case runFailed:
 	default:
@@ -340,7 +342,7 @@ func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, 
 		}
 	}
 	failed := slices.IndexFunc(verification, func(st runner.StepResult) bool { return st.Result != runner.Pass })
-	other := r.sig
+	other := r.fails[0].Assertion
 	if len(verification) == len(ref.sc.Steps) && failed == s.step {
 		for _, a := range verification[failed].Assertions {
 			if a.Result == runner.Fail && a.Kind == s.matcher && a.Target == s.path && sameClaim(a.Claim, s.claim) {
@@ -353,12 +355,17 @@ func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, 
 				default:
 					sig := e.assertion(s.stepID, a)
 					x.Status, x.Assertion = ExpectationKilled, &sig
+					x.Others = ownFailuresBut(r.fails, sig)
 				}
 				return
 			}
 		}
 	}
-	x.Status, x.Reason, x.Assertion = ExpectationInconclusive, mutantFailedOther+failedLine(other), &other
+	x.Status, x.Reason, x.Assertion, x.Others = ExpectationInconclusive, mutantFailedOther+failedLine(other), &other, ownFailuresBut(r.fails, other)
+}
+
+func ownFailuresBut(fails []Failure, shown Assertion) []Failure {
+	return slices.DeleteFunc(slices.Clone(fails), func(f Failure) bool { return !f.ownFailure() || f.key() == Failure{Assertion: shown}.key() })
 }
 
 func everyCountMeets(matcher string, written *yaml.Node, observed any) (string, error) {
@@ -398,7 +405,7 @@ func everyCountMeets(matcher string, written *yaml.Node, observed any) (string, 
 }
 
 func failedLine(a Assertion) string {
-	return "step " + a.Step + " failed: " + strings.TrimSpace(a.Kind+" "+a.Target) + ": " + a.Message
+	return "step " + a.Step + " failed: " + a.Label() + ": " + a.Message
 }
 
 func sameClaim(a, b *int) bool {

@@ -1,0 +1,16 @@
+scenarios:
+  - id: LED-001
+    name: an entry is begun and ended
+    steps:
+      - id: begin
+        do: cli.run
+        with: { command: begin, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: end
+        do: cli.run
+        with: { command: end, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: state
+        do: cli.run
+        with: { command: state, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.debit: 0, $.stdout_json.credit: 0 } }

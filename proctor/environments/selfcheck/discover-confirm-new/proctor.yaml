@@ -1,0 +1,17 @@
+project: discover-confirm-new
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        count:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-confirm-new/app/count.sh, "${instance.name}"]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

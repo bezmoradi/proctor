@@ -1,5 +1,7 @@
 package discover
 
+import "strings"
+
 const (
 	CheckpointHeld         = "held"
 	CheckpointCaught       = "caught"
@@ -59,6 +61,7 @@ type ImplicationCounterexample struct {
 	Step        string    `json:"step"`
 	Assertion   Assertion `json:"assertion"`
 	Also        []string  `json:"also_failed,omitempty"`
+	Others      []Failure `json:"other_failures,omitempty"`
 }
 
 type Sequence struct {
@@ -78,16 +81,20 @@ type SequenceCatch struct {
 	Operation string    `json:"operation"`
 	Invariant string    `json:"invariant,omitempty"`
 	Assertion Assertion `json:"assertion"`
+
+	fromSkippedCleanup bool
 }
 
-func (c SequenceCatch) same(d SequenceCatch) bool {
-	if c.Kind != d.Kind || c.Assertion.Kind != d.Assertion.Kind || c.Assertion.Target != d.Assertion.Target {
-		return false
-	}
+func (c SequenceCatch) ownFailure() bool {
+	return !c.Assertion.AfterSkippedAct && !c.fromSkippedCleanup
+}
+
+func (c SequenceCatch) key() string {
+	at := c.Operation
 	if c.Kind == CatchInvariant {
-		return c.Invariant == d.Invariant
+		at = c.Invariant
 	}
-	return c.Operation == d.Operation
+	return strings.Join([]string{c.Kind, at, c.Assertion.Label()}, "\x00")
 }
 
 type SequenceCounterexample struct {
@@ -102,4 +109,7 @@ type SequenceCounterexample struct {
 	Shrink         Shrink        `json:"shrink"`
 	Also           []string      `json:"also_failed,omitempty"`
 	FoundShrinking string        `json:"found_while_shrinking,omitempty"`
+
+	Others         []SequenceCatch `json:"other_failures,omitempty"`
+	SkippedCleanup []string        `json:"skipped_cleanup,omitempty"`
 }

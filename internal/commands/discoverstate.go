@@ -64,6 +64,7 @@ func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
 		if len(ce.Also) > 0 {
 			fmt.Fprintf(w, "  the same assertion also failed in: %s\n", safe(strings.Join(ce.Also, ", ")))
 		}
+		writeFailedWith(w, "  ", discover.FailedWith{Others: ce.Others})
 	}
 	for _, ce := range out.SequenceCounterexamples {
 		fmt.Fprintf(w, "\nSEQUENCE  %s case %s", safe(ce.Sequence), safe(ce.Case))
@@ -87,6 +88,18 @@ func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
 		if ce.FoundShrinking != "" {
 			fmt.Fprintf(w, "  found while shrinking %s\n", safe(ce.FoundShrinking))
 		}
+		for i, o := range ce.Others {
+			if i == maxShownOthers {
+				break
+			}
+			where := fmt.Sprintf("step %d (%s)", o.Step, o.Operation)
+			if o.Kind == discover.CatchInvariant {
+				where = "after " + where + ": invariant " + o.Invariant
+			}
+			writeOther(w, "  ", where, o.Assertion)
+		}
+		writeMoreOthers(w, "  ", len(ce.Others))
+		writeSkippedCleanup(w, "  ", ce.SkippedCleanup)
 	}
 }
 
@@ -104,6 +117,7 @@ func writeExpectations(w io.Writer, eo *discover.ExpectationsOutcome) {
 			fmt.Fprintf(w, ": %s", safe(cutLine(b.Reason)))
 		}
 		fmt.Fprintln(w)
+		writeFailedWith(w, "      ", b.FailedWith)
 	}
 	for _, x := range eo.Results {
 		if x.Status == discover.ExpectationChecksNothing {
@@ -114,6 +128,7 @@ func writeExpectations(w io.Writer, eo *discover.ExpectationsOutcome) {
 			fmt.Fprintf(w, ": %s", safe(cutLine(x.Reason)))
 		}
 		fmt.Fprintln(w)
+		writeFailedWith(w, "      ", discover.FailedWith{Others: x.Others})
 	}
 	for _, x := range eo.Results {
 		if x.Status != discover.ExpectationChecksNothing {

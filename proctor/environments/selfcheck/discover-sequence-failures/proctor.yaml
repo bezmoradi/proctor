@@ -1,0 +1,41 @@
+project: discover-sequence-failures
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        start:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-sequence-failures/app/count.sh, "${instance.name}", start]
+          kind: act
+          targets: [items]
+          extra_args: 1
+        bump:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-sequence-failures/app/count.sh, "${instance.name}", bump]
+          kind: act
+          targets: [items]
+          extra_args: 1
+        read:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-sequence-failures/app/count.sh, "${instance.name}", read]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+        peek:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-sequence-failures/app/count.sh, "${instance.name}", peek]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+        drop:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-sequence-failures/app/count.sh, "${instance.name}", drop]
+          kind: act
+          targets: [items]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

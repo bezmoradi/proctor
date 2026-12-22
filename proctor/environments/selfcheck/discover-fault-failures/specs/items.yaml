@@ -1,0 +1,15 @@
+scenarios:
+  - id: GRT-001
+    name: the greeting has a good front and a good back
+    steps:
+      - id: greet
+        do: cli.run
+        with: { command: greet }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.a: ok, $.stdout_json.b: ok } }
+  - id: GRT-002
+    name: the greeting is shown and no temporary file stays
+    steps:
+      - id: greet
+        do: cli.run
+        with: { command: leak }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.a: ok, $.stdout_json.b: ok } }

@@ -60,21 +60,18 @@ const (
 type rowResult struct {
 	status    string
 	reason    string
-	sig       Assertion
-	left      string
+	fails     []Failure
+	skipped   []string
+	saw       []sight
 	refused   bool
 	invariant bool
 }
 
 func (r rowResult) withoutCatch() rowResult {
-	if r.left == "" {
+	if len(r.fails) == 0 || r.fails[0].Invariant == "" {
 		return r
 	}
-	return rowResult{status: rowDiscarded, reason: leftReason(r.left, r.sig)}
-}
-
-func leftReason(invariant string, a Assertion) string {
-	return "it left state behind: the environment invariant " + invariant + " didn't hold after it: " + a.Message
+	return rowResult{status: rowDiscarded, reason: leftReason(r.fails, r.skipped)}
 }
 
 type tableRef struct {
@@ -91,6 +88,7 @@ type family struct {
 	rep       *Family
 	seen      map[string]bool
 	exercised map[string]bool
+	observed  []*sightCount
 }
 
 type row struct {
@@ -124,6 +122,7 @@ type engine struct {
 	ran       []*ranRows
 	reference *side
 	controls  []FaultControl
+	nexts     map[int64]int
 }
 
 type RunFunc func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error)
@@ -160,8 +159,8 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 	if p.referenced() && (p.Reference == nil || p.Show == nil) {
 		return nil, errors.New("the campaign has differential, but proctor discover started no reference instance for it")
 	}
-	if len(c.Expectations) > 0 && p.Show == nil {
-		return nil, errors.New("the campaign has expectations, but proctor discover gave no way to hide secrets in the values it shows")
+	if (len(c.Expectations) > 0 || len(c.Cases) > 0) && p.Show == nil {
+		return nil, errors.New("the campaign has cases or expectations, but proctor discover gave no way to hide secrets in the values it shows")
 	}
 	if len(p.CampaignSum) != sha256.Size*2 {
 		return nil, errors.New("the campaign file's SHA-256 is missing, so the run couldn't say which campaign generated its cases")
@@ -201,7 +200,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		start, handed = p.Copy.StartIn, true
 	}
 	cp := start(ctx, src, copyLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
-		e := &engine{p: &p, out: out, dir: dir, env: env, tables: map[string]*tableRef{}, src: src}
+		e := &engine{p: &p, out: out, dir: dir, env: env, tables: map[string]*tableRef{}, src: src, nexts: map[int64]int{}}
 		e.withReference(ctx, func() {
 			var wctx context.Context
 			var cancel context.CancelFunc
@@ -567,25 +566,12 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 		return rowResult{status: rowDiscarded, invariant: true, reason: invariantErrored(sc.InvariantErrors[0])}
 	}
 	cleaned := sc.Cleanup != runner.Fail && sc.Cleanup != runner.Error
-	if sc.Result == runner.Fail && cleaned {
-		for _, st := range sc.Steps {
-			if st.Phase != runner.PhaseVerification || st.Result != runner.Fail {
-				continue
-			}
-			for _, a := range st.Assertions {
-				if a.Result != runner.Fail {
-					continue
-				}
-				return rowResult{status: rowFailed, sig: e.assertion(st.ID, a)}
-			}
-		}
-	}
-	if catches := e.leftBehind(sc); len(catches) > 0 && cleaned {
-		return rowResult{status: rowFailed, sig: catches[0].Assertion, left: catches[0].Invariant}
+	if fails := e.failures(sc); len(fails) > 0 && cleaned {
+		return rowResult{status: rowFailed, fails: fails, skipped: skippedCleanup(sc), saw: e.sights(sc)}
 	}
 	switch sc.Result {
 	case runner.Pass:
-		return rowResult{status: rowPassed}
+		return rowResult{status: rowPassed, saw: e.sights(sc)}
 	case runner.Fail:
 		if !cleaned {
 			return rowResult{status: rowDiscarded, reason: "its cleanup step " + sc.CleanupFailure + " didn't pass, so the failure isn't counted"}
@@ -608,6 +594,12 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 				}
 			}
 			break
+		}
+	}
+	if where, why := unfinishedCleanup(sc); where != "" {
+		reason += where
+		if msg == "" {
+			msg = why
 		}
 	}
 	if msg != "" {
@@ -678,8 +670,7 @@ func (e *engine) generate(ctx context.Context) {
 	}
 	c := e.p.Campaign
 	total := *c.Budget.Cases
-	var found []*found
-	nexts := map[int64]int{}
+	cs := newCaseSearch()
 	for _, seed := range c.Seeds {
 		next := 0
 		for fi, f := range fams {
@@ -728,11 +719,12 @@ func (e *engine) generate(ctx context.Context) {
 						for _, h := range rw.hits {
 							f.exercised[h] = true
 						}
+						f.saw(r.saw)
 						if r.status == rowPassed {
 							passed++
 						} else {
 							failed++
-							found = e.caught(found, f, rw, r.sig, r.left)
+							cs.note(f, rw, r, "")
 						}
 					case rowDiscarded:
 						discarded++
@@ -754,43 +746,15 @@ func (e *engine) generate(ctx context.Context) {
 			}
 			f.rep.Seeds = append(f.rep.Seeds, sc)
 		}
-		nexts[seed] = next
+		e.nexts[seed] = next
 	}
 	if e.cut && ctx.Err() == nil && e.stop == "" && e.dirty == "" {
 		e.out.Truncated = "budget.wall (" + c.Budget.Wall + ") ran out before every requested case ran"
 	}
-	for i := 0; i < len(found); i++ {
-		found = e.shrinkOne(ctx, found, i, nexts)
-	}
+	e.findCases(ctx, cs)
 	for _, f := range fams {
 		e.out.Families = append(e.out.Families, f.summary())
 	}
-}
-
-type found struct {
-	fam *family
-	row *row
-	sig Assertion
-	at  int
-}
-
-func (e *engine) caught(list []*found, f *family, rw *row, sig Assertion, left string) []*found {
-	for _, fd := range list {
-		if fd.fam == f && fd.sig.same(sig) && e.out.Counterexamples[fd.at].Invariant == left {
-			ce := &e.out.Counterexamples[fd.at]
-			if !f.simpler(rw, fd.row) {
-				ce.Also = append(ce.Also, rw.id)
-				return list
-			}
-			ce.Also = append(ce.Also, ce.Case)
-			ce.Seed, ce.Case, ce.Original, ce.Shrunk = rw.seed, rw.id, rw.report(), rw.report()
-			fd.row = rw
-			return list
-		}
-	}
-	e.out.Counterexamples = append(e.out.Counterexamples, Counterexample{Table: f.cfg.Table, Specification: f.ref.spec, Seed: rw.seed, Case: rw.id, Assertion: sig, Invariant: left,
-		Original: rw.report(), Shrunk: rw.report()})
-	return append(list, &found{fam: f, row: rw, sig: sig, at: len(e.out.Counterexamples) - 1})
 }
 
 func (f *family) simpler(a, b *row) bool {
@@ -879,6 +843,9 @@ func (f *family) summary() Family {
 			}
 		}
 	}
+	for _, c := range f.observed {
+		out.Observed = append(out.Observed, c.report())
+	}
 	for _, req := range f.cfg.Required {
 		out.Required = append(out.Required, Required{Class: req, Exercised: slices.Contains(out.Exercised, req)})
 	}
@@ -895,86 +862,6 @@ func (f *family) classHit(col *column, class string) bool {
 		}
 	}
 	return true
-}
-
-func (e *engine) shrinkOne(ctx context.Context, list []*found, at int, nexts map[int64]int) []*found {
-	fd := list[at]
-	ce := &e.out.Counterexamples[fd.at]
-	again := func(rw *row) (rowResult, bool) {
-		r := e.runRows(e.wall, fd.fam.ref, []*row{rw})[rw.id]
-		return r, r.status == rowFailed && r.sig.same(fd.sig) && r.left == ce.Invariant
-	}
-	confirm := *e.p.Campaign.Budget.Shrink > 0 && ce.Invariant == ""
-	if confirm && e.haltReason(ctx) == "" {
-		if r, same := again(fd.row); !same && e.haltReason(ctx) == "" {
-			ce.Shrink = Shrink{Result: ShrinkFlaky, Attempts: 1, Reason: "run again before shrinking, the row " + rowOutcome(r) + ", so it wasn't shrunk"}
-			e.note("%s %s failed once and not again: flaky", ce.Table, ce.Case)
-			return list
-		}
-	}
-	budget := *e.p.Campaign.Budget.Shrink
-	if confirm {
-		budget = max(0, budget-1-confirmRuns)
-	}
-	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, budget, func(cand *row) attempt {
-		r := e.runRows(e.wall, fd.fam.ref, []*row{cand})[cand.id]
-		if r.refused || cand.bad != "" {
-			return attempt{}
-		}
-		if r.invariant {
-			return attempt{counted: true, stop: r.reason}
-		}
-		if r.status == rowFailed && !r.sig.same(fd.sig) && r.left == "" {
-			list = e.foundShrinking(list, fd, cand, r.sig, nexts)
-		}
-		return attempt{counted: true, keep: r.status == rowFailed && r.sig.same(fd.sig)}
-	})
-	ce = &e.out.Counterexamples[fd.at]
-	if confirm {
-		s.Attempts++
-	}
-	for range confirmRuns {
-		if !confirm || cur == fd.row || s.Result == ShrinkStopped || s.Result == ShrinkFlaky || e.haltReason(ctx) != "" {
-			break
-		}
-		s.Attempts++
-		if r, same := again(cur); !same && e.haltReason(ctx) == "" {
-			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk row "+rowOutcome(r)+", so the original row, which failed twice, is kept"
-			cur = fd.row
-		}
-	}
-	ce.Shrunk, ce.Shrink = cur.report(), s
-	e.note("shrank %s %s: %s after %s", ce.Table, ce.Case, s.Result, plural.Count(s.Attempts, "run"))
-	return list
-}
-
-const confirmRuns = 5
-
-func rowOutcome(r rowResult) string {
-	switch r.status {
-	case rowPassed:
-		return "passed"
-	case rowFailed:
-		return "failed another assertion: " + r.sig.Message
-	}
-	return "didn't run to a result: " + r.reason
-}
-
-func (e *engine) foundShrinking(list []*found, from *found, cand *row, sig Assertion, nexts map[int64]int) []*found {
-	for _, fd := range list {
-		if fd.fam == from.fam && fd.sig.same(sig) && e.out.Counterexamples[fd.at].Invariant == "" {
-			return list
-		}
-	}
-	nexts[cand.seed]++
-	rw, err := e.build(from.fam, fmt.Sprintf("gen-%d-%d", cand.seed, nexts[cand.seed]), cand.seed, cand.vals)
-	if err != nil {
-		return list
-	}
-	list = e.caught(list, from.fam, rw, sig, "")
-	e.out.Counterexamples[list[len(list)-1].at].FoundShrinking = e.out.Counterexamples[from.at].Case
-	e.note("shrinking %s %s found another failure: %s", from.fam.cfg.Table, e.out.Counterexamples[from.at].Case, rw.id)
-	return list
 }
 
 type attempt struct {
@@ -1135,11 +1022,12 @@ func (e *engine) replayRow(ce Counterexample, input string, saved Row) ReplayRun
 		var rw *row
 		if rw, err = e.rowFrom(r, ce.Case, saved); err == nil {
 			res := e.runRows(e.wall, r, []*row{rw})[rw.id]
+			same, reproduced := amongFailures(res.fails, Failure{Invariant: ce.Invariant, Assertion: ce.Assertion})
 			switch {
-			case res.status == rowFailed && res.sig.same(ce.Assertion):
-				out.Status, out.Assertion = Reproduces, &res.sig
+			case reproduced:
+				out.Status, out.Assertion = Reproduces, &same.Assertion
 			case res.status == rowFailed:
-				out.Status, out.Assertion, out.Reason = DoesNotReproduce, &res.sig, "another assertion failed"
+				out.Status, out.Assertion, out.Reason = DoesNotReproduce, &res.fails[0].Assertion, "another assertion failed"
 			case res.status == rowPassed:
 				out.Status = DoesNotReproduce
 			default:

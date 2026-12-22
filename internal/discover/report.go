@@ -97,6 +97,7 @@ type Family struct {
 	MaxDiscard *float64     `json:"max_discard,omitempty"`
 	Required   []Required   `json:"required,omitempty"`
 	Exercised  []string     `json:"exercised"`
+	Observed   []Observed   `json:"observed,omitempty"`
 	Discards   []Discard    `json:"discards,omitempty"`
 }
 
@@ -111,14 +112,12 @@ type Discard struct {
 }
 
 type Assertion struct {
-	Step    string `json:"step"`
-	Kind    string `json:"kind"`
-	Target  string `json:"target,omitempty"`
-	Message string `json:"message,omitempty"`
-}
-
-func (a Assertion) same(b Assertion) bool {
-	return a.Step == b.Step && a.Kind == b.Kind && a.Target == b.Target
+	Step            string `json:"step"`
+	Kind            string `json:"kind"`
+	Target          string `json:"target,omitempty"`
+	Claim           *int   `json:"claim,omitempty"`
+	Message         string `json:"message,omitempty"`
+	AfterSkippedAct bool   `json:"after_skipped_act,omitempty"`
 }
 
 type Row struct {
@@ -151,4 +150,5 @@ type Counterexample struct {
 	Shrink         Shrink    `json:"shrink"`
 	Also           []string  `json:"also_failed,omitempty"`
 	FoundShrinking string    `json:"found_while_shrinking,omitempty"`
+	FailedWith
 }

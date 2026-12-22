@@ -36,10 +36,74 @@ type seqEntry struct {
 	targets     map[string][]func(*gen) value
 }
 
+type seqFail struct {
+	en      *seqEntry
+	seed    int64
+	id      string
+	ops     []string
+	catch   SequenceCatch
+	catches []SequenceCatch
+	skipped []string
+}
+
 type seqFound struct {
-	en  *seqEntry
-	ops []string
-	at  int
+	seqFail
+	at int
+}
+
+type seqSearch struct {
+	first, all *sightings[seqFail]
+	found      []*seqFound
+	nexts      map[int64]int
+}
+
+func newSeqSearch() *seqSearch {
+	simpler := func(a, b seqFail) bool { return a.catch.Step < b.catch.Step }
+	return &seqSearch{first: &sightings[seqFail]{simpler: simpler}, all: &sightings[seqFail]{simpler: simpler}, nexts: map[int64]int{}}
+}
+
+func (ss *seqSearch) note(got seqFail, from string) {
+	if len(got.catches) == 0 {
+		return
+	}
+	ops, catches := got.ops, got.catches
+	for i, c := range catches {
+		got.catch, got.ops = c, ops
+		if from != "" {
+			got.ops, got.catches = ops[:c.Step], append([]SequenceCatch{c}, otherCatches(catches, c, c.Step)...)
+		}
+		if i == 0 && from == "" {
+			ss.first.add(got.en.cfg.ID, c.key(), got.id, from, got)
+		}
+		if c.ownFailure() {
+			ss.all.add(got.en.cfg.ID, c.key(), got.id, from, got)
+		}
+	}
+}
+
+func amongCatches(catches []SequenceCatch, c SequenceCatch) (SequenceCatch, bool) {
+	i := slices.IndexFunc(catches, func(d SequenceCatch) bool { return d.ownFailure() && d.key() == c.key() })
+	if i < 0 {
+		return SequenceCatch{}, false
+	}
+	return catches[i], true
+}
+
+func noNewCatch(catches, original []SequenceCatch) bool {
+	return !slices.ContainsFunc(catches, func(c SequenceCatch) bool {
+		_, before := amongCatches(original, c)
+		return c.ownFailure() && !before
+	})
+}
+
+func otherCatches(catches []SequenceCatch, shown SequenceCatch, steps int) []SequenceCatch {
+	var out []SequenceCatch
+	for _, c := range catches {
+		if c.key() != shown.key() && (c.Kind == CatchInvariant || c.Step <= steps) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func stepNeeds(st model.Step) (saves, uses []string, err error) {
@@ -239,7 +303,7 @@ type seqRun struct {
 	ops []string
 }
 
-func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops []string, prefixes bool) (stateRun, *SequenceCatch) {
+func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops []string, prefixes bool) (stateRun, []SequenceCatch) {
 	first := len(ops)
 	if prefixes && len(e.base.Config.Invariants) > 0 {
 		first = 1
@@ -249,16 +313,16 @@ func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops [
 		if err != nil {
 			return stateRun{status: runDiscarded, reason: err.Error()}, nil
 		}
-		r, c := seqJudged(e.runScenario(ctx, en.ref, sc, true), ops[:k])
-		if r.status != runHeld || c != nil {
-			return r, c
+		r, cs := seqJudged(e.runScenario(ctx, en.ref, sc, true), ops[:k])
+		if r.status != runHeld {
+			return r, cs
 		}
 	}
 	return stateRun{status: runHeld}, nil
 }
 
-func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seqRun) ([]stateRun, []*SequenceCatch) {
-	rs, cs := make([]stateRun, len(batch)), make([]*SequenceCatch, len(batch))
+func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seqRun) ([]stateRun, [][]SequenceCatch) {
+	rs, cs := make([]stateRun, len(batch)), make([][]SequenceCatch, len(batch))
 	if len(e.base.Config.Invariants) > 0 {
 		for i, b := range batch {
 			rs[i], cs[i] = e.runSequence(ctx, en, b.id, b.ops, true)
@@ -285,19 +349,26 @@ func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seq
 	return rs, cs
 }
 
-func seqJudged(r stateRun, ops []string) (stateRun, *SequenceCatch) {
-	switch r.status {
-	case runFailed:
-		pos := slices.Index(composedIDs(ops), r.step)
-		if pos < 0 {
-			return stateRun{status: runDiscarded, reason: "step " + r.step + " failed, but it isn't one of the sequence's steps"}, nil
-		}
-		return r, &SequenceCatch{Kind: CatchStep, Step: pos + 1, Operation: opOf(ops[pos]), Assertion: r.sig}
-	case runCaught:
-		c := r.catches[0]
-		return r, &SequenceCatch{Kind: CatchInvariant, Step: len(ops), Operation: opOf(ops[len(ops)-1]), Invariant: c.Invariant, Assertion: c.Assertion}
+func seqJudged(r stateRun, ops []string) (stateRun, []SequenceCatch) {
+	if r.status != runFailed && r.status != runCaught {
+		return r, nil
 	}
-	return r, nil
+	ids := composedIDs(ops)
+	var out []SequenceCatch
+	for _, f := range r.fails {
+		c := SequenceCatch{Kind: CatchInvariant, Step: len(ops), Operation: opOf(ops[len(ops)-1]), Invariant: f.Invariant, Assertion: f.Assertion, fromSkippedCleanup: f.fromSkippedCleanup}
+		if f.Invariant == "" {
+			pos := slices.Index(ids, f.Step)
+			if pos < 0 {
+				return stateRun{status: runDiscarded, reason: "step " + f.Step + " failed, but it isn't one of the sequence's steps"}, nil
+			}
+			c.Kind, c.Step, c.Operation = CatchStep, pos+1, opOf(ops[pos])
+		}
+		if !slices.ContainsFunc(out, func(d SequenceCatch) bool { return d.key() == c.key() }) {
+			out = append(out, c)
+		}
+	}
+	return r, out
 }
 
 func (e *engine) sequences(ctx context.Context) {
@@ -313,9 +384,9 @@ func (e *engine) sequences(ctx context.Context) {
 			switch r.status {
 			case runHeld:
 			case runFailed:
-				why = "its template " + cfg.From + " didn't pass on its own: step " + r.step + " failed: " + r.sig.Message
+				why = "its template " + cfg.From + " didn't pass on its own: " + r.failedText()
 			case runCaught:
-				why = "its template " + cfg.From + " leaves state behind on its own (environment invariant " + r.catches[0].Invariant + "), so its cleanup doesn't return the state its steps change"
+				why = "its template " + cfg.From + " leaves state behind on its own (" + r.leftText() + "), so its cleanup doesn't return the state its steps change"
 			case runNotRun:
 				why = r.reason
 			default:
@@ -330,8 +401,7 @@ func (e *engine) sequences(ctx context.Context) {
 		entries = append(entries, en)
 	}
 	total := *c.Budget.Cases
-	var found []*seqFound
-	nexts := map[int64]int{}
+	ss := newSeqSearch()
 	for _, seed := range c.Seeds {
 		next := 0
 		for ei, en := range entries {
@@ -349,11 +419,11 @@ func (e *engine) sequences(ctx context.Context) {
 				rs, cs := e.runSequenceBatch(ctx, en, batch)
 				passed, failed, discarded, notRun := 0, 0, drawnDiscarded, drawnNotRun
 				for i, b := range batch {
-					r, catch := rs[i], cs[i]
+					r := rs[i]
 					switch {
-					case catch != nil:
+					case len(cs[i]) > 0:
 						failed++
-						found = e.seqCaught(found, en, seed, b.id, b.ops, *catch)
+						ss.note(seqFail{en: en, seed: seed, id: b.id, ops: b.ops, catches: cs[i], skipped: r.skipped}, "")
 					case r.status == runHeld:
 						passed++
 					case r.status == runNotRun:
@@ -383,10 +453,10 @@ func (e *engine) sequences(ctx context.Context) {
 					break
 				}
 				ops, bad := en.generate(g, true)
-				key := strings.Join(ops, "\x00")
+				key := seqKey(ops)
 				if en.seen[key] {
 					ops, bad = en.generate(g, false)
-					key = strings.Join(ops, "\x00")
+					key = seqKey(ops)
 				}
 				next++
 				id := fmt.Sprintf("seq-%d-%d", seed, next)
@@ -411,11 +481,9 @@ func (e *engine) sequences(ctx context.Context) {
 			}
 			en.rep.Seeds = append(en.rep.Seeds, sc)
 		}
-		nexts[seed] = next
+		ss.nexts[seed] = next
 	}
-	for i := 0; i < len(found); i++ {
-		found = e.shrinkSequence(ctx, found, i, nexts)
-	}
+	e.findSequences(ctx, ss)
 	for _, en := range entries {
 		for _, sc := range en.rep.Seeds {
 			en.rep.add(sc.Counts)
@@ -424,77 +492,104 @@ func (e *engine) sequences(ctx context.Context) {
 	}
 }
 
-func (e *engine) seqCaught(list []*seqFound, en *seqEntry, seed int64, id string, ops []string, c SequenceCatch) []*seqFound {
-	for _, fd := range list {
-		if fd.en == en && e.out.SequenceCounterexamples[fd.at].Catch.same(c) {
-			ce := &e.out.SequenceCounterexamples[fd.at]
-			if c.Step >= len(ce.Shrunk) {
-				ce.Also = append(ce.Also, id)
-				return list
+func (e *engine) findSequences(ctx context.Context, ss *seqSearch) {
+	for _, s := range ss.first.list {
+		e.addSequence(ss, s)
+	}
+	for i := 0; ; i++ {
+		if i == len(ss.found) {
+			s := ss.all.uncovered(func(in, key string) bool { return e.sequenceCovered(ss, in, key) })
+			if s == nil {
+				return
 			}
-			ce.Also = append(ce.Also, ce.Case)
-			ce.Seed, ce.Case, ce.Catch, ce.Original, ce.Shrunk = seed, id, c, slices.Clone(ops), slices.Clone(ops[:c.Step])
-			fd.ops = ops
-			return list
+			e.addSequence(ss, s)
 		}
+		e.shrinkSequence(ctx, ss, ss.found[i])
 	}
-	e.out.SequenceCounterexamples = append(e.out.SequenceCounterexamples, SequenceCounterexample{Sequence: en.cfg.ID, From: en.cfg.From, Specification: en.ref.path,
-		Seed: seed, Case: id, Catch: c, Original: slices.Clone(ops), Shrunk: slices.Clone(ops[:c.Step])})
-	return append(list, &seqFound{en: en, ops: ops, at: len(e.out.SequenceCounterexamples) - 1})
 }
 
-func (e *engine) shrinkSequence(ctx context.Context, list []*seqFound, at int, nexts map[int64]int) []*seqFound {
-	fd := list[at]
-	ce := e.out.SequenceCounterexamples[fd.at]
-	cur, s := e.shrinkSteps(ctx, fd, ce, func(cand []string, c SequenceCatch) {
-		list = e.seqFoundShrinking(list, fd, cand, c, nexts)
+func (e *engine) sequenceCovered(ss *seqSearch, in, key string) bool {
+	return slices.ContainsFunc(ss.found, func(fd *seqFound) bool {
+		if fd.en.cfg.ID != in {
+			return false
+		}
+		listed := func(c SequenceCatch) bool { return c.ownFailure() && c.key() == key }
+		return fd.catch.key() == key || slices.ContainsFunc(e.out.SequenceCounterexamples[fd.at].Others, listed)
 	})
-	at2 := &e.out.SequenceCounterexamples[fd.at]
-	at2.Shrunk, at2.Shrink = cur, s
-	e.note("shrank sequence %s %s: %s after %s", ce.Sequence, ce.Case, s.Result, plural.Count(s.Attempts, "run"))
-	return list
 }
 
-func (e *engine) seqFoundShrinking(list []*seqFound, from *seqFound, cand []string, c SequenceCatch, nexts map[int64]int) []*seqFound {
-	for _, fd := range list {
-		if fd.en == from.en && e.out.SequenceCounterexamples[fd.at].Catch.same(c) {
-			return list
-		}
+func (e *engine) addSequence(ss *seqSearch, s *sighting[seqFail]) {
+	b := s.best
+	if s.from != "" || slices.ContainsFunc(ss.found, func(fd *seqFound) bool { return fd.id == b.id }) {
+		ss.nexts[b.seed]++
+		b.id = fmt.Sprintf("seq-%d-%d", b.seed, ss.nexts[b.seed])
 	}
-	src := e.out.SequenceCounterexamples[from.at]
-	nexts[src.Seed]++
-	id := fmt.Sprintf("seq-%d-%d", src.Seed, nexts[src.Seed])
-	list = e.seqCaught(list, from.en, src.Seed, id, cand, c)
-	e.out.SequenceCounterexamples[list[len(list)-1].at].FoundShrinking = src.Case
-	e.note("shrinking sequence %s %s found another failure: %s", src.Sequence, src.Case, id)
-	return list
+	e.out.SequenceCounterexamples = append(e.out.SequenceCounterexamples, SequenceCounterexample{Sequence: b.en.cfg.ID, From: b.en.cfg.From, Specification: b.en.ref.path,
+		Seed: b.seed, Case: b.id, Catch: b.catch, Original: slices.Clone(b.ops), Shrunk: slices.Clone(b.ops[:b.catch.Step]),
+		Also: ss.all.also(s.in, s.key, b.id), FoundShrinking: s.from, Others: otherCatches(b.catches, b.catch, b.catch.Step), SkippedCleanup: b.skipped})
+	ss.found = append(ss.found, &seqFound{seqFail: b, at: len(e.out.SequenceCounterexamples) - 1})
+	if s.from != "" {
+		e.note("shrinking sequence %s %s found another failure: %s", b.en.cfg.ID, s.from, b.id)
+	}
 }
 
-func seqOutcome(c *SequenceCatch) string {
-	if c == nil {
+func (e *engine) shrinkSequence(ctx context.Context, ss *seqSearch, fd *seqFound) {
+	ce := e.out.SequenceCounterexamples[fd.at]
+	kept := map[string]seqFail{seqKey(ce.Shrunk): fd.seqFail}
+	run := func(ops []string) (seqFail, *SequenceCatch) {
+		r, cs := e.runSequence(ctx, fd.en, ce.Case, ops, false)
+		got := seqFail{en: fd.en, seed: fd.seed, ops: ops, catches: cs, skipped: r.skipped}
+		ss.note(got, ce.Case)
+		c, same := amongCatches(cs, ce.Catch)
+		if !same {
+			return got, nil
+		}
+		return got, &c
+	}
+	keep := func(ops []string) ([]string, bool) {
+		got, same := run(ops)
+		if same == nil || !noNewCatch(got.catches, fd.catches) {
+			return nil, false
+		}
+		ops = slices.Clone(ops[:same.Step])
+		kept[seqKey(ops)] = got
+		return ops, true
+	}
+	cur, s := e.shrinkSteps(ctx, fd.en, ce, run, keep)
+	got := kept[seqKey(cur)]
+	at := &e.out.SequenceCounterexamples[fd.at]
+	at.Shrunk, at.Shrink = cur, s
+	at.Others, at.SkippedCleanup = otherCatches(got.catches, ce.Catch, len(cur)), got.skipped
+	e.note("shrank sequence %s %s: %s after %s", ce.Sequence, ce.Case, s.Result, plural.Count(s.Attempts, "run"))
+}
+
+func seqKey(ops []string) string { return strings.Join(ops, "\x00") }
+
+func seqOutcome(cs []SequenceCatch) string {
+	if len(cs) == 0 {
 		return "passed or didn't run to a result"
 	}
-	return "failed another way: " + c.Assertion.Message
+	return "failed another way: " + cs[0].Assertion.Message
 }
 
-func (e *engine) shrinkSteps(ctx context.Context, fd *seqFound, ce SequenceCounterexample, other func([]string, SequenceCatch)) ([]string, Shrink) {
+type seqRerun func(ops []string) (got seqFail, same *SequenceCatch)
+
+type seqTry func(ops []string) (shrunk []string, keep bool)
+
+func (e *engine) shrinkSteps(ctx context.Context, en *seqEntry, ce SequenceCounterexample, run seqRerun, keep seqTry) ([]string, Shrink) {
 	budget := *e.p.Campaign.Budget.Shrink
 	cur := slices.Clone(ce.Shrunk)
-	tried := map[string]bool{strings.Join(cur, "\x00"): true}
+	tried := map[string]bool{seqKey(cur): true}
 	s := Shrink{Result: ShrinkMinimal}
 	if ce.Catch.Kind == CatchInvariant {
 		s.Result, s.Reason = ShrinkStopped, "the catch left state behind, so no later run can be judged; it is the shortest prefix of the sequence that fails"
 		return cur, s
 	}
-	again := func(ops []string) *SequenceCatch {
-		s.Attempts++
-		_, c := e.runSequence(ctx, fd.en, ce.Case, ops, false)
-		return c
-	}
 	confirm := budget > 0
 	if confirm && e.haltReason(ctx) == "" {
-		if c := again(cur); (c == nil || !c.same(ce.Catch)) && e.haltReason(ctx) == "" {
-			s.Result, s.Reason = ShrinkFlaky, "run again before shrinking, its steps "+seqOutcome(c)+", so they weren't shrunk"
+		s.Attempts++
+		if got, same := run(cur); same == nil && e.haltReason(ctx) == "" {
+			s.Result, s.Reason = ShrinkFlaky, "run again before shrinking, its steps "+seqOutcome(got.catches)+", so they weren't shrunk"
 			return cur, s
 		}
 	}
@@ -502,25 +597,26 @@ func (e *engine) shrinkSteps(ctx context.Context, fd *seqFound, ce SequenceCount
 	if confirm {
 		loop = max(0, budget-confirmRuns)
 	}
-	e.shrinkLoop(ctx, fd, ce, &cur, &s, tried, loop, other)
+	e.shrinkLoop(ctx, en, &cur, &s, tried, loop, keep)
 	for range confirmRuns {
 		if !confirm || slices.Equal(cur, ce.Shrunk) || s.Result != ShrinkMinimal && s.Result != ShrinkBudgetSpent || e.haltReason(ctx) != "" {
 			break
 		}
-		if c := again(cur); (c == nil || !c.same(ce.Catch)) && e.haltReason(ctx) == "" {
-			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk steps "+seqOutcome(c)+", so the steps up to the catch, which failed twice, are kept"
+		s.Attempts++
+		if got, same := run(cur); same == nil && e.haltReason(ctx) == "" {
+			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk steps "+seqOutcome(got.catches)+", so the steps up to the catch, which failed twice, are kept"
 			cur = slices.Clone(ce.Shrunk)
 		}
 	}
 	return cur, s
 }
 
-func (e *engine) shrinkLoop(ctx context.Context, fd *seqFound, ce SequenceCounterexample, curp *[]string, sp *Shrink, tried map[string]bool, budget int, other func([]string, SequenceCatch)) {
+func (e *engine) shrinkLoop(ctx context.Context, en *seqEntry, curp *[]string, sp *Shrink, tried map[string]bool, budget int, keepTry seqTry) {
 	cur, s := *curp, sp
 	defer func() { *curp = cur }()
 	try := func(cand []string) (keep, stop bool) {
-		key := strings.Join(cand, "\x00")
-		if len(cand) == 0 || tried[key] || fd.en.check(cand) != "" {
+		key := seqKey(cand)
+		if len(cand) == 0 || tried[key] || en.check(cand) != "" {
 			return false, false
 		}
 		tried[key] = true
@@ -533,13 +629,9 @@ func (e *engine) shrinkLoop(ctx context.Context, fd *seqFound, ce SequenceCounte
 			return false, true
 		}
 		s.Attempts++
-		_, c := e.runSequence(ctx, fd.en, ce.Case, cand, false)
-		if c != nil && c.same(ce.Catch) {
-			cur = slices.Clone(cand[:c.Step])
+		if shrunk, ok := keepTry(cand); ok {
+			cur = shrunk
 			return true, false
-		}
-		if c != nil && c.Kind == CatchStep {
-			other(cand[:c.Step], *c)
 		}
 		return false, e.dirty != ""
 	}
@@ -573,7 +665,7 @@ func (e *engine) shrinkLoop(ctx context.Context, fd *seqFound, ce SequenceCounte
 			}
 		}
 		if !improved {
-			kept, stop, err := e.shrinkArguments(fd.en, cur, try)
+			kept, stop, err := e.shrinkArguments(en, cur, try)
 			if err != nil {
 				s.Result, s.Reason = ShrinkStopped, "its arguments couldn't be shrunk: "+err.Error()
 				return

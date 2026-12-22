@@ -1,0 +1,29 @@
+project: discover-skipped-sequence
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        put:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-skipped-sequence/app/store.sh, "${instance.name}", put]
+          kind: act
+          targets: [items]
+          extra_args: 1
+        look:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-skipped-sequence/app/store.sh, "${instance.name}", look]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+        wipe:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-skipped-sequence/app/store.sh, "${instance.name}", wipe]
+          kind: act
+          targets: [items]
+          destructive: true
+environment:
+  up: env/up.sh
+  down: env/down.sh

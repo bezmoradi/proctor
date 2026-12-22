@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/discover"
 )
 
@@ -26,10 +27,14 @@ func writeCatalogue(w io.Writer, entries []discover.CatalogueEntry) {
 			if a := ch.Assertion; a != nil {
 				line += ": step " + safe(a.Step) + ": " + safe(foundLine(*a))
 			}
+			if len(ch.Also) > 0 {
+				line += "; also failed: " + plural.Word(len(ch.Also), "case ", "cases ") + safe(cutLine(strings.Join(ch.Also, ", ")))
+			}
 			if ch.Reason != "" {
 				line += ": " + safe(cutLine(ch.Reason))
 			}
 			fmt.Fprintf(w, "      %s\n", line)
+			writeFailedWith(w, "        ", ch.FailedWith)
 		}
 	}
 }

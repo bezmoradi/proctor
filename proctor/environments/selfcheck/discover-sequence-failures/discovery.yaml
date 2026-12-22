@@ -1,0 +1,12 @@
+version: 1
+seeds: [1]
+budget: { cases: 20, wall: 5m, shrink: 60 }
+sequences:
+  - id: COUNT-SEQ
+    from: COUNT-001
+    operations: [bump, read]
+    length: { min: 7, max: 8 }
+  - id: PEEK-SEQ
+    from: COUNT-002
+    operations: [bump, peek]
+    length: { min: 7, max: 8 }

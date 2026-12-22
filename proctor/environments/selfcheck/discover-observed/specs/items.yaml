@@ -1,0 +1,20 @@
+tables:
+  - id: ORD-T01
+    name: an order of any size is created or refused with a reason
+    steps:
+      - id: order
+        do: cli.run
+        with: { command: order, args: ["${row.n}"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_json.outcome: "^(created|refused)$"
+            $.stdout_json.serial: "[0-9]+"
+            $.stdout_json.note: "(?s).+"
+            $.stdout_json.key: ".+"
+            $.stdout_json.echo: ".+"
+          present: [$.stdout_json.list]
+          excludes: { $.stdout_json.warning: internal }
+        save: { key: { from: $.stdout_json.key, secret: true } }
+    columns: [case, n]
+    rows: [[O-001, "5"]]

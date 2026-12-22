@@ -654,7 +654,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 				fail(fmt.Sprintf("contains the excluded text at byte %d of %d", hit.At, len(hit.Text)))
 			} else {
 				fail(excludedMessage(c.target, hit))
-				c.target = hit.Path
+				c.target, a.InnerActual = hit.Path, true
 			}
 		case isList && len(list) == 0:
 			a.Actual, a.vacuous = list, true
@@ -1799,7 +1799,7 @@ func describingKey(name string) bool {
 
 func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Assertion {
 	want := c.want.(string)
-	a.Expected = want
+	a.Expected, a.InnerActual = want, true
 	elem := c.target + "[0]"
 	picks, miss := c.path.LookupEach(fact)
 	if miss != nil {

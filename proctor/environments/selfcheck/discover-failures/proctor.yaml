@@ -1,0 +1,35 @@
+project: discover-failures
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        check:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-failures/app/check.sh]
+          kind: observe
+          targets: [items]
+          extra_args: 2
+        open:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-failures/app/check.sh, open]
+          kind: act
+          targets: [items]
+          extra_args: 1
+        set:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-failures/app/check.sh, set]
+          kind: act
+          targets: [items]
+          extra_args: 1
+        read:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-failures/app/check.sh, read]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh
