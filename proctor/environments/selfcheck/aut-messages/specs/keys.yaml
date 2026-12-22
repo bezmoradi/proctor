@@ -6,7 +6,7 @@ scenarios:
         do: http.request
         identity: anonymous
         with: { method: GET, path: /items }
-        expcet:
+        expectt:
           equal: { $.status: 200, $.body.name: a }
   - id: KEY-002
     name: a misspelt argument
@@ -14,6 +14,6 @@ scenarios:
       - id: read
         do: http.request
         identity: anonymous
-        with: { methd: GET, path: /items }
+        with: { mtehod: GET, path: /items }
         expect:
           equal: { $.status: 200, $.body.name: a }

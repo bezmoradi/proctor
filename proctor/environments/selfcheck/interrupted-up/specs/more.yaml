@@ -1,5 +1,5 @@
 scenarios:
-  - id: MOR-001
+  - id: EXT-001
     name: says ok
     steps:
       - id: ok

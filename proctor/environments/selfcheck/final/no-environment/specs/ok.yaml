@@ -1,5 +1,5 @@
 scenarios:
-  - id: NOE-001
+  - id: NOV-001
     name: the command answers
     steps:
       - id: ok

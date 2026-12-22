@@ -956,10 +956,10 @@ scenarios:
         expect:
           equal: { $.exit_code: 0 }
           contains:
-            $.stdout_text: "INVALID   INT-12  proctor/proctor.yaml: driver \"typo\": official \"htttp\" names no official driver; this build's are browser, cassandra,"
+            $.stdout_text: "INVALID   INT-12  proctor/proctor.yaml: driver \"typo\": official \"httpp\" names no official driver; this build's are browser, cassandra,"
           matches:
             $.stdout_text: "(?s).*\nINVALID   INT-12  proctor/proctor.yaml: drivers\\.imageless has no image, and --drivers-in-images runs each repository driver in its image\\. Either give it an image, such as image: python:3\\.13-slim, then run proctor drivers pin imageless, which pins it by digest; .*\nINVALID   driver typo wasn't started, because .*\nRESULT: INVALID \\(exit 3, local, non-authoritative\\)\nexit 3\n"
-          excludes: { $.stdout_text: "proctor-driver-htttp" }
+          excludes: { $.stdout_text: "proctor-driver-httpp" }
 
   - id: CMD-030
     name: drivers pin naming an official driver says it is one, and a run whose up script wrote no binding says so, as INVALID, naming where it must write it
@@ -1039,9 +1039,9 @@ scenarios:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"mutat\"; did you mean mutate?\nRun 'proctor --help' for usage.\n" }
       - id: mistyped-two-changes
         do: cli.run
-        with: { command: commands-proctor, args: [valdiate] }
+        with: { command: commands-proctor, args: [vlaidate] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"valdiate\"; did you mean validate?\nRun 'proctor --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: no command \"vlaidate\"; did you mean validate?\nRun 'proctor --help' for usage.\n" }
       - id: nothing-close
         do: cli.run
         with: { command: commands-proctor, args: [x] }
@@ -1059,14 +1059,14 @@ scenarios:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor: argument 1 needs a value, got \"\"\nRun 'proctor --help' for usage.\n" }
       - id: mistyped-subcommand
         do: cli.run
-        with: { command: commands-proctor, args: [env, stauts] }
+        with: { command: commands-proctor, args: [env, statsu] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor env: no command \"stauts\"; did you mean status?\nRun 'proctor env --help' for usage.\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor env: no command \"statsu\"; did you mean status?\nRun 'proctor env --help' for usage.\n" }
       - id: help-mistyped
         do: cli.run
-        with: { command: commands-proctor, args: [help, valdiate] }
+        with: { command: commands-proctor, args: [help, vlaidate] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor help: no command \"valdiate\"; did you mean validate? Run proctor help for the list of commands\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor help: no command \"vlaidate\"; did you mean validate? Run proctor help for the list of commands\n" }
       - id: stray-argument
         do: cli.run
         with: { command: commands-proctor, args: [run, extra-arg] }

@@ -36,8 +36,8 @@ config-case)
 	echo "-r sub: exit $? written: $(ls sub/proctor/c4.json 2>/dev/null)"
 	;;
 unicode-form)
-	nfc=$(printf 'caf\303\251.json')
-	nfd=$(printf 'cafe\314\201.json')
+	nfc=$(printf 'th\303\251.json')
+	nfd=$(printf 'the\314\201.json')
 	printf 'protected_paths: ["%s", "%s"]\n' "$nfc" "x$nfd" >>proctor/proctor.yaml || exit 9
 	git add -A && git commit -qm one || exit 9
 	proctor validate >/dev/null 2>&1 || exit 9

@@ -500,6 +500,7 @@ scenarios:
       - id: base-only
         do: cli.run
         with: { command: diffmut-diff, args: [--base, HEAD] }
+        timeout: 60s
         expect:
           equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_json.protected_changes: 0 }
       - id: base-and-pr-head

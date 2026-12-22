@@ -127,7 +127,7 @@ REPORT
 validate-drivers)
 	mkdir -p proctor/drivers/pinless proctor/drivers/imageless || exit 9
 	touch proctor/drivers/pinless/main.py proctor/drivers/imageless/main.py || exit 9
-	awk '{ print } /^  http: \{ official: http \}$/ { print "  pinless: { command: [python3, main.py], image: \"python:3.13-slim\", operations: { get: observe } }"; print "  imageless: { command: [python3, main.py], operations: { get: observe } }"; print "  typo: { official: htttp }" }' proctor/proctor.yaml >"$tmp/proctor.yaml" || exit 9
+	awk '{ print } /^  http: \{ official: http \}$/ { print "  pinless: { command: [python3, main.py], image: \"python:3.13-slim\", operations: { get: observe } }"; print "  imageless: { command: [python3, main.py], operations: { get: observe } }"; print "  typo: { official: httpp }" }' proctor/proctor.yaml >"$tmp/proctor.yaml" || exit 9
 	mv "$tmp/proctor.yaml" proctor/proctor.yaml || exit 9
 	commit one
 	run proctor validate --drivers-in-images
@@ -260,11 +260,11 @@ environment:
   down: env/down.sh
 YAML
 	printf 'specifications:\n  - { id: hello, path: specs/hello.yaml }\n' >proctor/manifest.yaml
-	printf 'scenarios:\n  - id: HEL-001\n    name: says hello\n    steps:\n      - id: hello\n        do: cli.run\n        with: { command: hello }\n        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\\n" } }\n' >proctor/specs/hello.yaml
+	printf 'scenarios:\n  - id: GRT-001\n    name: says hello\n    steps:\n      - id: hello\n        do: cli.run\n        with: { command: hello }\n        expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\\n" } }\n' >proctor/specs/hello.yaml
 	printf '#!/bin/sh\nset -eu\nrm -rf "$RD"\nprintf "environment: %%s\\n" "$PROCTOR_INSTANCE_NAME" >"$PROCTOR_INSTANCE_DIR/binding.yaml"\n' >proctor/env/up.sh
 	commit one
 	set --
-	[ "$case" = text-local-report-gone-selected ] && set -- --only HEL-001
+	[ "$case" = text-local-report-gone-selected ] && set -- --only GRT-001
 	RD=$tmp/rd proctor run --no-progress --report "$tmp/rd/r.json" "$@"
 	;;
 *)

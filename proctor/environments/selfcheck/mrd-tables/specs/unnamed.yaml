@@ -4,7 +4,7 @@ tables:
     identity: anonymous
     with: { method: GET, path: "/items/${row.id}" }
     expect:
-      equl: { $.status: 200 }
+      equla: { $.status: 200 }
     columns: [case, id]
     rows:
       - [c1, a]

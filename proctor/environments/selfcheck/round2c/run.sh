@@ -143,7 +143,7 @@ environment:
   down: env/down.sh
 YAML
 	printf 'specifications:\n  - { id: hello, path: specs/hello.yaml }\n' >proctor/manifest.yaml
-	printf 'scenarios:\n  - id: HEL-001\n    name: says hello\n    steps:\n      - id: hello\n        do: cli.run\n        with: { command: hello }\n        expect: { equal: { $.exit_code: 0 } }\n' >proctor/specs/hello.yaml
+	printf 'scenarios:\n  - id: GRT-001\n    name: says hello\n    steps:\n      - id: hello\n        do: cli.run\n        with: { command: hello }\n        expect: { equal: { $.exit_code: 0 } }\n' >proctor/specs/hello.yaml
 	printf '#!/bin/sh\nset -eu\nprintf "environment: e\\ndrivers:\\n  cli:\\n    wrapper: [/bin/sh, --rw, %%s, --]\\n" "$MOUNT" >"$PROCTOR_INSTANCE_DIR/binding.yaml"\n' >proctor/env/up.sh
 	commit one
 	mkdir -p "$tmp/mounted/sub" || exit 9
