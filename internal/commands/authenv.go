@@ -56,11 +56,11 @@ func envNote(from string) string {
 func environmentVars(list []string) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
-	for _, item := range list {
+	for i, item := range list {
 		name, value, given := strings.Cut(item, "=")
 		switch {
 		case !lifecycle.ValidEnvName(name):
-			return nil, fmt.Errorf("--environment-var %q: give NAME=VALUE or NAME, the name letters, digits and _, not starting with a digit (%s)", item, baseEnvRule)
+			return nil, fmt.Errorf("--environment-var number %d of %d: give NAME=VALUE or NAME, the name letters, digits and _, not starting with a digit; it isn't shown, since it can hold a secret (%s)", i+1, len(list), baseEnvRule)
 		case proctorSets(name):
 			return nil, fmt.Errorf("--environment-var %s: Proctor sets %s for the scripts itself, so remove this --environment-var (%s)", name, name, baseEnvRule)
 		case seen[name]:
