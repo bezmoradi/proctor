@@ -355,9 +355,11 @@ func (f *discoveryFile) checkSeeds() {
 	}
 	switch {
 	case b.Shrink == nil:
-		f.add(dscBudget, "budget.shrink is required: the most runs spent shrinking each counterexample, 0 to %d", model.MaxDiscoveryShrink)
+		f.add(dscBudget, "budget.shrink is required: the most runs spent shrinking each counterexample, 0 for none or %d to %d", model.MinDiscoveryShrink, model.MaxDiscoveryShrink)
 	case *b.Shrink < 0 || *b.Shrink > model.MaxDiscoveryShrink:
-		f.add(dscBudget, "budget.shrink is %d; give 0 to %d", *b.Shrink, model.MaxDiscoveryShrink)
+		f.add(dscBudget, "budget.shrink is %d; give 0 for none, or %d to %d", *b.Shrink, model.MinDiscoveryShrink, model.MaxDiscoveryShrink)
+	case *b.Shrink > 0 && *b.Shrink < model.MinDiscoveryShrink:
+		f.add(dscBudget, "budget.shrink is %d, which leaves no run to try a simpler row: %d run the counterexample again, one before shrinking and up to %d after it; give at least %d, such as 100, or 0 for no shrinking", *b.Shrink, model.MinDiscoveryShrink-1, model.ShrinkConfirmRuns, model.MinDiscoveryShrink)
 	}
 }
 

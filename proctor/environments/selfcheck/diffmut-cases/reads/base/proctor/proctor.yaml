@@ -4,7 +4,7 @@ drivers:
   api:
     official: http
     policy:
-      reads: [{ method: POST, path: /api/search }]
+      reads: [{ method: POST, path: /api/search }, { method: POST, path: /api/rpc, body: { op: list } }]
   db: { official: sqlite }
   shell:
     official: cli

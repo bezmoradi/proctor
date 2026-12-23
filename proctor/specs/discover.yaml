@@ -962,8 +962,8 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.generator.campaign_sha256: 8d21a96a1f13a15bb648fee1bcac81919cf1f801d04328f72b40ac671e3ed2d4
-            "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-replay-files/discovery.yaml']": 8d21a96a1f13a15bb648fee1bcac81919cf1f801d04328f72b40ac671e3ed2d4
+            $.stdout_json.generator.campaign_sha256: 2b98e3f66b8182fde7beb54a6fe2efc60cc61fbbfe019392a77617ab7a0296ce
+            "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-replay-files/discovery.yaml']": 2b98e3f66b8182fde7beb54a6fe2efc60cc61fbbfe019392a77617ab7a0296ce
             "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-replay-files/environments/base.yaml']": f1f1ca0591ebbcb9b8c37e39f3e882b8e344d0661a4528e0386475d4c734f618
 
   - id: DSC-100
@@ -2351,3 +2351,39 @@ scenarios:
             $.stdout_json.implications[0].held: 2
           contains:
             "$.stdout_json.inconclusive[0]": "implication sale-told: 2 runs of SEAT-T01 failed only on the application's log, which an implication doesn't judge; the first, S-001: the application's log failed while 2 rows ran together: the application logged ERROR \"seat 2 sold twice\": {"
+
+  - id: DSC-164
+    name: a sequence runs steps that use an identity's value and a fixture's
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-sequence-values/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.sequences[0].status: ran
+            $.stdout_json.sequences[0].seeds[0].executed: 6
+            $.stdout_json.sequences[0].seeds[0].passed: 6
+
+  - id: DSC-165
+    name: a changed pattern keeps its references, and one whose characters include the line break needs one more character of any kind
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-references/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.expectations.results[1].mutated: '"r-$${run.id}~"'
+            $.stdout_json.expectations.results[1].status: killed
+            $.stdout_json.expectations.results[3].mutated: '"(?-m:\\A(?:other~|($${run.id}~-?)+)$)"'
+            $.stdout_json.expectations.results[3].status: killed
+            $.stdout_json.expectations.results[5].mutated: '"(?:(?:(?:$${run.id}))?.+)."'
+            $.stdout_json.expectations.results[5].status: checks_nothing
+            $.stdout_json.expectations.results[6].mutated: '"(?:[\\s\\S]+)(?s:.)"'
+            $.stdout_json.expectations.results[6].status: checks_nothing
+            $.stdout_json.expectations.results[8].mutated: '"(?:[^x]+)(?s:.)"'
+            $.stdout_json.expectations.results[8].status: checks_nothing

@@ -138,10 +138,10 @@ A changed `with`, `on` or `save` on a step that acts, such as a POST or a `kafka
 `proctor diff` starts no driver, so it tells a read from an act by what the two commits' configurations say:
 
 - a repository driver's operation reads when `operations` gives it `observe`;
-- an official `http.request` reads when its method is GET, HEAD or OPTIONS, or a method and path the policy's `reads` lists; a `lambda.url` when its method is GET, HEAD or OPTIONS; a `cli.run` when its command's `kind` is `observe`; a `grpc.call` when the policy's entry for its method, or for `<service>/*`, has `kind: observe`; an `mcp.call_tool` when its tool's entry has `kind: observe`; an `mcp.request` for a read the mcp driver knows, such as `tools/list`, or a method whose entry has `kind: observe`;
+- an official `http.request` reads when its method is GET, HEAD or OPTIONS, or a method and path the policy's `reads` lists, which a path that holds a `${...}` reference never is, as the driver compares them; a `lambda.url` when its method is GET, HEAD or OPTIONS; a `cli.run` when its command's `kind` is `observe`; a `grpc.call` when the policy's entry for its method, or for `<service>/*`, has `kind: observe`; an `mcp.call_tool` when its tool's entry has `kind: observe`; an `mcp.request` for a read the mcp driver knows, such as `tools/list`, or a method whose entry has `kind: observe`;
 - any other official operation reads unless it acts (such as `browser.click`, `cli.start`, `compose.run`, `dynamodb.put`, `http.open`, `kafka.produce`, `sqs.send`, a fake's `fail`, `respond`, `script`, `login` or `seed`, or `ws.send`) or computes (`totp.code`); the [drivers reference](drivers.md) gives each operation's kind.
 
-A step reads when it does in either commit. A step whose kind the configuration doesn't settle, such as one with `${...}` in its method or command, or on a driver or operation the configuration doesn't declare, counts as reading, and its detail says so.
+A step reads when it does in either commit. A step whose kind the configuration doesn't settle, such as one with `${...}` in its method or command, a POST to a path whose `reads` entries tell requests apart by `body`, or on a driver or operation the configuration doesn't declare, counts as reading, and its detail says so.
 
 ## Information
 

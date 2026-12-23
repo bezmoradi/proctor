@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
+
+	"proctor/internal/model"
 )
 
 type failedRow struct {
@@ -119,7 +121,7 @@ func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 		}
 	}
 	if confirm {
-		budget = max(0, budget-1-confirmRuns)
+		budget = max(0, budget-1-model.ShrinkConfirmRuns)
 	}
 	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, budget, func(cand *row) attempt {
 		r, same := run(cand)
@@ -136,7 +138,7 @@ func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 		return attempt{counted: true, keep: keep}
 	})
 	s.Attempts += confirmed
-	for range confirmRuns {
+	for range model.ShrinkConfirmRuns {
 		if !confirm || cur == fd.row || s.Result == ShrinkStopped || s.Result == ShrinkFlaky || e.haltReason(ctx) != "" {
 			break
 		}
@@ -150,8 +152,6 @@ func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 	ce.Shrunk, ce.Shrink, ce.FailedWith = cur.report(), s, besides(last.fails, fd.sig, last.skipped)
 	e.note("shrank %s %s: %s after %s", ce.Table, ce.Case, s.Result, plural.Count(s.Attempts, "run"))
 }
-
-const confirmRuns = 5
 
 func rowOutcome(r rowResult) string {
 	switch r.status {

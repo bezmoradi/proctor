@@ -1,0 +1,29 @@
+scenarios:
+  - id: VAL-001
+    name: an identity's value and a fixture's are said back
+    steps:
+      - id: identity
+        do: cli.run
+        with: { command: say, args: ["${bob.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${bob.id}\n" } }
+      - id: fixture
+        do: cli.run
+        with: { command: say, args: ["${fixture.tenant}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "${fixture.tenant}\n" } }
+    cleanup:
+      - id: forget
+        do: cli.run
+        with: { command: forget }
+        expect: { equal: { $.exit_code: 0 } }
+
+  - id: VAL-002
+    name: a tenant is made
+    steps:
+      - id: make
+        do: cli.run
+        with: { command: make, args: ["m-${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: said
+        do: cli.run
+        with: { command: say, args: ["m-${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "m-${run.id}\n" } }

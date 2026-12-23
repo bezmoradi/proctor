@@ -592,9 +592,14 @@ func mutate(s claimSite) string {
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
 			return "the pattern isn't text"
 		}
-		marked, err := markPattern(n.Value)
+		plain, restore := expr.StandIns(n.Value)
+		marked, err := markPattern(plain)
 		if err != nil {
 			return "the pattern doesn't parse: " + err.Error()
+		}
+		marked, whole := restore(marked)
+		if !whole {
+			return "a ${...} reference in the pattern stands where the changed pattern can't keep it, such as in a set of characters"
 		}
 		setText(n, marked)
 	case opUp:
@@ -772,6 +777,15 @@ func requiredTexts(re *syntax.Regexp, isText func(*syntax.Regexp) bool) []*synta
 	return nil
 }
 
+func listsLineBreak(ranges []rune) bool {
+	for i := 0; i+1 < len(ranges); i += 2 {
+		if ranges[i] <= '\n' && '\n' <= ranges[i+1] {
+			return true
+		}
+	}
+	return false
+}
+
 func oneCharacterMore(pattern string, re *syntax.Regexp) string {
 	more, anchored := ".", false
 	var visit func(*syntax.Regexp)
@@ -781,6 +795,10 @@ func oneCharacterMore(pattern string, re *syntax.Regexp) string {
 			n.Op, anchored = syntax.OpEmptyMatch, true
 		case syntax.OpAnyChar:
 			more = "(?s:.)"
+		case syntax.OpCharClass:
+			if listsLineBreak(n.Rune) {
+				more = "(?s:.)"
+			}
 		}
 		for _, sub := range n.Sub {
 			visit(sub)

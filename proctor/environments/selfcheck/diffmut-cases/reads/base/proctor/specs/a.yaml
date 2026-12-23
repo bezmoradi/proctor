@@ -76,3 +76,17 @@ scenarios:
         do: api.frames
         on: one
         expect: { length: { $.frames: { at_least: 1 } } }
+
+  - id: R-004
+    name: a POST to a path made for the run, and one the policy tells apart by its body
+    steps:
+      - id: rename
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: "/api/items/${run.id}", body: { name: ann } }
+        expect: { equal: { $.status: 200 } }
+      - id: rpc
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: /api/rpc, body: { op: list, name: ann } }
+        expect: { equal: { $.status: 200 } }

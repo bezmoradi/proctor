@@ -1,6 +1,6 @@
 version: 1
 seeds: [1]
-budget: { cases: 1, wall: 5m, shrink: 3 }
+budget: { cases: 1, wall: 5m, shrink: 7 }
 cases:
   - table: SIZE-T01
     domains:

@@ -1,0 +1,2 @@
+specifications:
+  - { id: notes, path: specs/notes.yaml }

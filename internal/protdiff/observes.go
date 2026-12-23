@@ -62,7 +62,7 @@ func stepKind(c *model.Config, st model.Step) string {
 	policy := resolvedPolicy(c, name)
 	switch d.Official + "." + op {
 	case "http.request":
-		return httpRequestKind(text("method"), text("path"), policy)
+		return httpRequestKind(text("method"), with["path"], policy)
 	case "lambda.url":
 		if m, isText := with["method"].(string); isText && strings.Contains(m, "${") {
 			return ""
@@ -102,25 +102,37 @@ func stepKind(c *model.Config, st model.Step) string {
 	return stepObserves
 }
 
-func httpRequestKind(method, p string, policy any) string {
+func httpRequestKind(method string, path, policy any) string {
 	switch {
 	case method == "":
 		return ""
 	case readMethod(method):
 		return stepObserves
 	}
-	p, _, _ = strings.Cut(p, "?")
+	p, isText := path.(string)
+	if !isText {
+		return ""
+	}
+	if len(expr.NamesIn(p)) > 0 {
+		return stepActs
+	}
+	p, _, _ = strings.Cut(expr.Literal(p), "?")
 	pol, _ := policy.(map[string]any)
 	entries, _ := pol["reads"].([]any)
+	kind := stepActs
 	for _, e := range entries {
 		entry, _ := e.(map[string]any)
-		if m, _ := entry["method"].(string); m == method {
-			if ep, _ := entry["path"].(string); p == "" || ep == p {
-				return stepObserves
-			}
+		m, _ := entry["method"].(string)
+		ep, _ := entry["path"].(string)
+		if m != method || ep != p {
+			continue
 		}
+		if _, byBody := entry["body"]; !byBody {
+			return stepObserves
+		}
+		kind = ""
 	}
-	return stepActs
+	return kind
 }
 
 func policyEntryKind(policy any, section, key string) string {

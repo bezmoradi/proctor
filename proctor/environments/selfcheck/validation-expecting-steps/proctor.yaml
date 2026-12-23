@@ -1,0 +1,7 @@
+project: validation-expecting-steps
+manifest: manifest.yaml
+drivers:
+  http: { official: http }
+identities:
+  alice: { type: bearer }
+environment: { up: env/up.sh, down: env/down.sh }

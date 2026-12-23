@@ -116,55 +116,43 @@ func UUIDs(names []string) []string {
 	return out
 }
 
-func References(s string) ([]string, error) {
-	names, err := refs.Names(s)
-	if err != nil {
-		return nil, err
-	}
-	for _, n := range names {
-		if err := FillOutOfRange(n); err != nil {
-			return nil, err
-		}
-		if n != RunID && !IsUUID(n) && !IsInstance(n) && n != RepeatIndex && !varName.MatchString(n) && !IsFill(n) && !IsSecret(n) && !IsTime(n) && !IsHMAC(n) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${uuid.<label>}, ${instance.index}, ${instance.name}, ${instance.dir}, ${repeat.index}, ${fill(N)}, ${secret.name}, ${time.now}, ${time.today}, ${hmac.sha256(...)} and ${name} for values saved by earlier steps", n)
-		}
-	}
-	return names, nil
-}
-
 func NamesIn(v any) []string { return refs.NamesIn(v) }
 
-func ReferencesIn(v any) ([]string, error) {
-	var out []string
-	var walk func(any) error
-	walk = func(v any) error {
-		switch t := v.(type) {
-		case string:
-			n, err := References(t)
-			out = append(out, n...)
-			return err
-		case map[string]any:
-			for k, x := range t {
-				n, err := References(k)
-				if err != nil {
-					return err
-				}
-				out = append(out, n...)
-				if err := walk(x); err != nil {
-					return err
-				}
-			}
-		case []any:
-			for _, x := range t {
-				if err := walk(x); err != nil {
-					return err
-				}
-			}
+func Literal(s string) string { return refs.Literal(s) }
+
+const standInFirst = 0xA000
+
+func StandIns(pattern string) (string, func(string) (string, bool)) {
+	toks, _ := refs.Scan(pattern)
+	next := rune(standInFirst)
+	unused := func() rune {
+		for strings.ContainsRune(pattern, next) {
+			next++
 		}
-		return nil
+		next++
+		return next - 1
 	}
-	err := walk(v)
-	return out, err
+	var b strings.Builder
+	pairs := map[string]string{}
+	for _, t := range toks {
+		if !t.Ref {
+			b.WriteString(t.Text)
+			continue
+		}
+		pair := string([]rune{unused(), unused()})
+		pairs[pair] = t.Raw
+		b.WriteString("(?:" + pair + ")")
+	}
+	return b.String(), func(changed string) (string, bool) {
+		changed = strings.ReplaceAll(changed, "${", "$${")
+		for pair, raw := range pairs {
+			if strings.Count(changed, pair) != 1 {
+				return "", false
+			}
+			changed = strings.Replace(changed, pair, raw, 1)
+		}
+		return changed, true
+	}
 }
 
 var (

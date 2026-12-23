@@ -119,11 +119,7 @@ func stepNeeds(st model.Step) (saves, uses []string, err error) {
 	if err := yaml.Unmarshal(data, &tree); err != nil {
 		return nil, nil, fmt.Errorf("step %s can't be read back: %v", st.ID, err)
 	}
-	names, err := expr.ReferencesIn(tree)
-	if err != nil {
-		return nil, nil, fmt.Errorf("step %s: %v", st.ID, err)
-	}
-	for _, n := range names {
+	for _, n := range expr.NamesIn(tree) {
 		if expr.VarName(n) && !slices.Contains(uses, n) {
 			uses = append(uses, n)
 		}
@@ -614,10 +610,10 @@ func (e *engine) shrinkSteps(ctx context.Context, en *seqEntry, ce SequenceCount
 	}
 	loop := budget
 	if confirm {
-		loop = max(0, budget-confirmRuns)
+		loop = max(0, budget-model.ShrinkConfirmRuns)
 	}
 	e.shrinkLoop(ctx, en, &cur, &s, tried, loop, keep)
-	for range confirmRuns {
+	for range model.ShrinkConfirmRuns {
 		if !confirm || slices.Equal(cur, ce.Shrunk) || s.Result != ShrinkMinimal && s.Result != ShrinkBudgetSpent || e.haltReason(ctx) != "" {
 			break
 		}

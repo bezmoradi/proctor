@@ -11,6 +11,8 @@ const (
 	MaxDiscoverySeeds    = 16
 	MaxDiscoveryCases    = 10000
 	MaxDiscoveryShrink   = 10000
+	ShrinkConfirmRuns    = 5
+	MinDiscoveryShrink   = 1 + ShrinkConfirmRuns + 1
 	MaxTextDomainLength  = 1 << 20
 	MaxEnumValues        = 1000
 	MaxFileEdits         = 10
