@@ -10,7 +10,7 @@ on:
 permissions: {}
 
 env:
-  SUBJECT_BASE_IMAGE: docker.io/library/buildpack-deps:noble-scm@sha256:c4e7382cc1abefe0bbaaf99324fad5122f9def4d3840fbfad17d3c2fd77b9dc9
+  SUBJECT_BASE_IMAGE: docker.io/library/buildpack-deps:noble-scm@sha256:d7b746095ec84f1113d5015af81d200d0cd383fa70b65417fb088f3e70f68377
 
 jobs:
   build:
