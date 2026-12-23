@@ -1,3 +1,6 @@
+#!/bin/sh
+tmp=$(mktemp -d) || exit 9
+. proctor/environments/selfcheck/review/lib.sh
 export lines=80
 pair() {
 	p=$tmp/$1

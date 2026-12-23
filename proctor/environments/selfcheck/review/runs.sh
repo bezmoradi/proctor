@@ -1,3 +1,6 @@
+#!/bin/sh
+tmp=$(mktemp -d) || exit 9
+. proctor/environments/selfcheck/review/lib.sh
 repo runs
 cat >proctor/proctor.yaml <<'Y'
 project: review-runs

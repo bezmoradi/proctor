@@ -29,7 +29,7 @@ scenarios:
               - "excludes-object: exit 1: excludes $.stdout_json.items[1].m: $.stdout_json.items[1].m holds no text, key or number, so excludes can't be judged: nothing in it could hold the text. Assert what it holds instead: expected \"x\", got {}\n"
               - "absent-index: exit 1: absent $.stdout_json.o[0]: absent can't be judged: $.stdout_json.o is an object, so nothing shows that $.stdout_json.o[0] is missing from it; absent passes only when the field above the path is there and is a list\n"
               - "capture: exit 1: FAIL     V-2|FAIL     V-3|RESULT: FAILED\n"
-              - "span-keys: exit 3: EXE-11|claim key nmae|never picks an element|RESULT: INVALID\n"
+              - "span-keys: exit 3: EXE-11|claim key colour|never picks an element|RESULT: INVALID\n"
   - id: GAP-002
     name: "what a run watches and repeats: the application's log cut, replaced, emptied, in logfmt, holding Go panics or unreadable, every repetition of a repeat, and environments an earlier run left up"
     steps:

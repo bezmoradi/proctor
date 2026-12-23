@@ -1,3 +1,7 @@
+#!/bin/sh
+here=$(pwd)
+tmp=$(mktemp -d) || exit 9
+. proctor/environments/selfcheck/review/lib.sh
 campaign() {
 	label=$1
 	repo "$label"

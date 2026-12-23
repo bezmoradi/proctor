@@ -1,3 +1,7 @@
+#!/bin/sh
+here=$(pwd)
+tmp=$(mktemp -d) || exit 9
+. proctor/environments/selfcheck/review/lib.sh
 shapes=$here/proctor/environments/selfcheck/verdict-shapes
 cd "$tmp" || exit 9
 unset GITHUB_SHA GITHUB_RUN_ID GITHUB_RUN_ATTEMPT

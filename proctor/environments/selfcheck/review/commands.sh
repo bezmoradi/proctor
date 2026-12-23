@@ -1,3 +1,8 @@
+#!/bin/sh
+here=$(pwd)
+dir=proctor/environments/selfcheck/review
+tmp=$(mktemp -d) || exit 9
+. proctor/environments/selfcheck/review/lib.sh
 export lines=20
 base() {
 	repo "$1"

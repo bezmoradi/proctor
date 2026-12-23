@@ -1,3 +1,6 @@
+#!/bin/sh
+tmp=$(mktemp -d) || exit 9
+. proctor/environments/selfcheck/review/lib.sh
 repo values
 cat >proctor/proctor.yaml <<'Y'
 project: review-values
@@ -82,7 +85,7 @@ scenarios:
   - id: O-1
     name: keys no span can hold
     steps:
-      - { id: key, do: otel.spans, with: { service: "s-${run.id}" }, expect: { equal: { $.count: 0 }, none: { $.spans: { nmae: checkout } } } }
+      - { id: key, do: otel.spans, with: { service: "s-${run.id}" }, expect: { equal: { $.count: 0 }, none: { $.spans: { colour: checkout } } } }
       - { id: filter, do: otel.spans, with: { service: "s-${run.id}" }, expect: { equal: { $.count: 0 }, present: ["$.spans[?@.name==7].kind"] } }
 Y
 lines=9 say span-keys "EXE-11|claim key [^;:]*|never picks an element|RESULT: [A-Z]+" proctor validate

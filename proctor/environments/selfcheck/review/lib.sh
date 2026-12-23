@@ -1,8 +1,8 @@
+#!/bin/sh
 set -u
 export GIT_AUTHOR_NAME=selfcheck GIT_AUTHOR_EMAIL=selfcheck@example.invalid GIT_COMMITTER_NAME=selfcheck GIT_COMMITTER_EMAIL=selfcheck@example.invalid
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 PROCTOR_NO_UPDATE_CHECK=1
-here=$(pwd)
-tmp=$(mktemp -d) || exit 9
+: "${tmp:?}"
 tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 export TMPDIR=$tmp/t

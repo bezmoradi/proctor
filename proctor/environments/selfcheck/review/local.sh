@@ -1,3 +1,8 @@
+#!/bin/sh
+here=$(pwd)
+dir=proctor/environments/selfcheck/review
+tmp=$(mktemp -d) || exit 9
+. proctor/environments/selfcheck/review/lib.sh
 export lines=30
 verdicts='^(PASS|FAIL|ERROR|INVALID|NOT_RUN) +[A-Z]-[0-9]+|RESULT: [A-Z]+'
 

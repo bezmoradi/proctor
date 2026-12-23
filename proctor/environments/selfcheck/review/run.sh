@@ -1,4 +1,2 @@
 #!/bin/sh
-dir=proctor/environments/selfcheck/review
-. "$dir/lib.sh"
-. "$here/$dir/$1.sh"
+exec sh "proctor/environments/selfcheck/review/$1.sh"
