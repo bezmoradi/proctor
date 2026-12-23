@@ -2,6 +2,7 @@ package integrity
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -88,22 +89,22 @@ func changed(before, after *model.Expect) bool {
 	if before == nil || after == nil {
 		return false
 	}
-	for _, p := range sortedKeys(after.Equal) {
-		for _, q := range sortedKeys(before.Equal) {
+	for _, p := range slices.Sorted(maps.Keys(after.Equal)) {
+		for _, q := range slices.Sorted(maps.Keys(before.Equal)) {
 			if canonicalPath(p) == canonicalPath(q) && !expr.Equal(before.Equal[q], after.Equal[p]) {
 				return true
 			}
 		}
 	}
-	for _, p := range sortedKeys(after.Length) {
-		for _, q := range sortedKeys(before.Length) {
+	for _, p := range slices.Sorted(maps.Keys(after.Length)) {
+		for _, q := range slices.Sorted(maps.Keys(before.Length)) {
 			if canonicalPath(p) == canonicalPath(q) && !expr.Equal(before.Length[q], after.Length[p]) {
 				return true
 			}
 		}
 	}
-	for _, p := range sortedKeys(after.Any) {
-		for _, q := range sortedKeys(before.Any) {
+	for _, p := range slices.Sorted(maps.Keys(after.Any)) {
+		for _, q := range slices.Sorted(maps.Keys(before.Any)) {
 			if canonicalPath(p) != canonicalPath(q) {
 				continue
 			}
@@ -132,7 +133,7 @@ func emptied(gone, there *model.Expect) bool {
 			return true
 		}
 	}
-	for _, p := range sortedKeys(gone.None) {
+	for _, p := range slices.Sorted(maps.Keys(gone.None)) {
 		for _, n := range gone.None[p].All() {
 			for _, c := range requiredElements(there, canonicalPath(p)) {
 				if claimWithin(n, c) {
@@ -147,7 +148,7 @@ func emptied(gone, there *model.Expect) bool {
 func claimedPaths(ex *model.Expect) []string {
 	var out []string
 	for _, p := range expectPaths(ex) {
-		if !contains(ex.Absent, p) {
+		if !slices.Contains(ex.Absent, p) {
 			out = append(out, p)
 		}
 	}
@@ -156,17 +157,17 @@ func claimedPaths(ex *model.Expect) []string {
 
 func emptyLists(ex *model.Expect) []string {
 	var out []string
-	for _, p := range sortedKeys(ex.Length) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Length)) {
 		if emptyLength(ex.Length[p]) {
 			out = append(out, canonicalPath(p))
 		}
 	}
-	for _, p := range sortedKeys(ex.Equal) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
 		if list, isList := ex.Equal[p].([]any); isList && len(list) == 0 {
 			out = append(out, canonicalPath(p))
 		}
 	}
-	for _, p := range sortedKeys(ex.Unordered) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		if len(ex.Unordered[p]) == 0 {
 			out = append(out, canonicalPath(p))
 		}
@@ -198,12 +199,12 @@ func positive(v any) bool {
 
 func requiredElements(ex *model.Expect, list string) []map[string]any {
 	var out []map[string]any
-	for _, p := range sortedKeys(ex.Any) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Any)) {
 		if canonicalPath(p) == list {
 			out = append(out, ex.Any[p].All()...)
 		}
 	}
-	for _, p := range sortedKeys(ex.Counts) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Counts)) {
 		if canonicalPath(p) != list {
 			continue
 		}
@@ -217,17 +218,17 @@ func requiredElements(ex *model.Expect, list string) []map[string]any {
 }
 
 func holdsElement(ex *model.Expect, list string) bool {
-	for _, p := range sortedKeys(ex.Length) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Length)) {
 		if canonicalPath(p) == list && nonEmptyLength(ex.Length[p]) {
 			return true
 		}
 	}
-	for _, p := range sortedKeys(ex.Equal) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
 		if items, isList := ex.Equal[p].([]any); isList && len(items) > 0 && canonicalPath(p) == list {
 			return true
 		}
 	}
-	for _, p := range sortedKeys(ex.Unordered) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		if len(ex.Unordered[p]) > 0 && canonicalPath(p) == list {
 			return true
 		}
@@ -280,7 +281,7 @@ func namesIn(v any) []string {
 		names, _ := refs.Names(t)
 		out = append(out, names...)
 	case map[string]any:
-		for _, k := range sortedKeys(t) {
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			out = append(out, namesIn(k)...)
 			out = append(out, namesIn(t[k])...)
 		}
@@ -305,21 +306,21 @@ func expectTexts(ex *model.Expect) []any {
 		out = append(out, p)
 	}
 	for _, m := range []map[string]any{ex.Equal, ex.Length, ex.Contains, ex.Matches, ex.Excludes, ex.Differs, ex.AtLeast, ex.AtMost} {
-		for _, k := range sortedKeys(m) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
 			out = append(out, m[k])
 		}
 	}
-	for _, k := range sortedKeys(ex.Unordered) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		out = append(out, ex.Unordered[k])
 	}
 	for _, m := range []map[string]model.Claims[map[string]any]{ex.Any, ex.None} {
-		for _, k := range sortedKeys(m) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
 			for _, c := range m[k].All() {
 				out = append(out, c)
 			}
 		}
 	}
-	for _, k := range sortedKeys(ex.Counts) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Counts)) {
 		for _, c := range ex.Counts[k].All() {
 			out = append(out, c.Where, c.Is)
 		}
@@ -338,7 +339,7 @@ func asLine(texts []any, v string) bool {
 
 func inInputs(inputs []any, v string) bool {
 	for _, leaf := range stringLeaves(inputs) {
-		if leaf == v || leaf != "" && leaf[0] == '/' && contains(splitSegments(leaf), v) {
+		if leaf == v || leaf != "" && leaf[0] == '/' && slices.Contains(splitSegments(leaf), v) {
 			return true
 		}
 	}
@@ -381,7 +382,7 @@ func dataValues(with any, data []string) []keyedValue {
 func scalarsIn(key string, v any, out *[]keyedValue) {
 	switch t := v.(type) {
 	case map[string]any:
-		for _, k := range sortedKeys(t) {
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			scalarsIn(k, t[k], out)
 		}
 	case []any:
@@ -414,25 +415,25 @@ func expectScalars(ex *model.Expect) []keyedValue {
 		return nil
 	}
 	var out []keyedValue
-	for _, p := range sortedKeys(ex.Equal) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
 		scalarsIn(lastName(p, false), ex.Equal[p], &out)
 	}
-	for _, p := range sortedKeys(ex.Unordered) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		scalarsIn(lastName(p, false), ex.Unordered[p], &out)
 	}
 	claims := func(c map[string]any) {
-		for _, k := range sortedKeys(c) {
+		for _, k := range slices.Sorted(maps.Keys(c)) {
 			scalarsIn(lastName(k, true), c[k], &out)
 		}
 	}
 	for _, m := range []map[string]model.Claims[map[string]any]{ex.Any, ex.None} {
-		for _, p := range sortedKeys(m) {
+		for _, p := range slices.Sorted(maps.Keys(m)) {
 			for _, c := range m[p].All() {
 				claims(c)
 			}
 		}
 	}
-	for _, p := range sortedKeys(ex.Counts) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Counts)) {
 		for _, c := range ex.Counts[p].All() {
 			claims(c.Where)
 		}

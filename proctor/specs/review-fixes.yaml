@@ -155,3 +155,62 @@ scenarios:
               - "SIZE=99999999999999999999999: 552\n"
               - "SIZE=100: 250\n"
               - "broken-line: exit 2: ERROR    B-1|app_logs_unparsed|ERROR    B-2|PASS     B-3|RESULT: ERROR\n"
+  - id: REV-008
+    name: "the example Python driver keeps to its policy's paths and names its failures, and the example application answers 503 when its identity provider fails"
+    steps:
+      - id: examples
+        do: cli.run
+        with: { command: review, args: [examples] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "driver /readyz: valid, status 200\n"
+              - "driver /readyz/../admin: STATUS-03, invalid_request\n"
+              - "driver /readyz/%2e%2e/admin: STATUS-03, invalid_request\n"
+              - "driver /readyz/a b: STATUS-03, invalid_request\n"
+              - "driver /readyz/redir: valid, status 302\n"
+              - "driver /readyz/slow: valid, timeout\n"
+              - "driver /readyz/broken: valid, unreadable_response\n"
+              - "driver /readyz/long0: valid, status 200\n"
+              - "driver /readyz/long1: valid, response_too_large\n"
+              - "driver reached /admin: False\n"
+              - "driver ends with its input: True\n"
+              - "app, a good token: 200\n"
+              - "app, no token: 401\n"
+              - "app, a refused token: 401\n"
+              - "app, a provider that answers 500: 503\n"
+              - "app, a provider that answers a list: 503\n"
+              - "app, a provider that answers no JSON: 503\n"
+              - "app, a stopped provider: 503\n"
+  - id: REV-009
+    name: "a command a cli driver runs stops when proctor is killed"
+    steps:
+      - id: killed
+        do: cli.run
+        with: { command: review, args: [killed] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "killed: the command stopped with proctor\n"
+  - id: REV-010
+    name: "an identity's value in a database query, a named pipe as ca_bundle, and the names an http excerpt hides"
+    steps:
+      - id: shared
+        do: cli.run
+        with: { command: review, args: [shared] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "an identity's value in a query's args: exit 0: PASSED (exit 0, local, non-authoritative)\n"
+              - "an unknown reference in a query: exit 3: unsupported reference $${bob id}: supported are $${run.id}, $${<identity>.<value>} and $${name} for values saved by earlier steps|unsupported reference $${bob id}: supported are $${run.id}, $${uuid.<label>}, $${instance.index}, $${instance.name}, $${instance.dir}, $${repeat.index}, $${fill(N)}, $${secret.<name>}, $${time.now}, $${time.today}, $${hmac.sha256(...)}, $${fixture.<name>}, $${<identity>.<value>} and $${name} for values saved by earlier steps\n"
+              - "a named pipe as ca_bundle: exit 3: ca_bundle TMP/ca.pem isn't a regular file \n"
+              - "a failed step's excerpt: exit 1: access_token\\\":\\\"[redacted]\\\"|max_tokens\\\":\\\"1024\\\"|secret_hits\\\":[\\\"stripe\\\"]|totalTokens\\\":\\\"77\\\"\n"

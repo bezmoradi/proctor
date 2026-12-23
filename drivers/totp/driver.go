@@ -3,6 +3,7 @@ package totp
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -120,13 +121,13 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		}
 	}
 	var msgs []string
-	for _, name := range sortedKeys(p.Secrets) {
+	for _, name := range slices.Sorted(maps.Keys(p.Secrets)) {
 		if _, ok := c.UsedUntil[name]; !ok {
 			msgs = append(msgs, fmt.Sprintf("%s_env gives a shared secret that used_until doesn't name; the driver takes a secret from the binding only to know until when the environment's scripts used its codes, so add used_until.%s, a Unix time, or leave %s_env out", name, name, name))
 		}
 	}
 	got := map[string]used{}
-	for _, name := range sortedKeys(c.UsedUntil) {
+	for _, name := range slices.Sorted(maps.Keys(c.UsedUntil)) {
 		text, ok := p.Secrets[name]
 		if !ok {
 			msgs = append(msgs, fmt.Sprintf("used_until.%s names no secret; give %s_env, the environment variable that holds the shared secret whose codes the environment's scripts used", name, name))
@@ -159,15 +160,6 @@ func bindingSecret(name, text string) (secret, error) {
 	}
 	key, err := decodeKey(what, text)
 	return secret{key: key}, err
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }
 
 func (d *Driver) PolicyEntries() []protocol.PolicyEntry {

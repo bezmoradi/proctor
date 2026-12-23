@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
@@ -537,12 +538,12 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	if c.ChromePath != "" && c.RemoteURL != "" {
 		bad("connection: give chrome_path or remote_url, not both")
 	}
-	if c.ChromePath != "" && (!filepath.IsAbs(c.ChromePath) || hasControl(c.ChromePath)) {
+	if c.ChromePath != "" && (!filepath.IsAbs(c.ChromePath) || strings.ContainsFunc(c.ChromePath, unicode.IsControl)) {
 		bad("connection: chrome_path %q must be an absolute path", c.ChromePath)
 	}
 	if c.RemoteURL != "" {
 		r, err := url.Parse(c.RemoteURL)
-		if err != nil || r.Host == "" || urlport.Check(r) != nil || r.User != nil || r.Fragment != "" || hasControl(c.RemoteURL) {
+		if err != nil || r.Host == "" || urlport.Check(r) != nil || r.User != nil || r.Fragment != "" || strings.ContainsFunc(c.RemoteURL, unicode.IsControl) {
 			bad("connection: remote_url %q must be a ws, wss, http or https address of a DevTools endpoint, without credentials", c.RemoteURL)
 		}
 	}

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/refs"
@@ -40,21 +42,21 @@ type expectation struct {
 
 func (e expectation) paths() []string {
 	var out []string
-	out = append(out, sortedKeys(e.Equal)...)
+	out = append(out, slices.Sorted(maps.Keys(e.Equal))...)
 	out = append(out, e.Present...)
 	out = append(out, e.Absent...)
-	out = append(out, sortedKeys(e.Keys)...)
-	out = append(out, sortedKeys(e.Length)...)
-	out = append(out, sortedKeys(e.Unordered)...)
-	out = append(out, sortedKeys(e.Any)...)
-	out = append(out, sortedKeys(e.None)...)
-	out = append(out, sortedKeys(e.Contains)...)
-	out = append(out, sortedKeys(e.Count)...)
-	out = append(out, sortedKeys(e.Matches)...)
-	out = append(out, sortedKeys(e.Excludes)...)
-	out = append(out, sortedKeys(e.Differs)...)
-	out = append(out, sortedKeys(e.AtLeast)...)
-	out = append(out, sortedKeys(e.AtMost)...)
+	out = append(out, slices.Sorted(maps.Keys(e.Keys))...)
+	out = append(out, slices.Sorted(maps.Keys(e.Length))...)
+	out = append(out, slices.Sorted(maps.Keys(e.Unordered))...)
+	out = append(out, slices.Sorted(maps.Keys(e.Any))...)
+	out = append(out, slices.Sorted(maps.Keys(e.None))...)
+	out = append(out, slices.Sorted(maps.Keys(e.Contains))...)
+	out = append(out, slices.Sorted(maps.Keys(e.Count))...)
+	out = append(out, slices.Sorted(maps.Keys(e.Matches))...)
+	out = append(out, slices.Sorted(maps.Keys(e.Excludes))...)
+	out = append(out, slices.Sorted(maps.Keys(e.Differs))...)
+	out = append(out, slices.Sorted(maps.Keys(e.AtLeast))...)
+	out = append(out, slices.Sorted(maps.Keys(e.AtMost))...)
 	return out
 }
 
@@ -198,7 +200,7 @@ func (v *validation) checkTrace(args, headers map[string]any, ex expectation, sa
 		v.add("EXE-01", "$.with.trace", "trace must be true or false, not a reference")
 	}
 	if on {
-		for _, name := range append(sortedKeys(headers), lineNames(args)...) {
+		for _, name := range append(slices.Sorted(maps.Keys(headers)), lineNames(args)...) {
 			if strings.EqualFold(name, traceHeader) {
 				v.add("EXE-01", "$.with.headers", "header %q can't be set together with trace: true, which sends a fresh traceparent of its own; drop one of them", name)
 			}
@@ -210,7 +212,7 @@ func (v *validation) checkTrace(args, headers map[string]any, ex expectation, sa
 			v.add("EXE-03", "$.expect", "%s is in the fact only when the request sets trace: true; set it, or remove the expectation", p)
 		}
 	}
-	for _, name := range sortedKeys(save) {
+	for _, name := range slices.Sorted(maps.Keys(save)) {
 		if tracePath(save[name]) {
 			v.add("EXE-03", "$.save."+name, "%s is in the fact only when the request sets trace: true; set it, or remove the save", save[name])
 		}
@@ -238,7 +240,7 @@ func (v *validation) checkTiming(args map[string]any, ex expectation, save map[s
 			v.add("EXE-03", "$.expect", "%s is in the fact only when the request sets %s: true; set it, or remove the expectation", p, timingArg)
 		}
 	}
-	for _, name := range sortedKeys(save) {
+	for _, name := range slices.Sorted(maps.Keys(save)) {
 		if rootIs(save[name], durationPath) {
 			v.add("EXE-03", "$.save."+name, "%s is in the fact only when the request sets %s: true; set it, or remove the save", save[name], timingArg)
 		}
@@ -288,7 +290,7 @@ func (v *validation) object(args map[string]any, key string) map[string]any {
 
 func (v *validation) checkHeaders(headers map[string]any) {
 	seen := map[string]string{}
-	for _, name := range sortedKeys(headers) {
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
 		at := "$.with.headers"
 		if rule, why := forbiddenHeader(name); rule != "" {
 			v.add(rule, at, "header %q can't be set by a specification: %s", name, why)
@@ -303,7 +305,7 @@ func (v *validation) checkHeaders(headers map[string]any) {
 			v.add("EXE-01", at, "headers %q and %q name the same header (header names ignore case); keep one of them", prev, name)
 		}
 		seen[lower] = name
-		if s, ok := headers[name].(string); ok && hasControl(s) {
+		if s, ok := headers[name].(string); ok && control.InHeader(s) {
 			v.add("EXE-01", at, "header %s holds a line break or another control character; write the value on one line, without control characters", name)
 		}
 	}
@@ -358,7 +360,7 @@ func (v *validation) checkClaims(ex expectation) {
 		name   string
 		claims map[string]any
 	}{{"any", ex.Any}, {"none", ex.None}, {"count", ex.Count}} {
-		for _, k := range sortedKeys(m.claims) {
+		for _, k := range slices.Sorted(maps.Keys(m.claims)) {
 			switch c := m.claims[k].(type) {
 			case map[string]any, nil:
 			case []any:
@@ -505,18 +507,18 @@ func (v *validation) checkWholeLists(ex expectation, inputs []string) {
 			claims = append(claims, matcher+" "+p)
 		}
 	}
-	for _, p := range sortedKeys(ex.Length) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Length)) {
 		add("length", p)
 	}
-	for _, p := range sortedKeys(ex.Equal) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
 		if holdsList(ex.Equal[p]) {
 			add("equal", p)
 		}
 	}
-	for _, p := range sortedKeys(ex.Unordered) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		add("unordered", p)
 	}
-	for _, p := range sortedKeys(ex.Count) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Count)) {
 		if !runScoped(refNames(countFilters(ex.Count[p]))) {
 			add("count", p)
 		}
@@ -532,7 +534,7 @@ func holdsList(x any) bool {
 	case []any:
 		return true
 	case map[string]any:
-		for _, k := range sortedKeys(t) {
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			if holdsList(t[k]) {
 				return true
 			}
@@ -593,7 +595,7 @@ func (v *validation) checkHead(ex expectation, save map[string]string) {
 		at = "$.expect"
 	}
 	if at == "" {
-		for _, name := range sortedKeys(save) {
+		for _, name := range slices.Sorted(maps.Keys(save)) {
 			if inBody(save[name]) {
 				at = "$.save"
 				break
@@ -638,7 +640,7 @@ func (v *validation) checkHeaderCase(ex expectation, save map[string]string) {
 			v.headerCase("$.expect", p)
 		}
 	}
-	for _, name := range sortedKeys(save) {
+	for _, name := range slices.Sorted(maps.Keys(save)) {
 		v.headerCase("$.save."+name, save[name])
 	}
 }
@@ -681,10 +683,10 @@ func elsewhere(paths []string, p string) bool {
 }
 
 func (v *validation) checkConflicts(ex expectation) {
-	equal := byHeader(sortedKeys(ex.Equal))
+	equal := byHeader(slices.Sorted(maps.Keys(ex.Equal)))
 	present := byHeader(ex.Present)
 	absent := byHeader(ex.Absent)
-	contained := byHeader(append(append(append(sortedKeys(ex.Contains), sortedKeys(ex.Matches)...), sortedKeys(ex.Excludes)...), sortedKeys(ex.Differs)...))
+	contained := byHeader(append(append(append(slices.Sorted(maps.Keys(ex.Contains)), slices.Sorted(maps.Keys(ex.Matches))...), slices.Sorted(maps.Keys(ex.Excludes))...), slices.Sorted(maps.Keys(ex.Differs))...))
 	for _, k := range ex.Absent {
 		key, isHeader := headerKey(k)
 		if !isHeader {
@@ -703,12 +705,12 @@ func (v *validation) checkConflicts(ex expectation) {
 			v.add("HTTP-08", "$.expect.absent", "absent: invalid header name %q", name)
 		}
 	}
-	for _, k := range sortedKeys(ex.Keys) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Keys)) {
 		if key, isHeader := headerKey(k); isHeader && elsewhere(absent[key], k) {
 			v.add("HTTP-08", "$.expect.keys", "%s is both absent and given keys", k)
 		}
 	}
-	for _, k := range sortedKeys(ex.Length) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Length)) {
 		if key, isHeader := headerKey(k); isHeader && elsewhere(absent[key], k) {
 			v.add("HTTP-08", "$.expect.length", "%s is both absent and given a length", k)
 		}
@@ -716,10 +718,10 @@ func (v *validation) checkConflicts(ex expectation) {
 }
 
 func (v *validation) checkUnordered(ex expectation) {
-	equal := byHeader(sortedKeys(ex.Equal))
+	equal := byHeader(slices.Sorted(maps.Keys(ex.Equal)))
 	absent := byHeader(ex.Absent)
 	at := "$.expect.unordered"
-	for _, k := range sortedKeys(ex.Unordered) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		name, rest, ok := headerPath(k)
 		if !ok {
 			continue

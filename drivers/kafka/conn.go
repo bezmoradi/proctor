@@ -3,13 +3,9 @@ package kafka
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -23,13 +19,13 @@ import (
 	"github.com/twmb/franz-go/pkg/sasl/scram"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
 const (
 	DialTimeout    = 3 * time.Second
-	maxCABundle    = 1 << 20
 	maxServers     = 16
 	secretUser     = "username"
 	secretPassword = "password"
@@ -119,9 +115,6 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 	if c.CABundle != "" && !c.TLS {
 		bad("ca_bundle is set but tls isn't true; set tls: true, or leave ca_bundle out")
 	}
-	if c.CABundle != "" && !filepath.IsAbs(c.CABundle) {
-		bad("ca_bundle must be an absolute path")
-	}
 	if len(msgs) > 0 {
 		return nil, fail()
 	}
@@ -129,9 +122,9 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 	if c.TLS {
 		cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 		if c.CABundle != "" {
-			pool, err := readCABundle(c.CABundle)
+			pool, err := cabundle.Load(c.CABundle)
 			if err != nil {
-				bad("ca_bundle %s: %v; give the path of a PEM file of at most 1 MiB", c.CABundle, err)
+				bad("ca_bundle %s %v; give the path of a PEM file of at most 1 MiB", c.CABundle, err)
 				return nil, fail()
 			}
 			cfg.RootCAs = pool
@@ -150,26 +143,6 @@ func addressProblem(a string) string {
 		return "can't hold a /, a space or a control character"
 	}
 	return ""
-}
-
-func readCABundle(path string) (*x509.CertPool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New("can't be read")
-	}
-	defer f.Close()
-	pem, err := io.ReadAll(io.LimitReader(f, maxCABundle+1))
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case len(pem) > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, errors.New("holds no PEM certificate")
-	}
-	return pool, nil
 }
 
 func (b *binding) mechanism() sasl.Mechanism {

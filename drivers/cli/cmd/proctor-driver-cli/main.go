@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -452,7 +454,7 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 		}
 	}
 	dirsSeen := map[string]bool{}
-	for _, name := range sortedKeys(commands) {
+	for _, name := range slices.Sorted(maps.Keys(commands)) {
 		c := commands[name]
 		if _, err := repo.resolve(c); err != nil && !errors.Is(err, errInstanceDir) {
 			msgs = append(msgs, fmt.Sprintf("policy: commands.%s: %v", name, err))
@@ -487,9 +489,9 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 func loaderVariables(commands map[string]*command) []string {
 	var msgs []string
 	seen := map[string]bool{}
-	for _, name := range sortedKeys(commands) {
+	for _, name := range slices.Sorted(maps.Keys(commands)) {
 		c := commands[name]
-		for _, k := range sortedKeys(c.FixedEnv) {
+		for _, k := range slices.Sorted(maps.Keys(c.FixedEnv)) {
 			at := c.place(clipolicy.FixedEnv + "." + k)
 			if sandbox.LoaderName(k) && !seen[at] {
 				seen[at] = true
@@ -502,7 +504,7 @@ func loaderVariables(commands map[string]*command) []string {
 
 func offlineCommands(commands map[string]*command) []string {
 	var out []string
-	for _, name := range sortedKeys(commands) {
+	for _, name := range slices.Sorted(maps.Keys(commands)) {
 		if commands[name].Network == networkNone {
 			out = append(out, name)
 		}
@@ -512,7 +514,7 @@ func offlineCommands(commands map[string]*command) []string {
 
 func (d *driver) PolicyEntries() []protocol.PolicyEntry {
 	out := make([]protocol.PolicyEntry, 0, len(d.commands))
-	for _, name := range sortedKeys(d.commands) {
+	for _, name := range slices.Sorted(maps.Keys(d.commands)) {
 		use := fmt.Sprintf("a step that runs it, cli.run with command: %s", name)
 		if d.commands[name].Start {
 			use = fmt.Sprintf("a step that runs or starts it, cli.run or cli.start with command: %s", name)
@@ -599,7 +601,7 @@ func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	if d.target != nil {
 		return d.readyContainer(ctx), nil
 	}
-	for _, name := range sortedKeys(d.commands) {
+	for _, name := range slices.Sorted(maps.Keys(d.commands)) {
 		c := d.commands[name]
 		if _, err := d.repo.resolve(c); err != nil {
 			return protocol.ReadyResult{Detail: fmt.Sprintf("command %s: %v", name, err), Lasting: c.Kind == protocol.KindObserve}, nil

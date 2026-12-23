@@ -2,6 +2,7 @@ package integrity
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,7 +46,7 @@ func FactPaths(do string, factSchema any, ex *model.Expect, save map[string]stri
 	}
 	f := &factPaths{do: do}
 	if ex != nil {
-		for _, k := range sortedKeys(ex.Equal) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Equal)) {
 			f.check(root, "equal", k)
 		}
 		for _, k := range ex.Present {
@@ -54,40 +55,40 @@ func FactPaths(do string, factSchema any, ex *model.Expect, save map[string]stri
 		for _, k := range ex.Absent {
 			f.check(root, "absent", k)
 		}
-		for _, k := range sortedKeys(ex.Keys) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Keys)) {
 			f.check(root, "keys", k)
 		}
-		for _, k := range sortedKeys(ex.Length) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Length)) {
 			f.check(root, "length", k)
 		}
-		for _, k := range sortedKeys(ex.Unordered) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Unordered)) {
 			f.check(root, "unordered", k)
 		}
-		for _, k := range sortedKeys(ex.Contains) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Contains)) {
 			f.check(root, "contains", k)
 		}
-		for _, k := range sortedKeys(ex.Matches) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Matches)) {
 			f.check(root, "matches", k)
 		}
-		for _, k := range sortedKeys(ex.Excludes) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Excludes)) {
 			f.check(root, "excludes", k)
 		}
-		for _, k := range sortedKeys(ex.Differs) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Differs)) {
 			f.check(root, "differs", k)
 		}
-		for _, k := range sortedKeys(ex.AtLeast) {
+		for _, k := range slices.Sorted(maps.Keys(ex.AtLeast)) {
 			f.check(root, "at_least", k)
 		}
-		for _, k := range sortedKeys(ex.AtMost) {
+		for _, k := range slices.Sorted(maps.Keys(ex.AtMost)) {
 			f.check(root, "at_most", k)
 		}
-		for _, k := range sortedKeys(ex.Any) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Any)) {
 			f.claims(root, "any", k, ex.Any[k].All())
 		}
-		for _, k := range sortedKeys(ex.None) {
+		for _, k := range slices.Sorted(maps.Keys(ex.None)) {
 			f.claims(root, "none", k, ex.None[k].All())
 		}
-		for _, k := range sortedKeys(ex.Counts) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Counts)) {
 			var wheres []map[string]any
 			for _, c := range ex.Counts[k].All() {
 				wheres = append(wheres, c.Where)
@@ -95,7 +96,7 @@ func FactPaths(do string, factSchema any, ex *model.Expect, save map[string]stri
 			f.claims(root, "count", k, wheres)
 		}
 	}
-	for _, name := range sortedKeys(save) {
+	for _, name := range slices.Sorted(maps.Keys(save)) {
 		p, err := expr.ParseQuery(save[name])
 		if err != nil {
 			continue
@@ -151,7 +152,7 @@ func FactFeatures(factSchema any, expects []*model.Expect) []string {
 			}
 		}
 	}
-	return sortedKeys(used)
+	return slices.Sorted(maps.Keys(used))
 }
 
 func typed(sh schema.Shape) bool {
@@ -215,7 +216,7 @@ func (f *factPaths) claims(root schema.Shape, matcher, target string, claims []m
 		if len(claims) > 1 {
 			label = " claim[" + strconv.Itoa(i) + "]"
 		}
-		for _, sk := range sortedKeys(claim) {
+		for _, sk := range slices.Sorted(maps.Keys(claim)) {
 			p, err := expr.ParseRelativeQuery(sk)
 			if err != nil {
 				continue

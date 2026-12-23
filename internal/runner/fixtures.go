@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -162,7 +163,7 @@ func (r *Runner) runFixtures(ctx context.Context, runID string, total int, stopA
 
 func (r *Runner) keepFixtureSaves(st model.Step, vars expr.Vars) {
 	fs := r.fix
-	for _, name := range sortedKeys(st.Save) {
+	for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 		v, ok := vars[name]
 		if !ok {
 			continue
@@ -182,7 +183,7 @@ func (r *Runner) keepFixtureSaves(st model.Step, vars expr.Vars) {
 func (r *Runner) fixtureCredentials() []FixtureCredential {
 	sources := r.cfg.FixtureCredentials()
 	var out []FixtureCredential
-	for _, ident := range sortedKeys(sources) {
+	for _, ident := range slices.Sorted(maps.Keys(sources)) {
 		src := sources[ident]
 		c := FixtureCredential{Identity: ident, Save: src.Save, Step: src.Step}
 		if exp, ok := r.fix.expires[ident]; ok {
@@ -202,7 +203,7 @@ func (r *Runner) refreshFixtures(ctx context.Context, before string, done, total
 	saves := r.cfg.FixtureSaves()
 	due := map[int][]string{}
 	now := time.Now()
-	for _, ident := range sortedKeys(sources) {
+	for _, ident := range slices.Sorted(maps.Keys(sources)) {
 		exp, ok := fs.expires[ident]
 		if !ok || exp.Sub(now) > fs.margin {
 			continue

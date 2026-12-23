@@ -1,6 +1,10 @@
 package protdiff
 
-import "fmt"
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
 
 type startEntries struct {
 	noun, listKey string
@@ -27,7 +31,7 @@ func startAllowed(name, wasOfficial, nowOfficial string, was, now any) ([]Weaken
 	}
 	keepUnpaired(was, now, wasRest, nowRest, kind.listKey, "start")
 	var out []Weakening
-	for _, entry := range sortedKeys(wasS) {
+	for _, entry := range slices.Sorted(maps.Keys(wasS)) {
 		h, kept := nowS[entry]
 		if !kept || wasS[entry] == true || h != true {
 			continue

@@ -797,7 +797,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 	cfg, b := r.cfg, r.b
 	names := r.opt.Env.Names(b)
 	holder := map[string]string{}
-	for _, name := range sortedKeys(b.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(b.Identities)) {
 		id, ok := cfg.Identities[name]
 		if !ok {
 			bad("binding: identity %q is not declared in proctor.yaml", name)
@@ -807,12 +807,12 @@ func (r *Runner) loadCredentials(probs *problems) {
 			bad("binding: identity %q is minted, so its credential comes from the save that names it in credential_for, not from the binding; remove it from the binding (AUTH-08)", name)
 			continue
 		}
-		for _, v := range sortedKeys(b.Identities[name].Variants) {
-			if !contains(id.Variants, v) && !contains(id.AcceptedVariants, v) {
+		for _, v := range slices.Sorted(maps.Keys(b.Identities[name].Variants)) {
+			if !slices.Contains(id.Variants, v) && !slices.Contains(id.AcceptedVariants, v) {
 				bad("binding: identity %q: credential variant %q is not declared in proctor.yaml", name, v)
 			}
 		}
-		for _, k := range sortedKeys(b.Identities[name].Values) {
+		for _, k := range slices.Sorted(maps.Keys(b.Identities[name].Values)) {
 			if !expr.VarName(k) {
 				bad("binding: identity %q: value name %q must be letters, digits and _", name, k)
 				continue
@@ -899,13 +899,13 @@ func (r *Runner) loadCredentials(probs *problems) {
 			load(who, credKey(iv[0], iv[1]), model.VariantHeaderEnvRef(iv[0], iv[1], bv.HeaderEnv), protocol.SchemeHeader, "", iv[0], iv[1])
 		}
 	}
-	for _, name := range sortedKeys(b.Secrets) {
-		if !contains(cfg.Secrets, name) {
+	for _, name := range slices.Sorted(maps.Keys(b.Secrets)) {
+		if !slices.Contains(cfg.Secrets, name) {
 			bad("binding: secret %q is not declared in proctor.yaml", name)
 		}
 	}
 	for _, name := range r.usedSecrets() {
-		if !contains(cfg.Secrets, name) {
+		if !slices.Contains(cfg.Secrets, name) {
 			bad("secret %q is used by a step but not declared in proctor.yaml", name)
 			continue
 		}
@@ -936,7 +936,7 @@ func (r *Runner) knowBound() {
 		}
 		return v
 	}
-	for _, name := range sortedKeys(r.b.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(r.b.Identities)) {
 		if _, ok := r.cfg.Identities[name]; !ok {
 			continue
 		}
@@ -944,7 +944,7 @@ func (r *Runner) knowBound() {
 		if v := lookup(bi.TokenEnv); v != "" {
 			r.scrub.know(v, fmt.Sprintf("the credential of identity %q", name))
 		}
-		for _, vn := range sortedKeys(bi.Variants) {
+		for _, vn := range slices.Sorted(maps.Keys(bi.Variants)) {
 			who := fmt.Sprintf("the credential of identity %q variant %q", name, vn)
 			for _, env := range []string{bi.Variants[vn].TokenEnv, bi.Variants[vn].HeaderEnv} {
 				if v := lookup(env); v != "" {
@@ -953,8 +953,8 @@ func (r *Runner) knowBound() {
 			}
 		}
 	}
-	for _, name := range sortedKeys(r.b.Secrets) {
-		if !contains(r.cfg.Secrets, name) {
+	for _, name := range slices.Sorted(maps.Keys(r.b.Secrets)) {
+		if !slices.Contains(r.cfg.Secrets, name) {
 			continue
 		}
 		if v := lookup(r.b.Secrets[name].Env); v != "" {
@@ -991,7 +991,7 @@ func (r *Runner) usedIdentities() (idents []string, variants [][2]string) {
 			seenV[[2]string{st.Identity, st.Variant}] = true
 		}
 	}
-	idents = sortedKeys(seenI)
+	idents = slices.Sorted(maps.Keys(seenI))
 	for v := range seenV {
 		variants = append(variants, v)
 	}
@@ -1038,7 +1038,7 @@ func (r *Runner) usedSecrets() []string {
 			}
 		}
 	}
-	return sortedKeys(seen)
+	return slices.Sorted(maps.Keys(seen))
 }
 
 func NewRunID() string {
@@ -1790,7 +1790,7 @@ func missingSaved(st model.Step, vars expr.Vars, cred string) (string, string) {
 	for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
 		for _, name := range refsIn(v) {
 			ref := "${" + name + "}"
-			if _, set := vars[name]; expr.VarName(name) && !set && !contains(missing, ref) {
+			if _, set := vars[name]; expr.VarName(name) && !set && !slices.Contains(missing, ref) {
 				missing = append(missing, ref)
 			}
 		}
@@ -2104,19 +2104,6 @@ func (o *Outcome) finish() {
 	default:
 		o.ExitCode, o.Result = 0, "passed"
 	}
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func contains(list []string, s string) bool {
-	return slices.Contains(list, s)
 }
 
 func OnlyScenarios(specs []SpecFile, want map[string]bool) []SpecFile {

@@ -2,7 +2,9 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -35,7 +37,7 @@ type coveredTable struct {
 func readCoverage(repo Source, tree map[string]gitrepo.Entry, c *model.Config, configPath string, listed map[string]bool) (coverageSide, error) {
 	s := coverageSide{path: dimensionsPath(c, configPath), tables: map[string]coveredTable{}}
 	root := path.Dir(configPath)
-	for _, p := range sortedKeys(tree) {
+	for _, p := range slices.Sorted(maps.Keys(tree)) {
 		e := tree[p]
 		if p == s.path || !scenarioFile(p, e, root, configPath, mutantsPath(c, configPath), listed) {
 			continue
@@ -140,7 +142,7 @@ func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 	if err != nil {
 		return nil, err
 	}
-	for _, k := range sortedKeys(bs.tables) {
+	for _, k := range slices.Sorted(maps.Keys(bs.tables)) {
 		was := bs.tables[k]
 		now, still := hs.tables[k]
 		if was.set == "" || !still || now.set == was.set {
@@ -166,7 +168,7 @@ func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 		return out, nil
 	}
 	bd, hd := bs.file, hs.file
-	for _, name := range sortedKeys(bd.Dimensions) {
+	for _, name := range slices.Sorted(maps.Keys(bd.Dimensions)) {
 		if _, kept := hd.Dimensions[name]; !kept {
 			continue
 		}
@@ -182,7 +184,7 @@ func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 			weaken("dimension "+name, "dimension_value_removed", "%s no longer in the dimension; a table covering a set that uses it no longer needs a row for %s", shownValues(gone), plural.Word(len(gone), "it", "them"))
 		}
 	}
-	for _, name := range sortedKeys(bd.Sets) {
+	for _, name := range slices.Sorted(maps.Keys(bd.Sets)) {
 		was := bd.Sets[name]
 		now, kept := hd.Sets[name]
 		if !kept {

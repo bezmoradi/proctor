@@ -2,6 +2,7 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -39,7 +40,7 @@ func diffJSON(at string, was, now any, out *[]string) {
 		for k := range nm {
 			seen[k] = true
 		}
-		for _, k := range sortedKeys(seen) {
+		for _, k := range slices.Sorted(maps.Keys(seen)) {
 			w, inWas := wm[k]
 			n, inNow := nm[k]
 			p := joinKey(at, k)

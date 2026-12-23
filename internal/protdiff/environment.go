@@ -2,6 +2,7 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -144,7 +145,7 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 						case files[cand]:
 							visit(cand, "a file "+p+" names")
 							baseNamed[cand] = baseNamed[cand] || side == 0
-							if !containsString(namedBy[cand], p) {
+							if !slices.Contains(namedBy[cand], p) {
 								namedBy[cand] = append(namedBy[cand], p)
 								linked[cand] = append(linked[cand], p)
 							}
@@ -162,7 +163,7 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 	}
 	protected := func(p string) bool { return integrity.Protected(p, root, extra) }
 	var out []Weakening
-	for _, p := range sortedKeys(reason) {
+	for _, p := range slices.Sorted(maps.Keys(reason)) {
 		if skip[p] || !protected(p) || !changedEntry(b.tree, h.tree, p) {
 			continue
 		}
@@ -191,7 +192,7 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 		}
 	}
 	var info []Information
-	for _, p := range sortedKeys(namedBy) {
+	for _, p := range slices.Sorted(maps.Keys(namedBy)) {
 		namers := slices.DeleteFunc(slices.Clone(namedBy[p]), func(by string) bool { return !trusted[by] })
 		if len(namers) == 0 || protected(p) || skip[p] || !changedEntry(b.tree, h.tree, p) {
 			continue

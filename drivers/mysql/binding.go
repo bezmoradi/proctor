@@ -2,41 +2,29 @@ package mysql
 
 import (
 	"crypto/tls"
-	"crypto/x509"
-	"errors"
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
-	"os"
-	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	gomysql "github.com/go-sql-driver/mysql"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
 const (
-	dsnSuffix   = "_dsn"
-	caSuffix    = "_ca_bundle"
-	maxCABundle = 1 << 20
-	dsnForm     = "user:password@tcp(host:3306)/database"
+	dsnSuffix = "_dsn"
+	caSuffix  = "_ca_bundle"
+	dsnForm   = "user:password@tcp(host:3306)/database"
 )
 
 func ruleError(msgs []string) error {
 	return protocol.Lastingf(protocol.CauseInvalidRequest, "%s (%s)", strings.Join(msgs, "; "), BindingRule)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func bind(names []string, conns map[string]*conn, connection any, secrets protocol.Secrets) error {
@@ -50,7 +38,7 @@ func bind(names []string, conns map[string]*conn, connection any, secrets protoc
 	declared := strings.Join(names, ", ")
 	plain, _ := connection.(map[string]any)
 	cas := map[string]string{}
-	for _, k := range sortedKeys(plain) {
+	for _, k := range slices.Sorted(maps.Keys(plain)) {
 		name, ok := strings.CutSuffix(k, caSuffix)
 		if _, known := conns[name]; !ok || !known {
 			bad("unexpected key %s; the mysql binding has <name>_dsn_env and <name>_ca_bundle for each connection the policy declares (%s)", k, declared)
@@ -58,7 +46,7 @@ func bind(names []string, conns map[string]*conn, connection any, secrets protoc
 		}
 		cas[name], _ = plain[k].(string)
 	}
-	for _, k := range sortedKeys(secrets) {
+	for _, k := range slices.Sorted(maps.Keys(secrets)) {
 		name, ok := strings.CutSuffix(k, dsnSuffix)
 		if _, known := conns[name]; !ok || !known {
 			bad("secret %s doesn't name a connection declared in the policy (expected <name>_dsn_env for one of: %s)", k, declared)
@@ -88,7 +76,7 @@ func bind(names []string, conns map[string]*conn, connection any, secrets protoc
 			}
 		}
 		if path := cas[name]; path != "" {
-			pool, err := loadCABundle(path)
+			pool, err := cabundle.Load(path)
 			switch {
 			case err != nil:
 				bad("%s%s %s %v", name, caSuffix, path, err)
@@ -148,36 +136,4 @@ func parseDSN(dsn string) (cfg *gomysql.Config, why string) {
 		return nil, "the DSN doesn't parse; give it in the form " + dsnForm
 	}
 	return cfg, ""
-}
-
-func loadCABundle(path string) (*x509.CertPool, error) {
-	if !filepath.IsAbs(path) {
-		return nil, errors.New("must be an absolute path")
-	}
-	info, err := os.Stat(path)
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case !info.Mode().IsRegular():
-		return nil, errors.New("isn't a regular file")
-	case info.Size() > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New("can't be read")
-	}
-	defer f.Close()
-	pem, err := io.ReadAll(io.LimitReader(f, maxCABundle+1))
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case len(pem) > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, errors.New("holds no PEM certificate")
-	}
-	return pool, nil
 }

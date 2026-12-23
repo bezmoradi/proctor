@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -69,7 +70,7 @@ func (d *Driver) parseLine(b []byte) (map[string]any, error) {
 }
 
 func parseCustom(obj map[string]any) (map[string]any, error) {
-	for _, k := range sortedKeys(obj) {
+	for _, k := range slices.Sorted(maps.Keys(obj)) {
 		if !slices.Contains(customKeys, k) {
 			return nil, problemf("has the key %q, which a mode custom entry doesn't have (it has %s); put anything else under meta", clip(k), strings.Join(customKeys, ", "))
 		}
@@ -144,7 +145,7 @@ func headers(raw any) (map[string]any, error) {
 		return nil, problemf("has headers as a JSON %s; it must be an object mapping each name to a text or a list of texts", kind(raw))
 	}
 	out := map[string]any{}
-	for _, name := range sortedKeys(obj) {
+	for _, name := range slices.Sorted(maps.Keys(obj)) {
 		var vals []any
 		switch x := obj[name].(type) {
 		case string:
@@ -271,7 +272,7 @@ func checkAt(raw any) (string, error) {
 }
 
 func parseSpy(obj map[string]any) (map[string]any, error) {
-	for _, k := range sortedKeys(obj) {
+	for _, k := range slices.Sorted(maps.Keys(obj)) {
 		if !slices.Contains(spyKeys, k) {
 			return nil, problemf("has the key %q, which a proctor-spy record doesn't have (it has %s)", clip(k), strings.Join(spyKeys, ", "))
 		}

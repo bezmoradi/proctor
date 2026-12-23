@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
 	"github.com/bezmoradi/proctor/protocol/urlport"
@@ -330,7 +331,7 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	if c.CABundle != "" {
 		if base.Scheme != "https" {
 			bad("connection: ca_bundle applies only to an https base_url")
-		} else if roots, err = loadCABundle(c.CABundle); err != nil {
+		} else if roots, err = cabundle.Load(c.CABundle); err != nil {
 			bad("connection: ca_bundle %s %v", c.CABundle, err)
 		}
 	}

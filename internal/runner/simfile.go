@@ -1,15 +1,17 @@
 package runner
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 )
 
 func addSimFiles(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
-	for _, name := range sortedKeys(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		dc := cfg.Drivers[name]
 		if dc.Repository() || !model.SimFileMode(model.FakeMode(cfg, name)) || opt.Withheld[name] != "" {
 			continue
@@ -49,7 +51,7 @@ func checkAuthoritativeSims(cfg *model.Config, opt Options, probs *problems) {
 	if !opt.Authoritative {
 		return
 	}
-	for _, name := range sortedKeys(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		if opt.Withheld[name] != "" {
 			continue
 		}

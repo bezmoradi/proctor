@@ -3,13 +3,11 @@ package redis
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"net"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -18,13 +16,13 @@ import (
 	"github.com/redis/go-redis/v9/maintnotifications"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
 const (
 	DialTimeout  = 3 * time.Second
 	ReadTimeout  = 5 * time.Second
-	maxCABundle  = 1 << 20
 	maxSentinels = 16
 	secretKey    = "password"
 )
@@ -57,7 +55,7 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 	fail := func() error {
 		return fmt.Errorf("%s (%s)", strings.Join(msgs, "; "), ruleBinding)
 	}
-	for _, k := range sortedKeys(secrets) {
+	for _, k := range slices.Sorted(maps.Keys(secrets)) {
 		if k != secretKey {
 			bad("%s_env isn't a key of the redis driver's binding; the only secret is password_env, the variable that holds the user's password", k)
 		}
@@ -108,9 +106,6 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 	if c.CABundle != "" && !c.TLS {
 		bad("ca_bundle is set but tls isn't true")
 	}
-	if c.CABundle != "" && !filepath.IsAbs(c.CABundle) {
-		bad("ca_bundle must be an absolute path")
-	}
 	password := secrets[secretKey]
 	if password != "" && strings.ContainsAny(password, "\r\n") {
 		bad("the password in password_env holds a line break")
@@ -125,9 +120,9 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 	if c.TLS {
 		cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 		if c.CABundle != "" {
-			pool, err := readCABundle(c.CABundle)
+			pool, err := cabundle.Load(c.CABundle)
 			if err != nil {
-				bad("ca_bundle %s: %v", c.CABundle, err)
+				bad("ca_bundle %s %v", c.CABundle, err)
 				return nil, fail()
 			}
 			cfg.RootCAs = pool
@@ -146,26 +141,6 @@ func addressProblem(a string) string {
 		return "can't hold a / or a control character"
 	}
 	return ""
-}
-
-func readCABundle(path string) (*x509.CertPool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New("can't be read")
-	}
-	defer f.Close()
-	pem, err := io.ReadAll(io.LimitReader(f, maxCABundle+1))
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case len(pem) > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, errors.New("holds no PEM certificate")
-	}
-	return pool, nil
 }
 
 func (b *binding) client() redis.UniversalClient {

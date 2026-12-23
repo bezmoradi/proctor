@@ -3,6 +3,7 @@ package runner
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/secretname"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 )
@@ -74,7 +76,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		return nil, nil
 	}
 	var out []check
-	for _, key := range sortedKeys(ex.Equal) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Equal)) {
 		want, err := vars.Value(ex.Equal[key])
 		if err != nil {
 			return nil, fmt.Errorf("equal %s: %v", key, err)
@@ -89,7 +91,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 	for _, key := range ex.Absent {
 		out = append(out, newCheck("absent", key))
 	}
-	for _, key := range sortedKeys(ex.Keys) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Keys)) {
 		want := make([]string, 0, len(ex.Keys[key]))
 		for _, k := range ex.Keys[key] {
 			t, err := vars.Text(k, nil)
@@ -103,14 +105,14 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		c.want = want
 		out = append(out, c)
 	}
-	for _, key := range sortedKeys(ex.Length) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Length)) {
 		c := newCheck("length", key)
 		if err := lengthCheck(&c, ex.Length[key], vars); err != nil {
 			return nil, fmt.Errorf("length of %s: %v", key, err)
 		}
 		out = append(out, c)
 	}
-	for _, key := range sortedKeys(ex.Unordered) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		want, err := vars.Value(anyList(ex.Unordered[key]))
 		if err != nil {
 			return nil, fmt.Errorf("unordered %s: %v", key, err)
@@ -124,7 +126,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		if kind == "none" {
 			m = ex.None
 		}
-		for _, key := range sortedKeys(m) {
+		for _, key := range slices.Sorted(maps.Keys(m)) {
 			for i, claim := range m[key].All() {
 				c := newCheck(kind, key)
 				c.claim = claimIndex(m[key].Multi, i)
@@ -138,7 +140,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 			}
 		}
 	}
-	for _, key := range sortedKeys(ex.Contains) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Contains)) {
 		texts, multi, quant, ok := model.ContainsTexts(ex.Contains[key])
 		if !ok {
 			return nil, fmt.Errorf("contains %s: the expected text must be text, a list of texts, or { each: ... } or { some: ... } holding one", key)
@@ -158,7 +160,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 			out = append(out, c)
 		}
 	}
-	for _, key := range sortedKeys(ex.Matches) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Matches)) {
 		text, isText := ex.Matches[key].(string)
 		if !isText {
 			return nil, fmt.Errorf("matches %s: the pattern must be text", key)
@@ -179,7 +181,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		kind   string
 		bounds map[string]any
 	}{{"at_least", ex.AtLeast}, {"at_most", ex.AtMost}} {
-		for _, key := range sortedKeys(b.bounds) {
+		for _, key := range slices.Sorted(maps.Keys(b.bounds)) {
 			want, err := vars.Value(b.bounds[key])
 			if err != nil {
 				return nil, fmt.Errorf("%s %s: %v", b.kind, key, err)
@@ -192,7 +194,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 			out = append(out, c)
 		}
 	}
-	for _, key := range sortedKeys(ex.Excludes) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Excludes)) {
 		texts, multi, ok := model.TextList(ex.Excludes[key])
 		if !ok {
 			return nil, fmt.Errorf("excludes %s: the text must be text or a list of texts", key)
@@ -211,7 +213,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 			out = append(out, c)
 		}
 	}
-	for _, key := range sortedKeys(ex.Differs) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Differs)) {
 		want, err := vars.Value(ex.Differs[key])
 		if err != nil {
 			return nil, fmt.Errorf("differs %s: %v", key, err)
@@ -220,7 +222,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		c.want = want
 		out = append(out, c)
 	}
-	for _, key := range sortedKeys(ex.Counts) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Counts)) {
 		for i, cm := range ex.Counts[key].All() {
 			c := newCheck("count", key)
 			c.claim = claimIndex(ex.Counts[key].Multi, i)
@@ -262,7 +264,7 @@ func claimLabel(claim *int) string {
 
 func whereChecks(c *check, m map[string]any, vars expr.Vars) (map[string]any, error) {
 	want := map[string]any{}
-	for _, sk := range sortedKeys(m) {
+	for _, sk := range slices.Sorted(maps.Keys(m)) {
 		v, err := vars.Value(m[sk])
 		if err != nil {
 			return nil, fmt.Errorf("%s: %v", sk, err)
@@ -322,7 +324,7 @@ func lengthCheck(c *check, v any, vars expr.Vars) error {
 	}
 	c.lo, c.hi = 0, -1
 	want := map[string]any{}
-	for _, k := range sortedKeys(bounds) {
+	for _, k := range slices.Sorted(maps.Keys(bounds)) {
 		n, err := lengthValue(bounds[k], vars)
 		if err != nil {
 			return fmt.Errorf("%s: %v", k, err)
@@ -539,7 +541,7 @@ func (r *Runner) closest(c check, list []any, red []string) (string, explainer, 
 		switch w := s.want.(type) {
 		case map[string]any:
 			hint = " (a claimed object is compared whole, as equal compares it, so it must have exactly these keys"
-			if names := sortedKeys(w); len(names) > 0 {
+			if names := slices.Sorted(maps.Keys(w)); len(names) > 0 {
 				hint += fmt.Sprintf("; to claim one of its keys, give that key's path as the claim key, such as %s", strings.TrimPrefix(expr.Child("$"+whereSuffix(s.key), names[0]), "$."))
 			}
 			hint += ")"
@@ -872,12 +874,12 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			a.Present, a.Actual = true, got
 			fail("not an object")
 		default:
-			have := sortedKeys(obj)
+			have := append([]string{}, slices.Sorted(maps.Keys(obj))...)
 			a.Present, a.Actual = true, have
 			if !holds() {
 				var extra, missing []string
 				for _, k := range have {
-					if !contains(want, k) {
+					if !slices.Contains(want, k) {
 						extra = append(extra, k)
 					}
 				}
@@ -1083,7 +1085,7 @@ func overflowed(c check, fact any, op string) (string, string, bool) {
 	if _, own := obj[op].([]any); !isList && own {
 		at = expr.Child("$", op)
 	} else if !isList {
-		for _, sibling := range sortedKeys(obj) {
+		for _, sibling := range slices.Sorted(maps.Keys(obj)) {
 			if _, ok := obj[sibling].([]any); ok {
 				at = expr.Child("$", sibling)
 				break
@@ -1918,7 +1920,7 @@ func credentialKey(name string) bool {
 	if !SensitiveName(name) {
 		return false
 	}
-	words := nameWords(strings.Trim(name, `'"]`))
+	words := secretname.Words(bareName(name))
 	for i, w := range words {
 		switch strings.TrimSuffix(w, "s") {
 		case "password", "secret", "token":
@@ -1937,8 +1939,8 @@ func sensitivePath(p string) bool {
 }
 
 func describingKey(name string) bool {
-	words := nameWords(strings.Trim(name, `'"]`))
-	return len(words) > 0 && (describingWords[words[len(words)-1]] || describingKeys[words[len(words)-1]])
+	words := secretname.Words(bareName(name))
+	return secretname.Describing(words) || len(words) > 0 && describingKeys[words[len(words)-1]]
 }
 
 func (r *Runner) judgeEach(c check, fact any, op protocol.Operation, a Assertion) Assertion {

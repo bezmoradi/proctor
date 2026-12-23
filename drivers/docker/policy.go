@@ -54,7 +54,7 @@ func parseScope(raw any) ([]scopeEntry, error) {
 		bad("must be an object with scope, not %s", show(raw))
 		return nil, ruleError(msgs, scopeRule)
 	}
-	for _, k := range sortedKeys(pol) {
+	for _, k := range slices.Sorted(maps.Keys(pol)) {
 		if k != "scope" {
 			bad("unknown key %q; the docker driver's policy has only scope", k)
 		}
@@ -80,7 +80,7 @@ func parseScope(raw any) ([]scopeEntry, error) {
 			bad("%s must be an object with label and value, not %s", at, show(e))
 			continue
 		}
-		for _, k := range sortedKeys(entry) {
+		for _, k := range slices.Sorted(maps.Keys(entry)) {
 			if k != "label" && k != "value" {
 				bad("%s: unknown key %q; an entry has only label and value", at, k)
 			}
@@ -113,7 +113,7 @@ func parseScope(raw any) ([]scopeEntry, error) {
 		case strings.Contains(value, "*"):
 			bad("%s: value %q can't hold *; the scope matches exact values only", at, value)
 			ok = false
-		case hasControl(value):
+		case strings.ContainsFunc(value, unicode.IsControl):
 			bad("%s: value can't hold a newline or another control character", at)
 			ok = false
 		}
@@ -148,7 +148,7 @@ func parseConnection(raw any, secrets protocol.Secrets) (string, error) {
 		bad("must be an object with socket, not %s", jsonKind(raw))
 		return "", ruleError(msgs, connectionRule)
 	}
-	for _, k := range sortedKeys(conn) {
+	for _, k := range slices.Sorted(maps.Keys(conn)) {
 		if k != "socket" {
 			bad("unknown key %q; the docker driver's binding has only socket, the absolute path of Docker's Unix socket", k)
 		}
@@ -164,7 +164,7 @@ func parseConnection(raw any, secrets protocol.Secrets) (string, error) {
 		bad("socket must be the path of a Unix socket; TCP, TLS and SSH Docker hosts aren't supported")
 	case !strings.HasPrefix(socket, "/"):
 		bad("socket must be an absolute path")
-	case hasControl(socket):
+	case strings.ContainsFunc(socket, unicode.IsControl):
 		bad("socket can't hold a control character")
 	case filepath.Clean(socket) != socket || slices.Contains(strings.Split(socket, "/"), ".."):
 		bad("socket must be a clean path, with no .., . or repeated /")
@@ -177,10 +177,6 @@ func parseConnection(raw any, secrets protocol.Secrets) (string, error) {
 
 func ruleError(msgs []string, rule string) error {
 	return fmt.Errorf("%s (%s)", strings.Join(msgs, "; "), rule)
-}
-
-func hasControl(s string) bool {
-	return strings.ContainsFunc(s, unicode.IsControl)
 }
 
 func show(v any) string {
@@ -207,8 +203,4 @@ func jsonKind(v any) string {
 		return "an object"
 	}
 	return "another kind of value"
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	return slices.Sorted(maps.Keys(m))
 }

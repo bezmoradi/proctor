@@ -4,7 +4,8 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -161,7 +162,7 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 
 func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 	var out []protocol.PolicyEntry
-	for _, key := range sortedKeys(d.policy.Methods) {
+	for _, key := range slices.Sorted(maps.Keys(d.policy.Methods)) {
 		use := "a grpc.call step on method " + key
 		if svc, ok := strings.CutSuffix(key, "/*"); ok {
 			use = "a grpc.call step on a method of service " + svc + " that no entry of its own declares"
@@ -211,22 +212,4 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 
 func ruleError(msgs []string, rule string) error {
 	return protocol.Lastingf(protocol.CauseInvalidRequest, "%s (%s)", strings.Join(msgs, "; "), rule)
-}
-
-func hasControl(s string) bool {
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
-			return true
-		}
-	}
-	return false
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

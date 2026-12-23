@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
@@ -116,7 +119,7 @@ func (d *Driver) buildCredential(a openArgs, cred *protocol.Credential) (credent
 	switch {
 	case cred.Value == "":
 		return c, fmt.Errorf("identity %q: the credential is empty", cred.Identity)
-	case hasControl(cred.Value):
+	case control.InHeader(cred.Value):
 		return c, fmt.Errorf("identity %q: the credential contains a line break or control character", cred.Identity)
 	case cred.Scheme != protocol.SchemeBearer && cred.Scheme != protocol.SchemeHeader:
 		return c, fmt.Errorf("identity %q: unknown credential scheme %q", cred.Identity, cred.Scheme)
@@ -143,7 +146,7 @@ func (d *Driver) pageURL(a openArgs) (string, error) {
 		return "", err
 	}
 	q := url.Values{}
-	for _, k := range sortedKeys(a.Query) {
+	for _, k := range slices.Sorted(maps.Keys(a.Query)) {
 		v, err := scalarText(a.Query[k])
 		if err != nil {
 			return "", fmt.Errorf("query %s: %v", k, err)
@@ -777,7 +780,7 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 		sels  map[string]string
 		specs map[string]any
 	}{{"selectors", a.Selectors, specs}, {"counts", a.Counts, countSpecs}} {
-		for _, name := range sortedKeys(group.sels) {
+		for _, name := range slices.Sorted(maps.Keys(group.sels)) {
 			if !nameRE.MatchString(name) || strings.TrimSpace(group.sels[name]) == "" {
 				return protocol.CallResult{}, invalid(OpPage, fmt.Errorf("%s: %q needs a name matching ^[a-z][a-z0-9_]{0,62}$ and a selector", group.key, name))
 			}
@@ -808,7 +811,7 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 	}
 	counts := map[string]any{}
 	var sb strings.Builder
-	for _, name := range sortedKeys(a.Counts) {
+	for _, name := range slices.Sorted(maps.Keys(a.Counts)) {
 		el, ok := read.Counts[name]
 		switch {
 		case !ok:
@@ -820,7 +823,7 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 		fmt.Fprintf(&sb, "%s (%s): %d matches\n", name, a.Counts[name], el.Count)
 	}
 	var unsure []string
-	for _, name := range sortedKeys(sels) {
+	for _, name := range slices.Sorted(maps.Keys(sels)) {
 		if el := read.Selectors[name]; el.Ambiguous {
 			unsure = append(unsure, fmt.Sprintf("selectors %s: %s", name, ambiguity(bySel[name], el.Count, el.Sample)))
 		}
@@ -830,7 +833,7 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 	}
 	console, failedReqs, overflow, reasons := t.snapshot()
 	selectors := map[string]any{}
-	for _, name := range sortedKeys(sels) {
+	for _, name := range slices.Sorted(maps.Keys(sels)) {
 		el, ok := read.Selectors[name]
 		if !ok {
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "page on %s: the page gave no answer for selector %s", p.Handle, name)
@@ -846,7 +849,7 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 			reasons = append(reasons, fmt.Sprintf("selector %s: text cut at %d bytes", name, textBytes))
 		}
 		attrs := map[string]string{}
-		for _, k := range sortedKeys(el.Attributes) {
+		for _, k := range slices.Sorted(maps.Keys(el.Attributes)) {
 			v := el.Attributes[k]
 			if len(v) > attrBytes {
 				v = cut(v, attrBytes)

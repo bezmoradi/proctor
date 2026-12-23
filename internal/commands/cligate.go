@@ -3,6 +3,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -30,7 +31,7 @@ const cliApprovedNote = "the tested commit can change what its cli commands run,
 
 func cliDrivers(cfg *model.Config) []string {
 	var out []string
-	for _, name := range sortedNames(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		if d := cfg.Drivers[name]; !d.Repository() && d.Official == officialCLI {
 			out = append(out, name)
 		}
@@ -123,7 +124,7 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 		if err != nil {
 			return nil, err
 		}
-		for _, cmd := range sortedNames(commands) {
+		for _, cmd := range slices.Sorted(maps.Keys(commands)) {
 			c := commands[cmd]
 			names, attached := namedFiles(repo.Dir(), c)
 			for _, tails := range attached {

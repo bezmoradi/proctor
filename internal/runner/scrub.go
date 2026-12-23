@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -13,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"proctor/internal/expr"
+
+	"github.com/bezmoradi/proctor/protocol/secretname"
 )
 
 const (
@@ -27,6 +30,12 @@ type scrubber struct {
 	numbers []string
 	known   []knownValue
 }
+
+func SensitiveName(name string) bool {
+	return secretname.Sensitive(bareName(name))
+}
+
+func bareName(name string) string { return strings.Trim(name, `'"]`) }
 
 type SharedScrub struct{ s *scrubber }
 
@@ -44,53 +53,6 @@ func (sh *SharedScrub) CleanAlso(t string, values []string) string {
 		}
 	}
 	return t
-}
-
-func SensitiveName(name string) bool {
-	name = strings.Trim(name, `'"]`)
-	if name == "" || strings.IndexFunc(name, notNameRune) >= 0 {
-		return false
-	}
-	if words := nameWords(name); len(words) > 1 && (describingWords[words[len(words)-1]] || hitWords[words[len(words)-1]] || tokenCount(words)) {
-		return false
-	}
-	lower := strings.ToLower(name)
-	for _, w := range sensitiveWords {
-		if strings.Contains(lower, w) {
-			return true
-		}
-	}
-	return false
-}
-
-func notNameRune(c rune) bool {
-	return !(c == '_' || c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')
-}
-
-func nameWords(name string) []string {
-	var words []string
-	var b strings.Builder
-	flush := func() {
-		if b.Len() > 0 {
-			words = append(words, strings.ToLower(b.String()))
-			b.Reset()
-		}
-	}
-	prev := rune(0)
-	for _, c := range name {
-		switch {
-		case c == '_' || c == '-':
-			flush()
-		case c >= 'A' && c <= 'Z' && prev >= 'a' && prev <= 'z':
-			flush()
-			b.WriteRune(c)
-		default:
-			b.WriteRune(c)
-		}
-		prev = c
-	}
-	flush()
-	return words
 }
 
 type knownValue struct {
@@ -163,7 +125,7 @@ func (s *scrubber) holds(vs ...any) []string {
 	var found []string
 	for _, k := range s.known {
 		for _, t := range texts {
-			if strings.Contains(t, k.value) && !contains(found, k.what) {
+			if strings.Contains(t, k.value) && !slices.Contains(found, k.what) {
 				found = append(found, k.what)
 				break
 			}
@@ -205,7 +167,7 @@ func (s *scrubber) add(v string) {
 			enc.SetEscapeHTML(html)
 			if enc.Encode(raw) == nil {
 				q := strings.TrimSuffix(b.String(), "\n")
-				if q = q[1 : len(q)-1]; !contains(forms, q) {
+				if q = q[1 : len(q)-1]; !slices.Contains(forms, q) {
 					forms = append(forms, q)
 				}
 			}
@@ -214,7 +176,7 @@ func (s *scrubber) add(v string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, f := range forms {
-		if !contains(s.values, f) {
+		if !slices.Contains(s.values, f) {
 			s.values = append(s.values, f)
 		}
 	}
@@ -232,7 +194,7 @@ func (s *scrubber) addNumber(v string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, f := range forms {
-		if !contains(s.numbers, f) {
+		if !slices.Contains(s.numbers, f) {
 			s.numbers = append(s.numbers, f)
 		}
 	}
@@ -266,12 +228,12 @@ func (s *scrubber) absorb(o *scrubber) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, v := range values {
-		if !contains(s.values, v) {
+		if !slices.Contains(s.values, v) {
 			s.values = append(s.values, v)
 		}
 	}
 	for _, v := range numbers {
-		if !contains(s.numbers, v) {
+		if !slices.Contains(s.numbers, v) {
 			s.numbers = append(s.numbers, v)
 		}
 	}
@@ -428,29 +390,7 @@ func (s *scrubber) walk(v any) any {
 
 const redactedShown = 5
 
-var sensitiveWords = []string{"password", "secret", "token", "api_key"}
-
-var describingWords = map[string]bool{"type": true, "kind": true, "name": true, "label": true, "count": true, "url": true, "uri": true, "said": true}
-
-var hitWords = map[string]bool{"hits": true, "places": true}
-
 var describingKeys = map[string]bool{"$ref": true, "description": true, "enum": true, "format": true, "length": true, "pattern": true, "title": true}
-
-var countedTokens = map[string]bool{"audio": true, "budget": true, "completion": true, "image": true, "input": true, "max": true, "min": true, "num": true, "output": true, "prediction": true, "prompt": true, "reasoning": true, "text": true, "thinking": true, "total": true}
-
-func tokenCount(words []string) bool {
-	n := len(words)
-	if n < 2 || words[n-1] != "tokens" || !countedTokens[words[n-2]] {
-		return false
-	}
-	rest := strings.Join(words[:n-1], "_")
-	for _, w := range sensitiveWords {
-		if strings.Contains(rest, w) {
-			return false
-		}
-	}
-	return true
-}
 
 func (r *Runner) redactedWhy(c check, a Assertion, elem string, red []string) []string {
 	var out []string
@@ -458,7 +398,7 @@ func (r *Runner) redactedWhy(c check, a Assertion, elem string, red []string) []
 	add := func(p redactPath, why string) {
 		line := p.canonical + " is hidden because " + why
 		switch {
-		case contains(out, line):
+		case slices.Contains(out, line):
 		case len(out) < redactedShown:
 			out = append(out, line)
 		default:
@@ -480,7 +420,7 @@ func (r *Runner) redactedWhy(c check, a Assertion, elem string, red []string) []
 				add(p, r.sensitiveWhy(p))
 			}
 		case map[string]any:
-			for _, k := range sortedKeys(x) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
 				walk(p.child(k), x[k])
 			}
 		case []any:
@@ -548,7 +488,7 @@ func (r *Runner) listedWhy(p redactPath, red []string) string {
 func (r *Runner) sensitiveWhy(p redactPath) string {
 	for _, part := range strings.FieldsFunc(p.dotted, func(c rune) bool { return c == '.' || c == '[' }) {
 		lower := strings.ToLower(part)
-		for _, w := range sensitiveWords {
+		for _, w := range secretname.Markers {
 			if strings.Contains(lower, w) {
 				return fmt.Sprintf("its name holds %q", w)
 			}

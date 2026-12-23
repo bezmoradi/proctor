@@ -3,7 +3,9 @@ package model
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -105,7 +107,7 @@ func CredentialSources(sc *Scenario) map[string]CredentialSource {
 	out := map[string]CredentialSource{}
 	for _, list := range [][]Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
 		for _, st := range list {
-			for _, name := range sortedNames(st.Save) {
+			for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 				sv := st.Save[name]
 				if _, taken := out[sv.CredentialFor]; sv.CredentialFor != "" && !taken {
 					out[sv.CredentialFor] = CredentialSource{Step: st.ID, Save: name, From: sv}

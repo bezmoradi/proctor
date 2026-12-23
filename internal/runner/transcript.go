@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -263,10 +264,10 @@ func (r *Runner) placeholders(rec *scenarioRecord) []transcript.Sub {
 		}
 		add(rec.vars[k], "${"+k+"}")
 	}
-	for _, k := range sortedKeys(r.values) {
+	for _, k := range slices.Sorted(maps.Keys(r.values)) {
 		add(r.values[k], "${"+k+"}")
 	}
-	for _, k := range sortedKeys(rec.times) {
+	for _, k := range slices.Sorted(maps.Keys(rec.times)) {
 		add(rec.times[k], "${"+k+"}")
 	}
 	return subs

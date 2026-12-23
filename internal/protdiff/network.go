@@ -3,6 +3,7 @@ package protdiff
 import (
 	"fmt"
 	"maps"
+	"slices"
 )
 
 const networkNone = "none"
@@ -21,7 +22,7 @@ func networkAllowed(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 	}
 	keepUnpaired(was, now, wasRest, nowRest, "commands", "network")
 	var out []Weakening
-	for _, command := range sortedKeys(wasN) {
+	for _, command := range slices.Sorted(maps.Keys(wasN)) {
 		h, kept := nowN[command]
 		if !kept || wasN[command] != networkNone || h == networkNone {
 			continue

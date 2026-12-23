@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,7 +90,7 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 		}
 		r.delay = d
 	}
-	for _, name := range simyaml.SortedKeys(a.Headers) {
+	for _, name := range slices.Sorted(maps.Keys(a.Headers)) {
 		v := a.Headers[name]
 		lower := strings.ToLower(name)
 		switch {

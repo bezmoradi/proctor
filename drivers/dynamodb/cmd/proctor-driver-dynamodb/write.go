@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -81,7 +83,7 @@ func (d *driver) item(ctx context.Context, op, alias string, key map[string]any)
 			return target{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s on %s: key has no %s; %s names one item by the whole primary key of table %s (%s): %s", op, alias, attr, op, alias, name, want)
 		}
 	}
-	for _, attr := range sortedKeys(key) {
+	for _, attr := range slices.Sorted(maps.Keys(key)) {
 		if attr != pair.partition && attr != pair.sort {
 			return target{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s on %s: key attribute %q isn't a key of table %s (%s), whose key is %s", op, alias, attr, alias, name, want)
 		}
@@ -90,7 +92,7 @@ func (d *driver) item(ctx context.Context, op, alias string, key map[string]any)
 	if err != nil {
 		return target{}, valueError(op, alias, err)
 	}
-	for _, attr := range sortedKeys(av) {
+	for _, attr := range slices.Sorted(maps.Keys(av)) {
 		switch av[attr].(type) {
 		case *types.AttributeValueMemberS, *types.AttributeValueMemberN:
 		default:
@@ -106,7 +108,7 @@ func (t target) isKey(attr string) bool {
 
 func (d *driver) condition(e *expression, t target, cond map[string]any) (string, error) {
 	parts := []string{"attribute_exists(" + e.name("k", 0, t.pair.partition) + ")"}
-	for i, attr := range sortedKeys(cond) {
+	for i, attr := range slices.Sorted(maps.Keys(cond)) {
 		if attr == "" {
 			return "", protocol.Lastingf(protocol.CauseInvalidRequest, "condition has an attribute with an empty name; name every attribute (DDB-04)")
 		}
@@ -130,7 +132,7 @@ func (d *driver) update(ctx context.Context, a updateArgsT) (protocol.CallResult
 		return protocol.CallResult{}, err
 	}
 	var sets, removes []string
-	for i, attr := range sortedKeys(a.Set) {
+	for i, attr := range slices.Sorted(maps.Keys(a.Set)) {
 		if attr == "" || t.isKey(attr) {
 			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "update on %s: set can't name %q; it names attributes other than the key (DDB-04)", a.Table, attr)
 		}
@@ -266,7 +268,7 @@ func (d *driver) unmet(op string, t target, key, cond map[string]any, old map[st
 	}
 	holds := map[string]any{}
 	var missing []string
-	for _, attr := range sortedKeys(cond) {
+	for _, attr := range slices.Sorted(maps.Keys(cond)) {
 		av, ok := old[attr]
 		if !ok {
 			missing = append(missing, attr)

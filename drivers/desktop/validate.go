@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -36,7 +38,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	op, known := operations[p.Op]
 	v := &validation{r: protocol.ValidateResult{Kind: op.kind, Problems: []protocol.Problem{}, Refs: []string{}}}
 	if !known {
-		v.add("EXE-01", "$.do", "the desktop driver has no operation %q; it has %s", p.Op, strings.Join(sortedKeys(operations), ", "))
+		v.add("EXE-01", "$.do", "the desktop driver has no operation %q; it has %s", p.Op, strings.Join(slices.Sorted(maps.Keys(operations)), ", "))
 		return v.r, nil
 	}
 	v.r.Refs = refs.NamesIn(p.Args)
@@ -151,7 +153,7 @@ func (v *validation) keys(args map[string]any) {
 			}
 		}
 	}
-	for _, combo := range sortedKeys(held) {
+	for _, combo := range slices.Sorted(maps.Keys(held)) {
 		v.add(ArgRule, fmt.Sprintf("$.with.keys[%d].down", held[combo]), "%s is held down and never released; end the chain with up: %s, so no key stays down after the step", combo, combo)
 	}
 	if waits > MaxWaitMS {

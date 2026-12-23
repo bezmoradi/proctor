@@ -3,6 +3,8 @@ package protdiff
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -191,7 +193,7 @@ func (r *simRoute) parseBodyMatches(m *yaml.Node) error {
 
 func (r *simRoute) bodyPathsKey() [][]any {
 	var out [][]any
-	for _, p := range sortedKeys(r.bodyPaths) {
+	for _, p := range slices.Sorted(maps.Keys(r.bodyPaths)) {
 		out = append(out, []any{p, r.bodyPaths[p].op, canonical(r.bodyPaths[p].value)})
 	}
 	return out
@@ -199,7 +201,7 @@ func (r *simRoute) bodyPathsKey() [][]any {
 
 func (r *simRoute) bodyMatchTexts() []string {
 	var conds []string
-	for _, p := range sortedKeys(r.bodyPaths) {
+	for _, p := range slices.Sorted(maps.Keys(r.bodyPaths)) {
 		conds = append(conds, "body_paths."+p+" "+r.bodyPaths[p].String())
 	}
 	if r.ai != nil {
@@ -222,7 +224,7 @@ func bodyPathNarrower(b, h simBodyPath) bool {
 
 func bodyMatchesWidened(b, h *simRoute) []string {
 	var out []string
-	for _, p := range sortedKeys(b.bodyPaths) {
+	for _, p := range slices.Sorted(maps.Keys(b.bodyPaths)) {
 		bv := b.bodyPaths[p]
 		hv, kept := h.bodyPaths[p]
 		switch {
@@ -256,7 +258,7 @@ func aiWidened(b, h *simAI) []string {
 		if h.hasExactly {
 			have = h.exactly
 		}
-		if !containsString(have, name) {
+		if !slices.Contains(have, name) {
 			out = append(out, b.kind+".tools_include: - "+name)
 		}
 	}

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -115,7 +116,7 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 			continue
 		}
 		out.Aborted = out.Aborted || o.Aborted
-		if o.Target != "" && !contains(targets, o.Target) {
+		if o.Target != "" && !slices.Contains(targets, o.Target) {
 			targets = append(targets, o.Target)
 		}
 		checked = checked || o.Readiness != ""

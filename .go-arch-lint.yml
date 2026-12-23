@@ -24,6 +24,7 @@ vendors:
   protocol-plural: { in: github.com/bezmoradi/proctor/protocol/plural }
   protocol-refs: { in: github.com/bezmoradi/proctor/protocol/refs }
   protocol-schema: { in: github.com/bezmoradi/proctor/protocol/schema }
+  protocol-secretname: { in: github.com/bezmoradi/proctor/protocol/secretname }
   protocol-urlport: { in: github.com/bezmoradi/proctor/protocol/urlport }
 
 components:
@@ -71,7 +72,7 @@ deps:
     canUse: [protocol-clipolicy, protocol-duration, protocol-plural, protocol-refs, protocol-schema, yaml]
   runner:
     mayDependOn: [applogs, expr, integrity, lifecycle, model, toolpath, transcript]
-    canUse: [protocol, protocol-duration, protocol-plural, protocol-refs, protocol-schema]
+    canUse: [protocol, protocol-duration, protocol-plural, protocol-refs, protocol-schema, protocol-secretname]
   protdiff:
     mayDependOn: [expr, gitrepo, integrity, model, strictyaml, transcript]
     canUse: [protocol-clipolicy, protocol-duration, protocol-pattern, protocol-plural, yaml]

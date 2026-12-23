@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -80,7 +82,7 @@ func (r *Runner) checkIdentities(ctx context.Context) *IdentityCheck {
 		used[n] = true
 	}
 	hidden := r.idSensitive(path)
-	for _, name := range sortedKeys(r.cfg.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(r.cfg.Identities)) {
 		res := IdentityCheckResult{Identity: name}
 		switch {
 		case r.cfg.Identities[name].Type == "none":

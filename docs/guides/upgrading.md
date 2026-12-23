@@ -32,6 +32,7 @@ Proctor isn't backward compatible: each release series, such as 0.27, reads only
 - `proctor-sim http` and `grpc` exit 2 on an unquoted date, and `http`, `grpc`, `ws` and `mcp` on a number that can't be held exactly: quote it ([The file a sim serves](../reference/drivers/fakes.md#the-file-a-sim-serves)).
 - A `matches` pattern with an unbalanced parenthesis, such as `x)|(?:order`, is refused in a sim's file, a fake's `where` and a cli or http policy, where it matched part of a text: correct it.
 - `validate` refuses an http header value that holds a control character (exit 3, EXE-01), where only the run did.
+- Every driver refuses a `ca_bundle` that isn't a regular file, or isn't an absolute path, with one wording, and a certificate file over 1 MiB (exit 3): kafka, rabbitmq, redis, mongodb and cassandra waited forever for a named pipe, and `fake`, dynamodb and sqs took a relative path.
 
 ### What reads or counts differently in 0.28
 
@@ -57,6 +58,8 @@ Proctor isn't backward compatible: each release series, such as 0.27, reads only
 - `proctor env down` exits 2 when a kept instance's record can't be read, where it said nothing was kept up, and `run --rerun-failed` refuses a report without scenario results (exit 3).
 - `report show --json` has `tables`, and `report show TABLE` prints the log lines that failed the table.
 - With the `fake` driver, a `where` whose path is written with brackets, such as `$['route']`, and names a route the sim doesn't have is ERROR FAKE-02, where it counted 0. `where: { $.command: STORE }` also reads `UID STORE`, as `FETCH` did `UID FETCH`, so a claim that the application changed no flags can fail now. Mail refused for its declared size leaves a `refusal` entry ([Fakes](../reference/drivers/fakes.md)).
+- A driver stops what a call is doing when Proctor itself is killed, where a cli command or a query went on by itself.
+- An excerpt of an http or grpc body shows a count of tokens, such as `max_tokens`, and a list of hits, such as `secret_hits`, as reports do, where some were `[redacted]`.
 
 ## 0.26 to 0.27
 

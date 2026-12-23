@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -283,7 +284,7 @@ func (d *Driver) parsePolicy(raw any) error {
 	case len(pol.Functions) > maxFunctions:
 		bad("functions names %d functions; at most %d are allowed", len(pol.Functions), maxFunctions)
 	}
-	aliases := sortedKeys(pol.Functions)
+	aliases := slices.Sorted(maps.Keys(pol.Functions))
 	for _, alias := range aliases {
 		f := pol.Functions[alias]
 		if f == nil {
@@ -358,7 +359,7 @@ func (d *Driver) parseBinding(raw any) error {
 		}
 		out[alias] = &endpoint{alias: alias, origin: "http://" + u.Host, invoke: "http://" + u.Host + InvokePath, host: u.Hostname(), addr: addr, slot: slots[addr]}
 	}
-	for _, alias := range sortedKeys(b.Functions) {
+	for _, alias := range slices.Sorted(maps.Keys(b.Functions)) {
 		if d.policy.Functions[alias] == nil {
 			bad("functions.%s names a function the policy doesn't (it names %s); remove it, or add it to the lambda driver's policy in proctor.yaml", alias, strings.Join(d.aliases, ", "))
 		}
@@ -449,7 +450,7 @@ func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	var outside []string
-	for _, alias := range sortedKeys(d.endpoints) {
+	for _, alias := range slices.Sorted(maps.Keys(d.endpoints)) {
 		e := d.endpoints[alias]
 		if ip := net.ParseIP(e.host); ip != nil {
 			continue
@@ -479,12 +480,12 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 
 func (d *Driver) notSim(ctx context.Context) protocol.Proof {
 	byOrigin := map[string][]string{}
-	for _, alias := range sortedKeys(d.endpoints) {
+	for _, alias := range slices.Sorted(maps.Keys(d.endpoints)) {
 		e := d.endpoints[alias]
 		byOrigin[e.origin] = append(byOrigin[e.origin], alias)
 	}
 	found := map[string][]string{}
-	for _, origin := range sortedKeys(byOrigin) {
+	for _, origin := range slices.Sorted(maps.Keys(byOrigin)) {
 		aliases := byOrigin[origin]
 		p := simprobe.Probe(ctx, simprobe.Target{Origin: origin, Clients: []*http.Client{d.client}, Allowed: d.policy.SimTarget, Field: "the binding's " + fieldNames(aliases)})
 		noun := "function "
@@ -511,7 +512,7 @@ func fieldNames(aliases []string) string {
 
 func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	dialer := net.Dialer{Timeout: dialTimeout, Control: localOnly}
-	for _, alias := range sortedKeys(d.endpoints) {
+	for _, alias := range slices.Sorted(maps.Keys(d.endpoints)) {
 		e := d.endpoints[alias]
 		c, err := dialer.DialContext(ctx, "tcp", e.addr)
 		if err != nil {
@@ -519,7 +520,7 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 		}
 		_ = c.Close()
 	}
-	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("every function's emulator accepts connections (%s)", strings.Join(sortedKeys(d.endpoints), ", "))}, nil
+	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("every function's emulator accepts connections (%s)", strings.Join(slices.Sorted(maps.Keys(d.endpoints)), ", "))}, nil
 }
 
 func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
@@ -536,13 +537,4 @@ func show(v any) string {
 		return fmt.Sprint(v)
 	}
 	return string(b)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

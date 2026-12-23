@@ -479,7 +479,7 @@ func (sc schema) walk(t reflect.Type, where string, seen map[reflect.Type]bool) 
 	if _, ok := sc.kinds[name]; !ok {
 		sc.kinds[name] = kindName(t)
 	}
-	if t.Kind() == reflect.Struct && !contains(sc.where[name], where) {
+	if t.Kind() == reflect.Struct && !slices.Contains(sc.where[name], where) {
 		sc.where[name] = append(sc.where[name], where)
 	}
 	switch t.Kind() {
@@ -641,10 +641,6 @@ func kindName(t reflect.Type) string {
 		return "a number"
 	}
 	return "a value"
-}
-
-func contains(list []string, s string) bool {
-	return slices.Contains(list, s)
 }
 
 func Parse(data []byte) (*yaml.Node, error) {

@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 )
@@ -87,11 +89,11 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 
 func filterTerms(a callArgs) ([]string, error) {
 	var terms []string
-	for _, k := range sortedKeys(a.Labels) {
+	for _, k := range slices.Sorted(maps.Keys(a.Labels)) {
 		if !labelKey.MatchString(k) {
 			return nil, fmt.Errorf("label key %q must match %s", k, labelKey.String())
 		}
-		if hasControl(a.Labels[k]) {
+		if strings.ContainsFunc(a.Labels[k], unicode.IsControl) {
 			return nil, fmt.Errorf("the value of label %s holds a control character", k)
 		}
 		terms = append(terms, k+"="+a.Labels[k])
@@ -165,7 +167,7 @@ func (r *reader) listQuery(k *kind, s scopeEntry, terms []string) (string, url.V
 func (r *reader) get(p string, q url.Values, out any) error {
 	line := "GET " + apiPrefix + p
 	terms := make([]string, 0, len(q))
-	for _, k := range sortedKeys(q) {
+	for _, k := range slices.Sorted(maps.Keys(q)) {
 		for _, v := range q[k] {
 			terms = append(terms, k+"="+v)
 		}
@@ -268,7 +270,7 @@ func (r *reader) volumes(terms []string) ([]volumeSummary, error) {
 		}
 	}
 	out := make([]volumeSummary, 0, len(byName))
-	for _, k := range sortedKeys(byName) {
+	for _, k := range slices.Sorted(maps.Keys(byName)) {
 		out = append(out, byName[k])
 	}
 	return out, nil

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/urlport"
@@ -47,7 +47,6 @@ const (
 	receiveMargin = 2 * time.Second
 	maxDelay      = 900
 	excerptBytes  = 4 << 10
-	maxCABundleSz = 1 << 20
 	queueRule     = "SQS-01"
 	holdRule      = "SQS-03"
 	redriveRule   = "SQS-04"
@@ -360,8 +359,8 @@ func (d *Driver) connect(raw any, secrets protocol.Secrets) error {
 	if c.CABundle != "" {
 		if u != nil && u.Scheme != "https" {
 			bad("connection: ca_bundle applies only to an https endpoint")
-		} else if roots, err = loadBundle(c.CABundle); err != nil {
-			bad("connection: ca_bundle: %v", err)
+		} else if roots, err = cabundle.Load(c.CABundle); err != nil {
+			bad("connection: ca_bundle %s %v", c.CABundle, err)
 		}
 	}
 	if len(msgs) > 0 {
@@ -381,28 +380,6 @@ func (d *Driver) connect(raw any, secrets protocol.Secrets) error {
 		Retryer:      aws.NopRetryer{},
 	})
 	return nil
-}
-
-func loadBundle(path string) (*x509.CertPool, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s isn't a regular file", path)
-	}
-	if info.Size() > maxCABundleSz {
-		return nil, fmt.Errorf("%s is larger than %d bytes", path, maxCABundleSz)
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(b) {
-		return nil, fmt.Errorf("%s holds no PEM certificate", path)
-	}
-	return pool, nil
 }
 
 func (d *Driver) PolicyEntries() []protocol.PolicyEntry {

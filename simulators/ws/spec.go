@@ -3,6 +3,7 @@ package simws
 import (
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -174,7 +175,7 @@ func parseRefuse(v any, at simyaml.Path) (*Refuse, *simyaml.SpecError) {
 		if !ok {
 			return nil, simyaml.ErrAt(at.Key("headers"), "headers must be a mapping of names to text")
 		}
-		for _, name := range simyaml.SortedKeys(hm) {
+		for _, name := range slices.Sorted(maps.Keys(hm)) {
 			hat := at.Key("headers").Key(name)
 			switch {
 			case !headerNameRE.MatchString(name):
@@ -306,7 +307,7 @@ func checkTemplates(v any, at simyaml.Path, copyable bool) (bool, *simyaml.SpecE
 		return true, nil
 	case map[string]any:
 		uses := false
-		for _, k := range simyaml.SortedKeys(x) {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
 			u, err := checkTemplates(x[k], at.Key(k), copyable)
 			if err != nil {
 				return false, err

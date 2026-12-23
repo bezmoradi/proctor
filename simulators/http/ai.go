@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -15,7 +16,6 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/pattern"
-	"proctor/simulators/simyaml"
 )
 
 const (
@@ -138,7 +138,7 @@ type aiStream struct {
 }
 
 func checkKeysIn(m map[string]any, allowed []string, at string) error {
-	for _, k := range simyaml.SortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if !slices.Contains(allowed, k) {
 			return fmt.Errorf("%s: unknown key %q (allowed: %s)", at, k, strings.Join(allowed, ", "))
 		}

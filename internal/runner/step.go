@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
@@ -127,7 +129,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	var lastFact any
 	sampled, saving := false, false
 	defer func() {
-		for _, name := range sortedKeys(captured) {
+		for _, name := range slices.Sorted(maps.Keys(captured)) {
 			for _, t := range captured[name] {
 				r.scrub.know(t, fmt.Sprintf("the secret captured as %q", name))
 			}
@@ -373,7 +375,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	if !saves {
 		return sr
 	}
-	for _, name := range sortedKeys(st.Save) {
+	for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 		path, err := savePath(st.Save[name].From, vars)
 		if err != nil {
 			return errorf(CauseInvalidRequest, "save %s: %v", name, err)
@@ -521,7 +523,7 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 		case json.Number:
 			hit(at, x.String())
 		case map[string]any:
-			for _, k := range sortedKeys(x) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
 				child := expr.Child(at, k)
 				hit(child, k)
 				walk(child, x[k])
@@ -587,7 +589,7 @@ func (r *Runner) files(op protocol.Operation, with any) (map[string]protocol.Fil
 	if len(probs) > 0 {
 		return nil, fmt.Errorf("%s: %s", probs[0].Path, probs[0].Message)
 	}
-	for _, at := range sortedKeys(files) {
+	for _, at := range slices.Sorted(maps.Keys(files)) {
 		f := files[at]
 		want, ok := r.checked[f.Path]
 		switch {
@@ -728,7 +730,7 @@ type heldSecret struct {
 
 func (r *Runner) heldSecrets(st model.Step, fact any, vars expr.Vars) []heldSecret {
 	var out []heldSecret
-	for _, name := range sortedKeys(st.Save) {
+	for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 		save := st.Save[name]
 		path, err := savePath(save.From, vars)
 		if !save.Secret || err != nil {
@@ -867,11 +869,11 @@ func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, id
 	case !isText:
 		fail("can't send it as the credential of identity %q: a credential is text, and %s is %s", identity, at, kind)
 		return
-	case hasControl(text):
+	case strings.ContainsFunc(text, unicode.IsControl):
 		fail("can't send it as the credential of identity %q: it holds a line break or another control character, which no header can carry", identity)
 		return
 	}
-	for _, key := range sortedKeys(r.creds) {
+	for _, key := range slices.Sorted(maps.Keys(r.creds)) {
 		c := r.creds[key]
 		if c.Scheme == protocol.SchemeBearer && c.Value == text || c.Scheme == protocol.SchemeHeader && c.Value == "Bearer "+text {
 			who := fmt.Sprintf("identity %q", c.Identity)
@@ -882,7 +884,7 @@ func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, id
 			return
 		}
 	}
-	for _, other := range sortedKeys(r.fixCreds) {
+	for _, other := range slices.Sorted(maps.Keys(r.fixCreds)) {
 		if other == identity {
 			continue
 		}
@@ -896,7 +898,7 @@ func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, id
 		return
 	}
 	sources := model.CredentialSources(sc)
-	for _, other := range sortedKeys(sources) {
+	for _, other := range slices.Sorted(maps.Keys(sources)) {
 		if other == identity {
 			continue
 		}
@@ -905,15 +907,6 @@ func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, id
 			return
 		}
 	}
-}
-
-func hasControl(s string) bool {
-	for _, c := range s {
-		if c < 0x20 || c == 0x7f {
-			return true
-		}
-	}
-	return false
 }
 
 func judgeNever(last sampleResult) {

@@ -81,7 +81,7 @@ func parsePolicy(raw any) (map[string]*job, error) {
 		bad("must be an object with jobs, not %s", show(raw))
 		return nil, ruleError(msgs, policyRule)
 	}
-	for _, k := range sortedKeys(pol) {
+	for _, k := range slices.Sorted(maps.Keys(pol)) {
 		if k != "jobs" {
 			bad("unknown key %q; the compose driver's policy has only jobs", k)
 		}
@@ -97,7 +97,7 @@ func parsePolicy(raw any) (map[string]*job, error) {
 	}
 	var started []string
 	out := map[string]*job{}
-	for _, name := range sortedKeys(list) {
+	for _, name := range slices.Sorted(maps.Keys(list)) {
 		at := "jobs." + name
 		if !jobName.MatchString(name) {
 			bad("%s: the name must match %s", at, jobName.String())
@@ -281,7 +281,7 @@ func parseConnection(raw any, secrets protocol.Secrets, jobs map[string]*job) (*
 			bad("project_directory %s isn't a folder; give the folder the Compose files' relative paths start from", c.dir)
 		}
 	}
-	for _, name := range sortedKeys(in.Values) {
+	for _, name := range slices.Sorted(maps.Keys(in.Values)) {
 		if m := checkVariable(name); m != "" {
 			bad("values.%s: %s", name, m)
 			continue
@@ -292,7 +292,7 @@ func parseConnection(raw any, secrets protocol.Secrets, jobs map[string]*job) (*
 		}
 		c.env[name] = in.Values[name]
 	}
-	for _, name := range sortedKeys(secrets) {
+	for _, name := range slices.Sorted(maps.Keys(secrets)) {
 		_, plain := in.Values[name]
 		switch m := checkVariable(name); {
 		case m != "":
@@ -305,7 +305,7 @@ func parseConnection(raw any, secrets protocol.Secrets, jobs map[string]*job) (*
 			c.env[name] = secrets[name]
 		}
 	}
-	for _, svc := range sortedKeys(in.Images) {
+	for _, svc := range slices.Sorted(maps.Keys(in.Images)) {
 		if !digest.MatchString(in.Images[svc]) {
 			bad("images.%s must be sha256: and 64 lower-case hex digits, the image ID", svc)
 			continue
@@ -318,7 +318,7 @@ func parseConnection(raw any, secrets protocol.Secrets, jobs map[string]*job) (*
 		}
 	}
 	var want []string
-	for _, name := range sortedKeys(jobs) {
+	for _, name := range slices.Sorted(maps.Keys(jobs)) {
 		if len(jobs[name].Outputs) > 0 {
 			want = append(want, name)
 		}
@@ -414,8 +414,4 @@ func show(v any) string {
 		return fmt.Sprint(v)
 	}
 	return string(b)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	return slices.Sorted(maps.Keys(m))
 }

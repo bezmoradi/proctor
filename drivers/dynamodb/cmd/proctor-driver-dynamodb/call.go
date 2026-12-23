@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -228,7 +230,7 @@ func (d *driver) query(ctx context.Context, a queryArgsT) (protocol.CallResult, 
 	if a.Index != nil {
 		ip, ok := tk.indexes[*a.Index]
 		if !ok {
-			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "table %s (%s) has no index %q (indexes: %s)", a.Table, name, *a.Index, strings.Join(sortedKeys(tk.indexes), ", "))
+			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "table %s (%s) has no index %q (indexes: %s)", a.Table, name, *a.Index, strings.Join(slices.Sorted(maps.Keys(tk.indexes)), ", "))
 		}
 		pair, target = ip, "index "+*a.Index+" of table "+a.Table
 	}
@@ -242,7 +244,7 @@ func (d *driver) query(ctx context.Context, a queryArgsT) (protocol.CallResult, 
 	names := map[string]string{}
 	values := map[string]types.AttributeValue{}
 	var conds []string
-	for i, attr := range sortedKeys(a.Key) {
+	for i, attr := range slices.Sorted(maps.Keys(a.Key)) {
 		if attr != pair.partition && (pair.sort == "" || attr != pair.sort) {
 			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "key attribute %q isn't a key of %s; key may name only partition key %s", attr, target, allowed)
 		}

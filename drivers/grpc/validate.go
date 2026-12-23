@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"google.golang.org/grpc/codes"
@@ -158,7 +160,7 @@ func (v *validation) checkMessage(d *Driver, at string, m any, desc protoreflect
 
 func (v *validation) checkMetadata(args map[string]any) {
 	m, _ := args["metadata"].(map[string]any)
-	for _, key := range sortedKeys(m) {
+	for _, key := range slices.Sorted(maps.Keys(m)) {
 		if refs.Has(key) {
 			v.add(ArgRule, "$.with.metadata", "metadata key %q holds ${...}; a key is written as it is sent", key)
 			continue
@@ -214,10 +216,10 @@ type claim struct {
 func claims(expect any) []claim {
 	var out []claim
 	e, _ := expect.(map[string]any)
-	for _, matcher := range sortedKeys(e) {
+	for _, matcher := range slices.Sorted(maps.Keys(e)) {
 		switch x := e[matcher].(type) {
 		case map[string]any:
-			for _, path := range sortedKeys(x) {
+			for _, path := range slices.Sorted(maps.Keys(x)) {
 				out = append(out, claim{matcher: matcher, path: canonical(path), value: x[path]})
 			}
 		case []any:
@@ -337,7 +339,7 @@ func (v *validation) checkExpect(p protocol.ValidateParams, md protoreflect.Meth
 			check("$.expect", c.path)
 		}
 	}
-	for _, name := range sortedKeys(p.Save) {
+	for _, name := range slices.Sorted(maps.Keys(p.Save)) {
 		check("$.save."+name, canonical(p.Save[name]))
 	}
 }

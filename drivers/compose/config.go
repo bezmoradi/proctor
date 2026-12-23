@@ -49,7 +49,7 @@ type service struct {
 
 func resolve(ctx context.Context, docker string, c *connection, jobs map[string]*job) (map[string]*service, error) {
 	var names []string
-	for _, name := range sortedKeys(jobs) {
+	for _, name := range slices.Sorted(maps.Keys(jobs)) {
 		if !slices.Contains(names, jobs[name].Service) {
 			names = append(names, jobs[name].Service)
 		}
@@ -92,7 +92,7 @@ func resolve(ctx context.Context, docker string, c *connection, jobs map[string]
 			services[name] = s
 		}
 	}
-	for _, name := range sortedKeys(services) {
+	for _, name := range slices.Sorted(maps.Keys(services)) {
 		s := services[name]
 		if s.pin == "" {
 			continue
@@ -117,7 +117,7 @@ func (s *service) check(raw map[string]any, networks, volumes, secrets, configs 
 		msgs = append(msgs, fmt.Sprintf(format, args...))
 	}
 	cfg := map[string]any{}
-	for _, k := range sortedKeys(raw) {
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
 		v := raw[k]
 		switch {
 		case strings.HasPrefix(k, "x-"):
@@ -146,19 +146,19 @@ func (s *service) check(raw map[string]any, networks, volumes, secrets, configs 
 		}
 	}
 	if dep, ok := cfg["deploy"].(map[string]any); ok {
-		for _, k := range sortedKeys(dep) {
+		for _, k := range slices.Sorted(maps.Keys(dep)) {
 			if k != "resources" {
 				bad("deploy.%s isn't allowed; a job's deploy may hold only resources limits", k)
 			}
 		}
 		if res, ok := dep["resources"].(map[string]any); ok {
-			for _, k := range sortedKeys(res) {
+			for _, k := range slices.Sorted(maps.Keys(res)) {
 				part, isMap := res[k].(map[string]any)
 				if (k != "limits" && k != "reservations") || !isMap {
 					bad("deploy.resources.%s isn't allowed; give limits or reservations of cpus, memory and pids", k)
 					continue
 				}
-				for _, r := range sortedKeys(part) {
+				for _, r := range slices.Sorted(maps.Keys(part)) {
 					if !slices.Contains(resourceKeys, r) {
 						bad("deploy.resources.%s.%s isn't allowed; give cpus, memory or pids", k, r)
 					}
@@ -190,9 +190,9 @@ func (s *service) checkNetworks(cfg map[string]any, top map[string]map[string]an
 		bad("networks must be the resolved map of networks, not %s", show(v))
 		return
 	}
-	for _, name := range sortedKeys(attached) {
+	for _, name := range slices.Sorted(maps.Keys(attached)) {
 		if ep, ok := attached[name].(map[string]any); ok {
-			for _, k := range sortedKeys(ep) {
+			for _, k := range slices.Sorted(maps.Keys(ep)) {
 				if !slices.Contains(endpointKeys, k) {
 					bad("networks.%s.%s isn't allowed; a job's network may set %s", name, k, strings.Join(endpointKeys, ", "))
 				}
@@ -241,7 +241,7 @@ func (s *service) checkVolumes(cfg map[string]any, top map[string]map[string]any
 				bad("volumes[%d] names the volume %s, which the Compose files don't declare; declare it under volumes in the Compose files", i, src)
 				continue
 			}
-			for _, k := range sortedKeys(def) {
+			for _, k := range slices.Sorted(maps.Keys(def)) {
 				switch k {
 				case "name", "labels":
 				case "driver":
@@ -266,7 +266,7 @@ func (s *service) checkVolumes(cfg map[string]any, top map[string]map[string]any
 				continue
 			}
 			if opts, ok := m["bind"].(map[string]any); ok {
-				for _, k := range sortedKeys(opts) {
+				for _, k := range slices.Sorted(maps.Keys(opts)) {
 					if k != "create_host_path" && k != "selinux" {
 						bad("volumes[%d].bind.%s isn't allowed; remove it", i, k)
 					}
@@ -289,7 +289,7 @@ func (s *service) checkFiles(cfg map[string]any, key string, top map[string]map[
 			bad("%s[%d] names %s, which the Compose files don't declare; declare it in the Compose files", key, i, show(src))
 			continue
 		}
-		for _, k := range sortedKeys(def) {
+		for _, k := range slices.Sorted(maps.Keys(def)) {
 			switch k {
 			case "name", "environment", "content", "labels":
 			case "file":
@@ -375,7 +375,7 @@ func (s *service) limitSet(key, resource string) bool {
 
 func (s *service) describe() string {
 	var nets []string
-	for _, n := range sortedKeys(s.networks) {
+	for _, n := range slices.Sorted(maps.Keys(s.networks)) {
 		real, _ := s.networks[n]["name"].(string)
 		if real == "" {
 			real = n
@@ -404,7 +404,7 @@ func (s *service) describe() string {
 }
 
 func (s *service) networksMissing(ctx context.Context, docker, project string) string {
-	for _, n := range sortedKeys(s.networks) {
+	for _, n := range slices.Sorted(maps.Keys(s.networks)) {
 		def := s.networks[n]
 		real, _ := def["name"].(string)
 		if real == "" {

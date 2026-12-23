@@ -544,7 +544,7 @@ func (bd *baseDrivers) folders(dir string, sizes map[string]int64, ar *authRepor
 func driversFromBase(repo *gitrepo.Repo, base, tested string, rep *integrity.Report, ar *authReport, config string, violate func(rule, format string, args ...any)) (map[string]string, *baseDrivers) {
 	cfg := rep.Config
 	var names []string
-	for _, name := range sortedNames(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		if cfg.Drivers[name].Repository() {
 			names = append(names, name)
 		}
@@ -597,7 +597,7 @@ func driversFromBase(repo *gitrepo.Repo, base, tested string, rep *integrity.Rep
 			continue
 		}
 		bd.names = append(bd.names, name)
-		for _, p := range sortedNames(baseTree) {
+		for _, p := range slices.Sorted(maps.Keys(baseTree)) {
 			if e := baseTree[p]; strings.HasPrefix(p, folder+"/") && e.Regular() {
 				bd.files = append(bd.files, e)
 			}
@@ -619,10 +619,6 @@ func folderChanged(base, head map[string]gitrepo.Entry, prefix string) bool {
 		}
 	}
 	return false
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	return slices.Sorted(maps.Keys(m))
 }
 
 func newAuthReport(mode string) *authReport {
@@ -854,7 +850,7 @@ func physicalFolder(dir string) (string, error) {
 
 func programFences(b *model.Binding) []toolpath.Fence {
 	var out []toolpath.Fence
-	for _, name := range sortedNames(b.Programs) {
+	for _, name := range slices.Sorted(maps.Keys(b.Programs)) {
 		if pr := b.Programs[name]; pr != nil && filepath.IsAbs(pr.Path) {
 			out = append(out, toolpath.Fence{Dir: filepath.Dir(filepath.Clean(pr.Path)), Why: "the folder of the binding's program " + name})
 		}
@@ -1306,7 +1302,7 @@ type programSubject struct {
 var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func checkSubjects(b *model.Binding, jobs map[string]string, violate func(rule, format string, args ...any)) map[string]*programSubject {
-	for _, svc := range sortedNames(jobs) {
+	for _, svc := range slices.Sorted(maps.Keys(jobs)) {
 		if im := b.Images[svc]; im == nil || im.BuiltDigest == "" {
 			violate("REP-11", "the compose driver %s runs jobs of the service %s, so the binding must pin its image as images.%s.built_digest, the image ID the build job built; the driver then runs only that image", jobs[svc], svc, svc)
 		}
@@ -1326,7 +1322,7 @@ func checkPrograms(programs map[string]*model.BindingProgram, violate func(rule,
 		return nil
 	}
 	out := map[string]*programSubject{}
-	for _, name := range sortedNames(programs) {
+	for _, name := range slices.Sorted(maps.Keys(programs)) {
 		key, pr := "programs."+name, programs[name]
 		switch {
 		case !imageName.MatchString(name):
@@ -1361,7 +1357,7 @@ func checkCLIWrappers(dir string, cfg *model.Config, b *model.Binding, invalid f
 	if cfg == nil {
 		return
 	}
-	for _, name := range sortedNames(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		d := cfg.Drivers[name]
 		if d.Repository() || (d.Official != "cli" && d.Official != "desktop") {
 			continue

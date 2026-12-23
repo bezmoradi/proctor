@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -107,7 +108,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "an argument holds a NUL character (%s)", argsRule)
 		}
 	}
-	for _, name := range sortedKeys(a.Env) {
+	for _, name := range slices.Sorted(maps.Keys(a.Env)) {
 		switch {
 		case !slices.Contains(c.StepEnv, name):
 			return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s doesn't let a step set %s: its step_env lists %s (%s)", c.Name, name, listOrNone(c.StepEnv), argsRule)
@@ -364,10 +365,10 @@ func (d *driver) environ(c *command, step map[string]string, host bool) []string
 	for _, k := range c.Env {
 		env = append(env, k+"="+d.env[k])
 	}
-	for _, k := range sortedKeys(c.FixedEnv) {
+	for _, k := range slices.Sorted(maps.Keys(c.FixedEnv)) {
 		env = append(env, k+"="+c.FixedEnv[k])
 	}
-	for _, k := range sortedKeys(step) {
+	for _, k := range slices.Sorted(maps.Keys(step)) {
 		env = append(env, k+"="+step[k])
 	}
 	_, fixed := c.FixedEnv["TERM"]
@@ -610,7 +611,7 @@ func requestExcerpt(argv []string, dir string, env map[string]string, stdin *str
 	s := fmt.Sprintf("exec [%s] in %s", args, dir)
 	if len(env) > 0 {
 		set := make([]string, 0, len(env))
-		for _, k := range sortedKeys(env) {
+		for _, k := range slices.Sorted(maps.Keys(env)) {
 			set = append(set, k+"="+strconv.Quote(env[k]))
 		}
 		s += " with " + strings.Join(set, " ")

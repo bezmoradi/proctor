@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -258,13 +257,4 @@ func proveSimFile(ctx context.Context, named string, want *simFile, read func(co
 		return protocol.ProveResult{}, err
 	}
 	return protocol.ProveResult{Proofs: []protocol.Proof{simFileProofOf(want, sha, files, reported)}}, nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

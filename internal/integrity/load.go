@@ -230,7 +230,7 @@ func (r *Report) validateConfig(c *model.Config) {
 	case model.InstanceBase(c.Project) == "":
 		r.add(Invalid, envRule, p, "project %q has no ASCII letter or digit (a to z, 0 to 9); instance names start with it, so name the project, such as project: shop", c.Project)
 	}
-	for _, name := range sortedKeys(c.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Drivers)) {
 		d := c.Drivers[name]
 		if !driverName.MatchString(name) {
 			r.add(Invalid, "INT-12", p, "invalid driver name %q (a lower-case letter, then lower-case letters, digits or _)", name)
@@ -252,7 +252,7 @@ func (r *Report) validateConfig(c *model.Config) {
 			r.add(Invalid, "INT-18", p, "%v", err)
 		}
 	}
-	for _, name := range sortedKeys(c.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(c.Identities)) {
 		if !idPattern.MatchString(name) {
 			r.add(Invalid, "INT-12", p, "invalid identity name %q; a name is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", name)
 		} else if reservedNames[name] {
@@ -362,7 +362,7 @@ func (r *Report) validateRepository(name string, d model.DriverConfig) {
 }
 
 func (r *Report) checkDriverTree(c *model.Config, cs *CommitSource) {
-	for _, name := range sortedKeys(c.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Drivers)) {
 		if !c.Drivers[name].Repository() || !driverName.MatchString(name) {
 			continue
 		}
@@ -375,7 +375,7 @@ func (r *Report) checkDriverTree(c *model.Config, cs *CommitSource) {
 func DriverTreeProblems(tree map[string]gitrepo.Entry, folder, where string) []string {
 	var out []string
 	var gitFiles []string
-	for _, p := range sortedKeys(tree) {
+	for _, p := range slices.Sorted(maps.Keys(tree)) {
 		e := tree[p]
 		if !strings.HasPrefix(p+"/", folder+"/") {
 			continue
@@ -397,7 +397,7 @@ func (r *Report) CheckDriverFolders(repoDir string) {
 	if r.Config == nil || r.ProtectedRoot == "" {
 		return
 	}
-	for _, name := range sortedKeys(r.Config.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(r.Config.Drivers)) {
 		if !r.Config.Drivers[name].Repository() || !driverName.MatchString(name) {
 			continue
 		}

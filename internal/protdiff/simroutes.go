@@ -3,9 +3,11 @@ package protdiff
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -331,7 +333,7 @@ func simShaped(doc *yaml.Node) bool {
 	}
 	top := doc.Content[0]
 	for _, k := range nodeKeys(top) {
-		if !containsString(simTopKeys, k) {
+		if !slices.Contains(simTopKeys, k) {
 			return false
 		}
 	}
@@ -355,7 +357,7 @@ func checkKeys(n *yaml.Node, what string, allowed []string) error {
 		return fmt.Errorf("%s isn't a mapping", what)
 	}
 	for _, k := range nodeKeys(n) {
-		if !containsString(allowed, k) {
+		if !slices.Contains(allowed, k) {
 			return fmt.Errorf("%s has unknown key %s", what, k)
 		}
 	}
@@ -596,7 +598,7 @@ func (r *simRoute) segKey() []string {
 func (r *simRoute) valueKey() [][]string {
 	var out [][]string
 	for k, name := range simValueNames {
-		for _, n := range sortedKeys(r.values[k]) {
+		for _, n := range slices.Sorted(maps.Keys(r.values[k])) {
 			v := r.values[k][n]
 			out = append(out, []string{name, n, strconv.FormatBool(v.isRE), v.exact, v.pattern})
 		}
@@ -667,7 +669,7 @@ func (r *simRoute) matchText() string {
 		conds = append(conds, "host "+r.host.String())
 	}
 	for k, name := range simValueNames {
-		for _, n := range sortedKeys(r.values[k]) {
+		for _, n := range slices.Sorted(maps.Keys(r.values[k])) {
 			conds = append(conds, name+"."+n+" "+r.values[k][n].String())
 		}
 	}
@@ -704,7 +706,7 @@ func fakeReadRoutes(mode, key string, bs, hs map[string]scenarioVersion, bc, hc 
 	}
 	seen := map[string]map[string]bool{}
 	for _, side := range []map[string]scenarioVersion{hs, bs} {
-		for _, id := range sortedKeys(side) {
+		for _, id := range slices.Sorted(maps.Keys(side)) {
 			sc := side[id].typed
 			if sc == nil {
 				continue
@@ -729,7 +731,7 @@ func fakeReadRoutes(mode, key string, bs, hs map[string]scenarioVersion, bc, hc 
 	}
 	out := namedRoutes{label: model.OfficialFake + "." + fakeReceived, places: map[string][]string{}}
 	for route, places := range seen {
-		out.places[route] = sortedKeys(places)
+		out.places[route] = slices.Sorted(maps.Keys(places))
 	}
 	return out
 }
@@ -876,12 +878,12 @@ func anyMap(m map[string]any) any {
 func setDelta(was, now []string) ([]string, []string) {
 	var gained, lost []string
 	for _, n := range now {
-		if !containsString(was, n) {
+		if !slices.Contains(was, n) {
 			gained = append(gained, n)
 		}
 	}
 	for _, w := range was {
-		if !containsString(now, w) {
+		if !slices.Contains(now, w) {
 			lost = append(lost, w)
 		}
 	}
@@ -939,7 +941,7 @@ func matchWidened(b, h *simRoute) []string {
 		out = append(out, "host: "+b.host.String()+" -> "+h.host.String())
 	}
 	for k, name := range simValueNames {
-		for _, n := range sortedKeys(b.values[k]) {
+		for _, n := range slices.Sorted(maps.Keys(b.values[k])) {
 			bv := b.values[k][n]
 			hv, kept := h.values[k][n]
 			switch {

@@ -5,7 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -63,7 +65,7 @@ func checkTemplates(pr problems, path string, v any, copyable bool) {
 			pr.add(RuleArgs, path, "%q copies from the message a rule matched, so only a reply of a rule with match.json can hold it", x)
 		}
 	case map[string]any:
-		for _, k := range sortedKeys(x) {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
 			checkTemplates(pr, path+"."+k, x[k], copyable)
 		}
 	case []any:
@@ -234,7 +236,7 @@ func validateScript(p protocol.ValidateParams) protocol.ValidateResult {
 				checkRefs(pr, "$.with.refuse.text", t)
 			}
 			if h, ok := rf["headers"].(map[string]any); ok {
-				for _, name := range sortedKeys(h) {
+				for _, name := range slices.Sorted(maps.Keys(h)) {
 					at := "$.with.refuse.headers." + name
 					lower := strings.ToLower(name)
 					switch {

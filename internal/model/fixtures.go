@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
@@ -64,7 +66,7 @@ func (c *Config) FixtureSaves() map[string]FixtureSave {
 		return out
 	}
 	for i, st := range c.Fixtures.List() {
-		for _, name := range sortedNames(st.Save) {
+		for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 			if _, taken := out[name]; !taken {
 				out[name] = FixtureSave{Step: i, StepID: st.ID, From: st.Save[name]}
 			}
@@ -79,7 +81,7 @@ func (c *Config) FixtureCredentials() map[string]CredentialSource {
 		return out
 	}
 	for _, st := range c.Fixtures.List() {
-		for _, name := range sortedNames(st.Save) {
+		for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 			sv := st.Save[name]
 			if _, taken := out[sv.CredentialFor]; sv.CredentialFor != "" && !taken {
 				out[sv.CredentialFor] = CredentialSource{Step: st.ID, Save: name, From: sv}

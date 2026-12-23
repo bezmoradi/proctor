@@ -3,7 +3,9 @@ package integrity
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/model"
@@ -58,7 +60,7 @@ func (r *Report) validateEnvironment(c *model.Config) {
 }
 
 func (r *Report) checkInstanceScopes(c *model.Config) {
-	for _, name := range sortedKeys(c.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Drivers)) {
 		d := c.Drivers[name]
 		if d.Official != "docker" || d.Repository() {
 			continue
@@ -93,7 +95,7 @@ type scopeEntry struct{ label, value string }
 
 func (r *Report) dockerScopes(c *model.Config) map[string][]scopeEntry {
 	out := map[string][]scopeEntry{}
-	for _, name := range sortedKeys(c.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Drivers)) {
 		d := c.Drivers[name]
 		if d.Official != "docker" || d.Repository() {
 			continue
@@ -132,7 +134,7 @@ func (r *Report) checkScopeFilters(c *model.Config) {
 		}
 		with, _ := st.With.(map[string]any)
 		labels, _ := with["labels"].(map[string]any)
-		for _, key := range sortedKeys(labels) {
+		for _, key := range slices.Sorted(maps.Keys(labels)) {
 			value, isText := labels[key].(string)
 			if !isText || !onlyInstanceValues(value) {
 				continue

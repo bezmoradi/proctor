@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/refs"
@@ -117,8 +120,8 @@ func (v *validation) open(args map[string]any, p protocol.ValidateParams) {
 		}
 	}
 	query, _ := args["query"].(map[string]any)
-	for _, k := range sortedKeys(query) {
-		if k == "" || hasControl(k) {
+	for _, k := range slices.Sorted(maps.Keys(query)) {
+		if k == "" || strings.ContainsFunc(k, unicode.IsControl) {
 			v.add("BROWSER-01", "$.with.query", "query parameter name %q is empty or has a control character; give a name of printable characters", k)
 		}
 	}
@@ -155,8 +158,8 @@ func (v *validation) navigate(args map[string]any) {
 		}
 	}
 	query, _ := args["query"].(map[string]any)
-	for _, k := range sortedKeys(query) {
-		if k == "" || hasControl(k) {
+	for _, k := range slices.Sorted(maps.Keys(query)) {
+		if k == "" || strings.ContainsFunc(k, unicode.IsControl) {
 			v.add("BROWSER-01", "$.with.query", "query parameter name %q is empty or has a control character; give a name of printable characters", k)
 		}
 	}
@@ -200,7 +203,7 @@ func (v *validation) page(args map[string]any) {
 	}
 	for _, key := range []string{"selectors", "counts"} {
 		group, _ := args[key].(map[string]any)
-		for _, name := range sortedKeys(group) {
+		for _, name := range slices.Sorted(maps.Keys(group)) {
 			if !nameRE.MatchString(name) {
 				v.add("BROWSER-03", "$.with."+key, "%s name %q must match ^[a-z][a-z0-9_]{0,62}$, so $.%s.<name> reads it", key, name, key)
 			}

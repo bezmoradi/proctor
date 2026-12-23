@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
@@ -114,7 +118,7 @@ func (v *validation) headerPaths(p protocol.ValidateParams) {
 	for _, path := range paths {
 		v.headerPath("$.expect", path)
 	}
-	for _, name := range sortedKeys(p.Save) {
+	for _, name := range slices.Sorted(maps.Keys(p.Save)) {
 		v.headerPath("$.save."+name, p.Save[name])
 	}
 }
@@ -152,7 +156,7 @@ func (v *validation) connect(args map[string]any) {
 	}
 	headers, _ := args["headers"].(map[string]any)
 	seen := map[string]string{}
-	for _, name := range sortedKeys(headers) {
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
 		lower := strings.ToLower(name)
 		switch {
 		case refs.Has(name) || !headerNameRE.MatchString(name):
@@ -163,7 +167,7 @@ func (v *validation) connect(args map[string]any) {
 			v.add(ArgRule, "$.with.headers", "headers sets %s and %s, the same header (header names ignore case); give it once", seen[lower], name)
 		}
 		seen[lower] = name
-		if s, _ := headers[name].(string); !refs.Has(s) && hasControl(s) {
+		if s, _ := headers[name].(string); !refs.Has(s) && control.InHeader(s) {
 			v.add(ArgRule, "$.with.headers", "header %s holds a line break or control character; remove it", name)
 		}
 	}
@@ -256,7 +260,7 @@ func declared(m map[string]*entry) string {
 	if len(m) == 0 {
 		return "it declares none"
 	}
-	return "it declares " + strings.Join(sortedKeys(m), ", ")
+	return "it declares " + strings.Join(slices.Sorted(maps.Keys(m)), ", ")
 }
 
 func checkPath(p string) error {
@@ -267,7 +271,7 @@ func checkPath(p string) error {
 		return fmt.Errorf("path %q can't start with //, which names a host; start it with a single /", p)
 	case strings.ContainsAny(p, "?#\\ "):
 		return fmt.Errorf("path %q can't hold ?, #, \\ or a space", p)
-	case hasControl(p):
+	case strings.ContainsFunc(p, unicode.IsControl):
 		return fmt.Errorf("path %q holds a control character; remove it", p)
 	}
 	for seg := range strings.SplitSeq(p[1:], "/") {

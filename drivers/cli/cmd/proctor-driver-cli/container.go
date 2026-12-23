@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
@@ -99,7 +101,7 @@ func shortID(id string) string {
 
 func parseContainer(raw map[string]any, bad func(string, ...any)) *containerTarget {
 	t := &containerTarget{}
-	for _, k := range sortedKeys(raw) {
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
 		if k != "name" && k != "socket" {
 			bad("container: unknown key %q; it has name, the container's name or ID, and socket, Docker's Unix socket", k)
 		}
@@ -115,7 +117,7 @@ func parseContainer(raw map[string]any, bad func(string, ...any)) *containerTarg
 	switch {
 	case socket == "":
 		bad("container.socket is required: the path of Docker's Unix socket, such as /var/run/docker.sock; the driver doesn't read DOCKER_HOST or a Docker context")
-	case !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || hasControl(socket):
+	case !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || strings.ContainsFunc(socket, unicode.IsControl):
 		bad("container.socket %q must be a clean absolute path", socket)
 	}
 	t.name, t.socket = name, socket
@@ -125,7 +127,7 @@ func parseContainer(raw map[string]any, bad func(string, ...any)) *containerTarg
 func (d *driver) checkContainerCommands(programs map[string]string) []string {
 	var msgs []string
 	dirsSeen := map[string]bool{}
-	for _, name := range sortedKeys(d.commands) {
+	for _, name := range slices.Sorted(maps.Keys(d.commands)) {
 		c := d.commands[name]
 		at := "policy: commands." + name
 		switch p := c.Program; {
@@ -415,7 +417,7 @@ func (d *driver) prepareContainer(ctx context.Context, c *command, a callArgs, a
 	var files []argFile
 	if c.Kind == protocol.KindObserve {
 		files = argFiles(c, argv[1:], "the container's working folder")
-		for _, name := range sortedKeys(a.Env) {
+		for _, name := range slices.Sorted(maps.Keys(a.Env)) {
 			if v := a.Env[name]; v != "" {
 				files = append(files, argFile{path: v, what: fmt.Sprintf("the step's env %s (%s)", name, v)})
 			}
@@ -464,7 +466,7 @@ func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
 	if msg != "" {
 		return protocol.ReadyResult{Detail: msg, Lasting: lasting}
 	}
-	names := sortedKeys(d.commands)
+	names := slices.Sorted(maps.Keys(d.commands))
 	cs := make([]*command, len(names))
 	for i, name := range names {
 		cs[i] = d.commands[name]

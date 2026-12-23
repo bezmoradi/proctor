@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -90,7 +91,7 @@ func CodeName(c codes.Code) string {
 }
 
 func codeList() string {
-	names := simyaml.SortedKeys(CodeNames)
+	names := slices.Sorted(maps.Keys(CodeNames))
 	return strings.Join(names, ", ")
 }
 
@@ -180,7 +181,7 @@ func (rs *Routes) Has(id string) bool {
 }
 
 func (rs *Routes) MethodNames() []string {
-	return simyaml.SortedKeys(rs.Methods)
+	return slices.Sorted(maps.Keys(rs.Methods))
 }
 
 func Load(path string) (*Routes, error) {
@@ -331,7 +332,7 @@ func (rs *Routes) compile(names []string, n *yaml.Node, dir string) error {
 			}
 		}
 	}
-	rs.Services = simyaml.SortedKeys(services)
+	rs.Services = slices.Sorted(maps.Keys(services))
 	if len(rs.Services) == 0 {
 		return simyaml.NodeErrAt(n, "protos define no service, so no route can answer; list the .proto file that defines the service the application calls")
 	}
@@ -460,7 +461,7 @@ func (rs *Routes) buildRoute(s *routeSpec, n *yaml.Node) (*Route, string, error)
 
 func (rs *Routes) methodsOf(service string) []string {
 	var out []string
-	for _, full := range simyaml.SortedKeys(rs.Methods) {
+	for _, full := range slices.Sorted(maps.Keys(rs.Methods)) {
 		if svc, method, _ := strings.Cut(full, "/"); svc == service {
 			out = append(out, method)
 		}

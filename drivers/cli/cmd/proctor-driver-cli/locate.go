@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -202,7 +204,7 @@ func (r *repository) checkEnvFiles(c *command, env map[string]string) error {
 	if err != nil {
 		return err
 	}
-	for _, name := range sortedKeys(env) {
+	for _, name := range slices.Sorted(maps.Keys(env)) {
 		v := env[name]
 		if v == "" || strings.ContainsRune(v, 0) {
 			continue

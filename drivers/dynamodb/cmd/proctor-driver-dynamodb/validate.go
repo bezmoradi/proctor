@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -114,7 +116,7 @@ func (v *validation) key(raw any) (map[string]any, bool) {
 		return m, false
 	}
 	ok := v.names("DDB-02", "$.with.key", "key", m)
-	for _, name := range sortedKeys(m) {
+	for _, name := range slices.Sorted(maps.Keys(m)) {
 		switch x := m[name].(type) {
 		case string:
 		case json.Number:
@@ -188,7 +190,7 @@ func (v *validation) update(args map[string]any, key map[string]any) {
 		v.add("DDB-04", "$.with", "update needs set, remove or both, with at least one attribute between them")
 	}
 	if v.names("DDB-04", "$.with.set", "set", set) {
-		for _, name := range sortedKeys(set) {
+		for _, name := range slices.Sorted(maps.Keys(set)) {
 			if _, isKey := key[name]; isKey {
 				v.add("DDB-04", "$.with.set."+name, "set names %s, an attribute of key; an item's key can't change, so delete the item and put a new one instead", name)
 			}

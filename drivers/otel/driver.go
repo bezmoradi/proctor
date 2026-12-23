@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -359,7 +360,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	}
 	for _, key := range []string{"attributes", "attribute_contains"} {
 		m, _ := args[key].(map[string]any)
-		for _, name := range sortedKeys(m) {
+		for _, name := range slices.Sorted(maps.Keys(m)) {
 			path := fmt.Sprintf("$.with.%s['%s']", key, name)
 			if strings.TrimSpace(name) == "" {
 				v.add("EXE-01", "$.with."+key, "%s has an empty attribute name; name the attribute", key)
@@ -401,15 +402,6 @@ func references(s string) ([]string, error) {
 		names = append(names, n)
 	}
 	return names, nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {

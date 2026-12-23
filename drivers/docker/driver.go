@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -42,7 +43,7 @@ var (
 
 func object(props map[string]any) map[string]any {
 	required := make([]string, 0, len(props))
-	for _, k := range sortedKeys(props) {
+	for _, k := range slices.Sorted(maps.Keys(props)) {
 		required = append(required, k)
 	}
 	return map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}

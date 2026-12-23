@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/chromedp/cdproto/cdp"
@@ -57,7 +58,7 @@ type rawCredential struct {
 func on(b *bool) bool { return b == nil || *b }
 
 func checkRPID(s string) error {
-	if s == "" || len(s) > 253 || hasControl(s) || strings.ContainsAny(s, "/:?#@[] ") || strings.ToLower(s) != s {
+	if s == "" || len(s) > 253 || strings.ContainsFunc(s, unicode.IsControl) || strings.ContainsAny(s, "/:?#@[] ") || strings.ToLower(s) != s {
 		return fmt.Errorf("credential rp_id %q must be a host name in lower case, such as localhost or example.com, without a scheme or port", s)
 	}
 	return nil
@@ -106,7 +107,7 @@ func (d *Driver) authenticator(ctx context.Context, p protocol.CallParams) (prot
 			return protocol.CallResult{}, invalid(OpAuthenticator, err)
 		}
 	}
-	if !contains(transports, a.Transport) {
+	if !slices.Contains(transports, a.Transport) {
 		return protocol.CallResult{}, invalid(OpAuthenticator, fmt.Errorf("transport %q must be one of %s", a.Transport, strings.Join(transports, ", ")))
 	}
 	rpID := d.base.Hostname()
@@ -243,7 +244,7 @@ func (d *Driver) credentials(ctx context.Context, p protocol.CallParams) (protoc
 			"sign_count":    int64(c.SignCount),
 			"user_handle":   base64.RawURLEncoding.EncodeToString(handle),
 		}
-		if len(handle) > 0 && utf8.Valid(handle) && !hasControl(string(handle)) {
+		if len(handle) > 0 && utf8.Valid(handle) && !strings.ContainsFunc(string(handle), unicode.IsControl) {
 			e["user_handle_text"] = t.scrub(string(handle))
 		}
 		if c.UserName != "" {
@@ -263,8 +264,4 @@ func (d *Driver) credentials(ctx context.Context, p protocol.CallParams) (protoc
 			DurationMS:      time.Since(start).Milliseconds(),
 		},
 	}, nil
-}
-
-func contains(list []string, s string) bool {
-	return slices.Contains(list, s)
 }

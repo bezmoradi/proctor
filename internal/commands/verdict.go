@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"regexp"
@@ -772,7 +773,7 @@ func checkInputs(prov map[string]any, v *verdictCheck) {
 				}
 			}
 		}
-		for _, name := range sortedNames(states) {
+		for _, name := range slices.Sorted(maps.Keys(states)) {
 			if state, _ := str(states, name); !variableStates[state] {
 				bad = append(bad, key+"."+name)
 			}

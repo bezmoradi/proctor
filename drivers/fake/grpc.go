@@ -63,7 +63,7 @@ func validateGRPCFail(p protocol.ValidateParams) protocol.ValidateResult {
 	switch {
 	case code == "OK":
 		pr.add(RuleArgs, "$.with.code", "code OK is a success, not a fault; give delay alone for a slow but normal answer")
-	case hasCode && !refs.Has(fmt.Sprint(code)) && !contains(grpcCodes, fmt.Sprint(code)):
+	case hasCode && !refs.Has(fmt.Sprint(code)) && !slices.Contains(grpcCodes, fmt.Sprint(code)):
 		pr.add(RuleArgs, "$.with.code", "code %v is not one of %s", code, strings.Join(grpcCodes, ", "))
 	case hasMessage && !hasCode:
 		pr.add(RuleArgs, "$.with.message", "message is the status message of the fault's code, so it needs a code")
@@ -85,10 +85,6 @@ func validateGRPCFail(p protocol.ValidateParams) protocol.ValidateResult {
 	}
 	r.Refs = refs.NamesIn(p.Args)
 	return r
-}
-
-func contains(list []string, s string) bool {
-	return slices.Contains(list, s)
 }
 
 func (d *Driver) grpcFail(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {

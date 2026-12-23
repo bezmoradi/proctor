@@ -56,7 +56,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "checkrequired: %s: %v\n", rulesetPath, err)
 		os.Exit(2)
 	}
-	for _, name := range sortedKeys(reported) {
+	for _, name := range slices.Sorted(maps.Keys(reported)) {
 		where := reported[name]
 		if len(where) > 1 {
 			r.add("%q is reported by %d jobs (%s), so either one could pass the required check for both; give each job its own name", name, len(where), strings.Join(where, ", "))
@@ -65,7 +65,7 @@ func main() {
 			r.add("%s reports %q on pull requests, which isn't a required check in %s, so the pull request can merge while it fails; add {\"context\": %q, \"integration_id\": %d}", where[0], name, rulesetPath, name, actionsApp)
 		}
 	}
-	for _, name := range sortedKeys(required) {
+	for _, name := range slices.Sorted(maps.Keys(required)) {
 		if _, ok := reported[name]; !ok {
 			r.add("%s requires %q, which no job that runs on pull requests reports, so every pull request would wait for it; remove it or name a job so", rulesetPath, name)
 		}
@@ -117,14 +117,14 @@ func readWorkflow(file string, reported map[string][]string, r *report) error {
 	if len(triggers) == 0 {
 		return nil
 	}
-	for _, event := range sortedKeys(triggers) {
+	for _, event := range slices.Sorted(maps.Keys(triggers)) {
 		checkFilters(file, event, triggers[event], r)
 	}
 	jobs, ok := doc["jobs"].(map[string]any)
 	if !ok {
 		return fmt.Errorf("jobs isn't a mapping")
 	}
-	for _, id := range sortedKeys(jobs) {
+	for _, id := range slices.Sorted(maps.Keys(jobs)) {
 		job, ok := jobs[id].(map[string]any)
 		if !ok {
 			return fmt.Errorf("job %s isn't a mapping", id)
@@ -262,7 +262,7 @@ func checkNames(id string, job map[string]any) ([]string, error) {
 		}
 	}
 	combos := []map[string]string{{}}
-	for _, key := range sortedKeys(matrix) {
+	for _, key := range slices.Sorted(maps.Keys(matrix)) {
 		var next []map[string]string
 		for _, c := range combos {
 			for _, v := range matrix[key] {
@@ -373,13 +373,4 @@ func texts(v any) []string {
 		return out
 	}
 	return nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

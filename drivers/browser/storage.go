@@ -3,7 +3,9 @@ package browser
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -98,7 +100,7 @@ func (d *Driver) storage(ctx context.Context, p protocol.CallParams) (protocol.C
 		name string
 		m    map[string]any
 	}{{"local_storage", local}, {"session_storage", session}} {
-		keys := sortedKeys(part.m)
+		keys := slices.Sorted(maps.Keys(part.m))
 		fmt.Fprintf(&sb, "%s: %d keys", part.name, len(keys))
 		if len(keys) > 0 {
 			shown := keys

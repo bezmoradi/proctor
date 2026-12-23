@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -476,7 +477,7 @@ func projectContainer(c *containerInspect, v *visible) (containerFact, error) {
 		f.Mounts = append(f.Mounts, out)
 	}
 	slices.SortFunc(f.Mounts, func(a, b mount) int { return cmp.Compare(a.Destination, b.Destination) })
-	f.Tmpfs = append([]string{}, sortedKeys(tmpfs)...)
+	f.Tmpfs = append([]string{}, slices.Sorted(maps.Keys(tmpfs))...)
 	return f, nil
 }
 
@@ -604,7 +605,7 @@ func ports(bindings map[string][]portBinding) []port {
 
 func labelPairs(m map[string]string) []pair {
 	out := make([]pair, 0, len(m))
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		out = append(out, pair{Key: k, Value: labelValue(k, m[k])})
 	}
 	return out
@@ -625,7 +626,7 @@ func labelValue(key, value string) string {
 
 func plainPairs(m map[string]string) []pair {
 	out := make([]pair, 0, len(m))
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		out = append(out, pair{Key: k, Value: m[k]})
 	}
 	return out

@@ -3,6 +3,8 @@ package compose
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -274,14 +276,14 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 
 func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 	out := make([]protocol.PolicyEntry, 0, len(d.jobs))
-	for _, name := range sortedKeys(d.jobs) {
+	for _, name := range slices.Sorted(maps.Keys(d.jobs)) {
 		use := fmt.Sprintf("a step that runs it, %s with job: %s", OpRun, name)
 		if d.jobs[name].Start {
 			use = fmt.Sprintf("a step that runs or starts it, %s or %s with job: %s", OpRun, OpStart, name)
 		}
 		out = append(out, protocol.PolicyEntry{Key: entryKey(name), Rule: policyRule, Use: use})
 	}
-	for _, name := range sortedKeys(d.jobs) {
+	for _, name := range slices.Sorted(maps.Keys(d.jobs)) {
 		if d.jobs[name].Start {
 			out = append(out, protocol.PolicyEntry{Key: startKey(name), Rule: processRule, Use: fmt.Sprintf("a step that starts it, a %s step with job: %s", OpStart, name)})
 		}
@@ -299,7 +301,7 @@ func startKey(name string) string {
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	var described, pinned, unpinned []string
-	for _, name := range sortedKeys(d.services) {
+	for _, name := range slices.Sorted(maps.Keys(d.services)) {
 		s := d.services[name]
 		described = append(described, s.describe())
 		if s.pin != "" {
@@ -309,7 +311,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		}
 	}
 	var copied, started []string
-	for _, name := range sortedKeys(d.jobs) {
+	for _, name := range slices.Sorted(maps.Keys(d.jobs)) {
 		if j := d.jobs[name]; len(j.Outputs) > 0 {
 			copied = append(copied, fmt.Sprintf("%s's %s", name, strings.Join(j.Outputs, ", ")))
 		}
@@ -349,12 +351,12 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	if d.conn == nil {
 		return protocol.ReadyResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the compose driver has no connection")
 	}
-	for _, name := range sortedKeys(d.services) {
+	for _, name := range slices.Sorted(maps.Keys(d.services)) {
 		if detail := d.services[name].networksMissing(ctx, d.docker, d.conn.project); detail != "" {
 			return protocol.ReadyResult{Detail: detail}, nil
 		}
 	}
-	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("the Compose project %s has the networks of services %s", d.conn.project, strings.Join(sortedKeys(d.services), ", "))}, nil
+	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("the Compose project %s has the networks of services %s", d.conn.project, strings.Join(slices.Sorted(maps.Keys(d.services)), ", "))}, nil
 }
 
 func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {

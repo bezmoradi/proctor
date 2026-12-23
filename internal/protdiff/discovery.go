@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -270,7 +271,7 @@ func (d *discoveryDiff) cases(was, now []model.CaseFamily) {
 			continue
 		}
 		h := &now[hi]
-		for _, col := range sortedKeys(b.Domains) {
+		for _, col := range slices.Sorted(maps.Keys(b.Domains)) {
 			hd, has := h.Domains[col]
 			if !has {
 				d.add(kindDiscoveryBoundNarrowed, entry, "domains.%s was removed, so the column's values are no longer generated", col)
@@ -450,9 +451,9 @@ func (d *discoveryDiff) sequences(was, now []model.Sequence) {
 }
 
 func (d *discoveryDiff) sequenceArguments(entry string, b, h *model.Sequence) {
-	for _, op := range sortedKeys(b.Arguments) {
+	for _, op := range slices.Sorted(maps.Keys(b.Arguments)) {
 		was, now := b.Arguments[op], h.Arguments[op]
-		for _, name := range sortedKeys(was) {
+		for _, name := range slices.Sorted(maps.Keys(was)) {
 			field := "arguments." + op + "." + name
 			switch p, ok := now[name]; {
 			case !ok:
@@ -462,7 +463,7 @@ func (d *discoveryDiff) sequenceArguments(entry string, b, h *model.Sequence) {
 			}
 		}
 	}
-	for _, name := range sortedKeys(b.Domains) {
+	for _, name := range slices.Sorted(maps.Keys(b.Domains)) {
 		field := "domains." + name
 		hd, ok := h.Domains[name]
 		if !ok {
@@ -483,7 +484,7 @@ func (d *discoveryDiff) sequenceModel(entry string, b, h *model.SequenceModel) {
 	}
 	d.dropped(entry, "model.writes", missing(b.Writes, h.Writes), "the model no longer keeps what that step writes", "the model no longer keeps what those steps write")
 	d.dropped(entry, "model.deletes", missing(b.Deletes, h.Deletes), "the model no longer removes what that step deletes", "the model no longer removes what those steps delete")
-	for _, op := range sortedKeys(b.Reads) {
+	for _, op := range slices.Sorted(maps.Keys(b.Reads)) {
 		was := b.Reads[op]
 		now, ok := h.Reads[op]
 		field := "model.reads." + op

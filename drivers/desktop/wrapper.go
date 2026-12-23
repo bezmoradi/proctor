@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 type wrapper struct {
@@ -31,7 +32,7 @@ func parseWrapper(list []string) (*wrapper, []string) {
 	}
 	w := &wrapper{path: list[0], args: list[1:]}
 	switch p := w.path; {
-	case hasControl(p) || strings.ContainsAny(p, "\\"):
+	case strings.ContainsFunc(p, unicode.IsControl) || strings.ContainsAny(p, "\\"):
 		bad("program %q can't hold a backslash or a control character", p)
 	case !strings.HasPrefix(p, "/") || path.Clean(p) != p:
 		bad("program %q must be a clean absolute path, such as /usr/bin/docker; the wrapper isn't looked up on PATH", p)

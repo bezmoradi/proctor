@@ -9,6 +9,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"proctor/drivers/cli/sandbox"
 )
@@ -35,7 +36,7 @@ func parseWrapper(list []string) (*wrapper, []string) {
 	}
 	w := &wrapper{path: list[0], args: list[1:]}
 	switch p := w.path; {
-	case hasControl(p) || strings.ContainsAny(p, "\\"):
+	case strings.ContainsFunc(p, unicode.IsControl) || strings.ContainsAny(p, "\\"):
 		bad("the program %q can't hold a backslash or a control character", p)
 	case !strings.HasPrefix(p, "/") || path.Clean(p) != p:
 		bad("the program %q must be a clean absolute path, such as /opt/sandbox/run; the wrapper isn't looked up on PATH", p)

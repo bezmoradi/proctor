@@ -6,11 +6,10 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +21,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
@@ -96,10 +96,8 @@ func bind(names []string, conns map[string]*conn, connection any, secrets protoc
 	var pool *x509.CertPool
 	if b.CABundle != "" {
 		var err error
-		if !filepath.IsAbs(b.CABundle) {
-			bad("ca_bundle must be an absolute path")
-		} else if pool, err = readCABundle(b.CABundle); err != nil {
-			bad("ca_bundle %s: %v", b.CABundle, err)
+		if pool, err = cabundle.Load(b.CABundle); err != nil {
+			bad("ca_bundle %s %v", b.CABundle, err)
 		}
 	}
 	anyTLS := false
@@ -121,12 +119,12 @@ func bind(names []string, conns map[string]*conn, connection any, secrets protoc
 		}
 		var refused []string
 		written := optionNames(uri)
-		for _, k := range sortedKeys(cs.Options) {
+		for _, k := range slices.Sorted(maps.Keys(cs.Options)) {
 			if why, ok := refusedOptions[k]; ok {
 				refused = append(refused, fmt.Sprintf("%s (%s)", written(k), why))
 			}
 		}
-		for _, k := range sortedKeys(cs.UnknownOptions) {
+		for _, k := range slices.Sorted(maps.Keys(cs.UnknownOptions)) {
 			if _, said := refusedOptions[k]; said {
 				continue
 			}
@@ -169,35 +167,6 @@ func bind(names []string, conns map[string]*conn, connection any, secrets protoc
 		return fail()
 	}
 	return nil
-}
-
-func readCABundle(path string) (*x509.CertPool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New("can't be read")
-	}
-	defer f.Close()
-	pem, err := io.ReadAll(io.LimitReader(f, maxCABundle+1))
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case len(pem) > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, errors.New("holds no PEM certificate")
-	}
-	return pool, nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 var urlPassword = regexp.MustCompile(`(://[^:/@\s]*):[^@\s]*@`)

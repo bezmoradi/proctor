@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 	"time"
 
@@ -195,15 +194,6 @@ func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 
 func (d *driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	return protocol.Errorf(protocol.CauseInvalidRequest, "the dynamodb driver opens no handles")
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func main() {

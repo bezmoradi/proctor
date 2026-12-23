@@ -2,7 +2,8 @@ package model
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 
 	"proctor/internal/expr"
 )
@@ -110,7 +111,7 @@ func canonicalExpect(ex *Expect, in string, add func(string, ...any)) {
 		claims *map[string]Claims[map[string]any]
 	}{{"any", &ex.Any}, {"none", &ex.None}} {
 		*m.claims = canonicalKeys(*m.claims, in+m.name, expr.CanonicalQuery, add)
-		for _, k := range sortedNames(*m.claims) {
+		for _, k := range slices.Sorted(maps.Keys(*m.claims)) {
 			list := (*m.claims)[k].List
 			for i := range list {
 				list[i] = canonicalKeys(list[i], fmt.Sprintf("%s%s of %s%s", in, m.name, k, claimText((*m.claims)[k].Multi, i)), expr.CanonicalRelativeQuery, add)
@@ -118,7 +119,7 @@ func canonicalExpect(ex *Expect, in string, add func(string, ...any)) {
 		}
 	}
 	ex.Counts = canonicalKeys(ex.Counts, in+"count", expr.CanonicalQuery, add)
-	for _, k := range sortedNames(ex.Counts) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Counts)) {
 		list := ex.Counts[k].List
 		for i := range list {
 			list[i].Where = canonicalKeys(list[i].Where, fmt.Sprintf("%scount of %s%s where", in, k, claimText(ex.Counts[k].Multi, i)), expr.CanonicalRelativeQuery, add)
@@ -132,7 +133,7 @@ func canonicalKeys[V any](m map[string]V, what string, canon func(string) (strin
 	}
 	out := make(map[string]V, len(m))
 	from := map[string]string{}
-	for _, k := range sortedNames(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		c, ok := canon(k)
 		if !ok {
 			c = k
@@ -152,13 +153,4 @@ func claimText(multi bool, i int) string {
 		return ""
 	}
 	return fmt.Sprintf(" claim[%d]", i)
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

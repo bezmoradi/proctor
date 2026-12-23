@@ -6,14 +6,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"net"
-	"os"
-	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	grpclib "google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
@@ -22,10 +22,10 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 )
 
 const (
-	maxCABundle       = 1 << 20
 	minSecretValue    = 4
 	maxBindingEntries = 32
 	binSuffix         = "-bin"
@@ -68,7 +68,7 @@ func (d *Driver) parseBinding(raw any, secrets protocol.Secrets) error {
 	switch {
 	case strings.TrimSpace(b.UserAgent) == "":
 		bad("user_agent is required, such as user_agent: proctor-e2e, so the server's log can tell Proctor's calls apart")
-	case hasControl(b.UserAgent):
+	case strings.ContainsFunc(b.UserAgent, unicode.IsControl):
 		bad("user_agent holds a control character")
 	}
 	var roots *x509.CertPool
@@ -76,7 +76,7 @@ func (d *Driver) parseBinding(raw any, secrets protocol.Secrets) error {
 	case b.Plaintext && (b.CABundle != "" || b.ServerName != ""):
 		bad("plaintext: true sends unencrypted HTTP/2, so ca_bundle and server_name, which are for TLS, can't be given with it; leave them out, or drop plaintext to use TLS")
 	case b.CABundle != "":
-		pool, err := loadCABundle(b.CABundle)
+		pool, err := cabundle.Load(b.CABundle)
 		if err != nil {
 			bad("ca_bundle %s %v", b.CABundle, err)
 		}
@@ -219,7 +219,7 @@ func parseDefaults(b binding, secrets protocol.Secrets) ([]defaultEntry, []strin
 		seen[key] = true
 		return true
 	}
-	for _, key := range sortedKeys(b.Metadata) {
+	for _, key := range slices.Sorted(maps.Keys(b.Metadata)) {
 		if !check("metadata", key) {
 			continue
 		}
@@ -235,7 +235,7 @@ func parseDefaults(b binding, secrets protocol.Secrets) ([]defaultEntry, []strin
 		out = append(out, defaultEntry{key: key, value: v})
 	}
 	named := map[string]string{}
-	for _, key := range sortedKeys(b.SecretMetadata) {
+	for _, key := range slices.Sorted(maps.Keys(b.SecretMetadata)) {
 		name := b.SecretMetadata[key]
 		prev, dup := named[name]
 		if !dup {
@@ -266,7 +266,7 @@ func parseDefaults(b binding, secrets protocol.Secrets) ([]defaultEntry, []strin
 		}
 		out = append(out, defaultEntry{key: key, value: v, secret: true})
 	}
-	for _, name := range sortedKeys(secrets) {
+	for _, name := range slices.Sorted(maps.Keys(secrets)) {
 		if _, used := named[name]; !used {
 			bad("%s_env: the grpc driver takes a secret only as the value of a secret_metadata entry; name %s there, or remove %s_env", name, name, name)
 		}
@@ -302,38 +302,6 @@ func (d *Driver) hiddenKey(key string) bool {
 		}
 	}
 	return false
-}
-
-func loadCABundle(path string) (*x509.CertPool, error) {
-	if !filepath.IsAbs(path) {
-		return nil, errors.New("must be an absolute path")
-	}
-	info, err := os.Stat(path)
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case !info.Mode().IsRegular():
-		return nil, errors.New("isn't a regular file")
-	case info.Size() > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New("can't be read")
-	}
-	defer f.Close()
-	pem, err := io.ReadAll(io.LimitReader(f, maxCABundle+1))
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case len(pem) > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, errors.New("holds no PEM certificate")
-	}
-	return pool, nil
 }
 
 func tlsHint(msg string) string {

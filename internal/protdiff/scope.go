@@ -2,6 +2,8 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
@@ -159,7 +161,7 @@ func (d *scopeDiff) compareEntries(kind scopeDriver, wasPol, nowPol map[string]a
 	for k := range nowE {
 		seen[k] = true
 	}
-	for _, entry := range sortedKeys(seen) {
+	for _, entry := range slices.Sorted(maps.Keys(seen)) {
 		owner := kind.entryNoun + " " + entry
 		b, bIsObject := wasE[entry].(map[string]any)
 		h, hIsObject := nowE[entry].(map[string]any)
@@ -304,7 +306,7 @@ func stringMap(pol map[string]any, key string) (map[string]string, bool) {
 func missingFrom(list, other []string) []string {
 	var out []string
 	for _, e := range list {
-		if !containsString(other, e) && !containsString(out, e) {
+		if !slices.Contains(other, e) && !slices.Contains(out, e) {
 			out = append(out, e)
 		}
 	}

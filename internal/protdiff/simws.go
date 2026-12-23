@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -25,7 +26,7 @@ func wsShaped(doc *yaml.Node) bool {
 	}
 	top := doc.Content[0]
 	for _, k := range nodeKeys(top) {
-		if !containsString(wsTopKeys, k) {
+		if !slices.Contains(wsTopKeys, k) {
 			return false
 		}
 	}

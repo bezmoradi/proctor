@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -891,7 +892,7 @@ func (r *Route) checkValueTemplates(v any, n *yaml.Node) error {
 	case string:
 		return r.checkTemplates(x, n)
 	case map[string]any:
-		for _, k := range simyaml.SortedKeys(x) {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
 			if strings.Contains(k, openBraces) {
 				return simyaml.NodeErrAt(n, "route %s: respond.json key %q: templates go only in values", r.ID, k)
 			}

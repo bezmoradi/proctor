@@ -3,7 +3,8 @@ package cassandra
 import (
 	"context"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	gocql "github.com/apache/cassandra-gocql-driver/v2"
@@ -101,7 +102,7 @@ func (d *Driver) roleProblems(ctx context.Context, c *conn) ([]string, error) {
 		existing[ks] = m
 		return m, nil
 	}
-	for _, full := range sortedKeys(declared) {
+	for _, full := range slices.Sorted(maps.Keys(declared)) {
 		ks, t, _ := strings.Cut(full, ".")
 		tables, err := readAll(ks)
 		if err != nil {
@@ -132,7 +133,7 @@ func (d *Driver) roleProblems(ctx context.Context, c *conn) ([]string, error) {
 				return nil, err
 			}
 			var extra []string
-			for _, t := range sortedKeys(tables) {
+			for _, t := range slices.Sorted(maps.Keys(tables)) {
 				if !declared[name+"."+t] {
 					extra = append(extra, name+"."+t)
 				}
@@ -163,15 +164,6 @@ func resource(r string) (string, string) {
 		return "keyspace", name
 	}
 	return "", ""
-}
-
-func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (c *conn) list(ctx context.Context, stmt string) ([]string, []map[string]any, error) {

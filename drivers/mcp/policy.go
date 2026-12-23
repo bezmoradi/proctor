@@ -2,7 +2,10 @@ package mcp
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -40,7 +43,7 @@ var readMethods = map[string]string{
 }
 
 func readMethodNames() string {
-	return strings.Join(sortedKeys(readMethods), ", ")
+	return strings.Join(slices.Sorted(maps.Keys(readMethods)), ", ")
 }
 
 func ownMethod(m string) string {
@@ -92,14 +95,14 @@ func parsePolicy(raw any) (policy, error) {
 	if len(pol.Methods) > MaxEntries {
 		bad("methods declares %d methods; at most %d are allowed", len(pol.Methods), MaxEntries)
 	}
-	for _, name := range sortedKeys(pol.Tools) {
+	for _, name := range slices.Sorted(maps.Keys(pol.Tools)) {
 		at := "tools." + name
 		if why := nameProblem(name, true); why != "" {
 			bad("tool name %q %s", name, why)
 		}
 		checkEntry(bad, at, pol.Tools[name])
 	}
-	for _, name := range sortedKeys(pol.Methods) {
+	for _, name := range slices.Sorted(maps.Keys(pol.Methods)) {
 		at := "methods." + name
 		switch {
 		case nameProblem(name, false) != "":
@@ -137,7 +140,7 @@ func checkEntry(bad func(string, ...any), at string, e *entry) {
 		switch {
 		case strings.TrimSpace(t) == "":
 			bad("%s.targets[%d] is empty", at, i)
-		case strings.ContainsAny(t, " \t") || hasControl(t):
+		case strings.ContainsAny(t, " \t") || strings.ContainsFunc(t, unicode.IsControl):
 			bad("%s.targets[%d] %q holds a space or a control character", at, i, t)
 		case strings.Contains(t, "${"):
 			bad("%s.targets[%d] %q holds ${...}; a target is a fixed name, with {} standing for any text in one / segment", at, i, t)
@@ -158,7 +161,7 @@ func nameProblem(name string, placeholders bool) string {
 		return "isn't valid UTF-8"
 	case utf8.RuneCountInString(name) > maxName:
 		return fmt.Sprintf("is longer than %d characters", maxName)
-	case strings.ContainsAny(name, " \t") || hasControl(name):
+	case strings.ContainsAny(name, " \t") || strings.ContainsFunc(name, unicode.IsControl):
 		return "holds a space or a control character"
 	case strings.Contains(name, "${"):
 		if placeholders {

@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/control"
 )
 
 type connectArgs struct {
@@ -94,7 +97,7 @@ func (d *Driver) connect(ctx context.Context, p protocol.CallParams, start time.
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: %v", ArgRule, err)
 	}
 	for name, value := range a.Headers {
-		if hasControl(value) {
+		if control.InHeader(value) {
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: header %s holds a line break or control character once its values are filled in; insert a value without one", ArgRule, name)
 		}
 	}
@@ -103,7 +106,7 @@ func (d *Driver) connect(ctx context.Context, p protocol.CallParams, start time.
 		switch {
 		case c.Value == "":
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "identity %q: the credential is empty", c.Identity)
-		case hasControl(c.Value):
+		case control.InHeader(c.Value):
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "identity %q: the credential contains a line break or control character", c.Identity)
 		case c.Scheme == protocol.SchemeBearer:
 			s.auth = "Bearer " + c.Value
@@ -547,7 +550,7 @@ func (d *Driver) answered(s *session, ans answer) (map[string]any, protocol.Evid
 
 func headersFact(h http.Header) map[string][]string {
 	out := map[string][]string{}
-	for _, name := range sortedKeys(h) {
+	for _, name := range slices.Sorted(maps.Keys(h)) {
 		lower := strings.ToLower(name)
 		if lower == sessionHeader {
 			continue

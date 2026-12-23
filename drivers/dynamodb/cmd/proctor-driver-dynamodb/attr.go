@@ -5,8 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"regexp"
+	"slices"
 	"sort"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -96,7 +98,7 @@ func (c converter) attr(v any, at string) (types.AttributeValue, error) {
 
 func (c converter) attrMap(m map[string]any, at string) (map[string]types.AttributeValue, error) {
 	out := make(map[string]types.AttributeValue, len(m))
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		av, err := c.attr(m[k], at+"."+k)
 		if err != nil {
 			return nil, err
@@ -107,7 +109,7 @@ func (c converter) attrMap(m map[string]any, at string) (map[string]types.Attrib
 }
 
 func setTag(m map[string]any) (string, bool) {
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if setTags[k] {
 			return k, true
 		}
@@ -120,7 +122,7 @@ func tagPath(at, tag string) string {
 }
 
 func joinKeys(m map[string]any) string {
-	b, err := json.Marshal(sortedKeys(m))
+	b, err := json.Marshal(append([]string{}, slices.Sorted(maps.Keys(m))...))
 	if err != nil {
 		return ""
 	}
@@ -235,7 +237,7 @@ func fromAttr(av types.AttributeValue, at string) (any, error) {
 	case *types.AttributeValueMemberB:
 		return base64.StdEncoding.EncodeToString(t.Value), nil
 	case *types.AttributeValueMemberM:
-		for _, k := range sortedKeys(t.Value) {
+		for _, k := range slices.Sorted(maps.Keys(t.Value)) {
 			if setTags[k] {
 				return nil, fmt.Errorf("%s: the driver can't read a map with the key %s, since it would read the same as a set", at, k)
 			}
@@ -296,7 +298,7 @@ func fromAttr(av types.AttributeValue, at string) (any, error) {
 
 func fromAttrMap(m map[string]types.AttributeValue, at string) (map[string]any, error) {
 	out := make(map[string]any, len(m))
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		v, err := fromAttr(m[k], at+"."+k)
 		if err != nil {
 			return nil, err

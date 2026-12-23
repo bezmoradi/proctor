@@ -210,7 +210,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		}
 		defer rc.release()
 		rc.opt.Scans = runner.NewSharedScans()
-		for _, name := range sortedNames(diff.Reference.EnvironmentVar) {
+		for _, name := range slices.Sorted(maps.Keys(diff.Reference.EnvironmentVar)) {
 			rc.env.Env = append(rc.env.Env, name+"="+diff.Reference.EnvironmentVar[name])
 		}
 		ci.opt.KeepFacts, rc.opt.KeepFacts = true, true

@@ -3,13 +3,16 @@ package redis
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/stepcheck"
 )
 
 var (
@@ -51,7 +54,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	for _, msg := range schema.Check(argsSchema, p.Args, schema.AllowRefs) {
 		v.add(ruleArgs, "$.with", "%s", msg)
 	}
-	if matchers(p.Expect) == 0 {
+	if stepcheck.Matchers(p.Expect) == 0 {
 		v.add("EXE-03", "$.expect", "a Redis check needs at least one expectation")
 	}
 	m, _ := p.Args.(map[string]any)
@@ -149,7 +152,7 @@ func (d *Driver) validateSubscribe(v *validation, m map[string]any) {
 	}
 	check("channels", channels, false)
 	check("patterns", patterns, true)
-	for _, c := range sortedKeys(uses) {
+	for _, c := range slices.Sorted(maps.Keys(uses)) {
 		v.r.Uses = append(v.r.Uses, channelEntry(c))
 	}
 }
@@ -233,18 +236,4 @@ func (v *validation) template(at, s string, isGlob bool) (glob, bool, bool) {
 	}
 	part(before)
 	return g, scoped, ok
-}
-
-func matchers(expect any) int {
-	m, _ := expect.(map[string]any)
-	n := 0
-	for _, v := range m {
-		switch t := v.(type) {
-		case map[string]any:
-			n += len(t)
-		case []any:
-			n += len(t)
-		}
-	}
-	return n
 }

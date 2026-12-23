@@ -402,7 +402,7 @@ func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *mode
 				f.add(dscCases, "%s: column %s has no domain; give it one of text, int, enum, file and list", where, col)
 			}
 		}
-		for _, col := range sortedKeys(fam.Domains) {
+		for _, col := range slices.Sorted(maps.Keys(fam.Domains)) {
 			switch {
 			case col == t.Columns[0]:
 				f.add(dscCases, "%s: %s is the case-id column, which discover names itself; remove its domain", where, col)
@@ -413,7 +413,7 @@ func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *mode
 	}
 	classes := map[string]bool{}
 	var order []string
-	for _, col := range sortedKeys(fam.Domains) {
+	for _, col := range slices.Sorted(maps.Keys(fam.Domains)) {
 		dom := fam.Domains[col]
 		dw := where + ": domain " + col
 		kinds := dom.Kinds()
@@ -825,7 +825,7 @@ func (f *discoveryFile) checkSequenceArguments(where string, sq model.Sequence, 
 		f.add(dscSequences, "%s: domains is an empty mapping; give each argument a domain, or leave the key out", where)
 	}
 	used := map[string]bool{}
-	for _, op := range sortedKeys(sq.Arguments) {
+	for _, op := range slices.Sorted(maps.Keys(sq.Arguments)) {
 		args := sq.Arguments[op]
 		aw := where + ": arguments." + op
 		if !slices.Contains(sq.Operations, op) {
@@ -836,7 +836,7 @@ func (f *discoveryFile) checkSequenceArguments(where string, sq model.Sequence, 
 			f.add(dscSequences, "%s is empty; name each argument and the path in the step's with that takes it, such as { key: $.args[1] }", aw)
 		}
 		paths := map[string]string{}
-		for _, name := range sortedKeys(args) {
+		for _, name := range slices.Sorted(maps.Keys(args)) {
 			used[name] = true
 			if !expr.VarName(name) {
 				f.add(dscSequences, "%s: argument %q isn't a name of letters, digits and _; rename it", aw, name)
@@ -871,7 +871,7 @@ func (f *discoveryFile) checkSequenceArguments(where string, sq model.Sequence, 
 			}
 		}
 	}
-	for _, name := range sortedKeys(sq.Domains) {
+	for _, name := range slices.Sorted(maps.Keys(sq.Domains)) {
 		dom := sq.Domains[name]
 		dw := where + ": domains." + name
 		if !used[name] {
@@ -929,7 +929,7 @@ func (f *discoveryFile) checkSequenceModel(where string, sq model.Sequence, step
 	for _, op := range m.Deletes {
 		need("deletes", op, model.ModelKey)
 	}
-	for _, op := range sortedKeys(m.Reads) {
+	for _, op := range slices.Sorted(maps.Keys(m.Reads)) {
 		rd := m.Reads[op]
 		need("reads", op, model.ModelKey)
 		rw := mw + ".reads." + op
@@ -1038,7 +1038,7 @@ func (f *discoveryFile) checkDifferential() {
 	if df.Reference == nil || len(df.Reference.EnvironmentVar) == 0 {
 		f.add(dscDifferential, "differential.reference.environment_var is required: the environment variables that start the reference instead of the application, such as { APP_IMAGE: ref }")
 	} else {
-		for _, name := range sortedKeys(df.Reference.EnvironmentVar) {
+		for _, name := range slices.Sorted(maps.Keys(df.Reference.EnvironmentVar)) {
 			switch {
 			case !environmentVarName.MatchString(name):
 				f.add(dscDifferential, "differential.reference.environment_var: invalid name %q; a name is capital letters, digits and _, not starting with a digit", name)

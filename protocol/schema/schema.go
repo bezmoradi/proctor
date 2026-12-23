@@ -148,7 +148,7 @@ func compile(v any, at string, errs *[]string) *node {
 		return &node{always: &s}
 	case map[string]any:
 		n := &node{}
-		for _, k := range sortedKeys(s) {
+		for _, k := range slices.Sorted(maps.Keys(s)) {
 			val := s[k]
 			switch k {
 			case "type":
@@ -179,7 +179,7 @@ func compile(v any, at string, errs *[]string) *node {
 					continue
 				}
 				n.props = map[string]*node{}
-				for _, pk := range sortedKeys(m) {
+				for _, pk := range slices.Sorted(maps.Keys(m)) {
 					n.props[pk] = compile(m[pk], join(at, pk), errs)
 				}
 			case "required":
@@ -325,12 +325,12 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 		meant := map[string]string{}
 		if closed {
 			var absent []string
-			for _, p := range sortedKeys(n.props) {
+			for _, p := range slices.Sorted(maps.Keys(n.props)) {
 				if _, ok := val[p]; !ok {
 					absent = append(absent, p)
 				}
 			}
-			for _, k := range sortedKeys(val) {
+			for _, k := range slices.Sorted(maps.Keys(val)) {
 				if _, ok := n.props[k]; !ok {
 					meant[k] = Closest(k, absent)
 				}
@@ -341,7 +341,7 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 				add("missing required key %q", r)
 			}
 		}
-		for _, k := range sortedKeys(val) {
+		for _, k := range slices.Sorted(maps.Keys(val)) {
 			if p, ok := n.props[k]; ok {
 				p.check(val[k], join(at, k), refs, out)
 				continue
@@ -352,9 +352,9 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 			if closed {
 				switch {
 				case meant[k] != "":
-					add("unknown key %q, did you mean %q? (allowed: %s)", k, meant[k], strings.Join(sortedKeys(n.props), ", "))
+					add("unknown key %q, did you mean %q? (allowed: %s)", k, meant[k], strings.Join(slices.Sorted(maps.Keys(n.props)), ", "))
 				case len(n.props) > 0:
-					add("unknown key %q (allowed: %s)", k, strings.Join(sortedKeys(n.props), ", "))
+					add("unknown key %q (allowed: %s)", k, strings.Join(slices.Sorted(maps.Keys(n.props)), ", "))
 				default:
 					add("unknown key %q (no keys are allowed)", k)
 				}
@@ -489,8 +489,4 @@ func join(at, key string) string {
 		return at + "." + key
 	}
 	return at + "[" + strconv.Quote(key) + "]"
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	return slices.Sorted(maps.Keys(m))
 }

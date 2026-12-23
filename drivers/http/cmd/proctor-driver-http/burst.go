@@ -71,7 +71,7 @@ func copiesOf(args map[string]any) ([]map[string]any, []map[string]any, error) {
 			if !ok {
 				return nil, nil, fmt.Errorf("%s[%d] must be an object of what this copy changes ({} for nothing), not %s", copiesArg, i, show(e))
 			}
-			for _, k := range sortedKeys(m) {
+			for _, k := range slices.Sorted(maps.Keys(m)) {
 				if !slices.Contains(copyKeys, k) {
 					return nil, nil, fmt.Errorf("%s[%d] has %q; a copy changes only %s", copiesArg, i, k, strings.Join(copyKeys, ", "))
 				}
@@ -100,7 +100,7 @@ func copiesOf(args map[string]any) ([]map[string]any, []map[string]any, error) {
 
 func copyProblem(key string, v any) string {
 	scalars := func(m map[string]any) string {
-		for _, k := range sortedKeys(m) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
 			if _, err := text(m[k]); err != nil {
 				return fmt.Sprintf(".%s: %v", k, err)
 			}
@@ -168,7 +168,7 @@ func (d *driver) validateBurst(p protocol.ValidateParams) protocol.ValidateResul
 		one := &validation{d: d}
 		one.checkRequest(c, method, p.Files, declaredDestructive)
 		for _, pr := range one.r.Problems {
-			for _, k := range sortedKeys(changes[i]) {
+			for _, k := range slices.Sorted(maps.Keys(changes[i])) {
 				if rest, ok := strings.CutPrefix(pr.Path, "$.with."+k); ok && (rest == "" || rest[0] == '.' || rest[0] == '[') {
 					pr.Path = fmt.Sprintf("$.with.%s[%d].%s%s", copiesArg, i, k, rest)
 				}
@@ -200,7 +200,7 @@ func (d *driver) validateBurst(p protocol.ValidateParams) protocol.ValidateResul
 }
 
 func claimsStatuses(ex expectation) bool {
-	for _, p := range sortedKeys(ex.Equal) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
 		segs, err := jsonpath.ParseQuery(p)
 		if err == nil && len(segs) == 3 && !segs[0].IsIndex && segs[0].Name == "answers" && segs[2].Name == "status" {
 			return true

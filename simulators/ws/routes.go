@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -304,7 +305,7 @@ func valueMatches(v any, at simyaml.Path, header bool) ([]ValueMatch, *simyaml.S
 	}
 	var out []ValueMatch
 	seen := map[string]bool{}
-	for _, name := range simyaml.SortedKeys(m) {
+	for _, name := range slices.Sorted(maps.Keys(m)) {
 		nat := at.Key(name)
 		if name == "" {
 			return nil, simyaml.ErrAt(at, "a name must not be empty")

@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -97,14 +100,14 @@ func checkHeader(name string, raw any) (string, error) {
 	if strings.ContainsAny(val, "\r\n") {
 		return "", fmt.Errorf("header %s contains a line break after inserting saved values", name)
 	}
-	if hasControl(val) {
+	if control.InHeader(val) {
 		return "", fmt.Errorf("header %s contains a control character", name)
 	}
 	return val, nil
 }
 
 func setHeaders(req *http.Request, a requestArgs) error {
-	for _, name := range sortedKeys(a.Headers) {
+	for _, name := range slices.Sorted(maps.Keys(a.Headers)) {
 		val, err := checkHeader(name, a.Headers[name])
 		if err != nil {
 			return err

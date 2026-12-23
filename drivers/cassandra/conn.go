@@ -3,14 +3,12 @@ package cassandra
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"net"
-	"os"
-	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +19,7 @@ import (
 	gocql "github.com/apache/cassandra-gocql-driver/v2"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
@@ -31,7 +30,6 @@ const (
 	PageSize       = 1000
 	ConnectTimeout = 5 * time.Second
 	maxHosts       = 16
-	maxCABundle    = 1 << 20
 	deadlineMargin = 250 * time.Millisecond
 	minStatement   = 10 * time.Millisecond
 	defaultPort    = 9042
@@ -111,12 +109,9 @@ func parseBinding(raw any, secrets protocol.Secrets, conns map[string]*conn) (*b
 	if c.CABundle != "" && !c.TLS {
 		bad("ca_bundle is set but tls isn't true; set tls: true, or leave ca_bundle out")
 	}
-	if c.CABundle != "" && !filepath.IsAbs(c.CABundle) {
-		bad("ca_bundle must be an absolute path")
-	}
 	if c.Datacenter == "" {
 		var local []string
-		for _, name := range sortedConns(conns) {
+		for _, name := range slices.Sorted(maps.Keys(conns)) {
 			if strings.HasPrefix(conns[name].level, "local_") {
 				local = append(local, fmt.Sprintf("connection %s reads at %s", name, conns[name].level))
 			}
@@ -132,9 +127,9 @@ func parseBinding(raw any, secrets protocol.Secrets, conns map[string]*conn) (*b
 	if c.TLS {
 		cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 		if c.CABundle != "" {
-			pool, err := readCABundle(c.CABundle)
+			pool, err := cabundle.Load(c.CABundle)
 			if err != nil {
-				bad("ca_bundle %s: %v; give the path of a PEM file of at most 1 MiB", c.CABundle, err)
+				bad("ca_bundle %s %v; give the path of a PEM file of at most 1 MiB", c.CABundle, err)
 				return nil, fail()
 			}
 			cfg.RootCAs = pool
@@ -142,15 +137,6 @@ func parseBinding(raw any, secrets protocol.Secrets, conns map[string]*conn) (*b
 		b.tls = cfg
 	}
 	return b, nil
-}
-
-func sortedConns(m map[string]*conn) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func hostProblem(h string) string {
@@ -171,26 +157,6 @@ func hostProblem(h string) string {
 		return "has a port that isn't a number from 1 to 65535"
 	}
 	return ""
-}
-
-func readCABundle(path string) (*x509.CertPool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New("can't be read")
-	}
-	defer f.Close()
-	pem, err := io.ReadAll(io.LimitReader(f, maxCABundle+1))
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case len(pem) > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, errors.New("holds no PEM certificate")
-	}
-	return pool, nil
 }
 
 func (b *binding) hostsText() string {

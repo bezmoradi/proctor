@@ -3,6 +3,7 @@ package protdiff
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,7 +59,7 @@ func oidcShaped(doc *yaml.Node) bool {
 	}
 	top := doc.Content[0]
 	for _, k := range nodeKeys(top) {
-		if !containsString(oidcTopKeys, k) {
+		if !slices.Contains(oidcTopKeys, k) {
 			return false
 		}
 	}

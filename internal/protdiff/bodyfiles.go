@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
@@ -61,7 +62,7 @@ func (s bodyFileSide) content(p string) (sum, shown string, err error) {
 
 func bodyFileChanges(base, head bodyFileSide, bs, hs map[string]scenarioVersion, renames map[string]renameMatch) ([]ExpectationChange, error) {
 	var out []ExpectationChange
-	for _, id := range sortedKeys(hs) {
+	for _, id := range slices.Sorted(maps.Keys(hs)) {
 		from := id
 		if m, ok := renames[id]; ok {
 			from = m.base

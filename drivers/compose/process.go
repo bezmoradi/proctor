@@ -3,6 +3,7 @@ package compose
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -64,7 +65,7 @@ func (ps *processes) take(id string) *proc {
 func (ps *processes) stopAll() {
 	ps.mu.Lock()
 	all := make([]*proc, 0, len(ps.open))
-	for _, id := range sortedKeys(ps.open) {
+	for _, id := range slices.Sorted(maps.Keys(ps.open)) {
 		all = append(all, ps.open[id])
 	}
 	ps.open = nil

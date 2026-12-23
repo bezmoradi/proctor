@@ -2,7 +2,9 @@ package integrity
 
 import (
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 
 	"proctor/internal/model"
@@ -15,7 +17,7 @@ const (
 )
 
 func (r *Report) loadProtoFiles(src Source, c *model.Config) {
-	for _, name := range sortedKeys(c.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Drivers)) {
 		d := c.Drivers[name]
 		if d.Repository() || d.Official != model.OfficialGRPC {
 			continue

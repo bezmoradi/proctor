@@ -3,6 +3,7 @@ package protdiff
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,7 +66,7 @@ func timeoutsLonger(name, wasOfficial, nowOfficial string, was, now any) ([]Weak
 	weaken := func(format string, args ...any) {
 		out = append(out, Weakening{Driver: name, Kind: "driver_timeout_longer", Detail: fmt.Sprintf(format, args...)})
 	}
-	for _, entry := range sortedKeys(wasT) {
+	for _, entry := range slices.Sorted(maps.Keys(wasT)) {
 		b, h := wasT[entry], nowT[entry]
 		if _, kept := nowT[entry]; !kept || b == h {
 			continue

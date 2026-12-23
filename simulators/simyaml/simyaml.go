@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -66,7 +66,7 @@ func Object(v any, at Path, what string, allowed ...string) (map[string]any, *Sp
 	if !ok {
 		return nil, ErrAt(at, "%s must be a mapping", what)
 	}
-	for _, k := range SortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if !slices.Contains(allowed, k) {
 			return nil, ErrAt(at.Key(k), "unknown key (allowed: %s)", strings.Join(allowed, ", "))
 		}
@@ -111,15 +111,6 @@ func Duration(v any, at Path, what string, least, most time.Duration, example st
 		}
 	}
 	return 0, ErrAt(at, "%s must be a duration from %s to %s, such as %s", what, duration.Format(least), duration.Format(most), example)
-}
-
-func SortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func ParseStrict(data []byte) (*yaml.Node, error) {

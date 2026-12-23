@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -386,7 +388,7 @@ func (r *reader) set(ctx context.Context) (any, int64, error) {
 		}
 	}
 	out := make([]any, 0, len(seen))
-	for _, m := range sortedKeys(seen) {
+	for _, m := range slices.Sorted(maps.Keys(seen)) {
 		out = append(out, m)
 	}
 	return out, n, nil
@@ -483,7 +485,7 @@ func (d *Driver) scanKeys(ctx context.Context, match string) (map[string]any, in
 			break
 		}
 	}
-	keys := sortedKeys(seen)
+	keys := slices.Sorted(maps.Keys(seen))
 	if len(keys) > MaxKeys {
 		keys = keys[:MaxKeys]
 	}

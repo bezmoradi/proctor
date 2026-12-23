@@ -3,6 +3,8 @@ package protdiff
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -54,7 +56,7 @@ func mcpShaped(doc *yaml.Node) bool {
 	}
 	top := doc.Content[0]
 	for _, k := range nodeKeys(top) {
-		if !containsString(mcpTopKeys, k) {
+		if !slices.Contains(mcpTopKeys, k) {
 			return false
 		}
 	}
@@ -210,7 +212,7 @@ func parseMCPRule(n *yaml.Node, index int) (*mcpRule, error) {
 
 func paramsLooser(was, now map[string]any) []string {
 	var out []string
-	for _, k := range sortedKeys(was) {
+	for _, k := range slices.Sorted(maps.Keys(was)) {
 		nv, has := now[k]
 		switch {
 		case !has:
@@ -410,5 +412,5 @@ func unionKeys[V any](a, b map[string]V) []string {
 	for k := range b {
 		seen[k] = true
 	}
-	return sortedKeys(seen)
+	return slices.Sorted(maps.Keys(seen))
 }

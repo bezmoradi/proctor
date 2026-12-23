@@ -2,10 +2,11 @@ package toolpath
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -69,7 +70,7 @@ func Restrict(add ...Fence) []string {
 	}
 	_ = os.Setenv("PATH", strings.Join(kept, string(filepath.ListSeparator)))
 	var ran []string
-	for _, name := range sortedKeys(used) {
+	for _, name := range slices.Sorted(maps.Keys(used)) {
 		p := used[name]
 		for _, d := range variants(p) {
 			if fencedBy(d, true, fresh) {
@@ -175,13 +176,4 @@ func variants(p string) []string {
 func executable(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0
-}
-
-func sortedKeys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

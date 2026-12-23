@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 )
@@ -136,7 +137,7 @@ func allowedFilters(raw string) error {
 		if !labelKey.MatchString(key) {
 			return fmt.Errorf("label term %q doesn't start with a label key", t)
 		}
-		if hasControl(t) {
+		if strings.ContainsFunc(t, unicode.IsControl) {
 			return errors.New("a label term holds a control character")
 		}
 	}

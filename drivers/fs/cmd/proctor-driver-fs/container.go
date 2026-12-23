@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -46,7 +47,7 @@ func (t *containerTarget) describe() string {
 }
 
 func parseContainer(raw map[string]any, bad func(string, ...any)) *containerTarget {
-	for _, k := range sortedKeys(raw) {
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
 		if k != "name" && k != "socket" {
 			bad("container: unknown key %q; it has name, the container's name or ID, and socket, Docker's Unix socket", k)
 		}
@@ -379,7 +380,7 @@ func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
 		return protocol.ReadyResult{Detail: msg, Lasting: lasting}
 	}
 	var shown []string
-	for _, name := range sortedKeys(d.roots) {
+	for _, name := range slices.Sorted(maps.Keys(d.roots)) {
 		r := d.roots[name]
 		if err := r.settleContainer(ctx, d.target, d.repo); err != nil {
 			return protocol.ReadyResult{Detail: fmt.Sprintf("root %s: %v", name, err), Lasting: true}

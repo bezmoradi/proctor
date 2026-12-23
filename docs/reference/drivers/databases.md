@@ -4,6 +4,8 @@ The drivers that read what an application stores: `postgres`, `mysql`, `sqlite`,
 
 A read is only as current as the server the binding names. Name the primary: a PostgreSQL, MySQL, MariaDB or Redis replica can lack a write the primary acknowledged, and Proctor doesn't check for it. MongoDB finds its primary by itself, and Cassandra's section says which [consistency](#cassandra-checks) its reads use. When the server closed a connection between two queries, such as after a restart, the PostgreSQL and MySQL drivers connect again before the next one.
 
+A query's `args`, and a MongoDB `filter`, take `${run.id}`, a saved value, an identity's value such as `${alice.id}` and the other [references](../specifications.md#references-and-tables), but no `${secret.<name>}` or `${fill(N)}` (HTTP-02).
+
 ## PostgreSQL checks
 
 - `postgres.query`: `connection`, `query`, `args`; fact `row_count`, `rows`. Policy `connections: { <name>: { schemas, objects, timeout } }`, each connection used by a step and with `objects` required (DB-07) and names lower-case and unquoted, and `timeout` (default 5s, at most 1m; DB-08 refuses another) the most a query call on the connection takes, connecting included; binding `<name>_dsn_env`. Sessions run with `application_name=proctor` and `default_transaction_read_only=on`; connecting times out after 5 s; `timeout` is the deadline of a step without a `timeout` of its own, and validation refuses a step `timeout` longer than it (exit 3, TIME-13), since the driver cancels the statement 250 ms before the deadline anyway; values read as [PostgreSQL values](#postgresql-values) says; the role check also refuses `MAINTAIN` on PostgreSQL 17 and later.

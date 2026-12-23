@@ -8,6 +8,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/stepcheck"
 )
 
 type validation struct {
@@ -51,7 +52,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	if len(schema.Check(argsSchema, p.Args, schema.AllowRefs)) > 0 {
 		return v.r, nil
 	}
-	if p.Op != OpProduce && matchers(p.Expect) == 0 {
+	if p.Op != OpProduce && stepcheck.Matchers(p.Expect) == 0 {
 		v.add("EXE-03", "$.expect", "a Kafka read needs at least one expectation")
 	}
 	m, _ := p.Args.(map[string]any)
@@ -256,18 +257,4 @@ func validateMessages(v *validation, m map[string]any) {
 			v.add(ruleArgs, "$.with."+name, "must not be empty; leave %s out to read every message", name)
 		}
 	}
-}
-
-func matchers(expect any) int {
-	m, _ := expect.(map[string]any)
-	n := 0
-	for _, v := range m {
-		switch t := v.(type) {
-		case map[string]any:
-			n += len(t)
-		case []any:
-			n += len(t)
-		}
-	}
-	return n
 }

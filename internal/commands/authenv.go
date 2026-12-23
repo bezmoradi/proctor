@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -138,7 +140,7 @@ func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string,
 		return unreadable(err)
 	}
 	ce := &copiedEnv{origin: origin, cfg: lr.Config, root: lr.ProtectedRoot}
-	for _, p := range sortedNames(tree) {
+	for _, p := range slices.Sorted(maps.Keys(tree)) {
 		if !baseEnvPath(p, ce.root, lr.Config.ProtectedPaths) {
 			continue
 		}

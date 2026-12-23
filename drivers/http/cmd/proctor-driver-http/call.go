@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -20,6 +21,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/control"
+	"github.com/bezmoradi/proctor/protocol/secretname"
 )
 
 const (
@@ -178,7 +181,7 @@ func (d *driver) build(ctx context.Context, a requestArgs, cred *protocol.Creden
 		return out, err
 	}
 	q := url.Values{}
-	for _, k := range sortedKeys(a.Query) {
+	for _, k := range slices.Sorted(maps.Keys(a.Query)) {
 		val, err := text(a.Query[k])
 		if err != nil {
 			return out, fmt.Errorf("query %s: %v", k, err)
@@ -297,7 +300,7 @@ func (d *driver) build(ctx context.Context, a requestArgs, cred *protocol.Creden
 		switch {
 		case cred.Value == "":
 			return out, fmt.Errorf("identity %q: the credential is empty", cred.Identity)
-		case strings.ContainsAny(cred.Value, "\r\n") || hasControl(cred.Value):
+		case control.InHeader(cred.Value):
 			return out, fmt.Errorf("identity %q: the credential contains a line break or control character", cred.Identity)
 		}
 		req.Header.Set("Authorization", auth)
@@ -341,15 +344,6 @@ func text(v any) (string, error) {
 	return "", fmt.Errorf("must be text, a number or true or false, not %s", show(v))
 }
 
-func hasControl(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if (s[i] < ' ' && s[i] != '\t') || s[i] == 0x7f {
-			return true
-		}
-	}
-	return false
-}
-
 func requestCause(err error) string {
 	var ne net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
@@ -367,12 +361,12 @@ func readCause(err error) string {
 
 func fact(resp *http.Response, body []byte) map[string]any {
 	headers := map[string][]string{}
-	for _, name := range sortedKeys(resp.Header) {
+	for _, name := range slices.Sorted(maps.Keys(resp.Header)) {
 		lower := strings.ToLower(name)
 		headers[lower] = append(headers[lower], resp.Header[name]...)
 	}
 	lists := map[string][]string{}
-	for _, name := range sortedKeys(headers) {
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
 		parts := []string{}
 		for _, line := range headers[name] {
 			for part := range strings.SplitSeq(line, ",") {
@@ -425,7 +419,7 @@ func cut(b []byte, limit int) string {
 func (d *driver) requestExcerpt(out outgoing) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "%s %s\n", out.req.Method, out.req.URL.String())
-	for _, name := range sortedKeys(out.req.Header) {
+	for _, name := range slices.Sorted(maps.Keys(out.req.Header)) {
 		for _, val := range out.req.Header[name] {
 			if d.hidden(name) {
 				val = hidden
@@ -447,7 +441,7 @@ func (d *driver) requestExcerpt(out outgoing) string {
 func (d *driver) responseExcerpt(resp *http.Response, body []byte) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "HTTP %d\n", resp.StatusCode)
-	for _, name := range sortedKeys(resp.Header) {
+	for _, name := range slices.Sorted(maps.Keys(resp.Header)) {
 		for _, val := range resp.Header[name] {
 			if d.hidden(name) {
 				val = hidden
@@ -485,7 +479,7 @@ func redactSecrets(v any, secret bool) any {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, e := range x {
-			out[k] = redactSecrets(e, secret || secretName(k))
+			out[k] = redactSecrets(e, secret || secretname.Sensitive(k))
 		}
 		return out
 	case []any:
@@ -496,72 +490,6 @@ func redactSecrets(v any, secret bool) any {
 		return out
 	}
 	return v
-}
-
-var describingWords = map[string]bool{"type": true, "kind": true, "name": true, "label": true, "count": true, "url": true, "uri": true, "said": true}
-
-var secretWords = []string{"password", "secret", "token", "api_key"}
-
-var countedTokens = map[string]bool{"audio": true, "budget": true, "completion": true, "image": true, "input": true, "max": true, "min": true, "num": true, "output": true, "prediction": true, "prompt": true, "reasoning": true, "text": true, "thinking": true, "total": true}
-
-func tokenCount(words []string) bool {
-	n := len(words)
-	if n < 2 || words[n-1] != "tokens" || !countedTokens[words[n-2]] {
-		return false
-	}
-	rest := strings.Join(words[:n-1], "_")
-	for _, w := range secretWords {
-		if strings.Contains(rest, w) {
-			return false
-		}
-	}
-	return true
-}
-
-func secretName(name string) bool {
-	if name == "" || strings.IndexFunc(name, notNameRune) >= 0 {
-		return false
-	}
-	if words := nameWords(name); len(words) > 1 && (describingWords[words[len(words)-1]] || tokenCount(words)) {
-		return false
-	}
-	lower := strings.ToLower(name)
-	for _, w := range secretWords {
-		if strings.Contains(lower, w) {
-			return true
-		}
-	}
-	return false
-}
-
-func notNameRune(c rune) bool {
-	return !(c == '_' || c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')
-}
-
-func nameWords(name string) []string {
-	var words []string
-	var b strings.Builder
-	flush := func() {
-		if b.Len() > 0 {
-			words = append(words, strings.ToLower(b.String()))
-			b.Reset()
-		}
-	}
-	prev := rune(0)
-	for _, c := range name {
-		switch {
-		case c == '_' || c == '-':
-			flush()
-		case c >= 'A' && c <= 'Z' && prev >= 'a' && prev <= 'z':
-			flush()
-			b.WriteRune(c)
-		default:
-			b.WriteRune(c)
-		}
-		prev = c
-	}
-	flush()
-	return words
 }
 
 func excerpt(b []byte) string {

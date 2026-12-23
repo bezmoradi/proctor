@@ -3,6 +3,7 @@ package fake
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,7 +43,7 @@ var LoginArgsSchema = obj(map[string]any{
 }, "client")
 
 func checkCode(pr problems, path string, v any, allowed []string) {
-	if s, ok := v.(string); ok && literal(pr, path, s) && !contains(allowed, s) {
+	if s, ok := v.(string); ok && literal(pr, path, s) && !slices.Contains(allowed, s) {
 		pr.add(RuleArgs, path, "%q is not one of %s", s, strings.Join(allowed, ", "))
 	}
 }
