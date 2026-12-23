@@ -294,6 +294,11 @@ func (h *host) startProcess(ctx context.Context) (*protocol.Client, error) {
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
+	for _, p := range []string{h.home, h.tmp, h.folder} {
+		if strings.ContainsAny(p, ",\"") {
+			return nil, fmt.Errorf("docker can't mount %q, since its --mount takes no comma or quote in a path; use a checkout and a TMPDIR without one", p)
+		}
+	}
 	h.container = containerPrefix + hex.EncodeToString(b)
 	if err := watchContainer(h.docker, h.container); err != nil {
 		return nil, fmt.Errorf("cannot start the process that removes the driver's container if proctor is killed: %v", err)

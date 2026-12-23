@@ -574,6 +574,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 	if h.startMS == 0 {
 		h.startMS = max(time.Since(began).Milliseconds(), 1)
 	}
+	h.hello = protocol.HelloResult{}
 	if err := protocol.Decode(hello, &h.hello); err != nil {
 		probs.add(ExitError, "driver %s: hello failed: unreadable result of the \"hello\" request: %v%s", h.name, err, sess.stderrHint(c))
 		return
@@ -633,7 +634,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 
 func (h *host) takeEntries(entries []protocol.PolicyEntry) []string {
 	if entries == nil {
-		return []string{"the answer has no entries list, so the policy entries no step uses can't be found; the driver is older than this proctor"}
+		return []string{"the answer has no entries list, so the policy entries no step uses can't be found; answer entries with a list, [] when the policy grants nothing a step names"}
 	}
 	var msgs []string
 	h.entries = map[string]protocol.PolicyEntry{}

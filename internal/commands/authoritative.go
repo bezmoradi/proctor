@@ -487,7 +487,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		}
 		if data, err = json.MarshalIndent(ar, "", "  "); err != nil {
 			fmt.Fprintf(stderr, "proctor run: writing the JSON output: %s\n", safe(err.Error()))
-			return max(code, exitError)
+			return runner.WorseExit(code, exitError)
 		}
 	}
 	noteUnproven(stderr, o.reportTo.path, code, false, ar.Drivers)
@@ -501,8 +501,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	if o.c.json {
 		if _, err := stdout.Write(append(data, '\n')); err != nil {
-			fmt.Fprintf(stderr, "proctor run: writing the JSON output: %s\n", safe(err.Error()))
-			return max(code, exitError)
+			return runner.WorseExit(code, exitError)
 		}
 		return code
 	}
@@ -739,7 +738,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		if len(runs) > 1 {
 			iopt.Progress, stops[k] = newInstanceProgress(o.progressOut, o.progressOff, fmt.Sprintf("[instance %d] ", r.life.in.Index), progressMu)
 		}
-		rn, err := runner.New(rep.Config, queue.Files(), r.b, iopt)
+		rn, err := runner.New(ctx, rep.Config, queue.Files(), r.b, iopt)
 		if err != nil {
 			return refused(asSetupError(err)), nil
 		}

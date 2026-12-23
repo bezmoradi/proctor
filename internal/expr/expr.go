@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -199,6 +200,17 @@ func (v Vars) lookup(name string) (any, bool) {
 
 type Vars map[string]any
 
+func SameKey(m map[string]any, name string, v Vars) error {
+	var keys []string
+	for k := range m {
+		if t, err := v.Text(k, nil); err == nil && t == name {
+			keys = append(keys, strconv.Quote(k))
+		}
+	}
+	slices.Sort(keys)
+	return fmt.Errorf("the keys %s are all %q once their references are filled in, so only one value would count; keep one of them", strings.Join(keys, ", "), name)
+}
+
 func (v Vars) Value(t any) (any, error) {
 	switch x := t.(type) {
 	case string:
@@ -220,6 +232,9 @@ func (v Vars) Value(t any) (any, error) {
 			ne, err := v.Value(e)
 			if err != nil {
 				return nil, err
+			}
+			if _, twice := out[nk]; twice {
+				return nil, SameKey(x, nk, v)
 			}
 			out[nk] = ne
 		}

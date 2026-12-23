@@ -134,7 +134,7 @@ type Assertion struct {
 	Differences []string `json:"differences,omitempty"`
 	InnerActual bool     `json:"-"`
 	Elements    *int     `json:"-"`
-	vacuous     bool
+	unjudged    string
 	explain     explainer
 }
 
@@ -652,7 +652,7 @@ type Runner struct {
 
 func credKey(identity, variant string) string { return identity + "\x00" + variant }
 
-func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
+func New(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
 	opt, err := opt.withDefaults(cfg)
 	if err != nil {
 		return nil, asSetup(err)
@@ -669,7 +669,7 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 		in.Dir = own
 		opt.Instance = &in
 	}
-	r, err := newRunner(cfg, specs, b, opt)
+	r, err := newRunner(ctx, cfg, specs, b, opt)
 	if err != nil {
 		if own != "" {
 			_ = os.RemoveAll(own)
@@ -680,7 +680,7 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 	return r, nil
 }
 
-func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
+func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
 	var err error
 	q := opt.Queue
 	if q == nil {
@@ -701,7 +701,7 @@ func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Option
 	if err := probs.err(r.scrub); err != nil {
 		return nil, err
 	}
-	sess, err := openSession(context.Background(), cfg, b, opt, r.scrub)
+	sess, err := openSession(ctx, cfg, b, opt, r.scrub)
 	if err != nil {
 		return nil, err
 	}
@@ -727,12 +727,12 @@ func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Option
 	}
 	infos := opt.Described
 	if infos == nil {
-		infos, err = sess.describe(context.Background(), specs)
+		infos, err = sess.describe(ctx, specs)
 		if err == nil {
-			err = sess.describeInvariants(context.Background(), cfg, infos)
+			err = sess.describeInvariants(ctx, cfg, infos)
 		}
 		if err == nil {
-			err = sess.describeFixtures(context.Background(), cfg, infos)
+			err = sess.describeFixtures(ctx, cfg, infos)
 		}
 		if err != nil {
 			sess.close()

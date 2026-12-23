@@ -331,7 +331,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	elapsed := time.Since(start).Round(time.Millisecond)
 	vacuity := ""
 	if t.mode == modeNever && last.vacuous {
-		vacuity = vacuityOf(checks, last, op)
+		vacuity = unjudgedReasons(last.asserts)
 	}
 	r.keepFact(&sr, last.fact, op.Redact, t)
 	sr.Result = Pass
@@ -542,40 +542,11 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 	return sameMessage(out)
 }
 
-func vacuityOf(checks []check, s sampleResult, op protocol.Operation) string {
+func unjudgedReasons(asserts []Assertion) string {
 	var why []string
-	add := func(w string) {
-		if slices.Contains(why, w) {
-			return
-		}
-		why = append(why, w)
-	}
-	for i, a := range s.asserts {
-		if !a.vacuous || i >= len(checks) {
-			continue
-		}
-		c := checks[i]
-		got, _ := c.path.Select(s.fact)
-		if text, bad := invalidBody(c, s.fact); bad {
-			add(fmt.Sprintf("the response body isn't valid JSON (%s: %s)", invalidMarkName, text))
-		} else if _, mark, cut := truncatedText(c, s.fact, got, op.FactSchema); cut {
-			add(fmt.Sprintf("the text of %s was cut (%s: true)", c.target, mark))
-		} else if list, _, over := overflowed(c, s.fact, op.Name); over {
-			unit := "records"
-			if isStream(s.fact) {
-				unit = "frames"
-			}
-			add(fmt.Sprintf("the driver left %s out of %s (%s: true)", unit, list, overflowMarkName))
-		} else if got, isList := got.([]any); c.kind == "excludes" && isList && len(got) == 0 {
-			add(fmt.Sprintf("%s is an empty list, so excludes on it can't be judged", c.target))
-		} else if c.kind == "absent" {
-			add(fmt.Sprintf("the field above %s isn't there as an object or list, so absent on it can't be judged", c.target))
-		} else if c.kind == "excludes" {
-			add(fmt.Sprintf("%s holds no text, key or number, so excludes on it can't be judged", c.target))
-		} else if m, _ := keyInNoElement(c.subs, got); m.kind != "" {
-			add(fmt.Sprintf("no element of %s is %s, as the claimed value is (EXE-11)", c.target, m.kind))
-		} else {
-			add(fmt.Sprintf("a key of the claim on %s is in no element (EXE-11)", c.target))
+	for _, a := range asserts {
+		if a.unjudged != "" && !slices.Contains(why, a.unjudged) {
+			why = append(why, a.unjudged)
 		}
 	}
 	return strings.Join(why, " and ")
@@ -657,7 +628,7 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 		if a.Result != Pass {
 			s.pass = false
 		}
-		if a.vacuous {
+		if a.unjudged != "" {
 			s.vacuous = true
 		}
 		s.asserts = append(s.asserts, a)
@@ -693,6 +664,9 @@ func escapedValue(path string, t any, vars expr.Vars, escape map[string]string) 
 			ne, err := escapedValue(expr.Child(path, k), e, vars, escape)
 			if err != nil {
 				return nil, err
+			}
+			if _, twice := out[nk]; twice {
+				return nil, expr.SameKey(x, nk, vars)
 			}
 			out[nk] = ne
 		}
@@ -838,7 +812,7 @@ func (r *Runner) chooseAlternative(s *sampleResult, alts [][]check, op protocol.
 			if a.Result != Pass {
 				pass = false
 			}
-			vacuous = vacuous || a.vacuous
+			vacuous = vacuous || a.unjudged != ""
 			asserts = append(asserts, a)
 		}
 		if pass {
@@ -946,7 +920,7 @@ func judgeNever(last sampleResult) {
 	for i := range last.asserts {
 		a := &last.asserts[i]
 		switch {
-		case a.vacuous:
+		case a.unjudged != "":
 		case last.pass:
 			a.Result = Fail
 			a.Message = "held, but never requires that the expectations don't all hold"

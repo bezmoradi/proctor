@@ -736,10 +736,10 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			iopt.Placed, iopt.Instances = placed, len(insts)
 			iopt.Queue = queue
 			iopt.Env = env
-			rn, err := runner.New(rep.Config, queue.Files(), b, iopt)
+			rn, err := runner.New(ctx, rep.Config, queue.Files(), b, iopt)
 			if err != nil {
 				se := asSetupError(err)
-				fail(max(se.ExitCode, exitError), strings.Join(se.Msgs, "; "))
+				fail(runner.WorseExit(se.ExitCode, exitError), strings.Join(se.Msgs, "; "))
 				return
 			}
 			defer rn.Close()

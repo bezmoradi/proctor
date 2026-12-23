@@ -408,6 +408,106 @@ func vacuousMessage(m missingKey, target string) string {
 	return fmt.Sprintf("%s: no element has %s. A missing %s isn't read as \"not this value\", since the claim would then pass whenever the elements stop carrying %s; add a claim that some element has it (any, or count with is above 0, on %s), or, if no element should, assert what the elements are instead (for example count them by type)", head, m.part, m.part, m.part, m.key)
 }
 
+func unheldReason(m missingKey, target string) string {
+	if m.kind != "" {
+		return fmt.Sprintf("no element of %s is %s, as the claimed value is (EXE-11)", target, m.kind)
+	}
+	return fmt.Sprintf("a key of the claim on %s is in no element (EXE-11)", target)
+}
+
+func cutTextReason(target, mark string) string {
+	return fmt.Sprintf("the text of %s was cut (%s: true)", target, mark)
+}
+
+func cutRecordReason(kind, target string) string {
+	return fmt.Sprintf("a record the driver cut short (%s: true) could change %s on %s", cutRecordMarkName, kind, target)
+}
+
+func leftOutReason(fact any, list string) string {
+	unit := "records"
+	if isStream(fact) {
+		unit = "frames"
+	}
+	return fmt.Sprintf("the driver left %s out of %s (%s: true)", unit, list, overflowMarkName)
+}
+
+func (c check) incomplete(fact any) string {
+	segs := c.path.Segments()
+	obj, _ := fact.(map[string]any)
+	if len(segs) == 0 || segs[0].IsIndex || obj[overflowMarkName] != true {
+		return ""
+	}
+	if _, isList := obj[segs[0].Name].([]any); !isList {
+		return ""
+	}
+	return leftOutReason(fact, expr.Child("$", segs[0].Name))
+}
+
+func (c check) inCutRecord(fact any, op protocol.Operation) bool {
+	segs := c.path.Segments()
+	if !fakeRead(fact, op.Name) || len(segs) < 3 || segs[0].IsIndex || segs[0].Name != entriesName {
+		return false
+	}
+	entry := c.path.Prefix(2).Lookup(fact)
+	return entry.Found && isCutRecord(entry.Value)
+}
+
+func (c check) missingUnknown(fact any, op protocol.Operation) string {
+	segs := c.path.Segments()
+	if c.inCutRecord(fact, op) {
+		return cutRecordReason(c.kind, c.target)
+	}
+	if len(segs) > 1 && !c.path.Prefix(2).Lookup(fact).Found {
+		return c.incomplete(fact)
+	}
+	return ""
+}
+
+func (c check) anyUnknown(fact any, list []any, op protocol.Operation) string {
+	if len(c.path.Segments()) == 1 {
+		if why := c.incomplete(fact); why != "" {
+			return why
+		}
+	}
+	if c.inCutRecord(fact, op) {
+		return cutRecordReason(c.kind, c.target)
+	}
+	record := fakeRead(fact, op.Name) && len(c.path.Segments()) == 1
+	item, app := shapeAt(factShape(op.FactSchema), c.path.Segments())
+	if app {
+		return ""
+	}
+	item, _ = item.DeclaredItem()
+	for i, el := range list {
+		if couldMatch(c.subs, el, item, record && isCutRecord(el)) {
+			return fmt.Sprintf("a part of element [%d] of %s the claim reads was cut", i, c.target)
+		}
+	}
+	return ""
+}
+
+func couldMatch(subs []subCheck, el any, elShape schema.Shape, cutRecord bool) bool {
+	unknown := false
+	for _, s := range subs {
+		got, ok := s.path.Select(el)
+		switch {
+		case ok && expr.Equal(s.want, got):
+		case !ok && cutRecord:
+			unknown = true
+		case ok && !condKnown(s.path.Segments(), el, elShape):
+			kept, _ := got.(string)
+			want, isText := s.want.(string)
+			if !isText || !strings.HasPrefix(want, kept) {
+				return false
+			}
+			unknown = true
+		default:
+			return false
+		}
+	}
+	return unknown
+}
+
 func (r *Runner) closest(c check, list []any, red []string) (string, explainer, int) {
 	if len(list) == 0 || len(c.subs) == 0 {
 		return "", nil, -1
@@ -583,7 +683,7 @@ func excludedMessage(target string, hit expr.ExcludedHit) string {
 }
 
 func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
-	red := op.Redact
+	red, claimed := op.Redact, c.target
 	a := Assertion{Kind: c.kind, Target: c.target, Claim: c.claim, Result: Pass}
 	elem := c.target + "[0]"
 	fail := func(msg string) { a.Result, a.Message = Fail, msg }
@@ -592,7 +692,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		return a
 	}
 	if why, bad := invalidBody(c, fact); bad {
-		a.Expected, a.vacuous = c.want, true
+		a.Expected, a.unjudged = c.want, fmt.Sprintf("the response body isn't valid JSON (%s: %s)", invalidMarkName, why)
 		fail(fmt.Sprintf("the response body isn't valid JSON (body_invalid: %s), so %s on %s can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.%s", why, c.kind, c.target, cutTextName))
 		return r.redactAssertion(a, c, elem, red)
 	}
@@ -603,12 +703,12 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		a.At, elem = c.target, c.target+"[0]"
 	}
 	if kept, mark, cut := truncatedText(c, fact, got, op.FactSchema); cut {
-		a.Expected, a.Present, a.CutAt, a.vacuous = c.want, true, kept, true
+		a.Expected, a.Present, a.CutAt, a.unjudged = c.want, true, kept, cutTextReason(claimed, mark)
 		fail(fmt.Sprintf("%s was cut at %d bytes (%s: true): %s", c.target, kept, mark, cutAdvice(mark, c.kind)))
 		return r.redactAssertion(a, c, elem, red)
 	}
 	if list, why, over := overflowed(c, fact, op.Name); over {
-		a.Expected, a.Present, a.Overflow, a.vacuous = c.want, ok, true, true
+		a.Expected, a.Present, a.Overflow, a.unjudged = c.want, ok, true, leftOutReason(fact, list)
 		if isStream(fact) {
 			fail(fmt.Sprintf("the driver left frames out of %s (%s: true%s), so %s on %s can't be judged: a frame left out could change it. On a stream that overflowed only any, present and checks on a frame that is there are judged; assert on a shorter stream", list, overflowMarkName, why, c.kind, c.target))
 		} else {
@@ -617,12 +717,19 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		return r.redactAssertion(a, c, elem, red)
 	}
 	if why, cut := cutRecord(c, fact, got, op); cut {
-		a.Expected, a.Present, a.vacuous = c.want, ok, true
+		a.Expected, a.Present, a.unjudged = c.want, ok, cutRecordReason(c.kind, claimed)
 		fail(why)
 		return r.redactAssertion(a, c, elem, red)
 	}
 	if c.quant != "" {
-		return r.judgeEach(c, fact, red, a)
+		return r.judgeEach(c, fact, op, a)
+	}
+	if !ok && c.kind != "absent" {
+		if why := c.missingUnknown(fact, op); why != "" {
+			a.Expected, a.unjudged = c.want, why
+			fail(fmt.Sprintf("%s is %s, but %s, so %s on it can't be judged", c.target, notPresent, why, c.kind))
+			return r.redactAssertion(a, c, elem, red)
+		}
 	}
 	if why, unjudged := filterMiss(c, sel); unjudged {
 		if c.kind == "contains" && sel.Miss != nil && len(sel.Miss.Matches) > 1 {
@@ -687,10 +794,10 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 				c.target, a.InnerActual = hit.Path, true
 			}
 		case isList && len(list) == 0:
-			a.Actual, a.vacuous = list, true
+			a.Actual, a.unjudged = list, fmt.Sprintf("%s is an empty list, so excludes on it can't be judged", claimed)
 			fail(fmt.Sprintf("%s is an empty list, so excludes can't be judged: no element could hold the text. Assert that the list has elements too, or that it is empty with length", c.target))
 		case held == 0 && (isList || isObj):
-			a.Actual, a.vacuous = got, true
+			a.Actual, a.unjudged = got, fmt.Sprintf("%s holds no text, key or number, so excludes on it can't be judged", claimed)
 			fail(fmt.Sprintf("%s holds no text, key or number, so excludes can't be judged: nothing in it could hold the text. Assert what it holds instead", c.target))
 		case held == 0:
 			a.Actual = got
@@ -751,7 +858,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			a.Present, a.Actual = true, got
 			fail("present in the fact, expected absent")
 		} else if why, unjudged := absentParent(c, fact); unjudged {
-			a.vacuous = true
+			a.unjudged = fmt.Sprintf("the field above %s isn't there as an object or list, so absent on it can't be judged", claimed)
 			fail(why)
 		}
 	case "keys":
@@ -861,7 +968,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			key, vacuous := keyInNoElement(c.subs, list)
 			switch {
 			case c.n == 0 && vacuous:
-				a.vacuous = true
+				a.unjudged = unheldReason(key, claimed)
 				fail(vacuousMessage(key, c.target))
 			case len(at) == c.n:
 				a.Message = matched
@@ -909,6 +1016,10 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 						a.Actual, elem = list[best], fmt.Sprintf("%s[%d]", c.target, best)
 					}
 				}
+				if why := c.anyUnknown(fact, list, op); why != "" {
+					a.unjudged = why
+					a.Message += fmt.Sprintf("; %s, so an element that has them could be missing here", why)
+				}
 			case c.kind == "any":
 				a.Actual, elem = list[idx], fmt.Sprintf("%s[%d]", c.target, idx)
 				a.Message = fmt.Sprintf("element [%d] %s", idx, has)
@@ -917,11 +1028,14 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 				fail(fmt.Sprintf("element [%d] %s, expected none", idx, has))
 			default:
 				if key, vacuous := keyInNoElement(c.subs, list); vacuous {
-					a.Actual, a.vacuous = list, true
+					a.Actual, a.unjudged = list, unheldReason(key, claimed)
 					fail(vacuousMessage(key, c.target))
 				}
 			}
 		}
+	default:
+		a.unjudged = fmt.Sprintf("this proctor knows no expectation %q", c.kind)
+		fail(a.unjudged + ", so it can't be judged")
 	}
 	return r.redactAssertion(a, c, elem, red)
 }
@@ -1827,7 +1941,8 @@ func describingKey(name string) bool {
 	return len(words) > 0 && (describingWords[words[len(words)-1]] || describingKeys[words[len(words)-1]])
 }
 
-func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Assertion {
+func (r *Runner) judgeEach(c check, fact any, op protocol.Operation, a Assertion) Assertion {
+	red, claimed := op.Redact, c.target
 	want := c.want.(string)
 	a.Expected, a.InnerActual = want, true
 	elem := c.target + "[0]"
@@ -1836,13 +1951,18 @@ func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Asserti
 		a.Result, a.Message = Fail, fmt.Sprintf("%s; contains with %s needs it to pick at least one", miss.NonePicked(), c.quant)
 		return r.redactAssertion(a, c, elem, red)
 	}
-	failed := -1
+	failed, unknown := -1, -1
+	why := ""
 	var texts []any
 	passed := 0
 	for i, sel := range picks {
 		text, isText := sel.Value.(string)
 		if sel.Found && isText && strings.Contains(text, want) {
 			passed++
+		} else if reason := c.pickUnknown(fact, sel, op); reason != "" {
+			if unknown < 0 {
+				unknown, why = i, reason
+			}
 		} else if failed < 0 {
 			failed = i
 		}
@@ -1868,11 +1988,32 @@ func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Asserti
 			a.Actual = text
 			a.Result, a.Message = Fail, fmt.Sprintf("%s, %s, doesn't contain the expected text (%d of %d do)", c.target, pickedOne(len(picks)), passed, len(picks))
 		}
+	case c.quant == model.ContainsEach && unknown >= 0:
+		a.At, a.unjudged = picks[unknown].At.String(), why
+		a.Result, a.Message = Fail, fmt.Sprintf("%s, so contains with each on %s can't be judged", why, claimed)
+	case c.quant == model.ContainsSome && passed == 0 && (unknown >= 0 || c.incomplete(fact) != ""):
+		if why == "" {
+			why = c.incomplete(fact)
+			a.Overflow = true
+		}
+		a.Actual, a.unjudged = texts, why
+		a.Result, a.Message = Fail, fmt.Sprintf("no element the filter picks shows the expected text, but %s, so contains with some on %s can't be judged", why, claimed)
 	case c.quant == model.ContainsSome && passed == 0:
 		a.Actual = texts
 		a.Result, a.Message = Fail, plural.Word(len(picks), "the one element the filter picks doesn't contain the expected text", fmt.Sprintf("none of the %d elements the filter picks contains the expected text", len(picks)))
 	}
 	return r.redactAssertion(a, c, elem, red)
+}
+
+func (c check) pickUnknown(fact any, sel expr.Selection, op protocol.Operation) string {
+	c.path, c.target = sel.At, sel.At.String()
+	if _, mark, cut := truncatedText(c, fact, sel.Value, op.FactSchema); cut {
+		return cutTextReason(c.target, mark)
+	}
+	if !sel.Found && c.inCutRecord(fact, op) {
+		return cutRecordReason(c.kind, c.target)
+	}
+	return ""
 }
 
 func notText(kind string, got any) string {
