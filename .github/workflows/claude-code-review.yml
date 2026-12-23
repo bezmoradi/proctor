@@ -36,3 +36,10 @@ jobs:
           allowed_bots: 'dependabot[bot]'
           prompt: '/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}'
           claude_args: '--plugin-dir ./.claude-review-plugins/plugins/code-review --permission-mode default --allowedTools "mcp__github_inline_comment__create_inline_comment"'
+
+      - name: Warn when Claude did not review this version
+        if: steps.claude-review.outputs.conclusion != 'success'
+        run: |
+          message="Claude did NOT review this version of the pull request, although this check passes. It skips a pull request that changes claude-code-review.yml, for example. Get another review before merging."
+          echo "::warning title=No Claude review::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
