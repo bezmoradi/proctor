@@ -107,7 +107,7 @@ Every document has `result`, the outcome's name, and `exit_code`, the [exit code
 
 ### Errors
 
-A command that refuses, or stops on an error, writes its messages on stderr, and with `--json` also lists them in the document's `errors`; a local `run`, `mutate` or `discover` whose `--report` can't be written at the end prints its terminal output with an `ERROR` line for it and a `RESULT` line for the exit it ends with. `errors` is a list of text: each message without the `proctor <command>:` that starts its line on stderr. A message that reports a rule's finding starts with the rule's ID, such as `INT-08: commit "nope" isn't in this repository; check the name, or fetch the commit`; one that only names the rule it follows ends with it, such as `(ENV-06)`.
+A command whose output can't be written, such as to a full disk or a closed pipe, says so on stderr and exits 2, or with its own exit code when that is worse, so a failed run still exits 1. A command that refuses, or stops on an error, writes its messages on stderr, and with `--json` also lists them in the document's `errors`; a local `run`, `mutate` or `discover` whose `--report` can't be written at the end prints its terminal output with an `ERROR` line for it and a `RESULT` line for the exit it ends with. `errors` is a list of text: each message without the `proctor <command>:` that starts its line on stderr. A message that reports a rule's finding starts with the rule's ID, such as `INT-08: commit "nope" isn't in this repository; check the name, or fetch the commit`; one that only names the rule it follows ends with it, such as `(ENV-06)`.
 
 A command refused before it starts, for a flag it doesn't know or whose value it can't take, an argument it doesn't take, or a nearest `proctor/proctor.yaml` it can't look for ([Commands and flags](cli.md#commands-and-flags)), writes the same document as a command that refuses once started: `run`, `mutate` and `discover` what a refused `run` writes, in `--report` too, with or without `--json`, by the rules of [`--report`](cli.md#commands-and-flags), an `env` command the env report, `drivers pin` the pin report, and `validate`, `diff`, `report show` and `version` only `result`, `exit_code` and `errors`.
 
@@ -690,6 +690,6 @@ An instance `env status` lists:
 | `written` | boolean | | whether it wrote the configuration |
 | `errors` | list of text | when it refused or failed | why ([Errors](#errors)) |
 
-`report show --json`: `result`, `exit_code`, `report` (the report read) and `scenarios`, each named scenario and table case as [the run report](#scenarios) gives it.
+`report show --json`: `result`, `exit_code`, `report` (the report read), `scenarios`, each named scenario and table case as [the run report](#scenarios) gives it, and `tables`, each named table as the run report's `tables` gives it, with the log lines that failed it. Numbers are shown as the report holds them, never rounded.
 
 `version --json`: `result`, `exit_code`, `version`, `protocol` (the [driver protocol version](driver-protocol.md#versions)) and `features`, an object from each feature's name to the release that brought it.

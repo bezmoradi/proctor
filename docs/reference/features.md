@@ -360,6 +360,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `int13.folder_entry_slash` | Validation, and an authoritative run, refuse a `protected_paths` entry without a trailing `/` that names a folder, which would protect nothing in it (INT-13) | No: a check |
 | `int14.validate` | `validate` reports INT-14 for the working tree's Git attributes, and `validate --commit` for the commit's | No |
 | `int15.every_problem` | Each problem in a YAML file Proctor reads is a finding of its own with its line, so one `validate` lists every unknown key, value of the wrong kind, anchor, alias, explicit tag, merge key and duplicate key in a file, a YAML syntax error names the line where reading stopped, and a specification, manifest or `proctor.yaml` whose only problems are unknown keys still gets its other checks (INT-15, and MUT-01 and TBL-07 for the mutants and dimensions files) | No |
+| `int15.json_values` | `validate` refuses a date, a number that can't be held exactly and a key that isn't text in a specification, and a `proctor.yaml` key with no value ([Values in YAML](specifications.md#values-in-yaml)) | No |
 | `int15.set_checks_skipped` | While the manifest or a listed specification doesn't parse or can't be read, or a specification holds an unknown key, its finding comes first and the checks that need the whole set are skipped (INT-15) | No |
 | `int15.text_values` | A key that takes text refuses a number, true or false, null or a date, which must be quoted, and empty text (`""`), which reads as no value (INT-15) | No |
 | `int16.protected_paths_hashed` | The authoritative report hashes each file only `protected_paths` protects (INT-16) | No |
@@ -367,6 +368,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `int21.git_files` | INT-21 refuses a `.gitattributes` or `.gitignore` file in a repository driver's folder, which vendoring tools copy from third-party modules ([What Proctor refuses](../guides/repository-drivers.md#what-proctor-refuses)) | No |
 | `int22.scripts_and_sims` | INT-22 and the lowest release `validate` names count the features the environment scripts and the `.sh` files they name use ([Requirements](../guides/install.md#requirements)) | No |
 | `int22.visible_uses` | INT-22 finds the use of every feature on this page marked Yes or Partly | No |
+| `int23.checkout_tested` | An authoritative run with a cli driver refuses a checkout that doesn't hold the tested commit, and counts a changed file a command names through a symbolic link ([A cli suite](../guides/ci-github.md#a-cli-suite)) | No |
 | `int23.cli_needs_approval` | An authoritative run starts no cli command while the tested commit makes a protected change or changes a file a command names, unless `--approved-head` names the tested head (INT-23); the report's `trust.cli_commands`, `cli_files_changed` and `approved_head` | No: a check and a flag |
 | `int25.owner_required` | An authoritative run, or its rehearsal, refuses a change that modifies, adds or removes a protected file no rule in the base's CODEOWNERS gives an owner, and lists each in `trust.unowned_protected_changes` (INT-25) | No |
 | `int25.star_rule_depth` | INT-25, OD-16 and `proctor ci approval` read a CODEOWNERS rule whose last part is `*`, such as `/proctor/*`, as GitHub does, covering only the files directly in that folder, and `/*` only the files at the repository's root, and a word starting with `#` as the start of a comment (INT-25) | No |
@@ -511,6 +513,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.scenario_duration` | A scenario's `duration_ms` in the report | No |
 | `report.show` | The `proctor report show` command | No: a command |
 | `report.show_pacing` | A step's line, in a run's terminal output and in `proctor report show`, gives the time its `wait` paused and how many repetitions were sent | No |
+| `report.show_tables` | `proctor report show TABLE` prints the log lines that failed the table, and `--json` has `tables` ([The other reports](reports.md#the-other-reports)) | No |
 | `report.shutdown_problems` | A driver that didn't answer `shutdown`, didn't exit within 2 s of it or exited with an error is named in a `WARNING` line in the terminal and in `drivers[].shutdown_problems`, without changing the result ([Writing a driver](../guides/repository-drivers.md#writing-a-driver)) | No |
 | `report.status_first` | A step's assertions on `$.status` come first, so a failure's cause line names the status before what the body lacks ([Matchers](specifications.md#matchers)) | No |
 | `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |

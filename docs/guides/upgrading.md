@@ -11,6 +11,28 @@ Proctor isn't backward compatible: each release series, such as 0.27, reads only
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
 - The [driver protocol](../reference/driver-protocol.md) has been version 2 since 0.8.0, so a repository driver needs no edit after 0.8 unless its series says so.
 
+## 0.27 to 0.28
+
+### Edits for 0.28
+
+- `validate` refuses a value or key in a specification that JSON can't hold: an unquoted date, a number too long to hold exactly, and a key that isn't text (exit 3, INT-15). Each was compared or sent as something else, so a claim on it could pass for the wrong reason: quote it ([Values in YAML](../reference/specifications.md#values-in-yaml)).
+- `validate` refuses a `proctor.yaml` key or list entry with no value, such as `invariants:` or `redaction:` above entries that are all commented out (exit 3, INT-15): give it a value, or remove it.
+- `validate` refuses an empty claim, `{}`, in `any`, `none` or `count` (exit 3, EXE-03), and a `${...}` inside `[...]` or `\Q...\E`, or right after a backslash, in a `matches` pattern (exit 3, EXE-12): claim a value, and move the reference out. `any: { <list>: null }` now needs an element that is `null`, where any element met it, and a `contains` whose reference turns out empty is an ERROR ([Matchers](../reference/specifications.md#matchers)).
+- `validate` checks a file or folder joined to a runner's one-letter option, such as `make -fscripts/build.mk`, and the project file of a Maven command with `-fae`, `-ff` or `-fn` (exit 3, CLI-04): keep it in the protected tree ([cli](../reference/drivers/programs.md)).
+- An authoritative run or a rehearsal with a cli driver exits 4 (INT-23) when the checkout doesn't hold the tested commit, or holds other changes to it: check out the tested commit in the verify job, and write generated files elsewhere or list them in a committed `.gitignore`. It also counts a file a command names through a symbolic link as changed ([A cli suite](ci-github.md#a-cli-suite)).
+- `report verdict` rejects a report that contradicts its own passes or leaves out what a run always writes, and refuses `--needs '{}'` (exit 3): give it a report as `run --report` wrote it, and the verdict job a `needs:` list ([The verdict](ci-github.md#the-verdict)).
+- `proctor discover --replay` exits 2, not 0, for a counterexample nothing judged: run the campaign again when the specification it came from changed ([Replaying and promoting](discovery.md#replaying-and-promoting)).
+
+### What reads or counts differently in 0.28
+
+- `proctor diff` compares every specification the manifest lists, also one under `environments/` or without a `.yaml` name, compares a sim's `.json` file, and lists a removed `proctor.yaml` as `not_analysed` and a check that became `never` as `time_check_changed`: expect weakenings it missed ([proctor diff](../reference/diff.md)).
+- A last log line at a failing level counts before its line break is written, and a run whose log can't be read after the last scenario exits 2, where it could exit 0 ([Application logs](specifications.md#application-logs)).
+- An environment invariant whose driver stopped is `invariant_error`, never `left_state_behind`.
+- A command whose text output can't be written exits 2, where it exited 0, and a failed run with `--json` keeps its exit 1.
+- `proctor env down` exits 2 when a kept instance's record can't be read, where it said nothing was kept up, and `run --rerun-failed` refuses a report without scenario results (exit 3).
+- `report show --json` has `tables`, and `report show TABLE` prints the log lines that failed the table.
+- With the `fake` driver, a `where` whose path is written with brackets, such as `$['route']`, and names a route the sim doesn't have is ERROR FAKE-02, where it counted 0. `where: { $.command: STORE }` also reads `UID STORE`, as `FETCH` did `UID FETCH`, so a claim that the application changed no flags can fail now. Mail refused for its declared size leaves a `refusal` entry ([Fakes](../reference/drivers/fakes.md)).
+
 ## 0.26 to 0.27
 
 - `proctor diff` lists what a change adds without loosening anything the base checks, such as a `waive` in an added scenario, under `Additions`, with `additions` and `diff.additions` in `--json`, where it counted them in `weakenings`; its last `--brief` line counts them too. A script that reads those counts or that line takes the new ones ([Additions](../reference/diff.md#additions)).
