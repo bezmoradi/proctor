@@ -43,6 +43,12 @@ jobs:
           persist-credentials: false
       - name: Keep the reviewer out of the checkout it reviews
         run: mv .reviewer "$RUNNER_TEMP/reviewer"
+      - name: Install the sandbox that keeps Claude's credentials from the commands it runs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --ro-bind / / --unshare-user --unshare-pid true
       - name: Review the pull request
         id: claude
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f
