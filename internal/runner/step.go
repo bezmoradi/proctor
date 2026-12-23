@@ -379,14 +379,12 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			return errorf(CauseInvalidRequest, "save %s: %v", name, err)
 		}
 		var capture *regexp.Regexp
-		target := name + " = " + path.String()
 		if c := st.Save[name].Capture; c != "" {
 			if capture, err = model.CapturePattern(c); err != nil {
 				return errorf(CauseInvalidRequest, "save %s: %v", name, err)
 			}
-			target += " capture " + strconv.Quote(c)
 		}
-		a := Assertion{Kind: "save", Target: target, Result: Pass}
+		a := Assertion{Kind: "save", Target: saveTarget(name, path, st.Save[name].Capture), Result: Pass}
 		sel := path.Lookup(last.fact)
 		got, ok := sel.Value, sel.Found
 		at := path.String()

@@ -367,8 +367,8 @@ func (e *engine) bindFault(fr FaultRun) (scenarioRef, FaultRun, string) {
 	}
 	if fr.Assertion != nil {
 		why := ""
-		if fr.Invariant != "" {
-			why = e.capturedInvariant(fr.Invariant, *fr.Assertion)
+		if fr.Invariant != "" || fr.Assertion.OnLog() {
+			why = e.capturedOutside(fr.Invariant, *fr.Assertion)
 		} else {
 			why = capturedIn(ref.sc.Steps, "scenario "+fr.Scenario, *fr.Assertion)
 		}

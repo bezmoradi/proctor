@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -60,14 +61,13 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 		}
 	}
 	if why == "" {
-		why = e.capturedInSequence(en, ce.Catch)
-	}
-	if why == "" {
 		why = en.check(ops)
 	}
 	if why == "" {
-		if _, err := en.steps(ops); err != nil {
+		if sc, err := en.compose(ce.Case, ops); err != nil {
 			why = err.Error()
+		} else {
+			why = e.capturedInSequence(en, sc.Steps, ops, ce.Catch)
 		}
 	}
 	if why != "" {
@@ -78,7 +78,7 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 	saved := e.savedCatch(ce)
 	e.shapes.learn(catchAssertions(saved), catchAssertions(cs))
 	same, reproduced := amongCatches(cs, saved[0])
-	other := cmp.Or(otherMessage(ce.Catch.Assertion, catchAssertions(cs)), notJudged(ce.Catch.Invariant, ce.Catch.Assertion, r.unjudged))
+	other := cmp.Or(otherMessage(ce.Catch.Assertion, catchAssertions(cs)), ce.Catch.notJudged(r.unjudged))
 	switch {
 	case reproduced:
 		out.Status, out.Catch = Reproduces, &same
@@ -94,13 +94,32 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 	return out
 }
 
-func (e *engine) capturedInSequence(en *seqEntry, c SequenceCatch) string {
-	if c.Kind == CatchInvariant {
-		return e.capturedInvariant(c.Invariant, c.Assertion)
+func (e *engine) capturedInSequence(en *seqEntry, steps []model.Step, ops []string, c SequenceCatch) string {
+	if c.Kind == CatchInvariant || c.Assertion.OnLog() {
+		return e.capturedOutside(c.Invariant, c.Assertion)
+	}
+	why := "the captured sequence has no step " + c.Operation + cantTell
+	for i := range steps {
+		if opOf(ops[i]) != c.Operation {
+			continue
+		}
+		if why = capturedBy(&steps[i], "step "+c.Operation, c.Assertion); why == "" {
+			break
+		}
+	}
+	return why
+}
+
+var repeatedStep = regexp.MustCompile(`\.[0-9]+$`)
+
+func (c SequenceCatch) notJudged(unjudged []string) string {
+	ops := make([]string, 0, 2*len(unjudged))
+	for _, id := range unjudged {
+		ops = append(ops, id, repeatedStep.ReplaceAllString(id, ""))
 	}
 	a := c.Assertion
 	a.Step = c.Operation
-	return capturedIn(en.ref.sc.Steps, "scenario "+en.cfg.From, a)
+	return notJudged(c.Invariant, a, ops)
 }
 
 func (e *engine) savedCatch(ce SequenceCounterexample) []SequenceCatch {
@@ -356,7 +375,7 @@ func (e *engine) rerunPromotedSequence(ctx context.Context, ce SequenceCounterex
 	saved := e.savedCatch(ce)
 	e.shapes.learn(catchAssertions(saved), catchAssertions(cs))
 	_, reproduced := amongCatches(cs, saved[0])
-	other := cmp.Or(otherMessage(ce.Catch.Assertion, catchAssertions(cs)), notJudged(ce.Catch.Invariant, ce.Catch.Assertion, r.unjudged))
+	other := cmp.Or(otherMessage(ce.Catch.Assertion, catchAssertions(cs)), ce.Catch.notJudged(r.unjudged))
 	switch {
 	case reproduced:
 		pr.Rerun = Reproduces

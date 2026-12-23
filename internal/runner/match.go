@@ -492,6 +492,22 @@ func matchesAll(subs []subCheck, el any) bool {
 
 const notPresent = "not present in the fact"
 
+func saveTarget(name string, path expr.Path, capture string) string {
+	target := name + " = " + path.String()
+	if capture != "" {
+		target += " capture " + strconv.Quote(capture)
+	}
+	return target
+}
+
+func SaveTarget(name, from, capture string) string {
+	path, err := expr.ParseQuery(from)
+	if err != nil {
+		return ""
+	}
+	return saveTarget(name, path, capture)
+}
+
 func savePath(from string, vars expr.Vars) (expr.Path, error) {
 	p, err := expr.ParseQuery(from)
 	if err != nil {

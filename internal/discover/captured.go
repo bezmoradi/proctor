@@ -12,8 +12,8 @@ import (
 const cantTell = ", so whether it still fails can't be told"
 
 func (e *engine) capturedInRow(r *tableRef, rw *row, invariant string, a Assertion) string {
-	if invariant != "" {
-		return e.capturedInvariant(invariant, a)
+	if invariant != "" || a.OnLog() {
+		return e.capturedOutside(invariant, a)
 	}
 	steps, ok := e.stepsOf(r, rw)
 	if !ok {
@@ -22,8 +22,11 @@ func (e *engine) capturedInRow(r *tableRef, rw *row, invariant string, a Asserti
 	return capturedIn(steps, "table "+r.table.ID, a)
 }
 
-func (e *engine) capturedInvariant(id string, a Assertion) string {
+func (e *engine) capturedOutside(id string, a Assertion) string {
 	if a.OnLog() {
+		if e.base.Config.AppLogs == nil {
+			return "the configuration has no app_logs now" + cantTell
+		}
 		return ""
 	}
 	i := slices.IndexFunc(e.base.Config.Invariants, func(st model.Step) bool { return st.ID == id })
@@ -49,9 +52,6 @@ func (e *engine) stepsOf(r *tableRef, rw *row) ([]model.Step, bool) {
 }
 
 func capturedIn(steps []model.Step, where string, a Assertion) string {
-	if a.OnLog() {
-		return ""
-	}
 	i := slices.IndexFunc(steps, func(st model.Step) bool { return st.ID == a.Step })
 	if i < 0 {
 		return where + " has no step " + a.Step + " now" + cantTell
@@ -72,8 +72,8 @@ func claims(st *model.Step, a Assertion) bool {
 		return true
 	case "save":
 		name, _, _ := strings.Cut(a.Target, " = ")
-		_, saved := st.Save[name]
-		return saved
+		s, saved := st.Save[name]
+		return saved && (strings.Contains(s.From, "${") || a.Target == runner.SaveTarget(name, s.From, s.Capture))
 	}
 	for i := range st.ExpectOneOf {
 		if target, ok := strings.CutPrefix(a.Target, fmt.Sprintf("expect_one_of[%d] ", i)); ok {
@@ -141,8 +141,12 @@ func unjudgedSteps(sc runner.ScenarioResult) []string {
 }
 
 func notJudged(invariant string, a Assertion, unjudged []string) string {
-	if invariant != "" || a.OnLog() || !slices.Contains(unjudged, a.Step) {
+	step := a.Step
+	if len(unjudged) > 0 && (invariant != "" || a.OnLog()) {
+		step = unjudged[0]
+	}
+	if !slices.Contains(unjudged, step) {
 		return ""
 	}
-	return "another assertion failed before step " + a.Step + ", which wasn't judged" + cantTell
+	return "another assertion failed before step " + step + ", which wasn't judged" + cantTell
 }

@@ -121,9 +121,9 @@ func (e *engine) wholeOf(step string, a runner.Assertion) (sight, bool) {
 	}
 	seen := a.Actual
 	switch a.Kind {
-	case "equal", "differs", "unordered":
+	case "equal", "differs", "unordered", "keys":
 		switch seen.(type) {
-		case map[string]any, []any:
+		case map[string]any, []any, []string:
 		default:
 			return sight{}, false
 		}
