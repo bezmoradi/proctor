@@ -296,9 +296,10 @@ jobs:
           code=0
           proctor run -c examples/drivers/refused/proctor.yaml --report "$RUNNER_TEMP/refused-report.json" || code=$?
           got=$(jq -c '[.drivers[] | [.name, [.proofs[] | [.name, .status]]]] | sort' "$RUNNER_TEMP/refused-report.json")
-          want='[["cassandra",[["read_only","failed"]]],["mariadb",[["read_only","failed"]]],["mongo",[["read_only","failed"]]],["mq",[["scoped_permissions","failed"],["monitoring_user","proven"]]],["mysql",[["read_only","failed"]]],["postgres",[["read_only","failed"]]],["redis",[["read_only","unproven"]]]]'
-          if [ "$code" != 4 ] || [ "$got" != "$want" ]; then
-            echo "::error::The refused suite exited $code, not 4, or its proofs were $got, not $want."
+          want='[["cassandra",[["read_only","failed"]]],["mariadb",[["read_only","failed"]]],["mongo",[["read_only","failed"]]],["mq",[["scoped_permissions","failed"],["monitoring_user","proven"]]],["mysql",[["read_only","failed"]]],["postgres",[["read_only","failed"],["read_only","failed"],["read_only","failed"]]],["redis",[["read_only","unproven"]]]]'
+          why=$(jq -c '[.drivers[] | select(.name == "postgres") | .proofs[].detail] | map(test("holds INSERT on"), test("row-level security on public.users can hide rows"), test("SECURITY DEFINER function user_count")) | [.[0] or .[3] or .[6], .[1] or .[4] or .[7], .[2] or .[5] or .[8]]' "$RUNNER_TEMP/refused-report.json")
+          if [ "$code" != 4 ] || [ "$got" != "$want" ] || [ "$why" != "[true,true,true]" ]; then
+            echo "::error::The refused suite exited $code, not 4, its proofs were $got, not $want, or PostgreSQL's reasons (writes, hidden rows, function) were found $why."
             exit 1
           fi
       - name: Upload the reports

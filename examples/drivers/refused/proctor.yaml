@@ -8,6 +8,8 @@ drivers:
     policy:
       connections:
         shop: { schemas: [public], objects: [users] }
+        filtered: { schemas: [public], objects: [users] }
+        functions: { schemas: [public], objects: [users] }
   mysql:
     official: mysql
     policy:

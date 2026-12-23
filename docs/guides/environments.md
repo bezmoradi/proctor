@@ -391,6 +391,7 @@ SQL
 ```
 
 - PostgreSQL 14 and older let every role `CREATE` in `public`, which DB-04 refuses: add `REVOKE CREATE ON SCHEMA public FROM PUBLIC;`.
+- A table with row-level security needs a policy that shows the role every row, and a `SECURITY DEFINER` function a `REVOKE` ([PostgreSQL checks](../reference/drivers/databases.md#postgresql-checks)).
 - The role logs in with a password, so `pg_hba.conf` must let it: the `postgres` image's default line, `host all all all scram-sha-256`, does. A server with a stricter file needs a line for it above any that rejects it, such as `hostssl app proctor_reader 0.0.0.0/0 scram-sha-256` (`host` without TLS), and `SELECT pg_reload_conf()`.
 
 ### MySQL and MariaDB

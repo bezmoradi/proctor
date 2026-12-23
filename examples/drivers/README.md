@@ -6,7 +6,7 @@ These three suites run official drivers that no example application uses against
 |---|---|---|
 | [`proctor/`](proctor/) | Each driver's main reads and acts, and each driver's proofs | The run passes, and every proof is `proven` but those a sim target or the cli driver's sandbox can't prove |
 | [`failures/`](failures/) | A failure each driver must report as ERROR, such as a MySQL query past its timeout, an SQLite read its authorizer refuses, an oidc fake login for a user the sim lacks, a desktop step on a window that isn't open, a line a fake written by hand recorded wrongly, or a gRPC call the server answers too late | Every scenario is ERROR at the step, with the cause and the message CI expects (exit 2) |
-| [`refused/`](refused/) | Each database and broker driver given a user that can write | Each read-only proof fails, Redis's is `unproven`, and nothing runs (exit 4) |
+| [`refused/`](refused/) | Each database and broker driver given a user that can write, and PostgreSQL also a role that row-level security hides rows from and one that can run a `SECURITY DEFINER` function | Each read-only proof fails, Redis's is `unproven`, and nothing runs (exit 4) |
 
 What `proctor/` covers:
 

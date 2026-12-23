@@ -140,6 +140,8 @@ drivers-failures-*)
 esac
 {
   printf 'DRIVERS_POSTGRES_DSN=%s\n' "postgres://writer:drivers-writer@127.0.0.1:45432/shop?sslmode=disable"
+  printf 'DRIVERS_POSTGRES_FILTERED_DSN=%s\n' "postgres://filtered:drivers-filtered@127.0.0.1:45432/filtered?sslmode=disable"
+  printf 'DRIVERS_POSTGRES_FUNCTIONS_DSN=%s\n' "postgres://functions:drivers-functions@127.0.0.1:45432/functions?sslmode=disable"
   printf 'DRIVERS_MYSQL_DSN=%s\n' "$user:drivers-$user@tcp(127.0.0.1:43306)/shop"
   printf 'DRIVERS_MARIADB_DSN=%s\n' "$user:drivers-$user@tcp(127.0.0.1:43307)/shop"
   printf 'DRIVERS_MONGO_URI=%s\n' "mongodb://$user:drivers-$user@127.0.0.1:47017/shop?authSource=shop"
@@ -153,7 +155,7 @@ esac
 binding() {
   case $1 in
   writer) printf '  writer:\n    values: { SQLITE_DB: %s }\n' "'$db'" ;;
-  postgres) printf '  postgres: { shop_dsn_env: DRIVERS_POSTGRES_DSN }\n' ;;
+  postgres) printf '  postgres: { shop_dsn_env: DRIVERS_POSTGRES_DSN, filtered_dsn_env: DRIVERS_POSTGRES_FILTERED_DSN, functions_dsn_env: DRIVERS_POSTGRES_FUNCTIONS_DSN }\n' ;;
   mysql) printf '  mysql: { shop_dsn_env: DRIVERS_MYSQL_DSN }\n' ;;
   mariadb) printf '  mariadb: { shop_dsn_env: DRIVERS_MARIADB_DSN }\n' ;;
   mongo) printf '  mongo: { shop_uri_env: DRIVERS_MONGO_URI }\n' ;;
