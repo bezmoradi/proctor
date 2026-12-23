@@ -1,6 +1,5 @@
 project: additions
 manifest: manifest.yaml
-requires: { proctor: "0.26" }
 drivers:
   api: { official: http }
   sender: { official: http }
