@@ -106,7 +106,7 @@ func (e *errorLogger) Handle(err error) {
 		e.suppressed++
 		return
 	}
-	e.logger.Error("opentelemetry error", "error", err, "suppressed", e.suppressed)
+	e.logger.Error(context.Background(), "opentelemetry error", "error", err, "suppressed", e.suppressed)
 	e.last = time.Now()
 	e.suppressed = 0
 }

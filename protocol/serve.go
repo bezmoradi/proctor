@@ -28,6 +28,11 @@ func Serve(d Driver) error {
 	return serve(d, os.Stdin, out)
 }
 
+type request struct {
+	line []byte
+	err  error
+}
+
 type server struct {
 	d            Driver
 	hello        bool
@@ -36,11 +41,28 @@ type server struct {
 }
 
 func serve(d Driver, r io.Reader, w io.Writer) error {
-	br := newReader(r)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	lines := make(chan request)
+	go func() {
+		br := newReader(r)
+		for {
+			line, err := readLine(br)
+			ended := err != nil && !errors.Is(err, errTooLarge)
+			if ended {
+				cancel()
+			}
+			lines <- request{line, err}
+			if ended {
+				return
+			}
+		}
+	}()
 	bw := bufio.NewWriter(w)
 	s := &server{d: d}
 	for {
-		line, err := readLine(br)
+		next := <-lines
+		line, err := next.line, next.err
 		var resp Response
 		stop := false
 		switch {
@@ -54,7 +76,7 @@ func serve(d Driver, r io.Reader, w io.Writer) error {
 			if len(line) == 0 {
 				continue
 			}
-			resp, stop = s.handle(line)
+			resp, stop = s.handle(ctx, line)
 		}
 		if err := send(bw, resp); err != nil {
 			return err
@@ -95,7 +117,7 @@ func invalid(id int, code int, format string, args ...any) Response {
 	return failure(id, &Error{Code: code, Message: fmt.Sprintf(format, args...), Data: ErrorData{Cause: CauseInvalidRequest}})
 }
 
-func (s *server) handle(line []byte) (Response, bool) {
+func (s *server) handle(ctx context.Context, line []byte) (Response, bool) {
 	env, err := envelope(line, "jsonrpc", "id", "method", "params")
 	id, idErr := messageID(env)
 	if err != nil {
@@ -109,7 +131,6 @@ func (s *server) handle(line []byte) (Response, bool) {
 		return invalid(id, CodeInvalidRequest, "invalid request: method must be a non-empty string"), false
 	}
 	params := env["params"]
-	ctx := context.Background()
 
 	switch method {
 	case MethodHello, MethodConfigure, MethodValidate, MethodProve, MethodReady, MethodCall, MethodClose, MethodShutdown:

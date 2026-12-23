@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -13,27 +12,14 @@ import (
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/handlers/auth"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/handlers/health"
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/handlers/middleware"
-	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/observability"
 	"github.com/bezmoradi/proctor/examples/sample/internal/core/shared"
 )
 
-func Serve(ctx context.Context, app http.Handler, logger shared.Logger, checks ...health.Check) error {
+func Serve(ctx context.Context, app http.Handler, patterns []string, logger shared.Logger, checks ...health.Check) error {
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
-
-	otelShutdown, err := observability.Setup(context.Background(), logger)
-	if err != nil {
-		logger.Error("otel setup failed; continuing without telemetry", "error", err)
-	}
-	defer func() {
-		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := otelShutdown(flushCtx); err != nil {
-			logger.Error("otel shutdown failed; telemetry not yet exported may be lost", "error", err)
-		}
-	}()
 
 	authConfig, err := auth.LoadConfig()
 	if err != nil {
@@ -59,7 +45,7 @@ func Serve(ctx context.Context, app http.Handler, logger shared.Logger, checks .
 		middleware.MaxBytes(middleware.MaxBodyBytes),
 		middleware.RequireJSON,
 	), "login"))
-	mux.Handle("/", otelhttp.NewHandler(middleware.Chain(
+	users := otelhttp.NewHandler(middleware.Chain(
 		app,
 		middleware.Recover(logger),
 		middleware.RequestLogger(logger),
@@ -69,7 +55,10 @@ func Serve(ctx context.Context, app http.Handler, logger shared.Logger, checks .
 		auth.Middleware(authConfig, logger),
 		middleware.RequireJSON,
 		middleware.Timeout(10*time.Second),
-	), "http.server", otelhttp.WithSpanNameFormatter(spanName)))
+	), "users")
+	for _, pattern := range patterns {
+		mux.Handle(pattern, users)
+	}
 
 	server := &http.Server{
 		Addr:         fmt.Sprintf(":%v", port),
@@ -78,7 +67,7 @@ func Serve(ctx context.Context, app http.Handler, logger shared.Logger, checks .
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 30 * time.Second,
 	}
-	logger.Info(fmt.Sprintf("The API is accessible at http://localhost:%s/api/v1/users", port))
+	logger.Info(ctx, fmt.Sprintf("The API is accessible at http://localhost:%s/api/v1/users", port))
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.ListenAndServe() }()
@@ -95,21 +84,4 @@ func Serve(ctx context.Context, app http.Handler, logger shared.Logger, checks .
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
 	return nil
-}
-
-func spanName(_ string, r *http.Request) string {
-	return r.Method + " " + routeTemplate(r.URL.Path)
-}
-
-func routeTemplate(path string) string {
-	const users = "/api/v1/users"
-
-	switch {
-	case path == users || path == users+"/":
-		return users
-	case strings.HasPrefix(path, users+"/"):
-		return users + "/{id}"
-	default:
-		return "/"
-	}
 }

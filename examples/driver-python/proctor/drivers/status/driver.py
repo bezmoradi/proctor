@@ -1,8 +1,12 @@
+import http.client
 import json
+import os
+import queue
 import re
 import sys
+import threading
 import time
-import urllib.error
+import urllib.parse
 import urllib.request
 
 PROTOCOL = 2
@@ -60,6 +64,25 @@ def template(text, fill):
     return REFERENCE.sub(swap, text)
 
 
+class AsAnswered(urllib.request.HTTPErrorProcessor):
+    def http_response(self, request, response):
+        return response
+
+    https_response = http_response
+
+
+OPENER = urllib.request.build_opener(AsAnswered)
+
+
+def unfit(path):
+    if not re.fullmatch(r"/[!-~]*", path):
+        return "holds a space, a control character or one outside ASCII; percent-encode it"
+    segments = urllib.parse.unquote(path.split("?")[0]).replace("\\", "/").split("/")
+    if "." in segments or ".." in segments:
+        return "holds a . or .. segment, which leads out of the paths the policy allows"
+    return None
+
+
 class Driver:
     def __init__(self):
         self.paths = []
@@ -92,6 +115,10 @@ class Driver:
         args = params.get("args")
         if not isinstance(args, dict) or not isinstance(args.get("path"), str):
             return result
+        problem = unfit(template(args["path"], "x"))
+        if problem is not None:
+            result["problems"].append({"rule": "STATUS-03", "message": "%s %s" % (args["path"], problem), "path": "$.with.path"})
+            return result
         key = self.allowed(template(args["path"], "x"))
         if key is None:
             result["problems"].append({"rule": "STATUS-02", "message": "%s is under no entry of policy.paths" % args["path"], "path": "$.with.path"})
@@ -103,10 +130,8 @@ class Driver:
 
     def ready(self, params):
         try:
-            urllib.request.urlopen(self.base_url + "/", timeout=2).close()
-        except urllib.error.HTTPError:
-            pass
-        except (urllib.error.URLError, OSError) as e:
+            OPENER.open(self.base_url + "/", timeout=2).close()
+        except (OSError, http.client.HTTPException) as e:
             return {"ready": False, "detail": "%s doesn't answer: %s" % (self.base_url, e), "lasting": False}
         return {"ready": True, "detail": self.base_url + " answers", "lasting": False}
 
@@ -117,16 +142,22 @@ class Driver:
         path = params["args"]["path"]
         if params["op"] != "get" or self.allowed(path) is None:
             raise Refusal(1, "%s is under no entry of policy.paths" % path)
+        problem = unfit(path)
+        if problem is not None:
+            raise Refusal(1, "%s %s" % (path, problem))
         url = self.base_url + path
         timeout = max(params.get("deadline_ms", 10000), 1) / 1000
         started = time.monotonic()
         try:
-            with urllib.request.urlopen(url, timeout=timeout) as response:
-                status, body = response.status, response.read(MAX_BODY)
-        except urllib.error.HTTPError as e:
-            status, body = e.code, e.read(MAX_BODY)
-        except (urllib.error.URLError, OSError) as e:
-            raise Refusal(1, "GET %s: %s" % (url, e), "unreachable")
+            with OPENER.open(url, timeout=timeout) as response:
+                status, body = response.status, response.read(MAX_BODY + 1)
+        except http.client.HTTPException as e:
+            raise Refusal(1, "GET %s: the answer isn't HTTP that can be read: %r" % (url, e), "unreadable_response")
+        except OSError as e:
+            late = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
+            raise Refusal(1, "GET %s: %s" % (url, e), "timeout" if late else "unreachable")
+        if len(body) > MAX_BODY:
+            raise Refusal(1, "GET %s: the body is over %d bytes" % (url, MAX_BODY), "response_too_large")
         took = int((time.monotonic() - started) * 1000)
         return {"fact": {"status": status, "body": body.decode("utf-8", "replace")},
                 "evidence": {"summary": "GET %s: %d" % (path, status), "duration_ms": took}}
@@ -145,18 +176,27 @@ def answer(message_id, result=None, error=None):
     sys.stdout.flush()
 
 
+def read_requests(lines):
+    for line in sys.stdin:
+        lines.put(line)
+    os._exit(0)
+
+
 def main():
     driver = Driver()
     methods = {"hello": driver.hello, "configure": driver.configure, "validate": driver.validate, "ready": driver.ready,
                "prove": driver.prove, "call": driver.call, "close": driver.close}
-    for line in sys.stdin:
+    lines = queue.Queue()
+    threading.Thread(target=read_requests, args=(lines,), daemon=True).start()
+    while True:
+        line = lines.get()
         if not line.strip():
             continue
         request = json.loads(line)
         method, message_id = request["method"], request["id"]
         if method == "shutdown":
             answer(message_id, {})
-            return
+            os._exit(0)
         handler = methods.get(method)
         if handler is None:
             answer(message_id, error={"code": -32601, "message": "unknown method %r" % method, "data": {"cause": "invalid_request", "lasting": False}})

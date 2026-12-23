@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import socket
@@ -14,15 +15,26 @@ notes = {}
 lock = threading.Lock()
 
 
+class ProviderFailed(Exception):
+    pass
+
+
 def subject(header):
     if not header.startswith("Bearer "):
         return None
     request = urllib.request.Request(USERINFO, headers={"Authorization": header})
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
-            return json.load(response).get("sub") or None
-    except (urllib.error.URLError, ValueError):
-        return None
+            claims = json.load(response)
+    except urllib.error.HTTPError as refusal:
+        if refusal.code in (401, 403):
+            return None
+        raise ProviderFailed from refusal
+    except (OSError, ValueError, http.client.HTTPException) as failure:
+        raise ProviderFailed from failure
+    if not isinstance(claims, dict) or not isinstance(claims.get("sub"), str) or not claims["sub"]:
+        raise ProviderFailed
+    return claims["sub"]
 
 
 def database_answers():
@@ -42,6 +54,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def user(self):
+        try:
+            user = subject(self.headers.get("Authorization", ""))
+        except ProviderFailed:
+            self.send(503, {"error": "identity provider unavailable"})
+            return None
+        if user is None:
+            self.send(401, {"error": "unauthorized"})
+        return user
+
     def do_GET(self):
         if self.path == "/healthz":
             if database_answers():
@@ -49,10 +71,10 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send(503, {"status": "database unreachable"})
             return
-        user = subject(self.headers.get("Authorization", ""))
+        user = self.user()
         if user is None:
-            self.send(401, {"error": "unauthorized"})
-        elif self.path == "/api/me":
+            return
+        if self.path == "/api/me":
             self.send(200, {"user_id": user})
         elif self.path.startswith("/api/notes/"):
             with lock:
@@ -65,15 +87,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send(404, {"error": "not_found"})
 
     def do_POST(self):
-        user = subject(self.headers.get("Authorization", ""))
+        user = self.user()
         if user is None:
-            self.send(401, {"error": "unauthorized"})
             return
         if self.path != "/api/notes":
             self.send(404, {"error": "not_found"})
             return
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            body = json.loads(self.rfile.read(max(0, int(self.headers.get("Content-Length", "0")))))
             text = body["text"]
         except (ValueError, KeyError, TypeError):
             self.send(400, {"error": "text is required"})

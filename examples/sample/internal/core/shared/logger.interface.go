@@ -1,8 +1,9 @@
 package shared
 
+import "context"
+
 type Logger interface {
-	Error(message string, args ...any)
-	Fatal(err error)
-	Info(message string, args ...any)
-	Warn(message string, args ...any)
+	Error(ctx context.Context, message string, args ...any)
+	Info(ctx context.Context, message string, args ...any)
+	Warn(ctx context.Context, message string, args ...any)
 }

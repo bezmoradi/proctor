@@ -3,8 +3,8 @@
   killed_by: [USR-001, USR-002, USR-003, USR-004]
   edits:
     - file: examples/sample/internal/adapters/handlers/http/users.go
-      find: "router.respond(w, http.StatusCreated,"
-      replace: "router.respond(w, http.StatusOK,"
+      find: "router.respond(r.Context(), w, http.StatusCreated,"
+      replace: "router.respond(r.Context(), w, http.StatusOK,"
 - id: M-02
   title: A rename publishes user.created instead of user.updated
   killed_by: [USR-002]

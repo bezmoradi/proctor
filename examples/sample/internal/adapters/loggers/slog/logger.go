@@ -1,6 +1,7 @@
 package slog
 
 import (
+	"context"
 	"log/slog"
 	"os"
 
@@ -24,19 +25,14 @@ func New() shared.Logger {
 	}
 }
 
-func (l logger) Info(message string, args ...any) {
-	l.logger.Info(message, args...)
+func (l logger) Info(ctx context.Context, message string, args ...any) {
+	l.logger.InfoContext(ctx, message, args...)
 }
 
-func (l logger) Warn(message string, args ...any) {
-	l.logger.Warn(message, args...)
+func (l logger) Warn(ctx context.Context, message string, args ...any) {
+	l.logger.WarnContext(ctx, message, args...)
 }
 
-func (l logger) Error(message string, args ...any) {
-	l.logger.Error(message, args...)
-}
-
-func (l logger) Fatal(err error) {
-	l.logger.Error(err.Error())
-	os.Exit(1)
+func (l logger) Error(ctx context.Context, message string, args ...any) {
+	l.logger.ErrorContext(ctx, message, args...)
 }

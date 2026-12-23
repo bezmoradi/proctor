@@ -23,7 +23,7 @@ services:
       - ./init/mysql.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ports: ["127.0.0.1:43306:3306"]
     healthcheck:
-      test: ["CMD", "mysql", "-uroot", "-pdrivers-root", "-e", "SELECT 1 FROM shop.users LIMIT 0"]
+      test: ["CMD", "mysql", "-h", "127.0.0.1", "--protocol=tcp", "-uroot", "-pdrivers-root", "-e", "SELECT 1 FROM shop.users LIMIT 0"]
       interval: 2s
       timeout: 5s
       retries: 90
@@ -36,7 +36,7 @@ services:
       - ./init/mysql.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ports: ["127.0.0.1:43307:3306"]
     healthcheck:
-      test: ["CMD", "mariadb", "-uroot", "-pdrivers-root", "-e", "SELECT 1 FROM shop.users LIMIT 0"]
+      test: ["CMD", "mariadb", "-h", "127.0.0.1", "--protocol=tcp", "-uroot", "-pdrivers-root", "-e", "SELECT 1 FROM shop.users LIMIT 0"]
       interval: 2s
       timeout: 5s
       retries: 90
@@ -51,7 +51,7 @@ services:
       - ./init/mongo.js:/docker-entrypoint-initdb.d/init.js:ro
     ports: ["127.0.0.1:47017:27017"]
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "-u", "reader", "-p", "drivers-reader", "--authenticationDatabase", "shop", "shop", "--eval", "db.runCommand({ping: 1}).ok"]
+      test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "-u", "reader", "-p", "drivers-reader", "--authenticationDatabase", "shop", "shop", "--eval", "db.runCommand({ping: 1}).ok"]
       interval: 2s
       timeout: 10s
       retries: 90
