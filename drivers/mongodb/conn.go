@@ -284,12 +284,18 @@ func (c *conn) ping(ctx context.Context) error {
 		return err
 	}
 	defer cancel()
-	if err := client.Database(c.database).RunCommand(ctx, map[string]any{"ping": 1}).Err(); err != nil {
+	var hello struct {
+		Primary bool `bson:"isWritablePrimary"`
+	}
+	if err := client.Database(c.database).RunCommand(ctx, map[string]any{"hello": 1}).Decode(&hello); err != nil {
 		e := c.classify(err, "connection "+c.name)
 		if e.Data.Cause == protocol.CauseQueryError {
 			e.Data.Cause = protocol.CauseUnreachable
 		}
 		return e
+	}
+	if !hello.Primary {
+		return protocol.Errorf(protocol.CauseUnreachable, "connection %s: the server isn't a writable primary, so a read could miss what the primary acknowledged; name the primary, or leave directConnection out of the URI so the driver finds it", c.name)
 	}
 	return nil
 }

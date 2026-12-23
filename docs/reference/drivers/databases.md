@@ -170,7 +170,7 @@ drivers:
 - Both reads are verification steps, refused in setup (FIX-03), and need an expectation (EXE-03). Each reports its target as `collection/<connection>/<collection>`, for a `relations` entry such as `{ driver: mongo, target: collection/app/orders }`. Every declared collection must be read by a step (MONGO-02).
 - A collection that doesn't exist reads as empty, as MongoDB reads it, since the application creates a collection when it first writes to it: check the name, since a misspelled one passes every absence claim.
 - `timeout` (default 5s, at most 1m; DB-08 refuses another) is the most a call on the connection takes, connecting included. It is the deadline of a step without a `timeout` of its own, and validation refuses a longer step `timeout` (exit 3, TIME-13). The driver gives the server the time that is left as `maxTimeMS`, ending the query 250 ms before the step's deadline.
-- Every read goes to the primary with read concern `local`, so it sees each write the primary acknowledged, whatever write concern the application used. A secondary may lag behind, and read concern `majority` hides a write that isn't on most members yet.
+- Every read goes to the primary with read concern `local`, so it sees each write the primary acknowledged, whatever write concern the application used. A secondary may lag behind, and read concern `majority` hides a write that isn't on most members yet. A server that isn't a writable primary, such as a secondary named with `directConnection=true`, isn't ready, and the message says so.
 
 The binding gives each connection's URI through the environment, never from YAML:
 
