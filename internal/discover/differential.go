@@ -57,18 +57,19 @@ type FactAt struct {
 }
 
 type Difference struct {
-	Table         string   `json:"table"`
-	Specification string   `json:"specification"`
-	Seed          int64    `json:"seed,omitempty"`
-	Case          string   `json:"case"`
-	Step          string   `json:"step"`
-	Path          string   `json:"path"`
-	Application   FactAt   `json:"application"`
-	Reference     FactAt   `json:"reference"`
-	Original      Row      `json:"original"`
-	Shrunk        Row      `json:"shrunk"`
-	Shrink        Shrink   `json:"shrink"`
-	Also          []string `json:"also_differed,omitempty"`
+	Table         string `json:"table"`
+	Specification string `json:"specification"`
+	Seed          int64  `json:"seed,omitempty"`
+	Case          string `json:"case"`
+	Step          string `json:"step"`
+	Path          string `json:"path"`
+	Application   FactAt `json:"application"`
+	Reference     FactAt `json:"reference"`
+	OriginalSaid  string `json:"original_message,omitempty"`
+	Original      Row    `json:"original"`
+	Shrunk        Row    `json:"shrunk"`
+	Shrink        Shrink `json:"shrink"`
+	Also          []Also `json:"also_differed,omitempty"`
 
 	Others         []DifferenceAt `json:"other_differences,omitempty"`
 	FoundShrinking string         `json:"found_while_shrinking,omitempty"`
@@ -79,6 +80,17 @@ type DifferenceAt struct {
 	Path        string `json:"path"`
 	Application FactAt `json:"application"`
 	Reference   FactAt `json:"reference"`
+}
+
+func (d DifferenceAt) Message() string {
+	return "application " + d.Application.shown() + ", reference " + d.Reference.shown()
+}
+
+func (f FactAt) shown() string {
+	if !f.Found {
+		return "(nothing there)"
+	}
+	return f.Value
 }
 
 func (d DifferenceAt) key() string { return d.Step + "\x00" + d.Path }
@@ -243,7 +255,8 @@ type diffSearch struct {
 func newDiffSearch() *diffSearch {
 	simpler := func(a, b differingRow) bool { return a.fam.simpler(a.row, b.row) }
 	keyOf := func(d differingRow) string { return d.at.key() }
-	return &diffSearch{first: &sightings[differingRow]{simpler: simpler, keyOf: keyOf}, all: &sightings[differingRow]{simpler: simpler, keyOf: keyOf}}
+	said := func(r differingRow) string { return r.at.Message() }
+	return &diffSearch{first: &sightings[differingRow]{simpler: simpler, keyOf: keyOf, said: said}, all: &sightings[differingRow]{simpler: simpler, keyOf: keyOf, said: said}}
 }
 
 func (ds *diffSearch) note(f *family, rw *row, c compared, from string) {
@@ -485,6 +498,9 @@ func (e *engine) shrinkDiff(ctx context.Context, ds *diffSearch, fd *diffFound) 
 		return attempt{counted: c.status == diffDiffers || c.status == diffSame, keep: keep}
 	})
 	d.Shrunk, d.Shrink, d.Others = cur.report(), s, kept[cur.key].besides(fd.at)
+	if at, ok := kept[cur.key].differsAt(fd.at); ok && at.Message() != fd.at.Message() {
+		d.Application, d.Reference, d.OriginalSaid = at.Application, at.Reference, fd.at.Message()
+	}
 	e.note("shrank differential %s %s: %s after %s", d.Table, d.Case, s.Result, plural.Count(s.Attempts, "run"))
 }
 

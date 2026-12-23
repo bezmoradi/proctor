@@ -18,7 +18,11 @@ scenarios:
             $.stdout_json.families[0].requested: 12
             $.stdout_json.families[0].executed: 12
             $.stdout_json.families[0].discarded: 0
-            $.stdout_json.families[0].required: [{ class: name.max, exercised: true }]
+            $.stdout_json.families[0].required[0].class: name.max
+            $.stdout_json.families[0].required[0].exercised: true
+            $.stdout_json.families[0].required[0].rows: 2
+            $.stdout_json.families[0].required[0].passed: 0
+            $.stdout_json.families[0].required[0].observed[0]: { step: case, path: $.exit_code, rows: 2, distinct: 1, values: [{ value: "1", rows: 2 }] }
             $.stdout_json.counterexamples[0].table: NAME-T01
             $.stdout_json.counterexamples[0].case: gen-1-5
             $.stdout_json.counterexamples[0].assertion: { step: case, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" }
@@ -55,10 +59,10 @@ scenarios:
             $.stdout_json.summary: found no counterexample in 30 generated cases that ran, from seeds 1, 2
             $.stdout_json.families[0].table: NAME-T02
             $.stdout_json.families[0].seeds[1].duplicate: 2
-            $.stdout_json.families[0].required: [{ class: name.min, exercised: true }, { class: name.max, exercised: true }, { class: name.spaces, exercised: true }]
+            $.stdout_json.families[0].required: [{ class: name.min, exercised: true, rows: 1, passed: 1 }, { class: name.max, exercised: true, rows: 3, passed: 3 }, { class: name.spaces, exercised: true, rows: 8, passed: 8 }]
             $.stdout_json.families[1].table: FILE-T01
             $.stdout_json.families[1].executed: 16
-            $.stdout_json.families[1].required: [{ class: settings.edited, exercised: true }]
+            $.stdout_json.families[1].required: [{ class: settings.edited, exercised: true, rows: 16, passed: 16 }]
           length: { $.stdout_json.families: 2 }
 
   - id: DSC-003
@@ -77,7 +81,7 @@ scenarios:
             $.stdout_json.families[0].discarded: 0
             $.stdout_json.families[0].unjudged: 10
             $.stdout_json.families[0].executed: 0
-            $.stdout_json.families[0].required: [{ class: name.max, exercised: false }]
+            $.stdout_json.families[0].required: [{ class: name.max, exercised: false, rows: 0, passed: 0 }]
             $.stdout_json.inconclusive:
               - "table NAME-T03: 10 of the 10 distinct generated cases gave neither a pass nor a failure, so the run says nothing about them; the first, gen-1-1: ERROR cleanup_failed at cleanup step tidy: equal $.exit_code: value differs: expected 0, got 1; add its row to the table and run proctor run to see whether the application or the environment is at fault"
               - "table NAME-T03, seed 1: no generated case ran to a pass or a failure"
@@ -236,7 +240,7 @@ scenarios:
               - { id: boxes-scenario, on: ORD-001, status: exercised, facts: 1, applied: 1, held: 0, failed: 1 }
             $.stdout_json.implication_counterexamples:
               - { implication: boxes-scenario, on: ORD-001, scenario: ORD-001, step: order, assertion: { step: order, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" } }
-              - { implication: boxes-row, on: ORD-T01, scenario: gen-1-2, table: ORD-T01, row: { row: "[gen-1-2, 1]" }, step: case, assertion: { step: case, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" }, also_failed: [gen-1-4] }
+              - { implication: boxes-row, on: ORD-T01, scenario: gen-1-2, table: ORD-T01, row: { row: "[gen-1-2, 1]" }, step: case, assertion: { step: case, kind: at_least, target: $.stdout_json.boxes, message: "below the bound: expected at least 1, got 0" }, also_failed: [{ case: gen-1-4, message: "below the bound: expected at least 1, got 0" }] }
             $.stdout_json.summary: found no counterexample in 5 generated cases that ran, from seed 1; implications found 2 counterexamples in 9 facts, 2 of 2 implications exercised
       - id: terminal
         do: cli.run
@@ -495,11 +499,13 @@ scenarios:
             $.stdout_json.differential.counterexamples[0].case: gen-1-7
             $.stdout_json.differential.counterexamples[0].step: case
             $.stdout_json.differential.counterexamples[0].path: $.stdout_text
-            $.stdout_json.differential.counterexamples[0].application: { found: true, value: "<VQO(GZUUY\n" }
-            $.stdout_json.differential.counterexamples[0].reference: { found: true, value: "<VQO(GZUUY$9\n" }
+            $.stdout_json.differential.counterexamples[0].application: { found: true, value: "AAAAAAAAAA\n" }
+            $.stdout_json.differential.counterexamples[0].reference: { found: true, value: "AAAAAAAAAAA\n" }
+            $.stdout_json.differential.counterexamples[0].original_message: "application <VQO(GZUUY\n, reference <VQO(GZUUY$9\n"
             $.stdout_json.differential.counterexamples[0].shrunk.row: "[gen-1-7, aaaaaaaaaaa]"
             $.stdout_json.differential.counterexamples[0].shrink.result: minimal
-            $.stdout_json.differential.counterexamples[0].also_differed: [gen-1-1, gen-1-2, gen-1-3, gen-1-6]
+            $.stdout_json.differential.counterexamples[0].also_differed[0]: { case: gen-1-1, message: "application RK<:RN`(WL\n, reference RK<:RN`(WL\\:8PXL/NUI\n" }
+            $.stdout_json.differential.counterexamples[0].also_differed[3].case: gen-1-6
           length: { $.stdout_json.differential.counterexamples: 1 }
       - id: terminal
         do: cli.run
@@ -510,7 +516,7 @@ scenarios:
           contains:
             $.stdout_text:
               - "    table DIF-T01: 8 cases, compared 8, differing 5, discarded 0, not run 0"
-              - "COUNTEREXAMPLE  differential DIF-T01 case gen-1-7 (seed 1): step case: $.stdout_text: application <VQO(GZUUY\\n, reference <VQO(GZUUY$9\\n"
+              - "COUNTEREXAMPLE  differential DIF-T01 case gen-1-7 (seed 1): step case: $.stdout_text: application AAAAAAAAAA\\n, reference AAAAAAAAAAA\\n"
               - "  shrunk:   [gen-1-7, aaaaaaaaaaa]  (minimal after "
               - "compared 8 cases against the reference: 1 difference"
 
@@ -1136,7 +1142,7 @@ scenarios:
             $.stdout_json.counterexamples[1].table: COUNT-T01
             $.stdout_json.counterexamples[1].case: gen-1-11
             $.stdout_json.counterexamples[1].original.row: "[gen-1-11, 12]"
-            $.stdout_json.counterexamples[1].also_failed: [gen-1-9, gen-1-12]
+            $.stdout_json.counterexamples[1].also_failed: [{ case: gen-1-9, message: "value differs: expected 0, got 1" }, { case: gen-1-12, message: "value differs: expected 0, got 1" }]
             $.stdout_json.counterexamples[1].shrunk.row: "[gen-1-11, 10]"
             $.stdout_json.counterexamples[1].shrink.result: minimal
           length: { $.stdout_json.counterexamples: 2 }
@@ -1249,7 +1255,15 @@ scenarios:
         expect:
           equal:
             $.exit_code: 1
-            $.stdout_json.families[0].required: [{ class: items.empty, exercised: true }, { class: items.max, exercised: true }, { class: items.duplicates, exercised: true }]
+            $.stdout_json.families[0].required[0].class: items.empty
+            $.stdout_json.families[0].required[0].rows: 1
+            $.stdout_json.families[0].required[0].passed: 1
+            $.stdout_json.families[0].required[1].class: items.max
+            $.stdout_json.families[0].required[1].rows: 1
+            $.stdout_json.families[0].required[1].passed: 0
+            $.stdout_json.families[0].required[2].class: items.duplicates
+            $.stdout_json.families[0].required[2].rows: 12
+            $.stdout_json.families[0].required[2].passed: 1
             $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-2, '[0,0,0,0]']"
             $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 10 }
           length: { $.stdout_json.counterexamples: 1 }
@@ -1331,7 +1345,7 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.counterexamples[0].original.row: '[gen-1-29, "31394", "84831"]'
             $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-29, "21475", "100000"]'
-            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 75 }
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 76 }
           length: { $.stdout_json.counterexamples: 1 }
 
   - id: DSC-118
@@ -1741,7 +1755,7 @@ scenarios:
             $.stdout_json.counterexamples[5].assertion.target: $.stdout_json.b
             $.stdout_json.counterexamples[5].original.row: '[gen-1-16, "500"]'
             $.stdout_json.counterexamples[5].shrunk.row: '[gen-1-16, "300"]'
-            $.stdout_json.counterexamples[5].also_failed: [gen-1-4]
+            $.stdout_json.counterexamples[5].also_failed: [{ case: gen-1-4, message: "value differs: expected \"ok\", got \"bad\"" }]
             $.stdout_json.counterexamples[5].found_while_shrinking: gen-1-4
             $.stdout_json.counterexamples[5].other_failures: [{ step: case, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }]
             $.stdout_json.counterexamples[6].table: CLAIM-T01
@@ -1764,7 +1778,7 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains:
             $.stdout_text:
-              - "  shrunk:   [gen-1-18, \"10\"]  (minimal after 15 runs)\n  found while shrinking gen-1-3\n  also fails: step case: equal $.stdout_json.b: value differs: expected \"ok\", got \"bad\"\n"
+              - "  shrunk:   [gen-1-18, \"10\"]  (minimal after 15 runs)\n  found while shrinking gen-1-3, which fails at the same step, so both may be one bug\n  also fails: step case: equal $.stdout_json.b: value differs: expected \"ok\", got \"bad\"\n"
               - "  also fails: step read: equal $.stdout_text: value differs: expected \"set\\n\", got \"unset\\n\"  (after a skipped act)\n"
               - "contains $.stdout_text claim[1]: doesn't contain the expected text: expected \"footer\""
 
@@ -1809,7 +1823,7 @@ scenarios:
             $.stdout_json.sequence_counterexamples[3].case: seq-1-8
             $.stdout_json.sequence_counterexamples[3].catch: { kind: step, step: 5, operation: read, assertion: { step: read, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" } }
             $.stdout_json.sequence_counterexamples[3].shrunk: [bump, bump, bump, bump, read]
-            $.stdout_json.sequence_counterexamples[3].also_failed: [seq-1-2, seq-1-10]
+            $.stdout_json.sequence_counterexamples[3].also_failed: [{ case: seq-1-2, message: "value differs: expected \"ok\", got \"bad\"" }, { case: seq-1-10, message: "value differs: expected \"ok\", got \"bad\"" }]
             $.stdout_json.sequence_counterexamples[3].other_failures: [{ kind: step, step: 5, operation: read, assertion: { step: read, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" } }]
           length: { $.stdout_json.sequence_counterexamples: 4 }
           absent: ["$.stdout_json.sequence_counterexamples[0].other_failures", "$.stdout_json.sequence_counterexamples[2].other_failures"]
@@ -1838,7 +1852,7 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.catalogue[0].checks[0].case: front
             $.stdout_json.catalogue[0].checks[0].assertion: { step: case, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }
-            $.stdout_json.catalogue[0].checks[0].also_failed: [back]
+            $.stdout_json.catalogue[0].checks[0].also_failed: [{ case: back, message: "step case: equal $.stdout_json.b: value differs: expected \"ok\", got \"bad\"" }]
             $.stdout_json.catalogue[0].checks[0].other_failures: [{ step: case, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"", case: back }]
             $.stdout_json.catalogue[0].checks[1].assertion: { step: show, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }
             $.stdout_json.catalogue[0].checks[1].other_failures: [{ step: show, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }]
@@ -1918,7 +1932,7 @@ scenarios:
             $.stdout_json.differential.counterexamples[1].case: gen-1-7
             $.stdout_json.differential.counterexamples[1].path: $.stdout_json.b
             $.stdout_json.differential.counterexamples[1].shrunk.row: '[gen-1-7, "300"]'
-            $.stdout_json.differential.counterexamples[1].also_differed: [gen-1-1]
+            $.stdout_json.differential.counterexamples[1].also_differed: [{ case: gen-1-1, message: "application bad, reference ok" }]
             $.stdout_json.differential.counterexamples[1].found_while_shrinking: gen-1-1
             $.stdout_json.differential.counterexamples[1].other_differences: [{ step: case, path: $.stdout_json.a, application: { found: true, value: bad }, reference: { found: true, value: ok } }]
             $.stdout_json.differential.counterexamples[2].table: SPL-T02
@@ -1942,11 +1956,11 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.families[0].observed[1]: { step: order, path: $.stdout_json.echo, rows: 12, distinct: 1, values: [{ value: '"[redacted]"', rows: 12 }] }
-            $.stdout_json.families[0].observed[2]: { step: order, path: $.stdout_json.key, rows: 12, distinct: 1, values: [{ value: '"[redacted]"', rows: 12 }] }
-            $.stdout_json.families[0].observed[4]: { step: order, path: $.stdout_json.outcome, rows: 12, distinct: 2, values: [{ value: '"refused"', rows: 9 }, { value: '"created"', rows: 3 }] }
-            $.stdout_json.families[0].observed[5]: { step: order, path: $.stdout_json.serial, rows: 12, distinct: 12 }
-          matches: { "$.stdout_json.families[0].observed[3].values[0].value": '^"0{200}"… \(400 bytes\)$' }
+            $.stdout_json.families[0].observed[3]: { step: order, path: $.stdout_json.echo, rows: 12, distinct: 1, values: [{ value: '"[redacted]"', rows: 12 }] }
+            $.stdout_json.families[0].observed[4]: { step: order, path: $.stdout_json.key, rows: 12, distinct: 1, values: [{ value: '"[redacted]"', rows: 12 }] }
+            $.stdout_json.families[0].observed[0]: { step: order, path: $.stdout_json.outcome, rows: 12, distinct: 2, values: [{ value: '"refused"', rows: 9 }, { value: '"created"', rows: 3 }] }
+            $.stdout_json.families[0].observed[1]: { step: order, path: $.stdout_json.serial, rows: 12, distinct: 12 }
+          matches: { "$.stdout_json.families[0].observed[5].values[0].value": '^"0{200}"… \(400 bytes\)$' }
           length: { "$.stdout_json.families[0].observed": 7 }
           excludes: { $.stdout_text: s3cr3t }
       - id: terminal
@@ -1958,7 +1972,7 @@ scenarios:
           contains:
             $.stdout_text:
               - "    saw step order: $.stdout_json.outcome: \"refused\" in 9 rows, \"created\" in 3 rows\n    saw step order: $.stdout_json.serial: 12 distinct values in 12 rows\n"
-              - "    saw step order: $.stdout_json.note: \"00000000000000000000000000000000000000000000000… in 12 rows\n"
+              - "    saw step order: $.stdout_json.note: \"000000000000000000000000000000000000000000000000\"… (400 bytes) in 12 rows\n"
           excludes: { $.stdout_text: s3cr3t }
 
   - id: DSC-147
@@ -2605,3 +2619,89 @@ scenarios:
             $.exit_code: 2
             $.stdout_json.replayed[0].status: discarded
           contains: { "$.stdout_json.replayed[0].runs[0].reason": "the application logged another message at the same level" }
+
+  - id: DSC-179
+    name: a counterexample says which cases failed the same assertion with other values, a table's own row that fails too, how many rows hit a required class and what they saw, long values from where they differ, how many elements a none looked at, and each row that ran; shrinking tries every column at its simplest before one column spends the budget
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-said/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-5, \"29\", \"\"]"
+            $.stdout_json.counterexamples[0].shrink: { result: budget_spent, attempts: 10 }
+            $.stdout_json.counterexamples[0].also_failed[0]: { case: gen-1-1, message: "value differs: expected \"created\", got \"refused: the size is taken\"" }
+            $.stdout_json.counterexamples[0].also_failed[1]: { case: gen-1-2, message: "value differs: expected \"created\", got \"refused: the database is down\"" }
+            $.stdout_json.families[0].written_failed: [{ case: O-002, step: order, kind: equal, target: $.stdout_json.outcome, message: "value differs: expected \"created\", got \"refused: the size is taken\"" }]
+            $.stdout_json.families[0].required[0].rows: 1
+            $.stdout_json.families[0].required[0].passed: 0
+            $.stdout_json.families[0].observed[1]: { step: order, path: "$.stdout_json.items (how many elements)", rows: 12, distinct: 2, values: [{ value: "0", rows: 6 }, { value: "1", rows: 6 }] }
+            $.stdout_json.families[0].ran_cases[0]: { case: gen-1-1, result: failed, row: "[gen-1-1, \"39\", \"\"]" }
+            $.stdout_json.families[0].ran_cases[2].result: passed
+          length: { $.stdout_json.counterexamples: 1, "$.stdout_json.families[0].ran_cases": 12 }
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-said/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "    required size.max: exercised, by 1 of the 12 rows that ran (passed 0, failed 1)\n      there step order: $.stdout_json.outcome: \"refused: the database is down\" in 1 row\n"
+              - "    the table's own row O-002 fails too: step order: equal $.stdout_json.outcome: value differs: expected \"created\", got \"refused: the size is taken\"\n"
+              - "$.stdout_json.terms: …\"000000000007refused: the database is down\" (from byte 138 of 179) in 6 rows, …\"000000000007created\" (from byte 138 of 157) in 4 rows"
+              - "  the same assertion also failed in: gen-1-1\n  and with other values in gen-1-2, gen-1-7, gen-1-8, gen-1-9, gen-1-10, gen-1-12: value differs: expected \"created\", got \"refused: the database is down\"\n"
+
+  - id: DSC-180
+    name: a log line Proctor can't read makes only the row that wrote it unjudged, since its batch runs again in halves, or every row of the batch when no smaller run writes one, and a confirming run that gives no result ends the shrink unconfirmed, not flaky
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-unread/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.families[0].passed: 5
+            $.stdout_json.families[0].unjudged: 1
+            $.stdout_json.families[0].unjudged_cases[0].row.row: "[gen-1-6, \"23\"]"
+            $.stdout_json.families[1].passed: 0
+            $.stdout_json.families[1].unjudged: 6
+            $.stdout_json.counterexamples[0].shrink.result: unconfirmed
+            $.stdout_json.counterexamples[0].shrink.attempts: 1
+          contains:
+            $.stdout_json.families[0].unjudged_cases[0].reason: "; the line: seat map is nil"
+            $.stdout_json.families[1].unjudged_cases[0].reason: "the application's log held a line Proctor couldn't judge while 6 rows ran together, and no smaller run of them logged one: "
+            $.stdout_json.counterexamples[0].shrink.reason: "run again before shrinking, the row didn't run to a result: ERROR app_logs: "
+
+  - id: DSC-181
+    name: a checkpoint's prefix discarded for the application's log alone still counts as checked, since its invariants held
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-checkpoint-log/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.checkpoints[0].status: inconclusive
+            $.stdout_json.checkpoints[0].checked: [1, 2, 3, 4]
+            $.stdout_json.inconclusive: ["checkpoint PAY-001: the prefixes of steps 1, 2 were discarded for the application's log alone; the invariants held after those steps"]
+          length: { "$.stdout_json.checkpoints[0].discards": 2 }
+
+  - id: DSC-182
+    name: a campaign interrupted after it found a counterexample says so once, and its result says the campaign didn't finish
+    steps:
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-interrupted-mid/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "\nABORTED  the run was interrupted (SIGINT or SIGTERM)\n"
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative; interrupted, so the campaign didn't finish)\n"
+          excludes: { $.stdout_text: "Stopped: " }

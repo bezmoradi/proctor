@@ -66,7 +66,7 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 			cp.Checked = append(cp.Checked, k)
 			var logs []Failure
 			for _, fl := range r.fails {
-				if fl.onLog() {
+				if fl.OnLog() {
 					logs = append(logs, fl)
 					continue
 				}
@@ -86,6 +86,9 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 			cp.Status, cp.Reason = CheckpointInconclusive, prefixesNotRun(k, n-1)+": "+r.reason
 			return
 		default:
+			if r.onLog {
+				cp.Checked = append(cp.Checked, k)
+			}
 			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: r.reason})
 		}
 		if e.dirty != "" {
@@ -125,11 +128,20 @@ func (o *Outcome) checkpointsResult(c *model.Discovery) keyResult {
 		case cp.Status == CheckpointInconclusive && cp.Reason != "":
 			k.inconclusive = append(k.inconclusive, "checkpoint "+cp.Scenario+": "+cp.Reason)
 		case cp.Status == CheckpointInconclusive:
-			steps := make([]string, len(cp.Discards))
-			for i, d := range cp.Discards {
-				steps[i] = strconv.Itoa(d.Step)
+			var unchecked, onLog []string
+			for _, d := range cp.Discards {
+				if slices.Contains(cp.Checked, d.Step) {
+					onLog = append(onLog, strconv.Itoa(d.Step))
+				} else {
+					unchecked = append(unchecked, strconv.Itoa(d.Step))
+				}
 			}
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the %s %s discarded, so the invariants weren't checked after %s", cp.Scenario, stepPrefixes(steps), plural.Word(len(steps), "was", "were"), thoseSteps(len(steps))))
+			if len(unchecked) > 0 {
+				k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the %s %s discarded, so the invariants weren't checked after %s", cp.Scenario, stepPrefixes(unchecked), plural.Word(len(unchecked), "was", "were"), thoseSteps(len(unchecked))))
+			}
+			if len(onLog) > 0 {
+				k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the %s %s discarded for the application's log alone; the invariants held after %s", cp.Scenario, stepPrefixes(onLog), plural.Word(len(onLog), "was", "were"), thoseSteps(len(onLog))))
+			}
 		}
 	}
 	k.summary = fmt.Sprintf("checkpoints caught %d of %s, with the invariants checked after %s", k.found, plural.Count(len(c.Checkpoints), "scenario"), plural.Count(checked, "step"))

@@ -1,0 +1,10 @@
+tables:
+  - id: ORD-T01
+    name: an order of any size is created
+    steps:
+      - id: order
+        do: cli.run
+        with: { command: order, args: ["${row.size}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "created\n" } }
+    columns: [case, size]
+    rows: [[O-001, "5"]]

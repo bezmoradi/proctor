@@ -2,9 +2,11 @@ package discover
 
 import (
 	"crypto/sha256"
+	"fmt"
 	"regexp"
 	"slices"
-	"strings"
+	"strconv"
+	"unicode/utf8"
 
 	"proctor/internal/expr"
 	"proctor/internal/runner"
@@ -13,6 +15,7 @@ import (
 const (
 	maxObservedValues = 5
 	observedBytes     = 200
+	elementsNoun      = " (how many elements)"
 )
 
 type Observed struct {
@@ -27,13 +30,16 @@ type Observed struct {
 type ObservedValue struct {
 	Value string `json:"value"`
 	Rows  int    `json:"rows"`
+	whole string
+	text  bool
 }
 
 type sight struct {
 	step, path string
 	missing    bool
 	sum        [sha256.Size]byte
-	text       string
+	whole      string
+	text       bool
 }
 
 type sightCount struct {
@@ -41,6 +47,8 @@ type sightCount struct {
 	values  map[[sha256.Size]byte]int
 	inOrder [][sha256.Size]byte
 }
+
+type sightLog []*sightCount
 
 var alternativePrefix = regexp.MustCompile(`^expect_one_of\[[0-9]+\] `)
 
@@ -73,6 +81,12 @@ func (e *engine) sightOf(step string, a runner.Assertion) (sight, bool) {
 		return s, false
 	}
 	switch a.Kind {
+	case "any", "none", "count", "length", "unordered":
+		s.path += elementsNoun
+		if s.missing = a.Elements == nil; !s.missing {
+			s.set(strconv.Itoa(*a.Elements), false)
+		}
+		return s, true
 	case "equal", "differs", "matches", "contains", "excludes", "at_least", "at_most", "present", "absent":
 	default:
 		return s, false
@@ -89,46 +103,59 @@ func (e *engine) sightOf(step string, a runner.Assertion) (sight, bool) {
 	case map[string]any, []any:
 		return s, false
 	case string:
-		cleaned := e.p.Show(v)
-		text := runner.CompactJSON(cleaned)
-		s.sum = sha256.Sum256([]byte(text))
-		s.text = shortValue(text, len(cleaned))
+		s.set(e.p.Show(v), true)
 		return s, true
 	}
-	text := e.p.Show(expr.ToText(a.Actual))
-	s.sum = sha256.Sum256([]byte(text))
-	s.text = shortValue(text, len(text))
+	s.set(e.p.Show(expr.ToText(a.Actual)), false)
 	return s, true
 }
 
-func shortValue(text string, size int) string {
-	if len(text) <= observedBytes {
-		return text
+func (s *sight) set(whole string, text bool) {
+	s.whole, s.text = whole, text
+	if text {
+		s.sum = sha256.Sum256([]byte("text\x00" + whole))
+		return
 	}
-	return runner.ShortCut(strings.TrimSuffix(text, `"`), size, observedBytes)
+	s.sum = sha256.Sum256([]byte(whole))
 }
 
-func (f *family) saw(list []sight) {
-	for _, s := range list {
-		i := slices.IndexFunc(f.observed, func(c *sightCount) bool { return c.at.Step == s.step && c.at.Path == s.path })
+func (s *sightLog) add(list []sight) {
+	for _, x := range list {
+		i := slices.IndexFunc(*s, func(c *sightCount) bool { return c.at.Step == x.step && c.at.Path == x.path })
 		if i < 0 {
-			i = len(f.observed)
-			f.observed = append(f.observed, &sightCount{at: Observed{Step: s.step, Path: s.path}, values: map[[sha256.Size]byte]int{}})
+			i = len(*s)
+			*s = append(*s, &sightCount{at: Observed{Step: x.step, Path: x.path}, values: map[[sha256.Size]byte]int{}})
 		}
-		c := f.observed[i]
-		if s.missing {
+		c := (*s)[i]
+		if x.missing {
 			c.at.Missing++
 			continue
 		}
 		c.at.Rows++
-		if c.values[s.sum] == 0 {
-			c.inOrder = append(c.inOrder, s.sum)
+		if c.values[x.sum] == 0 {
+			c.inOrder = append(c.inOrder, x.sum)
 			if len(c.at.Values) < maxObservedValues {
-				c.at.Values = append(c.at.Values, ObservedValue{Value: s.text})
+				c.at.Values = append(c.at.Values, ObservedValue{whole: x.whole, text: x.text})
 			}
 		}
-		c.values[s.sum]++
+		c.values[x.sum]++
 	}
+}
+
+func (s sightLog) report() []Observed {
+	var varied, steady []Observed
+	for _, c := range s {
+		if o := c.report(); o.varied() {
+			varied = append(varied, o)
+		} else {
+			steady = append(steady, o)
+		}
+	}
+	return append(varied, steady...)
+}
+
+func (o Observed) varied() bool {
+	return o.Distinct > 1 || o.Distinct == 1 && o.Missing > 0
 }
 
 func (c *sightCount) report() Observed {
@@ -143,5 +170,68 @@ func (c *sightCount) report() Observed {
 		out.Values[i].Rows = c.values[c.inOrder[i]]
 	}
 	slices.SortStableFunc(out.Values, func(a, b ObservedValue) int { return b.Rows - a.Rows })
+	for i, text := range out.Shown(observedBytes) {
+		out.Values[i].Value = text
+	}
 	return out
+}
+
+func (o Observed) Shown(limit int) []string {
+	same := 0
+	for i, v := range o.Values {
+		if i == 0 {
+			same = len(v.whole)
+			continue
+		}
+		same = min(same, commonStart(v.whole, o.Values[0].whole))
+	}
+	out := make([]string, len(o.Values))
+	for i, v := range o.Values {
+		out[i] = v.shown(same, limit)
+	}
+	return out
+}
+
+func (v ObservedValue) shown(same, limit int) string {
+	quote := func(text string) string {
+		if v.text {
+			return runner.CompactJSON(text)
+		}
+		return text
+	}
+	if len(quote(v.whole)) <= limit {
+		return quote(v.whole)
+	}
+	from := 0
+	if same < len(v.whole) && same+limit/4 > limit {
+		from = same - limit/4
+	}
+	for from > 0 && !utf8.RuneStart(v.whole[from]) {
+		from--
+	}
+	to := min(from+limit, len(v.whole))
+	for to < len(v.whole) && !utf8.RuneStart(v.whole[to]) {
+		to--
+	}
+	text := quote(v.whole[from:to])
+	if from > 0 {
+		text = "…" + text
+	}
+	if to < len(v.whole) {
+		text += "…"
+	}
+	if from > 0 {
+		return fmt.Sprintf("%s (from byte %d of %d)", text, from, len(v.whole))
+	}
+	return fmt.Sprintf("%s (%d bytes)", text, len(v.whole))
+}
+
+func commonStart(a, b string) int {
+	n := min(len(a), len(b))
+	for i := range n {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return n
 }

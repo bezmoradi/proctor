@@ -382,7 +382,7 @@ scenarios:
           matches:
             $.stdout_json.scenarios[8].steps[0].assertions[1].actual: '"<{1000}needlex+'
             $.stdout_json.scenarios[10].id: E-011
-          length: { $.stdout_json.scenarios: 12 }
+          length: { $.stdout_json.scenarios: 14 }
           contains:
             $.stdout_json.scenarios[3].steps[0].action.summary: got SIGTERM with its process group 1s before the command's timeout of 2s, its grace, and ended within it, exit code 3
             $.stdout_json.scenarios[3].steps[2].action.summary: got SIGTERM with its process group 500ms before the command's timeout of 2s, its grace, and was killed with it at that limit, still running
@@ -397,10 +397,25 @@ scenarios:
           contains:
             $.stdout_text:
               - "PROCTOR FAIL: E-002 step text: matches $.stdout_text: doesn't match the pattern, which must match the whole text: expected \"ports:\\n  - [0-9]+:[0-9]+\\n\", got \"ports:\\n  - 127.0.0.1:8000:8000\\n\"; the pattern stops matching at line 2, column 8 (byte 14 of 31)"
-              - 'PROCTOR FAIL: E-009 step tags: equal $.stdout_text: value differs: expected "x", got "<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<"… (100006 bytes)'
+              - 'PROCTOR FAIL: E-009 step tags: equal $.stdout_text: value differs; the texts first differ at line 1, column 1 (byte 0 of 100006): expected "x", got "<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<"…'
+              - "PROCTOR FAIL: E-013 step rows: equal $.stdout_json: value differs; $.stdout_json[17].name: expected \"item-17\", got \"lost\"\n"
+              - "PROCTOR FAIL: E-014 step status: equal $.stdout_text: value differs: expected \"header\\nstate line\\n\", got \"header\\nstatus line\\n\"\n"
               - 'PROCTOR FAIL: E-010 step tags: excludes $.stdout_text: contains the excluded text at byte 1000 of 100006: "needle", in "...<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<needlexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."'
               - 'PROCTOR FAIL: E-011 step html: excludes $.stdout_text: contains the excluded text at byte 3 of 18: "bold", in "<b>bold</b> & more"'
               - "; the rest of the pattern, after its leading .*, gets furthest from line 33, column 8 (byte 480 of 1001) to line 33, column 38 (byte 510 of 1001), after …\"30\\nerror: cannot create the folder made-\""
+      - id: terminal
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/judging-explain/proctor.yaml]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "           cause: rows failed first: equal $.stdout_json: value differs; $.stdout_json[17].name: expected \"item-17\", got \"lost\"\n"
+              - "                    equal $.stdout_json: value differs; the JSON report (--json or --report FILE) holds the whole value\n                      $.stdout_json[17].name: expected \"item-17\", got \"lost\"\n"
+              - "                    equal $.stdout_text: value differs: expected \"header\\nstate line\\n\", got \"header\\nstatus line\\n\"\n\n"
 
   - id: JDG-010
     name: a filter or a negative index picks one element for every matcher and save, a filter that picks none or several fails, a value claims the element itself, excludes searches a whole value, and a failed any names its closest element

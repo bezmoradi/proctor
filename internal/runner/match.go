@@ -232,7 +232,15 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 			out = append(out, c)
 		}
 	}
+	slices.SortStableFunc(out, func(a, b check) int { return statusRank(a) - statusRank(b) })
 	return out, nil
+}
+
+func statusRank(c check) int {
+	if c.target == statusPath {
+		return 0
+	}
+	return 1
 }
 
 func claimIndex(multi bool, i int) *int {
@@ -604,6 +612,9 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		a.Expected = c.want
 		fail(why)
 		return r.redactAssertion(a, c, elem, red)
+	}
+	if list, isList := got.([]any); isList {
+		a.Elements = new(len(list))
 	}
 	holds := func() bool { return expr.Decide(c.kind, c.want, got, c.pattern) == expr.Holds }
 	switch c.kind {

@@ -331,6 +331,15 @@ scenarios:
           excludes:
             $.stdout_text: [mint~session~4721, mint~apikey~4722, "48151623"]
             $.stderr_text: [mint~session~4721, mint~apikey~4722, "48151623"]
+      - id: terminal
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-minted/proctor.yaml]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "           cause: sign-in failed first: equal $.status: value differs: expected 201, got 500\n" }
 
   - id: RST-011
     name: under unparsed allow, a window whose lines are all text passes, an expected entry that no line could match fails saying so, and a mapping message matches an error object by the keys it lists

@@ -153,7 +153,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	defer ci.release()
 	plan := mutate.Plan{
 		RepoDir: repo.Dir(), Files: files, Mutants: mutants, SharedDir: ci.shared, Copy: ci.env,
-		Prepare: ci.prepare, PrepareLock: ci.prepareLock, KeepGoing: o.keepGoing, Describe: assertionText,
+		Prepare: ci.prepare, PrepareLock: ci.prepareLock, KeepGoing: o.keepGoing, Describe: foundText,
 		Scenarios: func(ctx context.Context, copyDir string, written map[string]string, mu *model.Mutant) (*runner.Outcome, error) {
 			run, subset := specs, len(picked) > 0
 			switch {

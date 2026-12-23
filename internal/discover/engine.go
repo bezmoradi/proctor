@@ -67,6 +67,7 @@ type rowResult struct {
 	invariant bool
 	onLog     bool
 	unseen    bool
+	unread    bool
 	logs      []Failure
 }
 
@@ -99,7 +100,15 @@ type family struct {
 	rep       *Family
 	seen      map[string]bool
 	exercised map[string]bool
-	observed  []*sightCount
+	observed  sightLog
+	needs     []*need
+	ran       []RanCase
+}
+
+type need struct {
+	class        string
+	rows, passed int
+	saw          sightLog
 }
 
 type row struct {
@@ -292,17 +301,17 @@ func (e *engine) work(ctx context.Context) {
 	e.promote(ctx)
 	e.out.dirty = e.dirty
 	if ctx.Err() != nil && e.stop == "" {
-		e.stop = interruptedStop
+		e.stop = InterruptedStop
 	}
 }
 
-const interruptedStop = "the run was interrupted (SIGINT or SIGTERM)"
+const InterruptedStop = "the run was interrupted (SIGINT or SIGTERM)"
 
 func (e *engine) probe(ctx context.Context) bool {
 	out, err := e.run(ctx, e.base, nil, false, nil)
 	switch {
 	case err == nil && ctx.Err() != nil:
-		e.stop = interruptedStop
+		e.stop = InterruptedStop
 		return false
 	case err == nil && out.Readiness != "ready":
 		e.stop = "the environment wasn't ready before any part ran: " + strings.TrimPrefix(out.Readiness, "not ready: ")
@@ -569,10 +578,10 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 		}
 	}
 	switch {
-	case len(log.fails) == 0:
-		return nil
-	case log.shared && log.blamesRow():
+	case log.shared && (log.blamesRow() || log.unread()):
 		return e.judgeApart(r.table.ID, rows, log, res, split)
+	case len(log.fails) == 0 && !log.unread():
+		return nil
 	}
 	return []*runner.AppLogResult{log.al}
 }
@@ -638,7 +647,7 @@ func (e *engine) judgeIn(out *runner.Outcome, sc runner.ScenarioResult, w logWin
 	if msg != "" {
 		reason += ": " + msg
 	}
-	return rowResult{status: rowDiscarded, reason: reason}
+	return rowResult{status: rowDiscarded, unread: sc.Reason == runner.ReasonAppLogs && w.unread(), reason: reason}
 }
 
 func (e *engine) families() ([]*family, error) {
@@ -649,7 +658,8 @@ func (e *engine) families() ([]*family, error) {
 			return nil, err
 		}
 		f := &family{ref: r, cfg: cf, seen: map[string]bool{}, exercised: map[string]bool{},
-			rep: &Family{Table: cf.Table, Specification: r.spec, Seeds: []SeedCounts{}, MaxDiscard: cf.MaxDiscard, Exercised: []string{}}}
+			needs: needsOf(cf.Required),
+			rep:   &Family{Table: cf.Table, Specification: r.spec, Seeds: []SeedCounts{}, MaxDiscard: cf.MaxDiscard, Exercised: []string{}}}
 		for ci, name := range r.table.Columns[1:] {
 			col := &column{name: name, dom: cf.Domains[name], asText: textColumn(r.table, ci+1)}
 			if col.dom.Int != nil {
@@ -749,10 +759,7 @@ func (e *engine) generate(ctx context.Context) {
 					r := res[rw.id]
 					switch r.status {
 					case rowPassed, rowFailed:
-						for _, h := range rw.hits {
-							f.exercised[h] = true
-						}
-						f.saw(r.saw)
+						f.keep(rw, r)
 						if r.status == rowPassed {
 							passed++
 						} else {
@@ -792,6 +799,7 @@ func (e *engine) generate(ctx context.Context) {
 	}
 	e.findCases(ctx, cs)
 	for _, f := range fams {
+		e.runWritten(ctx, f)
 		e.out.Families = append(e.out.Families, f.summary())
 	}
 }
@@ -882,13 +890,45 @@ func (f *family) summary() Family {
 			}
 		}
 	}
-	for _, c := range f.observed {
-		out.Observed = append(out.Observed, c.report())
-	}
-	for _, req := range f.cfg.Required {
-		out.Required = append(out.Required, Required{Class: req, Exercised: slices.Contains(out.Exercised, req)})
+	out.Observed, out.RanCases = f.observed.report(), f.ran
+	for _, n := range f.needs {
+		req := Required{Class: n.class, Exercised: slices.Contains(out.Exercised, n.class), Rows: n.rows, Passed: n.passed}
+		for _, o := range n.saw.report() {
+			if slices.ContainsFunc(out.Observed, func(all Observed) bool { return all.Step == o.Step && all.Path == o.Path && all.varied() }) {
+				req.Observed = append(req.Observed, o)
+			}
+		}
+		out.Required = append(out.Required, req)
 	}
 	return out
+}
+
+func needsOf(required []string) []*need {
+	out := make([]*need, len(required))
+	for i, class := range required {
+		out[i] = &need{class: class}
+	}
+	return out
+}
+
+func (f *family) keep(rw *row, r rowResult) {
+	for _, h := range rw.hits {
+		f.exercised[h] = true
+	}
+	f.observed.add(r.saw)
+	f.ran = append(f.ran, RanCase{Case: rw.id, Result: r.status, Row: rw.text})
+	for _, n := range f.needs {
+		if !slices.ContainsFunc(rw.hits, func(h string) bool {
+			return h == n.class || strings.HasSuffix(n.class, ".each") && strings.HasPrefix(h, strings.TrimSuffix(n.class, "each")+enumHit)
+		}) {
+			continue
+		}
+		n.rows++
+		if r.status == rowPassed {
+			n.passed++
+		}
+		n.saw.add(r.saw)
+	}
 }
 
 func (f *family) classHit(col *column, class string) bool {
@@ -965,12 +1005,35 @@ func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, budget 
 		}
 		return improved, false
 	}
+	if _, done := pass(fam.simplest()); done {
+		return cur, s
+	}
 	moves := fam.moves()
 	for {
 		if improved, done := pass(moves); done || !improved {
 			return cur, s
 		}
 	}
+}
+
+func (f *family) simplest() []rowMove {
+	var out []rowMove
+	for ci, col := range f.cols {
+		if col.file != nil {
+			continue
+		}
+		move := f.columnMove(ci)
+		out = append(out, func(cur []value) func(k int) ([]value, bool) {
+			next := move(cur)
+			return func(k int) ([]value, bool) {
+				if k > 0 {
+					return nil, false
+				}
+				return next(0)
+			}
+		})
+	}
+	return out
 }
 
 func (f *family) moves() []rowMove {

@@ -1,0 +1,15 @@
+tables:
+  - id: ORD-T01
+    name: an order of any size is created, whatever its note
+    steps:
+      - id: order
+        do: cli.run
+        with: { command: order, args: ["${row.size}", "${row.note}"] }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.outcome: created }
+          matches: { $.stdout_json.terms: "0+7.+" }
+          none: { $.stdout_json.items: { state: broken } }
+    columns: [case, size, note]
+    rows:
+      - [O-001, "5", a]
+      - [O-002, "30", b]

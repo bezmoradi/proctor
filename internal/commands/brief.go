@@ -261,7 +261,7 @@ func assertionLine(a runner.Assertion) string {
 		label += fmt.Sprintf(" claim[%d]", *a.Claim)
 	}
 	head := []rune(label + ": " + assertionText(a))
-	if len(a.Differences) == 0 {
+	if len(a.Differences) == 0 || shownWhole(a) {
 		return string(head)
 	}
 	tail := []rune("; " + a.Differences[0])

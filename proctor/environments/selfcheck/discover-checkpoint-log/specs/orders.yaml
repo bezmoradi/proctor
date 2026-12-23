@@ -1,0 +1,25 @@
+scenarios:
+  - id: PAY-001
+    name: an order is opened and paid
+    steps:
+      - id: open
+        do: cli.run
+        with: { command: order, args: [open] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "open\n" } }
+      - id: opened
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "open\n" } }
+      - id: pay
+        do: cli.run
+        with: { command: order, args: [pay] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "pay\n" } }
+      - id: settled
+        do: cli.run
+        with: { command: state }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "paid\n" } }
+    cleanup:
+      - id: close
+        do: cli.run
+        with: { command: order, args: [close] }
+        expect: { equal: { $.exit_code: 0 } }

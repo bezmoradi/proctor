@@ -43,7 +43,7 @@ func newImplications(list []model.Implication) *implications {
 }
 
 func newImpliedFailures() *sightings[impliedFailure] {
-	return &sightings[impliedFailure]{simpler: func(a, b impliedFailure) bool { return false },
+	return &sightings[impliedFailure]{simpler: func(a, b impliedFailure) bool { return false }, said: func(f impliedFailure) string { return f.ce.Assertion.Message },
 		keyOf: func(f impliedFailure) string { return Failure{Assertion: f.ce.Assertion}.key() }}
 }
 
@@ -100,7 +100,7 @@ func (im *implications) collect(out *runner.Outcome, rows map[string]*row, e *en
 
 func (im *implications) noteUnjudged(sc runner.ScenarioResult, r rowResult) {
 	onLog := r.onLog
-	if r.status == rowFailed && r.fails[0].onLog() {
+	if r.status == rowFailed && r.fails[0].OnLog() {
 		onLog, r.reason = true, "the application's log failed: "+messages(r.fails)
 	}
 	if (onLog || r.status == rowDiscarded) && !slices.ContainsFunc(im.unjudged, func(u unjudgedScenario) bool { return u.id == sc.ID }) {
@@ -144,7 +144,7 @@ func (im *implications) counterexamples() []ImplicationCounterexample {
 		ce := s.best.ce
 		ce.Others = besides(s.best.fails, Failure{Assertion: ce.Assertion}, nil).Others
 		for _, id := range im.all.also(s.in, s.key, ce.Scenario) {
-			if !slices.Contains(ce.Also, id) {
+			if !slices.ContainsFunc(ce.Also, func(a Also) bool { return a.Case == id.Case }) {
 				ce.Also = append(ce.Also, id)
 			}
 		}

@@ -1,0 +1,28 @@
+tables:
+  - id: SEAT-T01
+    name: a seat is sold and every line of the application's log is read
+    steps:
+      - id: sell
+        do: cli.run
+        with: { command: sell, args: ["${row.seat}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "sold ${row.seat}\n" } }
+    columns: [case, seat]
+    rows: [[S-001, "1"]]
+  - id: SEAT-T02
+    name: a seat upstairs is sold and every line of the application's log is read
+    steps:
+      - id: sell
+        do: cli.run
+        with: { command: sell, args: ["${row.seat}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "sold ${row.seat}\n" } }
+    columns: [case, seat]
+    rows: [[U-001, "99"]]
+  - id: SEAT-T03
+    name: a seat in the box is sold and every line of the application's log is read
+    steps:
+      - id: sell
+        do: cli.run
+        with: { command: sell, args: ["${row.seat}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "sold ${row.seat}\n" } }
+    columns: [case, seat]
+    rows: [[B-001, "99"]]

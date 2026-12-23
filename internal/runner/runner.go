@@ -133,6 +133,7 @@ type Assertion struct {
 	Redacted    []string `json:"redacted,omitempty"`
 	Differences []string `json:"differences,omitempty"`
 	InnerActual bool     `json:"-"`
+	Elements    *int     `json:"-"`
 	vacuous     bool
 	explain     explainer
 }

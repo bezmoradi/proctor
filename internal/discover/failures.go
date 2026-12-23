@@ -18,6 +18,11 @@ type Failure struct {
 
 var recordIndex = regexp.MustCompile(`\[[0-9]+\]`)
 
+type Also struct {
+	Case    string `json:"case"`
+	Message string `json:"message"`
+}
+
 type FailedWith struct {
 	Others         []Failure `json:"other_failures,omitempty"`
 	SkippedCleanup []string  `json:"skipped_cleanup,omitempty"`
@@ -46,7 +51,7 @@ func (a Assertion) key() string {
 }
 
 func (a Assertion) Where() string {
-	if a.onLog() {
+	if a.OnLog() {
 		return a.Step
 	}
 	return "step " + a.Step
@@ -187,13 +192,14 @@ type sighting[T any] struct {
 	in, key string
 	best    T
 	from    string
-	ids     []string
+	seen    []Also
 }
 
 type sightings[T any] struct {
 	list    []*sighting[T]
 	simpler func(a, b T) bool
 	keyOf   func(T) string
+	said    func(T) string
 }
 
 func (s *sightings[T]) find(in, key string) *sighting[T] {
@@ -215,7 +221,7 @@ func (s *sightings[T]) add(in, key, id, from string, got T) {
 		x.best, x.from = got, from
 	}
 	if from == "" {
-		x.ids = append(x.ids, id)
+		x.seen = append(x.seen, Also{Case: id, Message: s.said(got)})
 	}
 }
 
@@ -232,7 +238,7 @@ func (s *sightings[T]) rekey() {
 		if s.simpler(x.best, same.best) {
 			same.best, same.from = x.best, x.from
 		}
-		same.ids = append(same.ids, x.ids...)
+		same.seen = append(same.seen, x.seen...)
 	}
 }
 
@@ -245,14 +251,14 @@ func (s *sightings[T]) uncovered(covered func(in, key string) bool) *sighting[T]
 	return nil
 }
 
-func (s *sightings[T]) also(in, key, id string) []string {
+func (s *sightings[T]) also(in, key, id string) []Also {
 	x := s.find(in, key)
 	if x == nil {
 		return nil
 	}
-	var out []string
-	for _, other := range x.ids {
-		if other != id {
+	var out []Also
+	for _, other := range x.seen {
+		if other.Case != id {
 			out = append(out, other)
 		}
 	}

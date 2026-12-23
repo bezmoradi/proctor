@@ -857,6 +857,9 @@ func writeStepLine(w io.Writer, st runner.StepResult) {
 		}
 		fmt.Fprintf(w, "                    %s %s\n", safe(label)+":", safe(assertionText(a)+reportNote(a)))
 		for _, d := range a.Differences {
+			if shownWhole(a) && isTextOf(a.Expected, a.ExpectedCut) && isTextOf(a.Actual, a.ActualCut) {
+				break
+			}
 			fmt.Fprintf(w, "                      %s\n", safe(d))
 		}
 		if a.Response != "" {
@@ -1232,7 +1235,27 @@ func describeShown(a runner.Assertion) (string, shortened) {
 	case a.Expected == nil || strings.HasPrefix(msg, "not "):
 		return fmt.Sprintf("%s; got %s", msg, got), actual
 	}
+	if comparesWhole(a) && len(a.Differences) > 0 && (wantShort || gotShort) {
+		return msg, both
+	}
 	return fmt.Sprintf("%s: expected %s, got %s", msg, want, got), both
+}
+
+func comparesWhole(a runner.Assertion) bool {
+	return a.Kind == "equal" || a.Kind == "unordered"
+}
+
+func shownWhole(a runner.Assertion) bool {
+	_, short := describeShown(a)
+	return comparesWhole(a) && !short.expected && !short.actual
+}
+
+func foundText(a runner.Assertion) string {
+	text := assertionText(a)
+	if len(a.Differences) > 0 && comparesWhole(a) && !shownWhole(a) {
+		text += "; " + a.Differences[0]
+	}
+	return text
 }
 
 func isTextOf(v any, cut int) bool {

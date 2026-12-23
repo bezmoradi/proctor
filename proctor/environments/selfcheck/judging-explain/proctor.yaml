@@ -10,6 +10,11 @@ drivers:
           args: [-c, "printf '%s' '{\"ports\":[\"127.0.0.1:8000:8000\"],\"env\":{\"A\":\"1\"},\"files\":[]}'"]
           kind: observe
           targets: [checks]
+        rows:
+          program: sh
+          args: [-c, 'printf "["; i=0; while [ $i -lt 20 ]; do [ $i -eq 0 ] || printf ,; n=$(printf item-%02d $i); [ $i -ne 17 ] || n=lost; printf "{\"id\":%d,\"name\":\"%s\"}" $i "$n"; i=$((i+1)); done; printf "]"']
+          kind: observe
+          targets: [checks]
         tools:
           program: sh
           args: [-c, "printf '%s' '{\"tools\":[{\"name\":\"read\"},{\"name\":\"write\"},{\"name\":\"search\"}]}'"]

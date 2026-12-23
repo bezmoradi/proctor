@@ -15,6 +15,9 @@ Proctor isn't backward compatible: each release series, such as 0.26, reads only
 
 - `proctor diff` lists what a change adds without loosening anything the base checks, such as a `waive` in an added scenario, under `Additions`, with `additions` and `diff.additions` in `--json`, where it counted them in `weakenings`; its last `--brief` line counts them too. A script that reads those counts or that line takes the new ones ([Additions](../reference/diff.md#additions)).
 - An `expect_logs` entry not seen in a scenario or table with a setup or verification step that didn't run is `NOT_RUN`, as is `app_logs.result` when nothing else is wrong, where both were `FAIL` ([Application logs](specifications.md#application-logs)).
+- `discover --json` gives `also_failed` and `also_differed` as a list of objects, each a `case` and its `message`, where they were case ids, and `required` has `rows` and `passed`. A counterexample's `assertion.message`, and a difference's `application` and `reference`, are the shrunk row's, with the original's in `original_message` when it differs. `observed` lists the paths whose values varied first. A saved report from an older release doesn't replay: run the campaign again ([The discover report](../reference/reports.md#the-discover-report)).
+- `discover` ends a shrink `unconfirmed`, where it was `flaky`, when a run that repeats the row gives no result. It shrinks each column to its simplest value before anything else, so a campaign can end on other shrunk rows. A log line that doesn't read leaves only its own row `unjudged`, where it was the whole batch, and takes a few more runs ([The application's log](discovery.md#the-applications-log)). A table with a counterexample runs its own rows once more ([Every failure](discovery.md#every-failure)).
+- A step's assertions on `$.status` come first in the report, before those on other paths, and so on the line that gives a failure's cause.
 
 ## 0.25 to 0.26
 
