@@ -10,6 +10,10 @@ concurrency:
   group: claude-review-${{ github.event.pull_request.number }}-${{ github.event.label.name }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   review:
     name: Claude review
@@ -88,7 +92,7 @@ jobs:
           jq '[.[] | select(.type == "result")] | last' "$EXECUTION" > "$RUNNER_TEMP/result.json"
           jq -r .result "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/reply.md"
           cat "$RUNNER_TEMP/reply.md" >> "$GITHUB_STEP_SUMMARY"
-          saved=$(grep -oE '/[A-Za-z0-9_./-]+/adversarial-reviewer\.md' "$RUNNER_TEMP/reply.md" | head -n 1)
+          saved=$(grep -oE '/[A-Za-z0-9_./-]+/adversarial-reviewer\.md' "$RUNNER_TEMP/reply.md" | head -n 1 || true)
           if [ -n "$saved" ] && [ -f "$saved" ] && [ ! -L "$saved" ]; then
             cp "$saved" "$RUNNER_TEMP/review/report.md"
           else
