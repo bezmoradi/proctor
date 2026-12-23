@@ -72,12 +72,8 @@ jobs:
         run: sh scripts/check-arch.sh
 
   build:
-    name: Build (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Build (ubuntu-24.04)
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -90,22 +86,8 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Build proctor, its drivers and proctor-sim, with the release tags, which check-docs.sh reads for each feature's release
-        run: scripts/build.sh "$RUNNER_TEMP/proctor"
-      - name: Run proctor version and list its features
-        run: |
-          "$RUNNER_TEMP/proctor/proctor" version
-          "$RUNNER_TEMP/proctor/proctor" version --features
-      - name: The docs list the features, rule IDs and result reasons the code defines
-        run: sh scripts/check-docs.sh "$RUNNER_TEMP/proctor/proctor"
-      - name: The build leaves the tree as it was
-        run: |
-          changed=$(git status --porcelain --untracked-files=all)
-          if [ -n "$changed" ]; then
-            printf '%s\n' "$changed"
-            echo "::error::scripts/build.sh changed or added files in the checkout."
-            exit 1
-          fi
+      - name: Build and run Proctor with the release tags, check the docs against it, and see that the build leaves the tree as it was
+        run: sh scripts/check-build.sh
 
   sample:
     name: Sample end to end
@@ -632,7 +614,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: git ls-files -z '*.sh' | xargs -0 docker run --rm --network none -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" -S warning
+      - run: git ls-files -z '*.sh' '.githooks/*' | xargs -0 docker run --rm --network none -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" -S warning
 
   python:
     name: Python

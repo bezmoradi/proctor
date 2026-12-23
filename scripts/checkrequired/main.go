@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -23,10 +22,8 @@ const (
 )
 
 var (
-	prEvents      = []string{"pull_request", "pull_request_target"}
-	neededTypes   = []string{"opened", "synchronize", "reopened"}
-	matrixRef     = regexp.MustCompile(`\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}`)
-	anyExpression = regexp.MustCompile(`\$\{\{`)
+	prEvents    = []string{"pull_request", "pull_request_target"}
+	neededTypes = []string{"opened", "synchronize", "reopened"}
 )
 
 type report struct {
@@ -137,14 +134,12 @@ func readWorkflow(file string, reported map[string][]string, r *report) error {
 			r.add("%s calls a reusable workflow, whose check names this check can't work out; run its steps in the job itself", where)
 			continue
 		}
-		names, err := checkNames(id, job)
+		name, err := checkName(id, job)
 		if err != nil {
 			r.add("%s: %v", where, err)
 			continue
 		}
-		for _, name := range names {
-			reported[name] = append(reported[name], where)
-		}
+		reported[name] = append(reported[name], where)
 	}
 	return nil
 }
@@ -223,98 +218,22 @@ func isAlways(cond any) bool {
 	return s == alwaysCondition
 }
 
-func checkNames(id string, job map[string]any) ([]string, error) {
+func checkName(id string, job map[string]any) (string, error) {
 	name := id
 	if n, has := job["name"]; has {
 		s, ok := n.(string)
 		if !ok {
-			return nil, fmt.Errorf("its name isn't text")
+			return "", fmt.Errorf("its name isn't text")
 		}
 		name = s
 	}
-	matrix, err := jobMatrix(job)
-	if err != nil {
-		return nil, err
+	if _, has := job["strategy"]; has {
+		return "", fmt.Errorf("it has a strategy, so this check can't work out its check names; write a job of its own for each check")
 	}
-	refs := matrixRef.FindAllStringSubmatch(name, -1)
-	if len(matrix) == 0 {
-		if anyExpression.MatchString(name) {
-			return nil, fmt.Errorf("its name %q holds an expression this check can't work out", name)
-		}
-		return []string{name}, nil
+	if strings.Contains(name, "${{") {
+		return "", fmt.Errorf("its name %q holds an expression this check can't work out", name)
 	}
-	if len(refs) == 0 {
-		return nil, fmt.Errorf("its matrix isn't named in its name %q, so its check names depend on the matrix's order; name each value, as Build (${{ matrix.os }})", name)
-	}
-	if anyExpression.MatchString(matrixRef.ReplaceAllString(name, "")) {
-		return nil, fmt.Errorf("its name %q holds an expression this check can't work out", name)
-	}
-	used := map[string]bool{}
-	for _, ref := range refs {
-		if _, ok := matrix[ref[1]]; !ok {
-			return nil, fmt.Errorf("its name names matrix.%s, which its matrix doesn't have", ref[1])
-		}
-		used[ref[1]] = true
-	}
-	for key := range matrix {
-		if !used[key] {
-			return nil, fmt.Errorf("its name doesn't name matrix.%s, so two of its entries could report the same check", key)
-		}
-	}
-	combos := []map[string]string{{}}
-	for _, key := range slices.Sorted(maps.Keys(matrix)) {
-		var next []map[string]string
-		for _, c := range combos {
-			for _, v := range matrix[key] {
-				n := maps.Clone(c)
-				n[key] = v
-				next = append(next, n)
-			}
-		}
-		combos = next
-	}
-	out := make([]string, 0, len(combos))
-	for _, c := range combos {
-		out = append(out, matrixRef.ReplaceAllStringFunc(name, func(ref string) string {
-			return c[matrixRef.FindStringSubmatch(ref)[1]]
-		}))
-	}
-	return out, nil
-}
-
-func jobMatrix(job map[string]any) (map[string][]string, error) {
-	strategy, has := job["strategy"]
-	if !has {
-		return nil, nil
-	}
-	s, ok := strategy.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("its strategy isn't a mapping")
-	}
-	raw, has := s["matrix"]
-	if !has {
-		return nil, nil
-	}
-	m, ok := raw.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("its matrix isn't a mapping of lists, so this check can't work out its check names")
-	}
-	out := map[string][]string{}
-	for key, values := range m {
-		list, ok := values.([]any)
-		if !ok {
-			return nil, fmt.Errorf("its matrix's %s isn't a list of values (include, exclude and expressions aren't read), so this check can't work out its check names", key)
-		}
-		for _, v := range list {
-			switch v.(type) {
-			case string, int, bool, float64:
-				out[key] = append(out[key], fmt.Sprint(v))
-			default:
-				return nil, fmt.Errorf("its matrix's %s holds a value that isn't text, a number or true or false", key)
-			}
-		}
-	}
-	return out, nil
+	return name, nil
 }
 
 func requiredChecks(r *report) (map[string]bool, error) {

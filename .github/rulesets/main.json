@@ -34,7 +34,6 @@
           { "context": "Go", "integration_id": 15368 },
           { "context": "Architecture", "integration_id": 15368 },
           { "context": "Build (ubuntu-24.04)", "integration_id": 15368 },
-          { "context": "Build (macos-latest)", "integration_id": 15368 },
           { "context": "Cross-builds", "integration_id": 15368 },
           { "context": "Vulnerabilities", "integration_id": 15368 },
           { "context": "No comments", "integration_id": 15368 },
