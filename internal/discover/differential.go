@@ -242,7 +242,8 @@ type diffSearch struct {
 
 func newDiffSearch() *diffSearch {
 	simpler := func(a, b differingRow) bool { return a.fam.simpler(a.row, b.row) }
-	return &diffSearch{first: &sightings[differingRow]{simpler: simpler}, all: &sightings[differingRow]{simpler: simpler}}
+	keyOf := func(d differingRow) string { return d.at.key() }
+	return &diffSearch{first: &sightings[differingRow]{simpler: simpler, keyOf: keyOf}, all: &sightings[differingRow]{simpler: simpler, keyOf: keyOf}}
 }
 
 func (ds *diffSearch) note(f *family, rw *row, c compared, from string) {

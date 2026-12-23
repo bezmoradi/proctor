@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -761,7 +762,25 @@ func refusesText(pattern string) bool {
 		printable.WriteRune(r)
 	}
 	long := strings.Repeat(printable.String(), 1+longestRepeat/printable.Len())
-	return !compiled.MatchString(mutantMark) || !compiled.MatchString(long)
+	probes := append([]string{mutantMark, long}, besideListed(re)...)
+	return slices.ContainsFunc(probes, func(text string) bool { return !compiled.MatchString(text) })
+}
+
+func besideListed(re *syntax.Regexp) []string {
+	var out []string
+	if re.Op == syntax.OpCharClass {
+		for i := 0; i < len(re.Rune); i += 2 {
+			for _, r := range []rune{re.Rune[i] - 1, re.Rune[i+1] + 1} {
+				if utf8.ValidRune(r) && !unicode.IsSpace(r) {
+					out = append(out, string(r))
+				}
+			}
+		}
+	}
+	for _, sub := range re.Sub {
+		out = append(out, besideListed(sub)...)
+	}
+	return out
 }
 
 func isLiteral(re *syntax.Regexp) bool { return re.Op == syntax.OpLiteral }

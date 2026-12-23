@@ -382,14 +382,18 @@ func (e *engine) replayFaultRun(ref scenarioRef, fr FaultRun) ReplayRun {
 	e.runWithFault(ref, &again)
 	verdict, reason := faultVerdict(again)
 	shown, same := e.reproduces(again, fr)
+	other := ""
+	if fr.Assertion != nil && again.Assertion != nil {
+		other = otherMessage(*fr.Assertion, append([]Assertion{*again.Assertion}, assertionsOf(again.Others)...))
+	}
 	out := ReplayRun{Input: InputFault, Assertion: shown}
 	switch {
 	case verdict == VerdictInconclusive || verdict == VerdictUnexercised:
 		out.Status, out.Reason = ReplayDiscarded, reason
 	case verdict == VerdictCounterexample && same:
 		out.Status = Reproduces
-	case verdict == VerdictCounterexample && fr.Assertion != nil && again.Assertion != nil && fr.Assertion.sameLevel(*again.Assertion):
-		out.Status, out.Reason = ReplayDiscarded, otherMessage(*fr.Assertion, []Assertion{*again.Assertion})
+	case verdict == VerdictCounterexample && other != "":
+		out.Status, out.Reason = ReplayDiscarded, other
 	case verdict == VerdictCounterexample:
 		out.Status, out.Reason = DoesNotReproduce, "it is a counterexample for another reason: "+reason
 	default:

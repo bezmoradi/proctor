@@ -2193,12 +2193,14 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.expectations.checks_nothing: 5
-            $.stdout_json.expectations.not_mutated: 4
+            $.stdout_json.expectations.not_mutated: 6
             $.stdout_json.expectations.inconclusive: 0
             $.stdout_json.expectations.results[17].status: not_mutated
             $.stdout_json.expectations.results[18].status: not_mutated
             $.stdout_json.expectations.results[19].status: not_mutated
             $.stdout_json.expectations.results[20].status: not_mutated
+            $.stdout_json.expectations.results[21].status: not_mutated
+            $.stdout_json.expectations.results[22].status: not_mutated
             $.stdout_json.expectations.results[11].path: $.stdout_json.loose.any
             $.stdout_json.expectations.results[11].original: '".+"'
             $.stdout_json.expectations.results[11].mutated: '"(?:.+)."'
@@ -2219,7 +2221,7 @@ scenarios:
             $.stdout_json.expectations.results[15].original: '"^\\S+$"'
             $.stdout_json.expectations.results[15].mutated: '"(?:(?:)[^\\t\\n\\f\\r ]+(?:))."'
             $.stdout_json.expectations.results[15].status: checks_nothing
-          length: { $.stdout_json.expectations.results: 21 }
+          length: { $.stdout_json.expectations.results: 23 }
 
   - id: DSC-158
     name: a generated row whose steps pass but that makes the application log an error is a counterexample that names it and shows the line, though other rows ran with it, and those rows pass, exit 1
@@ -2535,3 +2537,71 @@ scenarios:
             $.stdout_json.differential.tables[0].compared: 0
             $.stdout_json.differential.tables[0].unjudged: 1
             $.stdout_json.differential.counterexamples: []
+
+  - id: DSC-174
+    name: a campaign that learns only in a later batch which word of a log error changes ends, with that error as one counterexample, though nothing is shrunk
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-late/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-175
+    name: a log error that only begins with the words another one always holds is a counterexample of its own
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-apart/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          length: { $.stdout_json.counterexamples: 2 }
+          any:
+            $.stdout_json.counterexamples:
+              - { assertion.target: ERROR payment failed to be recorded and the ledger lost the refund of another customer, "shrunk.row": '[gen-1-3, "35"]' }
+
+  - id: DSC-176
+    name: a row that logs other errors when it is run again is flaky, and those errors are a counterexample of their own
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-flaky/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrink.result: flaky
+            $.stdout_json.counterexamples[1].assertion.target: ERROR ledger database corrupted refunds lost
+            $.stdout_json.counterexamples[1].other_failures[0].target: ERROR backup of yesterday deleted
+            $.stdout_json.counterexamples[1].shrink.result: minimal
+          length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-177
+    name: a secret logged outside every scenario after the application replaced its log is named beside the one logged at start-up
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-secret-replaced/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_json.counterexamples: [] }
+          contains:
+            "$.stdout_json.inconclusive[0]": "holds secret \"key\" outside"
+            "$.stdout_json.inconclusive[1]": "holds secret \"pass\" outside"
+          length: { $.stdout_json.inconclusive: 2 }
+
+  - id: DSC-178
+    name: a replayed fault under which a step fails and the application logs another error at the saved one's level is discarded, exit 2, never does_not_reproduce
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-fault-log/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/fault-log.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.replayed[0].status: discarded
+          contains: { "$.stdout_json.replayed[0].runs[0].reason": "the application logged another message at the same level" }

@@ -193,6 +193,7 @@ type sighting[T any] struct {
 type sightings[T any] struct {
 	list    []*sighting[T]
 	simpler func(a, b T) bool
+	keyOf   func(T) string
 }
 
 func (s *sightings[T]) find(in, key string) *sighting[T] {
@@ -218,11 +219,11 @@ func (s *sightings[T]) add(in, key, id, from string, got T) {
 	}
 }
 
-func (s *sightings[T]) rekey(keyOf func(T) string) {
+func (s *sightings[T]) rekey() {
 	list := s.list
 	s.list = nil
 	for _, x := range list {
-		x.key = keyOf(x.best)
+		x.key = s.keyOf(x.best)
 		same := s.find(x.in, x.key)
 		if same == nil {
 			s.list = append(s.list, x)
@@ -237,7 +238,7 @@ func (s *sightings[T]) rekey(keyOf func(T) string) {
 
 func (s *sightings[T]) uncovered(covered func(in, key string) bool) *sighting[T] {
 	for _, x := range s.list {
-		if !covered(x.in, x.key) {
+		if !covered(x.in, s.keyOf(x.best)) {
 			return x
 		}
 	}

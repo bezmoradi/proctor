@@ -59,7 +59,13 @@ type seqSearch struct {
 
 func newSeqSearch() *seqSearch {
 	simpler := func(a, b seqFail) bool { return a.catch.Step < b.catch.Step }
-	return &seqSearch{first: &sightings[seqFail]{simpler: simpler}, all: &sightings[seqFail]{simpler: simpler}, nexts: map[int64]int{}}
+	keyOf := func(f seqFail) string { return f.catch.key() }
+	return &seqSearch{first: &sightings[seqFail]{simpler: simpler, keyOf: keyOf}, all: &sightings[seqFail]{simpler: simpler, keyOf: keyOf}, nexts: map[int64]int{}}
+}
+
+func (ss *seqSearch) rekey() {
+	ss.first.rekey()
+	ss.all.rekey()
 }
 
 func (ss *seqSearch) note(got seqFail, from string) {
@@ -508,6 +514,7 @@ func (e *engine) sequences(ctx context.Context) {
 }
 
 func (e *engine) findSequences(ctx context.Context, ss *seqSearch) {
+	ss.rekey()
 	e.settleSequences(ctx, ss)
 	for _, s := range ss.first.list {
 		e.addSequence(ss, s)
@@ -545,9 +552,7 @@ func (e *engine) settleSequences(ctx context.Context, ss *seqSearch) {
 
 func (ss *seqSearch) learn(e *engine, before, after []SequenceCatch) {
 	e.shapes.learn(catchAssertions(before), catchAssertions(after))
-	keyOf := func(f seqFail) string { return f.catch.key() }
-	ss.first.rekey(keyOf)
-	ss.all.rekey(keyOf)
+	ss.rekey()
 }
 
 func (e *engine) sequenceCovered(ss *seqSearch, in, key string) bool {
@@ -584,7 +589,7 @@ func (e *engine) shrinkSequence(ctx context.Context, ss *seqSearch, fd *seqFound
 		noted := got
 		if before, again := kept[seqKey(ops)]; again {
 			ss.learn(e, before.catches, cs)
-			if _, same := amongCatches(cs, ce.Catch); !same {
+			if _, same := amongCatches(cs, ce.Catch); !same && ce.FoundShrinking != "" {
 				noted.catches = slices.DeleteFunc(slices.Clone(cs), func(c SequenceCatch) bool { return ce.Catch.Assertion.sameLevel(c.Assertion) })
 			}
 		}
@@ -618,7 +623,11 @@ func seqOutcome(cs []SequenceCatch) string {
 	if len(cs) == 0 {
 		return "passed or didn't run to a result"
 	}
-	return "failed another way: " + cs[0].Assertion.Message
+	said := make([]string, len(cs))
+	for i, c := range cs {
+		said[i] = c.Assertion.Message
+	}
+	return "failed another way: " + strings.Join(said, "; and ")
 }
 
 type seqRerun func(ops []string) (got seqFail, same *SequenceCatch)

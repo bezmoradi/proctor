@@ -1,0 +1,21 @@
+project: discover-fault-log
+manifest: manifest.yaml
+discovery: discovery.yaml
+app_logs: {}
+drivers:
+  upstream:
+    official: fake
+    policy: { mode: http }
+  cli:
+    official: cli
+    policy:
+      commands:
+        greet:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-fault-log/app/greet.sh, "${instance.name}"]
+          kind: observe
+          targets: [greetings]
+          env: [SIM_URL]
+environment:
+  up: env/up.sh
+  down: env/down.sh

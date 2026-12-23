@@ -43,7 +43,8 @@ func newImplications(list []model.Implication) *implications {
 }
 
 func newImpliedFailures() *sightings[impliedFailure] {
-	return &sightings[impliedFailure]{simpler: func(a, b impliedFailure) bool { return false }}
+	return &sightings[impliedFailure]{simpler: func(a, b impliedFailure) bool { return false },
+		keyOf: func(f impliedFailure) string { return Failure{Assertion: f.ce.Assertion}.key() }}
 }
 
 func (im *implications) collect(out *runner.Outcome, rows map[string]*row, e *engine) {

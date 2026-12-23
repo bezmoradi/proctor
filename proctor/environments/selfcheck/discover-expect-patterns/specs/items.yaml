@@ -44,3 +44,5 @@ scenarios:
             $.stdout_json.limited.word: "^\\S{1,20}$"
             $.stdout_json.limited.excluded: "^[^0-9]{2,8}$"
             $.stdout_json.limited.ending: "^.[a-z ]*$"
+            $.stdout_json.limited.control: "^[^\\x00-\\x1f]+$"
+            $.stdout_json.limited.letter: "^[^é]+$"

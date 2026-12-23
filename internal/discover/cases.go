@@ -28,7 +28,13 @@ type caseSearch struct {
 
 func newCaseSearch() *caseSearch {
 	simpler := func(a, b failedRow) bool { return a.fam.simpler(a.row, b.row) }
-	return &caseSearch{first: &sightings[failedRow]{simpler: simpler}, all: &sightings[failedRow]{simpler: simpler}}
+	keyOf := func(r failedRow) string { return r.sig.key() }
+	return &caseSearch{first: &sightings[failedRow]{simpler: simpler, keyOf: keyOf}, all: &sightings[failedRow]{simpler: simpler, keyOf: keyOf}}
+}
+
+func (cs *caseSearch) rekey() {
+	cs.first.rekey()
+	cs.all.rekey()
 }
 
 func (cs *caseSearch) note(f *family, rw *row, r rowResult, from string) {
@@ -50,6 +56,7 @@ func (e *engine) findCases(ctx context.Context, cs *caseSearch) {
 	collecting := e.imp
 	e.imp = nil
 	defer func() { e.imp = collecting }()
+	cs.rekey()
 	e.settleRows(cs)
 	for _, s := range cs.first.list {
 		e.addCase(cs, s)
@@ -86,9 +93,7 @@ func (e *engine) settleRows(cs *caseSearch) {
 
 func (cs *caseSearch) learn(e *engine, before, after []Failure) {
 	e.shapes.learn(assertionsOf(before), assertionsOf(after))
-	keyOf := func(r failedRow) string { return r.sig.key() }
-	cs.first.rekey(keyOf)
-	cs.all.rekey(keyOf)
+	cs.rekey()
 }
 
 func (e *engine) caseCovered(cs *caseSearch, in, key string) bool {
@@ -133,7 +138,7 @@ func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 		noted := r
 		if before != nil {
 			cs.learn(e, before, r.fails)
-			if _, same := amongFailures(r.fails, fd.sig); !same {
+			if _, same := amongFailures(r.fails, fd.sig); !same && ce.FoundShrinking != "" {
 				noted.fails = slices.DeleteFunc(slices.Clone(r.fails), func(f Failure) bool { return fd.sig.sameLevel(f.Assertion) })
 			}
 		}
@@ -190,7 +195,7 @@ func rowOutcome(r rowResult) string {
 	case rowPassed:
 		return "passed"
 	case rowFailed:
-		return "failed another assertion: " + r.fails[0].Message
+		return "failed another assertion: " + r.fails[0].Message + othersText(r.fails[1:])
 	}
 	return "didn't run to a result: " + r.reason
 }

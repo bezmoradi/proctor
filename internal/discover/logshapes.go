@@ -26,7 +26,7 @@ func logWords(target string) (string, []string) {
 }
 
 func (s logShape) covers(level string, message []string) bool {
-	if s.level != level {
+	if s.level != level || 2*steadyCount(s.words) < len(message) {
 		return false
 	}
 	at, from, back := 0, -1, 0
@@ -75,12 +75,16 @@ func (s *logShapes) wordsOf(target string) []string {
 }
 
 func (s *logShapes) common(a, b Assertion) ([]string, int) {
-	levelA, _ := logWords(a.Target)
-	levelB, _ := logWords(b.Target)
-	if a.Kind != KindUnexpectedLog || b.Kind != KindUnexpectedLog || levelA != levelB {
+	if !a.sameLevel(b) {
 		return nil, 0
 	}
-	return commonWords(s.wordsOf(a.Target), s.wordsOf(b.Target))
+	_, messageA := logWords(a.Target)
+	_, messageB := logWords(b.Target)
+	words, shared := commonWords(s.wordsOf(a.Target), s.wordsOf(b.Target))
+	if 2*shared < max(len(messageA), len(messageB)) {
+		return nil, 0
+	}
+	return words, shared
 }
 
 func (s *logShapes) learn(before, after []Assertion) {
@@ -91,22 +95,17 @@ func (s *logShapes) learn(before, after []Assertion) {
 		if a.Kind != KindUnexpectedLog || among(after, a) {
 			continue
 		}
-		best, shared, with := []string(nil), 0, Assertion{}
+		best, shared := []string(nil), 0
 		for _, b := range after {
 			if words, n := s.common(a, b); n > shared && !among(before, b) {
-				best, shared, with = words, n, b
+				best, shared = words, n
 			}
 		}
 		if shared == 0 {
 			continue
 		}
 		level, _ := logWords(a.Target)
-		for _, target := range []string{a.Target, with.Target} {
-			if i := s.at(target); i >= 0 {
-				s.list = slices.Delete(s.list, i, i+1)
-			}
-		}
-		s.list = append(s.list, logShape{level: level, words: best})
+		s.list = slices.Insert(s.list, 0, logShape{level: level, words: best})
 	}
 }
 
@@ -131,7 +130,7 @@ func commonWords(a, b []string) ([]string, int) {
 		}
 	}
 	shared := longest[0][0]
-	if shared == 0 || 2*shared < max(steadyCount(a), steadyCount(b)) {
+	if shared == 0 {
 		return nil, 0
 	}
 	var out []string
