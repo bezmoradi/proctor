@@ -1,6 +1,6 @@
 # Architecture
 
-`proctor` is one Go program. It reads the protected inputs, checks them, and runs each step through a driver: a separate program it starts and speaks to with JSON-RPC 2.0 over the driver's stdin and stdout ([Driver protocol](reference/driver-protocol.md)). Drivers send every step's requests and queries. `proctor` itself contacts only GitHub (the update check, and in authoritative mode the OIDC keys and the CODEOWNERS API) and, with `app_logs.otel`, the `proctor-sim otel` receiver.
+`proctor` is one Go program. It reads the protected inputs, checks them, and runs each step through a driver: a separate program it starts and speaks to with JSON-RPC 2.0 over the driver's stdin and stdout ([Driver protocol](reference/driver-protocol.md)). Drivers send every step's requests and queries. [Security model](security-model.md) lists what `proctor` itself contacts, under "What leaves the machine".
 
 ## A run
 
@@ -19,7 +19,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 
 ## Packages
 
-`.go-arch-lint.yml` lists which package may import which, and `scripts/check-arch.sh` enforces it in CI, together with the rule that `internal/model`, `internal/expr`, `internal/transcript` and `internal/strictyaml` touch no files, processes or network.
+`.go-arch-lint.yml` lists which package may import which, and `scripts/check-arch.sh` enforces it in CI, together with the rule that `internal/model`, `internal/expr`, `internal/transcript` and `internal/strictyaml`, with the packages of `protocol/` they use, touch no files, processes or network.
 
 | Package | Responsibility |
 |---|---|

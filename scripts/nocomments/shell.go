@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -19,12 +20,14 @@ type heredoc struct {
 	tabs bool
 }
 
+var interpreter = regexp.MustCompile(`\A#!/\S+( \S+)?\r?(\n|\z)`)
+
 const wordsBeforeACommand = " if then elif else while until do ! { time "
 
 func readShell(_ string, source []byte) ([]comment, error) {
 	text := string(source)
 	sh := shell{text: text, line: 1}
-	if strings.HasPrefix(text, "#!") {
+	if interpreter.MatchString(text) {
 		sh.skipLine()
 	}
 	if err := sh.commands(0); err != nil {

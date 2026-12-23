@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,9 @@ import (
 var pythonReader string
 
 var (
+	codeElement    = regexp.MustCompile(`(?is)<(script|style)\b[^>]*>(.*?)(?:</|\z)`)
+	templateAction = regexp.MustCompile(`(?s)\{\{.*?\}\}`)
+
 	hashAfterSpace = syntax{hash: true, hashNeedsSpace: true, quotes: []string{`"`, `'`}, quotesOpenAValue: true}
 	hashAtStart    = syntax{hash: true, hashOnlyAtStart: true}
 
@@ -42,7 +46,7 @@ var (
 		".gitattributes": hashAtStart.read,
 		".gitignore":     hashAtStart.read,
 		".go":            readGo,
-		".js":            syntax{line: []string{"//"}, blocks: cBlocks, quotes: []string{`"`, `'`, "`"}, backslash: true, regexps: true}.read,
+		".js":            syntax{line: []string{"//"}, blocks: cBlocks, quotes: []string{`"`, `'`, "`"}, backslash: true, javaScript: true}.read,
 		".json":          cLike.read,
 		".jsonc":         cLike.read,
 		".log":           readText,
@@ -53,9 +57,9 @@ var (
 		".proto":         cLike.read,
 		".py":            readPython,
 		".sh":            readShell,
-		".sql":           syntax{line: []string{"--", "#"}, blocks: cBlocks, quotes: []string{`'`, `"`}}.read,
+		".sql":           syntax{line: []string{"--", "#"}, blocks: cBlocks, quotes: []string{`'`, `"`, "`"}, eitherSQL: true}.read,
 		".sum":           readText,
-		".tmpl":          syntax{blocks: []block{{"<!--", "-->"}, {"{{/*", "*/}}"}, {"{{- /*", "*/ -}}"}}}.read,
+		".tmpl":          readTemplate,
 		".toml":          syntax{hash: true, quotes: []string{`"""`, `'''`, `"`, `'`}, backslash: true}.read,
 		".txt":           readText,
 		".wav":           readSound,
@@ -66,6 +70,15 @@ var (
 	cBlocks = []block{{"/*", "*/"}}
 	cLike   = syntax{line: []string{"//"}, blocks: cBlocks, quotes: []string{`"`, `'`}, backslash: true}
 )
+
+func readTemplate(name string, source []byte) ([]comment, error) {
+	for _, at := range codeElement.FindAllSubmatchIndex(source, -1) {
+		if len(bytes.TrimSpace(templateAction.ReplaceAll(source[at[4]:at[5]], nil))) > 0 {
+			return nil, fmt.Errorf("line %d: a <%s> with its own text; keep the text in a .js or .css file and insert that", 1+bytes.Count(source[:at[0]], []byte("\n")), source[at[2]:at[3]])
+		}
+	}
+	return syntax{blocks: []block{{"<!--", "-->"}, {"{{/*", "*/}}"}, {"{{- /*", "*/ -}}"}}}.read(name, source)
+}
 
 func readText(string, []byte) ([]comment, error) {
 	return nil, nil

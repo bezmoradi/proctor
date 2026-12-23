@@ -55,6 +55,7 @@ for dir in protocol drivers/*/ simulators; do
 done
 
 pure="model expr transcript strictyaml"
+io="^((os|net|syscall)(/|\$)|(path/filepath|io/ioutil)\$)"
 allowed="^proctor/internal/($(echo "$pure" | tr ' ' '|'))\$"
 for name in $pure; do
 	pkg=proctor/internal/$name
@@ -66,7 +67,7 @@ for name in $pure; do
 			failed=1
 			continue
 		fi
-		grep -E '^(os|net|syscall)(/|$)' "$tmp/imports" >"$tmp/bad"
+		grep -E "$io" "$tmp/imports" >"$tmp/bad"
 		if [ -s "$tmp/bad" ]; then
 			sed "s|^|$pkg imports |; s|\$| on $target, a file, process or network package, in a package that must stay I/O-free|" "$tmp/bad"
 			failed=1
@@ -74,6 +75,20 @@ for name in $pure; do
 		if ! GOWORK=off GOOS=${target%/*} GOARCH=${target#*/} go list -deps -f '{{.ImportPath}}' "$pkg" >>"$tmp/deps" 2>"$tmp/err"; then
 			cat "$tmp/err"
 			echo "check-arch: go list -deps failed for $pkg on $target"
+			failed=1
+		fi
+	done
+	LC_ALL=C sort -u "$tmp/deps" | sed -n 's|^\(github.com/bezmoradi/proctor/protocol.*\)$|\1|p' >"$tmp/shared"
+	for shared in $(cat "$tmp/shared"); do
+		if ! GOWORK=off go list -f '{{join .Imports "\n"}}' "$shared" >"$tmp/imports" 2>"$tmp/err"; then
+			cat "$tmp/err"
+			echo "check-arch: go list failed for $shared"
+			failed=1
+			continue
+		fi
+		grep -E "$io" "$tmp/imports" >"$tmp/bad"
+		if [ -s "$tmp/bad" ]; then
+			sed "s|^|$shared imports |; s|\$|, a file, process or network package, and $pkg, which must stay I/O-free, uses it|" "$tmp/bad"
 			failed=1
 		fi
 	done
@@ -87,4 +102,4 @@ done
 if [ "$failed" = 1 ]; then
 	exit 1
 fi
-echo "Architecture: the proctor module's packages import only what .go-arch-lint.yml allows, protocol, each driver and each simulator import no package of another proctor module, and internal/model, internal/expr, internal/transcript and internal/strictyaml import no file, process or network package and depend on no other Proctor package."
+echo "Architecture: the proctor module's packages import only what .go-arch-lint.yml allows, protocol, each driver and each simulator import no package of another proctor module, and internal/model, internal/expr, internal/transcript and internal/strictyaml, with the protocol packages they use, import no file, process or network package and depend on no other Proctor package."

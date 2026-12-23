@@ -139,11 +139,12 @@ for arch in $linux_archs; do
 	echo "built $dest/proctor-sim and proctor-spy"
 done
 
-sumfile="$root/internal/runner/official.sum"
-linuxsum="$root/internal/commands/linux.sum"
+pins=$(mktemp -d "${TMPDIR:-/tmp}/proctor-build.XXXXXX")
+trap 'rm -rf "$pins"' EXIT
+sumfile="$pins/official.sum"
+linuxsum="$pins/linux.sum"
 coreflags=""
 [ -z "$version" ] || coreflags="-X proctor/internal/commands.Version=$version"
-trap ': > "$sumfile"; : > "$linuxsum"' EXIT
 for arch in $linux_archs; do
 	(cd "$out/proctor-sims-linux-$arch" && for f in proctor-sim proctor-spy; do printf '%s  linux/%s/%s\n' "$(sum "$f" | cut -d' ' -f1)" "$arch" "$f"; done)
 done > "$linuxsum"
@@ -153,10 +154,12 @@ done > "$linuxsum"
 		sum "proctor-driver-$d"
 	done
 ) > "$sumfile"
-GOWORK=off go build -trimpath -buildvcs=false -ldflags "$coreflags" -o "$out/proctor" ./cmd/proctor
-: > "$sumfile"
-: > "$linuxsum"
-trap - EXIT
+json() {
+	local text=${1//\\/\\\\}
+	printf '"%s"' "${text//\"/\\\"}"
+}
+printf '{"Replace":{%s:%s,%s:%s}}\n' "$(json "$root/internal/runner/official.sum")" "$(json "$sumfile")" "$(json "$root/internal/commands/linux.sum")" "$(json "$linuxsum")" > "$pins/overlay.json"
+GOWORK=off go build -overlay "$pins/overlay.json" -trimpath -buildvcs=false -ldflags "$coreflags" -o "$out/proctor" ./cmd/proctor
 echo "built $out/proctor ${version:-(no version from git)} with these pinned drivers:"
 (cd "$out" && for d in $drivers; do sum "proctor-driver-$d"; done)
 

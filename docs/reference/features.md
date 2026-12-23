@@ -456,8 +456,8 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `paths.filter_conditions` | A filter's comparisons joined by `&&`, in a claim's or a `save`'s path, in a fake's `where` and in an HTTP sim route's `body_paths` ([Paths](specifications.md#paths)) | Yes: a filter with `&&` |
 | `paths.filters` | A filter in a path, `[?@.id=='x']`, which picks the one element of a list whose value equals the given one, in an expectation, claim or `save` | Yes: a filter in a path |
 | `paths.negative_indexes` | A negative index in a path, `[-1]` for the last element, in an expectation, claim or `save` | Yes: a negative index in a path |
-| `policy_from` | `policy_from`, one driver taking another's policy (INT-18) | Yes: `policy_from` |
 | `policy.unused_connections` | `validate` refuses a postgres or mysql connection, a dynamodb table, and an sqs queue or `peek_hold` entry that no step uses (DB-07, DDB-01, SQS-01, SQS-03) | No |
+| `policy_from` | `policy_from`, one driver taking another's policy (INT-18) | Yes: `policy_from` |
 | `postgres.arrays` | A postgres array column, of any element type and any number of dimensions, reads as a JSON list, `NULL` elements as `null` ([PostgreSQL values](drivers/databases.md#postgresql-values)) | No |
 | `postgres.timeout` | A postgres connection's `timeout`, the most a query call on it takes; the driver gives it, or its 5s default, as the limit for the call, so a longer step `timeout` is refused (TIME-13) | Yes: a connection's `timeout` |
 | `progress.not_run_reason` | A NOT_RUN scenario's progress line names its reason in place of its time | No |

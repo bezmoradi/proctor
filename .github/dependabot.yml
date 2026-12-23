@@ -24,7 +24,10 @@ updates:
       go-modules:
         patterns: ["*"]
   - package-ecosystem: docker
-    directory: /examples/sample
+    directories:
+      - /drivers/desktop/image
+      - /examples/github
+      - /examples/sample
     schedule:
       interval: weekly
     cooldown:
@@ -33,7 +36,11 @@ updates:
       docker-images:
         patterns: ["*"]
   - package-ecosystem: docker-compose
-    directory: /examples/sample
+    directories:
+      - /examples/drivers
+      - /examples/environment/proctor/environments
+      - /examples/github/proctor/environments
+      - /examples/sample
     schedule:
       interval: weekly
     cooldown:

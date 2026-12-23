@@ -106,7 +106,7 @@ func (s *yamlScan) tokens(line string, i int) int {
 			fresh = false
 		case s.flow > 0 && c == ',':
 			fresh = true
-		case c == ':' && (ends || s.flow > 0 && (line[i-1] == '"' || line[i-1] == '\'')):
+		case c == ':' && (ends || s.flow > 0 && i > 0 && (line[i-1] == '"' || line[i-1] == '\'')):
 			if s.flow == 0 {
 				s.parent = start
 			}

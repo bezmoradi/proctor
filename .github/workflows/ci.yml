@@ -21,8 +21,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    env:
-      GOLANGCI_LINT_VERSION: v2.14.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -54,17 +52,7 @@ jobs:
             exit 1
           fi
       - name: Lint each module
-        run: |
-          root=$PWD
-          failed=
-          for m in . protocol drivers/* simulators examples/sample; do
-            echo "golangci-lint: $m"
-            (cd "$m" && GOWORK=off go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run --config "$root/.golangci.yml" ./...) || failed="$failed $m"
-          done
-          if [ -n "$failed" ]; then
-            echo "::error::golangci-lint failed in:$failed"
-            exit 1
-          fi
+        run: sh scripts/lint.sh go
 
   architecture:
     name: Architecture
@@ -652,13 +640,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-    env:
-      RUFF_IMAGE: ghcr.io/astral-sh/ruff:0.14.10@sha256:4fa40e7ecb76ed74dc4e6715dc38cd14609a990f0dbbe9ba0b6d1385006a5c81
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: git ls-files -z '*.py' | xargs -0 docker run --rm --network none -v "$PWD:/mnt:ro" -w /mnt "$RUFF_IMAGE" check --isolated --no-cache --select F
+      - run: sh scripts/lint.sh python
 
   markdown:
     name: Markdown
@@ -666,13 +652,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-    env:
-      MARKDOWNLINT_IMAGE: docker.io/davidanson/markdownlint-cli2:v0.18.1@sha256:173cb697a255a8a985f2c6a83b4f7a8b3c98f4fb382c71c45f1c52e4d4fed63a
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: git ls-files -z '*.md' | xargs -0 docker run --rm --network none -v "$PWD:/workdir:ro" -w /workdir "$MARKDOWNLINT_IMAGE"
+      - run: sh scripts/lint.sh markdown
 
   links:
     name: Links

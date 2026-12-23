@@ -2,7 +2,14 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
+)
+
+var (
+	wordBeforeARegexp = regexp.MustCompile(`\b(return|typeof|case|in|of|delete|void|throw|new|else|do|instanceof|yield|await)\s*$`)
+	oddBackslashes    = regexp.MustCompile(`[^\\](\\\\)*\\['"]`)
+	codeInText        = regexp.MustCompile("\\$\\{[^}]*[/'\"`{]")
 )
 
 type block struct{ open, end string }
@@ -13,7 +20,8 @@ type syntax struct {
 	quotes           []string
 	backslash        bool
 	quotesOpenAValue bool
-	regexps          bool
+	javaScript       bool
+	eitherSQL        bool
 	hash             bool
 	hashNeedsSpace   bool
 	hashOnlyAtStart  bool
@@ -26,6 +34,9 @@ func (s syntax) read(_ string, source []byte) ([]comment, error) {
 	before := byte('\n')
 	for i := 0; i < len(text); {
 		rest := text[i:]
+		if why := s.undecided(rest, text[:i], before); why != "" {
+			return nil, fmt.Errorf("line %d: %s", line, why)
+		}
 		if s.startsLineComment(rest, before, blank) {
 			said := firstLine(rest)
 			found = append(found, comment{line, said})
@@ -49,6 +60,9 @@ func (s syntax) read(_ string, source []byte) ([]comment, error) {
 		}
 		if quote, ok := s.startsQuote(rest, before); ok {
 			length, closed := s.quoted(rest, quote)
+			if why := s.undecidedText(rest[:length], quote); why != "" {
+				return nil, fmt.Errorf("line %d: %s", line, why)
+			}
 			if !closed && !s.quotesOpenAValue {
 				return nil, fmt.Errorf("line %d: %s has no closing %s after it", line, quote, quote)
 			}
@@ -62,9 +76,12 @@ func (s syntax) read(_ string, source []byte) ([]comment, error) {
 		switch {
 		case c == '\n':
 			line++
-			before, blank = c, true
+			blank = true
+			if !s.javaScript {
+				before = c
+			}
 		case c == ' ' || c == '\t' || c == '\r':
-			if !s.regexps {
+			if !s.javaScript {
 				before = c
 			}
 		default:
@@ -76,7 +93,7 @@ func (s syntax) read(_ string, source []byte) ([]comment, error) {
 
 func (s syntax) startsLineComment(rest string, before byte, blank bool) bool {
 	for _, mark := range s.line {
-		if strings.HasPrefix(rest, mark) && !strings.HasPrefix(rest, "#>") && !strings.HasPrefix(rest, "#-") {
+		if strings.HasPrefix(rest, mark) {
 			return true
 		}
 	}
@@ -104,14 +121,34 @@ func (s syntax) startsQuote(rest string, before byte) (string, bool) {
 			return quote, true
 		}
 	}
-	return "/", s.regexps && rest[0] == '/' && strings.IndexByte("\n(,=:[!&|?{};", before) >= 0
+	return "/", s.javaScript && rest[0] == '/' && strings.IndexByte("\n(,=:[!&|?{;", before) >= 0
+}
+
+func (s syntax) undecided(rest, read string, before byte) string {
+	switch {
+	case s.eitherSQL && (strings.HasPrefix(rest, "#-") || strings.HasPrefix(rest, "#>")):
+		return rest[:2] + " is an operator to PostgreSQL and starts a comment to MySQL, so this check can't read it"
+	case s.javaScript && rest[0] == '/' && !strings.HasPrefix(rest, "//") && !strings.HasPrefix(rest, "/*") && (before == ')' || before == '}' || wordBeforeARegexp.MatchString(read)):
+		return "a / here may divide or start a regular expression, so this check can't read it; give the value or the expression a name first"
+	}
+	return ""
+}
+
+func (s syntax) undecidedText(text, quote string) string {
+	switch {
+	case s.eitherSQL && quote != "`" && oddBackslashes.MatchString(text):
+		return "a backslash before a quote ends the text to PostgreSQL and not to MySQL, so this check can't read it; double the quote instead"
+	case s.javaScript && quote == "`" && codeInText.MatchString(text):
+		return "the code in this template text can't be read; give its value a name first"
+	}
+	return ""
 }
 
 func (s syntax) quoted(rest, quote string) (int, bool) {
 	inClass := false
 	for i := len(quote); i < len(rest); i++ {
 		switch {
-		case s.backslash && rest[i] == '\\' && quote[0] != '\'' || s.backslash && s.regexps && rest[i] == '\\':
+		case s.backslash && rest[i] == '\\' && quote[0] != '\'' || s.backslash && s.javaScript && rest[i] == '\\':
 			i++
 		case rest[i] == '\n' && s.quotesOpenAValue:
 			return i, false
