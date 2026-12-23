@@ -334,7 +334,7 @@ To subscribe, the user needs `+subscribe`, `+psubscribe` for patterns, and the c
 ACL SETUSER proctor on >… resetkeys ~session:* ~ratelimit:* resetchannels &cache.invalidate &orders.* -@all +@read +acl|whoami +acl|getuser +subscribe +psubscribe
 ```
 
-The ready check sends `PING` and counts a `NOPERM` answer to it as the server being up, so the user needs no `+ping`.
+The ready check asks for the server's mode with `HELLO`, which every user may send, and refuses a node of a Redis Cluster, since a node holds only a part of the keys. It then sends `PING` and counts a `NOPERM` answer to it as the server being up, so the user needs no `+ping`.
 
 - `redis.key` (`key`; fact `exists`, `type`, `value`, `value_json`, `size`, `ttl_ms`, `value_truncated`, `overflow`, `overflow_reason`), `redis.keys` (`match`; fact `count`, `keys`, `overflow`, `overflow_reason`), `redis.subscribe` (with `as`; `channels`, `patterns`; fact `subscribed`, `channels`, `patterns`) and `redis.messages` (with `on`; `text_contains`; fact `count`, `messages` with `channel`, `pattern`, `text`, `base64`, `json`, `overflow`, `overflow_reason`, `closed`, `close_reason`). Policy `keys` and `channels`, at least one of them, each 1 to 64 patterns of at most 1,024 bytes; binding `address` or `sentinel` (`addresses`, at most 16, and `master`), `db`, `username` (needs `password_env`), `password_env`, `tls` and `ca_bundle` (at most 1 MiB, with `tls` only). Connections time out after 3 s, and each command after 5 s or at the step's deadline; the step's deadline bounds the whole read, so a longer step `timeout` lets `redis.keys` scan longer or a large value finish reading, and isn't refused; a key that changes type while it is read is read again once. See [Redis checks](#redis-checks).
 
