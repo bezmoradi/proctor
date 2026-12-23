@@ -13,11 +13,6 @@ import (
 	"github.com/bezmoradi/proctor/protocol/stepcheck"
 )
 
-const (
-	rowCountPath   = "$.row_count"
-	firstRowPrefix = "$.rows[0]."
-)
-
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	r := protocol.ValidateResult{Kind: protocol.KindObserve}
 	add := func(rule, path, format string, args ...any) {

@@ -13,9 +13,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"proctor/internal/expr"
-
 	"github.com/bezmoradi/proctor/protocol/secretname"
+	"proctor/internal/expr"
 )
 
 const (

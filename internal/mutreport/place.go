@@ -74,19 +74,20 @@ type change struct {
 func hunkOf(text string, changes []change) (Hunk, int) {
 	from := strings.LastIndexByte(text[:changes[0].start], '\n') + 1
 	at, to := from, from
-	after := ""
+	var after strings.Builder
 	n := 0
 	for n < len(changes) && (n == 0 || changes[n].start < to) {
 		c := changes[n]
-		after += text[at:c.start] + c.replace
+		after.WriteString(text[at:c.start])
+		after.WriteString(c.replace)
 		at = c.end
-		to = lineEnd(text, at, after)
+		to = lineEnd(text, at, after.String())
 		n++
 	}
 	return Hunk{
 		Line:   1 + strings.Count(text[:from], "\n"),
 		Before: splitLines(text[from:to]),
-		After:  splitLines(after + text[at:to]),
+		After:  splitLines(after.String() + text[at:to]),
 	}, n
 }
 
