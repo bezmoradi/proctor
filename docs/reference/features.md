@@ -356,6 +356,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `kafka.ready_groups` | The kafka policy's `ready_groups`: the ready check waits until each named consumer group is stable with members ([Consumer groups](drivers/brokers.md#consumer-groups)) | Yes: `ready_groups` |
 | `kafka.subscribe_from` | A `kafka.subscribe` `from: { timestamp }` reads each partition from its first message at or after that time ([Kafka checks](drivers/brokers.md#kafka-checks)) | Yes: a `kafka.subscribe` `from` |
 | `lambda` | The lambda driver: `lambda.invoke` and `lambda.url` invoke AWS Lambda handlers that run locally under the Runtime Interface Emulator ([lambda](drivers/aws.md#lambda)) | Yes: `official: lambda` |
+| `lambda.invoke_outcome` | EXE-03 refuses a `lambda.invoke` step that doesn't claim how the function ended ([lambda](drivers/aws.md#lambda)) | No |
 | `lambda.not_a_sim` | Before the first scenario, the lambda driver sends `GET /__proctor/routes` to each function's endpoint, and an answer as a Proctor sim fails `proof not_a_sim` (SIM-02, [Lambda endpoints](drivers/aws.md#lambda-endpoints)); `proctor diff` lists a sim route that could answer a lambda step's invocation as `sim_route_answers_app` | No |
 | `lambda.sim_target` | The lambda policy's `sim_target: true`, which lets a function's endpoint be a Proctor sim (SIM-02) | Yes: `sim_target` |
 | `manifest.groups` | `group` on a manifest entry (ENV-04) | Yes: `group` |

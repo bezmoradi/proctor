@@ -11,12 +11,16 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
 const (
-	statusPath = "$.status"
+	statusPath     = "$.status"
+	resultPath     = "$.result"
+	resultTextPath = "$.result_text"
+	errorPath      = "$.error"
 )
 
 var (
@@ -76,6 +80,9 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	if p.Op == OpInvoke {
 		target := targetPrefix + alias
 		v.r.Targets, v.r.ExactTargets, v.r.FixedTarget = []string{target}, []string{target}, true
+		if !expectsOutcome(p.Expect) {
+			v.add("EXE-03", "$.expect", "a lambda.invoke step must also claim how the function ended: a claim on %s or %s, %s in absent, or, when the function should fail, a claim on %s or an expect.equal[%q] other than 200; the emulator can answer 200 for a function that threw an error or ran past its timeout, so the status alone can't tell it from one that worked", resultPath, resultTextPath, errorPath, errorPath, statusPath)
+		}
 		return v.r, nil
 	}
 	v.url(p, args, alias, f, method)
@@ -192,4 +199,49 @@ func expectedRaw(expect any) any {
 	e, _ := expect.(map[string]any)
 	equal, _ := e["equal"].(map[string]any)
 	return equal[statusPath]
+}
+
+func expectsOutcome(expect any) bool {
+	e, _ := expect.(map[string]any)
+	for matcher, raw := range e {
+		switch claims := raw.(type) {
+		case map[string]any:
+			for path, value := range claims {
+				if tellsOutcome(matcher, canonical(path), value) {
+					return true
+				}
+			}
+		case []any:
+			for _, el := range claims {
+				if path, isText := el.(string); isText && tellsOutcome(matcher, canonical(path), nil) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func tellsOutcome(matcher, path string, value any) bool {
+	switch {
+	case path == statusPath:
+		n, isNumber := value.(json.Number)
+		code, err := n.Float64()
+		return matcher == "equal" && isNumber && err == nil && code != http.StatusOK
+	case path == resultPath || path == resultTextPath:
+		return matcher != "absent"
+	}
+	return under(path, errorPath) || under(path, resultPath) || under(path, resultTextPath)
+}
+
+func under(path, parent string) bool {
+	return path == parent || strings.HasPrefix(path, parent+".") || strings.HasPrefix(path, parent+"[")
+}
+
+func canonical(path string) string {
+	c, err := jsonpath.Canonical(path)
+	if err != nil {
+		return path
+	}
+	return c
 }

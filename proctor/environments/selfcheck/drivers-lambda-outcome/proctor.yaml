@@ -1,0 +1,12 @@
+project: drivers-lambda-outcome
+manifest: manifest.yaml
+drivers:
+  lambda:
+    official: lambda
+    policy:
+      sim_target: true
+      functions:
+        late: { timeout: 3s }
+environment:
+  up: env/up.sh
+  down: env/down.sh

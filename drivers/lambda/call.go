@@ -115,6 +115,9 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		case inv.err != nil:
 			fact["error"] = inv.err
 			summary += fmt.Sprintf(", function error %s", inv.err["type"])
+			if inv.err["type"] == TimedOutType {
+				summary += ": it ran past its own timeout"
+			}
 		case inv.json:
 			fact["result"] = inv.value
 		default:

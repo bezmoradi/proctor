@@ -1,0 +1,5 @@
+version: 1
+routes:
+  - id: invoke
+    match: { method: POST, path: /2015-03-31/functions/function/invocations }
+    respond: { text: "Task timed out after 3.00 seconds" }

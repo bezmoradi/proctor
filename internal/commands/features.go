@@ -353,6 +353,7 @@ var features = []feature{
 	{"kafka.ready_groups", "0.8.0"},
 	{"kafka.subscribe_from", "0.8.0"},
 	{"lambda", "0.8.0"},
+	{"lambda.invoke_outcome", "0.26.0"},
 	{"lambda.not_a_sim", "0.8.0"},
 	{"lambda.sim_target", "0.8.0"},
 	{"manifest.groups", "0.7.0"},

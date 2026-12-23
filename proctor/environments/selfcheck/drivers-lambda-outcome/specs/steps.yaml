@@ -1,0 +1,25 @@
+scenarios:
+  - id: LO-001
+    name: a result that never came is claimed
+    steps:
+      - id: go
+        do: lambda.invoke
+        with: { function: late }
+        expect: { equal: { $.status: 200, $.result.ok: true } }
+        waive: { EXE-07: only the answer is under test }
+  - id: LO-002
+    name: no error is claimed
+    steps:
+      - id: go
+        do: lambda.invoke
+        with: { function: late }
+        expect: { equal: { $.status: 200 }, absent: [$.error] }
+        waive: { EXE-07: only the answer is under test }
+  - id: LO-003
+    name: the timeout is claimed
+    steps:
+      - id: go
+        do: lambda.invoke
+        with: { function: late }
+        expect: { equal: { $.error.type: Sandbox.Timedout } }
+        waive: { EXE-07: only the answer is under test }
