@@ -10,6 +10,19 @@ report() {
 	fi
 }
 
+cross_build() {
+	missed=
+	for m in . protocol drivers/* simulators examples/sample; do
+		echo "cross-build: $1 $m"
+		(cd "$m" && export GOOS="${1%/*}" GOARCH="${1#*/}" CGO_ENABLED=0 GOWORK=off && go build -o /dev/null ./... && go vet ./...) || missed="$missed $m"
+	done
+	if [ -n "$missed" ]; then
+		echo "cross-build: $1 failed in:$missed"
+	else
+		echo "cross-build: $1 passed"
+	fi
+}
+
 case ${1:-} in
 modules)
 	go build ./... || failed="$failed go-build"
@@ -26,11 +39,17 @@ modules)
 	report "these failed, a module being vetted and built with GOWORK=off"
 	;;
 cross)
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/cross.XXXXXX") || exit 1
+	trap 'rm -rf "$tmp"' EXIT
+	trap 'exit 1' HUP INT TERM
 	for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
-		for m in . protocol drivers/* simulators examples/sample; do
-			echo "cross-build: $t $m"
-			(cd "$m" && export GOOS="${t%/*}" GOARCH="${t#*/}" CGO_ENABLED=0 GOWORK=off && go build -o /dev/null ./... && go vet ./...) || failed="$failed $t:$m"
-		done
+		cross_build "$t" >"$tmp/${t%/*}-${t#*/}" 2>&1 &
+	done
+	wait
+	for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+		log=$tmp/${t%/*}-${t#*/}
+		cat "$log"
+		[ "$(tail -n 1 "$log")" = "cross-build: $t passed" ] || failed="$failed $t"
 	done
 	report "cross-builds failed for"
 	;;
