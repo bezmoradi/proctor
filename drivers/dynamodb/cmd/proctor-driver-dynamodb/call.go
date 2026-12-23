@@ -337,12 +337,12 @@ func (d *driver) put(ctx context.Context, a putArgsT) (protocol.CallResult, erro
 		Item:                     item,
 		ConditionExpression:      aws.String("attribute_not_exists(#pk)"),
 		ExpressionAttributeNames: map[string]string{"#pk": tk.table.partition},
-	})
+	}, sendOnce)
 	if err != nil {
 		if _, ok := errors.AsType[*types.ConditionalCheckFailedException](err); ok {
 			return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "put on %s: an item with key %s already exists in table %s; put writes only new items, so change it with update or remove it with delete first", a.Table, d.excerpt("", key), name)
 		}
-		return protocol.CallResult{}, d.classify(ctx, err, "put on "+a.Table)
+		return protocol.CallResult{}, d.writeFailed(ctx, err, "put on "+a.Table)
 	}
 	return protocol.CallResult{
 		Fact: map[string]any{"written": true},

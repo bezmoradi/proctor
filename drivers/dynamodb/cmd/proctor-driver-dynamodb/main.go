@@ -157,7 +157,7 @@ func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			{Name: opQuery, Kind: protocol.KindObserve, ArgsSchema: queryArgs, FactSchema: queryFact, Credential: protocol.CredentialNone},
 			{Name: opPut, Kind: protocol.KindAct, ArgsSchema: putArgs, FactSchema: putFact, Credential: protocol.CredentialNone, Data: []string{"$.item"}},
 			{Name: opUpdate, Kind: protocol.KindAct, ArgsSchema: updateArgs, FactSchema: updateFact, Credential: protocol.CredentialNone, Data: []string{"$.set"}},
-			{Name: opDelete, Kind: protocol.KindAct, ArgsSchema: deleteArgs, FactSchema: deleteFact, Credential: protocol.CredentialNone, Data: []string{"$.set"}},
+			{Name: opDelete, Kind: protocol.KindAct, ArgsSchema: deleteArgs, FactSchema: deleteFact, Credential: protocol.CredentialNone},
 		},
 		PolicySchema:     policySchema,
 		ConnectionSchema: connectionSchema,

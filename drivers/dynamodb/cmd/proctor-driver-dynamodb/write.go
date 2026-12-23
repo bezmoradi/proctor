@@ -167,12 +167,12 @@ func (d *driver) update(ctx context.Context, a updateArgsT) (protocol.CallResult
 		ExpressionAttributeNames:            e.names,
 		ExpressionAttributeValues:           e.attributeValues(),
 		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
-	})
+	}, sendOnce)
 	if err != nil {
 		if cf, ok := errors.AsType[*types.ConditionalCheckFailedException](err); ok {
 			return protocol.CallResult{}, d.unmet(opUpdate, t, a.Key, a.Condition, cf.Item, "changed")
 		}
-		return protocol.CallResult{}, d.classify(ctx, err, "update on "+a.Table)
+		return protocol.CallResult{}, d.writeFailed(ctx, err, "update on "+a.Table)
 	}
 	request := map[string]any{"key": a.Key}
 	if len(a.Set) > 0 {
@@ -215,12 +215,12 @@ func (d *driver) delete(ctx context.Context, a deleteArgsT) (protocol.CallResult
 		in.ExpressionAttributeValues = e.attributeValues()
 		in.ReturnValuesOnConditionCheckFailure = types.ReturnValuesOnConditionCheckFailureAllOld
 	}
-	out, err := d.client.DeleteItem(ctx, in)
+	out, err := d.client.DeleteItem(ctx, in, sendOnce)
 	if err != nil {
 		if cf, ok := errors.AsType[*types.ConditionalCheckFailedException](err); ok {
 			return protocol.CallResult{}, d.unmet(opDelete, t, a.Key, a.Condition, cf.Item, "deleted")
 		}
-		return protocol.CallResult{}, d.classify(ctx, err, "delete on "+a.Table)
+		return protocol.CallResult{}, d.writeFailed(ctx, err, "delete on "+a.Table)
 	}
 	deleted := len(out.Attributes) > 0
 	outcome, response := "no item, nothing deleted", "no item"
