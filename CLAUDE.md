@@ -32,7 +32,7 @@ A change to a protocol message in `protocol/` (a field or method added, removed 
 
 ## Code rules
 
-- No comments and no lint or type suppressions, in any language, docstrings and `//nolint` included. Go keeps only `//go:build` and `//go:embed` lines; elsewhere only a script's `#!` line, `// indirect` in `go.mod` and a cgo preamble stay. A warning is fixed in the code, never moved into a linter's configuration. `go run ./scripts/nocomments` checks it, in the Git hook and in CI ([Comments](docs/development.md#comments)).
+- No comments and no lint or type suppressions, in any language, docstrings and `//nolint` included. Go keeps only `//go:build` and `//go:embed` lines; elsewhere only a script's `#!` line, `// indirect` in `go.mod` and a cgo preamble stay. A warning is fixed in the code, never moved into a linter's configuration, but for the one false alarm [Comments](docs/development.md#comments) explains. `go run ./scripts/nocomments` checks it, in the Git hook and in CI ([Comments](docs/development.md#comments)).
 - No `*_test.go` files and no `testdata`. There is no test code: each change is checked by hand runs of the built binary, reported with the change.
 
 ## Verify

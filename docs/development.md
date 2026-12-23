@@ -30,6 +30,7 @@ git config core.hooksPath .githooks
 - These lines stay: `//go:build`, `//go:embed`, a cgo preamble, `// indirect` in `go.mod` and a script's `#!` line. Markdown and plain text have no comments to find. It skips one folder, `proctor/environments/selfcheck/diffmut-cases/suppressions/`, whose suppressions are what `proctor diff` must find.
 - It refuses a file type it doesn't know. Add the type to `scripts/nocomments/readers.go` in the change that brings the first such file.
 - Actions are pinned to a commit with no version beside it; Dependabot reads the version from the commit's tag.
+- One scanner warning is switched off, in `.github/zizmor.yml`: `dangerous-triggers` for `workflow-guard.yml`. The guard needs `pull_request_target`, so that a pull request can't edit the guard that judges it. The trigger is dangerous when a workflow runs the pull request's code, and the guard runs none: it reads the list of changed files and the labels.
 
 ## Feature releases
 
