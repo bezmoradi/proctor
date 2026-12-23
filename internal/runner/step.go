@@ -352,6 +352,9 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%s); the last sample is shown", duration.Format(t.window), plural.Count(n, "sample"))
 		case modeConsistently:
 			sr.Message = fmt.Sprintf("sample %d, after %s of the %s window, didn't meet the expectations", n, duration.Format(elapsed), duration.Format(t.window))
+			if elapsed > t.window {
+				sr.Message = fmt.Sprintf("sample %d didn't meet the expectations; it was due at %s of the %s window and its answer came at %s, and the last sample decides however late it is read: if what it reads may change right after the window, give a shorter for", n, duration.Format(t.due(k)), duration.Format(t.window), duration.Format(elapsed))
+			}
 		case modeRetry:
 			if stillBusy {
 				sr.Message = fmt.Sprintf("the act still gave the answer retry.while waits out after %d %s in %s", n, plural.Word(n, "try", "tries"), duration.Format(elapsed))

@@ -20,6 +20,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `app_logs.otel` | The binding's `app_logs.otel` reads the application's log from `proctor-sim otel` | No: a binding key |
 | `app_logs.redacted` | App-log lines in the report are redacted like the rest of it | No |
 | `app_logs.secrets` | A credential or secret Proctor knows in the application's log fails the scenario (`secret_in_app_log`) or the run (`app_log_secrets`) | No |
+| `app_logs.unran_not_judged` | An `expect_logs` entry not seen is `NOT_RUN`, not `FAIL`, when a setup or verification step of its scenario or table didn't run ([Application logs](../guides/specifications.md#application-logs)) | No |
 | `approvals.not_compared` | A scenario that didn't pass on its own isn't compared with its approved transcript or log | No |
 | `approve` | The `proctor approve` command | No: a command |
 | `approved_logs` | Approved logs: `approved_log: true` and `app_logs.approved` | Yes: `approved_log: true`, `app_logs.approved` |

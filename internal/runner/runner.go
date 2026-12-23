@@ -1181,7 +1181,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 					w := r.openLogs()
 					res = r.scenario(ctx, p, sc, out.RunID)
 					if w != nil {
-						res.AppLogs = r.closeLogs(ctx, w, sc.ExpectLogs, res.vars, sc.ApprovedLogWanted())
+						res.AppLogs = r.closeLogs(ctx, w, sc.ExpectLogs, res.vars, unranStep([]ScenarioResult{res}), sc.ApprovedLogWanted())
 						applyLogs(res.AppLogs, &res.Result, &res.Reason, &res.Cause)
 					}
 					res.vars = nil
@@ -1232,7 +1232,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				continue
 			}
 			closing := time.Now()
-			al := r.closeLogs(ctx, table.w, sc.ExpectLogs, r.tableLogVars(p, sc, out.RunID, groups[p+"\x00"+sc.Case.GroupKey]), sc.ApprovedLogWanted())
+			al := r.closeLogs(ctx, table.w, sc.ExpectLogs, r.tableLogVars(p, sc, out.RunID, groups[p+"\x00"+sc.Case.GroupKey]), unranStep(out.Scenarios[table.rows[0]:]), sc.ApprovedLogWanted())
 			if last := &out.Scenarios[len(out.Scenarios)-1]; last.Result != NotRun {
 				last.DurationMS += millis(time.Since(closing))
 			}

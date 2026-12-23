@@ -391,6 +391,13 @@ scenarios:
             $.stdout_json.scenarios[4].id: R-005
             $.stdout_json.scenarios[4].result: PASS
             $.stdout_json.scenarios[4].approved_log.result: approved
+            $.stdout_json.scenarios[5].id: R-006
+            $.stdout_json.scenarios[5].result: FAIL
+            $.stdout_json.scenarios[5].steps[1].result: NOT_RUN
+            $.stdout_json.scenarios[5].app_logs.result: NOT_RUN
+            $.stdout_json.scenarios[5].app_logs.message: 1 expected log not judged, because step log didn't run
+            $.stdout_json.scenarios[5].app_logs.expected[0].result: NOT_RUN
+            $.stdout_json.scenarios[5].app_logs.expected[0].problem: "not judged: expected log not seen, and step log didn't run, so nothing shows whether the application would write it"
             $.stdout_json.tables[0].id: R-T01
             $.stdout_json.tables[0].result: PASS
             $.stdout_json.tables[0].app_logs.expected[0].seen: 1

@@ -359,7 +359,7 @@ A scenario's or table's `app_logs` is the [application-log check](../guides/spec
 | `unparsed_count`, `first_unparsed` | number, text | `first_unparsed` when there is one | the lines that didn't parse, and the first, whole |
 | `unmapped_count`, `unmapped_level`, `first_unmapped` | number, text, text | the texts when there is one | the lines whose level maps to none of the check's levels, the first such level, and the first such line, whole |
 | `unexpected`, `unexpected_count` | list of objects, number | `unexpected` when there are any | each line at a failing level that `expect_logs` doesn't list, whole, with `level`, `message`, `time` and `line`, and how many there were |
-| `expected` | list of objects | with `expect_logs` | each entry, with `level`, its `message` as compared, text or a mapping with its references replaced (as the specification gives it when a saved value is missing, which `problem` names), `count` when it gives one, `seen`, `result` and `problem` |
+| `expected` | list of objects | with `expect_logs` | each entry, with `level`, its `message` as compared, text or a mapping with its references replaced (as the specification gives it when a saved value is missing, which `problem` names), `count` when it gives one, `seen`, `result` and `problem`; `NOT_RUN` for one not seen when a step of the scenario or table didn't run |
 | `secret_lines`, `secrets` | number, list of text | when its window holds a known credential or secret | how many lines hold one, and what they hold, never the value |
 
 A run with `app_logs.file` has `app_log_secrets`, the whole log checked for known credentials and secrets:

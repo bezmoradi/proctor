@@ -85,3 +85,17 @@ scenarios:
         timeout: 1s
         with: { command: slow }
         expect: { equal: { $.exit_code: 0, $.timed_out: false, $.stdout_text: "done\n" } }
+
+  - id: T-009
+    name: consistently is decided by its last sample also when that sample answers after the window
+    steps:
+      - id: late
+        do: cli.run
+        with: { command: late, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "held\n" } }
+        consistently: { for: 600ms, every: 300ms }
+    cleanup:
+      - id: forget
+        do: cli.run
+        with: { command: forget, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }

@@ -186,7 +186,11 @@ scenarios:
             $.stdout_json.scenarios[7].result: FAIL
             $.stdout_json.scenarios[7].steps[0].assertions[2].target: $.timed_out
             $.stdout_json.scenarios[7].steps[0].assertions[2].actual: true
+            $.stdout_json.scenarios[8].id: T-009
+            $.stdout_json.scenarios[8].result: FAIL
+            $.stdout_json.scenarios[8].steps[0].samples: 3
           matches:
+            $.stdout_json.scenarios[8].steps[0].message: "sample 3 didn't meet the expectations; it was due at 600ms of the 600ms window and its answer came at [0-9.]+s, and the last sample decides however late it is read: if what it reads may change right after the window, give a shorter for"
             $.stdout_json.scenarios[2].steps[0].message: "sample 3, after [0-9]+ms of the 5s window, didn't meet the expectations"
             $.stdout_json.scenarios[4].steps[0].message: "the expectations all held at sample 3, after [0-9]+ms; never requires that they don't for 5s"
           absent: ["$.stdout_json.scenarios[2].steps[0].notice", "$.stdout_json.scenarios[4].steps[0].notice"]

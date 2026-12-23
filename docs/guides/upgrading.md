@@ -14,6 +14,7 @@ Proctor isn't backward compatible: each release series, such as 0.26, reads only
 ## 0.26 to 0.27
 
 - `proctor diff` lists what a change adds without loosening anything the base checks, such as a `waive` in an added scenario, under `Additions`, with `additions` and `diff.additions` in `--json`, where it counted them in `weakenings`; its last `--brief` line counts them too. A script that reads those counts or that line takes the new ones ([Additions](../reference/diff.md#additions)).
+- An `expect_logs` entry not seen in a scenario or table with a setup or verification step that didn't run is `NOT_RUN`, as is `app_logs.result` when nothing else is wrong, where both were `FAIL` ([Application logs](specifications.md#application-logs)).
 
 ## 0.25 to 0.26
 

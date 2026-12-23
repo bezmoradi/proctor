@@ -17,6 +17,7 @@ var features = []feature{
 	{"app_logs.otel", "0.1.0"},
 	{"app_logs.redacted", "0.1.0"},
 	{"app_logs.secrets", "0.7.0"},
+	{"app_logs.unran_not_judged", "0.27.0"},
 	{"approvals.not_compared", "0.6.0"},
 	{"approve", "0.1.0"},
 	{"approved_logs", "0.1.0"},
