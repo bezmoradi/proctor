@@ -117,7 +117,7 @@ for name in "$@"; do
 		;;
 	edited) echo 'echo two >app.txt' >.git/during ;;
 	undone) echo 'echo two >app.txt; echo one >app.txt' >.git/during ;;
-	committed) echo 'git commit -q --allow-empty -m during' >.git/during ;;
+	committed) echo 'git -c user.name=selfcheck -c user.email=selfcheck@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m during' >.git/during ;;
 	ignored-output)
 		echo '*.log' >.gitignore
 		commit ignore
