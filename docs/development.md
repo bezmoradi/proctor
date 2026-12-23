@@ -44,7 +44,7 @@ No CI job runs on macOS: GitHub cancels a job that waits 15 minutes for a Mac, w
 git config core.hooksPath .githooks
 ```
 
-`.githooks/pre-push` then runs `scripts/check-build.sh`, as CI's Build job does on Linux, on each commit you push, in a temporary worktree, and stops the push when it fails. On another system it does nothing. `git push --no-verify` skips it.
+`.githooks/pre-push` then runs `scripts/check-build.sh`, as CI's Build job does on Linux, on each commit you push, in a temporary worktree, and stops the push when it fails. On another system it does nothing. `git push --no-verify` skips it. No GitHub check covers a Mac, so say in the pull request whether it passed there, or that nobody ran it.
 
 ## Comments
 
