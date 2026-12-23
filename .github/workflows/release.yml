@@ -10,6 +10,10 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   patch:
     runs-on: ubuntu-24.04
@@ -27,6 +31,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: scripts/check-patch-release.sh "$GITHUB_REPOSITORY" "$TAG"
+
+  ci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: CI passed on main's push of the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/require-ci.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
 
   build:
     needs: patch
@@ -71,44 +90,10 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: scripts/release.sh "$VERSION" "$RUNNER_TEMP/dist"
-      - name: Check the archives
+      - name: Check the archives and install.sh
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          dist="$RUNNER_TEMP/dist"
-          (cd "$dist" && sha256sum --strict -c SHA256SUMS)
-          for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
-            name="proctor-$VERSION-$target"
-            grep -qx "[0-9a-f]\{64\}  $name.tar.gz" "$dist/SHA256SUMS"
-            check="$RUNNER_TEMP/check/$name"
-            mkdir -p "$check"
-            tar -xzf "$dist/$name.tar.gz" -C "$check" --no-same-owner
-            (cd "$check/$name" && sha256sum --strict -c SHA256SUMS && test -x proctor && ls proctor-driver-* >/dev/null)
-          done
-          got=$("$RUNNER_TEMP/check/proctor-$VERSION-linux-amd64/proctor-$VERSION-linux-amd64/proctor" version)
-          if [ "$got" != "$VERSION" ]; then
-            echo "::error::The linux/amd64 proctor reports version $got, not $VERSION."
-            exit 1
-          fi
-      - name: Check install.sh
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          dist="$RUNNER_TEMP/dist"
-          install="$dist/install.sh"
-          grep -qx "[0-9a-f]\{64\}  install.sh" "$dist/SHA256SUMS"
-          if grep -q '@[A-Z0-9_]*@' "$install" || ! sh -n "$install" || [ "$(grep -cxF "version='$VERSION'" "$install")" != 1 ]; then
-            echo "::error::install.sh still holds a placeholder, doesn't parse, or doesn't carry version $VERSION."
-            exit 1
-          fi
-          for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
-            sum=$(awk -v n="proctor-$VERSION-$target.tar.gz" 'NF == 2 && $2 == n { print $1 }' "$dist/SHA256SUMS")
-            key=$(printf '%s' "$target" | tr - _)
-            if ! printf '%s\n' "$sum" | grep -Eqx '[0-9a-f]{64}' || [ "$(grep -cxF "sha256_$key='$sum'" "$install")" != 1 ]; then
-              echo "::error::install.sh doesn't carry the SHA256SUMS checksum of proctor-$VERSION-$target.tar.gz."
-              exit 1
-            fi
-          done
+        run: scripts/check-release.sh "$VERSION" "$RUNNER_TEMP/dist"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: dist
@@ -121,7 +106,7 @@ jobs:
           retention-days: 1
 
   attest:
-    needs: build
+    needs: [ci, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

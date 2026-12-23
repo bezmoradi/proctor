@@ -35,6 +35,7 @@
           { "context": "Architecture", "integration_id": 15368 },
           { "context": "Build (ubuntu-24.04)", "integration_id": 15368 },
           { "context": "Cross-builds", "integration_id": 15368 },
+          { "context": "Release archives", "integration_id": 15368 },
           { "context": "Vulnerabilities", "integration_id": 15368 },
           { "context": "Static checks", "integration_id": 15368 },
           { "context": "Linked issue", "integration_id": 15368 },
