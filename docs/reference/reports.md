@@ -154,11 +154,13 @@ The commit fields let [`proctor report verdict --commit`](../guides/ci-github.md
 
 A comparison doesn't rest on `git status` alone, which Git can be told to keep quiet. Unless `git status` shows a staged change or a file that isn't tracked, Proctor also reads every tracked file and compares it with what a checkout of the commit writes, with the commit's own `.gitattributes` (line endings, `ident`, encodings) and none of the repository's local settings. So it is `true` for:
 
-- a tracked file whose content, executable bit or symbolic link differs, or that isn't there, even under `git update-index --skip-worktree` or `--assume-unchanged`, in a sparse checkout, or behind a setting in `.git/config` or `.git/info/attributes`, such as `core.fileMode`, `core.symlinks`, `core.autocrlf`, `core.fsmonitor` or a filter;
+- a tracked file whose content, executable bit or symbolic link differs, or that isn't there, one whose folder a symbolic link replaced included, even under `git update-index --skip-worktree` or `--assume-unchanged`, in a sparse checkout, or behind a setting in `.git/config` or `.git/info/attributes`, such as `core.fileMode`, `core.symlinks`, `core.autocrlf`, `core.fsmonitor` or a filter;
 - a staged change, even when the file itself is as the commit has it;
 - a file that isn't tracked and that no `.gitignore` file in the tree ignores, even one `.git/info/exclude` or `core.excludesFile` lists;
 - a `.gitignore` file that isn't in the commit, even one that ignores itself, since it can hide other added files. One in a folder that a committed `.gitignore` file ignores doesn't count: tools write one into their caches, such as `.venv/` or `.ruff_cache/`, so have a committed rule ignore the folder itself;
-- a submodule checked out at another commit, or whose own tree differs in one of these ways. One that isn't checked out, its folder empty, doesn't count.
+- a submodule checked out at another commit, whose own tree differs in one of these ways, or whose `core.worktree` names another folder. One that isn't checked out, its folder empty, doesn't count.
+
+Git never lists a named pipe, a socket, an empty folder or what a nested `.git` folder holds, so a comparison doesn't see one that was added.
 
 A Git LFS file passes as its pointer or as the content its pointer names. A file that another filter rewrites on checkout, such as git-crypt's, counts as changed, since Proctor runs no filter from the repository's settings. When a comparison fails, or Proctor can't read HEAD, `worktree_dirty` is `true` and `run` says why on stderr. A comparison never writes to the repository. Its time grows with the number and size of the tracked files, a few seconds for 90,000 files of 1 GB in all, and with the number of files in ignored folders, where it looks for `.gitignore` files: about a second for 100,000.
 

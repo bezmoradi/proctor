@@ -106,6 +106,42 @@ for name in "$@"; do
 		echo '*' >cache/.gitignore
 		echo '*' >cache/deeper/.gitignore
 		;;
+	excludes-committed-file)
+		echo '.venv/' >local.ignore
+		commit rules
+		git config core.excludesFile local.ignore
+		mkdir .venv
+		echo '*' >.venv/.gitignore
+		echo x >.venv/added
+		;;
+	excludes-nested-ignore)
+		mkdir src
+		echo '.venv/' >src/.gitignore
+		commit rules
+		git config core.excludesFile src/.gitignore
+		mkdir .venv
+		echo '*' >.venv/.gitignore
+		echo x >.venv/added
+		;;
+	submodule | submodule-elsewhere)
+		git -c protocol.file.allow=always submodule --quiet add "$tmp/base" sub
+		commit submodule
+		if [ "$name" = submodule-elsewhere ]; then
+			git clone -q "$tmp/base" "$tmp/elsewhere" || exit 9
+			git -C sub config core.worktree "$tmp/elsewhere"
+			echo x >sub/added
+		fi
+		;;
+	linked-folder)
+		mkdir src
+		echo x >src/a
+		git add src/a
+		echo src >.gitignore
+		commit folder
+		git update-index --skip-worktree src/a
+		mv src "$tmp/moved"
+		ln -s "$tmp/moved" src
+		;;
 	decomposed-name)
 		git config core.precomposeUnicode false
 		echo x >"$(printf 'e\314\201.txt')"

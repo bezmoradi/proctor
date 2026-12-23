@@ -32,7 +32,8 @@
    "time_limits": { "start_timeout": 180, "up_timeout": "0s", "down_timeout": "10m", "call_timeout": "10s", "max_call": "1m", "max_window": "10m" },
    "environment_vars": { "APP_IMAGE": ["set"] },
    "proctor_environment": [],
-   "binding_variables": [{ "instance": 1, "name": "API_TOKEN", "from": "file", "state": "set" }]
+   "binding_variables": [{ "instance": 1, "name": "API_TOKEN", "from": "file", "state": "set" }, { "instance": 1.5, "name": "API_TOKEN", "from": "env_file", "state": "set" }
+      ]
   },
   "proctor_version": "0.10.0",
   "tested_commit": "0123456789abcdef0123456789abcdef01234567",

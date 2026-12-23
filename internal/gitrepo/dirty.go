@@ -95,7 +95,7 @@ func shownChange(rec string) string {
 }
 
 func (r *Repo) unforgiving(stdin *bytes.Buffer, args ...string) ([]byte, error) {
-	return runGit(r.dir, cleanEnv(), []string{"core.ignoreCase=false"}, stdin, args...)
+	return runGit(r.dir, cleanEnv(), []string{"core.ignoreCase=false", "core.excludesFile=" + os.DevNull}, stdin, args...)
 }
 
 func (r *Repo) addedIgnoreFile(tree map[string]Entry) (string, error) {
@@ -195,9 +195,14 @@ type checkout struct {
 	bare   string
 	env    []string
 	err    error
+
+	folders sync.Map
 }
 
 func (c *checkout) holds(e Entry) (bool, error) {
+	if linked, err := c.throughLink(path.Dir(e.Path)); err != nil || linked {
+		return false, err
+	}
 	path := filepath.Join(c.repo.dir, filepath.FromSlash(e.Path))
 	fi, err := os.Lstat(path)
 	switch {
@@ -228,6 +233,31 @@ func (c *checkout) holds(e Entry) (bool, error) {
 	return false, fmt.Errorf("%s has the unexpected mode %s in commit %s", e.Path, e.Mode, c.commit)
 }
 
+func (c *checkout) throughLink(folder string) (bool, error) {
+	if folder == "." {
+		return false, nil
+	}
+	if linked, known := c.folders.Load(folder); known {
+		return linked == true, nil
+	}
+	linked, err := c.throughLink(path.Dir(folder))
+	if err != nil {
+		return false, err
+	}
+	if !linked {
+		fi, err := os.Lstat(filepath.Join(c.repo.dir, filepath.FromSlash(folder)))
+		switch {
+		case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		case err != nil:
+			return false, err
+		default:
+			linked = fi.Mode()&fs.ModeSymlink != 0
+		}
+	}
+	c.folders.Store(folder, linked)
+	return linked, nil
+}
+
 func holdsSubmodule(path string, fi fs.FileInfo, oid string) (bool, error) {
 	if !fi.IsDir() {
 		return false, nil
@@ -239,6 +269,14 @@ func holdsSubmodule(path string, fi fs.FileInfo, oid string) (bool, error) {
 		return false, err
 	}
 	sub := &Repo{dir: path}
+	top, err := sub.git(nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false, err
+	}
+	compared, err := os.Stat(strings.TrimSuffix(string(top), "\n"))
+	if err != nil || !os.SameFile(fi, compared) {
+		return false, err
+	}
 	head, err := sub.ResolveCommit("HEAD")
 	if err != nil || head != oid {
 		return false, err

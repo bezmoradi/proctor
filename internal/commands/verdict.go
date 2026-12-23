@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -340,9 +341,13 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 			v.fail("the working tree had uncommitted changes or untracked files when the run started or when its last scenario ended, or couldn't be compared with its commit (provenance.worktree_dirty isn't false), so the report isn't for %s alone; commit them, or remove them or have a committed .gitignore file ignore them, and run again without changing the working tree meanwhile. When git status shows none, proctor run says on stderr what differs: a file that changed during the run, a .gitignore file that isn't committed, or a difference Git was told to hide, where git ls-files -v lists the files under skip-worktree (S), as in a sparse checkout, and assume-unchanged (a lower-case letter), and .git/info/ and .git/config can hold the other settings", tested)
 		}
 	}
+	got, _ := str(prov, "proctor_version")
+	if got == "" {
+		v.fail("the report doesn't name the Proctor that wrote it (provenance.proctor_version); give the verdict the JSON report the run wrote with --report")
+	}
 	if o.set("proctor-version") {
 		want := strings.TrimPrefix(o.version, "v")
-		if got, _ := str(prov, "proctor_version"); got != want {
+		if got != want {
 			v.fail("the report was written by Proctor %q, not %s; run with Proctor %s", got, want, want)
 		}
 	}
@@ -676,6 +681,14 @@ func checkInputs(prov map[string]any, v *verdictCheck) {
 		states, ok := inputs[key].(map[string]any)
 		if !ok {
 			bad = append(bad, key)
+			continue
+		}
+		if key == "proctor_environment" {
+			for _, name := range authoritativeNames {
+				if _, given := states[name]; !given {
+					bad = append(bad, key+"."+name)
+				}
+			}
 		}
 		for _, name := range sortedNames(states) {
 			if state, _ := str(states, name); !variableStates[state] {
@@ -694,7 +707,7 @@ func checkInputs(prov map[string]any, v *verdictCheck) {
 		state, _ := str(bv, "state")
 		instance, _ := bv["instance"].(float64)
 		key, _ := str(bv, "binding_key")
-		if (name == "") == (key == "") || instance < 1 || from != fromEnvFile && from != fromProctor || !variableStates[state] {
+		if (name == "") == (key == "") || instance < 1 || instance != math.Trunc(instance) || from != fromEnvFile && from != fromProctor || !variableStates[state] {
 			bad = append(bad, fmt.Sprintf("binding_variables[%d]", i))
 		}
 	}

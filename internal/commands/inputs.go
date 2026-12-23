@@ -26,6 +26,8 @@ const (
 var (
 	variableStates = map[string]bool{variableSet: true, variableEmpty: true, variableNotSet: true}
 	timeLimitNames = []string{"ready_timeout", "start_timeout", "up_timeout", "down_timeout", "call_timeout", "max_call", "max_window"}
+
+	authoritativeNames = append(slices.Clone(lifecycle.MinimalNames), githubAPIVar)
 )
 
 type runInputs struct {
@@ -67,9 +69,9 @@ func newRunInputs(ready, start time.Duration, given, names []string) *runInputs 
 }
 
 func authoritativeInputs(o authOptions) *runInputs {
-	names := slices.Clone(lifecycle.MinimalNames)
+	names := lifecycle.MinimalNames
 	if !o.rehearse {
-		names = append(names, githubAPIVar)
+		names = authoritativeNames
 	}
 	in := newRunInputs(o.readyTimeout, o.startTimeout, o.envVars, names)
 	in.scriptLimits(o.upTimeout, o.downTimeout)

@@ -730,6 +730,18 @@ scenarios:
               - "ignore-lists-itself: proctor run: the working tree differs from its commit in a way git status doesn't show, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: src/.gitignore isn't in the commit, and it can hide"
               - "unreadable-head: proctor run: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: commit \"HEAD\": git rev-parse wrote to stderr: "
 
+  - id: RST-028
+    name: proctor report verdict --mode local refuses an added file a core.excludesFile naming a committed file hides, one in a submodule whose core.worktree names another checkout, and tracked files read through a symbolic link that replaced their folder, and accepts a clean submodule
+    steps:
+      - id: verdicts
+        do: cli.run
+        with: { command: verdict-trees, args: [excludes-committed-file, excludes-nested-ignore, submodule, submodule-elsewhere, linked-folder] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "excludes-committed-file: git status shows 0\n  run exit 0\n  verdict exit 1\nexcludes-nested-ignore: git status shows 0\n  run exit 0\n  verdict exit 1\nsubmodule: git status shows 0\n  run exit 0\n  verdict exit 0\nsubmodule-elsewhere: git status shows 0\n  run exit 0\n  verdict exit 1\nlinked-folder: git status shows 0\n  run exit 0\n  verdict exit 1\n"
+
   - id: RST-027
     name: a working tree or HEAD that changes between the start of a run and the end of its last scenario makes the report dirty, so proctor report verdict --mode local refuses it, and the run says on stderr what changed, whether a scenario, a second instance or an up script changed it, also when down undoes it, while an ignored output and an edit undone before the end are accepted
     steps:
