@@ -77,7 +77,7 @@ claude plugin marketplace add bezmoradi/proctor
 claude plugin install proctor@proctor
 ```
 
-The plugin follows Proctor's `main` branch, not a release: it stays at the commit it was installed from until you update it. Its skill describes `main`, so it first tells Claude to run `proctor version` and follow the skill at that release's tag instead, such as `v0.26.0`, which every release since 0.8.0 has. It keeps `main`'s text only for a development build, which has no tag, or when GitHub can't be reached, and then trusts the docs of the release `proctor version` prints, and what that `proctor` accepts, over its own text where they differ. To move the plugin to `main`'s latest commit, then restart Claude Code:
+The plugin follows Proctor's `main` branch, not a release: it stays at the commit it was installed from until you update it. Its skill describes `main`, so it first tells Claude to run `proctor version` and follow the skill at that release's tag instead, such as `v0.27.0`, which every release since 0.8.0 has. It keeps `main`'s text only for a development build, which has no tag, or when GitHub can't be reached, and then trusts the docs of the release `proctor version` prints, and what that `proctor` accepts, over its own text where they differ. To move the plugin to `main`'s latest commit, then restart Claude Code:
 
 ```sh
 claude plugin marketplace update proctor
