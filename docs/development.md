@@ -73,6 +73,7 @@ Adding the label `code-review` to a pull request starts `.github/workflows/claud
 - A review that doesn't finish or saves no report fails, and its comment says that Claude did not review the commit.
 - The reviewer runs the pull request's code on a machine of its own, with a token that can only read. A second job, which runs none of that code, posts the comment.
 - The reviewer's repository is pinned to a commit in the workflow. Dependabot doesn't read that pin: move it by hand.
+- It works only on a branch of this repository. GitHub gives a fork's pull request no secret and no token that can comment, so there the review fails, posts nothing, and its run says why.
 
 ## Self-check
 

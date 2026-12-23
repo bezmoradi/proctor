@@ -23,6 +23,11 @@ jobs:
     env:
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
+      - name: Refuse a pull request from a fork, which gets no secret and no token that can comment
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error::Claude reviews only branches of this repository: a fork's run gets no credentials for Claude, and can't comment. Nothing was reviewed."
+          exit 1
       - name: Check out the pull request's head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -43,16 +48,26 @@ jobs:
           persist-credentials: false
       - name: Keep the reviewer out of the checkout it reviews
         run: mv .reviewer "$RUNNER_TEMP/reviewer"
-      - name: Install the sandbox that keeps Claude's credentials from the commands it runs
+      - name: Install the sandbox Claude Code runs its commands in
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy bubblewrap
+          sudo apt-get install -qy bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --ro-bind / / --unshare-user --unshare-pid true
+          socat -V > /dev/null
       - name: Review the pull request
         id: claude
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f
+        env:
+          GH_TOKEN: ${{ github.token }}
         with:
+          settings: |
+            {
+              "sandbox": {
+                "filesystem": { "allowWrite": ["/tmp", "${{ runner.temp }}", "~/.cache", "~/go"] },
+                "network": { "allowedDomains": ["github.com", "*.github.com", "*.githubusercontent.com", "proxy.golang.org", "sum.golang.org", "storage.googleapis.com"] }
+              }
+            }
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           prompt: |
@@ -65,19 +80,24 @@ jobs:
             --permission-mode default
             --allowedTools "Bash,Read,Grep,Glob,WebFetch,WebSearch,ToolSearch,Agent"
             --disallowedTools "Edit,Write,NotebookEdit"
-      - name: Take the report the reviewer saved
+      - name: Take the reviewer's report, saved or in its reply
         env:
           EXECUTION: ${{ steps.claude.outputs.execution_file }}
         run: |
           mkdir "$RUNNER_TEMP/review"
           jq '[.[] | select(.type == "result")] | last' "$EXECUTION" > "$RUNNER_TEMP/result.json"
-          jq -r .result "$RUNNER_TEMP/result.json" | tee -a "$GITHUB_STEP_SUMMARY"
-          report=$(jq -r .result "$RUNNER_TEMP/result.json" | grep -oE '/[A-Za-z0-9_./-]+/adversarial-reviewer\.md' | head -n 1)
-          if [ -z "$report" ] || [ ! -f "$report" ] || [ -L "$report" ]; then
-            echo "::error::The reviewer named no report it saved, so nothing was reviewed."
+          jq -r .result "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/reply.md"
+          cat "$RUNNER_TEMP/reply.md" >> "$GITHUB_STEP_SUMMARY"
+          saved=$(grep -oE '/[A-Za-z0-9_./-]+/adversarial-reviewer\.md' "$RUNNER_TEMP/reply.md" | head -n 1)
+          if [ -n "$saved" ] && [ -f "$saved" ] && [ ! -L "$saved" ]; then
+            cp "$saved" "$RUNNER_TEMP/review/report.md"
+          else
+            cp "$RUNNER_TEMP/reply.md" "$RUNNER_TEMP/review/report.md"
+          fi
+          if ! grep -qE '^knackpack-verdict/1: ' "$RUNNER_TEMP/review/report.md"; then
+            echo "::error::Neither a saved report nor the reviewer's reply holds a verdict, so nothing was reviewed."
             exit 1
           fi
-          cp "$report" "$RUNNER_TEMP/review/report.md"
           jq '{minutes: (.duration_ms / 60000 | round), dollars: (.total_cost_usd * 100 | round / 100)}' "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/review/cost.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
