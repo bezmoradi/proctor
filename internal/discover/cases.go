@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
-
 	"proctor/internal/model"
 )
 
