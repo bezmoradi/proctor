@@ -71,7 +71,7 @@ Each entry in `internal/commands/features.go` names a feature and the release th
 
 ## Claude review
 
-A new comment on a pull request that starts with `@claude review`, written by the owner's account, starts `.github/workflows/claude-code-review.yml`: Claude Opus 5.6, at medium effort, reviews the pull request's latest commit as the [`adversarial-reviewer`](https://github.com/bezmoradi/knackpack/blob/main/agents/adversarial-reviewer.md) agent, and the workflow posts its report as a comment that names the commit, the minutes and the cost.
+A new comment on a pull request that starts with `@claude review`, written by the owner's account, starts `.github/workflows/claude-code-review.yml`: Claude Opus 5.6, at medium effort, reviews the pull request's latest commit by the instructions in [`.github/claude-review.md`](../.github/claude-review.md), and the workflow posts its report as a comment that names the commit, the minutes and the cost.
 
 ```text
 @claude review
@@ -83,8 +83,7 @@ This changes how login tokens expire. Look hardest at sessions that are already 
 - It isn't a required check, and a pull request nobody asked about merges with no review by Claude. To review a later push, write a new comment.
 - A review that doesn't finish or gives no verdict fails, and its comment says that Claude did not review the commit.
 - The reviewer runs the pull request's code on a machine of its own, with a token that can only read. A second job, which runs none of that code, posts the comment. A fork's pull request is refused before its code is checked out.
-- GitHub runs the workflow as it is on `main`, so a change to it takes effect, and can be tried, only once it is merged.
-- The reviewer's repository is pinned to a commit in the workflow. Dependabot doesn't read that pin: move it by hand.
+- GitHub runs the workflow and its instructions as they are on `main`. So a pull request can't loosen its own review, and a change to either takes effect, and can be tried, only once it is merged.
 
 ## Self-check
 

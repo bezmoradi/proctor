@@ -49,15 +49,11 @@ jobs:
           go-version-file: go.mod
           check-latest: true
           cache: false
-      - name: Check out the reviewer at a pinned commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: bezmoradi/knackpack
-          ref: f5f9ff854fe8e31369dd9f1815e270dbbe6c857f
-          path: .reviewer
-          persist-credentials: false
-      - name: Keep the reviewer out of the checkout it reviews
-        run: mv .reviewer "$RUNNER_TEMP/reviewer"
+      - name: Take the review's instructions from main, which the pull request can't change
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/.github/claude-review.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/claude-review.md"
       - name: Install the sandbox Claude Code runs its commands in
         run: |
           sudo apt-get update -q
@@ -87,28 +83,21 @@ jobs:
 
             ${{ github.event.comment.body }}
           claude_args: |
-            --plugin-dir ${{ runner.temp }}/reviewer
-            --agent knackpack:adversarial-reviewer
+            --append-system-prompt-file ${{ runner.temp }}/claude-review.md
             --model claude-opus-5-6
             --effort medium
             --permission-mode default
             --allowedTools "Bash,Read,Grep,Glob,WebFetch,WebSearch,ToolSearch,Agent"
             --disallowedTools "Edit,Write,NotebookEdit"
-      - name: Take the reviewer's report, saved or in its reply
+      - name: Take the report, which is the reviewer's reply
         env:
           EXECUTION: ${{ steps.claude.outputs.execution_file }}
         run: |
           mkdir "$RUNNER_TEMP/review"
           jq '[.[] | select(.type == "result")] | last' "$EXECUTION" > "$RUNNER_TEMP/result.json"
-          jq -r .result "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/reply.md"
-          cat "$RUNNER_TEMP/reply.md" >> "$GITHUB_STEP_SUMMARY"
-          saved=$(grep -oE '/[A-Za-z0-9_./-]+/adversarial-reviewer\.md' "$RUNNER_TEMP/reply.md" | head -n 1 || true)
-          if [ -n "$saved" ] && [ -f "$saved" ] && [ ! -L "$saved" ]; then
-            cp "$saved" "$RUNNER_TEMP/review/report.md"
-          else
-            cp "$RUNNER_TEMP/reply.md" "$RUNNER_TEMP/review/report.md"
-          fi
-          if ! grep -qE '^knackpack-verdict/1: ' "$RUNNER_TEMP/reply.md"; then
+          jq -r .result "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/review/report.md"
+          cat "$RUNNER_TEMP/review/report.md" >> "$GITHUB_STEP_SUMMARY"
+          if ! grep -qxE 'Verdict: (block|unsure|pass)' "$RUNNER_TEMP/review/report.md"; then
             echo "::error::The reviewer's reply holds no verdict, so nothing was reviewed."
             exit 1
           fi
