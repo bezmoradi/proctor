@@ -166,11 +166,13 @@ func (s *scrubber) inLog(t string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var found []string
-	for _, k := range s.known {
-		if len(k.value) >= minInLog && strings.Contains(t, k.value) && !contains(found, k.what) {
-			found = append(found, k.what)
+	eachUnescaped(t, func(form string) {
+		for _, k := range s.known {
+			if len(k.value) >= minInLog && strings.Contains(form, k.value) && !contains(found, k.what) {
+				found = append(found, k.what)
+			}
 		}
-	}
+	})
 	return found
 }
 

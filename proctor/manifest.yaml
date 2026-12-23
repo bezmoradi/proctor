@@ -53,3 +53,5 @@ specifications:
     path: specs/round8.yaml
   - id: review-gaps
     path: specs/review-gaps.yaml
+  - id: review-fixes
+    path: specs/review-fixes.yaml

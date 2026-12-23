@@ -306,7 +306,11 @@ func (r *Runner) logHit() applogs.Hit {
 
 func (r *Runner) redactLogLine(line string) (string, []string) {
 	out, found := applogs.RedactLine(line, r.logHit())
-	return hideFound(out, found), found
+	out = hideFound(out, found)
+	if len(r.scrub.inLog(r.scrub.clean(out))) > 0 {
+		out = redacted
+	}
+	return out, found
 }
 
 func hideFound(text string, found []string) string {

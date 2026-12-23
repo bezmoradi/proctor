@@ -1,0 +1,16 @@
+scenarios:
+  - id: REV-001
+    name: "the application's log: exports the receiver refuses, and a secret written escaped in JSON or logfmt"
+    steps:
+      - id: logs
+        do: cli.run
+        with: { command: review, args: [logs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "refused-exports: exit 1: FAIL     T-1|ERROR    T-2|the receiver refused 1 log export while the scenario ran |ERROR    T-3|ERROR    T-4|PASS     T-5|PASS     T-6|RESULT: FAILED\n"
+              - "secrets-json: exit 1: FAIL     S-1|FAIL     S-2|FAIL     S-3|FAIL     S-4|FAIL     S-5|FAIL     S-6|FAIL     S-7|FAIL     S-8|PASS     S-9|PASS     S-10|RESULT: FAILED\n"
+              - "secrets-logfmt: exit 1: FAIL     S-1|FAIL     S-2|FAIL     S-3|FAIL     S-4|PASS     S-5|outside every scenario|RESULT: FAILED\n"
