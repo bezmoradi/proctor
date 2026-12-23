@@ -1,11 +1,11 @@
 # Upgrading
 
-Proctor isn't backward compatible: each release series, such as 0.27, reads only projects written for it, and refuses one written for another with INT-22 ([Requirements](install.md#requirements)). This page lists, for each series, what a project must change to move up to it from the series before. To move up several series, make the edits of each series in between, oldest first.
+Proctor isn't backward compatible: each release series, such as 0.28, reads only projects written for it, and refuses one written for another with INT-22 ([Requirements](install.md#requirements)). This page lists, for each series, what a project must change to move up to it from the series before. To move up several series, make the edits of each series in between, oldest first.
 
 ## Every move
 
 - Install the new release, run `proctor validate`, and fix what it reports: it names each old form it refuses, and each feature that needs a later release than `requires.proctor` names.
-- Set `requires.proctor` to the new series, such as `"0.27"`.
+- Set `requires.proctor` to the new series, such as `"0.28"`.
 - In CI, move the series the job installs, `setup-proctor`'s `version` or the variable the workflow gives it, such as `PROCTOR_SERIES`, in the same change ([In CI](install.md#in-ci)). `proctor diff` lists that edit as the weakening `workflow_changed`, since it decides which release judges the pull request: expect it, and say in the pull request that the move needs it. `report verdict --proctor-version` takes the release `setup-proctor` installed, its `version` output, not the series.
 - The pull request that moves the series can't pass with the base commit's environment, whose `proctor.yaml` names the old series (ENV-07): it always needs a code owner's approval and `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken)).
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
