@@ -398,7 +398,7 @@ SQL
 The [mysql driver](../reference/drivers/databases.md#mysql-checks) reads with a user that holds `SELECT` on the declared tables and nothing else; that page shows the statements. Run the client as `root` with its password in `MYSQL_PWD`, never in an argument: `MYSQL_PWD=$root_pw docker compose --project-name "$PROCTOR_INSTANCE_NAME" exec -T -e MYSQL_PWD db mysql -uroot`, and the `mariadb` image's client is `mariadb`.
 
 - The user's host is `'%'`, since the driver connects from outside the database's container, through the Docker network's gateway, never as `localhost`.
-- DB-04 also refuses an anonymous account, which a login could be taken for, MySQL's `mandatory_roles` when it isn't empty, and on MariaDB 10.11 and later any grant to `PUBLIC`, which every account holds (`SHOW GRANTS FOR PUBLIC`).
+- DB-04 also refuses an anonymous account, which a login could be taken for, what a grant to one gives every account, MySQL's `mandatory_roles` when it isn't empty, and on MariaDB 10.11 and later any grant to `PUBLIC`, which every account holds (`SHOW GRANTS FOR PUBLIC`).
 
 ### MongoDB
 

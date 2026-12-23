@@ -72,6 +72,7 @@ Before the first scenario, Proctor checks that the connection's user can only re
 A user that passes looks like this:
 
 ```sql
+- any other table or database `information_schema` shows the user, since a grant to the anonymous user `''@'%'`, such as the one older installations make for `test`, applies to every account and `SHOW GRANTS` doesn't list it;
 CREATE USER 'proctor_reader'@'%' IDENTIFIED BY '<password>';
 GRANT SELECT ON app.users TO 'proctor_reader'@'%';
 GRANT SELECT ON app.orders TO 'proctor_reader'@'%';
