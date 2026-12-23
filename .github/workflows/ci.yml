@@ -537,14 +537,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: No Go comments except tool directives
-        run: |
-          found=$(grep -rnE '^\s*//' --include='*.go' . | grep -vE '//(go:|nolint)' || true)
-          if [ -n "$found" ]; then
-            printf '%s\n' "$found"
-            echo "::error::Go code holds comments; CLAUDE.md allows only //go: and //nolint directives."
-            exit 1
-          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: No comment, no suppression and no file type the check doesn't know
+        run: go run ./scripts/nocomments
 
   no-tests:
     name: No tests

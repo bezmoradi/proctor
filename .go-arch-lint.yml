@@ -45,6 +45,7 @@ components:
   cmd: { in: cmd/proctor }
   spy: { in: cmd/proctor-spy }
   checkrequired: { in: scripts/checkrequired }
+  nocomments: { in: scripts/nocomments }
 
 deps:
   expr:
@@ -92,4 +93,6 @@ deps:
   cmd:
     mayDependOn: [commands]
   checkrequired:
+    canUse: [yaml]
+  nocomments:
     canUse: [yaml]
