@@ -574,7 +574,7 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 		return rowResult{status: rowPassed, saw: e.sights(sc)}
 	case runner.Fail:
 		if !cleaned {
-			return rowResult{status: rowDiscarded, reason: "its cleanup step " + sc.CleanupFailure + " didn't pass, so the failure isn't counted"}
+			return rowResult{status: rowDiscarded, reason: e.cleanupReason(sc) + ", so the failure isn't counted"}
 		}
 		return rowResult{status: rowDiscarded, reason: strings.TrimSpace("it failed without a failing assertion of a step: " + sc.Reason + " " + sc.Message)}
 	}
@@ -586,12 +586,7 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 		if st.Result == runner.Fail || st.Result == runner.Error {
 			reason += " at " + st.Phase + " step " + st.ID
 			if msg == "" {
-				msg = st.Message
-			}
-			for _, a := range st.Assertions {
-				if msg == "" && a.Result == runner.Fail {
-					msg = strings.TrimSpace(a.Kind + " " + a.Target + ": " + e.p.Describe(a))
-				}
+				msg = e.stepMessage(st)
 			}
 			break
 		}

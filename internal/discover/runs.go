@@ -213,7 +213,7 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 		return stateRun{status: runDiscarded, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + ": " + msg)}
 	}
 	if sc.Cleanup == runner.Fail || sc.Cleanup == runner.Error {
-		return stateRun{status: runDiscarded, reason: "its cleanup step " + sc.CleanupFailure + " didn't pass"}
+		return stateRun{status: runDiscarded, reason: e.cleanupReason(sc)}
 	}
 	fails, skipped := e.failures(sc), skippedCleanup(sc)
 	if len(fails) > 0 && fails[0].Invariant == "" {
@@ -221,7 +221,7 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 	}
 	for _, st := range sc.Steps {
 		if (st.Phase == runner.PhaseVerification || st.Phase == runner.PhaseSetup) && st.Result != runner.Pass {
-			return stateRun{status: runDiscarded, reason: strings.TrimSpace(fmt.Sprintf("%s step %s didn't pass: %s %s %s", st.Phase, st.ID, st.Result, st.Reason, st.Message))}
+			return stateRun{status: runDiscarded, reason: strings.TrimSpace(fmt.Sprintf("%s step %s didn't pass: %s %s", st.Phase, st.ID, strings.TrimSpace(string(st.Result)+" "+st.Reason), e.stepMessage(st)))}
 		}
 	}
 	if len(fails) > 0 {
@@ -235,6 +235,30 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 		why = sc.Message
 	}
 	return stateRun{status: runDiscarded, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + where + ": " + why)}
+}
+
+func (e *engine) stepMessage(st runner.StepResult) string {
+	if st.Message != "" {
+		return st.Message
+	}
+	for _, a := range st.Assertions {
+		if a.Result == runner.Fail {
+			return strings.TrimSpace(a.Kind + " " + a.Target + ": " + e.p.Describe(a))
+		}
+	}
+	return ""
+}
+
+func (e *engine) cleanupReason(sc runner.ScenarioResult) string {
+	reason := "its cleanup step " + sc.CleanupFailure + " didn't pass"
+	for _, st := range sc.Steps {
+		if (st.Phase == runner.PhaseCleanup || st.Phase == runner.PhaseTeardown) && st.ID == sc.CleanupFailure {
+			if msg := e.stepMessage(st); msg != "" {
+				return reason + ": " + msg
+			}
+		}
+	}
+	return reason
 }
 
 func (e *engine) assertion(step string, a runner.Assertion) Assertion {
