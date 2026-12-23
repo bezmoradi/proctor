@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,6 +60,9 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 		}
 	}
 	if why == "" {
+		why = e.capturedInSequence(en, ce.Catch)
+	}
+	if why == "" {
 		why = en.check(ops)
 	}
 	if why == "" {
@@ -74,7 +78,7 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 	saved := e.savedCatch(ce)
 	e.shapes.learn(catchAssertions(saved), catchAssertions(cs))
 	same, reproduced := amongCatches(cs, saved[0])
-	other := otherMessage(ce.Catch.Assertion, catchAssertions(cs))
+	other := cmp.Or(otherMessage(ce.Catch.Assertion, catchAssertions(cs)), notJudged(ce.Catch.Invariant, ce.Catch.Assertion, r.unjudged))
 	switch {
 	case reproduced:
 		out.Status, out.Catch = Reproduces, &same
@@ -88,6 +92,15 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 		out.Status, out.Reason = ReplayDiscarded, r.reason
 	}
 	return out
+}
+
+func (e *engine) capturedInSequence(en *seqEntry, c SequenceCatch) string {
+	if c.Kind == CatchInvariant {
+		return e.capturedInvariant(c.Invariant, c.Assertion)
+	}
+	a := c.Assertion
+	a.Step = c.Operation
+	return capturedIn(en.ref.sc.Steps, "scenario "+en.cfg.From, a)
 }
 
 func (e *engine) savedCatch(ce SequenceCounterexample) []SequenceCatch {
@@ -343,7 +356,7 @@ func (e *engine) rerunPromotedSequence(ctx context.Context, ce SequenceCounterex
 	saved := e.savedCatch(ce)
 	e.shapes.learn(catchAssertions(saved), catchAssertions(cs))
 	_, reproduced := amongCatches(cs, saved[0])
-	other := otherMessage(ce.Catch.Assertion, catchAssertions(cs))
+	other := cmp.Or(otherMessage(ce.Catch.Assertion, catchAssertions(cs)), notJudged(ce.Catch.Invariant, ce.Catch.Assertion, r.unjudged))
 	switch {
 	case reproduced:
 		pr.Rerun = Reproduces

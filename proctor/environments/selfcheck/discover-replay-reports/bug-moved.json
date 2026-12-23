@@ -1,0 +1,118 @@
+{
+ "command": "discover",
+ "result": "counterexample",
+ "exit_code": 1,
+ "counterexamples": [
+  {
+   "table": "NAME-T01",
+   "specification": "proctor/environments/selfcheck/discover-bug/specs/names.yaml",
+   "seed": 1,
+   "case": "gen-1-1",
+   "assertion": {
+    "step": "sent",
+    "kind": "equal",
+    "target": "$.exit_code",
+    "message": "value differs: expected 0, got 1"
+   },
+   "original": {
+    "row": "[gen-1-1, 'sGoi.NG/XPy[XD0{d;C_']"
+   },
+   "shrunk": {
+    "row": "[gen-1-1, abc]"
+   },
+   "shrink": {
+    "result": "minimal",
+    "attempts": 4
+   }
+  },
+  {
+   "table": "NAME-T01",
+   "specification": "proctor/environments/selfcheck/discover-bug/specs/names.yaml",
+   "seed": 1,
+   "case": "gen-1-2",
+   "assertion": {
+    "step": "case",
+    "kind": "equal",
+    "target": "$.exit",
+    "message": "value differs: expected 0, got 1"
+   },
+   "original": {
+    "row": "[gen-1-2, 'sGoi.NG/XPy[XD0{d;C_']"
+   },
+   "shrunk": {
+    "row": "[gen-1-2, abc]"
+   },
+   "shrink": {
+    "result": "minimal",
+    "attempts": 4
+   }
+  },
+  {
+   "table": "NAME-T01",
+   "specification": "proctor/environments/selfcheck/discover-bug/specs/names.yaml",
+   "seed": 1,
+   "case": "gen-1-3",
+   "assertion": {
+    "step": "case",
+    "kind": "match",
+    "target": "$.exit_code",
+    "message": "value differs: expected 0, got 1"
+   },
+   "original": {
+    "row": "[gen-1-3, 'sGoi.NG/XPy[XD0{d;C_']"
+   },
+   "shrunk": {
+    "row": "[gen-1-3, abc]"
+   },
+   "shrink": {
+    "result": "minimal",
+    "attempts": 4
+   }
+  },
+  {
+   "table": "NAME-T01",
+   "specification": "proctor/environments/selfcheck/discover-bug/specs/names.yaml",
+   "seed": 1,
+   "case": "gen-1-4",
+   "assertion": {
+    "step": "case",
+    "kind": "equal",
+    "target": "$.exit_code",
+    "message": "value differs: expected 0, got 1",
+    "claim": 0
+   },
+   "original": {
+    "row": "[gen-1-4, 'sGoi.NG/XPy[XD0{d;C_']"
+   },
+   "shrunk": {
+    "row": "[gen-1-4, abc]"
+   },
+   "shrink": {
+    "result": "minimal",
+    "attempts": 4
+   }
+  },
+  {
+   "table": "NAME-T01",
+   "specification": "proctor/environments/selfcheck/discover-bug/specs/names.yaml",
+   "seed": 1,
+   "case": "gen-1-5",
+   "assertion": {
+    "step": "case",
+    "kind": "equal",
+    "target": "$.exit_code",
+    "message": "value differs: expected 0, got 1"
+   },
+   "original": {
+    "row": "[gen-1-5, 'sGoi.NG/XPy[XD0{d;C_']"
+   },
+   "shrunk": {
+    "row": "[gen-1-5, abc]"
+   },
+   "shrink": {
+    "result": "minimal",
+    "attempts": 4
+   }
+  }
+ ]
+}

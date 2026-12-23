@@ -42,7 +42,8 @@ func newReportVerdictCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short: "Accept or reject a saved JSON report as a pipeline's final gate",
 		Long: `Accepts the report only when it is one JSON object, read from a regular file, that says the
 run passed: the expected mode, result passed with exit code 0, not aborted, not a selection of
-the scenarios, at least one scenario and every one PASS, no violation or error, every proof a
+the scenarios, at least one scenario and every one PASS, with no step or count that says
+otherwise, no violation or error, a list of the drivers that ran, every proof a
 driver reports proven unless --allow-unproven names it, and in authoritative mode a verified
 workflow identity for the tested commit, run and attempt the report names, the configuration,
 time limits and variables the run was given, and no changed protected file that no CODEOWNERS
@@ -281,7 +282,7 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	ec, ecOK := doc["exit_code"].(float64)
 	resultAt := len(v.unmet)
 	if a, present := doc["aborted"]; present && a != false {
-		v.fail("the run was aborted (aborted: %v); run again and let it finish", a)
+		v.fail("the run was aborted (aborted: %s); run again and let it finish", valueShown(a))
 	}
 	if _, present := doc["selection"]; present {
 		v.fail("the run is partial: it ran a selection of the scenarios (--only or --rerun-failed), not all of them; run every scenario")
@@ -289,9 +290,12 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	for _, key := range []string{"violations", "errors"} {
 		if list, ok := doc[key].([]any); ok && len(list) > 0 {
 			v.fail("the report has %s in %s; fix each, as the run's output says, and run again", plural.Count(len(list), strings.TrimSuffix(key, "s")), key)
-		} else if !ok && doc[key] != nil {
+		} else if _, present := doc[key]; !ok && present {
 			v.fail("the report's %s isn't a list; give the verdict the JSON report the run wrote with --report", key)
 		}
+	}
+	if _, present := doc["violations"]; !present {
+		v.fail("the report has no violations list, so nothing shows the run found none; give the verdict the JSON report the run wrote with --report")
 	}
 	scenarios, ok := doc["scenarios"].([]any)
 	switch {
@@ -315,7 +319,7 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	}
 	consistent := ecOK && (result == resultName(int(ec)) || result == partialResult && ec == exitOK)
 	if (result != "passed" || !ecOK || ec != 0) && (!consistent || len(v.unmet) == resultAt) {
-		msg := fmt.Sprintf("the run's result is %q with exit_code %v, not passed with 0", result, doc["exit_code"])
+		msg := fmt.Sprintf("the run's result is %q with exit_code %s, not passed with 0", result, memberShown(doc, "exit_code"))
 		if ecOK && ec == 0 {
 			msg = fmt.Sprintf("the run's result is %q, not passed", result)
 		}
@@ -328,11 +332,11 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	if o.mode == "local" && mode == "local" {
 		checkFreshInstances(doc, v)
 	}
-	if _, ok := doc["drivers"].([]any); !ok && doc["drivers"] == nil && mode == authoritativeMode {
-		v.fail("the report has no drivers list, so nothing shows which proofs held; give the verdict the JSON report the run wrote with --report")
-	}
 	checkProofs(o.proofs, o.allowUnproven, doc, v)
 	checkSummary(doc, scenarios, v)
+	if len(scenarios) > 0 && len(notPass) == 0 {
+		checkAllPassed(doc, scenarios, v)
+	}
 	prov := obj(doc, "provenance")
 	if prov == nil {
 		v.fail("the report has no provenance; give the verdict the JSON report the run wrote with --report")
@@ -396,6 +400,47 @@ func checkSummary(doc map[string]any, scenarios []any, v *verdictCheck) {
 		v.fail("the report's summary.integrity_violations isn't a list; give the verdict the JSON report the run wrote with --report")
 	case len(list) > 0 && len(list) != countList(doc["violations"]):
 		v.fail("the summary lists %s; fix each, as the run's output says, and run again", plural.Count(len(list), "integrity violation"))
+	}
+}
+
+func checkAllPassed(doc map[string]any, scenarios []any, v *verdictCheck) {
+	if list, ok := doc["drivers"].([]any); ok && len(list) == 0 {
+		v.fail("every scenario is PASS, but the report's drivers list is empty, and each step runs on a driver; give the verdict the JSON report the run wrote with --report")
+	}
+	var wrong []string
+	if summary, ok := doc["summary"].(map[string]any); ok {
+		for _, key := range []string{"passed", "failed", "errors", "not_run"} {
+			want := 0.0
+			if key == "passed" {
+				want = float64(distinctScenarios(scenarios))
+			}
+			if n, ok := summary[key].(float64); !ok || n != want {
+				wrong = append(wrong, fmt.Sprintf("summary.%s is %s, not %s", key, memberShown(summary, key), countShown(want)))
+			}
+		}
+		for _, key := range []string{"failed_ids", "errored_ids"} {
+			if list, ok := summary[key].([]any); !ok || len(list) > 0 {
+				wrong = append(wrong, fmt.Sprintf("summary.%s is %s, not an empty list", key, memberShown(summary, key)))
+			}
+		}
+	}
+	for i, s := range scenarios {
+		sc, _ := s.(map[string]any)
+		steps, _ := sc["steps"].([]any)
+		if len(steps) == 0 {
+			wrong = append(wrong, fmt.Sprintf("scenarios[%d] lists no steps", i))
+		}
+		for j, st := range steps {
+			step, _ := st.(map[string]any)
+			result, _ := str(step, "result")
+			reason, _ := str(step, "reason")
+			if result != string(runner.Pass) && (result != string(runner.NotRun) || reason != runner.ReasonCleanupNotNeeded) {
+				wrong = append(wrong, fmt.Sprintf("scenarios[%d].steps[%d].result is %s", i, j, memberShown(step, "result")))
+			}
+		}
+	}
+	if len(wrong) > 0 {
+		v.fail("every scenario is PASS, but the rest of the report doesn't agree: %s; give the verdict the JSON report the run wrote with --report", strings.Join(firstN(wrong, 10), ", "))
 	}
 }
 
@@ -569,7 +614,11 @@ func proofMatches(ref, driver, name string) bool {
 
 func checkProofs(required, allowed []string, doc map[string]any, v *verdictCheck) {
 	drivers, ok := doc["drivers"].([]any)
-	if !ok && doc["drivers"] != nil {
+	_, present := doc["drivers"]
+	switch {
+	case !present:
+		v.fail("the report has no drivers list, so nothing shows which proofs held; give the verdict the JSON report the run wrote with --report")
+	case !ok:
 		v.fail("the report's drivers isn't a list, so nothing shows which proofs held; give the verdict the JSON report the run wrote with --report")
 	}
 	var bad, unproven, why []string
@@ -581,8 +630,11 @@ func checkProofs(required, allowed []string, doc map[string]any, v *verdictCheck
 			continue
 		}
 		dn, _ := str(dm, "name")
+		if dn == "" {
+			v.fail("the report's drivers[%d] has no name, so nothing shows whose proofs held; give the verdict the JSON report the run wrote with --report", i)
+		}
 		proofs, ok := dm["proofs"].([]any)
-		if !ok && dm["proofs"] != nil {
+		if _, present := dm["proofs"]; !ok && present {
 			v.fail("the report's proofs of the driver %q isn't a list, so nothing shows they held; give the verdict the JSON report the run wrote with --report", dn)
 		}
 		for j, p := range proofs {
@@ -819,6 +871,24 @@ func acceptedLine(o verdictOptions, doc map[string]any, unproven []string) strin
 		line += fmt.Sprintf("; unproven, let through by --allow-unproven: %s", strings.Join(unproven, ", "))
 	}
 	return line
+}
+
+func memberShown(m map[string]any, key string) string {
+	v, present := m[key]
+	if !present {
+		return "missing"
+	}
+	return valueShown(v)
+}
+
+func valueShown(v any) string {
+	switch x := v.(type) {
+	case bool:
+		return strconv.FormatBool(x)
+	case float64:
+		return countShown(x)
+	}
+	return textShown(v)
 }
 
 func textShown(v any) string {

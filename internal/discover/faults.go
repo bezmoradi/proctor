@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"slices"
@@ -64,6 +65,7 @@ type FaultRun struct {
 	Invariant     string     `json:"invariant,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
 	FailedWith
+	unjudged []string
 }
 
 func faultStep(sc *model.Scenario, f model.Fault) (string, error) {
@@ -164,6 +166,7 @@ func (e *engine) runWithFault(ref scenarioRef, fr *FaultRun) {
 	fr.Status, fr.Reason, fr.Fired = res.status, res.reason, fired
 	if res.status == rowFailed {
 		fr.show(res.fails, res.skipped)
+		fr.unjudged = res.unjudged
 	}
 }
 
@@ -362,6 +365,17 @@ func (e *engine) bindFault(fr FaultRun) (scenarioRef, FaultRun, string) {
 	if step != fr.Step {
 		return scenarioRef{}, FaultRun{}, "fault " + f.ID + " now adds another step to scenario " + fr.Scenario + " than the one the report captured: " + step
 	}
+	if fr.Assertion != nil {
+		why := ""
+		if fr.Invariant != "" {
+			why = e.capturedInvariant(fr.Invariant, *fr.Assertion)
+		} else {
+			why = capturedIn(ref.sc.Steps, "scenario "+fr.Scenario, *fr.Assertion)
+		}
+		if why != "" {
+			return scenarioRef{}, FaultRun{}, why
+		}
+	}
 	return ref, FaultRun{Fault: f.ID, Driver: f.Driver, Expect: f.Expect, Scenario: fr.Scenario, Specification: ref.path, Step: step, Verdict: VerdictCounterexample, Assertion: fr.Assertion, Invariant: fr.Invariant}, ""
 }
 
@@ -384,7 +398,7 @@ func (e *engine) replayFaultRun(ref scenarioRef, fr FaultRun) ReplayRun {
 	shown, same := e.reproduces(again, fr)
 	other := ""
 	if fr.Assertion != nil && again.Assertion != nil {
-		other = otherMessage(*fr.Assertion, append([]Assertion{*again.Assertion}, assertionsOf(again.Others)...))
+		other = cmp.Or(otherMessage(*fr.Assertion, append([]Assertion{*again.Assertion}, assertionsOf(again.Others)...)), notJudged(fr.Invariant, *fr.Assertion, again.unjudged))
 	}
 	out := ReplayRun{Input: InputFault, Assertion: shown}
 	switch {
