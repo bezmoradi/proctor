@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -484,11 +485,20 @@ const (
 var identityKeys = map[string]bool{"id": true, "user_id": true}
 
 type SetupError struct {
-	ExitCode int
-	Msgs     []string
+	ExitCode    int
+	Msgs        []string
+	Interrupted bool
 }
 
 func (e *SetupError) Error() string { return strings.Join(e.Msgs, "; ") }
+
+func startError(ctx context.Context, err error) error {
+	se := asSetup(err)
+	if errors.Is(ctx.Err(), context.Canceled) && se.ExitCode == ExitError {
+		return &SetupError{ExitCode: ExitError, Msgs: []string{"interrupted while the drivers started"}, Interrupted: true}
+	}
+	return se
+}
 
 type problems struct {
 	code  int
@@ -694,7 +704,7 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 	}
 	sess, err := openSession(ctx, cfg, b, opt, r.scrub)
 	if err != nil {
-		return nil, err
+		return nil, startError(ctx, err)
 	}
 	r.sess = sess
 	r.knowBound()
@@ -727,7 +737,7 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 		}
 		if err != nil {
 			sess.close()
-			return nil, err
+			return nil, startError(ctx, err)
 		}
 	}
 	guards := checkDescribed(cfg, specs, infos, sess.entries(), opt.Subset, opt.Derived, &probs)

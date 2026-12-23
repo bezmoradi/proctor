@@ -72,5 +72,5 @@ scenarios:
     steps: [{ id: s, do: lists.read, with: { what: whole }, expect: { present: [$.items] } }]
 Y
 began=$(date +%s)
-say interrupted 'ABORTED|RESULT: [A-Z]+' timeout -s INT 4 proctor run --no-progress
+say interrupted 'driver lists|ABORTED|RESULT: [A-Z]+' timeout -s INT 4 proctor run --no-progress
 [ "$(($(cat "$tmp/downed") - began))" -lt 10 ] && echo "interrupted: down ran at once" || echo "interrupted: down waited for the driver"

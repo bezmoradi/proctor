@@ -913,7 +913,7 @@ func Describe(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model
 	s := &scrubber{}
 	sess, err := openSession(ctx, cfg, b, opt, s)
 	if err != nil {
-		return Description{}, nil, err
+		return Description{}, nil, startError(ctx, err)
 	}
 	infos, err := sess.describe(ctx, specs)
 	if err == nil {
@@ -924,7 +924,7 @@ func Describe(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model
 	}
 	sess.close()
 	if err != nil {
-		return Description{}, nil, err
+		return Description{}, nil, startError(ctx, err)
 	}
 	return Description{Steps: infos, Entries: sess.entries()}, sess.infos(), nil
 }

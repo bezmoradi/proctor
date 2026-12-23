@@ -739,6 +739,10 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			rn, err := runner.New(ctx, rep.Config, queue.Files(), b, iopt)
 			if err != nil {
 				se := asSetupError(err)
+				if se.Interrupted {
+					fail(exitError, "")
+					return
+				}
 				fail(runner.WorseExit(se.ExitCode, exitError), strings.Join(se.Msgs, "; "))
 				return
 			}

@@ -37,7 +37,10 @@ echo '<project/>' >pom.xml
 for c in attached maven; do
 	echo "      - { id: $c, do: cli.run, with: { command: $c }, expect: { equal: { \$.exit_code: 0, \$.stdout_text: \"3\\n\" } } }" >>proctor/specs/a.yaml
 done
-say runner-files 'commands\.[a-z]+|CLI-04|scripts/build.mk|pom.xml|RESULT: [A-Z]+' proctor run --no-progress
+mkdir "$tmp/tools"
+printf '#!/bin/sh\n' >"$tmp/tools/make"
+chmod +x "$tmp/tools/make"
+PATH=$tmp/tools:$PATH say runner-files 'commands\.[a-z]+|CLI-04|scripts/build.mk|pom.xml|RESULT: [A-Z]+' proctor run --no-progress
 
 one wrapper <<'Y'
 project: review-local
