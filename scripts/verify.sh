@@ -78,7 +78,9 @@ check "Lint" "" sh scripts/lint.sh go
 check "Architecture" "" sh scripts/check-arch.sh
 check "Build" "" sh scripts/check-build.sh
 check "Cross-builds" "" sh scripts/check-go.sh cross
-check "Release archives" "$clean" scripts/release.sh 0.0.0-rehearsal "$tmp/dist" && check "Release archives' contents" "" scripts/check-release.sh 0.0.0-rehearsal "$tmp/dist"
+archives="the release archives weren't built"
+check "Release archives" "$clean" scripts/release.sh 0.0.0-rehearsal "$tmp/dist" && archives=
+check "Release archives' contents" "$archives" scripts/check-release.sh 0.0.0-rehearsal "$tmp/dist"
 check "Vulnerabilities" "" sh scripts/check-go.sh vulnerabilities
 check "Programs for the examples" "" scripts/build.sh "$tmp/bin" && built=
 

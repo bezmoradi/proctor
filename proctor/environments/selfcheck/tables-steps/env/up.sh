@@ -1,3 +1,8 @@
 #!/bin/sh
 set -eu
-cp "proctor/environments/selfcheck/tables-steps/environments/local.yaml" "$PROCTOR_INSTANCE_DIR/binding.yaml"
+cat >"$PROCTOR_INSTANCE_DIR/binding.yaml" <<YAML
+environment: local
+drivers:
+  cli:
+    values: { WORK: "$PROCTOR_INSTANCE_DIR/state" }
+YAML
