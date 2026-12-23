@@ -391,7 +391,7 @@ func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec s
 		results[i] = map[string]sideResult{}
 		for _, sc := range run.Scenarios {
 			if want[sc.ID] {
-				results[i][sc.ID] = sideResult{sc: sc, judged: e.judge(run, sc).withoutCatch()}
+				results[i][sc.ID] = sideResult{sc: sc, judged: e.judge(run, sc).withoutState()}
 			}
 		}
 	}

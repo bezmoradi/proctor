@@ -49,6 +49,7 @@ const (
 	lengthAtMostZero   = "no length is below 0, so there is no smaller bound to change it to; write length: 0, which says the same and can be tested"
 	countLikeBound     = "the changed bound failed only because the value was close to it: every count meets the bound as written, and nothing shows that this value can be negative. If it can't, raise the bound or remove it; if it can, as a balance can, keep it"
 	countLikePattern   = "the changed pattern failed only because the number is short: every count meets the pattern as written, and nothing shows that this value can be anything else. Expect the number itself, a bound or a narrower pattern"
+	refusesSomeText    = "the pattern has no text to change, and the scenario still passes when it needs one more character, but as written it refuses some text, such as one that is much shorter or longer or holds another character, so this change can't show whether it checks anything"
 	mutantPassed       = "the scenario still passed with this expectation changed"
 	mutantFailedOther  = "the scenario failed on another assertion than the changed one: "
 	mutantNotDecided   = "the run didn't decide the changed assertion: "
@@ -326,6 +327,9 @@ func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, 
 	switch r.status {
 	case runHeld:
 		x.Status, x.Reason = ExpectationChecksNothing, mutantPassed
+		if s.op == opPattern && refusesText(written.Value) {
+			x.Status, x.Reason = ExpectationNotMutated, refusesSomeText
+		}
 		return
 	case runCaught:
 		x.Status, x.Reason = ExpectationInconclusive, leftReason(r.fails, r.skipped)
@@ -720,6 +724,8 @@ func (x Expectation) Label() string {
 	return label
 }
 
+const longestRepeat = 1000
+
 func markPattern(p string) (string, error) {
 	re, err := syntax.Parse(p, syntax.Perl)
 	if err != nil {
@@ -738,6 +744,24 @@ func markPattern(p string) (string, error) {
 		*text = syntax.Regexp{Op: syntax.OpConcat, Sub: []*syntax.Regexp{written, mark}}
 	}
 	return re.String(), nil
+}
+
+func refusesText(pattern string) bool {
+	plain, _ := expr.StandIns(pattern)
+	re, err := syntax.Parse(plain, syntax.Perl)
+	if err != nil || requiredTexts(re, isLiteral) != nil || requiredTexts(re, isLiteralOrListed) != nil {
+		return false
+	}
+	compiled, err := model.MatchPattern(plain)
+	if err != nil {
+		return false
+	}
+	var printable strings.Builder
+	for r := '!'; r <= '~'; r++ {
+		printable.WriteRune(r)
+	}
+	long := strings.Repeat(printable.String(), 1+longestRepeat/printable.Len())
+	return !compiled.MatchString(mutantMark) || !compiled.MatchString(long)
 }
 
 func isLiteral(re *syntax.Regexp) bool { return re.Op == syntax.OpLiteral }

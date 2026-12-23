@@ -1,0 +1,4 @@
+version: 1
+catalogue:
+  - { id: P-1, requirement: a second sale logs no error, checked_by: [S-002] }
+  - { id: P-2, requirement: a first sale logs no error, checked_by: [S-001] }

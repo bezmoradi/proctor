@@ -177,12 +177,14 @@ func (fr *FaultRun) show(fails []Failure, skipped []string) {
 	fr.Assertion, fr.Invariant, fr.FailedWith = &shown.Assertion, shown.Invariant, besides(fails, shown, skipped)
 }
 
-func (fr FaultRun) reproduces(captured FaultRun) (*Assertion, bool) {
+func (e *engine) reproduces(fr, captured FaultRun) (*Assertion, bool) {
 	if captured.Assertion == nil || fr.Assertion == nil {
 		return fr.Assertion, captured.Assertion == nil && fr.Assertion == nil
 	}
 	fails := append([]Failure{{Invariant: fr.Invariant, Assertion: *fr.Assertion}}, fr.Others...)
-	same, ok := amongFailures(fails, Failure{Invariant: captured.Invariant, Assertion: *captured.Assertion})
+	saved := e.saved(Failure{Invariant: captured.Invariant, Assertion: *captured.Assertion}, captured.Others)
+	e.shapes.learn(assertionsOf(saved), assertionsOf(fails))
+	same, ok := amongFailures(fails, saved[0])
 	if !ok {
 		return fr.Assertion, false
 	}
@@ -379,13 +381,15 @@ func (e *engine) replayFaultRun(ref scenarioRef, fr FaultRun) ReplayRun {
 	again := FaultRun{Expect: fr.Expect, Step: fr.Step}
 	e.runWithFault(ref, &again)
 	verdict, reason := faultVerdict(again)
-	shown, same := again.reproduces(fr)
+	shown, same := e.reproduces(again, fr)
 	out := ReplayRun{Input: InputFault, Assertion: shown}
 	switch {
 	case verdict == VerdictInconclusive || verdict == VerdictUnexercised:
 		out.Status, out.Reason = ReplayDiscarded, reason
 	case verdict == VerdictCounterexample && same:
 		out.Status = Reproduces
+	case verdict == VerdictCounterexample && fr.Assertion != nil && again.Assertion != nil && fr.Assertion.sameLevel(*again.Assertion):
+		out.Status, out.Reason = ReplayDiscarded, otherMessage(*fr.Assertion, []Assertion{*again.Assertion})
 	case verdict == VerdictCounterexample:
 		out.Status, out.Reason = DoesNotReproduce, "it is a counterexample for another reason: "+reason
 	default:

@@ -387,7 +387,7 @@ func (r *Runner) scanWholeLog() *LogSecrets {
 	if r.logMoved {
 		res.Note = "the log file was replaced or truncated during the run, so what was written to it before then wasn't read again"
 	}
-	if outside := total - r.logSeen; outside > 0 {
+	if outside := r.opt.Scans.newLogLines(total) - r.logSeen; outside > 0 {
 		res.Result, res.Lines, res.Secrets = Fail, outside, found
 		res.Message = fmt.Sprintf("%d %s %s outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret", outside, plural.Word(outside, "line of the application's log holds", "lines of the application's log hold"), strings.Join(found, ", "))
 	}

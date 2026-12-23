@@ -77,6 +77,14 @@ func (r rowResult) withoutCatch() rowResult {
 	return rowResult{status: rowDiscarded, reason: leftReason(r.fails, r.skipped)}
 }
 
+func (r rowResult) withoutState() rowResult {
+	left := slices.DeleteFunc(slices.Clone(r.fails), func(f Failure) bool { return f.Invariant == "" })
+	if len(left) == 0 {
+		return r
+	}
+	return rowResult{status: rowDiscarded, reason: leftReason(left, r.skipped)}
+}
+
 type tableRef struct {
 	spec  string
 	table *model.Table
@@ -126,6 +134,7 @@ type engine struct {
 	reference *side
 	controls  []FaultControl
 	nexts     map[int64]int
+	shapes    logShapes
 }
 
 type RunFunc func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error)
@@ -551,7 +560,7 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 	for _, sc := range run.Scenarios {
 		if ids[sc.ID] {
 			res[sc.ID] = e.judge(run, sc)
-			log = windowOf(run, sc)
+			log = e.windowOf(run, sc)
 		}
 	}
 	for _, rw := range rows {
@@ -569,7 +578,7 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 }
 
 func (e *engine) judge(out *runner.Outcome, sc runner.ScenarioResult) rowResult {
-	w := windowOf(out, sc)
+	w := e.windowOf(out, sc)
 	r := e.judgeIn(out, sc, w)
 	r.logs = w.fails
 	if r.status == rowDiscarded && !r.onLog {
@@ -1052,10 +1061,16 @@ func (e *engine) replayRow(ce Counterexample, input string, saved Row) ReplayRun
 		var rw *row
 		if rw, err = e.rowFrom(r, ce.Case, saved); err == nil {
 			res := e.runRows(e.wall, r, []*row{rw})[rw.id]
-			same, reproduced := amongFailures(res.fails, Failure{Invariant: ce.Invariant, Assertion: ce.Assertion})
+			saved := Failure{Invariant: ce.Invariant, Assertion: ce.Assertion}
+			saved.shapes = &e.shapes
+			e.shapes.learn(assertionsOf(e.saved(saved, ce.Others)), assertionsOf(res.fails))
+			same, reproduced := amongFailures(res.fails, saved)
+			other := otherMessage(ce.Assertion, assertionsOf(res.fails))
 			switch {
 			case reproduced:
 				out.Status, out.Assertion = Reproduces, &same.Assertion
+			case other != "":
+				out.Status, out.Assertion, out.Reason = ReplayDiscarded, &res.fails[0].Assertion, other
 			case res.status == rowFailed:
 				out.Status, out.Assertion, out.Reason = DoesNotReproduce, &res.fails[0].Assertion, "another assertion failed"
 			case res.status == rowPassed:
@@ -1067,6 +1082,14 @@ func (e *engine) replayRow(ce Counterexample, input string, saved Row) ReplayRun
 		}
 	}
 	out.Status, out.Reason = ReplayDiscarded, err.Error()
+	return out
+}
+
+func (e *engine) saved(shown Failure, others []Failure) []Failure {
+	out := append([]Failure{shown}, others...)
+	for i := range out {
+		out[i].shapes = &e.shapes
+	}
 	return out
 }
 

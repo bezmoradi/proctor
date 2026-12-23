@@ -1,2 +1,2 @@
 version: 1
-expectations: [PAT-NARROW, PAT-LOOSE]
+expectations: [PAT-NARROW, PAT-LOOSE, PAT-LIMITED]

@@ -35,6 +35,9 @@ func (a Assertion) identity() string {
 	if a.Kind == runner.KindSecretScan {
 		a.Target = recordIndex.ReplaceAllString(a.Target, "[*]")
 	}
+	if a.Kind == KindUnexpectedLog {
+		a.Target = a.shapes.identity(a.Target)
+	}
 	return a.Label()
 }
 
@@ -212,6 +215,23 @@ func (s *sightings[T]) add(in, key, id, from string, got T) {
 	}
 	if from == "" {
 		x.ids = append(x.ids, id)
+	}
+}
+
+func (s *sightings[T]) rekey(keyOf func(T) string) {
+	list := s.list
+	s.list = nil
+	for _, x := range list {
+		x.key = keyOf(x.best)
+		same := s.find(x.in, x.key)
+		if same == nil {
+			s.list = append(s.list, x)
+			continue
+		}
+		if s.simpler(x.best, same.best) {
+			same.best, same.from = x.best, x.from
+		}
+		same.ids = append(same.ids, x.ids...)
 	}
 }
 

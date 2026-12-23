@@ -92,8 +92,9 @@ func (c *column) controlTargets() []func(*gen) value {
 	}
 	var out []func(*gen) value
 	for chars := range slices.Chunk(controlChars(), *text.Max) {
+		chars = slices.Clone(chars)
 		for i := 0; len(chars) < *text.Min; i++ {
-			chars = append(slices.Clip(chars), chars[i])
+			chars = append(chars, chars[i])
 		}
 		v := value{text: chars}
 		if items > 0 {

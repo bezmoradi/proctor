@@ -31,3 +31,16 @@ scenarios:
             $.stdout_json.loose.alternative: "^(ok|.+)$"
             $.stdout_json.loose.lines: "(?s).+"
             $.stdout_json.loose.no_space: "^\\S+$"
+  - id: PAT-LIMITED
+    name: each text is short, or holds none of some characters
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: show }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_json.limited.length: "^.{1,10}$"
+            $.stdout_json.limited.word: "^\\S{1,20}$"
+            $.stdout_json.limited.excluded: "^[^0-9]{2,8}$"
+            $.stdout_json.limited.ending: "^.[a-z ]*$"

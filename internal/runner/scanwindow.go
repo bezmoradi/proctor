@@ -27,6 +27,7 @@ type scanMemory struct {
 type SharedScans struct {
 	mu    sync.Mutex
 	hosts map[string]*scanMemory
+	lines int
 }
 
 func NewSharedScans() *SharedScans { return &SharedScans{hosts: map[string]*scanMemory{}} }
@@ -41,6 +42,20 @@ func (s *SharedScans) of(host string) *scanMemory {
 		s.hosts[host] = &scanMemory{}
 	}
 	return s.hosts[host]
+}
+
+func (s *SharedScans) newLogLines(total int) int {
+	if s == nil {
+		return total
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before := s.lines
+	s.lines = total
+	if total < before {
+		return total
+	}
+	return total - before
 }
 
 func (h *host) scannedEarlier(window uint64, fact any, at string, v any) bool {

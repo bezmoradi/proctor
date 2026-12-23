@@ -31,9 +31,9 @@ type logWindow struct {
 	shared bool
 }
 
-func windowOf(out *runner.Outcome, sc runner.ScenarioResult) logWindow {
+func (e *engine) windowOf(out *runner.Outcome, sc runner.ScenarioResult) logWindow {
 	if sc.Table == "" {
-		return logWindow{al: sc.AppLogs, fails: logFailures(sc.AppLogs, nil), rows: 1}
+		return logWindow{al: sc.AppLogs, fails: e.logFailures(sc.AppLogs, nil), rows: 1}
 	}
 	for _, t := range out.Tables {
 		i := slices.IndexFunc(t.Rows, func(r runner.TableRow) bool { return r.Case == sc.ID })
@@ -47,19 +47,19 @@ func windowOf(out *runner.Outcome, sc runner.ScenarioResult) logWindow {
 			}
 		}
 		w := logWindow{al: t.AppLogs, values: slices.Concat(ran...), rows: len(ran), shared: len(ran) > 1}
-		w.fails = logFailures(w.al, w.values)
+		w.fails = e.logFailures(w.al, w.values)
 		return w
 	}
 	return logWindow{}
 }
 
-func logFailures(al *runner.AppLogResult, values []string) []Failure {
+func (e *engine) logFailures(al *runner.AppLogResult, values []string) []Failure {
 	if al == nil || al.Result != runner.Fail {
 		return nil
 	}
 	var out []Failure
 	add := func(kind, target, message string) {
-		f := Failure{Step: runner.AppLogCheck, Kind: kind, Target: target, Message: message}
+		f := Failure{Step: runner.AppLogCheck, Kind: kind, Target: target, Message: message, shapes: &e.shapes}
 		if !slices.ContainsFunc(out, func(g Failure) bool { return g.key() == f.key() }) {
 			out = append(out, f)
 		}
@@ -198,10 +198,11 @@ func (e *engine) judgeApart(table string, rows []*row, w logWindow, res map[stri
 		e.note("table %s: the application's log failed while %d rows ran together; running them again in halves", table, w.rows)
 	}
 	found := halves()
+	e.shapes.learn(assertionsOf(w.fails), assertionsOf(e.apart(w, found)))
 	for i, rw := range rows {
 		res[rw.id] = together[i].again(res[rw.id], w.fails)
 	}
-	missing := w.unplaced(found)
+	missing := e.unplaced(w, found)
 	if len(missing) == 0 {
 		return found
 	}
@@ -221,14 +222,22 @@ func (e *engine) judgeApart(table string, rows []*row, w logWindow, res map[stri
 	return []*runner.AppLogResult{w.al}
 }
 
-func (w logWindow) unplaced(found []*runner.AppLogResult) []Failure {
+func (e *engine) apart(w logWindow, found []*runner.AppLogResult) []Failure {
+	var out []Failure
+	for _, al := range found {
+		out = append(out, e.logFailures(al, w.values)...)
+	}
+	return out
+}
+
+func (e *engine) unplaced(w logWindow, found []*runner.AppLogResult) []Failure {
 	placed := map[string]bool{}
 	lines := 0
 	for _, al := range found {
 		lines += al.UnexpectedCount
-		for _, f := range logFailures(al, w.values) {
-			placed[f.key()] = true
-		}
+	}
+	for _, f := range e.apart(w, found) {
+		placed[f.key()] = true
 	}
 	missing := slices.DeleteFunc(slices.Clone(w.fails), func(f Failure) bool { return placed[f.key()] })
 	if len(missing) == 0 && w.al.UnexpectedCount > len(w.al.Unexpected) && lines < w.al.UnexpectedCount {

@@ -508,6 +508,7 @@ func (e *engine) sequences(ctx context.Context) {
 }
 
 func (e *engine) findSequences(ctx context.Context, ss *seqSearch) {
+	e.settleSequences(ctx, ss)
 	for _, s := range ss.first.list {
 		e.addSequence(ss, s)
 	}
@@ -521,6 +522,32 @@ func (e *engine) findSequences(ctx context.Context, ss *seqSearch) {
 		}
 		e.shrinkSequence(ctx, ss, ss.found[i])
 	}
+}
+
+func (e *engine) settleSequences(ctx context.Context, ss *seqSearch) {
+	tried := map[string]bool{}
+	for *e.p.Campaign.Budget.Shrink > 0 && e.haltReason(ctx) == "" {
+		i := slices.IndexFunc(ss.first.list, func(s *sighting[seqFail]) bool {
+			return !tried[s.best.id] && slices.ContainsFunc(ss.first.list, func(o *sighting[seqFail]) bool {
+				_, shared := e.shapes.common(s.best.catch.Assertion, o.best.catch.Assertion)
+				return o != s && o.in == s.in && shared > 0
+			})
+		})
+		if i < 0 {
+			return
+		}
+		b := ss.first.list[i].best
+		tried[b.id] = true
+		_, cs := e.runSequence(ctx, b.en, b.id, b.ops, false)
+		ss.learn(e, b.catches, cs)
+	}
+}
+
+func (ss *seqSearch) learn(e *engine, before, after []SequenceCatch) {
+	e.shapes.learn(catchAssertions(before), catchAssertions(after))
+	keyOf := func(f seqFail) string { return f.catch.key() }
+	ss.first.rekey(keyOf)
+	ss.all.rekey(keyOf)
 }
 
 func (e *engine) sequenceCovered(ss *seqSearch, in, key string) bool {
@@ -554,7 +581,14 @@ func (e *engine) shrinkSequence(ctx context.Context, ss *seqSearch, fd *seqFound
 	run := func(ops []string) (seqFail, *SequenceCatch) {
 		r, cs := e.runSequence(ctx, fd.en, ce.Case, ops, false)
 		got := seqFail{en: fd.en, seed: fd.seed, ops: ops, catches: cs, skipped: r.skipped}
-		ss.note(got, ce.Case)
+		noted := got
+		if before, again := kept[seqKey(ops)]; again {
+			ss.learn(e, before.catches, cs)
+			if _, same := amongCatches(cs, ce.Catch); !same {
+				noted.catches = slices.DeleteFunc(slices.Clone(cs), func(c SequenceCatch) bool { return ce.Catch.Assertion.sameLevel(c.Assertion) })
+			}
+		}
+		ss.note(noted, ce.Case)
 		c, same := amongCatches(cs, ce.Catch)
 		if !same {
 			return got, nil

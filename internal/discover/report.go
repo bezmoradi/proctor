@@ -120,6 +120,7 @@ type Assertion struct {
 	Claim           *int   `json:"claim,omitempty"`
 	Message         string `json:"message,omitempty"`
 	AfterSkippedAct bool   `json:"after_skipped_act,omitempty"`
+	shapes          *logShapes
 }
 
 type Row struct {

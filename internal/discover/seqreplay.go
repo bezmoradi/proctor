@@ -71,16 +71,29 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 		return out
 	}
 	r, cs := e.runSequence(ctx, en, ce.Case, ops, ce.Catch.Kind == CatchInvariant)
-	same, reproduced := amongCatches(cs, ce.Catch)
+	saved := e.savedCatch(ce)
+	e.shapes.learn(catchAssertions(saved), catchAssertions(cs))
+	same, reproduced := amongCatches(cs, saved[0])
+	other := otherMessage(ce.Catch.Assertion, catchAssertions(cs))
 	switch {
 	case reproduced:
 		out.Status, out.Catch = Reproduces, &same
+	case other != "":
+		out.Status, out.Catch, out.Reason = ReplayDiscarded, &cs[0], other
 	case len(cs) > 0:
 		out.Status, out.Catch, out.Reason = DoesNotReproduce, &cs[0], "another assertion failed"
 	case r.status == runHeld:
 		out.Status = DoesNotReproduce
 	default:
 		out.Status, out.Reason = ReplayDiscarded, r.reason
+	}
+	return out
+}
+
+func (e *engine) savedCatch(ce SequenceCounterexample) []SequenceCatch {
+	out := append([]SequenceCatch{ce.Catch}, ce.Others...)
+	for i := range out {
+		out[i].Assertion.shapes = &e.shapes
 	}
 	return out
 }
@@ -327,10 +340,15 @@ func (e *engine) rerunPromotedSequence(ctx context.Context, ce SequenceCounterex
 	}
 	r, cs := en.judged(e.runScenario(ctx, ref, *ref.sc, true), ce.Shrunk)
 	pr.Rerun = DoesNotReproduce
-	_, reproduced := amongCatches(cs, ce.Catch)
+	saved := e.savedCatch(ce)
+	e.shapes.learn(catchAssertions(saved), catchAssertions(cs))
+	_, reproduced := amongCatches(cs, saved[0])
+	other := otherMessage(ce.Catch.Assertion, catchAssertions(cs))
 	switch {
 	case reproduced:
 		pr.Rerun = Reproduces
+	case other != "":
+		pr.Rerun, pr.Reason = ReplayDiscarded, other
 	case r.status == runFailed:
 		pr.Reason = "another assertion failed: " + r.fails[0].Where() + ": " + r.fails[0].Message
 	case r.status == runCaught:

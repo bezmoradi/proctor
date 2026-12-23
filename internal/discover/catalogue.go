@@ -2,6 +2,7 @@ package discover
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
@@ -60,7 +61,7 @@ func (e *engine) catalogue() {
 		return
 	}
 	refs := base.CatalogueRefs()
-	want := map[string]bool{}
+	want, named := map[string]bool{}, map[string]bool{}
 	cases := map[string][]string{}
 	for i := range entries {
 		for j := range entries[i].Checks {
@@ -70,11 +71,12 @@ func (e *engine) catalogue() {
 			cases[ch.ID] = ids
 			for _, id := range ids {
 				want[id] = true
+				named[id] = named[id] || kind != integrity.RefTable
 				ch.Specification = e.scenarios[id].path
 			}
 		}
 	}
-	res, inv := e.runCatalogue(base, want)
+	res, inv := e.runCatalogue(base, want, named)
 	count := map[string]int{}
 	for i := range entries {
 		en := &entries[i]
@@ -93,11 +95,24 @@ type invariantSeen struct {
 	steps     map[string]runner.StepResult
 }
 
-func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map[string]rowResult, invariantSeen) {
+func (e *engine) runCatalogue(base *integrity.Report, want, named map[string]bool) (map[string]rowResult, invariantSeen) {
 	res := map[string]rowResult{}
 	inv := invariantSeen{steps: map[string]runner.StepResult{}}
+	e.runChecks(base, want, named, res, &inv)
+	return res, inv
+}
+
+type tableRun struct {
+	spec  string
+	table string
+	rows  []*row
+	log   logWindow
+	named bool
+}
+
+func (e *engine) runChecks(base *integrity.Report, want, named map[string]bool, res map[string]rowResult, inv *invariantSeen) []*runner.AppLogResult {
 	if len(want) == 0 {
-		return res, inv
+		return nil
 	}
 	fill := func(r rowResult) {
 		for id := range want {
@@ -106,21 +121,21 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 	}
 	if why := e.haltReason(e.wall); why != "" {
 		fill(rowResult{status: rowNotRun, reason: why})
-		return res, inv
+		return nil
 	}
 	specs := runner.OnlyScenarios(runSpecs(base.Specs), want)
 	if len(specs) == 0 {
 		fill(rowResult{status: rowDiscarded, reason: "no listed specification has a scenario of the catalogue's checks"})
-		return res, inv
+		return nil
 	}
 	run, err := e.run(e.wall, base, specs, false, nil)
 	if err != nil {
 		if reason, ok := refusedByDrivers(err); ok {
 			fill(rowResult{status: rowDiscarded, reason: reason})
-			return res, inv
+			return nil
 		}
 		fill(rowResult{status: rowNotRun, reason: e.cantRun("the catalogue's checks couldn't run", err)})
-		return res, inv
+		return nil
 	}
 	seen := func(steps []runner.StepResult) {
 		for _, st := range steps {
@@ -130,12 +145,22 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 		}
 	}
 	seen(run.DirtyStart)
+	var tables []*tableRun
 	for _, sc := range run.Scenarios {
 		if !want[sc.ID] {
 			continue
 		}
 		res[sc.ID] = e.judge(run, sc).withoutCatch()
 		seen(sc.FailedInvariants)
+		if sc.Table != "" {
+			at := slices.IndexFunc(tables, func(t *tableRun) bool { return t.spec == sc.Spec && t.table == sc.Table })
+			if at < 0 {
+				at = len(tables)
+				tables = append(tables, &tableRun{spec: sc.Spec, table: sc.Table, log: e.windowOf(run, sc)})
+			}
+			tables[at].rows = append(tables[at].rows, &row{id: sc.ID})
+			tables[at].named = tables[at].named || named[sc.ID]
+		}
 		switch {
 		case sc.InvariantsRan:
 			inv.checked = true
@@ -148,7 +173,29 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 			res[id] = rowResult{status: rowDiscarded, reason: "the run reported no result for it"}
 		}
 	}
-	return res, inv
+	var logs []*runner.AppLogResult
+	for _, t := range tables {
+		switch {
+		case t.named && len(t.rows) > 1 && t.log.shared && t.log.blamesRow():
+			logs = append(logs, e.judgeApart(t.table, t.rows, t.log, res, func() []*runner.AppLogResult { return e.runHalves(base, t.rows, res, inv) })...)
+		case t.log.al != nil:
+			logs = append(logs, t.log.al)
+		}
+	}
+	return logs
+}
+
+func (e *engine) runHalves(base *integrity.Report, rows []*row, res map[string]rowResult, inv *invariantSeen) []*runner.AppLogResult {
+	h := len(rows) / 2
+	var found []*runner.AppLogResult
+	for _, half := range [][]*row{rows[:h], rows[h:]} {
+		ids := map[string]bool{}
+		for _, rw := range half {
+			ids[rw.id] = true
+		}
+		found = append(found, e.runChecks(base, ids, ids, res, inv)...)
+	}
+	return found
 }
 
 func (e *engine) judgeCheck(ch *Check, ids []string, res map[string]rowResult, inv invariantSeen) {

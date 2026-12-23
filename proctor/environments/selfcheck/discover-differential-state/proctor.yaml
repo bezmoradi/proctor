@@ -1,0 +1,29 @@
+project: discover-differential-state
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        state:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-differential-state/app/state.sh, "${instance.name}"]
+          kind: observe
+          targets: [words]
+        shout:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-differential-state/app/shout.sh, "${instance.name}"]
+          kind: observe
+          targets: [words]
+          extra_args: 1
+          env: [IMPL]
+invariants:
+  - id: clean
+    do: cli.run
+    with: { command: state }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "clean\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }

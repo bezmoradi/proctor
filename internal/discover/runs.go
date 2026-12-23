@@ -92,8 +92,15 @@ func (e *engine) runOn(ctx context.Context, s side, rep *integrity.Report, specs
 	if len(out.Violations) > 0 {
 		return nil, e.violated(out.Violations)
 	}
+	e.noteLogSecrets(out)
 	e.settle(out)
 	return out, nil
+}
+
+func (e *engine) noteLogSecrets(out *runner.Outcome) {
+	if l := out.LogSecrets; l != nil && l.Result != runner.Pass && !slices.Contains(e.out.Inconclusive, l.Message) {
+		e.out.Inconclusive = append(e.out.Inconclusive, l.Message)
+	}
 }
 
 func (e *engine) violated(msgs []string) error {
@@ -202,7 +209,7 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 		return stateRun{status: runDiscarded, reason: "the run reported no result for it"}
 	}
 	sc := out.Scenarios[i]
-	w := windowOf(out, sc)
+	w := e.windowOf(out, sc)
 	if len(sc.InvariantErrors) > 0 {
 		return stateRun{status: runDiscarded, reason: invariantErrored(sc.InvariantErrors[0])}
 	}

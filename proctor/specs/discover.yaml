@@ -2182,7 +2182,7 @@ scenarios:
             $.stdout_json.expectations.results[9].status: killed
 
   - id: DSC-157
-    name: expectations still reports a pattern any text matches as checking nothing, with ^ and $, beside an alternative with text, over several lines or with only a character it excludes too, exit 1
+    name: expectations still reports a pattern any text matches as checking nothing, with ^ and $, beside an alternative with text, over several lines or with only a character it excludes too, exit 1, but not one that limits the length or refuses characters, which is not_mutated
     steps:
       - id: json
         do: cli.run
@@ -2193,8 +2193,12 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.expectations.checks_nothing: 5
-            $.stdout_json.expectations.not_mutated: 0
+            $.stdout_json.expectations.not_mutated: 4
             $.stdout_json.expectations.inconclusive: 0
+            $.stdout_json.expectations.results[17].status: not_mutated
+            $.stdout_json.expectations.results[18].status: not_mutated
+            $.stdout_json.expectations.results[19].status: not_mutated
+            $.stdout_json.expectations.results[20].status: not_mutated
             $.stdout_json.expectations.results[11].path: $.stdout_json.loose.any
             $.stdout_json.expectations.results[11].original: '".+"'
             $.stdout_json.expectations.results[11].mutated: '"(?:.+)."'
@@ -2215,7 +2219,7 @@ scenarios:
             $.stdout_json.expectations.results[15].original: '"^\\S+$"'
             $.stdout_json.expectations.results[15].mutated: '"(?:(?:)[^\\t\\n\\f\\r ]+(?:))."'
             $.stdout_json.expectations.results[15].status: checks_nothing
-          length: { $.stdout_json.expectations.results: 16 }
+          length: { $.stdout_json.expectations.results: 21 }
 
   - id: DSC-158
     name: a generated row whose steps pass but that makes the application log an error is a counterexample that names it and shows the line, though other rows ran with it, and those rows pass, exit 1
@@ -2368,7 +2372,7 @@ scenarios:
             $.stdout_json.sequences[0].seeds[0].passed: 6
 
   - id: DSC-165
-    name: a changed pattern keeps its references, and one whose characters include the line break needs one more character of any kind
+    name: a changed pattern keeps its references, and one whose characters include the line break needs one more character of any kind, though one that excludes a character is never said to check nothing
     steps:
       - id: json
         do: cli.run
@@ -2386,7 +2390,7 @@ scenarios:
             $.stdout_json.expectations.results[6].mutated: '"(?:[\\s\\S]+)(?s:.)"'
             $.stdout_json.expectations.results[6].status: checks_nothing
             $.stdout_json.expectations.results[8].mutated: '"(?:[^x]+)(?s:.)"'
-            $.stdout_json.expectations.results[8].status: checks_nothing
+            $.stdout_json.expectations.results[8].status: not_mutated
 
   - id: DSC-166
     name: a secret an application sent to a fake fails only the rows that sent it, is one counterexample wherever its entry stands in the fake's log, shrinks, replays and is promoted
@@ -2430,3 +2434,104 @@ scenarios:
             $.stdout_json.report.findings[0].rule: DSC-10
           contains: { "$.stdout_json.report.findings[0].message": "stdin can't hold a NUL character" }
           length: { $.stdout_json.report.findings: 1 }
+
+  - id: DSC-168
+    name: rows that make the application log one error with a random word are one counterexample, two unrelated errors of one row stay two failures, no row is left unjudged, and a replay reproduces them
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-words/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.families[0].unjudged: 0
+          length: { $.stdout_json.counterexamples: 2 }
+          any:
+            $.stdout_json.counterexamples:
+              - { shrink.result: minimal, "original.row": '[gen-1-1, "22"]' }
+              - { shrink.result: minimal, "other_failures[0].kind": unexpected_log, "other_failures[0].step": app-logs }
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-log-words/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[1].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+            $.stdout_json.promoted[1].rerun: reproduces
+
+  - id: DSC-169
+    name: sequences that make the application log one error with a random word are one counterexample, and a replay reproduces it
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-words-sequences/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].shrunk: [sell, sell]
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-log-words-sequences/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+
+  - id: DSC-170
+    name: a catalogue that names two cases of one table judges each on the log of its own run, so the case that logs an error is a counterexample and the other is checked
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-catalogue/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.catalogue[0].result: counterexample
+            $.stdout_json.catalogue[1].result: checked
+
+  - id: DSC-171
+    name: a secret the application logged before any scenario ran makes a campaign inconclusive, exit 2, said once however many runs read the log
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-secret/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_json.counterexamples: [] }
+          contains: { "$.stdout_json.inconclusive[0]": "1 line of the application's log holds secret \"key\" outside every scenario's window" }
+          length: { $.stdout_json.inconclusive: 1 }
+
+  - id: DSC-172
+    name: a long control text is refused as fast as a short one
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-control-long/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            "$.stdout_json.report.findings[0].rule": DSC-10
+
+  - id: DSC-173
+    name: a comparison after which the reference left state behind is unjudged, though its step failed too, and never a difference
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-differential-state/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.differential.tables[0].compared: 0
+            $.stdout_json.differential.tables[0].unjudged: 1
+            $.stdout_json.differential.counterexamples: []

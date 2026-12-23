@@ -50,6 +50,7 @@ func (e *engine) findCases(ctx context.Context, cs *caseSearch) {
 	collecting := e.imp
 	e.imp = nil
 	defer func() { e.imp = collecting }()
+	e.settleRows(cs)
 	for _, s := range cs.first.list {
 		e.addCase(cs, s)
 	}
@@ -63,6 +64,31 @@ func (e *engine) findCases(ctx context.Context, cs *caseSearch) {
 		}
 		e.shrinkOne(ctx, cs, cs.found[i])
 	}
+}
+
+func (e *engine) settleRows(cs *caseSearch) {
+	tried := map[string]bool{}
+	for *e.p.Campaign.Budget.Shrink > 0 && e.haltReason(e.wall) == "" {
+		i := slices.IndexFunc(cs.first.list, func(s *sighting[failedRow]) bool {
+			return !tried[s.best.row.id] && slices.ContainsFunc(cs.first.list, func(o *sighting[failedRow]) bool {
+				_, shared := e.shapes.common(s.best.sig.Assertion, o.best.sig.Assertion)
+				return o != s && o.in == s.in && shared > 0
+			})
+		})
+		if i < 0 {
+			return
+		}
+		b := cs.first.list[i].best
+		tried[b.row.id] = true
+		cs.learn(e, b.res.fails, e.runRows(e.wall, b.fam.ref, []*row{b.row})[b.row.id].fails)
+	}
+}
+
+func (cs *caseSearch) learn(e *engine, before, after []Failure) {
+	e.shapes.learn(assertionsOf(before), assertionsOf(after))
+	keyOf := func(r failedRow) string { return r.sig.key() }
+	cs.first.rekey(keyOf)
+	cs.all.rekey(keyOf)
 }
 
 func (e *engine) caseCovered(cs *caseSearch, in, key string) bool {
@@ -102,9 +128,16 @@ func (e *engine) renamed(f *family, rw *row) *row {
 func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 	ce := &e.out.Counterexamples[fd.at]
 	kept := map[string]rowResult{fd.row.key: fd.res}
-	run := func(rw *row) (rowResult, bool) {
+	run := func(rw *row, before []Failure) (rowResult, bool) {
 		r := e.runRows(e.wall, fd.fam.ref, []*row{rw})[rw.id]
-		cs.note(fd.fam, rw, r, ce.Case)
+		noted := r
+		if before != nil {
+			cs.learn(e, before, r.fails)
+			if _, same := amongFailures(r.fails, fd.sig); !same {
+				noted.fails = slices.DeleteFunc(slices.Clone(r.fails), func(f Failure) bool { return fd.sig.sameLevel(f.Assertion) })
+			}
+		}
+		cs.note(fd.fam, rw, noted, ce.Case)
 		_, same := amongFailures(r.fails, fd.sig)
 		return r, same
 	}
@@ -113,7 +146,7 @@ func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 	confirmed := 0
 	if confirm && e.haltReason(ctx) == "" {
 		confirmed = 1
-		if r, same := run(fd.row); !same && e.haltReason(ctx) == "" {
+		if r, same := run(fd.row, fd.res.fails); !same && e.haltReason(ctx) == "" {
 			ce.Shrink = Shrink{Result: ShrinkFlaky, Attempts: 1, Reason: "run again before shrinking, the row " + rowOutcome(r) + ", so it wasn't shrunk"}
 			e.note("%s %s failed once and not again: flaky", ce.Table, ce.Case)
 			return
@@ -123,7 +156,7 @@ func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 		budget = max(0, budget-1-model.ShrinkConfirmRuns)
 	}
 	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, budget, func(cand *row) attempt {
-		r, same := run(cand)
+		r, same := run(cand, nil)
 		switch {
 		case r.refused:
 			return attempt{}
@@ -142,7 +175,7 @@ func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 			break
 		}
 		s.Attempts++
-		if r, same := run(cur); !same && e.haltReason(ctx) == "" {
+		if r, same := run(cur, kept[cur.key].fails); !same && e.haltReason(ctx) == "" {
 			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk row "+rowOutcome(r)+", so the original row, which failed twice, is kept"
 			cur = fd.row
 		}
