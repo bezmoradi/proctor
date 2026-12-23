@@ -144,7 +144,7 @@ func NoImageProblem(name string, command []string) string {
 var goLine = regexp.MustCompile(`^go(\d+\.\d+)`)
 
 func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, opt Options, probs *problems) *host {
-	h := &host{name: name, repo: true, command: dc.Command, image: dc.Image, declared: dc.Operations}
+	h := &host{name: name, repo: true, command: dc.Command, image: dc.Image, declared: dc.Operations, shared: opt.Scans.of(name)}
 	h.rel = model.DriverFolder(opt.ProtectedRoot, name)
 	h.folder = opt.DriverFolders[name]
 	if h.folder == "" && !opt.Authoritative && opt.RepoDir != "" && opt.ProtectedRoot != "" {

@@ -548,6 +548,7 @@ type Options struct {
 	Instances     int
 	Queue         *Queue
 	Scrub         *SharedScrub
+	Scans         *SharedScans
 	Screenshots   string
 	KeepFacts     bool
 	Implications  []model.Implication

@@ -47,7 +47,7 @@ func checkSamples(ctx context.Context, rep *integrity.Report, src integrity.Sour
 			continue
 		}
 		seen[table] = true
-		rep.AddInvalid(ruleSample, rep.DiscoveryPath, "cases: a row made of the values the domains give first is refused, so proctor discover would discard every generated case like it: "+m)
+		rep.AddInvalid(ruleSample, rep.DiscoveryPath, "cases: a row made of values the domains give is refused, so proctor discover would discard every generated case like it: "+m)
 	}
 }
 

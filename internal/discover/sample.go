@@ -2,6 +2,7 @@ package discover
 
 import (
 	"fmt"
+	"slices"
 
 	"go.yaml.in/yaml/v3"
 
@@ -38,7 +39,7 @@ func Samples(src integrity.Source, rep *integrity.Report) (*Sample, error) {
 		targets := make([][]func(*gen) value, len(f.cols))
 		n := 1
 		for i, col := range f.cols {
-			targets[i] = col.targets(g, len(col.hints))
+			targets[i] = append(col.targets(g, len(col.hints)), col.controlTargets()...)
 			n = max(n, len(targets[i]))
 		}
 		rows := make([]*row, 0, n)
@@ -79,6 +80,28 @@ func Samples(src integrity.Source, rep *integrity.Report) (*Sample, error) {
 		out.Tables[f.cfg.Table] = ref.spec
 	}
 	return out, nil
+}
+
+func (c *column) controlTargets() []func(*gen) value {
+	text, items := c.dom.Text, 0
+	if l := c.dom.List; l != nil && *l.Max > 0 {
+		text, items = l.Of.Text, max(1, *l.Min)
+	}
+	if text == nil || *text.Max == 0 || !slices.Contains(text.Classes, classControl) {
+		return nil
+	}
+	var out []func(*gen) value
+	for chars := range slices.Chunk(controlChars(), *text.Max) {
+		for i := 0; len(chars) < *text.Min; i++ {
+			chars = append(slices.Clip(chars), chars[i])
+		}
+		v := value{text: chars}
+		if items > 0 {
+			v = value{items: slices.Repeat([]value{v}, items)}
+		}
+		out = append(out, func(*gen) value { return v })
+	}
+	return out
 }
 
 func SampleSource(src integrity.Source, s *Sample) (integrity.Source, error) {

@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,8 @@ type Failure struct {
 	fromSkippedCleanup bool
 }
 
+var recordIndex = regexp.MustCompile(`\[[0-9]+\]`)
+
 type FailedWith struct {
 	Others         []Failure `json:"other_failures,omitempty"`
 	SkippedCleanup []string  `json:"skipped_cleanup,omitempty"`
@@ -28,8 +31,15 @@ func (a Assertion) Label() string {
 	return label
 }
 
+func (a Assertion) identity() string {
+	if a.Kind == runner.KindSecretScan {
+		a.Target = recordIndex.ReplaceAllString(a.Target, "[*]")
+	}
+	return a.Label()
+}
+
 func (a Assertion) key() string {
-	return strings.Join([]string{a.Step, a.Label()}, "\x00")
+	return strings.Join([]string{a.Step, a.identity()}, "\x00")
 }
 
 func (a Assertion) Where() string {

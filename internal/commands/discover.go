@@ -169,6 +169,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return refuse(err.Error())
 	}
 	defer ci.release()
+	ci.opt.Scans = runner.NewSharedScans()
 	if o.replay == "" {
 		ci.opt.Implications = rep.Discovery.Implications
 	}
@@ -190,6 +191,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("the reference: " + err.Error())
 		}
 		defer rc.release()
+		rc.opt.Scans = runner.NewSharedScans()
 		for _, name := range sortedNames(diff.Reference.EnvironmentVar) {
 			rc.env.Env = append(rc.env.Env, name+"="+diff.Reference.EnvironmentVar[name])
 		}

@@ -110,7 +110,7 @@ func (c SequenceCatch) key() string {
 	if c.Kind != CatchStep {
 		at = c.Invariant
 	}
-	return strings.Join([]string{c.Kind, at, c.Assertion.Label()}, "\x00")
+	return strings.Join([]string{c.Kind, at, c.Assertion.identity()}, "\x00")
 }
 
 type SequenceCounterexample struct {

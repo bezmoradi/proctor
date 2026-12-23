@@ -1187,7 +1187,7 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "DSC-10  proctor/environments/selfcheck/discover-sample-refused/discovery.yaml: cases: a row made of the values the domains give first is refused" }
+          contains: { $.stdout_text: "DSC-10  proctor/environments/selfcheck/discover-sample-refused/discovery.yaml: cases: a row made of values the domains give is refused" }
 
   - id: DSC-109
     name: a configuration the drivers refuse makes discover invalid once, before any part runs, as proctor run is, instead of a discard for every generated case
@@ -2387,3 +2387,46 @@ scenarios:
             $.stdout_json.expectations.results[6].status: checks_nothing
             $.stdout_json.expectations.results[8].mutated: '"(?:[^x]+)(?s:.)"'
             $.stdout_json.expectations.results[8].status: checks_nothing
+
+  - id: DSC-166
+    name: a secret an application sent to a fake fails only the rows that sent it, is one counterexample wherever its entry stands in the fake's log, shrinks, replays and is promoted
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-leaked-secret/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.families[0].seeds[0].failed: 35
+            $.stdout_json.families[0].seeds[0].passed: 11
+            $.stdout_json.counterexamples[0].assertion.kind: secret_scan
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-35, "20"]'
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+          length: { $.stdout_json.counterexamples: 1 }
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-leaked-secret/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].runs[0].status: reproduces
+            $.stdout_json.replayed[0].runs[1].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+          length: { $.stdout_json.replayed: 1 }
+
+  - id: DSC-167
+    name: a campaign whose control characters a step can't all take is refused whatever its seed, one whose first rows happen to hold none of them included
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-control-stdin/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.report.findings[0].rule: DSC-10
+          contains: { "$.stdout_json.report.findings[0].message": "stdin can't hold a NUL character" }
+          length: { $.stdout_json.report.findings: 1 }

@@ -1,0 +1,22 @@
+project: discover-leaked-secret
+manifest: manifest.yaml
+discovery: discovery.yaml
+secrets: [key]
+drivers:
+  upstream:
+    official: fake
+    policy: { mode: http, file: environments/routes.yaml }
+  cli:
+    official: cli
+    policy:
+      commands:
+        order:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-leaked-secret/app/order.sh]
+          kind: act
+          targets: [orders]
+          extra_args: 1
+          env: [SIM_URL, KEY]
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -52,6 +52,7 @@ type host struct {
 	platform  string
 	declared  map[string]string
 	scans     scanMemory
+	shared    *scanMemory
 	tmp       string
 	home      string
 	ownHomes  *DriverHomes
@@ -302,7 +303,7 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			continue
 		}
 		if dc.Repository() && dry {
-			sess.hosts[name] = &host{name: name, repo: true}
+			sess.hosts[name] = &host{name: name, repo: true, shared: opt.Scans.of(name)}
 			continue
 		}
 		if dc.Repository() {
@@ -316,7 +317,7 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			continue
 		}
 		file := "proctor-driver-" + dc.Official
-		h := &host{name: name, official: dc.Official, mode: model.FakeMode(cfg, name), path: filepath.Join(opt.DriverDir, file)}
+		h := &host{name: name, official: dc.Official, mode: model.FakeMode(cfg, name), shared: opt.Scans.of(name), path: filepath.Join(opt.DriverDir, file)}
 		sha, err := fileSHA(h.path)
 		if err != nil {
 			probs.add(ExitError, "driver %s: cannot read %s: %v", name, h.path, err)

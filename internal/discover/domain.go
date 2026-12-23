@@ -254,16 +254,29 @@ func charOf(g *gen, class string, at int) rune {
 		}
 		return rune(0x10000 + g.intn(0x100000))
 	case classControl:
-		i := g.intn(65)
-		switch {
-		case i < 32:
-			return rune(i)
-		case i == 32:
-			return 0x7F
-		}
-		return rune(0x80 + i - 33)
+		return controlChar(g.intn(controlCount))
 	}
 	return rune(0x21 + g.intn(0x7F-0x21))
+}
+
+const controlCount = 65
+
+func controlChar(i int) rune {
+	switch {
+	case i < 32:
+		return rune(i)
+	case i == 32:
+		return 0x7F
+	}
+	return rune(0x80 + i - 33)
+}
+
+func controlChars() []rune {
+	out := make([]rune, controlCount)
+	for i := range out {
+		out[i] = controlChar(i)
+	}
+	return out
 }
 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7F || (r >= 0x80 && r <= 0x9F) }
