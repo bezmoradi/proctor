@@ -7,8 +7,10 @@ cd "$(dirname -- "$0")/.." || exit 2
 commit=$(git rev-parse HEAD) || exit 2
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX") || exit 2
 mkdir "$tmp/bin" "$tmp/out" || exit 2
-git status --porcelain --untracked-files=all >"$tmp/before" || exit 2
+sh scripts/tree-state.sh >"$tmp/before" || exit 2
+changed=$(git status --porcelain --untracked-files=all) || exit 2
 started=
+missed=
 
 stop_examples() {
 	for stack in $started; do
@@ -24,10 +26,11 @@ docker info >/dev/null 2>&1 || docker="Docker isn't running or isn't installed"
 jq=
 command -v jq >/dev/null || jq="jq isn't installed"
 clean=
-[ ! -s "$tmp/before" ] || clean="the checkout has uncommitted changes, and a verdict is about a commit"
+[ -z "$changed" ] || clean="the checkout has uncommitted changes, and this check reads commits"
 built="the build failed"
 
 not_run() {
+	missed=1
 	echo "NOT RUN  $1: $2" | tee -a "$tmp/results"
 }
 
@@ -44,13 +47,14 @@ check() {
 		echo "PASS     $name ($(($(date +%s) - began))s)" | tee -a "$tmp/results"
 		return 0
 	fi
+	missed=1
 	cat "$tmp/log"
 	echo "FAIL     $name: $*" | tee -a "$tmp/results"
 	return 1
 }
 
 same_tree() {
-	git status --porcelain --untracked-files=all >"$tmp/after" && diff "$tmp/before" "$tmp/after"
+	sh scripts/tree-state.sh >"$tmp/after" && diff "$tmp/before" "$tmp/after"
 }
 
 echo "verify: checking $commit"
@@ -68,7 +72,7 @@ check "Shell" "$docker" sh scripts/lint.sh shell
 check "Python" "$docker" sh scripts/lint.sh python
 check "Markdown" "$docker" sh scripts/lint.sh markdown
 check "Links" "$docker" sh scripts/lint.sh links
-check "Secrets" "" sh scripts/lint.sh secrets
+check "Secrets" "$clean" sh scripts/lint.sh secrets
 check "Go modules" "" sh scripts/check-go.sh modules
 check "Lint" "" sh scripts/lint.sh go
 check "Architecture" "" sh scripts/check-arch.sh
@@ -108,7 +112,7 @@ echo
 echo "verify: $commit$([ -z "$clean" ] || echo ", with uncommitted changes")"
 cat "$tmp/results"
 echo "Only GitHub can run: approval, verify and verdict of the authoritative Self-check, claude-review, Linked issue, Breaking label, Workflow guard, zizmor's online audits unless GH_TOKEN is set, and a release's attestations. A merge still waits for them."
-if grep -qv '^PASS ' "$tmp/results"; then
+if [ -n "$missed" ]; then
 	echo "verify: not everything passed"
 	exit 1
 fi

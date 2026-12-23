@@ -15,7 +15,7 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 
 tracked() {
-	git ls-files -z "$@" >"$tmp/files" || exit 1
+	git ls-files -z --cached --others --exclude-standard -- "$@" >"$tmp/files" || exit 1
 	[ -s "$tmp/files" ] || {
 		echo "lint: git lists no files for: $*"
 		exit 1

@@ -360,9 +360,6 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: No comment, no suppression and no file type the check doesn't know
-        if: ${{ !cancelled() }}
-        run: go run ./scripts/nocomments
       - name: No test files or testdata
         if: ${{ !cancelled() }}
         run: sh scripts/lint.sh tests
@@ -372,9 +369,6 @@ jobs:
       - name: Spelling
         if: ${{ !cancelled() }}
         run: sh scripts/lint.sh spelling
-      - name: Every job that runs on pull requests is a required check and runs on every one
-        if: ${{ !cancelled() }}
-        run: go run ./scripts/checkrequired
       - name: actionlint
         if: ${{ !cancelled() }}
         run: sh scripts/lint.sh actionlint
@@ -401,3 +395,9 @@ jobs:
       - name: Secrets in the whole history
         if: ${{ !cancelled() }}
         run: sh scripts/lint.sh secrets
+      - name: No comment, no suppression and no file type the check doesn't know
+        if: ${{ !cancelled() }}
+        run: go run ./scripts/nocomments
+      - name: Every job that runs on pull requests is a required check and runs on every one
+        if: ${{ !cancelled() }}
+        run: go run ./scripts/checkrequired
