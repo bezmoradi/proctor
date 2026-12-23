@@ -14,6 +14,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   go:
     name: Go
@@ -25,13 +29,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      - &setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Build, vet and format, and each module on its own
+          cache: false
+      - &restore-job-cache
+        name: Restore what this job compiled on main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/pkg/mod
+          key: go-${{ github.job }}-${{ hashFiles('**/go.mod') }}-${{ github.sha }}
+          restore-keys: go-${{ github.job }}-${{ hashFiles('**/go.mod') }}-
+      - &keep-job-cache
+        name: Restore what this job compiled before, and save it when the job ends
+        if: github.event_name != 'pull_request'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/pkg/mod
+          key: go-${{ github.job }}-${{ hashFiles('**/go.mod') }}-${{ github.sha }}
+          restore-keys: go-${{ github.job }}-${{ hashFiles('**/go.mod') }}-
+      - name: Build, vet, format, go mod tidy and go fix, each module on its own
         run: sh scripts/check-go.sh modules
-      - name: Lint each module
+      - name: Lint each module, for Linux and macOS
+        if: ${{ !cancelled() }}
         run: sh scripts/lint.sh go
 
   architecture:
@@ -44,10 +73,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          check-latest: true
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
       - name: Check the import rules
         run: sh scripts/check-arch.sh
 
@@ -62,10 +90,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          check-latest: true
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
       - name: Build and run Proctor with the release tags, check the docs against it, and see that the build leaves the tree as it was
         run: sh scripts/check-build.sh
 
@@ -81,10 +108,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          check-latest: true
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
       - name: Build proctor, its drivers and proctor-sim
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
       - name: proctor init in a new repository, then proctor validate
@@ -127,10 +153,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          check-latest: true
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
       - name: Build proctor, its drivers and proctor-sim
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
       - name: proctor validate and run, on one and on two instances
@@ -170,10 +195,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          check-latest: true
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
       - name: Build proctor, its drivers and proctor-sim, with the release tags so it knows its series for requires.proctor
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
       - name: Every driver against its real server, emulator, sim or session
@@ -242,10 +266,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          check-latest: true
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
       - name: Build proctor, its drivers and proctor-sim, with the release tags so it knows its series for requires.proctor
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -298,10 +321,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          check-latest: true
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
       - name: Build proctor
         run: go build -o "$RUNNER_TEMP/bin/proctor" ./cmd/proctor
       - name: Every prerequisite succeeded and the report passed, as examples/github/proctor.yml's verdict checks
@@ -321,12 +343,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          check-latest: true
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
       - name: Build and vet every module for each release platform
         run: sh scripts/check-go.sh cross
+
+  release-archives:
+    name: Release archives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
+      - name: Build the archives and install.sh as a release does, under a stand-in version
+        run: scripts/release.sh 0.0.0-rehearsal "$RUNNER_TEMP/dist"
+      - name: Check them as a release does
+        run: scripts/check-release.sh 0.0.0-rehearsal "$RUNNER_TEMP/dist"
 
   vulnerabilities:
     name: Vulnerabilities
@@ -338,10 +377,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          check-latest: true
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
       - name: govulncheck each module
         run: sh scripts/check-go.sh vulnerabilities
 
@@ -356,10 +394,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: go.mod
-          check-latest: true
+      - *setup-go
+      - *restore-job-cache
+      - *keep-job-cache
       - name: No test files or testdata
         if: ${{ !cancelled() }}
         run: sh scripts/lint.sh tests
