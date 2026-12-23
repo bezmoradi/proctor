@@ -9,6 +9,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: self-check-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   SUBJECT_BASE_IMAGE: docker.io/library/buildpack-deps:noble-scm@sha256:d7b746095ec84f1113d5015af81d200d0cd383fa70b65417fb088f3e70f68377
 
