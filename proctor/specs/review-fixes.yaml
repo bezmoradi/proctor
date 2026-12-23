@@ -158,9 +158,9 @@ scenarios:
   - id: REV-008
     name: "the example Python driver keeps to its policy's paths and names its failures, and the example application answers 503 when its identity provider fails"
     steps:
-      - id: examples
+      - id: answers
         do: cli.run
-        with: { command: review, args: [examples] }
+        with: { command: review, args: [answers] }
         timeout: 60s
         expect:
           equal:
