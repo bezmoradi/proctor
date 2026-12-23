@@ -72,12 +72,7 @@ func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
 		if ce.Seed != 0 {
 			fmt.Fprintf(w, " (seed %d)", ce.Seed)
 		}
-		c := ce.Catch
-		if c.Kind == discover.CatchInvariant {
-			fmt.Fprintf(w, ": after step %d (%s): invariant %s: %s\n", c.Step, safe(c.Operation), safe(c.Invariant), safe(foundLine(c.Assertion)))
-		} else {
-			fmt.Fprintf(w, ": step %d (%s): %s\n", c.Step, safe(c.Operation), safe(foundLine(c.Assertion)))
-		}
+		fmt.Fprintf(w, ": %s: %s\n", safe(ce.Catch.Where()), safe(foundLine(ce.Catch.Assertion)))
 		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(strings.Join(ce.Original, ", "))), safe(cutLine(strings.Join(ce.Shrunk, ", "))), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
@@ -93,11 +88,7 @@ func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
 			if i == maxShownOthers {
 				break
 			}
-			where := fmt.Sprintf("step %d (%s)", o.Step, o.Operation)
-			if o.Kind == discover.CatchInvariant {
-				where = "after " + where + ": invariant " + o.Invariant
-			}
-			writeOther(w, "  ", where, o.Assertion)
+			writeOther(w, "  ", o.Where(), o.Assertion)
 		}
 		writeMoreOthers(w, "  ", len(ce.Others))
 		writeSkippedCleanup(w, "  ", ce.SkippedCleanup)
@@ -112,7 +103,7 @@ func writeExpectations(w io.Writer, eo *discover.ExpectationsOutcome) {
 	for _, b := range eo.Baselines {
 		fmt.Fprintf(w, "    %s unchanged (%s): %s", safe(b.Scenario), safe(b.Specification), b.Status)
 		if a := b.Assertion; a != nil {
-			fmt.Fprintf(w, ": step %s: %s", safe(a.Step), safe(foundLine(*a)))
+			fmt.Fprintf(w, ": %s: %s", safe(a.Where()), safe(foundLine(*a)))
 		}
 		if b.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(cutLine(b.Reason)))

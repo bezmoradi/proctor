@@ -1,0 +1,17 @@
+scenarios:
+  - id: SEAT-001
+    name: a seat is sold and shown
+    steps:
+      - id: sell
+        do: cli.run
+        with: { command: sell }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "sold\n" } }
+      - id: show
+        do: cli.run
+        with: { command: show }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "one seat\n" } }
+    cleanup:
+      - id: reset
+        do: cli.run
+        with: { command: reset }
+        expect: { equal: { $.exit_code: 0 } }

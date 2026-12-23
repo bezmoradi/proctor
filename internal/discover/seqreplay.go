@@ -320,14 +320,19 @@ func (e *engine) rerunPromotedSequence(ctx context.Context, ce SequenceCounterex
 		fail("proctor validate didn't read the promoted scenario: " + firstFinding(rep))
 		return
 	}
-	r, cs := seqJudged(e.runScenario(ctx, ref, *ref.sc, true), ce.Shrunk)
+	en, why := e.bindSequence(ce)
+	if why != "" {
+		fail(why)
+		return
+	}
+	r, cs := en.judged(e.runScenario(ctx, ref, *ref.sc, true), ce.Shrunk)
 	pr.Rerun = DoesNotReproduce
 	_, reproduced := amongCatches(cs, ce.Catch)
 	switch {
 	case reproduced:
 		pr.Rerun = Reproduces
 	case r.status == runFailed:
-		pr.Reason = "another assertion failed: step " + r.fails[0].Step + ": " + r.fails[0].Message
+		pr.Reason = "another assertion failed: " + r.fails[0].Where() + ": " + r.fails[0].Message
 	case r.status == runCaught:
 		pr.Reason = "another environment invariant failed: " + r.fails[0].Invariant
 	case r.status != runHeld:

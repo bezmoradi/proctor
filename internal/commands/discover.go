@@ -396,7 +396,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		if ce.Invariant != "" {
 			fmt.Fprintf(w, ": it left state behind: invariant %s: %s\n", safe(ce.Invariant), safe(foundLine(ce.Assertion)))
 		} else {
-			fmt.Fprintf(w, ": step %s: %s\n", safe(ce.Assertion.Step), safe(foundLine(ce.Assertion)))
+			fmt.Fprintf(w, ": %s: %s\n", safe(ce.Assertion.Where()), safe(foundLine(ce.Assertion)))
 		}
 		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
 		if ce.Shrink.Reason != "" {
@@ -566,7 +566,7 @@ func writeFaults(w io.Writer, outcome *discover.FaultsOutcome) {
 	for _, c := range outcome.Controls {
 		fmt.Fprintf(w, "    %s without a fault: %s", safe(c.Scenario), c.Status)
 		if a := c.Assertion; a != nil {
-			fmt.Fprintf(w, ": step %s: %s", safe(a.Step), safe(foundLine(*a)))
+			fmt.Fprintf(w, ": %s: %s", safe(a.Where()), safe(foundLine(*a)))
 		}
 		if c.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(cutLine(c.Reason)))
@@ -592,7 +592,7 @@ func writeFaults(w io.Writer, outcome *discover.FaultsOutcome) {
 		if a := fr.Assertion; a != nil && fr.Invariant != "" {
 			fmt.Fprintf(w, "it left state behind: invariant %s: %s\n", safe(fr.Invariant), safe(foundLine(*a)))
 		} else if a != nil && fr.Expect == model.FaultExpectPass {
-			fmt.Fprintf(w, "step %s: %s\n", safe(a.Step), safe(foundLine(*a)))
+			fmt.Fprintf(w, "%s: %s\n", safe(a.Where()), safe(foundLine(*a)))
 		} else {
 			fmt.Fprintf(w, "%s\n", safe(fr.Reason))
 		}
@@ -661,9 +661,9 @@ func writeReplayed(w io.Writer, list []discover.Replayed) {
 			fmt.Fprintf(w, "  %s: %s", discover.InputLabel(rp.Key, r.Input), r.Status)
 			switch {
 			case r.Catch != nil:
-				fmt.Fprintf(w, ": step %d (%s): %s", r.Catch.Step, safe(r.Catch.Operation), safe(foundLine(r.Catch.Assertion)))
+				fmt.Fprintf(w, ": %s: %s", safe(r.Catch.Where()), safe(foundLine(r.Catch.Assertion)))
 			case r.Assertion != nil:
-				fmt.Fprintf(w, ": step %s: %s", safe(r.Assertion.Step), safe(foundLine(*r.Assertion)))
+				fmt.Fprintf(w, ": %s: %s", safe(r.Assertion.Where()), safe(foundLine(*r.Assertion)))
 			case r.Step != "":
 				fmt.Fprintf(w, ": step %s: %s", safe(r.Step), safe(r.Path))
 			}

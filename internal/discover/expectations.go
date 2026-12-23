@@ -406,7 +406,7 @@ func everyCountMeets(matcher string, written *yaml.Node, observed any) (string, 
 }
 
 func failedLine(a Assertion) string {
-	return "step " + a.Step + " failed: " + a.Label() + ": " + a.Message
+	return a.Where() + " failed: " + a.Label() + ": " + a.Message
 }
 
 func sameClaim(a, b *int) bool {

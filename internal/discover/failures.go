@@ -32,6 +32,13 @@ func (a Assertion) key() string {
 	return strings.Join([]string{a.Step, a.Label()}, "\x00")
 }
 
+func (a Assertion) Where() string {
+	if a.onLog() {
+		return a.Step
+	}
+	return "step " + a.Step
+}
+
 func (f Failure) key() string {
 	return f.Invariant + "\x00" + f.Assertion.key()
 }
@@ -44,10 +51,10 @@ func (f Failure) Where() string {
 	if f.Invariant != "" {
 		return "invariant " + f.Invariant
 	}
-	return "step " + f.Step
+	return f.Assertion.Where()
 }
 
-func (e *engine) failures(sc runner.ScenarioResult) []Failure {
+func (e *engine) failures(sc runner.ScenarioResult, w logWindow) []Failure {
 	var out []Failure
 	add := func(f Failure) {
 		if !slices.ContainsFunc(out, func(g Failure) bool { return g.key() == f.key() }) {
@@ -76,6 +83,9 @@ func (e *engine) failures(sc runner.ScenarioResult) []Failure {
 	follows := len(out) > 0 && len(skippedCleanup(sc)) > 0
 	for _, inv := range sc.LeftStateBehind {
 		failing(inv, inv.ID, follows)
+	}
+	for _, f := range w.ownFailures(sc) {
+		add(f)
 	}
 	return out
 }

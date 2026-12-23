@@ -179,6 +179,7 @@ var features = []feature{
 	{"diff.workflows", "0.8.0"},
 	{"diff.working_tree", "0.8.0"},
 	{"discover.all_failures", "0.26.0"},
+	{"discover.app_logs", "0.26.0"},
 	{"discover.cases", "0.23.0"},
 	{"discover.catalogue", "0.23.0"},
 	{"discover.catalogue_partly_checked", "0.26.0"},

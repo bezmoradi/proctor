@@ -134,7 +134,7 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 		if !want[sc.ID] {
 			continue
 		}
-		res[sc.ID] = e.judge(sc).withoutCatch()
+		res[sc.ID] = e.judge(run, sc).withoutCatch()
 		seen(sc.FailedInvariants)
 		switch {
 		case sc.InvariantsRan:
@@ -208,7 +208,21 @@ func (e *engine) judgeTable(ch *Check, cases []string, res map[string]rowResult)
 			}
 		}
 	}
-	if ch.Case != "" {
+	var logs []Failure
+	for _, id := range cases {
+		for _, f := range res[id].logs {
+			if !listed[f.key()] {
+				listed[f.key()] = true
+				logs = append(logs, f)
+			}
+		}
+	}
+	switch {
+	case ch.Case != "":
+		ch.Others = append(ch.Others, logs...)
+		return
+	case other != nil && other.onLog:
+		ch.set(rowResult{status: rowFailed, fails: logs})
 		return
 	}
 	if other == nil {

@@ -23,6 +23,7 @@ type implications struct {
 
 type unjudgedScenario struct {
 	id, table, reason string
+	onLog             bool
 }
 
 type impliedFailure struct {
@@ -48,7 +49,7 @@ func newImpliedFailures() *sightings[impliedFailure] {
 func (im *implications) collect(out *runner.Outcome, rows map[string]*row, e *engine) {
 	for _, sc := range out.Scenarios {
 		if rows[sc.ID] == nil && !im.ran[sc.ID] {
-			im.noteUnjudged(sc, e.judge(sc))
+			im.noteUnjudged(sc, e.judge(out, sc))
 		}
 		if sc.Result == runner.NotRun || sc.DirtySince != "" || im.ran[sc.ID] {
 			continue
@@ -97,15 +98,19 @@ func (im *implications) collect(out *runner.Outcome, rows map[string]*row, e *en
 }
 
 func (im *implications) noteUnjudged(sc runner.ScenarioResult, r rowResult) {
-	if r.status == rowDiscarded && !slices.ContainsFunc(im.unjudged, func(u unjudgedScenario) bool { return u.id == sc.ID }) {
-		im.unjudged = append(im.unjudged, unjudgedScenario{id: sc.ID, table: sc.Table, reason: r.reason})
+	onLog := r.onLog
+	if r.status == rowFailed && r.fails[0].onLog() {
+		onLog, r.reason = true, "the application's log failed: "+messages(r.fails)
+	}
+	if (onLog || r.status == rowDiscarded) && !slices.ContainsFunc(im.unjudged, func(u unjudgedScenario) bool { return u.id == sc.ID }) {
+		im.unjudged = append(im.unjudged, unjudgedScenario{id: sc.ID, table: sc.Table, reason: r.reason, onLog: onLog})
 	}
 }
 
-func (im *implications) unjudgedProblem(on string) string {
+func (im *implications) unjudgedProblem(on string, onLog bool) string {
 	n, first := 0, unjudgedScenario{}
 	for _, u := range im.unjudged {
-		if u.id == on || u.table == on {
+		if u.onLog == onLog && (u.id == on || u.table == on) {
 			if n == 0 {
 				first = u
 			}
@@ -115,7 +120,11 @@ func (im *implications) unjudgedProblem(on string) string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%s of %s gave neither a pass nor a failure, so facts may be missing; the first, %s: %s; run proctor run --only %s to see why", plural.Count(n, "run"), on, first.id, first.reason, first.id)
+	what, again := "gave neither a pass nor a failure, so facts may be missing", first.id
+	if onLog {
+		what, again = "failed only on the application's log, which an implication doesn't judge", on
+	}
+	return fmt.Sprintf("%s of %s %s; the first, %s: %s; run proctor run --only %s to see why", plural.Count(n, "run"), on, what, first.id, first.reason, again)
 }
 
 func (im *implications) add(ce ImplicationCounterexample, fails []Failure) {
@@ -162,8 +171,10 @@ func (im *implications) report(o *Outcome) {
 		if r.Applied == 0 {
 			r.Status = ImplicationUnexercised
 		}
-		if p := im.unjudgedProblem(l.On); p != "" {
-			r.Problems = append(r.Problems, p)
+		for _, onLog := range []bool{false, true} {
+			if p := im.unjudgedProblem(l.On, onLog); p != "" {
+				r.Problems = append(r.Problems, p)
+			}
 		}
 		o.Implications = append(o.Implications, r)
 	}

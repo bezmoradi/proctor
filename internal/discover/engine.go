@@ -65,6 +65,9 @@ type rowResult struct {
 	saw       []sight
 	refused   bool
 	invariant bool
+	onLog     bool
+	unseen    bool
+	logs      []Failure
 }
 
 func (r rowResult) withoutCatch() rowResult {
@@ -477,9 +480,9 @@ func (e *engine) runRows(ctx context.Context, r *tableRef, rows []*row) map[stri
 	return res
 }
 
-func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[string]rowResult) {
+func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[string]rowResult) []*runner.AppLogResult {
 	if len(rows) == 0 {
-		return
+		return nil
 	}
 	var ready []*row
 	for _, rw := range rows {
@@ -499,21 +502,20 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 	}
 	rows = ready
 	if len(rows) == 0 {
-		return
+		return nil
 	}
-	split := func() {
+	split := func() []*runner.AppLogResult {
 		h := len(rows) / 2
-		e.runSet(ctx, r, rows[:h], res)
-		e.runSet(ctx, r, rows[h:], res)
+		first := e.runSet(ctx, r, rows[:h], res)
+		return append(first, e.runSet(ctx, r, rows[h:], res)...)
 	}
 	rep := e.loadSpec(r, rows)
 	if rep.ExitCode() != 0 {
 		if len(rows) > 1 {
-			split()
-			return
+			return split()
 		}
 		res[rows[0].id] = rowResult{status: rowDiscarded, refused: true, reason: "refused by proctor validate: " + firstFinding(rep)}
-		return
+		return nil
 	}
 	ids := map[string]bool{}
 	for _, rw := range rows {
@@ -524,7 +526,7 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 		for _, rw := range rows {
 			res[rw.id] = rowResult{status: rowDiscarded, reason: r.spec + " has no scenario for it once rewritten to take it"}
 		}
-		return
+		return nil
 	}
 	byID := map[string]*row{}
 	for _, rw := range rows {
@@ -534,21 +536,22 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 	if err != nil {
 		if reason, ok := refusedByDrivers(err); ok {
 			if len(rows) > 1 {
-				split()
-				return
+				return split()
 			}
 			res[rows[0].id] = rowResult{status: rowDiscarded, refused: true, reason: reason}
-			return
+			return nil
 		}
 		why := e.cantRun("the generated cases couldn't run", err)
 		for _, rw := range rows {
 			res[rw.id] = rowResult{status: rowNotRun, reason: why}
 		}
-		return
+		return nil
 	}
+	var log logWindow
 	for _, sc := range run.Scenarios {
 		if ids[sc.ID] {
-			res[sc.ID] = e.judge(sc)
+			res[sc.ID] = e.judge(run, sc)
+			log = windowOf(run, sc)
 		}
 	}
 	for _, rw := range rows {
@@ -556,9 +559,26 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 			res[rw.id] = rowResult{status: rowDiscarded, reason: "the run reported no result for it"}
 		}
 	}
+	switch {
+	case len(log.fails) == 0:
+		return nil
+	case log.shared && log.blamesRow():
+		return e.judgeApart(r.table.ID, rows, log, res, split)
+	}
+	return []*runner.AppLogResult{log.al}
 }
 
-func (e *engine) judge(sc runner.ScenarioResult) rowResult {
+func (e *engine) judge(out *runner.Outcome, sc runner.ScenarioResult) rowResult {
+	w := windowOf(out, sc)
+	r := e.judgeIn(out, sc, w)
+	r.logs = w.fails
+	if r.status == rowDiscarded && !r.onLog {
+		r.reason += w.clause()
+	}
+	return r
+}
+
+func (e *engine) judgeIn(out *runner.Outcome, sc runner.ScenarioResult, w logWindow) rowResult {
 	if sc.DirtySince != "" {
 		return rowResult{status: rowNotRun, reason: e.dirty}
 	}
@@ -566,15 +586,21 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 		return rowResult{status: rowDiscarded, invariant: true, reason: invariantErrored(sc.InvariantErrors[0])}
 	}
 	cleaned := sc.Cleanup != runner.Fail && sc.Cleanup != runner.Error
-	if fails := e.failures(sc); len(fails) > 0 && cleaned {
+	if fails := e.failures(sc, w); len(fails) > 0 && cleaned {
 		return rowResult{status: rowFailed, fails: fails, skipped: skippedCleanup(sc), saw: e.sights(sc)}
 	}
 	switch sc.Result {
 	case runner.Pass:
+		if out.Aborted && w.al != nil {
+			return rowResult{status: rowNotRun, reason: e.notRunReason()}
+		}
 		return rowResult{status: rowPassed, saw: e.sights(sc)}
 	case runner.Fail:
 		if !cleaned {
 			return rowResult{status: rowDiscarded, reason: e.cleanupReason(sc) + ", so the failure isn't counted"}
+		}
+		if w.onlyReason(sc) {
+			return rowResult{status: rowDiscarded, onLog: true, unseen: w.onlyUnseen(), reason: w.failedText(), saw: e.sights(sc)}
 		}
 		return rowResult{status: rowDiscarded, reason: strings.TrimSpace("it failed without a failing assertion of a step: " + sc.Reason + " " + sc.Message)}
 	}
@@ -582,6 +608,9 @@ func (e *engine) judge(sc runner.ScenarioResult) rowResult {
 		return rowResult{status: rowNotRun, reason: e.notRunReason()}
 	}
 	reason, msg := strings.TrimSpace(string(sc.Result)+" "+sc.Reason), sc.Message
+	if msg == "" {
+		msg = w.unreadText(sc)
+	}
 	for _, st := range sc.Steps {
 		if st.Result == runner.Fail || st.Result == runner.Error {
 			reason += " at " + st.Phase + " step " + st.ID

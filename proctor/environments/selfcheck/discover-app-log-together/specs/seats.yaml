@@ -1,0 +1,17 @@
+tables:
+  - id: SEAT-T01
+    name: a seat is sold and the application logs no error
+    setup:
+      - id: open
+        do: cli.run
+        with: { command: open }
+        expect: { equal: { $.exit_code: 0 } }
+    steps:
+      - id: sell
+        do: cli.run
+        with: { command: sell, args: ["${row.seat}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "sold ${row.seat}\n" } }
+    columns: [case, seat]
+    rows:
+      - [S-001, "1"]
+      - [S-002, "2"]

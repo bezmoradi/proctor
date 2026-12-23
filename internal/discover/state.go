@@ -50,7 +50,7 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 		cp.Status, cp.Reason = CheckpointInconclusive, "its full run leaves state behind ("+full.leftText()+"), which proctor run reports; a checkpoint looks for state that is wrong only partway through"
 		return
 	case runFailed:
-		cp.Status, cp.Reason = CheckpointInconclusive, "its full run failed at step "+full.fails[0].Step+": "+full.messageAndRest()
+		cp.Status, cp.Reason = CheckpointInconclusive, "its full run failed at "+full.fails[0].Where()+": "+full.messageAndRest()
 		return
 	default:
 		cp.Status, cp.Reason = CheckpointInconclusive, "its full run didn't pass: "+full.reason
@@ -64,16 +64,24 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 			continue
 		case runCaught:
 			cp.Checked = append(cp.Checked, k)
+			var logs []Failure
 			for _, fl := range r.fails {
+				if fl.onLog() {
+					logs = append(logs, fl)
+					continue
+				}
 				cp.Catches = append(cp.Catches, CheckpointCatch{Step: k, StepID: ref.sc.Steps[k-1].ID, Invariant: fl.Invariant, Assertion: fl.Assertion})
 			}
 			cp.Status = CheckpointCaught
 			if k+1 < n {
 				cp.Reason = prefixesNotRun(k+1, n-1) + ": the catch left state behind that every later run meets"
 			}
+			if len(logs) > 0 {
+				cp.Reason = strings.TrimPrefix(cp.Reason+"; its log failed too: "+messages(logs), "; ")
+			}
 			return
 		case runFailed:
-			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: "step " + r.fails[0].Step + " failed, though it passed in the full run: " + r.messageAndRest()})
+			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: r.fails[0].Where() + " failed, though it passed in the full run: " + r.messageAndRest()})
 		case runNotRun:
 			cp.Status, cp.Reason = CheckpointInconclusive, prefixesNotRun(k, n-1)+": "+r.reason
 			return

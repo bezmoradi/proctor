@@ -40,7 +40,7 @@ type stateRun struct {
 }
 
 func (r stateRun) failedText() string {
-	return "step " + r.fails[0].Step + " failed: " + r.messageAndRest()
+	return r.fails[0].Where() + " failed: " + r.messageAndRest()
 }
 
 func (r stateRun) messageAndRest() string {
@@ -49,12 +49,16 @@ func (r stateRun) messageAndRest() string {
 
 func (r stateRun) leftText() string {
 	ids := []string{}
+	logs := []string{""}
 	for _, f := range r.fails {
-		if !slices.Contains(ids, f.Invariant) {
+		switch {
+		case f.onLog():
+			logs = append(logs, f.Message)
+		case !slices.Contains(ids, f.Invariant):
 			ids = append(ids, f.Invariant)
 		}
 	}
-	return environmentInvariants(ids) + skippedCleanupClause("; its ", r.skipped)
+	return environmentInvariants(ids) + strings.Join(logs, "; ") + skippedCleanupClause("; its ", r.skipped)
 }
 
 func environmentInvariants(ids []string) string {
@@ -198,6 +202,7 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 		return stateRun{status: runDiscarded, reason: "the run reported no result for it"}
 	}
 	sc := out.Scenarios[i]
+	w := windowOf(out, sc)
 	if len(sc.InvariantErrors) > 0 {
 		return stateRun{status: runDiscarded, reason: invariantErrored(sc.InvariantErrors[0])}
 	}
@@ -216,13 +221,13 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 	if sc.Cleanup == runner.Fail || sc.Cleanup == runner.Error {
 		return stateRun{status: runDiscarded, reason: e.cleanupReason(sc)}
 	}
-	fails, skipped := e.failures(sc), skippedCleanup(sc)
+	fails, skipped := e.failures(sc, w), skippedCleanup(sc)
 	if len(fails) > 0 && fails[0].Invariant == "" {
 		return stateRun{status: runFailed, fails: fails, skipped: skipped}
 	}
 	for _, st := range sc.Steps {
 		if (st.Phase == runner.PhaseVerification || st.Phase == runner.PhaseSetup) && st.Result != runner.Pass {
-			return stateRun{status: runDiscarded, reason: strings.TrimSpace(fmt.Sprintf("%s step %s didn't pass: %s %s", st.Phase, st.ID, strings.TrimSpace(string(st.Result)+" "+st.Reason), e.stepMessage(st)))}
+			return stateRun{status: runDiscarded, reason: strings.TrimSpace(fmt.Sprintf("%s step %s didn't pass: %s %s", st.Phase, st.ID, strings.TrimSpace(string(st.Result)+" "+st.Reason), e.stepMessage(st))) + w.clause()}
 		}
 	}
 	if len(fails) > 0 {
@@ -231,9 +236,15 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 	if sc.Result == runner.Pass {
 		return stateRun{status: runHeld}
 	}
+	if w.onlyReason(sc) {
+		return stateRun{status: runDiscarded, reason: w.failedText()}
+	}
 	where, why := unfinishedCleanup(sc)
 	if sc.Message != "" {
 		why = sc.Message
+	}
+	if why == "" {
+		why = w.unreadText(sc)
 	}
 	return stateRun{status: runDiscarded, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + where + ": " + why)}
 }

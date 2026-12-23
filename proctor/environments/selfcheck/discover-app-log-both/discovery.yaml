@@ -1,0 +1,7 @@
+version: 1
+seeds: [1]
+budget: { cases: 10, wall: 5m, shrink: 20 }
+cases:
+  - table: SEAT-T01
+    domains:
+      seat: { int: { min: 0, max: 40, boundaries: [23] } }

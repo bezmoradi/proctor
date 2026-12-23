@@ -126,7 +126,7 @@ func (s Saved) Check() error {
 		where := fmt.Sprintf("sequence_counterexamples[%d]", i)
 		c := ce.Catch
 		if ce.Sequence == "" || ce.From == "" || ce.Specification == "" || ce.Case == "" || len(ce.Original) == 0 || len(ce.Shrunk) == 0 ||
-			c.Kind != CatchStep && c.Kind != CatchInvariant || c.Kind == CatchStep && c.Operation == "" ||
+			c.Kind != CatchStep && c.Kind != CatchInvariant && c.Kind != CatchLog || c.Kind == CatchStep && c.Operation == "" ||
 			c.Kind == CatchInvariant && c.Invariant == "" || c.Assertion.Kind == "" {
 			return fmt.Errorf("%s lacks its sequence, template, specification, case, catch or steps", where)
 		}

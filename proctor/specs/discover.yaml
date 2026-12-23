@@ -2216,3 +2216,138 @@ scenarios:
             $.stdout_json.expectations.results[15].mutated: '"(?:(?:)[^\\t\\n\\f\\r ]+(?:))."'
             $.stdout_json.expectations.results[15].status: checks_nothing
           length: { $.stdout_json.expectations.results: 16 }
+
+  - id: DSC-158
+    name: a generated row whose steps pass but that makes the application log an error is a counterexample that names it and shows the line, though other rows ran with it, and those rows pass, exit 1
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-app-log/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.families[0].unjudged: 0
+            $.stdout_json.families[0].discarded: 0
+            $.stdout_json.families[0].failed: 1
+            $.stdout_json.families[0].not_run: 0
+            $.stdout_json.counterexamples[0].table: SEAT-T01
+            $.stdout_json.counterexamples[0].assertion.step: app-logs
+            $.stdout_json.counterexamples[0].assertion.kind: unexpected_log
+            $.stdout_json.counterexamples[0].assertion.target: ERROR seat sold twice request
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+          at_least: { "$.stdout_json.families[0].passed": 5 }
+          matches:
+            $.stdout_json.counterexamples[0].original.row: '\[gen-1-[0-9]+, "23"\]'
+            $.stdout_json.counterexamples[0].shrunk.row: '\[gen-1-[0-9]+, "23"\]'
+          contains: { "$.stdout_json.counterexamples[0].assertion.message": 'the application logged ERROR "seat 23 sold twice, request ' }
+          length: { $.stdout_json.counterexamples: 1 }
+          absent: [$.stdout_json.inconclusive]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-app-log/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - '(seed 1): app-logs: unexpected_log ERROR seat sold twice request: the application logged ERROR "seat 23 sold twice, request '
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
+
+  - id: DSC-159
+    name: a counterexample that failed only on the application's log is replayed and promoted, though its line's time and request id differ in each run
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-app-log/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.replayed[0].key: cases
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[0].runs[0].status: reproduces
+            $.stdout_json.replayed[0].runs[0].assertion.step: app-logs
+            $.stdout_json.replayed[0].runs[1].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+          contains: { $.stderr_text: ["first run exit 1", ", \"23\"]\n"] }
+
+  - id: DSC-160
+    name: an application that logs an error only when rows run together makes those rows unjudged, never passed, and the run inconclusive, exit 2, with the line in the reason
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-app-log-together/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.counterexamples: []
+            $.stdout_json.families[0].passed: 1
+            $.stdout_json.families[0].unjudged: 2
+          contains:
+            "$.stdout_json.families[0].unjudged_cases[0].reason": 'the application''s log failed while 2 rows ran together, and no smaller run of them failed the same way: the application logged ERROR "seat map stale after 2 sales": {'
+            "$.stdout_json.inconclusive[0]": 'the application logged ERROR "seat map stale after 2 sales": {'
+
+  - id: DSC-161
+    name: when one row fails a step and logs an error and another only logs one, both are counterexamples, and the first lists its log line as another failure
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-app-log-both/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.families[0].failed: 2
+            $.stdout_json.families[0].unjudged: 0
+          any:
+            $.stdout_json.counterexamples:
+              - { assertion.step: sell, assertion.kind: equal, "other_failures[0].step": app-logs, "other_failures[0].kind": unexpected_log, "other_failures[0].target": ERROR no row for seat }
+              - { assertion.step: app-logs, assertion.kind: unexpected_log, assertion.target: ERROR receipt for seat lost }
+          length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-162
+    name: a generated sequence whose steps pass but that makes the application log an error is a catch of kind app_log, shrunk to the steps that log it, replayed and promoted
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-app-log-sequences/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequences[0].unjudged: 0
+            $.stdout_json.sequence_counterexamples[0].catch.kind: app_log
+            $.stdout_json.sequence_counterexamples[0].catch.assertion.target: ERROR seat sold twice request
+            $.stdout_json.sequence_counterexamples[0].shrunk: [sell, sell]
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-app-log-sequences/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].key: sequences
+            $.stdout_json.replayed[0].runs[0].status: reproduces
+            $.stdout_json.replayed[0].runs[1].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+
+  - id: DSC-163
+    name: an implication on a table that failed only on the application's log keeps its facts and makes the run inconclusive, exit 2, with the line
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-app-log-implications/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.implications[0].held: 2
+          contains:
+            "$.stdout_json.inconclusive[0]": "implication sale-told: 2 runs of SEAT-T01 failed only on the application's log, which an implication doesn't judge; the first, S-001: the application's log failed while 2 rows ran together: the application logged ERROR \"seat 2 sold twice\": {"

@@ -1,0 +1,23 @@
+project: discover-app-log-together
+manifest: manifest.yaml
+discovery: discovery.yaml
+app_logs: {}
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        open:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-app-log-together/app/seats.sh, "${instance.name}", open]
+          kind: act
+          targets: [seats]
+        sell:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-app-log-together/app/seats.sh, "${instance.name}", sell]
+          kind: observe
+          targets: [seats]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -1,6 +1,9 @@
 package discover
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 const (
 	CheckpointHeld         = "held"
@@ -16,6 +19,7 @@ const (
 
 	CatchStep      = "step"
 	CatchInvariant = "invariant"
+	CatchLog       = "app_log"
 )
 
 type Checkpoint struct {
@@ -90,9 +94,20 @@ func (c SequenceCatch) ownFailure() bool {
 	return !c.Assertion.AfterSkippedAct && !c.fromSkippedCleanup
 }
 
+func (c SequenceCatch) Where() string {
+	at := fmt.Sprintf("step %d (%s)", c.Step, c.Operation)
+	switch c.Kind {
+	case CatchInvariant:
+		return "after " + at + ": invariant " + c.Invariant
+	case CatchLog:
+		return "after " + at + ": " + c.Assertion.Where()
+	}
+	return at
+}
+
 func (c SequenceCatch) key() string {
 	at := c.Operation
-	if c.Kind == CatchInvariant {
+	if c.Kind != CatchStep {
 		at = c.Invariant
 	}
 	return strings.Join([]string{c.Kind, at, c.Assertion.Label()}, "\x00")

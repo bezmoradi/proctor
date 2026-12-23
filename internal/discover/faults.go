@@ -286,7 +286,7 @@ func (e *engine) runFault(ref scenarioRef, stepText string) (rowResult, *bool) {
 	if i < 0 {
 		return rowResult{status: rowDiscarded, reason: "the run reported no result for it"}, nil
 	}
-	res := e.judge(run.Scenarios[i])
+	res := e.judge(run, run.Scenarios[i])
 	if res.status != rowPassed && res.status != rowFailed {
 		return res, nil
 	}

@@ -25,7 +25,7 @@ func writeCatalogue(w io.Writer, entries []discover.CatalogueEntry) {
 				line += ", case " + safe(ch.Case)
 			}
 			if a := ch.Assertion; a != nil {
-				line += ": step " + safe(a.Step) + ": " + safe(foundLine(*a))
+				line += ": " + safe(a.Where()) + ": " + safe(foundLine(*a))
 			}
 			if len(ch.Also) > 0 {
 				line += "; also failed: " + plural.Word(len(ch.Also), "case ", "cases ") + safe(cutLine(strings.Join(ch.Also, ", ")))

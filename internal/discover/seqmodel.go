@@ -245,6 +245,24 @@ func (en *seqEntry) steps(toks []string) ([]seqStep, error) {
 	return out, nil
 }
 
+func (en *seqEntry) argumentTexts(ops []string) ([]string, error) {
+	steps, err := en.steps(ops)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, st := range steps {
+		for _, name := range en.argNames(st.op) {
+			v, err := en.cols[name].plain(st.args[name])
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, expr.ToText(v))
+		}
+	}
+	return out, nil
+}
+
 func (en *seqEntry) bind(st *model.Step, s seqStep, state map[string]any) error {
 	paths := en.cfg.Arguments[s.op]
 	got := map[string]any{}

@@ -371,7 +371,7 @@ func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec s
 		return out
 	}
 	app := side{dir: e.dir, env: e.env, run: e.p.Run}
-	results := make([]map[string]runner.ScenarioResult, 2)
+	results := make([]map[string]sideResult, 2)
 	for i, s := range []side{app, *e.reference} {
 		run, err := e.runOn(ctx, s, rep, specs, false)
 		if err != nil {
@@ -388,10 +388,10 @@ func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec s
 			}
 			return out
 		}
-		results[i] = map[string]runner.ScenarioResult{}
+		results[i] = map[string]sideResult{}
 		for _, sc := range run.Scenarios {
 			if want[sc.ID] {
-				results[i][sc.ID] = sc
+				results[i][sc.ID] = sideResult{sc: sc, judged: e.judge(run, sc).withoutCatch()}
 			}
 		}
 	}
@@ -401,30 +401,35 @@ func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec s
 	return out
 }
 
-func (e *engine) compareOne(a, b runner.ScenarioResult) compared {
-	for i, sc := range []runner.ScenarioResult{a, b} {
+type sideResult struct {
+	sc     runner.ScenarioResult
+	judged rowResult
+}
+
+func (e *engine) compareOne(a, b sideResult) compared {
+	for i, s := range []sideResult{a, b} {
 		who := []string{"against the application", "against the reference"}[i]
-		if sc.ID == "" {
+		if s.sc.ID == "" {
 			return compared{status: rowDiscarded, reason: "the run " + who + " reported no result for it"}
 		}
-		r := e.judge(sc).withoutCatch()
-		switch r.status {
-		case rowPassed, rowFailed:
-		case rowNotRun:
+		r := s.judged
+		switch {
+		case r.status == rowPassed || r.status == rowFailed || r.onLog:
+		case r.status == rowNotRun:
 			return compared{status: rowNotRun, reason: r.reason}
 		default:
 			return compared{status: rowDiscarded, reason: who + ": " + r.reason}
 		}
 	}
 	bf := map[string]any{}
-	for _, st := range b.Steps {
+	for _, st := range b.sc.Steps {
 		if f, ok := st.Fact(); ok && st.Phase == runner.PhaseVerification {
 			bf[st.ID] = f
 		}
 	}
 	both := 0
 	var diffs []DifferenceAt
-	for _, st := range a.Steps {
+	for _, st := range a.sc.Steps {
 		af, ok := st.Fact()
 		if !ok || st.Phase != runner.PhaseVerification {
 			continue

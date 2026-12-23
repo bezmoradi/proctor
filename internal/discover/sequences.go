@@ -313,7 +313,7 @@ func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops [
 		if err != nil {
 			return stateRun{status: runDiscarded, refused: true, reason: err.Error()}, nil
 		}
-		r, cs := seqJudged(e.runScenario(ctx, en.ref, sc, true), ops[:k])
+		r, cs := en.judged(e.runScenario(ctx, en.ref, sc, true), ops[:k])
 		if r.status != runHeld {
 			return r, cs
 		}
@@ -344,20 +344,32 @@ func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seq
 	}
 	for j, r := range e.runScenarios(ctx, en.ref, scs, true) {
 		i := at[j]
-		rs[i], cs[i] = seqJudged(r, batch[i].ops)
+		rs[i], cs[i] = en.judged(r, batch[i].ops)
 	}
 	return rs, cs
 }
 
-func seqJudged(r stateRun, ops []string) (stateRun, []SequenceCatch) {
+func (en *seqEntry) judged(r stateRun, ops []string) (stateRun, []SequenceCatch) {
 	if r.status != runFailed && r.status != runCaught {
 		return r, nil
 	}
+	values, err := en.argumentTexts(ops)
+	if err != nil {
+		return stateRun{status: runDiscarded, reason: "its arguments can't be read back: " + err.Error()}, nil
+	}
 	ids := composedIDs(ops)
 	var out []SequenceCatch
+	var unseen []Failure
 	for _, f := range r.fails {
+		if f.Kind == KindExpectedLog {
+			unseen = append(unseen, f)
+			continue
+		}
 		c := SequenceCatch{Kind: CatchInvariant, Step: len(ops), Operation: opOf(ops[len(ops)-1]), Invariant: f.Invariant, Assertion: f.Assertion, fromSkippedCleanup: f.fromSkippedCleanup}
-		if f.Invariant == "" {
+		switch {
+		case f.onLog():
+			c.Kind, c.Assertion = CatchLog, f.steady(values)
+		case f.Invariant == "":
 			pos := slices.Index(ids, f.Step)
 			if pos < 0 {
 				return stateRun{status: runDiscarded, reason: "step " + f.Step + " failed, but it isn't one of the sequence's steps"}, nil
@@ -367,6 +379,9 @@ func seqJudged(r stateRun, ops []string) (stateRun, []SequenceCatch) {
 		if !slices.ContainsFunc(out, func(d SequenceCatch) bool { return d.key() == c.key() }) {
 			out = append(out, c)
 		}
+	}
+	if len(out) == 0 {
+		return stateRun{status: runDiscarded, reason: "the application's log failed: " + messages(unseen)}, nil
 	}
 	return r, out
 }
