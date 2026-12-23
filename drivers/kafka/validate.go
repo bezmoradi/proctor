@@ -188,10 +188,6 @@ func (d *Driver) validateFrom(v *validation, m map[string]any) {
 		if _, err := fromTime(x); err != nil {
 			v.add(ruleArgs, "$.with.from.timestamp", "%v", err)
 		}
-	case float64:
-		if x < 0 || x != float64(int64(x)) {
-			v.add(ruleArgs, "$.with.from.timestamp", "from.timestamp %v isn't a whole number of milliseconds since 1970", x)
-		}
 	}
 }
 

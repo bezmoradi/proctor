@@ -199,7 +199,7 @@ func jsonKind(v any) string {
 		return "text"
 	case bool:
 		return "a boolean"
-	case float64, int, int64, json.Number:
+	case json.Number:
 		return "a number"
 	case []any:
 		return "a list"

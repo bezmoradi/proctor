@@ -660,12 +660,6 @@ func bindValue(st *sqlite3.Stmt, i int, v any) error {
 		} else {
 			return protocol.Errorf(protocol.CauseInvalidRequest, "args value %s isn't a number SQLite can hold", t)
 		}
-	case float64:
-		if t == math.Trunc(t) && math.Abs(t) < 1<<53 {
-			err = st.BindInt64(i, int64(t))
-		} else {
-			err = st.BindFloat(i, t)
-		}
 	default:
 		return protocol.Errorf(protocol.CauseInvalidRequest, "args value must be a string, number, boolean or null, not %T", v)
 	}
