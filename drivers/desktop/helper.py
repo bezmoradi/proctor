@@ -69,6 +69,21 @@ def drop_display():
             pass
 
 
+def round_trip():
+    d = display()
+    try:
+        d.get_input_focus()
+    except Exception as e:
+        drop_display()
+        raise Failure("unreachable", "the X display %s doesn't answer: %s" % (os.environ.get("DISPLAY", ""), e))
+    return d
+
+
+def gone():
+    from Xlib import error
+    return (error.BadWindow, error.BadDrawable)
+
+
 def need(program):
     if shutil.which(program) is None:
         raise Failure("unreachable", "%s isn't installed in the container; the driver's image recipe installs it" % program)
@@ -88,7 +103,7 @@ def run(req, argv, data=None, check=True):
 def prop_text(d, w, name, kind):
     try:
         p = w.get_full_property(d.intern_atom(name), d.intern_atom(kind) if kind else 0)
-    except Exception:
+    except gone():
         return None
     if p is None:
         return None
@@ -105,7 +120,7 @@ def title_of(d, w):
     if t is None:
         try:
             n = w.get_wm_name()
-        except Exception:
+        except (*gone(), TypeError, UnicodeDecodeError):
             n = None
         if isinstance(n, bytes):
             n = n.decode("latin-1")
@@ -115,10 +130,7 @@ def title_of(d, w):
 
 def focus_chain(d):
     from Xlib import X
-    try:
-        f = d.get_input_focus().focus
-    except Exception:
-        return set()
+    f = d.get_input_focus().focus
     out = set()
     if isinstance(f, int) or f in (X.NONE, X.PointerRoot):
         return out
@@ -128,7 +140,7 @@ def focus_chain(d):
         out.add(w.id)
         try:
             w = w.query_tree().parent
-        except Exception:
+        except gone():
             break
     return out
 
@@ -140,17 +152,19 @@ def list_windows(d):
     found = []
     stack = [(root, True)]
     seen = 0
-    while stack and seen < MAX_WINDOWS:
+    while stack:
         w, parent_viewable = stack.pop()
         try:
             children = w.query_tree().children
-        except Exception:
+        except gone():
             continue
         for c in children:
             seen += 1
+            if seen > MAX_WINDOWS:
+                raise Failure("query_error", "the display has more than %d windows, more than the driver reads" % MAX_WINDOWS)
             try:
                 attrs = c.get_attributes()
-            except Exception:
+            except gone():
                 continue
             viewable = parent_viewable and attrs.map_state == X.IsViewable
             stack.append((c, viewable))
@@ -159,21 +173,21 @@ def list_windows(d):
             title = title_of(d, c)
             try:
                 cls = c.get_wm_class()
-            except Exception:
+            except (*gone(), TypeError, UnicodeDecodeError):
                 cls = None
             if title is None and not cls:
                 continue
             try:
                 g = c.get_geometry()
                 pos = root.translate_coords(c, 0, 0)
-            except Exception:
+            except gone():
                 continue
             pid = None
             try:
                 pp = c.get_full_property(d.intern_atom("_NET_WM_PID"), X.AnyPropertyType)
                 if pp is not None and len(pp.value) > 0:
                     pid = int(pp.value[0])
-            except Exception:
+            except gone():
                 pid = None
             found.append({
                 "id": c.id,
@@ -204,6 +218,8 @@ def find_windows(req, m):
     d = display()
     try:
         all_windows = list_windows(d)
+    except Failure:
+        raise
     except Exception as e:
         drop_display()
         raise Failure("unreachable", "can't list the X display's windows: %s" % e)
@@ -229,12 +245,6 @@ def describe(m):
 
 
 def op_ping(req):
-    d = display()
-    try:
-        d.get_input_focus()
-    except Exception as e:
-        drop_display()
-        raise Failure("unreachable", "the X display %s doesn't answer: %s" % (os.environ.get("DISPLAY", ""), e))
     tools = {}
     for t in ("xdotool", "xclip", "paplay"):
         tools[t] = shutil.which(t) is not None
@@ -296,8 +306,17 @@ def key_token(d, modifiers, name):
     return str(code)
 
 
+def follow_keymap(d):
+    from Xlib import X
+    while d.pending_events():
+        event = d.next_event()
+        if event.type == X.MappingNotify:
+            d.refresh_keyboard_mapping(event)
+
+
 def resolve_chain(chain):
     d = display()
+    follow_keymap(d)
     modifiers = {code for row in d.get_modifier_mapping() for code in row if code}
     out = []
     for item in chain:
@@ -324,11 +343,17 @@ def chain_argv(chain):
 
 
 def release(downs):
+    held = []
     for k in reversed(downs):
         try:
-            subprocess.run(["xdotool", "keyup", k], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-        except Exception:
-            pass
+            freed = subprocess.run(["xdotool", "keyup", k], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            freed = False
+        if not freed:
+            held.append(k)
+    if held:
+        return "the driver couldn't release %s, so later steps may find it held" % ", ".join(held)
+    return "the driver released the keys it held"
 
 
 def op_keys(req):
@@ -343,7 +368,7 @@ def op_keys(req):
     downs = [i[1] for i in chain if i[0] == "down"]
     audio = req.get("audio")
     tmp = None
-    player = {"proc": None, "started": None}
+    player = {"proc": None, "started": None, "error": None}
     timer = None
     try:
         if audio:
@@ -356,7 +381,10 @@ def op_keys(req):
         if audio:
             def play():
                 player["started"] = time.monotonic()
-                player["proc"] = subprocess.Popen(["paplay", "--latency-msec=20", "-d", req["sink"], path], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                try:
+                    player["proc"] = subprocess.Popen(["paplay", "--latency-msec=20", "-d", req["sink"], path], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                except OSError as e:
+                    player["error"] = e
             timer = threading.Timer(max(0, audio["start_ms"]) / 1000.0, play)
             timer.start()
         try:
@@ -364,12 +392,10 @@ def op_keys(req):
         except subprocess.TimeoutExpired:
             p.kill()
             p.wait()
-            release(downs)
-            raise Failure("timeout", "the key chain didn't finish before the step's deadline; the driver released the keys it held")
+            raise Failure("timeout", "the key chain didn't finish before the step's deadline; %s" % release(downs))
         end = time.monotonic()
         if p.returncode != 0:
-            release(downs)
-            raise Failure("query_error", "xdotool exited %d: %s" % (p.returncode, err.decode("utf-8", "replace").strip()[:500]))
+            raise Failure("query_error", "xdotool exited %d: %s; %s" % (p.returncode, err.decode("utf-8", "replace").strip()[:500], release(downs)))
         out = {"duration_ms": int((end - start) * 1000)}
         if win is not None:
             out["window_id"] = win["id"]
@@ -377,6 +403,8 @@ def op_keys(req):
             if timer is not None:
                 timer.cancel()
                 timer.join()
+            if player["error"] is not None:
+                raise Failure("query_error", "paplay couldn't start: %s" % player["error"])
             pr = player["proc"]
             if pr is None:
                 out.update({"audio_ms": 0, "audio_finished": False, "audio_started_ms": None})
@@ -436,19 +464,28 @@ def op_audio(req):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+TEXT_TARGETS = (("UTF8_STRING", "utf-8"), ("STRING", "latin-1"))
+
+
 def op_clipboard_get(req):
     need("xclip")
-    sel = req["selection"]
-    p = run(req, ["xclip", "-o", "-selection", sel, "-t", "UTF8_STRING"], check=False)
-    if p.returncode != 0:
-        p = run(req, ["xclip", "-o", "-selection", sel], check=False)
-    if p.returncode != 0:
+    paste = ["xclip", "-o", "-selection", req["selection"], "-t"]
+    offer = run(req, paste + ["TARGETS"], check=False)
+    offered = offer.stdout.decode("utf-8", "replace").split() if offer.returncode == 0 else [t for t, _ in TEXT_TARGETS]
+    for target, encoding in TEXT_TARGETS:
+        if target not in offered:
+            continue
+        p = run(req, paste + [target], check=False)
+        if p.returncode == 0:
+            break
+    else:
+        round_trip()
         return {"text": "", "owned": False, "truncated": False}
-    data = p.stdout
-    truncated = len(data) > MAX_TEXT
-    if truncated:
-        data = data[:MAX_TEXT]
-    return {"text": data.decode("utf-8", "replace"), "owned": True, "truncated": truncated}
+    try:
+        data = p.stdout.decode(encoding).encode("utf-8")
+    except UnicodeDecodeError as e:
+        raise Failure("query_error", "the %s selection's %s text isn't valid: %s" % (req["selection"], target, e))
+    return {"text": data[:MAX_TEXT].decode("utf-8", "ignore"), "owned": True, "truncated": len(data) > MAX_TEXT}
 
 
 def op_clipboard_set(req):
@@ -495,13 +532,10 @@ def pump(GLib):
 
 
 def node_text(Atspi, node):
-    try:
-        if "Text" not in node.get_interfaces():
-            return None, False
-        count = Atspi.Text.get_character_count(node)
-        return Atspi.Text.get_text(node, 0, min(count, MAX_NODE_TEXT)), count > MAX_NODE_TEXT
-    except Exception:
+    if "Text" not in node.get_interfaces():
         return None, False
+    count = Atspi.Text.get_character_count(node)
+    return Atspi.Text.get_text(node, 0, min(count, MAX_NODE_TEXT)), count > MAX_NODE_TEXT
 
 
 def find_frame(Atspi, title, pid):
@@ -511,6 +545,7 @@ def find_frame(Atspi, title, pid):
     except Exception:
         pass
     candidates = []
+    unread = 0
     for i in range(desktop.get_child_count()):
         app = desktop.get_child_at_index(i)
         if app is None:
@@ -519,6 +554,7 @@ def find_frame(Atspi, title, pid):
             app.clear_cache()
             app_pid = app.get_process_id()
         except Exception:
+            unread += 1
             continue
         if pid is not None and app_pid != pid:
             continue
@@ -526,7 +562,13 @@ def find_frame(Atspi, title, pid):
             f = app.get_child_at_index(j)
             if f is not None and (f.get_name() or "") == title:
                 candidates.append(f)
-    return candidates
+    if unread and not candidates:
+        raise Failure("query_error", "%s on the accessibility bus couldn't be read, and no other has a window titled %r" % (counted(unread, "application", "applications"), title))
+    showing = [f for f in candidates if f.get_state_set().contains(Atspi.StateType.SHOWING)]
+    found = showing or candidates
+    if len(found) > 1:
+        raise Failure("query_error", "%d windows of the application are titled %r, and the accessibility bus tells windows apart only by title; give each its own title" % (len(found), title))
+    return found[0] if found else None
 
 
 def op_text(req):
@@ -535,17 +577,17 @@ def op_text(req):
     Atspi.set_timeout(2000, 5000)
     pump(GLib)
     remaining(req)
-    frames = find_frame(Atspi, win["title"], win["pid"])
-    if not frames:
+    frame = find_frame(Atspi, win["title"], win["pid"])
+    if frame is None:
         return {"found": False, "title": win["title"], "pid": win["pid"], "nodes": [], "truncated": False, "unread": 0}
     nodes = []
     truncated = False
     unread = 0
     total = 0
-    stack = [(frames[0], 0)]
+    stack = [(frame, 0)]
     beyond = []
     while stack:
-        if len(nodes) >= MAX_NODES or total > MAX_TREE_TEXT:
+        if len(nodes) >= MAX_NODES:
             truncated = True
             break
         if time.monotonic() > req["deadline"]:
@@ -553,7 +595,12 @@ def op_text(req):
         node, depth = stack.pop()
         try:
             entry = node_entry(Atspi, node, node.get_state_set())
-            total += len(entry["name"]) + len(entry["text"])
+            size = len(entry["name"].encode("utf-8")) + len(entry["text"].encode("utf-8"))
+            if total + size > MAX_TREE_TEXT:
+                stack.append((node, depth))
+                truncated = True
+                break
+            total += size
             nodes.append(entry)
             kids, missing = children(node)
             unread += missing
@@ -566,7 +613,7 @@ def op_text(req):
         except Exception:
             unread += 1
     focus = None
-    if (truncated or unread) and not any(n["focused"] for n in nodes) and active(Atspi, frames[0]):
+    if (truncated or unread) and not any(n["focused"] for n in nodes) and active(Atspi, frame):
         focus = find_focus(Atspi, [n for n, _ in stack] + beyond, req)
         if focus is None and unread:
             raise Failure("query_error", f"{counted(unread, 'node', 'nodes')} of the window's accessible tree couldn't be read and no node it could read has the keyboard, so which node has it can't be told")
@@ -652,6 +699,8 @@ def main():
         try:
             if fn is None:
                 raise Failure("invalid_request", "the helper has no operation %r" % req.get("op"))
+            if fn is not op_audio:
+                round_trip()
             send({"id": rid, "ok": True, "result": fn(req)})
         except Failure as f:
             send({"id": rid, "ok": False, "cause": f.cause, "error": f.message})
