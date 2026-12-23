@@ -3,6 +3,7 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"github.com/bezmoradi/proctor/protocol/dockersocket"
 	"os"
 	"path"
 	"path/filepath"
@@ -27,8 +28,6 @@ const (
 	DockerPath    = "/usr/bin:/bin:/usr/sbin:/sbin"
 	DefaultSocket = "/var/run/docker.sock"
 )
-
-var socketFolders = []string{"/", "/run", "/var/run", "/var", "/var/lib/docker", "/run/host-services", "/run/user"}
 
 var DockerPrograms = []string{
 	"/usr/bin/docker",
@@ -266,18 +265,6 @@ func LoaderName(name string) bool {
 	return strings.HasPrefix(name, "LD_") || strings.HasPrefix(name, "DYLD_")
 }
 
-func DockerSocketPath(p string) bool {
-	p = path.Clean(p)
-	base := path.Base(p)
-	switch {
-	case base == "docker.sock", base == "docker.proxy.sock", strings.HasSuffix(base, ".sock") && strings.Contains(base, "docker"):
-		return true
-	case slices.Contains(socketFolders, p), strings.HasPrefix(p, "/var/lib/docker/"), strings.HasPrefix(p, "/run/user/"):
-		return true
-	}
-	return false
-}
-
 func socketPlaces() []string {
 	paths := []string{DefaultSocket, fmt.Sprintf("/run/user/%d/docker.sock", os.Getuid())}
 	if h, err := os.UserHomeDir(); err == nil && filepath.IsAbs(h) {
@@ -308,7 +295,7 @@ func (s Spec) Check() error {
 	var msgs []string
 	sockets := socketPlaces()
 	check := func(flag, p string) {
-		if DockerSocketPath(p) {
+		if dockersocket.Source(dockersocket.Bind, p) {
 			msgs = append(msgs, fmt.Sprintf("%s %s is named as Docker's socket, or a folder that holds one or is in such a folder, so a command could reach Docker, which controls this machine; mount a folder that holds no socket", flag, p))
 			return
 		}
@@ -376,6 +363,19 @@ func (s Spec) WorkDir(cwd string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("the current folder %s isn't inside a folder given with --ro or --rw, so the program couldn't start there", real)
+}
+
+func (s Spec) UncoveredVolumes(declared []string) []string {
+	var open []string
+	for _, p := range declared {
+		at := path.Clean(p)
+		covered := at == ContainerHome || slices.Contains(s.RO, at) || slices.Contains(s.RW, at) || slices.ContainsFunc(s.Tmpfs, func(t Tmpfs) bool { return t.Path == at })
+		if !covered {
+			open = append(open, at)
+		}
+	}
+	slices.Sort(open)
+	return open
 }
 
 func (s Spec) TempDir() string {

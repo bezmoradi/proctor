@@ -332,7 +332,7 @@ func (h *host) removeContainer() {
 	if h.container == "" {
 		return
 	}
-	_, _ = dockerOutput(context.Background(), h.docker, dockerTimeout, "rm", "--force", h.container)
+	_, _ = dockerOutput(context.Background(), h.docker, dockerTimeout, "rm", "--force", "--volumes", h.container)
 	h.container = ""
 }
 
@@ -413,7 +413,7 @@ func Watch(args []string) int {
 		return 0
 	}
 	remove := func() {
-		cmd := exec.Command(docker, append([]string{"rm", "--force"}, names...)...)
+		cmd := exec.Command(docker, append([]string{"rm", "--force", "--volumes"}, names...)...)
 		cmd.Dir = "/"
 		cmd.Env = dockerEnv()
 		_ = cmd.Run()

@@ -16,7 +16,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
-	"proctor/drivers/cli/sandbox"
+	"github.com/bezmoradi/proctor/protocol/dockersocket"
 )
 
 const (
@@ -69,9 +69,10 @@ type containerTarget struct {
 	socket string
 	api    *engine
 
-	mu     sync.Mutex
-	info   inspected
-	keeper *containerKeeper
+	mu      sync.Mutex
+	info    inspected
+	volumes map[string]volume
+	keeper  *containerKeeper
 }
 
 func (t *containerTarget) id() string {
@@ -155,12 +156,16 @@ func (t *containerTarget) settle(ctx context.Context) (string, bool) {
 	case !info.State.Running:
 		return fmt.Sprintf("container %s is %s, not running; the commands run in it with docker exec, so start it before the run (%s)", t.name, info.State.Status, connectionRule), false
 	}
+	volumes, err := t.api.volumes(ctx, info.Mounts)
+	if err != nil {
+		return fmt.Sprintf("container %s: %v (%s)", t.name, err, connectionRule), false
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.info.ID != "" && t.info.ID != info.ID {
 		return fmt.Sprintf("container %s is now %s, not %s, the container the driver became ready with; keep the container in place while Proctor runs (%s)", t.name, shortID(info.ID), shortID(t.info.ID), connectionRule), true
 	}
-	t.info = info
+	t.info, t.volumes = info, volumes
 	return "", false
 }
 
@@ -485,7 +490,7 @@ func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
 
 func (t *containerTarget) isolation() (bool, string) {
 	t.mu.Lock()
-	info := t.info
+	info, volumes := t.info, t.volumes
 	t.mu.Unlock()
 	h := info.HostConfig
 	var gaps []string
@@ -493,8 +498,12 @@ func (t *containerTarget) isolation() (bool, string) {
 		gaps = append(gaps, "it is privileged")
 	}
 	for _, ns := range []struct{ name, mode string }{{"PID", h.PidMode}, {"IPC", h.IpcMode}, {"network", h.NetworkMode}, {"UTS", h.UTSMode}} {
-		if ns.mode == "host" {
+		other, joins := strings.CutPrefix(ns.mode, "container:")
+		switch {
+		case ns.mode == "host":
 			gaps = append(gaps, "it shares the host's "+ns.name+" namespace")
+		case joins:
+			gaps = append(gaps, "it shares the "+ns.name+" namespace of container "+shortID(other))
 		}
 	}
 	if len(h.CapAdd) > 0 {
@@ -507,16 +516,28 @@ func (t *containerTarget) isolation() (bool, string) {
 		}
 		gaps = append(gaps, "it is given the host's devices "+strings.Join(devs, ", "))
 	}
+	if len(h.DeviceCgroupRules) > 0 {
+		gaps = append(gaps, "it may open the host's devices that match "+strings.Join(h.DeviceCgroupRules, ", "))
+	}
+	if len(h.DeviceRequests) > 0 {
+		gaps = append(gaps, "it is given devices of the host, such as GPUs, through a device request")
+	}
+	if h.MaskedPaths != nil && len(*h.MaskedPaths) == 0 {
+		gaps = append(gaps, "it masks none of the kernel's paths, as with --security-opt systempaths=unconfined")
+	}
+	if h.ReadonlyPaths != nil && len(*h.ReadonlyPaths) == 0 {
+		gaps = append(gaps, "it keeps none of the kernel's paths read-only, as with --security-opt systempaths=unconfined")
+	}
 	for _, o := range h.SecurityOpt {
 		switch strings.ReplaceAll(o, ":", "=") {
-		case "seccomp=unconfined", "apparmor=unconfined", "label=disable", "systempaths=unconfined":
+		case "seccomp=unconfined", "apparmor=unconfined", "label=disable":
 			gaps = append(gaps, "it runs with security option "+o)
 		}
 	}
 	var mounts []string
 	for _, m := range info.Mounts {
-		if dockerSocketMount(m) {
-			gaps = append(gaps, fmt.Sprintf("it mounts %s at %s, which reaches Docker's socket or the folder that holds it", m.Source, m.Destination))
+		if gap := mountGap(info, m, volumes[m.Name]); gap != "" {
+			gaps = append(gaps, gap)
 		}
 		mode := "read-only"
 		if m.RW {
@@ -547,8 +568,27 @@ func orDefault(s string) string {
 	return s
 }
 
-func dockerSocketMount(m mount) bool {
-	return sandbox.DockerSocketPath(m.Source) || sandbox.DockerSocketPath(m.Destination)
+func mountGap(info inspected, m mount, v volume) string {
+	reaches := dockersocket.Mount(m.Type, m.Source, m.Destination) || dockersocket.Source(m.Type, m.Destination)
+	switch m.Type {
+	case "tmpfs":
+		return ""
+	case "volume":
+		if v.Driver != "local" {
+			return fmt.Sprintf("it mounts volume %s at %s, whose driver %s isn't local, so nothing tells whether it reaches Docker's socket", m.Name, m.Destination, v.Driver)
+		}
+		subpath := ""
+		for _, asked := range info.HostConfig.Mounts {
+			if asked.Target == m.Destination && asked.VolumeOptions != nil {
+				subpath = asked.VolumeOptions.Subpath
+			}
+		}
+		reaches = dockersocket.Volume{Type: v.Options["type"], Options: v.Options["o"], Device: v.Options["device"]}.Reaches(m.Destination, subpath)
+	}
+	if !reaches {
+		return ""
+	}
+	return fmt.Sprintf("it mounts %s at %s, which reaches Docker's socket or the folder that holds it", m.Source, m.Destination)
 }
 
 func (d *driver) containerProofs(observe int) []protocol.Proof {
@@ -563,7 +603,7 @@ func (d *driver) containerProofs(observe int) []protocol.Proof {
 	isolated := protocol.Proof{Name: "sandbox", Status: protocol.ProofUnproven, Detail: "every command runs in " + where + " through Docker's API at " + t.socket + ", never on this machine, with only the container's own variables and the ones its command's env, fixed_env and step_env give; " + facts}
 	if ok {
 		isolated.Status = protocol.ProofProven
-		isolated.Detail += "; Docker reported it unprivileged, in its own PID, IPC, network and UTS namespaces, with no added capability or device, no unconfined security option and no mount the driver recognizes, by its path, as Docker's socket or a folder that holds it, as the driver read it when it became ready. Every command runs in that container, by its ID. It proves what Docker reports, not Docker's own isolation: the container shares the host's kernel, and what its image and mounts hold, and what its network reaches, are the environment's"
+		isolated.Detail += "; Docker reported it unprivileged, in its own PID, IPC, network and UTS namespaces, with no added capability or device, no unconfined security option and no mount the driver recognizes, by its path or its volume's options, as Docker's socket or a folder that holds it, as the driver read it when it became ready. Every command runs in that container, by its ID. It proves what Docker reports, not Docker's own isolation: the container shares the host's kernel, and what its image and mounts hold, and what its network reaches, are the environment's"
 	}
 	proofs = append(proofs, isolated)
 	if started := startCommands(d.commands); len(started) > 0 {

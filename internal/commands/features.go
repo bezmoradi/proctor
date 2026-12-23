@@ -570,6 +570,8 @@ var features = []feature{
 	{"run.script_log_tail", "0.8.0"},
 	{"run.stop_leftovers", "0.7.0"},
 	{"sandbox", "0.8.0"},
+	{"sandbox.container_gaps", "0.28.0"},
+	{"sandbox.image_volumes", "0.28.0"},
 	{"sandbox.socket_folders", "0.16.0"},
 	{"sandbox.tmpdir_first_rw", "0.10.0"},
 	{"sandbox.tmpfs", "0.21.0"},

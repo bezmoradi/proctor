@@ -1532,7 +1532,7 @@ func (r *Runner) containerIsolation(name string, proofs []Proof) string {
 			return ""
 		}
 	}
-	return fmt.Sprintf("driver %s: MODE-06: in authoritative mode the binding's container must keep every cli command off the job's host, and the driver's proof sandbox isn't proven, so it doesn't; start the container unprivileged, in its own PID, IPC, network and UTS namespaces, with no added capability or device, no unconfined security option and no mount of Docker's socket, or give drivers.%s.wrapper instead", name, name)
+	return fmt.Sprintf("driver %s: MODE-06: in authoritative mode the binding's container must keep every cli command off the job's host, and the driver's proof sandbox isn't proven, so it doesn't; start the container unprivileged, in PID, IPC, network and UTS namespaces no other container shares, with no added capability, device or device rule, no unconfined security option and no mount of Docker's socket, or give drivers.%s.wrapper instead", name, name)
 }
 
 type tableGroup struct {

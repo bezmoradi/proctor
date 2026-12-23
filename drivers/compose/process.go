@@ -261,7 +261,7 @@ func (p *proc) close(grace time.Duration) error {
 	if p.logw != nil {
 		p.logw.flush()
 	}
-	if err := quick(p.d.docker, "rm", "--force", p.name); err != nil {
+	if err := quick(p.d.docker, "rm", "--force", "--volumes", p.name); err != nil {
 		problems = append(problems, fmt.Sprintf("its container %s couldn't be removed: %v; the driver's watcher removes it when the driver ends", p.name, err))
 	}
 	_ = os.RemoveAll(p.dir)

@@ -128,9 +128,19 @@ func dockerMessage(body []byte) string {
 
 type mount struct {
 	Type        string `json:"Type"`
+	Name        string `json:"Name"`
 	Source      string `json:"Source"`
 	Destination string `json:"Destination"`
 	RW          bool   `json:"RW"`
+}
+
+type request struct {
+	Driver string `json:"Driver"`
+}
+
+type volume struct {
+	Driver  string            `json:"Driver"`
+	Options map[string]string `json:"Options"`
 }
 
 type inspected struct {
@@ -160,6 +170,16 @@ type inspected struct {
 		Devices        []struct {
 			PathOnHost string `json:"PathOnHost"`
 		} `json:"Devices"`
+		DeviceCgroupRules []string  `json:"DeviceCgroupRules"`
+		DeviceRequests    []request `json:"DeviceRequests"`
+		MaskedPaths       *[]string `json:"MaskedPaths"`
+		ReadonlyPaths     *[]string `json:"ReadonlyPaths"`
+		Mounts            []struct {
+			Target        string `json:"Target"`
+			VolumeOptions *struct {
+				Subpath string `json:"Subpath"`
+			} `json:"VolumeOptions"`
+		} `json:"Mounts"`
 	} `json:"HostConfig"`
 	Mounts []mount `json:"Mounts"`
 }
@@ -168,6 +188,21 @@ func (e *engine) inspect(ctx context.Context, name string) (inspected, error) {
 	var out inspected
 	err := e.call(ctx, http.MethodGet, "/containers/"+url.PathEscape(name)+"/json", nil, &out)
 	return out, err
+}
+
+func (e *engine) volumes(ctx context.Context, mounts []mount) (map[string]volume, error) {
+	found := map[string]volume{}
+	for _, m := range mounts {
+		if m.Type != "volume" {
+			continue
+		}
+		var v volume
+		if err := e.call(ctx, http.MethodGet, "/volumes/"+url.PathEscape(m.Name), nil, &v); err != nil {
+			return nil, fmt.Errorf("volume %s, which it mounts at %s, can't be read: %w", m.Name, m.Destination, err)
+		}
+		found[m.Name] = v
+	}
+	return found, nil
 }
 
 type execConfig struct {

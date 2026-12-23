@@ -27,6 +27,8 @@ Proctor isn't backward compatible: each release series, such as 0.27, reads only
 - `mutants html` draws nothing when a mutated file changed at all since the run (exit 2), where it warned: run `mutate` again after a change ([The HTML report](mutation-testing.md#the-html-report)).
 - `validate` refuses a policy entry no step uses in four more drivers (exit 3): a postgres or mysql connection (DB-07), a dynamodb table (DDB-01), and an sqs queue or a `peek_hold` queue no step peeks at (SQS-01, SQS-03). Remove it, or add the step it was written for.
 - An authoritative run counts a changed file joined to a cli command's one-letter option, such as `-fscripts/build.awk`, so the change needs a code owner's approval (exit 4, INT-23) ([A cli suite](ci-github.md#a-cli-suite)).
+- An authoritative run refuses a cli `container` that joins another container's namespace, has a device cgroup rule or request (`--gpus`), was started with `systempaths=unconfined`, or mounts a `.docker` folder (exit 4, MODE-06): start it without them. One with an ordinary volume, refused before, passes ([Commands in a container](../reference/drivers/programs.md#commands-in-a-container)).
+- `proctor-sandbox` refuses an image that declares a `VOLUME`, such as a database's (exit 125): give the path a `--tmpfs PATH:SIZE`, or use another image.
 - `validate` refuses an http header value that holds a control character (exit 3, EXE-01), where only the run did.
 
 ### What reads or counts differently in 0.28
@@ -43,6 +45,8 @@ Proctor isn't backward compatible: each release series, such as 0.27, reads only
 - `otel.logs` with `severity_at_least` has `overflow: true` when it left out a record with a severity text such as `CRITICAL`, and `body_contains` or `attribute_contains` with an empty text is an ERROR, where the first counted 0 and the second matched every record.
 - The receiver keeps a log record with an invalid trace or span id, with that id `""`, where it refused the whole export.
 - A desktop session whose X server ended makes a step an ERROR (`unreachable`), where `desktop.window` found no window and `desktop.clipboard` an empty selection. `desktop.text` fails when two showing windows of an application share the title, where it could read the wrong one, and has `overflow: true` when a node's text can't be read, where the node had no text.
+- The docker driver reads a bind of any path in `/var/lib/docker` or `/run/user`, and of `.docker/desktop`, as `docker_socket`, where it was `host_path`.
+- A compose job whose service takes a secret or config from an `environment` variable gets the binding's value, where it never started, and the volumes an image declares go with the job's container.
 - A DynamoDB write is sent once, and one whose answer is lost is an ERROR that says the table may hold it ([DynamoDB updates and deletes](../reference/drivers/aws.md#dynamodb-updates-and-deletes)).
 - An environment invariant whose driver stopped is `invariant_error`, never `left_state_behind`.
 - A command whose text output can't be written exits 2, where it exited 0, and a failed run with `--json` keeps its exit 1.
