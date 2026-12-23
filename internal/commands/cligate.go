@@ -115,6 +115,7 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 	if err != nil {
 		return nil, err
 	}
+	trees := []map[string]gitrepo.Entry{bt, ht}
 	out := []cliFile{}
 	seen := map[cliFile]bool{}
 	for _, name := range drivers {
@@ -124,8 +125,17 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 		}
 		for _, cmd := range sortedNames(commands) {
 			c := commands[cmd]
-			names := namedFiles(repo.Dir(), c)
-			for _, tree := range []map[string]gitrepo.Entry{bt, ht} {
+			names, attached := namedFiles(repo.Dir(), c)
+			for _, tails := range attached {
+				f, ok, err := firstFile(repo, trees, tails)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					names = append(names, f)
+				}
+			}
+			for _, tree := range trees {
 				for _, f := range names {
 					followed, err := throughLinks(repo, tree, f)
 					if err != nil {
@@ -256,8 +266,7 @@ func cliCommands(cfg *model.Config, name string) (map[string]map[string]any, err
 	return out, nil
 }
 
-func namedFiles(root string, c map[string]any) []string {
-	var out []string
+func namedFiles(root string, c map[string]any) (out []string, attached [][]string) {
 	program, _ := c["program"].(string)
 	resolved := ""
 	switch {
@@ -289,26 +298,58 @@ func namedFiles(root string, c map[string]any) []string {
 	args, _ := c["args"].([]any)
 	for _, a := range args {
 		s, _ := a.(string)
-		if strings.HasPrefix(s, "-") {
-			i := strings.Index(s, "=")
-			if i < 0 {
-				continue
+		if !strings.HasPrefix(s, "-") {
+			if rel, ok := argFile(root, dir, s); ok {
+				out = append(out, rel)
 			}
-			s = s[i+1:]
+			continue
 		}
-		switch {
-		case s == "":
-		case filepath.IsAbs(s):
-			if rel, ok := repoRel(root, s); ok {
+		if _, value, has := strings.Cut(s, "="); has {
+			if rel, ok := argFile(root, dir, value); ok {
 				out = append(out, rel)
 			}
-		default:
-			if rel := path.Clean(path.Join(dir, s)); filepath.IsLocal(rel) {
-				out = append(out, rel)
+		}
+		if strings.HasPrefix(s, "--") {
+			continue
+		}
+		var tails []string
+		for i := 2; i < len(s); i++ {
+			if rel, ok := argFile(root, dir, s[i:]); ok {
+				tails = append(tails, rel)
+			}
+		}
+		attached = append(attached, tails)
+	}
+	return out, attached
+}
+
+func argFile(root, dir, s string) (string, bool) {
+	if s == "" {
+		return "", false
+	}
+	if filepath.IsAbs(s) {
+		return repoRel(root, s)
+	}
+	rel := path.Clean(path.Join(dir, s))
+	return rel, filepath.IsLocal(rel)
+}
+
+func firstFile(repo *gitrepo.Repo, trees []map[string]gitrepo.Entry, tails []string) (string, bool, error) {
+	for _, f := range tails {
+		for _, tree := range trees {
+			if _, ok := tree[f]; ok {
+				return f, true, nil
+			}
+			followed, err := throughLinks(repo, tree, f)
+			if err != nil {
+				return "", false, err
+			}
+			if len(followed) > 0 {
+				return f, true, nil
 			}
 		}
 	}
-	return out
+	return "", false, nil
 }
 
 func repoRel(root, p string) (string, bool) {

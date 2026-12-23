@@ -938,25 +938,15 @@ func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any,
 }
 
 func unowned(repo *gitrepo.Repo, base, tested string, rep *integrity.Report, violate func(rule, format string, args ...any)) []string {
-	baseTree, err := repo.Tree(base)
+	codeowners, _, err := baseCodeowners(repo, base)
 	if err != nil {
-		violate("INT-25", "reading the base commit's CODEOWNERS: %v; check that this clone has the base commit, and fetch it if not", err)
+		violate("INT-25", "%v", err)
 		return []string{}
 	}
 	tree, err := repo.Tree(tested)
 	if err != nil {
 		violate("INT-08", "reading the tested commit's files: %v; check that this clone has the commit, and fetch it if not", err)
 		return []string{}
-	}
-	var codeowners []byte
-	for _, p := range integrity.CodeownersPaths {
-		if e, ok := baseTree[p]; ok && e.Regular() {
-			if codeowners, err = repo.Blob(e.OID); err != nil {
-				violate("INT-25", "reading the base commit's %s: %v", p, err)
-				return []string{}
-			}
-			break
-		}
 	}
 	var paths []string
 	for p := range tree {
@@ -965,11 +955,7 @@ func unowned(repo *gitrepo.Repo, base, tested string, rep *integrity.Report, vio
 		}
 	}
 	sort.Strings(paths)
-	out := github.Unowned(codeowners, paths, rep.Config.ProtectedOwners)
-	if out == nil {
-		out = []string{}
-	}
-	return out
+	return codeowners.Unowned(paths, rep.Config.ProtectedOwners)
 }
 
 func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result, violate func(rule, format string, args ...any)) []string {
@@ -982,26 +968,14 @@ func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result
 	}
 	sort.Strings(paths)
 	paths = slices.Compact(paths)
-	baseTree, err := repo.Tree(base)
+	codeowners, file, err := baseCodeowners(repo, base)
 	if err != nil {
-		violate("INT-25", "reading the base commit's CODEOWNERS: %v; check that this clone has the base commit, and fetch it if not", err)
+		violate("INT-25", "%v", err)
 		return []string{}
 	}
-	var codeowners []byte
-	file := ""
-	for _, p := range integrity.CodeownersPaths {
-		if e, ok := baseTree[p]; ok && e.Regular() {
-			if codeowners, err = repo.Blob(e.OID); err != nil {
-				violate("INT-25", "reading the base commit's %s: %v", p, err)
-				return []string{}
-			}
-			file = p
-			break
-		}
-	}
-	out := github.Ownerless(codeowners, paths)
-	if out == nil {
-		return []string{}
+	out := codeowners.Ownerless(paths)
+	if len(out) == 0 {
+		return out
 	}
 	where := "no rule in the base commit's " + file + " gives an owner to"
 	if file == "" {

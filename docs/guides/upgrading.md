@@ -25,9 +25,16 @@ Proctor isn't backward compatible: each release series, such as 0.27, reads only
 - A verification role or user that passed can fail DB-04, and the run stops (exit 4): a PostgreSQL role that row-level security hides rows from, or that may run a `SECURITY DEFINER` function, `CREATE` in the database, or read a sequence or a large object, and a MySQL user that a grant to the anonymous user reaches. Each message names what to change ([PostgreSQL checks](../reference/drivers/databases.md#postgresql-checks), [MySQL checks](../reference/drivers/databases.md#mysql-checks)).
 - A MongoDB connection to a server that isn't the writable primary, and a redis binding to a node of a Redis Cluster, are never ready (exit 2): name the primary, or a single Redis server.
 - `mutants html` draws nothing when a mutated file changed at all since the run (exit 2), where it warned: run `mutate` again after a change ([The HTML report](mutation-testing.md#the-html-report)).
+- `validate` refuses a policy entry no step uses in four more drivers (exit 3): a postgres or mysql connection (DB-07), a dynamodb table (DDB-01), and an sqs queue or a `peek_hold` queue no step peeks at (SQS-01, SQS-03). Remove it, or add the step it was written for.
+- An authoritative run counts a changed file joined to a cli command's one-letter option, such as `-fscripts/build.awk`, so the change needs a code owner's approval (exit 4, INT-23) ([A cli suite](ci-github.md#a-cli-suite)).
+- `validate` refuses an http header value that holds a control character (exit 3, EXE-01), where only the run did.
 
 ### What reads or counts differently in 0.28
 
+- `never` fails a step whose claim found nothing on a list the driver left elements out of, or where a part that was cut could have matched: `any`, `present`, `contains` with `some`, and an index past the list's end. Each passed, though what it rules out may have been there: narrow the read so that nothing is left out ([Paths](../reference/specifications.md#paths)).
+- A step whose `with` has two keys that are the same once their references are filled in is an ERROR, where one of the two values was sent at random.
+- A driver that comes back after a crash with another `redact` list stops, where the values its first list hid could be printed.
+- `report show`, `discover --replay` and `mutants html` refuse a named pipe, where they waited for it forever.
 - `proctor diff` compares every specification the manifest lists, also one under `environments/` or without a `.yaml` name, compares a sim's `.json` file, and lists a removed `proctor.yaml` as `not_analysed` and a check that became `never` as `time_check_changed`: expect weakenings it missed ([proctor diff](../reference/diff.md)).
 - A last log line at a failing level counts before its line break is written, and a run whose log can't be read after the last scenario exits 2, where it could exit 0 ([Application logs](specifications.md#application-logs)).
 - A log export the receiver refuses while a scenario runs is an error of the log check, and a secret the log holds with escapes is found, where both passed ([Application logs](specifications.md#application-logs)).

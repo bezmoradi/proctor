@@ -186,9 +186,6 @@ func readMutateReport(p string) (*mutateDoc, error) {
 		return nil, err
 	}
 	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s isn't a regular file", p)
-	}
 	data, err := io.ReadAll(io.LimitReader(f, maxMutateReport+1))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %v", p, err)

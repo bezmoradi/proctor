@@ -50,9 +50,16 @@ func newReportShowCmd(stdout, stderr io.Writer) *cobra.Command {
 }
 
 func openReport(path string) (*os.File, error) {
-	f, err := os.Open(path)
+	fi, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%s doesn't exist", path)
+	}
+	if err == nil && !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s isn't a regular file", path)
+	}
+	var f *os.File
+	if err == nil {
+		f, err = os.Open(path)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s can't be read: %w", path, err)

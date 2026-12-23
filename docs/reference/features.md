@@ -369,6 +369,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `int21.git_files` | INT-21 refuses a `.gitattributes` or `.gitignore` file in a repository driver's folder, which vendoring tools copy from third-party modules ([What Proctor refuses](../guides/repository-drivers.md#what-proctor-refuses)) | No |
 | `int22.scripts_and_sims` | INT-22 and the lowest release `validate` names count the features the environment scripts and the `.sh` files they name use ([Requirements](../guides/install.md#requirements)) | No |
 | `int22.visible_uses` | INT-22 finds the use of every feature on this page marked Yes or Partly | No |
+| `int23.attached_files` | An authoritative run counts a changed file joined to a cli command's one-letter option, as in `-fscripts/build.awk` ([A cli suite](../guides/ci-github.md#a-cli-suite)) | No |
 | `int23.checkout_tested` | An authoritative run with a cli driver refuses a checkout that doesn't hold the tested commit, and counts a changed file a command names through a symbolic link ([A cli suite](../guides/ci-github.md#a-cli-suite)) | No |
 | `int23.cli_needs_approval` | An authoritative run starts no cli command while the tested commit makes a protected change or changes a file a command names, unless `--approved-head` names the tested head (INT-23); the report's `trust.cli_commands`, `cli_files_changed` and `approved_head` | No: a check and a flag |
 | `int25.owner_required` | An authoritative run, or its rehearsal, refuses a change that modifies, adds or removes a protected file no rule in the base's CODEOWNERS gives an owner, and lists each in `trust.unowned_protected_changes` (INT-25) | No |
@@ -410,6 +411,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `matchers.overflow` | On a list a driver left elements out of (`overflow: true`), every claim but `any`, `present` and those on an element that is there fails | No |
 | `matchers.overflow_from_end` | On a list whose driver left elements out (`overflow: true`), a claim by a negative index fails as one that can't be judged, since the last element there isn't the last one ([Paths](specifications.md#paths)) | No |
 | `matchers.truncated_text` | A claim on any text a driver marks as cut fails (HTTP-13) | No |
+| `matchers.unfound_unjudged` | An `any`, `present` or `contains` with `some` that finds nothing on a list the driver left elements out of, or where a cut part could match, fails as one that can't be judged, so `never` fails too ([Paths](specifications.md#paths)) | No |
 | `matchers.value_claims` | A value, not a mapping, as an `any` or `none` claim, which claims the element itself: `any: { $.permissions: groups }` | Yes: a value as a claim |
 | `mcp` | The mcp driver: `mcp.connect`, `mcp.list_tools`, `mcp.list_resources`, `mcp.list_prompts`, `mcp.read_resource`, `mcp.call_tool` and `mcp.request` speak the Model Context Protocol to a server over Streamable HTTP ([mcp](drivers/apis.md#mcp)) | Yes: `official: mcp` |
 | `mcp.headers` | The response headers in every mcp fact, `$.headers`, names in lower case, without `mcp-session-id` and with `set-cookie` redacted, and MCP-05, which refuses a header path with capital letters or naming `mcp-session-id` | Yes: a claim or save on an mcp step's `$.headers` |
@@ -449,6 +451,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `paths.filters` | A filter in a path, `[?@.id=='x']`, which picks the one element of a list whose value equals the given one, in an expectation, claim or `save` | Yes: a filter in a path |
 | `paths.negative_indexes` | A negative index in a path, `[-1]` for the last element, in an expectation, claim or `save` | Yes: a negative index in a path |
 | `policy_from` | `policy_from`, one driver taking another's policy (INT-18) | Yes: `policy_from` |
+| `policy.unused_connections` | `validate` refuses a postgres or mysql connection, a dynamodb table, and an sqs queue or `peek_hold` entry that no step uses (DB-07, DDB-01, SQS-01, SQS-03) | No |
 | `postgres.arrays` | A postgres array column, of any element type and any number of dimensions, reads as a JSON list, `NULL` elements as `null` ([PostgreSQL values](drivers/databases.md#postgresql-values)) | No |
 | `postgres.timeout` | A postgres connection's `timeout`, the most a query call on it takes; the driver gives it, or its 5s default, as the limit for the call, so a longer step `timeout` is refused (TIME-13) | Yes: a connection's `timeout` |
 | `progress.not_run_reason` | A NOT_RUN scenario's progress line names its reason in place of its time | No |

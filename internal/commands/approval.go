@@ -173,9 +173,9 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	case ch.Count() == 0 && len(named) == 0 && len(suppressed) == 0:
 		res.Reason = "the tested commit makes no protected change, changes no file a cli command's program or arguments name, and adds no lint or type-check suppression in application code, so nothing needs approval"
 	default:
-		codeowners, err := baseCodeowners(repo, base)
+		codeowners, _, err := baseCodeowners(repo, base)
 		if err != nil {
-			return fail(exitIntegrity, "INT-08: reading the base commit's CODEOWNERS: %v", err)
+			return fail(exitIntegrity, "INT-08: %v", err)
 		}
 		api := &github.API{Client: github.Client(15 * time.Second), URL: os.Getenv("GITHUB_API_URL"), GraphQL: os.Getenv("GITHUB_GRAPHQL_URL"), Repo: os.Getenv("GITHUB_REPOSITORY"), Token: os.Getenv("GITHUB_TOKEN")}
 		if api.URL == "" {
@@ -222,17 +222,27 @@ func apiFailFix(err error, api *github.API) string {
 	return fmt.Sprintf("check that GITHUB_API_URL (%s) and GITHUB_GRAPHQL_URL (%s) name GitHub's API, and run again", api.URL, api.GraphQL)
 }
 
-func baseCodeowners(repo *gitrepo.Repo, base string) ([]byte, error) {
+func baseCodeowners(repo *gitrepo.Repo, base string) (*github.Codeowners, string, error) {
 	tree, err := repo.Tree(base)
 	if err != nil {
-		return nil, err
+		return nil, "", fmt.Errorf("reading the base commit's CODEOWNERS: %v; check that this clone has the base commit, and fetch it if not", err)
 	}
 	for _, p := range integrity.CodeownersPaths {
-		if e, ok := tree[p]; ok && e.Regular() {
-			return repo.Blob(e.OID)
+		e, ok := tree[p]
+		if !ok || !e.Regular() {
+			continue
 		}
+		data, err := repo.Blob(e.OID)
+		if err != nil {
+			return nil, "", fmt.Errorf("reading the base commit's %s: %v", p, err)
+		}
+		owners, err := github.ParseCodeowners(data)
+		if err != nil {
+			return nil, "", fmt.Errorf("the base commit's %s: %v", p, err)
+		}
+		return owners, p, nil
 	}
-	return nil, nil
+	return &github.Codeowners{}, "", nil
 }
 
 func suppressionFiles(ch *protdiff.Result) []string {
@@ -298,12 +308,12 @@ func cliNamedChanges(repo *gitrepo.Repo, base, head, configPath string) ([]strin
 	return paths, nil
 }
 
-func ownerSets(codeowners []byte, paths []string, declared map[string]bool, config string) (users map[string][]string, teams map[string]bool) {
+func ownerSets(codeowners *github.Codeowners, paths []string, declared map[string]bool, config string) (users map[string][]string, teams map[string]bool) {
 	users, teams = map[string][]string{}, map[string]bool{}
 	for _, p := range paths {
-		owners := github.Owners(codeowners, p)
+		owners := codeowners.Owners(p)
 		if len(owners) == 0 && declared[p] {
-			owners = github.Owners(codeowners, config)
+			owners = codeowners.Owners(config)
 		}
 		for _, o := range owners {
 			login := strings.ToLower(strings.TrimPrefix(o, "@"))
@@ -319,7 +329,7 @@ func ownerSets(codeowners []byte, paths []string, declared map[string]bool, conf
 	return users, teams
 }
 
-func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead string, codeowners []byte, paths []string, declared map[string]bool, o approvalOptions, res *approvalResult) error {
+func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead string, codeowners *github.Codeowners, paths []string, declared map[string]bool, o approvalOptions, res *approvalResult) error {
 	users, teams := ownerSets(codeowners, paths, declared, o.config)
 	reviews, err := api.Reviews(ctx, ev.number)
 	if err != nil {
@@ -346,7 +356,7 @@ func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead st
 			approvers[login] = r
 		}
 	}
-	decision, teamNote := "", ""
+	decision, teamNote, asked := "", "", false
 	var missing []string
 	var by []string
 	var at time.Time
@@ -364,7 +374,8 @@ func decideApproval(ctx context.Context, api *github.API, ev *ghEvent, prHead st
 			}
 		}
 		if !ok && teams[p] && len(approvers) > 0 {
-			if decision == "" {
+			if !asked {
+				asked = true
 				enforced := false
 				if ev.baseRef != "" {
 					rules, err := api.BranchRules(ctx, ev.baseRef)

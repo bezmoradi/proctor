@@ -303,8 +303,8 @@ func (v *validation) checkHeaders(headers map[string]any) {
 			v.add("EXE-01", at, "headers %q and %q name the same header (header names ignore case); keep one of them", prev, name)
 		}
 		seen[lower] = name
-		if s, ok := headers[name].(string); ok && strings.ContainsAny(s, "\r\n") {
-			v.add("EXE-01", at, "header %s contains a line break; write the value on one line", name)
+		if s, ok := headers[name].(string); ok && hasControl(s) {
+			v.add("EXE-01", at, "header %s holds a line break or another control character; write the value on one line, without control characters", name)
 		}
 	}
 }

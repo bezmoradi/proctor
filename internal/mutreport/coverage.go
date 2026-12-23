@@ -32,7 +32,14 @@ type module struct {
 }
 
 func ReadCoverage(profile, root string, files []string) (*Profile, error) {
-	data, err := os.ReadFile(profile)
+	fi, err := os.Stat(profile)
+	if err == nil && !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("--coverage: %s isn't a regular file", profile)
+	}
+	var data []byte
+	if err == nil {
+		data, err = os.ReadFile(profile)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("--coverage: %v", err)
 	}

@@ -68,3 +68,46 @@ scenarios:
               - "errored: exit 0: Wrote 2 files\n"
               - "First error  A-1 step s: ERROR (cause timeout): nothing answered \n"
               - "No mutant survived. 1 of 1 selected ended in error or never ran, so nothing is known about them. \n"
+  - id: REV-004
+    name: "never on a list with parts left out, a restarted driver, two keys with one name, and an interrupt while drivers start"
+    steps:
+      - id: judged
+        do: cli.run
+        with: { command: review, args: [judged] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "never: exit 1: PASS     N-1|FAIL     N-2|because the text of $.items[1].value_text was cut (value_truncated: true), so never|FAIL     N-3|because the driver left records out of $.items (overflow: true), so never|PASS     N-4|FAIL     N-5|because a part of element [1] of $.items the claim reads was cut, so never|PASS     N-6|FAIL     N-7|PASS     N-8|FAIL     N-9|RESULT: FAILED\n"
+              - "restart: exit 2: ERROR    C-1|its hello or operations differ from the first start's|NOT_RUN  C-2\n"
+              - "same-keys: exit 2: ERROR    K-1\n"
+              - "interrupted: exit 124: ABORTED\n"
+              - "interrupted: down ran at once\n"
+  - id: REV-005
+    name: "files a command names in an option, unreadable inputs, output that can't be written, and policy entries nothing uses"
+    steps:
+      - id: inputs
+        do: cli.run
+        with: { command: review, args: [inputs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "attached: exit 4: app/tools/p.awk|INT-23|RESULT: INTEGRITY\n"
+              - "attached-unchanged: exit 0: RESULT: PASSED\n"
+              - "owners-latin: exit 4: INT-25|line 2: the pattern \"/caf\\xe9/\" isn't valid UTF-8\n"
+              - "modules-long: exit 4: INT-13|a submodule here|RESULT: INTEGRITY\n"
+              - "unwritten --json: exit 1: writing the output\n"
+              - "unwritten: reported 1 time by --json\n"
+              - "unwritten --report TMP/out.json: exit 1: writing the output\n"
+              - "unwritten: reported 1 time by --report TMP/out.json\n"
+              - "unwritten --json --report TMP/out.json: exit 1: writing the output\n"
+              - "unwritten: reported 1 time by --json --report TMP/out.json\n"
+              - "pipe-report: exit 3: isn't a regular file\n"
+              - "pipe-coverage: exit 3: isn't a regular file\n"
+              - "header: exit 3: header X-Note holds a line break or another control character\n"
+              - "unused: exit 3: DDB-01 |drivers.dynamodb.policy: tables.spare: no step|DB-07 |drivers.mysql.policy: connections.spare: no step|drivers.postgres.policy: connections.spare: no step|SQS-03 |drivers.sqs.policy: peek_hold: held: no step|SQS-01 |drivers.sqs.policy: queues.spare: no step\n"

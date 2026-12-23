@@ -267,13 +267,6 @@ func readDiscoverReport(p string) (discover.Saved, error) {
 		return none, err
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return none, fmt.Errorf("%s: %v", p, err)
-	}
-	if !fi.Mode().IsRegular() {
-		return none, fmt.Errorf("%s isn't a regular file", p)
-	}
 	data, err := io.ReadAll(io.LimitReader(f, maxDiscoverReport+1))
 	if err != nil {
 		return none, fmt.Errorf("%s: %v", p, err)

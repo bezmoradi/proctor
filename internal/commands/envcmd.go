@@ -198,7 +198,7 @@ func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
 		for _, f := range rep.Findings {
 			fmt.Fprintf(stderr, "proctor env %s: %s %s\n", what, f.Rule, safe(strings.TrimPrefix(f.Path+": ", ": ")+f.Message))
 		}
-		return nil, max(rep.ExitCode(), exitInvalid)
+		return nil, runner.WorseExit(rep.ExitCode(), exitInvalid)
 	}
 	var bad []string
 	for _, f := range rep.Findings {
@@ -225,7 +225,7 @@ func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	}
 	rep.Aborted = true
 	fmt.Fprintln(stdout, "ABORTED          proctor env up was interrupted (SIGINT or SIGTERM), so the instance isn't kept up")
-	return max(code, exitError)
+	return runner.WorseExit(code, exitError)
 }
 
 func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr io.Writer) int {

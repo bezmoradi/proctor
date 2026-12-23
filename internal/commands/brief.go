@@ -46,7 +46,7 @@ func emitBrief(who, report string, stdout, stderr io.Writer, render func(w io.Wr
 	var buf bytes.Buffer
 	code := render(&buf, true)
 	if buf.Len() == 0 {
-		code = max(code, exitError)
+		code = runner.WorseExit(code, exitError)
 	} else if report != "" {
 		if err := writePrivate(report, buf.Bytes()); err != nil {
 			fmt.Fprintf(stderr, "%s: writing the report: %s\n", who, safe(err.Error()))

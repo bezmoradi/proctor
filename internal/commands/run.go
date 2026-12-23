@@ -397,7 +397,7 @@ func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render
 	var buf bytes.Buffer
 	code := render(&buf, true)
 	if buf.Len() == 0 {
-		return max(render(stdout, asJSON), exitError)
+		return runner.WorseExit(render(stdout, asJSON), exitError)
 	}
 	err := writePrivate(report, buf.Bytes())
 	rendered := code
@@ -418,8 +418,7 @@ func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render
 		return unwrittenReport(who, buf.Bytes(), code, "writing the report: "+err.Error(), stdout, stderr)
 	default:
 		if _, err := stdout.Write(buf.Bytes()); err != nil {
-			fmt.Fprintf(stderr, "%s: writing the JSON output: %s\n", who, safe(err.Error()))
-			return max(code, exitError)
+			return runner.WorseExit(code, exitError)
 		}
 	}
 	return code
@@ -450,7 +449,7 @@ func unwrittenReport(who string, data []byte, code int, msg string, stdout, stde
 	var doc map[string]any
 	if err := json.Unmarshal(data, &doc); err != nil {
 		fmt.Fprintf(stderr, "%s: reading back the report: %s\n", who, safe(err.Error()))
-		return max(code, exitError)
+		return runner.WorseExit(code, exitError)
 	}
 	if doc["exit_code"] != float64(code) {
 		doc["exit_code"], doc["result"] = code, resultName(code)
@@ -659,7 +658,7 @@ func withHeld(se *runner.SetupError, held []string, rep *integrity.Report) *runn
 		out.Msgs = append(out.Msgs, fmt.Sprintf("driver %s wasn't started, because the configuration's INT-12 or INT-21 findings stand, so the checks built on its descriptions of steps were skipped, such as whether a read on it checks the state an earlier act changed (EXE-07); fix them first", name))
 	}
 	if se != nil {
-		out.ExitCode = max(out.ExitCode, se.ExitCode)
+		out.ExitCode = runner.WorseExit(out.ExitCode, se.ExitCode)
 		out.Msgs = append(out.Msgs, se.Msgs...)
 	}
 	return out
@@ -673,7 +672,7 @@ func asSetupError(err error) *runner.SetupError {
 }
 
 func setupFailed(stdout, stderr io.Writer, asJSON bool, rep *integrity.Report, se *runner.SetupError, aborted bool) int {
-	code := max(se.ExitCode, exitError)
+	code := runner.WorseExit(se.ExitCode, exitError)
 	if asJSON {
 		doc := map[string]any{"result": resultName(code), "exit_code": code, "mode": "local", "errors": se.Msgs}
 		if aborted {

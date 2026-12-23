@@ -1,8 +1,6 @@
 package integrity
 
 import (
-	"bufio"
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -152,7 +150,11 @@ func diskReader(dir string) func(string, gitrepo.Entry) ([]byte, error) {
 
 func (r *Report) checkGitmodules(dir string, entries map[string]gitrepo.Entry) {
 	data, err := os.ReadFile(filepath.Join(dir, ".gitmodules"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
 	if err != nil {
+		r.add(Violation, "INT-13", ".gitmodules", "cannot read it, so a submodule it declares where protected inputs live would go unseen: %v; make it a file that the user who runs Proctor can read", err)
 		return
 	}
 	var extra []string
@@ -160,9 +162,8 @@ func (r *Report) checkGitmodules(dir string, entries map[string]gitrepo.Entry) {
 		extra = r.Config.ProtectedPaths
 	}
 	dirs := protectedDirs(r.ProtectedRoot, extra)
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	for sc.Scan() {
-		key, value, ok := strings.Cut(strings.TrimSpace(sc.Text()), "=")
+	for line := range strings.Lines(string(data)) {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if !ok || !strings.EqualFold(strings.TrimSpace(key), "path") {
 			continue
 		}
