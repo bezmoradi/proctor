@@ -690,7 +690,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			a.Actual, a.vacuous = list, true
 			fail(fmt.Sprintf("%s is an empty list, so excludes can't be judged: no element could hold the text. Assert that the list has elements too, or that it is empty with length", c.target))
 		case held == 0 && (isList || isObj):
-			a.vacuous = true
+			a.Actual, a.vacuous = got, true
 			fail(fmt.Sprintf("%s holds no text, key or number, so excludes can't be judged: nothing in it could hold the text. Assert what it holds instead", c.target))
 		case held == 0:
 			a.Actual = got

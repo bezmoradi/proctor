@@ -131,7 +131,7 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 					if err != nil {
 						return nil, err
 					}
-					names = append(names[:len(names):len(names)], followed...)
+					names = append(slices.Clip(names), followed...)
 				}
 			}
 			for _, f := range names {

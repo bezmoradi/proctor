@@ -515,17 +515,6 @@ func checkBindingAppLogs(cfg *model.Config, b *model.Binding, probs *problems) {
 	}
 }
 
-func (sess *session) scans() bool {
-	for _, h := range sess.hosts {
-		for _, op := range h.ops {
-			if len(op.Scan) > 0 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (sess *session) ordered() []*host {
 	out := make([]*host, 0, len(sess.hosts))
 	for _, k := range sortedKeys(sess.hosts) {

@@ -30,7 +30,7 @@ func main() {
 		fmt.Println(line)
 	}
 	if len(found) > 0 {
-		fmt.Fprintf(os.Stderr, "nocomments: %d problems in %d files; put what a comment says into a name, a type, a smaller function or a Markdown document, and fix what a suppression hides\n", len(found), files)
+		fmt.Fprintf(os.Stderr, "nocomments: %d to fix, among %d files read; put what a comment says into a name, a type, a smaller function or a Markdown document, and fix what a suppression hides\n", len(found), files)
 		os.Exit(1)
 	}
 	fmt.Printf("No comments: %d files read, none holds a comment.\n", files)

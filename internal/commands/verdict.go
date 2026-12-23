@@ -158,6 +158,9 @@ func reportVerdict(o verdictOptions, args []string, stdout, stderr io.Writer) in
 		if err := decodeOne([]byte(o.needs), &needs); err != nil || needs == nil {
 			return refuse("--needs isn't GitHub's needs context as one JSON object, such as ${{ toJSON(needs) }}")
 		}
+		if len(needs) == 0 {
+			return refuse("--needs names no job, so it checks nothing; give the verdict job a needs: list with the jobs that must succeed")
+		}
 		names := make([]string, 0, len(needs))
 		for name := range needs {
 			names = append(names, name)
