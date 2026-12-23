@@ -18,7 +18,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/bezmoradi/proctor/protocol"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
@@ -376,7 +375,7 @@ func noteUnproven(stderr io.Writer, report string, code int, partial bool, drive
 	var refs []string
 	for _, d := range drivers {
 		for _, p := range d.Proofs {
-			if ref := d.Name + "/" + p.Name; p.Status == protocol.ProofUnproven && !slices.Contains(refs, ref) {
+			if ref := d.Name + "/" + p.Name; p.Unproven() && !slices.Contains(refs, ref) {
 				refs = append(refs, ref)
 			}
 		}

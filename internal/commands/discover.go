@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
@@ -33,6 +35,7 @@ type discoverOptions struct {
 	readyTimeout              time.Duration
 	startTimeout              time.Duration
 	inImages                  bool
+	reuse                     int
 	badFlags                  string
 	reportTo                  reportTarget
 }
@@ -49,11 +52,12 @@ table cases, faults, changed expectations and comparison with a reference agains
 application from a copy of the working tree, and reports each counterexample.`,
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
+  proctor discover --reuse-instance 1
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,
 		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "discover"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.badFlags = badFlagValues(cmd)
+			o.badFlags = cmp.Or(badFlagValues(cmd), reuseRefusal(cmd, o.reuse))
 			return exitWith(discoverRun(o, stdout, stderr))
 		},
 	}
@@ -66,10 +70,23 @@ application from a copy of the working tree, and reports each counterexample.`,
 	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for the down script")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
+	f.IntVar(&o.reuse, "reuse-instance", 0, "run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each batch of cases finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor discover runs in local mode only")
 	_ = f.MarkHidden("authoritative")
 	return cmd
+}
+
+func reuseRefusal(cmd *cobra.Command, n int) string {
+	if !cmd.Flags().Changed("reuse-instance") {
+		return ""
+	}
+	for _, name := range []string{"up-timeout", "down-timeout"} {
+		if cmd.Flags().Changed(name) {
+			return "--reuse-instance and --" + name + " don't go together: --reuse-instance runs against an instance that is already up, without starting or stopping it (" + keptRule + ")"
+		}
+	}
+	return instanceFlagRefusal("reuse-instance", n)
 }
 
 func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
@@ -163,7 +180,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if len(replay.Differences) > 0 && diff == nil {
 		return refuse("--replay " + o.replay + " holds differences from a reference, but " + rep.DiscoveryPath + " has no differential, so there is no reference to start")
 	}
-	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}
+	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages, reuse: o.reuse}
 	ci, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover", times, stderr)
 	if err != nil {
 		return refuse(err.Error())
@@ -186,6 +203,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	scrubs := []*runner.SharedScrub{ci.opt.Scrub}
 	if diff != nil && (o.replay == "" || len(replay.Differences) > 0) {
+		times.reuse = 0
 		rc, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover-reference", times, stderr)
 		if err != nil {
 			return refuse("the reference: " + err.Error())
@@ -237,7 +255,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		Trust: map[string]any{"authoritative": false, "reason": "local mode reads the working tree; what discover finds never changes a verdict"},
 		Provenance: discoverProvenance{ProctorVersion: Version, Repository: repo.Dir(), Config: rep.ConfigPath, Discovery: rep.DiscoveryPath, SHA256: hashes,
 			StartedAt: began.Format(time.RFC3339Nano), EndedAt: ended.Format(time.RFC3339Nano), DurationMS: ended.Sub(began).Milliseconds()},
-		Replay: o.replay, Promote: promote, Outcome: out,
+		Reused: o.reuse, Replay: o.replay, Promote: promote, Outcome: out,
 	}
 	return emit(func(w io.Writer, asJSON bool) int { return writeDiscover(w, stderr, asJSON, doc) })
 }
@@ -309,6 +327,7 @@ type discoverDoc struct {
 	Aborted    bool               `json:"aborted,omitempty"`
 	Trust      map[string]any     `json:"trust"`
 	Provenance discoverProvenance `json:"provenance"`
+	Reused     int                `json:"reused_instance,omitempty"`
 	Replay     string             `json:"replay,omitempty"`
 	Promote    string             `json:"promote,omitempty"`
 	*discover.Outcome
@@ -353,6 +372,9 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		fmt.Fprintf(w, "Seeds:           %s (budget: %s a seed, wall %s, shrink %s)\n", strings.Join(seeds, ", "), plural.Count(out.Budget.Cases, "case"), safe(out.Budget.Wall), plural.Count(out.Budget.Shrink, "run"))
 		fmt.Fprintf(w, "Generator:       campaign sha256 %s\n", out.Generator.Campaign)
 	}
+	if doc.Reused > 0 {
+		fmt.Fprintf(w, "Instance:        %d, kept up by proctor env up, so prepare, up and down didn't run\n", doc.Reused)
+	}
 	if doc.Replay != "" {
 		fmt.Fprintf(w, "Replay:          %s\n", safe(doc.Replay))
 	}
@@ -381,6 +403,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		}
 		writeWritten(w, f.WrittenFailed)
 		writeObserved(w, f.Observed)
+		writeTableNotes(w, f)
 		writeDiscards(w, f.Discards)
 		writeUnjudged(w, f.UnjudgedCases)
 	}
@@ -516,6 +539,16 @@ const (
 	maxShownPaths   = 10
 	shownValueBytes = 48
 )
+
+func writeTableNotes(w io.Writer, f discover.Family) {
+	if f.Unvaried {
+		fmt.Fprintf(w, "    WARNING: %s ran and nothing the table's expect saw ever varied, so they may not have reached what the table is about\n", plural.Count(f.Executed, "generated row"))
+	}
+	if ran := f.Executed + f.Unjudged; ran > 0 {
+		took := time.Duration(f.DurationMS) * time.Millisecond
+		fmt.Fprintf(w, "    took %s, %s a case\n", lifecycle.ShownTime(took), lifecycle.ShownTime(took/time.Duration(ran)))
+	}
+}
 
 func writeObserved(w io.Writer, list []discover.Observed) {
 	for i, o := range list {

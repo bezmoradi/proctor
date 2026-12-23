@@ -23,6 +23,7 @@ const (
 	OpOpen  = "open"
 	OpFill  = "fill"
 	OpClick = "click"
+	OpHover = "hover"
 	OpPage  = "page"
 
 	OpNavigate      = "navigate"
@@ -226,6 +227,20 @@ var FillFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
+var HoverArgsSchema = map[string]any{
+	"type":                 "object",
+	"properties":           map[string]any{"selector": map[string]any{"type": "string"}},
+	"required":             []string{"selector"},
+	"additionalProperties": false,
+}
+
+var HoverFactSchema = map[string]any{
+	"type":                 "object",
+	"properties":           map[string]any{"hovered": map[string]any{"type": "boolean"}},
+	"required":             []string{"hovered"},
+	"additionalProperties": false,
+}
+
 var ClickArgsSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
@@ -399,6 +414,14 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 				Kind:       protocol.KindAct,
 				ArgsSchema: ClickArgsSchema,
 				FactSchema: ClickFactSchema,
+				UsesHandle: true,
+				Credential: protocol.CredentialNone,
+			},
+			{
+				Name:       OpHover,
+				Kind:       protocol.KindAct,
+				ArgsSchema: HoverArgsSchema,
+				FactSchema: HoverFactSchema,
 				UsesHandle: true,
 				Credential: protocol.CredentialNone,
 			},

@@ -103,6 +103,8 @@ type Family struct {
 	Discards      []Discard    `json:"discards,omitempty"`
 	UnjudgedCases []Unjudged   `json:"unjudged_cases,omitempty"`
 	RanCases      []RanCase    `json:"ran_cases,omitempty"`
+	Unvaried      bool         `json:"unvaried,omitempty"`
+	DurationMS    int64        `json:"duration_ms"`
 
 	WrittenFailed []WrittenFailure `json:"written_failed,omitempty"`
 }

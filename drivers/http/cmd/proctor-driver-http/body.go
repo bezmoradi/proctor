@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -246,7 +247,7 @@ func (v *validation) checkBodyForms(args map[string]any, method string, headers 
 			}
 		}
 	}
-	if raw && !hasHeader(headers, "content-type") {
+	if raw && !hasHeader(headers, "content-type") && !slices.ContainsFunc(lineNames(args), isContentType) {
 		v.add(bodyRule, "$.with.headers", "a request with %s must set Content-Type in headers, since the driver can't tell what its bytes are", strings.Join(intersect(forms, rawForms()), " or "))
 	}
 }

@@ -22,6 +22,7 @@ Proctor isn't backward compatible: each release series, such as 0.26, reads only
 - `discover` and `mutate` give exit 3, not 2, when the binding `up` wrote doesn't read, as `run` does.
 - An authoritative run that didn't pass prints a line before `PROCTOR RUN` that says whether scenarios failed, nothing ran or an approval is missing ([Reading a failed run](failures.md#1-read-the-first-line-and-the-exit-code)), `report verdict` puts the same after `REJECTED`, and the report has `approval_needed`. The summary line of a scenario that ended ERROR names the step and the start of its message. A script that compares these lines takes the new ones.
 - `validate` prints an EXE-07 finding's rule once, as a note at the end, and each read that didn't count on a line of its own; `--json` and `--brief` give the whole message as before.
+- `discover` prints how long each table's cases took under its counts, and a `WARNING` when nothing its `expect` saw varied. A case `budget.wall` cut off counts as `not_run`, where it was `unjudged` ([How a run goes](discovery.md#how-a-run-goes)).
 - The Claude Code plugin's hook says once a session why its check couldn't run, and nothing when no protected file changed ([The Claude Code plugin](agents.md#the-claude-code-plugin)).
 
 ## 0.25 to 0.26

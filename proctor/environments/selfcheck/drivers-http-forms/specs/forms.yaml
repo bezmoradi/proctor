@@ -1,0 +1,69 @@
+tables:
+  - id: HOP-T01
+    name: a header a row names reaches the application
+    columns: [case, name]
+    rows: [[HOP-001, X-Hop], [HOP-002, Keep-Alive]]
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: send
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /echo, headers: { Connection: "${row.name}" }, header_lines: [{ name: "${row.name}", value: "one ${run.id}" }, { name: "${row.name}", value: two }], body: { id: "${run.id}" }, chunked: true }
+        expect: { equal: { $.status: 200, $.body.id: "${run.id}" } }
+      - id: got
+        do: vendor.received
+        with: { where: { $.route: echo }, after: "${mark}" }
+        expect:
+          equal: { $.count: 1, "$.entries[0].headers.connection": ["${row.name}"] }
+          absent: ["$.entries[0].headers.content-length"]
+          any: { "$.entries": { $.body.id: "${run.id}" } }
+scenarios:
+  - id: BST-001
+    name: a burst sends its copies at once and gives each answer in the copies' order
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: burst
+        do: app.burst
+        identity: anonymous
+        with: { method: POST, path: /echo, copies: [{ body: { id: "a-${run.id}" } }, { body: { id: "b-${run.id}" } }, { body: { id: "c-${run.id}" }, headers: { X-Copy: third } }] }
+        expect:
+          count: { $.answers: { where: { status: 200 }, is: 3 } }
+          equal: { "$.answers[0].body.id": "a-${run.id}", "$.answers[1].body.id": "b-${run.id}", "$.answers[2].body.id": "c-${run.id}" }
+      - id: got
+        do: vendor.received
+        with: { where: { $.route: echo }, after: "${mark}" }
+        expect:
+          equal: { $.count: 3 }
+          any: { $.entries: { $.body.id: "c-${run.id}" } }
+      - id: reads
+        do: app.burst
+        identity: anonymous
+        with: { method: GET, path: /read, copies: 20 }
+        timeout: 5s
+        expect:
+          count: { $.answers: { where: { status: 200, $.body.ok: true }, is: 20 } }
+  - id: LIN-001
+    name: header_lines sends one line for each value, in order, beside the other headers
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: send
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /echo, headers: { X-Plain: kept }, header_lines: [{ name: X-Forwarded-For, value: 10.0.0.1 }, { name: x-forwarded-for, value: "${run.id}" }], body: { id: "${run.id}" } }
+        expect: { equal: { $.status: 200, $.body.id: "${run.id}" } }
+      - id: got
+        do: vendor.received
+        with: { where: { $.route: echo }, after: "${mark}" }
+        expect:
+          equal: { $.count: 1, "$.entries[0].headers.x-forwarded-for": [10.0.0.1, "${run.id}"], "$.entries[0].headers.x-plain": [kept] }
+          present: ["$.entries[0].headers.content-length"]
+          any: { "$.entries": { $.body.id: "${run.id}" } }

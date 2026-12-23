@@ -25,3 +25,11 @@ func (s *Slots) Release() {}
 func Lock(ctx context.Context, path string) (func(), error) {
 	return nil, Supported()
 }
+
+func HoldShared(path string) error {
+	return Supported()
+}
+
+func TryLock(path string) (func(), bool, error) {
+	return nil, false, Supported()
+}

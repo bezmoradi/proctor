@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,19 +30,21 @@ const (
 )
 
 type requestArgs struct {
-	Method     string         `json:"method"`
-	Path       string         `json:"path"`
-	Query      map[string]any `json:"query"`
-	Headers    map[string]any `json:"headers"`
-	Body       any            `json:"body"`
-	BodyText   any            `json:"body_text"`
-	BodyBase64 any            `json:"body_base64"`
-	BodyFill   any            `json:"body_fill"`
-	BodyFile   any            `json:"body_file"`
-	Trace      *bool          `json:"trace"`
-	Timing     *bool          `json:"timing"`
-	Host       string         `json:"host"`
-	Replay     *replayArg     `json:"replay_cookie"`
+	Method      string         `json:"method"`
+	Path        string         `json:"path"`
+	Query       map[string]any `json:"query"`
+	Headers     map[string]any `json:"headers"`
+	Body        any            `json:"body"`
+	BodyText    any            `json:"body_text"`
+	BodyBase64  any            `json:"body_base64"`
+	BodyFill    any            `json:"body_fill"`
+	BodyFile    any            `json:"body_file"`
+	Trace       *bool          `json:"trace"`
+	Timing      *bool          `json:"timing"`
+	Host        string         `json:"host"`
+	Chunked     *bool          `json:"chunked"`
+	HeaderLines []headerLine   `json:"header_lines"`
+	Replay      *replayArg     `json:"replay_cookie"`
 }
 
 type replayArg struct {
@@ -80,6 +83,8 @@ func (d *driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return d.open(ctx, p)
 	case opFrames:
 		return d.frames(p)
+	case opBurst:
+		return d.burst(ctx, p)
 	default:
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "the http driver has no operation %q", p.Op)
 	}
@@ -247,6 +252,12 @@ func (d *driver) build(ctx context.Context, a requestArgs, cred *protocol.Creden
 			req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(f.reader()), nil }
 		}
 	}
+	if a.Chunked != nil && *a.Chunked {
+		if req.Body == nil || req.Body == http.NoBody {
+			return out, fmt.Errorf("%s says how a body is sent, but the request has none", chunkedArg)
+		}
+		req.ContentLength = -1
+	}
 	wantHost := d.base.Host
 	if a.Host != "" {
 		wantHost = d.hostPort(a.Host)
@@ -258,30 +269,12 @@ func (d *driver) build(ctx context.Context, a requestArgs, cred *protocol.Creden
 	if a.Body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	for _, name := range sortedKeys(a.Headers) {
-		if rule, why := forbiddenHeader(name); rule != "" {
-			return out, fmt.Errorf("header %q can't be set by a specification: %s (%s)", name, why, rule)
-		}
-		if !validHeaderName(name) {
-			return out, fmt.Errorf("header name %q is not a valid HTTP header name", name)
-		}
-		val, err := text(a.Headers[name])
-		if err != nil {
-			return out, fmt.Errorf("header %s: %v", name, err)
-		}
-		if strings.ContainsAny(val, "\r\n") {
-			return out, fmt.Errorf("header %s contains a line break after inserting saved values", name)
-		}
-		if hasControl(val) {
-			return out, fmt.Errorf("header %s contains a control character", name)
-		}
-		req.Header.Set(name, val)
+	if err := setHeaders(req, a); err != nil {
+		return out, err
 	}
 	if a.Trace != nil && *a.Trace {
-		for name := range a.Headers {
-			if strings.EqualFold(name, traceHeader) {
-				return out, fmt.Errorf("header %s can't be set together with trace: true, which sends its own", name)
-			}
+		if hasHeader(a.Headers, traceHeader) || slices.ContainsFunc(a.HeaderLines, func(l headerLine) bool { return strings.EqualFold(l.Name, traceHeader) }) {
+			return out, fmt.Errorf("header %s can't be set together with trace: true, which sends its own", traceHeader)
 		}
 		parent, traceID, err := newTraceparent()
 		if err != nil {

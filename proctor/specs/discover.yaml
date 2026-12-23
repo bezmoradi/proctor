@@ -1973,7 +1973,7 @@ scenarios:
             $.stdout_text:
               - "    saw step order: $.stdout_json.outcome: \"refused\" in 9 rows, \"created\" in 3 rows\n    saw step order: $.stdout_json.serial: 12 distinct values in 12 rows\n"
               - "    saw step order: $.stdout_json.note: \"000000000000000000000000000000000000000000000000\"… (400 bytes) in 12 rows\n"
-          excludes: { $.stdout_text: s3cr3t }
+          excludes: { $.stdout_text: [s3cr3t, WARNING] }
 
   - id: DSC-147
     name: an enum value shrinks to the first earlier value that still fails, not only to the first of the domain
@@ -2705,3 +2705,36 @@ scenarios:
               - "\nABORTED  the run was interrupted (SIGINT or SIGTERM)\n"
               - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative; interrupted, so the campaign didn't finish)\n"
           excludes: { $.stdout_text: "Stopped: " }
+
+  - id: DSC-183
+    name: proctor discover --reuse-instance runs against an instance proctor env up keeps, without its scripts, and leaves it up, and refuses one that isn't kept up and a script's time limit
+    steps:
+      - id: reuse
+        do: cli.run
+        with: { command: instances-kept, args: [reuse] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text:
+              - "instance 1 isn't kept up: start it with proctor env up --instance 1; proctor env status lists the instances that are up (ENV-06)\nnot kept: exit 3\n"
+              - "--reuse-instance and --down-timeout don't go together: --reuse-instance runs against an instance that is already up, without starting or stopping it (ENV-06)\nwith a time limit: exit 3\n"
+              - "\nInstance:        1, kept up by proctor env up, so prepare, up and down didn't run\n"
+              - "ran 12 (passed 12, failed 0), not run 0\n"
+              - "RESULT: NO COUNTEREXAMPLE (exit 0, local, non-authoritative)\nkept: exit 0\nInstance:        instance 1 (discover-observed-01); kept up since "
+              - "(discover-observed-01); down ok "
+          excludes: { $.stdout_text: discover.up.log }
+
+  - id: DSC-184
+    name: discover says how long a case takes, warns as soon as the cases left can't fit budget.wall and names the time the campaign needs, warns about a table whose rows all saw the same, and counts the case the budget cut off as not run, never as a fault of the application
+    steps:
+      - id: pace
+        do: cli.run
+        with: { command: discover-pace }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          matches:
+            $.stderr_text: "(?s).*\nproctor discover: WARNING: a case takes [0-9.]+m?s, so the 75 cases left need about [0-9.]+s, but budget\\.wall leaves [0-9.]+s: expect an inconclusive run; raise budget\\.wall or lower budget\\.cases\n.*"
+            $.stdout_text: "(?s).*\n    WARNING: [0-9]+ generated rows ran and nothing the table's expect saw ever varied, so they may not have reached what the table is about\n    took [0-9.]+s, [0-9.]+m?s a case\n(.*\n)?INCONCLUSIVE  budget\\.wall \\(6s\\) ran out before every requested case ran: a case took [0-9.]+m?s, so the 100 the campaign asks for need about [0-9.]+s; raise budget\\.wall or lower budget\\.cases\n.*"
+          excludes: { $.stdout_text: unjudged }

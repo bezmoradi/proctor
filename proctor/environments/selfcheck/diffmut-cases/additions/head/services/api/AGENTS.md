@@ -1,1 +1,1 @@
-Scenario OLD-1 of proctor covers this.
+# Scenario OLD-1 of proctor covers this

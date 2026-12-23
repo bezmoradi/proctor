@@ -19,6 +19,7 @@ import (
 type copyTimes struct {
 	up, down, ready, start time.Duration
 	inImages               bool
+	reuse                  int
 }
 
 type copyInstance struct {
@@ -45,6 +46,9 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 	if err := privateFolder(shared); err != nil {
 		return nil, fmt.Errorf("the shared folder: %w", err)
 	}
+	if t.reuse > 0 {
+		return keptCopyInstance(base, shared, prefix, rep, repoDir, t)
+	}
 	slots, _, msg := takeSlots(base, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number")
 	if slots == nil {
 		return nil, errors.New(msg)
@@ -69,17 +73,34 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 	if recovered != "" {
 		fmt.Fprintf(stderr, "%s: %s; see %s\n", who, recovered, lifecycle.ShownPath(filepath.Join(home, recoverLog)))
 	}
+	ci := newCopyInstance(inst, shared, prefix, slots, rep, repoDir, t)
+	ci.env.Up, ci.env.Down, ci.env.LogDir, ci.env.Marker = envUp, envDown, home, filepath.Join(home, upMarker)
+	if envPrepare != "" {
+		ci.prepare, ci.prepareLock = filepath.Join(repoDir, filepath.FromSlash(envPrepare)), filepath.Join(base, "prepare.lock")
+	}
+	return ci, nil
+}
+
+func newCopyInstance(inst model.Instance, shared, prefix string, slots *lifecycle.Slots, rep *integrity.Report, repoDir string, t copyTimes) *copyInstance {
 	ci := &copyInstance{inst: inst, shared: shared, slots: slots,
-		env: workcopy.Env{Prefix: prefix, Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker), InstanceDir: inst.Dir,
-			Env:     instanceVars(inst, shared),
-			UpLimit: upLimit(t.up), DownLimit: downLimit(t.down)},
+		env: workcopy.Env{Prefix: prefix, InstanceDir: inst.Dir, Env: instanceVars(inst, shared), UpLimit: upLimit(t.up), DownLimit: downLimit(t.down)},
 		opt: runner.Options{ReadyTimeout: t.ready, StartTimeout: t.start, InImages: t.inImages, Homes: runner.NewDriverHomes(true), RepoDir: repoDir,
 			ProtectedRoot: rep.ProtectedRoot, Scrub: runner.NewSharedScrub()},
 	}
 	ci.opt.Instance = &ci.inst
-	if envPrepare != "" {
-		ci.prepare, ci.prepareLock = filepath.Join(repoDir, filepath.FromSlash(envPrepare)), filepath.Join(base, "prepare.lock")
+	return ci
+}
+
+func keptCopyInstance(base, shared, prefix string, rep *integrity.Report, repoDir string, t copyTimes) (*copyInstance, error) {
+	slots, _, why := takeKept(base, t.reuse)
+	if why != "" {
+		return nil, errors.New(why)
 	}
+	home := slotHome(base, t.reuse)
+	inst := model.NewInstance(rep.Config.InstancePrefix(), t.reuse)
+	inst.Dir = filepath.Join(home, "state")
+	ci := newCopyInstance(inst, shared, prefix, slots, rep, repoDir, t)
+	ci.env.LogDir, ci.env.KeptEnv = home, filepath.Join(home, "env")
 	return ci, nil
 }
 

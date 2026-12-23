@@ -103,7 +103,7 @@ func appRequestOf(kind, op string, with map[string]any) *appRequest {
 		return s
 	}
 	switch {
-	case kind == "http" && (op == "request" || op == "open"):
+	case kind == "http" && (op == "request" || op == "burst" || op == "open"):
 		method := text("method")
 		switch {
 		case method == "" && op == "open":

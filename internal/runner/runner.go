@@ -419,7 +419,11 @@ type Proof struct {
 }
 
 func (p Proof) Failed() bool {
-	return p.Status != protocol.ProofProven && p.Status != protocol.ProofUnproven
+	return p.Status != protocol.ProofProven && !p.Unproven()
+}
+
+func (p Proof) Unproven() bool {
+	return p.Status == protocol.ProofUnproven
 }
 
 type DriverInfo struct {

@@ -35,6 +35,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `browser.authenticator` | `browser.authenticator` adds a virtual WebAuthn authenticator to a page, and `browser.credentials` reads its credentials (BROWSER-07) | Yes: a `browser.authenticator` or `browser.credentials` step |
 | `browser.clock` | `clock: install` on `browser.open` gives the page a fake clock, which `browser.clock` moves (BROWSER-08) | Yes: `clock` on `browser.open`, a `browser.clock` step |
 | `browser.fill_controlled` | `browser.fill` sets a field through the element's own value setter, so a field a framework such as React controls takes the new value instead of keeping the old one | No |
+| `browser.hover` | `browser.hover` moves the pointer over one element without clicking, and says whether it is over it ([Browser checks](drivers/browser.md)) | Yes: a `browser.hover` step |
 | `browser.localhost` | A launched browser loads a `localhost` `base_url` or origin, which its network gate reaches on the loopback addresses | No: a binding value |
 | `browser.navigate` | `browser.navigate` loads a path, or the current page again, in the same handle | Yes: a `browser.navigate` step |
 | `browser.origins` | The browser policy's `origins` (BROWSER-06) | Yes: `origins` |
@@ -191,6 +192,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `discover.also_failed_messages` | `proctor discover` gives each case in `also_failed` and `also_differed` its message, and lists those with other values apart ([Every failure](../guides/discovery.md#every-failure)) | No |
 | `discover.app_logs` | `proctor discover` runs the rows of a batch whose application log failed again in halves, and reports a row, sequence or scenario with a fault that makes the application log an error as a counterexample at `app-logs`, with the line ([The application's log](../guides/discovery.md#the-applications-log)) | No |
 | `discover.binding_refused` | `proctor discover` and `mutate` give exit 3 when the binding `up` wrote doesn't read, as `proctor run` does ([How a run goes](../guides/discovery.md#how-a-run-goes)) | No |
+| `discover.case_time` | `proctor discover` shows how long each table's cases took, and warns during the run when the rest won't fit in `budget.wall` ([How a run goes](../guides/discovery.md#how-a-run-goes)) | No |
 | `discover.cases` | A discovery campaign's `cases`: tables whose cases `proctor discover` generates from each column's domain, `text`, `int`, `enum` or `file` (DSC-03) ([Discovery campaigns](discovery.md)) | Yes: `cases` in the discovery file |
 | `discover.catalogue` | A discovery campaign's `catalogue`: requirements in words, each with the scenarios, tables, table cases or invariants that check it (DSC-08) ([Discovery campaigns](discovery.md)) | Yes: `catalogue` in the discovery file |
 | `discover.catalogue_partly_checked` | `proctor discover` calls a catalogue entry `checked` only when every check it names ran to a pass; one with some passes and no failure is `partly_checked`, which makes the run inconclusive, and the report names the checks that didn't run to a pass, with why ([Catalogue checks](../guides/discovery.md#catalogue-checks)) | No |
@@ -208,6 +210,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `discover.ran_cases` | The report of `proctor discover` lists each generated row that ran, with its result, as `ran_cases` ([What the rows saw](../guides/discovery.md#what-the-rows-saw)) | No |
 | `discover.required_reach` | `validate` refuses a campaign that gives a table fewer cases than an `each` class in its `required` has values, with DSC-03 ([Choosing domains](../guides/discovery.md#choosing-domains)) | No |
 | `discover.required_rows` | `proctor discover` says how many rows hold each `required` class, how many of them passed, and what they saw ([What the rows saw](../guides/discovery.md#what-the-rows-saw)) | No |
+| `discover.reuse_instance` | `proctor discover --reuse-instance N` runs the campaign against an instance that `proctor env up` left up ([Keep an environment up](../guides/environments.md#keep-an-environment-up)) | No: a flag |
 | `discover.sequence_arguments` | A sequence entry's `arguments` and `domains`: each operation's paths in its step's `with` that take a value generated for it, so a sequence's steps differ in more than their order (DSC-05) ([Sequences](../guides/discovery.md#sequences)) | Yes: `arguments` in a sequence entry |
 | `discover.sequence_model` | A sequence entry's `model`: a map of keys to values the writes, deletes and reads among its operations keep, from which each read's expectation is written, so a read checks what the steps before it did (DSC-05) ([Sequences](../guides/discovery.md#sequences)) | Yes: `model` in a sequence entry |
 | `discover.sequences` | A discovery campaign's `sequences`: scenarios made of a template scenario's steps in generated orders (DSC-05) ([Discovery campaigns](discovery.md)) | Yes: `sequences` in the discovery file |
@@ -215,6 +218,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `discover.unconfirmed` | `proctor discover` ends a shrink `unconfirmed`, not `flaky`, when a run that repeats the row gives no result ([Shrinking](../guides/discovery.md#shrinking)) | No |
 | `discover.unjudged` | `proctor discover` counts a generated row, sequence or comparison that gave neither a pass nor a failure as `unjudged`, apart from those the checks refused, and it makes the run inconclusive whatever `max_discard` says, as a scenario an implication is on does ([Reading the result](../guides/discovery.md#reading-the-result)) | No |
 | `discover.unread_log_halves` | `proctor discover` runs a batch whose log holds a line it can't read again in halves, so only the row that wrote it is `unjudged` ([The application's log](../guides/discovery.md#the-applications-log)) | No |
+| `discover.unvaried` | `proctor discover` warns when two or more rows of a table ran and nothing its `expect` saw varied ([What the rows saw](../guides/discovery.md#what-the-rows-saw)) | No |
 | `discover.written_failed` | `proctor discover` runs a table's own rows once when a generated one gave a counterexample, and names those that fail too ([Every failure](../guides/discovery.md#every-failure)) | No |
 | `docker` | The docker driver | Yes: `official: docker` |
 | `docker.volume_socket` | The docker driver reads a Docker socket reached through a bind or a local bind volume as `docker_socket` | No |
@@ -315,10 +319,14 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `http.body_fill_fast` | `body_fill` is sent in 32 KiB tiles and hashed while it is sent, within the call's deadline | No |
 | `http.body_invalid_fails` | Every assertion on `$.body` fails when the body claims to be JSON but isn't (HTTP-10) | No |
 | `http.body_truncated` | `$.body_text` keeps the first 64 KiB of a body, `$.body_truncated` says whether it was cut, and a claim on a cut text fails (HTTP-13) | Partly: a claim or save on an http step's `$.body_truncated` |
+| `http.burst` | `http.burst` sends 2 to 50 copies of a request at once and gives every answer ([Requests at once](drivers/apis.md#requests-at-once)) | Yes: an `http.burst` step |
 | `http.ca_bundle` | `ca_bundle` in the http binding: an `https` `base_url` trusts only the CA certificates of that PEM file | No: the binding |
+| `http.chunked` | `http.request` takes `chunked: true`, which sends the body in chunks without a `Content-Length` ([Headers and chunked bodies](drivers/apis.md#headers-and-chunked-bodies)) | Yes: `chunked` |
+| `http.connection_header` | A step's `headers` and `header_lines` may set `Connection` ([Headers and chunked bodies](drivers/apis.md#headers-and-chunked-bodies)) | Yes: `Connection` in `headers` |
 | `http.cookies` | Cookie jars, `as` or `on` on `http.request` | Yes: `as`, `on` |
 | `http.destructive` | The http policy's `destructive` entries | Yes: `destructive` |
 | `http.frames_fit` | An `http.frames` or `ws.messages` answer always fits the driver protocol's 16 MiB message | No |
+| `http.header_lines` | `http.request` takes `header_lines`, a list of `{ name, value }` sent as a line each, so a header can be repeated or take its name from a table's column ([Headers and chunked bodies](drivers/apis.md#headers-and-chunked-bodies)) | Yes: `header_lines` |
 | `http.open_post` | `method: POST` and a body on `http.open` | Yes: `method` or a body on `http.open` |
 | `http.reads` | The http policy's `reads` entries (HTTP-11) | Yes: `reads` |
 | `http.reads_body` | `body` on an http policy `reads` entry, matched against a step's JSON body by field (HTTP-11) | Yes: `body` on a `reads` entry |
@@ -338,7 +346,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `init.environment` | `proctor init` writes `proctor/env/up.sh` and `down.sh` and `environment` in `proctor.yaml` | No: a command |
 | `instance.dir` | `${instance.dir}` in steps, expectations, invariants and a cli command's `program`, `dir`, `args` and `fixed_env`, and the folder Proctor makes for it in a run that starts no instance | Yes: the reference in any of those |
 | `instance.fixed_width` | An instance's name and folder hold its number in two digits, `shop-01` and `<name>/01/`, so `${instance.name}` and `${instance.dir}` keep their length from instance 1 to 64 ([Instance names and folders](../guides/environments.md#instance-names-and-folders)) | No: the form of a value Proctor makes |
-| `instance.prune_checkouts` | Taking instance numbers removes `checkouts/<checkout>/` of a checkout whose recorded path no longer exists, unless an instance kept up names it, and none while another run holds a number ([Environments](../guides/environments.md)) | No |
+| `instance.prune_checkouts` | Taking instance numbers removes `checkouts/<checkout>/` of a checkout whose recorded path no longer exists, unless an instance kept up names it or another run is using it ([Environments](../guides/environments.md)) | No |
 | `instance.values` | `${instance.index}` and `${instance.name}` | Yes: either reference |
 | `int02.fixtures_id` | Validation refuses a scenario or case id `fixtures` in any letter case, the name the fixtures run under (INT-02) | No |
 | `int02.table_ids` | Validation refuses a table id that isn't a letter or digit followed by up to 127 letters, digits, `.`, `_` or `-` (INT-02) | No |

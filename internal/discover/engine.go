@@ -103,6 +103,7 @@ type family struct {
 	observed  sightLog
 	needs     []*need
 	ran       []RanCase
+	took      time.Duration
 }
 
 type need struct {
@@ -208,7 +209,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 			out.Leftovers = append(out.Leftovers, src)
 		}
 	}()
-	if p.Prepare != "" {
+	if p.Prepare != "" && p.Copy.KeptEnv == "" {
 		out.Prepare = p.Copy.Prepare(ctx, p.Prepare, p.PrepareLock, p.RepoDir, p.SharedDir)
 		if !out.Prepare.OK() {
 			out.Stopped = "the prepare script " + out.Prepare.Problem() + "; see " + out.Prepare.Log
@@ -714,6 +715,7 @@ func (e *engine) generate(ctx context.Context) {
 	c := e.p.Campaign
 	total := *c.Budget.Cases
 	cs := newCaseSearch()
+	pc := &pace{planned: total * len(c.Seeds)}
 	for _, seed := range c.Seeds {
 		next := 0
 		for fi, f := range fams {
@@ -738,6 +740,7 @@ func (e *engine) generate(ctx context.Context) {
 					}
 					made++
 					next++
+					pc.made++
 					sc.Generated++
 					rw, err := e.build(f, fmt.Sprintf("gen-%d-%d", seed, next), seed, vals)
 					if err != nil {
@@ -754,9 +757,18 @@ func (e *engine) generate(ctx context.Context) {
 				}
 				began := time.Now()
 				res := e.runRows(e.wall, f.ref, batch)
+				took := time.Since(began)
 				var passed, failed, discarded, unjudged, notRun int
-				for _, rw := range batch {
+				cut := e.cutOff(len(batch), func(i int) (bool, bool) {
+					r := res[batch[i].id]
+					return r.status == rowNotRun, r.status == rowDiscarded && !r.refused
+				})
+				for i, rw := range batch {
 					r := res[rw.id]
+					if i == cut {
+						notRun++
+						continue
+					}
 					switch r.status {
 					case rowPassed, rowFailed:
 						f.keep(rw, r)
@@ -785,7 +797,10 @@ func (e *engine) generate(ctx context.Context) {
 				sc.Discarded += discarded
 				sc.Unjudged += unjudged
 				sc.NotRun += notRun
-				e.note("seed %d table %s: %s: %d passed, %d failed, %d discarded%s, %d not run (%.1fs)", seed, f.cfg.Table, plural.Count(len(batch), "case"), passed, failed, discarded, progressUnjudged(unjudged), notRun, time.Since(began).Seconds())
+				e.note("seed %d table %s: %s: %d passed, %d failed, %d discarded%s, %d not run (%.1fs)", seed, f.cfg.Table, plural.Count(len(batch), "case"), passed, failed, discarded, progressUnjudged(unjudged), notRun, took.Seconds())
+				f.took += took
+				pc.add(took, passed+failed+unjudged)
+				e.warnPace(pc)
 			}
 			if made < n || sc.NotRun > 0 {
 				e.cut = true
@@ -795,7 +810,7 @@ func (e *engine) generate(ctx context.Context) {
 		e.nexts[seed] = next
 	}
 	if e.cut && ctx.Err() == nil && e.stop == "" && e.dirty == "" {
-		e.out.Truncated = "budget.wall (" + c.Budget.Wall + ") ran out before every requested case ran"
+		e.out.Truncated = "budget.wall (" + c.Budget.Wall + ") ran out before every requested case ran" + pc.clause()
 	}
 	e.findCases(ctx, cs)
 	for _, f := range fams {
@@ -891,6 +906,8 @@ func (f *family) summary() Family {
 		}
 	}
 	out.Observed, out.RanCases = f.observed.report(), f.ran
+	out.DurationMS = f.took.Milliseconds()
+	out.Unvaried = out.Executed > 1 && !slices.ContainsFunc(out.Observed, Observed.varied)
 	for _, n := range f.needs {
 		req := Required{Class: n.class, Exercised: slices.Contains(out.Exercised, n.class), Rows: n.rows, Passed: n.passed}
 		for _, o := range n.saw.report() {

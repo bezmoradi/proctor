@@ -381,6 +381,8 @@ var (
 		"trace":         "http.trace",
 		"timing":        "http.timing",
 		"replay_cookie": "http.replay_cookie",
+		"header_lines":  "http.header_lines",
+		"chunked":       "http.chunked",
 	}
 	factFieldFeatures = map[string]map[string]string{
 		"http": {
@@ -441,6 +443,7 @@ var (
 		"compose.start":   "compose.processes",
 		"dynamodb.delete": "dynamodb.delete",
 		"dynamodb.update": "dynamodb.update",
+		"http.burst":      "http.burst",
 		"http.open":       "http.stream",
 		"http.frames":     "http.stream",
 
@@ -455,6 +458,7 @@ var (
 		"authenticator": "browser.authenticator",
 		"clock":         "browser.clock",
 		"credentials":   "browser.authenticator",
+		"hover":         "browser.hover",
 		"navigate":      "browser.navigate",
 		"storage":       "browser.storage",
 	}
@@ -918,6 +922,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		u.note("dynamodb.sets", where)
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "http" {
+		if headers, _ := with["headers"].(map[string]any); slices.ContainsFunc(sortedKeys(headers), func(name string) bool { return strings.EqualFold(name, "connection") }) {
+			u.note("http.connection_header", where)
+		}
 		if with["host"] != nil {
 			u.note("http.virtual_hosts", where)
 		}

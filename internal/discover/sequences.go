@@ -437,9 +437,18 @@ func (e *engine) sequences(ctx context.Context) {
 				began := time.Now()
 				rs, cs := e.runSequenceBatch(ctx, en, batch)
 				passed, failed, discarded, unjudged, notRun := 0, 0, drawnDiscarded, 0, drawnNotRun
+				cut := e.cutOff(len(batch), func(i int) (bool, bool) {
+					r := rs[i]
+					return len(cs[i]) == 0 && r.status == runNotRun, len(cs[i]) == 0 && r.status != runHeld && !r.refused
+				})
 				for i, b := range batch {
 					r := rs[i]
 					switch {
+					case i == cut:
+						notRun++
+						if en.rep.Reason == "" {
+							en.rep.Reason = e.haltReason(ctx)
+						}
 					case len(cs[i]) > 0:
 						failed++
 						ss.note(seqFail{en: en, seed: seed, id: b.id, ops: b.ops, catches: cs[i], skipped: r.skipped}, "")

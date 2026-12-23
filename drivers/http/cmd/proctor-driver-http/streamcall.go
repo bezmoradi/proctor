@@ -17,6 +17,7 @@ import (
 const (
 	opOpen   = "open"
 	opFrames = "frames"
+	opBurst  = "burst"
 )
 
 var openMethods = []string{http.MethodGet, http.MethodPost}

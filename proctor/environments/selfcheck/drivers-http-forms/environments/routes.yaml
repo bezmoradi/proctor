@@ -1,0 +1,8 @@
+version: 1
+routes:
+  - id: echo
+    match: { method: POST, path: /echo }
+    respond: { json: { id: "{{body.id}}" } }
+  - id: read
+    match: { method: GET, path: /read }
+    respond: { delay: 400ms, json: { ok: true } }

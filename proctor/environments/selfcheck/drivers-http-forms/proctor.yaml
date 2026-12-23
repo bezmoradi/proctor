@@ -1,0 +1,18 @@
+project: drivers-http-forms
+manifest: manifest.yaml
+drivers:
+  app:
+    official: http
+    policy: { sim_target: true }
+  vendor:
+    official: fake
+    policy: { mode: http }
+relations:
+  - act: { driver: app, target: /echo }
+    shows:
+      - { driver: vendor, target: routes/echo }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+identities:
+  anonymous: { type: none }

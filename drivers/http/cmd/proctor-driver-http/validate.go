@@ -75,8 +75,10 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		return d.validateOpen(p), nil
 	case opFrames:
 		return d.validateFrames(p), nil
+	case opBurst:
+		return d.validateBurst(p), nil
 	default:
-		v.add("EXE-01", "$.do", "the http driver has no operation %q; it has %s, %s and %s", p.Op, opRequest, opOpen, opFrames)
+		v.add("EXE-01", "$.do", "the http driver has no operation %q; it has %s, %s, %s and %s", p.Op, opRequest, opBurst, opOpen, opFrames)
 		return v.r, nil
 	}
 	args, isObject := p.Args.(map[string]any)
@@ -110,35 +112,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.add("EXE-01", "$.with.method", "unsupported method %s; use one of %s", show(args["method"]), strings.Join(methods, ", "))
 	}
 
-	host := v.checkHost(args)
-	if path, ok := args["path"].(string); ok {
-		exact, named := path, refNames(path)
-		if declaredDestructive {
-			exact, named = path+bodyTarget(args)+rawTarget(args, p.Files), refNames([]any{path, args["body"], args["body_text"]})
-		}
-		if host != "" {
-			exact, named = hostTarget(host)+exact, append(named, refNames(host)...)
-		}
-		v.r.FixedTarget = !runScoped(named)
-		v.r.Targets = []string{template(hostTarget(host) + path)}
-		v.r.ExactTargets = []string{exact}
-		if err := checkRequestPath(path); err != nil {
-			v.add("HTTP-05", "$.with.path", "%v", err)
-		}
-	} else {
-		v.add("HTTP-05", "$.with.path", "path must be text starting with /, got %s", show(args["path"]))
-	}
-
-	query := v.object(args, "query")
-	headers := v.object(args, "headers")
-	v.checkHeaders(headers)
-
-	v.checkBodyForms(args, method, headers, p.Files, d.policy.bodyLimit())
-
-	v.onlyInBodyOrHeaders("$.with.method", args["method"])
-	v.onlyInBodyOrHeaders("$.with.host", args[hostArg])
-	v.onlyInBodyOrHeaders("$.with.path", args["path"])
-	v.onlyInBodyOrHeaders("$.with.query", args["query"])
+	host, headers := v.checkRequest(args, method, p.Files, declaredDestructive)
 
 	var ex expectation
 	if p.Expect != nil {
@@ -178,9 +152,44 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	v.checkConflicts(ex)
 	v.checkUnordered(ex)
 	if method == "GET" || declaredRead {
-		v.checkWholeLists(ex, refNames([]any{args["path"], query, args[hostArg], args["body"], args["body_text"]}))
+		v.checkWholeLists(ex, refNames([]any{args["path"], args["query"], args[hostArg], args["body"], args["body_text"]}))
 	}
 	return v.r, nil
+}
+
+func (v *validation) checkRequest(args map[string]any, method string, files map[string]protocol.FileInfo, declaredDestructive bool) (string, map[string]any) {
+	host := v.checkHost(args)
+	if path, ok := args["path"].(string); ok {
+		exact, named := path, refNames(path)
+		if declaredDestructive {
+			exact, named = path+bodyTarget(args)+rawTarget(args, files), refNames([]any{path, args["body"], args["body_text"]})
+		}
+		if host != "" {
+			exact, named = hostTarget(host)+exact, append(named, refNames(host)...)
+		}
+		v.r.FixedTarget = !runScoped(named)
+		v.r.Targets = []string{template(hostTarget(host) + path)}
+		v.r.ExactTargets = []string{exact}
+		if err := checkRequestPath(path); err != nil {
+			v.add("HTTP-05", "$.with.path", "%v", err)
+		}
+	} else {
+		v.add("HTTP-05", "$.with.path", "path must be text starting with /, got %s", show(args["path"]))
+	}
+
+	v.object(args, "query")
+	headers := v.object(args, "headers")
+	v.checkHeaders(headers)
+	v.checkHeaderLines(args, headers)
+	v.checkChunked(args)
+
+	v.checkBodyForms(args, method, headers, files, v.d.policy.bodyLimit())
+
+	v.onlyInBodyOrHeaders("$.with.method", args["method"])
+	v.onlyInBodyOrHeaders("$.with.host", args[hostArg])
+	v.onlyInBodyOrHeaders("$.with.path", args["path"])
+	v.onlyInBodyOrHeaders("$.with.query", args["query"])
+	return host, headers
 }
 
 func (v *validation) checkTrace(args, headers map[string]any, ex expectation, save map[string]string) {
@@ -189,7 +198,7 @@ func (v *validation) checkTrace(args, headers map[string]any, ex expectation, sa
 		v.add("EXE-01", "$.with.trace", "trace must be true or false, not a reference")
 	}
 	if on {
-		for _, name := range sortedKeys(headers) {
+		for _, name := range append(sortedKeys(headers), lineNames(args)...) {
 			if strings.EqualFold(name, traceHeader) {
 				v.add("EXE-01", "$.with.headers", "header %q can't be set together with trace: true, which sends a fresh traceparent of its own; drop one of them", name)
 			}
