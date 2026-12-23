@@ -256,12 +256,13 @@ func (d *Driver) checkWhere(pr problems, raw any) []string {
 
 func (d *Driver) whereTargets(pr problems, w map[string]any) []string {
 	exact := func(key string) (string, bool) {
-		v, has := w[key]
-		if !has {
-			return "", false
+		for k, v := range w {
+			if fakerec.SamePath(k, key) {
+				s, isText := v.(string)
+				return s, isText
+			}
 		}
-		s, isText := v.(string)
-		return s, isText
+		return "", false
 	}
 	switch d.mode {
 	case ModeHTTP, ModeWS:

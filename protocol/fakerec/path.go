@@ -1,6 +1,8 @@
 package fakerec
 
 import (
+	"reflect"
+
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
 )
 
@@ -18,6 +20,17 @@ func ParsePath(s string) (Path, error) {
 }
 
 func (p Path) String() string { return p.src }
+
+func (p Path) Same(q Path) bool { return reflect.DeepEqual(p.segs, q.segs) }
+
+func SamePath(a, b string) bool {
+	p, err := ParsePath(a)
+	if err != nil {
+		return false
+	}
+	q, err := ParsePath(b)
+	return err == nil && p.Same(q)
+}
 
 func (p Path) Head() (string, bool) {
 	if len(p.segs) == 0 || !plainSegment(p.segs[0]) {

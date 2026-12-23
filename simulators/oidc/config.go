@@ -47,7 +47,7 @@ var RegisteredClaims = []string{"at_hash", "aud", "auth_time", "azp", "c_hash", 
 
 var builtinRedactedHeaders = []string{"authorization", "proxy-authorization", "cookie", "set-cookie", "x-auth-token", "x-subject-token", "private-token", "x-api-key"}
 
-var builtinRedactedForm = []string{"assertion", "client_assertion", "client_secret", "code", "code_verifier", "id_token_hint", "password", "refresh_token", "token"}
+var builtinRedactedForm = []string{"access_token", "assertion", "client_assertion", "client_secret", "code", "code_verifier", "id_token_hint", "password", "refresh_token", "token"}
 
 var builtinRedactedQuery = []string{"access_token", "client_secret", "id_token_hint"}
 

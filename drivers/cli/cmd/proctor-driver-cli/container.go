@@ -587,23 +587,28 @@ func argFiles(c *command, args []string, from string) []argFile {
 		from = c.Dir + "/"
 	}
 	var out []argFile
+	ru, _ := findRunner(c, args, true)
 	for i, a := range args {
 		if a == "" || strings.ContainsRune(a, 0) || c.FileArgs != nil && !slices.Contains(*c.FileArgs, i+1) {
 			continue
 		}
-		p := a
+		paths := []string{a}
 		if strings.HasPrefix(a, "-") {
-			_, value, isOption := strings.Cut(a, "=")
-			if !isOption || value == "" {
-				continue
+			paths = nil
+			if ru != nil && !slices.Contains(ru.flags, a) {
+				paths = attachedPaths(a)
 			}
-			p = value
+			if _, value, _ := strings.Cut(a, "="); value != "" && !slices.Contains(paths, value) {
+				paths = append(paths, value)
+			}
 		}
 		hint := ""
 		if c.FileArgs == nil {
 			hint = fmt.Sprintf(", or, if the program doesn't read argument %d as a path from %s, list in the command's file_args the positions of the arguments that do (file_args: [] when none does)", i+1, from)
 		}
-		out = append(out, argFile{path: p, what: fmt.Sprintf("argument %d (%s)", i+1, a), hint: hint})
+		for _, p := range paths {
+			out = append(out, argFile{path: p, what: fmt.Sprintf("argument %d (%s)", i+1, a), hint: hint})
+		}
 	}
 	return out
 }

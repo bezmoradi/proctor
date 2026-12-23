@@ -119,7 +119,7 @@ func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry,
 	var es []ExpectationChange
 	shaped := map[string]bool{}
 	for _, p := range protected {
-		if !strings.HasSuffix(p, ".yaml") && !strings.HasSuffix(p, ".yml") {
+		if !strings.HasSuffix(p, ".yaml") && !strings.HasSuffix(p, ".yml") && kinds[p] == "" {
 			continue
 		}
 		if renamedFrom[p] {

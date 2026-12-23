@@ -308,7 +308,7 @@ func clientWidened(b, h *oidcClient) []string {
 	switch {
 	case b.hasScopes && !h.hasScopes:
 		out = append(out, "scopes: removed, so the client may ask for any scope")
-	case h.hasScopes:
+	case b.hasScopes && h.hasScopes:
 		added("scopes", b.scopes, h.scopes)
 	}
 	if b.pkce != pkceOptional && h.pkce == pkceOptional {

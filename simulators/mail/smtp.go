@@ -358,7 +358,10 @@ func (x *smtpSession) mail(arg string) error {
 		k, v, _ := strings.Cut(p, "=")
 		if strings.EqualFold(k, "SIZE") {
 			if n, err := strconv.Atoi(v); err == nil && n > MaxMessage {
-				return x.reply(552, "5.3.4 Message size exceeds the fixed limit")
+				x.from = addr
+				err := x.refuse("mail", 552, "5.3.4 Message size exceeds the fixed limit", nil, "")
+				x.from = ""
+				return err
 			}
 		}
 	}

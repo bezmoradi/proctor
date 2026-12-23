@@ -40,6 +40,8 @@ type result struct {
 	text   string
 }
 
+var uidCommands = []string{"FETCH", "SEARCH", "STORE", "COPY", "MOVE", "EXPUNGE"}
+
 func ok(text string) result           { return result{status: "OK", text: text} }
 func okCode(code, text string) result { return result{status: "OK", code: code, text: text} }
 func no(text string) result           { return result{status: "NO", text: text} }
@@ -190,9 +192,7 @@ func (x *imapSession) handle(segs []segment) {
 		uid = true
 		cmd = strings.ToUpper(rest[0].s)
 		rest = rest[1:]
-		switch cmd {
-		case "FETCH", "SEARCH", "STORE", "COPY", "MOVE", "EXPUNGE":
-		default:
+		if !slices.Contains(uidCommands, cmd) {
 			x.raw(tag + " BAD UID " + cmd + " is not a UID command\r\n")
 			return
 		}

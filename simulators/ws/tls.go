@@ -138,7 +138,7 @@ func (ca *CA) Leaf(dns []string, ips []net.IP) (tls.Certificate, error) {
 	if len(dns) > 0 {
 		cn = dns[0]
 	} else {
-		cn = ips[0].String()
+		cn = "proctor-sim " + ips[0].String()
 	}
 	now := time.Now()
 	leafTmpl := &x509.Certificate{

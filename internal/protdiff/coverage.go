@@ -25,16 +25,19 @@ type coverageSide struct {
 	decoded bool
 	problem string
 	oid     string
-	tables  map[string]string
+	tables  map[string]coveredTable
 }
 
-func readCoverage(repo Source, tree map[string]gitrepo.Entry, c *model.Config, configPath string) (coverageSide, error) {
-	s := coverageSide{path: dimensionsPath(c, configPath), tables: map[string]string{}}
+type coveredTable struct {
+	file, label, set string
+}
+
+func readCoverage(repo Source, tree map[string]gitrepo.Entry, c *model.Config, configPath string, listed map[string]bool) (coverageSide, error) {
+	s := coverageSide{path: dimensionsPath(c, configPath), tables: map[string]coveredTable{}}
 	root := path.Dir(configPath)
 	for _, p := range sortedKeys(tree) {
 		e := tree[p]
-		if !strings.HasPrefix(p, root+"/") || (!strings.HasSuffix(p, ".yaml") && !strings.HasSuffix(p, ".yml")) ||
-			p == configPath || p == s.path || p == mutantsPath(c, configPath) || strings.HasPrefix(p, root+"/environments/") || strings.HasPrefix(p, approvedRoot(configPath)) || !e.Regular() {
+		if p == s.path || !scenarioFile(p, e, root, configPath, mutantsPath(c, configPath), listed) {
 			continue
 		}
 		data, err := repo.Blob(e.OID)
@@ -47,15 +50,19 @@ func readCoverage(repo Source, tree map[string]gitrepo.Entry, c *model.Config, c
 		}
 		for i := range spec.Tables {
 			t := &spec.Tables[i]
-			label := t.ID
+			label, key := t.ID, t.ID
+			if _, dup := s.tables[key]; dup || label == "" {
+				key = p + "\x00" + key
+			}
 			if label == "" {
 				label = fmt.Sprintf("tables[%d]", i)
+				key = p + "\x00" + label
 			}
 			set, _, err := t.CoverSet()
 			if err != nil {
 				set = ""
 			}
-			s.tables[p+"\x00"+label] = set
+			s.tables[key] = coveredTable{file: p, label: label, set: set}
 		}
 	}
 	if s.path == "" {
@@ -120,30 +127,29 @@ func exceptionKey(e model.CoverageException) (string, string) {
 	return model.TupleKey(append(append([]string(nil), cols...), keys...)), model.ShowTuple(cols, keys)
 }
 
-func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.Config, configPath string) ([]Weakening, error) {
+func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.Config, configPath string, bl, hl map[string]bool) ([]Weakening, error) {
 	var out []Weakening
 	weaken := func(place, kind, format string, args ...any) {
 		out = append(out, Weakening{Coverage: place, Kind: kind, Detail: fmt.Sprintf(format, args...)})
 	}
-	bs, err := readCoverage(repo, bt, b, configPath)
+	bs, err := readCoverage(repo, bt, b, configPath, bl)
 	if err != nil {
 		return nil, err
 	}
-	hs, err := readCoverage(repo, ht, h, configPath)
+	hs, err := readCoverage(repo, ht, h, configPath, hl)
 	if err != nil {
 		return nil, err
 	}
 	for _, k := range sortedKeys(bs.tables) {
 		was := bs.tables[k]
 		now, still := hs.tables[k]
-		if was == "" || !still || now == was {
+		if was.set == "" || !still || now.set == was.set {
 			continue
 		}
-		file, label, _ := strings.Cut(k, "\x00")
-		if now == "" {
-			weaken("table "+label, "coverage_dropped", "the table in %s no longer declares covers: %s; its rows no longer count toward the set's combinations", file, was)
+		if now.set == "" {
+			weaken("table "+was.label, "coverage_dropped", "the table in %s no longer declares covers: %s; its rows no longer count toward the set's combinations", now.file, was.set)
 		} else {
-			weaken("table "+label, "coverage_dropped", "the table in %s covers %s instead of %s", file, now, was)
+			weaken("table "+was.label, "coverage_dropped", "the table in %s covers %s instead of %s", now.file, now.set, was.set)
 		}
 	}
 	switch {

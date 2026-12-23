@@ -391,7 +391,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 			return nil, err
 		}
 		res.Weakenings = append(res.Weakenings, mw...)
-		cw, err := compareCoverage(repo, bt, ht, bc, hc, configPath)
+		cw, err := compareCoverage(repo, bt, ht, bc, hc, configPath, listedSpecs(bm, root), listedSpecs(hm, root))
 		if err != nil {
 			return nil, err
 		}
@@ -413,6 +413,9 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 		pw, pe := comparePlacement(bm, hm, bc, hc)
 		res.Weakenings = append(res.Weakenings, pw...)
 		res.Expectations = append(res.Expectations, pe...)
+	case bFound && !hFound:
+		res.Weakenings = append(res.Weakenings, Weakening{File: configPath, Kind: "not_analysed",
+			Detail: "it was removed, so nothing it configured can run and none of it was compared; read the file diff"})
 	case hc != nil && !bFound:
 		ws, ds := compareDrivers(&model.Config{}, hc, bt, ht, root)
 		res.Weakenings = append(res.Weakenings, ws...)
@@ -625,7 +628,7 @@ func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mut
 	var spellings []spelling
 	for _, p := range sortedKeys(tree) {
 		e := tree[p]
-		if !scenarioFile(p, e, root, configPath, mutants) || listed != nil && !listed[p] {
+		if !scenarioFile(p, e, root, configPath, mutants, listed) {
 			continue
 		}
 		data, err := repo.Blob(e.OID)
@@ -721,7 +724,10 @@ func commonOrder(ids, other []string) []string {
 	return out
 }
 
-func scenarioFile(p string, e gitrepo.Entry, root, configPath, mutants string) bool {
+func scenarioFile(p string, e gitrepo.Entry, root, configPath, mutants string, listed map[string]bool) bool {
+	if listed != nil {
+		return listed[p] && p != configPath && p != mutants && e.Regular()
+	}
 	return strings.HasPrefix(p, root+"/") && (strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml")) &&
 		p != configPath && p != mutants && !strings.HasPrefix(p, root+"/environments/") && !strings.HasPrefix(p, approvedRoot(configPath)) && e.Regular()
 }
@@ -2441,7 +2447,7 @@ func (d *stepDiff) compareTime(b, h model.Step) {
 		return
 	case bt == nil || ht == nil || bt.construct != ht.construct:
 		d.change("time", bt.String(), ht.String())
-		if (bt != nil && bt.construct != "eventually") || (bt == nil && ht.construct == "eventually") {
+		if (bt != nil && bt.construct != "eventually") || (bt == nil && ht.construct == "eventually") || (ht != nil && ht.construct == "never") {
 			d.weaken("time_check_changed", 0, "%s became %s", bt.String(), ht.String())
 		}
 		return
