@@ -49,6 +49,14 @@ func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integ
 		violate("INT-23", "without both the base and the tested commit, what the cli commands (driver %s) run can't be compared with the base, so no cli command starts; give --pr-head or --base, as the reference workflow does", strings.Join(drivers, ", "))
 		return
 	}
+	switch differs, err := checkoutDiffers(repo, tested); {
+	case err != nil:
+		violate("INT-08", "comparing the checkout, which the cli commands run in, with the tested commit: %v", err)
+		return
+	case differs != "":
+		violate("INT-23", "the checkout the cli commands (driver %s) run in doesn't hold the tested commit %s: %s; no cli command starts, since what one runs would be judged as that commit's; check out the tested commit, and commit, remove or ignore every other change", strings.Join(drivers, ", "), tested, differs)
+		return
+	}
 	if approved != "" && approved != head {
 		return
 	}
@@ -116,7 +124,17 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 		}
 		for _, cmd := range sortedNames(commands) {
 			c := commands[cmd]
-			for _, f := range namedFiles(repo.Dir(), c) {
+			names := namedFiles(repo.Dir(), c)
+			for _, tree := range []map[string]gitrepo.Entry{bt, ht} {
+				for _, f := range names {
+					followed, err := throughLinks(repo, tree, f)
+					if err != nil {
+						return nil, err
+					}
+					names = append(names[:len(names):len(names)], followed...)
+				}
+			}
+			for _, f := range names {
 				was, inBase := bt[f]
 				now, inHead := ht[f]
 				if (inBase || inHead) && (inBase != inHead || was.OID != now.OID || was.Mode != now.Mode) {
@@ -130,6 +148,63 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 		}
 	}
 	return out, nil
+}
+
+const (
+	linkMode = "120000"
+	maxLinks = 40
+)
+
+func throughLinks(repo *gitrepo.Repo, tree map[string]gitrepo.Entry, name string) ([]string, error) {
+	var out []string
+	rest, at := strings.Split(name, "/"), ""
+	for len(rest) > 0 {
+		at, rest = path.Join(at, rest[0]), rest[1:]
+		e, ok := tree[at]
+		if !ok || e.Mode != linkMode {
+			continue
+		}
+		if out = append(out, at); len(out) > maxLinks {
+			return nil, fmt.Errorf("%s leads through more than %d symbolic links", name, maxLinks)
+		}
+		target, err := repo.Blob(e.OID)
+		if err != nil {
+			return nil, err
+		}
+		to := string(target)
+		if path.IsAbs(to) {
+			rel, inside := repoRel(repo.Dir(), to)
+			if !inside {
+				return out, nil
+			}
+			to = rel
+		} else {
+			to = path.Join(path.Dir(at), to)
+		}
+		if !filepath.IsLocal(to) {
+			return out, nil
+		}
+		rest, at = append(strings.Split(to, "/"), rest...), ""
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return append(out, at), nil
+}
+
+func checkoutDiffers(repo *gitrepo.Repo, tested string) (string, error) {
+	head, err := repo.ResolveCommit("HEAD")
+	if err != nil {
+		return "", err
+	}
+	if head != tested {
+		return "HEAD is " + head, nil
+	}
+	d, err := repo.Compare(tested)
+	if err != nil || d == nil {
+		return "", err
+	}
+	return d.What, nil
 }
 
 type policyUnreadable struct {

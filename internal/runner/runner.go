@@ -706,9 +706,7 @@ func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Option
 		return nil, err
 	}
 	r.sess = sess
-	if sess.scans() || cfg.AppLogs != nil && b.AppLogs != nil {
-		r.knowBound()
-	}
+	r.knowBound()
 	if cfg.AppLogs != nil && b.AppLogs != nil {
 		var src applogs.Source = applogs.File{Path: b.AppLogs.File}
 		what := "the application's log"

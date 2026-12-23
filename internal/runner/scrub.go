@@ -297,6 +297,48 @@ func (s *scrubber) clean(t string) string {
 	return t
 }
 
+const (
+	driverCutAtLeast = 1000
+	partShown        = 4
+)
+
+var afterDriverCut = regexp.MustCompile(`\x{FFFD}?(?:…|\n|"|$)`)
+
+func (s *scrubber) cleanCut(t string) string {
+	long := len(t) >= driverCutAtLeast
+	t = s.clean(t)
+	if !long {
+		return t
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var b strings.Builder
+	last := 0
+	for _, at := range afterDriverCut.FindAllStringIndex(t, -1) {
+		if at[0] < last {
+			continue
+		}
+		part := 0
+		for _, vs := range [][]string{s.values, s.numbers} {
+			for _, v := range vs {
+				for n := min(len(v)-1, at[0]-last); n >= partShown && n > part; n-- {
+					if strings.HasSuffix(t[last:at[0]], v[:n]) {
+						part = n
+						break
+					}
+				}
+			}
+		}
+		if part > 0 {
+			b.WriteString(t[last : at[0]-part])
+			b.WriteString(redacted)
+			last = at[0]
+		}
+	}
+	b.WriteString(t[last:])
+	return b.String()
+}
+
 func replaceWhole(t, v string) string {
 	var b strings.Builder
 	last := 0
@@ -590,8 +632,8 @@ func (r *Runner) scrubStep(st *StepResult) {
 		st.Repetitions[i].Summary = s.clean(st.Repetitions[i].Summary)
 	}
 	if st.Evidence != nil {
-		st.Evidence.RequestExcerpt = cut(s.clean(st.Evidence.RequestExcerpt), defaultExcerpt)
-		st.Evidence.ResponseExcerpt = cut(s.clean(st.Evidence.ResponseExcerpt), defaultExcerpt)
+		st.Evidence.RequestExcerpt = cut(s.cleanCut(st.Evidence.RequestExcerpt), defaultExcerpt)
+		st.Evidence.ResponseExcerpt = cut(s.cleanCut(st.Evidence.ResponseExcerpt), defaultExcerpt)
 	}
 	scrubAssertions(s, st.Assertions)
 	for i := range st.Implied {
