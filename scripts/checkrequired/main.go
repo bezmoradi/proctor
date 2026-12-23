@@ -19,7 +19,6 @@ const (
 	actionsApp      = 15368
 	defaultBranch   = "main"
 	alwaysCondition = "always()"
-	onDemandType    = "labeled"
 )
 
 var (
@@ -35,14 +34,9 @@ func (r *report) add(format string, args ...any) {
 	r.problems = append(r.problems, fmt.Sprintf(format, args...))
 }
 
-type job struct {
-	where string
-	asked bool
-}
-
 func main() {
 	var r report
-	reported := map[string][]job{}
+	reported := map[string][]string{}
 	files, err := workflowFiles()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "checkrequired: %v\n", err)
@@ -59,26 +53,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "checkrequired: %s: %v\n", rulesetPath, err)
 		os.Exit(2)
 	}
-	always := 0
 	for _, name := range slices.Sorted(maps.Keys(reported)) {
-		jobs := reported[name]
-		where := make([]string, len(jobs))
-		asked := true
-		for i, j := range jobs {
-			where[i] = j.where
-			asked = asked && j.asked
+		where := reported[name]
+		if len(where) > 1 {
+			r.add("%q is reported by %d jobs (%s), so either one could pass the required check for both; give each job its own name", name, len(where), strings.Join(where, ", "))
 		}
-		if len(jobs) > 1 {
-			r.add("%q is reported by %d jobs (%s), so either one could pass the required check for both; give each job its own name", name, len(jobs), strings.Join(where, ", "))
-		}
-		switch {
-		case asked && required[name]:
-			r.add("%s requires %q, which only a label starts (%s), so every pull request without the label would wait for it; remove it", rulesetPath, name, where[0])
-		case !asked:
-			always++
-			if !required[name] {
-				r.add("%s reports %q on pull requests, which isn't a required check in %s, so the pull request can merge while it fails; add {\"context\": %q, \"integration_id\": %d}", where[0], name, rulesetPath, name, actionsApp)
-			}
+		if !required[name] {
+			r.add("%s reports %q on pull requests, which isn't a required check in %s, so the pull request can merge while it fails; add {\"context\": %q, \"integration_id\": %d}", where[0], name, rulesetPath, name, actionsApp)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(required)) {
@@ -95,10 +76,10 @@ func main() {
 		if len(r.problems) == 1 {
 			what = "problem"
 		}
-		fmt.Printf("checkrequired: %d %s: every job that runs on a pull request into %s, but one only a label starts, must be a required check, and must run on every one\n", len(r.problems), what, defaultBranch)
+		fmt.Printf("checkrequired: %d %s: every job that runs on a pull request into %s must be a required check, and must run on every one\n", len(r.problems), what, defaultBranch)
 		os.Exit(1)
 	}
-	fmt.Printf("Required checks: the %d jobs that run on pull requests without being asked for with a label are each a required check in %s, and run on every pull request into %s.\n", always, rulesetPath, defaultBranch)
+	fmt.Printf("Required checks: the %d jobs that run on pull requests are each a required check in %s, and run on every pull request into %s.\n", len(reported), rulesetPath, defaultBranch)
 }
 
 func workflowFiles() ([]string, error) {
@@ -117,7 +98,7 @@ func workflowFiles() ([]string, error) {
 	return files, nil
 }
 
-func readWorkflow(file string, reported map[string][]job, r *report) error {
+func readWorkflow(file string, reported map[string][]string, r *report) error {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
@@ -133,35 +114,32 @@ func readWorkflow(file string, reported map[string][]job, r *report) error {
 	if len(triggers) == 0 {
 		return nil
 	}
-	asked := onDemand(triggers)
-	if !asked {
-		for _, event := range slices.Sorted(maps.Keys(triggers)) {
-			checkFilters(file, event, triggers[event], r)
-		}
+	for _, event := range slices.Sorted(maps.Keys(triggers)) {
+		checkFilters(file, event, triggers[event], r)
 	}
 	jobs, ok := doc["jobs"].(map[string]any)
 	if !ok {
 		return fmt.Errorf("jobs isn't a mapping")
 	}
 	for _, id := range slices.Sorted(maps.Keys(jobs)) {
-		spec, ok := jobs[id].(map[string]any)
+		job, ok := jobs[id].(map[string]any)
 		if !ok {
 			return fmt.Errorf("job %s isn't a mapping", id)
 		}
 		where := file + ": job " + id
-		if cond, has := spec["if"]; has && !asked && !isAlways(cond) {
+		if cond, has := job["if"]; has && !isAlways(cond) {
 			r.add("%s runs only if %v; GitHub counts a skipped required check as passed, so a job that runs on pull requests may have no if but %s", where, cond, alwaysCondition)
 		}
-		if _, has := spec["uses"]; has {
+		if _, has := job["uses"]; has {
 			r.add("%s calls a reusable workflow, whose check names this check can't work out; run its steps in the job itself", where)
 			continue
 		}
-		name, err := checkName(id, spec)
+		name, err := checkName(id, job)
 		if err != nil {
 			r.add("%s: %v", where, err)
 			continue
 		}
-		reported[name] = append(reported[name], job{where: where, asked: asked})
+		reported[name] = append(reported[name], where)
 	}
 	return nil
 }
@@ -189,16 +167,6 @@ func prTriggers(on any) (map[string]any, error) {
 		return nil, fmt.Errorf("on is neither an event, a list nor a mapping")
 	}
 	return out, nil
-}
-
-func onDemand(triggers map[string]any) bool {
-	for _, filters := range triggers {
-		f, ok := filters.(map[string]any)
-		if !ok || !slices.Equal(texts(f["types"]), []string{onDemandType}) {
-			return false
-		}
-	}
-	return true
 }
 
 func checkFilters(file, event string, filters any, r *report) {
