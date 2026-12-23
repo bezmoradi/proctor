@@ -121,7 +121,7 @@ func (o *Outcome) checkpointsResult(c *model.Discovery) keyResult {
 			for i, d := range cp.Discards {
 				steps[i] = strconv.Itoa(d.Step)
 			}
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the %s were discarded, so the invariants weren't checked after %s", cp.Scenario, stepPrefixes(steps), thoseSteps(len(steps))))
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the %s %s discarded, so the invariants weren't checked after %s", cp.Scenario, stepPrefixes(steps), plural.Word(len(steps), "was", "were"), thoseSteps(len(steps))))
 		}
 	}
 	k.summary = fmt.Sprintf("checkpoints caught %d of %s, with the invariants checked after %s", k.found, plural.Count(len(c.Checkpoints), "scenario"), plural.Count(checked, "step"))
