@@ -19,7 +19,7 @@ type Mark struct {
 	Offset  int64
 	info    os.FileInfo
 	seq     uint64
-	refused uint64
+	refused otelRefused
 }
 
 type Window struct {

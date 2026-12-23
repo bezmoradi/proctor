@@ -32,12 +32,23 @@ type OTel struct {
 	Endpoint string
 }
 
+var otelClient = newOTelClient()
+
+func newOTelClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	return &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+type otelRefused struct {
+	Records  *uint64 `json:"logs"`
+	Requests *uint64 `json:"logs_requests"`
+}
+
 type otelStats struct {
-	Receiver   string `json:"receiver"`
-	NextLogSeq uint64 `json:"next_log_seq"`
-	Refused    struct {
-		Logs uint64 `json:"logs"`
-	} `json:"refused"`
+	Receiver   string      `json:"receiver"`
+	NextLogSeq uint64      `json:"next_log_seq"`
+	Refused    otelRefused `json:"refused"`
 }
 
 type otelRecord struct {
@@ -88,10 +99,7 @@ func (o OTel) do(method, p string, body []byte, out any) error {
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
+	resp, err := otelClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -122,7 +130,14 @@ func (o OTel) stats() (otelStats, error) {
 	if st.Receiver != OTelReceiver || st.NextLogSeq == 0 {
 		return st, fmt.Errorf("%s isn't a %s receiver (GET %s answered receiver %q)", o.Endpoint, OTelReceiver, otelStatsPath, st.Receiver)
 	}
-	return st, nil
+	return st, st.Refused.check(otelStatsPath)
+}
+
+func (r otelRefused) check(path string) error {
+	if r.Records == nil || r.Requests == nil {
+		return fmt.Errorf("%s doesn't say how many log records and log exports the receiver refused; run the %s of this release", path, OTelReceiver)
+	}
+	return nil
 }
 
 func (o OTel) Mark() (Mark, error) {
@@ -130,7 +145,7 @@ func (o OTel) Mark() (Mark, error) {
 	if err != nil {
 		return Mark{}, err
 	}
-	return Mark{seq: st.NextLogSeq, refused: st.Refused.Logs}, nil
+	return Mark{seq: st.NextLogSeq, refused: st.Refused}, nil
 }
 
 func (o OTel) Since(m Mark) (Window, error) {
@@ -147,8 +162,12 @@ func (o OTel) Since(m Mark) (Window, error) {
 		return Window{}, fmt.Errorf("POST %s answered without matched and stats; is %s a %s receiver?", otelLogsPath, o.Endpoint, OTelReceiver)
 	case ans.Stats.NextLogSeq < m.seq:
 		return Window{}, fmt.Errorf("the receiver's next log sequence number went from %d back to %d while the scenario ran, so it was restarted and log records may be missing", m.seq, ans.Stats.NextLogSeq)
-	case ans.Stats.Refused.Logs > m.refused:
-		return Window{}, fmt.Errorf("the receiver refused %s while the scenario ran (it was full, or a record was too large), and a refused record could be an error", plural.Count(int(ans.Stats.Refused.Logs-m.refused), "log record"))
+	case ans.Stats.Refused.check(otelLogsPath) != nil:
+		return Window{}, ans.Stats.Refused.check(otelLogsPath)
+	case *ans.Stats.Refused.Requests > *m.refused.Requests:
+		return Window{}, fmt.Errorf("the receiver refused %s while the scenario ran (OTLP/gRPC, another encoding, data it can't read, or too much of it; its own output says which), and a refused record could be an error", plural.Count(int(*ans.Stats.Refused.Requests-*m.refused.Requests), "log export"))
+	case *ans.Stats.Refused.Records > *m.refused.Records:
+		return Window{}, fmt.Errorf("the receiver refused %s while the scenario ran, because it was full, and a refused record could be an error", plural.Count(int(*ans.Stats.Refused.Records-*m.refused.Records), "log record"))
 	case *ans.Matched != len(ans.Records):
 		return Window{}, fmt.Errorf("the receiver matched %s but returned %d", plural.Count(*ans.Matched, "log record"), len(ans.Records))
 	}

@@ -62,6 +62,7 @@ type Refused struct {
 	Requests        uint64 `json:"requests"`
 	Spans           uint64 `json:"spans"`
 	Logs            uint64 `json:"logs"`
+	LogsRequests    uint64 `json:"logs_requests"`
 	MetricsRequests uint64 `json:"metrics_requests"`
 }
 
@@ -172,9 +173,13 @@ func grpcFault() *fault {
 
 func (s *Server) refuse(sig signal, format string, args ...any) {
 	s.mu.Lock()
-	if sig == sigMetrics {
+	switch sig {
+	case sigMetrics:
 		s.refused.MetricsRequests++
-	} else {
+	case sigLogs:
+		s.refused.Requests++
+		s.refused.LogsRequests++
+	case sigTraces:
 		s.refused.Requests++
 	}
 	s.mu.Unlock()
