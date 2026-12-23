@@ -742,6 +742,9 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		if err != nil {
 			return nil, nil, fmt.Errorf("--rerun-failed: %v", err)
 		}
+		if len(prev.Scenarios) == 0 && len(only) == 0 {
+			return nil, nil, fmt.Errorf("--rerun-failed: %s holds no scenario results, as when its run stopped before the first scenario, so there is nothing to run again; run without --rerun-failed", rerun)
+		}
 		n := 0
 		for _, sc := range prev.Scenarios {
 			if sc.Result != runner.Pass {

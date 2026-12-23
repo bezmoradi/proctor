@@ -611,35 +611,36 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 }
 
 type Runner struct {
-	cfg      *model.Config
-	specs    []SpecFile
-	b        *model.Binding
-	opt      Options
-	sess     *session
-	creds    map[string]protocol.Credential
-	secrets  map[string]string
-	values   map[string]string
-	redactJS map[string]bool
-	headers  map[string]bool
-	scrub    *scrubber
-	info     map[model.StepRef]model.StepInfo
-	guards   map[model.StepRef][]model.StepRef
-	checked  map[string]string
-	logs     applogs.Source
-	logRules applogs.Rules
-	logLoose bool
-	logOTel  bool
-	logWait  time.Duration
-	logFile  string
-	logSeen  int
-	logMoved bool
-	at       string
-	atStep   string
-	runID    string
-	queue    *Queue
-	ran      []SpecFile
-	stopped  string
-	stopMsg  string
+	cfg       *model.Config
+	specs     []SpecFile
+	b         *model.Binding
+	opt       Options
+	sess      *session
+	creds     map[string]protocol.Credential
+	secrets   map[string]string
+	values    map[string]string
+	redactJS  map[string]bool
+	headers   map[string]bool
+	scrub     *scrubber
+	info      map[model.StepRef]model.StepInfo
+	guards    map[model.StepRef][]model.StepRef
+	checked   map[string]string
+	logs      applogs.Source
+	logRules  applogs.Rules
+	logLoose  bool
+	logOTel   bool
+	logJudged applogs.Mark
+	logWait   time.Duration
+	logFile   string
+	logSeen   int
+	logMoved  bool
+	at        string
+	atStep    string
+	runID     string
+	queue     *Queue
+	ran       []SpecFile
+	stopped   string
+	stopMsg   string
 
 	failingInv map[string]bool
 	invOutside bool
@@ -2100,7 +2101,7 @@ func (o *Outcome) finish() {
 		o.ExitCode, o.Result = ExitInvalid, "invalid"
 	case s.Failed > 0 || o.LogSecrets.failed():
 		o.ExitCode, o.Result = 1, "failed"
-	case s.Errors > 0 || s.NotRun > 0 || s.Scenarios == 0 || o.Aborted:
+	case s.Errors > 0 || s.NotRun > 0 || s.Scenarios == 0 || o.Aborted || o.LogSecrets.errored():
 		o.ExitCode, o.Result = ExitError, "error"
 	default:
 		o.ExitCode, o.Result = 0, "passed"

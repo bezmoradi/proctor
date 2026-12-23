@@ -36,11 +36,28 @@ func (r *Runner) openLogs() *logWindow {
 	if r.logs == nil {
 		return nil
 	}
-	m, err := r.logs.Mark()
+	m, err := r.markLogs()
 	if err != nil {
 		err = fmt.Errorf("when the scenario began: %v", err)
 	}
 	return &logWindow{mark: m, err: err}
+}
+
+func (r *Runner) markLogs() (applogs.Mark, error) {
+	m, err := r.logs.Mark()
+	return m.After(r.logJudged), err
+}
+
+func (r *Runner) readLogs(m applogs.Mark) (applogs.Window, error) {
+	win, err := r.logs.Since(m)
+	if err != nil || win.Tail == "" {
+		return win, err
+	}
+	if rd := r.logRules.Read(win.Tail); rd.Parsed && rd.Failing {
+		win.Lines = append(win.Lines, win.Tail)
+		r.logJudged = win.End
+	}
+	return win, nil
 }
 
 func (r *Runner) flushLogs(ctx context.Context) {
@@ -55,7 +72,7 @@ func (r *Runner) pauseLogs(ctx context.Context, w *logWindow) {
 		return
 	}
 	r.flushLogs(ctx)
-	win, err := r.logs.Since(w.mark)
+	win, err := r.readLogs(w.mark)
 	if err != nil {
 		w.err = fmt.Errorf("before the environment invariants: %v", err)
 		return
@@ -71,7 +88,7 @@ func (r *Runner) resumeLogs(ctx context.Context, w *logWindow) {
 		return
 	}
 	r.flushLogs(ctx)
-	m, err := r.logs.Mark()
+	m, err := r.markLogs()
 	if err != nil {
 		w.err = fmt.Errorf("after the environment invariants: %v", err)
 		return
@@ -115,7 +132,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		return res
 	}
 	r.flushLogs(ctx)
-	win, err := r.logs.Since(w.mark)
+	win, err := r.readLogs(w.mark)
 	if err != nil {
 		res.Result, res.Cause = Error, CauseAppLogsUnreadable
 		res.Message = fmt.Sprintf("cannot read the application's log after the scenario: %v", err)
@@ -425,6 +442,8 @@ func (r *Runner) scanWholeLog() *LogSecrets {
 }
 
 func (l *LogSecrets) failed() bool { return l != nil && l.Result == Fail }
+
+func (l *LogSecrets) errored() bool { return l != nil && l.Result == Error }
 
 func (l *LogSecrets) merge(o *LogSecrets, tag string) *LogSecrets {
 	if o == nil {

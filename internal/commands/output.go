@@ -65,8 +65,11 @@ func writeJSON(w, stderr io.Writer, command string, v any, code int) int {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(v); err != nil {
+		if o, ok := w.(*output); ok && o.err != nil {
+			return code
+		}
 		fmt.Fprintf(stderr, "%s: writing the JSON output: %s\n", command, safe(err.Error()))
-		return max(code, exitError)
+		return runner.WorseExit(code, exitError)
 	}
 	return code
 }

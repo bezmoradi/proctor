@@ -64,7 +64,30 @@ func parentHelp(stderr io.Writer) func(*cobra.Command, []string) error {
 	}
 }
 
+type output struct {
+	w   io.Writer
+	err error
+}
+
+func (o *output) Write(p []byte) (int, error) {
+	n, err := o.w.Write(p)
+	if err != nil && o.err == nil {
+		o.err = err
+	}
+	return n, err
+}
+
 func Execute(args []string, stdout, stderr io.Writer) int {
+	out := &output{w: stdout}
+	code := execute(args, out, stderr)
+	if out.err != nil {
+		fmt.Fprintf(stderr, "proctor: writing the output: %s\n", safe(out.err.Error()))
+		return runner.WorseExit(code, exitError)
+	}
+	return code
+}
+
+func execute(args []string, stdout *output, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == runner.WatchArg {
 		return runner.Watch(args[1:])
 	}
@@ -87,6 +110,8 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	case errors.As(err, &code):
 		return int(code)
+	case stdout.err != nil && errors.Is(err, stdout.err):
+		return exitError
 	default:
 		path := cmd.CommandPath()
 		if _, refused := errors.AsType[*startRefusal](err); refused {

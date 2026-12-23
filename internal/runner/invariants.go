@@ -33,7 +33,7 @@ func (r *Runner) checkInvariants(ctx context.Context, runID string) (failed []St
 		if sr.Result != Pass {
 			failed = append(failed, sr)
 		}
-		if sr.Result == Error {
+		if sr.Result == Error || sr.Result == NotRun {
 			errored = append(errored, inv.ID)
 		}
 	}

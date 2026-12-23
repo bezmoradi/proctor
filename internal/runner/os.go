@@ -72,7 +72,7 @@ func OSHeld(cfg *model.Config, specs []SpecFile) map[string]string {
 
 func (o *Outcome) OnlyOSNotListed(parts []Part) bool {
 	s := o.Summary
-	if o.ExitCode != ExitError || o.Aborted || len(o.Violations) > 0 || s.Failed > 0 || s.Errors > 0 || s.Passed == 0 || s.NotRun == 0 || o.LogSecrets.failed() {
+	if o.ExitCode != ExitError || o.Aborted || len(o.Violations) > 0 || s.Failed > 0 || s.Errors > 0 || s.Passed == 0 || s.NotRun == 0 || o.LogSecrets.failed() || o.LogSecrets.errored() {
 		return false
 	}
 	for _, p := range parts {

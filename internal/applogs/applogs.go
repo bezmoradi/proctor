@@ -25,6 +25,15 @@ type Mark struct {
 type Window struct {
 	Lines []string
 	Note  string
+	Tail  string
+	End   Mark
+}
+
+func (m Mark) After(judged Mark) Mark {
+	if m.info != nil && judged.info != nil && os.SameFile(m.info, judged.info) && judged.Offset > m.Offset && judged.Offset <= m.info.Size() {
+		m.Offset = judged.Offset
+	}
+	return m
 }
 
 type Source interface {
@@ -105,10 +114,13 @@ func (f File) Since(m Mark) (Window, error) {
 		return Window{}, err
 	}
 	rd := bufio.NewReader(fh)
+	end := start
 	for {
 		line, err := rd.ReadString('\n')
+		end += int64(len(line))
 		if err != nil {
 			if errors.Is(err, io.EOF) {
+				w.Tail, w.End = line, Mark{Offset: end, info: st}
 				return w, nil
 			}
 			return Window{}, err

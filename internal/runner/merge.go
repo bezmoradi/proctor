@@ -169,7 +169,7 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 		out.ExitCode = ExitInvalid
 	case s.Failed > 0 || out.LogSecrets.failed():
 		out.ExitCode = 1
-	case s.Errors > 0 || s.NotRun > 0 || s.Scenarios == 0 || out.Aborted:
+	case s.Errors > 0 || s.NotRun > 0 || s.Scenarios == 0 || out.Aborted || out.LogSecrets.errored():
 		out.ExitCode = ExitError
 	}
 	out.ExitCode = WorseExit(out.ExitCode, setupCode)

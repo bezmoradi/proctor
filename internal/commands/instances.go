@@ -761,6 +761,15 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	}
 	runner.AddLeftOver(queue, parts)
 	out := runner.Merge(opt.RunID, parts, files, placed, manifestOrder(rep))
+	if out.Target == "" {
+		var targets []string
+		for _, run := range doc.Runs {
+			if run.Target != "" && !slices.Contains(targets, run.Target) {
+				targets = append(targets, run.Target)
+			}
+		}
+		out.Target = strings.Join(targets, ", ")
+	}
 	out.ScrubWith(opt.Scrub)
 	doc.finish(opt.Scrub)
 	if out.OnlyOSNotListed(parts) {
