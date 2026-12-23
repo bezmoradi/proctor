@@ -1,0 +1,17 @@
+tables:
+  - id: SEAT-T01
+    name: a seat is shown by its number, at most the hall's last
+    steps:
+      - id: hall
+        do: cli.run
+        with: { command: hall, args: ["${row.seat}"] }
+        expect: { equal: { $.exit_code: 0 }, present: [$.stdout_json.last] }
+        save: { last: $.stdout_json.last }
+      - id: seat
+        do: cli.run
+        with: { command: seat, args: ["${row.seat}"] }
+        expect: { equal: { $.exit_code: 0 }, at_most: { $.stdout_json.seat: "${last}" } }
+    columns: [case, seat]
+    rows:
+      - [S-001, "1"]
+      - [S-002, "2"]

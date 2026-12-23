@@ -555,11 +555,10 @@ func (r *Runner) scrubOutcome(out *Outcome) {
 		for j := range out.Scenarios[i].Steps {
 			r.scrubStep(&out.Scenarios[i].Steps[j])
 		}
-		for j := range out.Scenarios[i].LeftStateBehind {
-			r.scrubStep(&out.Scenarios[i].LeftStateBehind[j])
-		}
-		for j := range out.Scenarios[i].InvariantErrors {
-			r.scrubStep(&out.Scenarios[i].InvariantErrors[j])
+		for _, list := range [][]StepResult{out.Scenarios[i].LeftStateBehind, out.Scenarios[i].InvariantErrors, out.Scenarios[i].FailedInvariants} {
+			for j := range list {
+				r.scrubStep(&list[j])
+			}
 		}
 	}
 	for j := range out.DirtyStart {

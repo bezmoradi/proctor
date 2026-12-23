@@ -54,7 +54,7 @@ catalogue:
     checked_by: [USR-T01, USR-005]
 ```
 
-The file is strict YAML, as the specifications are: a key the format doesn't take, a value of the wrong kind, a key with no value, a number or `true` where text goes, a number with a fraction, such as `30.5` or `1.0`, where a whole number goes, and empty text for a key the format names are refused (an `environment_var` value may be empty). It must give `version` and at least one of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `expectations`, `differential` and `catalogue`; a list given must hold at least one entry. Each of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `differential` and `catalogue` is a feature of its own ([Features](features.md)), so `validate` counts it toward the lowest release it names.
+The file is strict YAML, as the specifications are: a key the format doesn't take, a value of the wrong kind, a key with no value, a number or `true` where text goes, a number with a fraction, such as `30.5` or `1.0`, where a whole number goes, and empty text for a key the format names are refused (an `environment_var` value may be empty). It must give `version` and at least one of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `expectations`, `differential` and `catalogue`; a list given must hold at least one entry. Each of `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `expectations`, `differential` and `catalogue` is a feature of its own ([Features](features.md)), so `validate` counts it toward the lowest release it names.
 
 A name the file gives is looked up in the specifications the manifest lists: a scenario by its id (a table's case is a scenario, named by its case id), a table by its id. While a listed specification can't be read whole (INT-15), the names aren't looked up, since a missing one may be in the part that wasn't read.
 
@@ -64,7 +64,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 |---|---|---|
 | `version` | The format's version | `1`; required |
 | `seeds` | The seeds generation starts from; a seed gives the same rows and sequences every time only while the campaign, the tables and templates it names (their columns, rows and steps), the files its `file` domains start `from` and the Proctor release stay the same | 1 to 16 distinct whole numbers, each 1 to 9223372036854775807; required with `cases`, `sequences` or `differential`, refused without them |
-| `budget` | `cases`, the most generated cases to run for each seed, for `cases` and for `sequences` each; `wall`, the longest the campaign may take; `shrink`, the most runs spent shrinking each counterexample | All three required: `cases` 1 to 10000, `wall` a [duration](specifications.md#durations) from `1s` to `24h`, `shrink` 0 to 10000; required with `seeds`; refused without `cases`, `sequences` or `differential` |
+| `budget` | `cases`, the most generated cases to run for each seed, for `cases` and for `sequences` each; `wall`, the longest the campaign may take; `shrink`, the most runs spent shrinking each counterexample | All three required: `cases` 1 to 10000, `wall` a [duration](specifications.md#durations) from `1s` to `24h`, `shrink` 0 for no shrinking, or 7 to 10000, since up to 6 of these runs only [run the counterexample again](../guides/discovery.md#shrinking); required with `seeds`; refused without `cases`, `sequences` or `differential` |
 | `cases` | Tables whose cases are generated, one entry per table | See [Cases](#cases) |
 | `checkpoints` | Scenarios whose environment invariants are checked after each prefix of their steps, the first k steps followed by the scenario's cleanup, not only after the whole scenario | Distinct scenario ids, not tables |
 | `implications` | Claims that must hold on a step's fact whenever a condition on it holds | See [Implications](#implications) |
@@ -81,7 +81,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | `table` | The id of a table in a listed specification | Required; each table once |
 | `domains` | One domain for each of the table's columns but the first, which holds the case id: exactly one of `text`, `int`, `enum`, `file` and `list` | Required; every such column, and no other |
 | `required` | The classes a run must exercise, from those the domains declare | Optional; each declared, none twice |
-| `max_discard` | The most of the distinct generated cases, as a fraction, that may be [discarded](../guides/discovery.md#how-a-run-goes) before the run is inconclusive | Optional; a number from 0 to 1. Without it there is no limit, but a seed whose every generated case was discarded is inconclusive whatever `max_discard` says |
+| `max_discard` | The most of the distinct generated cases, as a fraction, that the checks may refuse ([discarded](../guides/discovery.md#how-a-run-goes)) before the run is inconclusive | Optional; a number from 0 to 1. Without it there is no limit, but a seed whose every generated case was discarded is inconclusive whatever `max_discard` says, and so is a run with one case that ran and gave neither a pass nor a failure ([unjudged](../guides/discovery.md#reading-the-result)) |
 
 | Domain | Fields | Limits | Classes it declares |
 |---|---|---|---|
@@ -136,7 +136,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 |---|---|---|
 | `id` | The entry's id | Required, unique in the catalogue; a scenario id's form |
 | `requirement` | The requirement in words | Required, not blank |
-| `checked_by` | What checks it: scenarios, tables, table cases (`<table>/<case>`) and environment invariants, by id; never a mutant, which is a defect a check must catch, not a check | Required, not empty, none twice, each one that exists; `proctor discover` reports an entry none of whose checks ran to a pass or a failure as drift |
+| `checked_by` | What checks it: scenarios, tables, table cases (`<table>/<case>`) and environment invariants, by id; never a mutant, which is a defect a check must catch, not a check | Required, not empty, none twice, each one that exists; `proctor discover` reports an entry as checked only when every one of them ran to a pass, as partly checked when only some did, and as drift when none ran to a pass or a failure |
 
 ## How proctor discover runs it
 

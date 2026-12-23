@@ -1,20 +1,25 @@
 package discover
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
 	"regexp/syntax"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"proctor/internal/expr"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 )
@@ -35,13 +40,17 @@ const (
 	opPattern = "pattern"
 	opUp      = "up"
 	opDown    = "down"
-	opLength  = "length_down"
 
 	notMutatedNever    = "a never step's expect says what must never hold, and a correct application shows the changed value no more than the written one, so a mutant that still passes says nothing"
 	notMutatedAbsence  = "it names what must not be there, and a correct application shows the changed value no more than the written one, so a mutant that still passes says nothing"
 	notMutatedNoValue  = "it claims only that the path is there or not, with no value to change while keeping the matcher"
 	notMutatedRef      = "the value is a ${...} reference, which has no value in the specification to change"
 	baselineNotPassed  = "the scenario didn't pass unchanged, so no mutant of it can be judged: "
+	neverFails         = "a list never has fewer than 0 elements, so this bound can't fail; raise it, or remove it"
+	lengthAtMostZero   = "no length is below 0, so there is no smaller bound to change it to; write length: 0, which says the same and can be tested"
+	countLikeBound     = "the changed bound failed only because the value was close to it: every count meets the bound as written, and nothing shows that this value can be negative. If it can't, raise the bound or remove it; if it can, as a balance can, keep it"
+	countLikePattern   = "the changed pattern failed only because the number is short: every count meets the pattern as written, and nothing shows that this value can be anything else. Expect the number itself, a bound or a narrower pattern"
+	refusesSomeText    = "the pattern has no text to change, and the scenario still passes when it needs one more character, but as written it refuses some text, such as one that is much shorter or longer or holds another character, so this change can't show whether it checks anything"
 	mutantPassed       = "the scenario still passed with this expectation changed"
 	mutantFailedOther  = "the scenario failed on another assertion than the changed one: "
 	mutantNotDecided   = "the run didn't decide the changed assertion: "
@@ -64,6 +73,7 @@ type ExpectationBaseline struct {
 	Status        string     `json:"status"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
+	FailedWith
 }
 
 type Expectation struct {
@@ -79,6 +89,7 @@ type Expectation struct {
 	Status        string     `json:"status"`
 	Reason        string     `json:"reason,omitempty"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
+	Others        []Failure  `json:"other_failures,omitempty"`
 }
 
 type claimSite struct {
@@ -92,6 +103,23 @@ type claimSite struct {
 	node    *yaml.Node
 	op      string
 	why     string
+	nothing string
+}
+
+const (
+	everyLengthTo = 40
+	longestCount  = 2000
+)
+
+var counts = countsOfManyLengths()
+
+func countsOfManyLengths() []json.Number {
+	list := []json.Number{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}
+	digits := strings.Repeat("1234567890", longestCount/10+1)
+	for n := 2; n <= everyLengthTo; n++ {
+		list = append(list, json.Number(digits[:n]))
+	}
+	return append(list, json.Number(digits[:longestCount]))
 }
 
 func (e *engine) runExpectations() {
@@ -156,9 +184,9 @@ func (e *engine) expectationsOf(id string, eo *ExpectationsOutcome) {
 	case runHeld:
 		base.Status = rowPassed
 	case runFailed:
-		base.Status, base.Assertion = rowFailed, &r.sig
+		base.Status, base.Assertion, base.FailedWith = rowFailed, &r.fails[0].Assertion, besides(r.fails, r.fails[0], r.skipped)
 	case runCaught:
-		base.Status, base.Reason = rowDiscarded, leftReason(r.catches[0].Invariant, r.catches[0].Assertion)
+		base.Status, base.Reason = rowDiscarded, leftReason(r.fails, r.skipped)
 	default:
 		base.Status, base.Reason = r.status, r.reason
 	}
@@ -172,6 +200,8 @@ func (e *engine) expectationsOf(id string, eo *ExpectationsOutcome) {
 			x.Status, x.Reason = ExpectationInconclusive, baselineNotPassed+baselineWhy(base)
 		case s.why != "":
 			x.Status, x.Reason = ExpectationNotMutated, s.why
+		case s.nothing != "":
+			x.Status, x.Reason = ExpectationChecksNothing, s.nothing
 		default:
 			e.mutant(ref, file, original, k, &x)
 		}
@@ -181,7 +211,7 @@ func (e *engine) expectationsOf(id string, eo *ExpectationsOutcome) {
 
 func baselineWhy(b ExpectationBaseline) string {
 	if a := b.Assertion; a != nil {
-		return failedLine(*a)
+		return failedLine(*a) + othersText(b.Others)
 	}
 	return b.Status + ": " + b.Reason
 }
@@ -228,6 +258,11 @@ func (e *engine) mutant(ref scenarioRef, file string, original []byte, k int, x 
 		return
 	}
 	s := sites[k]
+	if s.node == nil {
+		x.Status, x.Reason = ExpectationNotMutated, "the specification gives no value here to change"
+		return
+	}
+	written := copyNode(s.node)
 	if why := mutate(s); why != "" {
 		x.Status, x.Reason = ExpectationNotMutated, why
 		return
@@ -279,7 +314,7 @@ func (e *engine) mutant(ref scenarioRef, file string, original []byte, k int, x 
 		x.Status, x.Reason = ExpectationInconclusive, e.cantRun("the scenarios with a changed expectation couldn't run", err)
 		return
 	}
-	e.judgeMutant(out, ref, s, x)
+	e.judgeMutant(out, ref, s, written, x)
 }
 
 func (e *engine) restoreSpec(file string, original []byte) {
@@ -288,14 +323,17 @@ func (e *engine) restoreSpec(file string, original []byte) {
 	}
 }
 
-func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, x *Expectation) {
+func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, written *yaml.Node, x *Expectation) {
 	r := e.judgeState(out, ref.sc.ID)
 	switch r.status {
 	case runHeld:
 		x.Status, x.Reason = ExpectationChecksNothing, mutantPassed
+		if s.op == opPattern && refusesText(written.Value) {
+			x.Status, x.Reason = ExpectationNotMutated, refusesSomeText
+		}
 		return
 	case runCaught:
-		x.Status, x.Reason = ExpectationInconclusive, leftReason(r.catches[0].Invariant, r.catches[0].Assertion)
+		x.Status, x.Reason = ExpectationInconclusive, leftReason(r.fails, r.skipped)
 		return
 	case runFailed:
 	default:
@@ -310,24 +348,70 @@ func (e *engine) judgeMutant(out *runner.Outcome, ref scenarioRef, s claimSite, 
 		}
 	}
 	failed := slices.IndexFunc(verification, func(st runner.StepResult) bool { return st.Result != runner.Pass })
-	other := r.sig
-	if other.Step == "" && failed >= 0 {
-		other.Step = fmt.Sprintf("steps[%d]", failed)
-	}
+	other := r.fails[0].Assertion
 	if len(verification) == len(ref.sc.Steps) && failed == s.step {
 		for _, a := range verification[failed].Assertions {
 			if a.Result == runner.Fail && a.Kind == s.matcher && a.Target == s.path && sameClaim(a.Claim, s.claim) {
-				sig := e.assertion(s.stepID, a)
-				x.Status, x.Assertion = ExpectationKilled, &sig
+				why, err := everyCountMeets(s.matcher, written, a.Actual)
+				switch {
+				case err != nil:
+					x.Status, x.Reason = ExpectationInconclusive, "its value as written: "+err.Error()
+				case why != "":
+					x.Status, x.Reason = ExpectationNotMutated, why
+				default:
+					sig := e.assertion(s.stepID, a)
+					x.Status, x.Assertion = ExpectationKilled, &sig
+					x.Others = ownFailuresBut(r.fails, sig)
+				}
 				return
 			}
 		}
 	}
-	x.Status, x.Reason, x.Assertion = ExpectationInconclusive, mutantFailedOther+failedLine(other), &other
+	x.Status, x.Reason, x.Assertion, x.Others = ExpectationInconclusive, mutantFailedOther+failedLine(other), &other, ownFailuresBut(r.fails, other)
+}
+
+func ownFailuresBut(fails []Failure, shown Assertion) []Failure {
+	return slices.DeleteFunc(slices.Clone(fails), func(f Failure) bool { return !f.ownFailure() || f.key() == Failure{Assertion: shown}.key() })
+}
+
+func everyCountMeets(matcher string, written *yaml.Node, observed any) (string, error) {
+	why := ""
+	switch matcher {
+	case "at_least":
+		why = countLikeBound
+	case "matches":
+		why = countLikePattern
+	default:
+		return "", nil
+	}
+	n, isNumber := expr.Number(observed)
+	switch {
+	case isNumber && n.Sign() < 0:
+		return "", nil
+	case matcher == "matches" && (!isNumber || !n.IsInt()):
+		return "", nil
+	}
+	var want any
+	if err := written.Decode(&want); err != nil {
+		return "", err
+	}
+	var pattern *regexp.Regexp
+	if text, isText := want.(string); isText {
+		var err error
+		if pattern, err = model.MatchPattern(text); err != nil {
+			return "", err
+		}
+	}
+	for _, count := range counts {
+		if expr.Decide(matcher, want, count, pattern) != expr.Holds {
+			return "", nil
+		}
+	}
+	return why, nil
 }
 
 func failedLine(a Assertion) string {
-	return "step " + a.Step + " failed: " + strings.TrimSpace(a.Kind+" "+a.Target) + ": " + a.Message
+	return a.Where() + " failed: " + a.Label() + ": " + a.Message
 }
 
 func sameClaim(a, b *int) bool {
@@ -359,8 +443,8 @@ func claimSites(data []byte, id string) (*yaml.Node, []claimSite, error) {
 	var sites []claimSite
 	if steps := field(sc, "steps"); steps != nil {
 		for i, st := range steps.Content {
-			stepID := fmt.Sprintf("steps[%d]", i)
-			if f := field(st, "id"); f != nil && f.Value != "" {
+			stepID := ""
+			if f := field(st, "id"); f != nil {
 				stepID = f.Value
 			}
 			why := ""
@@ -431,8 +515,14 @@ func expectSites(ex *yaml.Node, step int, stepID string, why string) []claimSite
 					s := base
 					s.bound, s.shown, s.node = v.Content[b].Value, v.Content[b+1], v.Content[b+1]
 					s.op = opUp
-					if s.bound == BoundAtMost {
-						s.op = opLength
+					zero := isZero(s.node)
+					switch {
+					case s.bound == BoundAtMost && zero:
+						s.why = lengthAtMostZero
+					case s.bound == BoundAtMost:
+						s.op = opDown
+					case zero:
+						s.nothing = neverFails
 					}
 					add(s)
 				}
@@ -461,6 +551,15 @@ func expectSites(ex *yaml.Node, step int, stepID string, why string) []claimSite
 	return out
 }
 
+func isZero(n *yaml.Node) bool {
+	var v any
+	if n.Decode(&v) != nil {
+		return false
+	}
+	number, ok := expr.Number(v)
+	return ok && number.Sign() == 0
+}
+
 func containsTexts(v *yaml.Node) *yaml.Node {
 	if v.Kind == yaml.MappingNode && len(v.Content) == 2 {
 		return v.Content[1]
@@ -486,9 +585,6 @@ func listClaims(base claimSite, v *yaml.Node) []claimSite {
 
 func mutate(s claimSite) string {
 	n := s.node
-	if n == nil {
-		return "the specification gives no value here to change"
-	}
 	switch s.op {
 	case opValue:
 		return changeValue(n)
@@ -501,19 +597,19 @@ func mutate(s claimSite) string {
 		if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!str" {
 			return "the pattern isn't text"
 		}
-		marked, err := markPattern(n.Value)
+		plain, restore := expr.StandIns(n.Value)
+		marked, err := markPattern(plain)
 		if err != nil {
 			return "the pattern doesn't parse: " + err.Error()
+		}
+		marked, whole := restore(marked)
+		if !whole {
+			return "a ${...} reference in the pattern stands where the changed pattern can't keep it, such as in a set of characters"
 		}
 		setText(n, marked)
 	case opUp:
 		return shiftNumber(n, 1)
 	case opDown:
-		return shiftNumber(n, -1)
-	case opLength:
-		if n.ShortTag() == "!!int" && n.Value == "0" {
-			return "at_most 0 has no smaller length"
-		}
 		return shiftNumber(n, -1)
 	}
 	return ""
@@ -629,27 +725,131 @@ func (x Expectation) Label() string {
 	return label
 }
 
+const longestRepeat = 1000
+
 func markPattern(p string) (string, error) {
 	re, err := syntax.Parse(p, syntax.Perl)
 	if err != nil {
 		return "", err
 	}
-	lit := lastLiteral(re)
-	if lit == nil {
-		return "(?:" + p + ").", nil
+	texts := requiredTexts(re, isLiteral)
+	if texts == nil {
+		texts = requiredTexts(re, isLiteralOrListed)
 	}
-	lit.Rune = append(lit.Rune, []rune(mutantMark)...)
+	if texts == nil {
+		return oneCharacterMore(p, re), nil
+	}
+	for _, text := range texts {
+		written := &syntax.Regexp{Op: text.Op, Flags: text.Flags, Rune: slices.Clone(text.Rune)}
+		mark := &syntax.Regexp{Op: syntax.OpLiteral, Rune: []rune(mutantMark)}
+		*text = syntax.Regexp{Op: syntax.OpConcat, Sub: []*syntax.Regexp{written, mark}}
+	}
 	return re.String(), nil
 }
 
-func lastLiteral(re *syntax.Regexp) *syntax.Regexp {
-	if re.Op == syntax.OpLiteral {
-		return re
+func refusesText(pattern string) bool {
+	plain, _ := expr.StandIns(pattern)
+	re, err := syntax.Parse(plain, syntax.Perl)
+	if err != nil || requiredTexts(re, isLiteral) != nil || requiredTexts(re, isLiteralOrListed) != nil {
+		return false
 	}
-	for _, sub := range slices.Backward(re.Sub) {
-		if lit := lastLiteral(sub); lit != nil {
-			return lit
+	compiled, err := model.MatchPattern(plain)
+	if err != nil {
+		return false
+	}
+	var printable strings.Builder
+	for r := '!'; r <= '~'; r++ {
+		printable.WriteRune(r)
+	}
+	long := strings.Repeat(printable.String(), 1+longestRepeat/printable.Len())
+	probes := append([]string{mutantMark, long}, besideListed(re)...)
+	return slices.ContainsFunc(probes, func(text string) bool { return !compiled.MatchString(text) })
+}
+
+func besideListed(re *syntax.Regexp) []string {
+	var out []string
+	if re.Op == syntax.OpCharClass {
+		for i := 0; i < len(re.Rune); i += 2 {
+			for _, r := range []rune{re.Rune[i] - 1, re.Rune[i+1] + 1} {
+				if utf8.ValidRune(r) && !unicode.IsSpace(r) {
+					out = append(out, string(r))
+				}
+			}
 		}
 	}
+	for _, sub := range re.Sub {
+		out = append(out, besideListed(sub)...)
+	}
+	return out
+}
+
+func isLiteral(re *syntax.Regexp) bool { return re.Op == syntax.OpLiteral }
+
+func isLiteralOrListed(re *syntax.Regexp) bool {
+	return isLiteral(re) || re.Op == syntax.OpCharClass && !slices.Contains(re.Rune, unicode.MaxRune)
+}
+
+func requiredTexts(re *syntax.Regexp, isText func(*syntax.Regexp) bool) []*syntax.Regexp {
+	if isText(re) {
+		return []*syntax.Regexp{re}
+	}
+	switch re.Op {
+	case syntax.OpCapture, syntax.OpPlus:
+		return requiredTexts(re.Sub[0], isText)
+	case syntax.OpRepeat:
+		if re.Min > 0 {
+			return requiredTexts(re.Sub[0], isText)
+		}
+	case syntax.OpConcat:
+		for _, sub := range slices.Backward(re.Sub) {
+			if texts := requiredTexts(sub, isText); texts != nil {
+				return texts
+			}
+		}
+	case syntax.OpAlternate:
+		var all []*syntax.Regexp
+		for _, sub := range re.Sub {
+			texts := requiredTexts(sub, isText)
+			if texts == nil {
+				return nil
+			}
+			all = append(all, texts...)
+		}
+		return all
+	}
 	return nil
+}
+
+func listsLineBreak(ranges []rune) bool {
+	for i := 0; i+1 < len(ranges); i += 2 {
+		if ranges[i] <= '\n' && '\n' <= ranges[i+1] {
+			return true
+		}
+	}
+	return false
+}
+
+func oneCharacterMore(pattern string, re *syntax.Regexp) string {
+	more, anchored := ".", false
+	var visit func(*syntax.Regexp)
+	visit = func(n *syntax.Regexp) {
+		switch n.Op {
+		case syntax.OpBeginText, syntax.OpEndText, syntax.OpBeginLine, syntax.OpEndLine:
+			n.Op, anchored = syntax.OpEmptyMatch, true
+		case syntax.OpAnyChar:
+			more = "(?s:.)"
+		case syntax.OpCharClass:
+			if listsLineBreak(n.Rune) {
+				more = "(?s:.)"
+			}
+		}
+		for _, sub := range n.Sub {
+			visit(sub)
+		}
+	}
+	visit(re)
+	if anchored {
+		pattern = re.String()
+	}
+	return "(?:" + pattern + ")" + more
 }

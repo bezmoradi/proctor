@@ -1,0 +1,17 @@
+scenarios:
+  - id: TICK-001
+    name: the clock ticks and is read
+    steps:
+      - id: tick
+        do: cli.run
+        with: { command: tick, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ticked ${run.id}\n" } }
+      - id: read
+        do: cli.run
+        with: { command: read, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ticked ${run.id}\n" } }
+    cleanup:
+      - id: untick
+        do: cli.run
+        with: { command: reset }
+        expect: { equal: { $.exit_code: 0 } }

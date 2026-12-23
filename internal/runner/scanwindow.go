@@ -13,53 +13,104 @@ import (
 
 var windows atomic.Uint64
 
+var arrivalNames = []string{"at", "received_at"}
+
 var recordIndex = regexp.MustCompile(`\[[0-9]+\]`)
+
+type partKey [sha256.Size]byte
 
 type scanMemory struct {
 	mu   sync.Mutex
-	seen map[[sha256.Size]byte]uint64
+	seen map[partKey]uint64
 }
 
-func (m *scanMemory) earlier(window uint64, fact any, at string, v any) bool {
+type SharedScans struct {
+	mu    sync.Mutex
+	hosts map[string]*scanMemory
+	lines []partKey
+}
+
+func NewSharedScans() *SharedScans { return &SharedScans{hosts: map[string]*scanMemory{}} }
+
+func (s *SharedScans) of(host string) *scanMemory {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hosts[host] == nil {
+		s.hosts[host] = &scanMemory{}
+	}
+	return s.hosts[host]
+}
+
+func (s *SharedScans) readEarlier(lines []partKey) int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for n < len(lines) && n < len(s.lines) && lines[n] == s.lines[n] {
+		n++
+	}
+	s.lines = lines
+	return n
+}
+
+func (h *host) scannedEarlier(window uint64, fact any, at string, v any) bool {
 	if window == 0 {
 		return false
 	}
-	key, ok := recordPart(fact, at, v)
-	if !ok {
+	key, dated, ok := recordPart(fact, at, v)
+	switch {
+	case !ok:
 		return false
+	case dated && h.shared != nil:
+		return h.shared.earlier(window, key)
 	}
+	return h.scans.earlier(window, key)
+}
+
+func (m *scanMemory) earlier(window uint64, key partKey) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if w, seen := m.seen[key]; seen {
 		return w != window
 	}
 	if m.seen == nil {
-		m.seen = map[[sha256.Size]byte]uint64{}
+		m.seen = map[partKey]uint64{}
 	}
 	m.seen[key] = window
 	return false
 }
 
-func recordPart(fact any, at string, v any) ([sha256.Size]byte, bool) {
+func recordPart(fact any, at string, v any) (key partKey, dated, ok bool) {
 	loc := recordIndex.FindStringIndex(at)
 	if loc == nil {
-		return [sha256.Size]byte{}, false
+		return key, false, false
 	}
 	path, err := expr.ParsePath(at[:loc[1]])
 	if err != nil {
-		return [sha256.Size]byte{}, false
+		return key, false, false
 	}
 	record, _ := path.Select(fact)
 	m, isMap := record.(map[string]any)
 	seq, isNumber := m[seqName].(json.Number)
 	if !isMap || !isNumber {
-		return [sha256.Size]byte{}, false
+		return key, false, false
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		return [sha256.Size]byte{}, false
+		return key, false, false
 	}
-	return sha256.Sum256([]byte(seq.String() + "\x00" + at[loc[1]:] + "\x00" + string(b))), true
+	arrived := ""
+	for _, name := range arrivalNames {
+		if at, isText := m[name].(string); isText {
+			arrived = at
+		}
+	}
+	return sha256.Sum256([]byte(seq.String() + "\x00" + arrived + "\x00" + at[loc[1]:] + "\x00" + string(b))), arrived != "", true
 }
 
 func sameMessage(leaks []leak) []leak {

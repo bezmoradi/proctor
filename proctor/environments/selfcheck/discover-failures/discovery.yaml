@@ -1,0 +1,24 @@
+version: 1
+seeds: [1]
+budget: { cases: 15, wall: 5m, shrink: 60 }
+cases:
+  - table: KEEP-T01
+    domains:
+      n: { int: { min: 0, max: 1000 } }
+  - table: OWN-T01
+    domains:
+      n: { int: { min: 0, max: 1000 } }
+  - table: FIVE-T01
+    domains:
+      n: { int: { min: 0, max: 1000 } }
+  - table: CLAIM-T01
+    domains:
+      n: { int: { min: 0, max: 1000 } }
+  - table: SKIP-T01
+    domains:
+      n: { int: { min: 0, max: 1000 } }
+implications:
+  - id: name-given
+    on: KEEP-T01
+    if: { $.exit_code: 0 }
+    then: { present: [$.stdout_json.a] }

@@ -52,6 +52,7 @@ type host struct {
 	platform  string
 	declared  map[string]string
 	scans     scanMemory
+	shared    *scanMemory
 	tmp       string
 	home      string
 	ownHomes  *DriverHomes
@@ -204,7 +205,7 @@ func driverEnv() []string {
 	return env
 }
 
-func resolveConnection(name string, conn map[string]any, lookup func(string) (string, bool), probs *problems, s *scrubber) (any, protocol.Secrets) {
+func resolveConnection(name string, conn map[string]any, names *EnvNames, probs *problems, s *scrubber) (any, protocol.Secrets) {
 	secrets := protocol.Secrets{}
 	if conn == nil {
 		return nil, secrets
@@ -229,9 +230,9 @@ func resolveConnection(name string, conn map[string]any, lookup func(string) (st
 		case out[key] != nil:
 			probs.add(ExitInvalid, "binding: drivers.%s has both %s and %s; use one", name, key, k)
 		default:
-			v, ok := lookup(env)
+			v, ok := names.env.Lookup(env)
 			if !ok || v == "" {
-				probs.add(ExitInvalid, "binding: drivers.%s.%s: environment variable %s is not set", name, k, env)
+				probs.add(ExitInvalid, "binding: drivers.%s.%s: %s", name, k, names.notSet(model.DriverEnvRef(name, k, env), "it"))
 				continue
 			}
 			secrets[key] = v
@@ -302,7 +303,7 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			continue
 		}
 		if dc.Repository() && dry {
-			sess.hosts[name] = &host{name: name, repo: true}
+			sess.hosts[name] = &host{name: name, repo: true, shared: opt.Scans.of(name)}
 			continue
 		}
 		if dc.Repository() {
@@ -316,7 +317,7 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 			continue
 		}
 		file := "proctor-driver-" + dc.Official
-		h := &host{name: name, official: dc.Official, mode: model.FakeMode(cfg, name), path: filepath.Join(opt.DriverDir, file)}
+		h := &host{name: name, official: dc.Official, mode: model.FakeMode(cfg, name), shared: opt.Scans.of(name), path: filepath.Join(opt.DriverDir, file)}
 		sha, err := fileSHA(h.path)
 		if err != nil {
 			probs.add(ExitError, "driver %s: cannot read %s: %v", name, h.path, err)
@@ -344,8 +345,9 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 				probs.add(ExitInvalid, "binding: driver %q is not declared in proctor.yaml", name)
 			}
 		}
+		names := opt.Env.Names(b)
 		for _, name := range sortedKeys(cfg.Drivers) {
-			sess.conns[name], sess.secrets[name] = resolveConnection(name, b.Drivers[name], opt.LookupEnv, probs, s)
+			sess.conns[name], sess.secrets[name] = resolveConnection(name, b.Drivers[name], names, probs, s)
 		}
 		addRepository(cfg, b, opt, sess.conns, probs)
 		addCompose(cfg, b, opt, sess.conns, probs)

@@ -70,16 +70,30 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 		out.Status, out.Reason = ReplayDiscarded, why
 		return out
 	}
-	r, c := e.runSequence(ctx, en, ce.Case, ops, true)
+	r, cs := e.runSequence(ctx, en, ce.Case, ops, ce.Catch.Kind == CatchInvariant)
+	saved := e.savedCatch(ce)
+	e.shapes.learn(catchAssertions(saved), catchAssertions(cs))
+	same, reproduced := amongCatches(cs, saved[0])
+	other := otherMessage(ce.Catch.Assertion, catchAssertions(cs))
 	switch {
-	case c != nil && c.same(ce.Catch):
-		out.Status, out.Catch = Reproduces, c
-	case c != nil:
-		out.Status, out.Catch, out.Reason = DoesNotReproduce, c, "another assertion failed"
+	case reproduced:
+		out.Status, out.Catch = Reproduces, &same
+	case other != "":
+		out.Status, out.Catch, out.Reason = ReplayDiscarded, &cs[0], other
+	case len(cs) > 0:
+		out.Status, out.Catch, out.Reason = DoesNotReproduce, &cs[0], "another assertion failed"
 	case r.status == runHeld:
 		out.Status = DoesNotReproduce
 	default:
 		out.Status, out.Reason = ReplayDiscarded, r.reason
+	}
+	return out
+}
+
+func (e *engine) savedCatch(ce SequenceCounterexample) []SequenceCatch {
+	out := append([]SequenceCatch{ce.Catch}, ce.Others...)
+	for i := range out {
+		out[i].Assertion.shapes = &e.shapes
 	}
 	return out
 }
@@ -319,25 +333,27 @@ func (e *engine) rerunPromotedSequence(ctx context.Context, ce SequenceCounterex
 		fail("proctor validate didn't read the promoted scenario: " + firstFinding(rep))
 		return
 	}
-	r := e.runScenario(ctx, ref, *ref.sc, true)
+	en, why := e.bindSequence(ce)
+	if why != "" {
+		fail(why)
+		return
+	}
+	r, cs := en.judged(e.runScenario(ctx, ref, *ref.sc, true), ce.Shrunk)
 	pr.Rerun = DoesNotReproduce
-	switch r.status {
-	case runFailed:
-		pos := slices.Index(composedIDs(ce.Shrunk), r.step)
-		if pos >= 0 && (SequenceCatch{Kind: CatchStep, Operation: opOf(ce.Shrunk[pos]), Assertion: r.sig}).same(ce.Catch) {
-			pr.Rerun = Reproduces
-		} else {
-			pr.Reason = "another assertion failed: step " + r.step + ": " + r.sig.Message
-		}
-	case runCaught:
-		c := r.catches[0]
-		if (SequenceCatch{Kind: CatchInvariant, Invariant: c.Invariant, Assertion: c.Assertion}).same(ce.Catch) {
-			pr.Rerun = Reproduces
-		} else {
-			pr.Reason = "another environment invariant failed: " + c.Invariant
-		}
-	case runHeld:
-	default:
+	saved := e.savedCatch(ce)
+	e.shapes.learn(catchAssertions(saved), catchAssertions(cs))
+	_, reproduced := amongCatches(cs, saved[0])
+	other := otherMessage(ce.Catch.Assertion, catchAssertions(cs))
+	switch {
+	case reproduced:
+		pr.Rerun = Reproduces
+	case other != "":
+		pr.Rerun, pr.Reason = ReplayDiscarded, other
+	case r.status == runFailed:
+		pr.Reason = "another assertion failed: " + r.fails[0].Where() + ": " + r.fails[0].Message
+	case r.status == runCaught:
+		pr.Reason = "another environment invariant failed: " + r.fails[0].Invariant
+	case r.status != runHeld:
 		pr.Rerun, pr.Reason = ReplayDiscarded, r.reason
 	}
 }

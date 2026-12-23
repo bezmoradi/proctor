@@ -1,0 +1,28 @@
+{
+  "command": "discover",
+  "result": "counterexample",
+  "exit_code": 1,
+  "counterexamples": [],
+  "faults": {
+    "runs": [
+      {
+        "fault": "reset",
+        "driver": "upstream",
+        "expect": "pass",
+        "scenario": "FLT-002",
+        "specification": "proctor/environments/selfcheck/discover-fault-log/specs/greetings.yaml",
+        "step": "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}",
+        "status": "failed",
+        "fired": true,
+        "verdict": "counterexample",
+        "assertion": {
+          "step": "app-logs",
+          "kind": "unexpected_log",
+          "target": "ERROR greeting service unreachable",
+          "message": "the application logged ERROR \"greeting service unreachable\""
+        },
+        "reason": "the scenario failed with the fault, which it must pass with"
+      }
+    ]
+  }
+}

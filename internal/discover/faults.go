@@ -47,6 +47,7 @@ type FaultControl struct {
 	Status        string     `json:"status"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
+	FailedWith
 }
 
 type FaultRun struct {
@@ -62,6 +63,7 @@ type FaultRun struct {
 	Assertion     *Assertion `json:"assertion,omitempty"`
 	Invariant     string     `json:"invariant,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
+	FailedWith
 }
 
 func faultStep(sc *model.Scenario, f model.Fault) (string, error) {
@@ -159,11 +161,34 @@ func (e *engine) runWithFault(ref scenarioRef, fr *FaultRun) {
 		return
 	}
 	res, fired := e.runFault(ref, fr.Step)
-	fr.Status, fr.Reason, fr.Fired, fr.Invariant = res.status, res.reason, fired, res.left
+	fr.Status, fr.Reason, fr.Fired = res.status, res.reason, fired
 	if res.status == rowFailed {
-		sig := res.sig
-		fr.Assertion = &sig
+		fr.show(res.fails, res.skipped)
 	}
+}
+
+func (fr *FaultRun) show(fails []Failure, skipped []string) {
+	shown := fails[0]
+	if fr.Expect == model.FaultExpectFail || fr.Fired == nil || !*fr.Fired {
+		if i := slices.IndexFunc(fails, func(f Failure) bool { return f.Invariant != "" && f.ownFailure() }); i >= 0 {
+			shown = fails[i]
+		}
+	}
+	fr.Assertion, fr.Invariant, fr.FailedWith = &shown.Assertion, shown.Invariant, besides(fails, shown, skipped)
+}
+
+func (e *engine) reproduces(fr, captured FaultRun) (*Assertion, bool) {
+	if captured.Assertion == nil || fr.Assertion == nil {
+		return fr.Assertion, captured.Assertion == nil && fr.Assertion == nil
+	}
+	fails := append([]Failure{{Invariant: fr.Invariant, Assertion: *fr.Assertion}}, fr.Others...)
+	saved := e.saved(Failure{Invariant: captured.Invariant, Assertion: *captured.Assertion}, captured.Others)
+	e.shapes.learn(assertionsOf(saved), assertionsOf(fails))
+	same, ok := amongFailures(fails, saved[0])
+	if !ok {
+		return fr.Assertion, false
+	}
+	return &same.Assertion, true
 }
 
 func (e *engine) control(ref scenarioRef) FaultControl {
@@ -178,9 +203,9 @@ func (e *engine) control(ref scenarioRef) FaultControl {
 	case runHeld:
 		c.Status = rowPassed
 	case runFailed:
-		c.Status, c.Assertion = rowFailed, &r.sig
+		c.Status, c.Assertion, c.FailedWith = rowFailed, &r.fails[0].Assertion, besides(r.fails, r.fails[0], r.skipped)
 	case runCaught:
-		c.Status, c.Reason = rowDiscarded, leftReason(r.catches[0].Invariant, r.catches[0].Assertion)
+		c.Status, c.Reason = rowDiscarded, leftReason(r.fails, r.skipped)
 	default:
 		c.Status, c.Reason = r.status, r.reason
 	}
@@ -191,7 +216,7 @@ func (e *engine) control(ref scenarioRef) FaultControl {
 
 func (c FaultControl) why() string {
 	if a := c.Assertion; a != nil {
-		return "step " + a.Step + " failed: " + strings.TrimSpace(a.Kind+" "+a.Target) + ": " + a.Message
+		return failedLine(*a) + othersText(c.Others)
 	}
 	return c.Status + ": " + c.Reason
 }
@@ -263,7 +288,7 @@ func (e *engine) runFault(ref scenarioRef, stepText string) (rowResult, *bool) {
 	if i < 0 {
 		return rowResult{status: rowDiscarded, reason: "the run reported no result for it"}, nil
 	}
-	res := e.judge(run.Scenarios[i])
+	res := e.judge(run, run.Scenarios[i])
 	if res.status != rowPassed && res.status != rowFailed {
 		return res, nil
 	}
@@ -337,7 +362,7 @@ func (e *engine) bindFault(fr FaultRun) (scenarioRef, FaultRun, string) {
 	if step != fr.Step {
 		return scenarioRef{}, FaultRun{}, "fault " + f.ID + " now adds another step to scenario " + fr.Scenario + " than the one the report captured: " + step
 	}
-	return ref, FaultRun{Fault: f.ID, Driver: f.Driver, Expect: f.Expect, Scenario: fr.Scenario, Specification: ref.path, Step: step, Verdict: VerdictCounterexample, Assertion: fr.Assertion}, ""
+	return ref, FaultRun{Fault: f.ID, Driver: f.Driver, Expect: f.Expect, Scenario: fr.Scenario, Specification: ref.path, Step: step, Verdict: VerdictCounterexample, Assertion: fr.Assertion, Invariant: fr.Invariant}, ""
 }
 
 func (e *engine) replayFault(fr FaultRun) Replayed {
@@ -356,14 +381,21 @@ func (e *engine) replayFaultRun(ref scenarioRef, fr FaultRun) ReplayRun {
 	again := FaultRun{Expect: fr.Expect, Step: fr.Step}
 	e.runWithFault(ref, &again)
 	verdict, reason := faultVerdict(again)
-	out := ReplayRun{Input: InputFault, Assertion: again.Assertion}
+	shown, same := e.reproduces(again, fr)
+	other := ""
+	if fr.Assertion != nil && again.Assertion != nil {
+		other = otherMessage(*fr.Assertion, append([]Assertion{*again.Assertion}, assertionsOf(again.Others)...))
+	}
+	out := ReplayRun{Input: InputFault, Assertion: shown}
 	switch {
 	case verdict == VerdictInconclusive || verdict == VerdictUnexercised:
 		out.Status, out.Reason = ReplayDiscarded, reason
-	case verdict == VerdictCounterexample && (fr.Assertion == nil || again.Assertion != nil && again.Assertion.same(*fr.Assertion)):
+	case verdict == VerdictCounterexample && same:
 		out.Status = Reproduces
+	case verdict == VerdictCounterexample && other != "":
+		out.Status, out.Reason = ReplayDiscarded, other
 	case verdict == VerdictCounterexample:
-		out.Status, out.Reason = DoesNotReproduce, "another assertion failed"
+		out.Status, out.Reason = DoesNotReproduce, "it is a counterexample for another reason: "+reason
 	default:
 		out.Status = DoesNotReproduce
 	}

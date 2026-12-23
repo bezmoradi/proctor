@@ -1,0 +1,17 @@
+project: discover-observed
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        order:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-observed/app/order.sh]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

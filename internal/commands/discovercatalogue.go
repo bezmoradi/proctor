@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/discover"
 )
 
@@ -13,7 +14,7 @@ func writeCatalogue(w io.Writer, entries []discover.CatalogueEntry) {
 		fmt.Fprintf(w, "\n  catalogue\n")
 	}
 	for _, en := range entries {
-		fmt.Fprintf(w, "    %s %s: %s\n", strings.ToUpper(en.Result), safe(en.ID), safe(cutLine(en.Requirement)))
+		fmt.Fprintf(w, "    %s %s: %s\n", strings.ToUpper(strings.ReplaceAll(en.Result, "_", " ")), safe(en.ID), safe(cutLine(en.Requirement)))
 		for _, ch := range en.Checks {
 			line := safe(ch.ID)
 			if ch.Kind != "" {
@@ -24,12 +25,16 @@ func writeCatalogue(w io.Writer, entries []discover.CatalogueEntry) {
 				line += ", case " + safe(ch.Case)
 			}
 			if a := ch.Assertion; a != nil {
-				line += ": step " + safe(a.Step) + ": " + safe(foundLine(*a))
+				line += ": " + safe(a.Where()) + ": " + safe(foundLine(*a))
+			}
+			if len(ch.Also) > 0 {
+				line += "; also failed: " + plural.Word(len(ch.Also), "case ", "cases ") + safe(cutLine(strings.Join(ch.Also, ", ")))
 			}
 			if ch.Reason != "" {
 				line += ": " + safe(cutLine(ch.Reason))
 			}
 			fmt.Fprintf(w, "      %s\n", line)
+			writeFailedWith(w, "        ", ch.FailedWith)
 		}
 	}
 }

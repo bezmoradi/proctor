@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -38,6 +39,8 @@ const (
 	sharedDir         = "shared"
 )
 
+const reusedNote = "already up, kept by proctor env up, so it may not be running this checkout's current code"
+
 type instanceRun struct {
 	Index          int        `json:"index"`
 	Name           string     `json:"name"`
@@ -50,7 +53,7 @@ type instanceRun struct {
 	Up             *scriptRun `json:"up,omitempty"`
 	Down           *scriptRun `json:"down,omitempty"`
 	LeftRunning    []string   `json:"left_running,omitempty"`
-	Kept           bool       `json:"kept,omitempty"`
+	Kept           bool       `json:"kept"`
 	Problem        string     `json:"problem,omitempty"`
 	code           int
 	bound          bool
@@ -139,16 +142,6 @@ func cutLine(t string) string {
 		n--
 	}
 	return t[:n] + " [cut]"
-}
-
-func sensitiveEnv() []string {
-	var out []string
-	for _, kv := range os.Environ() {
-		if name, v, ok := strings.Cut(kv, "="); ok && runner.SensitiveName(name) {
-			out = append(out, v)
-		}
-	}
-	return out
 }
 
 func instanceLimitRefusal(lead, config string, limit int, detail, instead string) string {
@@ -660,7 +653,9 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	}
 	parts := make([]runner.Part, len(insts))
 	placedFiles := append(append([]runner.SpecFile{}, queue.First...), queue.Last...)
-	hidden := sensitiveEnv()
+	hidden := runner.SensitiveValues(os.Environ())
+	inputs := localInputs(o, rep.Config)
+	bound := make([][]bindingVariable, len(insts))
 	if o.reuse == 0 {
 		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden)
 	}
@@ -668,9 +663,18 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	progressMu := &sync.Mutex{}
 	var wg sync.WaitGroup
 	var caught firstPanic
+	var testing atomic.Int64
+	testing.Store(int64(len(insts)))
+	treeChange := ""
 	for k := range insts {
 		wg.Go(func() {
 			defer caught.catch()
+			tested := sync.OnceFunc(func() {
+				if testing.Add(-1) == 0 {
+					treeChange = o.tree.readAgain()
+				}
+			})
+			defer tested()
 			l := lives[k]
 			in := l.in
 			run := l.run
@@ -712,6 +716,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				code, why := l.startUp(ctx, o.upTimeout, hidden)
 				if run.Up != nil {
 					defer func() {
+						tested()
 						if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
 							run.Problem = strings.TrimPrefix(run.Problem+"; "+why, "; ")
 							parts[k].Code, parts[k].Problem = runner.WorseExit(parts[k].Code, exitError), run.Problem
@@ -734,17 +739,14 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				return
 			}
 			run.Target, run.bound = b.Environment, true
+			env := &runner.BindingEnv{Written: written}
+			bound[k] = bindingVariables(in.Index, b, env)
 			iopt := opt
 			iopt.Instance = &in
 			iopt.Progress = p
 			iopt.Placed, iopt.Instances = placed, len(insts)
 			iopt.Queue = queue
-			iopt.LookupEnv = func(name string) (string, bool) {
-				if v, ok := written[name]; ok {
-					return v, true
-				}
-				return os.LookupEnv(name)
-			}
+			iopt.Env = env
 			rn, err := runner.New(rep.Config, queue.Files(), b, iopt)
 			if err != nil {
 				se := asSetupError(err)
@@ -762,6 +764,12 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	}
 	wg.Wait()
 	caught.raise()
+	if treeChange != "" {
+		fmt.Fprintf(stderr, "proctor run: %s\n", safe(treeChange))
+	}
+	for _, vars := range bound {
+		inputs.BindingVariables = append(inputs.BindingVariables, vars...)
+	}
 	runner.AddLeftOver(queue, parts)
 	out := runner.Merge(opt.RunID, parts, files, placed, manifestOrder(rep))
 	out.ScrubWith(opt.Scrub)
@@ -789,7 +797,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		}
 	}
 	return emit(func(w io.Writer, asJSON bool) int {
-		return writeInstancesRun(w, stderr, asJSON, rep, out, doc, o.tree)
+		return writeInstancesRun(w, stderr, asJSON, rep, out, doc, o.tree, inputs)
 	})
 }
 
@@ -847,9 +855,9 @@ func runLogged(ctx context.Context, g *lifecycle.Group, path, workDir, logPath s
 	return g.Run(ctx, path, workDir, nil, env, limit, f)
 }
 
-func writeInstancesRun(w, stderr io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree treeState) int {
+func writeInstancesRun(w, stderr io.Writer, asJSON bool, rep *integrity.Report, out *runner.Outcome, doc *instancesDoc, tree *treeState, inputs *runInputs) int {
 	if asJSON {
-		return writeLocalRunDoc(w, stderr, rep, out, tree, map[string]any{"instances": doc})
+		return writeLocalRunDoc(w, stderr, rep, out, tree, inputs, doc)
 	}
 	shown := *out
 	if shown.Target == "" && !slices.ContainsFunc(doc.Runs, func(r instanceRun) bool { return r.bound }) {
@@ -893,7 +901,7 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 		}
 		switch {
 		case r.Kept && r.Up == nil:
-			line += "; already up, and left up"
+			line += "; " + reusedNote + "; left up"
 		case r.Kept:
 			line += "; kept up"
 		}

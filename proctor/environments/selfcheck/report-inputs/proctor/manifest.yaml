@@ -1,0 +1,3 @@
+specifications:
+  - { id: s, path: s.yaml }
+  - { id: t, path: t.yaml }

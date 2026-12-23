@@ -78,6 +78,7 @@ type Counts struct {
 	Generated int `json:"generated"`
 	Duplicate int `json:"duplicate"`
 	Discarded int `json:"discarded"`
+	Unjudged  int `json:"unjudged"`
 	Executed  int `json:"executed"`
 	Passed    int `json:"passed"`
 	Failed    int `json:"failed"`
@@ -93,11 +94,13 @@ type Family struct {
 	Table         string `json:"table"`
 	Specification string `json:"specification"`
 	Counts
-	Seeds      []SeedCounts `json:"seeds"`
-	MaxDiscard *float64     `json:"max_discard,omitempty"`
-	Required   []Required   `json:"required,omitempty"`
-	Exercised  []string     `json:"exercised"`
-	Discards   []Discard    `json:"discards,omitempty"`
+	Seeds         []SeedCounts `json:"seeds"`
+	MaxDiscard    *float64     `json:"max_discard,omitempty"`
+	Required      []Required   `json:"required,omitempty"`
+	Exercised     []string     `json:"exercised"`
+	Observed      []Observed   `json:"observed,omitempty"`
+	Discards      []Discard    `json:"discards,omitempty"`
+	UnjudgedCases []Unjudged   `json:"unjudged_cases,omitempty"`
 }
 
 type Required struct {
@@ -111,14 +114,13 @@ type Discard struct {
 }
 
 type Assertion struct {
-	Step    string `json:"step"`
-	Kind    string `json:"kind"`
-	Target  string `json:"target,omitempty"`
-	Message string `json:"message,omitempty"`
-}
-
-func (a Assertion) same(b Assertion) bool {
-	return a.Step == b.Step && a.Kind == b.Kind && a.Target == b.Target
+	Step            string `json:"step"`
+	Kind            string `json:"kind"`
+	Target          string `json:"target,omitempty"`
+	Claim           *int   `json:"claim,omitempty"`
+	Message         string `json:"message,omitempty"`
+	AfterSkippedAct bool   `json:"after_skipped_act,omitempty"`
+	shapes          *logShapes
 }
 
 type Row struct {
@@ -151,4 +153,5 @@ type Counterexample struct {
 	Shrink         Shrink    `json:"shrink"`
 	Also           []string  `json:"also_failed,omitempty"`
 	FoundShrinking string    `json:"found_while_shrinking,omitempty"`
+	FailedWith
 }

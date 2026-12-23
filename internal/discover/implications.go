@@ -2,6 +2,7 @@ package discover
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -13,25 +14,44 @@ import (
 const maxImplicationProblems = 5
 
 type implications struct {
-	list  []model.Implication
-	rep   map[string]*Implication
-	found []ImplicationCounterexample
-	ran   map[string]bool
+	list       []model.Implication
+	rep        map[string]*Implication
+	first, all *sightings[impliedFailure]
+	ran        map[string]bool
+	unjudged   []unjudgedScenario
+}
+
+type unjudgedScenario struct {
+	id, table, reason string
+	onLog             bool
+}
+
+type impliedFailure struct {
+	ce    ImplicationCounterexample
+	fails []Failure
 }
 
 func newImplications(list []model.Implication) *implications {
 	if len(list) == 0 {
 		return nil
 	}
-	im := &implications{list: list, rep: map[string]*Implication{}, ran: map[string]bool{}}
+	im := &implications{list: list, rep: map[string]*Implication{}, ran: map[string]bool{}, first: newImpliedFailures(), all: newImpliedFailures()}
 	for _, l := range list {
 		im.rep[l.ID] = &Implication{ID: l.ID, On: l.On}
 	}
 	return im
 }
 
-func (im *implications) collect(out *runner.Outcome, rows map[string]*row, describe func(runner.Assertion) string) {
+func newImpliedFailures() *sightings[impliedFailure] {
+	return &sightings[impliedFailure]{simpler: func(a, b impliedFailure) bool { return false },
+		keyOf: func(f impliedFailure) string { return Failure{Assertion: f.ce.Assertion}.key() }}
+}
+
+func (im *implications) collect(out *runner.Outcome, rows map[string]*row, e *engine) {
 	for _, sc := range out.Scenarios {
+		if rows[sc.ID] == nil && !im.ran[sc.ID] {
+			im.noteUnjudged(sc, e.judge(out, sc))
+		}
 		if sc.Result == runner.NotRun || sc.DirtySince != "" || im.ran[sc.ID] {
 			continue
 		}
@@ -56,35 +76,93 @@ func (im *implications) collect(out *runner.Outcome, rows map[string]*row, descr
 					continue
 				}
 				r.Applied++
-				i := slices.IndexFunc(got.Assertions, func(a runner.Assertion) bool { return a.Result != runner.Pass })
-				if i < 0 {
+				var fails []Failure
+				for _, a := range got.Assertions {
+					if a.Result != runner.Pass {
+						fails = append(fails, Failure{Assertion: assertionOf(st.ID, a, e.p.Describe)})
+					}
+				}
+				if len(fails) == 0 {
 					r.Held++
 					continue
 				}
 				r.Failed++
-				a := got.Assertions[i]
-				im.add(ImplicationCounterexample{Implication: got.ID, On: r.On, Scenario: sc.ID, Table: sc.Table, Step: st.ID,
-					Assertion: Assertion{Step: st.ID, Kind: a.Kind, Target: a.Target, Message: describe(a)}}, rows[sc.ID])
+				ce := ImplicationCounterexample{Implication: got.ID, On: r.On, Scenario: sc.ID, Table: sc.Table, Step: st.ID}
+				if rw := rows[sc.ID]; rw != nil {
+					row := rw.report()
+					ce.Row = &row
+				}
+				im.add(ce, fails)
 			}
 		}
 	}
 }
 
-func (im *implications) add(ce ImplicationCounterexample, rw *row) {
-	for i := range im.found {
-		f := &im.found[i]
-		if f.Implication == ce.Implication && f.Assertion.same(ce.Assertion) {
-			if f.Scenario != ce.Scenario && !slices.Contains(f.Also, ce.Scenario) {
-				f.Also = append(f.Also, ce.Scenario)
+func (im *implications) noteUnjudged(sc runner.ScenarioResult, r rowResult) {
+	onLog := r.onLog
+	if r.status == rowFailed && r.fails[0].onLog() {
+		onLog, r.reason = true, "the application's log failed: "+messages(r.fails)
+	}
+	if (onLog || r.status == rowDiscarded) && !slices.ContainsFunc(im.unjudged, func(u unjudgedScenario) bool { return u.id == sc.ID }) {
+		im.unjudged = append(im.unjudged, unjudgedScenario{id: sc.ID, table: sc.Table, reason: r.reason, onLog: onLog})
+	}
+}
+
+func (im *implications) unjudgedProblem(on string, onLog bool) string {
+	n, first := 0, unjudgedScenario{}
+	for _, u := range im.unjudged {
+		if u.onLog == onLog && (u.id == on || u.table == on) {
+			if n == 0 {
+				first = u
 			}
-			return
+			n++
 		}
 	}
-	if rw != nil {
-		r := rw.report()
-		ce.Row = &r
+	if n == 0 {
+		return ""
 	}
-	im.found = append(im.found, ce)
+	what, again := "gave neither a pass nor a failure, so facts may be missing", first.id
+	if onLog {
+		what, again = "failed only on the application's log, which an implication doesn't judge", on
+	}
+	return fmt.Sprintf("%s of %s %s; the first, %s: %s; run proctor run --only %s to see why", plural.Count(n, "run"), on, what, first.id, first.reason, again)
+}
+
+func (im *implications) add(ce ImplicationCounterexample, fails []Failure) {
+	for i, f := range fails {
+		ce.Assertion = f.Assertion
+		if i == 0 {
+			im.first.add(ce.Implication, f.key(), ce.Scenario, "", impliedFailure{ce: ce, fails: fails})
+		}
+		im.all.add(ce.Implication, f.key(), ce.Scenario, "", impliedFailure{ce: ce, fails: fails})
+	}
+}
+
+func (im *implications) counterexamples() []ImplicationCounterexample {
+	var out []ImplicationCounterexample
+	add := func(s *sighting[impliedFailure]) {
+		ce := s.best.ce
+		ce.Others = besides(s.best.fails, Failure{Assertion: ce.Assertion}, nil).Others
+		for _, id := range im.all.also(s.in, s.key, ce.Scenario) {
+			if !slices.Contains(ce.Also, id) {
+				ce.Also = append(ce.Also, id)
+			}
+		}
+		out = append(out, ce)
+	}
+	for _, s := range im.first.list {
+		add(s)
+	}
+	covered := func(in, key string) bool {
+		return slices.ContainsFunc(out, func(ce ImplicationCounterexample) bool {
+			listed := func(f Failure) bool { return f.key() == key }
+			return ce.Implication == in && (listed(Failure{Assertion: ce.Assertion}) || slices.ContainsFunc(ce.Others, listed))
+		})
+	}
+	for s := im.all.uncovered(covered); s != nil; s = im.all.uncovered(covered) {
+		add(s)
+	}
+	return out
 }
 
 func (im *implications) report(o *Outcome) {
@@ -94,9 +172,14 @@ func (im *implications) report(o *Outcome) {
 		if r.Applied == 0 {
 			r.Status = ImplicationUnexercised
 		}
+		for _, onLog := range []bool{false, true} {
+			if p := im.unjudgedProblem(l.On, onLog); p != "" {
+				r.Problems = append(r.Problems, p)
+			}
+		}
 		o.Implications = append(o.Implications, r)
 	}
-	o.ImplicationCounterexamples = im.found
+	o.ImplicationCounterexamples = im.counterexamples()
 }
 
 func (e *engine) implicationRuns(ctx context.Context) {

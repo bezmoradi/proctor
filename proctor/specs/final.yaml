@@ -43,3 +43,14 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor env up: ENV-08: proctor/environments/selfcheck/final/no-environment/proctor.yaml: there is no environment: Proctor starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs, as docs/guides/environments.md shows; add them\n" }
+  - id: FIN-004
+    name: a Git older than 2.41, or one whose version can't be read, is refused before anything else with one line that names the version found and the version needed, by validate and by an authoritative run, and 2.41 and later are accepted
+    steps:
+      - id: versions
+        do: cli.run
+        with: { command: git-versions }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "[git version 2.41.0] validate exit 0\n[git version 2.50.1 (Apple Git-155)] validate exit 0\n[git version 3.0.0-rc1] validate exit 0\n[git version 2.40.4] validate exit 3\nproctor validate: DIR/bin/git is Git 2.40.4, and Proctor needs Git 2.41 or newer; install it in a folder on PATH, before any other git\n[git version 2.9.5] validate exit 3\nproctor validate: DIR/bin/git is Git 2.9.5, and Proctor needs Git 2.41 or newer; install it in a folder on PATH, before any other git\n[git version 1.99.0] validate exit 3\nproctor validate: DIR/bin/git is Git 1.99.0, and Proctor needs Git 2.41 or newer; install it in a folder on PATH, before any other git\n[git 2.50.1] validate exit 3\nproctor validate: DIR/bin/git version printed \"git 2.50.1\", which names no Git version, and Proctor needs Git 2.41 or newer; install it in a folder on PATH, before any other git\n[] validate exit 3\nproctor validate: DIR/bin/git version printed \"\", which names no Git version, and Proctor needs Git 2.41 or newer; install it in a folder on PATH, before any other git\nproctor run: DIR/bin/git is Git 2.39.5, and Proctor needs Git 2.41 or newer; install it in a folder on PATH, before any other git\n"

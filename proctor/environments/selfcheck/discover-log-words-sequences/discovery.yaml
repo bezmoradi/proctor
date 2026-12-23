@@ -1,0 +1,8 @@
+version: 1
+seeds: [1]
+budget: { cases: 6, wall: 5m, shrink: 12 }
+sequences:
+  - id: seat-sales
+    from: SEAT-001
+    operations: [sell, show]
+    length: { min: 1, max: 4 }

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 	"proctor/internal/runner"
@@ -33,15 +34,41 @@ const (
 type stateRun struct {
 	status  string
 	reason  string
-	catches []CheckpointCatch
-	step    string
-	sig     Assertion
+	fails   []Failure
+	skipped []string
+	refused bool
+}
+
+func (r stateRun) failedText() string {
+	return r.fails[0].Where() + " failed: " + r.messageAndRest()
+}
+
+func (r stateRun) messageAndRest() string {
+	return r.fails[0].Message + othersText(r.fails[1:]) + skippedCleanupClause("; its ", r.skipped)
+}
+
+func (r stateRun) leftText() string {
+	ids := []string{}
+	logs := []string{""}
+	for _, f := range r.fails {
+		switch {
+		case f.onLog():
+			logs = append(logs, f.Message)
+		case !slices.Contains(ids, f.Invariant):
+			ids = append(ids, f.Invariant)
+		}
+	}
+	return environmentInvariants(ids) + strings.Join(logs, "; ") + skippedCleanupClause("; its ", r.skipped)
+}
+
+func environmentInvariants(ids []string) string {
+	return "environment " + plural.Word(len(ids), "invariant ", "invariants ") + strings.Join(ids, ", ")
 }
 
 func (e *engine) run(ctx context.Context, rep *integrity.Report, specs []runner.SpecFile, derived bool, rows map[string]*row) (*runner.Outcome, error) {
 	out, err := e.runOn(ctx, side{dir: e.dir, env: e.env, run: e.p.Run}, rep, specs, derived)
 	if err == nil && e.imp != nil {
-		e.imp.collect(out, rows, e.p.Describe)
+		e.imp.collect(out, rows, e)
 	}
 	return out, err
 }
@@ -65,8 +92,15 @@ func (e *engine) runOn(ctx context.Context, s side, rep *integrity.Report, specs
 	if len(out.Violations) > 0 {
 		return nil, e.violated(out.Violations)
 	}
+	e.noteLogSecrets(out)
 	e.settle(out)
 	return out, nil
+}
+
+func (e *engine) noteLogSecrets(out *runner.Outcome) {
+	if l := out.LogSecrets; l != nil && l.Result != runner.Pass && !slices.Contains(e.out.Inconclusive, l.Message) {
+		e.out.Inconclusive = append(e.out.Inconclusive, l.Message)
+	}
 }
 
 func (e *engine) violated(msgs []string) error {
@@ -95,11 +129,15 @@ func (e *engine) settle(out *runner.Outcome) {
 	}
 	for _, sc := range out.Scenarios {
 		for _, list := range [][]runner.StepResult{sc.LeftStateBehind, sc.InvariantErrors} {
+			var failed []string
 			for _, inv := range list {
 				if inv.Result == runner.Fail {
-					e.dirty = "the environment invariant " + inv.ID + " failed after " + sc.ID + ", so what a later run leaves behind can't be told apart from it"
-					return
+					failed = append(failed, inv.ID)
 				}
+			}
+			if len(failed) > 0 {
+				e.dirty = "the " + environmentInvariants(failed) + " failed after " + sc.ID + skippedCleanupClause(", whose ", skippedCleanup(sc)) + ", so what a later run leaves behind can't be told apart from it"
+				return
 			}
 		}
 		if sc.DirtySince != "" {
@@ -107,22 +145,6 @@ func (e *engine) settle(out *runner.Outcome) {
 			return
 		}
 	}
-}
-
-func (e *engine) leftBehind(sc runner.ScenarioResult) []CheckpointCatch {
-	var catches []CheckpointCatch
-	for _, inv := range sc.LeftStateBehind {
-		if inv.Result != runner.Fail {
-			continue
-		}
-		for _, a := range inv.Assertions {
-			if a.Result == runner.Fail {
-				catches = append(catches, CheckpointCatch{Invariant: inv.ID, Assertion: e.assertion(inv.ID, a)})
-				break
-			}
-		}
-	}
-	return catches
 }
 
 func (e *engine) haltReason(ctx context.Context) string {
@@ -165,7 +187,7 @@ func (e *engine) runScenarios(ctx context.Context, ref scenarioRef, scs []model.
 	if err != nil {
 		if reason, ok := refusedByDrivers(err); ok {
 			if len(scs) == 1 {
-				return fill(stateRun{status: runDiscarded, reason: reason})
+				return fill(stateRun{status: runDiscarded, refused: true, reason: reason})
 			}
 			h := len(scs) / 2
 			return append(e.runScenarios(ctx, ref, scs[:h], derived), e.runScenarios(ctx, ref, scs[h:], derived)...)
@@ -187,6 +209,7 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 		return stateRun{status: runDiscarded, reason: "the run reported no result for it"}
 	}
 	sc := out.Scenarios[i]
+	w := e.windowOf(out, sc)
 	if len(sc.InvariantErrors) > 0 {
 		return stateRun{status: runDiscarded, reason: invariantErrored(sc.InvariantErrors[0])}
 	}
@@ -203,34 +226,66 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 		return stateRun{status: runDiscarded, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + ": " + msg)}
 	}
 	if sc.Cleanup == runner.Fail || sc.Cleanup == runner.Error {
-		return stateRun{status: runDiscarded, reason: "its cleanup step " + sc.CleanupFailure + " didn't pass"}
+		return stateRun{status: runDiscarded, reason: e.cleanupReason(sc)}
+	}
+	fails, skipped := e.failures(sc, w), skippedCleanup(sc)
+	if len(fails) > 0 && fails[0].Invariant == "" {
+		return stateRun{status: runFailed, fails: fails, skipped: skipped}
 	}
 	for _, st := range sc.Steps {
-		if st.Phase != runner.PhaseVerification && st.Phase != runner.PhaseSetup {
-			continue
-		}
-		if st.Result == runner.Fail && st.Phase == runner.PhaseVerification {
-			for _, a := range st.Assertions {
-				if a.Result == runner.Fail {
-					return stateRun{status: runFailed, step: st.ID, sig: e.assertion(st.ID, a)}
-				}
-			}
-		}
-		if st.Result != runner.Pass {
-			return stateRun{status: runDiscarded, reason: strings.TrimSpace(fmt.Sprintf("%s step %s didn't pass: %s %s %s", st.Phase, st.ID, st.Result, st.Reason, st.Message))}
+		if (st.Phase == runner.PhaseVerification || st.Phase == runner.PhaseSetup) && st.Result != runner.Pass {
+			return stateRun{status: runDiscarded, reason: strings.TrimSpace(fmt.Sprintf("%s step %s didn't pass: %s %s", st.Phase, st.ID, strings.TrimSpace(string(st.Result)+" "+st.Reason), e.stepMessage(st))) + w.clause()}
 		}
 	}
-	if catches := e.leftBehind(sc); len(catches) > 0 {
-		return stateRun{status: runCaught, catches: catches}
+	if len(fails) > 0 {
+		return stateRun{status: runCaught, fails: fails, skipped: skipped}
 	}
 	if sc.Result == runner.Pass {
 		return stateRun{status: runHeld}
 	}
-	return stateRun{status: runDiscarded, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + ": " + sc.Message)}
+	if w.onlyReason(sc) {
+		return stateRun{status: runDiscarded, reason: w.failedText()}
+	}
+	where, why := unfinishedCleanup(sc)
+	if sc.Message != "" {
+		why = sc.Message
+	}
+	if why == "" {
+		why = w.unreadText(sc)
+	}
+	return stateRun{status: runDiscarded, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + where + ": " + why)}
+}
+
+func (e *engine) stepMessage(st runner.StepResult) string {
+	if st.Message != "" {
+		return st.Message
+	}
+	for _, a := range st.Assertions {
+		if a.Result == runner.Fail {
+			return strings.TrimSpace(a.Kind + " " + a.Target + ": " + e.p.Describe(a))
+		}
+	}
+	return ""
+}
+
+func (e *engine) cleanupReason(sc runner.ScenarioResult) string {
+	reason := "its cleanup step " + sc.CleanupFailure + " didn't pass"
+	for _, st := range sc.Steps {
+		if (st.Phase == runner.PhaseCleanup || st.Phase == runner.PhaseTeardown) && st.ID == sc.CleanupFailure {
+			if msg := e.stepMessage(st); msg != "" {
+				return reason + ": " + msg
+			}
+		}
+	}
+	return reason
 }
 
 func (e *engine) assertion(step string, a runner.Assertion) Assertion {
-	return Assertion{Step: step, Kind: a.Kind, Target: a.Target, Message: e.p.Describe(a)}
+	return assertionOf(step, a, e.p.Describe)
+}
+
+func assertionOf(step string, a runner.Assertion, describe func(runner.Assertion) string) Assertion {
+	return Assertion{Step: step, Kind: a.Kind, Target: a.Target, Claim: a.Claim, Message: describe(a)}
 }
 
 func refusedByDrivers(err error) (string, bool) {
@@ -289,6 +344,7 @@ func (c *Counts) add(d Counts) {
 	c.Generated += d.Generated
 	c.Duplicate += d.Duplicate
 	c.Discarded += d.Discarded
+	c.Unjudged += d.Unjudged
 	c.Executed += d.Executed
 	c.Passed += d.Passed
 	c.Failed += d.Failed

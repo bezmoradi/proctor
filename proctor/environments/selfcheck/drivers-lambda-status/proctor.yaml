@@ -1,0 +1,11 @@
+project: drivers-lambda-status
+manifest: manifest.yaml
+drivers:
+  lambda:
+    official: lambda
+    policy:
+      functions:
+        late: { timeout: 3s }
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -12,6 +12,12 @@ drivers:
           kind: observe
           targets: [names]
           extra_args: 1
+        tidy:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-inconclusive/app/name.sh]
+          kind: act
+          targets: [names]
+          extra_args: 1
 environment:
   up: env/up.sh
   down: env/down.sh

@@ -1251,8 +1251,6 @@ func textList(raw any) ([]string, bool) {
 	return out, true
 }
 
-const defaultMaxWindow = 10 * time.Minute
-
 func compareConfig(b, h *model.Config) []Weakening {
 	var out []Weakening
 	weaken := func(kind, format string, args ...any) {
@@ -1553,7 +1551,7 @@ type limits struct {
 }
 
 func limitsOf(tl *model.TimeLimits) limits {
-	l := limits{maxWindow: defaultMaxWindow, maxCall: model.DefaultMaxCall, raw: "(defaults)"}
+	l := limits{maxWindow: model.DefaultMaxWindow, maxCall: model.DefaultMaxCall, raw: "(defaults)"}
 	if tl == nil {
 		return l
 	}

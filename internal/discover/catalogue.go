@@ -2,6 +2,7 @@ package discover
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
@@ -13,6 +14,7 @@ import (
 const (
 	CatalogueChecked        = "checked"
 	CatalogueCounterexample = "counterexample"
+	CataloguePartlyChecked  = "partly_checked"
 	CatalogueDrift          = "drift"
 
 	catalogueNotReached = "the run stopped before the catalogue's checks ran"
@@ -33,7 +35,9 @@ type Check struct {
 	Status        string     `json:"status"`
 	Case          string     `json:"case,omitempty"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
+	Also          []string   `json:"also_failed,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
+	FailedWith
 }
 
 func newCatalogue(entries []model.CatalogueEntry) []CatalogueEntry {
@@ -57,7 +61,7 @@ func (e *engine) catalogue() {
 		return
 	}
 	refs := base.CatalogueRefs()
-	want := map[string]bool{}
+	want, named := map[string]bool{}, map[string]bool{}
 	cases := map[string][]string{}
 	for i := range entries {
 		for j := range entries[i].Checks {
@@ -67,11 +71,12 @@ func (e *engine) catalogue() {
 			cases[ch.ID] = ids
 			for _, id := range ids {
 				want[id] = true
+				named[id] = named[id] || kind != integrity.RefTable
 				ch.Specification = e.scenarios[id].path
 			}
 		}
 	}
-	res, inv := e.runCatalogue(base, want)
+	res, inv := e.runCatalogue(base, want, named)
 	count := map[string]int{}
 	for i := range entries {
 		en := &entries[i]
@@ -81,19 +86,33 @@ func (e *engine) catalogue() {
 		en.Result = entryResult(en.Checks)
 		count[en.Result]++
 	}
-	e.note("catalogue: %s: %d checked, %d counterexample, %d drift", plural.Count(len(entries), "requirement"), count[CatalogueChecked], count[CatalogueCounterexample], count[CatalogueDrift])
+	e.note("catalogue: %s: %d checked, %d counterexample, %d partly checked, %d drift", plural.Count(len(entries), "requirement"), count[CatalogueChecked], count[CatalogueCounterexample], count[CataloguePartlyChecked], count[CatalogueDrift])
 }
 
 type invariantSeen struct {
-	checked bool
-	steps   map[string]runner.StepResult
+	checked   bool
+	unchecked string
+	steps     map[string]runner.StepResult
 }
 
-func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map[string]rowResult, invariantSeen) {
+func (e *engine) runCatalogue(base *integrity.Report, want, named map[string]bool) (map[string]rowResult, invariantSeen) {
 	res := map[string]rowResult{}
 	inv := invariantSeen{steps: map[string]runner.StepResult{}}
+	e.runChecks(base, want, named, res, &inv)
+	return res, inv
+}
+
+type tableRun struct {
+	spec  string
+	table string
+	rows  []*row
+	log   logWindow
+	named bool
+}
+
+func (e *engine) runChecks(base *integrity.Report, want, named map[string]bool, res map[string]rowResult, inv *invariantSeen) []*runner.AppLogResult {
 	if len(want) == 0 {
-		return res, inv
+		return nil
 	}
 	fill := func(r rowResult) {
 		for id := range want {
@@ -102,21 +121,21 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 	}
 	if why := e.haltReason(e.wall); why != "" {
 		fill(rowResult{status: rowNotRun, reason: why})
-		return res, inv
+		return nil
 	}
 	specs := runner.OnlyScenarios(runSpecs(base.Specs), want)
 	if len(specs) == 0 {
 		fill(rowResult{status: rowDiscarded, reason: "no listed specification has a scenario of the catalogue's checks"})
-		return res, inv
+		return nil
 	}
 	run, err := e.run(e.wall, base, specs, false, nil)
 	if err != nil {
 		if reason, ok := refusedByDrivers(err); ok {
 			fill(rowResult{status: rowDiscarded, reason: reason})
-			return res, inv
+			return nil
 		}
 		fill(rowResult{status: rowNotRun, reason: e.cantRun("the catalogue's checks couldn't run", err)})
-		return res, inv
+		return nil
 	}
 	seen := func(steps []runner.StepResult) {
 		for _, st := range steps {
@@ -126,15 +145,27 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 		}
 	}
 	seen(run.DirtyStart)
+	var tables []*tableRun
 	for _, sc := range run.Scenarios {
 		if !want[sc.ID] {
 			continue
 		}
-		res[sc.ID] = e.judge(sc).withoutCatch()
-		seen(sc.LeftStateBehind)
-		seen(sc.InvariantErrors)
-		if sc.Result != runner.NotRun {
+		res[sc.ID] = e.judge(run, sc).withoutCatch()
+		seen(sc.FailedInvariants)
+		if sc.Table != "" {
+			at := slices.IndexFunc(tables, func(t *tableRun) bool { return t.spec == sc.Spec && t.table == sc.Table })
+			if at < 0 {
+				at = len(tables)
+				tables = append(tables, &tableRun{spec: sc.Spec, table: sc.Table, log: e.windowOf(run, sc)})
+			}
+			tables[at].rows = append(tables[at].rows, &row{id: sc.ID})
+			tables[at].named = tables[at].named || named[sc.ID]
+		}
+		switch {
+		case sc.InvariantsRan:
 			inv.checked = true
+		case sc.Result != runner.NotRun && inv.unchecked == "":
+			inv.unchecked = sc.ID
 		}
 	}
 	for id := range want {
@@ -142,7 +173,29 @@ func (e *engine) runCatalogue(base *integrity.Report, want map[string]bool) (map
 			res[id] = rowResult{status: rowDiscarded, reason: "the run reported no result for it"}
 		}
 	}
-	return res, inv
+	var logs []*runner.AppLogResult
+	for _, t := range tables {
+		switch {
+		case t.named && len(t.rows) > 1 && t.log.shared && t.log.blamesRow():
+			logs = append(logs, e.judgeApart(t.table, t.rows, t.log, res, func() []*runner.AppLogResult { return e.runHalves(base, t.rows, res, inv) })...)
+		case t.log.al != nil:
+			logs = append(logs, t.log.al)
+		}
+	}
+	return logs
+}
+
+func (e *engine) runHalves(base *integrity.Report, rows []*row, res map[string]rowResult, inv *invariantSeen) []*runner.AppLogResult {
+	h := len(rows) / 2
+	var found []*runner.AppLogResult
+	for _, half := range [][]*row{rows[:h], rows[h:]} {
+		ids := map[string]bool{}
+		for _, rw := range half {
+			ids[rw.id] = true
+		}
+		found = append(found, e.runChecks(base, ids, ids, res, inv)...)
+	}
+	return found
 }
 
 func (e *engine) judgeCheck(ch *Check, ids []string, res map[string]rowResult, inv invariantSeen) {
@@ -162,8 +215,7 @@ func (e *engine) judgeCheck(ch *Check, ids []string, res map[string]rowResult, i
 func (ch *Check) set(r rowResult) {
 	ch.Status, ch.Reason = r.status, r.reason
 	if r.status == rowFailed {
-		sig := r.sig
-		ch.Assertion = &sig
+		ch.Assertion, ch.FailedWith = &r.fails[0].Assertion, besides(r.fails, r.fails[0], r.skipped)
 	}
 }
 
@@ -174,19 +226,51 @@ func (e *engine) judgeTable(ch *Check, cases []string, res map[string]rowResult)
 	}
 	var other *rowResult
 	otherCase := ""
+	listed := map[string]bool{}
 	for _, id := range cases {
 		r := res[id]
 		switch r.status {
 		case rowFailed:
-			ch.set(r)
-			ch.Case = id
-			return
+			if ch.Case == "" {
+				ch.set(r)
+				ch.Case = id
+			} else {
+				ch.Also = append(ch.Also, id)
+				for _, f := range r.fails {
+					if f.ownFailure() && !listed[f.key()] {
+						f.Case = id
+						ch.Others = append(ch.Others, f)
+					}
+				}
+			}
+			for _, f := range r.fails {
+				if f.ownFailure() {
+					listed[f.key()] = true
+				}
+			}
 		case rowPassed:
 		default:
 			if other == nil {
 				other, otherCase = &r, id
 			}
 		}
+	}
+	var logs []Failure
+	for _, id := range cases {
+		for _, f := range res[id].logs {
+			if !listed[f.key()] {
+				listed[f.key()] = true
+				logs = append(logs, f)
+			}
+		}
+	}
+	switch {
+	case ch.Case != "":
+		ch.Others = append(ch.Others, logs...)
+		return
+	case other != nil && other.onLog:
+		ch.set(rowResult{status: rowFailed, fails: logs})
+		return
 	}
 	if other == nil {
 		ch.Status = rowPassed
@@ -200,16 +284,21 @@ func judgeInvariant(ch *Check, inv invariantSeen, describe func(runner.Assertion
 	switch {
 	case ok && st.Result == runner.Fail:
 		ch.Status = rowFailed
+		var fails []Failure
 		for _, a := range st.Assertions {
-			if a.Result != runner.Fail {
-				continue
+			if a.Result == runner.Fail {
+				fails = append(fails, Failure{Invariant: st.ID, Assertion: assertionOf(st.ID, a, describe)})
 			}
-			ch.Assertion = &Assertion{Step: st.ID, Kind: a.Kind, Target: a.Target, Message: describe(a)}
+		}
+		if len(fails) > 0 {
+			ch.Assertion, ch.FailedWith = &fails[0].Assertion, besides(fails, fails[0], nil)
 			return
 		}
 		ch.Status, ch.Reason = rowDiscarded, strings.TrimSpace("it failed without a failing assertion: "+st.Reason+" "+st.Message)
 	case ok:
 		ch.Status, ch.Reason = rowDiscarded, strings.TrimSpace(string(st.Result)+" "+st.Reason+": "+st.Message)
+	case inv.unchecked != "":
+		ch.Reason = "the run ended before the environment invariants were checked after " + inv.unchecked + ", so what it left behind is unknown"
 	case inv.checked:
 		ch.Status = rowPassed
 	default:
@@ -218,19 +307,32 @@ func judgeInvariant(ch *Check, inv invariantSeen, describe func(runner.Assertion
 }
 
 func entryResult(checks []Check) string {
-	ran := false
+	passed := 0
 	for _, ch := range checks {
 		switch ch.Status {
 		case rowFailed:
 			return CatalogueCounterexample
 		case rowPassed:
-			ran = true
+			passed++
 		}
 	}
-	if ran {
+	switch passed {
+	case 0:
+		return CatalogueDrift
+	case len(checks):
 		return CatalogueChecked
 	}
-	return CatalogueDrift
+	return CataloguePartlyChecked
+}
+
+func (en CatalogueEntry) unfinished() string {
+	var out []string
+	for _, ch := range en.Checks {
+		if ch.Status != rowPassed {
+			out = append(out, fmt.Sprintf("%s %s: %s", ch.ID, strings.ReplaceAll(ch.Status, "_", " "), ch.Reason))
+		}
+	}
+	return strings.Join(out, "; ")
 }
 
 func (o *Outcome) catalogueResult() keyResult {
@@ -238,18 +340,21 @@ func (o *Outcome) catalogueResult() keyResult {
 		return keyResult{}
 	}
 	var k keyResult
-	var checked, drift int
+	var checked, partly, drift int
 	for _, en := range o.Catalogue {
 		switch en.Result {
 		case CatalogueChecked:
 			checked++
 		case CatalogueCounterexample:
 			k.found++
+		case CataloguePartlyChecked:
+			partly++
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("catalogue %s: not every check it names ran to a pass, so the requirement was checked only in part: %s", en.ID, en.unfinished()))
 		default:
 			drift++
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("catalogue %s: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run", en.ID))
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("catalogue %s: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run: %s", en.ID, en.unfinished()))
 		}
 	}
-	k.summary = fmt.Sprintf("ran the checks of %s: %d checked, %d counterexample, %d drift", plural.Count(len(o.Catalogue), "catalogue requirement"), checked, k.found, drift)
+	k.summary = fmt.Sprintf("ran the checks of %s: %d checked, %d counterexample, %d partly checked, %d drift", plural.Count(len(o.Catalogue), "catalogue requirement"), checked, k.found, partly, drift)
 	return k
 }

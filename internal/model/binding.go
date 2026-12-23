@@ -1,5 +1,10 @@
 package model
 
+import (
+	"slices"
+	"strings"
+)
+
 type Binding struct {
 	Drivers     map[string]map[string]any  `yaml:"drivers"`
 	Identities  map[string]BindingIdentity `yaml:"identities"`
@@ -9,6 +14,59 @@ type Binding struct {
 	Images      map[string]*BindingImage   `yaml:"images"`
 	Programs    map[string]*BindingProgram `yaml:"programs"`
 	AppLogs     *BindingAppLogs            `yaml:"app_logs"`
+}
+
+type EnvRef struct {
+	Key  string
+	Name string
+}
+
+func DriverEnvRef(driver, key, name string) EnvRef {
+	return EnvRef{Key: "drivers." + driver + "." + key, Name: name}
+}
+
+func TokenEnvRef(identity, name string) EnvRef {
+	return EnvRef{Key: "identities." + identity + ".token_env", Name: name}
+}
+
+func VariantTokenEnvRef(identity, variant, name string) EnvRef {
+	return EnvRef{Key: "identities." + identity + ".variants." + variant + ".token_env", Name: name}
+}
+
+func VariantHeaderEnvRef(identity, variant, name string) EnvRef {
+	return EnvRef{Key: "identities." + identity + ".variants." + variant + ".header_env", Name: name}
+}
+
+func SecretEnvRef(secret, name string) EnvRef {
+	return EnvRef{Key: "secrets." + secret + ".env", Name: name}
+}
+
+func (b *Binding) EnvRefs() []EnvRef {
+	var refs []EnvRef
+	add := func(ref EnvRef) {
+		if ref.Name != "" {
+			refs = append(refs, ref)
+		}
+	}
+	for driver, conn := range b.Drivers {
+		for key, v := range conn {
+			if name, ok := v.(string); ok && strings.HasSuffix(key, "_env") {
+				add(DriverEnvRef(driver, key, name))
+			}
+		}
+	}
+	for identity, id := range b.Identities {
+		add(TokenEnvRef(identity, id.TokenEnv))
+		for variant, v := range id.Variants {
+			add(VariantTokenEnvRef(identity, variant, v.TokenEnv))
+			add(VariantHeaderEnvRef(identity, variant, v.HeaderEnv))
+		}
+	}
+	for secret, s := range b.Secrets {
+		add(SecretEnvRef(secret, s.Env))
+	}
+	slices.SortFunc(refs, func(x, y EnvRef) int { return strings.Compare(x.Key, y.Key) })
+	return refs
 }
 
 type BindingAppLogs struct {

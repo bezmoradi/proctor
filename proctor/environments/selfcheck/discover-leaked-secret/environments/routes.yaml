@@ -1,0 +1,5 @@
+version: 1
+routes:
+  - id: orders
+    match: { method: POST, path: /v1/orders }
+    respond: { status: 201, json: { ok: true } }

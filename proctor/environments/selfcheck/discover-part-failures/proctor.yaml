@@ -1,0 +1,17 @@
+project: discover-part-failures
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        part:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-part-failures/app/part.sh]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

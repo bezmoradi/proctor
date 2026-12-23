@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-
-	"proctor/internal/toolpath"
 )
 
 type blobReader struct {
@@ -41,9 +39,9 @@ func (b *lockedBuffer) String() string {
 }
 
 func startBlobReader(dir string) (*blobReader, error) {
-	git, err := toolpath.Look("git")
+	git, err := programFor("cat-file")
 	if err != nil {
-		return nil, fmt.Errorf("git cat-file: %w", err)
+		return nil, err
 	}
 	cmd := exec.Command(git, "-C", dir, "-c", "core.quotePath=false", "cat-file", "--batch")
 	cmd.Env = cleanEnv()

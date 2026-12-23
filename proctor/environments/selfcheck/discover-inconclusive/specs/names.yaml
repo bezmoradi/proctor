@@ -7,8 +7,7 @@ tables:
     cleanup:
       - id: tidy
         do: cli.run
-        with: { command: name, args: [""] }
-        eventually: { within: 1s, every: 200ms }
+        with: { command: tidy, args: [""] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
     columns: [case, name]
     rows:

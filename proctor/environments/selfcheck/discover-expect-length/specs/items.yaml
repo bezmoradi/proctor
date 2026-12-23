@@ -1,0 +1,12 @@
+scenarios:
+  - id: LENGTH-001
+    name: an empty order is shown with no tags
+    steps:
+      - id: range
+        do: cli.run
+        with: { command: show }
+        expect: { equal: { $.exit_code: 0 }, length: { $.stdout_json.tags: { at_least: 0, at_most: 2 } } }
+      - id: none
+        do: cli.run
+        with: { command: show }
+        expect: { equal: { $.exit_code: 0 }, length: { $.stdout_json.tags: { at_most: 0 } } }

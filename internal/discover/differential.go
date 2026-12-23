@@ -38,15 +38,17 @@ type DifferentialOutcome struct {
 }
 
 type DiffTable struct {
-	Table         string    `json:"table"`
-	Specification string    `json:"specification"`
-	Cases         int       `json:"cases"`
-	Compared      int       `json:"compared"`
-	Differing     int       `json:"differing"`
-	Discarded     int       `json:"discarded"`
-	NotRun        int       `json:"not_run"`
-	MaxDiscard    *float64  `json:"max_discard,omitempty"`
-	Discards      []Discard `json:"discards,omitempty"`
+	Table         string     `json:"table"`
+	Specification string     `json:"specification"`
+	Cases         int        `json:"cases"`
+	Compared      int        `json:"compared"`
+	Differing     int        `json:"differing"`
+	Discarded     int        `json:"discarded"`
+	Unjudged      int        `json:"unjudged"`
+	NotRun        int        `json:"not_run"`
+	MaxDiscard    *float64   `json:"max_discard,omitempty"`
+	Discards      []Discard  `json:"discards,omitempty"`
+	UnjudgedCases []Unjudged `json:"unjudged_cases,omitempty"`
 }
 
 type FactAt struct {
@@ -67,7 +69,19 @@ type Difference struct {
 	Shrunk        Row      `json:"shrunk"`
 	Shrink        Shrink   `json:"shrink"`
 	Also          []string `json:"also_differed,omitempty"`
+
+	Others         []DifferenceAt `json:"other_differences,omitempty"`
+	FoundShrinking string         `json:"found_while_shrinking,omitempty"`
 }
+
+type DifferenceAt struct {
+	Step        string `json:"step"`
+	Path        string `json:"path"`
+	Application FactAt `json:"application"`
+	Reference   FactAt `json:"reference"`
+}
+
+func (d DifferenceAt) key() string { return d.Step + "\x00" + d.Path }
 
 type side struct {
 	dir string
@@ -81,12 +95,29 @@ type ranRows struct {
 }
 
 type compared struct {
-	status string
-	reason string
-	step   string
-	path   string
-	app    FactAt
-	ref    FactAt
+	status  string
+	reason  string
+	refused bool
+	diffs   []DifferenceAt
+}
+
+func (c compared) differsAt(at DifferenceAt) (DifferenceAt, bool) {
+	i := slices.IndexFunc(c.diffs, func(d DifferenceAt) bool { return d.key() == at.key() })
+	if i < 0 {
+		return DifferenceAt{}, false
+	}
+	return c.diffs[i], true
+}
+
+func (c compared) nothingNew(original compared) bool {
+	return !slices.ContainsFunc(c.diffs, func(d DifferenceAt) bool {
+		_, before := original.differsAt(d)
+		return !before
+	})
+}
+
+func (c compared) besides(at DifferenceAt) []DifferenceAt {
+	return slices.DeleteFunc(slices.Clone(c.diffs), func(d DifferenceAt) bool { return d.key() == at.key() })
 }
 
 const (
@@ -171,7 +202,7 @@ func (e *engine) runDifferential(ctx context.Context) {
 			continue
 		}
 		dt := DiffTable{Table: table, Specification: cf.ref.spec, MaxDiscard: cf.cfg.MaxDiscard}
-		var found []*diffFound
+		ds := newDiffSearch()
 		var gen []*row
 		for _, rr := range e.ran {
 			if rr.fam.cfg.Table == table {
@@ -183,56 +214,104 @@ func (e *engine) runDifferential(ctx context.Context) {
 			batch := gen[start:min(start+batchSize, len(gen))]
 			res := e.compareRows(e.wall, cf.ref, batch)
 			for _, rw := range batch {
-				found = e.tally(&dt, found, cf, rw, res[rw.id])
+				ds.tally(&dt, cf, rw, res[rw.id])
 			}
 			e.note("differential table %s: %s compared", table, plural.Count(len(batch), "case"))
 		}
-		for _, fd := range found {
-			e.shrinkDiff(ctx, fd)
-		}
+		e.findDifferences(ctx, ds)
 		do.Tables = append(do.Tables, dt)
 	}
 }
 
-type diffFound struct {
+type differingRow struct {
 	fam *family
 	row *row
 	cmp compared
-	at  int
+	at  DifferenceAt
 }
 
-func (e *engine) tally(dt *DiffTable, list []*diffFound, f *family, rw *row, c compared) []*diffFound {
+type diffFound struct {
+	differingRow
+	index int
+}
+
+type diffSearch struct {
+	first, all *sightings[differingRow]
+	found      []*diffFound
+}
+
+func newDiffSearch() *diffSearch {
+	simpler := func(a, b differingRow) bool { return a.fam.simpler(a.row, b.row) }
+	keyOf := func(d differingRow) string { return d.at.key() }
+	return &diffSearch{first: &sightings[differingRow]{simpler: simpler, keyOf: keyOf}, all: &sightings[differingRow]{simpler: simpler, keyOf: keyOf}}
+}
+
+func (ds *diffSearch) note(f *family, rw *row, c compared, from string) {
+	for i, d := range c.diffs {
+		got := differingRow{fam: f, row: rw, cmp: c, at: d}
+		if i == 0 && from == "" {
+			ds.first.add(f.cfg.Table, d.key(), rw.id, from, got)
+		}
+		ds.all.add(f.cfg.Table, d.key(), rw.id, from, got)
+	}
+}
+
+func (ds *diffSearch) tally(dt *DiffTable, f *family, rw *row, c compared) {
 	switch c.status {
 	case diffSame:
 		dt.Compared++
 	case diffDiffers:
 		dt.Compared++
 		dt.Differing++
-		do := e.out.Differential
-		for _, fd := range list {
-			if fd.cmp.step == c.step && fd.cmp.path == c.path {
-				d := &do.Counterexamples[fd.at]
-				if !f.simpler(rw, fd.row) {
-					d.Also = append(d.Also, rw.id)
-					return list
-				}
-				d.Also = append(d.Also, d.Case)
-				d.Seed, d.Case, d.Application, d.Reference, d.Original, d.Shrunk = rw.seed, rw.id, c.app, c.ref, rw.report(), rw.report()
-				fd.row, fd.cmp = rw, c
-				return list
-			}
-		}
-		d := Difference{Table: dt.Table, Specification: dt.Specification, Seed: rw.seed, Case: rw.id, Step: c.step, Path: c.path, Application: c.app, Reference: c.ref,
-			Original: rw.report(), Shrunk: rw.report()}
-		do.Counterexamples = append(do.Counterexamples, d)
-		return append(list, &diffFound{fam: f, row: rw, cmp: c, at: len(do.Counterexamples) - 1})
+		ds.note(f, rw, c, "")
 	case rowNotRun:
 		dt.NotRun++
 	default:
-		dt.Discarded++
-		dt.Discards = append(dt.Discards, Discard{Case: rw.id, Reason: c.reason})
+		if c.refused {
+			dt.Discarded++
+			dt.Discards = append(dt.Discards, Discard{Case: rw.id, Reason: c.reason})
+			return
+		}
+		dt.Unjudged++
+		dt.UnjudgedCases = append(dt.UnjudgedCases, unjudgedRow(rw, c.reason))
 	}
-	return list
+}
+
+func (e *engine) findDifferences(ctx context.Context, ds *diffSearch) {
+	for _, s := range ds.first.list {
+		e.addDifference(ds, s)
+	}
+	covered := func(_, key string) bool {
+		return slices.ContainsFunc(ds.found, func(fd *diffFound) bool {
+			listed := func(d DifferenceAt) bool { return d.key() == key }
+			return fd.at.key() == key || slices.ContainsFunc(e.out.Differential.Counterexamples[fd.index].Others, listed)
+		})
+	}
+	for i := 0; ; i++ {
+		if i == len(ds.found) {
+			s := ds.all.uncovered(covered)
+			if s == nil {
+				return
+			}
+			e.addDifference(ds, s)
+		}
+		e.shrinkDiff(ctx, ds, ds.found[i])
+	}
+}
+
+func (e *engine) addDifference(ds *diffSearch, s *sighting[differingRow]) {
+	b := s.best
+	if s.from != "" || slices.ContainsFunc(ds.found, func(fd *diffFound) bool { return fd.row.id == b.row.id }) {
+		b.row = e.renamed(b.fam, b.row)
+	}
+	do := e.out.Differential
+	do.Counterexamples = append(do.Counterexamples, Difference{Table: b.fam.cfg.Table, Specification: b.fam.ref.spec, Seed: b.row.seed, Case: b.row.id,
+		Step: b.at.Step, Path: b.at.Path, Application: b.at.Application, Reference: b.at.Reference, Original: b.row.report(), Shrunk: b.row.report(),
+		Also: ds.all.also(s.in, s.key, b.row.id), Others: b.cmp.besides(b.at), FoundShrinking: s.from})
+	ds.found = append(ds.found, &diffFound{differingRow: b, index: len(do.Counterexamples) - 1})
+	if s.from != "" {
+		e.note("shrinking differential %s %s found another difference: %s", b.fam.cfg.Table, s.from, b.row.id)
+	}
 }
 
 func (e *engine) writeRowFiles(rw *row) error {
@@ -253,7 +332,7 @@ func (e *engine) compareRows(ctx context.Context, r *tableRef, rows []*row) map[
 	var ready []*row
 	for _, rw := range rows {
 		if rw.bad != "" {
-			out[rw.id] = compared{status: rowDiscarded, reason: rw.bad}
+			out[rw.id] = compared{status: rowDiscarded, refused: true, reason: rw.bad}
 			continue
 		}
 		if err := e.writeRowFiles(rw); err != nil {
@@ -269,7 +348,7 @@ func (e *engine) compareRows(ctx context.Context, r *tableRef, rows []*row) map[
 	rep := e.loadSpec(r, ready)
 	if rep.ExitCode() != 0 {
 		for _, rw := range ready {
-			out[rw.id] = compared{status: rowDiscarded, reason: "refused by proctor validate: " + firstFinding(rep)}
+			out[rw.id] = compared{status: rowDiscarded, refused: true, reason: "refused by proctor validate: " + firstFinding(rep)}
 		}
 		return out
 	}
@@ -293,14 +372,14 @@ func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec s
 		return out
 	}
 	app := side{dir: e.dir, env: e.env, run: e.p.Run}
-	results := make([]map[string]runner.ScenarioResult, 2)
+	results := make([]map[string]sideResult, 2)
 	for i, s := range []side{app, *e.reference} {
 		run, err := e.runOn(ctx, s, rep, specs, false)
 		if err != nil {
 			who := []string{"the application", "the reference"}[i]
 			if reason, ok := refusedByDrivers(err); ok {
 				for id := range want {
-					out[id] = compared{status: rowDiscarded, reason: who + ": " + reason}
+					out[id] = compared{status: rowDiscarded, refused: true, reason: who + ": " + reason}
 				}
 				return out
 			}
@@ -310,10 +389,10 @@ func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec s
 			}
 			return out
 		}
-		results[i] = map[string]runner.ScenarioResult{}
+		results[i] = map[string]sideResult{}
 		for _, sc := range run.Scenarios {
 			if want[sc.ID] {
-				results[i][sc.ID] = sc
+				results[i][sc.ID] = sideResult{sc: sc, judged: e.judge(run, sc).withoutState()}
 			}
 		}
 	}
@@ -323,29 +402,35 @@ func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec s
 	return out
 }
 
-func (e *engine) compareOne(a, b runner.ScenarioResult) compared {
-	for i, sc := range []runner.ScenarioResult{a, b} {
+type sideResult struct {
+	sc     runner.ScenarioResult
+	judged rowResult
+}
+
+func (e *engine) compareOne(a, b sideResult) compared {
+	for i, s := range []sideResult{a, b} {
 		who := []string{"against the application", "against the reference"}[i]
-		if sc.ID == "" {
+		if s.sc.ID == "" {
 			return compared{status: rowDiscarded, reason: "the run " + who + " reported no result for it"}
 		}
-		r := e.judge(sc).withoutCatch()
-		switch r.status {
-		case rowPassed, rowFailed:
-		case rowNotRun:
+		r := s.judged
+		switch {
+		case r.status == rowPassed || r.status == rowFailed || r.onLog:
+		case r.status == rowNotRun:
 			return compared{status: rowNotRun, reason: r.reason}
 		default:
 			return compared{status: rowDiscarded, reason: who + ": " + r.reason}
 		}
 	}
 	bf := map[string]any{}
-	for _, st := range b.Steps {
+	for _, st := range b.sc.Steps {
 		if f, ok := st.Fact(); ok && st.Phase == runner.PhaseVerification {
 			bf[st.ID] = f
 		}
 	}
 	both := 0
-	for _, st := range a.Steps {
+	var diffs []DifferenceAt
+	for _, st := range a.sc.Steps {
 		af, ok := st.Fact()
 		if !ok || st.Phase != runner.PhaseVerification {
 			continue
@@ -367,35 +452,39 @@ func (e *engine) compareOne(a, b runner.ScenarioResult) compared {
 			if aok == rok && (!aok || expr.Equal(av, rv)) {
 				continue
 			}
-			c := compared{status: diffDiffers, step: st.ID, path: p, app: FactAt{Found: aok}, ref: FactAt{Found: rok}}
+			d := DifferenceAt{Step: st.ID, Path: p, Application: FactAt{Found: aok}, Reference: FactAt{Found: rok}}
 			if aok {
-				c.app.Value = e.p.Show(av)
+				d.Application.Value = e.p.Show(av)
 			}
 			if rok {
-				c.ref.Value = e.p.Show(rv)
+				d.Reference.Value = e.p.Show(rv)
 			}
-			return c
+			diffs = append(diffs, d)
 		}
 	}
 	if both == 0 {
 		return compared{status: rowDiscarded, reason: "no step of it gave a fact against both the application and the reference"}
 	}
+	if len(diffs) > 0 {
+		return compared{status: diffDiffers, diffs: diffs}
+	}
 	return compared{status: diffSame}
 }
 
-func (e *engine) shrinkDiff(ctx context.Context, fd *diffFound) {
-	d := &e.out.Differential.Counterexamples[fd.at]
+func (e *engine) shrinkDiff(ctx context.Context, ds *diffSearch, fd *diffFound) {
+	d := &e.out.Differential.Counterexamples[fd.index]
+	kept := map[string]compared{fd.row.key: fd.cmp}
 	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, *e.p.Campaign.Budget.Shrink, func(cand *row) attempt {
 		c := e.compareRows(e.wall, fd.fam.ref, []*row{cand})[cand.id]
-		switch c.status {
-		case diffDiffers:
-			return attempt{counted: true, keep: c.step == fd.cmp.step && c.path == fd.cmp.path}
-		case diffSame:
-			return attempt{counted: true}
+		ds.note(fd.fam, cand, c, d.Case)
+		_, same := c.differsAt(fd.at)
+		keep := same && c.nothingNew(fd.cmp)
+		if keep {
+			kept[cand.key] = c
 		}
-		return attempt{}
+		return attempt{counted: c.status == diffDiffers || c.status == diffSame, keep: keep}
 	})
-	d.Shrunk, d.Shrink = cur.report(), s
+	d.Shrunk, d.Shrink, d.Others = cur.report(), s, kept[cur.key].besides(fd.at)
 	e.note("shrank differential %s %s: %s after %s", d.Table, d.Case, s.Result, plural.Count(s.Attempts, "run"))
 }
 
@@ -412,6 +501,9 @@ func (do *DifferentialOutcome) result(c *model.Discovery) keyResult {
 		}
 		if t.MaxDiscard != nil && float64(t.Discarded) > *t.MaxDiscard*float64(t.Cases) {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %d cases were discarded, more than max_discard %v allows", t.Table, t.Discarded, t.Cases, *t.MaxDiscard))
+		}
+		if t.Unjudged > 0 {
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %s couldn't be compared; the first, %s: %s; %s", t.Table, t.Unjudged, plural.Count(t.Cases, "case"), t.UnjudgedCases[0].Case, t.UnjudgedCases[0].Reason, runUnjudgedCompare))
 		}
 		if t.NotRun > 0 {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %s weren't compared", t.Table, t.NotRun, plural.Count(t.Cases, "case")))
@@ -439,10 +531,10 @@ func (e *engine) replayDiffRow(d Difference, input string, saved Row) ReplayRun 
 	c := e.compareRows(e.wall, r, []*row{rw})[rw.id]
 	switch c.status {
 	case diffDiffers:
-		out.Step, out.Path = c.step, c.path
-		out.Status = Reproduces
-		if c.step != d.Step || c.path != d.Path {
-			out.Status, out.Reason = DoesNotReproduce, "another step or path differs"
+		if same, ok := c.differsAt(DifferenceAt{Step: d.Step, Path: d.Path}); ok {
+			out.Status, out.Step, out.Path = Reproduces, same.Step, same.Path
+		} else {
+			out.Status, out.Step, out.Path, out.Reason = DoesNotReproduce, c.diffs[0].Step, c.diffs[0].Path, "another step or path differs"
 		}
 	case diffSame:
 		out.Status = DoesNotReproduce

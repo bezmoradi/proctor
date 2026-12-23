@@ -41,6 +41,9 @@ func (o *Outcome) sequencesResult(c *model.Discovery, seeds []string) keyResult 
 			k.inconclusive = append(k.inconclusive, "sequence "+sq.ID+": not run: "+sq.Reason)
 			continue
 		}
+		if sq.Unjudged > 0 {
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("sequence %s: %d of the %s %s; %s", sq.ID, sq.Unjudged, plural.Count(sq.Generated-sq.Duplicate, "distinct generated sequence"), firstUnjudged(sq.UnjudgedCases), runUnjudgedSteps))
+		}
 		for _, sc := range sq.Seeds {
 			if sc.Executed == 0 {
 				k.inconclusive = append(k.inconclusive, fmt.Sprintf("sequence %s, seed %d: no generated sequence ran to a pass or a catch", sq.ID, sc.Seed))

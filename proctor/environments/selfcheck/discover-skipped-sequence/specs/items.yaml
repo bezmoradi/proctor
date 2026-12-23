@@ -1,0 +1,17 @@
+scenarios:
+  - id: PUT-001
+    name: an item is put and looks right
+    steps:
+      - id: put
+        do: cli.run
+        with: { command: put, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } }
+      - id: look
+        do: cli.run
+        with: { command: look, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "right\n" } }
+    cleanup:
+      - id: wipe
+        do: cli.run
+        with: { command: wipe }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "wiped\n" } }

@@ -16,7 +16,6 @@ import (
 	"proctor/internal/gitrepo"
 	"proctor/internal/mutate"
 	"proctor/internal/mutreport"
-	"proctor/internal/workcopy"
 )
 
 type mutantsHTMLOptions struct {
@@ -84,7 +83,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	if err != nil {
 		return refuse(exitInvalid, "--out "+err.Error())
 	}
-	files, err := workcopy.ListFiles(repo.Dir())
+	files, err := repo.WorkingPaths()
 	if err != nil {
 		return refuse(exitError, err.Error())
 	}

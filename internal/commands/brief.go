@@ -33,6 +33,7 @@ type briefDoc struct {
 			Index   int    `json:"index"`
 			Name    string `json:"name"`
 			Problem string `json:"problem"`
+			Kept    bool   `json:"kept"`
 		} `json:"runs"`
 	} `json:"instances"`
 	Summary   *runner.Summary         `json:"summary"`
@@ -92,6 +93,9 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 			briefFull(w, errLabel, "prepare", in.PrepareProblem)
 		}
 		for _, r := range in.Runs {
+			if r.Kept {
+				briefFull(w, "NOTE", fmt.Sprintf("instance %d (%s)", r.Index, r.Name), reusedNote)
+			}
 			if r.Problem != "" && in.PrepareProblem == "" {
 				briefFull(w, errLabel, fmt.Sprintf("instance %d (%s)", r.Index, r.Name), r.Problem)
 			}

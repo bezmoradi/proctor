@@ -1,0 +1,11 @@
+version: 1
+catalogue:
+  - id: R-01
+    requirement: every part has a good front and a good back
+    checked_by: [PART-T01, PART-001]
+implications:
+  - id: whole
+    on: PART-001
+    if: { $.exit_code: 0 }
+    then: { equal: { $.stdout_json.a: ok, $.stdout_json.b: ok } }
+expectations: [PART-001]

@@ -1,0 +1,39 @@
+project: discover-skipped-cleanup
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        put:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-skipped-cleanup/app/store.sh, "${instance.name}", put]
+          kind: act
+          targets: [items]
+          extra_args: 1
+        look:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-skipped-cleanup/app/store.sh, "${instance.name}", look]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+        count:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-skipped-cleanup/app/store.sh, "${instance.name}", count]
+          kind: observe
+          targets: [items]
+        wipe:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-skipped-cleanup/app/store.sh, "${instance.name}", wipe]
+          kind: act
+          targets: [items]
+          destructive: true
+invariants:
+  - id: empty
+    do: cli.run
+    with: { command: count }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "0\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

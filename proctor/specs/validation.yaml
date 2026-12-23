@@ -1296,7 +1296,7 @@ scenarios:
             $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "seeds lists 5 twice (seeds[1] and seeds[2]); list each seed once" }
             $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.cases is 10001; give 1 to 10000" }
             $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.wall is 1441m; give 1s to 24h" }
-            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.shrink is -1; give 0 to 10000" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-limits/discovery.yaml, message: "budget.shrink is -1; give 0 for none, or 7 to 10000" }
           length:
             $.stdout_json.report.findings: 6
       - id: fields
@@ -1309,7 +1309,7 @@ scenarios:
             $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "seeds is required with sequences: list 1 to 16 seeds, such as seeds: [1, 2, 3]" }
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.cases is required: the most generated cases to run for each seed, 1 to 10000" }
             $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.wall: \"2d\" isn't a duration with a unit (ms, s, m or h), such as 500ms, 10s or 1h30m" }
-            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.shrink is required: the most runs spent shrinking each counterexample, 0 to 10000" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-02, path: proctor/environments/selfcheck/validation-discovery-budget-fields/discovery.yaml, message: "budget.shrink is required: the most runs spent shrinking each counterexample, 0 for none or 7 to 10000" }
           length:
             $.stdout_json.report.findings: 4
       - id: nobudget
@@ -1789,3 +1789,34 @@ scenarios:
             $.stdout_json.report.findings[5].rule: FIX-08
           length:
             $.stdout_json.report.findings: 6
+
+  - id: VAL-071
+    name: validation names every later step that expects a fixed value an act sends, not only the first (FIX-05)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-expecting-steps/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.report.findings[0].rule: FIX-05
+            $.stdout_json.report.findings[1].rule: FIX-05
+          contains:
+            $.stdout_json.report.findings[0].message: "scenario ES-001 step act sends \"$${alice.id}\" and step first expects it"
+            $.stdout_json.report.findings[1].message: "scenario ES-001 step act sends \"$${alice.id}\" and step second expects it"
+          length:
+            $.stdout_json.report.findings: 2
+
+  - id: VAL-072
+    name: validation refuses a shrink budget of 6, which leaves no run to try a simpler row (DSC-02)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-budget-shrink/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.report.findings[0].rule: DSC-02
+            $.stdout_json.report.findings[0].message: "budget.shrink is 6, which leaves no run to try a simpler row: 6 run the counterexample again, one before shrinking and up to 5 after it; give at least 7, such as 100, or 0 for no shrinking"
+          length:
+            $.stdout_json.report.findings: 1

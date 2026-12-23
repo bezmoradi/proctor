@@ -48,6 +48,7 @@ func (r *Runner) afterScenario(ctx context.Context, res *ScenarioResult, runID, 
 	if ctx.Err() != nil {
 		return dirty
 	}
+	res.InvariantsRan, res.FailedInvariants = true, failed
 	if len(errored) > 0 {
 		res.InvariantErrors = failed
 		if dirty != "" {

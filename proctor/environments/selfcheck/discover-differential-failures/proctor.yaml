@@ -1,0 +1,19 @@
+project: discover-differential-failures
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        split:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-differential-failures/app/split.sh]
+          kind: observe
+          targets: [items]
+          extra_args: 2
+          env: [IMPL]
+environment:
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }

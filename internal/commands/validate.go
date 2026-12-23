@@ -16,7 +16,6 @@ import (
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
-	"proctor/internal/workcopy"
 )
 
 type validateOptions struct {
@@ -105,13 +104,13 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	}
 	if r.Config != nil && r.Config.Mutation != nil {
 		if inGit {
-			checkMutation(r, repoDir, src, true)
+			checkMutation(r, repo, src, true)
 		} else {
 			r.CheckMutantFiles(repoDir, src, untrackable, true)
 		}
 	}
 	if len(r.CLIProgramPaths()) > 0 {
-		r.CheckCLIPrograms(programState(r, repoDir, cs, inGit))
+		r.CheckCLIPrograms(programState(r, repo, repoDir, cs))
 	}
 	dc := &driverCheck{outsideGit: !inGit}
 	if r.Config != nil {
@@ -122,11 +121,10 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		var bound *runner.SetupError
 		if o.set("reuse-instance") && r.Config.Environment != nil {
 			var in *model.Instance
-			var lookup func(string) (string, bool)
-			in, lookup, bound = keptInstance(r, repoDir, o.instance)
+			in, opt.Env, bound = keptInstance(r, repoDir, o.instance)
 			if bound == nil {
-				b, bound = validateBinding(r, in.Text(model.InstanceBinding), lookup)
-				opt.Checkout, opt.LookupEnv, opt.Instance = repoDir, lookup, in
+				b, bound = validateBinding(r, in.Text(model.InstanceBinding), opt.Env)
+				opt.Checkout, opt.Instance = repoDir, in
 			}
 		}
 		if b != nil || !o.set("reuse-instance") {
@@ -151,12 +149,12 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	return write(stdout, stderr, c.json, "VALIDATE", r, dc, code, resultName(code))
 }
 
-func validateBinding(r *integrity.Report, p string, lookup func(string) (string, bool)) (*model.Binding, *runner.SetupError) {
+func validateBinding(r *integrity.Report, p string, env *runner.BindingEnv) (*model.Binding, *runner.SetupError) {
 	b, err := readBinding(p)
 	if err != nil {
 		return nil, &runner.SetupError{ExitCode: exitInvalid, Msgs: []string{err.Error()}}
 	}
-	return b, runner.CheckCredentials(r.Config, b, lookup)
+	return b, runner.CheckCredentials(r.Config, b, env)
 }
 
 func joinSetup(a, b *runner.SetupError) *runner.SetupError {
@@ -169,18 +167,18 @@ func joinSetup(a, b *runner.SetupError) *runner.SetupError {
 	return &runner.SetupError{ExitCode: max(a.ExitCode, b.ExitCode), Msgs: append(append([]string(nil), a.Msgs...), b.Msgs...)}
 }
 
-func programState(r *integrity.Report, repoDir string, cs *integrity.CommitSource, inGit bool) func(string) (integrity.FileState, error) {
+func programState(r *integrity.Report, repo *gitrepo.Repo, repoDir string, cs *integrity.CommitSource) func(string) (integrity.FileState, error) {
 	if cs != nil {
 		return cs.FileState
 	}
 	listed := map[string]bool{}
-	if !inGit {
+	if repo == nil {
 		for _, p := range r.CLIProgramPaths() {
 			listed[p] = true
 		}
 		return integrity.WorkTreeState(repoDir, listed)
 	}
-	files, err := workcopy.ListFiles(repoDir)
+	files, err := repo.WorkingPaths()
 	if err != nil {
 		return func(string) (integrity.FileState, error) { return integrity.FileState{}, err }
 	}
@@ -196,25 +194,25 @@ func untrackable(string) (integrity.FileState, error) {
 	return integrity.FileState{}, errNoGit
 }
 
-func checkMutation(r *integrity.Report, repoDir string, src integrity.Source, lines bool) {
+func checkMutation(r *integrity.Report, repo *gitrepo.Repo, src integrity.Source, lines bool) {
 	if cs, ok := src.(*integrity.CommitSource); ok {
-		r.CheckMutantFiles(repoDir, src, cs.FileState, lines)
+		r.CheckMutantFiles(repo.Dir(), src, cs.FileState, lines)
 		return
 	}
-	files, err := workcopy.ListFiles(repoDir)
+	files, err := repo.WorkingPaths()
 	if err != nil {
-		r.CheckMutantFiles(repoDir, src, func(string) (integrity.FileState, error) { return integrity.FileState{}, err }, lines)
+		r.CheckMutantFiles(repo.Dir(), src, func(string) (integrity.FileState, error) { return integrity.FileState{}, err }, lines)
 		return
 	}
 	listed := map[string]bool{}
 	for _, f := range files {
 		listed[f] = true
 	}
-	r.CheckMutantFiles(repoDir, src, integrity.WorkTreeState(repoDir, listed), lines)
+	r.CheckMutantFiles(repo.Dir(), src, integrity.WorkTreeState(repo.Dir(), listed), lines)
 }
 
-func keptInstance(r *integrity.Report, repoDir string, n int) (*model.Instance, func(string) (string, bool), *runner.SetupError) {
-	refuse := func(code int, msg string) (*model.Instance, func(string) (string, bool), *runner.SetupError) {
+func keptInstance(r *integrity.Report, repoDir string, n int) (*model.Instance, *runner.BindingEnv, *runner.SetupError) {
+	refuse := func(code int, msg string) (*model.Instance, *runner.BindingEnv, *runner.SetupError) {
 		return nil, nil, &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
 	}
 	if err := lifecycle.Supported(); err != nil {
@@ -233,10 +231,5 @@ func keptInstance(r *integrity.Report, repoDir string, n int) (*model.Instance, 
 		return refuse(exitError, fmt.Sprintf("PROCTOR_ENV_FILE of instance %d, as its up script left it: %v", n, err))
 	}
 	in := l.in
-	return &in, func(name string) (string, bool) {
-		if v, ok := written[name]; ok {
-			return v, true
-		}
-		return os.LookupEnv(name)
-	}, nil
+	return &in, &runner.BindingEnv{Written: written}, nil
 }

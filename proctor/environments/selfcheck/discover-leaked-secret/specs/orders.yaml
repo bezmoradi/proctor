@@ -1,0 +1,17 @@
+tables:
+  - id: ORD-T01
+    name: an order reaches the upstream service
+    steps:
+      - id: order
+        do: cli.run
+        with: { command: order, args: ["${row.amount}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ordered ${row.amount}\n" } }
+        waive: { EXE-07: the upstream's log is read in the next step }
+      - id: received
+        do: upstream.received
+        with: { where: { $.route: orders } }
+        expect: { at_least: { $.count: 1 }, equal: { $.unmatched: 0 } }
+    columns: [case, amount]
+    rows:
+      - [O-001, "1"]
+      - [O-002, "2"]

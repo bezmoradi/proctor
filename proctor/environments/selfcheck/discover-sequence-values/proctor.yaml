@@ -1,0 +1,37 @@
+project: discover-sequence-values
+manifest: manifest.yaml
+discovery: discovery.yaml
+identities:
+  bob: { type: bearer }
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'printf "%s\n" "$1"', say]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+        make:
+          program: sh
+          args: [-c, 'printf "%s\n" "$1"', make]
+          kind: act
+          targets: [items]
+          extra_args: 1
+        forget:
+          program: sh
+          args: [-c, "true"]
+          kind: act
+          targets: [items]
+fixtures:
+  steps:
+    - id: tenant
+      do: cli.run
+      with: { command: make, args: ["t-${run.id}"] }
+      expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "t-${run.id}\n" } }
+      save: { tenant: { from: $.stdout_text, capture: "(t-[^\n]+)\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

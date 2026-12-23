@@ -1,0 +1,8 @@
+tables:
+  - id: AGAIN-T01
+    name: the first and the later answer to any number are ok
+    do: cli.run
+    with: { command: count, args: ["${row.n}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.a: ok, $.stdout_json.b: ok } }
+    columns: [case, n]
+    rows: [[A-001, "5"]]

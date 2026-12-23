@@ -62,7 +62,7 @@ scenarios:
           length: { $.stdout_json.families: 2 }
 
   - id: DSC-003
-    name: a campaign whose every generated case is discarded, here by a cleanup that never passes, is inconclusive, exit 2, never a pass, and names the required class nothing exercised
+    name: a campaign whose every generated case is unjudged, here by a cleanup that never passes, is inconclusive, exit 2, never a pass, and names the required class nothing exercised
     steps:
       - id: json
         do: cli.run
@@ -74,13 +74,16 @@ scenarios:
             $.stdout_json.result: inconclusive
             $.stdout_json.counterexamples: []
             $.stdout_json.families[0].generated: 10
-            $.stdout_json.families[0].discarded: 10
+            $.stdout_json.families[0].discarded: 0
+            $.stdout_json.families[0].unjudged: 10
             $.stdout_json.families[0].executed: 0
             $.stdout_json.families[0].required: [{ class: name.max, exercised: false }]
             $.stdout_json.inconclusive:
+              - "table NAME-T03: 10 of the 10 distinct generated cases gave neither a pass nor a failure, so the run says nothing about them; the first, gen-1-1: ERROR cleanup_failed at cleanup step tidy: equal $.exit_code: value differs: expected 0, got 1; add its row to the table and run proctor run to see whether the application or the environment is at fault"
               - "table NAME-T03, seed 1: no generated case ran to a pass or a failure"
               - "table NAME-T03: required class name.max wasn't exercised by any generated case that ran"
-          matches: { "$.stdout_json.families[0].discards[0].reason": "ERROR cleanup_failed at cleanup step tidy: .*" }
+          matches: { "$.stdout_json.families[0].unjudged_cases[0].reason": "ERROR cleanup_failed at cleanup step tidy: .*" }
+          absent: ["$.stdout_json.families[0].discards"]
 
   - id: DSC-004
     name: a saved report's counterexample replays row for row, and its promoted row fails again when run without the generator
@@ -287,7 +290,7 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.sequences[0].status: ran
-            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 0, discarded: 0, executed: 6, passed: 4, failed: 2, not_run: 0 }]
+            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 0, discarded: 0, unjudged: 0, executed: 6, passed: 4, failed: 2, not_run: 0 }]
             $.stdout_json.sequence_counterexamples[0].case: seq-1-3
             $.stdout_json.sequence_counterexamples[0].catch: { kind: step, step: 5, operation: read, assertion: { step: read.2, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } }
             $.stdout_json.sequence_counterexamples[0].original: [create, read, rename, rename, read, rename]
@@ -488,7 +491,7 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.differential.reference: [DIFF_IMPL]
-            $.stdout_json.differential.tables[0]: { table: DIF-T01, specification: proctor/environments/selfcheck/discover-differential-found/specs/shout.yaml, cases: 8, compared: 8, differing: 5, discarded: 0, not_run: 0 }
+            $.stdout_json.differential.tables[0]: { table: DIF-T01, specification: proctor/environments/selfcheck/discover-differential-found/specs/shout.yaml, cases: 8, compared: 8, differing: 5, discarded: 0, unjudged: 0, not_run: 0 }
             $.stdout_json.differential.counterexamples[0].case: gen-1-7
             $.stdout_json.differential.counterexamples[0].step: case
             $.stdout_json.differential.counterexamples[0].path: $.stdout_text
@@ -605,7 +608,7 @@ scenarios:
             $.stdout_json.catalogue[3].checks[0].status: failed
             $.stdout_json.catalogue[3].checks[0].assertion: { step: tidy, kind: equal, target: $.stdout_text, message: "value differs: expected \"tidy\\n\", got \"untidy\\n\"" }
             $.stdout_json.catalogue[3].checks[1].status: discarded
-            $.stdout_json.summary: "ran the checks of 4 catalogue requirements: 1 checked, 3 counterexample, 0 drift"
+            $.stdout_json.summary: "ran the checks of 4 catalogue requirements: 1 checked, 3 counterexample, 0 partly checked, 0 drift"
             $.stdout_json.inconclusive: ["a run left state behind, so no later run was judged: the environment invariant tidy failed after CAT-004, so what a later run leaves behind can't be told apart from it"]
           length: { $.stdout_json.catalogue: 4, "$.stdout_json.catalogue[0].checks": 4 }
       - id: terminal
@@ -636,8 +639,8 @@ scenarios:
             $.stdout_json.catalogue[0].result: checked
             $.stdout_json.catalogue[1].result: drift
             $.stdout_json.catalogue[1].checks[0]: { id: DRIFT-002, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-drift/specs/words.yaml, status: discarded, reason: "ERROR setup_failed at setup step prepare: equal $.exit_code: value differs: expected 0, got 1" }
-            $.stdout_json.inconclusive: ["catalogue D-02: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run"]
-            $.stdout_json.summary: "ran the checks of 2 catalogue requirements: 1 checked, 0 counterexample, 1 drift"
+            $.stdout_json.inconclusive: ["catalogue D-02: none of its checks ran to a pass or a failure, so nothing checked the requirement in this run: DRIFT-002 discarded: ERROR setup_failed at setup step prepare: equal $.exit_code: value differs: expected 0, got 1"]
+            $.stdout_json.summary: "ran the checks of 2 catalogue requirements: 1 checked, 0 counterexample, 0 partly checked, 1 drift"
 
   - id: DSC-052
     name: a campaign with cases and a catalogue runs both in one copy, and passes only when both find nothing and are conclusive
@@ -652,7 +655,7 @@ scenarios:
             $.stdout_json.result: no_counterexample
             $.stdout_json.families[0].executed: 2
             $.stdout_json.catalogue: [{ id: C-01, requirement: a word is said back as it was given, result: checked, checks: [{ id: CLEAN-001, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }, { id: CLEAN-T01, kind: table, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }] }]
-            $.stdout_json.summary: "found no counterexample in 2 generated cases that ran, from seed 1; ran the checks of 1 catalogue requirement: 1 checked, 0 counterexample, 0 drift"
+            $.stdout_json.summary: "found no counterexample in 2 generated cases that ran, from seed 1; ran the checks of 1 catalogue requirement: 1 checked, 0 counterexample, 0 partly checked, 0 drift"
 
   - id: DSC-060
     name: a fault on a route the scenario never calls never fires, so its run is unexercised and the campaign inconclusive, exit 2, never as expected
@@ -720,7 +723,7 @@ scenarios:
             $.stdout_json.counterexamples[0].assertion: { step: clean, kind: equal, target: $.stdout_text, message: "value differs: expected \"clean\\n\", got \"leaked\\n\"" }
             $.stdout_json.counterexamples[0].original.row: "[gen-1-1, 100]"
             $.stdout_json.counterexamples[0].shrink: { result: stopped, attempts: 0, reason: "the environment invariant clean failed after gen-1-1, so what a later run leaves behind can't be told apart from it" }
-            $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 8, generated: 8, duplicate: 0, discarded: 0, executed: 1, passed: 0, failed: 1, not_run: 7 }
+            $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 8, generated: 8, duplicate: 0, discarded: 0, unjudged: 0, executed: 1, passed: 0, failed: 1, not_run: 7 }
             $.stdout_json.inconclusive: ["a run left state behind, so no later run was judged: the environment invariant clean failed after gen-1-1, so what a later run leaves behind can't be told apart from it"]
           length: { $.stdout_json.counterexamples: 1 }
           absent: [$.stdout_json.truncated]
@@ -776,7 +779,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
-            $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 4, generated: 4, duplicate: 1, discarded: 0, executed: 3, passed: 3, failed: 0, not_run: 0 }
+            $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 4, generated: 4, duplicate: 1, discarded: 0, unjudged: 0, executed: 3, passed: 3, failed: 0, not_run: 0 }
 
   - id: DSC-080
     name: a replayed row with a file cell is bound to its column by the file's path, reproduces, and its promoted row and file fail again when read back from the folder
@@ -959,8 +962,8 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_json.generator.campaign_sha256: 8d21a96a1f13a15bb648fee1bcac81919cf1f801d04328f72b40ac671e3ed2d4
-            "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-replay-files/discovery.yaml']": 8d21a96a1f13a15bb648fee1bcac81919cf1f801d04328f72b40ac671e3ed2d4
+            $.stdout_json.generator.campaign_sha256: 2b98e3f66b8182fde7beb54a6fe2efc60cc61fbbfe019392a77617ab7a0296ce
+            "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-replay-files/discovery.yaml']": 2b98e3f66b8182fde7beb54a6fe2efc60cc61fbbfe019392a77617ab7a0296ce
             "$.stdout_json.provenance.sha256['proctor/environments/selfcheck/discover-replay-files/environments/base.yaml']": f1f1ca0591ebbcb9b8c37e39f3e882b8e344d0661a4528e0386475d4c734f618
 
   - id: DSC-100
@@ -1022,7 +1025,7 @@ scenarios:
               - "CHECKS NOTHING  EXP-001 step show: at_least $.stdout_json.items 0 changed to 1: the scenario still passed with this expectation changed\n"
               - "CHECKS NOTHING  EXP-001 step show: matches $.stdout_json.id \".+\" changed to \"(?:.+).\": the scenario still passed with this expectation changed\n"
               - "CHECKS NOTHING  EXP-001 step tags: length $.stdout_json.tags at_least 1 changed to 2: the scenario still passed with this expectation changed\n"
-              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative; no change could test 1 expectation)\n"
 
   - id: DSC-101
     name: expectations whose every changed value fails the scenario are all killed, never steps and absent are reported as not mutated with the reason, and the run finds nothing, exit 0
@@ -1050,7 +1053,7 @@ scenarios:
           absent: [$.stdout_json.inconclusive]
 
   - id: DSC-102
-    name: a scenario listed in expectations that fails unchanged gets no mutant, and each of its expectations is inconclusive with the failure as the reason, exit 2
+    name: a scenario listed in expectations that fails unchanged gets no mutant, and each of its expectations is inconclusive with each assertion that failed in the reason, exit 2
     steps:
       - id: json
         do: cli.run
@@ -1060,11 +1063,11 @@ scenarios:
           equal:
             $.exit_code: 2
             $.stdout_json.result: inconclusive
-            $.stdout_json.expectations.baselines: [{ scenario: EXP-020, specification: proctor/environments/selfcheck/discover-expect-baseline/specs/items.yaml, status: failed, assertion: { step: broken, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" } }]
+            $.stdout_json.expectations.baselines: [{ scenario: EXP-020, specification: proctor/environments/selfcheck/discover-expect-baseline/specs/items.yaml, status: failed, assertion: { step: broken, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" }, other_failures: [{ step: broken, kind: contains, target: $.stdout_text, message: "doesn't contain the expected text: expected \"widget\", got \"\"" }] }]
             $.stdout_json.expectations.inconclusive: 4
             $.stdout_json.expectations.killed: 0
-            $.stdout_json.expectations.results[0]: { scenario: EXP-020, specification: proctor/environments/selfcheck/discover-expect-baseline/specs/items.yaml, step: show, matcher: equal, path: $.exit_code, original: "0", status: inconclusive, reason: "the scenario didn't pass unchanged, so no mutant of it can be judged: step broken failed: equal $.exit_code: value differs: expected 0, got 1" }
-            $.stdout_json.inconclusive: ["expectations of scenario EXP-020: the scenario didn't pass unchanged, so no mutant of it can be judged: step broken failed: equal $.exit_code: value differs: expected 0, got 1"]
+            $.stdout_json.expectations.results[0]: { scenario: EXP-020, specification: proctor/environments/selfcheck/discover-expect-baseline/specs/items.yaml, step: show, matcher: equal, path: $.exit_code, original: "0", status: inconclusive, reason: "the scenario didn't pass unchanged, so no mutant of it can be judged: step broken failed: equal $.exit_code: value differs: expected 0, got 1; also failed: step broken contains $.stdout_text" }
+            $.stdout_json.inconclusive: ["expectations of scenario EXP-020: the scenario didn't pass unchanged, so no mutant of it can be judged: step broken failed: equal $.exit_code: value differs: expected 0, got 1; also failed: step broken contains $.stdout_text"]
           length: { $.stdout_json.expectations.results: 4 }
           none: { $.stdout_json.expectations.results: { status: killed } }
 
@@ -1184,7 +1187,7 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "DSC-10  proctor/environments/selfcheck/discover-sample-refused/discovery.yaml: cases: a row made of the values the domains give first is refused" }
+          contains: { $.stdout_text: "DSC-10  proctor/environments/selfcheck/discover-sample-refused/discovery.yaml: cases: a row made of values the domains give is refused" }
 
   - id: DSC-109
     name: a configuration the drivers refuse makes discover invalid once, before any part runs, as proctor run is, instead of a discard for every generated case
@@ -1406,7 +1409,6 @@ scenarios:
             $.stdout_json.counterexamples[1].assertion.kind: equal
           length: { $.stdout_json.counterexamples: 2 }
 
-
   - id: DSC-124
     name: a replay whose configuration the drivers refuse is invalid, as a run's is, instead of an error that replayed nothing
     steps:
@@ -1608,3 +1610,998 @@ scenarios:
           matches:
             $.stdout_text: "(?s).*\nNo part ran: the environment wasn't ready before any part ran: driver http: not ready after 1s: [^\n]*connection refused \\([0-9]+s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
           excludes: { $.stdout_text: "INCONCLUSIVE" }
+
+  - id: DSC-135
+    name: expectations doesn't call a bound of 0 or a pattern killed when every count meets it as written and the value was only close to it, since nothing shows it can fail, calls a pattern killed that only a longer count breaks, and the RESULT line gives the number of expectations no change could test, exit 0
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-floor/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.expectations.killed: 8
+            $.stdout_json.expectations.checks_nothing: 0
+            $.stdout_json.expectations.not_mutated: 3
+            $.stdout_json.expectations.inconclusive: 0
+            $.stdout_json.expectations.results[1]: { scenario: FLOOR-001, specification: proctor/environments/selfcheck/discover-expect-floor/specs/items.yaml, step: floors, matcher: at_least, path: $.stdout_json.items, original: "0", mutated: "1", status: not_mutated, reason: "the changed bound failed only because the value was close to it: every count meets the bound as written, and nothing shows that this value can be negative. If it can't, raise the bound or remove it; if it can, as a balance can, keep it" }
+            $.stdout_json.expectations.results[2].path: $.stdout_json.balance
+            $.stdout_json.expectations.results[2].status: killed
+            $.stdout_json.expectations.results[3].path: $.stdout_json.parts
+            $.stdout_json.expectations.results[3].status: killed
+            $.stdout_json.expectations.results[4]: { scenario: FLOOR-001, specification: proctor/environments/selfcheck/discover-expect-floor/specs/items.yaml, step: floors, matcher: matches, path: $.stdout_json.parts, original: '".+"', mutated: '"(?:.+)."', status: not_mutated, reason: "the changed pattern failed only because the number is short: every count meets the pattern as written, and nothing shows that this value can be anything else. Expect the number itself, a bound or a narrower pattern" }
+            $.stdout_json.expectations.results[5].path: $.stdout_json.grade
+            $.stdout_json.expectations.results[5].status: killed
+            $.stdout_json.expectations.results[7].matcher: at_most
+            $.stdout_json.expectations.results[7].status: killed
+            $.stdout_json.expectations.results[9].original: '"^[0-9]{1,9}$"'
+            $.stdout_json.expectations.results[9].status: killed
+            $.stdout_json.expectations.results[10].original: '"^[0-9]+$"'
+            $.stdout_json.expectations.results[10].status: not_mutated
+          length: { $.stdout_json.expectations.results: 11 }
+          absent: [$.stdout_json.inconclusive]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-expect-floor/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "\nRESULT: NO COUNTEREXAMPLE (exit 0, local, non-authoritative; no change could test 3 expectations)\n" }
+
+  - id: DSC-136
+    name: expectations reports a length's at_least of 0, which no list can fail, as checking nothing, exit 1, and says how to write an at_most of 0 so a change can test it
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-length/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.expectations.results[1]: { scenario: LENGTH-001, specification: proctor/environments/selfcheck/discover-expect-length/specs/items.yaml, step: range, matcher: length, path: $.stdout_json.tags, bound: at_least, original: "0", status: checks_nothing, reason: "a list never has fewer than 0 elements, so this bound can't fail; raise it, or remove it" }
+            $.stdout_json.expectations.results[4]: { scenario: LENGTH-001, specification: proctor/environments/selfcheck/discover-expect-length/specs/items.yaml, step: none, matcher: length, path: $.stdout_json.tags, bound: at_most, original: "0", status: not_mutated, reason: "no length is below 0, so there is no smaller bound to change it to; write length: 0, which says the same and can be tested" }
+          length: { $.stdout_json.expectations.results: 5 }
+
+  - id: DSC-137
+    name: a catalogue entry with a check that passed and one that didn't run to a pass is partly checked, not checked, and the run is inconclusive, exit 2, naming the check and why
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-catalogue-partly/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.catalogue[0].result: checked
+            $.stdout_json.catalogue[1].result: partly_checked
+            $.stdout_json.catalogue[1].checks[0].status: passed
+            $.stdout_json.catalogue[1].checks[1].status: discarded
+            $.stdout_json.inconclusive: ["catalogue H-02: not every check it names ran to a pass, so the requirement was checked only in part: HALF-002 discarded: ERROR setup_failed at setup step prepare: equal $.exit_code: value differs: expected 0, got 1"]
+            $.stdout_json.summary: "ran the checks of 2 catalogue requirements: 1 checked, 0 counterexample, 1 partly checked, 0 drift"
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-catalogue-partly/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains:
+            $.stdout_text:
+              - "    PARTLY CHECKED H-02: a word is said back, also once the store is ready\n"
+              - "RESULT: INCONCLUSIVE (exit 2, local, non-authoritative)\n"
+
+  - id: DSC-138
+    name: a catalogue's invariant passes only when it was checked after every scenario of the catalogue that ran, so one the campaign's wall ended before is not run, naming the scenario, and one that failed after a scenario while another was already failing is a counterexample
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-catalogue-unchecked/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.catalogue[1].result: counterexample
+            $.stdout_json.catalogue[1].checks: [{ id: no-second, kind: invariant, status: failed, assertion: { step: no-second, kind: equal, target: $.stdout_text, message: "value differs: expected \"no\\n\", got \"yes\\n\"" } }]
+            $.stdout_json.catalogue[2].result: partly_checked
+            $.stdout_json.catalogue[2].checks[0].status: passed
+            $.stdout_json.catalogue[2].checks[1]: { id: no-third, kind: invariant, status: not_run, reason: "the run ended before the environment invariants were checked after LEFT-003, so what it left behind is unknown" }
+          any: { $.stdout_json.inconclusive: "catalogue U-03: not every check it names ran to a pass, so the requirement was checked only in part: no-third not run: the run ended before the environment invariants were checked after LEFT-003, so what it left behind is unknown" }
+
+  - id: DSC-139
+    name: shrinking keeps a row that fails the counterexample's assertion, first or not, and nothing the original didn't, an assertion no counterexample covers becomes one of its own, so two bugs behind one assertion stay two, one bug that breaks five assertions is one counterexample, two claims of one list are two assertions, and a failure after a skipped act is only listed
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].table: KEEP-T01
+            $.stdout_json.counterexamples[0].assertion: { step: case, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }
+            $.stdout_json.counterexamples[0].original.row: '[gen-1-3, "1000"]'
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-3, "200"]'
+            $.stdout_json.counterexamples[1].table: OWN-T01
+            $.stdout_json.counterexamples[1].assertion.target: $.stdout_json.a
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-4, "10"]'
+            $.stdout_json.counterexamples[2].table: FIVE-T01
+            $.stdout_json.counterexamples[2].assertion.target: $.stdout_json.a
+            $.stdout_json.counterexamples[2].shrunk.row: '[gen-1-7, "10"]'
+            $.stdout_json.counterexamples[2].other_failures: [{ step: case, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }, { step: case, kind: equal, target: $.stdout_json.c, message: "value differs: expected \"ok\", got \"bad\"" }, { step: case, kind: equal, target: $.stdout_json.d, message: "value differs: expected \"ok\", got \"bad\"" }, { step: case, kind: equal, target: $.stdout_json.e, message: "value differs: expected \"ok\", got \"bad\"" }]
+            $.stdout_json.counterexamples[3].table: CLAIM-T01
+            $.stdout_json.counterexamples[3].assertion.claim: 0
+            $.stdout_json.counterexamples[3].shrunk.row: '[gen-1-12, "10"]'
+            $.stdout_json.counterexamples[4].table: SKIP-T01
+            $.stdout_json.counterexamples[4].assertion.step: open
+            $.stdout_json.counterexamples[4].other_failures: [{ step: read, kind: equal, target: $.stdout_text, message: "value differs: expected \"set\\n\", got \"unset\\n\"", after_skipped_act: true }]
+            $.stdout_json.counterexamples[5].table: OWN-T01
+            $.stdout_json.counterexamples[5].case: gen-1-16
+            $.stdout_json.counterexamples[5].assertion.target: $.stdout_json.b
+            $.stdout_json.counterexamples[5].original.row: '[gen-1-16, "500"]'
+            $.stdout_json.counterexamples[5].shrunk.row: '[gen-1-16, "300"]'
+            $.stdout_json.counterexamples[5].also_failed: [gen-1-4]
+            $.stdout_json.counterexamples[5].found_while_shrinking: gen-1-4
+            $.stdout_json.counterexamples[5].other_failures: [{ step: case, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }]
+            $.stdout_json.counterexamples[6].table: CLAIM-T01
+            $.stdout_json.counterexamples[6].assertion.claim: 1
+            $.stdout_json.counterexamples[6].shrunk.row: '[gen-1-17, "300"]'
+            $.stdout_json.counterexamples[7].table: KEEP-T01
+            $.stdout_json.counterexamples[7].assertion: { step: case, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }
+            $.stdout_json.counterexamples[7].original.row: '[gen-1-18, "100"]'
+            $.stdout_json.counterexamples[7].shrunk.row: '[gen-1-18, "10"]'
+            $.stdout_json.counterexamples[7].found_while_shrinking: gen-1-3
+            $.stdout_json.counterexamples[7].other_failures: [{ step: case, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }]
+            $.stdout_json.implications[0].facts: 4
+          length: { $.stdout_json.counterexamples: 8 }
+          absent: ["$.stdout_json.counterexamples[0].other_failures", "$.stdout_json.counterexamples[1].other_failures", "$.stdout_json.counterexamples[3].other_failures"]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "  shrunk:   [gen-1-18, \"10\"]  (minimal after 15 runs)\n  found while shrinking gen-1-3\n  also fails: step case: equal $.stdout_json.b: value differs: expected \"ok\", got \"bad\"\n"
+              - "  also fails: step read: equal $.stdout_text: value differs: expected \"set\\n\", got \"unset\\n\"  (after a skipped act)\n"
+              - "contains $.stdout_text claim[1]: doesn't contain the expected text: expected \"footer\""
+
+  - id: DSC-140
+    name: a counterexample whose row also fails an assertion before its own reproduces when it is replayed and when it is run again from its promoted file
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[5].case: gen-1-16
+            $.stdout_json.replayed[5].runs[0].status: reproduces
+            $.stdout_json.replayed[5].runs[0].assertion.target: $.stdout_json.b
+            $.stdout_json.replayed[5].runs[1].status: reproduces
+            $.stdout_json.replayed[6].runs[1].status: reproduces
+            $.stdout_json.promoted[5].rerun: reproduces
+            $.stdout_json.promoted[6].rerun: reproduces
+          length: { $.stdout_json.replayed: 8, $.stdout_json.promoted: 8 }
+
+  - id: DSC-141
+    name: a sequence that fails two assertions of a read gives two counterexamples when the first one's shrunk steps don't fail the second, each shrunk to its own steps, one whose shorter steps would fail an assertion the original didn't keeps the longer ones, and each reproduces when replayed
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-sequence-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].catch.assertion.target: $.stdout_json.a
+            $.stdout_json.sequence_counterexamples[0].shrunk: [bump, bump, read]
+            $.stdout_json.sequence_counterexamples[1].case: seq-1-15
+            $.stdout_json.sequence_counterexamples[1].catch.assertion.target: $.stdout_json.a
+            $.stdout_json.sequence_counterexamples[1].shrunk: [bump, bump, peek]
+            $.stdout_json.sequence_counterexamples[1].other_failures: [{ kind: step, step: 3, operation: peek, assertion: { step: peek, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" } }]
+            $.stdout_json.sequence_counterexamples[2].case: seq-1-13
+            $.stdout_json.sequence_counterexamples[2].catch.assertion.target: $.stdout_json.b
+            $.stdout_json.sequence_counterexamples[2].shrunk: [bump, bump, bump, bump, peek]
+            $.stdout_json.sequence_counterexamples[3].case: seq-1-8
+            $.stdout_json.sequence_counterexamples[3].catch: { kind: step, step: 5, operation: read, assertion: { step: read, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" } }
+            $.stdout_json.sequence_counterexamples[3].shrunk: [bump, bump, bump, bump, read]
+            $.stdout_json.sequence_counterexamples[3].also_failed: [seq-1-2, seq-1-10]
+            $.stdout_json.sequence_counterexamples[3].other_failures: [{ kind: step, step: 5, operation: read, assertion: { step: read, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" } }]
+          length: { $.stdout_json.sequence_counterexamples: 4 }
+          absent: ["$.stdout_json.sequence_counterexamples[0].other_failures", "$.stdout_json.sequence_counterexamples[2].other_failures"]
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-sequence-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[3].runs[0].status: reproduces
+            $.stdout_json.replayed[3].runs[0].catch.assertion.target: $.stdout_json.b
+            $.stdout_json.replayed[3].runs[1].status: reproduces
+            $.stdout_json.promoted[3].rerun: reproduces
+          length: { $.stdout_json.replayed: 4 }
+
+  - id: DSC-142
+    name: a catalogue check, an implication and an unchanged scenario of expectations list each assertion that failed, and a table's check each case that failed, instead of the first alone
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-part-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.catalogue[0].checks[0].case: front
+            $.stdout_json.catalogue[0].checks[0].assertion: { step: case, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }
+            $.stdout_json.catalogue[0].checks[0].also_failed: [back]
+            $.stdout_json.catalogue[0].checks[0].other_failures: [{ step: case, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"", case: back }]
+            $.stdout_json.catalogue[0].checks[1].assertion: { step: show, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }
+            $.stdout_json.catalogue[0].checks[1].other_failures: [{ step: show, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }]
+            $.stdout_json.implication_counterexamples[0].assertion: { step: show, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }
+            $.stdout_json.implication_counterexamples[0].other_failures: [{ step: show, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }]
+            $.stdout_json.expectations.baselines[0].assertion: { step: show, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }
+            $.stdout_json.expectations.baselines[0].other_failures: [{ step: show, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }]
+          length: { $.stdout_json.implication_counterexamples: 1 }
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-part-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - "got \"bad\"; also failed: case back\n        also fails: case back, step case: equal $.stdout_json.b: value differs: expected \"ok\", got \"bad\"\n"
+              - "; also failed: step show equal $.stdout_json.b\n"
+
+  - id: DSC-143
+    name: a checkpoint's catch holds each failing assertion of the invariant, not only the first, and one prefix not run reads in the singular
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-checkpoint-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.checkpoints[0].reason: "prefix 2 wasn't run: the catch left state behind that every later run meets"
+            $.stdout_json.checkpoints[0].catches:
+              - { step: 1, step_id: begin, invariant: settled, assertion: { step: settled, kind: equal, target: $.stdout_json.credit, message: "value differs: expected 0, got 1" } }
+              - { step: 1, step_id: begin, invariant: settled, assertion: { step: settled, kind: equal, target: $.stdout_json.debit, message: "value differs: expected 0, got 1" } }
+
+  - id: DSC-144
+    name: a fault's run lists each assertion that failed, and one its scenario must fail with is a counterexample when the scenario also left state behind, instead of as expected
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-fault-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.faults.counterexamples: 2
+            $.stdout_json.faults.as_expected: 0
+            $.stdout_json.faults.runs[0].assertion: { step: greet, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }
+            $.stdout_json.faults.runs[0].other_failures: [{ step: greet, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }]
+            $.stdout_json.faults.runs[1].status: failed
+            $.stdout_json.faults.runs[1].verdict: counterexample
+            $.stdout_json.faults.runs[1].invariant: no-part
+            $.stdout_json.faults.runs[1].assertion: { step: no-part, kind: equal, target: $.stdout_text, message: "value differs: expected \"clean\\n\", got \"leaked\\n\"" }
+            $.stdout_json.faults.runs[1].other_failures: [{ step: greet, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" }, { step: greet, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }]
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-fault-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[1].status: reproduces
+            $.stdout_json.replayed[1].runs[0].assertion.step: no-part
+
+  - id: DSC-145
+    name: a row that differs from the reference at two paths gives two differences when the first one's shrunk row differs only at the first, each shrunk to its own row, and shrinking doesn't keep a row that differs at a path where the original didn't
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-differential-failures/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.differential.counterexamples[0].path: $.stdout_json.a
+            $.stdout_json.differential.counterexamples[0].shrunk.row: '[gen-1-1, "10"]'
+            $.stdout_json.differential.counterexamples[1].case: gen-1-7
+            $.stdout_json.differential.counterexamples[1].path: $.stdout_json.b
+            $.stdout_json.differential.counterexamples[1].shrunk.row: '[gen-1-7, "300"]'
+            $.stdout_json.differential.counterexamples[1].also_differed: [gen-1-1]
+            $.stdout_json.differential.counterexamples[1].found_while_shrinking: gen-1-1
+            $.stdout_json.differential.counterexamples[1].other_differences: [{ step: case, path: $.stdout_json.a, application: { found: true, value: bad }, reference: { found: true, value: ok } }]
+            $.stdout_json.differential.counterexamples[2].table: SPL-T02
+            $.stdout_json.differential.counterexamples[2].path: $.stdout_json.b
+            $.stdout_json.differential.counterexamples[2].shrunk.row: '[gen-1-4, "200"]'
+            $.stdout_json.differential.counterexamples[3].path: $.stdout_json.a
+            $.stdout_json.differential.counterexamples[3].original.row: '[gen-1-8, "100"]'
+            $.stdout_json.differential.counterexamples[3].shrunk.row: '[gen-1-8, "10"]'
+            $.stdout_json.differential.counterexamples[3].found_while_shrinking: gen-1-4
+            $.stdout_json.differential.counterexamples[3].other_differences: [{ step: case, path: $.stdout_json.b, application: { found: true, value: bad }, reference: { found: true, value: ok } }]
+          absent: ["$.stdout_json.differential.counterexamples[2].other_differences"]
+          length: { $.stdout_json.differential.counterexamples: 4 }
+
+  - id: DSC-146
+    name: discover counts the values a table's expect saw in the generated rows, by step and path, most frequent first, gives only the number of more than 5, cuts a long text, leaves out lists, and shows no secret
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-observed/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.families[0].observed[1]: { step: order, path: $.stdout_json.echo, rows: 12, distinct: 1, values: [{ value: '"[redacted]"', rows: 12 }] }
+            $.stdout_json.families[0].observed[2]: { step: order, path: $.stdout_json.key, rows: 12, distinct: 1, values: [{ value: '"[redacted]"', rows: 12 }] }
+            $.stdout_json.families[0].observed[4]: { step: order, path: $.stdout_json.outcome, rows: 12, distinct: 2, values: [{ value: '"refused"', rows: 9 }, { value: '"created"', rows: 3 }] }
+            $.stdout_json.families[0].observed[5]: { step: order, path: $.stdout_json.serial, rows: 12, distinct: 12 }
+          matches: { "$.stdout_json.families[0].observed[3].values[0].value": '^"0{200}"… \(400 bytes\)$' }
+          length: { "$.stdout_json.families[0].observed": 7 }
+          excludes: { $.stdout_text: s3cr3t }
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-observed/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text:
+              - "    saw step order: $.stdout_json.outcome: \"refused\" in 9 rows, \"created\" in 3 rows\n    saw step order: $.stdout_json.serial: 12 distinct values in 12 rows\n"
+              - "    saw step order: $.stdout_json.note: \"00000000000000000000000000000000000000000000000… in 12 rows\n"
+          excludes: { $.stdout_text: s3cr3t }
+
+  - id: DSC-147
+    name: an enum value shrinks to the first earlier value that still fails, not only to the first of the domain
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-enum/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].original.row: "[gen-5-1, red]"
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-5-1, cyan]"
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 9 }
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-148
+    name: a counterexample whose failing row skipped a cleanup step on a fixed target names the step, lists the invariant that failed for it, and the reason that no later run was judged names the step too
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-skipped-cleanup/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].assertion.step: look
+            $.stdout_json.counterexamples[0].skipped_cleanup: [wipe]
+            $.stdout_json.counterexamples[0].other_failures: [{ invariant: empty, step: empty, kind: equal, target: $.stdout_text, message: "value differs: expected \"0\\n\", got \"1\\n\"" }]
+            $.stdout_json.counterexamples[0].shrink: { result: stopped, attempts: 0, reason: "the environment invariant empty failed after gen-1-4, whose cleanup step wipe didn't run (cleanup_unguarded), so what a later run leaves behind can't be told apart from it" }
+            $.stdout_json.inconclusive: ["a run left state behind, so no later run was judged: the environment invariant empty failed after gen-1-4, whose cleanup step wipe didn't run (cleanup_unguarded), so what a later run leaves behind can't be told apart from it"]
+          length: { $.stdout_json.counterexamples: 1 }
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-skipped-cleanup/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "\n  cleanup step wipe didn't run (cleanup_unguarded), so what its steps made may remain\n" }
+
+  - id: DSC-149
+    name: a sequence's counterexample names the cleanup step on a fixed target that its failing steps skipped, without an invariant that notices
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-skipped-sequence/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].shrunk: [put, put, look]
+            $.stdout_json.sequence_counterexamples[0].skipped_cleanup: [wipe]
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-150
+    name: a run that confirms a shrunk row and also fails something the original didn't keeps the shrunk row, without listing the new failure, which becomes a counterexample of its own
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-confirm-new/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].assertion.target: $.stdout_json.b
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-3, "10"]'
+            $.stdout_json.counterexamples[0].shrink: { result: minimal, attempts: 19 }
+            $.stdout_json.counterexamples[1].assertion.target: $.stdout_json.a
+            $.stdout_json.counterexamples[1].shrunk.row: '[gen-1-4, "10"]'
+            $.stdout_json.counterexamples[1].found_while_shrinking: gen-1-3
+            $.stdout_json.counterexamples[1].other_failures: [{ step: case, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }]
+          length: { $.stdout_json.counterexamples: 2 }
+          absent: ["$.stdout_json.counterexamples[0].other_failures"]
+
+  - id: DSC-151
+    name: a generated row that gives ERROR beside rows that pass is unjudged, counted apart from the rows the checks refuse and shown with its row, and makes the run inconclusive, exit 2, in a campaign without max_discard, never a pass
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-unjudged/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.counterexamples: []
+            $.stdout_json.families[0].seeds: [{ seed: 1, requested: 20, generated: 20, duplicate: 5, discarded: 0, unjudged: 10, executed: 5, passed: 5, failed: 0, not_run: 0 }]
+            $.stdout_json.families[0].unjudged_cases[0]: { case: gen-1-4, reason: "ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number", row: { row: '[gen-1-4, "40"]' } }
+            $.stdout_json.inconclusive: ["table SEAT-T01: 10 of the 15 distinct generated cases gave neither a pass nor a failure, so the run says nothing about them; the first, gen-1-4: ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number; add its row to the table and run proctor run to see whether the application or the environment is at fault"]
+          length: { "$.stdout_json.families[0].unjudged_cases": 10 }
+          absent: ["$.stdout_json.families[0].discards"]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-unjudged/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains:
+            $.stdout_text:
+              - "    seed 1: requested 20, generated 20, duplicate 5, discarded 0, unjudged 10, ran 5 (passed 5, failed 0), not run 0\n"
+              - "    unjudged gen-1-4, row [gen-1-4, \"40\"]: ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number\n"
+              - "INCONCLUSIVE  table SEAT-T01: 10 of the 15 distinct generated cases gave neither a pass nor a failure"
+              - "RESULT: INCONCLUSIVE (exit 2, local, non-authoritative)"
+
+  - id: DSC-152
+    name: a max_discard of 1, which allows the checks to refuse every generated row, allows no unjudged one, so rows that give ERROR beside rows that pass make the run inconclusive, exit 2
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-unjudged-allowed/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.families[0].max_discard: 1
+            $.stdout_json.families[0].discarded: 0
+            $.stdout_json.families[0].unjudged: 10
+            $.stdout_json.families[0].passed: 5
+          contains: { "$.stdout_json.inconclusive[0]": "table SEAT-T01: 10 of the 15 distinct generated cases gave neither a pass nor a failure" }
+          length: { $.stdout_json.inconclusive: 1 }
+
+  - id: DSC-153
+    name: a generated sequence whose cleanup doesn't pass beside sequences that pass is unjudged, with its steps and the cleanup's failure, and makes the run inconclusive, exit 2, never a pass
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-unjudged-sequences/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 12, generated: 12, duplicate: 0, discarded: 0, unjudged: 4, executed: 8, passed: 8, failed: 0, not_run: 0 }]
+            $.stdout_json.sequences[0].unjudged_cases[0]: { case: seq-1-1, reason: "its cleanup step untick didn't pass: equal $.exit_code: value differs: expected 0, got 1", steps: [read, tick, tick, tick] }
+            $.stdout_json.inconclusive: ["sequence tick-reads: 4 of the 12 distinct generated sequences gave neither a pass nor a failure, so the run says nothing about them; the first, seq-1-1: its cleanup step untick didn't pass: equal $.exit_code: value differs: expected 0, got 1; run its steps as a scenario with proctor run to see whether the application or the environment is at fault"]
+          length: { "$.stdout_json.sequences[0].unjudged_cases": 4 }
+          absent: [$.stdout_json.sequence_counterexamples, "$.stdout_json.sequences[0].discards"]
+
+  - id: DSC-154
+    name: an implication on a table one of whose rows gives ERROR, so its facts are missing, is inconclusive, exit 2, naming the row and why, though the other rows' facts hold
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-unjudged-implications/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.implications[0].status: exercised
+            $.stdout_json.implications[0].held: 2
+            $.stdout_json.implications[0].failed: 0
+            $.stdout_json.inconclusive: ["implication seat-shown: 1 run of SEAT-T01 gave neither a pass nor a failure, so facts may be missing; the first, S-021: ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number; run proctor run --only S-021 to see why"]
+
+  - id: DSC-155
+    name: a generated row the reference gives ERROR for, though the application passes it, is unjudged, never the same as the application, and makes the comparison inconclusive, exit 2, though the other rows compare the same
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-unjudged-reference/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.families[0].passed: 15
+            $.stdout_json.differential.tables[0].compared: 5
+            $.stdout_json.differential.tables[0].differing: 0
+            $.stdout_json.differential.tables[0].discarded: 0
+            $.stdout_json.differential.tables[0].unjudged: 10
+            $.stdout_json.inconclusive: ["differential table SEAT-T01: 10 of its 15 cases couldn't be compared; the first, gen-1-4: against the reference: ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number; run its row against that side to see whether the build or its environment is at fault"]
+          length: { "$.stdout_json.differential.tables[0].unjudged_cases": 10 }
+
+  - id: DSC-156
+    name: expectations changes text every match of a pattern has to contain, in each alternative of an alternation and never in an optional part, so a pattern the application meets by any alternative, or without its optional ending, is killed
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-patterns/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.expectations.results[1].path: $.stdout_json.narrow.first
+            $.stdout_json.expectations.results[1].original: '"^(created|queued|refused)$"'
+            $.stdout_json.expectations.results[1].mutated: '"(?-m:\\A(created~|queued~|refused~)$)"'
+            $.stdout_json.expectations.results[1].status: killed
+            $.stdout_json.expectations.results[2].path: $.stdout_json.narrow.middle
+            $.stdout_json.expectations.results[2].original: '"^(queued|created|refused)$"'
+            $.stdout_json.expectations.results[2].mutated: '"(?-m:\\A(queued~|created~|refused~)$)"'
+            $.stdout_json.expectations.results[2].status: killed
+            $.stdout_json.expectations.results[3].path: $.stdout_json.narrow.last
+            $.stdout_json.expectations.results[3].original: '"^(queued|refused|created)$"'
+            $.stdout_json.expectations.results[3].mutated: '"(?-m:\\A(queued~|refused~|created~)$)"'
+            $.stdout_json.expectations.results[3].status: killed
+            $.stdout_json.expectations.results[4].path: $.stdout_json.narrow.ending_absent
+            $.stdout_json.expectations.results[4].original: '"^ok(, tracked)?$"'
+            $.stdout_json.expectations.results[4].mutated: '"(?-m:\\Aok~(, tracked)?$)"'
+            $.stdout_json.expectations.results[4].status: killed
+            $.stdout_json.expectations.results[5].path: $.stdout_json.narrow.ending_present
+            $.stdout_json.expectations.results[5].original: '"^ok(, tracked)?$"'
+            $.stdout_json.expectations.results[5].mutated: '"(?-m:\\Aok~(, tracked)?$)"'
+            $.stdout_json.expectations.results[5].status: killed
+            $.stdout_json.expectations.results[6].path: $.stdout_json.narrow.repeated_absent
+            $.stdout_json.expectations.results[6].original: '"ok!*"'
+            $.stdout_json.expectations.results[6].mutated: '"ok~!*"'
+            $.stdout_json.expectations.results[6].status: killed
+            $.stdout_json.expectations.results[7].path: $.stdout_json.narrow.same_start
+            $.stdout_json.expectations.results[7].original: '"ok|on"'
+            $.stdout_json.expectations.results[7].mutated: '"o~[kn]"'
+            $.stdout_json.expectations.results[7].status: killed
+            $.stdout_json.expectations.results[8].path: $.stdout_json.narrow.characters
+            $.stdout_json.expectations.results[8].original: '"1|2|12"'
+            $.stdout_json.expectations.results[8].mutated: '"[12]~|12~"'
+            $.stdout_json.expectations.results[8].status: killed
+            $.stdout_json.expectations.results[9].path: $.stdout_json.narrow.digits
+            $.stdout_json.expectations.results[9].original: '"[0-9]+"'
+            $.stdout_json.expectations.results[9].mutated: '"(?:[0-9]~)+"'
+            $.stdout_json.expectations.results[9].status: killed
+
+  - id: DSC-157
+    name: expectations still reports a pattern any text matches as checking nothing, with ^ and $, beside an alternative with text, over several lines or with only a character it excludes too, exit 1, but not one that limits the length or refuses characters, which is not_mutated
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-patterns/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.expectations.checks_nothing: 5
+            $.stdout_json.expectations.not_mutated: 6
+            $.stdout_json.expectations.inconclusive: 0
+            $.stdout_json.expectations.results[17].status: not_mutated
+            $.stdout_json.expectations.results[18].status: not_mutated
+            $.stdout_json.expectations.results[19].status: not_mutated
+            $.stdout_json.expectations.results[20].status: not_mutated
+            $.stdout_json.expectations.results[21].status: not_mutated
+            $.stdout_json.expectations.results[22].status: not_mutated
+            $.stdout_json.expectations.results[11].path: $.stdout_json.loose.any
+            $.stdout_json.expectations.results[11].original: '".+"'
+            $.stdout_json.expectations.results[11].mutated: '"(?:.+)."'
+            $.stdout_json.expectations.results[11].status: checks_nothing
+            $.stdout_json.expectations.results[12].path: $.stdout_json.loose.anchored
+            $.stdout_json.expectations.results[12].original: '"^.+$"'
+            $.stdout_json.expectations.results[12].mutated: '"(?:(?-s:(?:).+(?:)))."'
+            $.stdout_json.expectations.results[12].status: checks_nothing
+            $.stdout_json.expectations.results[13].path: $.stdout_json.loose.alternative
+            $.stdout_json.expectations.results[13].original: '"^(ok|.+)$"'
+            $.stdout_json.expectations.results[13].mutated: '"(?:(?-s:(?:)(ok|.+)(?:)))."'
+            $.stdout_json.expectations.results[13].status: checks_nothing
+            $.stdout_json.expectations.results[14].path: $.stdout_json.loose.lines
+            $.stdout_json.expectations.results[14].original: '"(?s).+"'
+            $.stdout_json.expectations.results[14].mutated: '"(?:(?s).+)(?s:.)"'
+            $.stdout_json.expectations.results[14].status: checks_nothing
+            $.stdout_json.expectations.results[15].path: $.stdout_json.loose.no_space
+            $.stdout_json.expectations.results[15].original: '"^\\S+$"'
+            $.stdout_json.expectations.results[15].mutated: '"(?:(?:)[^\\t\\n\\f\\r ]+(?:))."'
+            $.stdout_json.expectations.results[15].status: checks_nothing
+          length: { $.stdout_json.expectations.results: 23 }
+
+  - id: DSC-158
+    name: a generated row whose steps pass but that makes the application log an error is a counterexample that names it and shows the line, though other rows ran with it, and those rows pass, exit 1
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-app-log/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.families[0].unjudged: 0
+            $.stdout_json.families[0].discarded: 0
+            $.stdout_json.families[0].failed: 1
+            $.stdout_json.families[0].not_run: 0
+            $.stdout_json.counterexamples[0].table: SEAT-T01
+            $.stdout_json.counterexamples[0].assertion.step: app-logs
+            $.stdout_json.counterexamples[0].assertion.kind: unexpected_log
+            $.stdout_json.counterexamples[0].assertion.target: ERROR seat sold twice request
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+          at_least: { "$.stdout_json.families[0].passed": 5 }
+          matches:
+            $.stdout_json.counterexamples[0].original.row: '\[gen-1-[0-9]+, "23"\]'
+            $.stdout_json.counterexamples[0].shrunk.row: '\[gen-1-[0-9]+, "23"\]'
+          contains: { "$.stdout_json.counterexamples[0].assertion.message": 'the application logged ERROR "seat 23 sold twice, request ' }
+          length: { $.stdout_json.counterexamples: 1 }
+          absent: [$.stdout_json.inconclusive]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-app-log/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text:
+              - '(seed 1): app-logs: unexpected_log ERROR seat sold twice request: the application logged ERROR "seat 23 sold twice, request '
+              - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative)"
+
+  - id: DSC-159
+    name: a counterexample that failed only on the application's log is replayed and promoted, though its line's time and request id differ in each run
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-app-log/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.replayed[0].key: cases
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[0].runs[0].status: reproduces
+            $.stdout_json.replayed[0].runs[0].assertion.step: app-logs
+            $.stdout_json.replayed[0].runs[1].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+          contains: { $.stderr_text: ["first run exit 1", ", \"23\"]\n"] }
+
+  - id: DSC-160
+    name: an application that logs an error only when rows run together makes those rows unjudged, never passed, and the run inconclusive, exit 2, with the line in the reason
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-app-log-together/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.counterexamples: []
+            $.stdout_json.families[0].passed: 1
+            $.stdout_json.families[0].unjudged: 2
+          contains:
+            "$.stdout_json.families[0].unjudged_cases[0].reason": 'the application''s log failed while 2 rows ran together, and no smaller run of them failed the same way: the application logged ERROR "seat map stale after 2 sales": {'
+            "$.stdout_json.inconclusive[0]": 'the application logged ERROR "seat map stale after 2 sales": {'
+
+  - id: DSC-161
+    name: when one row fails a step and logs an error and another only logs one, both are counterexamples, and the first lists its log line as another failure
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-app-log-both/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.families[0].failed: 2
+            $.stdout_json.families[0].unjudged: 0
+          any:
+            $.stdout_json.counterexamples:
+              - { assertion.step: sell, assertion.kind: equal, "other_failures[0].step": app-logs, "other_failures[0].kind": unexpected_log, "other_failures[0].target": ERROR no row for seat }
+              - { assertion.step: app-logs, assertion.kind: unexpected_log, assertion.target: ERROR receipt for seat lost }
+          length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-162
+    name: a generated sequence whose steps pass but that makes the application log an error is a catch of kind app_log, shrunk to the steps that log it, replayed and promoted
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-app-log-sequences/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequences[0].unjudged: 0
+            $.stdout_json.sequence_counterexamples[0].catch.kind: app_log
+            $.stdout_json.sequence_counterexamples[0].catch.assertion.target: ERROR seat sold twice request
+            $.stdout_json.sequence_counterexamples[0].shrunk: [sell, sell]
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-app-log-sequences/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].key: sequences
+            $.stdout_json.replayed[0].runs[0].status: reproduces
+            $.stdout_json.replayed[0].runs[1].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+
+  - id: DSC-163
+    name: an implication on a table that failed only on the application's log keeps its facts and makes the run inconclusive, exit 2, with the line
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-app-log-implications/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.implications[0].held: 2
+          contains:
+            "$.stdout_json.inconclusive[0]": "implication sale-told: 2 runs of SEAT-T01 failed only on the application's log, which an implication doesn't judge; the first, S-001: the application's log failed while 2 rows ran together: the application logged ERROR \"seat 2 sold twice\": {"
+
+  - id: DSC-164
+    name: a sequence runs steps that use an identity's value and a fixture's
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-sequence-values/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.result: no_counterexample
+            $.stdout_json.sequences[0].status: ran
+            $.stdout_json.sequences[0].seeds[0].executed: 6
+            $.stdout_json.sequences[0].seeds[0].passed: 6
+
+  - id: DSC-165
+    name: a changed pattern keeps its references, and one whose characters include the line break needs one more character of any kind, though one that excludes a character is never said to check nothing
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-references/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.expectations.results[1].mutated: '"r-$${run.id}~"'
+            $.stdout_json.expectations.results[1].status: killed
+            $.stdout_json.expectations.results[3].mutated: '"(?-m:\\A(?:other~|($${run.id}~-?)+)$)"'
+            $.stdout_json.expectations.results[3].status: killed
+            $.stdout_json.expectations.results[5].mutated: '"(?:(?:(?:$${run.id}))?.+)."'
+            $.stdout_json.expectations.results[5].status: checks_nothing
+            $.stdout_json.expectations.results[6].mutated: '"(?:[\\s\\S]+)(?s:.)"'
+            $.stdout_json.expectations.results[6].status: checks_nothing
+            $.stdout_json.expectations.results[8].mutated: '"(?:[^x]+)(?s:.)"'
+            $.stdout_json.expectations.results[8].status: not_mutated
+
+  - id: DSC-166
+    name: a secret an application sent to a fake fails only the rows that sent it, is one counterexample wherever its entry stands in the fake's log, shrinks, replays and is promoted
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-leaked-secret/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.families[0].seeds[0].failed: 35
+            $.stdout_json.families[0].seeds[0].passed: 11
+            $.stdout_json.counterexamples[0].assertion.kind: secret_scan
+            $.stdout_json.counterexamples[0].shrunk.row: '[gen-1-35, "20"]'
+            $.stdout_json.counterexamples[0].shrink.result: minimal
+          length: { $.stdout_json.counterexamples: 1 }
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-leaked-secret/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].runs[0].status: reproduces
+            $.stdout_json.replayed[0].runs[1].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+          length: { $.stdout_json.replayed: 1 }
+
+  - id: DSC-167
+    name: a campaign whose control characters a step can't all take is refused whatever its seed, one whose first rows happen to hold none of them included
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-control-stdin/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: invalid
+            $.stdout_json.report.findings[0].rule: DSC-10
+          contains: { "$.stdout_json.report.findings[0].message": "stdin can't hold a NUL character" }
+          length: { $.stdout_json.report.findings: 1 }
+
+  - id: DSC-168
+    name: rows that make the application log one error with a random word are one counterexample, two unrelated errors of one row stay two failures, no row is left unjudged, and a replay reproduces them
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-words/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.families[0].unjudged: 0
+          length: { $.stdout_json.counterexamples: 2 }
+          any:
+            $.stdout_json.counterexamples:
+              - { shrink.result: minimal, "original.row": '[gen-1-1, "22"]' }
+              - { shrink.result: minimal, "other_failures[0].kind": unexpected_log, "other_failures[0].step": app-logs }
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-log-words/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[1].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+            $.stdout_json.promoted[1].rerun: reproduces
+
+  - id: DSC-169
+    name: sequences that make the application log one error with a random word are one counterexample, and a replay reproduces it
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-words-sequences/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].shrunk: [sell, sell]
+          length: { $.stdout_json.sequence_counterexamples: 1 }
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-log-words-sequences/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+
+  - id: DSC-170
+    name: a catalogue that names two cases of one table judges each on the log of its own run, so the case that logs an error is a counterexample and the other is checked
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-catalogue/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.catalogue[0].result: counterexample
+            $.stdout_json.catalogue[1].result: checked
+
+  - id: DSC-171
+    name: a secret the application logged before any scenario ran makes a campaign inconclusive, exit 2, said once however many runs read the log
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-secret/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_json.counterexamples: [] }
+          contains: { "$.stdout_json.inconclusive[0]": "1 line of the application's log holds secret \"key\" outside every scenario's window" }
+          length: { $.stdout_json.inconclusive: 1 }
+
+  - id: DSC-172
+    name: a long control text is refused as fast as a short one
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-control-long/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            "$.stdout_json.report.findings[0].rule": DSC-10
+
+  - id: DSC-173
+    name: a comparison after which the reference left state behind is unjudged, though its step failed too, and never a difference
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-differential-state/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.differential.tables[0].compared: 0
+            $.stdout_json.differential.tables[0].unjudged: 1
+            $.stdout_json.differential.counterexamples: []
+
+  - id: DSC-174
+    name: a campaign that learns only in a later batch which word of a log error changes ends, with that error as one counterexample, though nothing is shrunk
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-late/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          length: { $.stdout_json.counterexamples: 1 }
+
+  - id: DSC-175
+    name: a log error that only begins with the words another one always holds is a counterexample of its own
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-apart/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          length: { $.stdout_json.counterexamples: 2 }
+          any:
+            $.stdout_json.counterexamples:
+              - { assertion.target: ERROR payment failed to be recorded and the ledger lost the refund of another customer, "shrunk.row": '[gen-1-3, "35"]' }
+
+  - id: DSC-176
+    name: a row that logs other errors when it is run again is flaky, and those errors are a counterexample of their own
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-flaky/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.counterexamples[0].shrink.result: flaky
+            $.stdout_json.counterexamples[1].assertion.target: ERROR ledger database corrupted refunds lost
+            $.stdout_json.counterexamples[1].other_failures[0].target: ERROR backup of yesterday deleted
+            $.stdout_json.counterexamples[1].shrink.result: minimal
+          length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-177
+    name: a secret logged outside every scenario after the application replaced its log is named beside the one logged at start-up
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-log-secret-replaced/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2, $.stdout_json.counterexamples: [] }
+          contains:
+            "$.stdout_json.inconclusive[0]": "holds secret \"key\" outside"
+            "$.stdout_json.inconclusive[1]": "holds secret \"pass\" outside"
+          length: { $.stdout_json.inconclusive: 2 }
+
+  - id: DSC-178
+    name: a replayed fault under which a step fails and the application logs another error at the saved one's level is discarded, exit 2, never does_not_reproduce
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-fault-log/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/fault-log.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.replayed[0].status: discarded
+          contains: { "$.stdout_json.replayed[0].runs[0].reason": "the application logged another message at the same level" }

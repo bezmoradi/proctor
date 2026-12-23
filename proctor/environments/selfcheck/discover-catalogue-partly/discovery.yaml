@@ -1,0 +1,8 @@
+version: 1
+catalogue:
+  - id: H-01
+    requirement: a word is said back as it was given
+    checked_by: [HALF-001]
+  - id: H-02
+    requirement: a word is said back, also once the store is ready
+    checked_by: [HALF-001, HALF-002]

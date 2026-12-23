@@ -47,10 +47,10 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 		cp.Status, cp.Reason = CheckpointNotRun, full.reason
 		return
 	case runCaught:
-		cp.Status, cp.Reason = CheckpointInconclusive, "its full run leaves state behind (environment invariant "+full.catches[0].Invariant+"), which proctor run reports; a checkpoint looks for state that is wrong only partway through"
+		cp.Status, cp.Reason = CheckpointInconclusive, "its full run leaves state behind ("+full.leftText()+"), which proctor run reports; a checkpoint looks for state that is wrong only partway through"
 		return
 	case runFailed:
-		cp.Status, cp.Reason = CheckpointInconclusive, "its full run failed at step "+full.step+": "+full.sig.Message
+		cp.Status, cp.Reason = CheckpointInconclusive, "its full run failed at "+full.fails[0].Where()+": "+full.messageAndRest()
 		return
 	default:
 		cp.Status, cp.Reason = CheckpointInconclusive, "its full run didn't pass: "+full.reason
@@ -64,19 +64,26 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 			continue
 		case runCaught:
 			cp.Checked = append(cp.Checked, k)
-			for _, c := range r.catches {
-				c.Step, c.StepID = k, ref.sc.Steps[k-1].ID
-				cp.Catches = append(cp.Catches, c)
+			var logs []Failure
+			for _, fl := range r.fails {
+				if fl.onLog() {
+					logs = append(logs, fl)
+					continue
+				}
+				cp.Catches = append(cp.Catches, CheckpointCatch{Step: k, StepID: ref.sc.Steps[k-1].ID, Invariant: fl.Invariant, Assertion: fl.Assertion})
 			}
 			cp.Status = CheckpointCaught
 			if k+1 < n {
-				cp.Reason = fmt.Sprintf("prefixes %d to %d weren't run: the catch left state behind that every later run meets", k+1, n-1)
+				cp.Reason = prefixesNotRun(k+1, n-1) + ": the catch left state behind that every later run meets"
+			}
+			if len(logs) > 0 {
+				cp.Reason = strings.TrimPrefix(cp.Reason+"; its log failed too: "+messages(logs), "; ")
 			}
 			return
 		case runFailed:
-			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: "step " + r.step + " failed, though it passed in the full run: " + r.sig.Message})
+			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: r.fails[0].Where() + " failed, though it passed in the full run: " + r.messageAndRest()})
 		case runNotRun:
-			cp.Status, cp.Reason = CheckpointInconclusive, fmt.Sprintf("prefixes %d to %d weren't run: %s", k, n-1, r.reason)
+			cp.Status, cp.Reason = CheckpointInconclusive, prefixesNotRun(k, n-1)+": "+r.reason
 			return
 		default:
 			cp.Discards = append(cp.Discards, PrefixDiscard{Step: k, Reason: r.reason})
@@ -84,7 +91,7 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 		if e.dirty != "" {
 			cp.Status = CheckpointInconclusive
 			if k+1 < n {
-				cp.Reason = fmt.Sprintf("prefixes %d to %d weren't run: %s", k+1, n-1, e.dirty)
+				cp.Reason = prefixesNotRun(k+1, n-1) + ": " + e.dirty
 			}
 			return
 		}
@@ -93,6 +100,13 @@ func (e *engine) checkpoint(ctx context.Context, ref scenarioRef, cp *Checkpoint
 	if len(cp.Discards) > 0 {
 		cp.Status = CheckpointInconclusive
 	}
+}
+
+func prefixesNotRun(from, to int) string {
+	if from == to {
+		return fmt.Sprintf("prefix %d wasn't run", from)
+	}
+	return fmt.Sprintf("prefixes %d to %d weren't run", from, to)
 }
 
 func (o *Outcome) checkpointsResult(c *model.Discovery) keyResult {
@@ -115,7 +129,7 @@ func (o *Outcome) checkpointsResult(c *model.Discovery) keyResult {
 			for i, d := range cp.Discards {
 				steps[i] = strconv.Itoa(d.Step)
 			}
-			k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the %s were discarded, so the invariants weren't checked after %s", cp.Scenario, stepPrefixes(steps), thoseSteps(len(steps))))
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("checkpoint %s: the %s %s discarded, so the invariants weren't checked after %s", cp.Scenario, stepPrefixes(steps), plural.Word(len(steps), "was", "were"), thoseSteps(len(steps))))
 		}
 	}
 	k.summary = fmt.Sprintf("checkpoints caught %d of %s, with the invariants checked after %s", k.found, plural.Count(len(c.Checkpoints), "scenario"), plural.Count(checked, "step"))

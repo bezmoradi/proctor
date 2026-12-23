@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -114,12 +115,12 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	if rep.Config != nil && rep.Config.Mutation == nil {
 		return refuse(o.config + " has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01")
 	}
-	files, err := workcopy.ListFiles(repo.Dir())
+	files, err := repo.WorkingPaths()
 	if err != nil {
 		return refuse(err.Error())
 	}
 	if rep.Config != nil {
-		checkMutation(rep, repo.Dir(), src, false)
+		checkMutation(rep, repo, src, false)
 	}
 	dc := &driverCheck{}
 	if rep.Config != nil {
@@ -315,7 +316,7 @@ func mutantLine(r mutate.Result) string {
 }
 
 func fillMutateTails(out *mutate.Outcome, scrub *runner.SharedScrub) {
-	hidden := sensitiveEnv()
+	hidden := runner.SensitiveValues(os.Environ())
 	fillScriptTails([]*runner.SharedScrub{scrub}, hidden, out.Prepare)
 	results := []*mutate.Result{&out.Baseline}
 	for i := range out.Mutants {

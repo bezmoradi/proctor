@@ -1,0 +1,5 @@
+{
+  "narrow": {"first": "created", "middle": "created", "last": "created", "ending_absent": "ok", "ending_present": "ok, tracked", "repeated_absent": "ok", "same_start": "ok", "characters": "12", "digits": "4711"},
+  "loose": {"any": "left at the door", "anchored": "left at the door", "alternative": "left at the door", "lines": "bolt\nnut\n", "no_space": "door"},
+  "limited": {"length": "created", "word": "created", "excluded": "created", "ending": "created", "control": "created", "letter": "created"}
+}

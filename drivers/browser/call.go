@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
@@ -210,7 +209,7 @@ func (d *Driver) open(ctx context.Context, p protocol.CallParams) (protocol.Call
 			return protocol.CallResult{}, failed(cctx, "open "+t.scrub(shownPath(target)), err)
 		}
 	}
-	resp, err := chromedp.Run(cctx, chromedp.NavigateResponse(target))
+	resp, err := t.navigateTo(cctx, target)
 	if err != nil {
 		d.discard(t)
 		return protocol.CallResult{}, d.loadFailed(cctx, "open "+t.scrub(shownPath(target)), target, err)
@@ -280,14 +279,11 @@ func (d *Driver) navigate(ctx context.Context, p protocol.CallParams) (protocol.
 	var resp *network.Response
 	if reload {
 		what, request = "reload on "+p.Handle, "reload"
-		resp, err = chromedp.RunResponse(cctx, chromedp.Func(func(ctx context.Context, tg *chromedp.Target) error {
-			_, err := cdp.Call(ctx, tg, page.Reload, page.ReloadParams{})
-			return err
-		}))
+		resp, err = t.reload(cctx)
 	} else {
 		what = fmt.Sprintf("navigate %s on %s", t.scrub(shownPath(target)), p.Handle)
 		request = "GET " + t.scrub(target)
-		resp, err = chromedp.Run(cctx, chromedp.NavigateResponse(target))
+		resp, err = t.navigateTo(cctx, target)
 	}
 	if err != nil {
 		if target == "" {

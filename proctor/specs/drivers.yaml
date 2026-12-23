@@ -1114,3 +1114,33 @@ scenarios:
             $.stdout_json.scenarios[4].result: PASS
           matches:
             $.stdout_json.scenarios[4].steps[0].action.summary: "observe command writer-once was ended by SIGPIPE in [0-9]+ ms"
+
+  - id: DRV-031
+    name: a lambda.invoke step that claims only a 200, which the emulator answers for a function that ran past its timeout too, is refused, and one that claims the result, no error or the timeout itself runs, fails or passes by it, and says in its summary that the function ran past its own timeout
+    steps:
+      - id: refused
+        do: cli.run
+        with: { command: commands-validate, args: [-c, proctor/environments/selfcheck/drivers-lambda-status/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 3 }
+          contains:
+            $.stdout_text:
+              - "INVALID   EXE-03  a lambda.invoke step must also claim how the function ended: "
+              - ", in 3 places:\n"
+              - "scenario LO-101 steps[0] (go): $.expect\n"
+              - "scenario LO-102 steps[0] (go): $.expect\n"
+              - "scenario LO-103 steps[0] (go): $.expect\n"
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-lambda-outcome/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[0].id: LO-001
+            $.stdout_json.scenarios[0].result: FAIL
+            $.stdout_json.scenarios[0].steps[0].action.summary: "invoked late: 200, function error Sandbox.Timedout: it ran past its own timeout"
+            $.stdout_json.scenarios[1].id: LO-002
+            $.stdout_json.scenarios[1].result: FAIL
+            $.stdout_json.scenarios[2].id: LO-003
+            $.stdout_json.scenarios[2].result: PASS

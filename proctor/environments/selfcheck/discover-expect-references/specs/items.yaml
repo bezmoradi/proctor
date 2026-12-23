@@ -1,0 +1,33 @@
+scenarios:
+  - id: REF-001
+    name: a name made for this run is shown, with a note that ends in a line break
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: say, args: ["r-${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_json.name: "r-${run.id}"
+      - id: either
+        do: cli.run
+        with: { command: say, args: ["${run.id}-${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_json.name: "^(?:other|(${run.id}-?)+)$"
+      - id: loose
+        do: cli.run
+        with: { command: say, args: ["r-${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_json.name: "(?:${run.id})?.+"
+            $.stdout_json.note: "[\\s\\S]+"
+      - id: excluded
+        do: cli.run
+        with: { command: say, args: ["r-${run.id}"] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_json.note: "[^x]+"

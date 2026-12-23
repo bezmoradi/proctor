@@ -1,0 +1,12 @@
+version: 1
+faults:
+  - id: reset
+    driver: upstream
+    fail: { route: greeting, reset: true }
+    scenarios: [GRT-001]
+    expect: pass
+  - id: reset-noticed
+    driver: upstream
+    fail: { route: greeting, reset: true }
+    scenarios: [GRT-002]
+    expect: fail

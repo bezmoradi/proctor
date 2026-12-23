@@ -1,0 +1,6 @@
+version: 1
+implications:
+  - id: sale-told
+    on: SEAT-T01
+    if: { $.exit_code: 0 }
+    then: { matches: { $.stdout_text: "sold [0-9]+\\n" } }

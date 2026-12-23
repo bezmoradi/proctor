@@ -56,11 +56,11 @@ func envNote(from string) string {
 func environmentVars(list []string) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
-	for _, item := range list {
+	for i, item := range list {
 		name, value, given := strings.Cut(item, "=")
 		switch {
 		case !lifecycle.ValidEnvName(name):
-			return nil, fmt.Errorf("--environment-var %q: give NAME=VALUE or NAME, the name letters, digits and _, not starting with a digit (%s)", item, baseEnvRule)
+			return nil, fmt.Errorf("--environment-var number %d of %d: give NAME=VALUE or NAME, the name letters, digits and _, not starting with a digit; it isn't shown, since it can hold a secret (%s)", i+1, len(list), baseEnvRule)
 		case proctorSets(name):
 			return nil, fmt.Errorf("--environment-var %s: Proctor sets %s for the scripts itself, so remove this --environment-var (%s)", name, name, baseEnvRule)
 		case seen[name]:
@@ -71,7 +71,7 @@ func environmentVars(list []string) ([]string, error) {
 		if !given {
 			v, ok := os.LookupEnv(name)
 			if !ok {
-				return nil, fmt.Errorf("--environment-var %s passes on Proctor's own %s, which isn't set; set it in the job's environment, or give NAME=VALUE (%s)", name, name, baseEnvRule)
+				return nil, fmt.Errorf("--environment-var number %d of %d has no =, so it passes on a variable of Proctor's own environment, and none of that name is set; set it in the job's environment, or give NAME=VALUE; it isn't shown, since it can be a secret given without its name (%s)", i+1, len(list), baseEnvRule)
 			}
 			value = v
 		}
@@ -87,16 +87,6 @@ func proctorSets(name string) bool {
 		return true
 	}
 	return strings.HasPrefix(name, "PROCTOR_INSTANCE") || strings.HasPrefix(name, "PROCTOR_MUTANT")
-}
-
-func sensitiveGiven(vars []string) []string {
-	var out []string
-	for _, kv := range vars {
-		if name, v, _ := strings.Cut(kv, "="); runner.SensitiveName(name) {
-			out = append(out, v)
-		}
-	}
-	return out
 }
 
 type copiedEnv struct {
@@ -229,9 +219,9 @@ func exportFolders(dir, rel string) error {
 }
 
 type authInstance struct {
-	life   *instanceLife
-	b      *model.Binding
-	lookup func(string) (string, bool)
+	life *instanceLife
+	b    *model.Binding
+	env  *runner.BindingEnv
 }
 
 func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, be *copiedEnv, repo *gitrepo.Repo,
@@ -297,7 +287,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		lives[k] = place.life(s, slot, used, &doc.Runs[k])
 		lives[k].run.Specifications = []string{}
 	}
-	hidden := append(sensitiveEnv(), sensitiveGiven(o.envVars)...)
+	hidden := runner.SensitiveValues(append(os.Environ(), o.envVars...))
 	scrub := runner.NewSharedScrub()
 	defer doc.finish(scrub)
 	notStarted := func(c int, k int, why string) (int, *runner.Outcome) {
@@ -390,6 +380,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		if err != nil {
 			return notStarted(exitError, k, "PROCTOR_ENV_FILE, as the up script left it: "+err.Error())
 		}
+		env := &runner.BindingEnv{Written: written, Given: o.envVars}
 		tag := ""
 		if used > 1 {
 			tag = fmt.Sprintf("instance %d: ", l.in.Index)
@@ -400,6 +391,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		b, sum := authBinding(ar, o.repoDir, rep, l.in.Text(s.binding), privatePlaces(o), iviolate, iinvalid)
 		l.run.BindingSHA256 = sum
 		l.run.Target, l.run.bound = b.Environment, true
+		ar.Provenance.Inputs.BindingVariables = append(ar.Provenance.Inputs.BindingVariables, bindingVariables(l.in.Index, b, env)...)
 		if k == 0 {
 			firstEnv = ar.Provenance.Environment
 		}
@@ -410,12 +402,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		case !bytes.Equal(subject, first):
 			invalid("instance %d's binding names another image, images or programs than instance %d's; every instance of an authoritative run must run the same build, so its result is one build's (%s)", l.in.Index, lives[0].in.Index, instancesRule)
 		}
-		runs[k] = authInstance{life: l, b: b, lookup: func(name string) (string, bool) {
-			if v, ok := written[name]; ok {
-				return v, true
-			}
-			return os.LookupEnv(name)
-		}}
+		runs[k] = authInstance{life: l, b: b, env: env}
 	}
 	switch {
 	case len(ar.Violations) > violations:

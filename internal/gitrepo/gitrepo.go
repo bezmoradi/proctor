@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-
-	"proctor/internal/toolpath"
 )
 
 type Repo struct {
@@ -54,8 +52,9 @@ func (e *NoFolderError) Error() string {
 }
 
 type MissingCommitError struct {
-	Rev string
-	Why string
+	Rev       string
+	Why       string
+	NoCommits bool
 }
 
 func (e *MissingCommitError) Error() string {
@@ -162,7 +161,7 @@ func (r *Repo) missingCommit(rev string) error {
 		return fmt.Errorf("commit %q isn't in this repository, and listing its commits failed: %w", rev, err)
 	}
 	if len(bytes.TrimSpace(listed)) == 0 {
-		return &MissingCommitError{Rev: rev, Why: ", which has no commit yet; commit first"}
+		return &MissingCommitError{Rev: rev, Why: ", which has no commit yet; commit first", NoCommits: true}
 	}
 	shallow, err := r.git(nil, "rev-parse", "--is-shallow-repository")
 	if err != nil {
@@ -179,7 +178,7 @@ func (r *Repo) Parents(commit string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var parents []string
+	parents := []string{}
 	for line := range strings.SplitSeq(string(out), "\n") {
 		if line == "" {
 			break
@@ -195,9 +194,9 @@ func (r *Repo) MergeBases(a, b string) ([]string, error) {
 	if !oidPattern.MatchString(a) || !oidPattern.MatchString(b) {
 		return nil, fmt.Errorf("merge base of %q and %q: both must be full commit IDs", a, b)
 	}
-	git, err := toolpath.Look("git")
+	git, err := programFor("merge-base")
 	if err != nil {
-		return nil, fmt.Errorf("git merge-base: %w", err)
+		return nil, err
 	}
 	cmd := exec.Command(git, "-C", r.dir, "merge-base", "--all", "--end-of-options", a, b)
 	cmd.Env = cleanEnv()
@@ -333,13 +332,20 @@ func (r *Repo) Attributes(commit string, paths []string) (map[string]map[string]
 }
 
 func (r *Repo) git(stdin *bytes.Buffer, args ...string) ([]byte, error) {
-	git, err := toolpath.Look("git")
+	return runGit(r.dir, cleanEnv(), nil, stdin, args...)
+}
+
+func runGit(dir string, env, config []string, stdin *bytes.Buffer, args ...string) ([]byte, error) {
+	git, err := programFor(args[0])
 	if err != nil {
-		return nil, fmt.Errorf("git %s: %w", args[0], err)
+		return nil, err
 	}
-	full := append([]string{"-C", r.dir, "-c", "core.quotePath=false"}, args...)
-	cmd := exec.Command(git, full...)
-	cmd.Env = cleanEnv()
+	full := []string{"-C", dir, "-c", "core.quotePath=false", "-c", "advice.sparseIndexExpanded=false", "-c", "core.fsmonitor=false"}
+	for _, c := range config {
+		full = append(full, "-c", c)
+	}
+	cmd := exec.Command(git, append(full, args...)...)
+	cmd.Env = env
 	if stdin != nil {
 		cmd.Stdin = stdin
 	}
@@ -380,14 +386,6 @@ func cleanEnv() []string {
 		"GIT_OPTIONAL_LOCKS=0",
 		"LC_ALL=C",
 	)
-}
-
-func (r *Repo) Dirty() (bool, error) {
-	out, err := r.git(nil, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
-	if err != nil {
-		return false, err
-	}
-	return len(out) > 0, nil
 }
 
 func (r *Repo) WorkingPaths() ([]string, error) {

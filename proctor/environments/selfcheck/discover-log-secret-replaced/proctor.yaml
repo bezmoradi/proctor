@@ -1,0 +1,29 @@
+project: discover-log-secret-replaced
+manifest: manifest.yaml
+discovery: discovery.yaml
+app_logs: {}
+secrets: [key, pass]
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        check:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-log-secret-replaced/app/check.sh, "${instance.name}"]
+          kind: observe
+          targets: [seats]
+        sell:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-log-secret-replaced/app/seats.sh, "${instance.name}", sell]
+          kind: observe
+          targets: [seats]
+          extra_args: 1
+invariants:
+  - id: kept
+    do: cli.run
+    with: { command: check }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "checked\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -68,11 +68,11 @@ func ScriptEnv(set ...string) []string {
 	return append(env, set...)
 }
 
-var minimalNames = append([]string{"PATH", "HOME", "TMPDIR", "USER", "LOGNAME", "LANG", "LC_ALL"}, model.DockerClientEnv...)
+var MinimalNames = append([]string{"PATH", "HOME", "TMPDIR", "USER", "LOGNAME", "LANG", "LC_ALL"}, model.DockerClientEnv...)
 
 func MinimalScriptEnv(given []string, set ...string) []string {
 	var env []string
-	for _, name := range minimalNames {
+	for _, name := range MinimalNames {
 		if v, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+v)
 		}

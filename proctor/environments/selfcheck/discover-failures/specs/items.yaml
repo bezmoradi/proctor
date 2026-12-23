@@ -1,0 +1,46 @@
+tables:
+  - id: KEEP-T01
+    name: the price and the size of any number are ok
+    do: cli.run
+    with: { command: check, args: [keep, "${row.n}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.a: ok, $.stdout_json.b: ok } }
+    columns: [case, n]
+    rows: [[K-001, "5"]]
+  - id: OWN-T01
+    name: the price and the stock of any number are ok
+    do: cli.run
+    with: { command: check, args: [own, "${row.n}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.a: ok, $.stdout_json.b: ok } }
+    columns: [case, n]
+    rows: [[O-001, "5"]]
+  - id: FIVE-T01
+    name: every field of any number is ok
+    do: cli.run
+    with: { command: check, args: [five, "${row.n}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.a: ok, $.stdout_json.b: ok, $.stdout_json.c: ok, $.stdout_json.d: ok, $.stdout_json.e: ok } }
+    columns: [case, n]
+    rows: [[F-001, "5"]]
+  - id: CLAIM-T01
+    name: the page of any number has its header and its footer
+    do: cli.run
+    with: { command: check, args: [claim, "${row.n}"] }
+    expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: [header, footer] } }
+    columns: [case, n]
+    rows: [[C-001, "5"]]
+  - id: SKIP-T01
+    name: an item of any number is opened, set and read back
+    steps:
+      - id: open
+        do: cli.run
+        with: { command: open, args: ["${row.n}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: set
+        do: cli.run
+        with: { command: set, args: ["${row.n}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: read
+        do: cli.run
+        with: { command: read, args: ["${row.n}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "set\n" } }
+    columns: [case, n]
+    rows: [[S-001, "5"]]

@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -43,8 +45,8 @@ func newDiscoverCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "discover",
 		Short: "Search the application for counterexamples the specifications miss",
 		Long: `Runs the discovery campaign's catalogue checks, checkpoints, implications, sequences, generated
-table cases, faults and comparison with a reference against the application from a copy of the
-working tree, and reports each counterexample.`,
+table cases, faults, changed expectations and comparison with a reference against the
+application from a copy of the working tree, and reports each counterexample.`,
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,
@@ -136,7 +138,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if rep.Config != nil && rep.Config.Discovery == "" {
 		return refuse(o.config + " has no discovery key, so there is no campaign to run; add one that names the discovery file, as the discovery guide shows")
 	}
-	files, err := workcopy.ListFiles(repo.Dir())
+	files, err := repo.WorkingPaths()
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -167,6 +169,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return refuse(err.Error())
 	}
 	defer ci.release()
+	ci.opt.Scans = runner.NewSharedScans()
 	if o.replay == "" {
 		ci.opt.Implications = rep.Discovery.Implications
 	}
@@ -188,6 +191,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("the reference: " + err.Error())
 		}
 		defer rc.release()
+		rc.opt.Scans = runner.NewSharedScans()
 		for _, name := range sortedNames(diff.Reference.EnvironmentVar) {
 			rc.env.Env = append(rc.env.Env, name+"="+diff.Reference.EnvironmentVar[name])
 		}
@@ -221,7 +225,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if out.Differential != nil {
 		scripts = append(scripts, out.Differential.Up, out.Differential.Down)
 	}
-	fillScriptTails(scrubs, append(sensitiveEnv(), out.Hidden()...), scripts...)
+	fillScriptTails(scrubs, append(runner.SensitiveValues(os.Environ()), out.Hidden()...), scripts...)
 	aborted := ctx.Err() != nil
 	if aborted && out.ExitCode == exitOK {
 		out.ExitCode = exitError
@@ -379,7 +383,9 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 			}
 			fmt.Fprintf(w, "    required %s: %s\n", safe(rq.Class), state)
 		}
+		writeObserved(w, f.Observed)
 		writeDiscards(w, f.Discards)
+		writeUnjudged(w, f.UnjudgedCases)
 	}
 	writeCatalogue(w, out.Catalogue)
 	writeDiscoverState(w, out)
@@ -392,7 +398,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		if ce.Invariant != "" {
 			fmt.Fprintf(w, ": it left state behind: invariant %s: %s\n", safe(ce.Invariant), safe(foundLine(ce.Assertion)))
 		} else {
-			fmt.Fprintf(w, ": step %s: %s\n", safe(ce.Assertion.Step), safe(foundLine(ce.Assertion)))
+			fmt.Fprintf(w, ": %s: %s\n", safe(ce.Assertion.Where()), safe(foundLine(ce.Assertion)))
 		}
 		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
 		if ce.Shrink.Reason != "" {
@@ -405,6 +411,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		if ce.FoundShrinking != "" {
 			fmt.Fprintf(w, "  found while shrinking %s\n", safe(ce.FoundShrinking))
 		}
+		writeFailedWith(w, "  ", ce.FailedWith)
 	}
 	writeDiscoverStateFound(w, out)
 	writeFaults(w, out.Faults)
@@ -429,7 +436,11 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		}
 	}
 	fmt.Fprintf(w, "\n%s (%s)\n", safe(capital(out.Summary)), campaignTime(doc.Provenance.DurationMS))
-	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode)
+	untested := ""
+	if eo := out.Expectations; eo != nil && eo.NotMutated > 0 {
+		untested = "; no change could test " + plural.Count(eo.NotMutated, "expectation")
+	}
+	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative%s)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode, untested)
 	return doc.ExitCode
 }
 
@@ -446,13 +457,100 @@ func writeDiscards(w io.Writer, discards []discover.Discard) {
 	}
 }
 
+func writeUnjudged(w io.Writer, list []discover.Unjudged) {
+	for i, u := range list {
+		if i == maxShownDiscards {
+			fmt.Fprintf(w, "    ... %d more unjudged in the JSON report\n", len(list)-maxShownDiscards)
+			return
+		}
+		what := "steps " + strings.Join(u.Steps, ", ")
+		if u.Row != nil {
+			what = "row " + u.Row.Row
+		}
+		fmt.Fprintf(w, "    unjudged %s, %s: %s\n", safe(u.Case), safe(cutLine(what)), safe(cutLine(u.Reason)))
+	}
+}
+
 func foundLine(a discover.Assertion) string {
-	return cutLine(strings.TrimSpace(a.Kind+" "+a.Target) + ": " + a.Message)
+	return cutLine(a.Label() + ": " + a.Message)
+}
+
+const maxShownOthers = 10
+
+func writeOther(w io.Writer, indent, where string, a discover.Assertion) {
+	after := ""
+	if a.AfterSkippedAct {
+		after = "  (after a skipped act)"
+	}
+	fmt.Fprintf(w, "%salso fails: %s: %s%s\n", indent, safe(where), safe(foundLine(a)), after)
+}
+
+func writeMoreOthers(w io.Writer, indent string, total int) {
+	if more := total - maxShownOthers; more > 0 {
+		fmt.Fprintf(w, "%s... %s in the JSON report\n", indent, plural.Count(more, "more failure"))
+	}
+}
+
+func writeFailedWith(w io.Writer, indent string, fw discover.FailedWith) {
+	for i, f := range fw.Others {
+		if i == maxShownOthers {
+			break
+		}
+		where := f.Where()
+		if f.Case != "" {
+			where = "case " + f.Case + ", " + where
+		}
+		writeOther(w, indent, where, f.Assertion)
+	}
+	writeMoreOthers(w, indent, len(fw.Others))
+	writeSkippedCleanup(w, indent, fw.SkippedCleanup)
+}
+
+func writeSkippedCleanup(w io.Writer, indent string, ids []string) {
+	if len(ids) > 0 {
+		fmt.Fprintf(w, "%s%s, so what its steps made may remain\n", indent, safe(discover.SkippedCleanupText(ids)))
+	}
+}
+
+const (
+	maxShownPaths   = 10
+	shownValueBytes = 48
+)
+
+func writeObserved(w io.Writer, list []discover.Observed) {
+	for i, o := range list {
+		if i == maxShownPaths {
+			fmt.Fprintf(w, "    ... %s in the JSON report\n", plural.Count(len(list)-maxShownPaths, "more path"))
+			return
+		}
+		var parts []string
+		for _, v := range o.Values {
+			parts = append(parts, fmt.Sprintf("%s in %s", shortValue(v.Value), plural.Count(v.Rows, "row")))
+		}
+		if len(o.Values) == 0 && o.Distinct > 0 {
+			parts = append(parts, fmt.Sprintf("%d distinct values in %s", o.Distinct, plural.Count(o.Rows, "row")))
+		}
+		if o.Missing > 0 {
+			parts = append(parts, "nothing there in "+plural.Count(o.Missing, "row"))
+		}
+		fmt.Fprintf(w, "    saw step %s: %s: %s\n", safe(o.Step), safe(o.Path), safe(strings.Join(parts, ", ")))
+	}
+}
+
+func shortValue(v string) string {
+	if len(v) <= shownValueBytes {
+		return v
+	}
+	n := shownValueBytes
+	for n > 0 && !utf8.RuneStart(v[n]) {
+		n--
+	}
+	return v[:n] + "…"
 }
 
 func countsLine(c discover.Counts) string {
-	return fmt.Sprintf("requested %d, generated %d, duplicate %d, discarded %d, ran %d (passed %d, failed %d), not run %d",
-		c.Requested, c.Generated, c.Duplicate, c.Discarded, c.Executed, c.Passed, c.Failed, c.NotRun)
+	return fmt.Sprintf("requested %d, generated %d, duplicate %d, discarded %d%s, ran %d (passed %d, failed %d), not run %d",
+		c.Requested, c.Generated, c.Duplicate, c.Discarded, discover.UnjudgedCount(c.Unjudged), c.Executed, c.Passed, c.Failed, c.NotRun)
 }
 
 func capital(s string) string {
@@ -470,12 +568,13 @@ func writeFaults(w io.Writer, outcome *discover.FaultsOutcome) {
 	for _, c := range outcome.Controls {
 		fmt.Fprintf(w, "    %s without a fault: %s", safe(c.Scenario), c.Status)
 		if a := c.Assertion; a != nil {
-			fmt.Fprintf(w, ": step %s: %s", safe(a.Step), safe(foundLine(*a)))
+			fmt.Fprintf(w, ": %s: %s", safe(a.Where()), safe(foundLine(*a)))
 		}
 		if c.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(cutLine(c.Reason)))
 		}
 		fmt.Fprintln(w)
+		writeFailedWith(w, "      ", c.FailedWith)
 	}
 	for _, fr := range outcome.Runs {
 		if fr.Verdict == discover.VerdictCounterexample {
@@ -495,11 +594,12 @@ func writeFaults(w io.Writer, outcome *discover.FaultsOutcome) {
 		if a := fr.Assertion; a != nil && fr.Invariant != "" {
 			fmt.Fprintf(w, "it left state behind: invariant %s: %s\n", safe(fr.Invariant), safe(foundLine(*a)))
 		} else if a != nil && fr.Expect == model.FaultExpectPass {
-			fmt.Fprintf(w, "step %s: %s\n", safe(a.Step), safe(foundLine(*a)))
+			fmt.Fprintf(w, "%s: %s\n", safe(a.Where()), safe(foundLine(*a)))
 		} else {
 			fmt.Fprintf(w, "%s\n", safe(fr.Reason))
 		}
 		fmt.Fprintf(w, "  step added first: %s\n", safe(cutLine(fr.Step)))
+		writeFailedWith(w, "  ", fr.FailedWith)
 	}
 }
 
@@ -519,8 +619,9 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 	}
 	writeScriptTails(w, "      ", do.Up, do.Down)
 	for _, t := range do.Tables {
-		fmt.Fprintf(w, "    table %s: %s, compared %d, differing %d, discarded %d, not run %d\n", safe(t.Table), plural.Count(t.Cases, "case"), t.Compared, t.Differing, t.Discarded, t.NotRun)
+		fmt.Fprintf(w, "    table %s: %s, compared %d, differing %d, discarded %d%s, not run %d\n", safe(t.Table), plural.Count(t.Cases, "case"), t.Compared, t.Differing, t.Discarded, discover.UnjudgedCount(t.Unjudged), t.NotRun)
 		writeDiscards(w, t.Discards)
+		writeUnjudged(w, t.UnjudgedCases)
 	}
 	show := func(f discover.FactAt) string {
 		if !f.Found {
@@ -542,6 +643,16 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 		if len(d.Also) > 0 {
 			fmt.Fprintf(w, "  the same step and path also differed in: %s\n", safe(strings.Join(d.Also, ", ")))
 		}
+		if d.FoundShrinking != "" {
+			fmt.Fprintf(w, "  found while shrinking %s\n", safe(d.FoundShrinking))
+		}
+		for i, o := range d.Others {
+			if i == maxShownOthers {
+				fmt.Fprintf(w, "  ... %s in the JSON report\n", plural.Count(len(d.Others)-maxShownOthers, "more difference"))
+				break
+			}
+			fmt.Fprintf(w, "  also differs: step %s: %s: application %s, reference %s\n", safe(o.Step), safe(o.Path), safe(cutLine(show(o.Application))), safe(cutLine(show(o.Reference))))
+		}
 	}
 }
 
@@ -552,9 +663,9 @@ func writeReplayed(w io.Writer, list []discover.Replayed) {
 			fmt.Fprintf(w, "  %s: %s", discover.InputLabel(rp.Key, r.Input), r.Status)
 			switch {
 			case r.Catch != nil:
-				fmt.Fprintf(w, ": step %d (%s): %s", r.Catch.Step, safe(r.Catch.Operation), safe(foundLine(r.Catch.Assertion)))
+				fmt.Fprintf(w, ": %s: %s", safe(r.Catch.Where()), safe(foundLine(r.Catch.Assertion)))
 			case r.Assertion != nil:
-				fmt.Fprintf(w, ": step %s: %s", safe(r.Assertion.Step), safe(foundLine(*r.Assertion)))
+				fmt.Fprintf(w, ": %s: %s", safe(r.Assertion.Where()), safe(foundLine(*r.Assertion)))
 			case r.Step != "":
 				fmt.Fprintf(w, ": step %s: %s", safe(r.Step), safe(r.Path))
 			}

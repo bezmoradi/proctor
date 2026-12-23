@@ -1,0 +1,14 @@
+project: discover-control-long
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        cat:
+          program: cat
+          kind: observe
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -1,0 +1,15 @@
+tables:
+  - id: SPL-T01
+    name: any number is split
+    do: cli.run
+    with: { command: split, args: [own, "${row.n}"] }
+    expect: { equal: { $.exit_code: 0 }, present: [$.stdout_json.a] }
+    columns: [case, n]
+    rows: [[S-001, "5"]]
+  - id: SPL-T02
+    name: any number is split and kept
+    do: cli.run
+    with: { command: split, args: [keep, "${row.n}"] }
+    expect: { equal: { $.exit_code: 0 }, present: [$.stdout_json.a] }
+    columns: [case, n]
+    rows: [[S-101, "5"]]

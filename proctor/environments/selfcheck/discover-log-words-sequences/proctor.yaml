@@ -1,0 +1,27 @@
+project: discover-log-words-sequences
+manifest: manifest.yaml
+discovery: discovery.yaml
+app_logs: {}
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        sell:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-log-words-sequences/app/seats.sh, "${instance.name}", sell]
+          kind: observe
+          targets: [seats]
+        show:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-log-words-sequences/app/seats.sh, "${instance.name}", show]
+          kind: observe
+          targets: [seats]
+        reset:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-log-words-sequences/app/seats.sh, "${instance.name}", reset]
+          kind: act
+          targets: [seats]
+environment:
+  up: env/up.sh
+  down: env/down.sh

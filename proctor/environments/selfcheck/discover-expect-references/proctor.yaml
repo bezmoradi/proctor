@@ -1,0 +1,17 @@
+project: discover-expect-references
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say:
+          program: sh
+          args: [-c, 'printf "{\"name\":\"%s\",\"note\":\"left at the door\\\\n\"}\n" "$1"', say]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

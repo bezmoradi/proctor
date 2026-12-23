@@ -89,7 +89,7 @@ A browser step never chooses among several elements for you. `fill`'s and `click
 
 ## Navigating a handle
 
-`browser.navigate` loads another page in the same handle, so the page keeps its cookies, local and session storage, its virtual authenticator and its fake clock, which a second `open`, a new browser context, loses (feature `browser.navigate`). `path` and `query` follow the rules of `open`'s, so the page stays under `base_url` (BROWSER-01), and `reload: true` loads the current page again. It takes exactly one of `path` and `reload` (BROWSER-01), and answers as `open` does once the page has loaded. Like `open`, it changes nothing on the server, so it needs no state check and refuses an EXE-07 waiver (EXE-07); the identity's credential stays as `open` set it.
+`browser.navigate` loads another page in the same handle, so the page keeps its cookies, local and session storage, its virtual authenticator and its fake clock, which a second `open`, a new browser context, loses (feature `browser.navigate`). `path` and `query` follow the rules of `open`'s, so the page stays under `base_url` (BROWSER-01), and `reload: true` loads the current page again. It takes exactly one of `path` and `reload` (BROWSER-01), and answers as `open` does once the page has loaded; an address that the page being left, or a frame, changes in place meanwhile, as `history.replaceState` does, doesn't end the wait. Like `open`, it changes nothing on the server, so it needs no state check and refuses an EXE-07 waiver (EXE-07); the identity's credential stays as `open` set it.
 
 ## Passkeys
 

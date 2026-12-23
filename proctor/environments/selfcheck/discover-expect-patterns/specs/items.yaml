@@ -1,0 +1,48 @@
+scenarios:
+  - id: PAT-NARROW
+    name: each text is one of a few the pattern names
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: show }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_json.narrow.first: "^(created|queued|refused)$"
+            $.stdout_json.narrow.middle: "^(queued|created|refused)$"
+            $.stdout_json.narrow.last: "^(queued|refused|created)$"
+            $.stdout_json.narrow.ending_absent: "^ok(, tracked)?$"
+            $.stdout_json.narrow.ending_present: "^ok(, tracked)?$"
+            $.stdout_json.narrow.repeated_absent: "ok!*"
+            $.stdout_json.narrow.same_start: "ok|on"
+            $.stdout_json.narrow.characters: "1|2|12"
+            $.stdout_json.narrow.digits: "[0-9]+"
+  - id: PAT-LOOSE
+    name: each text is one any text would match
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: show }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_json.loose.any: ".+"
+            $.stdout_json.loose.anchored: "^.+$"
+            $.stdout_json.loose.alternative: "^(ok|.+)$"
+            $.stdout_json.loose.lines: "(?s).+"
+            $.stdout_json.loose.no_space: "^\\S+$"
+  - id: PAT-LIMITED
+    name: each text is short, or holds none of some characters
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: show }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_json.limited.length: "^.{1,10}$"
+            $.stdout_json.limited.word: "^\\S{1,20}$"
+            $.stdout_json.limited.excluded: "^[^0-9]{2,8}$"
+            $.stdout_json.limited.ending: "^.[a-z ]*$"
+            $.stdout_json.limited.control: "^[^\\x00-\\x1f]+$"
+            $.stdout_json.limited.letter: "^[^é]+$"

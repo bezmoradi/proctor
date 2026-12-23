@@ -1,0 +1,18 @@
+project: selfcheck-report-inputs
+manifest: manifest.yaml
+secrets: [api]
+time_limits: { max_call: 5s }
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        token:
+          program: sh
+          args: [-c, 'printf %s "$TOKEN" | wc -c | tr -d " "']
+          kind: observe
+          env: [TOKEN]
+environment:
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }

@@ -1,0 +1,17 @@
+project: discover-enum
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        color:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-enum/app/color.sh]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

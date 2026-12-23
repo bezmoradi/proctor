@@ -114,6 +114,8 @@ type sampleResult struct {
 	local   *scrubber
 }
 
+const KindSecretScan = "secret_scan"
+
 type leak struct {
 	path, what string
 }
@@ -497,7 +499,7 @@ func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host, scope re
 		if when := scope.sent(h.name, l.path); fake && when != "" {
 			msg += "; " + when
 		}
-		sr.Assertions = append(sr.Assertions, Assertion{Kind: "secret_scan", Target: l.path, Actual: redacted, Present: true, Result: Fail,
+		sr.Assertions = append(sr.Assertions, Assertion{Kind: KindSecretScan, Target: l.path, Actual: redacted, Present: true, Result: Fail,
 			Message: msg})
 	}
 	return sr
@@ -507,7 +509,7 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 	var out []leak
 	var walk func(at string, v any)
 	hit := func(at, text string) {
-		if what, found := r.scrub.leaked(text); found && len(out) < leaksShown && !h.scans.earlier(window, fact, at, text) {
+		if what, found := r.scrub.leaked(text); found && len(out) < leaksShown && !h.scannedEarlier(window, fact, at, text) {
 			out = append(out, leak{path: at, what: what})
 		}
 	}

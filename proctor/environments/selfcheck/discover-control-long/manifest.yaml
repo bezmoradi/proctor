@@ -1,0 +1,2 @@
+specifications:
+  - { id: echo, path: specs/echo.yaml }

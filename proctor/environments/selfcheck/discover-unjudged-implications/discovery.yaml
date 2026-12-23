@@ -1,0 +1,6 @@
+version: 1
+implications:
+  - id: seat-shown
+    on: SEAT-T01
+    if: { $.command: seat }
+    then: { at_least: { $.stdout_json.seat: 1 } }

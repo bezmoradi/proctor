@@ -44,10 +44,18 @@
  "instances": {
   "runs": [
    {
-    "index": 1
+    "index": 1,
+    "kept": false,
+    "up": {
+     "exit_code": 0
+    }
    },
    {
-    "index": 2
+    "index": 2,
+    "kept": false,
+    "up": {
+     "exit_code": 0
+    }
    }
   ]
  },
@@ -68,6 +76,7 @@
   }
  ],
  "provenance": {
-  "proctor_version": "0.10.0"
+  "proctor_version": "0.10.0",
+  "worktree_dirty": false
  }
 }

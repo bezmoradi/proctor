@@ -15,6 +15,9 @@ func closeRepo(repo *gitrepo.Repo, who string, stderr io.Writer) {
 }
 
 func openRefusal(err error) string {
+	if _, ok := errors.AsType[*gitrepo.VersionError](err); ok {
+		return err.Error()
+	}
 	_, plain := errors.AsType[*gitrepo.NotRepositoryError](err)
 	_, noFolder := errors.AsType[*gitrepo.NoFolderError](err)
 	if plain || noFolder {

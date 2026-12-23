@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -74,7 +73,7 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 		env: workcopy.Env{Prefix: prefix, Up: envUp, Down: envDown, LogDir: home, Marker: filepath.Join(home, upMarker), InstanceDir: inst.Dir,
 			Env:     instanceVars(inst, shared),
 			UpLimit: upLimit(t.up), DownLimit: downLimit(t.down)},
-		opt: runner.Options{ReadyTimeout: t.ready, StartTimeout: t.start, InImages: t.inImages, Homes: runner.NewDriverHomes(true), LookupEnv: os.LookupEnv, RepoDir: repoDir,
+		opt: runner.Options{ReadyTimeout: t.ready, StartTimeout: t.start, InImages: t.inImages, Homes: runner.NewDriverHomes(true), RepoDir: repoDir,
 			ProtectedRoot: rep.ProtectedRoot, Scrub: runner.NewSharedScrub()},
 	}
 	ci.opt.Instance = &ci.inst
@@ -97,12 +96,7 @@ func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []
 		return nil, err
 	}
 	opt := ci.opt
-	opt.LookupEnv = func(name string) (string, bool) {
-		if v, ok := written[name]; ok {
-			return v, true
-		}
-		return os.LookupEnv(name)
-	}
+	opt.Env = &runner.BindingEnv{Written: written}
 	opt.Checkout = copyDir
 	opt.Subset, opt.Derived = subset, derived
 	iq := newInstanceQueue(rep, specs, 1)

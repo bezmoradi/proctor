@@ -1,0 +1,18 @@
+project: discover-log-flaky
+manifest: manifest.yaml
+discovery: discovery.yaml
+app_logs: {}
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        sell:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-log-flaky/app/seats.sh, "${instance.name}", sell]
+          kind: observe
+          targets: [seats]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

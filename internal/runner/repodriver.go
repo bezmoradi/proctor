@@ -44,6 +44,8 @@ const (
 var (
 	containerName = regexp.MustCompile(`^` + containerPrefix + `[0-9a-f]{16}$`)
 	dockerEnvKeys = append([]string{"PATH", "HOME"}, model.DockerClientEnv...)
+
+	DriverEnvNames = append([]string{"PATH", "HOME", "TMPDIR"}, model.DockerClientEnv...)
 )
 
 func dockerEnv() []string {
@@ -142,7 +144,7 @@ func NoImageProblem(name string, command []string) string {
 var goLine = regexp.MustCompile(`^go(\d+\.\d+)`)
 
 func resolveRepoHost(ctx context.Context, name string, dc model.DriverConfig, opt Options, probs *problems) *host {
-	h := &host{name: name, repo: true, command: dc.Command, image: dc.Image, declared: dc.Operations}
+	h := &host{name: name, repo: true, command: dc.Command, image: dc.Image, declared: dc.Operations, shared: opt.Scans.of(name)}
 	h.rel = model.DriverFolder(opt.ProtectedRoot, name)
 	h.folder = opt.DriverFolders[name]
 	if h.folder == "" && !opt.Authoritative && opt.RepoDir != "" && opt.ProtectedRoot != "" {
@@ -261,7 +263,7 @@ func (h *host) makeState(opt Options, probs *problems) bool {
 
 func hostCommandEnv(home, tmp string) []string {
 	var env []string
-	for _, k := range append([]string{"PATH", "HOME", "TMPDIR"}, model.DockerClientEnv...) {
+	for _, k := range DriverEnvNames {
 		v, ok := os.LookupEnv(k)
 		switch {
 		case k == "HOME" && home != "":

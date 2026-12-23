@@ -1,0 +1,25 @@
+scenarios:
+  - id: LO-101
+    name: the status alone
+    steps:
+      - id: go
+        do: lambda.invoke
+        with: { function: late }
+        expect: { equal: { $.status: 200 } }
+        waive: { EXE-07: only the answer is under test }
+  - id: LO-102
+    name: the status as a decimal
+    steps:
+      - id: go
+        do: lambda.invoke
+        with: { function: late }
+        expect: { equal: { $.status: 200.0 } }
+        waive: { EXE-07: only the answer is under test }
+  - id: LO-103
+    name: no result
+    steps:
+      - id: go
+        do: lambda.invoke
+        with: { function: late }
+        expect: { equal: { $.status: 200 }, absent: [$.result, $.result_text] }
+        waive: { EXE-07: only the answer is under test }

@@ -1,0 +1,34 @@
+project: discover-checkpoint-failures
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        begin:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-checkpoint-failures/app/ledger.sh, "${instance.name}", begin]
+          kind: act
+          targets: [items]
+          extra_args: 1
+        end:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-checkpoint-failures/app/ledger.sh, "${instance.name}", end]
+          kind: act
+          targets: [items]
+          extra_args: 1
+        state:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-checkpoint-failures/app/ledger.sh, "${instance.name}", state]
+          kind: observe
+          targets: [items]
+          extra_args: 1
+invariants:
+  - id: settled
+    do: cli.run
+    with: { command: state }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.debit: 0, $.stdout_json.credit: 0 } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

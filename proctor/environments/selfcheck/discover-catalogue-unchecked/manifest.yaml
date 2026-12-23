@@ -1,0 +1,3 @@
+specifications:
+  - id: files
+    path: specs/files.yaml

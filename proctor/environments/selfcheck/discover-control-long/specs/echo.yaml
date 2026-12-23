@@ -1,0 +1,10 @@
+tables:
+  - id: ECHO-T01
+    name: cat prints what it reads
+    do: cli.run
+    with: { command: cat, stdin: "${row.said}" }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.said}" } }
+    columns: [case, said]
+    rows:
+      - [E-001, a]
+      - [E-002, abc]

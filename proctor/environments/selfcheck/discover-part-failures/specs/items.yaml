@@ -1,0 +1,19 @@
+tables:
+  - id: PART-T01
+    name: a part has a good front and a good back
+    do: cli.run
+    with: { command: part, args: ["${row.kind}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.a: ok, $.stdout_json.b: ok } }
+    columns: [case, kind]
+    rows:
+      - [front, front]
+      - [good, good]
+      - [back, back]
+scenarios:
+  - id: PART-001
+    name: the first part has a good front and a good back
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: part, args: [both] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.a: ok, $.stdout_json.b: ok } }

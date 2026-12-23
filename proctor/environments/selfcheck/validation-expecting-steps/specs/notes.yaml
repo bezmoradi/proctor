@@ -1,0 +1,19 @@
+scenarios:
+  - id: ES-001
+    name: one act, and two reads that expect the same fixed value
+    steps:
+      - id: act
+        do: http.request
+        identity: alice
+        with: { method: POST, path: /notes, body: { owner: "${alice.id}" } }
+        expect: { equal: { $.status: 201 }, present: [$.body.id] }
+      - id: first
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /notes }
+        expect: { equal: { $.status: 200, $.body.owner: "${alice.id}" } }
+      - id: second
+        do: http.request
+        identity: alice
+        with: { method: GET, path: /notes }
+        expect: { equal: { $.status: 200, $.body.owner: "${alice.id}" } }
