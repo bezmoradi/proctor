@@ -1,2 +1,2 @@
 #!/bin/sh
-rm -rf "/tmp/discover-skipped-sequence-$PROCTOR_INSTANCE_NAME"
+rm -rf "${TMPDIR:?}/discover-skipped-sequence-$PROCTOR_INSTANCE_NAME"

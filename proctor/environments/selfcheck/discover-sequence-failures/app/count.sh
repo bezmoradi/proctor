@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-f="/tmp/discover-sequence-failures-$1/$3"
+f="${TMPDIR:?}/discover-sequence-failures-$1/$3"
 case "$2" in
 start) : >"$f" ;;
 bump) echo x >>"$f" ;;

@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-d="/tmp/discover-ledger-$1"
+d="${TMPDIR:?}/discover-ledger-$1"
 case "$2" in
 begin) : >"$d/pending" && echo begun ;;
 commit) rm -f "$d/pending" && echo committed ;;

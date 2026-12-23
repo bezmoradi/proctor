@@ -36,7 +36,7 @@ python)
 	;;
 self)
 	proctor validate
-	proctor run
+	proctor run --instances 4
 	;;
 environment)
 	proctor validate -c examples/environment/proctor/proctor.yaml

@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 binding=$PROCTOR_INSTANCE_DIR/binding.yaml
+mkdir "$PROCTOR_INSTANCE_DIR/tmp"
 fail() {
 	echo "up: $*" >&2
 	exit 1
