@@ -99,7 +99,7 @@ scenarios:
             $.stdout_text:
               - "attached: exit 4: app/tools/p.awk|INT-23|RESULT: INTEGRITY\n"
               - "attached-unchanged: exit 0: RESULT: PASSED\n"
-              - "owners-latin: exit 4: INT-25|line 2: the pattern \"/caf\\xe9/\" isn't valid UTF-8\n"
+              - "owners-latin: exit 4: INT-25|line 2: the pattern \"/docs\\xe9/\" isn't valid UTF-8\n"
               - "modules-long: exit 4: INT-13|a submodule here|RESULT: INTEGRITY\n"
               - "unwritten --json: exit 1: writing the output\n"
               - "unwritten: reported 1 time by --json\n"

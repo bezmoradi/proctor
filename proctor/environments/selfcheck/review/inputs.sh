@@ -50,7 +50,7 @@ commit other
 rehearse attached-unchanged "$seen"
 
 lab owners '-f, app/tools/p.awk'
-printf '* @owner\n/caf\351/ @owner\n' >.github/CODEOWNERS
+printf '* @owner\n/docs\351/ @owner\n' >.github/CODEOWNERS
 commit latin
 echo n >README
 commit head
