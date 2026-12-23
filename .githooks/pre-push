@@ -1,0 +1,24 @@
+#!/bin/sh
+[ "$(uname -s)" = Darwin ] || exit 0
+cd "$(git rev-parse --show-toplevel)" || exit 1
+root=$(mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXX") || exit 1
+trap 'git worktree remove --force "$root/tree" 2>/dev/null; rm -rf "$root"' EXIT
+trap 'exit 1' HUP INT TERM
+while read -r _ commit _ _; do
+	case $commit in
+	*[!0]*) echo "$commit" ;;
+	esac
+done | sort -u >"$root/commits"
+while read -r commit; do
+	echo "pre-push: building and running Proctor on this Mac at $commit, which no GitHub job does; it takes a minute or two"
+	git worktree add --quiet --detach "$root/tree" "$commit" || exit 1
+	if ! (
+		for name in $(git rev-parse --local-env-vars); do unset "$name"; done
+		sh "$root/tree/scripts/check-build.sh"
+	) >"$root/log" 2>&1 </dev/null; then
+		cat "$root/log"
+		echo "pre-push: the build check failed on this Mac, so nothing was pushed"
+		exit 1
+	fi
+	git worktree remove --force "$root/tree" || exit 1
+done <"$root/commits"

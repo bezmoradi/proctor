@@ -3,6 +3,7 @@ package fake
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -84,7 +85,7 @@ func checkMCPTemplates(pr problems, path string, v any, l mcpList, replied bool)
 			pr.add(RuleArgs, path, "%q copies from the client's reply to an earlier request action of the same list, and none comes before it", x)
 		}
 	case map[string]any:
-		for _, k := range sortedKeys(x) {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
 			checkMCPTemplates(pr, path+"."+k, x[k], l, replied)
 		}
 	case []any:
@@ -113,7 +114,7 @@ func checkMCPActions(pr problems, path string, v any, l mcpList) {
 			pr.add(RuleArgs, at, "an action is a mapping with exactly one of %s", strings.Join(mcpActionKeys, ", "))
 			continue
 		}
-		kind := sortedKeys(a)[0]
+		kind := slices.Sorted(maps.Keys(a))[0]
 		val := a[kind]
 		switch {
 		case ended != "":
@@ -231,7 +232,7 @@ func validateMCPScript(p protocol.ValidateParams) protocol.ValidateResult {
 		pr.add(RuleArgs, "$.with", "the script changes nothing; give tool_sets, on_initialized, on_message or push")
 	}
 	if sets, ok := m["tool_sets"].(map[string]any); ok {
-		for _, name := range sortedKeys(sets) {
+		for _, name := range slices.Sorted(maps.Keys(sets)) {
 			at := "$.with.tool_sets." + name
 			if !idRE.MatchString(name) {
 				pr.add(RuleArgs, at, "a tool set name must match ^[a-z][a-z0-9_]{0,62}$")

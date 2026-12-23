@@ -3,6 +3,7 @@ package protdiff
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,7 +59,7 @@ func oidcShaped(doc *yaml.Node) bool {
 	}
 	top := doc.Content[0]
 	for _, k := range nodeKeys(top) {
-		if !containsString(oidcTopKeys, k) {
+		if !slices.Contains(oidcTopKeys, k) {
 			return false
 		}
 	}
@@ -308,7 +309,7 @@ func clientWidened(b, h *oidcClient) []string {
 	switch {
 	case b.hasScopes && !h.hasScopes:
 		out = append(out, "scopes: removed, so the client may ask for any scope")
-	case h.hasScopes:
+	case b.hasScopes && h.hasScopes:
 		added("scopes", b.scopes, h.scopes)
 	}
 	if b.pkce != pkceOptional && h.pkce == pkceOptional {

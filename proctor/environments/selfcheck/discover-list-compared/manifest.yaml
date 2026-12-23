@@ -1,0 +1,3 @@
+specifications:
+  - id: lists
+    path: specs/lists.yaml

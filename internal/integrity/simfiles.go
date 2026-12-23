@@ -2,7 +2,9 @@ package integrity
 
 import (
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -17,7 +19,7 @@ const (
 )
 
 func (r *Report) loadSimFiles(src Source, c *model.Config) {
-	for _, name := range sortedKeys(c.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Drivers)) {
 		rel, ok := model.SimFileName(c, name)
 		if !ok {
 			continue

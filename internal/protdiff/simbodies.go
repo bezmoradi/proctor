@@ -3,12 +3,15 @@ package protdiff
 import (
 	"errors"
 	"fmt"
-	"regexp"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/pattern"
 )
 
 const (
@@ -90,7 +93,7 @@ func parseSimBodyPaths(n *yaml.Node) (map[string]simBodyPath, error) {
 				if !ok {
 					return nil, errors.New("matches isn't text")
 				}
-				if _, err := regexp.Compile(`^(?:` + src + `)$`); err != nil {
+				if _, err := pattern.Whole(src); err != nil {
 					return nil, err
 				}
 				val = src
@@ -152,7 +155,7 @@ func parseSimAI(kind string, n *yaml.Node) (*simAI, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s isn't text", key)
 		}
-		if _, err := regexp.Compile(`^(?:` + src + `)$`); err != nil {
+		if _, err := pattern.Whole(src); err != nil {
 			return nil, err
 		}
 		v := &simValue{pattern: src, isRE: true}
@@ -190,7 +193,7 @@ func (r *simRoute) parseBodyMatches(m *yaml.Node) error {
 
 func (r *simRoute) bodyPathsKey() [][]any {
 	var out [][]any
-	for _, p := range sortedKeys(r.bodyPaths) {
+	for _, p := range slices.Sorted(maps.Keys(r.bodyPaths)) {
 		out = append(out, []any{p, r.bodyPaths[p].op, canonical(r.bodyPaths[p].value)})
 	}
 	return out
@@ -198,7 +201,7 @@ func (r *simRoute) bodyPathsKey() [][]any {
 
 func (r *simRoute) bodyMatchTexts() []string {
 	var conds []string
-	for _, p := range sortedKeys(r.bodyPaths) {
+	for _, p := range slices.Sorted(maps.Keys(r.bodyPaths)) {
 		conds = append(conds, "body_paths."+p+" "+r.bodyPaths[p].String())
 	}
 	if r.ai != nil {
@@ -213,7 +216,7 @@ func bodyPathNarrower(b, h simBodyPath) bool {
 		return true
 	case b.op == simOpMatches && h.op == "":
 		s, isText := h.value.(string)
-		re, err := regexp.Compile(`^(?:` + fmt.Sprint(b.value) + `)$`)
+		re, err := pattern.Whole(fmt.Sprint(b.value))
 		return isText && err == nil && re.MatchString(s)
 	}
 	return false
@@ -221,7 +224,7 @@ func bodyPathNarrower(b, h simBodyPath) bool {
 
 func bodyMatchesWidened(b, h *simRoute) []string {
 	var out []string
-	for _, p := range sortedKeys(b.bodyPaths) {
+	for _, p := range slices.Sorted(maps.Keys(b.bodyPaths)) {
 		bv := b.bodyPaths[p]
 		hv, kept := h.bodyPaths[p]
 		switch {
@@ -255,7 +258,7 @@ func aiWidened(b, h *simAI) []string {
 		if h.hasExactly {
 			have = h.exactly
 		}
-		if !containsString(have, name) {
+		if !slices.Contains(have, name) {
 			out = append(out, b.kind+".tools_include: - "+name)
 		}
 	}

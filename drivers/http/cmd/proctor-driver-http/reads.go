@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 	"sort"
@@ -124,7 +125,7 @@ func parsePolicy(raw any) (policy, error) {
 		c.bad("must be an object with %s, %s, %s, %s or %s, not %s", readsKey, showsKey, destructiveKey, maxBodyKey, simprobe.Key, show(raw))
 		return policy{}, c.err()
 	}
-	for _, k := range sortedKeys(pol) {
+	for _, k := range slices.Sorted(maps.Keys(pol)) {
 		if k != readsKey && k != showsKey && k != destructiveKey && k != maxBodyKey && k != simprobe.Key {
 			c.bad("unknown key %q; the http driver's policy has only %s, %s, %s, %s and %s", k, readsKey, showsKey, destructiveKey, maxBodyKey, simprobe.Key)
 		}
@@ -192,7 +193,7 @@ func (c *policyCheck) reads(raw any, out map[readRequest][]string, bodies map[re
 			c.bad("%s must be an object with method and path, not %s", at, show(e))
 			continue
 		}
-		for _, k := range sortedKeys(entry) {
+		for _, k := range slices.Sorted(maps.Keys(entry)) {
 			if k != "method" && k != "path" && k != showsKey && k != bodyKey {
 				c.bad("%s: unknown key %q; an entry has only method, path, body and shows", at, k)
 			}
@@ -286,7 +287,7 @@ func (c *policyCheck) readBody(at string, raw any) (map[string]any, string, bool
 
 func (c *policyCheck) bodyFields(at string, m map[string]any) bool {
 	ok := true
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		here := at + "." + k
 		if k == "" {
 			c.bad("%s: a field name is empty", at)
@@ -422,7 +423,7 @@ func (c *policyCheck) showsList(raw any, out map[string][]string) {
 			c.bad("%s must be an object with path and acts, not %s", at, show(e))
 			continue
 		}
-		for _, k := range sortedKeys(entry) {
+		for _, k := range slices.Sorted(maps.Keys(entry)) {
 			if k != "path" && k != actsKey && k != hostArg {
 				c.bad("%s: unknown key %q; an entry has only path, acts and host", at, k)
 			}
@@ -482,7 +483,7 @@ func (c *policyCheck) destructiveList(raw any, out map[readRequest]bool, reads m
 			c.bad("%s must be an object with method and path, not %s", at, show(e))
 			continue
 		}
-		for _, k := range sortedKeys(entry) {
+		for _, k := range slices.Sorted(maps.Keys(entry)) {
 			if k != "method" && k != "path" {
 				c.bad("%s: unknown key %q; an entry has only method and path", at, k)
 			}

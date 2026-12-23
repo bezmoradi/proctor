@@ -294,11 +294,6 @@ func (d *driver) runInContainer(ctx context.Context, r run, c *command, began ti
 	}, nil
 }
 
-type containerKeeper struct {
-	cmd *exec.Cmd
-	w   io.WriteCloser
-}
-
 func (t *containerTarget) ensureKeeper() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -320,7 +315,7 @@ func (t *containerTarget) ensureKeeper() error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	t.keeper = &containerKeeper{cmd: cmd, w: w}
+	t.keeper = w
 	go func() { _ = cmd.Wait() }()
 	return nil
 }
@@ -337,7 +332,7 @@ func (t *containerTarget) keeperLine(line string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.keeper != nil {
-		_, _ = io.WriteString(t.keeper.w, line+"\n")
+		_, _ = io.WriteString(t.keeper, line+"\n")
 	}
 }
 

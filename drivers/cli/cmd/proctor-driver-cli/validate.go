@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/drivers/cli/terminal"
 )
@@ -84,7 +86,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.add(argsRule, "$.with.command", "command %q must be written as declared; it can't hold ${...}", name)
 		return v.r, nil
 	case c == nil:
-		v.add(argsRule, "$.with.command", "command %q isn't declared in the cli driver's policy (it declares %s); only declared commands run", name, strings.Join(sortedKeys(d.commands), ", "))
+		v.add(argsRule, "$.with.command", "command %q isn't declared in the cli driver's policy (it declares %s); only declared commands run", name, strings.Join(slices.Sorted(maps.Keys(d.commands)), ", "))
 		return v.r, nil
 	}
 	v.r.Kind = c.Kind
@@ -166,14 +168,14 @@ func (v *validation) checkUsage(d *driver, p protocol.ValidateParams) {
 		return
 	}
 	ex, _ := p.Expect.(map[string]any)
-	for _, matcher := range sortedKeys(ex) {
+	for _, matcher := range slices.Sorted(maps.Keys(ex)) {
 		for _, path := range claimPaths(ex[matcher]) {
 			if u, isUsage := usagePath(path); isUsage {
 				v.add(expectRule, "$.expect."+matcher, "%s: the fact has no %s here: %s; have the program measure what it uses and print it", path, strings.TrimPrefix(u, "$."), why)
 			}
 		}
 	}
-	for _, name := range sortedKeys(p.Save) {
+	for _, name := range slices.Sorted(maps.Keys(p.Save)) {
 		if u, isUsage := usagePath(p.Save[name]); isUsage {
 			v.add(expectRule, "$.save."+name, "%s: the fact has no %s here: %s; have the program measure what it uses and print it", p.Save[name], strings.TrimPrefix(u, "$."), why)
 		}
@@ -329,7 +331,7 @@ func (v *validation) checkEnv(args map[string]any, c *command) map[string]string
 		return nil
 	}
 	literal := map[string]string{}
-	for _, name := range sortedKeys(set) {
+	for _, name := range slices.Sorted(maps.Keys(set)) {
 		at := "$.with.env." + name
 		val, isText := set[name].(string)
 		switch {
@@ -503,7 +505,7 @@ func failsOnSilentRun(matcher string, ref any, has bool, want any) bool {
 		if !isText {
 			return true
 		}
-		re, err := regexp.Compile(`^(?:` + s + `)$`)
+		re, err := pattern.Whole(s)
 		return err != nil || !re.MatchString(fmt.Sprint(ref))
 	case "length":
 		return !lengthHolds(want, refLength(ref))
@@ -552,7 +554,7 @@ func lengthHolds(want any, n int) bool {
 func claimPaths(raw any) []string {
 	switch x := raw.(type) {
 	case map[string]any:
-		return sortedKeys(x)
+		return slices.Sorted(maps.Keys(x))
 	case []any:
 		var out []string
 		for _, e := range x {

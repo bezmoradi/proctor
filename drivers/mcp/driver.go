@@ -4,20 +4,18 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 )
@@ -47,7 +45,6 @@ const (
 	MaxEntries       = 200
 	TextBytes        = 64 << 10
 	ExcerptBytes     = 4 << 10
-	maxCABundle      = 1 << 20
 	readyTimeout     = 3 * time.Second
 	clientName       = "proctor-driver-mcp"
 	sessionHeader    = "mcp-session-id"
@@ -317,7 +314,7 @@ func (d *Driver) parseBinding(raw any) error {
 	switch {
 	case strings.TrimSpace(b.UserAgent) == "":
 		bad("user_agent is required, such as user_agent: proctor-e2e, so the server's log can tell Proctor's requests apart")
-	case hasControl(b.UserAgent):
+	case strings.ContainsFunc(b.UserAgent, unicode.IsControl):
 		bad("user_agent holds a control character")
 	}
 	var roots *x509.CertPool
@@ -326,7 +323,7 @@ func (d *Driver) parseBinding(raw any) error {
 		case base != nil && base.Scheme != "https":
 			bad("ca_bundle applies only to an https base_url; leave it out, or use https")
 		default:
-			pool, err := loadCABundle(b.CABundle)
+			pool, err := cabundle.Load(b.CABundle)
 			if err != nil {
 				bad("ca_bundle %s %v", b.CABundle, err)
 			}
@@ -365,50 +362,18 @@ func checkBaseURL(text string) (*url.URL, string) {
 		return nil, "can't hold a user or password; credentials come from identities"
 	case u.RawQuery != "" || u.Fragment != "" || u.Opaque != "":
 		return nil, "can't hold a query or fragment"
-	case hasControl(text) || strings.ContainsAny(text, " \\"):
+	case strings.ContainsFunc(text, unicode.IsControl) || strings.ContainsAny(text, " \\"):
 		return nil, "holds a space, a backslash or a control character"
 	}
 	return u, ""
 }
 
-func loadCABundle(path string) (*x509.CertPool, error) {
-	if !filepath.IsAbs(path) {
-		return nil, errors.New("must be an absolute path")
-	}
-	info, err := os.Stat(path)
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case !info.Mode().IsRegular():
-		return nil, errors.New("isn't a regular file")
-	case info.Size() > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New("can't be read")
-	}
-	defer f.Close()
-	pem, err := io.ReadAll(io.LimitReader(f, maxCABundle+1))
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case len(pem) > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, errors.New("holds no PEM certificate")
-	}
-	return pool, nil
-}
-
 func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 	var out []protocol.PolicyEntry
-	for _, name := range sortedKeys(d.policy.Tools) {
+	for _, name := range slices.Sorted(maps.Keys(d.policy.Tools)) {
 		out = append(out, protocol.PolicyEntry{Key: toolKey(name), Rule: DeclareRule, Use: "an mcp.call_tool step on tool " + name})
 	}
-	for _, name := range sortedKeys(d.policy.Methods) {
+	for _, name := range slices.Sorted(maps.Keys(d.policy.Methods)) {
 		out = append(out, protocol.PolicyEntry{Key: methodKey(name), Rule: DeclareRule, Use: "an mcp.request step with method " + name})
 	}
 	return out
@@ -442,22 +407,4 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 
 func ruleError(msgs []string, rule string) error {
 	return protocol.Lastingf(protocol.CauseInvalidRequest, "%s (%s)", strings.Join(msgs, "; "), rule)
-}
-
-func hasControl(s string) bool {
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
-			return true
-		}
-	}
-	return false
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

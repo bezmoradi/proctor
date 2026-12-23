@@ -19,8 +19,8 @@ type Check struct {
 }
 
 func Live(logger shared.Logger) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, logger, http.StatusOK, map[string]any{"status": "ok"})
+	return func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(r.Context(), w, logger, http.StatusOK, map[string]any{"status": "ok"})
 	}
 }
 
@@ -34,7 +34,7 @@ func Ready(logger shared.Logger, checks ...Check) http.HandlerFunc {
 		for i, check := range checks {
 			wg.Go(func() {
 				if err := check.Probe(ctx); err != nil {
-					logger.Error("readiness check failed", "check", check.Name, "error", err)
+					logger.Error(ctx, "readiness check failed", "check", check.Name, "error", err)
 					failed[i] = check.Name
 				}
 			})
@@ -43,17 +43,17 @@ func Ready(logger shared.Logger, checks ...Check) http.HandlerFunc {
 
 		failed = slices.DeleteFunc(failed, func(name string) bool { return name == "" })
 		if len(failed) > 0 {
-			writeJSON(w, logger, http.StatusServiceUnavailable, map[string]any{"status": "unavailable", "failed": failed})
+			writeJSON(r.Context(), w, logger, http.StatusServiceUnavailable, map[string]any{"status": "unavailable", "failed": failed})
 			return
 		}
-		writeJSON(w, logger, http.StatusOK, map[string]any{"status": "ready"})
+		writeJSON(r.Context(), w, logger, http.StatusOK, map[string]any{"status": "ready"})
 	}
 }
 
-func writeJSON(w http.ResponseWriter, logger shared.Logger, code int, body map[string]any) {
+func writeJSON(ctx context.Context, w http.ResponseWriter, logger shared.Logger, code int, body map[string]any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
-		logger.Error("writing the response failed", "status", code, "error", err)
+		logger.Error(ctx, "writing the response failed", "status", code, "error", err)
 	}
 }

@@ -40,10 +40,12 @@ type sight struct {
 	sum        [sha256.Size]byte
 	whole      string
 	text       bool
+	unshown    bool
 }
 
 type sightCount struct {
 	at      Observed
+	unshown bool
 	values  map[[sha256.Size]byte]int
 	inOrder [][sha256.Size]byte
 }
@@ -59,11 +61,14 @@ func (e *engine) sights(sc runner.ScenarioResult) []sight {
 			continue
 		}
 		for _, a := range st.Assertions {
+			if s, ok := e.wholeOf(st.ID, a); ok {
+				out = append(out, s)
+			}
 			s, ok := e.sightOf(st.ID, a)
 			if !ok {
 				continue
 			}
-			i := slices.IndexFunc(out, func(o sight) bool { return o.step == s.step && o.path == s.path })
+			i := slices.IndexFunc(out, func(o sight) bool { return !o.unshown && o.step == s.step && o.path == s.path })
 			switch {
 			case i < 0:
 				out = append(out, s)
@@ -110,6 +115,31 @@ func (e *engine) sightOf(step string, a runner.Assertion) (sight, bool) {
 	return s, true
 }
 
+func (e *engine) wholeOf(step string, a runner.Assertion) (sight, bool) {
+	if a.CutAt > 0 || a.Overflow || !a.Present {
+		return sight{}, false
+	}
+	seen := a.Actual
+	switch a.Kind {
+	case "equal", "differs", "unordered", "keys":
+		switch seen.(type) {
+		case map[string]any, []any, []string:
+		default:
+			return sight{}, false
+		}
+	case "any", "count":
+		if a.Result != runner.Pass {
+			return sight{}, false
+		}
+		seen = a.Expected
+	default:
+		return sight{}, false
+	}
+	s := sight{step: step, path: e.assertion(step, a).Label(), unshown: true}
+	s.set(e.p.Show(expr.ToText(seen)), false)
+	return s, true
+}
+
 func (s *sight) set(whole string, text bool) {
 	s.whole, s.text = whole, text
 	if text {
@@ -121,10 +151,12 @@ func (s *sight) set(whole string, text bool) {
 
 func (s *sightLog) add(list []sight) {
 	for _, x := range list {
-		i := slices.IndexFunc(*s, func(c *sightCount) bool { return c.at.Step == x.step && c.at.Path == x.path })
+		i := slices.IndexFunc(*s, func(c *sightCount) bool {
+			return c.unshown == x.unshown && c.at.Step == x.step && c.at.Path == x.path
+		})
 		if i < 0 {
 			i = len(*s)
-			*s = append(*s, &sightCount{at: Observed{Step: x.step, Path: x.path}, values: map[[sha256.Size]byte]int{}})
+			*s = append(*s, &sightCount{at: Observed{Step: x.step, Path: x.path}, unshown: x.unshown, values: map[[sha256.Size]byte]int{}})
 		}
 		c := (*s)[i]
 		if x.missing {
@@ -145,6 +177,9 @@ func (s *sightLog) add(list []sight) {
 func (s sightLog) report() []Observed {
 	var varied, steady []Observed
 	for _, c := range s {
+		if c.unshown {
+			continue
+		}
 		if o := c.report(); o.varied() {
 			varied = append(varied, o)
 		} else {
@@ -152,6 +187,10 @@ func (s sightLog) report() []Observed {
 		}
 	}
 	return append(varied, steady...)
+}
+
+func (s sightLog) varied() bool {
+	return slices.ContainsFunc(s, func(c *sightCount) bool { return c.report().varied() })
 }
 
 func (o Observed) varied() bool {

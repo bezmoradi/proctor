@@ -51,7 +51,7 @@ func parsePolicy(raw any) (map[string]*root, error) {
 		bad("must be an object with roots, not %s", show(raw))
 		return nil, ruleError(msgs, policyRule)
 	}
-	for _, k := range sortedKeys(pol) {
+	for _, k := range slices.Sorted(maps.Keys(pol)) {
 		if k != "roots" {
 			bad("unknown key %q; the fs driver's policy has only roots", k)
 		}
@@ -113,17 +113,17 @@ func parseConnection(raw any, roots map[string]*root) (*location, *containerTarg
 	} else {
 		bad("repository.root %s can't be read: %v", repo.given, pathProblem(err))
 	}
-	for _, name := range sortedKeys(roots) {
+	for _, name := range slices.Sorted(maps.Keys(roots)) {
 		if _, ok := conn.Roots[name]; !ok {
 			bad("roots.%s is required: the policy names root %s, so give the absolute path of the folder it stands for, such as roots: { %s: /tmp/work }", name, name, name)
 		}
 	}
-	for _, name := range sortedKeys(conn.Roots) {
+	for _, name := range slices.Sorted(maps.Keys(conn.Roots)) {
 		p := conn.Roots[name]
 		r := roots[name]
 		switch {
 		case r == nil:
-			bad("roots.%s names a root the policy doesn't (it names %s); remove it, or add it to the fs driver's policy in proctor.yaml", name, strings.Join(sortedKeys(roots), ", "))
+			bad("roots.%s names a root the policy doesn't (it names %s); remove it, or add it to the fs driver's policy in proctor.yaml", name, strings.Join(slices.Sorted(maps.Keys(roots)), ", "))
 		case !clean(p):
 			bad("roots.%s %q must be a clean absolute path, with no .., . or repeated separator", name, p)
 		case target != nil:
@@ -264,8 +264,4 @@ func show(v any) string {
 		return fmt.Sprint(v)
 	}
 	return string(b)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	return slices.Sorted(maps.Keys(m))
 }

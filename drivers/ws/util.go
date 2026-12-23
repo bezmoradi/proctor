@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -128,15 +131,6 @@ func show(x any) string {
 	return string(b)
 }
 
-func hasControl(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if (s[i] < ' ' && s[i] != '\t') || s[i] == 0x7f {
-			return true
-		}
-	}
-	return false
-}
-
 func isTokenChar(c byte) bool {
 	switch {
 	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
@@ -190,7 +184,7 @@ func parseAuth(s string) (authPlace, error) {
 		return authPlace{kind: "subprotocol"}, nil
 	case strings.HasPrefix(s, "query:"):
 		name := strings.TrimPrefix(s, "query:")
-		if name == "" || hasControl(name) {
+		if name == "" || strings.ContainsFunc(name, unicode.IsControl) {
 			return authPlace{}, fmt.Errorf("auth %q needs a query parameter name after query:", s)
 		}
 		return authPlace{kind: "query", name: name}, nil
@@ -251,7 +245,7 @@ func refNames(v any) []string {
 		case string:
 			out = append(out, refs.NamesIn(x)...)
 		case map[string]any:
-			for _, k := range sortedKeys(x) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
 				walk(k)
 				walk(x[k])
 			}
@@ -289,15 +283,6 @@ func isFill(name string) bool {
 
 func isSecret(name string) bool {
 	return secretRE.MatchString(name)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func cut(s string, limit int) string {

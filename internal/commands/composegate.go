@@ -1,6 +1,9 @@
 package commands
 
 import (
+	"maps"
+	"slices"
+
 	"proctor/internal/model"
 )
 
@@ -11,7 +14,7 @@ func composeJobServices(cfg *model.Config) map[string]string {
 	if cfg == nil {
 		return out
 	}
-	for _, name := range sortedNames(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		d := cfg.Drivers[name]
 		if d.Repository() || d.Official != officialCompose {
 			continue
@@ -22,7 +25,7 @@ func composeJobServices(cfg *model.Config) map[string]string {
 		}
 		p, _ := policy.(map[string]any)
 		jobs, _ := p["jobs"].(map[string]any)
-		for _, job := range sortedNames(jobs) {
+		for _, job := range slices.Sorted(maps.Keys(jobs)) {
 			j, _ := jobs[job].(map[string]any)
 			if svc, ok := j["service"].(string); ok && svc != "" {
 				if _, seen := out[svc]; !seen {
@@ -38,7 +41,7 @@ func checkComposeFiles(dir string, cfg *model.Config, b *model.Binding, invalid 
 	if cfg == nil {
 		return
 	}
-	for _, name := range sortedNames(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		d := cfg.Drivers[name]
 		if d.Repository() || d.Official != officialCompose {
 			continue

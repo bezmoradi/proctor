@@ -3,6 +3,7 @@ package simws
 import (
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"proctor/simulators/simyaml"
 )
 
@@ -173,7 +175,7 @@ func parseRefuse(v any, at simyaml.Path) (*Refuse, *simyaml.SpecError) {
 		if !ok {
 			return nil, simyaml.ErrAt(at.Key("headers"), "headers must be a mapping of names to text")
 		}
-		for _, name := range simyaml.SortedKeys(hm) {
+		for _, name := range slices.Sorted(maps.Keys(hm)) {
 			hat := at.Key("headers").Key(name)
 			switch {
 			case !headerNameRE.MatchString(name):
@@ -305,7 +307,7 @@ func checkTemplates(v any, at simyaml.Path, copyable bool) (bool, *simyaml.SpecE
 		return true, nil
 	case map[string]any:
 		uses := false
-		for _, k := range simyaml.SortedKeys(x) {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
 			u, err := checkTemplates(x[k], at.Key(k), copyable)
 			if err != nil {
 				return false, err
@@ -441,7 +443,7 @@ func parseValueMatch(v any, at simyaml.Path, what string) (ValueMatch, *simyaml.
 	case map[string]any:
 		if len(x) == 1 {
 			if src, ok := x["matches"].(string); ok {
-				re, err := regexp.Compile(`^(?:` + src + `)$`)
+				re, err := pattern.Whole(src)
 				if err != nil {
 					return ValueMatch{}, simyaml.ErrAt(at.Key("matches"), "invalid RE2 pattern: %v", err)
 				}

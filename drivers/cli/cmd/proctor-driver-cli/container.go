@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -13,10 +15,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
-	"proctor/drivers/cli/sandbox"
+	"github.com/bezmoradi/proctor/protocol/dockersocket"
 )
 
 const (
@@ -69,9 +72,10 @@ type containerTarget struct {
 	socket string
 	api    *engine
 
-	mu     sync.Mutex
-	info   inspected
-	keeper *containerKeeper
+	mu      sync.Mutex
+	info    inspected
+	volumes map[string]volume
+	keeper  io.WriteCloser
 }
 
 func (t *containerTarget) id() string {
@@ -98,7 +102,7 @@ func shortID(id string) string {
 
 func parseContainer(raw map[string]any, bad func(string, ...any)) *containerTarget {
 	t := &containerTarget{}
-	for _, k := range sortedKeys(raw) {
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
 		if k != "name" && k != "socket" {
 			bad("container: unknown key %q; it has name, the container's name or ID, and socket, Docker's Unix socket", k)
 		}
@@ -114,7 +118,7 @@ func parseContainer(raw map[string]any, bad func(string, ...any)) *containerTarg
 	switch {
 	case socket == "":
 		bad("container.socket is required: the path of Docker's Unix socket, such as /var/run/docker.sock; the driver doesn't read DOCKER_HOST or a Docker context")
-	case !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || hasControl(socket):
+	case !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || strings.ContainsFunc(socket, unicode.IsControl):
 		bad("container.socket %q must be a clean absolute path", socket)
 	}
 	t.name, t.socket = name, socket
@@ -124,7 +128,7 @@ func parseContainer(raw map[string]any, bad func(string, ...any)) *containerTarg
 func (d *driver) checkContainerCommands(programs map[string]string) []string {
 	var msgs []string
 	dirsSeen := map[string]bool{}
-	for _, name := range sortedKeys(d.commands) {
+	for _, name := range slices.Sorted(maps.Keys(d.commands)) {
 		c := d.commands[name]
 		at := "policy: commands." + name
 		switch p := c.Program; {
@@ -155,12 +159,16 @@ func (t *containerTarget) settle(ctx context.Context) (string, bool) {
 	case !info.State.Running:
 		return fmt.Sprintf("container %s is %s, not running; the commands run in it with docker exec, so start it before the run (%s)", t.name, info.State.Status, connectionRule), false
 	}
+	volumes, err := t.api.volumes(ctx, info.Mounts)
+	if err != nil {
+		return fmt.Sprintf("container %s: %v (%s)", t.name, err, connectionRule), false
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.info.ID != "" && t.info.ID != info.ID {
 		return fmt.Sprintf("container %s is now %s, not %s, the container the driver became ready with; keep the container in place while Proctor runs (%s)", t.name, shortID(info.ID), shortID(t.info.ID), connectionRule), true
 	}
-	t.info = info
+	t.info, t.volumes = info, volumes
 	return "", false
 }
 
@@ -410,7 +418,7 @@ func (d *driver) prepareContainer(ctx context.Context, c *command, a callArgs, a
 	var files []argFile
 	if c.Kind == protocol.KindObserve {
 		files = argFiles(c, argv[1:], "the container's working folder")
-		for _, name := range sortedKeys(a.Env) {
+		for _, name := range slices.Sorted(maps.Keys(a.Env)) {
 			if v := a.Env[name]; v != "" {
 				files = append(files, argFile{path: v, what: fmt.Sprintf("the step's env %s (%s)", name, v)})
 			}
@@ -459,7 +467,7 @@ func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
 	if msg != "" {
 		return protocol.ReadyResult{Detail: msg, Lasting: lasting}
 	}
-	names := sortedKeys(d.commands)
+	names := slices.Sorted(maps.Keys(d.commands))
 	cs := make([]*command, len(names))
 	for i, name := range names {
 		cs[i] = d.commands[name]
@@ -485,7 +493,7 @@ func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
 
 func (t *containerTarget) isolation() (bool, string) {
 	t.mu.Lock()
-	info := t.info
+	info, volumes := t.info, t.volumes
 	t.mu.Unlock()
 	h := info.HostConfig
 	var gaps []string
@@ -493,8 +501,12 @@ func (t *containerTarget) isolation() (bool, string) {
 		gaps = append(gaps, "it is privileged")
 	}
 	for _, ns := range []struct{ name, mode string }{{"PID", h.PidMode}, {"IPC", h.IpcMode}, {"network", h.NetworkMode}, {"UTS", h.UTSMode}} {
-		if ns.mode == "host" {
+		other, joins := strings.CutPrefix(ns.mode, "container:")
+		switch {
+		case ns.mode == "host":
 			gaps = append(gaps, "it shares the host's "+ns.name+" namespace")
+		case joins:
+			gaps = append(gaps, "it shares the "+ns.name+" namespace of container "+shortID(other))
 		}
 	}
 	if len(h.CapAdd) > 0 {
@@ -507,16 +519,28 @@ func (t *containerTarget) isolation() (bool, string) {
 		}
 		gaps = append(gaps, "it is given the host's devices "+strings.Join(devs, ", "))
 	}
+	if len(h.DeviceCgroupRules) > 0 {
+		gaps = append(gaps, "it may open the host's devices that match "+strings.Join(h.DeviceCgroupRules, ", "))
+	}
+	if len(h.DeviceRequests) > 0 {
+		gaps = append(gaps, "it is given devices of the host, such as GPUs, through a device request")
+	}
+	if h.MaskedPaths != nil && len(*h.MaskedPaths) == 0 {
+		gaps = append(gaps, "it masks none of the kernel's paths, as with --security-opt systempaths=unconfined")
+	}
+	if h.ReadonlyPaths != nil && len(*h.ReadonlyPaths) == 0 {
+		gaps = append(gaps, "it keeps none of the kernel's paths read-only, as with --security-opt systempaths=unconfined")
+	}
 	for _, o := range h.SecurityOpt {
 		switch strings.ReplaceAll(o, ":", "=") {
-		case "seccomp=unconfined", "apparmor=unconfined", "label=disable", "systempaths=unconfined":
+		case "seccomp=unconfined", "apparmor=unconfined", "label=disable":
 			gaps = append(gaps, "it runs with security option "+o)
 		}
 	}
 	var mounts []string
 	for _, m := range info.Mounts {
-		if dockerSocketMount(m) {
-			gaps = append(gaps, fmt.Sprintf("it mounts %s at %s, which reaches Docker's socket or the folder that holds it", m.Source, m.Destination))
+		if gap := mountGap(info, m, volumes[m.Name]); gap != "" {
+			gaps = append(gaps, gap)
 		}
 		mode := "read-only"
 		if m.RW {
@@ -547,8 +571,27 @@ func orDefault(s string) string {
 	return s
 }
 
-func dockerSocketMount(m mount) bool {
-	return sandbox.DockerSocketPath(m.Source) || sandbox.DockerSocketPath(m.Destination)
+func mountGap(info inspected, m mount, v volume) string {
+	reaches := dockersocket.Mount(m.Type, m.Source, m.Destination) || dockersocket.Source(m.Type, m.Destination)
+	switch m.Type {
+	case "tmpfs":
+		return ""
+	case "volume":
+		if v.Driver != "local" {
+			return fmt.Sprintf("it mounts volume %s at %s, whose driver %s isn't local, so nothing tells whether it reaches Docker's socket", m.Name, m.Destination, v.Driver)
+		}
+		subpath := ""
+		for _, asked := range info.HostConfig.Mounts {
+			if asked.Target == m.Destination && asked.VolumeOptions != nil {
+				subpath = asked.VolumeOptions.Subpath
+			}
+		}
+		reaches = dockersocket.Volume{Type: v.Options["type"], Options: v.Options["o"], Device: v.Options["device"]}.Reaches(m.Destination, subpath)
+	}
+	if !reaches {
+		return ""
+	}
+	return fmt.Sprintf("it mounts %s at %s, which reaches Docker's socket or the folder that holds it", m.Source, m.Destination)
 }
 
 func (d *driver) containerProofs(observe int) []protocol.Proof {
@@ -563,7 +606,7 @@ func (d *driver) containerProofs(observe int) []protocol.Proof {
 	isolated := protocol.Proof{Name: "sandbox", Status: protocol.ProofUnproven, Detail: "every command runs in " + where + " through Docker's API at " + t.socket + ", never on this machine, with only the container's own variables and the ones its command's env, fixed_env and step_env give; " + facts}
 	if ok {
 		isolated.Status = protocol.ProofProven
-		isolated.Detail += "; Docker reported it unprivileged, in its own PID, IPC, network and UTS namespaces, with no added capability or device, no unconfined security option and no mount the driver recognizes, by its path, as Docker's socket or a folder that holds it, as the driver read it when it became ready. Every command runs in that container, by its ID. It proves what Docker reports, not Docker's own isolation: the container shares the host's kernel, and what its image and mounts hold, and what its network reaches, are the environment's"
+		isolated.Detail += "; Docker reported it unprivileged, in its own PID, IPC, network and UTS namespaces, with no added capability or device, no unconfined security option and no mount the driver recognizes, by its path or its volume's options, as Docker's socket or a folder that holds it, as the driver read it when it became ready. Every command runs in that container, by its ID. It proves what Docker reports, not Docker's own isolation: the container shares the host's kernel, and what its image and mounts hold, and what its network reaches, are the environment's"
 	}
 	proofs = append(proofs, isolated)
 	if started := startCommands(d.commands); len(started) > 0 {
@@ -587,23 +630,28 @@ func argFiles(c *command, args []string, from string) []argFile {
 		from = c.Dir + "/"
 	}
 	var out []argFile
+	ru, _ := findRunner(c, args, true)
 	for i, a := range args {
 		if a == "" || strings.ContainsRune(a, 0) || c.FileArgs != nil && !slices.Contains(*c.FileArgs, i+1) {
 			continue
 		}
-		p := a
+		paths := []string{a}
 		if strings.HasPrefix(a, "-") {
-			_, value, isOption := strings.Cut(a, "=")
-			if !isOption || value == "" {
-				continue
+			paths = nil
+			if ru != nil && !slices.Contains(ru.flags, a) {
+				paths = attachedPaths(a)
 			}
-			p = value
+			if _, value, _ := strings.Cut(a, "="); value != "" && !slices.Contains(paths, value) {
+				paths = append(paths, value)
+			}
 		}
 		hint := ""
 		if c.FileArgs == nil {
 			hint = fmt.Sprintf(", or, if the program doesn't read argument %d as a path from %s, list in the command's file_args the positions of the arguments that do (file_args: [] when none does)", i+1, from)
 		}
-		out = append(out, argFile{path: p, what: fmt.Sprintf("argument %d (%s)", i+1, a), hint: hint})
+		for _, p := range paths {
+			out = append(out, argFile{path: p, what: fmt.Sprintf("argument %d (%s)", i+1, a), hint: hint})
+		}
 	}
 	return out
 }

@@ -2,7 +2,7 @@ package totp
 
 import (
 	"crypto/hmac"
-	"crypto/sha1" //nolint:gosec
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base32"
@@ -115,7 +115,7 @@ func checkSettings(s secret, uri string) error {
 		return k
 	}
 	switch {
-	case !contains(Algorithms, s.algorithm):
+	case !slices.Contains(Algorithms, s.algorithm):
 		return fmt.Errorf("%s is %q, which the totp driver doesn't compute; use SHA1, SHA256 or SHA512", name("algorithm"), s.algorithm)
 	case s.digits < MinDigits || s.digits > MaxDigits:
 		return fmt.Errorf("%s is %d; a code has %d to %d digits", name("digits"), s.digits, MinDigits, MaxDigits)
@@ -183,8 +183,4 @@ func fromURI(what, text string) (secret, error) {
 		return secret{}, err
 	}
 	return s, nil
-}
-
-func contains(list []string, s string) bool {
-	return slices.Contains(list, s)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 	"proctor/internal/integrity"
+	"proctor/internal/model"
 )
 
 const (
@@ -210,7 +211,7 @@ func printable(s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if unsafeRune(r) {
+		if model.HiddenRune(r) {
 			return false
 		}
 	}

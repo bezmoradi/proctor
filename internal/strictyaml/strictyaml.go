@@ -14,6 +14,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/exact"
 	protoschema "github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -115,7 +116,76 @@ func decode(data []byte, doc *yaml.Node, v any, errs Errors) Errors {
 		}
 	}
 	checkText(doc.Content[0], reflect.TypeOf(v), nil, "", errs.add)
+	told := map[int]bool{}
+	for _, e := range errs {
+		told[e.Line] = true
+	}
+	checkValues(doc.Content[0], reflect.TypeOf(v), nil, func(e *Error) {
+		if !told[e.Line] {
+			errs.add(e)
+		}
+	})
 	return errs
+}
+
+func checkValues(n *yaml.Node, t reflect.Type, at []int, add func(*Error)) {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t != nil && (t == rawNode || t.Kind() == reflect.Interface || reflect.PointerTo(t).Implements(unmarshaler)) {
+		t = nil
+	}
+	report := func(n *yaml.Node, at []int, msg string) {
+		add(&Error{Line: n.Line, Msg: msg, at: slices.Clone(at), render: func(path string) string { return located(path, msg) }})
+	}
+	switch n.Kind {
+	case yaml.ScalarNode:
+		if t == nil {
+			if msg := inexact(n); msg != "" {
+				report(n, at, msg)
+			}
+		}
+	case yaml.SequenceNode:
+		var elem reflect.Type
+		if t != nil && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array) {
+			elem = t.Elem()
+		}
+		for i, c := range n.Content {
+			checkValues(c, elem, append(slices.Clone(at), i), add)
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if t == nil && k.Kind == yaml.ScalarNode && k.ShortTag() != "!!str" {
+				report(k, append(slices.Clone(at), i), fmt.Sprintf("the key %s isn't text, and a JSON object's keys are; quote it, as \"%s\"", k.Value, k.Value))
+				continue
+			}
+			vt := valueType(t, k.Value)
+			if t != nil && vt == nil {
+				continue
+			}
+			checkValues(n.Content[i+1], vt, append(slices.Clone(at), i+1), add)
+		}
+	}
+}
+
+func inexact(n *yaml.Node) string {
+	switch n.ShortTag() {
+	case "!!timestamp":
+		return fmt.Sprintf("%s is a date to YAML, which no JSON value equals; quote it, as \"%s\"", n.Value, n.Value)
+	case "!!int", "!!float":
+	default:
+		return ""
+	}
+	var v any
+	if n.Decode(&v) != nil {
+		return ""
+	}
+	f, isFloat := v.(float64)
+	if !isFloat {
+		return ""
+	}
+	return exact.Problem(n.Value, f)
 }
 
 func finish(errs Errors) error {
@@ -409,7 +479,7 @@ func (sc schema) walk(t reflect.Type, where string, seen map[reflect.Type]bool) 
 	if _, ok := sc.kinds[name]; !ok {
 		sc.kinds[name] = kindName(t)
 	}
-	if t.Kind() == reflect.Struct && !contains(sc.where[name], where) {
+	if t.Kind() == reflect.Struct && !slices.Contains(sc.where[name], where) {
 		sc.where[name] = append(sc.where[name], where)
 	}
 	switch t.Kind() {
@@ -571,10 +641,6 @@ func kindName(t reflect.Type) string {
 		return "a number"
 	}
 	return "a value"
-}
-
-func contains(list []string, s string) bool {
-	return slices.Contains(list, s)
 }
 
 func Parse(data []byte) (*yaml.Node, error) {

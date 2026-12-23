@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +55,7 @@ type event struct {
 type link struct {
 	TraceID    string         `json:"trace_id"`
 	SpanID     string         `json:"span_id"`
+	TraceState string         `json:"trace_state"`
 	Attributes map[string]any `json:"attributes"`
 }
 
@@ -62,11 +65,17 @@ type dropped struct {
 	Links      uint32 `json:"links"`
 }
 
+type logDropped struct {
+	Attributes uint32 `json:"attributes"`
+}
+
 type spanRecord struct {
 	Seq            uint64         `json:"seq"`
 	ReceivedAt     string         `json:"received_at"`
 	Service        string         `json:"service"`
 	Scope          string         `json:"scope"`
+	ScopeVersion   string         `json:"scope_version"`
+	ScopeAttrs     map[string]any `json:"scope_attributes"`
 	ScopeSchema    string         `json:"scope_schema_url"`
 	Resource       map[string]any `json:"resource"`
 	ResourceSchema string         `json:"resource_schema_url"`
@@ -74,6 +83,7 @@ type spanRecord struct {
 	TraceID        string         `json:"trace_id"`
 	SpanID         string         `json:"span_id"`
 	ParentSpanID   string         `json:"parent_span_id"`
+	TraceState     string         `json:"trace_state"`
 	Name           string         `json:"name"`
 	Kind           string         `json:"kind"`
 	Status         status         `json:"status"`
@@ -90,6 +100,8 @@ type logRecord struct {
 	ReceivedAt     string         `json:"received_at"`
 	Service        string         `json:"service"`
 	Scope          string         `json:"scope"`
+	ScopeVersion   string         `json:"scope_version"`
+	ScopeAttrs     map[string]any `json:"scope_attributes"`
 	ScopeSchema    string         `json:"scope_schema_url"`
 	Resource       map[string]any `json:"resource"`
 	ResourceSchema string         `json:"resource_schema_url"`
@@ -103,6 +115,7 @@ type logRecord struct {
 	TraceID        string         `json:"trace_id"`
 	SpanID         string         `json:"span_id"`
 	EventName      string         `json:"event_name"`
+	Dropped        logDropped     `json:"dropped"`
 }
 
 type trace struct {
@@ -115,6 +128,7 @@ type trace struct {
 
 type answer[R any] struct {
 	Matched       *int     `json:"matched"`
+	Unranked      int      `json:"unranked"`
 	Records       *[]R     `json:"records"`
 	Traces        []trace  `json:"traces"`
 	Services      []string `json:"services"`
@@ -132,6 +146,18 @@ type filterArgs struct {
 	BodyContains      *string           `json:"body_contains,omitempty"`
 	Attributes        map[string]any    `json:"attributes,omitempty"`
 	AttributeContains map[string]string `json:"attribute_contains,omitempty"`
+}
+
+func (f filterArgs) empty() string {
+	if f.BodyContains != nil && *f.BodyContains == "" {
+		return "body_contains"
+	}
+	for _, name := range slices.Sorted(maps.Keys(f.AttributeContains)) {
+		if f.AttributeContains[name] == "" {
+			return "attribute_contains." + name
+		}
+	}
+	return ""
 }
 
 func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
@@ -171,6 +197,9 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		}
 		f.TraceID = &t
 	}
+	if empty := f.empty(); empty != "" {
+		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: %s is empty after inserting saved values, and every text contains an empty one", p.Op, empty)
+	}
 	body, err := json.Marshal(f)
 	if err != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: the filter can't be written as JSON: %v", p.Op, err)
@@ -199,7 +228,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		for _, t := range a.Traces {
 			traces = append(traces, map[string]any{"trace_id": t.TraceID, "span_count": t.SpanCount, "services": strList(t.Services), "root_count": t.RootCount, "error_count": t.ErrorCount})
 		}
-		fact := baseFact(*a.Matched, len(spans), a.Services, a.AttributeKeys, a.Stats.Refused)
+		fact := baseFact(*a.Matched, len(spans), 0, a.Services, a.AttributeKeys, a.Stats.Refused)
 		fact["spans"] = spans
 		fact["traces"] = traces
 		noun, tnoun := plural.Word(*a.Matched, "span", "spans"), plural.Word(len(traces), "trace", "traces")
@@ -214,13 +243,13 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	for _, r := range *a.Records {
 		logs = append(logs, r.fact())
 	}
-	fact := baseFact(*a.Matched, len(logs), a.Services, a.AttributeKeys, a.Stats.Refused)
+	fact := baseFact(*a.Matched, len(logs), a.Unranked, a.Services, a.AttributeKeys, a.Stats.Refused)
 	fact["logs"] = logs
 	summary := fmt.Sprintf("logs (%s) -> %d %s of %d recorded%s", describe(f), *a.Matched, plural.Word(*a.Matched, "log record", "log records"), deref(a.Stats.Logs), overflowNote(fact))
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{Summary: summary, RequestExcerpt: excerpt, DurationMS: time.Since(start).Milliseconds()}}, nil
 }
 
-func baseFact(matched, kept int, services, keys []string, r refused) map[string]any {
+func baseFact(matched, kept, unranked int, services, keys []string, r refused) map[string]any {
 	fact := map[string]any{
 		"count":          matched,
 		"services":       strList(services),
@@ -233,6 +262,9 @@ func baseFact(matched, kept int, services, keys []string, r refused) map[string]
 	}
 	if matched > kept {
 		why = append(why, fmt.Sprintf("%d records matched and the fact holds the first %d; filter more narrowly", matched, kept))
+	}
+	if unranked > 0 {
+		why = append(why, fmt.Sprintf("severity_at_least left out %s whose severity isn't one of OpenTelemetry's, so it can't be compared; read without severity_at_least to see each severity_text", plural.Count(unranked, "log record")))
 	}
 	if len(why) > 0 {
 		fact["overflow"] = true
@@ -276,10 +308,10 @@ func describe(f filterArgs) string {
 		parts = append(parts, "body text")
 	}
 	if len(f.Attributes) > 0 {
-		parts = append(parts, "attributes "+strings.Join(sortedKeys(f.Attributes), ", "))
+		parts = append(parts, "attributes "+strings.Join(slices.Sorted(maps.Keys(f.Attributes)), ", "))
 	}
 	if len(f.AttributeContains) > 0 {
-		parts = append(parts, "attribute text "+strings.Join(sortedKeys(f.AttributeContains), ", "))
+		parts = append(parts, "attribute text "+strings.Join(slices.Sorted(maps.Keys(f.AttributeContains)), ", "))
 	}
 	if len(parts) == 0 {
 		return "every record"
@@ -309,7 +341,7 @@ func (r spanRecord) fact() map[string]any {
 	}
 	links := make([]any, 0, len(r.Links))
 	for _, l := range r.Links {
-		links = append(links, map[string]any{"trace_id": l.TraceID, "span_id": l.SpanID, "attributes": attrs(l.Attributes)})
+		links = append(links, map[string]any{"trace_id": l.TraceID, "span_id": l.SpanID, "trace_state": l.TraceState, "attributes": attrs(l.Attributes)})
 	}
 	duration := r.DurationMS
 	if duration == "" {
@@ -320,6 +352,8 @@ func (r spanRecord) fact() map[string]any {
 		"received_at":         r.ReceivedAt,
 		"service":             r.Service,
 		"scope":               r.Scope,
+		"scope_version":       r.ScopeVersion,
+		"scope_attributes":    attrs(r.ScopeAttrs),
 		"scope_schema_url":    r.ScopeSchema,
 		"resource":            attrs(r.Resource),
 		"resource_schema_url": r.ResourceSchema,
@@ -327,6 +361,7 @@ func (r spanRecord) fact() map[string]any {
 		"trace_id":            r.TraceID,
 		"span_id":             r.SpanID,
 		"parent_span_id":      r.ParentSpanID,
+		"trace_state":         r.TraceState,
 		"name":                r.Name,
 		"kind":                r.Kind,
 		"status":              map[string]any{"code": r.Status.Code, "message": r.Status.Message},
@@ -345,6 +380,8 @@ func (r logRecord) fact() map[string]any {
 		"received_at":         r.ReceivedAt,
 		"service":             r.Service,
 		"scope":               r.Scope,
+		"scope_version":       r.ScopeVersion,
+		"scope_attributes":    attrs(r.ScopeAttrs),
 		"scope_schema_url":    r.ScopeSchema,
 		"resource":            attrs(r.Resource),
 		"resource_schema_url": r.ResourceSchema,
@@ -358,6 +395,7 @@ func (r logRecord) fact() map[string]any {
 		"trace_id":            r.TraceID,
 		"span_id":             r.SpanID,
 		"event_name":          r.EventName,
+		"dropped":             map[string]any{"attributes": r.Dropped.Attributes},
 	}
 }
 

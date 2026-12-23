@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -14,7 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
-	"proctor/simulators/simyaml"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 )
 
 const (
@@ -137,7 +138,7 @@ type aiStream struct {
 }
 
 func checkKeysIn(m map[string]any, allowed []string, at string) error {
-	for _, k := range simyaml.SortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if !slices.Contains(allowed, k) {
 			return fmt.Errorf("%s: unknown key %q (allowed: %s)", at, k, strings.Join(allowed, ", "))
 		}
@@ -204,7 +205,7 @@ func buildAIMatch(kind string, v any) (*aiMatch, error) {
 		if !isText {
 			return nil, fmt.Errorf("%s.%s takes an RE2 pattern as text", at, key)
 		}
-		re, err := regexp.Compile(`^(?:` + src + `)$`)
+		re, err := pattern.Whole(src)
 		if err != nil {
 			return nil, fmt.Errorf("%s.%s: invalid RE2 pattern: %v", at, key, err)
 		}

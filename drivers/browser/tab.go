@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -34,7 +35,6 @@ type request struct {
 
 type tab struct {
 	d      *Driver
-	id     string
 	ctx    context.Context
 	cancel context.CancelFunc
 	target target.ID
@@ -57,7 +57,6 @@ type tab struct {
 
 	auth        webauthn.AuthenticatorID
 	clock       bool
-	clockShift  float64
 	clockScript page.ScriptIdentifier
 }
 
@@ -341,7 +340,7 @@ func (t *tab) decide(ev *fetch.EventRequestPaused) {
 	params := fetch.ContinueRequestParams{RequestID: ev.RequestID}
 	if t.cred.header != "" && origin == t.d.baseOrigin && ev.Request != nil {
 		var headers []*fetch.HeaderEntry
-		for _, name := range sortedKeys(ev.Request.Headers) {
+		for _, name := range slices.Sorted(maps.Keys(ev.Request.Headers)) {
 			if strings.EqualFold(name, t.cred.header) {
 				continue
 			}

@@ -3,7 +3,6 @@ package redis
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -401,12 +400,49 @@ func (d *Driver) reach() string {
 	return fmt.Sprintf("reads keys matching %s and subscribes to channels inside %s", d.policyText(), d.channelText())
 }
 
+func (d *Driver) mode(ctx context.Context) (string, error) {
+	info, err := d.client.Do(ctx, "HELLO").Result()
+	if msg, ok := serverError(err); ok && strings.HasPrefix(msg, "ERR unknown command") {
+		text, err := d.client.Info(ctx, "server").Result()
+		if err != nil {
+			return "", err
+		}
+		_, after, _ := strings.Cut(text, "redis_mode:")
+		mode, _, _ := strings.Cut(after, "\r\n")
+		return mode, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	switch m := info.(type) {
+	case map[any]any:
+		mode, _ := m["mode"].(string)
+		return mode, nil
+	case []any:
+		for i := 0; i+1 < len(m); i += 2 {
+			if m[i] == "mode" {
+				mode, _ := m[i+1].(string)
+				return mode, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("the server's answer to HELLO names no mode: %v", info)
+}
+
 func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	if d.client == nil {
 		return protocol.ReadyResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the redis driver has no connection")
 	}
 	ctx, cancel := context.WithTimeout(ctx, ReadyAttempt)
 	defer cancel()
+	mode, err := d.mode(ctx)
+	if err != nil {
+		e := d.conn.classify(ctx, err, "HELLO on "+d.conn.where())
+		return protocol.ReadyResult{Detail: e.Message, Lasting: e.Data.Lasting}, nil
+	}
+	if mode == "cluster" {
+		return protocol.ReadyResult{Lasting: true, Detail: d.conn.where() + " is a node of a Redis Cluster, which holds only a part of the keys, so a read could miss one that is there; the redis driver reads a single server or a master found through Sentinel"}, nil
+	}
 	if err := d.client.Ping(ctx).Err(); err != nil {
 		if msg, ok := serverError(err); ok && strings.HasPrefix(msg, "NOPERM") && strings.Contains(strings.ToLower(msg), "'ping'") {
 			return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("%s answered PING with NOPERM: the user may not run PING, but the server is up and accepted the login; the driver %s", d.conn.where(), d.reach())}, nil
@@ -452,13 +488,4 @@ func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
 		return context.WithCancel(ctx)
 	}
 	return context.WithTimeout(ctx, CallTimeout)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

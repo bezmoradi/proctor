@@ -2,6 +2,7 @@ package integrity
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"regexp/syntax"
@@ -108,7 +109,7 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 				teardowns[sc.Case.GroupKey] = tableTeardown{table: t, ds: td}
 			}
 		}
-		for _, g := range sortedKeys(teardowns) {
+		for _, g := range slices.Sorted(maps.Keys(teardowns)) {
 			td := teardowns[g]
 			tables[td.table] = append(tables[td.table], td.ds...)
 		}
@@ -220,7 +221,7 @@ func (r *Report) checkCleanupUndoesSetup(p, where string, spec *model.Spec, rows
 
 func targetOf(cleanup, setup described) bool {
 	for _, t := range cleanup.info.ExactTargets {
-		if contains(setup.info.ExactTargets, t) || contains(setup.info.Targets, t) {
+		if slices.Contains(setup.info.ExactTargets, t) || slices.Contains(setup.info.Targets, t) {
 			return true
 		}
 	}
@@ -271,7 +272,7 @@ func markShowsUses(ds []described, c *model.Config, used map[string]map[string]b
 
 func (r *Report) checkEntriesUsed(entries map[string][]model.PolicyEntry, used map[string]map[string]bool, c *model.Config) {
 	reported := map[string]map[string]bool{}
-	for _, name := range sortedKeys(entries) {
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		group := c.PolicyGroup(name)
 		for _, e := range entries[name] {
 			if used[group][e.Key] || reported[group][e.Key] {
@@ -488,11 +489,11 @@ func (r *Report) checkHandleUse(p, where string, st *model.Step, in model.StepIn
 }
 
 func acceptedVariant(st *model.Step, c *model.Config) bool {
-	return st.Variant != "" && contains(c.Identities[st.Identity].AcceptedVariants, st.Variant)
+	return st.Variant != "" && slices.Contains(c.Identities[st.Identity].AcceptedVariants, st.Variant)
 }
 
 func refusedVariant(st *model.Step, c *model.Config) bool {
-	return st.Variant != "" && !contains(c.Identities[st.Identity].AcceptedVariants, st.Variant)
+	return st.Variant != "" && !slices.Contains(c.Identities[st.Identity].AcceptedVariants, st.Variant)
 }
 
 func stateCheckFor(act, later described, c *model.Config) (bool, string, []relationKey) {
@@ -531,7 +532,7 @@ func stateCheckFor(act, later described, c *model.Config) (bool, string, []relat
 		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(writtenTargets(act), ", ")), nil
 	}
 	for _, a := range act.info.Targets {
-		if contains(later.info.Shows, a) {
+		if slices.Contains(later.info.Shows, a) {
 			return true, "", nil
 		}
 		for _, o := range later.info.Targets {
@@ -659,7 +660,7 @@ func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, str
 		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(writtenTargets(act), ", ")), nil
 	}
 	for _, a := range act.info.Targets {
-		if contains(earlier.info.Shows, a) {
+		if slices.Contains(earlier.info.Shows, a) {
 			return true, "", nil
 		}
 	}
@@ -730,7 +731,7 @@ func guardRelations(act, earlier described, c *model.Config) []relationKey {
 
 func sameExactTarget(a, b described) bool {
 	for _, x := range a.info.ExactTargets {
-		if contains(b.info.ExactTargets, x) {
+		if slices.Contains(b.info.ExactTargets, x) {
 			return true
 		}
 	}
@@ -864,7 +865,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 			}
 			accepted[i] = !unguarded
 		}
-		for _, rule := range sortedKeys(st.Waive) {
+		for _, rule := range slices.Sorted(maps.Keys(st.Waive)) {
 			if rule == StateCheckRule && (d.at.setup || d.at.cleanup) {
 				continue
 			}
@@ -1044,7 +1045,7 @@ func scopeOf(ex *model.Expect) runScope {
 			}
 		}
 	}
-	for _, p := range sortedKeys(ex.Equal) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
 		out.addRecords(canonicalPath(p), ex.Equal[p])
 	}
 	return out
@@ -1065,7 +1066,7 @@ func (sc *runScope) addRecords(p string, x any) {
 			*sc = append(*sc, expr.PathOf(segs[:n-1]).String())
 		}
 	case map[string]any:
-		for _, k := range sortedKeys(t) {
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			sc.addRecords(expr.Child(p, k), t[k])
 		}
 	case []any:
@@ -1196,15 +1197,15 @@ func sitesOf(ex *model.Expect, v string, negative bool) ([]site, bool) {
 	sc := scopeOf(ex)
 	var out []site
 	ok := true
-	for _, p := range sortedKeys(ex.Equal) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
 		ok = valueSites(canonicalPath(p), ex.Equal[p], v, sc, &out) && ok
 	}
-	for _, p := range sortedKeys(ex.Unordered) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		if sc.covers(p) {
 			continue
 		}
 		for _, e := range ex.Unordered[p] {
-			if contains(stringLeaves(e), v) {
+			if slices.Contains(stringLeaves(e), v) {
 				out = append(out, site{kind: siteMember, path: canonicalPath(p)})
 				break
 			}
@@ -1215,28 +1216,28 @@ func sitesOf(ex *model.Expect, v string, negative bool) ([]site, bool) {
 		claimed = append(claimed, ex.None)
 	}
 	for _, m := range claimed {
-		for _, p := range sortedKeys(m) {
+		for _, p := range slices.Sorted(maps.Keys(m)) {
 			if sc.covers(p) {
 				continue
 			}
 			for _, c := range m[p].All() {
-				if !hasRunRef(c) && contains(stringLeaves(c), v) {
+				if !hasRunRef(c) && slices.Contains(stringLeaves(c), v) {
 					out = append(out, site{kind: siteClaim, path: canonicalPath(p), claim: c})
 				}
 			}
 		}
 	}
-	for _, p := range sortedKeys(ex.Counts) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Counts)) {
 		if sc.covers(p) {
 			continue
 		}
 		for _, cm := range ex.Counts[p].All() {
-			if !hasRunRef(cm.Where) && contains(stringLeaves(cm.Where), v) {
+			if !hasRunRef(cm.Where) && slices.Contains(stringLeaves(cm.Where), v) {
 				out = append(out, site{kind: siteClaim, path: canonicalPath(p), claim: cm.Where})
 			}
 		}
 	}
-	for _, p := range sortedKeys(ex.Contains) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Contains)) {
 		if sc.covers(p) {
 			continue
 		}
@@ -1247,7 +1248,7 @@ func sitesOf(ex *model.Expect, v string, negative bool) ([]site, bool) {
 			}
 		}
 	}
-	for _, p := range sortedKeys(ex.Matches) {
+	for _, p := range slices.Sorted(maps.Keys(ex.Matches)) {
 		if sc.covers(p) {
 			continue
 		}
@@ -1270,10 +1271,10 @@ func valueSites(p string, x any, v string, sc runScope, out *[]site) bool {
 		}
 	case map[string]any:
 		ok := true
-		for _, k := range sortedKeys(t) {
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			sub := expr.Child(p, k)
 			if parsed, err := expr.ParseQuery(sub); err != nil || parsed.String() != sub {
-				if contains(stringLeaves(t[k]), v) {
+				if slices.Contains(stringLeaves(t[k]), v) {
 					ok = false
 				}
 				continue
@@ -1332,7 +1333,7 @@ func (s site) ruledOutBy(ex *model.Expect, v string) bool {
 			return true
 		}
 	}
-	for _, a := range sortedKeys(ex.Equal) {
+	for _, a := range slices.Sorted(maps.Keys(ex.Equal)) {
 		ca := canonicalPath(a)
 		if !pathWithin(s.path, ca) {
 			continue
@@ -1352,7 +1353,7 @@ func (s site) ruledOutBy(ex *model.Expect, v string) bool {
 	if s.kind != siteClaim {
 		return false
 	}
-	for _, n := range sortedKeys(ex.None) {
+	for _, n := range slices.Sorted(maps.Keys(ex.None)) {
 		if canonicalPath(n) != s.path {
 			continue
 		}
@@ -1362,7 +1363,7 @@ func (s site) ruledOutBy(ex *model.Expect, v string) bool {
 			}
 		}
 	}
-	for _, n := range sortedKeys(ex.Counts) {
+	for _, n := range slices.Sorted(maps.Keys(ex.Counts)) {
 		if canonicalPath(n) != s.path {
 			continue
 		}
@@ -1392,7 +1393,7 @@ func (s site) differs(got any, v string) bool {
 			return true
 		}
 		for _, e := range list {
-			if contains(stringLeaves(e), v) {
+			if slices.Contains(stringLeaves(e), v) {
 				return false
 			}
 		}

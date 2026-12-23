@@ -5,18 +5,17 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/control"
 )
 
 const (
-	maxCABundle     = 1 << 20
 	minSecretHeader = 4
 	maxBindingHdrs  = 32
 )
@@ -72,7 +71,7 @@ func parseDefaults(c connection, secrets protocol.Secrets) ([]defaultHeader, []s
 		seen[lower] = key + " " + name
 		return true
 	}
-	for _, name := range sortedKeys(c.Headers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Headers)) {
 		if !check("headers", name) {
 			continue
 		}
@@ -81,13 +80,13 @@ func parseDefaults(c connection, secrets protocol.Secrets) ([]defaultHeader, []s
 		case strings.TrimSpace(v) == "":
 			bad("connection: headers: header %s is empty; leave it out to send none", name)
 			continue
-		case strings.ContainsAny(v, "\r\n") || hasControl(v):
+		case control.InHeader(v):
 			bad("connection: headers: header %s contains a line break or control character", name)
 			continue
 		}
 		out = append(out, defaultHeader{name: name, value: v})
 	}
-	for _, name := range sortedKeys(c.SecretHeaders) {
+	for _, name := range slices.Sorted(maps.Keys(c.SecretHeaders)) {
 		key := c.SecretHeaders[name]
 		prev, dup := named[key]
 		if !dup {
@@ -109,7 +108,7 @@ func parseDefaults(c connection, secrets protocol.Secrets) ([]defaultHeader, []s
 		case !ok:
 			bad("connection: secret_headers: header %s takes its value from %s_env, which the binding doesn't set", name, key)
 			continue
-		case strings.ContainsAny(v, "\r\n") || hasControl(v):
+		case control.InHeader(v):
 			bad("connection: secret_headers: the value of %s_env, for header %s, contains a line break or control character", key, name)
 			continue
 		case len(strings.TrimSpace(v)) < minSecretHeader:
@@ -118,7 +117,7 @@ func parseDefaults(c connection, secrets protocol.Secrets) ([]defaultHeader, []s
 		}
 		out = append(out, defaultHeader{name: name, value: v, secret: true})
 	}
-	for _, key := range sortedKeys(secrets) {
+	for _, key := range slices.Sorted(maps.Keys(secrets)) {
 		if _, used := named[key]; !used {
 			bad("connection: %s_env: the http driver takes a secret only as the value of a secret_headers entry; name %s there, or remove %s_env", key, key, key)
 		}
@@ -142,38 +141,6 @@ func (d *driver) hidden(name string) bool {
 		}
 	}
 	return false
-}
-
-func loadCABundle(path string) (*x509.CertPool, error) {
-	if !filepath.IsAbs(path) {
-		return nil, errors.New("must be an absolute path")
-	}
-	info, err := os.Stat(path)
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case !info.Mode().IsRegular():
-		return nil, errors.New("isn't a regular file")
-	case info.Size() > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New("can't be read")
-	}
-	defer f.Close()
-	pem, err := io.ReadAll(io.LimitReader(f, maxCABundle+1))
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case len(pem) > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, errors.New("holds no PEM certificate")
-	}
-	return pool, nil
 }
 
 func tlsConfig(pool *x509.CertPool) *tls.Config {

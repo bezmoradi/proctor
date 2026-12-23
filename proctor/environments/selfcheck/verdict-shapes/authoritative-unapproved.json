@@ -16,13 +16,14 @@
   }
  ],
  "summary": {
+  "passed": 1, "failed": 0, "errors": 0, "not_run": 0, "failed_ids": [], "errored_ids": [],
   "scenarios": 1,
   "protected_changes": 0,
   "integrity_violations": [
    "INT-23: x"
   ]
  },
- "drivers": [],
+ "drivers": [{ "name": "app" }],
  "trust": {
   "workflow_identity": {
    "sha": "0123456789abcdef0123456789abcdef01234567",

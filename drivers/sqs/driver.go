@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/urlport"
@@ -47,7 +47,7 @@ const (
 	receiveMargin = 2 * time.Second
 	maxDelay      = 900
 	excerptBytes  = 4 << 10
-	maxCABundleSz = 1 << 20
+	queueRule     = "SQS-01"
 	holdRule      = "SQS-03"
 	redriveRule   = "SQS-04"
 	maxHold       = 30
@@ -266,6 +266,14 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	return nil
 }
 
+func queueEntry(alias string) string {
+	return "queues." + alias
+}
+
+func holdEntry(alias string) string {
+	return "peek_hold: " + alias
+}
+
 func holdQueues(list []string, queues map[string]*queue) []string {
 	if list == nil {
 		return nil
@@ -351,8 +359,8 @@ func (d *Driver) connect(raw any, secrets protocol.Secrets) error {
 	if c.CABundle != "" {
 		if u != nil && u.Scheme != "https" {
 			bad("connection: ca_bundle applies only to an https endpoint")
-		} else if roots, err = loadBundle(c.CABundle); err != nil {
-			bad("connection: ca_bundle: %v", err)
+		} else if roots, err = cabundle.Load(c.CABundle); err != nil {
+			bad("connection: ca_bundle %s %v", c.CABundle, err)
 		}
 	}
 	if len(msgs) > 0 {
@@ -374,26 +382,15 @@ func (d *Driver) connect(raw any, secrets protocol.Secrets) error {
 	return nil
 }
 
-func loadBundle(path string) (*x509.CertPool, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
+func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
+	out := make([]protocol.PolicyEntry, 0, 2*len(d.aliases))
+	for _, alias := range d.aliases {
+		out = append(out, protocol.PolicyEntry{Key: queueEntry(alias), Rule: queueRule, Use: "an sqs step with queue: " + alias})
+		if d.queues[alias].hold {
+			out = append(out, protocol.PolicyEntry{Key: holdEntry(alias), Rule: holdRule, Use: "an sqs.peek with queue: " + alias})
+		}
 	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s isn't a regular file", path)
-	}
-	if info.Size() > maxCABundleSz {
-		return nil, fmt.Errorf("%s is larger than %d bytes", path, maxCABundleSz)
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(b) {
-		return nil, fmt.Errorf("%s holds no PEM certificate", path)
-	}
-	return pool, nil
+	return out
 }
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
@@ -424,11 +421,14 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		switch {
 		case !isText:
 		case refs.Has(alias):
-			add("SQS-01", "$.with.queue", "queue must name a queue alias from the driver's policy as plain text, not %q", alias)
+			add(queueRule, "$.with.queue", "queue must name a queue alias from the driver's policy as plain text, not %q", alias)
 		case d.queues[alias] == nil:
-			add("SQS-01", "$.with.queue", "queue %q is not declared in the sqs driver's policy in proctor.yaml (declared: %s); name one of them, or declare it in the policy's queues", alias, strings.Join(d.aliases, ", "))
+			add(queueRule, "$.with.queue", "queue %q is not declared in the sqs driver's policy in proctor.yaml (declared: %s); name one of them, or declare it in the policy's queues", alias, strings.Join(d.aliases, ", "))
 		default:
-			r.Targets = []string{alias}
+			r.Targets, r.Uses = []string{alias}, []string{queueEntry(alias)}
+			if p.Op == OpPeek && d.queues[alias].hold {
+				r.Uses = append(r.Uses, holdEntry(alias))
+			}
 		}
 	}
 	if p.Op == OpPeek {

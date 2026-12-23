@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -67,15 +68,7 @@ const (
 
 const (
 	CauseUnexpectedResponse = "unexpected_response"
-	CauseUnreachable        = protocol.CauseUnreachable
-	CauseTimeout            = protocol.CauseTimeout
-	CauseUnreadableResponse = protocol.CauseUnreadableResponse
-	CauseResponseTooLarge   = protocol.CauseResponseTooLarge
 	CauseInvalidRequest     = protocol.CauseInvalidRequest
-	CauseQueryError         = protocol.CauseQueryError
-	CauseUnsupportedResult  = protocol.CauseUnsupportedResult
-	CauseDriverFailed       = protocol.CauseDriverFailed
-	CauseNotConfigured      = protocol.CauseNotConfigured
 	CauseAppLogsUnreadable  = "app_logs_unreadable"
 	CauseAppLogsUnparsed    = "app_logs_unparsed"
 	CauseAppLogsUnmapped    = "app_logs_unmapped_level"
@@ -134,7 +127,7 @@ type Assertion struct {
 	Differences []string `json:"differences,omitempty"`
 	InnerActual bool     `json:"-"`
 	Elements    *int     `json:"-"`
-	vacuous     bool
+	unjudged    string
 	explain     explainer
 }
 
@@ -492,11 +485,20 @@ const (
 var identityKeys = map[string]bool{"id": true, "user_id": true}
 
 type SetupError struct {
-	ExitCode int
-	Msgs     []string
+	ExitCode    int
+	Msgs        []string
+	Interrupted bool
 }
 
 func (e *SetupError) Error() string { return strings.Join(e.Msgs, "; ") }
+
+func startError(ctx context.Context, err error) error {
+	se := asSetup(err)
+	if errors.Is(ctx.Err(), context.Canceled) && se.ExitCode == ExitError {
+		return &SetupError{ExitCode: ExitError, Msgs: []string{"interrupted while the drivers started"}, Interrupted: true}
+	}
+	return se
+}
 
 type problems struct {
 	code  int
@@ -561,7 +563,6 @@ type Options struct {
 }
 
 type Progress struct {
-	Instance     int
 	Index, Total int
 	ID           string
 	Table        string
@@ -611,35 +612,36 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 }
 
 type Runner struct {
-	cfg      *model.Config
-	specs    []SpecFile
-	b        *model.Binding
-	opt      Options
-	sess     *session
-	creds    map[string]protocol.Credential
-	secrets  map[string]string
-	values   map[string]string
-	redactJS map[string]bool
-	headers  map[string]bool
-	scrub    *scrubber
-	info     map[model.StepRef]model.StepInfo
-	guards   map[model.StepRef][]model.StepRef
-	checked  map[string]string
-	logs     applogs.Source
-	logRules applogs.Rules
-	logLoose bool
-	logOTel  bool
-	logWait  time.Duration
-	logFile  string
-	logSeen  int
-	logMoved bool
-	at       string
-	atStep   string
-	runID    string
-	queue    *Queue
-	ran      []SpecFile
-	stopped  string
-	stopMsg  string
+	cfg       *model.Config
+	specs     []SpecFile
+	b         *model.Binding
+	opt       Options
+	sess      *session
+	creds     map[string]protocol.Credential
+	secrets   map[string]string
+	values    map[string]string
+	redactJS  map[string]bool
+	headers   map[string]bool
+	scrub     *scrubber
+	info      map[model.StepRef]model.StepInfo
+	guards    map[model.StepRef][]model.StepRef
+	checked   map[string]string
+	logs      applogs.Source
+	logRules  applogs.Rules
+	logLoose  bool
+	logOTel   bool
+	logJudged applogs.Mark
+	logWait   time.Duration
+	logFile   string
+	logSeen   int
+	logMoved  bool
+	at        string
+	atStep    string
+	runID     string
+	queue     *Queue
+	ran       []SpecFile
+	stopped   string
+	stopMsg   string
 
 	failingInv map[string]bool
 	invOutside bool
@@ -651,7 +653,7 @@ type Runner struct {
 
 func credKey(identity, variant string) string { return identity + "\x00" + variant }
 
-func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
+func New(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
 	opt, err := opt.withDefaults(cfg)
 	if err != nil {
 		return nil, asSetup(err)
@@ -668,7 +670,7 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 		in.Dir = own
 		opt.Instance = &in
 	}
-	r, err := newRunner(cfg, specs, b, opt)
+	r, err := newRunner(ctx, cfg, specs, b, opt)
 	if err != nil {
 		if own != "" {
 			_ = os.RemoveAll(own)
@@ -679,7 +681,7 @@ func New(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*R
 	return r, nil
 }
 
-func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
+func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
 	var err error
 	q := opt.Queue
 	if q == nil {
@@ -700,14 +702,12 @@ func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Option
 	if err := probs.err(r.scrub); err != nil {
 		return nil, err
 	}
-	sess, err := openSession(context.Background(), cfg, b, opt, r.scrub)
+	sess, err := openSession(ctx, cfg, b, opt, r.scrub)
 	if err != nil {
-		return nil, err
+		return nil, startError(ctx, err)
 	}
 	r.sess = sess
-	if sess.scans() || cfg.AppLogs != nil && b.AppLogs != nil {
-		r.knowBound()
-	}
+	r.knowBound()
 	if cfg.AppLogs != nil && b.AppLogs != nil {
 		var src applogs.Source = applogs.File{Path: b.AppLogs.File}
 		what := "the application's log"
@@ -728,16 +728,16 @@ func newRunner(cfg *model.Config, specs []SpecFile, b *model.Binding, opt Option
 	}
 	infos := opt.Described
 	if infos == nil {
-		infos, err = sess.describe(context.Background(), specs)
+		infos, err = sess.describe(ctx, specs)
 		if err == nil {
-			err = sess.describeInvariants(context.Background(), cfg, infos)
+			err = sess.describeInvariants(ctx, cfg, infos)
 		}
 		if err == nil {
-			err = sess.describeFixtures(context.Background(), cfg, infos)
+			err = sess.describeFixtures(ctx, cfg, infos)
 		}
 		if err != nil {
 			sess.close()
-			return nil, err
+			return nil, startError(ctx, err)
 		}
 	}
 	guards := checkDescribed(cfg, specs, infos, sess.entries(), opt.Subset, opt.Derived, &probs)
@@ -798,7 +798,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 	cfg, b := r.cfg, r.b
 	names := r.opt.Env.Names(b)
 	holder := map[string]string{}
-	for _, name := range sortedKeys(b.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(b.Identities)) {
 		id, ok := cfg.Identities[name]
 		if !ok {
 			bad("binding: identity %q is not declared in proctor.yaml", name)
@@ -808,12 +808,12 @@ func (r *Runner) loadCredentials(probs *problems) {
 			bad("binding: identity %q is minted, so its credential comes from the save that names it in credential_for, not from the binding; remove it from the binding (AUTH-08)", name)
 			continue
 		}
-		for _, v := range sortedKeys(b.Identities[name].Variants) {
-			if !contains(id.Variants, v) && !contains(id.AcceptedVariants, v) {
+		for _, v := range slices.Sorted(maps.Keys(b.Identities[name].Variants)) {
+			if !slices.Contains(id.Variants, v) && !slices.Contains(id.AcceptedVariants, v) {
 				bad("binding: identity %q: credential variant %q is not declared in proctor.yaml", name, v)
 			}
 		}
-		for _, k := range sortedKeys(b.Identities[name].Values) {
+		for _, k := range slices.Sorted(maps.Keys(b.Identities[name].Values)) {
 			if !expr.VarName(k) {
 				bad("binding: identity %q: value name %q must be letters, digits and _", name, k)
 				continue
@@ -900,13 +900,13 @@ func (r *Runner) loadCredentials(probs *problems) {
 			load(who, credKey(iv[0], iv[1]), model.VariantHeaderEnvRef(iv[0], iv[1], bv.HeaderEnv), protocol.SchemeHeader, "", iv[0], iv[1])
 		}
 	}
-	for _, name := range sortedKeys(b.Secrets) {
-		if !contains(cfg.Secrets, name) {
+	for _, name := range slices.Sorted(maps.Keys(b.Secrets)) {
+		if !slices.Contains(cfg.Secrets, name) {
 			bad("binding: secret %q is not declared in proctor.yaml", name)
 		}
 	}
 	for _, name := range r.usedSecrets() {
-		if !contains(cfg.Secrets, name) {
+		if !slices.Contains(cfg.Secrets, name) {
 			bad("secret %q is used by a step but not declared in proctor.yaml", name)
 			continue
 		}
@@ -937,7 +937,7 @@ func (r *Runner) knowBound() {
 		}
 		return v
 	}
-	for _, name := range sortedKeys(r.b.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(r.b.Identities)) {
 		if _, ok := r.cfg.Identities[name]; !ok {
 			continue
 		}
@@ -945,7 +945,7 @@ func (r *Runner) knowBound() {
 		if v := lookup(bi.TokenEnv); v != "" {
 			r.scrub.know(v, fmt.Sprintf("the credential of identity %q", name))
 		}
-		for _, vn := range sortedKeys(bi.Variants) {
+		for _, vn := range slices.Sorted(maps.Keys(bi.Variants)) {
 			who := fmt.Sprintf("the credential of identity %q variant %q", name, vn)
 			for _, env := range []string{bi.Variants[vn].TokenEnv, bi.Variants[vn].HeaderEnv} {
 				if v := lookup(env); v != "" {
@@ -954,8 +954,8 @@ func (r *Runner) knowBound() {
 			}
 		}
 	}
-	for _, name := range sortedKeys(r.b.Secrets) {
-		if !contains(r.cfg.Secrets, name) {
+	for _, name := range slices.Sorted(maps.Keys(r.b.Secrets)) {
+		if !slices.Contains(r.cfg.Secrets, name) {
 			continue
 		}
 		if v := lookup(r.b.Secrets[name].Env); v != "" {
@@ -992,7 +992,7 @@ func (r *Runner) usedIdentities() (idents []string, variants [][2]string) {
 			seenV[[2]string{st.Identity, st.Variant}] = true
 		}
 	}
-	idents = sortedKeys(seenI)
+	idents = slices.Sorted(maps.Keys(seenI))
 	for v := range seenV {
 		variants = append(variants, v)
 	}
@@ -1039,7 +1039,7 @@ func (r *Runner) usedSecrets() []string {
 			}
 		}
 	}
-	return sortedKeys(seen)
+	return slices.Sorted(maps.Keys(seen))
 }
 
 func NewRunID() string {
@@ -1380,7 +1380,6 @@ func NotStarted(specs []SpecFile, reason string, violations []string) *Outcome {
 }
 
 func (r *Runner) progress(p Progress) {
-	p.Instance = r.opt.Instance.Index
 	if r.opt.Progress != nil {
 		r.opt.Progress(p)
 	}
@@ -1440,7 +1439,7 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			switch {
 			case pe.Data.Lasting:
 				return fmt.Sprintf("driver %s: %s; not retried, because waiting won't fix it", h.name, pe.Message)
-			case pe.Data.Cause == CauseNotConfigured:
+			case pe.Data.Cause == protocol.CauseNotConfigured:
 				return fmt.Sprintf("driver %s: not_configured: %s; not retried, because waiting won't fix how the driver was configured", h.name, pe.Message)
 			case rctx.Err() != nil && ctx.Err() == nil:
 				return fmt.Sprintf("driver %s: not ready after %s, the --ready-timeout: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
@@ -1533,7 +1532,7 @@ func (r *Runner) containerIsolation(name string, proofs []Proof) string {
 			return ""
 		}
 	}
-	return fmt.Sprintf("driver %s: MODE-06: in authoritative mode the binding's container must keep every cli command off the job's host, and the driver's proof sandbox isn't proven, so it doesn't; start the container unprivileged, in its own PID, IPC, network and UTS namespaces, with no added capability or device, no unconfined security option and no mount of Docker's socket, or give drivers.%s.wrapper instead", name, name)
+	return fmt.Sprintf("driver %s: MODE-06: in authoritative mode the binding's container must keep every cli command off the job's host, and the driver's proof sandbox isn't proven, so it doesn't; start the container unprivileged, in PID, IPC, network and UTS namespaces no other container shares, with no added capability, device or device rule, no unconfined security option and no mount of Docker's socket, or give drivers.%s.wrapper instead", name, name)
 }
 
 type tableGroup struct {
@@ -1791,7 +1790,7 @@ func missingSaved(st model.Step, vars expr.Vars, cred string) (string, string) {
 	for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
 		for _, name := range refsIn(v) {
 			ref := "${" + name + "}"
-			if _, set := vars[name]; expr.VarName(name) && !set && !contains(missing, ref) {
+			if _, set := vars[name]; expr.VarName(name) && !set && !slices.Contains(missing, ref) {
 				missing = append(missing, ref)
 			}
 		}
@@ -2100,24 +2099,11 @@ func (o *Outcome) finish() {
 		o.ExitCode, o.Result = ExitInvalid, "invalid"
 	case s.Failed > 0 || o.LogSecrets.failed():
 		o.ExitCode, o.Result = 1, "failed"
-	case s.Errors > 0 || s.NotRun > 0 || s.Scenarios == 0 || o.Aborted:
+	case s.Errors > 0 || s.NotRun > 0 || s.Scenarios == 0 || o.Aborted || o.LogSecrets.errored():
 		o.ExitCode, o.Result = ExitError, "error"
 	default:
 		o.ExitCode, o.Result = 0, "passed"
 	}
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func contains(list []string, s string) bool {
-	return slices.Contains(list, s)
 }
 
 func OnlyScenarios(specs []SpecFile, want map[string]bool) []SpecFile {

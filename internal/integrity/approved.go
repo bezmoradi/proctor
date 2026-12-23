@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -213,7 +215,7 @@ func (s *CommitSource) listUnder(dir string) ([]listedEntry, error) {
 			return []listedEntry{{path: sub, kind: kindOf(e)}}, nil
 		}
 	}
-	for _, p := range sortedKeys(s.tree) {
+	for _, p := range slices.Sorted(maps.Keys(s.tree)) {
 		if !strings.HasPrefix(p, dir+"/") {
 			continue
 		}

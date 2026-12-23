@@ -241,7 +241,7 @@ func planFiles(rep *integrity.Report, files []runner.SpecFile) []lifecycle.PlanF
 	out := make([]lifecycle.PlanFile, len(files))
 	for i, f := range files {
 		e := entries[f.Path]
-		pf := lifecycle.PlanFile{Path: f.Path, Group: e.Group, Place: e.Place}
+		pf := lifecycle.PlanFile{Group: e.Group, Place: e.Place}
 		if f.Spec != nil {
 			for _, sc := range f.Spec.Scenarios {
 				pf.Steps += len(sc.Setup) + len(sc.Steps) + len(sc.Cleanup) + len(sc.Teardown)
@@ -736,10 +736,14 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			iopt.Placed, iopt.Instances = placed, len(insts)
 			iopt.Queue = queue
 			iopt.Env = env
-			rn, err := runner.New(rep.Config, queue.Files(), b, iopt)
+			rn, err := runner.New(ctx, rep.Config, queue.Files(), b, iopt)
 			if err != nil {
 				se := asSetupError(err)
-				fail(max(se.ExitCode, exitError), strings.Join(se.Msgs, "; "))
+				if se.Interrupted {
+					fail(exitError, "")
+					return
+				}
+				fail(runner.WorseExit(se.ExitCode, exitError), strings.Join(se.Msgs, "; "))
 				return
 			}
 			defer rn.Close()
@@ -761,6 +765,15 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	}
 	runner.AddLeftOver(queue, parts)
 	out := runner.Merge(opt.RunID, parts, files, placed, manifestOrder(rep))
+	if out.Target == "" {
+		var targets []string
+		for _, run := range doc.Runs {
+			if run.Target != "" && !slices.Contains(targets, run.Target) {
+				targets = append(targets, run.Target)
+			}
+		}
+		out.Target = strings.Join(targets, ", ")
+	}
 	out.ScrubWith(opt.Scrub)
 	doc.finish(opt.Scrub)
 	if out.OnlyOSNotListed(parts) {

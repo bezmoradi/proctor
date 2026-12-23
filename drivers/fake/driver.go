@@ -3,7 +3,6 @@ package fake
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 )
@@ -157,13 +157,9 @@ func (d *Driver) configureSim(raw any) error {
 		if base.Scheme != "https" {
 			return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: ca_bundle is set but the endpoint is not https (%s)", RuleBinding)
 		}
-		pem, err := os.ReadFile(c.CABundle)
+		pool, err := cabundle.Load(c.CABundle)
 		if err != nil {
-			return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: ca_bundle can't be read: %v (%s)", err, RuleBinding)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
-			return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: ca_bundle %s holds no PEM certificate (%s)", c.CABundle, RuleBinding)
+			return protocol.Lastingf(protocol.CauseInvalidRequest, "connection: ca_bundle %s %v (%s)", c.CABundle, err, RuleBinding)
 		}
 		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}

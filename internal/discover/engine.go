@@ -2,6 +2,7 @@ package discover
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -68,6 +69,7 @@ type rowResult struct {
 	onLog     bool
 	unseen    bool
 	unread    bool
+	unjudged  []string
 	logs      []Failure
 }
 
@@ -606,7 +608,7 @@ func (e *engine) judgeIn(out *runner.Outcome, sc runner.ScenarioResult, w logWin
 	}
 	cleaned := sc.Cleanup != runner.Fail && sc.Cleanup != runner.Error
 	if fails := e.failures(sc, w); len(fails) > 0 && cleaned {
-		return rowResult{status: rowFailed, fails: fails, skipped: skippedCleanup(sc), saw: e.sights(sc)}
+		return rowResult{status: rowFailed, fails: fails, skipped: skippedCleanup(sc), unjudged: unjudgedSteps(sc), saw: e.sights(sc)}
 	}
 	switch sc.Result {
 	case runner.Pass:
@@ -907,7 +909,7 @@ func (f *family) summary() Family {
 	}
 	out.Observed, out.RanCases = f.observed.report(), f.ran
 	out.DurationMS = f.took.Milliseconds()
-	out.Unvaried = out.Executed > 1 && !slices.ContainsFunc(out.Observed, Observed.varied)
+	out.Unvaried = out.Executed > 1 && !f.observed.varied()
 	for _, n := range f.needs {
 		req := Required{Class: n.class, Exercised: slices.Contains(out.Exercised, n.class), Rows: n.rows, Passed: n.passed}
 		for _, o := range n.saw.report() {
@@ -1140,12 +1142,16 @@ func (e *engine) replayRow(ce Counterexample, input string, saved Row) ReplayRun
 	if err == nil {
 		var rw *row
 		if rw, err = e.rowFrom(r, ce.Case, saved); err == nil {
+			if why := e.capturedInRow(r, rw, ce.Invariant, ce.Assertion); why != "" {
+				out.Status, out.Reason = ReplayDiscarded, why
+				return out
+			}
 			res := e.runRows(e.wall, r, []*row{rw})[rw.id]
 			saved := Failure{Invariant: ce.Invariant, Assertion: ce.Assertion}
 			saved.shapes = &e.shapes
 			e.shapes.learn(assertionsOf(e.saved(saved, ce.Others)), assertionsOf(res.fails))
 			same, reproduced := amongFailures(res.fails, saved)
-			other := otherMessage(ce.Assertion, assertionsOf(res.fails))
+			other := cmp.Or(otherMessage(ce.Assertion, assertionsOf(res.fails)), notJudged(ce.Invariant, ce.Assertion, res.unjudged))
 			switch {
 			case reproduced:
 				out.Status, out.Assertion = Reproduces, &same.Assertion

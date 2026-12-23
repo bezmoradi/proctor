@@ -32,7 +32,6 @@ const (
 	entryPrefix  = "collection/"
 	uriSuffix    = "_uri"
 	caBundleKey  = "ca_bundle"
-	maxCABundle  = 1 << 20
 	maxDBName    = 63
 	maxCollName  = 255
 	maxCollCount = 200

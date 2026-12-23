@@ -24,7 +24,7 @@ var assets embed.FS
 //go:embed assets/style.css
 var styleCSS string
 
-var pages = template.Must(template.ParseFS(assets, "assets/*.tmpl"))
+var pages = template.Must(template.New("").Funcs(template.FuncMap{"shown": shown}).ParseFS(assets, "assets/*.tmpl"))
 
 type styleView struct {
 	CSS  template.CSS
@@ -55,6 +55,8 @@ type Run struct {
 	Stopped        string
 	Baseline       string
 	Coverage       string
+	Scenarios      []string
+	KilledByOnly   bool
 }
 
 type Input struct {
@@ -74,7 +76,7 @@ type StaleError struct {
 }
 
 func (e *StaleError) Error() string {
-	return fmt.Sprintf("mutant %s: %s: %s; the source changed since the run, so the page would show the wrong lines; rerun proctor mutate, or render with the source as it was", e.Mutant, e.File, e.Reason)
+	return fmt.Sprintf("mutant %s: %s %s; the source changed since the run, so the page would show the wrong lines; rerun proctor mutate, or draw the pages with the source as it was", e.Mutant, e.File, e.Reason)
 }
 
 var Verdicts = []mutate.Verdict{mutate.Survived, mutate.KilledElsewhere, mutate.Errored, mutate.NotRun, mutate.Killed}
@@ -117,7 +119,16 @@ type mutantView struct {
 	Duration string
 	Hunks    []Hunk
 	Reason   string
-	Changed  bool
+	Error    string
+	Ran      bool
+	Others   []placeView
+}
+
+type placeView struct {
+	File   string
+	Href   string
+	Line   int
+	Reason string
 }
 
 type failureView struct {
@@ -158,11 +169,9 @@ type lineView struct {
 
 type linkView struct {
 	verdictView
+	placeView
 	ID    string
 	Title string
-	Href  string
-	File  string
-	Line  int
 }
 
 type fileRow struct {
@@ -171,14 +180,6 @@ type fileRow struct {
 	Counts []int
 	Total  int
 	sort   int
-}
-
-type unplacedView struct {
-	verdictView
-	ID     string
-	Title  string
-	File   string
-	Reason string
 }
 
 type headView struct {
@@ -195,8 +196,9 @@ type indexView struct {
 	Score     string
 	Duration  string
 	Survivors []linkView
+	Unjudged  int
 	Files     []fileRow
-	Unplaced  []unplacedView
+	Unplaced  []linkView
 }
 
 type fileView struct {
@@ -206,7 +208,6 @@ type fileView struct {
 	Counts      []int
 	Lines       []lineView
 	Unplaced    []mutantView
-	Changed     bool
 	HasCoverage bool
 	Profiled    bool
 }
@@ -220,21 +221,16 @@ type fileState struct {
 	path     string
 	page     string
 	text     string
-	changed  bool
 	mutants  map[int]bool
 	placed   []placement
 	unplaced []placement
 	reasons  map[int]string
 }
 
-func Render(in Input) ([]Page, []string, error) {
+func Render(in Input) ([]Page, error) {
 	files := map[string]*fileState{}
 	var order []string
-	var warnings []string
-	var homeless []unplacedView
-	firstHref := map[int]string{}
-	firstLine := map[int]int{}
-	firstFile := map[int]string{}
+	places := map[int][]placeView{}
 	for i, m := range in.Mutants {
 		byFile, fileOrder := groupEdits(m.Edits)
 		for _, f := range fileOrder {
@@ -243,10 +239,13 @@ func Render(in Input) ([]Page, []string, error) {
 			text, present := in.Sources[f]
 			if !present {
 				if applied {
-					return nil, nil, &StaleError{Mutant: m.ID, File: f, Reason: "the file is no longer in the repository's files"}
+					return nil, &StaleError{Mutant: m.ID, File: f, Reason: "is no longer among the repository's files"}
 				}
-				homeless = append(homeless, unplacedView{verdictView: verdict(m.Verdict), ID: m.ID, Title: m.Title, File: f, Reason: "the file isn't in the repository's files"})
+				places[i] = append(places[i], placeView{File: f, Reason: "the file isn't among the repository's files"})
 				continue
+			}
+			if applied && before != hashOf(text) {
+				return nil, &StaleError{Mutant: m.ID, File: f, Reason: "no longer has the sha256 the run recorded"}
 			}
 			st := files[f]
 			if st == nil {
@@ -255,11 +254,6 @@ func Render(in Input) ([]Page, []string, error) {
 				order = append(order, f)
 			}
 			st.mutants[i] = true
-			changed := applied && before != hashOf(text)
-			if changed && !st.changed {
-				st.changed = true
-				warnings = append(warnings, fmt.Sprintf("%s changed since the run (its sha256 differs from the one the run recorded); each mutant's find is still where the run applied it, so the page shows the current file", f))
-			}
 			es := make([]model.Edit, len(idx))
 			for k, j := range idx {
 				es[k] = m.Edits[j]
@@ -267,7 +261,7 @@ func Render(in Input) ([]Page, []string, error) {
 			hs, err := hunks(text, es, idx)
 			if err != nil {
 				if applied {
-					return nil, nil, &StaleError{Mutant: m.ID, File: f, Reason: model.WithoutFix(err)}
+					return nil, fmt.Errorf("mutant %s: %s: %w", m.ID, f, err)
 				}
 				st.unplaced = append(st.unplaced, placement{mutant: i})
 				st.reasons[i] = err.Error()
@@ -278,32 +272,22 @@ func Render(in Input) ([]Page, []string, error) {
 	}
 	sort.Strings(order)
 	for n, f := range order {
-		files[f].page = fmt.Sprintf("file-%04d.html", n+1)
-	}
-	for _, f := range order {
 		st := files[f]
+		st.page = fmt.Sprintf("file-%04d.html", n+1)
 		for _, p := range st.placed {
-			if _, ok := firstHref[p.mutant]; ok {
-				continue
-			}
-			firstHref[p.mutant] = st.page + "#" + anchor(p.mutant, 0)
-			firstFile[p.mutant] = f
-			firstLine[p.mutant] = p.hunks[0].Line
+			places[p.mutant] = append(places[p.mutant], placeView{File: f, Href: st.page + "#" + anchor(p.mutant, 0), Line: p.hunks[0].Line})
+		}
+		for _, p := range st.unplaced {
+			places[p.mutant] = append(places[p.mutant], placeView{File: f, Href: st.page + "#" + anchor(p.mutant, 0)})
 		}
 	}
-	for _, f := range order {
-		st := files[f]
-		for _, p := range st.unplaced {
-			if _, ok := firstHref[p.mutant]; !ok {
-				firstHref[p.mutant] = st.page + "#" + anchor(p.mutant, 0)
-				firstFile[p.mutant] = f
-			}
-		}
+	for _, ps := range places {
+		sort.SliceStable(ps, func(a, b int) bool { return placeRank(ps[a]) < placeRank(ps[b]) })
 	}
 	style := inlineStyle()
 	head := func(title string) headView { return headView{Title: title, Run: in.Run, Style: style} }
 	var out []Page
-	idx := indexView{headView: head("Summary"), Columns: columns(), Total: len(in.Mutants), Duration: elapsedText(in.Run.DurationMS), Unplaced: homeless}
+	idx := indexView{headView: head("Summary"), Columns: columns(), Total: len(in.Mutants), Duration: elapsedText(in.Run.DurationMS)}
 	counts := map[mutate.Verdict]int{}
 	for _, m := range in.Mutants {
 		counts[m.Verdict]++
@@ -312,11 +296,16 @@ func Render(in Input) ([]Page, []string, error) {
 		idx.Counts = append(idx.Counts, countView{verdictView: verdict(v), N: counts[v]})
 	}
 	idx.Score = score(counts)
+	idx.Unjudged = counts[mutate.Errored] + counts[mutate.NotRun]
 	for i, m := range in.Mutants {
+		first := linkView{verdictView: verdict(m.Verdict), placeView: places[i][0], ID: m.ID, Title: m.Title}
+		if first.Href == "" {
+			idx.Unplaced = append(idx.Unplaced, first)
+		}
 		if m.Verdict != mutate.Survived && m.Verdict != mutate.KilledElsewhere {
 			continue
 		}
-		idx.Survivors = append(idx.Survivors, linkView{verdictView: verdict(m.Verdict), ID: m.ID, Title: m.Title, Href: firstHref[i], File: firstFile[i], Line: firstLine[i]})
+		idx.Survivors = append(idx.Survivors, first)
 	}
 	sort.SliceStable(idx.Survivors, func(a, b int) bool {
 		return severity(mutate.Verdict(idx.Survivors[a].Verdict)) < severity(mutate.Verdict(idx.Survivors[b].Verdict))
@@ -330,30 +319,40 @@ func Render(in Input) ([]Page, []string, error) {
 		}
 		row.sort = row.Counts[0] + row.Counts[1]
 		idx.Files = append(idx.Files, row)
-		page, err := renderFile(in, st, head(f))
+		page, err := renderFile(in, st, head(f), places)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		out = append(out, Page{Name: st.page, Data: page})
 	}
 	sort.SliceStable(idx.Files, func(a, b int) bool { return idx.Files[a].sort > idx.Files[b].sort })
 	var buf bytes.Buffer
 	if err := pages.ExecuteTemplate(&buf, "index.tmpl", idx); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	out = append([]Page{{Name: "index.html", Data: buf.Bytes()}}, out...)
-	return out, warnings, nil
+	return out, nil
 }
 
-func renderFile(in Input, st *fileState, head headView) ([]byte, error) {
-	v := fileView{headView: head, Path: st.path, Columns: columns(), Counts: make([]int, len(Verdicts)), Changed: st.changed, HasCoverage: in.Coverage != nil}
+func placeRank(p placeView) int {
+	switch {
+	case p.Line > 0:
+		return 0
+	case p.Href != "":
+		return 1
+	}
+	return 2
+}
+
+func renderFile(in Input, st *fileState, head headView, places map[int][]placeView) ([]byte, error) {
+	v := fileView{headView: head, Path: st.path, Columns: columns(), Counts: make([]int, len(Verdicts)), HasCoverage: in.Coverage != nil}
 	for i := range st.mutants {
 		v.Counts[severity(in.Mutants[i].Verdict)]++
 	}
 	if in.Coverage != nil {
 		v.Profiled = in.Coverage.Profiled(st.path)
 	}
-	src := sourceLines(st.text)
+	src := splitLines(st.text)
 	v.Lines = make([]lineView, len(src))
 	for n, text := range src {
 		v.Lines[n] = lineView{N: n + 1, Text: text}
@@ -397,6 +396,7 @@ func renderFile(in Input, st *fileState, head headView) ([]byte, error) {
 		mv := mutantOf(in.Mutants[it.mutant], anchor(it.mutant, seen[it.mutant]))
 		seen[it.mutant]++
 		mv.Hunks = it.hunks
+		mv.Others = elsewhere(places[it.mutant], st.path)
 		lv.Mutants = append(lv.Mutants, mv)
 		lv.Verdicts = addVerdict(lv.Verdicts, in.Mutants[it.mutant].Verdict)
 	}
@@ -418,6 +418,7 @@ func renderFile(in Input, st *fileState, head headView) ([]byte, error) {
 		mv := mutantOf(in.Mutants[p.mutant], anchor(p.mutant, seen[p.mutant]))
 		seen[p.mutant]++
 		mv.Reason = st.reasons[p.mutant]
+		mv.Others = elsewhere(places[p.mutant], st.path)
 		v.Unplaced = append(v.Unplaced, mv)
 	}
 	var buf bytes.Buffer
@@ -441,10 +442,37 @@ func addVerdict(vs []verdictView, v mutate.Verdict) []verdictView {
 }
 
 func mutantOf(m mutate.Result, anchor string) mutantView {
-	return mutantView{
+	v := mutantView{
+		Ran:         m.Verdict != mutate.NotRun,
 		verdictView: verdict(m.Verdict), Anchor: anchor, ID: m.ID, Title: m.Title,
 		Message: m.Message, KilledBy: m.KilledBy, Failed: m.Failed, Failures: failures(m.Failures), Errors: m.Errors, Duration: elapsedText(m.DurationMS),
 	}
+	if m.FirstError != nil {
+		v.Error = m.FirstError.Line()
+	}
+	return v
+}
+
+func elsewhere(places []placeView, file string) []placeView {
+	var out []placeView
+	for _, p := range places {
+		if p.File != file {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func shown(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if model.HiddenRune(r) && r != '\t' && r != '\r' {
+			fmt.Fprintf(&b, "\\u%04x", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func verdict(v mutate.Verdict) verdictView {

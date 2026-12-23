@@ -122,7 +122,7 @@ func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []
 	opt.Subset, opt.Derived = subset, derived
 	iq := newInstanceQueue(rep, specs, 1)
 	opt.Queue, opt.Placed = iq.queue, iq.placed
-	rn, err := runner.New(rep.Config, specs, b, opt)
+	rn, err := runner.New(ctx, rep.Config, specs, b, opt)
 	if err != nil {
 		return nil, err
 	}

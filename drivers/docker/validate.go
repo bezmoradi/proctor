@@ -3,8 +3,11 @@ package docker
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/refs"
@@ -27,6 +30,10 @@ type validation struct {
 
 func (v *validation) add(rule, path, format string, args ...any) {
 	v.r.Problems = append(v.r.Problems, protocol.Problem{Rule: rule, Message: fmt.Sprintf(format, args...), Path: path})
+}
+
+func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
+	return nil
 }
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
@@ -115,7 +122,7 @@ func (v *validation) checkListArgs(args map[string]any) {
 	case len(lm) > maxLabels:
 		v.add(argsRule, "$.with.labels", "labels names %d keys; at most %d are allowed", len(lm), maxLabels)
 	}
-	for _, k := range sortedKeys(lm) {
+	for _, k := range slices.Sorted(maps.Keys(lm)) {
 		at := "$.with.labels"
 		switch {
 		case refs.Has(k):
@@ -130,7 +137,7 @@ func (v *validation) checkListArgs(args map[string]any) {
 			v.add(argsRule, at, "the value of label %s must be text, not %s", k, show(lm[k]))
 			continue
 		}
-		if hasControl(val) {
+		if strings.ContainsFunc(val, unicode.IsControl) {
 			v.add(argsRule, at, "the value of label %s can't hold a newline or another control character", k)
 			continue
 		}
@@ -203,5 +210,5 @@ func refNames(v any) []string {
 		}
 	}
 	walk(v)
-	return sortedKeys(seen)
+	return slices.Sorted(maps.Keys(seen))
 }

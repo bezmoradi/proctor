@@ -42,7 +42,7 @@ func (r *Route) buildBodyPaths(n *yaml.Node) error {
 			if err := literalBody(arg, r.ID, at); err != nil {
 				return err
 			}
-			if val, err = nodeJSON(arg); err != nil {
+			if val, err = simyaml.NodeJSON(arg); err != nil {
 				return err
 			}
 		}

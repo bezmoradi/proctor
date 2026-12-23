@@ -202,7 +202,17 @@ func (c *conn) fail(ctx context.Context, err error, what string) error {
 	return c.classify(ctx, err, what)
 }
 
+func (c *conn) limit(ctx context.Context, timeout time.Duration) error {
+	set := fmt.Sprintf("SET SESSION max_execution_time = %d", timeout.Milliseconds())
+	if c.mariadb {
+		set = fmt.Sprintf("SET SESSION max_statement_time = %.3f", timeout.Seconds())
+	}
+	_, err := c.sc.ExecContext(ctx, set)
+	return err
+}
+
 func (c *conn) run(ctx context.Context, q string, args []any) ([]string, [][]any, error) {
+	kept := c.sc != nil
 	if err := c.open(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -212,11 +222,15 @@ func (c *conn) run(ctx context.Context, q string, args []any) ([]string, [][]any
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout+time.Second)
 	defer cancel()
-	limit := fmt.Sprintf("SET SESSION max_execution_time = %d", timeout.Milliseconds())
-	if c.mariadb {
-		limit = fmt.Sprintf("SET SESSION max_statement_time = %.3f", timeout.Seconds())
+	err = c.limit(ctx, timeout)
+	if err != nil && kept && ctx.Err() == nil {
+		c.drop()
+		if err := c.open(ctx); err != nil {
+			return nil, nil, err
+		}
+		err = c.limit(ctx, timeout)
 	}
-	if _, err := c.sc.ExecContext(ctx, limit); err != nil {
+	if err != nil {
 		return nil, nil, c.fail(ctx, err, "connection "+c.name+": setting the statement time limit")
 	}
 	tx, err := c.sc.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted, ReadOnly: true})

@@ -5,13 +5,13 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/netip"
-	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/dockersocket"
 )
 
 const (
@@ -59,10 +59,8 @@ type volumeSummary struct {
 }
 
 type volumeOptions struct {
-	keys        []string
-	typeName    string
-	bind        bool
-	bindsSocket bool
+	keys   []string
+	volume dockersocket.Volume
 }
 
 func (o *volumeOptions) UnmarshalJSON(b []byte) error {
@@ -78,7 +76,6 @@ func (o *volumeOptions) UnmarshalJSON(b []byte) error {
 	if d, isDelim := t.(json.Delim); !isDelim || d != '{' {
 		return errors.New("volume options aren't an object")
 	}
-	var mountOptions, device string
 	for dec.More() {
 		t, err := dec.Token()
 		if err != nil {
@@ -92,11 +89,11 @@ func (o *volumeOptions) UnmarshalJSON(b []byte) error {
 		var into any = &skip{}
 		switch key {
 		case "type":
-			into = &o.typeName
+			into = &o.volume.Type
 		case "o":
-			into = &mountOptions
+			into = &o.volume.Options
 		case "device":
-			into = &device
+			into = &o.volume.Device
 		}
 		if err := dec.Decode(into); err != nil {
 			return err
@@ -105,8 +102,6 @@ func (o *volumeOptions) UnmarshalJSON(b []byte) error {
 	if _, err := dec.Token(); err != nil {
 		return err
 	}
-	o.bind = device != "" && (o.typeName == "none" || strings.Contains(mountOptions, "bind"))
-	o.bindsSocket = o.bind && socketSource("bind", device)
 	return nil
 }
 
@@ -473,7 +468,7 @@ func projectContainer(c *containerInspect, v *visible) (containerFact, error) {
 			}
 		case "bind", "npipe":
 			src := sourceHost
-			if bindsDockerSocket(m.Type, m.Source, m.Destination) {
+			if dockersocket.Mount(m.Type, m.Source, m.Destination) {
 				src = sourceSocket
 				f.DockerSocket = true
 			}
@@ -482,100 +477,25 @@ func projectContainer(c *containerInspect, v *visible) (containerFact, error) {
 		f.Mounts = append(f.Mounts, out)
 	}
 	slices.SortFunc(f.Mounts, func(a, b mount) int { return cmp.Compare(a.Destination, b.Destination) })
-	f.Tmpfs = append([]string{}, sortedKeys(tmpfs)...)
+	f.Tmpfs = append([]string{}, slices.Sorted(maps.Keys(tmpfs))...)
 	return f, nil
 }
 
 func volumeSocket(container, name, destination string, subpath *string, v *visible) (bool, error) {
-	if socketDestination("volume", destination) {
-		return true, nil
-	}
 	o, in := v.volumes[name]
+	at := ""
+	if subpath != nil {
+		at = *subpath
+	}
 	switch {
+	case o.volume.Reaches(destination, at):
+		return true, nil
 	case !in:
 		return false, protocol.Lastingf(protocol.CauseUnsupportedResult, "container %s mounts a volume outside the scope at %s, so the driver can't read its options or tell whether it reaches Docker's socket; give the volume a label of the scope (DKR-07)", container, oneLine(destination))
 	case v.volumeDrivers[name] != "local":
 		return false, protocol.Lastingf(protocol.CauseUnsupportedResult, "container %s mounts volume %s at %s, whose driver %s isn't local, so the driver can't tell whether it reaches Docker's socket; mount a local volume instead (DKR-07)", container, name, oneLine(destination), oneLine(v.volumeDrivers[name]))
-	case !o.bind:
-		return false, nil
-	case o.bindsSocket:
-		return true, nil
-	case subpath != nil:
-		return subpathSocket(*subpath), nil
 	}
 	return false, nil
-}
-
-func subpathSocket(subpath string) bool {
-	p := cleanPath("/" + subpath)
-	return dockerSocketName("bind", p) || path.Base(p) == ".docker" || strings.HasSuffix(p, "/.docker/run")
-}
-
-var socketDestinations = map[string]bool{
-	"/var/run/docker.sock": true,
-	"/run/docker.sock":     true,
-}
-
-var socketFolders = map[string]bool{
-	"/":                  true,
-	"/var":               true,
-	"/var/run":           true,
-	"/run":               true,
-	"/run/host-services": true,
-}
-
-var userRunFolder = regexp.MustCompile(`^/run/user/[0-9]+$`)
-
-const (
-	desktopServices  = "/run/host-services/"
-	desktopSSHAgent  = "ssh-auth.sock"
-	desktopHostMount = "/host_mnt"
-	macPrivate       = "/private"
-)
-
-func bindsDockerSocket(kind, source, destination string) bool {
-	return socketDestination(kind, destination) || socketSource(kind, source)
-}
-
-func cleanPath(p string) string {
-	return path.Clean(strings.ReplaceAll(p, `\`, "/"))
-}
-
-func socketDestination(kind, destination string) bool {
-	dst := cleanPath(destination)
-	return socketDestinations[dst] || dockerSocketName(kind, dst)
-}
-
-func hostSource(source string) string {
-	src := cleanPath(source)
-	if rest, ok := strings.CutPrefix(src, desktopHostMount); ok && (rest == "" || strings.HasPrefix(rest, "/")) {
-		src = cmp.Or(rest, "/")
-	}
-	if src == macPrivate {
-		return "/var"
-	}
-	if rest, ok := strings.CutPrefix(src, macPrivate); ok && (rest == "/var" || strings.HasPrefix(rest, "/var/")) {
-		return rest
-	}
-	return src
-}
-
-func socketSource(kind, source string) bool {
-	src := hostSource(source)
-	switch {
-	case socketFolders[src], userRunFolder.MatchString(src):
-		return true
-	case path.Base(src) == ".docker", strings.HasSuffix(src, "/.docker/run"):
-		return true
-	case strings.HasPrefix(src, desktopServices) && strings.HasSuffix(src, ".sock") && path.Base(src) != desktopSSHAgent:
-		return true
-	}
-	return dockerSocketName(kind, src)
-}
-
-func dockerSocketName(kind, p string) bool {
-	base := strings.ToLower(path.Base(p))
-	return strings.HasPrefix(base, "docker") && (strings.HasSuffix(base, ".sock") || kind == "npipe")
 }
 
 func maskContainerMode(mode string, v *visible) string {
@@ -638,7 +558,7 @@ func projectVolume(s *volumeSummary) volumeFact {
 		Driver:     s.Driver,
 		Scope:      s.Scope,
 		Labels:     labelPairs(s.Labels),
-		TypeOption: s.Options.typeName,
+		TypeOption: s.Options.volume.Type,
 		OptionKeys: sortedTexts(s.Options.keys),
 	}
 }
@@ -685,7 +605,7 @@ func ports(bindings map[string][]portBinding) []port {
 
 func labelPairs(m map[string]string) []pair {
 	out := make([]pair, 0, len(m))
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		out = append(out, pair{Key: k, Value: labelValue(k, m[k])})
 	}
 	return out
@@ -706,7 +626,7 @@ func labelValue(key, value string) string {
 
 func plainPairs(m map[string]string) []pair {
 	out := make([]pair, 0, len(m))
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		out = append(out, pair{Key: k, Value: m[k]})
 	}
 	return out

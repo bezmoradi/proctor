@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -199,7 +200,7 @@ func parseAnswers(raw any) ([]answerRule, []problem) {
 			typed(at, "a rule must be an object with match, result or error, and delay")
 			continue
 		}
-		for _, k := range sortedKeys(m) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
 			if !slices.Contains([]string{"match", "result", "error", "delay"}, k) {
 				typed(at, "a rule takes match, result, error and delay, not %q", k)
 			}
@@ -210,7 +211,7 @@ func parseAnswers(raw any) ([]answerRule, []problem) {
 			typed(at+".match", "match is required: { method, params }, the requests of the program the rule answers")
 			continue
 		}
-		for _, k := range sortedKeys(match) {
+		for _, k := range slices.Sorted(maps.Keys(match)) {
 			if k != "method" && k != "params" {
 				typed(at+".match", "match takes method and params, not %q", k)
 			}
@@ -223,7 +224,7 @@ func parseAnswers(raw any) ([]answerRule, []problem) {
 			bad(at+".match.method", "method must be the method name the program's request has, such as roots/list")
 		case refs.Has(method):
 			bad(at+".match.method", "method must be written out; it can't hold ${...}")
-		case len(method) > maxMethod || hasControl(method):
+		case len(method) > maxMethod || strings.ContainsFunc(method, unicode.IsControl):
 			bad(at+".match.method", "method can't hold a control character or more than %d bytes", maxMethod)
 		}
 		rule.method = method
@@ -272,7 +273,7 @@ func parseAnswers(raw any) ([]answerRule, []problem) {
 }
 
 func parseWhere(w map[string]any, at string) (fakerec.Where, *problem) {
-	for _, k := range sortedKeys(w) {
+	for _, k := range slices.Sorted(maps.Keys(w)) {
 		if inner, isObject := w[k].(map[string]any); isObject && len(inner) == 1 {
 			if pat, isText := inner[fakerec.OpMatches].(string); isText && refs.Has(pat) {
 				return nil, &problem{path: at + "['" + k + "']", text: "matches must be written out; a pattern can't hold ${...}"}
@@ -291,7 +292,7 @@ func parseRPCError(raw any) (map[string]any, string) {
 	if !isObject {
 		return nil, "error must be an object { code, message, data }"
 	}
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if k != "code" && k != "message" && k != "data" {
 			return nil, fmt.Sprintf("error takes code, message and data, not %q", k)
 		}
@@ -370,7 +371,7 @@ func parseRPCCall(raw any) (rpcCall, []problem) {
 		typed("$.with.method", "method must be text, not %s", show(m["method"]))
 	case method == "":
 		bad("$.with.method", "method is required: the method to call, such as tools/list, or reply_to to answer the program's request")
-	case len(method) > maxMethod || hasControl(method):
+	case len(method) > maxMethod || strings.ContainsFunc(method, unicode.IsControl):
 		bad("$.with.method", "method can't hold a control character or more than %d bytes", maxMethod)
 	}
 	c.method = method
@@ -471,7 +472,7 @@ func (v *validation) checkMessagesRead(raw any) {
 	if !isObject {
 		return
 	}
-	for _, k := range sortedKeys(obj) {
+	for _, k := range slices.Sorted(maps.Keys(obj)) {
 		path, err := fakerec.ParsePath(k)
 		if err != nil {
 			v.add(processRule, "$.with.where['"+k+"']", "%v", err)
@@ -492,7 +493,7 @@ func (v *validation) walkRefs(at string, x any) {
 	case string:
 		v.refs(at, t)
 	case map[string]any:
-		for _, k := range sortedKeys(t) {
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			v.walkRefs(at+"."+k, t[k])
 		}
 	case []any:
@@ -771,7 +772,7 @@ func classify(line []byte) map[string]any {
 	case m["jsonrpc"] != rpcVersion:
 		return invalidEntry(line, `its jsonrpc isn't "2.0"`)
 	}
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if !slices.Contains(rpcMembers, k) {
 			return invalidEntry(line, fmt.Sprintf("it has a member %q, which JSON-RPC 2.0 doesn't define", k))
 		}

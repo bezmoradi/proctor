@@ -22,7 +22,7 @@ import (
 type logWindow struct {
 	mark  applogs.Mark
 	err   error
-	prior []string
+	prior []applogs.Line
 	notes []string
 }
 
@@ -36,11 +36,38 @@ func (r *Runner) openLogs() *logWindow {
 	if r.logs == nil {
 		return nil
 	}
-	m, err := r.logs.Mark()
+	m, err := r.markLogs()
 	if err != nil {
 		err = fmt.Errorf("when the scenario began: %v", err)
 	}
 	return &logWindow{mark: m, err: err}
+}
+
+func (r *Runner) markLogs() (applogs.Mark, error) {
+	m, err := r.logs.Mark()
+	return m.After(r.logJudged), err
+}
+
+func (r *Runner) readLogs(ctx context.Context, m applogs.Mark) (applogs.Window, error) {
+	win, err := r.logs.Since(m)
+	if err != nil || !r.failingTail(win) {
+		return win, err
+	}
+	r.flushLogs(ctx)
+	if win, err = r.logs.Since(m); err != nil || !r.failingTail(win) {
+		return win, err
+	}
+	win.Lines = append(win.Lines, applogs.Line{Text: win.Tail})
+	r.logJudged = win.End
+	return win, nil
+}
+
+func (r *Runner) failingTail(win applogs.Window) bool {
+	if win.Tail == "" {
+		return false
+	}
+	rd := r.logRules.Read(win.Tail)
+	return rd.Parsed && rd.Failing
 }
 
 func (r *Runner) flushLogs(ctx context.Context) {
@@ -55,7 +82,7 @@ func (r *Runner) pauseLogs(ctx context.Context, w *logWindow) {
 		return
 	}
 	r.flushLogs(ctx)
-	win, err := r.logs.Since(w.mark)
+	win, err := r.readLogs(ctx, w.mark)
 	if err != nil {
 		w.err = fmt.Errorf("before the environment invariants: %v", err)
 		return
@@ -71,7 +98,7 @@ func (r *Runner) resumeLogs(ctx context.Context, w *logWindow) {
 		return
 	}
 	r.flushLogs(ctx)
-	m, err := r.logs.Mark()
+	m, err := r.markLogs()
 	if err != nil {
 		w.err = fmt.Errorf("after the environment invariants: %v", err)
 		return
@@ -115,7 +142,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		return res
 	}
 	r.flushLogs(ctx)
-	win, err := r.logs.Since(w.mark)
+	win, err := r.readLogs(ctx, w.mark)
 	if err != nil {
 		res.Result, res.Cause = Error, CauseAppLogsUnreadable
 		res.Message = fmt.Sprintf("cannot read the application's log after the scenario: %v", err)
@@ -141,15 +168,19 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		}
 	}
 	if keep {
-		res.window, res.kept = win.Lines, true
+		res.kept = true
+		for _, line := range win.Lines {
+			res.window = append(res.window, line.Text)
+		}
 	}
 	nonEmpty := 0
 	var tr applogs.Tracker
-	for _, line := range win.Lines {
+	for _, written := range win.Lines {
+		line := written.Text
 		if strings.TrimSpace(line) != "" {
 			nonEmpty++
 		}
-		if found := r.scrub.inLog(line); len(found) > 0 {
+		if found := r.scrub.inLog(append([]string{line}, written.Hidden...)...); len(found) > 0 {
 			res.SecretLines++
 			res.Secrets = addFound(res.Secrets, found)
 		}
@@ -289,7 +320,11 @@ func (r *Runner) logHit() applogs.Hit {
 
 func (r *Runner) redactLogLine(line string) (string, []string) {
 	out, found := applogs.RedactLine(line, r.logHit())
-	return hideFound(out, found), found
+	out = hideFound(out, found)
+	if len(r.scrub.inLog(r.scrub.clean(out))) > 0 {
+		out = redacted
+	}
+	return out, found
 }
 
 func hideFound(text string, found []string) string {
@@ -425,6 +460,8 @@ func (r *Runner) scanWholeLog() *LogSecrets {
 }
 
 func (l *LogSecrets) failed() bool { return l != nil && l.Result == Fail }
+
+func (l *LogSecrets) errored() bool { return l != nil && l.Result == Error }
 
 func (l *LogSecrets) merge(o *LogSecrets, tag string) *LogSecrets {
 	if o == nil {

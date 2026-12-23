@@ -3,6 +3,7 @@ package runner
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,7 @@ import (
 
 func usesInstanceDir(cfg *model.Config, specs []SpecFile) bool {
 	var parts []any
-	for _, name := range sortedKeys(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		parts = append(parts, cfg.Drivers[name].Policy)
 	}
 	steps := append(append([]model.Step{}, cfg.Invariants...), cfg.Fixtures.List()...)

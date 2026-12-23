@@ -2,7 +2,9 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -69,7 +71,7 @@ func collectAppRequests(bs, hs map[string]scenarioVersion, bc, hc *model.Config)
 		req.places[place] = true
 	}
 	for _, side := range []map[string]scenarioVersion{hs, bs} {
-		for _, id := range sortedKeys(side) {
+		for _, id := range slices.Sorted(maps.Keys(side)) {
 			sc := side[id].typed
 			if sc == nil {
 				continue
@@ -91,7 +93,7 @@ func collectAppRequests(bs, hs map[string]scenarioVersion, bc, hc *model.Config)
 		}
 	}
 	var out appRequests
-	for _, k := range sortedKeys(byText) {
+	for _, k := range slices.Sorted(maps.Keys(byText)) {
 		out = append(out, byText[k])
 	}
 	return out
@@ -205,7 +207,7 @@ func (rs appRequests) answeredBy(r *simRoute) string {
 	var hits []string
 	for _, req := range rs {
 		if req.matches(r) {
-			places := sortedKeys(req.places)
+			places := slices.Sorted(maps.Keys(req.places))
 			sort.Strings(places)
 			where := strings.Join(places, ", ")
 			if len(places) > shownPlaces {

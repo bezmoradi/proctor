@@ -28,7 +28,7 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           OPENED: ${{ github.event.pull_request.created_at }}
           OWNER: bezmoradi
-          GUARDED: '^(\.github/|actions/|scripts/|\.golangci\.yml$|\.go-arch-lint\.yml$|\.gitleaks\.toml$|\.typos\.toml$|\.markdownlint-cli2\.jsonc$)'
+          GUARDED: '^(\.github/|\.githooks/|actions/|scripts/|claude-plugin/|\.claude-plugin/|\.golangci\.yml$|\.go-arch-lint\.yml$|\.gitleaks\.toml$|\.typos\.toml$|\.markdownlint-cli2\.jsonc$)'
         run: |
           set -euo pipefail
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" > "$RUNNER_TEMP/files.json"

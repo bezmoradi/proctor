@@ -1,6 +1,7 @@
 /proctor/ @bezmoradi
 /examples/sample/proctor/ @bezmoradi
 /.github/ @bezmoradi
+/.githooks/ @bezmoradi
 /actions/ @bezmoradi
 /.gitattributes @bezmoradi
 /.gitmodules @bezmoradi

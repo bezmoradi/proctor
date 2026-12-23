@@ -2,6 +2,7 @@ package runner
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"regexp/syntax"
 	"slices"
@@ -152,8 +153,8 @@ func (r *Runner) differ(p redactPath, want, got any, red []string, out *diffs) {
 			add("expected an object, got %s", r.redactAt(p, got, red))
 			return
 		}
-		keys := sortedKeys(w)
-		for _, k := range sortedKeys(g) {
+		keys := slices.Sorted(maps.Keys(w))
+		for _, k := range slices.Sorted(maps.Keys(g)) {
 			if _, has := w[k]; !has {
 				keys = append(keys, k)
 			}

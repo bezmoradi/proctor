@@ -112,6 +112,10 @@ func find(op string) (protocol.Operation, bool) {
 	return protocol.Operation{}, false
 }
 
+func (f *testops) PolicyEntries() []protocol.PolicyEntry {
+	return nil
+}
+
 func (f *testops) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	o, ok := find(p.Op)
 	if !ok {

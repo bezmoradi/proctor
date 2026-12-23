@@ -3,6 +3,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -30,7 +31,7 @@ const cliApprovedNote = "the tested commit can change what its cli commands run,
 
 func cliDrivers(cfg *model.Config) []string {
 	var out []string
-	for _, name := range sortedNames(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		if d := cfg.Drivers[name]; !d.Repository() && d.Official == officialCLI {
 			out = append(out, name)
 		}
@@ -47,6 +48,14 @@ func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integ
 	ar.Trust.CLICommands = cliRefused
 	if base == "" || tested == "" {
 		violate("INT-23", "without both the base and the tested commit, what the cli commands (driver %s) run can't be compared with the base, so no cli command starts; give --pr-head or --base, as the reference workflow does", strings.Join(drivers, ", "))
+		return
+	}
+	switch differs, err := checkoutDiffers(repo, tested); {
+	case err != nil:
+		violate("INT-08", "comparing the checkout, which the cli commands run in, with the tested commit: %v", err)
+		return
+	case differs != "":
+		violate("INT-23", "the checkout the cli commands (driver %s) run in doesn't hold the tested commit %s: %s; no cli command starts, since what one runs would be judged as that commit's; check out the tested commit, and commit, remove or ignore every other change", strings.Join(drivers, ", "), tested, differs)
 		return
 	}
 	if approved != "" && approved != head {
@@ -107,6 +116,7 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 	if err != nil {
 		return nil, err
 	}
+	trees := []map[string]gitrepo.Entry{bt, ht}
 	out := []cliFile{}
 	seen := map[cliFile]bool{}
 	for _, name := range drivers {
@@ -114,9 +124,28 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 		if err != nil {
 			return nil, err
 		}
-		for _, cmd := range sortedNames(commands) {
+		for _, cmd := range slices.Sorted(maps.Keys(commands)) {
 			c := commands[cmd]
-			for _, f := range namedFiles(repo.Dir(), c) {
+			names, attached := namedFiles(repo.Dir(), c)
+			for _, tails := range attached {
+				f, ok, err := firstFile(repo, trees, tails)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					names = append(names, f)
+				}
+			}
+			for _, tree := range trees {
+				for _, f := range names {
+					followed, err := throughLinks(repo, tree, f)
+					if err != nil {
+						return nil, err
+					}
+					names = append(slices.Clip(names), followed...)
+				}
+			}
+			for _, f := range names {
 				was, inBase := bt[f]
 				now, inHead := ht[f]
 				if (inBase || inHead) && (inBase != inHead || was.OID != now.OID || was.Mode != now.Mode) {
@@ -130,6 +159,63 @@ func cliFilesChanged(repo *gitrepo.Repo, base, tested string, cfg *model.Config,
 		}
 	}
 	return out, nil
+}
+
+const (
+	linkMode = "120000"
+	maxLinks = 40
+)
+
+func throughLinks(repo *gitrepo.Repo, tree map[string]gitrepo.Entry, name string) ([]string, error) {
+	var out []string
+	rest, at := strings.Split(name, "/"), ""
+	for len(rest) > 0 {
+		at, rest = path.Join(at, rest[0]), rest[1:]
+		e, ok := tree[at]
+		if !ok || e.Mode != linkMode {
+			continue
+		}
+		if out = append(out, at); len(out) > maxLinks {
+			return nil, fmt.Errorf("%s leads through more than %d symbolic links", name, maxLinks)
+		}
+		target, err := repo.Blob(e.OID)
+		if err != nil {
+			return nil, err
+		}
+		to := string(target)
+		if path.IsAbs(to) {
+			rel, inside := repoRel(repo.Dir(), to)
+			if !inside {
+				return out, nil
+			}
+			to = rel
+		} else {
+			to = path.Join(path.Dir(at), to)
+		}
+		if !filepath.IsLocal(to) {
+			return out, nil
+		}
+		rest, at = append(strings.Split(to, "/"), rest...), ""
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return append(out, at), nil
+}
+
+func checkoutDiffers(repo *gitrepo.Repo, tested string) (string, error) {
+	head, err := repo.ResolveCommit("HEAD")
+	if err != nil {
+		return "", err
+	}
+	if head != tested {
+		return "HEAD is " + head, nil
+	}
+	d, err := repo.Compare(tested)
+	if err != nil || d == nil {
+		return "", err
+	}
+	return d.What, nil
 }
 
 type policyUnreadable struct {
@@ -181,8 +267,7 @@ func cliCommands(cfg *model.Config, name string) (map[string]map[string]any, err
 	return out, nil
 }
 
-func namedFiles(root string, c map[string]any) []string {
-	var out []string
+func namedFiles(root string, c map[string]any) (out []string, attached [][]string) {
 	program, _ := c["program"].(string)
 	resolved := ""
 	switch {
@@ -214,26 +299,58 @@ func namedFiles(root string, c map[string]any) []string {
 	args, _ := c["args"].([]any)
 	for _, a := range args {
 		s, _ := a.(string)
-		if strings.HasPrefix(s, "-") {
-			i := strings.Index(s, "=")
-			if i < 0 {
-				continue
+		if !strings.HasPrefix(s, "-") {
+			if rel, ok := argFile(root, dir, s); ok {
+				out = append(out, rel)
 			}
-			s = s[i+1:]
+			continue
 		}
-		switch {
-		case s == "":
-		case filepath.IsAbs(s):
-			if rel, ok := repoRel(root, s); ok {
+		if _, value, has := strings.Cut(s, "="); has {
+			if rel, ok := argFile(root, dir, value); ok {
 				out = append(out, rel)
 			}
-		default:
-			if rel := path.Clean(path.Join(dir, s)); filepath.IsLocal(rel) {
-				out = append(out, rel)
+		}
+		if strings.HasPrefix(s, "--") {
+			continue
+		}
+		var tails []string
+		for i := 2; i < len(s); i++ {
+			if rel, ok := argFile(root, dir, s[i:]); ok {
+				tails = append(tails, rel)
+			}
+		}
+		attached = append(attached, tails)
+	}
+	return out, attached
+}
+
+func argFile(root, dir, s string) (string, bool) {
+	if s == "" {
+		return "", false
+	}
+	if filepath.IsAbs(s) {
+		return repoRel(root, s)
+	}
+	rel := path.Clean(path.Join(dir, s))
+	return rel, filepath.IsLocal(rel)
+}
+
+func firstFile(repo *gitrepo.Repo, trees []map[string]gitrepo.Entry, tails []string) (string, bool, error) {
+	for _, f := range tails {
+		for _, tree := range trees {
+			if _, ok := tree[f]; ok {
+				return f, true, nil
+			}
+			followed, err := throughLinks(repo, tree, f)
+			if err != nil {
+				return "", false, err
+			}
+			if len(followed) > 0 {
+				return f, true, nil
 			}
 		}
 	}
-	return out
+	return "", false, nil
 }
 
 func repoRel(root, p string) (string, bool) {

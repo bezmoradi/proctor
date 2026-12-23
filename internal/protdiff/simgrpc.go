@@ -3,7 +3,9 @@ package protdiff
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,7 +48,7 @@ func grpcShaped(doc *yaml.Node) bool {
 	}
 	top := doc.Content[0]
 	for _, k := range nodeKeys(top) {
-		if !containsString(grpcTopKeys, k) {
+		if !slices.Contains(grpcTopKeys, k) {
 			return false
 		}
 	}
@@ -167,7 +169,7 @@ func parseGRPCRoute(n *yaml.Node, index int) (*grpcRoute, error) {
 
 func (r *grpcRoute) metaKey() [][]string {
 	var out [][]string
-	for _, n := range sortedKeys(r.metadata) {
+	for _, n := range slices.Sorted(maps.Keys(r.metadata)) {
 		v := r.metadata[n]
 		out = append(out, []string{n, strconv.FormatBool(v.isRE), v.exact, v.pattern})
 	}
@@ -176,7 +178,7 @@ func (r *grpcRoute) metaKey() [][]string {
 
 func (r *grpcRoute) matchText() string {
 	var conds []string
-	for _, n := range sortedKeys(r.metadata) {
+	for _, n := range slices.Sorted(maps.Keys(r.metadata)) {
 		conds = append(conds, "metadata."+n+" "+r.metadata[n].String())
 	}
 	if r.hasMessage {
@@ -318,7 +320,7 @@ func protoChanges(b, h *grpcFile, bt, ht map[string]gitrepo.Entry) []string {
 		out = append(out, "protos: - "+strconv.Quote(l))
 	}
 	for _, n := range h.protos {
-		if !containsString(b.protos, n) {
+		if !slices.Contains(b.protos, n) {
 			continue
 		}
 		bp, hp := path.Join(path.Dir(b.path), n), path.Join(path.Dir(h.path), n)
@@ -362,7 +364,7 @@ func grpcMatchWidened(b, h *grpcRoute) []string {
 	if b.full != h.full {
 		out = append(out, "method: "+b.full+" -> "+h.full)
 	}
-	for _, n := range sortedKeys(b.metadata) {
+	for _, n := range slices.Sorted(maps.Keys(b.metadata)) {
 		bv := b.metadata[n]
 		hv, kept := h.metadata[n]
 		switch {

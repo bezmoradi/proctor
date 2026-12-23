@@ -220,7 +220,3 @@ func (a *API) ReviewDecision(ctx context.Context, number int) (decision, head st
 	}
 	return decision, pr.HeadRefOid, nil
 }
-
-func Owners(codeowners []byte, p string) []string {
-	return ownersOf(ownerRules(codeowners), p)
-}

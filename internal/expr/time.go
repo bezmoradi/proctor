@@ -79,7 +79,7 @@ func ParseTime(ref string) (TimeRef, error) {
 		}
 	}
 	if m[5] != "" {
-		if !contains(timeFormats, m[5]) {
+		if !slices.Contains(timeFormats, m[5]) {
 			return TimeRef{}, fmt.Errorf("${%s}: %q isn't a time format; use %s", ref, m[5], strings.Join(timeFormats, ", "))
 		}
 		tr.Format = m[5]
@@ -116,8 +116,4 @@ func (v Vars) timeValue(name string) (any, bool) {
 		return nil, false
 	}
 	return tr.At(now), true
-}
-
-func contains(list []string, s string) bool {
-	return slices.Contains(list, s)
 }

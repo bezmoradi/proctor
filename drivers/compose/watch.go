@@ -91,7 +91,7 @@ func Watch(docker string) int {
 		return 0
 	}
 	remove := func() {
-		cmd := exec.Command(docker, append([]string{"rm", "--force"}, names...)...)
+		cmd := exec.Command(docker, append([]string{"rm", "--force", "--volumes"}, names...)...)
 		cmd.Dir = "/"
 		cmd.Env = dockerEnv(docker)
 		_ = cmd.Run()

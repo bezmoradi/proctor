@@ -10,21 +10,24 @@
    "id": "F-001",
    "name": "F-001",
    "specification": "proctor/specs/first.yaml",
-   "result": "PASS"
+   "result": "PASS",
+   "steps": [{ "id": "check", "phase": "verification", "result": "PASS" }]
   },
   {
    "instance": 2,
    "id": "F-001",
    "name": "F-001",
    "specification": "proctor/specs/first.yaml",
-   "result": "PASS"
+   "result": "PASS",
+   "steps": [{ "id": "check", "phase": "verification", "result": "PASS" }]
   },
   {
    "instance": 1,
    "id": "A-001",
    "name": "A-001",
    "specification": "proctor/specs/a.yaml",
-   "result": "PASS"
+   "result": "PASS",
+   "steps": [{ "id": "check", "phase": "verification", "result": "PASS" }]
   },
   {
    "instance": 2,
@@ -32,6 +35,7 @@
    "name": "T-001",
    "specification": "proctor/specs/t.yaml",
    "result": "PASS",
+   "steps": [{ "id": "check", "phase": "verification", "result": "PASS" }],
    "table": "T"
   }
  ],
@@ -54,6 +58,7 @@
   ]
  },
  "summary": {
+  "passed": 3, "failed": 0, "errors": 0, "not_run": 0, "failed_ids": [], "errored_ids": [],
   "scenarios": 3,
   "integrity_violations": null
  },

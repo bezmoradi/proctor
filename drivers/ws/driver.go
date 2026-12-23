@@ -10,8 +10,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
 	"github.com/bezmoradi/proctor/protocol/urlport"
@@ -229,7 +231,7 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	baseOK := len(msgs) == 0
 	if c.Origin != "" {
 		o, err := url.Parse(c.Origin)
-		if err != nil || (o.Scheme != "http" && o.Scheme != "https") || o.Host == "" || o.User != nil || o.Path != "" || o.RawQuery != "" || o.Fragment != "" || o.ForceQuery || hasControl(c.Origin) {
+		if err != nil || (o.Scheme != "http" && o.Scheme != "https") || o.Host == "" || o.User != nil || o.Path != "" || o.RawQuery != "" || o.Fragment != "" || o.ForceQuery || strings.ContainsFunc(c.Origin, unicode.IsControl) {
 			bad("connection: origin %q must be a scheme and host such as https://app.example.com, with no path", c.Origin)
 		}
 	}
@@ -240,7 +242,7 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	if c.CABundle != "" {
 		if baseOK && base.Scheme != "wss" && base.Scheme != "https" {
 			bad("connection: ca_bundle applies only to a wss or https base_url")
-		} else if roots, err = loadCABundle(c.CABundle); err != nil {
+		} else if roots, err = cabundle.Load(c.CABundle); err != nil {
 			bad("connection: ca_bundle %s %v", c.CABundle, err)
 		}
 	}

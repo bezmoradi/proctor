@@ -111,6 +111,8 @@ type compared struct {
 	reason  string
 	refused bool
 	diffs   []DifferenceAt
+	steps   []string
+	skipped []string
 }
 
 func (c compared) differsAt(at DifferenceAt) (DifferenceAt, bool) {
@@ -435,13 +437,13 @@ func (e *engine) compareOne(a, b sideResult) compared {
 			return compared{status: rowDiscarded, reason: who + ": " + r.reason}
 		}
 	}
-	bf := map[string]any{}
+	bf, skippedOn := map[string]any{}, map[string]bool{}
 	for _, st := range b.sc.Steps {
 		if f, ok := st.Fact(); ok && st.Phase == runner.PhaseVerification {
-			bf[st.ID] = f
+			bf[st.ID], skippedOn[st.ID] = f, st.AfterSkippedAct
 		}
 	}
-	both := 0
+	var steps, skipped []string
 	var diffs []DifferenceAt
 	for _, st := range a.sc.Steps {
 		af, ok := st.Fact()
@@ -452,7 +454,10 @@ func (e *engine) compareOne(a, b sideResult) compared {
 		if !ok {
 			continue
 		}
-		both++
+		steps = append(steps, st.ID)
+		if st.AfterSkippedAct || skippedOn[st.ID] {
+			skipped = append(skipped, st.ID)
+		}
 		for _, p := range e.p.Campaign.Differential.Compare {
 			av, aok, err := selectFact(p, af)
 			if err != nil {
@@ -475,13 +480,13 @@ func (e *engine) compareOne(a, b sideResult) compared {
 			diffs = append(diffs, d)
 		}
 	}
-	if both == 0 {
+	if len(steps) == 0 {
 		return compared{status: rowDiscarded, reason: "no step of it gave a fact against both the application and the reference"}
 	}
 	if len(diffs) > 0 {
-		return compared{status: diffDiffers, diffs: diffs}
+		return compared{status: diffDiffers, diffs: diffs, steps: steps, skipped: skipped}
 	}
-	return compared{status: diffSame}
+	return compared{status: diffSame, steps: steps, skipped: skipped}
 }
 
 func (e *engine) shrinkDiff(ctx context.Context, ds *diffSearch, fd *diffFound) {
@@ -544,15 +549,24 @@ func (e *engine) replayDiffRow(d Difference, input string, saved Row) ReplayRun 
 		out.Status, out.Reason = ReplayDiscarded, err.Error()
 		return out
 	}
+	if !slices.Contains(e.p.Campaign.Differential.Compare, d.Path) {
+		out.Status, out.Reason = ReplayDiscarded, "the campaign no longer compares "+d.Path+", so whether it still differs can't be told"
+		return out
+	}
 	c := e.compareRows(e.wall, r, []*row{rw})[rw.id]
-	switch c.status {
-	case diffDiffers:
-		if same, ok := c.differsAt(DifferenceAt{Step: d.Step, Path: d.Path}); ok {
-			out.Status, out.Step, out.Path = Reproduces, same.Step, same.Path
-		} else {
-			out.Status, out.Step, out.Path, out.Reason = DoesNotReproduce, c.diffs[0].Step, c.diffs[0].Path, "another step or path differs"
-		}
-	case diffSame:
+	if (c.status == diffDiffers || c.status == diffSame) && !slices.Contains(c.steps, d.Step) {
+		out.Status, out.Reason = ReplayDiscarded, "step "+d.Step+" gave no fact against both the application and the reference, so whether it still differs can't be told"
+		return out
+	}
+	same, reproduced := c.differsAt(DifferenceAt{Step: d.Step, Path: d.Path})
+	switch {
+	case reproduced:
+		out.Status, out.Step, out.Path = Reproduces, same.Step, same.Path
+	case slices.Contains(c.skipped, d.Step):
+		out.Status, out.Reason = ReplayDiscarded, "step "+d.Step+" ran after an act that was skipped, so whether it still differs can't be told"
+	case c.status == diffDiffers:
+		out.Status, out.Step, out.Path, out.Reason = DoesNotReproduce, c.diffs[0].Step, c.diffs[0].Path, "another step or path differs"
+	case c.status == diffSame:
 		out.Status = DoesNotReproduce
 	default:
 		out.Status, out.Reason = ReplayDiscarded, c.reason

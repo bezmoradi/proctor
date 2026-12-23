@@ -1,8 +1,10 @@
 package integrity
 
 import (
+	"maps"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
@@ -23,13 +25,13 @@ func (r *Report) cliPrograms() []cliProgram {
 		return nil
 	}
 	var out []cliProgram
-	for _, name := range sortedKeys(r.Config.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(r.Config.Drivers)) {
 		d := r.Config.Drivers[name]
 		if d.Official != officialCLI || d.Repository() || d.PolicyFrom != "" {
 			continue
 		}
 		commands, _ := clipolicy.Expand(d.Policy)
-		for _, cmd := range sortedKeys(commands) {
+		for _, cmd := range slices.Sorted(maps.Keys(commands)) {
 			c := commands[cmd].Fields
 			prog, _ := c["program"].(string)
 			kind, _ := c["kind"].(string)

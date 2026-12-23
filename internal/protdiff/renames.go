@@ -1,6 +1,11 @@
 package protdiff
 
-import "proctor/internal/model"
+import (
+	"maps"
+	"slices"
+
+	"proctor/internal/model"
+)
 
 type renameMatch struct {
 	base, head    string
@@ -24,11 +29,11 @@ func renameCandidate(id string, v scenarioVersion, other map[string]scenarioVers
 
 func pairRenames(bs, hs map[string]scenarioVersion) map[string]renameMatch {
 	var matches []renameMatch
-	for _, r := range sortedKeys(bs) {
+	for _, r := range slices.Sorted(maps.Keys(bs)) {
 		if !renameCandidate(r, bs[r], hs) {
 			continue
 		}
-		for _, a := range sortedKeys(hs) {
+		for _, a := range slices.Sorted(maps.Keys(hs)) {
 			if !renameCandidate(a, hs[a], bs) || hs[a].file != bs[r].file {
 				continue
 			}

@@ -7,7 +7,6 @@ import (
 )
 
 type PlanFile struct {
-	Path      string
 	Group     string
 	Place     string
 	Scenarios int

@@ -30,8 +30,7 @@ const (
 	ExpectationNotMutated    = "not_mutated"
 	ExpectationInconclusive  = "inconclusive"
 
-	BoundAtLeast = "at_least"
-	BoundAtMost  = "at_most"
+	BoundAtMost = "at_most"
 
 	mutantMark = "~"
 

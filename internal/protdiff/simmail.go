@@ -3,6 +3,7 @@ package protdiff
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,7 +32,7 @@ func mailShaped(doc *yaml.Node) bool {
 	}
 	top := doc.Content[0]
 	for _, k := range nodeKeys(top) {
-		if !containsString(mailTopKeys, k) {
+		if !slices.Contains(mailTopKeys, k) {
 			return false
 		}
 	}

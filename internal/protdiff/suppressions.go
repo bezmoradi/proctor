@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"hash/maphash"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"proctor/internal/gitrepo"
@@ -91,7 +93,7 @@ func suppressionsAdded(repo Source, configPath string, extra []string, b, h tamp
 	}
 	var out []Weakening
 	var lines []Suppression
-	for _, p := range sortedKeys(h.tree) {
+	for _, p := range slices.Sorted(maps.Keys(h.tree)) {
 		e := h.tree[p]
 		if !scanned(p, e) || !changedEntry(b.tree, h.tree, p) {
 			continue

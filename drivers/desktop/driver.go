@@ -6,10 +6,13 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/schema"
@@ -354,7 +357,7 @@ func (d *Driver) parsePolicy(raw any) error {
 	if len(pol.Windows) > maxWindows {
 		bad("windows names %d windows; at most %d are allowed", len(pol.Windows), maxWindows)
 	}
-	aliases := sortedKeys(pol.Windows)
+	aliases := slices.Sorted(maps.Keys(pol.Windows))
 	for _, alias := range aliases {
 		w := pol.Windows[alias]
 		if !aliasRE.MatchString(alias) {
@@ -368,7 +371,7 @@ func (d *Driver) parsePolicy(raw any) error {
 			bad("windows.%s has both title and title_prefix; give one", alias)
 		}
 		for k, v := range map[string]string{"title": w.Title, "title_prefix": w.TitlePrefix, "class": w.Class} {
-			if hasControl(v) {
+			if strings.ContainsFunc(v, unicode.IsControl) {
 				bad("windows.%s.%s can't hold a control character", alias, k)
 			}
 		}
@@ -492,22 +495,4 @@ func (d *Driver) Stop() {
 
 func ruleError(msgs []string, rule string) error {
 	return protocol.Lastingf(protocol.CauseInvalidRequest, "%s (%s)", strings.Join(msgs, "; "), rule)
-}
-
-func hasControl(s string) bool {
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
-			return true
-		}
-	}
-	return false
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

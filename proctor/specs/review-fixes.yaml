@@ -1,0 +1,216 @@
+scenarios:
+  - id: REV-001
+    name: "the application's log: exports the receiver refuses, and a secret written escaped in JSON or logfmt"
+    steps:
+      - id: logs
+        do: cli.run
+        with: { command: review, args: [logs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "refused-exports: exit 1: FAIL     T-1|ERROR    T-2|the receiver refused 1 log export while the scenario ran |ERROR    T-3|ERROR    T-4|PASS     T-5|PASS     T-6|RESULT: FAILED\n"
+              - "secrets-json: exit 1: FAIL     S-1|FAIL     S-2|FAIL     S-3|FAIL     S-4|FAIL     S-5|FAIL     S-6|FAIL     S-7|FAIL     S-8|PASS     S-9|PASS     S-10|RESULT: FAILED\n"
+              - "secrets-logfmt: exit 1: FAIL     S-1|FAIL     S-2|FAIL     S-3|FAIL     S-4|PASS     S-5|outside every scenario|RESULT: FAILED\n"
+  - id: REV-002
+    name: "a postgres comment that ends at a carriage return, and a DynamoDB write whose answer is lost"
+    steps:
+      - id: databases
+        do: cli.run
+        with: { command: review, args: [databases] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "comment-end: exit 3: scenario Q-1|scenario Q-2\n"
+              - "lost-put: exit 2: the table may hold the write even so|ERROR    put  store.put  (query_error)|RESULT: ERROR\n"
+  - id: REV-003
+    name: "mutants html: a diff shows the lines the mutant ran, a changed source is refused, and old pages go"
+    steps:
+      - id: pages
+        do: cli.run
+        with: { command: review, args: [pages] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "mutate: exit 1: killed 2|survived 10|RESULT: FAILED\n"
+              - "pages: exit 0: Wrote 3 files\n"
+              - "M-01 1:1 - if a == 1 && b == 1 { / + if a != 1 && b != 1 {\n"
+              - "M-02 1:2 - one two / + ONE TWO\n"
+              - "M-06 1:2 - one two / + \n"
+              - "M-09 1:3 - solo / + solo / + more\n"
+              - "M-03 1:3 - solo / -   indented() / + //  indented()\n"
+              - "M-07 1:3 - solo / + (the lines are removed)\n"
+              - "M-04 1:4 -   indented() / -   next() / +     next()\n"
+              - "M-05 1:4 -   indented() / -   next() / +   ret   next(2)\n"
+              - "M-08 1:6 - last(1) / + (the lines are removed)\n"
+              - "M-11 1:6 - last(1) / + LAST(1)\n"
+              - "M-10 2:1 - far / + FAR\n"
+              - "M-11 2:1 - far / + FAR\n"
+              - "M-12 2:1 - far / + f\\u202ear\n"
+              - "M-10 2:4 - near / + NEAR\n"
+              - "Also changes</dt><dd><a href=\"file-0001.html#m11\">app.txt:6\n"
+              - "M-10 far apart other.txt:1\n"
+              - "changed: exit 2: mutant M-10: other.txt no longer has the sha256 the run recorded\n"
+              - "one: exit 1: RESULT: FAILED\n"
+              - "replaced: exit 0: Wrote 2 files\n"
+              - "file-0001.html\n"
+              - "index.html\n"
+              - "1 selected\n"
+              - " Scenarios  only  A-1  \n"
+              - "errored: exit 0: Wrote 2 files\n"
+              - "First error  A-1 step s: ERROR (cause timeout): nothing answered \n"
+              - "No mutant survived. 1 of 1 selected ended in error or never ran, so nothing is known about them. \n"
+  - id: REV-004
+    name: "never on a list with parts left out, a restarted driver, two keys with one name, and an interrupt while drivers start"
+    steps:
+      - id: judged
+        do: cli.run
+        with: { command: review, args: [judged] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "never: exit 1: PASS     N-1|FAIL     N-2|because the text of $.items[1].value_text was cut (value_truncated: true), so never|FAIL     N-3|because the driver left records out of $.items (overflow: true), so never|PASS     N-4|FAIL     N-5|because a part of element [1] of $.items the claim reads was cut, so never|PASS     N-6|FAIL     N-7|PASS     N-8|FAIL     N-9|RESULT: FAILED\n"
+              - "restart: exit 2: ERROR    C-1|its hello or operations differ from the first start's|NOT_RUN  C-2\n"
+              - "same-keys: exit 2: ERROR    K-1\n"
+              - "interrupted: exit 124: ABORTED\n"
+              - "interrupted: down ran at once\n"
+  - id: REV-005
+    name: "files a command names in an option, unreadable inputs, output that can't be written, and policy entries nothing uses"
+    steps:
+      - id: inputs
+        do: cli.run
+        with: { command: review, args: [inputs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "attached: exit 4: app/tools/p.awk|INT-23|RESULT: INTEGRITY\n"
+              - "attached-unchanged: exit 0: RESULT: PASSED\n"
+              - "owners-latin: exit 4: INT-25|line 2: the pattern \"/docs\\xe9/\" isn't valid UTF-8\n"
+              - "modules-long: exit 4: INT-13|a submodule here|RESULT: INTEGRITY\n"
+              - "unwritten --json: exit 1: writing the output\n"
+              - "unwritten: reported 1 time by --json\n"
+              - "unwritten --report TMP/out.json: exit 1: writing the output\n"
+              - "unwritten: reported 1 time by --report TMP/out.json\n"
+              - "unwritten --json --report TMP/out.json: exit 1: writing the output\n"
+              - "unwritten: reported 1 time by --json --report TMP/out.json\n"
+              - "pipe-report: exit 3: isn't a regular file\n"
+              - "pipe-coverage: exit 3: isn't a regular file\n"
+              - "header: exit 3: header X-Note holds a line break or another control character\n"
+              - "unused: exit 3: DDB-01 |drivers.dynamodb.policy: tables.spare: no step|DB-07 |drivers.mysql.policy: connections.spare: no step|drivers.postgres.policy: connections.spare: no step|SQS-03 |drivers.sqs.policy: peek_hold: held: no step|SQS-01 |drivers.sqs.policy: queues.spare: no step\n"
+  - id: REV-006
+    name: "a secret in telemetry's bytes, scope, trace state or a hidden attribute is found, an empty text filter is refused, a severity that can't be placed is told, and a log line is judged once it is whole"
+    steps:
+      - id: telemetry
+        do: cli.run
+        with: { command: review, args: [telemetry] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "reads: exit 1: FAIL     S-1|FAIL     S-2|FAIL     S-3|FAIL     S-4|FAIL     S-5|ERROR    E-1|body_contains is empty after inserting saved values|ERROR    E-2|attribute_contains.case is empty after inserting saved values|FAIL     V-1|severity_at_least left out 1 log record whose severity isn't one of OpenTelemetry's, so it can't be compared|PASS     V-2|PASS     V-3|PASS     V-4\n"
+              - "fields: exit 0: PASS     S-6|PASS     L-1\n"
+              - "app: exit 1: FAIL     A-1|FAIL     A-2|FAIL     A-3|FAIL     A-4|PASS     A-5\n"
+              - "tail-0.6: exit 1: FAIL     T-1|level=ERROR msg=firstHalf|PASS     T-2\n"
+              - "tail-1.4: exit 1: FAIL     T-1|level=ERROR msg=first|PASS     T-2\n"
+  - id: REV-007
+    name: "the simulators: values JSON can't hold, half a pattern, text after a JSON value, a session closed before it opens and an unreadable SIZE, and a log line with a brace too many"
+    steps:
+      - id: fakes
+        do: cli.run
+        with: { command: review, args: [fakes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "date: exit 2: line 5: 2026-01-02 is a date to YAML, which no JSON value equals; quote it, as \"2026-01-02\"\n"
+              - "number: exit 2: line 5: the number 123456789012345678901 can't be held exactly and would be read as 1.2345678901234568e+20; give a whole number up to 18446744073709551615 or a number of at most 15 digits, or quote it where text is meant\n"
+              - "pattern: exit 2: line 4: route r: match.query.q: invalid RE2 pattern: error parsing regexp: unexpected ): `x)|(?:order`\n"
+              - "largest number: 200 {\"n\":18446744073709551615}\n"
+              - "fault, then a brace: 400 {\"error\":\"trailing data after the fault\",\"code\":\"bad_request\"}\n"
+              - "close: RemoteDisconnected\n"
+              - "error, close: 200 {\"error\":{\"code\":-1,\"message\":\"no\"},\"id\":1,\"jsonrpc\":\"2.0\"}\n"
+              - "another server: 200\n"
+              - "message, then a brace: 400\n"
+              - "reset: 204\n"
+              - "SIZE=abc: 501\n"
+              - "SIZE: 501\n"
+              - "SIZE=99999999999999999999999: 552\n"
+              - "SIZE=100: 250\n"
+              - "broken-line: exit 2: ERROR    B-1|app_logs_unparsed|ERROR    B-2|PASS     B-3|RESULT: ERROR\n"
+  - id: REV-008
+    name: "the example Python driver keeps to its policy's paths and names its failures, and the example application answers 503 when its identity provider fails"
+    steps:
+      - id: answers
+        do: cli.run
+        with: { command: review, args: [answers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "driver /readyz: valid, status 200\n"
+              - "driver /readyz/../admin: STATUS-03, invalid_request\n"
+              - "driver /readyz/%2e%2e/admin: STATUS-03, invalid_request\n"
+              - "driver /readyz/a b: STATUS-03, invalid_request\n"
+              - "driver /readyz/redir: valid, status 302\n"
+              - "driver /readyz/slow: valid, timeout\n"
+              - "driver /readyz/broken: valid, unreadable_response\n"
+              - "driver /readyz/long0: valid, status 200\n"
+              - "driver /readyz/long1: valid, response_too_large\n"
+              - "driver reached /admin: False\n"
+              - "driver ends with its input: True\n"
+              - "app, a good token: 200\n"
+              - "app, no token: 401\n"
+              - "app, a refused token: 401\n"
+              - "app, a provider that answers 500: 503\n"
+              - "app, a provider that answers a list: 503\n"
+              - "app, a provider that answers no JSON: 503\n"
+              - "app, a stopped provider: 503\n"
+  - id: REV-009
+    name: "a command a cli driver runs stops when proctor is killed"
+    steps:
+      - id: killed
+        do: cli.run
+        with: { command: review, args: [killed] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "killed: the command stopped with proctor\n"
+  - id: REV-010
+    name: "an identity's value in a database query, a named pipe as ca_bundle, and the names an http excerpt hides"
+    steps:
+      - id: shared
+        do: cli.run
+        with: { command: review, args: [shared] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "an identity's value in a query's args: exit 0: PASSED (exit 0, local, non-authoritative)\n"
+              - "an unknown reference in a query: exit 3: unsupported reference $${bob id}: supported are $${run.id}, $${<identity>.<value>} and $${name} for values saved by earlier steps|unsupported reference $${bob id}: supported are $${run.id}, $${uuid.<label>}, $${instance.index}, $${instance.name}, $${instance.dir}, $${repeat.index}, $${fill(N)}, $${secret.<name>}, $${time.now}, $${time.today}, $${hmac.sha256(...)}, $${fixture.<name>}, $${<identity>.<value>} and $${name} for values saved by earlier steps\n"
+              - "a named pipe as ca_bundle: exit 3: ca_bundle TMP/ca.pem isn't a regular file \n"
+              - "a failed step's excerpt: exit 1: access_token\\\":\\\"[redacted]\\\"|max_tokens\\\":\\\"1024\\\"|secret_hits\\\":[\\\"stripe\\\"]|totalTokens\\\":\\\"77\\\"\n"

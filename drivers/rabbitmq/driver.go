@@ -3,9 +3,9 @@ package rabbitmq
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -465,7 +465,7 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	for _, n := range append(append([]string(nil), d.pol.publishX...), d.pol.bindX...) {
 		exchanges[n] = true
 	}
-	for _, n := range sortedKeys(exchanges) {
+	for _, n := range slices.Sorted(maps.Keys(exchanges)) {
 		if err := check("exchange", n, func(ch *amqp.Channel) error {
 			return ch.ExchangeDeclarePassive(n, amqp.ExchangeDirect, false, false, false, false, nil)
 		}); err != nil {
@@ -521,13 +521,4 @@ func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
 		return context.WithCancel(ctx)
 	}
 	return context.WithTimeout(ctx, CallTimeout)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

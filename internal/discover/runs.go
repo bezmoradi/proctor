@@ -38,6 +38,8 @@ type stateRun struct {
 	skipped []string
 	refused bool
 	onLog   bool
+
+	unjudged []string
 }
 
 func (r stateRun) failedText() string {
@@ -231,7 +233,7 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 	}
 	fails, skipped := e.failures(sc, w), skippedCleanup(sc)
 	if len(fails) > 0 && fails[0].Invariant == "" {
-		return stateRun{status: runFailed, fails: fails, skipped: skipped}
+		return stateRun{status: runFailed, fails: fails, skipped: skipped, unjudged: unjudgedSteps(sc)}
 	}
 	for _, st := range sc.Steps {
 		if (st.Phase == runner.PhaseVerification || st.Phase == runner.PhaseSetup) && st.Result != runner.Pass {

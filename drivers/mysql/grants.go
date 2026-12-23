@@ -156,6 +156,38 @@ func (c *conn) grantProblems(ctx context.Context) ([]string, error) {
 			problems = append(problems, fmt.Sprintf("%s holds GRANT OPTION on %s", who, g.object()))
 		}
 	}
+	if len(problems) > 0 {
+		return problems, nil
+	}
+	return c.unlistedGrants(ctx, func(db, table string) bool { return allowed[key(db, table)] })
+}
+
+const systemSchemas = `('information_schema', 'mysql', 'performance_schema', 'sys')`
+
+func (c *conn) unlistedGrants(ctx context.Context, declared func(db, table string) bool) ([]string, error) {
+	const why = "through a grant SHOW GRANTS doesn't list, such as one to the anonymous user ''@'%', which every account gets: revoke it, or drop that user"
+	tables, err := c.rows(ctx, `SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES WHERE LOWER(TABLE_SCHEMA) NOT IN `+systemSchemas+` ORDER BY 1, 2`)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	seen := map[string]bool{}
+	for _, r := range tables {
+		db, table := text(r[0]), text(r[1])
+		seen[db] = true
+		if !declared(db, table) {
+			problems = append(problems, fmt.Sprintf("the user has a privilege on %s.%s, which proctor.yaml doesn't declare, %s", db, table, why))
+		}
+	}
+	schemas, err := c.rows(ctx, `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE LOWER(SCHEMA_NAME) NOT IN `+systemSchemas+` ORDER BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range schemas {
+		if db := text(r[0]); !seen[db] {
+			problems = append(problems, fmt.Sprintf("the user has a privilege on database %s, which holds no declared object, %s", db, why))
+		}
+	}
 	return problems, nil
 }
 

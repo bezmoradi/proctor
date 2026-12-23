@@ -25,19 +25,18 @@ var errLineTooLong = errors.New("line too long")
 const legacyGreeting = "H" + "ELO"
 
 type smtpSession struct {
-	s        *Server
-	id       uint64
-	conn     net.Conn
-	r        *bufio.Reader
-	w        *bufio.Writer
-	tls      bool
-	implicit bool
-	greeted  bool
-	user     *User
-	from     string
-	hasFrom  bool
-	rcpts    []string
-	attempt  string
+	s       *Server
+	id      uint64
+	conn    net.Conn
+	r       *bufio.Reader
+	w       *bufio.Writer
+	tls     bool
+	greeted bool
+	user    *User
+	from    string
+	hasFrom bool
+	rcpts   []string
+	attempt string
 }
 
 func readLine(r *bufio.Reader, limit int) (string, error) {
@@ -110,7 +109,7 @@ func (x *smtpSession) refuse(stage string, code int, text string, f *Fault, subj
 }
 
 func (s *Server) serveSMTP(id uint64, c net.Conn, implicit bool) {
-	x := &smtpSession{s: s, id: id, conn: c, r: bufio.NewReaderSize(c, 4096), w: bufio.NewWriter(c), tls: implicit, implicit: implicit}
+	x := &smtpSession{s: s, id: id, conn: c, r: bufio.NewReaderSize(c, 4096), w: bufio.NewWriter(c), tls: implicit}
 	if tc, ok := c.(*tls.Conn); ok {
 		_ = tc.SetDeadline(time.Now().Add(30 * time.Second))
 		if err := tc.Handshake(); err != nil {
@@ -357,8 +356,15 @@ func (x *smtpSession) mail(arg string) error {
 	for p := range strings.FieldsSeq(params) {
 		k, v, _ := strings.Cut(p, "=")
 		if strings.EqualFold(k, "SIZE") {
-			if n, err := strconv.Atoi(v); err == nil && n > MaxMessage {
-				return x.reply(552, "5.3.4 Message size exceeds the fixed limit")
+			n, err := strconv.ParseUint(v, 10, 64)
+			if err != nil && !errors.Is(err, strconv.ErrRange) {
+				return x.reply(501, "5.5.4 SIZE takes a whole number of bytes")
+			}
+			if n > MaxMessage {
+				x.from = addr
+				err := x.refuse("mail", 552, "5.3.4 Message size exceeds the fixed limit", nil, "")
+				x.from = ""
+				return err
 			}
 		}
 	}

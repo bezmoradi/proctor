@@ -2,6 +2,8 @@ package integrity
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -123,7 +125,7 @@ func (r *Report) checkCoverage(p string, d *model.Dimensions, tables []coverTabl
 		r.coverage(p, "the dimensions file lists no sets, so no table's coverage is checked; define a set and name it in the tables' covers")
 	}
 	dims := map[string]dimension{}
-	for _, name := range sortedKeys(d.Dimensions) {
+	for _, name := range slices.Sorted(maps.Keys(d.Dimensions)) {
 		if !model.CoverageName.MatchString(name) {
 			r.coverage(p, "invalid dimension name %q (a lower-case letter, then lower-case letters, digits or _)", name)
 		}
@@ -158,16 +160,16 @@ func (r *Report) checkCoverage(p string, d *model.Dimensions, tables []coverTabl
 	bySet := map[string][]coverTable{}
 	for _, ct := range tables {
 		if _, ok := d.Sets[ct.set]; !ok {
-			r.coverage(ct.file, "table %s: covers names set %q, which %s doesn't define (its sets: %s); name one of them, or define the set", ct.label, ct.set, p, nameList(sortedKeys(d.Sets)))
+			r.coverage(ct.file, "table %s: covers names set %q, which %s doesn't define (its sets: %s); name one of them, or define the set", ct.label, ct.set, p, nameList(slices.Sorted(maps.Keys(d.Sets))))
 			continue
 		}
 		bySet[ct.set] = append(bySet[ct.set], ct)
 	}
 	used := map[string]bool{}
-	for _, name := range sortedKeys(d.Sets) {
+	for _, name := range slices.Sorted(maps.Keys(d.Sets)) {
 		r.checkSet(p, name, d.Sets[name], dims, bySet[name], used)
 	}
-	for _, name := range sortedKeys(d.Dimensions) {
+	for _, name := range slices.Sorted(maps.Keys(d.Dimensions)) {
 		if !used[name] {
 			r.coverage(p, "dimension %s isn't a column of any set, so nothing checks it; remove it, or name it in a set's columns", name)
 		}
@@ -223,7 +225,7 @@ func (r *Report) checkSet(p, name string, s model.CoverageSet, dims map[string]d
 		dim := s.Columns.Dimension[col]
 		used[dim] = true
 		if _, known := dims[dim]; !known {
-			r.coverage(p, "%s: column %s names dimension %q, which the dimensions file doesn't define (its dimensions: %s); name one of them, or define the dimension", where, col, dim, nameList(sortedKeys(dims)))
+			r.coverage(p, "%s: column %s names dimension %q, which the dimensions file doesn't define (its dimensions: %s); name one of them, or define the dimension", where, col, dim, nameList(slices.Sorted(maps.Keys(dims))))
 			ok = false
 		}
 	}
@@ -267,7 +269,7 @@ func (r *Report) checkSet(p, name string, s model.CoverageSet, dims map[string]d
 			r.coverage(p, "%s: reason is required: say why this combination needs no row", ew)
 			good = false
 		}
-		for _, k := range sortedKeys(e.Cells) {
+		for _, k := range slices.Sorted(maps.Keys(e.Cells)) {
 			if _, in := s.Columns.Dimension[k]; !in {
 				r.coverage(p, "%s: cells names column %s, which isn't one of the set's columns (%s); name one of them", ew, k, strings.Join(cols, ", "))
 				good = false

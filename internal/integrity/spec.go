@@ -3,10 +3,10 @@ package integrity
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -400,7 +400,7 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 		}
 	}
 	r.checkSignatures(p, where, st.With)
-	for _, name := range sortedKeys(st.Save) {
+	for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 		if !expr.VarName(name) {
 			r.add(Invalid, "EXE-02", p, "%s: save name %q must be a letter or _ followed by letters, digits or _", where, name)
 		} else if saved[name] {
@@ -426,7 +426,7 @@ func (r *Report) validateStep(p string, at stepAt, sc *model.Scenario, c *model.
 			}
 		}
 	}
-	rules := sortedKeys(st.Waive)
+	rules := slices.Sorted(maps.Keys(st.Waive))
 	if tableChecked {
 		rules = nil
 	}
@@ -524,7 +524,7 @@ func (r *Report) checkIdentity(p, where string, at stepAt, c *model.Config) {
 	switch {
 	case st.Identity == "":
 		r.add(Invalid, "AUTH-06", p, "%s: variant %q needs an identity; give the step the identity whose credential it varies", where, st.Variant)
-	case declared && !contains(id.Variants, st.Variant) && !contains(id.AcceptedVariants, st.Variant):
+	case declared && !slices.Contains(id.Variants, st.Variant) && !slices.Contains(id.AcceptedVariants, st.Variant):
 		r.add(Invalid, "AUTH-06", p, "%s: identity %q has no credential variant %q; add it under the identity's variants in proctor.yaml, or name one it has", where, st.Identity, st.Variant)
 	}
 	switch {
@@ -750,13 +750,13 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 		}
 		in[k] = append(in[k], matcher)
 	}
-	for _, k := range sortedKeys(ex.Equal) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Equal)) {
 		note("equal", k)
 		if err := checkJSONValue(ex.Equal[k]); err != nil {
 			r.add(Invalid, "EXE-03", p, "%s: equal: expected value for %s isn't a JSON value: %v; quote it to expect text", where, k, err)
 		}
 	}
-	for _, k := range sortedKeys(ex.Contains) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Contains)) {
 		note("contains", k)
 		texts, multi, quant, ok := model.ContainsTexts(ex.Contains[k])
 		switch {
@@ -786,18 +786,18 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 		name   string
 		bounds map[string]any
 	}{{"at_least", ex.AtLeast}, {"at_most", ex.AtMost}} {
-		for _, k := range sortedKeys(b.bounds) {
+		for _, k := range slices.Sorted(maps.Keys(b.bounds)) {
 			note(b.name, k)
 			r.checkBound(p, where, b.name+" of "+k, b.bounds[k])
 		}
 	}
-	for _, k := range sortedKeys(ex.AtLeast) {
+	for _, k := range slices.Sorted(maps.Keys(ex.AtLeast)) {
 		least, isLeast := boundNumber(ex.AtLeast[k])
 		if most, isMost := boundNumber(ex.AtMost[k]); isLeast && isMost && least.Cmp(most) > 0 {
 			r.add(Invalid, "EXE-03", p, "%s: at_least of %s is %s, above its at_most %s, so %s; correct one of the bounds", where, k, expr.ToText(ex.AtLeast[k]), expr.ToText(ex.AtMost[k]), never)
 		}
 	}
-	for _, k := range sortedKeys(ex.Equal) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Equal)) {
 		want, isNumber := boundNumber(ex.Equal[k])
 		if !isNumber {
 			continue
@@ -809,7 +809,7 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 			r.add(Invalid, "EXE-03", p, "%s: equal of %s is %s, above its at_most %s, so %s; correct the value or the bound", where, k, expr.ToText(ex.Equal[k]), expr.ToText(ex.AtMost[k]), never)
 		}
 	}
-	for _, k := range sortedKeys(ex.Matches) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Matches)) {
 		note("matches", k)
 		pattern, isText := ex.Matches[k].(string)
 		if !isText {
@@ -820,7 +820,7 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 			r.add(Invalid, "EXE-12", p, "%s: matches %s: %v", where, k, err)
 		}
 	}
-	for _, k := range sortedKeys(ex.Excludes) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Excludes)) {
 		note("excludes", k)
 		texts, multi, ok := model.TextList(ex.Excludes[k])
 		switch {
@@ -841,7 +841,7 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 			seen[t] = true
 		}
 	}
-	for _, k := range sortedKeys(ex.Differs) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Differs)) {
 		note("differs", k)
 		if err := checkJSONValue(ex.Differs[k]); err != nil {
 			r.add(Invalid, "EXE-12", p, "%s: differs: the value for %s isn't a JSON value: %v; quote it to compare text", where, k, err)
@@ -852,11 +852,11 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 		paths []string
 	}{{"present", ex.Present}, {"absent", ex.Absent}} {
 		for _, k := range list.paths {
-			if contains(in[k], list.name) {
+			if slices.Contains(in[k], list.name) {
 				r.add(Invalid, "EXE-03", p, "%s: %s lists %s twice; list it once", where, list.name, k)
 			} else if list.name == "present" {
 				for _, m := range []string{"equal", "contains", "matches", "excludes", "differs", "at_least", "at_most"} {
-					if contains(in[k], m) {
+					if slices.Contains(in[k], m) {
 						r.add(Invalid, "EXE-03", p, "%s: present of %s repeats what %s already requires, since %s fails when the path is missing; drop %s from present", where, k, m, m, k)
 						break
 					}
@@ -878,7 +878,7 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 			note(list.name, k)
 		}
 	}
-	for _, k := range sortedKeys(ex.Keys) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Keys)) {
 		note("keys", k)
 		seen := map[string]bool{}
 		for _, name := range ex.Keys[k] {
@@ -888,11 +888,11 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 			seen[name] = true
 		}
 	}
-	for _, k := range sortedKeys(ex.Length) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Length)) {
 		note("length", k)
 		r.checkLength(p, where, never, k, ex.Length[k])
 	}
-	for _, k := range sortedKeys(ex.Unordered) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		note("unordered", k)
 		if err := checkJSONValue(ex.Unordered[k]); err != nil {
 			r.add(Invalid, "EXE-03", p, "%s: unordered: expected values for %s aren't JSON values: %v; quote a value to expect text", where, k, err)
@@ -902,7 +902,7 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 		name string
 		vals map[string]model.Claims[map[string]any]
 	}{{"any", ex.Any}, {"none", ex.None}} {
-		for _, k := range sortedKeys(m.vals) {
+		for _, k := range slices.Sorted(maps.Keys(m.vals)) {
 			note(m.name, k)
 			claims := m.vals[k]
 			if claims.Multi && len(claims.List) == 0 {
@@ -915,7 +915,10 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 					r.add(Invalid, "EXE-03", p, "%s: %s repeats claim[%d]; remove one of them", where, of, j)
 				}
 				seen[canonicalJSON(claim)] = i
-				for _, sub := range sortedKeys(claim) {
+				if len(claim) == 0 {
+					r.add(Invalid, "EXE-03", p, "%s: %s is empty, which every element has, so it only says whether the list holds any; name a value to look for, or use length", where, of)
+				}
+				for _, sub := range slices.Sorted(maps.Keys(claim)) {
 					if strings.TrimSpace(sub) == "" {
 						r.add(Invalid, "EXE-03", p, "%s: %s has an empty field name; name the field", where, of)
 					} else if _, err := expr.ParseRelativeQuery(sub); err != nil {
@@ -928,7 +931,7 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 			}
 		}
 	}
-	for _, k := range sortedKeys(ex.None) {
+	for _, k := range slices.Sorted(maps.Keys(ex.None)) {
 		anyClaims, ok := ex.Any[k]
 		if !ok {
 			continue
@@ -941,7 +944,7 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 			}
 		}
 	}
-	for _, k := range sortedKeys(ex.Counts) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Counts)) {
 		note("count", k)
 		claims := ex.Counts[k]
 		if claims.Multi && len(claims.List) == 0 {
@@ -962,7 +965,7 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 			case cm.Is == 0:
 				r.add(Invalid, "EXE-03", p, "%s: %s has is: 0, so it says no element matches where; use none instead: none: { %s: %s }", where, of, k, canonicalJSON(cm.Where))
 			}
-			for _, sub := range sortedKeys(cm.Where) {
+			for _, sub := range slices.Sorted(maps.Keys(cm.Where)) {
 				if strings.TrimSpace(sub) == "" {
 					r.add(Invalid, "EXE-03", p, "%s: %s has an empty field name in where; name the field", where, of)
 				} else if _, err := expr.ParseRelativeQuery(sub); err != nil {
@@ -975,8 +978,8 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 			r.checkWhole(p, where, of+": is", cm.Is)
 		}
 	}
-	for _, k := range sortedKeys(in) {
-		if !contains(in[k], "absent") {
+	for _, k := range slices.Sorted(maps.Keys(in)) {
+		if !slices.Contains(in[k], "absent") {
 			continue
 		}
 		for _, other := range in[k] {
@@ -992,19 +995,19 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 func (r *Report) checkEmptyLists(p, where, never string, ex *model.Expect, in map[string][]string) {
 	type emptyList struct{ matcher, path string }
 	var lists []emptyList
-	for _, k := range sortedKeys(ex.Length) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Length)) {
 		if emptyLength(ex.Length[k]) {
 			lists = append(lists, emptyList{"length", k})
 		}
 	}
-	for _, k := range sortedKeys(ex.Equal) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Equal)) {
 		if items, isList := ex.Equal[k].([]any); isList && len(items) == 0 {
 			lists = append(lists, emptyList{"equal", k})
 		}
 	}
 	for _, l := range lists {
 		list := canonicalPath(l.path)
-		for _, k := range sortedKeys(in) {
+		for _, k := range slices.Sorted(maps.Keys(in)) {
 			path := canonicalPath(k)
 			for _, m := range in[k] {
 				needs := false
@@ -1072,7 +1075,7 @@ func (r *Report) checkLength(p, where, never, k string, v any) {
 	if len(bounds) == 0 {
 		r.add(Invalid, "EXE-03", p, "%s: length of %s gives neither %s nor %s; give a whole number, or one or both bounds", where, k, model.LengthAtLeast, model.LengthAtMost)
 	}
-	for _, b := range sortedKeys(bounds) {
+	for _, b := range slices.Sorted(maps.Keys(bounds)) {
 		if b != model.LengthAtLeast && b != model.LengthAtMost {
 			r.add(Invalid, "EXE-03", p, "%s: length of %s has an unknown key %s; a length is a whole number, or %s and %s", where, k, b, model.LengthAtLeast, model.LengthAtMost)
 			continue
@@ -1130,13 +1133,13 @@ func expectKeys(ex *model.Expect) []string {
 	}
 	out := append(append([]string(nil), ex.Present...), ex.Absent...)
 	for _, m := range []map[string]any{ex.Equal, ex.Contains, ex.Matches, ex.Excludes, ex.Differs, ex.AtLeast, ex.AtMost, ex.Length} {
-		out = append(out, sortedKeys(m)...)
+		out = append(out, slices.Sorted(maps.Keys(m))...)
 	}
-	out = append(out, sortedKeys(ex.Keys)...)
-	out = append(out, sortedKeys(ex.Unordered)...)
-	out = append(out, sortedKeys(ex.Any)...)
-	out = append(out, sortedKeys(ex.None)...)
-	out = append(out, sortedKeys(ex.Counts)...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Keys))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Unordered))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Any))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.None))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Counts))...)
 	return out
 }
 
@@ -1144,39 +1147,39 @@ func splitExpectValues(ex *model.Expect) (out, negative []any) {
 	if ex == nil {
 		return nil, nil
 	}
-	for _, k := range sortedKeys(ex.Equal) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Equal)) {
 		out = append(out, ex.Equal[k])
 	}
 	for _, m := range []map[string]any{ex.Matches, ex.AtLeast, ex.AtMost} {
-		for _, k := range sortedKeys(m) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
 			out = append(out, m[k])
 		}
 	}
-	for _, k := range sortedKeys(ex.Length) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Length)) {
 		out = append(out, ex.Length[k])
 	}
-	for _, k := range sortedKeys(ex.Unordered) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		out = append(out, ex.Unordered[k])
 	}
 	for _, m := range []map[string]model.Claims[map[string]any]{ex.Any, ex.None} {
-		for _, k := range sortedKeys(m) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
 			for _, claim := range m[k].All() {
 				out = append(out, claim)
 			}
 		}
 	}
-	for _, k := range sortedKeys(ex.Contains) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Contains)) {
 		out = append(out, ex.Contains[k])
 	}
-	for _, k := range sortedKeys(ex.Counts) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Counts)) {
 		for _, cm := range ex.Counts[k].All() {
 			out = append(out, cm.Where, cm.Is)
 		}
 	}
-	for _, k := range sortedKeys(ex.Excludes) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Excludes)) {
 		negative = append(negative, ex.Excludes[k])
 	}
-	for _, k := range sortedKeys(ex.Differs) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Differs)) {
 		negative = append(negative, ex.Differs[k])
 	}
 	return out, negative
@@ -1220,7 +1223,7 @@ func references(v any) ([]string, error) {
 		case string:
 			return text(t)
 		case map[string]any:
-			for _, k := range sortedKeys(t) {
+			for _, k := range slices.Sorted(maps.Keys(t)) {
 				if err := text(k); err != nil {
 					return err
 				}
@@ -1247,7 +1250,7 @@ func unclosedRef(at string, v any) (string, error) {
 		_, err := refs.Scan(t)
 		return at, err
 	case map[string]any:
-		for _, k := range sortedKeys(t) {
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			if _, err := refs.Scan(k); err != nil {
 				return at + " key " + strconv.Quote(k), err
 			}
@@ -1309,7 +1312,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		case !inWith:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} may be used only in with, where it signs what the step sends", where, name)
 			return
-		case !contains(c.Secrets, h.Secret):
+		case !slices.Contains(c.Secrets, h.Secret):
 			r.add(Invalid, "AUTH-07", p, "%s: ${%s}: secret %q is not declared in proctor.yaml; declare it under secrets", where, name, h.Secret)
 		}
 		for _, part := range h.Parts {
@@ -1339,7 +1342,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		switch {
 		case place == placeOther:
 			r.add(Invalid, "AUTH-07", p, "%s: ${%s} may be used only in with, at an argument its driver takes a secret in, as the key of ${hmac...}, and in excludes and differs, which check that a value doesn't hold it or isn't it", where, name)
-		case !contains(c.Secrets, expr.SecretName(name)):
+		case !slices.Contains(c.Secrets, expr.SecretName(name)):
 			r.add(Invalid, "AUTH-07", p, "%s: secret %q is not declared in proctor.yaml; declare it under secrets", where, expr.SecretName(name))
 		}
 	case strings.HasPrefix(name, "instance."):
@@ -1350,7 +1353,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 			r.add(Invalid, fixtureRule, p, "%s: ${%s}: a fixture belongs to no table", where, name)
 		} else if sc.Case == nil {
 			r.add(Invalid, "TBL-05", p, "%s: ${%s} can be used only in a table", where, name)
-		} else if i := indexOf(sc.Case.Columns, col); i < 1 {
+		} else if i := slices.Index(sc.Case.Columns, col); i < 1 {
 			r.add(Invalid, "TBL-05", p, "%s: ${%s} isn't one of the table's columns; name one of them, or add the column", where, name)
 		}
 	case expr.FillOutOfRange(name) != nil:
@@ -1428,7 +1431,7 @@ func operation(st *model.Step) (key, desc string, ok bool) {
 	}
 	parts := []string{st.Do}
 	if m, isMap := st.With.(map[string]any); isMap {
-		for _, k := range sortedKeys(m) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
 			if v, scalar := scalarText(m[k]); scalar {
 				parts = append(parts, k+"="+v)
 			}
@@ -1436,7 +1439,7 @@ func operation(st *model.Step) (key, desc string, ok bool) {
 	}
 	var outcome []string
 	if st.Expect != nil {
-		for _, k := range sortedKeys(st.Expect.Equal) {
+		for _, k := range slices.Sorted(maps.Keys(st.Expect.Equal)) {
 			if !topLevelPath.MatchString(k) {
 				continue
 			}
@@ -1470,7 +1473,7 @@ func checkJSONValue(v any) error {
 	}
 	switch t := v.(type) {
 	case map[string]any:
-		for _, k := range sortedKeys(t) {
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			if err := checkJSONValue(t[k]); err != nil {
 				return err
 			}
@@ -1492,7 +1495,7 @@ func stringLeaves(v any) []string {
 		return []string{t}
 	case map[string]any:
 		var out []string
-		for _, k := range sortedKeys(t) {
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			out = append(out, stringLeaves(t[k])...)
 		}
 		return out
@@ -1504,28 +1507,6 @@ func stringLeaves(v any) []string {
 		return out
 	}
 	return nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func contains(list []string, s string) bool {
-	return indexOf(list, s) >= 0
-}
-
-func indexOf(list []string, s string) int {
-	for i, x := range list {
-		if x == s {
-			return i
-		}
-	}
-	return -1
 }
 
 const (
@@ -1621,21 +1602,21 @@ func claimsOf(ex *model.Expect) (out []claimOn, whole bool) {
 		}
 		out = append(out, claimOn{kind: kind, key: key, want: want})
 	}
-	for _, k := range sortedKeys(ex.Equal) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Equal)) {
 		add("equal", k, ex.Equal[k])
 	}
-	for _, k := range sortedKeys(ex.Differs) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Differs)) {
 		add("differs", k, ex.Differs[k])
 	}
 	for _, b := range []struct {
 		kind   string
 		bounds map[string]any
 	}{{"at_least", ex.AtLeast}, {"at_most", ex.AtMost}} {
-		for _, k := range sortedKeys(b.bounds) {
+		for _, k := range slices.Sorted(maps.Keys(b.bounds)) {
 			add(b.kind, k, b.bounds[k])
 		}
 	}
-	for _, k := range sortedKeys(ex.Contains) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Contains)) {
 		texts, _, quant, ok := model.ContainsTexts(ex.Contains[k])
 		if !ok || quant != "" {
 			whole = false
@@ -1645,7 +1626,7 @@ func claimsOf(ex *model.Expect) (out []claimOn, whole bool) {
 			add("contains", k, t)
 		}
 	}
-	for _, k := range sortedKeys(ex.Excludes) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Excludes)) {
 		texts, _, ok := model.TextList(ex.Excludes[k])
 		if !ok {
 			whole = false
@@ -1655,7 +1636,7 @@ func claimsOf(ex *model.Expect) (out []claimOn, whole bool) {
 			add("excludes", k, t)
 		}
 	}
-	for _, k := range sortedKeys(ex.Matches) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Matches)) {
 		text, isText := ex.Matches[k].(string)
 		if !isText || hasRef(text) {
 			whole = false
@@ -1668,13 +1649,13 @@ func claimsOf(ex *model.Expect) (out []claimOn, whole bool) {
 		}
 		out = append(out, claimOn{kind: "matches", key: k, want: text, pattern: re})
 	}
-	for _, k := range sortedKeys(ex.Keys) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Keys)) {
 		out = append(out, claimOn{kind: "keys", key: k, want: ex.Keys[k]})
 	}
-	for _, k := range sortedKeys(ex.Unordered) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		add("unordered", k, ex.Unordered[k])
 	}
-	for _, k := range sortedKeys(ex.Length) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Length)) {
 		lo, hi, ok := lengthBounds(ex.Length[k])
 		if !ok {
 			whole = false
@@ -1716,7 +1697,7 @@ func lengthBounds(v any) (lo, hi int, ok bool) {
 
 func pinnedValues(ex *model.Expect) map[string]any {
 	out := map[string]any{}
-	for _, k := range sortedKeys(ex.Equal) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Equal)) {
 		v := ex.Equal[k]
 		if hasRef(v) {
 			continue

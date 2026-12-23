@@ -2,6 +2,8 @@ package integrity
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -47,7 +49,7 @@ func (r *Report) validateFixtures(c *model.Config) {
 		if id, ok := c.Identities[st.Identity]; ok && id.Minted && minted[st.Identity] == "" {
 			r.add(Invalid, mintedRule, p, "%s: identity %q is minted, but no earlier fixture step saves its credential; save it with secret: true and credential_for: %s in an earlier fixture step", where, st.Identity, st.Identity)
 		}
-		for _, name := range sortedKeys(st.Save) {
+		for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 			sv := st.Save[name]
 			if sv.CredentialFor == "" {
 				continue

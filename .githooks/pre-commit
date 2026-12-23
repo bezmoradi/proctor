@@ -1,0 +1,9 @@
+#!/bin/sh
+top=$(git rev-parse --show-toplevel) &&
+	dir=$(git rev-parse --absolute-git-dir) &&
+	index=$(git rev-parse --path-format=absolute --git-path index) &&
+	staged=$(mktemp -d) || exit 1
+trap 'rm -rf "$staged"' EXIT
+cd "$top" &&
+	git checkout-index --all --prefix="$staged/" &&
+	GIT_DIR=$dir GIT_WORK_TREE=$staged GIT_INDEX_FILE=$index go run -buildvcs=false ./scripts/nocomments

@@ -158,6 +158,7 @@ func hexIDsToBase64(b []byte, sig signal) ([]byte, *fault) {
 		return nil, badData("the body must be a JSON object")
 	}
 	var f *fault
+	required := sig == sigTraces
 	fix := func(m map[string]any, at, camel, snake string) {
 		if f != nil {
 			return
@@ -172,6 +173,10 @@ func hexIDsToBase64(b []byte, sig signal) ([]byte, *fault) {
 			return
 		}
 		raw, err := hex.DecodeString(s)
+		if err != nil && !required {
+			delete(m, key)
+			return
+		}
 		if err != nil {
 			f = badData("%s.%s %q is not hex; OTLP/JSON writes trace and span ids as hex, not base64", at, camel, s)
 			return

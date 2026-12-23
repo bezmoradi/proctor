@@ -1,0 +1,45 @@
+tables:
+  - id: WHOLE-T01
+    name: a list comes back as it was sent
+    do: cli.run
+    with: { command: print, args: "${row.names}" }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.names: "${row.names}" } }
+    columns: [case, names]
+    rows:
+      - [WHOLE-T01-a, [a, b]]
+
+  - id: ORDER-T01
+    name: a list comes back with the same names in any order
+    do: cli.run
+    with: { command: print, args: "${row.names}" }
+    expect: { equal: { $.exit_code: 0 }, unordered: { $.stdout_json.names: "${row.names}" } }
+    columns: [case, names]
+    rows:
+      - [ORDER-T01-a, [a, b]]
+
+  - id: FOUND-T01
+    name: the name sent is in the list
+    do: cli.run
+    with: { command: print, args: ["${row.name}"] }
+    expect: { equal: { $.exit_code: 0 }, any: { $.stdout_json.items: { name: "${row.name}" } } }
+    columns: [case, name]
+    rows:
+      - [FOUND-T01-a, a]
+
+  - id: COUNT-T01
+    name: the name sent is in the list once
+    do: cli.run
+    with: { command: print, args: ["${row.name}"] }
+    expect: { equal: { $.exit_code: 0 }, count: { $.stdout_json.items: { where: { name: "${row.name}" }, is: 1 } } }
+    columns: [case, name]
+    rows:
+      - [COUNT-T01-a, a]
+
+  - id: UNREAD-T01
+    name: a name no claim reads back
+    do: cli.run
+    with: { command: print, args: ["${row.name}"] }
+    expect: { equal: { $.exit_code: 0 }, length: { $.stdout_json.items: 1 } }
+    columns: [case, name]
+    rows:
+      - [UNREAD-T01-a, a]

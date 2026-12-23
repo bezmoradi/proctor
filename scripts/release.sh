@@ -34,26 +34,20 @@ else
 	sum() { shasum -a 256 "$@"; }
 fi
 
-discover() {
-	local kind=$1 prefix=$2 found="" dir name
-	for dir in "$root/$kind"/*/; do
-		[ -d "$dir" ] || continue
-		name=$(basename "$dir")
-		[ -d "$dir/cmd/$prefix-$name" ] || continue
-		if ! [[ $name =~ ^[a-z][a-z0-9_-]*$ ]]; then
-			echo "release: $kind/$name: the name must match ^[a-z][a-z0-9_-]*\$" >&2
-			exit 1
-		fi
-		if [ ! -f "$dir/go.mod" ]; then
-			echo "release: $kind/$name has no go.mod; each one is its own module" >&2
-			exit 1
-		fi
-		found="$found $name"
-	done
-	echo "$found"
-}
-
-drivers=$(discover drivers proctor-driver)
+drivers=""
+for dir in "$root"/drivers/*/; do
+	name=$(basename "$dir")
+	[ -d "$dir/cmd/proctor-driver-$name" ] || continue
+	if ! [[ $name =~ ^[a-z][a-z0-9_-]*$ ]]; then
+		echo "release: drivers/$name: the name must match ^[a-z][a-z0-9_-]*\$" >&2
+		exit 1
+	fi
+	if [ ! -f "$dir/go.mod" ]; then
+		echo "release: drivers/$name has no go.mod; each one is its own module" >&2
+		exit 1
+	fi
+	drivers="$drivers $name"
+done
 if [ -z "$drivers" ]; then
 	echo "release: no drivers found under drivers/<name>/cmd/proctor-driver-<name>" >&2
 	exit 1

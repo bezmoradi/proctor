@@ -156,7 +156,7 @@ proctor env down                    # down for each instance this checkout keeps
 - `proctor discover --reuse-instance N` runs the campaign against kept-up instance N, without `prepare`, `up` or `down`, so trying a changed campaign doesn't wait for the scripts (feature `discover.reuse_instance`). It locks the number, leaves the instance up, says so on the `Instance:` line, and is refused with `--up-timeout` or `--down-timeout` and for a number that isn't kept up (exit 3, ENV-06). The campaign still runs from a copy of your files without the ignored ones, so what `up` built into an ignored folder isn't there: have it put what a step needs in `PROCTOR_INSTANCE_DIR`. The reference of a campaign with `differential` still starts its own. The instance runs the code it was started with: after changing the application, run `proctor env down` and `proctor env up` first.
 - `proctor validate --reuse-instance N` also starts the drivers with kept-up instance N's binding, its `PROCTOR_ENV_FILE` and its `${instance.*}` values, as `run` does before it sends anything, so it checks the binding and what depends on the machine without contacting the application; it doesn't lock the number. A number that isn't kept up, or a configuration without `environment`, is refused (exit 3, ENV-06), and it doesn't go with `--commit` (exit 3, ENV-06).
 - A kept number stays taken: `run`, `mutate`, `discover` and `env up` skip it, and a run that can't get enough numbers says how many are kept.
-- `proctor env down` runs `down` for each instance this checkout keeps up, or with `--instance N` for that one, kept up or left up by a run that never ran its `down`, from any checkout of the project. It then stops what is left in that `down`'s process group, clears the mark and deletes `PROCTOR_ENV_FILE`. With nothing kept up it says so and exits 0; a `down` that fails exits 2 and leaves the number marked, so the next run on it runs `down` first.
+- `proctor env down` runs `down` for each instance this checkout keeps up, or with `--instance N` for that one, kept up or left up by a run that never ran its `down`, from any checkout of the project. It then stops what is left in that `down`'s process group, clears the mark and deletes `PROCTOR_ENV_FILE`. With nothing kept up it says so and exits 0; a `down` that fails exits 2 and leaves the number marked, so the next run on it runs `down` first. A kept instance whose record can't be read exits 2 too, naming the instance: stop it with `--instance N` if this checkout started it.
 - `proctor env status` lists the project's instances that are kept up (since when, from which checkout, and the command to run against it), left up by a run that never ran `down`, or held by a run now.
 - `env up`, `env down` and `env status` take `--json` for a script or an agent, which prints [the env report](../reference/reports.md#the-env-report) instead of these lines.
 - Proctor holds an instance's process group only while a command runs. A process `up` started with `&` that still runs when `env up` ends keeps running, and the `Instance:` line names it; `down` must stop it, since Proctor can't once it has let the group go. [Processes on the host](#processes-on-the-host) shows how.
@@ -391,6 +391,7 @@ SQL
 ```
 
 - PostgreSQL 14 and older let every role `CREATE` in `public`, which DB-04 refuses: add `REVOKE CREATE ON SCHEMA public FROM PUBLIC;`.
+- A table with row-level security needs a policy that shows the role every row, and a `SECURITY DEFINER` function a `REVOKE` ([PostgreSQL checks](../reference/drivers/databases.md#postgresql-checks)).
 - The role logs in with a password, so `pg_hba.conf` must let it: the `postgres` image's default line, `host all all all scram-sha-256`, does. A server with a stricter file needs a line for it above any that rejects it, such as `hostssl app proctor_reader 0.0.0.0/0 scram-sha-256` (`host` without TLS), and `SELECT pg_reload_conf()`.
 
 ### MySQL and MariaDB
@@ -398,7 +399,7 @@ SQL
 The [mysql driver](../reference/drivers/databases.md#mysql-checks) reads with a user that holds `SELECT` on the declared tables and nothing else; that page shows the statements. Run the client as `root` with its password in `MYSQL_PWD`, never in an argument: `MYSQL_PWD=$root_pw docker compose --project-name "$PROCTOR_INSTANCE_NAME" exec -T -e MYSQL_PWD db mysql -uroot`, and the `mariadb` image's client is `mariadb`.
 
 - The user's host is `'%'`, since the driver connects from outside the database's container, through the Docker network's gateway, never as `localhost`.
-- DB-04 also refuses an anonymous account, which a login could be taken for, MySQL's `mandatory_roles` when it isn't empty, and on MariaDB 10.11 and later any grant to `PUBLIC`, which every account holds (`SHOW GRANTS FOR PUBLIC`).
+- DB-04 also refuses an anonymous account, which a login could be taken for, what a grant to one gives every account, MySQL's `mandatory_roles` when it isn't empty, and on MariaDB 10.11 and later any grant to `PUBLIC`, which every account holds (`SHOW GRANTS FOR PUBLIC`).
 
 ### MongoDB
 

@@ -105,8 +105,8 @@ func (j *Journal) trim() {
 
 func (j *Journal) update(f func()) {
 	j.mu.Lock()
+	defer j.mu.Unlock()
 	f()
-	j.mu.Unlock()
 }
 
 func (j *Journal) record(s *Session, m Message, raw int) {
@@ -188,7 +188,8 @@ func marshal(v any) ([]byte, error) {
 
 func (rs *Routes) textMessage(data []byte) (Message, any, bool) {
 	m := Message{Type: "text", Bytes: len(data)}
-	parsed, isJSON := decodeJSON(data)
+	parsed, err := fakerec.DecodeJSON(data)
+	isJSON := err == nil
 	if isJSON && len(rs.redactPaths) > 0 {
 		kept := deepCopy(parsed)
 		changed := false
@@ -212,19 +213,6 @@ func (rs *Routes) textMessage(data []byte) (Message, any, bool) {
 		m.JSON = parsed
 	}
 	return m, parsed, isJSON
-}
-
-func decodeJSON(b []byte) (any, bool) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if _, err := dec.Token(); err == nil {
-		return nil, false
-	}
-	return v, true
 }
 
 func deepCopy(v any) any {

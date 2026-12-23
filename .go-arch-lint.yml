@@ -18,10 +18,13 @@ vendors:
   protocol: { in: github.com/bezmoradi/proctor/protocol }
   protocol-clipolicy: { in: github.com/bezmoradi/proctor/protocol/clipolicy }
   protocol-duration: { in: github.com/bezmoradi/proctor/protocol/duration }
+  protocol-exact: { in: github.com/bezmoradi/proctor/protocol/exact }
   protocol-jsonpath: { in: github.com/bezmoradi/proctor/protocol/jsonpath }
+  protocol-pattern: { in: github.com/bezmoradi/proctor/protocol/pattern }
   protocol-plural: { in: github.com/bezmoradi/proctor/protocol/plural }
   protocol-refs: { in: github.com/bezmoradi/proctor/protocol/refs }
   protocol-schema: { in: github.com/bezmoradi/proctor/protocol/schema }
+  protocol-secretname: { in: github.com/bezmoradi/proctor/protocol/secretname }
   protocol-urlport: { in: github.com/bezmoradi/proctor/protocol/urlport }
 
 components:
@@ -45,15 +48,16 @@ components:
   cmd: { in: cmd/proctor }
   spy: { in: cmd/proctor-spy }
   checkrequired: { in: scripts/checkrequired }
+  nocomments: { in: scripts/nocomments }
 
 deps:
   expr:
     canUse: [protocol-jsonpath, protocol-refs]
   strictyaml:
-    canUse: [protocol-duration, protocol-schema, yaml]
+    canUse: [protocol-duration, protocol-exact, protocol-schema, yaml]
   model:
     mayDependOn: [expr]
-    canUse: [protocol-duration, protocol-plural, protocol-refs, yaml]
+    canUse: [protocol-duration, protocol-pattern, protocol-plural, protocol-refs, yaml]
   transcript:
     mayDependOn: [expr, model]
     canUse: [protocol-duration, protocol-plural]
@@ -68,10 +72,10 @@ deps:
     canUse: [protocol-clipolicy, protocol-duration, protocol-plural, protocol-refs, protocol-schema, yaml]
   runner:
     mayDependOn: [applogs, expr, integrity, lifecycle, model, toolpath, transcript]
-    canUse: [protocol, protocol-duration, protocol-plural, protocol-refs, protocol-schema]
+    canUse: [protocol, protocol-duration, protocol-plural, protocol-refs, protocol-schema, protocol-secretname]
   protdiff:
     mayDependOn: [expr, gitrepo, integrity, model, strictyaml, transcript]
-    canUse: [protocol-clipolicy, protocol-duration, protocol-plural, yaml]
+    canUse: [protocol-clipolicy, protocol-duration, protocol-pattern, protocol-plural, yaml]
   lifecycle:
     mayDependOn: [model, toolpath]
     canUse: [protocol-duration]
@@ -92,4 +96,6 @@ deps:
   cmd:
     mayDependOn: [commands]
   checkrequired:
+    canUse: [yaml]
+  nocomments:
     canUse: [yaml]

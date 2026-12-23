@@ -321,11 +321,6 @@ func headerValue(v any, depth int) (any, error) {
 			return nil, fmt.Errorf("%s isn't a number RabbitMQ can carry", x)
 		}
 		return f, nil
-	case float64:
-		if x == math.Trunc(x) && math.Abs(x) < 1<<53 {
-			return int64(x), nil
-		}
-		return x, nil
 	case map[string]any:
 		return headerTable(x, depth+1)
 	case []any:

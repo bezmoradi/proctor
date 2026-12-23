@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -15,12 +17,24 @@ import (
 
 var savedNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+func tableEntry(alias string) string {
+	return "tables." + alias
+}
+
 type validation struct {
 	r protocol.ValidateResult
 }
 
 func (v *validation) add(rule, path, format string, args ...any) {
 	v.r.Problems = append(v.r.Problems, protocol.Problem{Rule: rule, Message: fmt.Sprintf(format, args...), Path: path})
+}
+
+func (d *driver) PolicyEntries() []protocol.PolicyEntry {
+	out := make([]protocol.PolicyEntry, 0, len(d.aliases))
+	for _, alias := range d.aliases {
+		out = append(out, protocol.PolicyEntry{Key: tableEntry(alias), Rule: "DDB-01", Use: "a dynamodb step with table: " + alias})
+	}
+	return out
 }
 
 func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
@@ -55,6 +69,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		} else {
 			alias = t
 			v.r.Targets = []string{t}
+			v.r.Uses = []string{tableEntry(t)}
 		}
 	default:
 		v.add("DDB-01", "$.with.table", "table must name a table alias from the driver's policy")
@@ -101,7 +116,7 @@ func (v *validation) key(raw any) (map[string]any, bool) {
 		return m, false
 	}
 	ok := v.names("DDB-02", "$.with.key", "key", m)
-	for _, name := range sortedKeys(m) {
+	for _, name := range slices.Sorted(maps.Keys(m)) {
 		switch x := m[name].(type) {
 		case string:
 		case json.Number:
@@ -175,7 +190,7 @@ func (v *validation) update(args map[string]any, key map[string]any) {
 		v.add("DDB-04", "$.with", "update needs set, remove or both, with at least one attribute between them")
 	}
 	if v.names("DDB-04", "$.with.set", "set", set) {
-		for _, name := range sortedKeys(set) {
+		for _, name := range slices.Sorted(maps.Keys(set)) {
 			if _, isKey := key[name]; isKey {
 				v.add("DDB-04", "$.with.set."+name, "set names %s, an attribute of key; an item's key can't change, so delete the item and put a new one instead", name)
 			}

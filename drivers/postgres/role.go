@@ -11,8 +11,8 @@ import (
 
 func (c *conn) roleProblems(ctx context.Context) ([]string, error) {
 	var problems []string
-	q := func(sql string, args ...any) ([][]any, error) {
-		_, rows, err := c.query(ctx, sql, args)
+	q := func(sql string) ([][]any, error) {
+		_, rows, err := c.query(ctx, sql, nil)
 		return rows, err
 	}
 
@@ -99,6 +99,17 @@ func (c *conn) roleProblems(ctx context.Context) ([]string, error) {
 			WHERE s.stxowner = ` + me + ` ORDER BY 1`, "owns statistics object %s"},
 		)
 	}
+	checks = append(checks,
+		check{`SELECT current_database() WHERE has_database_privilege(current_database(), 'CREATE')`, "can CREATE in database %s"},
+		check{`SELECT a.privilege_type || ' on large object ' || m.oid FROM pg_largeobject_metadata m, aclexplode(m.lomacl) a
+			WHERE a.grantee IN (0, ` + me + `) ORDER BY 1`, "holds %s"},
+		check{`SELECT 'on' WHERE current_setting('lo_compat_privileges')::boolean`, "can read and write every large object, since the server sets lo_compat_privileges = %s"},
+		check{`SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+			WHERE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
+			AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND p.proowner <> ` + me + `
+			AND has_schema_privilege(n.oid, 'USAGE') AND has_function_privilege(p.oid, 'EXECUTE') ORDER BY 1`,
+			"can run the SECURITY DEFINER function %[1]s, which reads and writes with its owner's rights (REVOKE EXECUTE ON FUNCTION %[1]s FROM PUBLIC takes away the grant every role has)"},
+	)
 	checks = append(checks, check{`SELECT nspname FROM pg_namespace
 			WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg\_toast%' AND nspname NOT LIKE 'pg\_temp%'
 			AND has_schema_privilege(oid, 'CREATE') ORDER BY 1`, "can CREATE in schema %s"})
@@ -173,18 +184,84 @@ func (c *conn) roleProblems(ctx context.Context) ([]string, error) {
 			}
 		}
 	}
-	rows, err = q(`SELECT n.nspname || '.' || c.relname, has_sequence_privilege(c.oid, 'USAGE'), has_sequence_privilege(c.oid, 'UPDATE')
+	rows, err = q(`SELECT n.nspname || '.' || c.relname, has_sequence_privilege(c.oid, 'USAGE'), has_sequence_privilege(c.oid, 'UPDATE'), has_sequence_privilege(c.oid, 'SELECT')
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE c.relkind = 'S' AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1`)
 	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
-		if row[1] == true {
-			problems = append(problems, fmt.Sprintf("the role holds USAGE on sequence %s", row[0]))
+		for i, priv := range []string{"USAGE", "UPDATE", "SELECT"} {
+			if row[1+i] == true {
+				problems = append(problems, fmt.Sprintf("the role holds %s on sequence %s", priv, row[0]))
+			}
 		}
-		if row[2] == true {
-			problems = append(problems, fmt.Sprintf("the role holds UPDATE on sequence %s", row[0]))
+	}
+	if version < rowSecuritySince {
+		return problems, nil
+	}
+	hidden, err := c.hiddenRows(ctx, version, declared)
+	return append(problems, hidden...), err
+}
+
+const (
+	rowSecuritySince = 90500
+	restrictiveSince = 100000
+)
+
+const rowsHiddenBy = `WITH RECURSIVE reads(relation, reader) AS (
+		SELECT to_regclass($1)::oid, (SELECT oid FROM pg_roles WHERE rolname = current_user)
+		UNION
+		SELECT d.refobjid, CASE WHEN v.relkind = 'v' AND COALESCE((SELECT o.option_value::boolean
+			FROM pg_options_to_table(v.reloptions) o WHERE o.option_name = 'security_invoker'), false)
+			THEN r.reader ELSE v.relowner END
+		FROM reads r JOIN pg_class v ON v.oid = r.relation AND v.relkind IN ('v', 'm')
+		JOIN pg_rewrite w ON w.ev_class = v.oid
+		JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = w.oid
+			AND d.refclassid = 'pg_class'::regclass AND d.refobjid <> v.oid
+	), policies AS (
+		SELECT p.polrelid, %s AS permissive, pg_get_expr(p.polqual, p.polrelid) = 'true' AS everything, q.role
+		FROM pg_policy p, unnest(p.polroles) q(role) WHERE p.polcmd IN ('r', '*')
+	)
+	SELECT DISTINCT n.nspname || '.' || t.relname, u.rolname, u.rolname = current_user
+	FROM reads r JOIN pg_class t ON t.oid = r.relation JOIN pg_namespace n ON n.oid = t.relnamespace
+	JOIN pg_roles u ON u.oid = r.reader
+	CROSS JOIN LATERAL (
+		SELECT COALESCE(bool_or(p.everything) FILTER (WHERE p.permissive), false) AS shown,
+			COALESCE(bool_or(NOT p.everything) FILTER (WHERE NOT p.permissive), false) AS narrowed
+		FROM policies p WHERE p.polrelid = t.oid
+			AND CASE WHEN p.role = 0 THEN true ELSE pg_has_role(u.oid, p.role, 'USAGE') END
+	) s
+	WHERE t.relrowsecurity AND NOT u.rolsuper AND NOT u.rolbypassrls
+		AND (t.relforcerowsecurity OR NOT pg_has_role(u.oid, t.relowner, 'USAGE'))
+		AND (NOT s.shown OR s.narrowed)
+	ORDER BY 1, 2`
+
+func (c *conn) hiddenRows(ctx context.Context, version int64, declared map[string]object) ([]string, error) {
+	permissive := "true"
+	if version >= restrictiveSince {
+		permissive = "p.polpermissive"
+	}
+	var problems []string
+	for _, name := range c.objects {
+		full := declared[name].full
+		if full == "" {
+			continue
+		}
+		_, rows, err := c.query(ctx, fmt.Sprintf(rowsHiddenBy, permissive), []any{name})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			via := ""
+			if row[0] != full {
+				via = fmt.Sprintf(", which %s reads,", full)
+			}
+			reader := "the role"
+			if row[2] != true {
+				reader = fmt.Sprintf("the view's owner %s", row[1])
+			}
+			problems = append(problems, fmt.Sprintf("row-level security on %[1]s%[2]s can hide rows from %[3]s, so a query could miss a row that is there: CREATE POLICY proctor_reads_all ON %[1]s FOR SELECT TO %[4]s USING (true), and keep restrictive policies off this role", row[0], via, reader, row[1]))
 		}
 	}
 	return problems, nil

@@ -208,7 +208,7 @@ func (d *Driver) launch(pr prepared) (*proc, error) {
 	argv := []string{"compose", "--project-name", d.conn.project, "--file", filepath.Join(dir, "job.json"), "--project-directory", d.conn.dir, "--progress", "quiet", "run", "-T", "--no-deps", "--name", name, svc.name}
 	argv = append(argv, pr.args...)
 	cmd := exec.Command(d.docker, argv...)
-	cmd.Env = dockerEnv(d.docker)
+	cmd.Env = d.conn.configEnv(d.docker)
 	cmd.Dir = "/"
 	cmd.Stdin = strings.NewReader(pr.stdin)
 	cmd.WaitDelay = time.Second
@@ -363,7 +363,7 @@ func (p *proc) settle(ctx context.Context) (outcome, error) {
 }
 
 func (p *proc) remove() {
-	_ = quick(p.d.docker, "rm", "--force", p.name)
+	_ = quick(p.d.docker, "rm", "--force", "--volumes", p.name)
 	_ = os.RemoveAll(p.dir)
 }
 

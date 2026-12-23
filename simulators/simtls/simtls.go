@@ -1,4 +1,4 @@
-package simoidc
+package simtls
 
 import (
 	"crypto/ecdsa"
@@ -72,7 +72,7 @@ func NewCA(dns []string, ips []net.IP) (*CA, error) {
 	}
 	caTmpl := &x509.Certificate{
 		SerialNumber:                sn,
-		Subject:                     pkix.Name{CommonName: SimName + " CA " + hex.EncodeToString(tag)},
+		Subject:                     pkix.Name{CommonName: "proctor-sim CA " + hex.EncodeToString(tag)},
 		NotBefore:                   now.Add(-time.Minute),
 		NotAfter:                    now.Add(CertLifetime),
 		KeyUsage:                    x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
@@ -138,7 +138,7 @@ func (ca *CA) Leaf(dns []string, ips []net.IP) (tls.Certificate, error) {
 	if len(dns) > 0 {
 		cn = dns[0]
 	} else {
-		cn = ips[0].String()
+		cn = "proctor-sim " + ips[0].String()
 	}
 	now := time.Now()
 	leafTmpl := &x509.Certificate{
@@ -189,10 +189,10 @@ func WriteCA(path string, data []byte) error {
 	return os.Rename(name, path)
 }
 
-func ServerTLS(cert tls.Certificate) *tls.Config {
+func ServerTLS(cert tls.Certificate, protocols ...string) *tls.Config {
 	return &tls.Config{
 		Certificates: []tls.Certificate{cert},
 		MinVersion:   tls.VersionTLS12,
-		NextProtos:   []string{"http/1.1"},
+		NextProtos:   protocols,
 	}
 }

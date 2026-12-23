@@ -289,14 +289,6 @@ func Canonical(s string) (string, error) {
 	return String(segs), nil
 }
 
-func CanonicalQuery(s string) (string, error) {
-	segs, err := ParseQuery(s)
-	if err != nil {
-		return "", err
-	}
-	return String(segs), nil
-}
-
 func Child(path, name string) string {
 	return path + Segment{Name: name}.text()
 }

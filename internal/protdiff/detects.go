@@ -3,6 +3,7 @@ package protdiff
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -38,7 +39,7 @@ func detectsProctor(repo Source, configPath string, extra []string, b, h tamperS
 		baseOIDs[e.OID] = true
 	}
 	var out []Information
-	for _, p := range sortedKeys(h.tree) {
+	for _, p := range slices.Sorted(maps.Keys(h.tree)) {
 		e := h.tree[p]
 		if !e.Regular() || documentation(p) || integrity.Protected(p, root, extra) || !changedEntry(b.tree, h.tree, p) || baseOIDs[e.OID] {
 			continue
@@ -83,9 +84,9 @@ func bindingUserAgents(sides ...map[string]bindingDoc) []userAgent {
 		out = append(out, userAgent{text: text, file: file, driver: driver})
 	}
 	for _, side := range sides {
-		for _, p := range sortedKeys(side) {
+		for _, p := range slices.Sorted(maps.Keys(side)) {
 			drivers, _ := side[p].raw[bindingDrivers].(map[string]any)
-			for _, name := range sortedKeys(drivers) {
+			for _, name := range slices.Sorted(maps.Keys(drivers)) {
 				entry, _ := drivers[name].(map[string]any)
 				ua, _ := entry["user_agent"].(string)
 				ua = strings.TrimSpace(ua)

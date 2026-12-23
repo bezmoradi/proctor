@@ -20,7 +20,7 @@ const (
 
 var logKind = approvedKind{noun: "log", suffix: model.ApprovedLogSuffix, limitKey: "app_logs.approved.max_bytes",
 	notApproved: ReasonLogNotApproved, changed: ReasonLogChanged, tooLarge: ReasonLogTooLarge,
-	notWritten: ReasonLogNotWritten, unusable: ReasonLogUnusable}
+	notWritten: ReasonLogNotWritten}
 
 type logRecord struct {
 	window []string

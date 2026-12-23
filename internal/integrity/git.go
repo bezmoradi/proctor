@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -190,7 +191,7 @@ func (r *Report) checkTree(t treeView) {
 	}
 
 	var protectedPaths []string
-	for _, p := range sortedKeys(t.entries) {
+	for _, p := range slices.Sorted(maps.Keys(t.entries)) {
 		if Protected(p, r.ProtectedRoot, extra) {
 			protectedPaths = append(protectedPaths, p)
 		}
@@ -239,7 +240,7 @@ func (r *Report) checkTree(t treeView) {
 		r.add(Violation, "INT-14", "", "cannot evaluate Git attributes: %v; check that git runs and can read this repository", attrErr)
 	}
 	for _, p := range protectedPaths {
-		for _, a := range sortedKeys(attrs[p]) {
+		for _, a := range slices.Sorted(maps.Keys(attrs[p])) {
 			if forbiddenAttr(a) {
 				r.add(Violation, "INT-14", p, "Git attribute %q is %s on a protected path; remove it from the .gitattributes line that matches this path, so its diff shows in review", a, attrs[p][a])
 			}

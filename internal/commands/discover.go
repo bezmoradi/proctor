@@ -100,7 +100,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	defer func() { o.reportTo.noteWithheld("proctor discover", stderr) }()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor discover: "+safe(msg))
-		return reportRefusal("proctor discover", o.reportTo.path, false, o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor discover", o.reportTo.path, "", o.json, exitInvalid, msg, stdout, stderr)
 	}
 	var refused string
 	if o.reportTo, refused = screenReport("proctor discover", o.report, o.repo, o.config, true, stderr); refused != "" {
@@ -210,7 +210,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		}
 		defer rc.release()
 		rc.opt.Scans = runner.NewSharedScans()
-		for _, name := range sortedNames(diff.Reference.EnvironmentVar) {
+		for _, name := range slices.Sorted(maps.Keys(diff.Reference.EnvironmentVar)) {
 			rc.env.Env = append(rc.env.Env, name+"="+diff.Reference.EnvironmentVar[name])
 		}
 		ci.opt.KeepFacts, rc.opt.KeepFacts = true, true
@@ -237,7 +237,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor discover: "+safe(err.Error()))
-		return reportRefusal("proctor discover", o.reportTo.path, false, o.json, exitError, err.Error(), stdout, stderr)
+		return refusalReport("proctor discover", o.reportTo.path, "", o.json, exitError, err.Error(), stdout, stderr)
 	}
 	scripts := []*workcopy.Script{out.Prepare, out.Up, out.Down}
 	if out.Differential != nil {
@@ -267,13 +267,6 @@ func readDiscoverReport(p string) (discover.Saved, error) {
 		return none, err
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return none, fmt.Errorf("%s: %v", p, err)
-	}
-	if !fi.Mode().IsRegular() {
-		return none, fmt.Errorf("%s isn't a regular file", p)
-	}
 	data, err := io.ReadAll(io.LimitReader(f, maxDiscoverReport+1))
 	if err != nil {
 		return none, fmt.Errorf("%s: %v", p, err)

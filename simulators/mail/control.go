@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -172,7 +173,12 @@ func (s *Server) received(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	sc.Where = sc.Where.FoldCase(addressFields...)
+	sc.Where = sc.Where.FoldCase(addressFields...).Also("$.command", func(cmd string) []string {
+		if slices.Contains(uidCommands, cmd) {
+			return []string{"UID " + cmd}
+		}
+		return nil
+	})
 	a, err := s.journal.Received(sc)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, controlError{Error: err.Error(), Code: "internal"})

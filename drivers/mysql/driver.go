@@ -7,15 +7,14 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
-	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/stepcheck"
 )
 
 var Version = "0.0.0-dev"
@@ -30,9 +29,6 @@ const (
 var (
 	connectionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	objectName     = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_$]{0,63}\.)?[A-Za-z_][A-Za-z0-9_$]{0,63}$`)
-	varName        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	fillRE         = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
-	secretRE       = regexp.MustCompile(`^secret\.([A-Za-z_][A-Za-z0-9_]*)$`)
 )
 
 var stringList = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
@@ -146,6 +142,10 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	return nil
 }
 
+func connectionEntry(name string) string {
+	return "connections." + name
+}
+
 func connTimeout(name, text string) (time.Duration, []protocol.Problem) {
 	if text == "" {
 		return QueryTimeout, nil
@@ -179,6 +179,14 @@ func policyProblems(name string, objects []string) []protocol.Problem {
 	return out
 }
 
+func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
+	out := make([]protocol.PolicyEntry, 0, len(d.names))
+	for _, name := range d.names {
+		out = append(out, protocol.PolicyEntry{Key: connectionEntry(name), Rule: "DB-07", Use: fmt.Sprintf("a step that reads it, mysql.query with connection: %s", name)})
+	}
+	return out
+}
+
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	r := protocol.ValidateResult{Kind: protocol.KindObserve}
 	add := func(rule, path, format string, args ...any) {
@@ -202,6 +210,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		} else {
 			r.Problems = append(r.Problems, d.problems[name]...)
 			r.Targets = []string{name}
+			r.Uses = []string{connectionEntry(name)}
 			r.TimeoutMS, r.TimeoutFrom = d.conns[name].timeout.Milliseconds(), fmt.Sprintf("connection %s's timeout", name)
 		}
 	}
@@ -233,103 +242,13 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		switch t := a.(type) {
 		case nil, bool, json.Number:
 		case string:
-			names, err := references(t)
-			if err != nil {
-				add("HTTP-02", path, "%v", err)
-				continue
-			}
-			for _, n := range names {
-				switch {
-				case secretRE.MatchString(n):
-					add("HTTP-02", path, refs.SecretRefusal("mysql"), n, "a database query's args")
-				case isFill(n):
-					add("HTTP-02", path, refs.FillRefusal, n, "a database query's args")
-				}
-			}
+			r.Problems = append(r.Problems, stepcheck.QueryText("mysql", t, "a database query's args", path)...)
 		default:
 			add("DB-01", path, "args[%d] must be a string, number, boolean or null", i)
 		}
 	}
-	if matchers(p.Expect) == 0 {
-		add("EXE-03", "$.expect", "a database check needs at least one expectation")
-	}
-	if len(p.Save) > 0 && !oneRow(p.Expect) {
-		add("EXE-02", "$.save", "a database check can save values only when it expects exactly one row (expect.equal[%q]: 1)", rowCountPath)
-	}
-	for _, name := range sortedNames(p.Save) {
-		if !firstRowColumn(p.Save[name]) {
-			add("EXE-02", "$.save", "save %s: %q must name a column of the only row, as %s<column> or %s['<column>']", name, p.Save[name], firstRowPrefix, strings.TrimSuffix(firstRowPrefix, "."))
-		}
-	}
+	r.Problems = append(r.Problems, stepcheck.Rows(p.Expect, p.Save)...)
 	return r, nil
-}
-
-const (
-	rowCountPath   = "$.row_count"
-	firstRowPrefix = "$.rows[0]."
-)
-
-func firstRowColumn(path string) bool {
-	segs, err := jsonpath.Parse(path)
-	return err == nil && len(segs) >= 3 && jsonpath.String(segs[:2])+"." == firstRowPrefix && !segs[2].IsIndex
-}
-
-func oneRow(expect any) bool {
-	m, _ := expect.(map[string]any)
-	equal, _ := m["equal"].(map[string]any)
-	n, ok := equal[rowCountPath].(json.Number)
-	if !ok {
-		return false
-	}
-	i, err := strconv.ParseInt(n.String(), 10, 64)
-	return err == nil && i == 1
-}
-
-func sortedNames(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func matchers(expect any) int {
-	m, _ := expect.(map[string]any)
-	n := 0
-	for _, v := range m {
-		switch t := v.(type) {
-		case map[string]any:
-			n += len(t)
-		case []any:
-			n += len(t)
-		}
-	}
-	return n
-}
-
-func references(s string) ([]string, error) {
-	var names []string
-	found, err := refs.Names(s)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range found {
-		if m != "run.id" && !varName.MatchString(m) && !isFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${fill(N)}, ${secret.name} and ${name} for values saved by earlier steps", m)
-		}
-		names = append(names, m)
-	}
-	return names, nil
-}
-
-func isFill(ref string) bool {
-	m := fillRE.FindStringSubmatch(ref)
-	if m == nil {
-		return false
-	}
-	n, err := strconv.Atoi(m[1])
-	return err == nil && n <= 16<<20
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {

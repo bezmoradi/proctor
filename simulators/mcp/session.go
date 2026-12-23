@@ -324,30 +324,36 @@ type outcome struct {
 	stopped bool
 }
 
-func (s *Sim) request(ctx context.Context, l *live, msg map[string]any, rec *Message, out outbox) outcome {
+func (s *Sim) answerOrLog(ctx context.Context, l *live, out outbox, id any, key string, v any) {
+	if err := s.answerPlain(ctx, out, id, key, v); err != nil && ctx.Err() == nil {
+		s.logf("session %s of server %s: answering failed: %v", l.id, l.srv.ID, err)
+	}
+}
+
+func (s *Sim) request(ctx context.Context, l *live, msg map[string]any, rec *Message, out outbox) {
 	method, _ := msg["method"].(string)
 	id := msg["id"]
 	if strings.HasPrefix(method, notifyPrefix) {
 		s.journal.update(func() { rec.Unmatched = true })
-		err := s.answerPlain(ctx, out, id, "error", rpcError(-32600, method+" is a notification, so it is sent without an id"))
-		return outcome{stopped: err != nil}
+		s.answerOrLog(ctx, l, out, id, "error", rpcError(-32600, method+" is a notification, so it is sent without an id"))
+		return
 	}
 	b, script := s.behaviour(l.srv)
 	i := matchRule(b.OnMessage, msg)
 	s.journal.update(func() { rec.Rule, rec.Script = i, script })
 	if i >= 0 {
-		return s.run(ctx, l, b.OnMessage[i].Then, map[string]any{"message": msg}, id, out)
+		s.run(ctx, l, b.OnMessage[i].Then, map[string]any{"message": msg}, id, out)
+		return
 	}
 	if res, known := s.defaultAnswer(l, msg); known {
 		if method == "initialize" {
 			s.negotiate(l, res)
 		}
-		err := s.answerPlain(ctx, out, id, "result", res)
-		return outcome{stopped: err != nil}
+		s.answerOrLog(ctx, l, out, id, "result", res)
+		return
 	}
 	s.journal.update(func() { rec.Unmatched = true })
-	err := s.answerPlain(ctx, out, id, "error", rpcError(-32601, "Method not found: "+method))
-	return outcome{stopped: err != nil}
+	s.answerOrLog(ctx, l, out, id, "error", rpcError(-32601, "Method not found: "+method))
 }
 
 func (s *Sim) notification(l *live, msg map[string]any, rec *Message) {
@@ -480,6 +486,10 @@ func (s *Sim) end(l *live, by string) {
 	}
 	l.ended = true
 	l.mu.Unlock()
+	if l.rec == nil {
+		l.cancel()
+		return
+	}
 	s.journal.update(func() {
 		l.rec.Open = false
 		if l.rec.ClosedBy == "" {

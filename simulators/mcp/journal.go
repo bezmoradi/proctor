@@ -135,8 +135,8 @@ func (j *Journal) push(e entry) {
 
 func (j *Journal) update(f func()) {
 	j.mu.Lock()
+	defer j.mu.Unlock()
 	f()
-	j.mu.Unlock()
 }
 
 func (j *Journal) last() uint64 {
@@ -187,19 +187,6 @@ func encode(v any) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-func decodeJSON(b []byte) (any, bool) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if _, err := dec.Token(); err == nil {
-		return nil, false
-	}
-	return v, true
-}
-
 func deepCopy(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
@@ -244,11 +231,11 @@ func redactPath(v any, path []string) (any, bool) {
 	return v, false
 }
 
-func cutText(b []byte, limit int) (string, bool) {
-	if len(b) <= limit {
+func cutText(b []byte) (string, bool) {
+	if len(b) <= MaxTextKept {
 		return strings.ToValidUTF8(string(b), "�"), false
 	}
-	cut := b[:limit]
+	cut := b[:MaxTextKept]
 	for i := 0; i < utf8.UTFMax-1 && len(cut) > 0 && !utf8.RuneStart(b[len(cut)]); i++ {
 		cut = cut[:len(cut)-1]
 	}
@@ -268,7 +255,7 @@ func (f *File) keep(m *Message, msg map[string]any, raw []byte) {
 	case len(raw) > MaxTextKept && changed:
 		m.Text, m.Truncated = Redacted, true
 	case len(raw) > MaxTextKept:
-		m.Text, m.TextTruncated = cutText(raw, MaxTextKept)
+		m.Text, m.TextTruncated = cutText(raw)
 		m.Truncated = true
 	default:
 		m.Params, m.Result, m.Error = kept["params"], kept["result"], kept["error"]

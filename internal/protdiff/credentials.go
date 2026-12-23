@@ -2,6 +2,8 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"proctor/internal/model"
 )
@@ -10,7 +12,7 @@ const credentialSourceChanged = "credential_source_changed"
 
 func compareMinted(b, h *model.Config) []Weakening {
 	var out []Weakening
-	for _, name := range sortedKeys(h.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(h.Identities)) {
 		was, had := b.Identities[name]
 		now := h.Identities[name]
 		switch {

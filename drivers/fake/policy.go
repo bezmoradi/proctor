@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -22,8 +21,7 @@ const (
 )
 
 type redaction struct {
-	written string
-	segs    []jsonpath.Segment
+	segs []jsonpath.Segment
 }
 
 type policy struct {
@@ -115,7 +113,7 @@ func parseRedact(spec modeSpec, mode string, r any, bad func(string, ...any)) []
 			bad("redact[%d] repeats %q", i, s)
 		default:
 			seen[jsonpath.String(segs)] = true
-			out = append(out, redaction{written: s, segs: segs})
+			out = append(out, redaction{segs: segs})
 		}
 	}
 	return out
@@ -258,13 +256,4 @@ func proveSimFile(ctx context.Context, named string, want *simFile, read func(co
 		return protocol.ProveResult{}, err
 	}
 	return protocol.ProveResult{Proofs: []protocol.Proof{simFileProofOf(want, sha, files, reported)}}, nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

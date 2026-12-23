@@ -220,21 +220,21 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 	}
 	if len(raw) > MaxMessageRead {
 		rec := &Message{Type: "invalid", Rule: -1}
-		rec.Text, rec.TextTruncated = cutText(raw, MaxTextKept)
+		rec.Text, rec.TextTruncated = cutText(raw)
 		rec.Truncated = true
 		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusRequestEntityTooLarge, -32600, fmt.Sprintf("the message is over %d bytes", MaxMessageRead))
 		return
 	}
-	parsed, isJSON := decodeJSON(raw)
+	parsed, err := fakerec.DecodeJSON(raw)
 	msg, isObject := parsed.(map[string]any)
-	if !isJSON || !isObject {
+	if err != nil || !isObject {
 		rec := &Message{Type: "invalid", Rule: -1}
-		rec.Text, rec.TextTruncated = cutText(raw, MaxTextKept)
+		rec.Text, rec.TextTruncated = cutText(raw)
 		rec.Truncated = rec.TextTruncated
 		code, why := -32700, "the body isn't one JSON value"
 		if _, batch := parsed.([]any); batch {
 			code, why = -32600, "a POST holds one JSON-RPC message; batches aren't part of MCP since 2025-06-18"
-		} else if isJSON {
+		} else if err == nil {
 			code, why = -32600, "the body isn't a JSON-RPC message, which is an object"
 		}
 		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusBadRequest, code, why)
@@ -585,15 +585,15 @@ func (s *Sim) stdio(w http.ResponseWriter, r *http.Request) {
 
 func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 	rec := &Message{Server: l.srv.ID, Session: l.id, Transport: TransportStdio, Rule: -1}
-	parsed, isJSON := decodeJSON(raw)
+	parsed, err := fakerec.DecodeJSON(raw)
 	msg, isObject := parsed.(map[string]any)
-	if !isJSON || !isObject {
+	if err != nil || !isObject {
 		rec.Type = "invalid"
-		rec.Text, rec.TextTruncated = cutText(raw, MaxTextKept)
+		rec.Text, rec.TextTruncated = cutText(raw)
 		rec.Truncated = rec.TextTruncated
 		rec.Refused = "the line isn't a JSON-RPC message, a JSON object on one line"
 		s.journal.addMessage(rec, len(raw))
-		s.answerLater(l, nil, "error", rpcError(-32700, rec.Refused), out)
+		s.refuseLater(l, nil, rpcError(-32700, rec.Refused), out)
 		return
 	}
 	rec.Type = classify(msg)
@@ -604,7 +604,7 @@ func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 	case "invalid":
 		rec.Refused = whyInvalid(msg)
 		s.journal.addMessage(rec, len(raw))
-		s.answerLater(l, msg["id"], "error", rpcError(-32600, rec.Refused), out)
+		s.refuseLater(l, msg["id"], rpcError(-32600, rec.Refused), out)
 	case "response":
 		s.journal.addMessage(rec, len(raw))
 		s.responseIn(l, msg, rec)
@@ -623,10 +623,10 @@ func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 		l.mu.Unlock()
 		switch {
 		case rec.Method == "initialize" && opened:
-			s.answerLater(l, msg["id"], "error", rpcError(-32600, "the session is initialized already; initialize comes once, first"), out)
+			s.refuseLater(l, msg["id"], rpcError(-32600, "the session is initialized already; initialize comes once, first"), out)
 			return
 		case rec.Method != "initialize" && rec.Method != "ping" && !opened:
-			s.answerLater(l, msg["id"], "error", rpcError(-32600, "the session isn't initialized: send initialize first"), out)
+			s.refuseLater(l, msg["id"], rpcError(-32600, "the session isn't initialized: send initialize first"), out)
 			return
 		case rec.Method == "initialize":
 			params, _ := msg["params"].(map[string]any)
@@ -647,12 +647,8 @@ func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 	}
 }
 
-func (s *Sim) answerLater(l *live, id any, key string, v any, out outbox) {
-	s.wg.Go(func() {
-		if err := s.answerPlain(l.ctx, out, id, key, v); err != nil && l.ctx.Err() == nil {
-			s.logf("session %s of server %s: answering failed: %v", l.id, l.srv.ID, err)
-		}
-	})
+func (s *Sim) refuseLater(l *live, id any, refusal map[string]any, out outbox) {
+	s.wg.Go(func() { s.answerOrLog(l.ctx, l, out, id, "error", refusal) })
 }
 
 type stdioOut struct {

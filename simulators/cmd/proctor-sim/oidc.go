@@ -15,6 +15,7 @@ import (
 	"time"
 
 	simoidc "proctor/simulators/oidc"
+	"proctor/simulators/simtls"
 )
 
 func runOIDC(args []string) {
@@ -22,10 +23,8 @@ func runOIDC(args []string) {
 	addr := flags.String("addr", "127.0.0.1:18196", "address to listen on")
 	configFile := flags.String("file", "", "the configuration file: clients, users and lifetimes (required)")
 	issuer := flags.String("issuer", "", "the issuer URL the application reaches the sim at, such as http://oidc-sim:18196 (default: http:// or https:// and --addr)")
-	certFile := flags.String("cert", "", "TLS: your own PEM certificate (with --key)")
-	keyFile := flags.String("key", "", "TLS: your own PEM private key (with --cert)")
-	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
-	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
+	var serve simtls.Flags
+	serve.Register(flags, "the --tls-name certificate")
 	parseFlags(flags, args)
 	fail := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "proctor-sim oidc: "+format+"\n", args...)
@@ -34,17 +33,12 @@ func runOIDC(args []string) {
 	if *configFile == "" {
 		fail("--file FILE is required")
 	}
-	switch {
-	case (*certFile == "") != (*keyFile == ""):
-		fail("--cert and --key go together")
-	case *tlsNames != "" && *caOut == "":
-		fail("--tls-name needs --ca-out, the file the CA that signs its certificate is written to")
-	case *caOut != "" && *tlsNames == "":
-		fail("--ca-out writes the CA for --tls-name, and there is no --tls-name")
-	case *certFile != "" && *tlsNames != "":
-		fail("--cert/--key and --tls-name/--ca-out are two ways to serve TLS; give one")
+	if err := serve.Check(); err != nil {
+		fail("%v", err)
 	}
-	serveTLS := *certFile != "" || *tlsNames != ""
+	if err := serve.CheckCAUsed(); err != nil {
+		fail("%v", err)
+	}
 	if *issuer == "" {
 		host, _, err := net.SplitHostPort(*addr)
 		if err != nil {
@@ -53,7 +47,7 @@ func runOIDC(args []string) {
 		if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
 			fail("--addr %s listens on every address, so give --issuer, the URL the application reaches the sim at, such as http://oidc-sim:18196", *addr)
 		}
-	} else if why := simoidc.CheckIssuer(*issuer, serveTLS); why != "" {
+	} else if why := simoidc.CheckIssuer(*issuer, serve.On()); why != "" {
 		fail("--issuer %s %s", *issuer, why)
 	}
 	config, err := simoidc.Load(*configFile, os.Getenv)
@@ -62,31 +56,9 @@ func runOIDC(args []string) {
 	}
 	logger := log.New(os.Stderr, "proctor-sim oidc: ", log.LstdFlags|log.LUTC)
 
-	var tlsConfig *tls.Config
-	switch {
-	case *certFile != "":
-		cert, err := tls.LoadX509KeyPair(*certFile, *keyFile)
-		if err != nil {
-			fail("--cert/--key: %v", err)
-		}
-		tlsConfig = simoidc.ServerTLS(cert)
-	case *tlsNames != "":
-		dns, ips, err := simoidc.SplitNames(*tlsNames)
-		if err != nil {
-			fail("%v", err)
-		}
-		ca, err := simoidc.NewCA(dns, ips)
-		if err != nil {
-			fail("making the CA: %v", err)
-		}
-		cert, err := ca.Leaf(dns, ips)
-		if err != nil {
-			fail("making the TLS certificate: %v", err)
-		}
-		if err := simoidc.WriteCA(*caOut, ca.PEM); err != nil {
-			fail("%v", err)
-		}
-		tlsConfig = simoidc.ServerTLS(cert)
+	tlsConfig, err := serve.Config("http/1.1")
+	if err != nil {
+		fail("%v", err)
 	}
 	signer, err := simoidc.NewSigner()
 	if err != nil {
@@ -99,7 +71,7 @@ func runOIDC(args []string) {
 	}
 	if *issuer == "" {
 		scheme := "http"
-		if serveTLS {
+		if serve.On() {
 			scheme = "https"
 		}
 		*issuer = scheme + "://" + ln.Addr().String()

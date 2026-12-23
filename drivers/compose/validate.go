@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -60,7 +62,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.add(argsRule, "$.with.job", "job %q must be written as declared; it can't hold ${...}", name)
 		return v.r, nil
 	case j == nil:
-		v.add(argsRule, "$.with.job", "job %q isn't declared in the compose driver's policy (it declares %s); only declared jobs run", name, strings.Join(sortedKeys(d.jobs), ", "))
+		v.add(argsRule, "$.with.job", "job %q isn't declared in the compose driver's policy (it declares %s); only declared jobs run", name, strings.Join(slices.Sorted(maps.Keys(d.jobs)), ", "))
 		return v.r, nil
 	}
 	v.r.Uses = []string{entryKey(name)}

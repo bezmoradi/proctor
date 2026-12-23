@@ -164,7 +164,7 @@ func joinSetup(a, b *runner.SetupError) *runner.SetupError {
 	case b == nil:
 		return a
 	}
-	return &runner.SetupError{ExitCode: max(a.ExitCode, b.ExitCode), Msgs: append(append([]string(nil), a.Msgs...), b.Msgs...)}
+	return &runner.SetupError{ExitCode: runner.WorseExit(a.ExitCode, b.ExitCode), Msgs: append(append([]string(nil), a.Msgs...), b.Msgs...)}
 }
 
 func programState(r *integrity.Report, repo *gitrepo.Repo, repoDir string, cs *integrity.CommitSource) func(string) (integrity.FileState, error) {

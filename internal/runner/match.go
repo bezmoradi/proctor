@@ -3,6 +3,7 @@ package runner
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/secretname"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 )
@@ -74,7 +76,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		return nil, nil
 	}
 	var out []check
-	for _, key := range sortedKeys(ex.Equal) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Equal)) {
 		want, err := vars.Value(ex.Equal[key])
 		if err != nil {
 			return nil, fmt.Errorf("equal %s: %v", key, err)
@@ -89,7 +91,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 	for _, key := range ex.Absent {
 		out = append(out, newCheck("absent", key))
 	}
-	for _, key := range sortedKeys(ex.Keys) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Keys)) {
 		want := make([]string, 0, len(ex.Keys[key]))
 		for _, k := range ex.Keys[key] {
 			t, err := vars.Text(k, nil)
@@ -103,14 +105,14 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		c.want = want
 		out = append(out, c)
 	}
-	for _, key := range sortedKeys(ex.Length) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Length)) {
 		c := newCheck("length", key)
 		if err := lengthCheck(&c, ex.Length[key], vars); err != nil {
 			return nil, fmt.Errorf("length of %s: %v", key, err)
 		}
 		out = append(out, c)
 	}
-	for _, key := range sortedKeys(ex.Unordered) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		want, err := vars.Value(anyList(ex.Unordered[key]))
 		if err != nil {
 			return nil, fmt.Errorf("unordered %s: %v", key, err)
@@ -124,7 +126,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		if kind == "none" {
 			m = ex.None
 		}
-		for _, key := range sortedKeys(m) {
+		for _, key := range slices.Sorted(maps.Keys(m)) {
 			for i, claim := range m[key].All() {
 				c := newCheck(kind, key)
 				c.claim = claimIndex(m[key].Multi, i)
@@ -138,7 +140,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 			}
 		}
 	}
-	for _, key := range sortedKeys(ex.Contains) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Contains)) {
 		texts, multi, quant, ok := model.ContainsTexts(ex.Contains[key])
 		if !ok {
 			return nil, fmt.Errorf("contains %s: the expected text must be text, a list of texts, or { each: ... } or { some: ... } holding one", key)
@@ -151,11 +153,14 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 			if err != nil {
 				return nil, fmt.Errorf("contains %s%s: %v", key, claimLabel(c.claim), err)
 			}
+			if want == "" {
+				return nil, fmt.Errorf("contains %s%s: the text is empty, and every text contains it", key, claimLabel(c.claim))
+			}
 			c.want = want
 			out = append(out, c)
 		}
 	}
-	for _, key := range sortedKeys(ex.Matches) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Matches)) {
 		text, isText := ex.Matches[key].(string)
 		if !isText {
 			return nil, fmt.Errorf("matches %s: the pattern must be text", key)
@@ -176,7 +181,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		kind   string
 		bounds map[string]any
 	}{{"at_least", ex.AtLeast}, {"at_most", ex.AtMost}} {
-		for _, key := range sortedKeys(b.bounds) {
+		for _, key := range slices.Sorted(maps.Keys(b.bounds)) {
 			want, err := vars.Value(b.bounds[key])
 			if err != nil {
 				return nil, fmt.Errorf("%s %s: %v", b.kind, key, err)
@@ -189,7 +194,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 			out = append(out, c)
 		}
 	}
-	for _, key := range sortedKeys(ex.Excludes) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Excludes)) {
 		texts, multi, ok := model.TextList(ex.Excludes[key])
 		if !ok {
 			return nil, fmt.Errorf("excludes %s: the text must be text or a list of texts", key)
@@ -208,7 +213,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 			out = append(out, c)
 		}
 	}
-	for _, key := range sortedKeys(ex.Differs) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Differs)) {
 		want, err := vars.Value(ex.Differs[key])
 		if err != nil {
 			return nil, fmt.Errorf("differs %s: %v", key, err)
@@ -217,7 +222,7 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		c.want = want
 		out = append(out, c)
 	}
-	for _, key := range sortedKeys(ex.Counts) {
+	for _, key := range slices.Sorted(maps.Keys(ex.Counts)) {
 		for i, cm := range ex.Counts[key].All() {
 			c := newCheck("count", key)
 			c.claim = claimIndex(ex.Counts[key].Multi, i)
@@ -259,7 +264,7 @@ func claimLabel(claim *int) string {
 
 func whereChecks(c *check, m map[string]any, vars expr.Vars) (map[string]any, error) {
 	want := map[string]any{}
-	for _, sk := range sortedKeys(m) {
+	for _, sk := range slices.Sorted(maps.Keys(m)) {
 		v, err := vars.Value(m[sk])
 		if err != nil {
 			return nil, fmt.Errorf("%s: %v", sk, err)
@@ -319,7 +324,7 @@ func lengthCheck(c *check, v any, vars expr.Vars) error {
 	}
 	c.lo, c.hi = 0, -1
 	want := map[string]any{}
-	for _, k := range sortedKeys(bounds) {
+	for _, k := range slices.Sorted(maps.Keys(bounds)) {
 		n, err := lengthValue(bounds[k], vars)
 		if err != nil {
 			return fmt.Errorf("%s: %v", k, err)
@@ -405,6 +410,106 @@ func vacuousMessage(m missingKey, target string) string {
 	return fmt.Sprintf("%s: no element has %s. A missing %s isn't read as \"not this value\", since the claim would then pass whenever the elements stop carrying %s; add a claim that some element has it (any, or count with is above 0, on %s), or, if no element should, assert what the elements are instead (for example count them by type)", head, m.part, m.part, m.part, m.key)
 }
 
+func unheldReason(m missingKey, target string) string {
+	if m.kind != "" {
+		return fmt.Sprintf("no element of %s is %s, as the claimed value is (EXE-11)", target, m.kind)
+	}
+	return fmt.Sprintf("a key of the claim on %s is in no element (EXE-11)", target)
+}
+
+func cutTextReason(target, mark string) string {
+	return fmt.Sprintf("the text of %s was cut (%s: true)", target, mark)
+}
+
+func cutRecordReason(kind, target string) string {
+	return fmt.Sprintf("a record the driver cut short (%s: true) could change %s on %s", cutRecordMarkName, kind, target)
+}
+
+func leftOutReason(fact any, list string) string {
+	unit := "records"
+	if isStream(fact) {
+		unit = "frames"
+	}
+	return fmt.Sprintf("the driver left %s out of %s (%s: true)", unit, list, overflowMarkName)
+}
+
+func (c check) incomplete(fact any) string {
+	segs := c.path.Segments()
+	obj, _ := fact.(map[string]any)
+	if len(segs) == 0 || segs[0].IsIndex || obj[overflowMarkName] != true {
+		return ""
+	}
+	if _, isList := obj[segs[0].Name].([]any); !isList {
+		return ""
+	}
+	return leftOutReason(fact, expr.Child("$", segs[0].Name))
+}
+
+func (c check) inCutRecord(fact any, op protocol.Operation) bool {
+	segs := c.path.Segments()
+	if !fakeRead(fact, op.Name) || len(segs) < 3 || segs[0].IsIndex || segs[0].Name != entriesName {
+		return false
+	}
+	entry := c.path.Prefix(2).Lookup(fact)
+	return entry.Found && isCutRecord(entry.Value)
+}
+
+func (c check) missingUnknown(fact any, op protocol.Operation) string {
+	segs := c.path.Segments()
+	if c.inCutRecord(fact, op) {
+		return cutRecordReason(c.kind, c.target)
+	}
+	if len(segs) > 1 && !c.path.Prefix(2).Lookup(fact).Found {
+		return c.incomplete(fact)
+	}
+	return ""
+}
+
+func (c check) anyUnknown(fact any, list []any, op protocol.Operation) string {
+	if len(c.path.Segments()) == 1 {
+		if why := c.incomplete(fact); why != "" {
+			return why
+		}
+	}
+	if c.inCutRecord(fact, op) {
+		return cutRecordReason(c.kind, c.target)
+	}
+	record := fakeRead(fact, op.Name) && len(c.path.Segments()) == 1
+	item, app := shapeAt(factShape(op.FactSchema), c.path.Segments())
+	if app {
+		return ""
+	}
+	item, _ = item.DeclaredItem()
+	for i, el := range list {
+		if couldMatch(c.subs, el, item, record && isCutRecord(el)) {
+			return fmt.Sprintf("a part of element [%d] of %s the claim reads was cut", i, c.target)
+		}
+	}
+	return ""
+}
+
+func couldMatch(subs []subCheck, el any, elShape schema.Shape, cutRecord bool) bool {
+	unknown := false
+	for _, s := range subs {
+		got, ok := s.path.Select(el)
+		switch {
+		case ok && expr.Equal(s.want, got):
+		case !ok && cutRecord:
+			unknown = true
+		case ok && !condKnown(s.path.Segments(), el, elShape):
+			kept, _ := got.(string)
+			want, isText := s.want.(string)
+			if !isText || !strings.HasPrefix(want, kept) {
+				return false
+			}
+			unknown = true
+		default:
+			return false
+		}
+	}
+	return unknown
+}
+
 func (r *Runner) closest(c check, list []any, red []string) (string, explainer, int) {
 	if len(list) == 0 || len(c.subs) == 0 {
 		return "", nil, -1
@@ -436,7 +541,7 @@ func (r *Runner) closest(c check, list []any, red []string) (string, explainer, 
 		switch w := s.want.(type) {
 		case map[string]any:
 			hint = " (a claimed object is compared whole, as equal compares it, so it must have exactly these keys"
-			if names := sortedKeys(w); len(names) > 0 {
+			if names := slices.Sorted(maps.Keys(w)); len(names) > 0 {
 				hint += fmt.Sprintf("; to claim one of its keys, give that key's path as the claim key, such as %s", strings.TrimPrefix(expr.Child("$"+whereSuffix(s.key), names[0]), "$."))
 			}
 			hint += ")"
@@ -491,6 +596,22 @@ func matchesAll(subs []subCheck, el any) bool {
 }
 
 const notPresent = "not present in the fact"
+
+func saveTarget(name string, path expr.Path, capture string) string {
+	target := name + " = " + path.String()
+	if capture != "" {
+		target += " capture " + strconv.Quote(capture)
+	}
+	return target
+}
+
+func SaveTarget(name, from, capture string) string {
+	path, err := expr.ParseQuery(from)
+	if err != nil {
+		return ""
+	}
+	return saveTarget(name, path, capture)
+}
 
 func savePath(from string, vars expr.Vars) (expr.Path, error) {
 	p, err := expr.ParseQuery(from)
@@ -564,7 +685,7 @@ func excludedMessage(target string, hit expr.ExcludedHit) string {
 }
 
 func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
-	red := op.Redact
+	red, claimed := op.Redact, c.target
 	a := Assertion{Kind: c.kind, Target: c.target, Claim: c.claim, Result: Pass}
 	elem := c.target + "[0]"
 	fail := func(msg string) { a.Result, a.Message = Fail, msg }
@@ -573,7 +694,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		return a
 	}
 	if why, bad := invalidBody(c, fact); bad {
-		a.Expected, a.vacuous = c.want, true
+		a.Expected, a.unjudged = c.want, fmt.Sprintf("the response body isn't valid JSON (%s: %s)", invalidMarkName, why)
 		fail(fmt.Sprintf("the response body isn't valid JSON (body_invalid: %s), so %s on %s can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.%s", why, c.kind, c.target, cutTextName))
 		return r.redactAssertion(a, c, elem, red)
 	}
@@ -584,12 +705,12 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		a.At, elem = c.target, c.target+"[0]"
 	}
 	if kept, mark, cut := truncatedText(c, fact, got, op.FactSchema); cut {
-		a.Expected, a.Present, a.CutAt, a.vacuous = c.want, true, kept, true
+		a.Expected, a.Present, a.CutAt, a.unjudged = c.want, true, kept, cutTextReason(claimed, mark)
 		fail(fmt.Sprintf("%s was cut at %d bytes (%s: true): %s", c.target, kept, mark, cutAdvice(mark, c.kind)))
 		return r.redactAssertion(a, c, elem, red)
 	}
 	if list, why, over := overflowed(c, fact, op.Name); over {
-		a.Expected, a.Present, a.Overflow, a.vacuous = c.want, ok, true, true
+		a.Expected, a.Present, a.Overflow, a.unjudged = c.want, ok, true, leftOutReason(fact, list)
 		if isStream(fact) {
 			fail(fmt.Sprintf("the driver left frames out of %s (%s: true%s), so %s on %s can't be judged: a frame left out could change it. On a stream that overflowed only any, present and checks on a frame that is there are judged; assert on a shorter stream", list, overflowMarkName, why, c.kind, c.target))
 		} else {
@@ -598,12 +719,19 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		return r.redactAssertion(a, c, elem, red)
 	}
 	if why, cut := cutRecord(c, fact, got, op); cut {
-		a.Expected, a.Present, a.vacuous = c.want, ok, true
+		a.Expected, a.Present, a.unjudged = c.want, ok, cutRecordReason(c.kind, claimed)
 		fail(why)
 		return r.redactAssertion(a, c, elem, red)
 	}
 	if c.quant != "" {
-		return r.judgeEach(c, fact, red, a)
+		return r.judgeEach(c, fact, op, a)
+	}
+	if !ok && c.kind != "absent" {
+		if why := c.missingUnknown(fact, op); why != "" {
+			a.Expected, a.unjudged = c.want, why
+			fail(fmt.Sprintf("%s is %s, but %s, so %s on it can't be judged", c.target, notPresent, why, c.kind))
+			return r.redactAssertion(a, c, elem, red)
+		}
 	}
 	if why, unjudged := filterMiss(c, sel); unjudged {
 		if c.kind == "contains" && sel.Miss != nil && len(sel.Miss.Matches) > 1 {
@@ -668,10 +796,10 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 				c.target, a.InnerActual = hit.Path, true
 			}
 		case isList && len(list) == 0:
-			a.Actual, a.vacuous = list, true
+			a.Actual, a.unjudged = list, fmt.Sprintf("%s is an empty list, so excludes on it can't be judged", claimed)
 			fail(fmt.Sprintf("%s is an empty list, so excludes can't be judged: no element could hold the text. Assert that the list has elements too, or that it is empty with length", c.target))
 		case held == 0 && (isList || isObj):
-			a.vacuous = true
+			a.Actual, a.unjudged = got, fmt.Sprintf("%s holds no text, key or number, so excludes on it can't be judged", claimed)
 			fail(fmt.Sprintf("%s holds no text, key or number, so excludes can't be judged: nothing in it could hold the text. Assert what it holds instead", c.target))
 		case held == 0:
 			a.Actual = got
@@ -732,7 +860,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			a.Present, a.Actual = true, got
 			fail("present in the fact, expected absent")
 		} else if why, unjudged := absentParent(c, fact); unjudged {
-			a.vacuous = true
+			a.unjudged = fmt.Sprintf("the field above %s isn't there as an object or list, so absent on it can't be judged", claimed)
 			fail(why)
 		}
 	case "keys":
@@ -746,12 +874,12 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			a.Present, a.Actual = true, got
 			fail("not an object")
 		default:
-			have := sortedKeys(obj)
+			have := append([]string{}, slices.Sorted(maps.Keys(obj))...)
 			a.Present, a.Actual = true, have
 			if !holds() {
 				var extra, missing []string
 				for _, k := range have {
-					if !contains(want, k) {
+					if !slices.Contains(want, k) {
 						extra = append(extra, k)
 					}
 				}
@@ -842,7 +970,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			key, vacuous := keyInNoElement(c.subs, list)
 			switch {
 			case c.n == 0 && vacuous:
-				a.vacuous = true
+				a.unjudged = unheldReason(key, claimed)
 				fail(vacuousMessage(key, c.target))
 			case len(at) == c.n:
 				a.Message = matched
@@ -890,6 +1018,10 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 						a.Actual, elem = list[best], fmt.Sprintf("%s[%d]", c.target, best)
 					}
 				}
+				if why := c.anyUnknown(fact, list, op); why != "" {
+					a.unjudged = why
+					a.Message += fmt.Sprintf("; %s, so an element that has them could be missing here", why)
+				}
 			case c.kind == "any":
 				a.Actual, elem = list[idx], fmt.Sprintf("%s[%d]", c.target, idx)
 				a.Message = fmt.Sprintf("element [%d] %s", idx, has)
@@ -898,11 +1030,14 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 				fail(fmt.Sprintf("element [%d] %s, expected none", idx, has))
 			default:
 				if key, vacuous := keyInNoElement(c.subs, list); vacuous {
-					a.Actual, a.vacuous = list, true
+					a.Actual, a.unjudged = list, unheldReason(key, claimed)
 					fail(vacuousMessage(key, c.target))
 				}
 			}
 		}
+	default:
+		a.unjudged = fmt.Sprintf("this proctor knows no expectation %q", c.kind)
+		fail(a.unjudged + ", so it can't be judged")
 	}
 	return r.redactAssertion(a, c, elem, red)
 }
@@ -950,7 +1085,7 @@ func overflowed(c check, fact any, op string) (string, string, bool) {
 	if _, own := obj[op].([]any); !isList && own {
 		at = expr.Child("$", op)
 	} else if !isList {
-		for _, sibling := range sortedKeys(obj) {
+		for _, sibling := range slices.Sorted(maps.Keys(obj)) {
 			if _, ok := obj[sibling].([]any); ok {
 				at = expr.Child("$", sibling)
 				break
@@ -1785,7 +1920,7 @@ func credentialKey(name string) bool {
 	if !SensitiveName(name) {
 		return false
 	}
-	words := nameWords(strings.Trim(name, `'"]`))
+	words := secretname.Words(bareName(name))
 	for i, w := range words {
 		switch strings.TrimSuffix(w, "s") {
 		case "password", "secret", "token":
@@ -1804,11 +1939,12 @@ func sensitivePath(p string) bool {
 }
 
 func describingKey(name string) bool {
-	words := nameWords(strings.Trim(name, `'"]`))
-	return len(words) > 0 && (describingWords[words[len(words)-1]] || describingKeys[words[len(words)-1]])
+	words := secretname.Words(bareName(name))
+	return secretname.Describing(words) || len(words) > 0 && describingKeys[words[len(words)-1]]
 }
 
-func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Assertion {
+func (r *Runner) judgeEach(c check, fact any, op protocol.Operation, a Assertion) Assertion {
+	red, claimed := op.Redact, c.target
 	want := c.want.(string)
 	a.Expected, a.InnerActual = want, true
 	elem := c.target + "[0]"
@@ -1817,13 +1953,18 @@ func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Asserti
 		a.Result, a.Message = Fail, fmt.Sprintf("%s; contains with %s needs it to pick at least one", miss.NonePicked(), c.quant)
 		return r.redactAssertion(a, c, elem, red)
 	}
-	failed := -1
+	failed, unknown := -1, -1
+	why := ""
 	var texts []any
 	passed := 0
 	for i, sel := range picks {
 		text, isText := sel.Value.(string)
 		if sel.Found && isText && strings.Contains(text, want) {
 			passed++
+		} else if reason := c.pickUnknown(fact, sel, op); reason != "" {
+			if unknown < 0 {
+				unknown, why = i, reason
+			}
 		} else if failed < 0 {
 			failed = i
 		}
@@ -1849,11 +1990,32 @@ func (r *Runner) judgeEach(c check, fact any, red []string, a Assertion) Asserti
 			a.Actual = text
 			a.Result, a.Message = Fail, fmt.Sprintf("%s, %s, doesn't contain the expected text (%d of %d do)", c.target, pickedOne(len(picks)), passed, len(picks))
 		}
+	case c.quant == model.ContainsEach && unknown >= 0:
+		a.At, a.unjudged = picks[unknown].At.String(), why
+		a.Result, a.Message = Fail, fmt.Sprintf("%s, so contains with each on %s can't be judged", why, claimed)
+	case c.quant == model.ContainsSome && passed == 0 && (unknown >= 0 || c.incomplete(fact) != ""):
+		if why == "" {
+			why = c.incomplete(fact)
+			a.Overflow = true
+		}
+		a.Actual, a.unjudged = texts, why
+		a.Result, a.Message = Fail, fmt.Sprintf("no element the filter picks shows the expected text, but %s, so contains with some on %s can't be judged", why, claimed)
 	case c.quant == model.ContainsSome && passed == 0:
 		a.Actual = texts
 		a.Result, a.Message = Fail, plural.Word(len(picks), "the one element the filter picks doesn't contain the expected text", fmt.Sprintf("none of the %d elements the filter picks contains the expected text", len(picks)))
 	}
 	return r.redactAssertion(a, c, elem, red)
+}
+
+func (c check) pickUnknown(fact any, sel expr.Selection, op protocol.Operation) string {
+	c.path, c.target = sel.At, sel.At.String()
+	if _, mark, cut := truncatedText(c, fact, sel.Value, op.FactSchema); cut {
+		return cutTextReason(c.target, mark)
+	}
+	if !sel.Found && c.inCutRecord(fact, op) {
+		return cutRecordReason(c.kind, c.target)
+	}
+	return ""
 }
 
 func notText(kind string, got any) string {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,7 +31,6 @@ const (
 	SpansPath    = "/__proctor/spans"
 	LogsPath     = "/__proctor/logs"
 	MaxResponse  = 15 << 20
-	MaxReturned  = 1000
 	CallTimeout  = 10 * time.Second
 	ReadyAttempt = 3 * time.Second
 )
@@ -100,6 +100,8 @@ var spanSchema = object(map[string]any{
 	"received_at":         text,
 	"service":             text,
 	"scope":               text,
+	"scope_version":       text,
+	"scope_attributes":    freeObject,
 	"scope_schema_url":    text,
 	"resource":            freeObject,
 	"resource_schema_url": text,
@@ -107,6 +109,7 @@ var spanSchema = object(map[string]any{
 	"trace_id":            text,
 	"span_id":             text,
 	"parent_span_id":      text,
+	"trace_state":         text,
 	"name":                text,
 	"kind":                map[string]any{"type": "string", "enum": SpanKinds},
 	"status": object(map[string]any{
@@ -122,9 +125,10 @@ var spanSchema = object(map[string]any{
 		"attributes": freeObject,
 	})},
 	"links": map[string]any{"type": "array", "items": object(map[string]any{
-		"trace_id":   text,
-		"span_id":    text,
-		"attributes": freeObject,
+		"trace_id":    text,
+		"span_id":     text,
+		"trace_state": text,
+		"attributes":  freeObject,
 	})},
 	"dropped": object(map[string]any{
 		"attributes": count,
@@ -146,6 +150,8 @@ var logSchema = object(map[string]any{
 	"received_at":         text,
 	"service":             text,
 	"scope":               text,
+	"scope_version":       text,
+	"scope_attributes":    freeObject,
 	"scope_schema_url":    text,
 	"resource":            freeObject,
 	"resource_schema_url": text,
@@ -159,6 +165,7 @@ var logSchema = object(map[string]any{
 	"trace_id":            text,
 	"span_id":             text,
 	"event_name":          text,
+	"dropped":             object(map[string]any{"attributes": count}),
 })
 
 func factSchema(list string, item any, extra map[string]any) map[string]any {
@@ -280,6 +287,10 @@ func (v *validation) add(rule, path, format string, args ...any) {
 	v.r.Problems = append(v.r.Problems, protocol.Problem{Rule: rule, Message: fmt.Sprintf(format, args...), Path: path})
 }
 
+func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
+	return nil
+}
+
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve, OutsideApp: true, Problems: []protocol.Problem{}, Refs: []string{}}}
 	var textArgs []string
@@ -348,7 +359,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	}
 	for _, key := range []string{"attributes", "attribute_contains"} {
 		m, _ := args[key].(map[string]any)
-		for _, name := range sortedKeys(m) {
+		for _, name := range slices.Sorted(maps.Keys(m)) {
 			path := fmt.Sprintf("$.with.%s['%s']", key, name)
 			if strings.TrimSpace(name) == "" {
 				v.add("EXE-01", "$.with."+key, "%s has an empty attribute name; name the attribute", key)
@@ -390,15 +401,6 @@ func references(s string) ([]string, error) {
 		names = append(names, n)
 	}
 	return names, nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {

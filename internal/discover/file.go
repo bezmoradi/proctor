@@ -117,7 +117,6 @@ func rendered(doc *yaml.Node, edits []fileEdit) *fileValue {
 
 type spot struct {
 	path []pathStep
-	node *yaml.Node
 }
 
 func spots(root *yaml.Node) (mappings, values []spot) {
@@ -125,16 +124,16 @@ func spots(root *yaml.Node) (mappings, values []spot) {
 	walk = func(n *yaml.Node, path []pathStep) {
 		switch n.Kind {
 		case yaml.MappingNode:
-			mappings = append(mappings, spot{path: path, node: n})
+			mappings = append(mappings, spot{path: path})
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				p := append(append([]pathStep{}, path...), pathStep{key: n.Content[i].Value, isKey: true})
-				values = append(values, spot{path: p, node: n.Content[i+1]})
+				values = append(values, spot{path: p})
 				walk(n.Content[i+1], p)
 			}
 		case yaml.SequenceNode:
 			for i, c := range n.Content {
 				p := append(append([]pathStep{}, path...), pathStep{index: i})
-				values = append(values, spot{path: p, node: c})
+				values = append(values, spot{path: p})
 				walk(c, p)
 			}
 		}

@@ -6,11 +6,10 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"net"
 	"net/url"
-	"os"
-	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 )
@@ -26,7 +26,6 @@ import (
 const (
 	DialTimeout = 3 * time.Second
 	Heartbeat   = 10 * time.Second
-	maxCABundle = 1 << 20
 	secretURL   = "url"
 	secretMgmt  = "management_url"
 	shutWait    = 2 * time.Second
@@ -52,7 +51,7 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 	fail := func() error {
 		return fmt.Errorf("%s (%s)", strings.Join(msgs, "; "), ruleBinding)
 	}
-	for _, k := range sortedKeys(secrets) {
+	for _, k := range slices.Sorted(maps.Keys(secrets)) {
 		if k != secretURL && k != secretMgmt {
 			bad("%s_env isn't a key of the rabbitmq driver's binding; its secrets are url_env, the variable that holds the AMQP URI, and management_url_env, the one that holds the management API's URL with a monitoring user", k)
 		}
@@ -91,12 +90,10 @@ func parseBinding(raw any, secrets protocol.Secrets) (*binding, error) {
 	switch {
 	case c.CABundle != "" && b.tls == nil && (b.mgmt == nil || b.mgmt.tls == nil):
 		bad("ca_bundle is set but neither the AMQP URI nor the management API URL uses TLS; use amqps or https")
-	case c.CABundle != "" && !filepath.IsAbs(c.CABundle):
-		bad("ca_bundle must be an absolute path")
 	case c.CABundle != "":
-		pool, err := readCABundle(c.CABundle)
+		pool, err := cabundle.Load(c.CABundle)
 		if err != nil {
-			bad("ca_bundle %s: %v", c.CABundle, err)
+			bad("ca_bundle %s %v", c.CABundle, err)
 			break
 		}
 		if b.tls != nil {
@@ -150,26 +147,6 @@ func (b *binding) parse() string {
 		b.tls = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: uri.Host}
 	}
 	return ""
-}
-
-func readCABundle(path string) (*x509.CertPool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New("can't be read")
-	}
-	defer f.Close()
-	pem, err := io.ReadAll(io.LimitReader(f, maxCABundle+1))
-	switch {
-	case err != nil:
-		return nil, errors.New("can't be read")
-	case len(pem) > maxCABundle:
-		return nil, fmt.Errorf("is larger than %d bytes", maxCABundle)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, errors.New("holds no PEM certificate")
-	}
-	return pool, nil
 }
 
 func (b *binding) where() string {

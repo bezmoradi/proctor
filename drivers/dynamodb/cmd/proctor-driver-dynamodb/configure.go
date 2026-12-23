@@ -5,10 +5,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -19,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 )
@@ -26,7 +28,6 @@ import (
 const (
 	secretAccessKey = "access_key"
 	secretSecretKey = "secret_key"
-	maxCABundle     = 1 << 20
 	retryAttempts   = 2
 )
 
@@ -79,7 +80,7 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	if len(pol.Tables) == 0 {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "policy: tables must name at least one table as <alias>: <table name>")
 	}
-	aliases := sortedKeys(pol.Tables)
+	aliases := slices.Sorted(maps.Keys(pol.Tables))
 	for _, a := range aliases {
 		if !aliasRE.MatchString(a) {
 			return protocol.Lastingf(protocol.CauseInvalidRequest, "policy: table alias %q must match %s", a, aliasRE)
@@ -130,7 +131,7 @@ func buildClient(raw any, secrets protocol.Secrets) (*dynamodb.Client, []string,
 	} else if !regionRE.MatchString(c.Region) {
 		bad("connection: region %q isn't a region name such as us-east-1", c.Region)
 	}
-	for _, k := range sortedKeys(secrets) {
+	for _, k := range slices.Sorted(maps.Keys(secrets)) {
 		if k != secretAccessKey && k != secretSecretKey {
 			bad("binding: unexpected secret %s; the dynamodb driver takes only access_key_env and secret_key_env", k)
 		}
@@ -146,8 +147,8 @@ func buildClient(raw any, secrets protocol.Secrets) (*dynamodb.Client, []string,
 	if c.CABundle != "" {
 		if err == nil && u.Scheme == "http" {
 			bad("connection: ca_bundle applies only to an https endpoint")
-		} else if pool, err = loadCABundle(c.CABundle); err != nil {
-			bad("connection: ca_bundle: %v", err)
+		} else if pool, err = cabundle.Load(c.CABundle); err != nil {
+			bad("connection: ca_bundle %s %v", c.CABundle, err)
 		}
 	}
 	if len(msgs) > 0 {
@@ -170,23 +171,4 @@ func buildClient(raw any, secrets protocol.Secrets) (*dynamodb.Client, []string,
 		}),
 	})
 	return client, []string{ak, sk}, nil
-}
-
-func loadCABundle(path string) (*x509.CertPool, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("cannot read %s: %w", path, err)
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxCABundle {
-		return nil, fmt.Errorf("%s must be a regular PEM file of at most 1 MiB", path)
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("cannot read %s: %w", path, err)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(b) {
-		return nil, fmt.Errorf("%s holds no PEM certificate", path)
-	}
-	return pool, nil
 }

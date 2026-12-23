@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bufbuild/protocompile"
 	"github.com/bufbuild/protocompile/linker"
@@ -112,7 +115,7 @@ func parsePolicy(raw any) (policy, *schemaSet, error) {
 		bad("methods declares %d entries; at most %d are allowed", len(pol.Methods), MaxEntries)
 	}
 	protosOK := len(msgs) == 0
-	for _, key := range sortedKeys(pol.Methods) {
+	for _, key := range slices.Sorted(maps.Keys(pol.Methods)) {
 		at := "methods." + key
 		if why := set.keyProblem(key); why != "" && protosOK {
 			bad("%s %s", at, why)
@@ -226,7 +229,7 @@ func relProblem(p string) string {
 		return "refers to a value; write the path, since Proctor reads the file before the run"
 	case strings.HasPrefix(p, "/"):
 		return "is absolute; give a path relative to the protected folder"
-	case strings.Contains(p, "\\") || hasControl(p):
+	case strings.Contains(p, "\\") || strings.ContainsFunc(p, unicode.IsControl):
 		return "holds a backslash or a control character"
 	case path.Clean(p) != p || p == "." || strings.HasPrefix(p, "../") || p == "..":
 		return "isn't a clean relative path inside the protected folder"
@@ -238,7 +241,7 @@ func (s *schemaSet) serviceNames() string {
 	if len(s.services) == 0 {
 		return "they define none"
 	}
-	return "they define " + strings.Join(sortedKeys(s.services), ", ")
+	return "they define " + strings.Join(slices.Sorted(maps.Keys(s.services)), ", ")
 }
 
 func (s *schemaSet) keyProblem(key string) string {
@@ -277,7 +280,7 @@ func nameProblem(name string) string {
 		return "is empty"
 	case strings.Contains(name, "${"):
 		return "holds ${...}; write it as the protos name it"
-	case strings.ContainsAny(name, " \t/") || hasControl(name):
+	case strings.ContainsAny(name, " \t/") || strings.ContainsFunc(name, unicode.IsControl):
 		return "holds a space, a / or a control character"
 	case strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") || strings.Contains(name, ".."):
 		return "isn't a fully qualified name, such as orders.v1.Orders"
@@ -303,7 +306,7 @@ func checkEntry(bad func(string, ...any), at string, e *entry) {
 		switch {
 		case strings.TrimSpace(t) == "":
 			bad("%s.targets[%d] is empty", at, i)
-		case strings.ContainsAny(t, " \t") || hasControl(t):
+		case strings.ContainsAny(t, " \t") || strings.ContainsFunc(t, unicode.IsControl):
 			bad("%s.targets[%d] %q holds a space or a control character", at, i, t)
 		case strings.Contains(t, "${"):
 			bad("%s.targets[%d] %q holds ${...}; a target is a fixed name", at, i, t)
@@ -332,7 +335,7 @@ func (p policy) declared() string {
 	if len(p.Methods) == 0 {
 		return "it declares none"
 	}
-	return "it declares " + strings.Join(sortedKeys(p.Methods), ", ")
+	return "it declares " + strings.Join(slices.Sorted(maps.Keys(p.Methods)), ", ")
 }
 
 type typeResolver struct {

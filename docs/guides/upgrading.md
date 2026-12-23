@@ -1,15 +1,65 @@
 # Upgrading
 
-Proctor isn't backward compatible: each release series, such as 0.27, reads only projects written for it, and refuses one written for another with INT-22 ([Requirements](install.md#requirements)). This page lists, for each series, what a project must change to move up to it from the series before. To move up several series, make the edits of each series in between, oldest first.
+Proctor isn't backward compatible: each release series, such as 0.28, reads only projects written for it, and refuses one written for another with INT-22 ([Requirements](install.md#requirements)). This page lists, for each series, what a project must change to move up to it from the series before. To move up several series, make the edits of each series in between, oldest first.
 
 ## Every move
 
 - Install the new release, run `proctor validate`, and fix what it reports: it names each old form it refuses, and each feature that needs a later release than `requires.proctor` names.
-- Set `requires.proctor` to the new series, such as `"0.27"`.
+- Set `requires.proctor` to the new series, such as `"0.28"`.
 - In CI, move the series the job installs, `setup-proctor`'s `version` or the variable the workflow gives it, such as `PROCTOR_SERIES`, in the same change ([In CI](install.md#in-ci)). `proctor diff` lists that edit as the weakening `workflow_changed`, since it decides which release judges the pull request: expect it, and say in the pull request that the move needs it. `report verdict --proctor-version` takes the release `setup-proctor` installed, its `version` output, not the series.
 - The pull request that moves the series can't pass with the base commit's environment, whose `proctor.yaml` names the old series (ENV-07): it always needs a code owner's approval and `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken)).
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
 - The [driver protocol](../reference/driver-protocol.md) has been version 2 since 0.8.0, so a repository driver needs no edit after 0.8 unless its series says so.
+
+## 0.27 to 0.28
+
+### Edits for 0.28
+
+- `validate` refuses a value or key in a specification that JSON can't hold: an unquoted date, a number too long to hold exactly, and a key that isn't text (exit 3, INT-15). Each was compared or sent as something else, so a claim on it could pass for the wrong reason: quote it ([Values in YAML](../reference/specifications.md#values-in-yaml)).
+- `validate` refuses a `proctor.yaml` key or list entry with no value, such as `invariants:` or `redaction:` above entries that are all commented out (exit 3, INT-15): give it a value, or remove it.
+- `validate` refuses an empty claim, `{}`, in `any`, `none` or `count` (exit 3, EXE-03), and a `${...}` inside `[...]` or `\Q...\E`, or right after a backslash, in a `matches` pattern (exit 3, EXE-12): claim a value, and move the reference out. `any: { <list>: null }` now needs an element that is `null`, where any element met it, and a `contains` whose reference turns out empty is an ERROR ([Matchers](../reference/specifications.md#matchers)).
+- `validate` checks a file or folder joined to a runner's one-letter option, such as `make -fscripts/build.mk`, and the project file of a Maven command with `-fae`, `-ff` or `-fn` (exit 3, CLI-04): keep it in the protected tree ([cli](../reference/drivers/programs.md)).
+- An authoritative run or a rehearsal with a cli driver exits 4 (INT-23) when the checkout doesn't hold the tested commit, or holds other changes to it: check out the tested commit in the verify job, and write generated files elsewhere or list them in a committed `.gitignore`. It also counts a file a command names through a symbolic link as changed ([A cli suite](ci-github.md#a-cli-suite)).
+- `report verdict` rejects a report that contradicts its own passes or leaves out what a run always writes, and refuses `--needs '{}'` (exit 3): give it a report as `run --report` wrote it, and the verdict job a `needs:` list ([The verdict](ci-github.md#the-verdict)).
+- `proctor discover --replay` exits 2, not 0, for a counterexample nothing judged: run the campaign again when the specification it came from changed ([Replaying and promoting](discovery.md#replaying-and-promoting)).
+- A verification role or user that passed can fail DB-04, and the run stops (exit 4): a PostgreSQL role that row-level security hides rows from, or that may run a `SECURITY DEFINER` function, `CREATE` in the database, or read a sequence or a large object, and a MySQL user that a grant to the anonymous user reaches. Each message names what to change ([PostgreSQL checks](../reference/drivers/databases.md#postgresql-checks), [MySQL checks](../reference/drivers/databases.md#mysql-checks)).
+- A MongoDB connection to a server that isn't the writable primary, and a redis binding to a node of a Redis Cluster, are never ready (exit 2): name the primary, or a single Redis server.
+- `mutants html` draws nothing when a mutated file changed at all since the run (exit 2), where it warned: run `mutate` again after a change ([The HTML report](mutation-testing.md#the-html-report)).
+- `validate` refuses a policy entry no step uses in four more drivers (exit 3): a postgres or mysql connection (DB-07), a dynamodb table (DDB-01), and an sqs queue or a `peek_hold` queue no step peeks at (SQS-01, SQS-03). Remove it, or add the step it was written for.
+- An authoritative run counts a changed file joined to a cli command's one-letter option, such as `-fscripts/build.awk`, so the change needs a code owner's approval (exit 4, INT-23) ([A cli suite](ci-github.md#a-cli-suite)).
+- An authoritative run refuses a cli `container` that joins another container's namespace, has a device cgroup rule or request (`--gpus`), was started with `systempaths=unconfined`, or mounts a `.docker` folder (exit 4, MODE-06): start it without them. One with an ordinary volume, refused before, passes ([Commands in a container](../reference/drivers/programs.md#commands-in-a-container)).
+- `proctor-sandbox` refuses an image that declares a `VOLUME`, such as a database's (exit 125): give the path a `--tmpfs PATH:SIZE`, or use another image.
+- `proctor-sim http` and `grpc` exit 2 on an unquoted date, and `http`, `grpc`, `ws` and `mcp` on a number that can't be held exactly: quote it ([The file a sim serves](../reference/drivers/fakes.md#the-file-a-sim-serves)).
+- A `matches` pattern with an unbalanced parenthesis, such as `x)|(?:order`, is refused in a sim's file, a fake's `where` and a cli or http policy, where it matched part of a text: correct it.
+- `validate` refuses an http header value that holds a control character (exit 3, EXE-01), where only the run did.
+- Every driver refuses a `ca_bundle` that isn't a regular file, or isn't an absolute path, with one wording, and a certificate file over 1 MiB (exit 3): kafka, rabbitmq, redis, mongodb and cassandra waited forever for a named pipe, and `fake`, dynamodb and sqs took a relative path.
+
+### What reads or counts differently in 0.28
+
+- `never` fails a step whose claim found nothing on a list the driver left elements out of, or where a part that was cut could have matched: `any`, `present`, `contains` with `some`, and an index past the list's end. Each passed, though what it rules out may have been there: narrow the read so that nothing is left out ([Paths](../reference/specifications.md#paths)).
+- A step whose `with` has two keys that are the same once their references are filled in is an ERROR, where one of the two values was sent at random.
+- A driver that comes back after a crash with another `redact` list stops, where the values its first list hid could be printed.
+- `report show`, `discover --replay` and `mutants html` refuse a named pipe, where they waited for it forever.
+- `proctor diff` compares every specification the manifest lists, also one under `environments/` or without a `.yaml` name, compares a sim's `.json` file, and lists a removed `proctor.yaml` as `not_analysed` and a check that became `never` as `time_check_changed`: expect weakenings it missed ([proctor diff](../reference/diff.md)).
+- A last log line at a failing level counts before its line break is written, after one more `flush_wait` for its rest, and a run whose log can't be read after the last scenario exits 2, where it could exit 0 ([Application logs](specifications.md#application-logs)).
+- A log export the receiver refuses while a scenario runs is an error of the log check, and a secret the log holds with escapes is found, where both passed ([Application logs](specifications.md#application-logs)).
+- A secret in telemetry is also found in bytes, a scope's attributes or version, a `tracestate`, and an attribute another one with the same name hid; with `app_logs.otel`, also in a record's resource, scope and event name. Each passed.
+- `$.attribute_keys` holds more names, such as `password` for a map attribute `password`, so an `equal` on the whole list may need them. An attribute sent twice is the list of its values, where the last one won.
+- `otel.logs` with `severity_at_least` has `overflow: true` when it left out a record with a severity text such as `CRITICAL`, and `body_contains` or `attribute_contains` with an empty text is an ERROR, where the first counted 0 and the second matched every record.
+- The receiver keeps a log record with an invalid trace or span id, with that id `""`, where it refused the whole export.
+- A desktop session whose X server ended makes a step an ERROR (`unreachable`), where `desktop.window` found no window and `desktop.clipboard` an empty selection. `desktop.text` fails when two showing windows of an application share the title, where it could read the wrong one, and has `overflow: true` when a node's text can't be read, where the node had no text.
+- The docker driver reads a bind of any path in `/var/lib/docker` or `/run/user`, and of `.docker/desktop`, as `docker_socket`, where it was `host_path`.
+- A compose job whose service takes a secret or config from an `environment` variable gets the binding's value, where it never started, and the volumes an image declares go with the job's container.
+- A line of the application's log with text after its JSON object, such as a second `}`, doesn't parse (ERROR `app_logs_unparsed`), and a WebSocket or MCP message with such text isn't JSON to the simulators: the first matches no `json` rule, the second gets 400.
+- The mail simulator answers 501 to a `SIZE` that isn't a whole number, where it took the message.
+- A DynamoDB write is sent once, and one whose answer is lost is an ERROR that says the table may hold it ([DynamoDB updates and deletes](../reference/drivers/aws.md#dynamodb-updates-and-deletes)).
+- An environment invariant whose driver stopped is `invariant_error`, never `left_state_behind`.
+- A command whose text output can't be written exits 2, where it exited 0, and a failed run with `--json` keeps its exit 1.
+- `proctor env down` exits 2 when a kept instance's record can't be read, where it said nothing was kept up, and `run --rerun-failed` refuses a report without scenario results (exit 3).
+- `report show --json` has `tables`, and `report show TABLE` prints the log lines that failed the table.
+- With the `fake` driver, a `where` whose path is written with brackets, such as `$['route']`, and names a route the sim doesn't have is ERROR FAKE-02, where it counted 0. `where: { $.command: STORE }` also reads `UID STORE`, as `FETCH` did `UID FETCH`, so a claim that the application changed no flags can fail now. Mail refused for its declared size leaves a `refusal` entry ([Fakes](../reference/drivers/fakes.md)).
+- A driver stops what a call is doing when Proctor itself is killed, where a cli command or a query went on by itself.
+- An excerpt of an http or grpc body shows a count of tokens, such as `max_tokens`, and a list of hits, such as `secret_hits`, as reports do, where some were `[redacted]`.
 
 ## 0.26 to 0.27
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -194,15 +195,15 @@ func (d *discoveryDiff) shares(was, now *model.Discovery) {
 		return
 	}
 	from, to := *was.Budget.Cases, *now.Budget.Cases
-	head := firstIndex(now.Cases, func(e *model.CaseFamily) string { return e.Table })
+	head := sameEntries(was.Cases, now.Cases, func(e *model.CaseFamily) string { return e.Table })
 	for i := range was.Cases {
-		if hi, kept := head[was.Cases[i].Table]; kept {
+		if hi := head[i]; hi >= 0 {
 			d.share("cases "+was.Cases[i].Table, "cases", "tables", "fewer of the table's cases are generated", from, to, len(was.Cases), len(now.Cases), i, hi)
 		}
 	}
-	head = firstIndex(now.Sequences, func(e *model.Sequence) string { return e.ID })
+	head = sameEntries(was.Sequences, now.Sequences, func(e *model.Sequence) string { return e.ID })
 	for i := range was.Sequences {
-		if hi, kept := head[was.Sequences[i].ID]; kept {
+		if hi := head[i]; hi >= 0 {
 			d.share("sequence "+was.Sequences[i].ID, "sequences", "sequence entries", "fewer of its sequences are generated", from, to, len(was.Sequences), len(now.Sequences), i, hi)
 		}
 	}
@@ -243,29 +244,34 @@ func numText[T ~int | ~int64](v *T) string {
 	return strconv.FormatInt(int64(*v), 10)
 }
 
-func firstIndex[T any](list []T, key func(*T) string) map[string]int {
-	out := map[string]int{}
-	for i := range list {
-		k := key(&list[i])
-		if _, dup := out[k]; !dup {
-			out[k] = i
+func sameEntries[T any](was, now []T, key func(*T) string) []int {
+	at := map[string][]int{}
+	for i := range now {
+		k := key(&now[i])
+		at[k] = append(at[k], i)
+	}
+	out := make([]int, len(was))
+	for i := range was {
+		out[i] = -1
+		if k := key(&was[i]); len(at[k]) > 0 {
+			out[i], at[k] = at[k][0], at[k][1:]
 		}
 	}
 	return out
 }
 
 func (d *discoveryDiff) cases(was, now []model.CaseFamily) {
-	head := firstIndex(now, func(e *model.CaseFamily) string { return e.Table })
+	head := sameEntries(was, now, func(e *model.CaseFamily) string { return e.Table })
 	for i := range was {
 		b := &was[i]
 		entry := "cases " + b.Table
-		hi, kept := head[b.Table]
-		if !kept {
+		hi := head[i]
+		if hi < 0 {
 			d.add(kindDiscoveryRemoved, entry, "the family was removed, so the table's cases are no longer generated")
 			continue
 		}
 		h := &now[hi]
-		for _, col := range sortedKeys(b.Domains) {
+		for _, col := range slices.Sorted(maps.Keys(b.Domains)) {
 			hd, has := h.Domains[col]
 			if !has {
 				d.add(kindDiscoveryBoundNarrowed, entry, "domains.%s was removed, so the column's values are no longer generated", col)
@@ -372,12 +378,12 @@ func enumKey(n *yaml.Node) string {
 }
 
 func (d *discoveryDiff) implications(was, now []model.Implication) {
-	head := firstIndex(now, func(e *model.Implication) string { return e.ID })
+	head := sameEntries(was, now, func(e *model.Implication) string { return e.ID })
 	for i := range was {
 		b := &was[i]
 		entry := "implication " + b.ID
-		hi, kept := head[b.ID]
-		if !kept {
+		hi := head[i]
+		if hi < 0 {
 			d.add(kindDiscoveryRemoved, entry, "it was removed, so its claim is no longer checked on %s", b.On)
 			continue
 		}
@@ -413,12 +419,12 @@ func nodeText(n *yaml.Node) string {
 }
 
 func (d *discoveryDiff) sequences(was, now []model.Sequence) {
-	head := firstIndex(now, func(e *model.Sequence) string { return e.ID })
+	head := sameEntries(was, now, func(e *model.Sequence) string { return e.ID })
 	for i := range was {
 		b := &was[i]
 		entry := "sequence " + b.ID
-		hi, kept := head[b.ID]
-		if !kept {
+		hi := head[i]
+		if hi < 0 {
 			d.add(kindDiscoveryRemoved, entry, "it was removed, so sequences of %s's steps are no longer generated", b.From)
 			continue
 		}
@@ -445,9 +451,9 @@ func (d *discoveryDiff) sequences(was, now []model.Sequence) {
 }
 
 func (d *discoveryDiff) sequenceArguments(entry string, b, h *model.Sequence) {
-	for _, op := range sortedKeys(b.Arguments) {
+	for _, op := range slices.Sorted(maps.Keys(b.Arguments)) {
 		was, now := b.Arguments[op], h.Arguments[op]
-		for _, name := range sortedKeys(was) {
+		for _, name := range slices.Sorted(maps.Keys(was)) {
 			field := "arguments." + op + "." + name
 			switch p, ok := now[name]; {
 			case !ok:
@@ -457,7 +463,7 @@ func (d *discoveryDiff) sequenceArguments(entry string, b, h *model.Sequence) {
 			}
 		}
 	}
-	for _, name := range sortedKeys(b.Domains) {
+	for _, name := range slices.Sorted(maps.Keys(b.Domains)) {
 		field := "domains." + name
 		hd, ok := h.Domains[name]
 		if !ok {
@@ -478,7 +484,7 @@ func (d *discoveryDiff) sequenceModel(entry string, b, h *model.SequenceModel) {
 	}
 	d.dropped(entry, "model.writes", missing(b.Writes, h.Writes), "the model no longer keeps what that step writes", "the model no longer keeps what those steps write")
 	d.dropped(entry, "model.deletes", missing(b.Deletes, h.Deletes), "the model no longer removes what that step deletes", "the model no longer removes what those steps delete")
-	for _, op := range sortedKeys(b.Reads) {
+	for _, op := range slices.Sorted(maps.Keys(b.Reads)) {
 		was := b.Reads[op]
 		now, ok := h.Reads[op]
 		field := "model.reads." + op
@@ -498,12 +504,12 @@ func lengthText(l *model.SequenceLength) string {
 }
 
 func (d *discoveryDiff) faults(was, now []model.Fault) {
-	head := firstIndex(now, func(e *model.Fault) string { return e.ID })
+	head := sameEntries(was, now, func(e *model.Fault) string { return e.ID })
 	for i := range was {
 		b := &was[i]
 		entry := "fault " + b.ID
-		hi, kept := head[b.ID]
-		if !kept {
+		hi := head[i]
+		if hi < 0 {
 			d.add(kindDiscoveryRemoved, entry, "it was removed, so %s no longer %s with the fault", strings.Join(b.Scenarios, ", "), plural.Word(len(b.Scenarios), "runs", "run"))
 			continue
 		}
@@ -549,12 +555,12 @@ func referenceText(r *model.DifferentialReference) string {
 }
 
 func (d *discoveryDiff) catalogue(was, now []model.CatalogueEntry) {
-	head := firstIndex(now, func(e *model.CatalogueEntry) string { return e.ID })
+	head := sameEntries(was, now, func(e *model.CatalogueEntry) string { return e.ID })
 	for i := range was {
 		b := &was[i]
 		entry := "catalogue " + b.ID
-		hi, kept := head[b.ID]
-		if !kept {
+		hi := head[i]
+		if hi < 0 {
 			d.add(kindDiscoveryRemoved, entry, "it was removed, so drift in what checks %q is no longer reported", b.Requirement)
 			continue
 		}

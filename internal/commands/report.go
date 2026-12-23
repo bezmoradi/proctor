@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,9 +50,16 @@ func newReportShowCmd(stdout, stderr io.Writer) *cobra.Command {
 }
 
 func openReport(path string) (*os.File, error) {
-	f, err := os.Open(path)
+	fi, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%s doesn't exist", path)
+	}
+	if err == nil && !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s isn't a regular file", path)
+	}
+	var f *os.File
+	if err == nil {
+		f, err = os.Open(path)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s can't be read: %w", path, err)
@@ -76,8 +84,13 @@ func readReport(path string) (*runner.Outcome, error) {
 		runner.Outcome
 		Scenarios *[]runner.ScenarioResult `json:"scenarios"`
 	}
-	if err := json.Unmarshal(data, &doc); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err != nil {
 		return nil, fmt.Errorf("%s isn't a Proctor report: %s", path, jsonProblem(err))
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("%s isn't a Proctor report: it holds more than one JSON value", path)
 	}
 	if doc.Scenarios == nil {
 		return nil, fmt.Errorf("%s isn't a Proctor run report: it has no scenarios", path)
@@ -100,8 +113,14 @@ func reportShow(o reportOptions, args []string, stdout, stderr io.Writer) int {
 		return refuse(err.Error())
 	}
 	var picked []runner.ScenarioResult
+	tables := []runner.TableResult{}
 	for _, id := range ids {
 		found := false
+		for _, t := range out.Tables {
+			if t.ID == id {
+				tables = append(tables, t)
+			}
+		}
 		for _, sc := range out.Scenarios {
 			if sc.ID == id || sc.Table == id {
 				picked = append(picked, sc)
@@ -113,13 +132,25 @@ func reportShow(o reportOptions, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if o.json {
-		return writeJSON(stdout, stderr, "proctor report show", map[string]any{"result": resultName(exitOK), "exit_code": exitOK, "report": path, "scenarios": picked}, exitOK)
+		return writeJSON(stdout, stderr, "proctor report show", map[string]any{"result": resultName(exitOK), "exit_code": exitOK, "report": path, "scenarios": picked, "tables": tables}, exitOK)
 	}
 	for i, sc := range picked {
 		if i > 0 {
 			fmt.Fprintln(stdout)
 		}
 		writeScenarioDetail(stdout, sc)
+	}
+	for _, t := range tables {
+		if t.AppLogs == nil && t.ApprovedLog == nil {
+			continue
+		}
+		line := fmt.Sprintf("\n%-8s table %s  %s  (%s)", t.Result, safe(t.ID), safe(t.Name), safe(t.Spec))
+		if t.Reason != "" {
+			line += "  (" + safe(t.Reason) + ")"
+		}
+		fmt.Fprintln(stdout, line)
+		writeApprovedResult(stdout, t.ApprovedLog, "approved log")
+		writeAppLogs(stdout, t.AppLogs)
 	}
 	return exitOK
 }

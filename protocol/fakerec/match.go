@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/bezmoradi/proctor/protocol/pattern"
 )
 
 const (
@@ -24,6 +26,7 @@ type Match struct {
 	Value any
 	re    *regexp.Regexp
 	fold  bool
+	also  []string
 }
 
 func NewMatch(p Path, op string, value any) (Match, error) {
@@ -35,7 +38,7 @@ func NewMatch(p Path, op string, value any) (Match, error) {
 		if !ok {
 			return Match{}, fmt.Errorf("%s: matches takes an RE2 pattern as text", p.src)
 		}
-		re, err := regexp.Compile(`^(?:` + s + `)$`)
+		re, err := pattern.Whole(s)
 		if err != nil {
 			return Match{}, fmt.Errorf("%s: invalid RE2 pattern: %v", p.src, err)
 		}
@@ -69,6 +72,9 @@ func (m Match) test(v any) bool {
 			return ok && strings.Contains(x, want)
 		}
 		return false
+	}
+	if s, ok := v.(string); ok && slices.Contains(m.also, s) {
+		return true
 	}
 	return m.equal(v)
 }
@@ -114,6 +120,9 @@ func ParseWhere(v any) (Where, error) {
 		p, err := ParsePath(k)
 		if err != nil {
 			return nil, fmt.Errorf("where: %v", err)
+		}
+		if i := slices.IndexFunc(w, func(o Match) bool { return o.Path.Same(p) }); i >= 0 {
+			return nil, fmt.Errorf("where: %s and %s are the same path; give it once", w[i].Path, p)
 		}
 		op, val := "", obj[k]
 		if inner, isObj := val.(map[string]any); isObj && len(inner) == 1 {
@@ -165,11 +174,21 @@ func (w Where) JSON() map[string]any {
 
 func (w Where) Exact(path string) (any, bool) {
 	for _, m := range w {
-		if m.Path.src == path && m.Op == "" {
+		if m.Op == "" && SamePath(m.Path.src, path) {
 			return m.Value, true
 		}
 	}
 	return nil, false
+}
+
+func (w Where) Also(path string, more func(string) []string) Where {
+	out := slices.Clone(w)
+	for i, m := range out {
+		if v, isText := m.Value.(string); isText && m.Op == "" && SamePath(m.Path.src, path) {
+			out[i].also = more(v)
+		}
+	}
+	return out
 }
 
 func Normalize(v any) any {

@@ -2,6 +2,8 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
@@ -34,7 +36,7 @@ func simBindings(root string, bc, hc *model.Config, bt, ht map[string]gitrepo.En
 		if c == nil {
 			continue
 		}
-		for _, name := range sortedKeys(c.Drivers) {
+		for _, name := range slices.Sorted(maps.Keys(c.Drivers)) {
 			if p, k := named(c, name); p != "" {
 				kinds[p] = k
 			}
@@ -44,7 +46,7 @@ func simBindings(root string, bc, hc *model.Config, bt, ht map[string]gitrepo.En
 	if bc == nil || hc == nil {
 		return kinds, renames
 	}
-	for _, name := range sortedKeys(hc.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(hc.Drivers)) {
 		bp, bk := named(bc, name)
 		hp, hk := named(hc, name)
 		if bp == "" || hp == "" || bp == hp || bk != hk {

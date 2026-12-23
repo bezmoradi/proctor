@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -364,7 +363,7 @@ func cutEncoded(b []byte, limit int) string {
 }
 
 func parseJSON(b []byte) (value any, reason string, syntaxOK bool) {
-	v, err := decodeJSON(b)
+	v, err := fakerec.DecodeJSON(b)
 	if err != nil {
 		return nil, err.Error(), false
 	}
@@ -372,19 +371,6 @@ func parseJSON(b []byte) (value any, reason string, syntaxOK bool) {
 		return nil, fmt.Sprintf("duplicate object key %q", k), true
 	}
 	return v, "", true
-}
-
-func decodeJSON(b []byte) (any, error) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, errors.New("trailing data after the JSON value")
-	}
-	return v, nil
 }
 
 func duplicateKey(b []byte) (string, bool) {

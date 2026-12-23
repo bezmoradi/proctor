@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -178,7 +179,7 @@ func walkStrings(v any, f func(string)) {
 }
 
 func checkHeaders(pr problems, at string, h map[string]any, what string, template bool) {
-	for _, name := range sortedKeys(h) {
+	for _, name := range slices.Sorted(maps.Keys(h)) {
 		hat := at + "." + name
 		switch {
 		case !headerNameRE.MatchString(name):

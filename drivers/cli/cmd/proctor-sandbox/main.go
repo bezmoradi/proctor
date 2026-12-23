@@ -3,14 +3,17 @@ package main
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -60,6 +63,13 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	declared, err := imageVolumes(docker, spec.Image)
+	if err != nil {
+		return err
+	}
+	if open := spec.UncoveredVolumes(declared); len(open) > 0 {
+		return fmt.Errorf("image %s declares a VOLUME at %s, where Docker would give the program writable disk of this machine outside every --rw folder; give each a --tmpfs PATH:SIZE, or use an image without it", spec.Image, strings.Join(open, ", "))
+	}
 	name, err := newName()
 	if err != nil {
 		return err
@@ -93,6 +103,24 @@ func findDocker() (string, error) {
 		}
 	}
 	return "", fmt.Errorf("found no docker program at %v; it isn't looked up on PATH, which a command's variables can change", sandbox.DockerPrograms)
+}
+
+func imageVolumes(docker, image string) ([]string, error) {
+	cmd := exec.Command(docker, "image", "inspect", "--format", "{{json .Config.Volumes}}", image)
+	cmd.Dir = "/"
+	cmd.Env = dockerEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
+			return nil, fmt.Errorf("image %s can't be read: %s; pull it before the run, since the sandbox never does", image, strings.TrimSpace(string(ee.Stderr)))
+		}
+		return nil, fmt.Errorf("couldn't run %s: %v", docker, err)
+	}
+	var volumes map[string]struct{}
+	if err := json.Unmarshal(out, &volumes); err != nil {
+		return nil, fmt.Errorf("docker image inspect printed something that isn't the image's volumes: %v", err)
+	}
+	return slices.Collect(maps.Keys(volumes)), nil
 }
 
 func newName() (string, error) {
@@ -137,7 +165,7 @@ func watch(docker, name string) int {
 }
 
 func remove(docker, name string) {
-	cmd := exec.Command(docker, "rm", "--force", name)
+	cmd := exec.Command(docker, "rm", "--force", "--volumes", name)
 	cmd.Dir = "/"
 	cmd.Env = dockerEnv()
 	_ = cmd.Run()

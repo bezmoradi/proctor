@@ -2,6 +2,8 @@ package integrity
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -90,7 +92,7 @@ func (r *Report) checkRelationEnd(c *model.Config, at string, e model.RelationEn
 		r.add(Invalid, ruleRelations, p, "%s: driver is required: the name of a driver in drivers", at)
 		ok = false
 	case !declared:
-		r.add(Invalid, ruleRelations, p, "%s: driver %q isn't a driver in proctor.yaml (drivers: %s); name one of them", at, e.Driver, strings.Join(sortedKeys(c.Drivers), ", "))
+		r.add(Invalid, ruleRelations, p, "%s: driver %q isn't a driver in proctor.yaml (drivers: %s); name one of them", at, e.Driver, strings.Join(slices.Sorted(maps.Keys(c.Drivers)), ", "))
 		ok = false
 	}
 	if why := targetProblem(e.Target); why != "" {
@@ -222,5 +224,5 @@ func listOrNone(m map[string]bool) string {
 	if len(m) == 0 {
 		return "none"
 	}
-	return someRows(sortedKeys(m))
+	return someRows(slices.Sorted(maps.Keys(m)))
 }

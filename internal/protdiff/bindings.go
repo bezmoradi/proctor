@@ -2,8 +2,10 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -67,7 +69,7 @@ func compareBindings(b, h tamperSide, bb, hb map[string]bindingDoc, fakes map[st
 	for p := range hb {
 		seen[p] = true
 	}
-	for _, p := range sortedKeys(seen) {
+	for _, p := range slices.Sorted(maps.Keys(seen)) {
 		bd, inBase := bb[p]
 		hd, inHead := hb[p]
 		var was map[string]any
@@ -124,7 +126,7 @@ func bindingChanges(was, now map[string]any, bc, hc *model.Config) ([]string, []
 	for k := range now {
 		keys[k] = true
 	}
-	for _, k := range sortedKeys(keys) {
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
 		switch k {
 		case bindingDrivers:
 			targets = append(targets, entryChanges(k, was[k], now[k], func(name string, inBase bool) bool {
@@ -160,7 +162,7 @@ func entryChanges(key string, was, now any, declared func(name string, inBase bo
 		names[k] = true
 	}
 	var out []string
-	for _, name := range sortedKeys(names) {
+	for _, name := range slices.Sorted(maps.Keys(names)) {
 		w, inWas := wm[name]
 		n, inNow := nm[name]
 		at := joinKey(key, name)
@@ -220,9 +222,9 @@ func fakeDriver(bc, hc *model.Config, name string) bool {
 func fakeEndpoints(bc, hc *model.Config, sides ...map[string]bindingDoc) map[string]string {
 	out := map[string]string{}
 	for _, side := range sides {
-		for _, p := range sortedKeys(side) {
+		for _, p := range slices.Sorted(maps.Keys(side)) {
 			drivers, _ := side[p].raw[bindingDrivers].(map[string]any)
-			for _, name := range sortedKeys(drivers) {
+			for _, name := range slices.Sorted(maps.Keys(drivers)) {
 				entry, _ := drivers[name].(map[string]any)
 				endpoint, _ := entry["endpoint"].(string)
 				if hp := hostPort(endpoint); hp != "" && fakeDriver(bc, hc, name) {
@@ -240,13 +242,13 @@ func fakeHints(was, now map[string]any, bc, hc *model.Config, fakes map[string]s
 	var out []string
 	wasDrivers, _ := was[bindingDrivers].(map[string]any)
 	nowDrivers, _ := now[bindingDrivers].(map[string]any)
-	for _, name := range sortedKeys(nowDrivers) {
+	for _, name := range slices.Sorted(maps.Keys(nowDrivers)) {
 		if fakeDriver(bc, hc, name) {
 			continue
 		}
 		we, _ := wasDrivers[name].(map[string]any)
 		ne, _ := nowDrivers[name].(map[string]any)
-		for _, k := range sortedKeys(ne) {
+		for _, k := range slices.Sorted(maps.Keys(ne)) {
 			v, isText := ne[k].(string)
 			if old, _ := we[k].(string); !isText || old == v {
 				continue

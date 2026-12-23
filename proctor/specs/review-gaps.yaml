@@ -1,0 +1,368 @@
+scenarios:
+  - id: GAP-001
+    name: "what a claim holds, and what it refuses: numbers and keys YAML changes, empty claims, a reference inside a class, filters that pick several elements, and values that can't be judged"
+    steps:
+      - id: values
+        do: cli.run
+        with: { command: review, args: [values] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "number: exit 3: the number 123456789012345678901234567890 can't be held exactly and would be read as 1.2345678901234568e+29\n"
+              - "number-within: exit 0: RESULT: PASSED\n"
+              - "date: exit 3: 2026-01-02 is a date to YAML, which no JSON value equals; quote it, as \"2026-01-02\"\n"
+              - "date-quoted: exit 1: element [0] has these values\n"
+              - "key: exit 3: the key 1 isn't text, and a JSON object's keys are; quote it, as \"1\"\n"
+              - "key-quoted: exit 1: element [0] has these values\n"
+              - "any-null: exit 1: none of the 2 elements is this value\n"
+              - "any-empty: exit 3: is empty, which every element has\n"
+              - "contains-empty: exit 2: the text is empty, and every text contains it\n"
+              - "class: exit 3: has $${id} inside [...] or \\Q...\\E or right after a backslash, where its value can't be matched as text; move it out\n"
+              - "class-outside: exit 0: RESULT: PASSED\n"
+              - "each-one: exit 1: contains $.stdout_json.items[?@.n==1].note: $.stdout_json.items[1].note, one of the 2 elements the filter picks, doesn't contain the expected text (1 of 2 do): expected \"red\", got \"blue one\"\n"
+              - "each-none: exit 1: contains $.stdout_json.items[?@.n==5].note: expected \"red\", but the filter [?@.n==5] picks none of the 2 elements of $.stdout_json.items; contains with each needs it to pick at least one\n"
+              - "each-all: exit 0: RESULT: PASSED\n"
+              - "unordered-count: exit 1: unordered $.stdout_json.twice: values differ (order ignored): expected [\"x\",\"y\",\"y\"], got [\"x\",\"x\",\"y\"]\n"
+              - "excludes-object: exit 1: excludes $.stdout_json.items[1].m: $.stdout_json.items[1].m holds no text, key or number, so excludes can't be judged: nothing in it could hold the text. Assert what it holds instead: expected \"x\", got {}\n"
+              - "absent-index: exit 1: absent $.stdout_json.o[0]: absent can't be judged: $.stdout_json.o is an object, so nothing shows that $.stdout_json.o[0] is missing from it; absent passes only when the field above the path is there and is a list\n"
+              - "capture: exit 1: FAIL     V-2|FAIL     V-3|RESULT: FAILED\n"
+              - "span-keys: exit 3: EXE-11|claim key colour|never picks an element|RESULT: INVALID\n"
+  - id: GAP-002
+    name: "what a run watches and repeats: the application's log cut, replaced, emptied, in logfmt, holding Go panics or unreadable, every repetition of a repeat, and environments an earlier run left up"
+    steps:
+      - id: runs
+        do: cli.run
+        with: { command: review, args: [runs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "log-lines: exit 1: FAIL     L-1|unexpected ERROR \"cut\"|PASS     L-2|FAIL     L-3|the log file was replaced|unexpected ERROR \"rotated\"|FAIL     L-4|the log file shrank below|unexpected ERROR \"shrunk\"|RESULT: FAILED\n"
+              - "log-last-line: exit 1: FAIL     L-1|unexpected ERROR \"cut\"|RESULT: FAILED\n"
+              - "log-runtime: exit 1: FAIL     P-1|unexpected PANIC \"boom\"|FAIL     P-2|unexpected FATAL \"all goroutines are asleep\"|RESULT: FAILED\n"
+              - "log-logfmt: exit 1: FAIL     F-1|unexpected ERROR \"boom here\"|PASS     F-2|RESULT: FAILED\n"
+              - "log-unread: exit 2: PASS     U-1|ERROR    application log: cannot read the application's log after the last scenario|RESULT: ERROR\n"
+              - "repeat: exit 1: FAIL     R-1|repetition 2 of 4 didn't meet the expectations|FAIL     R-2|repetition 3 of 3 (the last, the only one check: last judges) didn't meet the expectations|PASS     R-3|RESULT: FAILED\n"
+              - "repeat-refused: exit 3: EXE-17  proctor/specs/a.yaml|steps[0] (once): repeat.times is 1; give 2 or more, since a step sent once needs no repeat|steps[1] (first): repeat.check is \"first\"; give each (the default: every repetition must meet the expectations) or last (only the last one is judged)|steps[2] (timed): a step can't have both repeat and eventually, consistently or never; repeat sends the step a set number of times and judges each answer, while those sample a read over a window; keep one of them|steps[0] (once): $.expect.equal|steps[1] (first): $.expect.equal|steps[2] (timed): $.expect.equal\n"
+              - "rerun-none: exit 3: holds no scenario results\n"
+              - "left-up: exit 2: RESULT: ERROR\n"
+              - "recovered: exit 2: the last run here never ran down, so down ran first: exited 5|cannot stop\n"
+              - "recovered-ok: exit 0: the last run here never ran down, so down ran first: ok|RESULT: PASSED\n"
+              - "down-unread: exit 2: instance 1 is kept up, but its record can't be read, so whether this checkout started it is unknown\n"
+              - "down-read: exit 0: down ok\n"
+  - id: GAP-003
+    name: "an identity_check that fails or can't tell two users apart, fixtures that fail or can't be refreshed, a driver that starts again after an invariant, and a response whose JSON is broken"
+    steps:
+      - id: identity
+        do: cli.run
+        with: { command: review, args: [identity] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "same: exit 0: RESULT: PASSED\n"
+              - "swapped: exit 3: user_id_mismatch|AUTH-04|identity_check_failed|RESULT: INVALID\n"
+              - "refused: exit 3: unexpected_status|AUTH-04|identity_check_failed|RESULT: INVALID\n"
+              - "one-token: exit 3: send the same credential|AUTH-03|RESULT: INVALID\n"
+              - "one-user: exit 3: have the same user_id value|AUTH-03|RESULT: INVALID\n"
+              - "no-user: exit 3: AUTH-04|RESULT: INVALID\n"
+              - "fixtures: exit 0: Fixtures:        PASS|refreshed 3 times|RESULT: PASSED\n"
+              - "fixtures-fail: exit 2: Fixtures:        ERROR|fixture_failed|RESULT: ERROR\n"
+              - "fixtures-refresh: exit 2: Fixtures:        PASS|fixture_refresh_failed|RESULT: ERROR\n"
+              - "restart: exit 2: ERROR    B-1|(invariant_error)|(driver_failed)|ERROR    B-2|(driver_stopped)|RESULT: ERROR\n"
+              - "broken-body: exit 1: FAIL     J-1|HTTP-10|RESULT: FAILED\n"
+  - id: GAP-004
+    name: "report verdict's refusals one by one, secrets hidden wherever a report could show them, and report show, mutate and the HTML pages with values that could mislead"
+    steps:
+      - id: reports
+        do: cli.run
+        with: { command: review, args: [reports] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "verdict-accepted: exit 0: ACCEPTED\n"
+              - "verdict-no-identity: exit 1: has no verified workflow identity\n"
+              - "verdict-skipped-identity: exit 1: has no verified workflow identity\n"
+              - "verdict-other-sha: exit 1: the workflow identity is for commit \"f123456789abcdef0123456789abcdef01234567\"\n"
+              - "verdict-other-run: exit 1: the workflow identity is for run \"43\" attempt \"1\"\n"
+              - "verdict-other-attempt: exit 1: the workflow identity is for run \"42\" attempt \"2\"\n"
+              - "verdict-commit-other: exit 1: the report tested commit \"0123456789abcdef0123456789abcdef01234567\", not ffffffffffffffffffffffffffffffffffffffff\n"
+              - "verdict-github: exit 0: ACCEPTED\n"
+              - "verdict-github-attempt: exit 1: the report comes from run \"42\" attempt \"1\", not run 42 attempt 2\n"
+              - "verdict-github-run: exit 1: the report comes from run \"42\" attempt \"1\", not run 41 attempt 1\n"
+              - "verdict-proof-failed: exit 1: a failed proof is never allowed\n"
+              - "verdict-proof-allowed: exit 0: ACCEPTED\n"
+              - "verdict-proof-other-driver: exit 1:   1 proof is unproven (app/sandbox), and every proof a driver reports must be proven\n"
+              - "verdict-proof-missing: exit 1: no driver reports the proof job_container, so nothing shows it held\n"
+              - "verdict-proof-held: exit 0: ACCEPTED\n"
+              - "verdict-proof-both: exit 3: name the same proof\n"
+              - "verdict-unowned: exit 1: .github/x\n"
+              - "verdict-unowned-missing: exit 1: the report doesn't list the changed protected files\n"
+              - "verdict-protected-changes: exit 1: protected changes (summary.protected_changes), not the 1 the trusted job found between the commits\n"
+              - "verdict-version-series: exit 1: written by Proctor \"0.10.0\", not 0.10\n"
+              - "verdict-version-v: exit 0: ACCEPTED\n"
+              - "verdict-aborted: exit 1: the run was aborted\n"
+              - "verdict-no-scenarios: exit 1:   the report has no scenarios, so it shows nothing passed\n"
+              - "verdict-no-drivers: exit 1:   every scenario is PASS, but the report's drivers list is empty, and each step runs on a driver\n"
+              - "verdict-errors: exit 1:   the report has 1 error in errors\n"
+              - "verdict-errors-null: exit 1:   the report's errors isn't a list\n"
+              - "verdict-needs-none: exit 3:  --needs names no job, so it checks nothing\n"
+              - "verdict-annotation: exit 1: ::error title=Proctor verdict::the run was aborted\n"
+              - "verdict-annotation-cancelled: exit 1: ::error title=Proctor verdict::REJECTED: this run was cancelled before it finished (the job verify was cancelled\n"
+              - "verdict-link: exit 3: is a symbolic link, not a regular file\n"
+              - "verdict-twice: exit 3: holds more than one JSON value\n"
+              - "hidden: exit 1: PASS     C-1|FAIL     C-2|FAIL     C-3|FAIL     C-4|RESULT: FAILED\n"
+              - "SUPERS in the report: 0, in the terminal output: 0\n"
+              - "PINVALUE in the report: 0, in the terminal output: 0\n"
+              - "LISTVAL in the report: 0, in the terminal output: 0\n"
+              - "VENDORVAL in the report: 0, in the terminal output: 0\n"
+              - "UNUSEDSECRET in the report: 0, in the terminal output: 0\n"
+              - "redacted excerpt: token=[redacted]\n"
+              - "stderr\n"
+              - "numbers: exit 1: RESULT: FAILED\n"
+              - "show-number: exit 0: expected 9007199254740992, got 9007199254740993\n"
+              - "show-table: exit 0: table N-2  a table whose setup logs an error  |unexpected ERROR \"boom\n"
+              - "show-table-json: exit 0: \"unexpected\"\n"
+              - "show-two: exit 3: it holds more than one JSON value\n"
+              - "mutate: exit 1: killed 1|survived 1|RESULT: FAILED\n"
+              - "pages: exit 0: \n"
+              - "50\\.0% (1 of 2): 1\n"
+              - "never ran: 3\n"
+              - "&lt;script&gt;: 3\n"
+              - "&lt;img src=x&gt;: 2\n"
+              - "<script: 0\n"
+              - "<img: 0\n"
+  - id: GAP-005
+    name: "proctor diff's kinds that nothing else shows, and changes that must not be listed"
+    steps:
+      - id: diffs
+        do: cli.run
+        with: { command: review, args: [diffs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "reach: exit 0: binding_identity_changed x1, binding_target_changed x1, condition_weakened x2, consistency_raised x1, consistency_weakened x1, credential_source_changed x1, driver_command_changed x1, driver_image_removed x1, driver_scope_narrowed x1, driver_scope_widened x2, environment_changed x1, fixture_removed x1, identity_type_changed x1, log_expectation_removed x1, network_allowed x1, operation_now_computes x1, redaction_added x2, repeat_added x1, repeat_every_changed x1, repeat_times_lower x1, sim_target_allowed x1, split_enabled x1, start_allowed x1, step_identity_changed x1\n"
+              - "gates: exit 0: approval_refreshed_with_code x1, codeowners_changed x1\n"
+              - "coverage: exit 0: coverage_mode_weakened x1\n"
+              - "mutants: exit 0: scenario_kills_no_mutant x1\n"
+              - "sims: exit 0: sim_client_added x1, sim_client_removed x1, sim_client_widened x1, sim_cors_removed x1, sim_file_bound x1, sim_file_unbound x1, sim_intercept_removed x1, sim_lifetime_longer x1, sim_lifetime_shorter x1, sim_redact_removed x1, sim_route_match_narrowed x1, sim_route_renamed x1, sim_user_added x1, sim_user_changed x1, sim_user_removed x1\n"
+              - "scopes-limited: exit 0: \n"
+              - "spec-names: exit 0: assertion_removed x2\n"
+              - "spec-moved: exit 0: \n"
+              - "times: exit 0: time_check_changed x2\n"
+              - "sim-json: exit 0: sim_response_changed x1, sim_route_match_widened x1\n"
+              - "no-configuration: exit 0: not_analysed x1\n"
+              - "covers-moved: exit 0: coverage_dropped x1\n"
+              - "working-tree: exit 0: assertion_removed|environment_script_changed|new.sh\n"
+              - "head-alone: exit 0: \n"
+              - "mutate-timeout: exit 2: M-1          error|M-2          not_run|never after one that times out|RESULT: ERROR\n"
+              - "mutate-ci: exit 3: runs in local mode only, never in CI\n"
+  - id: GAP-006
+    name: "authoritative runs: changed command files, the checkout, wrappers, links, attributes, submodules, CODEOWNERS and approvals"
+    steps:
+      - id: trust
+        do: cli.run
+        with: { command: review, args: [trust] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "changed app/tools/run.sh: exit 4: INT-23|RESULT: INTEGRITY\n"
+              - "app/tools/run.sh \"cli_files_changed\":[\"cli.gen:app/tools/run.sh\"]\n"
+              - "changed tools/link.sh: exit 4: INT-23|RESULT: INTEGRITY\n"
+              - "tools/link.sh \"cli_files_changed\":[\"cli.gen:app/tools/run.sh\"]\n"
+              - "changed tdir/run.sh: exit 4: INT-23|RESULT: INTEGRITY\n"
+              - "tdir/run.sh \"cli_files_changed\":[\"cli.gen:app/tools/run.sh\"]\n"
+              - "unchanged: exit 0: RESULT: PASSED\n"
+              - "protected-change: exit 4: INT-23|the tested commit makes 1 protected change|RESULT: INTEGRITY\n"
+              - "protected-approved: exit 0: RESULT: PASSED\n"
+              - "protected-other-head: exit 4: INT-23|isn't the head this run tests|RESULT: INTEGRITY\n"
+              - "checkout-dirty: exit 4: INT-23|run in doesn't hold the tested commit|app/tools/run|RESULT: INTEGRITY\n"
+              - "checkout-other: exit 4: INT-23|run in doesn't hold the tested commit|HEAD is|RESULT: INTEGRITY\n"
+              - "wrapper-inside: exit 3: MODE-01|drivers.cli.wrapper|is inside the repository checkout\n"
+              - "git-inside: exit 3: git is on PATH only in TMP/wrapper/gitbin, inside the repository checkout|MODE-09\n"
+              - "link: exit 4: INT-13|proctor/x.txt: protected input is a symbolic link (mode 120000)\n"
+              - "link-commit: exit 4: INT-13|proctor/x.txt: protected input is a symbolic link (mode 120000)\n"
+              - "folder-link: exit 4: INT-13|should be a folder\n"
+              - "folder-link-commit: exit 4: INT-13|should be a folder\n"
+              - "lfs: exit 4: INT-13|Git LFS pointer\n"
+              - "lfs-commit: exit 4: INT-13|Git LFS pointer\n"
+              - "lfs-attribute: exit 4: INT-13|filter is lfs)|INT-14|filter\" is lfs on a protected path\n"
+              - "lfs-attribute-commit: exit 4: INT-13|filter is lfs)|INT-14|filter\" is lfs on a protected path\n"
+              - "attributes: exit 4: INT-14|Git attribute \"diff\"|Git attribute \"linguist-generated\"|Git attribute \"export-ignore\"\n"
+              - "attributes-commit: exit 4: INT-14|Git attribute \"diff\"|Git attribute \"linguist-generated\"|Git attribute \"export-ignore\"\n"
+              - "codeowners: exit 4: INT-11|more than one CODEOWNERS file (.github/CODEOWNERS, CODEOWNERS)\n"
+              - "codeowners-commit: exit 4: INT-11|more than one CODEOWNERS file (.github/CODEOWNERS, CODEOWNERS)\n"
+              - "submodule: exit 4: INT-13|deploy/sub: protected input is a submodule (mode 160000)\n"
+              - "submodule-commit: exit 4: INT-13|deploy/sub: protected input is a submodule (mode 160000)\n"
+              - "unreadable: exit 4: INT-07|RESULT: INTEGRITY\n"
+              - "no-codeowners: exit 4: INT-25|has no CODEOWNERS\n"
+              - "hashed: \"protected_paths:deploy/a.txt\"\n"
+              - "unowned: exit 4: deploy/c.txt|INT-25|gives an owner to deploy/a.txt, deploy/c.txt, so GitHub merges such a change without a code owner's review\n"
+              - "codeowners-error: exit 4: MODE-03|OIDC token uses alg \"none\"|INT-11|GitHub reports a CODEOWNERS error: .github/CODEOWNERS line 3: Invalid owner\n"
+              - "codeowners-no-list: exit 4: MODE-03|INT-11|GitHub's answer has no errors list\n"
+              - "approved: exit 0: \"approved_head\":\"|\"how\":\"review\"\n"
+              - "approved-earlier: exit 0: \"approved_head\":null|approved an earlier head only\n"
+              - "withdrawn: exit 0: \"approved_head\":null\n"
+              - "dismissed: exit 0: \"approved_head\":null\n"
+              - "approved-commented: exit 0: \"approved_head\":\"|\"how\":\"review\"\n"
+              - "merge-group: exit 0: \"how\":\"merge_group\"\n"
+  - id: GAP-007
+    name: "discover --replay discards each case the specifications can no longer judge, and reports the one that still reproduces"
+    steps:
+      - id: discover
+        do: cli.run
+        with: { command: review, args: [discover] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "invariant-unjudged: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "invariant-unjudged-replay: exit 2: case gen-1-1: discarded|wasn't judged|case gen-1-1, original row: discarded|RESULT: INCONCLUSIVE\n"
+              - "invariant-gone: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "invariant-gone-replay: exit 2: case gen-1-1: discarded|has no invariant|case gen-1-1, original row: discarded|RESULT: INCONCLUSIVE\n"
+              - "log-gone: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "log-gone-replay: exit 2: case gen-1-2: discarded|has no app_logs|case gen-1-2, original row: discarded|RESULT: INCONCLUSIVE\n"
+              - "save-moved: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "save-moved-replay: exit 2: case gen-1-8: discarded|no longer claims|case gen-1-8, original row: discarded|RESULT: INCONCLUSIVE\n"
+              - "difference-unjudged: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "difference-unjudged-replay: exit 2: case gen-1-7: discarded|case gen-1-7, original row: discarded|RESULT: INCONCLUSIVE\n"
+              - "path-not-compared: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "path-not-compared-replay: exit 2: case gen-1-7: discarded|no longer compares|case gen-1-7, original row: discarded|RESULT: INCONCLUSIVE\n"
+              - "model-read: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "model-read-replay: exit 1: case seq-1-9: reproduces|RESULT: COUNTEREXAMPLE\n"
+              - "sequence-unjudged: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "sequence-unjudged-replay: exit 2: case seq-1-3: discarded|wasn't judged|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "sequence-template-fails: exit 2: didn't pass on its own|RESULT: INCONCLUSIVE\n"
+              - "sequence-forged: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "sequence-forged-entry-replay: exit 2: case seq-1-3: discarded|has no sequence entry|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "sequence-forged-operation-replay: exit 2: case seq-1-3: discarded|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "many-discarded: exit 2: more than max_discard 0.05 allows|RESULT: INCONCLUSIVE\n"
+              - "keys-vary: exit 0: RESULT: NO COUNTEREXAMPLE\n"
+              - "COUNT warned: 0\n"
+              - "UNREAD warned: 1\n"
+  - id: GAP-008
+    name: "the simulators: routes that match nothing, proofs that a target isn't a sim and that a sim serves its file, sign-in, and mail read by address"
+    steps:
+      - id: sims
+        do: cli.run
+        with: { command: review, args: [sims] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "bracket-route: exit 2: ERROR    S-1|FAKE-02: route \"lgoin\" is not in the sim|RESULT: ERROR\n"
+              - "not-a-sim: exit 4: proof not_a_sim failed|SIM-02|RESULT: INTEGRITY\n"
+              - "sim-file: exit 4: proof sim_file failed|SIM-01|RESULT: INTEGRITY\n"
+              - "sims-authoritative: exit 4: drivers.app.policy.sim_target: an authoritative run checks the application itself|SIM-02|drivers.vendor.policy.file is missing: an authoritative run proves that each sim serves a reviewed file|SIM-01\n"
+              - "oidc: exit 0: PASS     O-1|PASS     O-2|RESULT: PASSED\n"
+              - "mail: exit 0: PASS     M-1|PASS     M-2|RESULT: PASSED\n"
+              - "ses reset: 204\n"
+  - id: GAP-009
+    name: "the drivers that read this machine: files a runner reads, a wrapper changed during a run, links, roots and databases in unsafe places, hidden headers, no network, and proctor-sandbox's refusals"
+    steps:
+      - id: local
+        do: cli.run
+        with: { command: review, args: [local] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "runner-files: exit 3: commands.attached|scripts/build.mk|CLI-04|commands.maven|pom.xml|RESULT: INVALID\n"
+              - "wrapper-changed: exit 2: the binding's wrapper|ERROR    S-1|changed since the driver started|RESULT: ERROR\n"
+              - "reads: exit 1: SQLITE-03|PASS     L-1|FAIL     L-2|ERROR    L-3|(unsupported_result)|PASS     L-4|ERROR    L-5|(query_error)|ERROR    L-6|ERROR    L-7|RESULT: FAILED\n"
+              - "root-inside: exit 3: is inside the repository (TMP/places)|FS-02|RESULT: INVALID\n"
+              - "root-holds: exit 3: holds the repository|FS-02|RESULT: INVALID\n"
+              - "root-link: exit 3: is inside the repository (TMP/places)|FS-02|RESULT: INVALID\n"
+              - "database-inside: exit 3: is inside the repository (TMP/places)|SQLITE-01|RESULT: INVALID\n"
+              - "database-link: exit 3: symbolic link|SQLITE-02|RESULT: INVALID\n"
+              - "database-twice: exit 3: hard links|SQLITE-02|RESULT: INVALID\n"
+              - "secret-header: exit 0: PASS     S-1|RESULT: PASSED\n"
+              - "header shown: X-Origin: [hidden], value shown: 0\n"
+              - "sandbox-socket: exit 125: proctor-sandbox: --ro /var/run is named as Docker's socket, or a folder that holds one or is in such a folder, so a command could reach Docker, which controls this machine; mount a folder that holds no socket\n"
+              - "sandbox-root: exit 125: proctor-sandbox: --ro / would give the container the whole host, Docker's socket included\n"
+              - "sandbox-docker: exit 125: proctor-sandbox: --ro /var/lib/docker is named as Docker's socket, or a folder that holds one or is in such a folder, so a command could reach Docker, which controls this machine; mount a folder that holds no socket\n"
+              - "sandbox-nested: exit 125: proctor-sandbox: --ro TMP/rw/ro is inside --rw TMP/rw, where a command could replace it with a symbolic link before it is mounted; give folders that don't nest in a writable one\n"
+              - "sandbox-link: exit 125: proctor-sandbox: --ro TMP/hop has a symbolic link on its path (it leads to TMP/rw); give the path without links, such as from pwd -P\n"
+              - "sandbox-docker-host: exit 125: proctor-sandbox: --env DOCKER_HOST can't be passed: a DOCKER_* variable would change how docker or the host's loader runs, on the host\n"
+              - "sandbox-preload: exit 125: proctor-sandbox: --env LD_PRELOAD can't be passed: a LD_* variable would change how docker or the host's loader runs, on the host\n"
+              - "sandbox-privileged: exit 125: proctor-sandbox: unknown option \"--privileged\": proctor-sandbox takes only --image, --ro, --rw, --tmpfs, --env, --memory and --pids, so no Docker option, such as --privileged, --network or --volume, can be given\n"
+              - "sandbox-image: exit 125: proctor-sandbox: --image \"debian:latest\" must be pinned by digest, as name@sha256:<64 hex digits>, or be an image ID, sha256:<64 hex digits>\n"
+          matches:
+            $.stdout_text: "(?s).*\\nnetwork none: (cut off|refused where the machine can\\'t cut it off)\\n.*"
+  - id: GAP-010
+    name: "keys without a value, binding entries nothing declares, commands CI refuses, output that can't be written, sims download's checksums, and repository drivers that changed"
+    steps:
+      - id: commands
+        do: cli.run
+        with: { command: review, args: [commands] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "empty invariants: exit 3: invariants has no value; give it, or leave the key out|RESULT: INVALID\n"
+              - "empty requires: exit 3: requires has no value; give it, or leave the key out|RESULT: INVALID\n"
+              - "empty redaction: exit 3: redaction has no value; give it, or leave the key out|RESULT: INVALID\n"
+              - "empty protected_paths: exit 3: protected_paths has no value; give it, or leave the key out|RESULT: INVALID\n"
+              - "empty fixtures: exit 3: fixtures has no value; give it, or leave the key out|RESULT: INVALID\n"
+              - "empty relations: exit 3: relations has no value; give it, or leave the key out|RESULT: INVALID\n"
+              - "empty secrets: exit 3: secrets has no value; give it, or leave the key out|RESULT: INVALID\n"
+              - "empty mutation: exit 3: mutation has no value; give mutants, the mutants file's path, or remove the key|RESULT: INVALID\n"
+              - "empty json_paths: exit 3: json_paths has no value; give it, or leave the key out|RESULT: INVALID\n"
+              - "bound nothing-more: exit 0: Target:          staging|RESULT: PASSED\n"
+              - "bound other-driver: exit 3: Target:          staging|binding: driver \"cil\" is not declared in proctor.yaml|RESULT: INVALID\n"
+              - "bound other-identity: exit 3: Target:          staging|binding: identity \"eve\" is not declared in proctor.yaml|RESULT: INVALID\n"
+              - "bound other-secret: exit 3: Target:          staging|binding: secret \"key\" is not declared in proctor.yaml|RESULT: INVALID\n"
+              - "bound extra-log: exit 3: Target:          staging|binding: app_logs is set, but proctor.yaml has no app_logs, so the application's log would not be checked|RESULT: INVALID\n"
+              - "target in JSON: \"target\":\"staging\" \n"
+              - "bound no-log: exit 3: Target:          staging|binding: app_logs.file or app_logs.otel is required, because proctor.yaml has app_logs: give the path of the application's log file, or the endpoint of the proctor-sim otel receiver the application exports its logs to |RESULT: INVALID\n"
+              - "bound two-logs: exit 3: Target:          staging|binding: app_logs has both file and otel|RESULT: INVALID\n"
+              - "ci mutate: exit 3: CI is set\n"
+              - "ci approve: exit 3: CI is set\n"
+              - "ci pin: exit 3: CI is set\n"
+              - "ci rehearse: exit 3: CI is set\n"
+              - "ci mutate-github: exit 3: GITHUB_ACTIONS is set\n"
+              - "screenshots: exit 3: MODE-08\n"
+              - "screenshots-rehearsal: exit 3: MODE-08\n"
+              - "sims-download: exit 0: \n"
+              - "written: proctor-sim proctor-spy \n"
+              - "sims-changed: exit 2: proctor-spy has SHA-256|this proctor pins\n"
+              - "written: \n"
+              - "driver-plain: exit 0: RESULT: PASSED\n"
+              - "driver-folder link: exit 4: INT-13|is a symbolic link|INT-21|RESULT: INTEGRITY\n"
+              - "driver-folder link at a commit: exit 4: INT-21|INT-13|is a symbolic link|RESULT: INTEGRITY\n"
+              - "driver-folder .gitignore: exit 4: INT-21|.gitignore file|RESULT: INTEGRITY\n"
+              - "driver-folder .gitignore at a commit: exit 4: INT-21|.gitignore file|RESULT: INTEGRITY\n"
+              - "driver-folder .gitattributes: exit 4: INT-21|.gitattributes file|RESULT: INTEGRITY\n"
+              - "driver-folder .gitattributes at a commit: exit 4: INT-21|.gitattributes file|RESULT: INTEGRITY\n"
+              - "driver-kind: exit 3: INT-21|RESULT: INVALID\n"
+              - "driver-operation: exit 3: INT-21|RESULT: INVALID\n"
+              - "driver-protocol: exit 3: protocol 1|protocol 2|INT-24|RESULT: INVALID\n"
+              - "driver-no-state-change: exit 3: INT-21|no_state_change|RESULT: INVALID\n"
+              - "driver-from-base: exit 0: FROM BASE|PASS     D-1|RESULT: PASSED\n"
+              - "driver-not-in-base: exit 2: driver_not_in_base|PASS     D-1|NOT_RUN  D-2|RESULT: ERROR\n"
+          matches:
+            $.stdout_text: "(?s).*\\n(full features: exit 2: 1\\nfull completion: exit 2: 1\\nfull diff: exit 2: 1\\nfull diff-json: exit 2: 1\\nfull failed-run: exit 1: 1|full: this machine has no /dev/full)\\n.*"

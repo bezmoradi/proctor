@@ -16,6 +16,7 @@ type runner struct {
 	nearest  []string
 	every    []string
 	named    []string
+	flags    []string
 	imports  bool
 }
 
@@ -31,7 +32,7 @@ var (
 		{programs: []string{"go"}, nearest: []string{"go.mod"}, every: []string{"go.work"}},
 		{programs: []string{"cargo"}, nearest: []string{"Cargo.toml"}, every: []string{"Cargo.toml", ".cargo/config.toml", ".cargo/config", "rust-toolchain", "rust-toolchain.toml"}},
 		{programs: []string{"gradle", "gradlew"}, nearest: []string{"settings.gradle", "settings.gradle.kts"}},
-		{programs: []string{"mvn", "mvnw"}, here: []string{"pom.xml"}, every: []string{".mvn"}, named: []string{"-f", "--file"}},
+		{programs: []string{"mvn", "mvnw"}, here: []string{"pom.xml"}, every: []string{".mvn"}, named: []string{"-f", "--file"}, flags: []string{"-fae", "-ff", "-fn"}},
 		{programs: []string{"bundle"}, nearest: []string{"Gemfile", "gems.rb"}},
 		{programs: []string{"poetry"}, nearest: []string{"pyproject.toml"}},
 		{programs: []string{"uv"}, nearest: []string{"pyproject.toml"}, every: []string{"pyproject.toml", "uv.toml"}},
@@ -140,6 +141,9 @@ func pythonImportsHere(c *command, args []string, complete bool) bool {
 
 func (ru *runner) namesFile(args []string) bool {
 	for _, a := range args {
+		if slices.Contains(ru.flags, a) {
+			continue
+		}
 		for _, o := range ru.named {
 			switch {
 			case a == o, strings.HasPrefix(a, o+"="):
@@ -150,6 +154,19 @@ func (ru *runner) namesFile(args []string) bool {
 		}
 	}
 	return false
+}
+
+func attachedPaths(arg string) []string {
+	if len(arg) < 3 || arg[0] != '-' || arg[1] == '-' {
+		return nil
+	}
+	var out []string
+	for i := range arg {
+		if i >= 2 {
+			out = append(out, arg[i:])
+		}
+	}
+	return out
 }
 
 func orList(names []string) string {

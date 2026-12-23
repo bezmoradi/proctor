@@ -62,6 +62,7 @@ type Refused struct {
 	Requests        uint64 `json:"requests"`
 	Spans           uint64 `json:"spans"`
 	Logs            uint64 `json:"logs"`
+	LogsRequests    uint64 `json:"logs_requests"`
 	MetricsRequests uint64 `json:"metrics_requests"`
 }
 
@@ -172,9 +173,13 @@ func grpcFault() *fault {
 
 func (s *Server) refuse(sig signal, format string, args ...any) {
 	s.mu.Lock()
-	if sig == sigMetrics {
+	switch sig {
+	case sigMetrics:
 		s.refused.MetricsRequests++
-	} else {
+	case sigLogs:
+		s.refused.Requests++
+		s.refused.LogsRequests++
+	case sigTraces:
 		s.refused.Requests++
 	}
 	s.mu.Unlock()
@@ -239,15 +244,12 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, sig signal) {
 		writeExport(w, enc, sig, rejected, why)
 	case sigLogs:
 		ld, f := decodeLogs(body, enc)
-		var logs []*Log
-		if f == nil {
-			logs, f = normalizeLogs(ld, now)
-		}
 		if f != nil {
 			s.refuse(sig, "POST %s: %s", path, f.msg)
 			writeStatus(w, enc, f)
 			return
 		}
+		logs := normalizeLogs(ld, now)
 		rejected, why := s.addLogs(logs, now)
 		if rejected > 0 {
 			s.logf("refused %d of %d log records: %s", rejected, len(logs), why)
@@ -427,6 +429,7 @@ type SpanAnswer struct {
 
 type LogAnswer struct {
 	Matched       int      `json:"matched"`
+	Unranked      int      `json:"unranked"`
 	Records       []*Log   `json:"records"`
 	Services      []string `json:"services"`
 	AttributeKeys []string `json:"attribute_keys"`
@@ -471,12 +474,12 @@ func (s *Server) querySpans(w http.ResponseWriter, r *http.Request) {
 			ans.Records = append(ans.Records, sp)
 		}
 		services[sp.Service] = true
-		addKeys(keys, sp.Attributes, sp.Resource)
+		addNames(keys, sp.names)
 		for _, ev := range sp.Events {
-			addKeys(keys, ev.Attributes)
+			addNames(keys, ev.names)
 		}
 		for _, ln := range sp.Links {
-			addKeys(keys, ln.Attributes)
+			addNames(keys, ln.names)
 		}
 		if !inTraces[sp.TraceID] && (f.All || len(order) < MaxReturned) {
 			inTraces[sp.TraceID] = true
@@ -536,10 +539,13 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request) {
 		if !f.matches(lr.Seq, lr.TraceID, lr.Service, lr.Attributes) {
 			continue
 		}
-		if least > 0 && lr.level < least {
+		if f.BodyContains != nil && !strings.Contains(bodyText(lr.Body), *f.BodyContains) {
 			continue
 		}
-		if f.BodyContains != nil && !strings.Contains(bodyText(lr.Body), *f.BodyContains) {
+		if least > 0 && lr.level < least {
+			if lr.unranked() {
+				ans.Unranked++
+			}
 			continue
 		}
 		ans.Matched++
@@ -547,7 +553,7 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request) {
 			ans.Records = append(ans.Records, lr)
 		}
 		services[lr.Service] = true
-		addKeys(keys, lr.Attributes, lr.Resource)
+		addNames(keys, lr.names)
 	}
 	ans.Services, ans.AttributeKeys = sortedSet(services), sortedSet(keys)
 	ans.Stats = s.statsLocked()

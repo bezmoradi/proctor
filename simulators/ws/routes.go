@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -36,7 +37,6 @@ type Route struct {
 }
 
 type Routes struct {
-	File          string
 	SHA256        string
 	List          []*Route
 	byID          map[string]*Route
@@ -80,7 +80,6 @@ func Load(path string) (*Routes, error) {
 	if err != nil {
 		return nil, err
 	}
-	rs.File = path
 	return rs, nil
 }
 
@@ -304,7 +303,7 @@ func valueMatches(v any, at simyaml.Path, header bool) ([]ValueMatch, *simyaml.S
 	}
 	var out []ValueMatch
 	seen := map[string]bool{}
-	for _, name := range simyaml.SortedKeys(m) {
+	for _, name := range slices.Sorted(maps.Keys(m)) {
 		nat := at.Key(name)
 		if name == "" {
 			return nil, simyaml.ErrAt(at, "a name must not be empty")

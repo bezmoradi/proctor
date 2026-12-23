@@ -71,7 +71,7 @@ func cliTimeoutsLonger(name string, was, now any) ([]Weakening, any, any, bool) 
 			weaken("defaults.timeout %s became %s; %s, so a slower call may now pass instead of timing out, and a step's own timeout may be that long", b, h, who)
 		}
 	}
-	for _, command := range sortedKeys(wasOwn) {
+	for _, command := range slices.Sorted(maps.Keys(wasOwn)) {
 		if _, kept := nowOwn[command]; !kept || wasOwn[command] == nowOwn[command] {
 			continue
 		}
@@ -132,7 +132,7 @@ func dropDefault(policy any, key string) {
 }
 
 func reachedBy(commands map[string]clipolicy.Command, key string) (inherit, own []string) {
-	for _, name := range sortedKeys(commands) {
+	for _, name := range slices.Sorted(maps.Keys(commands)) {
 		switch from := commands[name].From[key]; {
 		case key == clipolicy.Env:
 			inherit = append(inherit, name)
@@ -222,7 +222,7 @@ func inheritedKeys(c clipolicy.Command) string {
 			}
 		case clipolicy.FixedEnv:
 			values, _ := c.Fields[key].(map[string]any)
-			for _, n := range sortedKeys(values) {
+			for _, n := range slices.Sorted(maps.Keys(values)) {
 				if c.Inherits(key + "." + n) {
 					parts = append(parts, key+"."+n+": "+canonical(values[n]))
 				}

@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	grpclib "google.golang.org/grpc"
@@ -22,6 +25,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/secretname"
 )
 
 const redacted = "[redacted]"
@@ -202,7 +206,7 @@ func (d *Driver) outgoing(step map[string]string, cred *protocol.Credential) (me
 		switch {
 		case cred.Value == "":
 			return nil, protocol.Errorf(protocol.CauseInvalidRequest, "identity %q: the credential is empty", cred.Identity)
-		case hasControl(cred.Value) || metadataValueProblem("authorization", auth) != "":
+		case strings.ContainsFunc(cred.Value, unicode.IsControl) || metadataValueProblem("authorization", auth) != "":
 			return nil, protocol.Errorf(protocol.CauseInvalidRequest, "identity %q: the credential holds a character gRPC metadata can't carry (only printable ASCII)", cred.Identity)
 		}
 		md.Set("authorization", auth)
@@ -329,7 +333,7 @@ const detailsKey = "grpc-status-details-bin"
 
 func metadataFact(md metadata.MD) map[string]any {
 	out := map[string]any{}
-	for _, key := range sortedKeys(md) {
+	for _, key := range slices.Sorted(maps.Keys(md)) {
 		if key == detailsKey {
 			continue
 		}
@@ -359,7 +363,7 @@ func summary(full string, fact map[string]any) string {
 func (d *Driver) requestExcerpt(full string, md metadata.MD, sent []*dynamicpb.Message) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "%s %s\n", full, d.target)
-	for _, key := range sortedKeys(md) {
+	for _, key := range slices.Sorted(maps.Keys(md)) {
 		for _, v := range md[key] {
 			switch {
 			case d.hiddenKey(key):
@@ -394,7 +398,7 @@ func (d *Driver) responseExcerpt(fact map[string]any) string {
 	sb.WriteString("\n")
 	for _, part := range []string{"headers", "trailers"} {
 		m, _ := fact[part].(map[string]any)
-		for _, key := range sortedKeys(m) {
+		for _, key := range slices.Sorted(maps.Keys(m)) {
 			vals, _ := m[key].([]any)
 			for _, v := range vals {
 				if d.hiddenKey(key) {
@@ -450,7 +454,7 @@ func redactSecrets(v any, secret bool) any {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, e := range x {
-			out[k] = redactSecrets(e, secret || secretName(k))
+			out[k] = redactSecrets(e, secret || secretname.Sensitive(k))
 		}
 		return out
 	case []any:
@@ -461,52 +465,4 @@ func redactSecrets(v any, secret bool) any {
 		return out
 	}
 	return v
-}
-
-var describingWords = map[string]bool{"type": true, "kind": true, "name": true, "label": true, "count": true, "url": true, "uri": true, "said": true}
-
-func secretName(name string) bool {
-	if name == "" || strings.IndexFunc(name, notNameRune) >= 0 {
-		return false
-	}
-	if words := nameWords(name); len(words) > 1 && describingWords[words[len(words)-1]] {
-		return false
-	}
-	lower := strings.ToLower(name)
-	for _, w := range []string{"password", "secret", "token", "api_key"} {
-		if strings.Contains(lower, w) {
-			return true
-		}
-	}
-	return false
-}
-
-func notNameRune(c rune) bool {
-	return !(c == '_' || c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')
-}
-
-func nameWords(name string) []string {
-	var words []string
-	var b strings.Builder
-	flush := func() {
-		if b.Len() > 0 {
-			words = append(words, strings.ToLower(b.String()))
-			b.Reset()
-		}
-	}
-	prev := rune(0)
-	for _, c := range name {
-		switch {
-		case c == '_' || c == '-':
-			flush()
-		case c >= 'A' && c <= 'Z' && prev >= 'a' && prev <= 'z':
-			flush()
-			b.WriteRune(c)
-		default:
-			b.WriteRune(c)
-		}
-		prev = c
-	}
-	flush()
-	return words
 }

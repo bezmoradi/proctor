@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -179,7 +181,7 @@ func (ps *processes) take(id string) *process {
 func (ps *processes) stopAll() {
 	ps.mu.Lock()
 	all := make([]*process, 0, len(ps.open))
-	for _, id := range sortedKeys(ps.open) {
+	for _, id := range slices.Sorted(maps.Keys(ps.open)) {
 		all = append(all, ps.open[id])
 	}
 	ps.open = nil
@@ -569,7 +571,7 @@ func (p *process) write(ctx context.Context, text string, closeAfter bool) (int,
 
 func startCommands(commands map[string]*command) []string {
 	var out []string
-	for _, name := range sortedKeys(commands) {
+	for _, name := range slices.Sorted(maps.Keys(commands)) {
 		if commands[name].Start {
 			out = append(out, name)
 		}
@@ -579,7 +581,7 @@ func startCommands(commands map[string]*command) []string {
 
 func terminalCommands(commands map[string]*command) []string {
 	var out []string
-	for _, name := range sortedKeys(commands) {
+	for _, name := range slices.Sorted(maps.Keys(commands)) {
 		if commands[name].Terminal {
 			out = append(out, name)
 		}

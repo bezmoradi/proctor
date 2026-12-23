@@ -2,6 +2,7 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -175,7 +176,7 @@ func (d *stepDiff) compareObservation(b, h model.Step, verify bool) (bool, bool,
 		d.weaken("observation_changed", 0, "%s, and the handle it reads changed: on %s became on %s; its expectations and saves may now hold on another session or page than the one the scenario checks", why, orNone(b.On), orNone(h.On))
 	}
 	saveChanged := false
-	for _, name := range sortedKeys(b.Save) {
+	for _, name := range slices.Sorted(maps.Keys(b.Save)) {
 		if now, kept := h.Save[name]; !kept || now != b.Save[name] {
 			saveChanged = true
 		}
@@ -192,7 +193,7 @@ func appAnswerRefs(v any) []string {
 	}
 	var out []string
 	for _, n := range expr.NamesIn(v) {
-		if (expr.VarName(n) || expr.IsFixture(n)) && !containsString(out, n) {
+		if (expr.VarName(n) || expr.IsFixture(n)) && !slices.Contains(out, n) {
 			out = append(out, n)
 		}
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -56,7 +57,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	case refs.Has(name):
 		v.add(argsRule, "$.with.root", "root %q must be written as the policy names it; it can't hold ${...}", name)
 	case d.roots[name] == nil:
-		v.add(argsRule, "$.with.root", "root %q isn't one the fs driver's policy names (it names %s); the driver reads only inside its roots; name one of them, or add it to the policy's roots", name, strings.Join(sortedKeys(d.roots), ", "))
+		v.add(argsRule, "$.with.root", "root %q isn't one the fs driver's policy names (it names %s); the driver reads only inside its roots; name one of them, or add it to the policy's roots", name, strings.Join(slices.Sorted(maps.Keys(d.roots)), ", "))
 	default:
 		v.r.Uses = []string{entryKey(name)}
 		v.r.Targets = []string{"root/" + name}
@@ -138,7 +139,7 @@ func (v *validation) checkExclude(list []any) {
 func (v *validation) checkClaims(expect any, format string) {
 	ex, _ := expect.(map[string]any)
 	told := map[string]bool{}
-	for _, matcher := range sortedKeys(ex) {
+	for _, matcher := range slices.Sorted(maps.Keys(ex)) {
 		for _, p := range claimPaths(ex[matcher]) {
 			segs, err := jsonpath.ParseQuery(p)
 			if err != nil || len(segs) == 0 || segs[0].IsIndex {
@@ -163,7 +164,7 @@ func fieldOf(format string) string {
 func claimPaths(raw any) []string {
 	switch x := raw.(type) {
 	case map[string]any:
-		return sortedKeys(x)
+		return slices.Sorted(maps.Keys(x))
 	case []any:
 		var out []string
 		for _, e := range x {

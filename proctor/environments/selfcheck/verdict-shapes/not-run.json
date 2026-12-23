@@ -58,6 +58,7 @@
   ]
  },
  "summary": {
+  "passed": 3, "failed": 0, "errors": 0, "not_run": 0, "failed_ids": [], "errored_ids": [],
   "scenarios": 3,
   "integrity_violations": null
  },

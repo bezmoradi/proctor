@@ -12,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 )
@@ -124,7 +125,6 @@ func (c *Config) Files() ProtectedFiles { return c.files }
 
 type FileRef struct {
 	Path   string
-	Size   int64
 	SHA256 string
 }
 
@@ -582,6 +582,23 @@ func MatchPattern(pattern string) (*regexp.Regexp, error) {
 	if len(pattern) > MaxPatternBytes {
 		return nil, fmt.Errorf("the pattern is %d bytes, longer than %d; shorten it", len(pattern), MaxPatternBytes)
 	}
+	names, err := refs.Names(pattern)
+	if err != nil {
+		return nil, err
+	}
+	for i := range names {
+		n := -1
+		open := refs.Resolve(pattern, func(string) (string, bool) {
+			n++
+			if n == i {
+				return "(", true
+			}
+			return QuoteRef("x"), true
+		})
+		if _, err := regexp.Compile(open); err == nil {
+			return nil, fmt.Errorf("pattern %q has ${%s} inside [...] or \\Q...\\E or right after a backslash, where its value can't be matched as text; move it out", pattern, names[i])
+		}
+	}
 	return compilePattern(fmt.Sprintf("%q", pattern), refs.Resolve(pattern, func(string) (string, bool) { return QuoteRef("x"), true }))
 }
 
@@ -599,12 +616,9 @@ func CompilePattern(written, source string) (*regexp.Regexp, error) {
 }
 
 func compilePattern(shown, source string) (*regexp.Regexp, error) {
-	if _, err := regexp.Compile(source); err != nil {
-		return nil, fmt.Errorf("pattern %s isn't a valid RE2 regular expression: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", shown, err)
-	}
-	re, err := regexp.Compile(`\A(?:` + source + `)\z`)
+	re, err := pattern.Whole(source)
 	if err != nil {
-		return nil, fmt.Errorf("pattern %s: %v", shown, err)
+		return nil, fmt.Errorf("pattern %s isn't a valid RE2 regular expression: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", shown, err)
 	}
 	if re.MatchString("") {
 		return nil, fmt.Errorf("pattern %s matches empty text, so it would pass an empty value; require at least one character (for example + instead of *)", shown)
@@ -694,12 +708,18 @@ const ElementKey = "$"
 func (c Claims[T]) All() []T {
 	if !c.Multi && len(c.List) == 0 {
 		var zero T
+		if m, ok := any(&zero).(*map[string]any); ok {
+			*m = map[string]any{ElementKey: nil}
+		}
 		return []T{zero}
 	}
 	return c.List
 }
 
 func (c Claims[T]) IsBare(i int) bool {
+	if _, isClaim := any(new(T)).(*map[string]any); isClaim && !c.Multi && len(c.List) == 0 {
+		return true
+	}
 	return i < len(c.Bare) && c.Bare[i]
 }
 

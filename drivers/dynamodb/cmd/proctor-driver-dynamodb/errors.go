@@ -9,6 +9,8 @@ import (
 	"net"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
@@ -67,6 +69,30 @@ func (d *driver) classify(ctx context.Context, err error, what string) *protocol
 		return protocol.Errorf(protocol.CauseUnreachable, "%s: %s", what, d.scrub(err.Error()))
 	}
 	return protocol.Errorf(protocol.CauseQueryError, "%s: %s", what, d.scrub(err.Error()))
+}
+
+func sendOnce(o *dynamodb.Options) {
+	o.Retryer = aws.NopRetryer{}
+}
+
+func (d *driver) writeFailed(ctx context.Context, err error, what string) *protocol.Error {
+	e := d.classify(ctx, err, what)
+	if !neverApplied(err) {
+		e.Message += "; the table may hold the write even so, since its answer was lost: read the item to see"
+	}
+	return e
+}
+
+func neverApplied(err error) bool {
+	if resp, ok := errors.AsType[*smithyhttp.ResponseError](err); ok {
+		status := resp.HTTPStatusCode()
+		return status >= 400 && status < 500
+	}
+	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
+		return true
+	}
+	_, untrusted := errors.AsType[*tls.CertificateVerificationError](err)
+	return untrusted
 }
 
 func (d *driver) scrub(s string) string {

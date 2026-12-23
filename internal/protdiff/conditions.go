@@ -2,6 +2,8 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"proctor/internal/model"
 )
@@ -53,7 +55,7 @@ func compareConditions(id string, b, h *model.Scenario, bc, hc *model.Config) []
 			}
 			continue
 		}
-		for _, attr := range sortedKeys(wasM) {
+		for _, attr := range slices.Sorted(maps.Keys(wasM)) {
 			v, kept := nowM[attr]
 			switch {
 			case !kept:

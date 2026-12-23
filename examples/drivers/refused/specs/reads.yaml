@@ -1,7 +1,10 @@
 scenarios:
   - id: REF-001
-    name: each driver reads through a user that can write; the run must stop before it, with each driver's proof failed or unproven
+    name: each driver reads through a user that can write, or in PostgreSQL also one that can't see every row or can run a function with its owner's rights; the run must stop before it, with each driver's proof failed or unproven
     steps:
+      - { id: postgres, do: postgres.query, with: { connection: shop, query: "SELECT id FROM users WHERE id = $1", args: ["${run.id}"] }, expect: { equal: { $.row_count: 0 } } }
+      - { id: filtered, do: postgres.query, with: { connection: filtered, query: "SELECT id FROM users WHERE id = $1", args: ["${run.id}"] }, expect: { equal: { $.row_count: 0 } } }
+      - { id: functions, do: postgres.query, with: { connection: functions, query: "SELECT id FROM users WHERE id = $1", args: ["${run.id}"] }, expect: { equal: { $.row_count: 0 } } }
       - { id: mysql, do: mysql.query, with: { connection: shop, query: "SELECT id FROM users WHERE id = ?", args: ["${run.id}"] }, expect: { equal: { $.row_count: 0 } } }
       - { id: mariadb, do: mariadb.query, with: { connection: shop, query: "SELECT id FROM users WHERE id = ?", args: ["${run.id}"] }, expect: { equal: { $.row_count: 0 } } }
       - { id: mongo, do: mongo.count, with: { connection: shop, collection: orders, filter: { number: "${run.id}" } }, expect: { equal: { $.count: 0 } } }

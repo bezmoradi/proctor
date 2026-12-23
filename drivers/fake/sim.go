@@ -217,7 +217,6 @@ type controlResult struct {
 	target    string
 	expiresAt string
 	lastSeq   uint64
-	payload   []byte
 }
 
 func (d *Driver) post(ctx context.Context, c control, req any, want string) (protocol.CallResult, error) {
@@ -256,7 +255,7 @@ func (d *Driver) post(ctx context.Context, c control, req any, want string) (pro
 	if id == "" || out["last_seq"] == nil || lerr != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "POST %s: the answer is not a %s from %s", c.path, c.noun, d.simName())
 	}
-	res := controlResult{id: id, target: c.target(out), lastSeq: last, payload: payload}
+	res := controlResult{id: id, target: c.target(out), lastSeq: last}
 	res.expiresAt, _ = out["expires_at"].(string)
 	d.open[id] = opened{path: c.path, what: res.target}
 	excerpt := string(payload)

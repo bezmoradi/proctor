@@ -82,7 +82,6 @@ type Command struct {
 }
 
 type entry struct {
-	kind    string
 	seq     uint64
 	email   *Email
 	refusal *Refusal
@@ -143,15 +142,15 @@ func (j *Journal) AddEmail(e *Email) uint64 {
 			size += int64(len(k) + len(v))
 		}
 	}
-	return j.add(&entry{kind: kindEmail, email: e, size: size / 2})
+	return j.add(&entry{email: e, size: size / 2})
 }
 
 func (j *Journal) AddRefusal(r *Refusal) uint64 {
-	return j.add(&entry{kind: kindRefused, refusal: r, size: int64(256 + len(r.Text) + len(r.Subject))})
+	return j.add(&entry{refusal: r, size: int64(256 + len(r.Text) + len(r.Subject))})
 }
 
 func (j *Journal) AddCommand(c *Command) uint64 {
-	return j.add(&entry{kind: kindIMAP, command: c, size: int64(256 + len(c.Args) + len(c.Text))})
+	return j.add(&entry{command: c, size: int64(256 + len(c.Args) + len(c.Text))})
 }
 
 func (j *Journal) last() uint64 {

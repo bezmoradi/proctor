@@ -82,27 +82,18 @@ func LoadConfig() (Config, error) {
 	return cfg, nil
 }
 
-type ctxKey int
-
-const subjectKey ctxKey = 0
-
-func SubjectFrom(ctx context.Context) (string, bool) {
-	subject, ok := ctx.Value(subjectKey).(string)
-	return subject, ok
-}
-
-func writeUnauthorized(w http.ResponseWriter, logger shared.Logger, challenge string) {
+func writeUnauthorized(ctx context.Context, w http.ResponseWriter, logger shared.Logger, challenge string) {
 	if challenge != "" {
 		w.Header().Set("WWW-Authenticate", challenge)
 	}
-	writeJSON(w, logger, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+	writeJSON(ctx, w, logger, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 }
 
-func writeJSON(w http.ResponseWriter, logger shared.Logger, status int, body map[string]string) {
+func writeJSON(ctx context.Context, w http.ResponseWriter, logger shared.Logger, status int, body map[string]string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
-		logger.Error("writing the response failed", "status", status, "error", err)
+		logger.Error(ctx, "writing the response failed", "status", status, "error", err)
 	}
 }
 
@@ -121,12 +112,11 @@ func Middleware(cfg Config, logger shared.Logger) func(http.Handler) http.Handle
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, ok := bearerToken(r)
 			if !ok {
-				writeUnauthorized(w, logger, realm)
+				writeUnauthorized(r.Context(), w, logger, realm)
 				return
 			}
 
-			claims := &jwt.RegisteredClaims{}
-			_, err := jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (any, error) {
+			_, err := jwt.ParseWithClaims(raw, &jwt.RegisteredClaims{}, func(token *jwt.Token) (any, error) {
 				if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 					return nil, jwt.ErrTokenSignatureInvalid
 				}
@@ -138,12 +128,11 @@ func Middleware(cfg Config, logger shared.Logger) func(http.Handler) http.Handle
 				jwt.WithAudience(cfg.audience),
 			)
 			if err != nil {
-				writeUnauthorized(w, logger, realm+`, error="invalid_token"`)
+				writeUnauthorized(r.Context(), w, logger, realm+`, error="invalid_token"`)
 				return
 			}
 
-			ctx := context.WithValue(r.Context(), subjectKey, claims.Subject)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			next.ServeHTTP(w, r)
 		})
 	}
 }
@@ -168,8 +157,8 @@ func LoginHandler(cfg Config, logger shared.Logger) http.HandlerFunc {
 
 		client := clientIP(r)
 		if ok, wait := perClient.allow(client, time.Now()); !ok {
-			logger.Warn("auth.login.throttled", "client", client, "limit", "client")
-			writeTooManyRequests(w, logger, wait)
+			logger.Warn(r.Context(), "auth.login.throttled", "client", client, "limit", "client")
+			writeTooManyRequests(r.Context(), w, logger, wait)
 			return
 		}
 
@@ -182,22 +171,22 @@ func LoginHandler(cfg Config, logger shared.Logger) http.HandlerFunc {
 				w.WriteHeader(http.StatusRequestEntityTooLarge)
 				return
 			}
-			logger.Warn("auth.login.failure", "client", client, "reason", "malformed request")
-			writeUnauthorized(w, logger, "")
+			logger.Warn(r.Context(), "auth.login.failure", "client", client, "reason", "malformed request")
+			writeUnauthorized(r.Context(), w, logger, "")
 			return
 		}
 
 		if ok, wait := perUser.allow(body.Username, time.Now()); !ok {
-			logger.Warn("auth.login.throttled", "client", client, "username", body.Username, "limit", "username")
-			writeTooManyRequests(w, logger, wait)
+			logger.Warn(r.Context(), "auth.login.throttled", "client", client, "username", body.Username, "limit", "username")
+			writeTooManyRequests(r.Context(), w, logger, wait)
 			return
 		}
 
 		passOK := cfg.passwordHash.matches(body.Password)
 		userOK := subtle.ConstantTimeCompare([]byte(body.Username), []byte(cfg.username)) == 1
 		if !userOK || !passOK {
-			logger.Warn("auth.login.failure", "client", client, "username", body.Username, "reason", "bad credentials")
-			writeUnauthorized(w, logger, "")
+			logger.Warn(r.Context(), "auth.login.failure", "client", client, "username", body.Username, "reason", "bad credentials")
+			writeUnauthorized(r.Context(), w, logger, "")
 			return
 		}
 		perUser.forget(body.Username)
@@ -212,20 +201,20 @@ func LoginHandler(cfg Config, logger shared.Logger) http.HandlerFunc {
 		})
 		signed, err := token.SignedString(cfg.secret)
 		if err != nil {
-			logger.Error("auth.login.sign failed", "error", err)
+			logger.Error(r.Context(), "auth.login.sign failed", "error", err)
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
 
-		logger.Info("auth.login.success", "client", client, "username", body.Username)
+		logger.Info(r.Context(), "auth.login.success", "client", client, "username", body.Username)
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, logger, http.StatusOK, map[string]string{"token": signed})
+		writeJSON(r.Context(), w, logger, http.StatusOK, map[string]string{"token": signed})
 	}
 }
 
-func writeTooManyRequests(w http.ResponseWriter, logger shared.Logger, wait time.Duration) {
+func writeTooManyRequests(ctx context.Context, w http.ResponseWriter, logger shared.Logger, wait time.Duration) {
 	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-	writeJSON(w, logger, http.StatusTooManyRequests, map[string]string{"error": "too many login attempts"})
+	writeJSON(ctx, w, logger, http.StatusTooManyRequests, map[string]string{"error": "too many login attempts"})
 }
 
 func clientIP(r *http.Request) string {

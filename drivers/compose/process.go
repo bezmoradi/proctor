@@ -3,6 +3,7 @@ package compose
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -64,7 +65,7 @@ func (ps *processes) take(id string) *proc {
 func (ps *processes) stopAll() {
 	ps.mu.Lock()
 	all := make([]*proc, 0, len(ps.open))
-	for _, id := range sortedKeys(ps.open) {
+	for _, id := range slices.Sorted(maps.Keys(ps.open)) {
 		all = append(all, ps.open[id])
 	}
 	ps.open = nil
@@ -261,7 +262,7 @@ func (p *proc) close(grace time.Duration) error {
 	if p.logw != nil {
 		p.logw.flush()
 	}
-	if err := quick(p.d.docker, "rm", "--force", p.name); err != nil {
+	if err := quick(p.d.docker, "rm", "--force", "--volumes", p.name); err != nil {
 		problems = append(problems, fmt.Sprintf("its container %s couldn't be removed: %v; the driver's watcher removes it when the driver ends", p.name, err))
 	}
 	_ = os.RemoveAll(p.dir)

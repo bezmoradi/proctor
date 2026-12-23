@@ -3,6 +3,8 @@ package fake
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,9 +54,9 @@ func validateMailFail(p protocol.ValidateParams) protocol.ValidateResult {
 		pr.add(RuleArgs, "$.with", "give the fault: smtp: { stage, code, text } or imap: { command, answer, text }")
 	case hasSMTP:
 		stage, _ := sm["stage"].(string)
-		if literal(pr, "$.with.smtp.stage", stage) && !contains(SMTPStages, stage) {
+		if literal(pr, "$.with.smtp.stage", stage) && !slices.Contains(SMTPStages, stage) {
 			pr.add(RuleArgs, "$.with.smtp.stage", "stage %q is not one of %s", stage, strings.Join(SMTPStages, ", "))
-		} else if contains(SMTPStages, stage) {
+		} else if slices.Contains(SMTPStages, stage) {
 			r.Targets = []string{smtpTarget + "/" + stage}
 		}
 		literal(pr, "$.with.smtp.code", sm["code"])
@@ -63,11 +65,11 @@ func validateMailFail(p protocol.ValidateParams) protocol.ValidateResult {
 		cmd, _ := im["command"].(string)
 		answer, _ := im["answer"].(string)
 		cmdOK := literal(pr, "$.with.imap.command", cmd)
-		if cmdOK && !contains(imapCommands, cmd) {
+		if cmdOK && !slices.Contains(imapCommands, cmd) {
 			pr.add(RuleArgs, "$.with.imap.command", "command %q is not one of %s, in capitals; FETCH also answers UID FETCH, and likewise for SEARCH, STORE, COPY, MOVE and EXPUNGE", cmd, strings.Join(imapCommands, ", "))
 			cmdOK = false
 		}
-		if literal(pr, "$.with.imap.answer", answer) && !contains(IMAPAnswers, answer) {
+		if literal(pr, "$.with.imap.answer", answer) && !slices.Contains(IMAPAnswers, answer) {
 			pr.add(RuleArgs, "$.with.imap.answer", "answer %q is not NO, BAD or BYE", answer)
 		}
 		if cmd == "CONNECT" && answer != "BYE" {
@@ -134,7 +136,7 @@ func checkFolder(pr problems, path, v string) bool {
 
 func checkFlag(f string) string {
 	if strings.HasPrefix(f, `\`) {
-		if !contains(systemFlags, f) {
+		if !slices.Contains(systemFlags, f) {
 			return fmt.Sprintf("flag %q is not one of %s; a keyword has no backslash", f, strings.Join(systemFlags, " "))
 		}
 		return ""
@@ -187,14 +189,14 @@ func validateMessage(pr problems, at string, m map[string]any) {
 		}
 	}
 	if h, ok := m["headers"].(map[string]any); ok {
-		for _, name := range sortedKeys(h) {
+		for _, name := range slices.Sorted(maps.Keys(h)) {
 			lower := strings.ToLower(name)
 			switch {
 			case refs.Has(name):
 				pr.add(RuleArgs, at+".headers", "a header name can't be a reference")
 			case strings.ContainsAny(name, " :\t\r\n") || name == "":
 				pr.add(RuleArgs, at+".headers."+name, "%q is not a header name", name)
-			case contains([]string{"from", "to", "cc", "subject", "date", "mime-version", "content-type", "content-transfer-encoding"}, lower):
+			case slices.Contains([]string{"from", "to", "cc", "subject", "date", "mime-version", "content-type", "content-transfer-encoding"}, lower):
 				pr.add(RuleArgs, at+".headers."+name, "%s is set from the message's own keys; write the whole message as raw to set it yourself", name)
 			}
 		}

@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
-
-	"github.com/bezmoradi/proctor/protocol"
 )
 
 const codeUnauthorized = 13
@@ -112,7 +112,7 @@ func (c *conn) roleProblems(ctx context.Context) (string, []string, []string, er
 			problems = append(problems, "the server answered listDatabases, which the user holds no privilege for, so it doesn't enforce access control and nothing stops the connection from writing; start mongod with authorization enabled")
 		}
 	}
-	return strings.Join(names, ", "), sortedKeys(held), problems, nil
+	return strings.Join(names, ", "), slices.Sorted(maps.Keys(held)), problems, nil
 }
 
 func (c *conn) enforced(ctx context.Context, client *mongo.Client) (bool, error) {
@@ -176,5 +176,3 @@ func describeRaw(m bson.M) string {
 	}
 	return string(b)
 }
-
-var _ protocol.PolicyEntryLister = (*Driver)(nil)

@@ -200,10 +200,15 @@ func DecodeJSON(b []byte) (any, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, err
 	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+	if !AtEnd(dec) {
 		return nil, errors.New("trailing data after the JSON value")
 	}
 	return v, nil
+}
+
+func AtEnd(dec *json.Decoder) bool {
+	_, err := dec.Token()
+	return errors.Is(err, io.EOF)
 }
 
 func ToRecord(v any) (map[string]any, error) {

@@ -5,12 +5,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -62,7 +65,7 @@ func checkTemplates(pr problems, path string, v any, copyable bool) {
 			pr.add(RuleArgs, path, "%q copies from the message a rule matched, so only a reply of a rule with match.json can hold it", x)
 		}
 	case map[string]any:
-		for _, k := range sortedKeys(x) {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
 			checkTemplates(pr, path+"."+k, x[k], copyable)
 		}
 	case []any:
@@ -162,7 +165,7 @@ func checkRule(pr problems, path string, v any) {
 		case len(t) != 1 || !ok:
 			pr.add(RuleArgs, path+".match.text", "match.text takes the exact text or { matches: <RE2> }")
 		case literal(pr, path+".match.text.matches", src):
-			if _, err := regexp.Compile(`^(?:` + src + `)$`); err != nil {
+			if _, err := pattern.Whole(src); err != nil {
 				pr.add(RuleArgs, path+".match.text.matches", "invalid RE2 pattern: %v", err)
 			}
 		}
@@ -233,7 +236,7 @@ func validateScript(p protocol.ValidateParams) protocol.ValidateResult {
 				checkRefs(pr, "$.with.refuse.text", t)
 			}
 			if h, ok := rf["headers"].(map[string]any); ok {
-				for _, name := range sortedKeys(h) {
+				for _, name := range slices.Sorted(maps.Keys(h)) {
 					at := "$.with.refuse.headers." + name
 					lower := strings.ToLower(name)
 					switch {

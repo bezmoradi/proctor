@@ -1,0 +1,19 @@
+version: 1
+seeds: [1]
+budget: { cases: 40, wall: 5m, shrink: 0 }
+cases:
+  - table: WHOLE-T01
+    domains:
+      names: { list: { of: { enum: { values: [a, b, c] } }, min: 2, max: 2 } }
+  - table: ORDER-T01
+    domains:
+      names: { list: { of: { enum: { values: [a, b, c] } }, min: 2, max: 2 } }
+  - table: FOUND-T01
+    domains:
+      name: { enum: { values: [a, b, c, d] } }
+  - table: COUNT-T01
+    domains:
+      name: { enum: { values: [a, b, c, d] } }
+  - table: UNREAD-T01
+    domains:
+      name: { enum: { values: [a, b, c, d] } }

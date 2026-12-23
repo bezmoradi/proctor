@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -93,7 +94,7 @@ func (s Shape) Fields() []string {
 	if s.n == nil {
 		return nil
 	}
-	return sortedKeys(s.n.props)
+	return slices.Sorted(maps.Keys(s.n.props))
 }
 
 func (s Shape) Item() Shape {

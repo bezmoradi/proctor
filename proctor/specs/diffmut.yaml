@@ -1604,3 +1604,12 @@ scenarios:
           equal: { $.exit_code: 0 }
           contains:
             $.stdout_text: "\nAdditions that loosen nothing the base checks (approve each as new):\n  state_check_declared driver sender: "
+
+  - id: DIF-071
+    name: a folder compared with itself has no weakening, even when its campaign gives two catalogue entries one id
+    steps:
+      - id: same
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor, --head-dir, proctor, -c, environments/selfcheck/validation-discovery-catalogue/proctor.yaml] }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.weakenings: 0, $.stdout_json.diff.weakenings: [], $.stdout_json.diff.files: [] }

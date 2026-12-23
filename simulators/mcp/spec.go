@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"regexp"
@@ -45,13 +46,11 @@ var builtinRedacted = []string{"authorization", "proxy-authorization", "cookie",
 var ActionKinds = []string{"result", "error", "notify", "request", "tools", "delay", "hang", "raw", "stderr", "close"}
 
 type Action struct {
-	Kind   string
-	Value  any
-	Fills  bool
-	Copies bool
-	Set    string
-	Delay  time.Duration
-	Text   string
+	Kind  string
+	Value any
+	Set   string
+	Delay time.Duration
+	Text  string
 }
 
 type Rule struct {
@@ -81,7 +80,6 @@ type Server struct {
 }
 
 type File struct {
-	Path          string
 	SHA256        string
 	Servers       []*Server
 	byID          map[string]*Server
@@ -130,7 +128,6 @@ func Load(path string) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.Path = path
 	return f, nil
 }
 
@@ -356,7 +353,7 @@ func setNames(sets map[string][]any) string {
 	if len(sets) == 0 {
 		return "none"
 	}
-	return strings.Join(simyaml.SortedKeys(sets), ", ")
+	return strings.Join(slices.Sorted(maps.Keys(sets)), ", ")
 }
 
 func checkPath(p string, at simyaml.Path) *simyaml.SpecError {
@@ -429,7 +426,7 @@ func parseBehaviour(m map[string]any, at simyaml.Path, http bool, fileSets map[s
 			return b, simyaml.ErrAt(at.Key("tool_sets"), "tool_sets has %d sets; at most %d", len(sm), MaxToolSets)
 		}
 		b.ToolSets = map[string][]any{}
-		for _, name := range simyaml.SortedKeys(sm) {
+		for _, name := range slices.Sorted(maps.Keys(sm)) {
 			if !setRE.MatchString(name) {
 				return b, simyaml.ErrAt(at.Key("tool_sets").Key(name), "a tool set name must match ^[a-z][a-z0-9_]{0,62}$")
 			}
@@ -443,7 +440,7 @@ func parseBehaviour(m map[string]any, at simyaml.Path, http bool, fileSets map[s
 			b.ToolSets[name] = l
 		}
 		if fileSets != nil {
-			for _, name := range simyaml.SortedKeys(fileSets) {
+			for _, name := range slices.Sorted(maps.Keys(fileSets)) {
 				if _, ok := b.ToolSets[name]; !ok {
 					return b, simyaml.ErrAt(at.Key("tool_sets"), "tool_sets has no %q, which the file's server has, so a session that uses it would have no tools to list; give every set the file has (%s)", name, setNames(fileSets))
 				}
@@ -629,7 +626,7 @@ func parseAction(kind string, v any, at simyaml.Path, ctx actionContext, replied
 				return err
 			}
 		}
-		a.Value, a.Fills, a.Copies = val, fills, copies
+		a.Value = val
 		return nil
 	}
 	switch kind {
@@ -761,7 +758,7 @@ func checkTemplates(v any, at simyaml.Path, allowed bool) (bool, bool, *simyaml.
 		return false, true, nil
 	case map[string]any:
 		fills, copies := false, false
-		for _, k := range simyaml.SortedKeys(x) {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
 			f, c, err := checkTemplates(x[k], at.Key(k), allowed)
 			if err != nil {
 				return false, false, err

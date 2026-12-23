@@ -1,9 +1,9 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/bezmoradi/proctor/examples/sample/internal/adapters/api"
@@ -13,35 +13,38 @@ import (
 )
 
 type router struct {
-	engine       *http.ServeMux
 	globalPrefix string
 	service      ports.UserServiceInterface
 	avatars      ports.AvatarSource
 	logger       shared.Logger
 }
 
-func NewRouter(service ports.UserServiceInterface, avatars ports.AvatarSource, logger shared.Logger) http.Handler {
+func NewRouter(service ports.UserServiceInterface, avatars ports.AvatarSource, logger shared.Logger) (http.Handler, []string) {
 	r := &router{
-		engine:       http.NewServeMux(),
 		globalPrefix: "/api/v1",
 		service:      service,
 		avatars:      avatars,
 		logger:       logger,
 	}
-	r.registerUserRoutes()
-	return r.engine
+	engine := http.NewServeMux()
+	patterns := []string{"/"}
+	for pattern, handler := range r.userRoutes() {
+		engine.HandleFunc(pattern, handler)
+		patterns = append(patterns, pattern)
+	}
+	return engine, patterns
 }
 
-func (router router) fail(w http.ResponseWriter, operation string, err error) {
-	router.logger.Error(operation+" failed", "error", err)
-	router.respond(w, http.StatusInternalServerError, api.Response{Error: failureLabel(err)})
+func (router router) fail(ctx context.Context, w http.ResponseWriter, operation string, err error) {
+	router.logger.Error(ctx, operation+" failed", "error", err)
+	router.respond(ctx, w, http.StatusInternalServerError, api.Response{Error: failureLabel(err)})
 }
 
-func (router router) respond(w http.ResponseWriter, status int, body api.Response) {
+func (router router) respond(ctx context.Context, w http.ResponseWriter, status int, body api.Response) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
-		router.logger.Error("writing the response failed", "status", status, "error", err)
+		router.logger.Error(ctx, "writing the response failed", "status", status, "error", err)
 	}
 }
 
@@ -52,14 +55,16 @@ func failureLabel(err error) api.ErrorMessageType {
 	return api.DatabaseOperationFailure
 }
 
-func (router router) registerUserRoutes() {
+func (router router) userRoutes() map[string]http.HandlerFunc {
 	prefix := router.globalPrefix + "/users"
 
-	router.engine.HandleFunc(fmt.Sprintf("GET %v", prefix), router.IndexHandler)
-	router.engine.HandleFunc(fmt.Sprintf("GET %v/{id}", prefix), router.ShowUserHandler)
-	router.engine.HandleFunc(fmt.Sprintf("POST %v", prefix), router.CreateUserHandler)
-	router.engine.HandleFunc(fmt.Sprintf("PUT %v/{id}", prefix), router.UpdateUserHandler)
-	router.engine.HandleFunc(fmt.Sprintf("DELETE %v/{id}", prefix), router.DeleteUserHandler)
+	return map[string]http.HandlerFunc{
+		"GET " + prefix:              router.IndexHandler,
+		"GET " + prefix + "/{id}":    router.ShowUserHandler,
+		"POST " + prefix:             router.CreateUserHandler,
+		"PUT " + prefix + "/{id}":    router.UpdateUserHandler,
+		"DELETE " + prefix + "/{id}": router.DeleteUserHandler,
+	}
 }
 
 func pathID(r *http.Request) string {

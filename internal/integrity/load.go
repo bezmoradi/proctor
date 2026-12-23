@@ -84,7 +84,7 @@ func LoadConfig(src Source, configPath string) *Report {
 	}
 	cfg.SetFiles(protectedFiles{src: src, root: root})
 	if data, ok, err := src.ReadFile(configPath); err == nil && ok {
-		r.checkNullAppLogs(data)
+		r.checkNullKeys(data)
 	}
 	r.validateConfig(&cfg)
 	if cs, ok := src.(*CommitSource); ok {
@@ -230,7 +230,7 @@ func (r *Report) validateConfig(c *model.Config) {
 	case model.InstanceBase(c.Project) == "":
 		r.add(Invalid, envRule, p, "project %q has no ASCII letter or digit (a to z, 0 to 9); instance names start with it, so name the project, such as project: shop", c.Project)
 	}
-	for _, name := range sortedKeys(c.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Drivers)) {
 		d := c.Drivers[name]
 		if !driverName.MatchString(name) {
 			r.add(Invalid, "INT-12", p, "invalid driver name %q (a lower-case letter, then lower-case letters, digits or _)", name)
@@ -252,7 +252,7 @@ func (r *Report) validateConfig(c *model.Config) {
 			r.add(Invalid, "INT-18", p, "%v", err)
 		}
 	}
-	for _, name := range sortedKeys(c.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(c.Identities)) {
 		if !idPattern.MatchString(name) {
 			r.add(Invalid, "INT-12", p, "invalid identity name %q; a name is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", name)
 		} else if reservedNames[name] {
@@ -362,7 +362,7 @@ func (r *Report) validateRepository(name string, d model.DriverConfig) {
 }
 
 func (r *Report) checkDriverTree(c *model.Config, cs *CommitSource) {
-	for _, name := range sortedKeys(c.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Drivers)) {
 		if !c.Drivers[name].Repository() || !driverName.MatchString(name) {
 			continue
 		}
@@ -375,7 +375,7 @@ func (r *Report) checkDriverTree(c *model.Config, cs *CommitSource) {
 func DriverTreeProblems(tree map[string]gitrepo.Entry, folder, where string) []string {
 	var out []string
 	var gitFiles []string
-	for _, p := range sortedKeys(tree) {
+	for _, p := range slices.Sorted(maps.Keys(tree)) {
 		e := tree[p]
 		if !strings.HasPrefix(p+"/", folder+"/") {
 			continue
@@ -397,7 +397,7 @@ func (r *Report) CheckDriverFolders(repoDir string) {
 	if r.Config == nil || r.ProtectedRoot == "" {
 		return
 	}
-	for _, name := range sortedKeys(r.Config.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(r.Config.Drivers)) {
 		if !r.Config.Drivers[name].Repository() || !driverName.MatchString(name) {
 			continue
 		}
@@ -687,12 +687,45 @@ func (r *Report) validateAppLogs(c *model.Config) {
 	}
 }
 
-func (r *Report) checkNullAppLogs(data []byte) {
+var (
+	nullKeysNamed = map[string]bool{"app_logs": true, "app_logs.approved": true, "transcripts": true, "identity_check": true, "mutation": true}
+	nullKeysFree  = map[string]bool{"policy": true, "with": true, "expect": true}
+)
+
+func (r *Report) checkNullValues(n *yaml.Node, at string) {
+	switch n.Kind {
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, v := n.Content[i], n.Content[i+1]
+			name := strings.TrimPrefix(at+"."+k.Value, ".")
+			switch {
+			case v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null":
+				if !nullKeysNamed[name] {
+					r.add(Invalid, "INT-15", r.ConfigPath, "line %d: %s has no value; give it, or leave the key out", k.Line, name)
+				}
+			case !nullKeysFree[k.Value]:
+				r.checkNullValues(v, name)
+			}
+		}
+	case yaml.SequenceNode:
+		for i, v := range n.Content {
+			name := fmt.Sprintf("%s[%d]", at, i)
+			if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
+				r.add(Invalid, "INT-15", r.ConfigPath, "line %d: %s has no value; give it, or remove the entry", v.Line, name)
+				continue
+			}
+			r.checkNullValues(v, name)
+		}
+	}
+}
+
+func (r *Report) checkNullKeys(data []byte) {
 	doc, err := strictyaml.Parse(data)
 	if err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return
 	}
 	m := doc.Content[0]
+	r.checkNullValues(m, "")
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == "app_logs" && m.Content[i+1].ShortTag() == "!!null" {
 			r.add(Invalid, "EXE-10", r.ConfigPath, "line %d: app_logs has no value; write app_logs: {} to check the application's log with the default settings, or remove the key", m.Content[i].Line)
@@ -711,7 +744,7 @@ func (r *Report) checkNullAppLogs(data []byte) {
 			r.add(Invalid, "AUTH-04", r.ConfigPath, "line %d: identity_check has no value; give path and user_id, or remove the key", m.Content[i].Line)
 		}
 		if m.Content[i].Value == "mutation" && m.Content[i+1].ShortTag() == "!!null" {
-			r.add(Invalid, "MUT-01", r.ConfigPath, "line %d: mutation has no value; give mutants, up, down and binding, or remove the key", m.Content[i].Line)
+			r.add(Invalid, "MUT-01", r.ConfigPath, "line %d: mutation has no value; give mutants, the mutants file's path, or remove the key", m.Content[i].Line)
 		}
 	}
 }

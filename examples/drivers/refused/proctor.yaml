@@ -1,8 +1,15 @@
 project: drivers-refused
 requires:
-  proctor: "0.27"
+  proctor: "0.28"
 manifest: manifest.yaml
 drivers:
+  postgres:
+    official: postgres
+    policy:
+      connections:
+        shop: { schemas: [public], objects: [users] }
+        filtered: { schemas: [public], objects: [users] }
+        functions: { schemas: [public], objects: [users] }
   mysql:
     official: mysql
     policy:

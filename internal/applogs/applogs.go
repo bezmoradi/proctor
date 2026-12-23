@@ -19,12 +19,26 @@ type Mark struct {
 	Offset  int64
 	info    os.FileInfo
 	seq     uint64
-	refused uint64
+	refused otelRefused
+}
+
+type Line struct {
+	Text   string
+	Hidden []string
 }
 
 type Window struct {
-	Lines []string
+	Lines []Line
 	Note  string
+	Tail  string
+	End   Mark
+}
+
+func (m Mark) After(judged Mark) Mark {
+	if m.info != nil && judged.info != nil && os.SameFile(m.info, judged.info) && judged.Offset > m.Offset && judged.Offset <= m.info.Size() {
+		m.Offset = judged.Offset
+	}
+	return m
 }
 
 type Source interface {
@@ -105,16 +119,32 @@ func (f File) Since(m Mark) (Window, error) {
 		return Window{}, err
 	}
 	rd := bufio.NewReader(fh)
+	end := start
+	if start > 0 {
+		before := make([]byte, 1)
+		if _, err := fh.ReadAt(before, start-1); err != nil {
+			return Window{}, err
+		}
+		if before[0] != '\n' {
+			rest, err := rd.ReadString('\n')
+			end += int64(len(rest))
+			if err != nil && !errors.Is(err, io.EOF) {
+				return Window{}, err
+			}
+		}
+	}
 	for {
 		line, err := rd.ReadString('\n')
+		end += int64(len(line))
 		if err != nil {
 			if errors.Is(err, io.EOF) {
+				w.Tail, w.End = line, Mark{Offset: end, info: st}
 				return w, nil
 			}
 			return Window{}, err
 		}
 		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
-		w.Lines = append(w.Lines, line)
+		w.Lines = append(w.Lines, Line{Text: line})
 	}
 }
 
@@ -201,7 +231,10 @@ func (r Rules) jsonEntry(line string) (Entry, bool) {
 	dec := json.NewDecoder(strings.NewReader(trimmed))
 	dec.UseNumber()
 	var obj map[string]any
-	if err := dec.Decode(&obj); err != nil || dec.More() {
+	if err := dec.Decode(&obj); err != nil {
+		return Entry{}, false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return Entry{}, false
 	}
 	e := Entry{Message: text(obj[r.MessageField]), Time: text(obj["time"]), object: obj, message: obj[r.MessageField]}

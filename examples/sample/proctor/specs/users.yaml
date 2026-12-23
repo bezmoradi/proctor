@@ -58,7 +58,14 @@ scenarios:
         expect:
           length: { $.traces: 1 }
           any:
-            $.spans: { name: POST /api/v1/users, "attributes['http.response.status_code']": 201 }
+            $.spans: { name: POST /api/v1/users, "attributes['http.route']": /api/v1/users, "attributes['http.response.status_code']": 201 }
+      - id: logged
+        do: otel.logs
+        with: { trace_id: "${trace}", body_contains: request }
+        eventually: { within: 10s, every: 250ms }
+        expect:
+          any:
+            $.logs: { body: request, "attributes.path": /api/v1/users }
 
   - id: USR-002
     name: A user's name can be changed

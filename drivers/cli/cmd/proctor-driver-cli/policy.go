@@ -131,7 +131,7 @@ func parsePolicy(raw any) (map[string]*command, error) {
 	}
 	var started []string
 	out := map[string]*command{}
-	for _, name := range sortedKeys(expanded) {
+	for _, name := range slices.Sorted(maps.Keys(expanded)) {
 		at := "commands." + name
 		if !commandName.MatchString(name) {
 			bad("%s: the name must match %s", at, commandName.String())
@@ -294,7 +294,7 @@ func (s *settings) check(stepEnv []string) []string {
 		}
 		envSeen[e] = "env"
 	}
-	for _, e := range sortedKeys(s.FixedEnv) {
+	for _, e := range slices.Sorted(maps.Keys(s.FixedEnv)) {
 		v := s.FixedEnv[e]
 		switch {
 		case !envName.MatchString(e):
@@ -410,7 +410,7 @@ func checkProgram(p string) error {
 	switch {
 	case p == "":
 		return fmt.Errorf("is required: a program on PATH, such as psql, an absolute path, a path from the repository root, such as bin/admin, or a path in the instance's folder, such as ${instance.dir}/bin/app")
-	case hasControl(p):
+	case strings.ContainsFunc(p, unicode.IsControl):
 		return fmt.Errorf("can't hold a control character")
 	case strings.ContainsAny(p, "\\"):
 		return fmt.Errorf("can't hold a backslash")
@@ -450,7 +450,7 @@ func checkDir(dir string) error {
 		return checkLocal(dir)
 	}
 	switch {
-	case hasControl(dir) || strings.ContainsAny(dir, "\\"):
+	case strings.ContainsFunc(dir, unicode.IsControl) || strings.ContainsAny(dir, "\\"):
 		return fmt.Errorf("%q can't hold a backslash or a control character", dir)
 	case strings.Contains(dir, "${"):
 		return fmt.Errorf("%q can hold ${...} only as %s at its start", dir, instanceDirRef)
@@ -484,7 +484,7 @@ func badText(s string) bool {
 
 func checkLocal(p string) error {
 	switch {
-	case hasControl(p) || strings.ContainsAny(p, "\\"):
+	case strings.ContainsFunc(p, unicode.IsControl) || strings.ContainsAny(p, "\\"):
 		return fmt.Errorf("%q can't hold a backslash or a control character", p)
 	case strings.HasPrefix(p, "/"):
 		return fmt.Errorf("%q must be relative to the repository root", p)
@@ -533,7 +533,7 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 	if err := checkLocal(r.ProtectedRoot); err != nil || r.ProtectedRoot == "" {
 		bad("repository.protected_root %q must be a folder relative to the repository root, such as proctor", r.ProtectedRoot)
 	}
-	for _, name := range sortedKeys(conn.Programs) {
+	for _, name := range slices.Sorted(maps.Keys(conn.Programs)) {
 		p := conn.Programs[name]
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
 			bad("programs.%s %q must be a clean absolute path", name, p)
@@ -558,7 +558,7 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 		}
 	}
 	env := map[string]string{}
-	for _, name := range sortedKeys(conn.Values) {
+	for _, name := range slices.Sorted(maps.Keys(conn.Values)) {
 		switch {
 		case !listed[name]:
 			bad("values.%s gives %s, which no command lists in env; remove it", name, name)
@@ -568,7 +568,7 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 			env[name] = conn.Values[name]
 		}
 	}
-	for _, name := range sortedKeys(secrets) {
+	for _, name := range slices.Sorted(maps.Keys(secrets)) {
 		_, plain := conn.Values[name]
 		switch {
 		case !listed[name]:
@@ -581,7 +581,7 @@ func parseConnection(raw any, secrets protocol.Secrets, commands map[string]*com
 			env[name] = secrets[name]
 		}
 	}
-	for _, name := range sortedKeys(listed) {
+	for _, name := range slices.Sorted(maps.Keys(listed)) {
 		_, plain := conn.Values[name]
 		if _, ok := secrets[name]; !ok && !plain {
 			bad("%s has no value: a command lists %s in env, so give it in the binding, as values: { %s: <value> } for a value the report shows, such as a path, or %s_env: <VARIABLE> for a secret, the environment variable that holds it, which Proctor scrubs from the report", name, name, name, name)
@@ -611,18 +611,10 @@ func ruleError(msgs []string, rule string) error {
 	return fmt.Errorf("%s (%s)", strings.Join(msgs, "; "), rule)
 }
 
-func hasControl(s string) bool {
-	return strings.ContainsFunc(s, unicode.IsControl)
-}
-
 func show(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Sprint(v)
 	}
 	return string(b)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	return slices.Sorted(maps.Keys(m))
 }

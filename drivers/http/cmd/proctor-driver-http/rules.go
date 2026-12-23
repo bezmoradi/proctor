@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -145,7 +146,7 @@ func refNames(v any) []string {
 			names, _ := refs.Names(x)
 			out = append(out, names...)
 		case map[string]any:
-			for _, k := range sortedKeys(x) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
 				walk(k)
 				walk(x[k])
 			}
@@ -167,15 +168,6 @@ func uniqueSorted(names []string) []string {
 			seen[n] = true
 			out = append(out, n)
 		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
 	}
 	sort.Strings(out)
 	return out

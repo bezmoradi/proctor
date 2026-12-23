@@ -9,6 +9,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
 const (
@@ -214,7 +216,7 @@ func (c *Config) ParseLogin(body []byte) (*Login, time.Duration, *ControlRefusal
 	if err := dec.Decode(&req); err != nil {
 		return nil, 0, refuse(400, "bad_request", "the login is not valid: %v", err)
 	}
-	if dec.More() {
+	if !fakerec.AtEnd(dec) {
 		return nil, 0, refuse(400, "bad_request", "trailing data after the login")
 	}
 	cl := c.Client(req.Client)

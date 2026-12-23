@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -33,6 +33,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"proctor/simulators/simyaml"
 )
 
@@ -90,7 +91,7 @@ func CodeName(c codes.Code) string {
 }
 
 func codeList() string {
-	names := simyaml.SortedKeys(CodeNames)
+	names := slices.Sorted(maps.Keys(CodeNames))
 	return strings.Join(names, ", ")
 }
 
@@ -162,7 +163,6 @@ type Route struct {
 }
 
 type Routes struct {
-	Path         string
 	SHA256       string
 	Files        map[string]string
 	List         []*Route
@@ -180,7 +180,7 @@ func (rs *Routes) Has(id string) bool {
 }
 
 func (rs *Routes) MethodNames() []string {
-	return simyaml.SortedKeys(rs.Methods)
+	return slices.Sorted(maps.Keys(rs.Methods))
 }
 
 func Load(path string) (*Routes, error) {
@@ -212,7 +212,7 @@ func Load(path string) (*Routes, error) {
 	if err := dec.Decode(&spec); err != nil {
 		return nil, &simyaml.LoadError{Msg: simyaml.Explain(err, reflect.TypeOf(&spec))}
 	}
-	rs := &Routes{Path: path, SHA256: hex.EncodeToString(sum[:]), Files: map[string]string{}, byID: map[string]*Route{}, Methods: map[string]protoreflect.MethodDescriptor{}}
+	rs := &Routes{SHA256: hex.EncodeToString(sum[:]), Files: map[string]string{}, byID: map[string]*Route{}, Methods: map[string]protoreflect.MethodDescriptor{}}
 	if err := rs.build(&spec, doc, filepath.Dir(path)); err != nil {
 		return nil, err
 	}
@@ -331,7 +331,7 @@ func (rs *Routes) compile(names []string, n *yaml.Node, dir string) error {
 			}
 		}
 	}
-	rs.Services = simyaml.SortedKeys(services)
+	rs.Services = slices.Sorted(maps.Keys(services))
 	if len(rs.Services) == 0 {
 		return simyaml.NodeErrAt(n, "protos define no service, so no route can answer; list the .proto file that defines the service the application calls")
 	}
@@ -438,7 +438,7 @@ func (rs *Routes) buildRoute(s *routeSpec, n *yaml.Node) (*Route, string, error)
 		if err := literalMessage(&s.Match.Message, s.ID, "match.message"); err != nil {
 			return nil, "", err
 		}
-		v, err := nodeJSON(&s.Match.Message)
+		v, err := simyaml.NodeJSON(&s.Match.Message)
 		if err != nil {
 			return nil, "", err
 		}
@@ -460,7 +460,7 @@ func (rs *Routes) buildRoute(s *routeSpec, n *yaml.Node) (*Route, string, error)
 
 func (rs *Routes) methodsOf(service string) []string {
 	var out []string
-	for _, full := range simyaml.SortedKeys(rs.Methods) {
+	for _, full := range slices.Sorted(maps.Keys(rs.Methods)) {
 		if svc, method, _ := strings.Cut(full, "/"); svc == service {
 			out = append(out, method)
 		}
@@ -501,7 +501,7 @@ func metadataMatches(n *yaml.Node, id string) ([]valueMatch, error) {
 				return nil, simyaml.NodeErrAt(v, "route %s: match.metadata.%s: a mapping takes only matches: <RE2 pattern>", id, k.Value)
 			}
 			src := v.Content[1].Value
-			re, err := regexp.Compile(`^(?:` + src + `)$`)
+			re, err := pattern.Whole(src)
 			if err != nil {
 				return nil, simyaml.NodeErrAt(v.Content[1], "route %s: match.metadata.%s: invalid RE2 pattern: %v", id, k.Value, err)
 			}
@@ -614,7 +614,7 @@ func (rs *Routes) detail(n *yaml.Node) (*anypb.Any, error) {
 	if err := literalMessage(n, "", ""); err != nil {
 		return nil, err
 	}
-	v, err := nodeJSON(n)
+	v, err := simyaml.NodeJSON(n)
 	if err != nil {
 		return nil, err
 	}
@@ -644,7 +644,7 @@ func (rs *Routes) answerMessage(md protoreflect.MessageDescriptor, n *yaml.Node)
 	if err := literalMessage(n, "", ""); err != nil {
 		return nil, err
 	}
-	v, err := nodeJSON(n)
+	v, err := simyaml.NodeJSON(n)
 	if err != nil {
 		return nil, err
 	}
@@ -733,66 +733,4 @@ func literalMessage(n *yaml.Node, id, at string) error {
 		}
 	}
 	return nil
-}
-
-func nodeJSON(n *yaml.Node) (any, error) {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		switch n.ShortTag() {
-		case "!!null":
-			return nil, nil
-		case "!!bool":
-			var b bool
-			if err := n.Decode(&b); err != nil {
-				return nil, simyaml.NodeErrAt(n, "%v", err)
-			}
-			return b, nil
-		case "!!int":
-			var i int64
-			if err := n.Decode(&i); err == nil {
-				return json.Number(strconv.FormatInt(i, 10)), nil
-			}
-			var u uint64
-			if err := n.Decode(&u); err == nil {
-				return json.Number(strconv.FormatUint(u, 10)), nil
-			}
-			var f float64
-			if err := n.Decode(&f); err != nil {
-				return nil, simyaml.NodeErrAt(n, "%v", err)
-			}
-			return json.Number(strconv.FormatFloat(f, 'g', -1, 64)), nil
-		case "!!float":
-			var f float64
-			if err := n.Decode(&f); err != nil {
-				return nil, simyaml.NodeErrAt(n, "%v", err)
-			}
-			if math.IsNaN(f) || math.IsInf(f, 0) {
-				return nil, simyaml.NodeErrAt(n, "%s is not a JSON number; write \"NaN\", \"Infinity\" or \"-Infinity\" as text", n.Value)
-			}
-			return json.Number(strconv.FormatFloat(f, 'g', -1, 64)), nil
-		default:
-			return n.Value, nil
-		}
-	case yaml.MappingNode:
-		out := make(map[string]any, len(n.Content)/2)
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			v, err := nodeJSON(n.Content[i+1])
-			if err != nil {
-				return nil, err
-			}
-			out[n.Content[i].Value] = v
-		}
-		return out, nil
-	case yaml.SequenceNode:
-		out := make([]any, 0, len(n.Content))
-		for _, c := range n.Content {
-			v, err := nodeJSON(c)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, v)
-		}
-		return out, nil
-	}
-	return nil, simyaml.NodeErrAt(n, "not a JSON value")
 }

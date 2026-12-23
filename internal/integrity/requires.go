@@ -3,6 +3,7 @@ package integrity
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -251,7 +252,7 @@ type ReleaseNeed struct {
 
 func (r *Report) Need() (ReleaseNeed, bool) {
 	var n ReleaseNeed
-	for _, f := range sortedKeys(r.featuresUsed) {
+	for _, f := range slices.Sorted(maps.Keys(r.featuresUsed)) {
 		v, unreleased, ok := featureRelease(f)
 		if !ok {
 			continue
@@ -307,13 +308,13 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 		return
 	}
 	used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest)
-	for _, f := range sortedKeys(r.fileUses) {
+	for _, f := range slices.Sorted(maps.Keys(r.fileUses)) {
 		if _, ok := used[f]; !ok {
 			used[f] = r.fileUses[f]
 		}
 	}
 	if d := r.Dimensions; d != nil {
-		for _, name := range sortedKeys(d.Sets) {
+		for _, name := range slices.Sorted(maps.Keys(d.Sets)) {
 			if _, ok := used["tables.covers_modes"]; !ok && d.Sets[name].Mode != "" {
 				used["tables.covers_modes"] = fmt.Sprintf("%s set %s", r.DimensionsPath, name)
 			}
@@ -338,7 +339,7 @@ func (r *Report) judgeUsed(used map[string]string) {
 		r.featuresUsed = map[string]string{}
 	}
 	raised := false
-	for _, f := range sortedKeys(used) {
+	for _, f := range slices.Sorted(maps.Keys(used)) {
 		if _, seen := r.featuresUsed[f]; seen {
 			continue
 		}
@@ -555,7 +556,7 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 				}
 			}
 			for _, e := range sc.ExpectLogs {
-				if c.AppLogs != nil && !contains(c.AppLogs.EffectiveLevels(), strings.ToUpper(e.Level)) {
+				if c.AppLogs != nil && !slices.Contains(c.AppLogs.EffectiveLevels(), strings.ToUpper(e.Level)) {
 					u.note("app_logs.expect_any_level", where+" expect_logs")
 					break
 				}
@@ -647,7 +648,7 @@ func (u *featureUses) config(cfg string) {
 	if c.IdentityCheck != nil {
 		u.note("auth04.identity_check", cfg+" identity_check")
 	}
-	for _, name := range sortedKeys(c.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(c.Identities)) {
 		if c.Identities[name].Minted {
 			u.note("identities.minted", cfg+" identity "+name)
 		}
@@ -655,7 +656,7 @@ func (u *featureUses) config(cfg string) {
 	if len(c.Invariants) > 0 {
 		u.note("invariants", cfg+" invariants")
 	}
-	for _, name := range sortedKeys(c.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Drivers)) {
 		d := c.Drivers[name]
 		where := fmt.Sprintf("%s driver %s", cfg, name)
 		switch d.Official {
@@ -680,7 +681,7 @@ func (u *featureUses) config(cfg string) {
 		if d.Image != "" {
 			u.note("drivers.image", where+" image")
 		}
-		for _, op := range sortedKeys(d.Operations) {
+		for _, op := range slices.Sorted(maps.Keys(d.Operations)) {
 			if d.Operations[op] == kindCompute {
 				u.note("drivers.compute", fmt.Sprintf("%s operation %s", where, op))
 			}
@@ -697,7 +698,7 @@ func (u *featureUses) config(cfg string) {
 func browserRoleOrText(with map[string]any) bool {
 	texts := []any{with["selector"], with["wait_for"]}
 	if sels, ok := with["selectors"].(map[string]any); ok {
-		for _, k := range sortedKeys(sels) {
+		for _, k := range slices.Sorted(maps.Keys(sels)) {
 			texts = append(texts, sels[k])
 		}
 	}
@@ -717,7 +718,7 @@ func browserPicksOrCounts(with map[string]any) bool {
 	}
 	texts := []any{with["selector"], with["wait_for"]}
 	if sels, ok := with["selectors"].(map[string]any); ok {
-		for _, k := range sortedKeys(sels) {
+		for _, k := range slices.Sorted(maps.Keys(sels)) {
 			texts = append(texts, sels[k])
 		}
 	}
@@ -734,7 +735,7 @@ func (u *featureUses) policy(official string, policy any, where string) {
 	if !ok {
 		return
 	}
-	for _, key := range sortedKeys(policyFeatures[official]) {
+	for _, key := range slices.Sorted(maps.Keys(policyFeatures[official])) {
 		if p[key] != nil {
 			u.note(policyFeatures[official][key], where+" policy "+key)
 		}
@@ -753,7 +754,7 @@ func (u *featureUses) policy(official string, policy any, where string) {
 	}
 	if official == "postgres" {
 		connections, _ := p["connections"].(map[string]any)
-		for _, name := range sortedKeys(connections) {
+		for _, name := range slices.Sorted(maps.Keys(connections)) {
 			if conn, ok := connections[name].(map[string]any); ok && conn["timeout"] != nil {
 				u.note("postgres.timeout", where+" policy connections."+name+".timeout")
 			}
@@ -761,7 +762,7 @@ func (u *featureUses) policy(official string, policy any, where string) {
 	}
 	if official == "compose" {
 		jobs, _ := p["jobs"].(map[string]any)
-		for _, name := range sortedKeys(jobs) {
+		for _, name := range slices.Sorted(maps.Keys(jobs)) {
 			if job, ok := jobs[name].(map[string]any); ok {
 				if job["start"] != nil {
 					u.note("compose.processes", where+" policy jobs."+name+".start")
@@ -779,7 +780,7 @@ func (u *featureUses) policy(official string, policy any, where string) {
 		u.note("cli.policy_defaults", where+" policy "+clipolicy.DefaultsKey)
 	}
 	commands, _ := clipolicy.Expand(p)
-	for _, name := range sortedKeys(commands) {
+	for _, name := range slices.Sorted(maps.Keys(commands)) {
 		c := commands[name]
 		cmd := c.Fields
 		at := func(key string) string {
@@ -847,7 +848,7 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if st.ExpectOneOf != nil {
 		u.note("cleanup.expect_one_of", where)
 	}
-	for _, name := range sortedKeys(st.Save) {
+	for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 		sv := st.Save[name]
 		if sv.Capture != "" {
 			u.note("save.capture", where)
@@ -892,7 +893,7 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 			u.note("references.secret_matchers", where)
 		}
 	}
-	for _, name := range sortedKeys(st.Waive) {
+	for _, name := range slices.Sorted(maps.Keys(st.Waive)) {
 		if st.Waive[name].Listed {
 			u.note("waive.rows", where)
 		}
@@ -907,7 +908,7 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "fake" && op == "received" {
 		w, _ := with["where"].(map[string]any)
-		for _, k := range sortedKeys(w) {
+		for _, k := range slices.Sorted(maps.Keys(w)) {
 			if p, err := expr.ParseSelector(k); err == nil {
 				for _, f := range pathFeatures(p) {
 					u.note(f, where)
@@ -922,13 +923,13 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		u.note("dynamodb.sets", where)
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "http" {
-		if headers, _ := with["headers"].(map[string]any); slices.ContainsFunc(sortedKeys(headers), func(name string) bool { return strings.EqualFold(name, "connection") }) {
+		if headers, _ := with["headers"].(map[string]any); slices.ContainsFunc(slices.Sorted(maps.Keys(headers)), func(name string) bool { return strings.EqualFold(name, "connection") }) {
 			u.note("http.connection_header", where)
 		}
 		if with["host"] != nil {
 			u.note("http.virtual_hosts", where)
 		}
-		for _, key := range sortedKeys(httpWithFeatures) {
+		for _, key := range slices.Sorted(maps.Keys(httpWithFeatures)) {
 			if with[key] != nil {
 				u.note(httpWithFeatures[key], where)
 			}
@@ -1029,12 +1030,12 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		if len(ex.AtMost) > 0 {
 			u.note("matchers.at_most", where)
 		}
-		for _, k := range sortedKeys(ex.Length) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Length)) {
 			if _, isBounds := ex.Length[k].(map[string]any); isBounds {
 				u.note("matchers.length_bounds", where)
 			}
 		}
-		for _, k := range sortedKeys(ex.Contains) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Contains)) {
 			_, multi, quant, _ := model.ContainsTexts(ex.Contains[k])
 			if multi {
 				u.note("matchers.contains_lists", where)
@@ -1043,7 +1044,7 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 				u.note("matchers.contains_each_some", where)
 			}
 		}
-		for _, k := range sortedKeys(ex.Matches) {
+		for _, k := range slices.Sorted(maps.Keys(ex.Matches)) {
 			if s, isText := ex.Matches[k].(string); isText && refs.Has(s) {
 				u.note("matchers.matches_references", where)
 			}
@@ -1053,14 +1054,14 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 			u.note(f, where)
 		}
 		for _, claims := range []map[string]model.Claims[map[string]any]{ex.Any, ex.None} {
-			for _, k := range sortedKeys(claims) {
+			for _, k := range slices.Sorted(maps.Keys(claims)) {
 				if slices.Contains(claims[k].Bare, true) {
 					u.note("matchers.value_claims", where)
 				}
 			}
 		}
 	}
-	for _, name := range sortedKeys(st.Save) {
+	for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 		paths = append(paths, st.Save[name].From)
 	}
 	for _, s := range paths {
@@ -1098,21 +1099,21 @@ func (u *featureUses) commandTimeout(driver string, with any) bool {
 
 func expectPaths(ex *model.Expect) []string {
 	var out []string
-	out = append(out, sortedKeys(ex.Equal)...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Equal))...)
 	out = append(out, ex.Present...)
 	out = append(out, ex.Absent...)
-	out = append(out, sortedKeys(ex.Keys)...)
-	out = append(out, sortedKeys(ex.Length)...)
-	out = append(out, sortedKeys(ex.Unordered)...)
-	out = append(out, sortedKeys(ex.Any)...)
-	out = append(out, sortedKeys(ex.None)...)
-	out = append(out, sortedKeys(ex.Contains)...)
-	out = append(out, sortedKeys(ex.Counts)...)
-	out = append(out, sortedKeys(ex.Matches)...)
-	out = append(out, sortedKeys(ex.Excludes)...)
-	out = append(out, sortedKeys(ex.Differs)...)
-	out = append(out, sortedKeys(ex.AtLeast)...)
-	out = append(out, sortedKeys(ex.AtMost)...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Keys))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Length))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Unordered))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Any))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.None))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Contains))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Counts))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Matches))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Excludes))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.Differs))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.AtLeast))...)
+	out = append(out, slices.Sorted(maps.Keys(ex.AtMost))...)
 	return out
 }
 
@@ -1145,15 +1146,15 @@ func pathFeatures(p expr.Path) []string {
 func claimKeyFeatures(ex *model.Expect) []string {
 	var keys []string
 	for _, claims := range []map[string]model.Claims[map[string]any]{ex.Any, ex.None} {
-		for _, k := range sortedKeys(claims) {
+		for _, k := range slices.Sorted(maps.Keys(claims)) {
 			for _, claim := range claims[k].All() {
-				keys = append(keys, sortedKeys(claim)...)
+				keys = append(keys, slices.Sorted(maps.Keys(claim))...)
 			}
 		}
 	}
-	for _, k := range sortedKeys(ex.Counts) {
+	for _, k := range slices.Sorted(maps.Keys(ex.Counts)) {
 		for _, c := range ex.Counts[k].All() {
-			keys = append(keys, sortedKeys(c.Where)...)
+			keys = append(keys, slices.Sorted(maps.Keys(c.Where))...)
 		}
 	}
 	var out []string

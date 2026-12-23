@@ -23,7 +23,7 @@ func lex(q string) ([]token, error) {
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v':
 			i++
 		case strings.HasPrefix(q[i:], "--"):
-			end := strings.IndexByte(q[i:], '\n')
+			end := strings.IndexAny(q[i:], "\r\n")
 			if end < 0 {
 				return out, nil
 			}

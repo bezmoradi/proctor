@@ -2,6 +2,7 @@ package protdiff
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"proctor/internal/model"
@@ -11,7 +12,7 @@ const whatIdentity = "identity"
 
 func identityTypesChanged(b, h *model.Config) []Weakening {
 	var out []Weakening
-	for _, name := range sortedKeys(h.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(h.Identities)) {
 		was, had := b.Identities[name]
 		now := h.Identities[name]
 		if had && was.Type != now.Type {

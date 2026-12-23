@@ -3,7 +3,9 @@ package mutreport
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,8 +17,8 @@ import (
 )
 
 type block struct {
-	startLine, startCol, endLine, endCol int
-	count                                int64
+	startLine, endLine int
+	count              int64
 }
 
 type Profile struct {
@@ -30,7 +32,14 @@ type module struct {
 }
 
 func ReadCoverage(profile, root string, files []string) (*Profile, error) {
-	data, err := os.ReadFile(profile)
+	fi, err := os.Stat(profile)
+	if err == nil && !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("--coverage: %s isn't a regular file", profile)
+	}
+	var data []byte
+	if err == nil {
+		data, err = os.ReadFile(profile)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("--coverage: %v", err)
 	}
@@ -114,8 +123,8 @@ func parseBlock(line string) (string, block, error) {
 		return "", b, fmt.Errorf("bad range %q", span)
 	}
 	var e1, e2 error
-	b.startLine, b.startCol, e1 = lineCol(start)
-	b.endLine, b.endCol, e2 = lineCol(end)
+	b.startLine, e1 = lineOf(start)
+	b.endLine, e2 = lineOf(end)
 	if e1 != nil || e2 != nil {
 		return "", b, fmt.Errorf("bad range %q", span)
 	}
@@ -123,20 +132,19 @@ func parseBlock(line string) (string, block, error) {
 	return file, b, nil
 }
 
-func lineCol(s string) (int, int, error) {
+func lineOf(s string) (int, error) {
 	l, c, ok := strings.Cut(s, ".")
 	if !ok {
-		return 0, 0, fmt.Errorf("bad position")
+		return 0, fmt.Errorf("bad position")
 	}
 	ln, err := strconv.Atoi(l)
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
-	cn, err := strconv.Atoi(c)
-	if err != nil {
-		return 0, 0, err
+	if _, err := strconv.Atoi(c); err != nil {
+		return 0, err
 	}
-	return ln, cn, nil
+	return ln, nil
 }
 
 func modules(root string, files []string) ([]module, error) {
@@ -146,8 +154,11 @@ func modules(root string, files []string) ([]module, error) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		mp := modulePath(data)
 		if mp == "" {

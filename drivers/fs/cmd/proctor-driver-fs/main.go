@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -223,7 +225,7 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 
 func (d *driver) PolicyEntries() []protocol.PolicyEntry {
 	out := make([]protocol.PolicyEntry, 0, len(d.roots))
-	for _, name := range sortedKeys(d.roots) {
+	for _, name := range slices.Sorted(maps.Keys(d.roots)) {
 		out = append(out, protocol.PolicyEntry{Key: entryKey(name), Rule: policyRule, Use: fmt.Sprintf("a step that reads it, fs.tree or fs.read with root: %s", name)})
 	}
 	return out
@@ -235,7 +237,7 @@ func entryKey(name string) string {
 
 func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	var where []string
-	for _, name := range sortedKeys(d.roots) {
+	for _, name := range slices.Sorted(maps.Keys(d.roots)) {
 		where = append(where, fmt.Sprintf("%s (%s)", name, d.roots[name].real))
 	}
 	if t := d.target; t != nil {
@@ -260,7 +262,7 @@ func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 		return d.readyContainer(ctx), nil
 	}
 	var shown []string
-	for _, name := range sortedKeys(d.roots) {
+	for _, name := range slices.Sorted(maps.Keys(d.roots)) {
 		r := d.roots[name]
 		if err := r.settle(d.repo); err != nil {
 			return protocol.ReadyResult{Detail: fmt.Sprintf("root %s: %v", name, err), Lasting: true}, nil

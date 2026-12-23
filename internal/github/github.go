@@ -18,20 +18,14 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
-var Issuer = "https://token.actions.githubusercontent.com"
+const issuer = "https://token.actions.githubusercontent.com"
 
 const Audience = "proctor"
 
 const maxBody = 1 << 20
-
-func issuer() string {
-	if Issuer == "env" {
-		return os.Getenv("PROCTOR_TEST_OIDC_ISSUER")
-	}
-	return Issuer
-}
 
 func Client(timeout time.Duration) *http.Client {
 	return &http.Client{
@@ -93,10 +87,6 @@ func verify(ctx context.Context, c *http.Client, token string, now time.Time) (*
 	if head.Alg != "RS256" || head.Kid == "" {
 		return nil, fmt.Errorf("OIDC token uses alg %q; only RS256 with a key ID is accepted", head.Alg)
 	}
-	iss := issuer()
-	if iss == "" {
-		return nil, errors.New("no OIDC issuer configured")
-	}
 	var jwks struct {
 		Keys []struct {
 			Kty string `json:"kty"`
@@ -105,7 +95,7 @@ func verify(ctx context.Context, c *http.Client, token string, now time.Time) (*
 			E   string `json:"e"`
 		} `json:"keys"`
 	}
-	if err := getJSON(ctx, c, iss+"/.well-known/jwks", "", &jwks); err != nil {
+	if err := getJSON(ctx, c, issuer+"/.well-known/jwks", "", &jwks); err != nil {
 		return nil, fmt.Errorf("fetching the issuer's keys: %v", err)
 	}
 	var pub *rsa.PublicKey
@@ -142,8 +132,8 @@ func verify(ctx context.Context, c *http.Client, token string, now time.Time) (*
 	if err := decodePart(parts[1], &claims); err != nil {
 		return nil, fmt.Errorf("OIDC token claims: %v", err)
 	}
-	if s, _ := claims["iss"].(string); s != iss {
-		return nil, fmt.Errorf("OIDC token issuer is %q, not %q", s, iss)
+	if s, _ := claims["iss"].(string); s != issuer {
+		return nil, fmt.Errorf("OIDC token issuer is %q, not %q", s, issuer)
 	}
 	if !hasAudience(claims["aud"]) {
 		return nil, fmt.Errorf("OIDC token audience isn't %q", Audience)
@@ -272,12 +262,21 @@ type ownerRule struct {
 	owners []string
 }
 
-func ownerRules(codeowners []byte) []ownerRule {
-	var rules []ownerRule
-	for line := range strings.SplitSeq(string(codeowners), "\n") {
+type Codeowners struct {
+	rules []ownerRule
+}
+
+func ParseCodeowners(data []byte) (*Codeowners, error) {
+	c := &Codeowners{}
+	n := 0
+	for line := range strings.SplitSeq(string(data), "\n") {
+		n++
 		f := strings.Fields(line)
 		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
 			continue
+		}
+		if !utf8.ValidString(f[0]) {
+			return nil, fmt.Errorf("line %d: the pattern %q isn't valid UTF-8; save the file as UTF-8", n, f[0])
 		}
 		owners := f[1:]
 		for i, o := range owners {
@@ -286,13 +285,13 @@ func ownerRules(codeowners []byte) []ownerRule {
 				break
 			}
 		}
-		rules = append(rules, ownerRule{patternRegexp(f[0]), owners})
+		c.rules = append(c.rules, ownerRule{patternRegexp(f[0]), owners})
 	}
-	return rules
+	return c, nil
 }
 
-func ownersOf(rules []ownerRule, p string) []string {
-	for _, rule := range slices.Backward(rules) {
+func (c *Codeowners) Owners(p string) []string {
+	for _, rule := range slices.Backward(c.rules) {
 		if rule.re.MatchString(p) {
 			return rule.owners
 		}
@@ -300,32 +299,24 @@ func ownersOf(rules []ownerRule, p string) []string {
 	return nil
 }
 
-func Unowned(codeowners []byte, paths, owners []string) []string {
-	rules := ownerRules(codeowners)
+func (c *Codeowners) Unowned(paths, owners []string) []string {
 	want := map[string]bool{}
 	for _, o := range owners {
 		want[strings.ToLower(o)] = true
 	}
-	var out []string
+	out := []string{}
 	for _, p := range paths {
-		owned := false
-		for _, o := range ownersOf(rules, p) {
-			if want[strings.ToLower(o)] {
-				owned = true
-			}
-		}
-		if !owned {
+		if !slices.ContainsFunc(c.Owners(p), func(o string) bool { return want[strings.ToLower(o)] }) {
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
-func Ownerless(codeowners []byte, paths []string) []string {
-	rules := ownerRules(codeowners)
-	var out []string
+func (c *Codeowners) Ownerless(paths []string) []string {
+	out := []string{}
 	for _, p := range paths {
-		if len(ownersOf(rules, p)) == 0 {
+		if len(c.Owners(p)) == 0 {
 			out = append(out, p)
 		}
 	}

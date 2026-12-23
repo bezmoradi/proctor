@@ -9,15 +9,17 @@
    "id": "A-001",
    "name": "A-001",
    "specification": "proctor/specs/a.yaml",
-   "result": "PASS"
+   "result": "PASS",
+   "steps": [{ "id": "check", "phase": "verification", "result": "PASS" }]
   }
  ],
  "summary": {
+  "passed": 1, "failed": 0, "errors": 0, "not_run": 0, "failed_ids": [], "errored_ids": [],
   "scenarios": 1,
   "protected_changes": 0,
   "integrity_violations": []
  },
- "drivers": [],
+ "drivers": [{ "name": "app" }],
  "trust": {
   "workflow_identity": {
    "sha": "0123456789abcdef0123456789abcdef01234567",

@@ -5,14 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/control"
 )
 
 const hidden = "[hidden]"
@@ -126,7 +129,7 @@ func (d *Driver) build(a connectArgs, cred *protocol.Credential) (handshake, err
 		return hs, fmt.Errorf("auth %q is set but the step has no identity", a.Auth)
 	}
 	q := url.Values{}
-	for _, k := range sortedKeys(a.Query) {
+	for _, k := range slices.Sorted(maps.Keys(a.Query)) {
 		v, err := scalarText(a.Query[k])
 		if err != nil {
 			return hs, fmt.Errorf("query %s: %v", k, err)
@@ -134,7 +137,7 @@ func (d *Driver) build(a connectArgs, cred *protocol.Credential) (handshake, err
 		q.Set(k, v)
 	}
 	hs.header = http.Header{}
-	for _, name := range sortedKeys(a.Headers) {
+	for _, name := range slices.Sorted(maps.Keys(a.Headers)) {
 		if rule, why := forbiddenHeader(name); rule != "" {
 			return hs, fmt.Errorf("header %q can't be set by a specification: %s (%s)", name, why, rule)
 		}
@@ -148,7 +151,7 @@ func (d *Driver) build(a connectArgs, cred *protocol.Credential) (handshake, err
 		if err != nil {
 			return hs, fmt.Errorf("header %s: %v", name, err)
 		}
-		if hasControl(v) {
+		if control.InHeader(v) {
 			return hs, fmt.Errorf("header %s contains a line break or control character after inserting saved values", name)
 		}
 		hs.header.Set(name, v)
@@ -169,7 +172,7 @@ func (d *Driver) build(a connectArgs, cred *protocol.Credential) (handshake, err
 		switch {
 		case cred.Value == "":
 			return hs, fmt.Errorf("identity %q: the credential is empty", cred.Identity)
-		case hasControl(cred.Value):
+		case control.InHeader(cred.Value):
 			return hs, fmt.Errorf("identity %q: the credential contains a line break or control character", cred.Identity)
 		case cred.Scheme != protocol.SchemeBearer && cred.Scheme != protocol.SchemeHeader:
 			return hs, fmt.Errorf("identity %q: unknown credential scheme %q", cred.Identity, cred.Scheme)
@@ -237,7 +240,7 @@ func (hs handshake) shownTarget() string {
 
 func (hs handshake) fact(connected bool, resp *http.Response, subprotocol string) map[string]any {
 	headers := map[string][]string{}
-	for _, name := range sortedKeys(resp.Header) {
+	for _, name := range slices.Sorted(maps.Keys(resp.Header)) {
 		lower := strings.ToLower(name)
 		for _, v := range resp.Header[name] {
 			headers[lower] = append(headers[lower], hs.scrub(v))
@@ -262,7 +265,7 @@ func sensitiveHeader(name string) bool {
 func (hs handshake) requestExcerpt() string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "GET %s\n", hs.scrub(hs.target))
-	for _, name := range sortedKeys(hs.header) {
+	for _, name := range slices.Sorted(maps.Keys(hs.header)) {
 		for _, v := range hs.header[name] {
 			if sensitiveHeader(name) {
 				v = hidden
@@ -279,7 +282,7 @@ func (hs handshake) requestExcerpt() string {
 func (hs handshake) responseExcerpt(resp *http.Response, body string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "HTTP %d\n", resp.StatusCode)
-	for _, name := range sortedKeys(resp.Header) {
+	for _, name := range slices.Sorted(maps.Keys(resp.Header)) {
 		for _, v := range resp.Header[name] {
 			if sensitiveHeader(name) {
 				v = hidden
@@ -303,7 +306,7 @@ func (d *Driver) send(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if _, isObject := p.Args.(map[string]any); !isObject {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: args must be an object with json or text", OpSend)
 	}
-	for _, k := range sortedKeys(args) {
+	for _, k := range slices.Sorted(maps.Keys(args)) {
 		if k != "json" && k != "text" {
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: unknown argument %q", OpSend, k)
 		}

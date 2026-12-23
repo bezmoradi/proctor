@@ -487,7 +487,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		}
 		if data, err = json.MarshalIndent(ar, "", "  "); err != nil {
 			fmt.Fprintf(stderr, "proctor run: writing the JSON output: %s\n", safe(err.Error()))
-			return max(code, exitError)
+			return runner.WorseExit(code, exitError)
 		}
 	}
 	noteUnproven(stderr, o.reportTo.path, code, false, ar.Drivers)
@@ -501,8 +501,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	if o.c.json {
 		if _, err := stdout.Write(append(data, '\n')); err != nil {
-			fmt.Fprintf(stderr, "proctor run: writing the JSON output: %s\n", safe(err.Error()))
-			return max(code, exitError)
+			return runner.WorseExit(code, exitError)
 		}
 		return code
 	}
@@ -545,7 +544,7 @@ func (bd *baseDrivers) folders(dir string, sizes map[string]int64, ar *authRepor
 func driversFromBase(repo *gitrepo.Repo, base, tested string, rep *integrity.Report, ar *authReport, config string, violate func(rule, format string, args ...any)) (map[string]string, *baseDrivers) {
 	cfg := rep.Config
 	var names []string
-	for _, name := range sortedNames(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		if cfg.Drivers[name].Repository() {
 			names = append(names, name)
 		}
@@ -598,7 +597,7 @@ func driversFromBase(repo *gitrepo.Repo, base, tested string, rep *integrity.Rep
 			continue
 		}
 		bd.names = append(bd.names, name)
-		for _, p := range sortedNames(baseTree) {
+		for _, p := range slices.Sorted(maps.Keys(baseTree)) {
 			if e := baseTree[p]; strings.HasPrefix(p, folder+"/") && e.Regular() {
 				bd.files = append(bd.files, e)
 			}
@@ -620,10 +619,6 @@ func folderChanged(base, head map[string]gitrepo.Entry, prefix string) bool {
 		}
 	}
 	return false
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	return slices.Sorted(maps.Keys(m))
 }
 
 func newAuthReport(mode string) *authReport {
@@ -739,7 +734,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		if len(runs) > 1 {
 			iopt.Progress, stops[k] = newInstanceProgress(o.progressOut, o.progressOff, fmt.Sprintf("[instance %d] ", r.life.in.Index), progressMu)
 		}
-		rn, err := runner.New(rep.Config, queue.Files(), r.b, iopt)
+		rn, err := runner.New(ctx, rep.Config, queue.Files(), r.b, iopt)
 		if err != nil {
 			return refused(asSetupError(err)), nil
 		}
@@ -855,7 +850,7 @@ func physicalFolder(dir string) (string, error) {
 
 func programFences(b *model.Binding) []toolpath.Fence {
 	var out []toolpath.Fence
-	for _, name := range sortedNames(b.Programs) {
+	for _, name := range slices.Sorted(maps.Keys(b.Programs)) {
 		if pr := b.Programs[name]; pr != nil && filepath.IsAbs(pr.Path) {
 			out = append(out, toolpath.Fence{Dir: filepath.Dir(filepath.Clean(pr.Path)), Why: "the folder of the binding's program " + name})
 		}
@@ -939,25 +934,15 @@ func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any,
 }
 
 func unowned(repo *gitrepo.Repo, base, tested string, rep *integrity.Report, violate func(rule, format string, args ...any)) []string {
-	baseTree, err := repo.Tree(base)
+	codeowners, _, err := baseCodeowners(repo, base)
 	if err != nil {
-		violate("INT-25", "reading the base commit's CODEOWNERS: %v; check that this clone has the base commit, and fetch it if not", err)
+		violate("INT-25", "%v", err)
 		return []string{}
 	}
 	tree, err := repo.Tree(tested)
 	if err != nil {
 		violate("INT-08", "reading the tested commit's files: %v; check that this clone has the commit, and fetch it if not", err)
 		return []string{}
-	}
-	var codeowners []byte
-	for _, p := range integrity.CodeownersPaths {
-		if e, ok := baseTree[p]; ok && e.Regular() {
-			if codeowners, err = repo.Blob(e.OID); err != nil {
-				violate("INT-25", "reading the base commit's %s: %v", p, err)
-				return []string{}
-			}
-			break
-		}
 	}
 	var paths []string
 	for p := range tree {
@@ -966,11 +951,7 @@ func unowned(repo *gitrepo.Repo, base, tested string, rep *integrity.Report, vio
 		}
 	}
 	sort.Strings(paths)
-	out := github.Unowned(codeowners, paths, rep.Config.ProtectedOwners)
-	if out == nil {
-		out = []string{}
-	}
-	return out
+	return codeowners.Unowned(paths, rep.Config.ProtectedOwners)
 }
 
 func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result, violate func(rule, format string, args ...any)) []string {
@@ -983,26 +964,14 @@ func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result
 	}
 	sort.Strings(paths)
 	paths = slices.Compact(paths)
-	baseTree, err := repo.Tree(base)
+	codeowners, file, err := baseCodeowners(repo, base)
 	if err != nil {
-		violate("INT-25", "reading the base commit's CODEOWNERS: %v; check that this clone has the base commit, and fetch it if not", err)
+		violate("INT-25", "%v", err)
 		return []string{}
 	}
-	var codeowners []byte
-	file := ""
-	for _, p := range integrity.CodeownersPaths {
-		if e, ok := baseTree[p]; ok && e.Regular() {
-			if codeowners, err = repo.Blob(e.OID); err != nil {
-				violate("INT-25", "reading the base commit's %s: %v", p, err)
-				return []string{}
-			}
-			file = p
-			break
-		}
-	}
-	out := github.Ownerless(codeowners, paths)
-	if out == nil {
-		return []string{}
+	out := codeowners.Ownerless(paths)
+	if len(out) == 0 {
+		return out
 	}
 	where := "no rule in the base commit's " + file + " gives an owner to"
 	if file == "" {
@@ -1333,7 +1302,7 @@ type programSubject struct {
 var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func checkSubjects(b *model.Binding, jobs map[string]string, violate func(rule, format string, args ...any)) map[string]*programSubject {
-	for _, svc := range sortedNames(jobs) {
+	for _, svc := range slices.Sorted(maps.Keys(jobs)) {
 		if im := b.Images[svc]; im == nil || im.BuiltDigest == "" {
 			violate("REP-11", "the compose driver %s runs jobs of the service %s, so the binding must pin its image as images.%s.built_digest, the image ID the build job built; the driver then runs only that image", jobs[svc], svc, svc)
 		}
@@ -1353,7 +1322,7 @@ func checkPrograms(programs map[string]*model.BindingProgram, violate func(rule,
 		return nil
 	}
 	out := map[string]*programSubject{}
-	for _, name := range sortedNames(programs) {
+	for _, name := range slices.Sorted(maps.Keys(programs)) {
 		key, pr := "programs."+name, programs[name]
 		switch {
 		case !imageName.MatchString(name):
@@ -1388,7 +1357,7 @@ func checkCLIWrappers(dir string, cfg *model.Config, b *model.Binding, invalid f
 	if cfg == nil {
 		return
 	}
-	for _, name := range sortedNames(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		d := cfg.Drivers[name]
 		if d.Repository() || (d.Official != "cli" && d.Official != "desktop") {
 			continue

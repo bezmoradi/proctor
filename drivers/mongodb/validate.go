@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +13,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/stepcheck"
 )
 
 const (
@@ -20,12 +21,6 @@ const (
 	maxDepth     = 100
 	countPath    = "$.count"
 	firstDoc     = "$.documents[0]."
-)
-
-var (
-	varName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	fillRE   = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
-	secretRE = regexp.MustCompile(`^secret\.([A-Za-z_][A-Za-z0-9_]*)$`)
 )
 
 var javaScript = map[string]bool{"$where": true, "$function": true, "$accumulator": true, "$code": true}
@@ -69,7 +64,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	if p.Op == OpFind {
 		v.findArgs(m)
 	}
-	if matchers(p.Expect) == 0 {
+	if stepcheck.Matchers(p.Expect) == 0 {
 		v.add("EXE-03", "$.expect", "a database check needs at least one expectation")
 	}
 	v.save(p)
@@ -118,7 +113,7 @@ func (v *validation) document(path string, val any, depth int, valueRefs bool) {
 	}
 	switch t := val.(type) {
 	case map[string]any:
-		for _, k := range sortedKeys(t) {
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			child := jsonpath.Child(path, k)
 			switch {
 			case strings.Contains(k, "${"):
@@ -142,19 +137,7 @@ func (v *validation) document(path string, val any, depth int, valueRefs bool) {
 			v.add(ArgRule, path, "can't hold ${...}: it shapes the fact, so write it as it is")
 			return
 		}
-		names, err := references(t)
-		if err != nil {
-			v.add("HTTP-02", path, "%v", err)
-			return
-		}
-		for _, n := range names {
-			switch {
-			case secretRE.MatchString(n):
-				v.add("HTTP-02", path, refs.SecretRefusal("mongodb"), n, "a database query's filter")
-			case isFill(n):
-				v.add("HTTP-02", path, refs.FillRefusal, n, "a database query's filter")
-			}
-		}
+		v.r.Problems = append(v.r.Problems, stepcheck.QueryText("mongodb", t, "a database query's filter", path)...)
 	}
 }
 
@@ -228,7 +211,7 @@ func (v *validation) save(p protocol.ValidateParams) {
 		return
 	}
 	if p.Op == OpCount {
-		for _, name := range sortedKeys(p.Save) {
+		for _, name := range slices.Sorted(maps.Keys(p.Save)) {
 			if c, err := jsonpath.Canonical(p.Save[name]); err != nil || c != countPath {
 				v.add("EXE-02", "$.save", "save %s: a mongodb.count step can save only %s, not %q", name, countPath, p.Save[name])
 			}
@@ -238,7 +221,7 @@ func (v *validation) save(p protocol.ValidateParams) {
 	if !oneDocument(p.Expect) {
 		v.add("EXE-02", "$.save", "a mongodb.find step can save values only when it expects exactly one document (expect.equal[%q]: 1)", countPath)
 	}
-	for _, name := range sortedKeys(p.Save) {
+	for _, name := range slices.Sorted(maps.Keys(p.Save)) {
 		if !inFirstDocument(p.Save[name]) {
 			v.add("EXE-02", "$.save", "save %s: %q must name a field of the only document, as %s<field> or %s['<field>']", name, p.Save[name], firstDoc, strings.TrimSuffix(firstDoc, "."))
 		}
@@ -259,44 +242,6 @@ func oneDocument(expect any) bool {
 	}
 	i, err := strconv.ParseInt(n.String(), 10, 64)
 	return err == nil && i == 1
-}
-
-func matchers(expect any) int {
-	m, _ := expect.(map[string]any)
-	n := 0
-	for _, val := range m {
-		switch t := val.(type) {
-		case map[string]any:
-			n += len(t)
-		case []any:
-			n += len(t)
-		}
-	}
-	return n
-}
-
-func references(s string) ([]string, error) {
-	var names []string
-	found, err := refs.Names(s)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range found {
-		if m != "run.id" && !varName.MatchString(m) && !isFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
-			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${fill(N)}, ${secret.name} and ${name} for values saved by earlier steps", m)
-		}
-		names = append(names, m)
-	}
-	return names, nil
-}
-
-func isFill(ref string) bool {
-	m := fillRE.FindStringSubmatch(ref)
-	if m == nil {
-		return false
-	}
-	n, err := strconv.Atoi(m[1])
-	return err == nil && n <= 16<<20
 }
 
 func mustJSON(v any) string {

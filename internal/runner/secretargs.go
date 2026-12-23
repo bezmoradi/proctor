@@ -2,6 +2,8 @@ package runner
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/refs"
@@ -68,7 +70,7 @@ func secretArgProblems(do string, with any, allowed []string, repository bool, s
 		case string:
 			text(at, x, false)
 		case map[string]any:
-			for _, k := range sortedKeys(x) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
 				child := expr.Child(at, k)
 				text(child, k, true)
 				walk(child, x[k])

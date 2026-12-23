@@ -211,12 +211,12 @@ func resolveConnection(name string, conn map[string]any, names *EnvNames, probs 
 		return nil, secrets
 	}
 	out := map[string]any{}
-	for _, k := range sortedKeys(conn) {
+	for _, k := range slices.Sorted(maps.Keys(conn)) {
 		if !strings.HasSuffix(k, "_env") {
 			out[k] = conn[k]
 		}
 	}
-	for _, k := range sortedKeys(conn) {
+	for _, k := range slices.Sorted(maps.Keys(conn)) {
 		if !strings.HasSuffix(k, "_env") {
 			continue
 		}
@@ -297,7 +297,7 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 		probs.add(ExitIntegrity, "%v", err)
 		return sess, probs
 	}
-	for _, name := range sortedKeys(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		dc := cfg.Drivers[name]
 		if opt.Withheld[name] != "" {
 			continue
@@ -340,13 +340,13 @@ func planSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 		sess.hosts[name] = h
 	}
 	if b != nil {
-		for _, name := range sortedKeys(b.Drivers) {
+		for _, name := range slices.Sorted(maps.Keys(b.Drivers)) {
 			if _, ok := cfg.Drivers[name]; !ok && opt.Withheld[name] == "" {
 				probs.add(ExitInvalid, "binding: driver %q is not declared in proctor.yaml", name)
 			}
 		}
 		names := opt.Env.Names(b)
-		for _, name := range sortedKeys(cfg.Drivers) {
+		for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 			sess.conns[name], sess.secrets[name] = resolveConnection(name, b.Drivers[name], names, probs, s)
 		}
 		addRepository(cfg, b, opt, sess.conns, probs)
@@ -387,7 +387,7 @@ const (
 )
 
 func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
-	for _, name := range sortedKeys(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		dc := cfg.Drivers[name]
 		fileFake := model.FileFake(model.FakeMode(cfg, name))
 		if dc.Repository() || (dc.Official != officialCLI && dc.Official != officialDesktop && dc.Official != officialFS && !fileFake && dc.Official != officialSQLite) || opt.Withheld[name] != "" {
@@ -441,7 +441,7 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 		conn[repositoryKey] = map[string]any{"root": root, "protected_root": opt.ProtectedRoot, "protected_paths": paths}
 		if dc.Official == officialCLI && len(b.Programs) > 0 {
 			programs := map[string]any{}
-			for _, p := range sortedKeys(b.Programs) {
+			for _, p := range slices.Sorted(maps.Keys(b.Programs)) {
 				if pr := b.Programs[p]; pr != nil && pr.Path != "" {
 					programs[p] = pr.Path
 				}
@@ -453,7 +453,7 @@ func addRepository(cfg *model.Config, b *model.Binding, opt Options, conns map[s
 }
 
 func addCompose(cfg *model.Config, b *model.Binding, opt Options, conns map[string]any, probs *problems) {
-	for _, name := range sortedKeys(cfg.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Drivers)) {
 		dc := cfg.Drivers[name]
 		if dc.Repository() || dc.Official != officialCompose || opt.Withheld[name] != "" {
 			continue
@@ -473,7 +473,7 @@ func addCompose(cfg *model.Config, b *model.Binding, opt Options, conns map[stri
 			continue
 		}
 		images := map[string]any{}
-		for _, svc := range sortedKeys(b.Images) {
+		for _, svc := range slices.Sorted(maps.Keys(b.Images)) {
 			if im := b.Images[svc]; im != nil && im.BuiltDigest != "" {
 				images[svc] = im.BuiltDigest
 			}
@@ -515,20 +515,9 @@ func checkBindingAppLogs(cfg *model.Config, b *model.Binding, probs *problems) {
 	}
 }
 
-func (sess *session) scans() bool {
-	for _, h := range sess.hosts {
-		for _, op := range h.ops {
-			if len(op.Scan) > 0 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (sess *session) ordered() []*host {
 	out := make([]*host, 0, len(sess.hosts))
-	for _, k := range sortedKeys(sess.hosts) {
+	for _, k := range slices.Sorted(maps.Keys(sess.hosts)) {
 		out = append(out, sess.hosts[k])
 	}
 	return out
@@ -585,6 +574,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 	if h.startMS == 0 {
 		h.startMS = max(time.Since(began).Milliseconds(), 1)
 	}
+	h.hello = protocol.HelloResult{}
 	if err := protocol.Decode(hello, &h.hello); err != nil {
 		probs.add(ExitError, "driver %s: hello failed: unreadable result of the \"hello\" request: %v%s", h.name, err, sess.stderrHint(c))
 		return
@@ -644,7 +634,7 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 
 func (h *host) takeEntries(entries []protocol.PolicyEntry) []string {
 	if entries == nil {
-		return []string{"the answer has no entries list, so the policy entries no step uses can't be found; the driver is older than this proctor"}
+		return []string{"the answer has no entries list, so the policy entries no step uses can't be found; answer entries with a list, [] when the policy grants nothing a step names"}
 	}
 	var msgs []string
 	h.entries = map[string]protocol.PolicyEntry{}
@@ -665,7 +655,7 @@ func (sess *session) entries() map[string][]model.PolicyEntry {
 	out := map[string][]model.PolicyEntry{}
 	for _, h := range sess.ordered() {
 		list := []model.PolicyEntry{}
-		for _, k := range sortedKeys(h.entries) {
+		for _, k := range slices.Sorted(maps.Keys(h.entries)) {
 			e := h.entries[k]
 			list = append(list, model.PolicyEntry{Key: e.Key, Rule: e.Rule, Use: e.Use})
 		}
@@ -787,7 +777,7 @@ func checkHello(h *host) []string {
 			}
 		}
 		escape := map[string]string{}
-		for _, p := range sortedKeys(op.Escape) {
+		for _, p := range slices.Sorted(maps.Keys(op.Escape)) {
 			c, ok := expr.Canonical(p)
 			if !ok {
 				_, err := expr.ParsePath(p)
@@ -849,7 +839,7 @@ func (h *host) checkOperations() []string {
 		return nil
 	}
 	var msgs []string
-	for _, name := range sortedKeys(h.ops) {
+	for _, name := range slices.Sorted(maps.Keys(h.ops)) {
 		kind := h.ops[name].Kind
 		want, listed := h.declared[name]
 		switch {
@@ -861,7 +851,7 @@ func (h *host) checkOperations() []string {
 			msgs = append(msgs, fmt.Sprintf("operation %q is %s in the driver but %s here; make the two agree", name, kind, want))
 		}
 	}
-	for _, name := range sortedKeys(h.declared) {
+	for _, name := range slices.Sorted(maps.Keys(h.declared)) {
 		if _, ok := h.ops[name]; !ok {
 			msgs = append(msgs, fmt.Sprintf("operations lists %q, which the driver doesn't have; remove it, or add the operation to the driver", name))
 		}
@@ -923,7 +913,7 @@ func Describe(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model
 	s := &scrubber{}
 	sess, err := openSession(ctx, cfg, b, opt, s)
 	if err != nil {
-		return Description{}, nil, err
+		return Description{}, nil, startError(ctx, err)
 	}
 	infos, err := sess.describe(ctx, specs)
 	if err == nil {
@@ -934,7 +924,7 @@ func Describe(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model
 	}
 	sess.close()
 	if err != nil {
-		return Description{}, nil, err
+		return Description{}, nil, startError(ctx, err)
 	}
 	return Description{Steps: infos, Entries: sess.entries()}, sess.infos(), nil
 }
@@ -1001,7 +991,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	}
 	op, ok := h.ops[opName]
 	if !ok {
-		problem("EXE-01", "do", "driver %s has no operation %q (it has %s)", name, opName, strings.Join(sortedKeys(h.ops), ", "))
+		problem("EXE-01", "do", "driver %s has no operation %q (it has %s)", name, opName, strings.Join(slices.Sorted(maps.Keys(h.ops)), ", "))
 		return info, nil
 	}
 	info.OpensHandle, info.UsesHandle, info.HandleOptional, info.Accumulates, info.StartsSource = op.OpensHandle, op.UsesHandle, op.HandleOptional, op.Accumulates, op.StartsSource
@@ -1051,7 +1041,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 		info.Files = map[string]model.FileRef{}
 		sent = map[string]protocol.FileInfo{}
 		for at, f := range files {
-			info.Files[at] = model.FileRef{Path: f.Path, Size: f.Size, SHA256: f.SHA256}
+			info.Files[at] = model.FileRef{Path: f.Path, SHA256: f.SHA256}
 			sent[at] = f.FileInfo
 		}
 	}
@@ -1177,7 +1167,7 @@ func (h *host) checkUses(res protocol.ValidateResult) error {
 			return fmt.Errorf("the answer shows %s through policy entry %q, which isn't among the entries configure returned; return it from configure (PolicyEntries)", p, k)
 		}
 	}
-	for _, p := range sortedKeys(res.ShowsEntries) {
+	for _, p := range slices.Sorted(maps.Keys(res.ShowsEntries)) {
 		if !slices.Contains(res.Shows, p) {
 			return fmt.Errorf("the answer's shows_entries names %s, which its shows doesn't list; list it in shows, or leave it out of shows_entries", p)
 		}
@@ -1228,7 +1218,7 @@ func instanceRefProblems(policy any, cli bool) []string {
 		case string:
 			scan(at, x)
 		case map[string]any:
-			for _, k := range sortedKeys(x) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
 				key := k
 				if at != "" {
 					key = at + "." + k
@@ -1275,7 +1265,7 @@ func refsIn(v any) []string {
 		}
 	}
 	walk(n)
-	return sortedKeys(seen)
+	return slices.Sorted(maps.Keys(seen))
 }
 
 func asProtocolError(err error) *protocol.Error {

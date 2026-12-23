@@ -46,7 +46,7 @@ func openRoot(r *root) (*os.Root, error) {
 	at := top
 	for name := range strings.SplitSeq(rest, string(filepath.Separator)) {
 		at = filepath.Join(at, name)
-		sub, _, err := descend(dir, name)
+		sub, err := descend(dir, name)
 		_ = dir.Close()
 		if err != nil {
 			where := at
@@ -68,26 +68,26 @@ func problem(err error) string {
 	return "can't be read: " + pathProblem(err)
 }
 
-func descend(dir *os.Root, name string) (*os.Root, fs.FileInfo, error) {
+func descend(dir *os.Root, name string) (*os.Root, error) {
 	fi, err := dir.Lstat(name)
 	switch {
 	case err != nil:
-		return nil, nil, err
+		return nil, err
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return nil, fi, errLink
+		return nil, errLink
 	case !fi.IsDir():
-		return nil, fi, errNotDir
+		return nil, errNotDir
 	}
 	sub, err := dir.OpenRoot(name)
 	if err != nil {
-		return nil, fi, errChanged
+		return nil, errChanged
 	}
 	st, err := sub.Stat(".")
 	if err != nil || !os.SameFile(fi, st) {
 		_ = sub.Close()
-		return nil, fi, errChanged
+		return nil, errChanged
 	}
-	return sub, fi, nil
+	return sub, nil
 }
 
 type located struct {
@@ -118,7 +118,7 @@ func locate(r *root, rel string) (*located, error) {
 	}
 	parts := strings.Split(rel, "/")
 	for i, name := range parts[:len(parts)-1] {
-		sub, _, err := descend(dir, name)
+		sub, err := descend(dir, name)
 		switch {
 		case err == nil:
 			_ = dir.Close()

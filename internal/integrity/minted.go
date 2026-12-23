@@ -2,6 +2,8 @@ package integrity
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"proctor/internal/model"
 )
@@ -37,7 +39,7 @@ func (r *Report) checkMinted(p string, sc *model.Scenario, c *model.Config) {
 					r.add(Invalid, mintedRule, p, "%s: identity %q is minted, but no earlier step of this %s saves its credential; give the step that obtains it a save with secret: true and credential_for: %s, since a minted credential lasts only for the scenario or table row whose step saved it", where, st.Identity, scopeName(sc), st.Identity)
 				}
 			}
-			for _, name := range sortedKeys(st.Save) {
+			for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 				sv := st.Save[name]
 				if sv.CredentialFor == "" {
 					continue

@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -18,6 +21,10 @@ type validation struct {
 
 func (v *validation) add(rule, path, format string, args ...any) {
 	v.r.Problems = append(v.r.Problems, protocol.Problem{Rule: rule, Message: fmt.Sprintf(format, args...), Path: path})
+}
+
+func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
+	return nil
 }
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
@@ -75,7 +82,7 @@ func (v *validation) connect(args map[string]any, p protocol.ValidateParams) {
 
 func (v *validation) checkHeaders(headers map[string]any) {
 	seen := map[string]string{}
-	for _, name := range sortedKeys(headers) {
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
 		at := "$.with.headers"
 		if rule, why := forbiddenHeader(name); rule != "" {
 			v.add(rule, at, "header %q can't be set by a specification: %s", name, why)
@@ -90,7 +97,7 @@ func (v *validation) checkHeaders(headers map[string]any) {
 			v.add("EXE-01", at, "headers %q and %q name the same header (header names ignore case); keep one of them", prev, name)
 		}
 		seen[lower] = name
-		if s, ok := headers[name].(string); ok && hasControl(s) {
+		if s, ok := headers[name].(string); ok && control.InHeader(s) {
 			v.add("EXE-01", at, "header %s contains a line break or control character; remove it", name)
 		}
 	}

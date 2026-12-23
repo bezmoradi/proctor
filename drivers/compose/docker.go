@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -53,7 +55,7 @@ func (c *connection) composeArgs() []string {
 
 func (c *connection) configEnv(docker string) []string {
 	env := dockerEnv(docker)
-	for _, k := range sortedKeys(c.env) {
+	for _, k := range slices.Sorted(maps.Keys(c.env)) {
 		env = append(env, k+"="+c.env[k])
 	}
 	return env

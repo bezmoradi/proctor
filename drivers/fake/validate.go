@@ -3,6 +3,7 @@ package fake
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -82,7 +83,7 @@ func walkData(pr problems, path string, v any) {
 	case string:
 		checkRefs(pr, path, x)
 	case map[string]any:
-		for _, k := range sortedKeys(x) {
+		for _, k := range slices.Sorted(maps.Keys(x)) {
 			checkRefs(pr, path, k)
 			walkData(pr, path+"."+k, x[k])
 		}
@@ -116,6 +117,10 @@ func argsObject(pr problems, p protocol.ValidateParams, schemaOf any, what strin
 		pr.add("EXE-01", "$.with", "%s", msg)
 	}
 	return m, true
+}
+
+func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
+	return nil
 }
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
@@ -174,7 +179,7 @@ func (d *Driver) validateReceived(p protocol.ValidateParams) protocol.ValidateRe
 		p.Args = map[string]any{}
 	}
 	if m, isObj := p.Args.(map[string]any); isObj {
-		for _, k := range sortedKeys(m) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
 			if k != "after" && k != "where" && k != "text_contains" && k != "file" {
 				pr.add(RuleArgs, "$.with."+k, "received takes after, where and text_contains, not %q; keep the entries whose %s is something with where, such as where: { $.%s: <value> }", k, k, k)
 				delete(m, k)
@@ -226,7 +231,7 @@ func (d *Driver) checkWhere(pr problems, raw any) []string {
 	if !ok {
 		return nil
 	}
-	for _, k := range sortedKeys(w) {
+	for _, k := range slices.Sorted(maps.Keys(w)) {
 		at := "$.with.where['" + k + "']"
 		path, err := fakerec.ParsePath(k)
 		if err != nil {
@@ -256,12 +261,13 @@ func (d *Driver) checkWhere(pr problems, raw any) []string {
 
 func (d *Driver) whereTargets(pr problems, w map[string]any) []string {
 	exact := func(key string) (string, bool) {
-		v, has := w[key]
-		if !has {
-			return "", false
+		for k, v := range w {
+			if fakerec.SamePath(k, key) {
+				s, isText := v.(string)
+				return s, isText
+			}
 		}
-		s, isText := v.(string)
-		return s, isText
+		return "", false
 	}
 	switch d.mode {
 	case ModeHTTP, ModeWS:
@@ -335,7 +341,7 @@ var listMatchers = []string{"present", "absent"}
 
 func (d *Driver) checkEntryPaths(pr problems, p protocol.ValidateParams) {
 	ex, _ := p.Expect.(map[string]any)
-	for _, matcher := range sortedKeys(ex) {
+	for _, matcher := range slices.Sorted(maps.Keys(ex)) {
 		at := "$.expect." + matcher
 		switch x := ex[matcher].(type) {
 		case []any:
@@ -347,7 +353,7 @@ func (d *Driver) checkEntryPaths(pr problems, p protocol.ValidateParams) {
 				}
 			}
 		case map[string]any:
-			for _, path := range sortedKeys(x) {
+			for _, path := range slices.Sorted(maps.Keys(x)) {
 				d.checkFactPath(pr, at, path)
 				if matcher == "any" || matcher == "none" || matcher == "count" {
 					d.checkElementClaims(pr, at, path, matcher, x[path])
@@ -355,7 +361,7 @@ func (d *Driver) checkEntryPaths(pr problems, p protocol.ValidateParams) {
 			}
 		}
 	}
-	for _, name := range sortedKeys(p.Save) {
+	for _, name := range slices.Sorted(maps.Keys(p.Save)) {
 		d.checkFactPath(pr, "$.save."+name, p.Save[name])
 	}
 }
@@ -376,7 +382,7 @@ func (d *Driver) checkElementClaims(pr problems, at, path, matcher string, v any
 		if matcher == "count" {
 			m, _ = m["where"].(map[string]any)
 		}
-		for _, rel := range sortedKeys(m) {
+		for _, rel := range slices.Sorted(maps.Keys(m)) {
 			d.checkRelative(pr, at, path, rel)
 		}
 	}
@@ -429,9 +435,9 @@ func modeArgs(pr problems, p protocol.ValidateParams, s map[string]any, mode, op
 	}
 	props, _ := s["properties"].(map[string]any)
 	known := map[string]any{}
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if _, has := props[k]; !has {
-			pr.add(RuleArgs, "$.with."+k, "mode %s's %s has no %q; it takes %s", mode, op, k, strings.Join(sortedKeys(props), ", "))
+			pr.add(RuleArgs, "$.with."+k, "mode %s's %s has no %q; it takes %s", mode, op, k, strings.Join(slices.Sorted(maps.Keys(props)), ", "))
 			continue
 		}
 		known[k] = m[k]

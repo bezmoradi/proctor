@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,7 +78,7 @@ func parseFill(raw any) (fill, error) {
 	if !isObject {
 		return fill{}, fmt.Errorf("must be { bytes, pattern }, not %s", show(raw))
 	}
-	for _, k := range sortedKeys(m) {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if k != "bytes" && k != "pattern" && k != "pattern_base64" {
 			return fill{}, fmt.Errorf("has unknown key %q; it has only bytes, and pattern or pattern_base64", k)
 		}

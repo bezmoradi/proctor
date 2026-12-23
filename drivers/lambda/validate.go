@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -114,7 +116,7 @@ func (v *validation) url(p protocol.ValidateParams, args map[string]any, alias s
 		v.add(ArgRule, "$.with.path", "%v", err)
 	}
 	headers, _ := args["headers"].(map[string]any)
-	for _, k := range sortedKeys(headers) {
+	for _, k := range slices.Sorted(maps.Keys(headers)) {
 		if refs.Has(k) || !headerNameRE.MatchString(k) {
 			v.add(ArgRule, "$.with.headers", "header name %q must be written in lower case, as a Function URL event holds header names, with letters, digits and !#$%%&'*+.^_`|~-", k)
 		}

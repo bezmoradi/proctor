@@ -25,6 +25,7 @@ const (
 	ControlPrefix = "/__proctor/"
 	RoutesPath    = ControlPrefix + "routes"
 	ReceivedPath  = ControlPrefix + "received"
+	ResetPath     = ControlPrefix + "reset"
 	MaxRequest    = 50 << 20
 	MaxRawMessage = 40 << 20
 	MaxRecipients = 50
@@ -148,8 +149,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) control(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == ResetPath {
+		s.reset(w, r)
+		return
+	}
 	if r.URL.Path != RoutesPath && r.URL.Path != ReceivedPath {
-		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s and %s", SimName, r.URL.Path, RoutesPath, ReceivedPath), Code: "unknown_endpoint"})
+		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s, %s and %s", SimName, r.URL.Path, RoutesPath, ReceivedPath, ResetPath), Code: "unknown_endpoint"})
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -163,6 +168,22 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.received(w, r)
+}
+
+func (s *Server) reset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, controlError{Error: "method not allowed; use POST", Code: "method_not_allowed"})
+		return
+	}
+	s.mu.Lock()
+	s.sent, s.bytes = nil, 0
+	last := s.seq
+	s.mu.Unlock()
+	if s.logger != nil {
+		s.logger.Printf("reset: the log was cleared (seq continues after %d)", last)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func forwarded(r *http.Request) bool {

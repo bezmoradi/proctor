@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/stepcheck"
 )
 
 var (
@@ -50,7 +53,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	if p.Setup && p.Op != OpPublish {
 		v.add("FIX-03", "$.do", "reading RabbitMQ is a verification step; setup goes through the application, so move this read into a scenario's steps")
 	}
-	if matchers(p.Expect) == 0 {
+	if stepcheck.Matchers(p.Expect) == 0 {
 		what := "a RabbitMQ check"
 		if p.Op == OpPublish {
 			what = "a RabbitMQ publish"
@@ -140,7 +143,7 @@ func (d *Driver) validatePublish(v *validation, m map[string]any) {
 	}
 	props, _ := m["properties"].(map[string]any)
 	if h, ok := props["headers"].(map[string]any); ok {
-		for _, k := range sortedKeys(h) {
+		for _, k := range slices.Sorted(maps.Keys(h)) {
 			switch {
 			case k == "" || len(k) > 255:
 				v.add(ruleArgs, "$.with.properties.headers", "a header name must be 1 to 255 bytes, not %q", k)
@@ -261,18 +264,4 @@ func (v *validation) key(at, s string) bool {
 		ok = false
 	}
 	return ok
-}
-
-func matchers(expect any) int {
-	m, _ := expect.(map[string]any)
-	n := 0
-	for _, v := range m {
-		switch t := v.(type) {
-		case map[string]any:
-			n += len(t)
-		case []any:
-			n += len(t)
-		}
-	}
-	return n
 }

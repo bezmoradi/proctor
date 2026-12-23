@@ -2738,3 +2738,42 @@ scenarios:
             $.stderr_text: "(?s).*\nproctor discover: WARNING: a case takes [0-9.]+m?s, so the 75 cases left need about [0-9.]+s, but budget\\.wall leaves [0-9.]+s: expect an inconclusive run; raise budget\\.wall or lower budget\\.cases\n.*"
             $.stdout_text: "(?s).*\n    WARNING: [0-9]+ generated rows ran and nothing the table's expect saw ever varied, so they may not have reached what the table is about\n    took [0-9.]+s, [0-9.]+m?s a case\n(.*\n)?INCONCLUSIVE  budget\\.wall \\(6s\\) ran out before every requested case ran: a case took [0-9.]+m?s, so the 100 the campaign asks for need about [0-9.]+s; raise budget\\.wall or lower budget\\.cases\n.*"
           excludes: { $.stdout_text: unjudged }
+
+  - id: DSC-185
+    name: a replayed counterexample whose step, path, matcher or claim the table no longer has is discarded with the reason, never reported as one that doesn't reproduce, though its row still fails, while one whose claim is still there reproduces
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: discover-replay-report, args: [json, proctor/environments/selfcheck/discover-bug/proctor.yaml, proctor/environments/selfcheck/discover-replay-reports/bug-moved.json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: discarded
+            $.stdout_json.replayed[0].runs[0].reason: "table NAME-T01 has no step sent now, so whether it still fails can't be told"
+            $.stdout_json.replayed[1].status: discarded
+            $.stdout_json.replayed[1].runs[0].reason: "step case no longer claims equal $.exit, so whether it still fails can't be told"
+            $.stdout_json.replayed[2].status: discarded
+            $.stdout_json.replayed[2].runs[0].reason: "step case no longer claims match $.exit_code, so whether it still fails can't be told"
+            $.stdout_json.replayed[3].status: discarded
+            $.stdout_json.replayed[3].runs[1].reason: "step case no longer claims equal $.exit_code claim[0], so whether it still fails can't be told"
+            $.stdout_json.replayed[4].status: reproduces
+            $.stdout_json.summary: "replayed 5 of 5 counterexamples of cases from proctor/environments/selfcheck/discover-replay-reports/bug-moved.json: 1 reproduces, 1 of them only with the original row, not the shrunk one, 4 discarded"
+
+  - id: DSC-186
+    name: discover doesn't warn that nothing varied when the rows compared different lists, whole or in any order, or found different values in a list's element, and warns when only a length was claimed
+    steps:
+      - id: lists
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-list-compared/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.families[0].table: WHOLE-T01
+            $.stdout_json.families[1].table: ORDER-T01
+            $.stdout_json.families[2].table: FOUND-T01
+            $.stdout_json.families[3].table: COUNT-T01
+            $.stdout_json.families[4].table: UNREAD-T01
+            $.stdout_json.families[4].unvaried: true
+          absent: ["$.stdout_json.families[0].unvaried", "$.stdout_json.families[1].unvaried", "$.stdout_json.families[2].unvaried", "$.stdout_json.families[3].unvaried"]

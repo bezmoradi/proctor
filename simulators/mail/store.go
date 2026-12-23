@@ -59,7 +59,6 @@ func (m *Message) SetFlag(f string, on bool) bool {
 }
 
 type Mailbox struct {
-	User        *User
 	Name        string
 	SpecialUse  string
 	UIDValidity uint32
@@ -113,7 +112,7 @@ func (s *Store) load(now time.Time) error {
 	for _, u := range s.config.Users {
 		var list []*Mailbox
 		for _, f := range u.Folders {
-			list = append(list, &Mailbox{User: u, Name: f.Name, SpecialUse: f.SpecialUse, UIDValidity: s.validity, UIDNext: 1})
+			list = append(list, &Mailbox{Name: f.Name, SpecialUse: f.SpecialUse, UIDValidity: s.validity, UIDNext: 1})
 		}
 		s.boxes[strings.ToLower(u.Name)] = list
 		for _, spec := range u.seeds {

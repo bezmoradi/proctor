@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -117,7 +119,7 @@ func (d *Driver) urlEvent(a urlArgs, cred *protocol.Credential) (map[string]any,
 	}
 	q := url.Values{}
 	params := map[string]any{}
-	for _, k := range sortedKeys(a.Query) {
+	for _, k := range slices.Sorted(maps.Keys(a.Query)) {
 		q.Add(k, a.Query[k])
 		params[k] = a.Query[k]
 	}
@@ -203,7 +205,7 @@ func urlResponse(inv invocation, method string) (map[string]any, error) {
 		if !ok {
 			return nil, protocol.Errorf(protocol.CauseUnsupportedResult, "the function answered headers %s, which isn't an object of header names and values", show(raw))
 		}
-		for _, k := range sortedKeys(h) {
+		for _, k := range slices.Sorted(maps.Keys(h)) {
 			v := h[k]
 			var text string
 			switch x := v.(type) {

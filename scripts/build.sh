@@ -31,26 +31,20 @@ else
 	sum() { shasum -a 256 "$@"; }
 fi
 
-discover() {
-	local kind=$1 prefix=$2 found="" dir name
-	for dir in "$root/$kind"/*/; do
-		[ -d "$dir" ] || continue
-		name=$(basename "$dir")
-		[ -d "$dir/cmd/$prefix-$name" ] || continue
-		if ! [[ $name =~ ^[a-z][a-z0-9_-]*$ ]]; then
-			echo "build: $kind/$name: the name must match ^[a-z][a-z0-9_-]*\$" >&2
-			exit 1
-		fi
-		if [ ! -f "$dir/go.mod" ]; then
-			echo "build: $kind/$name has no go.mod; each one is its own module" >&2
-			exit 1
-		fi
-		found="$found $name"
-	done
-	echo "$found"
-}
-
-drivers=$(discover drivers proctor-driver)
+drivers=""
+for dir in "$root"/drivers/*/; do
+	name=$(basename "$dir")
+	[ -d "$dir/cmd/proctor-driver-$name" ] || continue
+	if ! [[ $name =~ ^[a-z][a-z0-9_-]*$ ]]; then
+		echo "build: drivers/$name: the name must match ^[a-z][a-z0-9_-]*\$" >&2
+		exit 1
+	fi
+	if [ ! -f "$dir/go.mod" ]; then
+		echo "build: drivers/$name has no go.mod; each one is its own module" >&2
+		exit 1
+	fi
+	drivers="$drivers $name"
+done
 if [ -z "$drivers" ]; then
 	echo "build: no drivers found under drivers/<name>/cmd/proctor-driver-<name>" >&2
 	exit 1
@@ -139,11 +133,12 @@ for arch in $linux_archs; do
 	echo "built $dest/proctor-sim and proctor-spy"
 done
 
-sumfile="$root/internal/runner/official.sum"
-linuxsum="$root/internal/commands/linux.sum"
+pins=$(mktemp -d "${TMPDIR:-/tmp}/proctor-build.XXXXXX")
+trap 'rm -rf "$pins"' EXIT
+sumfile="$pins/official.sum"
+linuxsum="$pins/linux.sum"
 coreflags=""
 [ -z "$version" ] || coreflags="-X proctor/internal/commands.Version=$version"
-trap ': > "$sumfile"; : > "$linuxsum"' EXIT
 for arch in $linux_archs; do
 	(cd "$out/proctor-sims-linux-$arch" && for f in proctor-sim proctor-spy; do printf '%s  linux/%s/%s\n' "$(sum "$f" | cut -d' ' -f1)" "$arch" "$f"; done)
 done > "$linuxsum"
@@ -153,10 +148,12 @@ done > "$linuxsum"
 		sum "proctor-driver-$d"
 	done
 ) > "$sumfile"
-GOWORK=off go build -trimpath -buildvcs=false -ldflags "$coreflags" -o "$out/proctor" ./cmd/proctor
-: > "$sumfile"
-: > "$linuxsum"
-trap - EXIT
+json() {
+	local text=${1//\\/\\\\}
+	printf '"%s"' "${text//\"/\\\"}"
+}
+printf '{"Replace":{%s:%s,%s:%s}}\n' "$(json "$root/internal/runner/official.sum")" "$(json "$sumfile")" "$(json "$root/internal/commands/linux.sum")" "$(json "$linuxsum")" > "$pins/overlay.json"
+GOWORK=off go build -overlay "$pins/overlay.json" -trimpath -buildvcs=false -ldflags "$coreflags" -o "$out/proctor" ./cmd/proctor
 echo "built $out/proctor ${version:-(no version from git)} with these pinned drivers:"
 (cd "$out" && for d in $drivers; do sum "proctor-driver-$d"; done)
 

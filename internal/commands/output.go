@@ -65,8 +65,11 @@ func writeJSON(w, stderr io.Writer, command string, v any, code int) int {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(v); err != nil {
+		if o, ok := w.(*output); ok && o.err != nil {
+			return code
+		}
 		fmt.Fprintf(stderr, "%s: writing the JSON output: %s\n", command, safe(err.Error()))
-		return max(code, exitError)
+		return runner.WorseExit(code, exitError)
 	}
 	return code
 }
@@ -223,7 +226,7 @@ func requiresReasons(r *integrity.Report, value string) []string {
 	var lines []string
 	switch {
 	case ok && len(n.Unreleased) > 0:
-		return append([]string{unreleasedHint(n)}, nextSeriesHint(n, value)...)
+		return append([]string{unreleasedHint(n)}, nextSeriesHint(value)...)
 	case ok:
 		lines = append(lines, fmt.Sprintf("The lowest release with every feature these specifications use is %s, which brought %s (%s).", n.Lowest, n.Feature, safe(n.Where)))
 	}
@@ -234,10 +237,10 @@ func requiresReasons(r *integrity.Report, value string) []string {
 	default:
 		lines = append(lines, fmt.Sprintf("The block above names %s, the series of this build: a release of another series refuses the specifications.", value))
 	}
-	return append(lines, nextSeriesHint(n, value)...)
+	return append(lines, nextSeriesHint(value)...)
 }
 
-func nextSeriesHint(n integrity.ReleaseNeed, value string) []string {
+func nextSeriesHint(value string) []string {
 	b := integrity.RunningSeries()
 	next := b.From.Next().String()
 	if !b.Development || value == "" || value == next {

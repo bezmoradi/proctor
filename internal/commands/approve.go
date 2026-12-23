@@ -181,6 +181,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	for _, n := range notes {
 		fmt.Fprintf(stdout, "skipped   %s\n", safe(n))
 	}
+	stop()
 	in := bufio.NewReader(stdin)
 	written := 0
 	for _, a := range todo {

@@ -52,7 +52,7 @@ func (c *conn) arrayTypes(ctx context.Context, tx pgx.Tx, oids []uint32) (map[ui
 	if len(unknown) == 0 {
 		return out, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT a.oid, a.typelem, e.typdelim FROM pg_catalog.pg_type a JOIN pg_catalog.pg_type e ON e.oid = a.typelem WHERE a.oid = ANY($1) AND a.typcategory = 'A'`, unknown)
+	rows, err := tx.Query(ctx, `SELECT a.oid, a.typelem, e.typdelim FROM pg_catalog.pg_type a JOIN pg_catalog.pg_type e ON e.oid = a.typelem WHERE a.oid = ANY($1) AND a.typcategory = 'A' AND a.typinput = 'pg_catalog.array_in'::regproc`, unknown)
 	if err != nil {
 		return nil, c.classify(ctx, err, "reading the column types")
 	}

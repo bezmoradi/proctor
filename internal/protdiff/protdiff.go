@@ -17,6 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
@@ -391,7 +392,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 			return nil, err
 		}
 		res.Weakenings = append(res.Weakenings, mw...)
-		cw, err := compareCoverage(repo, bt, ht, bc, hc, configPath)
+		cw, err := compareCoverage(repo, bt, ht, bc, hc, configPath, listedSpecs(bm, root), listedSpecs(hm, root))
 		if err != nil {
 			return nil, err
 		}
@@ -413,6 +414,9 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 		pw, pe := comparePlacement(bm, hm, bc, hc)
 		res.Weakenings = append(res.Weakenings, pw...)
 		res.Expectations = append(res.Expectations, pe...)
+	case bFound && !hFound:
+		res.Weakenings = append(res.Weakenings, Weakening{File: configPath, Kind: "not_analysed",
+			Detail: "it was removed, so nothing it configured can run and none of it was compared; read the file diff"})
 	case hc != nil && !bFound:
 		ws, ds := compareDrivers(&model.Config{}, hc, bt, ht, root)
 		res.Weakenings = append(res.Weakenings, ws...)
@@ -623,9 +627,9 @@ func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mut
 	var unparsed []string
 	var dups []duplicate
 	var spellings []spelling
-	for _, p := range sortedKeys(tree) {
+	for _, p := range slices.Sorted(maps.Keys(tree)) {
 		e := tree[p]
-		if !scenarioFile(p, e, root, configPath, mutants) || listed != nil && !listed[p] {
+		if !scenarioFile(p, e, root, configPath, mutants, listed) {
 			continue
 		}
 		data, err := repo.Blob(e.OID)
@@ -687,7 +691,7 @@ func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mut
 
 func compareOrder(base, head map[string][]string) []ScenarioChange {
 	var out []ScenarioChange
-	for _, file := range sortedKeys(head) {
+	for _, file := range slices.Sorted(maps.Keys(head)) {
 		b, ok := base[file]
 		if !ok {
 			continue
@@ -721,7 +725,10 @@ func commonOrder(ids, other []string) []string {
 	return out
 }
 
-func scenarioFile(p string, e gitrepo.Entry, root, configPath, mutants string) bool {
+func scenarioFile(p string, e gitrepo.Entry, root, configPath, mutants string, listed map[string]bool) bool {
+	if listed != nil {
+		return listed[p] && p != configPath && p != mutants && e.Regular()
+	}
 	return strings.HasPrefix(p, root+"/") && (strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml")) &&
 		p != configPath && p != mutants && !strings.HasPrefix(p, root+"/environments/") && !strings.HasPrefix(p, approvedRoot(configPath)) && e.Regular()
 }
@@ -743,7 +750,7 @@ func compareScenarios(base, head map[string]scenarioVersion, renames map[string]
 	for _, m := range renames {
 		renamed[m.base] = true
 	}
-	for _, id := range sortedKeys(base) {
+	for _, id := range slices.Sorted(maps.Keys(base)) {
 		b := base[id]
 		h, ok := head[id]
 		switch {
@@ -756,7 +763,7 @@ func compareScenarios(base, head map[string]scenarioVersion, renames map[string]
 			out = append(out, ScenarioChange{Change: "modified", ID: id, File: h.file})
 		}
 	}
-	for _, id := range sortedKeys(head) {
+	for _, id := range slices.Sorted(maps.Keys(head)) {
 		if _, ok := base[id]; ok {
 			continue
 		}
@@ -819,7 +826,7 @@ func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (
 func compareDrivers(b, h *model.Config, bt, ht map[string]gitrepo.Entry, root string) ([]Weakening, []DriverChange) {
 	var out []Weakening
 	var added []DriverChange
-	for _, name := range sortedKeys(b.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(b.Drivers)) {
 		hd, ok := h.Drivers[name]
 		if !ok {
 			continue
@@ -913,7 +920,7 @@ func compareDrivers(b, h *model.Config, bt, ht map[string]gitrepo.Entry, root st
 		}
 		out = append(out, policyChanged(name, "", nb, nh))
 	}
-	for _, name := range sortedKeys(h.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(h.Drivers)) {
 		if _, inBase := b.Drivers[name]; inBase {
 			continue
 		}
@@ -1015,13 +1022,13 @@ func dockerScopeChanged(name string, b, h model.DriverConfig) ([]Weakening, bool
 	}
 	out := []Weakening{}
 	for _, e := range now {
-		if !containsString(was, e) {
+		if !slices.Contains(was, e) {
 			out = append(out, Weakening{Driver: name, Kind: "docker_scope_widened",
 				Detail: fmt.Sprintf("docker scope gained %s: specifications can now read objects carrying it", e)})
 		}
 	}
 	for _, e := range was {
-		if !containsString(now, e) {
+		if !slices.Contains(now, e) {
 			out = append(out, Weakening{Driver: name, Kind: "docker_scope_narrowed",
 				Detail: fmt.Sprintf("docker scope lost %s: absence checks now pass for objects carrying only it", e)})
 		}
@@ -1069,25 +1076,25 @@ func httpPolicyGained(name, wasOfficial, nowOfficial string, was, now any) ([]We
 	out := []Weakening{}
 	declared := []DriverChange{}
 	for _, d := range nowPol.destructive {
-		if !containsString(wasPol.destructive, d) {
+		if !slices.Contains(wasPol.destructive, d) {
 			declared = append(declared, DriverChange{Driver: name, Kind: "destructive_declared",
 				Detail: fmt.Sprintf("destructive gained %s: EXE-09 now refuses it on a fixed target unless an earlier related read guards it", d)})
 		}
 	}
 	for _, d := range wasPol.destructive {
-		if !containsString(nowPol.destructive, d) {
+		if !slices.Contains(nowPol.destructive, d) {
 			out = append(out, Weakening{Driver: name, Kind: "destructive_removed",
 				Detail: fmt.Sprintf("destructive lost %s: EXE-09 no longer guards it, so it may act on a target the scenario didn't create without a check", d)})
 		}
 	}
 	for _, r := range nowPol.reads {
-		if !containsString(wasPol.reads, r) {
+		if !slices.Contains(wasPol.reads, r) {
 			out = append(out, Weakening{Driver: name, Kind: "read_declared",
 				Detail: fmt.Sprintf("%s reads gained %s: its responses now count as state checks after a write, and eventually, consistently and never may repeat it", name, r)})
 		}
 	}
 	for _, s := range nowPol.shows {
-		if !containsString(wasPol.shows, s) {
+		if !slices.Contains(wasPol.shows, s) {
 			read, act, _ := strings.Cut(s, showsSeparator)
 			out = append(out, Weakening{Driver: name, Kind: "state_check_declared",
 				Detail: fmt.Sprintf("%s now shows %s: its responses count as the state check after a request to %s, which EXE-07 would otherwise refuse as unrelated", read, act, act)})
@@ -1263,10 +1270,10 @@ func compareConfig(b, h *model.Config) []Weakening {
 	weaken := func(kind, format string, args ...any) {
 		out = append(out, Weakening{Kind: kind, Detail: fmt.Sprintf(format, args...)})
 	}
-	for _, name := range sortedKeys(h.Identities) {
+	for _, name := range slices.Sorted(maps.Keys(h.Identities)) {
 		was := b.Identities[name].AcceptedVariants
 		for _, v := range h.Identities[name].AcceptedVariants {
-			if !containsString(was, v) {
+			if !slices.Contains(was, v) {
 				weaken("variant_accepted", "identity %s: credential variant %s is now accepted, so a step using it no longer has to expect 401 or 403 (AUTH-06)", name, v)
 			}
 		}
@@ -1406,7 +1413,7 @@ func compareAppLogs(b, h *model.AppLogs) []Weakening {
 	}
 	hl := h.EffectiveLevels()
 	for _, l := range b.EffectiveLevels() {
-		if !containsString(hl, l) {
+		if !slices.Contains(hl, l) {
 			weaken("app_log_level_removed", "app_logs.levels no longer includes %s; lines at that level no longer fail a scenario", l)
 		}
 	}
@@ -1437,7 +1444,7 @@ func compareAppLogs(b, h *model.AppLogs) []Weakening {
 	bn, hn := b.NumberLevels(), h.NumberLevels()
 	for _, n := range slices.Sorted(maps.Keys(bn)) {
 		was, now := bn[n], hn[n]
-		if was == now || !containsString(b.EffectiveLevels(), was) || containsString(hl, now) {
+		if was == now || !slices.Contains(b.EffectiveLevels(), was) || slices.Contains(hl, now) {
 			continue
 		}
 		if now == "" {
@@ -1581,10 +1588,6 @@ func limitsOf(tl *model.TimeLimits) limits {
 	return l
 }
 
-func containsString(list []string, s string) bool {
-	return slices.Contains(list, s)
-}
-
 func headRequires(configPath string, data []byte) []integrity.Finding {
 	doc, err := strictyaml.Parse(data)
 	if err != nil {
@@ -1635,7 +1638,7 @@ func keysOf(a, b map[string]string) []string {
 	for k := range b {
 		seen[k] = true
 	}
-	return sortedKeys(seen)
+	return slices.Sorted(maps.Keys(seen))
 }
 
 func union(a, b map[string]gitrepo.Entry) []string {
@@ -1646,16 +1649,7 @@ func union(a, b map[string]gitrepo.Entry) []string {
 	for k := range b {
 		seen[k] = true
 	}
-	return sortedKeys(seen)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.Sorted(maps.Keys(seen))
 }
 
 func dedupe(s []string) []string {
@@ -2034,7 +2028,7 @@ func duplicateSteps(sc *model.Scenario) []string {
 	var out []string
 	for _, list := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
 		for _, st := range list {
-			if seen[st.ID] && !containsString(out, st.ID) {
+			if seen[st.ID] && !slices.Contains(out, st.ID) {
 				out = append(out, st.ID)
 			}
 			seen[st.ID] = true
@@ -2157,7 +2151,7 @@ func phaseName(l located) string {
 
 func addedStepWaivers(id string, st model.Step, added string) []Weakening {
 	var out []Weakening
-	for _, rule := range sortedKeys(st.Waive) {
+	for _, rule := range slices.Sorted(maps.Keys(st.Waive)) {
 		if w := st.Waive[rule]; w.Covers(id) {
 			out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: "rule_waived",
 				Detail: fmt.Sprintf("%s with %s waived%s: %s", added, rule, rowNote(w, id), w.Reason)})
@@ -2309,7 +2303,7 @@ func equalStrings(a, b []string) bool {
 func movedTargets(moves []AssertionMove) []string {
 	var out []string
 	for _, m := range moves {
-		if !containsString(out, m.ToStep) {
+		if !slices.Contains(out, m.ToStep) {
 			out = append(out, m.ToStep)
 		}
 	}
@@ -2353,7 +2347,7 @@ func (d *stepDiff) compare(b, h model.Step, verify bool) {
 	d.compareWait(b.Wait, h.Wait)
 	d.compareRepeat(b.Repeat, h.Repeat)
 	d.compareAssertions(b.Expect, h.Expect, verify, b.Never != nil && h.Never != nil)
-	for _, rule := range sortedKeys(h.Waive) {
+	for _, rule := range slices.Sorted(maps.Keys(h.Waive)) {
 		now := h.Waive[rule]
 		if !now.Covers(d.scenario) {
 			continue
@@ -2383,7 +2377,7 @@ func addedRowWaivers(id string, h *model.Scenario) []Weakening {
 		under = "its step's"
 	}
 	for _, st := range h.Steps {
-		for _, rule := range sortedKeys(st.Waive) {
+		for _, rule := range slices.Sorted(maps.Keys(st.Waive)) {
 			if w := st.Waive[rule]; w.Covers(id) {
 				out = append(out, Weakening{Scenario: id, Step: st.ID, Kind: "rule_waived",
 					Detail: fmt.Sprintf("row %s of table %s is added under %s %s waiver: %s", id, h.Case.Label(), under, rule, w.Reason)})
@@ -2441,7 +2435,7 @@ func (d *stepDiff) compareTime(b, h model.Step) {
 		return
 	case bt == nil || ht == nil || bt.construct != ht.construct:
 		d.change("time", bt.String(), ht.String())
-		if (bt != nil && bt.construct != "eventually") || (bt == nil && ht.construct == "eventually") {
+		if (bt != nil && bt.construct != "eventually") || (bt == nil && ht.construct == "eventually") || (ht != nil && ht.construct == "never") {
 			d.weaken("time_check_changed", 0, "%s became %s", bt.String(), ht.String())
 		}
 		return
@@ -2819,7 +2813,7 @@ func coveringEqual(a assertion, h *model.Expect) string {
 	if h == nil {
 		return ""
 	}
-	for _, p := range sortedKeys(h.Equal) {
+	for _, p := range slices.Sorted(maps.Keys(h.Equal)) {
 		rel, ok := under(a.path, p)
 		if !ok {
 			continue
@@ -2872,7 +2866,7 @@ func unfixedBy(a assertion, h *model.Expect) string {
 	if h == nil {
 		return ""
 	}
-	for _, p := range sortedKeys(h.Equal) {
+	for _, p := range slices.Sorted(maps.Keys(h.Equal)) {
 		if _, ok := under(a.path, p); ok {
 			return fmt.Sprintf("; equal %s %s, on a value holding it, doesn't fix it to what it asserted", p, canonical(h.Equal[p]))
 		}
@@ -2898,11 +2892,11 @@ func impliedBy(a assertion, rel string, held any, found bool, whole any) bool {
 		return found && literal(held) && literal(a.value) && !expr.Equal(a.value, held)
 	case "matches":
 		text, isText := held.(string)
-		pattern, isPattern := a.value.(string)
-		if !found || !isText || !isPattern || !literal(held) || !literal(a.value) {
+		source, isSource := a.value.(string)
+		if !found || !isText || !isSource || !literal(held) || !literal(a.value) {
 			return false
 		}
-		re, err := regexp.Compile("^(?:" + pattern + ")$")
+		re, err := pattern.Whole(source)
 		return err == nil && re.MatchString(text)
 	case "contains":
 		text, isText := held.(string)

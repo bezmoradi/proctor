@@ -95,12 +95,12 @@ Not shown by it: an approval by a second account turning `BLOCKED` into mergeabl
 
 ## What Proctor's CI runs
 
-The `reference-build`, `reference-verify` and `reference-verdict` jobs of [Proctor's CI](../../.github/workflows/ci.yml) run this folder on every pull request, and its `workflows` job lints both workflow files:
+The `reference-build`, `reference-verify` and `reference-verdict` jobs of [Proctor's CI](../../.github/workflows/ci.yml) run this folder on every pull request, and its `static` job lints both workflow files:
 
 - `reference-build` runs the workflow's build step in this folder and uploads the image.
 - `reference-verify`, with only `contents: read`, downloads the image, checks its ID as the workflow does, and runs `proctor validate` and `proctor run` on `proctor/` in local mode, with `APP_IMAGE` and `APP_BUILT_DIGEST` set as the workflow passes them.
 - `reference-verdict` runs with `if: always()`, downloads this attempt's report and runs `proctor report verdict` with `--github` and `--needs`, as the workflow's verdict job does, in local mode.
-- `workflows` runs actionlint and zizmor on `proctor.yml` and `proctor-cli.yml`, with a commit in place of `<commit>`.
+- `static` runs actionlint and zizmor on `proctor.yml` and `proctor-cli.yml`, with a commit in place of `<commit>`.
 
 So the build step, the image's ID checks, the pinned images, the environment scripts, the tokens from the identity provider, the binding, the artifacts passed between jobs and the verdict's `--needs` check all run for real. These don't, since only a pull request in a repository configured as above can run them:
 

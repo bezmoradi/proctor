@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
@@ -55,15 +58,6 @@ func show(x any) string {
 		return fmt.Sprintf("%v", x)
 	}
 	return string(b)
-}
-
-func hasControl(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if (s[i] < ' ' && s[i] != '\t') || s[i] == 0x7f {
-			return true
-		}
-	}
-	return false
 }
 
 func typedControl(s string) bool {
@@ -176,7 +170,7 @@ func parseOrigin(s string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || u.Opaque != "" || hasControl(s) {
+	if u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || u.Opaque != "" || strings.ContainsFunc(s, unicode.IsControl) {
 		return "", fmt.Errorf("must be a scheme and host such as https://cdn.example.com, with no path, query or credentials")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
@@ -197,7 +191,7 @@ func refNames(v any) []string {
 		case string:
 			out = append(out, refs.NamesIn(x)...)
 		case map[string]any:
-			for _, k := range sortedKeys(x) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
 				walk(k)
 				walk(x[k])
 			}
@@ -240,15 +234,6 @@ func isFill(name string) bool {
 
 func isSecret(name string) bool {
 	return secretRE.MatchString(name)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func cut(s string, limit int) string {

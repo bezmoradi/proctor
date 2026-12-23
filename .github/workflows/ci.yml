@@ -21,50 +21,18 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    env:
-      GOLANGCI_LINT_VERSION: v2.14.0
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Build
-        run: go build ./...
-      - name: Vet
-        run: go vet ./...
-      - name: Format
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            printf '%s\n' "$unformatted"
-            echo "::error::gofmt would change these files; run gofmt -w on them."
-            exit 1
-          fi
-      - name: Vet and build each module on its own
-        run: |
-          failed=
-          for m in protocol drivers/* simulators examples/sample; do
-            (cd "$m" && GOWORK=off go vet ./... && GOWORK=off go build -o /dev/null ./...) || failed="$failed $m"
-          done
-          if [ -n "$failed" ]; then
-            echo "::error::go vet or go build failed with GOWORK=off in:$failed"
-            exit 1
-          fi
+      - name: Build, vet and format, and each module on its own
+        run: sh scripts/check-go.sh modules
       - name: Lint each module
-        run: |
-          root=$PWD
-          failed=
-          for m in . protocol drivers/* simulators examples/sample; do
-            echo "golangci-lint: $m"
-            (cd "$m" && GOWORK=off go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_LINT_VERSION" run --config "$root/.golangci.yml" ./...) || failed="$failed $m"
-          done
-          if [ -n "$failed" ]; then
-            echo "::error::golangci-lint failed in:$failed"
-            exit 1
-          fi
+        run: sh scripts/lint.sh go
 
   architecture:
     name: Architecture
@@ -73,10 +41,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
@@ -84,40 +52,22 @@ jobs:
         run: sh scripts/check-arch.sh
 
   build:
-    name: Build (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Build (ubuntu-24.04)
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Build proctor, its drivers and proctor-sim, with the release tags, which check-docs.sh reads for each feature's release
-        run: scripts/build.sh "$RUNNER_TEMP/proctor"
-      - name: Run proctor version and list its features
-        run: |
-          "$RUNNER_TEMP/proctor/proctor" version
-          "$RUNNER_TEMP/proctor/proctor" version --features
-      - name: The docs list the features, rule IDs and result reasons the code defines
-        run: sh scripts/check-docs.sh "$RUNNER_TEMP/proctor/proctor"
-      - name: The build leaves the tree as it was
-        run: |
-          changed=$(git status --porcelain --untracked-files=all)
-          if [ -n "$changed" ]; then
-            printf '%s\n' "$changed"
-            echo "::error::scripts/build.sh changed or added files in the checkout."
-            exit 1
-          fi
+      - name: Build and run Proctor with the release tags, check the docs against it, and see that the build leaves the tree as it was
+        run: sh scripts/check-build.sh
 
   sample:
     name: Sample end to end
@@ -128,46 +78,26 @@ jobs:
     env:
       PROCTOR_NO_UPDATE_CHECK: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
       - name: Build proctor, its drivers and proctor-sim
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
       - name: proctor init in a new repository, then proctor validate
-        run: |
-          mkdir "$RUNNER_TEMP/init-check"
-          cd "$RUNNER_TEMP/init-check"
-          git init -q
-          "$RUNNER_TEMP/proctor/proctor" init
-          "$RUNNER_TEMP/proctor/proctor" validate
-      - name: proctor validate
-        run: '"$RUNNER_TEMP/proctor/proctor" validate -c examples/sample/proctor/proctor.yaml'
+        run: sh scripts/check-examples.sh init "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: proctor run, which starts and stops the sample's stack with its environment scripts
-        run: '"$RUNNER_TEMP/proctor/proctor" run -c examples/sample/proctor/proctor.yaml --report "$RUNNER_TEMP/sample-report.json"'
+        run: sh scripts/check-examples.sh sample "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: The Python example driver, on the host and in its image
-        run: |
-          config=examples/driver-python/proctor/proctor.yaml
-          "$RUNNER_TEMP/proctor/proctor" validate -c "$config"
-          "$RUNNER_TEMP/proctor/proctor" run -c "$config"
-          "$RUNNER_TEMP/proctor/proctor" validate --drivers-in-images -c "$config"
-          "$RUNNER_TEMP/proctor/proctor" run --drivers-in-images -c "$config" --report "$RUNNER_TEMP/python-report.json"
-          origin=$(jq -r '.drivers[] | select(.name == "status") | .origin' "$RUNNER_TEMP/python-report.json")
-          if [ "$origin" != image ]; then
-            echo "::error::The Python example driver's origin is \"$origin\", not image: --drivers-in-images didn't run it in its pinned image."
-            exit 1
-          fi
+        run: sh scripts/check-examples.sh python "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: Proctor checks itself
-        run: |
-          export PATH="$RUNNER_TEMP/proctor:$PATH"
-          proctor validate
-          proctor run
+        run: sh scripts/check-examples.sh self "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: Upload the report
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sample-report
           path: ${{ runner.temp }}/sample-report.json
@@ -194,36 +124,20 @@ jobs:
     env:
       PROCTOR_NO_UPDATE_CHECK: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
       - name: Build proctor, its drivers and proctor-sim
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
-      - name: proctor validate
-        run: |
-          export PATH="$RUNNER_TEMP/proctor:$PATH"
-          proctor validate -c examples/environment/proctor/proctor.yaml
-      - name: proctor run
-        run: |
-          export PATH="$RUNNER_TEMP/proctor:$PATH"
-          proctor run -c examples/environment/proctor/proctor.yaml --report "$RUNNER_TEMP/environment-report.json"
-      - name: proctor run on two instances
-        run: |
-          export PATH="$RUNNER_TEMP/proctor:$PATH"
-          proctor run -c examples/environment/proctor/proctor.yaml --instances 2 --report "$RUNNER_TEMP/environment-report-instances.json"
+      - name: proctor validate and run, on one and on two instances
+        run: sh scripts/check-examples.sh environment "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: The example's down left nothing running
         if: always()
-        run: |
-          left=$(docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Names}}' | grep '^env-example-' || true)
-          if [ -n "$left" ]; then
-            printf '%s\n' "$left"
-            echo "::error::The example's down left these containers behind."
-            exit 1
-          fi
+        run: sh scripts/check-examples.sh environment-left "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: Show the instances' logs
         if: failure()
         run: |
@@ -236,7 +150,7 @@ jobs:
           fi
       - name: Upload the reports
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: environment-reports
           path: ${{ runner.temp }}/environment-report*.json
@@ -252,58 +166,25 @@ jobs:
     env:
       PROCTOR_NO_UPDATE_CHECK: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
       - name: Build proctor, its drivers and proctor-sim, with the release tags so it knows its series for requires.proctor
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
-      - name: proctor validate
-        run: |
-          export PATH="$RUNNER_TEMP/proctor:$PATH"
-          for suite in proctor failures refused; do
-            proctor validate -c "examples/drivers/$suite/proctor.yaml"
-          done
       - name: Every driver against its real server, emulator, sim or session
-        run: |
-          export PATH="$RUNNER_TEMP/proctor:$PATH"
-          proctor run -c examples/drivers/proctor/proctor.yaml --report "$RUNNER_TEMP/drivers-report.json"
-          got=$(jq -c '[.drivers[] | [.name, ((.proofs // []) | map([.name, .status]))]] | sort' "$RUNNER_TEMP/drivers-report.json")
-          want='[["auth",[["not_a_sim","unproven"]]],["cassandra",[["read_only","proven"]]],["desktop",[["wrapper","proven"],["helper","proven"]]],["idp",[["sim_file","proven"]]],["mariadb",[["read_only","proven"]]],["mongo",[["read_only","proven"]]],["mq",[["scoped_permissions","proven"],["monitoring_user","proven"]]],["mysql",[["read_only","proven"]]],["nested",[["observe_files","proven"],["sandbox","unproven"]]],["notes",[["not_a_sim","unproven"]]],["notes_sim",[["sim_file","proven"]]],["redis",[["read_only","proven"]]],["sentinel",[["read_only","proven"]]],["sms",[["rooted_reads","proven"]]],["sms_api",[["not_a_sim","proven"]]],["sqlite",[["read_only","proven"]]],["writer",[["observe_files","proven"],["sandbox","unproven"]]]]'
-          if [ "$got" != "$want" ]; then
-            echo "::error::The drivers' proofs were $got, not $want."
-            exit 1
-          fi
+        run: sh scripts/check-examples.sh drivers "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: Each driver reports the failure it must
-        run: |
-          export PATH="$RUNNER_TEMP/proctor:$PATH"
-          code=0
-          proctor run -c examples/drivers/failures/proctor.yaml --report "$RUNNER_TEMP/failures-report.json" || code=$?
-          says='{"FAIL-MYS":"timeout of 1s","FAIL-MAR":"max_statement_time exceeded.*timeout of 1s","FAIL-MON":"Regular expression is invalid","FAIL-CAS":"give text; nothing was read","FAIL-SQL":"sqlite_master.*SQLITE-03","FAIL-RED":"NOPERM.*Grant it \\+subscribe","FAIL-RMQ":"PRECONDITION_FAILED.*2000000.*1048576","FAIL-OID":"FAKE-02: user .carol. is not in the sim","FAIL-DSK":"no window on the display matches window gone","FAIL-CUS":"line 1 has the key .colour..*FAKE-04","FAIL-GRP":"Slow/Wait: no answer before the step.s deadline"}'
-          got=$(jq -c --argjson says "$says" '[.scenarios[] | .id as $id | first(.steps[] | select(.result == "ERROR")) as $s | [$id, .result, .cause, $s.id, ($s.message | test($says[$id]))]]' "$RUNNER_TEMP/failures-report.json")
-          want='[["FAIL-MYS","ERROR","timeout","sleep",true],["FAIL-MAR","ERROR","timeout","sleep",true],["FAIL-MON","ERROR","query_error","bad-regex",true],["FAIL-CAS","ERROR","invalid_request","wrong-type",true],["FAIL-SQL","ERROR","query_error","schema",true],["FAIL-RED","ERROR","query_error","listen",true],["FAIL-RMQ","ERROR","query_error","publish",true],["FAIL-OID","ERROR","invalid_request","login",true],["FAIL-DSK","ERROR","query_error","read",true],["FAIL-CUS","ERROR","unreadable_response","recorded",true],["FAIL-GRP","ERROR","timeout","wait",true]]'
-          if [ "$code" != 2 ] || [ "$got" != "$want" ]; then
-            echo "::error::The failures suite exited $code, not 2, or its scenarios ended $got, not $want."
-            exit 1
-          fi
+        run: sh scripts/check-examples.sh failures "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: Each read-only proof refuses a user that can write
-        run: |
-          export PATH="$RUNNER_TEMP/proctor:$PATH"
-          code=0
-          proctor run -c examples/drivers/refused/proctor.yaml --report "$RUNNER_TEMP/refused-report.json" || code=$?
-          got=$(jq -c '[.drivers[] | [.name, [.proofs[] | [.name, .status]]]] | sort' "$RUNNER_TEMP/refused-report.json")
-          want='[["cassandra",[["read_only","failed"]]],["mariadb",[["read_only","failed"]]],["mongo",[["read_only","failed"]]],["mq",[["scoped_permissions","failed"],["monitoring_user","proven"]]],["mysql",[["read_only","failed"]]],["redis",[["read_only","unproven"]]]]'
-          if [ "$code" != 4 ] || [ "$got" != "$want" ]; then
-            echo "::error::The refused suite exited $code, not 4, or its proofs were $got, not $want."
-            exit 1
-          fi
+        run: sh scripts/check-examples.sh refused "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: Upload the reports
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: drivers-reports
           path: ${{ runner.temp }}/*-report.json
@@ -330,7 +211,7 @@ jobs:
     outputs:
       digest: ${{ steps.image.outputs.digest }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Build the application image, as examples/github/proctor.yml does
@@ -340,7 +221,7 @@ jobs:
           docker build -t app:tested .
           docker save app:tested -o "$RUNNER_TEMP/image.tar"
           echo "digest=$(docker image inspect --format '{{.Id}}' app:tested)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: reference-image
           path: ${{ runner.temp }}/image.tar
@@ -357,17 +238,17 @@ jobs:
     env:
       PROCTOR_NO_UPDATE_CHECK: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
       - name: Build proctor, its drivers and proctor-sim, with the release tags so it knows its series for requires.proctor
         run: scripts/build.sh "$RUNNER_TEMP/proctor"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: reference-image
           path: ${{ runner.temp }}/image
@@ -377,57 +258,16 @@ jobs:
         run: |
           docker load -i "$RUNNER_TEMP/image/image.tar"
           test "$(docker image inspect --format '{{.Id}}' app:tested)" = "$BUILT"
-          docker tag "$BUILT" proctor-verify-app:tested
-          test "$(docker image inspect --format '{{.Id}}' proctor-verify-app:tested)" = "$BUILT"
-      - name: proctor-sandbox gives the program the first --rw folder as TMPDIR, whatever the caller's, so one run's commands share it
-        env:
-          BUILT: ${{ needs.reference-build.outputs.digest }}
-        run: |
-          temp=$(cd "$RUNNER_TEMP" && pwd -P)
-          first="$temp/sandbox-first"
-          second="$temp/sandbox-second"
-          rm -rf "$first" "$second"
-          mkdir -p "$first" "$second"
-          cd "$first"
-          got=$(TMPDIR="$second" "$RUNNER_TEMP/proctor/proctor-sandbox" --image "$BUILT" --rw "$first" --rw "$second" -- printenv TMPDIR)
-          if [ "$got" != "$first" ]; then
-            echo "::error::proctor-sandbox gave the program TMPDIR $got, not the first --rw folder $first"
-            exit 1
-          fi
-          TMPDIR="$second" "$RUNNER_TEMP/proctor/proctor-sandbox" --image "$BUILT" --rw "$first" --rw "$second" -- sh -c "echo kept >\"\$TMPDIR/marker\""
-          test "$(cat "$first/marker")" = kept
-      - name: proctor-sandbox gives a --tmpfs folder of the size it names, so a program that fills it gets ENOSPC
-        env:
-          BUILT: ${{ needs.reference-build.outputs.digest }}
-        run: |
-          temp=$(cd "$RUNNER_TEMP" && pwd -P)
-          work="$temp/sandbox-tmpfs"
-          rm -rf "$work"
-          mkdir -p "$work"
-          cd "$work"
-          if "$RUNNER_TEMP/proctor/proctor-sandbox" --image "$BUILT" --rw "$work" --tmpfs /data:64k -- sh -c 'cat /dev/zero > /data/fill' 2> "$work/err"; then
-            echo "::error::filling a 64k --tmpfs folder succeeded"
-            exit 1
-          fi
-          if ! grep -q "No space left on device" "$work/err"; then
-            echo "::error::filling a 64k --tmpfs folder didn't fail with ENOSPC: $(cat "$work/err")"
-            exit 1
-          fi
-          used=$("$RUNNER_TEMP/proctor/proctor-sandbox" --image "$BUILT" --rw "$work" --tmpfs /data:64k -- sh -c 'cat /dev/zero > /data/fill 2>/dev/null; wc -c < /data/fill')
-          test "$used" -le 65536
+      - name: proctor-sandbox gives the program its first --rw folder as TMPDIR, and a --tmpfs folder of the size it names
+        run: sh scripts/check-examples.sh sandbox "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: proctor validate and run in local mode, with the image the build job built
-        env:
-          BUILT: ${{ needs.reference-build.outputs.digest }}
-        run: |
-          export APP_IMAGE=proctor-verify-app:tested APP_BUILT_DIGEST="$BUILT"
-          "$RUNNER_TEMP/proctor/proctor" validate -c examples/github/proctor/proctor.yaml
-          "$RUNNER_TEMP/proctor/proctor" run -c examples/github/proctor/proctor.yaml --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json"
+        run: sh scripts/check-examples.sh github "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: Upload the report
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: reference-report-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/report-${{ github.run_attempt }}.json
+          path: ${{ runner.temp }}/reference-report.json
           if-no-files-found: error
       - name: Show the instances' logs
         if: failure()
@@ -451,14 +291,14 @@ jobs:
     steps:
       - name: Download this attempt's report
         continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: reference-report-${{ github.run_attempt }}
           path: ${{ runner.temp }}/report
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
@@ -468,7 +308,7 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          "$RUNNER_TEMP/bin/proctor" report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" \
+          "$RUNNER_TEMP/bin/proctor" report verdict "$RUNNER_TEMP/report/reference-report.json" \
             --mode local --github --needs "$NEEDS"
 
   cross-build:
@@ -478,26 +318,15 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
       - name: Build and vet every module for each release platform
-        run: |
-          failed=
-          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
-            for m in . protocol drivers/* simulators examples/sample; do
-              echo "cross-build: $t $m"
-              (cd "$m" && export GOOS="${t%/*}" GOARCH="${t#*/}" CGO_ENABLED=0 GOWORK=off && go build -o /dev/null ./... && go vet ./...) || failed="$failed $t:$m"
-            done
-          done
-          if [ -n "$failed" ]; then
-            echo "::error::Cross-builds failed for:$failed"
-            exit 1
-          fi
+        run: sh scripts/check-go.sh cross
 
   vulnerabilities:
     name: Vulnerabilities
@@ -505,209 +334,70 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-    env:
-      GOVULNCHECK_VERSION: v1.9.0
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version-file: go.mod
           check-latest: true
       - name: govulncheck each module
-        run: |
-          failed=
-          for m in . protocol drivers/* simulators examples/sample; do
-            echo "govulncheck: $m"
-            (cd "$m" && GOWORK=off go run "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION" ./...) || failed="$failed $m"
-          done
-          if [ -n "$failed" ]; then
-            echo "::error::govulncheck found vulnerabilities the code reaches in:$failed"
-            exit 1
-          fi
+        run: sh scripts/check-go.sh vulnerabilities
 
-  no-comments:
-    name: No comments
+  static:
+    name: Static checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: No Go comments except tool directives
-        run: |
-          found=$(grep -rnE '^\s*//' --include='*.go' . | grep -vE '//(go:|nolint)' || true)
-          if [ -n "$found" ]; then
-            printf '%s\n' "$found"
-            echo "::error::Go code holds comments; CLAUDE.md allows only //go: and //nolint directives."
-            exit 1
-          fi
-
-  no-tests:
-    name: No tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: No test files or testdata
-        run: |
-          found=$(find . \( -name '*_test.go' -o -name testdata \) -not -path './.git/*')
-          if [ -n "$found" ]; then
-            printf '%s\n' "$found"
-            echo "::error::CLAUDE.md allows no *_test.go files and no testdata."
-            exit 1
-          fi
-
-  files:
-    name: Files
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: sh scripts/check-files.sh
-
-  spelling:
-    name: Spelling
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install typos
-        env:
-          VERSION: 1.52.0
-          SHA256: 6155d4114f9a0f5b8f6d4fda96266c9d5f6add71df80da7f684ee5e72eb14588
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/typos.tar.gz" "https://github.com/crate-ci/typos/releases/download/v$VERSION/typos-v$VERSION-x86_64-unknown-linux-musl.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/typos.tar.gz" | sha256sum --check --strict
-          mkdir "$RUNNER_TEMP/typos"
-          tar -xzf "$RUNNER_TEMP/typos.tar.gz" -C "$RUNNER_TEMP/typos" ./typos
-      - run: git ls-files -z | xargs -0 "$RUNNER_TEMP/typos/typos" --config .typos.toml
-
-  workflows:
-    name: Workflows
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      ACTIONLINT_IMAGE: docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
-      ZIZMOR_IMAGE: ghcr.io/zizmorcore/zizmor:1.32.0@sha256:3014cc8f68f663935f69b3c3e0e41f5ce102b268d97db13db0f62208747f860d
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          check-latest: true
-      - name: Every job that runs on pull requests is a required check and runs on every one
-        run: go run ./scripts/checkrequired
-      - name: actionlint
-        run: docker run --rm --network none -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT_IMAGE"
-      - name: zizmor
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: docker run --rm -e GH_TOKEN -v "$PWD:/repo:ro" -w /repo "$ZIZMOR_IMAGE" --strict-collection --no-progress --color never .github actions
-      - name: actionlint and zizmor on the reference workflows, with a commit in place of <commit>
-        run: |
-          dir="$RUNNER_TEMP/reference-workflows"
-          mkdir "$dir"
-          for f in examples/github/proctor.yml examples/github/proctor-cli.yml; do
-            sed 's/@<commit>$/@0000000000000000000000000000000000000000/' "$f" >"$dir/$(basename "$f")"
-          done
-          docker run --rm --network none -v "$dir:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" proctor.yml proctor-cli.yml
-          docker run --rm --network none -v "$dir:/repo:ro" -w /repo "$ZIZMOR_IMAGE" --offline --no-progress --color never proctor.yml proctor-cli.yml
-
-  shell:
-    name: Shell
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    env:
-      SHELLCHECK_IMAGE: docker.io/koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: git ls-files -z '*.sh' | xargs -0 docker run --rm --network none -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" -S warning
-
-  python:
-    name: Python
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    env:
-      RUFF_IMAGE: ghcr.io/astral-sh/ruff:0.14.10@sha256:4fa40e7ecb76ed74dc4e6715dc38cd14609a990f0dbbe9ba0b6d1385006a5c81
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: git ls-files -z '*.py' | xargs -0 docker run --rm --network none -v "$PWD:/mnt:ro" -w /mnt "$RUFF_IMAGE" check --isolated --no-cache --select F
-
-  markdown:
-    name: Markdown
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    env:
-      MARKDOWNLINT_IMAGE: docker.io/davidanson/markdownlint-cli2:v0.18.1@sha256:173cb697a255a8a985f2c6a83b4f7a8b3c98f4fb382c71c45f1c52e4d4fed63a
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: git ls-files -z '*.md' | xargs -0 docker run --rm --network none -v "$PWD:/workdir:ro" -w /workdir "$MARKDOWNLINT_IMAGE"
-
-  links:
-    name: Links
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      LYCHEE_IMAGE: docker.io/lycheeverse/lychee:0.24.2@sha256:e2d19e57cf6ab037026f20b8e449a1f30d9d7f81eef4194763aab2eab20bd28d
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: git ls-files -z '*.md' | xargs -0 docker run --rm --network none -v "$PWD:/input:ro" -w /input "$LYCHEE_IMAGE" --offline --include-fragments --no-progress
-
-  secrets:
-    name: Secrets
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install gitleaks
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: No test files or testdata
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh tests
+      - name: Files
+        if: ${{ !cancelled() }}
+        run: sh scripts/check-files.sh
+      - name: Spelling
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh spelling
+      - name: actionlint
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh actionlint
+      - name: zizmor
+        if: ${{ !cancelled() }}
         env:
-          VERSION: 8.30.1
-          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
-          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
-      - name: Scan the history
-        run: |
-          "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --log-opts="--full-history --diff-filter=tuxdb HEAD" --redact --no-banner --verbose .
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/lint.sh zizmor
+      - name: actionlint and zizmor on the reference workflows, with a commit in place of <commit>
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh reference-workflows
+      - name: Shell
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh shell
+      - name: Python
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh python
+      - name: Markdown
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh markdown
+      - name: Links
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh links
+      - name: Secrets in the whole history
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh secrets
+      - name: No comment, no suppression and no file type the check doesn't know
+        if: ${{ !cancelled() }}
+        run: go run ./scripts/nocomments
+      - name: Every job that runs on pull requests is a required check and runs on every one
+        if: ${{ !cancelled() }}
+        run: go run ./scripts/checkrequired

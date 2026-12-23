@@ -198,7 +198,7 @@ func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
 		for _, f := range rep.Findings {
 			fmt.Fprintf(stderr, "proctor env %s: %s %s\n", what, f.Rule, safe(strings.TrimPrefix(f.Path+": ", ": ")+f.Message))
 		}
-		return nil, max(rep.ExitCode(), exitInvalid)
+		return nil, runner.WorseExit(rep.ExitCode(), exitInvalid)
 	}
 	var bad []string
 	for _, f := range rep.Findings {
@@ -225,7 +225,7 @@ func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	}
 	rep.Aborted = true
 	fmt.Fprintln(stdout, "ABORTED          proctor env up was interrupted (SIGINT or SIGTERM), so the instance isn't kept up")
-	return max(code, exitError)
+	return runner.WorseExit(code, exitError)
 }
 
 func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr io.Writer) int {
@@ -358,7 +358,7 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	}
 	base := site.place.base
 	rep.Instances = &instancesDoc{Runs: []instanceRun{}}
-	var targets []int
+	var targets, unread []int
 	if o.set("instance") {
 		home := slotHome(base, o.instance)
 		if !keptAt(base)(o.instance) && !leftUp(home) {
@@ -368,9 +368,17 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 		targets = []int{o.instance}
 	} else {
 		for i := 1; i <= model.MaxSlots; i++ {
-			if k, err := readKept(slotHome(base, i)); err == nil && k.Checkout == site.repoDir {
+			k, err := readKept(slotHome(base, i))
+			switch {
+			case err == nil && k.Checkout == site.repoDir:
 				targets = append(targets, i)
+			case err != nil && !errors.Is(err, fs.ErrNotExist):
+				unread = append(unread, i)
+				fmt.Fprintf(stderr, "proctor env down: instance %d is kept up, but its record can't be read, so whether this checkout started it is unknown: %s; if it did, stop it with proctor env down --instance %d%s\n", i, safe(err.Error()), i, configFlag(o.config))
 			}
+		}
+		if len(targets) == 0 && len(unread) > 0 {
+			return exitError
 		}
 		if len(targets) == 0 {
 			fmt.Fprintln(stdout, "No instance of this checkout is kept up.")
@@ -378,6 +386,9 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 		}
 	}
 	worst := exitOK
+	if len(unread) > 0 {
+		worst = exitError
+	}
 	hidden := runner.SensitiveValues(os.Environ())
 	scrub := runner.NewSharedScrub()
 	for _, i := range targets {

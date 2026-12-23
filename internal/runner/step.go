@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
@@ -127,7 +129,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	var lastFact any
 	sampled, saving := false, false
 	defer func() {
-		for _, name := range sortedKeys(captured) {
+		for _, name := range slices.Sorted(maps.Keys(captured)) {
 			for _, t := range captured[name] {
 				r.scrub.know(t, fmt.Sprintf("the secret captured as %q", name))
 			}
@@ -136,8 +138,8 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			out.Assertions = append(out.Assertions, unsavedSecrets(r.heldSecrets(st, lastFact, vars))...)
 		}
 	}()
-	errorf := func(cause, format string, args ...any) StepResult {
-		sr.Result, sr.Cause = Error, cause
+	errorf := func(format string, args ...any) StepResult {
+		sr.Result, sr.Cause = Error, CauseInvalidRequest
 		sr.Message = fmt.Sprintf(format, args...)
 		return sr
 	}
@@ -147,7 +149,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	sr.Action = &Action{Driver: name, Op: opName, Identity: st.Identity, Variant: st.Variant, As: st.As, On: st.On}
 	h := r.sess.hosts[name]
 	if h == nil {
-		return errorf(CauseInvalidRequest, "driver %q isn't declared in proctor.yaml", name)
+		return errorf("driver %q isn't declared in proctor.yaml", name)
 	}
 	if h.stopped != "" {
 		sr.Result, sr.Reason, sr.Message = NotRun, ReasonDriverStopped, stoppedMessage(h)
@@ -156,13 +158,13 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	sr.Origin = h.origin
 	op, ok := h.ops[opName]
 	if !ok {
-		return errorf(CauseInvalidRequest, "driver %s has no operation %q", name, opName)
+		return errorf("driver %s has no operation %q", name, opName)
 	}
 	handle := ""
 	if st.On != "" {
 		ref, msg := hs.use(st.On, h)
 		if ref == nil {
-			return errorf(CauseInvalidRequest, "%s", msg)
+			return errorf("%s", msg)
 		}
 		handle = ref.id
 	}
@@ -171,18 +173,18 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	}
 	signed, err := r.signed(st.With, vars)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "with: %v", err)
+		return errorf("with: %v", err)
 	}
 	args, err := argsFor(argsSent(op.ArgsSchema, st.With), signed, op.Escape)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "with: %v", err)
+		return errorf("with: %v", err)
 	}
 	args = textWhereText(op.ArgsSchema, st.With, args)
 	r.scrubHeaders(args)
 	r.keepWith(&sr, args)
 	files, err := r.files(op, st.With)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "%v", err)
+		return errorf("%v", err)
 	}
 	var cred *protocol.Credential
 	if st.Identity != "" && op.Credential != protocol.CredentialNone {
@@ -193,47 +195,47 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 				sr.Result, sr.Reason, sr.Message = NotRun, ReasonMissingSavedValue, msg
 				return sr
 			case from == "":
-				return errorf(CauseInvalidRequest, "identity %q is minted, but no step of this scenario and no fixture saves its credential", st.Identity)
+				return errorf("identity %q is minted, but no step of this scenario and no fixture saves its credential", st.Identity)
 			}
 			cred = &c
 			sr.Action.CredentialFrom = from
 		} else if c, ok := r.creds[credKey(st.Identity, st.Variant)]; ok {
 			cred = &c
 		} else if st.Variant != "" || r.cfg.Identities[st.Identity].Type != "none" {
-			return errorf(CauseInvalidRequest, "identity %q has no loaded credential", st.Identity)
+			return errorf("identity %q has no loaded credential", st.Identity)
 		}
 	}
 	checks, err := r.prepare(st.Expect, vars)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "%v", err)
+		return errorf("%v", err)
 	}
 	var alts [][]check
 	for i := range st.ExpectOneOf {
 		c, err := r.prepare(&st.ExpectOneOf[i], vars)
 		if err != nil {
-			return errorf(CauseInvalidRequest, "expect_one_of[%d]: %v", i, err)
+			return errorf("expect_one_of[%d]: %v", i, err)
 		}
 		alts = append(alts, c)
 	}
 	var busy []check
 	if st.Retry != nil {
 		if busy, err = r.prepare(st.Retry.While, vars); err != nil {
-			return errorf(CauseInvalidRequest, "retry.while: %v", err)
+			return errorf("retry.while: %v", err)
 		}
 	}
 	stillBusy := false
 	t, err := timingOf(st)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "%v", err)
+		return errorf("%v", err)
 	}
 	callTimeout, err := r.callTimeoutOf(ref, st)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "%v", err)
+		return errorf("%v", err)
 	}
 	if t.mode == modeNever {
 		for _, c := range checks {
 			if c.perr != nil {
-				return errorf(CauseInvalidRequest, "%s %s: %v", c.kind, c.target, c.perr)
+				return errorf("%s %s: %v", c.kind, c.target, c.perr)
 			}
 		}
 	}
@@ -331,7 +333,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	elapsed := time.Since(start).Round(time.Millisecond)
 	vacuity := ""
 	if t.mode == modeNever && last.vacuous {
-		vacuity = vacuityOf(checks, last, op)
+		vacuity = unjudgedReasons(last.asserts)
 	}
 	r.keepFact(&sr, last.fact, op.Redact, t)
 	sr.Result = Pass
@@ -373,20 +375,18 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	if !saves {
 		return sr
 	}
-	for _, name := range sortedKeys(st.Save) {
+	for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 		path, err := savePath(st.Save[name].From, vars)
 		if err != nil {
-			return errorf(CauseInvalidRequest, "save %s: %v", name, err)
+			return errorf("save %s: %v", name, err)
 		}
 		var capture *regexp.Regexp
-		target := name + " = " + path.String()
 		if c := st.Save[name].Capture; c != "" {
 			if capture, err = model.CapturePattern(c); err != nil {
-				return errorf(CauseInvalidRequest, "save %s: %v", name, err)
+				return errorf("save %s: %v", name, err)
 			}
-			target += " capture " + strconv.Quote(c)
 		}
-		a := Assertion{Kind: "save", Target: target, Result: Pass}
+		a := Assertion{Kind: "save", Target: saveTarget(name, path, st.Save[name].Capture), Result: Pass}
 		sel := path.Lookup(last.fact)
 		got, ok := sel.Value, sel.Found
 		at := path.String()
@@ -523,7 +523,7 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 		case json.Number:
 			hit(at, x.String())
 		case map[string]any:
-			for _, k := range sortedKeys(x) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
 				child := expr.Child(at, k)
 				hit(child, k)
 				walk(child, x[k])
@@ -544,40 +544,11 @@ func (r *Runner) scanFact(h *host, window uint64, paths []string, fact any) []le
 	return sameMessage(out)
 }
 
-func vacuityOf(checks []check, s sampleResult, op protocol.Operation) string {
+func unjudgedReasons(asserts []Assertion) string {
 	var why []string
-	add := func(w string) {
-		if slices.Contains(why, w) {
-			return
-		}
-		why = append(why, w)
-	}
-	for i, a := range s.asserts {
-		if !a.vacuous || i >= len(checks) {
-			continue
-		}
-		c := checks[i]
-		got, _ := c.path.Select(s.fact)
-		if text, bad := invalidBody(c, s.fact); bad {
-			add(fmt.Sprintf("the response body isn't valid JSON (%s: %s)", invalidMarkName, text))
-		} else if _, mark, cut := truncatedText(c, s.fact, got, op.FactSchema); cut {
-			add(fmt.Sprintf("the text of %s was cut (%s: true)", c.target, mark))
-		} else if list, _, over := overflowed(c, s.fact, op.Name); over {
-			unit := "records"
-			if isStream(s.fact) {
-				unit = "frames"
-			}
-			add(fmt.Sprintf("the driver left %s out of %s (%s: true)", unit, list, overflowMarkName))
-		} else if got, isList := got.([]any); c.kind == "excludes" && isList && len(got) == 0 {
-			add(fmt.Sprintf("%s is an empty list, so excludes on it can't be judged", c.target))
-		} else if c.kind == "absent" {
-			add(fmt.Sprintf("the field above %s isn't there as an object or list, so absent on it can't be judged", c.target))
-		} else if c.kind == "excludes" {
-			add(fmt.Sprintf("%s holds no text, key or number, so excludes on it can't be judged", c.target))
-		} else if m, _ := keyInNoElement(c.subs, got); m.kind != "" {
-			add(fmt.Sprintf("no element of %s is %s, as the claimed value is (EXE-11)", c.target, m.kind))
-		} else {
-			add(fmt.Sprintf("a key of the claim on %s is in no element (EXE-11)", c.target))
+	for _, a := range asserts {
+		if a.unjudged != "" && !slices.Contains(why, a.unjudged) {
+			why = append(why, a.unjudged)
 		}
 	}
 	return strings.Join(why, " and ")
@@ -618,7 +589,7 @@ func (r *Runner) files(op protocol.Operation, with any) (map[string]protocol.Fil
 	if len(probs) > 0 {
 		return nil, fmt.Errorf("%s: %s", probs[0].Path, probs[0].Message)
 	}
-	for _, at := range sortedKeys(files) {
+	for _, at := range slices.Sorted(maps.Keys(files)) {
 		f := files[at]
 		want, ok := r.checked[f.Path]
 		switch {
@@ -659,7 +630,7 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 		if a.Result != Pass {
 			s.pass = false
 		}
-		if a.vacuous {
+		if a.unjudged != "" {
 			s.vacuous = true
 		}
 		s.asserts = append(s.asserts, a)
@@ -695,6 +666,9 @@ func escapedValue(path string, t any, vars expr.Vars, escape map[string]string) 
 			ne, err := escapedValue(expr.Child(path, k), e, vars, escape)
 			if err != nil {
 				return nil, err
+			}
+			if _, twice := out[nk]; twice {
+				return nil, expr.SameKey(x, nk, vars)
 			}
 			out[nk] = ne
 		}
@@ -756,7 +730,7 @@ type heldSecret struct {
 
 func (r *Runner) heldSecrets(st model.Step, fact any, vars expr.Vars) []heldSecret {
 	var out []heldSecret
-	for _, name := range sortedKeys(st.Save) {
+	for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 		save := st.Save[name]
 		path, err := savePath(save.From, vars)
 		if !save.Secret || err != nil {
@@ -840,7 +814,7 @@ func (r *Runner) chooseAlternative(s *sampleResult, alts [][]check, op protocol.
 			if a.Result != Pass {
 				pass = false
 			}
-			vacuous = vacuous || a.vacuous
+			vacuous = vacuous || a.unjudged != ""
 			asserts = append(asserts, a)
 		}
 		if pass {
@@ -895,11 +869,11 @@ func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, id
 	case !isText:
 		fail("can't send it as the credential of identity %q: a credential is text, and %s is %s", identity, at, kind)
 		return
-	case hasControl(text):
+	case strings.ContainsFunc(text, unicode.IsControl):
 		fail("can't send it as the credential of identity %q: it holds a line break or another control character, which no header can carry", identity)
 		return
 	}
-	for _, key := range sortedKeys(r.creds) {
+	for _, key := range slices.Sorted(maps.Keys(r.creds)) {
 		c := r.creds[key]
 		if c.Scheme == protocol.SchemeBearer && c.Value == text || c.Scheme == protocol.SchemeHeader && c.Value == "Bearer "+text {
 			who := fmt.Sprintf("identity %q", c.Identity)
@@ -910,7 +884,7 @@ func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, id
 			return
 		}
 	}
-	for _, other := range sortedKeys(r.fixCreds) {
+	for _, other := range slices.Sorted(maps.Keys(r.fixCreds)) {
 		if other == identity {
 			continue
 		}
@@ -924,7 +898,7 @@ func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, id
 		return
 	}
 	sources := model.CredentialSources(sc)
-	for _, other := range sortedKeys(sources) {
+	for _, other := range slices.Sorted(maps.Keys(sources)) {
 		if other == identity {
 			continue
 		}
@@ -935,20 +909,11 @@ func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, id
 	}
 }
 
-func hasControl(s string) bool {
-	for _, c := range s {
-		if c < 0x20 || c == 0x7f {
-			return true
-		}
-	}
-	return false
-}
-
 func judgeNever(last sampleResult) {
 	for i := range last.asserts {
 		a := &last.asserts[i]
 		switch {
-		case a.vacuous:
+		case a.unjudged != "":
 		case last.pass:
 			a.Result = Fail
 			a.Message = "held, but never requires that the expectations don't all hold"
