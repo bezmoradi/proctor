@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
@@ -719,22 +720,75 @@ func markPattern(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	lit := lastLiteral(re)
-	if lit == nil {
-		return "(?:" + p + ").", nil
+	texts := requiredTexts(re, isLiteral)
+	if texts == nil {
+		texts = requiredTexts(re, isLiteralOrListed)
 	}
-	lit.Rune = append(lit.Rune, []rune(mutantMark)...)
+	if texts == nil {
+		return oneCharacterMore(p, re), nil
+	}
+	for _, text := range texts {
+		written := &syntax.Regexp{Op: text.Op, Flags: text.Flags, Rune: slices.Clone(text.Rune)}
+		mark := &syntax.Regexp{Op: syntax.OpLiteral, Rune: []rune(mutantMark)}
+		*text = syntax.Regexp{Op: syntax.OpConcat, Sub: []*syntax.Regexp{written, mark}}
+	}
 	return re.String(), nil
 }
 
-func lastLiteral(re *syntax.Regexp) *syntax.Regexp {
-	if re.Op == syntax.OpLiteral {
-		return re
+func isLiteral(re *syntax.Regexp) bool { return re.Op == syntax.OpLiteral }
+
+func isLiteralOrListed(re *syntax.Regexp) bool {
+	return isLiteral(re) || re.Op == syntax.OpCharClass && !slices.Contains(re.Rune, unicode.MaxRune)
+}
+
+func requiredTexts(re *syntax.Regexp, isText func(*syntax.Regexp) bool) []*syntax.Regexp {
+	if isText(re) {
+		return []*syntax.Regexp{re}
 	}
-	for _, sub := range slices.Backward(re.Sub) {
-		if lit := lastLiteral(sub); lit != nil {
-			return lit
+	switch re.Op {
+	case syntax.OpCapture, syntax.OpPlus:
+		return requiredTexts(re.Sub[0], isText)
+	case syntax.OpRepeat:
+		if re.Min > 0 {
+			return requiredTexts(re.Sub[0], isText)
 		}
+	case syntax.OpConcat:
+		for _, sub := range slices.Backward(re.Sub) {
+			if texts := requiredTexts(sub, isText); texts != nil {
+				return texts
+			}
+		}
+	case syntax.OpAlternate:
+		var all []*syntax.Regexp
+		for _, sub := range re.Sub {
+			texts := requiredTexts(sub, isText)
+			if texts == nil {
+				return nil
+			}
+			all = append(all, texts...)
+		}
+		return all
 	}
 	return nil
+}
+
+func oneCharacterMore(pattern string, re *syntax.Regexp) string {
+	more, anchored := ".", false
+	var visit func(*syntax.Regexp)
+	visit = func(n *syntax.Regexp) {
+		switch n.Op {
+		case syntax.OpBeginText, syntax.OpEndText, syntax.OpBeginLine, syntax.OpEndLine:
+			n.Op, anchored = syntax.OpEmptyMatch, true
+		case syntax.OpAnyChar:
+			more = "(?s:.)"
+		}
+		for _, sub := range n.Sub {
+			visit(sub)
+		}
+	}
+	visit(re)
+	if anchored {
+		pattern = re.String()
+	}
+	return "(?:" + pattern + ")" + more
 }

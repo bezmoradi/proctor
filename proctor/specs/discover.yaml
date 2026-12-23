@@ -2133,3 +2133,86 @@ scenarios:
             $.stdout_json.differential.tables[0].unjudged: 10
             $.stdout_json.inconclusive: ["differential table SEAT-T01: 10 of its 15 cases couldn't be compared; the first, gen-1-4: against the reference: ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number; run its row against that side to see whether the build or its environment is at fault"]
           length: { "$.stdout_json.differential.tables[0].unjudged_cases": 10 }
+
+  - id: DSC-156
+    name: expectations changes text every match of a pattern has to contain, in each alternative of an alternation and never in an optional part, so a pattern the application meets by any alternative, or without its optional ending, is killed
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-patterns/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.expectations.results[1].path: $.stdout_json.narrow.first
+            $.stdout_json.expectations.results[1].original: '"^(created|queued|refused)$"'
+            $.stdout_json.expectations.results[1].mutated: '"(?-m:\\A(created~|queued~|refused~)$)"'
+            $.stdout_json.expectations.results[1].status: killed
+            $.stdout_json.expectations.results[2].path: $.stdout_json.narrow.middle
+            $.stdout_json.expectations.results[2].original: '"^(queued|created|refused)$"'
+            $.stdout_json.expectations.results[2].mutated: '"(?-m:\\A(queued~|created~|refused~)$)"'
+            $.stdout_json.expectations.results[2].status: killed
+            $.stdout_json.expectations.results[3].path: $.stdout_json.narrow.last
+            $.stdout_json.expectations.results[3].original: '"^(queued|refused|created)$"'
+            $.stdout_json.expectations.results[3].mutated: '"(?-m:\\A(queued~|refused~|created~)$)"'
+            $.stdout_json.expectations.results[3].status: killed
+            $.stdout_json.expectations.results[4].path: $.stdout_json.narrow.ending_absent
+            $.stdout_json.expectations.results[4].original: '"^ok(, tracked)?$"'
+            $.stdout_json.expectations.results[4].mutated: '"(?-m:\\Aok~(, tracked)?$)"'
+            $.stdout_json.expectations.results[4].status: killed
+            $.stdout_json.expectations.results[5].path: $.stdout_json.narrow.ending_present
+            $.stdout_json.expectations.results[5].original: '"^ok(, tracked)?$"'
+            $.stdout_json.expectations.results[5].mutated: '"(?-m:\\Aok~(, tracked)?$)"'
+            $.stdout_json.expectations.results[5].status: killed
+            $.stdout_json.expectations.results[6].path: $.stdout_json.narrow.repeated_absent
+            $.stdout_json.expectations.results[6].original: '"ok!*"'
+            $.stdout_json.expectations.results[6].mutated: '"ok~!*"'
+            $.stdout_json.expectations.results[6].status: killed
+            $.stdout_json.expectations.results[7].path: $.stdout_json.narrow.same_start
+            $.stdout_json.expectations.results[7].original: '"ok|on"'
+            $.stdout_json.expectations.results[7].mutated: '"o~[kn]"'
+            $.stdout_json.expectations.results[7].status: killed
+            $.stdout_json.expectations.results[8].path: $.stdout_json.narrow.characters
+            $.stdout_json.expectations.results[8].original: '"1|2|12"'
+            $.stdout_json.expectations.results[8].mutated: '"[12]~|12~"'
+            $.stdout_json.expectations.results[8].status: killed
+            $.stdout_json.expectations.results[9].path: $.stdout_json.narrow.digits
+            $.stdout_json.expectations.results[9].original: '"[0-9]+"'
+            $.stdout_json.expectations.results[9].mutated: '"(?:[0-9]~)+"'
+            $.stdout_json.expectations.results[9].status: killed
+
+  - id: DSC-157
+    name: expectations still reports a pattern any text matches as checking nothing, with ^ and $, beside an alternative with text, over several lines or with only a character it excludes too, exit 1
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-expect-patterns/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.expectations.checks_nothing: 5
+            $.stdout_json.expectations.not_mutated: 0
+            $.stdout_json.expectations.inconclusive: 0
+            $.stdout_json.expectations.results[11].path: $.stdout_json.loose.any
+            $.stdout_json.expectations.results[11].original: '".+"'
+            $.stdout_json.expectations.results[11].mutated: '"(?:.+)."'
+            $.stdout_json.expectations.results[11].status: checks_nothing
+            $.stdout_json.expectations.results[12].path: $.stdout_json.loose.anchored
+            $.stdout_json.expectations.results[12].original: '"^.+$"'
+            $.stdout_json.expectations.results[12].mutated: '"(?:(?-s:(?:).+(?:)))."'
+            $.stdout_json.expectations.results[12].status: checks_nothing
+            $.stdout_json.expectations.results[13].path: $.stdout_json.loose.alternative
+            $.stdout_json.expectations.results[13].original: '"^(ok|.+)$"'
+            $.stdout_json.expectations.results[13].mutated: '"(?:(?-s:(?:)(ok|.+)(?:)))."'
+            $.stdout_json.expectations.results[13].status: checks_nothing
+            $.stdout_json.expectations.results[14].path: $.stdout_json.loose.lines
+            $.stdout_json.expectations.results[14].original: '"(?s).+"'
+            $.stdout_json.expectations.results[14].mutated: '"(?:(?s).+)(?s:.)"'
+            $.stdout_json.expectations.results[14].status: checks_nothing
+            $.stdout_json.expectations.results[15].path: $.stdout_json.loose.no_space
+            $.stdout_json.expectations.results[15].original: '"^\\S+$"'
+            $.stdout_json.expectations.results[15].mutated: '"(?:(?:)[^\\t\\n\\f\\r ]+(?:))."'
+            $.stdout_json.expectations.results[15].status: checks_nothing
+          length: { $.stdout_json.expectations.results: 16 }
