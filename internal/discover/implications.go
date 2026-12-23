@@ -2,6 +2,7 @@ package discover
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -17,6 +18,11 @@ type implications struct {
 	rep        map[string]*Implication
 	first, all *sightings[impliedFailure]
 	ran        map[string]bool
+	unjudged   []unjudgedScenario
+}
+
+type unjudgedScenario struct {
+	id, table, reason string
 }
 
 type impliedFailure struct {
@@ -39,8 +45,11 @@ func newImpliedFailures() *sightings[impliedFailure] {
 	return &sightings[impliedFailure]{simpler: func(a, b impliedFailure) bool { return false }}
 }
 
-func (im *implications) collect(out *runner.Outcome, rows map[string]*row, describe func(runner.Assertion) string) {
+func (im *implications) collect(out *runner.Outcome, rows map[string]*row, e *engine) {
 	for _, sc := range out.Scenarios {
+		if rows[sc.ID] == nil && !im.ran[sc.ID] {
+			im.noteUnjudged(sc, e.judge(sc))
+		}
 		if sc.Result == runner.NotRun || sc.DirtySince != "" || im.ran[sc.ID] {
 			continue
 		}
@@ -68,7 +77,7 @@ func (im *implications) collect(out *runner.Outcome, rows map[string]*row, descr
 				var fails []Failure
 				for _, a := range got.Assertions {
 					if a.Result != runner.Pass {
-						fails = append(fails, Failure{Assertion: assertionOf(st.ID, a, describe)})
+						fails = append(fails, Failure{Assertion: assertionOf(st.ID, a, e.p.Describe)})
 					}
 				}
 				if len(fails) == 0 {
@@ -85,6 +94,28 @@ func (im *implications) collect(out *runner.Outcome, rows map[string]*row, descr
 			}
 		}
 	}
+}
+
+func (im *implications) noteUnjudged(sc runner.ScenarioResult, r rowResult) {
+	if r.status == rowDiscarded && !slices.ContainsFunc(im.unjudged, func(u unjudgedScenario) bool { return u.id == sc.ID }) {
+		im.unjudged = append(im.unjudged, unjudgedScenario{id: sc.ID, table: sc.Table, reason: r.reason})
+	}
+}
+
+func (im *implications) unjudgedProblem(on string) string {
+	n, first := 0, unjudgedScenario{}
+	for _, u := range im.unjudged {
+		if u.id == on || u.table == on {
+			if n == 0 {
+				first = u
+			}
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s of %s gave neither a pass nor a failure, so facts may be missing; the first, %s: %s; run proctor run --only %s to see why", plural.Count(n, "run"), on, first.id, first.reason, first.id)
 }
 
 func (im *implications) add(ce ImplicationCounterexample, fails []Failure) {
@@ -130,6 +161,9 @@ func (im *implications) report(o *Outcome) {
 		r.Status = ImplicationExercised
 		if r.Applied == 0 {
 			r.Status = ImplicationUnexercised
+		}
+		if p := im.unjudgedProblem(l.On); p != "" {
+			r.Problems = append(r.Problems, p)
 		}
 		o.Implications = append(o.Implications, r)
 	}

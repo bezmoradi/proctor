@@ -36,6 +36,7 @@ type stateRun struct {
 	reason  string
 	fails   []Failure
 	skipped []string
+	refused bool
 }
 
 func (r stateRun) failedText() string {
@@ -63,7 +64,7 @@ func environmentInvariants(ids []string) string {
 func (e *engine) run(ctx context.Context, rep *integrity.Report, specs []runner.SpecFile, derived bool, rows map[string]*row) (*runner.Outcome, error) {
 	out, err := e.runOn(ctx, side{dir: e.dir, env: e.env, run: e.p.Run}, rep, specs, derived)
 	if err == nil && e.imp != nil {
-		e.imp.collect(out, rows, e.p.Describe)
+		e.imp.collect(out, rows, e)
 	}
 	return out, err
 }
@@ -175,7 +176,7 @@ func (e *engine) runScenarios(ctx context.Context, ref scenarioRef, scs []model.
 	if err != nil {
 		if reason, ok := refusedByDrivers(err); ok {
 			if len(scs) == 1 {
-				return fill(stateRun{status: runDiscarded, reason: reason})
+				return fill(stateRun{status: runDiscarded, refused: true, reason: reason})
 			}
 			h := len(scs) / 2
 			return append(e.runScenarios(ctx, ref, scs[:h], derived), e.runScenarios(ctx, ref, scs[h:], derived)...)
@@ -325,6 +326,7 @@ func (c *Counts) add(d Counts) {
 	c.Generated += d.Generated
 	c.Duplicate += d.Duplicate
 	c.Discarded += d.Discarded
+	c.Unjudged += d.Unjudged
 	c.Executed += d.Executed
 	c.Passed += d.Passed
 	c.Failed += d.Failed

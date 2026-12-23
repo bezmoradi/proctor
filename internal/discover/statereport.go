@@ -71,8 +71,9 @@ type Sequence struct {
 	Status        string `json:"status"`
 	Reason        string `json:"reason,omitempty"`
 	Counts
-	Seeds    []SeedCounts `json:"seeds"`
-	Discards []Discard    `json:"discards,omitempty"`
+	Seeds         []SeedCounts `json:"seeds"`
+	Discards      []Discard    `json:"discards,omitempty"`
+	UnjudgedCases []Unjudged   `json:"unjudged_cases,omitempty"`
 }
 
 type SequenceCatch struct {

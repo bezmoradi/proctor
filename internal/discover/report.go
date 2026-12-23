@@ -78,6 +78,7 @@ type Counts struct {
 	Generated int `json:"generated"`
 	Duplicate int `json:"duplicate"`
 	Discarded int `json:"discarded"`
+	Unjudged  int `json:"unjudged"`
 	Executed  int `json:"executed"`
 	Passed    int `json:"passed"`
 	Failed    int `json:"failed"`
@@ -93,12 +94,13 @@ type Family struct {
 	Table         string `json:"table"`
 	Specification string `json:"specification"`
 	Counts
-	Seeds      []SeedCounts `json:"seeds"`
-	MaxDiscard *float64     `json:"max_discard,omitempty"`
-	Required   []Required   `json:"required,omitempty"`
-	Exercised  []string     `json:"exercised"`
-	Observed   []Observed   `json:"observed,omitempty"`
-	Discards   []Discard    `json:"discards,omitempty"`
+	Seeds         []SeedCounts `json:"seeds"`
+	MaxDiscard    *float64     `json:"max_discard,omitempty"`
+	Required      []Required   `json:"required,omitempty"`
+	Exercised     []string     `json:"exercised"`
+	Observed      []Observed   `json:"observed,omitempty"`
+	Discards      []Discard    `json:"discards,omitempty"`
+	UnjudgedCases []Unjudged   `json:"unjudged_cases,omitempty"`
 }
 
 type Required struct {

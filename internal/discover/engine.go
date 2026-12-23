@@ -484,7 +484,7 @@ func (e *engine) runSet(ctx context.Context, r *tableRef, rows []*row, res map[s
 	var ready []*row
 	for _, rw := range rows {
 		if rw.bad != "" {
-			res[rw.id] = rowResult{status: rowDiscarded, reason: rw.bad}
+			res[rw.id] = rowResult{status: rowDiscarded, refused: true, reason: rw.bad}
 			continue
 		}
 		if why := e.haltReason(ctx); why != "" {
@@ -706,7 +706,7 @@ func (e *engine) generate(ctx context.Context) {
 				}
 				began := time.Now()
 				res := e.runRows(e.wall, f.ref, batch)
-				var passed, failed, discarded, notRun int
+				var passed, failed, discarded, unjudged, notRun int
 				for _, rw := range batch {
 					r := res[rw.id]
 					switch r.status {
@@ -722,8 +722,13 @@ func (e *engine) generate(ctx context.Context) {
 							cs.note(f, rw, r, "")
 						}
 					case rowDiscarded:
-						discarded++
-						f.rep.Discards = append(f.rep.Discards, Discard{Case: rw.id, Reason: r.reason})
+						if r.refused {
+							discarded++
+							f.rep.Discards = append(f.rep.Discards, Discard{Case: rw.id, Reason: r.reason})
+							continue
+						}
+						unjudged++
+						f.rep.UnjudgedCases = append(f.rep.UnjudgedCases, unjudgedRow(rw, r.reason))
 					default:
 						notRun++
 					}
@@ -733,8 +738,9 @@ func (e *engine) generate(ctx context.Context) {
 				sc.Failed += failed
 				sc.Executed += passed + failed
 				sc.Discarded += discarded
+				sc.Unjudged += unjudged
 				sc.NotRun += notRun
-				e.note("seed %d table %s: %s: %d passed, %d failed, %d discarded, %d not run (%.1fs)", seed, f.cfg.Table, plural.Count(len(batch), "case"), passed, failed, discarded, notRun, time.Since(began).Seconds())
+				e.note("seed %d table %s: %s: %d passed, %d failed, %d discarded%s, %d not run (%.1fs)", seed, f.cfg.Table, plural.Count(len(batch), "case"), passed, failed, discarded, progressUnjudged(unjudged), notRun, time.Since(began).Seconds())
 			}
 			if made < n || sc.NotRun > 0 {
 				e.cut = true
@@ -1222,6 +1228,9 @@ func (o *Outcome) casesResult(c *model.Discovery, seeds []string) keyResult {
 		o.Executed += f.Executed
 		if f.MaxDiscard != nil && float64(f.Discarded) > *f.MaxDiscard*float64(f.Generated-f.Duplicate) {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("table %s: %d of the %d distinct generated cases were discarded, more than max_discard %v allows", f.Table, f.Discarded, f.Generated-f.Duplicate, *f.MaxDiscard))
+		}
+		if f.Unjudged > 0 {
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("table %s: %d of the %s %s; %s", f.Table, f.Unjudged, plural.Count(f.Generated-f.Duplicate, "distinct generated case"), firstUnjudged(f.UnjudgedCases), runUnjudgedRow))
 		}
 		for _, sc := range f.Seeds {
 			if sc.Executed == 0 {

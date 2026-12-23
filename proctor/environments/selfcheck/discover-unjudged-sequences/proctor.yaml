@@ -1,0 +1,28 @@
+project: discover-unjudged-sequences
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        tick:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-unjudged-sequences/app/ticks.sh, "${instance.name}", tick]
+          kind: act
+          targets: [clock]
+          extra_args: 1
+        read:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-unjudged-sequences/app/ticks.sh, "${instance.name}", read]
+          kind: observe
+          targets: [clock]
+          extra_args: 1
+        reset:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-unjudged-sequences/app/ticks.sh, "${instance.name}", reset]
+          kind: act
+          targets: [clock]
+environment:
+  up: env/up.sh
+  down: env/down.sh

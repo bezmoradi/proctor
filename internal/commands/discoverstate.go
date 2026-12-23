@@ -47,6 +47,7 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 			fmt.Fprintf(w, "    %s\n", safe(cutLine(sq.Reason)))
 		}
 		writeDiscards(w, sq.Discards)
+		writeUnjudged(w, sq.UnjudgedCases)
 	}
 }
 

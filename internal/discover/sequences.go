@@ -311,7 +311,7 @@ func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops [
 	for k := first; k <= len(ops); k++ {
 		sc, err := en.compose(id, ops[:k])
 		if err != nil {
-			return stateRun{status: runDiscarded, reason: err.Error()}, nil
+			return stateRun{status: runDiscarded, refused: true, reason: err.Error()}, nil
 		}
 		r, cs := seqJudged(e.runScenario(ctx, en.ref, sc, true), ops[:k])
 		if r.status != runHeld {
@@ -334,7 +334,7 @@ func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seq
 	for i, b := range batch {
 		sc, err := en.compose(b.id, b.ops)
 		if err != nil {
-			rs[i] = stateRun{status: runDiscarded, reason: err.Error()}
+			rs[i] = stateRun{status: runDiscarded, refused: true, reason: err.Error()}
 			continue
 		}
 		scs, at = append(scs, sc), append(at, i)
@@ -417,7 +417,7 @@ func (e *engine) sequences(ctx context.Context) {
 			flush := func() {
 				began := time.Now()
 				rs, cs := e.runSequenceBatch(ctx, en, batch)
-				passed, failed, discarded, notRun := 0, 0, drawnDiscarded, drawnNotRun
+				passed, failed, discarded, unjudged, notRun := 0, 0, drawnDiscarded, 0, drawnNotRun
 				for i, b := range batch {
 					r := rs[i]
 					switch {
@@ -431,17 +431,21 @@ func (e *engine) sequences(ctx context.Context) {
 						if en.rep.Reason == "" {
 							en.rep.Reason = r.reason
 						}
-					default:
+					case r.refused:
 						discarded++
 						en.rep.Discards = append(en.rep.Discards, Discard{Case: b.id, Reason: r.reason})
+					default:
+						unjudged++
+						en.rep.UnjudgedCases = append(en.rep.UnjudgedCases, Unjudged{Case: b.id, Reason: r.reason, Steps: b.ops})
 					}
 				}
 				sc.Passed += passed
 				sc.Failed += failed
 				sc.Executed += passed + failed
 				sc.Discarded += discarded
+				sc.Unjudged += unjudged
 				sc.NotRun += notRun
-				e.note("seed %d sequence %s: %s: %d passed, %d failed, %d discarded, %d not run (%.1fs)", seed, en.cfg.ID, plural.Count(passed+failed+discarded+notRun, "sequence"), passed, failed, discarded, notRun, time.Since(began).Seconds())
+				e.note("seed %d sequence %s: %s: %d passed, %d failed, %d discarded%s, %d not run (%.1fs)", seed, en.cfg.ID, plural.Count(passed+failed+discarded+unjudged+notRun, "sequence"), passed, failed, discarded, progressUnjudged(unjudged), notRun, time.Since(began).Seconds())
 				batch, drawnDiscarded, drawnNotRun = nil, 0, 0
 			}
 			for made := range n {

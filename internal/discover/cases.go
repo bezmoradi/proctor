@@ -124,7 +124,7 @@ func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 	cur, s := e.shrinkRow(ctx, fd.fam, fd.row, budget, func(cand *row) attempt {
 		r, same := run(cand)
 		switch {
-		case r.refused || cand.bad != "":
+		case r.refused:
 			return attempt{}
 		case r.invariant:
 			return attempt{counted: true, stop: r.reason}

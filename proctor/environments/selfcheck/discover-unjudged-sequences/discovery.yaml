@@ -1,0 +1,8 @@
+version: 1
+seeds: [1]
+budget: { cases: 12, wall: 5m, shrink: 10 }
+sequences:
+  - id: tick-reads
+    from: TICK-001
+    operations: [tick, read]
+    length: { min: 1, max: 4 }

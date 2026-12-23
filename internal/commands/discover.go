@@ -383,6 +383,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		}
 		writeObserved(w, f.Observed)
 		writeDiscards(w, f.Discards)
+		writeUnjudged(w, f.UnjudgedCases)
 	}
 	writeCatalogue(w, out.Catalogue)
 	writeDiscoverState(w, out)
@@ -451,6 +452,20 @@ func writeDiscards(w io.Writer, discards []discover.Discard) {
 			return
 		}
 		fmt.Fprintf(w, "    discarded %s: %s\n", safe(d.Case), safe(cutLine(d.Reason)))
+	}
+}
+
+func writeUnjudged(w io.Writer, list []discover.Unjudged) {
+	for i, u := range list {
+		if i == maxShownDiscards {
+			fmt.Fprintf(w, "    ... %d more unjudged in the JSON report\n", len(list)-maxShownDiscards)
+			return
+		}
+		what := "steps " + strings.Join(u.Steps, ", ")
+		if u.Row != nil {
+			what = "row " + u.Row.Row
+		}
+		fmt.Fprintf(w, "    unjudged %s, %s: %s\n", safe(u.Case), safe(cutLine(what)), safe(cutLine(u.Reason)))
 	}
 }
 
@@ -532,8 +547,8 @@ func shortValue(v string) string {
 }
 
 func countsLine(c discover.Counts) string {
-	return fmt.Sprintf("requested %d, generated %d, duplicate %d, discarded %d, ran %d (passed %d, failed %d), not run %d",
-		c.Requested, c.Generated, c.Duplicate, c.Discarded, c.Executed, c.Passed, c.Failed, c.NotRun)
+	return fmt.Sprintf("requested %d, generated %d, duplicate %d, discarded %d%s, ran %d (passed %d, failed %d), not run %d",
+		c.Requested, c.Generated, c.Duplicate, c.Discarded, discover.UnjudgedCount(c.Unjudged), c.Executed, c.Passed, c.Failed, c.NotRun)
 }
 
 func capital(s string) string {
@@ -602,8 +617,9 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 	}
 	writeScriptTails(w, "      ", do.Up, do.Down)
 	for _, t := range do.Tables {
-		fmt.Fprintf(w, "    table %s: %s, compared %d, differing %d, discarded %d, not run %d\n", safe(t.Table), plural.Count(t.Cases, "case"), t.Compared, t.Differing, t.Discarded, t.NotRun)
+		fmt.Fprintf(w, "    table %s: %s, compared %d, differing %d, discarded %d%s, not run %d\n", safe(t.Table), plural.Count(t.Cases, "case"), t.Compared, t.Differing, t.Discarded, discover.UnjudgedCount(t.Unjudged), t.NotRun)
 		writeDiscards(w, t.Discards)
+		writeUnjudged(w, t.UnjudgedCases)
 	}
 	show := func(f discover.FactAt) string {
 		if !f.Found {

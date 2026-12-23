@@ -1,0 +1,7 @@
+version: 1
+seeds: [1]
+budget: { cases: 20, wall: 5m, shrink: 10 }
+cases:
+  - table: SEAT-T01
+    domains:
+      seat: { int: { min: 0, max: 40 } }

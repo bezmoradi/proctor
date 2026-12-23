@@ -197,6 +197,7 @@ var features = []feature{
 	{"discover.sequence_model", "0.24.0"},
 	{"discover.sequences", "0.23.0"},
 	{"discover.skipped_cleanup", "0.26.0"},
+	{"discover.unjudged", "0.26.0"},
 	{"docker", "0.1.0"},
 	{"docker.volume_socket", "0.1.0"},
 	{"drivers.args_object", "0.8.0"},

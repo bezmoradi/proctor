@@ -38,15 +38,17 @@ type DifferentialOutcome struct {
 }
 
 type DiffTable struct {
-	Table         string    `json:"table"`
-	Specification string    `json:"specification"`
-	Cases         int       `json:"cases"`
-	Compared      int       `json:"compared"`
-	Differing     int       `json:"differing"`
-	Discarded     int       `json:"discarded"`
-	NotRun        int       `json:"not_run"`
-	MaxDiscard    *float64  `json:"max_discard,omitempty"`
-	Discards      []Discard `json:"discards,omitempty"`
+	Table         string     `json:"table"`
+	Specification string     `json:"specification"`
+	Cases         int        `json:"cases"`
+	Compared      int        `json:"compared"`
+	Differing     int        `json:"differing"`
+	Discarded     int        `json:"discarded"`
+	Unjudged      int        `json:"unjudged"`
+	NotRun        int        `json:"not_run"`
+	MaxDiscard    *float64   `json:"max_discard,omitempty"`
+	Discards      []Discard  `json:"discards,omitempty"`
+	UnjudgedCases []Unjudged `json:"unjudged_cases,omitempty"`
 }
 
 type FactAt struct {
@@ -93,9 +95,10 @@ type ranRows struct {
 }
 
 type compared struct {
-	status string
-	reason string
-	diffs  []DifferenceAt
+	status  string
+	reason  string
+	refused bool
+	diffs   []DifferenceAt
 }
 
 func (c compared) differsAt(at DifferenceAt) (DifferenceAt, bool) {
@@ -263,8 +266,13 @@ func (ds *diffSearch) tally(dt *DiffTable, f *family, rw *row, c compared) {
 	case rowNotRun:
 		dt.NotRun++
 	default:
-		dt.Discarded++
-		dt.Discards = append(dt.Discards, Discard{Case: rw.id, Reason: c.reason})
+		if c.refused {
+			dt.Discarded++
+			dt.Discards = append(dt.Discards, Discard{Case: rw.id, Reason: c.reason})
+			return
+		}
+		dt.Unjudged++
+		dt.UnjudgedCases = append(dt.UnjudgedCases, unjudgedRow(rw, c.reason))
 	}
 }
 
@@ -323,7 +331,7 @@ func (e *engine) compareRows(ctx context.Context, r *tableRef, rows []*row) map[
 	var ready []*row
 	for _, rw := range rows {
 		if rw.bad != "" {
-			out[rw.id] = compared{status: rowDiscarded, reason: rw.bad}
+			out[rw.id] = compared{status: rowDiscarded, refused: true, reason: rw.bad}
 			continue
 		}
 		if err := e.writeRowFiles(rw); err != nil {
@@ -339,7 +347,7 @@ func (e *engine) compareRows(ctx context.Context, r *tableRef, rows []*row) map[
 	rep := e.loadSpec(r, ready)
 	if rep.ExitCode() != 0 {
 		for _, rw := range ready {
-			out[rw.id] = compared{status: rowDiscarded, reason: "refused by proctor validate: " + firstFinding(rep)}
+			out[rw.id] = compared{status: rowDiscarded, refused: true, reason: "refused by proctor validate: " + firstFinding(rep)}
 		}
 		return out
 	}
@@ -370,7 +378,7 @@ func (e *engine) compareSpecs(ctx context.Context, rep *integrity.Report, spec s
 			who := []string{"the application", "the reference"}[i]
 			if reason, ok := refusedByDrivers(err); ok {
 				for id := range want {
-					out[id] = compared{status: rowDiscarded, reason: who + ": " + reason}
+					out[id] = compared{status: rowDiscarded, refused: true, reason: who + ": " + reason}
 				}
 				return out
 			}
@@ -487,6 +495,9 @@ func (do *DifferentialOutcome) result(c *model.Discovery) keyResult {
 		}
 		if t.MaxDiscard != nil && float64(t.Discarded) > *t.MaxDiscard*float64(t.Cases) {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %d cases were discarded, more than max_discard %v allows", t.Table, t.Discarded, t.Cases, *t.MaxDiscard))
+		}
+		if t.Unjudged > 0 {
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %s couldn't be compared; the first, %s: %s; %s", t.Table, t.Unjudged, plural.Count(t.Cases, "case"), t.UnjudgedCases[0].Case, t.UnjudgedCases[0].Reason, runUnjudgedCompare))
 		}
 		if t.NotRun > 0 {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("differential table %s: %d of its %s weren't compared", t.Table, t.NotRun, plural.Count(t.Cases, "case")))

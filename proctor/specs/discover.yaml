@@ -62,7 +62,7 @@ scenarios:
           length: { $.stdout_json.families: 2 }
 
   - id: DSC-003
-    name: a campaign whose every generated case is discarded, here by a cleanup that never passes, is inconclusive, exit 2, never a pass, and names the required class nothing exercised
+    name: a campaign whose every generated case is unjudged, here by a cleanup that never passes, is inconclusive, exit 2, never a pass, and names the required class nothing exercised
     steps:
       - id: json
         do: cli.run
@@ -74,13 +74,16 @@ scenarios:
             $.stdout_json.result: inconclusive
             $.stdout_json.counterexamples: []
             $.stdout_json.families[0].generated: 10
-            $.stdout_json.families[0].discarded: 10
+            $.stdout_json.families[0].discarded: 0
+            $.stdout_json.families[0].unjudged: 10
             $.stdout_json.families[0].executed: 0
             $.stdout_json.families[0].required: [{ class: name.max, exercised: false }]
             $.stdout_json.inconclusive:
+              - "table NAME-T03: 10 of the 10 distinct generated cases gave neither a pass nor a failure, so the run says nothing about them; the first, gen-1-1: ERROR cleanup_failed at cleanup step tidy: equal $.exit_code: value differs: expected 0, got 1; add its row to the table and run proctor run to see whether the application or the environment is at fault"
               - "table NAME-T03, seed 1: no generated case ran to a pass or a failure"
               - "table NAME-T03: required class name.max wasn't exercised by any generated case that ran"
-          matches: { "$.stdout_json.families[0].discards[0].reason": "ERROR cleanup_failed at cleanup step tidy: .*" }
+          matches: { "$.stdout_json.families[0].unjudged_cases[0].reason": "ERROR cleanup_failed at cleanup step tidy: .*" }
+          absent: ["$.stdout_json.families[0].discards"]
 
   - id: DSC-004
     name: a saved report's counterexample replays row for row, and its promoted row fails again when run without the generator
@@ -287,7 +290,7 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.sequences[0].status: ran
-            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 0, discarded: 0, executed: 6, passed: 4, failed: 2, not_run: 0 }]
+            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 0, discarded: 0, unjudged: 0, executed: 6, passed: 4, failed: 2, not_run: 0 }]
             $.stdout_json.sequence_counterexamples[0].case: seq-1-3
             $.stdout_json.sequence_counterexamples[0].catch: { kind: step, step: 5, operation: read, assertion: { step: read.2, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } }
             $.stdout_json.sequence_counterexamples[0].original: [create, read, rename, rename, read, rename]
@@ -488,7 +491,7 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.differential.reference: [DIFF_IMPL]
-            $.stdout_json.differential.tables[0]: { table: DIF-T01, specification: proctor/environments/selfcheck/discover-differential-found/specs/shout.yaml, cases: 8, compared: 8, differing: 5, discarded: 0, not_run: 0 }
+            $.stdout_json.differential.tables[0]: { table: DIF-T01, specification: proctor/environments/selfcheck/discover-differential-found/specs/shout.yaml, cases: 8, compared: 8, differing: 5, discarded: 0, unjudged: 0, not_run: 0 }
             $.stdout_json.differential.counterexamples[0].case: gen-1-7
             $.stdout_json.differential.counterexamples[0].step: case
             $.stdout_json.differential.counterexamples[0].path: $.stdout_text
@@ -720,7 +723,7 @@ scenarios:
             $.stdout_json.counterexamples[0].assertion: { step: clean, kind: equal, target: $.stdout_text, message: "value differs: expected \"clean\\n\", got \"leaked\\n\"" }
             $.stdout_json.counterexamples[0].original.row: "[gen-1-1, 100]"
             $.stdout_json.counterexamples[0].shrink: { result: stopped, attempts: 0, reason: "the environment invariant clean failed after gen-1-1, so what a later run leaves behind can't be told apart from it" }
-            $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 8, generated: 8, duplicate: 0, discarded: 0, executed: 1, passed: 0, failed: 1, not_run: 7 }
+            $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 8, generated: 8, duplicate: 0, discarded: 0, unjudged: 0, executed: 1, passed: 0, failed: 1, not_run: 7 }
             $.stdout_json.inconclusive: ["a run left state behind, so no later run was judged: the environment invariant clean failed after gen-1-1, so what a later run leaves behind can't be told apart from it"]
           length: { $.stdout_json.counterexamples: 1 }
           absent: [$.stdout_json.truncated]
@@ -776,7 +779,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
-            $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 4, generated: 4, duplicate: 1, discarded: 0, executed: 3, passed: 3, failed: 0, not_run: 0 }
+            $.stdout_json.families[0].seeds[0]: { seed: 1, requested: 4, generated: 4, duplicate: 1, discarded: 0, unjudged: 0, executed: 3, passed: 3, failed: 0, not_run: 0 }
 
   - id: DSC-080
     name: a replayed row with a file cell is bound to its column by the file's path, reproduces, and its promoted row and file fail again when read back from the folder
@@ -2030,3 +2033,103 @@ scenarios:
             $.stdout_json.counterexamples[1].other_failures: [{ step: case, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" }]
           length: { $.stdout_json.counterexamples: 2 }
           absent: ["$.stdout_json.counterexamples[0].other_failures"]
+
+  - id: DSC-151
+    name: a generated row that gives ERROR beside rows that pass is unjudged, counted apart from the rows the checks refuse and shown with its row, and makes the run inconclusive, exit 2, in a campaign without max_discard, never a pass
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-unjudged/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.counterexamples: []
+            $.stdout_json.families[0].seeds: [{ seed: 1, requested: 20, generated: 20, duplicate: 5, discarded: 0, unjudged: 10, executed: 5, passed: 5, failed: 0, not_run: 0 }]
+            $.stdout_json.families[0].unjudged_cases[0]: { case: gen-1-4, reason: "ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number", row: { row: '[gen-1-4, "40"]' } }
+            $.stdout_json.inconclusive: ["table SEAT-T01: 10 of the 15 distinct generated cases gave neither a pass nor a failure, so the run says nothing about them; the first, gen-1-4: ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number; add its row to the table and run proctor run to see whether the application or the environment is at fault"]
+          length: { "$.stdout_json.families[0].unjudged_cases": 10 }
+          absent: ["$.stdout_json.families[0].discards"]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-unjudged/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains:
+            $.stdout_text:
+              - "    seed 1: requested 20, generated 20, duplicate 5, discarded 0, unjudged 10, ran 5 (passed 5, failed 0), not run 0\n"
+              - "    unjudged gen-1-4, row [gen-1-4, \"40\"]: ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number\n"
+              - "INCONCLUSIVE  table SEAT-T01: 10 of the 15 distinct generated cases gave neither a pass nor a failure"
+              - "RESULT: INCONCLUSIVE (exit 2, local, non-authoritative)"
+
+  - id: DSC-152
+    name: a max_discard of 1, which allows the checks to refuse every generated row, allows no unjudged one, so rows that give ERROR beside rows that pass make the run inconclusive, exit 2
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-unjudged-allowed/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.families[0].max_discard: 1
+            $.stdout_json.families[0].discarded: 0
+            $.stdout_json.families[0].unjudged: 10
+            $.stdout_json.families[0].passed: 5
+          contains: { "$.stdout_json.inconclusive[0]": "table SEAT-T01: 10 of the 15 distinct generated cases gave neither a pass nor a failure" }
+          length: { $.stdout_json.inconclusive: 1 }
+
+  - id: DSC-153
+    name: a generated sequence whose cleanup doesn't pass beside sequences that pass is unjudged, with its steps and the cleanup's failure, and makes the run inconclusive, exit 2, never a pass
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-unjudged-sequences/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 12, generated: 12, duplicate: 0, discarded: 0, unjudged: 4, executed: 8, passed: 8, failed: 0, not_run: 0 }]
+            $.stdout_json.sequences[0].unjudged_cases[0]: { case: seq-1-1, reason: "its cleanup step untick didn't pass: equal $.exit_code: value differs: expected 0, got 1", steps: [read, tick, tick, tick] }
+            $.stdout_json.inconclusive: ["sequence tick-reads: 4 of the 12 distinct generated sequences gave neither a pass nor a failure, so the run says nothing about them; the first, seq-1-1: its cleanup step untick didn't pass: equal $.exit_code: value differs: expected 0, got 1; run its steps as a scenario with proctor run to see whether the application or the environment is at fault"]
+          length: { "$.stdout_json.sequences[0].unjudged_cases": 4 }
+          absent: [$.stdout_json.sequence_counterexamples, "$.stdout_json.sequences[0].discards"]
+
+  - id: DSC-154
+    name: an implication on a table one of whose rows gives ERROR, so its facts are missing, is inconclusive, exit 2, naming the row and why, though the other rows' facts hold
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-unjudged-implications/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.implications[0].status: exercised
+            $.stdout_json.implications[0].held: 2
+            $.stdout_json.implications[0].failed: 0
+            $.stdout_json.inconclusive: ["implication seat-shown: 1 run of SEAT-T01 gave neither a pass nor a failure, so facts may be missing; the first, S-021: ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number; run proctor run --only S-021 to see why"]
+
+  - id: DSC-155
+    name: a generated row the reference gives ERROR for, though the application passes it, is unjudged, never the same as the application, and makes the comparison inconclusive, exit 2, though the other rows compare the same
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-unjudged-reference/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.families[0].passed: 15
+            $.stdout_json.differential.tables[0].compared: 5
+            $.stdout_json.differential.tables[0].differing: 0
+            $.stdout_json.differential.tables[0].discarded: 0
+            $.stdout_json.differential.tables[0].unjudged: 10
+            $.stdout_json.inconclusive: ["differential table SEAT-T01: 10 of its 15 cases couldn't be compared; the first, gen-1-4: against the reference: ERROR at verification step seat: at_most $.stdout_json.seat: $${last} holds \"closed\", which is not a number; run its row against that side to see whether the build or its environment is at fault"]
+          length: { "$.stdout_json.differential.tables[0].unjudged_cases": 10 }

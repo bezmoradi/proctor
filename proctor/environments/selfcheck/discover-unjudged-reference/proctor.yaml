@@ -1,0 +1,25 @@
+project: discover-unjudged-reference
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        hall:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-unjudged-reference/app/seats.sh, hall]
+          kind: observe
+          targets: [hall]
+          extra_args: 1
+          env: [LIMIT]
+        seat:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-unjudged-reference/app/seats.sh, seat]
+          kind: observe
+          targets: [hall]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }

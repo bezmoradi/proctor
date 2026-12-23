@@ -81,7 +81,7 @@ A name the file gives is looked up in the specifications the manifest lists: a s
 | `table` | The id of a table in a listed specification | Required; each table once |
 | `domains` | One domain for each of the table's columns but the first, which holds the case id: exactly one of `text`, `int`, `enum`, `file` and `list` | Required; every such column, and no other |
 | `required` | The classes a run must exercise, from those the domains declare | Optional; each declared, none twice |
-| `max_discard` | The most of the distinct generated cases, as a fraction, that may be [discarded](../guides/discovery.md#how-a-run-goes) before the run is inconclusive | Optional; a number from 0 to 1. Without it there is no limit, but a seed whose every generated case was discarded is inconclusive whatever `max_discard` says |
+| `max_discard` | The most of the distinct generated cases, as a fraction, that the checks may refuse ([discarded](../guides/discovery.md#how-a-run-goes)) before the run is inconclusive | Optional; a number from 0 to 1. Without it there is no limit, but a seed whose every generated case was discarded is inconclusive whatever `max_discard` says, and so is a run with one case that ran and gave neither a pass nor a failure ([unjudged](../guides/discovery.md#reading-the-result)) |
 
 | Domain | Fields | Limits | Classes it declares |
 |---|---|---|---|
