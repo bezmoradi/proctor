@@ -98,8 +98,8 @@ jobs:
           else
             cp "$RUNNER_TEMP/reply.md" "$RUNNER_TEMP/review/report.md"
           fi
-          if ! grep -qE '^knackpack-verdict/1: ' "$RUNNER_TEMP/review/report.md"; then
-            echo "::error::Neither a saved report nor the reviewer's reply holds a verdict, so nothing was reviewed."
+          if ! grep -qE '^knackpack-verdict/1: ' "$RUNNER_TEMP/reply.md"; then
+            echo "::error::The reviewer's reply holds no verdict, so nothing was reviewed."
             exit 1
           fi
           jq '{minutes: (.duration_ms / 60000 | round), dollars: (.total_cost_usd * 100 | round / 100)}' "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/review/cost.json"
@@ -144,6 +144,6 @@ jobs:
               echo "The report is too long for a comment, so its end is cut. [The run]($RUN) has all of it, in its artifact." >> "$body"
               echo >> "$body"
             fi
-            head -c "$limit" "$report" | iconv -c -f UTF-8 -t UTF-8 >> "$body"
+            python3 -Ic 'import sys; sys.stdout.buffer.write(open(sys.argv[1], "rb").read(int(sys.argv[2])).decode(errors="ignore").encode())' "$report" "$limit" >> "$body"
           fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F "body=@$body" --jq .html_url
