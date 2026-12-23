@@ -9,8 +9,6 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
-
-	"github.com/bezmoradi/proctor/protocol"
 )
 
 const codeUnauthorized = 13
@@ -176,5 +174,3 @@ func describeRaw(m bson.M) string {
 	}
 	return string(b)
 }
-
-var _ protocol.PolicyEntryLister = (*Driver)(nil)

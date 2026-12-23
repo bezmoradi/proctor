@@ -14,15 +14,12 @@ import (
 type Driver interface {
 	Hello(ctx context.Context, p HelloParams) (HelloResult, error)
 	Configure(ctx context.Context, p ConfigureParams) error
+	PolicyEntries() []PolicyEntry
 	Validate(ctx context.Context, p ValidateParams) (ValidateResult, error)
 	Prove(ctx context.Context) (ProveResult, error)
 	Ready(ctx context.Context) (ReadyResult, error)
 	Call(ctx context.Context, p CallParams) (CallResult, error)
 	Close(ctx context.Context, p CloseParams) error
-}
-
-type PolicyEntryLister interface {
-	PolicyEntries() []PolicyEntry
 }
 
 func Serve(d Driver) error {
@@ -171,9 +168,7 @@ func (s *server) handle(line []byte) (Response, bool) {
 		if err == nil {
 			s.configured = true
 			s.validateOnly = p.Connection == nil
-			if l, ok := s.d.(PolicyEntryLister); ok {
-				r.Entries = append(r.Entries, l.PolicyEntries()...)
-			}
+			r.Entries = append(r.Entries, s.d.PolicyEntries()...)
 		}
 		return s.result(id, r, err), false
 	}

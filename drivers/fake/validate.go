@@ -118,6 +118,10 @@ func argsObject(pr problems, p protocol.ValidateParams, schemaOf any, what strin
 	return m, true
 }
 
+func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
+	return nil
+}
+
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	r := protocol.ValidateResult{Kind: protocol.KindObserve}
 	pr := problems{&r}

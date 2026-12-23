@@ -29,6 +29,10 @@ func (v *validation) add(rule, path, format string, args ...any) {
 	v.r.Problems = append(v.r.Problems, protocol.Problem{Rule: rule, Message: fmt.Sprintf(format, args...), Path: path})
 }
 
+func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
+	return nil
+}
+
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve, OutsideApp: true}}
 	o, known := ops[p.Op]

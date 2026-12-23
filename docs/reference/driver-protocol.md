@@ -38,7 +38,7 @@ Proctor sends, in this order:
 | Method | Params | The driver answers |
 |---|---|---|
 | `hello` | `protocol`, the version Proctor speaks, and `core_version`, Proctor's own | `name`, `version` (the driver's), `protocol`, `operations` (see [Operations](#operations)), `policy_schema` and `connection_schema` (JSON Schemas Proctor checks the policy and the binding's connection against) |
-| `configure` | `policy`, as `proctor.yaml` gives it; `connection`, the binding's `drivers.<name>`, or `null` for `proctor validate` without `--reuse-instance`; `secrets`, the secrets it names | `entries`, its [policy entries](#policy-entries) |
+| `configure` | `policy`, as `proctor.yaml` gives it; `connection`, the binding's `drivers.<name>`, or `null` for `proctor validate` without `--reuse-instance`; `secrets`, the secrets it names | `entries`, required: its [policy entries](#policy-entries), `[]` when it has none |
 | `validate` | one step, before anything runs: once for each step, and for each `expect_one_of` entry (see [What a driver gets](#what-a-driver-gets)) | the step's description (see [What validate answers](#what-validate-answers)) |
 | `ready` | none | `ready`, `detail` and `lasting`: whether its target answers, and `lasting` to end the wait at once |
 | `prove` | none | `proofs`, each with `name`, `status` (`proven`, `unproven` or `failed`) and `detail`; a failed one stops the run before any scenario (`trust_violation`) |

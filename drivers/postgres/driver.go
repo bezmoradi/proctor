@@ -197,6 +197,10 @@ func bindDSNs(names []string, conns map[string]*conn, connection any, secrets pr
 	return nil
 }
 
+func connectionEntry(name string) string {
+	return "connections." + name
+}
+
 func connTimeout(name, text string) (time.Duration, []protocol.Problem) {
 	if text == "" {
 		return QueryTimeout, nil
@@ -237,6 +241,14 @@ func policyProblems(name string, schemas, objects []string) []protocol.Problem {
 	return out
 }
 
+func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
+	out := make([]protocol.PolicyEntry, 0, len(d.names))
+	for _, name := range d.names {
+		out = append(out, protocol.PolicyEntry{Key: connectionEntry(name), Rule: "DB-07", Use: fmt.Sprintf("a step that reads it, postgres.query with connection: %s", name)})
+	}
+	return out
+}
+
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	r := protocol.ValidateResult{Kind: protocol.KindObserve}
 	add := func(rule, path, format string, args ...any) {
@@ -260,6 +272,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		} else {
 			r.Problems = append(r.Problems, d.problems[name]...)
 			r.Targets = []string{name}
+			r.Uses = []string{connectionEntry(name)}
 			r.TimeoutMS, r.TimeoutFrom = d.conns[name].timeout.Milliseconds(), fmt.Sprintf("connection %s's timeout", name)
 		}
 	}

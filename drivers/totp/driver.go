@@ -170,6 +170,10 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
+func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
+	return nil
+}
+
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	r := protocol.ValidateResult{Kind: protocol.KindCompute, OutsideApp: true}
 	add := func(rule, path, format string, args ...any) {

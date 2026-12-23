@@ -15,12 +15,24 @@ import (
 
 var savedNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+func tableEntry(alias string) string {
+	return "tables." + alias
+}
+
 type validation struct {
 	r protocol.ValidateResult
 }
 
 func (v *validation) add(rule, path, format string, args ...any) {
 	v.r.Problems = append(v.r.Problems, protocol.Problem{Rule: rule, Message: fmt.Sprintf(format, args...), Path: path})
+}
+
+func (d *driver) PolicyEntries() []protocol.PolicyEntry {
+	out := make([]protocol.PolicyEntry, 0, len(d.aliases))
+	for _, alias := range d.aliases {
+		out = append(out, protocol.PolicyEntry{Key: tableEntry(alias), Rule: "DDB-01", Use: "a dynamodb step with table: " + alias})
+	}
+	return out
 }
 
 func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
@@ -55,6 +67,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		} else {
 			alias = t
 			v.r.Targets = []string{t}
+			v.r.Uses = []string{tableEntry(t)}
 		}
 	default:
 		v.add("DDB-01", "$.with.table", "table must name a table alias from the driver's policy")
