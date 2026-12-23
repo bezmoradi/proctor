@@ -3,6 +3,11 @@ requires:
   proctor: "0.27"
 manifest: manifest.yaml
 drivers:
+  postgres:
+    official: postgres
+    policy:
+      connections:
+        shop: { schemas: [public], objects: [users] }
   mysql:
     official: mysql
     policy:

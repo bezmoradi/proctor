@@ -20,7 +20,7 @@ The gRPC sim answers neither client-streaming nor bidirectional calls, so those 
 
 ## Running them
 
-They need Docker with Compose, Go, `python3`, `curl` and `git`, and listen on `127.0.0.1` ports 43306, 43307, 45000, 45672, 45673, 46379, 46380, 47017, 48196 to 48199 and 49042. From the repository's root:
+They need Docker with Compose, Go, `python3`, `curl` and `git`, and listen on `127.0.0.1` ports 43306, 43307, 45000, 45432, 45672, 45673, 46379, 46380, 47017, 48196 to 48199 and 49042. From the repository's root:
 
 ```sh
 scripts/build.sh /tmp/proctor-bin

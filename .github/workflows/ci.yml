@@ -296,7 +296,7 @@ jobs:
           code=0
           proctor run -c examples/drivers/refused/proctor.yaml --report "$RUNNER_TEMP/refused-report.json" || code=$?
           got=$(jq -c '[.drivers[] | [.name, [.proofs[] | [.name, .status]]]] | sort' "$RUNNER_TEMP/refused-report.json")
-          want='[["cassandra",[["read_only","failed"]]],["mariadb",[["read_only","failed"]]],["mongo",[["read_only","failed"]]],["mq",[["scoped_permissions","failed"],["monitoring_user","proven"]]],["mysql",[["read_only","failed"]]],["redis",[["read_only","unproven"]]]]'
+          want='[["cassandra",[["read_only","failed"]]],["mariadb",[["read_only","failed"]]],["mongo",[["read_only","failed"]]],["mq",[["scoped_permissions","failed"],["monitoring_user","proven"]]],["mysql",[["read_only","failed"]]],["postgres",[["read_only","failed"]]],["redis",[["read_only","unproven"]]]]'
           if [ "$code" != 4 ] || [ "$got" != "$want" ]; then
             echo "::error::The refused suite exited $code, not 4, or its proofs were $got, not $want."
             exit 1

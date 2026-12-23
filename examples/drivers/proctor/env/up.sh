@@ -127,7 +127,7 @@ image_repo() {
 
 user=reader redis_user=reader mq_user=proctor:drivers-proctor
 case $PROCTOR_INSTANCE_NAME in
-drivers-refused-*) user=writer redis_user=writer mq_user=admin:drivers-admin drivers="mysql mariadb mongo cassandra redis mq" ;;
+drivers-refused-*) user=writer redis_user=writer mq_user=admin:drivers-admin drivers="postgres mysql mariadb mongo cassandra redis mq" ;;
 drivers-failures-*)
   redis_user=channel-reader mq_user=publisher:drivers-publisher drivers="mysql mariadb mongo cassandra sqlite redis mq idp desktop sms slow"
   sims
@@ -139,6 +139,7 @@ drivers-failures-*)
 *) drivers="writer mysql mariadb mongo cassandra sqlite redis sentinel mq notes notes_sim idp auth sms_api sms desktop nested" && sims && image_repo ;;
 esac
 {
+  printf 'DRIVERS_POSTGRES_DSN=%s\n' "postgres://writer:drivers-writer@127.0.0.1:45432/shop?sslmode=disable"
   printf 'DRIVERS_MYSQL_DSN=%s\n' "$user:drivers-$user@tcp(127.0.0.1:43306)/shop"
   printf 'DRIVERS_MARIADB_DSN=%s\n' "$user:drivers-$user@tcp(127.0.0.1:43307)/shop"
   printf 'DRIVERS_MONGO_URI=%s\n' "mongodb://$user:drivers-$user@127.0.0.1:47017/shop?authSource=shop"
@@ -152,6 +153,7 @@ esac
 binding() {
   case $1 in
   writer) printf '  writer:\n    values: { SQLITE_DB: %s }\n' "'$db'" ;;
+  postgres) printf '  postgres: { shop_dsn_env: DRIVERS_POSTGRES_DSN }\n' ;;
   mysql) printf '  mysql: { shop_dsn_env: DRIVERS_MYSQL_DSN }\n' ;;
   mariadb) printf '  mariadb: { shop_dsn_env: DRIVERS_MARIADB_DSN }\n' ;;
   mongo) printf '  mongo: { shop_uri_env: DRIVERS_MONGO_URI }\n' ;;

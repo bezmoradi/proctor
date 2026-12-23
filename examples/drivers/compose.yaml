@@ -1,5 +1,19 @@
 name: proctor-drivers
 services:
+  postgres:
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    container_name: proctor-drivers-postgres
+    environment:
+      POSTGRES_PASSWORD: drivers-root
+      POSTGRES_DB: shop
+    volumes:
+      - ./init/postgres.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports: ["127.0.0.1:45432:5432"]
+    healthcheck:
+      test: ["CMD", "psql", "-U", "postgres", "-h", "127.0.0.1", "-d", "shop", "-c", "SELECT 1 FROM users LIMIT 0"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
   mysql:
     image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     container_name: proctor-drivers-mysql
