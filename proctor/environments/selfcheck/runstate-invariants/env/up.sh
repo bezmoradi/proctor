@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-s="/tmp/runstate-inv-$PROCTOR_INSTANCE_NAME"
+s="$PROCTOR_INSTANCE_DIR/state"
 rm -rf "$s"
 mkdir -p "$s"
 : >"$s/left"

@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-f="/tmp/discover-confirm-new-$1/ten"
+f="${TMPDIR:?}/discover-confirm-new-$1/ten"
 a=ok b=ok
 [ "$2" -lt 10 ] || b=bad
 if [ "$2" -eq 10 ]; then

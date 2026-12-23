@@ -1,2 +1,2 @@
 #!/bin/sh
-rm -rf "/tmp/discover-checkpoint-failures-$PROCTOR_INSTANCE_NAME"
+rm -rf "${TMPDIR:?}/discover-checkpoint-failures-$PROCTOR_INSTANCE_NAME"

@@ -1,2 +1,2 @@
 #!/bin/sh
-rm -rf "/tmp/runstate-inv-$PROCTOR_INSTANCE_NAME"
+rm -rf "$PROCTOR_INSTANCE_DIR/state"
