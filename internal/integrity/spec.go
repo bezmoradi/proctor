@@ -915,6 +915,9 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 					r.add(Invalid, "EXE-03", p, "%s: %s repeats claim[%d]; remove one of them", where, of, j)
 				}
 				seen[canonicalJSON(claim)] = i
+				if len(claim) == 0 {
+					r.add(Invalid, "EXE-03", p, "%s: %s is empty, which every element has, so it only says whether the list holds any; name a value to look for, or use length", where, of)
+				}
 				for _, sub := range sortedKeys(claim) {
 					if strings.TrimSpace(sub) == "" {
 						r.add(Invalid, "EXE-03", p, "%s: %s has an empty field name; name the field", where, of)

@@ -151,6 +151,9 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 			if err != nil {
 				return nil, fmt.Errorf("contains %s%s: %v", key, claimLabel(c.claim), err)
 			}
+			if want == "" {
+				return nil, fmt.Errorf("contains %s%s: the text is empty, and every text contains it", key, claimLabel(c.claim))
+			}
 			c.want = want
 			out = append(out, c)
 		}
