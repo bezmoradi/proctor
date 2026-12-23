@@ -267,7 +267,7 @@ scenarios:
             $.stdout_json.instances.runs[0].specifications: [a, b, c, d]
             $.stdout_json.instances.runs[1].specifications: []
           matches:
-            $.stdout_json.readiness: "instance 2 \\(runstate-instances-stopped-02\\): not ready: driver http: not ready after 1s: .*"
+            $.stdout_json.readiness: "instance 2 \\(runstate-instances-stopped-02\\): not ready: driver http: not ready after 1s, the --ready-timeout: .*"
           length: { $.stdout_json.scenarios: 4, $.stdout_json.instances.runs: 2 }
 
   - id: RST-009
@@ -331,6 +331,15 @@ scenarios:
           excludes:
             $.stdout_text: [mint~session~4721, mint~apikey~4722, "48151623"]
             $.stderr_text: [mint~session~4721, mint~apikey~4722, "48151623"]
+      - id: terminal
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-minted/proctor.yaml]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains: { $.stdout_text: "           cause: sign-in failed first: equal $.status: value differs: expected 201, got 500\n" }
 
   - id: RST-011
     name: under unparsed allow, a window whose lines are all text passes, an expected entry that no line could match fails saying so, and a mapping message matches an error object by the keys it lists
@@ -391,6 +400,13 @@ scenarios:
             $.stdout_json.scenarios[4].id: R-005
             $.stdout_json.scenarios[4].result: PASS
             $.stdout_json.scenarios[4].approved_log.result: approved
+            $.stdout_json.scenarios[5].id: R-006
+            $.stdout_json.scenarios[5].result: FAIL
+            $.stdout_json.scenarios[5].steps[1].result: NOT_RUN
+            $.stdout_json.scenarios[5].app_logs.result: NOT_RUN
+            $.stdout_json.scenarios[5].app_logs.message: 1 expected log not judged, because step log didn't run
+            $.stdout_json.scenarios[5].app_logs.expected[0].result: NOT_RUN
+            $.stdout_json.scenarios[5].app_logs.expected[0].problem: "not judged: expected log not seen, and step log didn't run, so nothing shows whether the application would write it"
             $.stdout_json.tables[0].id: R-T01
             $.stdout_json.tables[0].result: PASS
             $.stdout_json.tables[0].app_logs.expected[0].seen: 1
@@ -544,9 +560,9 @@ scenarios:
         expect:
           equal: { $.exit_code: 1 }
           contains:
-            $.stdout_text: "run exit 0\nREJECTED ("
+            $.stdout_text: "run exit 0\nREJECTED: no scenario failed, but not every one ran ("
           matches:
-            $.stdout_text: "(?s).*1 scenario didn't pass: OS-00[23] NOT_RUN \\(os_not_listed: its os doesn't list the system the run was on, so nothing shows it passes\\).*"
+            $.stdout_text: "(?s).*no scenario failed, but 1 scenario didn't run: OS-00[23] NOT_RUN \\(os_not_listed: its os doesn't list the system the run was on, so nothing shows it passes\\).*"
 
   - id: RST-018
     name: an interrupted run records the step each unfinished scenario was on, how long that step had run, and an eventually step's last sample, as a failure does

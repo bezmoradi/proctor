@@ -223,7 +223,7 @@ func keptInstance(r *integrity.Report, repoDir string, n int) (*model.Instance, 
 		return refuse(pathErrorCode(err), what+err.Error())
 	}
 	if !keptAt(place.base)(n) {
-		return refuse(exitInvalid, fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", n, n, keptRule))
+		return refuse(exitInvalid, notKept(n))
 	}
 	l := place.life(localScripts(r, repoDir), n, 1, &instanceRun{})
 	written, err := lifecycle.ReadEnvFile(l.envFile)

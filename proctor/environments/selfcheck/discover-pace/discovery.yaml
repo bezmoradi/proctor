@@ -1,0 +1,7 @@
+version: 1
+seeds: [1, 2]
+budget: { cases: 50, wall: 6s, shrink: 0 }
+cases:
+  - table: ORD-T01
+    domains:
+      n: { int: { min: 0, max: 1000000 } }

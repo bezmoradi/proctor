@@ -1,0 +1,17 @@
+project: discover-said
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        order:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-said/app/order.sh]
+          kind: observe
+          targets: [orders]
+          extra_args: 2
+environment:
+  up: env/up.sh
+  down: env/down.sh

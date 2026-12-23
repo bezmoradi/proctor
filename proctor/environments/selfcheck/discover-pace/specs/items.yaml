@@ -1,0 +1,11 @@
+tables:
+  - id: ORD-T01
+    name: an order is refused with a reason
+    steps:
+      - id: slow
+        do: cli.run
+        with: { command: slow, args: ["${row.n}"] }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.outcome: refused }
+    columns: [case, n]
+    rows: [[O-001, "5"]]

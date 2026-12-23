@@ -41,6 +41,20 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_text: "REJECTED (proctor/environments/selfcheck/verdict-shapes/failed.json, REP-13): 1 unmet condition\n  2 scenarios didn't pass: A-001 FAIL, T/T-001 FAIL; fix what failed, as docs/guides/failures.md describes, and run again\n"
+      - id: not-run
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/not-run.json, --mode=local, --allow-unproven=cli/sandbox] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED: no scenario failed, but not every one ran (proctor/environments/selfcheck/verdict-shapes/not-run.json, REP-13): 1 unmet condition\n  no scenario failed, but 4 scenarios didn't run: F-001 NOT_RUN, F-001 NOT_RUN, A-001 NOT_RUN, T/T-001 NOT_RUN; fix what kept them from running, as docs/guides/failures.md describes, and run again\n"
+      - id: unapproved
+        do: cli.run
+        with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/authoritative-unapproved.json] }
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_text: "REJECTED: no scenario failed, and a code owner's approval is needed (proctor/environments/selfcheck/verdict-shapes/authoritative-unapproved.json, REP-13): 3 unmet conditions\n  no scenario failed, since none ran: a code owner must approve head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, and the job then runs again with --approved-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  the report has 1 violation in violations; fix each, as the run's output says, and run again\n  no scenario failed, but 1 scenario didn't run: A-001 NOT_RUN; they run once it is approved\n"
       - id: violated
         do: cli.run
         with: { command: commands-report, args: [verdict, proctor/environments/selfcheck/verdict-shapes/violated.json, --mode=local, --allow-unproven=cli/sandbox] }
@@ -198,5 +212,10 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: "); a pull request that moves the suite to another series gets this, since the base still names the old one; a code owner approves the pull request, and the run gives --approved-head with its head (docs/guides/ci-github.md#when-the-bases-environment-is-broken)\n" }
-          excludes: { $.stdout_text: "fix it on the base branch" }
+          matches: { $.stdout_text: "^APPROVAL NEEDED: no scenario failed, since none ran: a code owner must approve head [0-9a-f]{40}, and the job then runs again with --approved-head [0-9a-f]{40}; 1 other finding below would stop it too, so fix that first\n\nPROCTOR RUN  (?s:.*)" }
+          contains:
+            $.stdout_text:
+              - "; a pull request that moves the suite to another series gets this, since the base still names the old one; a code owner approves the pull request, and the run gives --approved-head with its head (docs/guides/ci-github.md#when-the-bases-environment-is-broken)\n"
+              - "exit 4\nPROCTOR APPROVAL NEEDED: no scenario failed, since none ran: a code owner must approve head "
+              - "REP-13): 5 unmet conditions\n"
+          excludes: { $.stdout_text: ["fix it on the base branch", "install"] }

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,10 +9,10 @@ import (
 	"io"
 	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -20,6 +21,7 @@ import (
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
@@ -33,6 +35,7 @@ type discoverOptions struct {
 	readyTimeout              time.Duration
 	startTimeout              time.Duration
 	inImages                  bool
+	reuse                     int
 	badFlags                  string
 	reportTo                  reportTarget
 }
@@ -49,11 +52,12 @@ table cases, faults, changed expectations and comparison with a reference agains
 application from a copy of the working tree, and reports each counterexample.`,
 		Example: `  proctor discover
   proctor discover --report /tmp/discover.json
+  proctor discover --reuse-instance 1
   proctor discover --replay /tmp/discover.json --promote /tmp/found`,
 		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "discover"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.badFlags = badFlagValues(cmd)
+			o.badFlags = cmp.Or(badFlagValues(cmd), reuseRefusal(cmd, o.reuse))
 			return exitWith(discoverRun(o, stdout, stderr))
 		},
 	}
@@ -66,10 +70,23 @@ application from a copy of the working tree, and reports each counterexample.`,
 	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for the down script")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
+	f.IntVar(&o.reuse, "reuse-instance", 0, "run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each batch of cases finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor discover runs in local mode only")
 	_ = f.MarkHidden("authoritative")
 	return cmd
+}
+
+func reuseRefusal(cmd *cobra.Command, n int) string {
+	if !cmd.Flags().Changed("reuse-instance") {
+		return ""
+	}
+	for _, name := range []string{"up-timeout", "down-timeout"} {
+		if cmd.Flags().Changed(name) {
+			return "--reuse-instance and --" + name + " don't go together: --reuse-instance runs against an instance that is already up, without starting or stopping it (" + keptRule + ")"
+		}
+	}
+	return instanceFlagRefusal("reuse-instance", n)
 }
 
 func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
@@ -163,7 +180,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	if len(replay.Differences) > 0 && diff == nil {
 		return refuse("--replay " + o.replay + " holds differences from a reference, but " + rep.DiscoveryPath + " has no differential, so there is no reference to start")
 	}
-	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}
+	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages, reuse: o.reuse}
 	ci, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover", times, stderr)
 	if err != nil {
 		return refuse(err.Error())
@@ -179,13 +196,14 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	plan := discover.Plan{
 		RepoDir: repo.Dir(), Files: files, ConfigPath: rep.ConfigPath, SharedDir: ci.shared, Copy: ci.env,
 		Prepare: ci.prepare, PrepareLock: ci.prepareLock, Campaign: rep.Discovery, CampaignSum: rep.Hashes[rep.DiscoveryPath], Replay: replay, ReplayFrom: o.replay, Promote: promote,
-		Describe: assertionText,
+		Describe: foundText,
 		Run: func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error) {
 			return ci.run(ctx, rep, specs, dir, env, true, derived)
 		},
 	}
 	scrubs := []*runner.SharedScrub{ci.opt.Scrub}
 	if diff != nil && (o.replay == "" || len(replay.Differences) > 0) {
+		times.reuse = 0
 		rc, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover-reference", times, stderr)
 		if err != nil {
 			return refuse("the reference: " + err.Error())
@@ -237,7 +255,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		Trust: map[string]any{"authoritative": false, "reason": "local mode reads the working tree; what discover finds never changes a verdict"},
 		Provenance: discoverProvenance{ProctorVersion: Version, Repository: repo.Dir(), Config: rep.ConfigPath, Discovery: rep.DiscoveryPath, SHA256: hashes,
 			StartedAt: began.Format(time.RFC3339Nano), EndedAt: ended.Format(time.RFC3339Nano), DurationMS: ended.Sub(began).Milliseconds()},
-		Replay: o.replay, Promote: promote, Outcome: out,
+		Reused: o.reuse, Replay: o.replay, Promote: promote, Outcome: out,
 	}
 	return emit(func(w io.Writer, asJSON bool) int { return writeDiscover(w, stderr, asJSON, doc) })
 }
@@ -309,6 +327,7 @@ type discoverDoc struct {
 	Aborted    bool               `json:"aborted,omitempty"`
 	Trust      map[string]any     `json:"trust"`
 	Provenance discoverProvenance `json:"provenance"`
+	Reused     int                `json:"reused_instance,omitempty"`
 	Replay     string             `json:"replay,omitempty"`
 	Promote    string             `json:"promote,omitempty"`
 	*discover.Outcome
@@ -353,6 +372,9 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		fmt.Fprintf(w, "Seeds:           %s (budget: %s a seed, wall %s, shrink %s)\n", strings.Join(seeds, ", "), plural.Count(out.Budget.Cases, "case"), safe(out.Budget.Wall), plural.Count(out.Budget.Shrink, "run"))
 		fmt.Fprintf(w, "Generator:       campaign sha256 %s\n", out.Generator.Campaign)
 	}
+	if doc.Reused > 0 {
+		fmt.Fprintf(w, "Instance:        %d, kept up by proctor env up, so prepare, up and down didn't run\n", doc.Reused)
+	}
 	if doc.Replay != "" {
 		fmt.Fprintf(w, "Replay:          %s\n", safe(doc.Replay))
 	}
@@ -377,13 +399,11 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 			fmt.Fprintf(w, "    seed %d: %s\n", sc.Seed, countsLine(sc.Counts))
 		}
 		for _, rq := range f.Required {
-			state := "exercised"
-			if !rq.Exercised {
-				state = "NOT exercised"
-			}
-			fmt.Fprintf(w, "    required %s: %s\n", safe(rq.Class), state)
+			writeRequired(w, rq, f.Executed)
 		}
+		writeWritten(w, f.WrittenFailed)
 		writeObserved(w, f.Observed)
+		writeTableNotes(w, f)
 		writeDiscards(w, f.Discards)
 		writeUnjudged(w, f.UnjudgedCases)
 	}
@@ -400,17 +420,16 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		} else {
 			fmt.Fprintf(w, ": %s: %s\n", safe(ce.Assertion.Where()), safe(foundLine(ce.Assertion)))
 		}
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(ce.Original.Row)), safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
+		writeOriginal(w, ce.Original.Row, ce.OriginalSaid)
+		fmt.Fprintf(w, "  shrunk:   %s  (%s after %s", safe(cutLine(ce.Shrunk.Row)), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
 		}
 		fmt.Fprintln(w, ")")
-		if len(ce.Also) > 0 {
-			fmt.Fprintf(w, "  the same assertion also failed in: %s\n", safe(strings.Join(ce.Also, ", ")))
-		}
-		if ce.FoundShrinking != "" {
-			fmt.Fprintf(w, "  found while shrinking %s\n", safe(ce.FoundShrinking))
-		}
+		writeAlso(w, "the same assertion also failed in", ce.Assertion.Message, ce.Also)
+		writeFoundShrinking(w, ce.FoundShrinking, slices.ContainsFunc(out.Counterexamples, func(o discover.Counterexample) bool {
+			return o.Case == ce.FoundShrinking && o.Table == ce.Table && o.Assertion.Step == ce.Assertion.Step && !ce.Assertion.OnLog()
+		}))
 		writeFailedWith(w, "  ", ce.FailedWith)
 	}
 	writeDiscoverStateFound(w, out)
@@ -418,7 +437,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 	writeExpectations(w, out.Expectations)
 	writeDifferential(w, out.Differential)
 	writePromoted(w, out.Promoted)
-	if out.Stopped != "" {
+	if out.Stopped != "" && !(doc.Aborted && out.Stopped == discover.InterruptedStop) {
 		fmt.Fprintf(w, "\nStopped: %s\n", safe(out.Stopped))
 	}
 	if doc.Aborted {
@@ -440,7 +459,11 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 	if eo := out.Expectations; eo != nil && eo.NotMutated > 0 {
 		untested = "; no change could test " + plural.Count(eo.NotMutated, "expectation")
 	}
-	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative%s)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode, untested)
+	cutShort := ""
+	if doc.Aborted && doc.ExitCode == exitFailed {
+		cutShort = "; interrupted, so the campaign didn't finish"
+	}
+	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative%s%s)\n", strings.ToUpper(strings.ReplaceAll(doc.Result, "_", " ")), doc.ExitCode, untested, cutShort)
 	return doc.ExitCode
 }
 
@@ -517,35 +540,112 @@ const (
 	shownValueBytes = 48
 )
 
+func writeTableNotes(w io.Writer, f discover.Family) {
+	if f.Unvaried {
+		fmt.Fprintf(w, "    WARNING: %s ran and nothing the table's expect saw ever varied, so they may not have reached what the table is about\n", plural.Count(f.Executed, "generated row"))
+	}
+	if ran := f.Executed + f.Unjudged; ran > 0 {
+		took := time.Duration(f.DurationMS) * time.Millisecond
+		fmt.Fprintf(w, "    took %s, %s a case\n", lifecycle.ShownTime(took), lifecycle.ShownTime(took/time.Duration(ran)))
+	}
+}
+
 func writeObserved(w io.Writer, list []discover.Observed) {
 	for i, o := range list {
 		if i == maxShownPaths {
 			fmt.Fprintf(w, "    ... %s in the JSON report\n", plural.Count(len(list)-maxShownPaths, "more path"))
 			return
 		}
-		var parts []string
-		for _, v := range o.Values {
-			parts = append(parts, fmt.Sprintf("%s in %s", shortValue(v.Value), plural.Count(v.Rows, "row")))
-		}
-		if len(o.Values) == 0 && o.Distinct > 0 {
-			parts = append(parts, fmt.Sprintf("%d distinct values in %s", o.Distinct, plural.Count(o.Rows, "row")))
-		}
-		if o.Missing > 0 {
-			parts = append(parts, "nothing there in "+plural.Count(o.Missing, "row"))
-		}
-		fmt.Fprintf(w, "    saw step %s: %s: %s\n", safe(o.Step), safe(o.Path), safe(strings.Join(parts, ", ")))
+		fmt.Fprintf(w, "    saw %s\n", safe(observedLine(o)))
 	}
 }
 
-func shortValue(v string) string {
-	if len(v) <= shownValueBytes {
-		return v
+func observedLine(o discover.Observed) string {
+	var parts []string
+	for i, text := range o.Shown(shownValueBytes) {
+		parts = append(parts, fmt.Sprintf("%s in %s", text, plural.Count(o.Values[i].Rows, "row")))
 	}
-	n := shownValueBytes
-	for n > 0 && !utf8.RuneStart(v[n]) {
-		n--
+	if len(o.Values) == 0 && o.Distinct > 0 {
+		parts = append(parts, fmt.Sprintf("%d distinct values in %s", o.Distinct, plural.Count(o.Rows, "row")))
 	}
-	return v[:n] + "…"
+	if o.Missing > 0 {
+		parts = append(parts, "nothing there in "+plural.Count(o.Missing, "row"))
+	}
+	return "step " + o.Step + ": " + o.Path + ": " + strings.Join(parts, ", ")
+}
+
+func writeRequired(w io.Writer, rq discover.Required, ran int) {
+	state := "exercised"
+	if !rq.Exercised {
+		state = "NOT exercised"
+	}
+	fmt.Fprintf(w, "    required %s: %s, by %d of the %s that ran (passed %d, failed %d)\n", safe(rq.Class), state, rq.Rows, plural.Count(ran, "row"), rq.Passed, rq.Rows-rq.Passed)
+	for i, o := range rq.Observed {
+		if i == maxShownPaths {
+			fmt.Fprintf(w, "      ... %s in the JSON report\n", plural.Count(len(rq.Observed)-maxShownPaths, "more path"))
+			return
+		}
+		fmt.Fprintf(w, "      there %s\n", safe(observedLine(o)))
+	}
+}
+
+func writeWritten(w io.Writer, list []discover.WrittenFailure) {
+	for i, f := range list {
+		if i == maxShownOthers {
+			fmt.Fprintf(w, "    ... %s in the JSON report\n", plural.Count(len(list)-maxShownOthers, "more row"))
+			return
+		}
+		where := f.Where()
+		if f.Invariant != "" {
+			where = "invariant " + f.Invariant
+		}
+		fmt.Fprintf(w, "    the table's own row %s fails too: %s: %s\n", safe(f.Case), safe(where), safe(foundLine(f.Assertion)))
+	}
+}
+
+func writeOriginal(w io.Writer, text, said string) {
+	fmt.Fprintf(w, "  original: %s\n", safe(cutLine(text)))
+	if said != "" {
+		fmt.Fprintf(w, "            which failed with: %s\n", safe(cutLine(said)))
+	}
+}
+
+const maxShownCauses = 5
+
+func writeAlso(w io.Writer, what, shown string, list []discover.Also) {
+	var same, causes []string
+	cases := map[string][]string{}
+	for _, a := range list {
+		if a.Message == shown {
+			same = append(same, a.Case)
+			continue
+		}
+		if cases[a.Message] == nil {
+			causes = append(causes, a.Message)
+		}
+		cases[a.Message] = append(cases[a.Message], a.Case)
+	}
+	if len(same) > 0 {
+		fmt.Fprintf(w, "  %s: %s\n", what, safe(strings.Join(same, ", ")))
+	}
+	for i, msg := range causes {
+		if i == maxShownCauses {
+			fmt.Fprintf(w, "  ... %s with other values in the JSON report\n", plural.Count(len(causes)-maxShownCauses, "more failure"))
+			return
+		}
+		fmt.Fprintf(w, "  and with other values in %s: %s\n", safe(strings.Join(cases[msg], ", ")), safe(cutLine(msg)))
+	}
+}
+
+func writeFoundShrinking(w io.Writer, from string, sameStep bool) {
+	if from == "" {
+		return
+	}
+	maybe := ""
+	if sameStep {
+		maybe = ", which fails at the same step, so both may be one bug"
+	}
+	fmt.Fprintf(w, "  found while shrinking %s%s\n", safe(from), maybe)
 }
 
 func countsLine(c discover.Counts) string {
@@ -635,17 +735,16 @@ func writeDifferential(w io.Writer, do *discover.DifferentialOutcome) {
 			fmt.Fprintf(w, " (seed %d)", d.Seed)
 		}
 		fmt.Fprintf(w, ": step %s: %s: application %s, reference %s\n", safe(d.Step), safe(d.Path), safe(cutLine(show(d.Application))), safe(cutLine(show(d.Reference))))
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(d.Original.Row)), safe(cutLine(d.Shrunk.Row)), safe(d.Shrink.Result), plural.Count(d.Shrink.Attempts, "run"))
+		writeOriginal(w, d.Original.Row, d.OriginalSaid)
+		fmt.Fprintf(w, "  shrunk:   %s  (%s after %s", safe(cutLine(d.Shrunk.Row)), safe(d.Shrink.Result), plural.Count(d.Shrink.Attempts, "run"))
 		if d.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(d.Shrink.Reason))
 		}
 		fmt.Fprintln(w, ")")
-		if len(d.Also) > 0 {
-			fmt.Fprintf(w, "  the same step and path also differed in: %s\n", safe(strings.Join(d.Also, ", ")))
-		}
-		if d.FoundShrinking != "" {
-			fmt.Fprintf(w, "  found while shrinking %s\n", safe(d.FoundShrinking))
-		}
+		writeAlso(w, "the same step and path also differed in", discover.DifferenceAt{Application: d.Application, Reference: d.Reference}.Message(), d.Also)
+		writeFoundShrinking(w, d.FoundShrinking, slices.ContainsFunc(do.Counterexamples, func(o discover.Difference) bool {
+			return o.Case == d.FoundShrinking && o.Table == d.Table && o.Step == d.Step
+		}))
 		for i, o := range d.Others {
 			if i == maxShownOthers {
 				fmt.Fprintf(w, "  ... %s in the JSON report\n", plural.Count(len(d.Others)-maxShownOthers, "more difference"))

@@ -13,6 +13,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 	"proctor/internal/strictyaml"
@@ -384,6 +385,7 @@ func (f *discoveryFile) checkCases() {
 			t = f.table(dscCases, where, "table", fam.Table)
 		}
 		f.checkDomains(where, fam, t)
+		f.checkReach(where, i)
 		if fam.MaxDiscard != nil && !(*fam.MaxDiscard >= 0 && *fam.MaxDiscard <= 1) {
 			f.add(dscCases, "%s: max_discard is %v; give a number from 0 to 1, the most of the generated cases the checks may refuse", where, *fam.MaxDiscard)
 		}
@@ -455,6 +457,28 @@ func (f *discoveryFile) checkDomains(where string, fam model.CaseFamily, t *mode
 		seen[req] = i
 		if !classes[req] {
 			f.add(dscCases, "%s: required[%d] %q isn't a class the domains declare (they declare %s); name one of them, or give the domain that declares it", where, i, req, nameList(order))
+		}
+	}
+}
+
+func (f *discoveryFile) checkReach(where string, at int) {
+	b, fam := f.d.Budget, f.d.Cases[at]
+	if b == nil || b.Cases == nil || *b.Cases < 1 || len(f.d.Seeds) == 0 {
+		return
+	}
+	each := *b.Cases / len(f.d.Cases)
+	if at < *b.Cases%len(f.d.Cases) {
+		each++
+	}
+	got := each * len(f.d.Seeds)
+	for i, req := range fam.Required {
+		col, class, ok := strings.Cut(req, ".")
+		dom, known := fam.Domains[col]
+		if !ok || !known || class != "each" || dom.Enum == nil || slices.Index(fam.Required, req) != i {
+			continue
+		}
+		if n := len(dom.Enum.Values); n > got {
+			f.add(dscCases, "%s: required[%d] %q counts once each of the %d values has run, but the campaign gives the table only %s: budget.cases is %d for each of %s, split between %s; raise budget.cases to at least %d, list fewer values, or take %s out of required", where, i, req, n, plural.Count(got, "case"), *b.Cases, plural.Count(len(f.d.Seeds), "seed"), plural.Count(len(f.d.Cases), "table"), ((n+len(f.d.Seeds)-1)/len(f.d.Seeds))*len(f.d.Cases), req)
 		}
 	}
 }

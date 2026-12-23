@@ -104,7 +104,7 @@ func resolveLogs(expect []model.LogExpectation, vars expr.Vars) ([]model.LogExpe
 	return out, errs
 }
 
-func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.LogExpectation, vars expr.Vars, keep bool) *AppLogResult {
+func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.LogExpectation, vars expr.Vars, unran string, keep bool) *AppLogResult {
 	if w == nil {
 		return nil
 	}
@@ -195,7 +195,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 			res.Unexpected = append(res.Unexpected, AppLogLine{Level: c.Level, Message: hideFound(r.logRules.MessageText(c, r.logHit()), found), Time: hideFound(c.Time, found), Line: shown})
 		}
 	}
-	unseen := 0
+	unseen, unjudged := 0, 0
 	for i, e := range expect {
 		x := AppLogExpected{Level: e.Level, Message: e.Message.Value(), Count: e.Count, Seen: seen[i], Result: Pass}
 		switch {
@@ -206,7 +206,13 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		case e.Count != nil && seen[i] != *e.Count:
 			x.Result, x.Problem = Fail, fmt.Sprintf("expected log not seen exactly %s; seen %s", plural.Count(*e.Count, "time"), plural.Count(seen[i], "time"))
 		}
-		if x.Result == Fail {
+		missing := unresolved[i] != nil || seen[i] == 0 || e.Count != nil && seen[i] < *e.Count
+		switch {
+		case x.Result == Fail && missing && unran != "":
+			x.Result = NotRun
+			x.Problem = "not judged: " + x.Problem + ", and " + unran + " didn't run, so nothing shows whether the application would write it"
+			unjudged++
+		case x.Result == Fail:
 			unseen++
 		}
 		res.Expected = append(res.Expected, x)
@@ -231,6 +237,8 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	}
 	if len(parts) > 0 {
 		res.Result, res.Message = Fail, strings.Join(parts, "; ")
+	} else if unjudged > 0 {
+		res.Result, res.Message = NotRun, fmt.Sprintf("%s not judged, because %s didn't run", plural.Count(unjudged, "expected log"), unran)
 	}
 	var errs []string
 	cause := ""
@@ -296,6 +304,23 @@ func hideFound(text string, found []string) string {
 		}
 	}
 	return text
+}
+
+func unranStep(results []ScenarioResult) string {
+	for _, sc := range results {
+		if sc.Reason == ReasonOSNotListed {
+			continue
+		}
+		for _, st := range sc.Steps {
+			if st.Result == NotRun && (st.Phase == PhaseSetup || st.Phase == PhaseVerification) {
+				if sc.Table != "" {
+					return "step " + st.ID + " of case " + sc.ID
+				}
+				return "step " + st.ID
+			}
+		}
+	}
+	return ""
 }
 
 func applyLogs(al *AppLogResult, result *Result, reason, cause *string) {

@@ -4,8 +4,9 @@ The drivers for the interfaces an application serves: `http` (with server-sent e
 
 ## http
 
-- `http.request`: `method` (`GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH`, `DELETE`), `path`, `query`, `headers`, a body, `trace` (true sends a fresh sampled `traceparent`), `timing` (true adds `duration_ms`, see [Response time](#response-time)), `host` and `replay_cookie` (see [Host names and cookies](#host-names-and-cookies)), and optionally `as` or `on` for a cookie jar; fact `status`, `headers`, `header_lists` (each value list split at commas), `set_cookies` (see [Host names and cookies](#host-names-and-cookies)), `body` or `body_text`, `body_truncated`, and `body_invalid`, why a body that looks or claims to be JSON wasn't read as JSON, with `trace: true` `trace_id`, and with `timing: true` `duration_ms`. Binding `base_url`, `user_agent` (required), `ready_path`, `virtual_hosts`, `ca_bundle`, `headers` and `secret_headers` (see [The http binding](#the-http-binding)).
-- http limits: a response body over 10 MiB is ERROR `response_too_large`; redirects aren't followed, proxies are ignored and compression is off; a `HEAD` step asserts only status and headers; specifications can't set `Host`, `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`, `Content-Length`, `Transfer-Encoding` or `Connection`; a path with `?`, `#`, `\`, a space, a control character, `%2F`, `%5C` or a `.` or `..` segment is refused; a header name with capital letters in an `expect` or `save` path is refused, since facts hold them in lower case (HTTP-08); `set-cookie` is redacted.
+- `http.request`: `method` (`GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH`, `DELETE`), `path`, `query`, `headers`, `header_lines` and `chunked` (see [Headers and chunked bodies](#headers-and-chunked-bodies)), a body, `trace` (true sends a fresh sampled `traceparent`), `timing` (true adds `duration_ms`, see [Response time](#response-time)), `host` and `replay_cookie` (see [Host names and cookies](#host-names-and-cookies)), and optionally `as` or `on` for a cookie jar; fact `status`, `headers`, `header_lists` (each value list split at commas), `set_cookies` (see [Host names and cookies](#host-names-and-cookies)), `body` or `body_text`, `body_truncated`, and `body_invalid`, why a body that looks or claims to be JSON wasn't read as JSON, with `trace: true` `trace_id`, and with `timing: true` `duration_ms`. Binding `base_url`, `user_agent` (required), `ready_path`, `virtual_hosts`, `ca_bundle`, `headers` and `secret_headers` (see [The http binding](#the-http-binding)).
+- `http.burst`: several requests sent at once, for what only happens when they race ([Requests at once](#requests-at-once)).
+- http limits: a response body over 10 MiB is ERROR `response_too_large`; redirects aren't followed, proxies are ignored and compression is off; a `HEAD` step asserts only status and headers; specifications can't set `Host`, `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`, `Content-Length` or `Transfer-Encoding`; a path with `?`, `#`, `\`, a space, a control character, `%2F`, `%5C` or a `.` or `..` segment is refused; a header name with capital letters in an `expect` or `save` path is refused, since facts hold them in lower case (HTTP-08); `set-cookie` is redacted.
 
 The driver reads a response body by what it holds, not by its `Content-Type`: a body that parses as JSON is `$.body`, whatever type it claims, and any other body is `$.body_text`. So a JSON error sent as `text/plain` is `$.body`, with no `$.body_text`, and a text answer such as `42` or `true` is the JSON number or boolean. To check the type an answer claims, assert `$.headers.content-type`.
 
@@ -29,7 +30,7 @@ An http request sends at most one body: `body` (JSON), `body_text` (text as writ
 - `body_fill` repeats a pattern of 1 to 64 bytes, `pattern` as text or `pattern_base64` for any bytes, to exactly `bytes`. The driver streams it, so a 1 GiB fill never sits in memory, and hashes it for the report while the request is sent; when the answer arrives but the hash isn't done by the step's deadline, the step is ERROR `timeout` and the driver keeps running.
 - `body_file` is a file inside `proctor/`, named relative to it, of 1 byte to 8 MiB. Its path can't be absolute, hold `..` or `${...}`, or end in `.yaml` or `.yml`, and neither the file nor a folder above it can be a symbolic link, even one that stays inside `proctor/` (INT-13). Proctor reads it from the commit or working tree it validates, records its sha256 in the report's `provenance.sha256`, reads it again before the step and refuses the step, sending nothing, if its bytes changed since validation.
 
-These three need a `Content-Type` in `headers`. Every body is bounded by `max_body_bytes` in the http driver's policy (16 MiB when absent, at most 1 GiB); validation refuses one of these three over it, and a `body` or `body_text` over it is ERROR when sent, since its size is known only once values are inserted:
+These three need a `Content-Type` in `headers` or `header_lines`. Every body is bounded by `max_body_bytes` in the http driver's policy (16 MiB when absent, at most 1 GiB); validation refuses one of these three over it, and a `body` or `body_text` over it is ERROR when sent, since its size is known only once values are inserted:
 
 ```yaml
 drivers:
@@ -93,6 +94,55 @@ Such a request still acts and needs its state check. Its target is its path and 
 A driver whose target is itself a Proctor sim, as in Proctor's own checks, takes `sim_target: true` in its policy, which an authoritative run refuses ([Fakes standing in for the application](fakes.md#fakes-standing-in-for-the-application)).
 
 Every entry must be used by a step of the listed specifications, or `validate` and `run` fail with exit 3 (HTTP-12), so an entry left behind after a route is renamed can't quietly apply to a route added later on its path. A `reads` or `destructive` entry is used when some step, a table's row included, sends that request. A `shows` path is used when, in one scenario, a read that shows it checks an act on that path: after the act as its state check (not necessarily the first one), or before a destructive act on a fixed target as its guard, with an expectation and an outcome that reads state. Drivers sharing a policy through `policy_from` share its uses.
+
+### Headers and chunked bodies
+
+`headers` maps each name to one value. `header_lines` is a list of `{ name, value }`, each sent as a line of its own, so a header can be repeated, and a table's column can give a name (feature `http.header_lines`):
+
+```yaml
+with:
+  method: POST
+  path: /api/orders
+  headers: { Connection: "${row.header}" }
+  header_lines:
+    - { name: X-Forwarded-For, value: 10.0.0.1 }
+    - { name: X-Forwarded-For, value: 10.0.0.2 }
+    - { name: "${row.header}", value: spoofed }
+  body: { id: "${run.id}" }
+  chunked: true
+```
+
+- Lines of one name keep their order. A name can't also be in `headers`, and takes `${row.<column>}` but no other reference (EXE-01). What `headers` can't set, `header_lines` can't either. Its lines replace a binding header of the same name.
+- `Connection` can be set, to check that the application or a proxy drops the headers it names (feature `http.connection_header`). An answer over HTTP/2, which has no such header, needs it left out: the client refuses to send any value but `close` and `keep-alive`, and the step is ERROR.
+- `chunked: true` sends the body with `Transfer-Encoding: chunked` and no `Content-Length`, as a client that doesn't know the length does (feature `http.chunked`). It needs a body (HTTP-14). Over HTTP/2 the body only loses its `Content-Length`.
+
+### Requests at once
+
+`http.burst` sends 2 to 50 copies of a request at once, each on a connection of its own when it needs one, and answers once all are answered (feature `http.burst`). Use it to check that two orders can't take the last item, or that a repeated idempotency key makes one payment:
+
+```yaml
+- id: race
+  do: api.burst
+  identity: customer
+  with:
+    method: POST
+    path: /api/orders
+    copies:
+      - { body: { item: last, by: "a-${run.id}" } }
+      - { body: { item: last, by: "b-${run.id}" } }
+  expect:
+    count:
+      $.answers:
+        - { where: { status: 201 }, is: 1 }
+        - { where: { status: 409 }, is: 1 }
+```
+
+- It takes `method`, `path`, `query`, `headers`, `header_lines`, `body` or `body_text`, `chunked` and `host`, as `http.request` does, and `copies`: how many to send, or a list with what each copy changes. A copy may give `query`, `headers`, `header_lines` and `body` or `body_text`, each replacing the whole of the step's; `{}` changes nothing.
+- The fact is `answers`, a list in the copies' order, each with what a request's fact holds, such as `$.answers[0].status`. The answers' bodies together are at most 10 MiB, split evenly. One request without an answer makes the step ERROR, though the others may have been handled.
+- It must claim a status: `any` or `count` on `$.answers` with `status`, or `equal` on one answer's (EXE-03). Which copy wins a race isn't fixed, so prefer `count`.
+- With `GET`, `HEAD` or `OPTIONS` it observes, but is never a state check. With any other method it acts, so a later step must read what it changed (EXE-07), and `reads` doesn't apply to it.
+- It takes no credential variant (AUTH-06), cookie jar, `trace`, `timing` or raw body.
+- All are sent within moments of each other, but nothing makes the application handle them at the same time: a race that shows only sometimes can pass, so give enough copies.
 
 ### Response time
 

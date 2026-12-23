@@ -7,6 +7,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
+	"proctor/internal/runner"
 )
 
 type failedRow struct {
@@ -29,7 +30,8 @@ type caseSearch struct {
 func newCaseSearch() *caseSearch {
 	simpler := func(a, b failedRow) bool { return a.fam.simpler(a.row, b.row) }
 	keyOf := func(r failedRow) string { return r.sig.key() }
-	return &caseSearch{first: &sightings[failedRow]{simpler: simpler, keyOf: keyOf}, all: &sightings[failedRow]{simpler: simpler, keyOf: keyOf}}
+	said := func(r failedRow) string { return r.sig.Message }
+	return &caseSearch{first: &sightings[failedRow]{simpler: simpler, keyOf: keyOf, said: said}, all: &sightings[failedRow]{simpler: simpler, keyOf: keyOf, said: said}}
 }
 
 func (cs *caseSearch) rekey() {
@@ -71,6 +73,36 @@ func (e *engine) findCases(ctx context.Context, cs *caseSearch) {
 		}
 		e.shrinkOne(ctx, cs, cs.found[i])
 	}
+}
+
+func (e *engine) runWritten(ctx context.Context, f *family) {
+	found := slices.ContainsFunc(e.out.Counterexamples, func(ce Counterexample) bool { return ce.Table == f.cfg.Table })
+	if !found || e.haltReason(ctx) != "" {
+		return
+	}
+	ids := map[string]bool{}
+	for id, ref := range e.scenarios {
+		if ref.sc.Case != nil && ref.sc.Case.Table == f.cfg.Table {
+			ids[id] = true
+		}
+	}
+	specs := runner.OnlyScenarios(specAt(e.base.Specs, f.ref.spec), ids)
+	if len(specs) == 0 {
+		return
+	}
+	collecting := e.imp
+	e.imp = nil
+	defer func() { e.imp = collecting }()
+	out, err := e.run(e.wall, e.base, specs, false, nil)
+	if err != nil {
+		return
+	}
+	for _, sc := range out.Scenarios {
+		if r := e.judge(out, sc); ids[sc.ID] && r.status == rowFailed {
+			f.rep.WrittenFailed = append(f.rep.WrittenFailed, WrittenFailure{Case: sc.ID, Assertion: r.fails[0].Assertion, Invariant: r.fails[0].Invariant})
+		}
+	}
+	e.note("table %s: its own rows ran too: %d of %d failed", f.cfg.Table, len(f.rep.WrittenFailed), len(ids))
 }
 
 func (e *engine) settleRows(cs *caseSearch) {
@@ -152,8 +184,8 @@ func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 	if confirm && e.haltReason(ctx) == "" {
 		confirmed = 1
 		if r, same := run(fd.row, fd.res.fails); !same && e.haltReason(ctx) == "" {
-			ce.Shrink = Shrink{Result: ShrinkFlaky, Attempts: 1, Reason: "run again before shrinking, the row " + rowOutcome(r) + ", so it wasn't shrunk"}
-			e.note("%s %s failed once and not again: flaky", ce.Table, ce.Case)
+			ce.Shrink = Shrink{Result: r.unlike(), Attempts: 1, Reason: "run again before shrinking, the row " + rowOutcome(r) + ", so it wasn't shrunk"}
+			e.note("%s %s: %s", ce.Table, ce.Case, failedOnce(ce.Shrink.Result))
 			return
 		}
 	}
@@ -176,18 +208,35 @@ func (e *engine) shrinkOne(ctx context.Context, cs *caseSearch, fd *found) {
 	})
 	s.Attempts += confirmed
 	for range model.ShrinkConfirmRuns {
-		if !confirm || cur == fd.row || s.Result == ShrinkStopped || s.Result == ShrinkFlaky || e.haltReason(ctx) != "" {
+		if !confirm || cur == fd.row || s.Result != ShrinkMinimal && s.Result != ShrinkBudgetSpent || e.haltReason(ctx) != "" {
 			break
 		}
 		s.Attempts++
 		if r, same := run(cur, kept[cur.key].fails); !same && e.haltReason(ctx) == "" {
-			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk row "+rowOutcome(r)+", so the original row, which failed twice, is kept"
+			s.Result, s.Reason = r.unlike(), "run again after shrinking, the shrunk row "+rowOutcome(r)+", so the original row, which failed twice, is kept"
 			cur = fd.row
 		}
 	}
 	last := kept[cur.key]
 	ce.Shrunk, ce.Shrink, ce.FailedWith = cur.report(), s, besides(last.fails, fd.sig, last.skipped)
+	if now, ok := amongFailures(last.fails, fd.sig); ok && now.Message != fd.sig.Message {
+		ce.Assertion.Message, ce.OriginalSaid = now.Message, fd.sig.Message
+	}
 	e.note("shrank %s %s: %s after %s", ce.Table, ce.Case, s.Result, plural.Count(s.Attempts, "run"))
+}
+
+func (r rowResult) unlike() string {
+	if r.status == rowPassed || r.status == rowFailed {
+		return ShrinkFlaky
+	}
+	return ShrinkUnconfirmed
+}
+
+func failedOnce(result string) string {
+	if result == ShrinkFlaky {
+		return "failed once and not again: flaky"
+	}
+	return "failed once, and the run meant to confirm it gave no result: unconfirmed"
 }
 
 func rowOutcome(r rowResult) string {

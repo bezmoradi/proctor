@@ -64,7 +64,7 @@ type ImplicationCounterexample struct {
 	Row         *Row      `json:"row,omitempty"`
 	Step        string    `json:"step"`
 	Assertion   Assertion `json:"assertion"`
-	Also        []string  `json:"also_failed,omitempty"`
+	Also        []Also    `json:"also_failed,omitempty"`
 	Others      []Failure `json:"other_failures,omitempty"`
 }
 
@@ -120,10 +120,11 @@ type SequenceCounterexample struct {
 	Seed           int64         `json:"seed,omitempty"`
 	Case           string        `json:"case"`
 	Catch          SequenceCatch `json:"catch"`
+	OriginalSaid   string        `json:"original_message,omitempty"`
 	Original       []string      `json:"original"`
 	Shrunk         []string      `json:"shrunk"`
 	Shrink         Shrink        `json:"shrink"`
-	Also           []string      `json:"also_failed,omitempty"`
+	Also           []Also        `json:"also_failed,omitempty"`
 	FoundShrinking string        `json:"found_while_shrinking,omitempty"`
 
 	Others         []SequenceCatch `json:"other_failures,omitempty"`

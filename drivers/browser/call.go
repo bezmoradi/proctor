@@ -66,6 +66,8 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		return d.fill(ctx, p)
 	case OpClick:
 		return d.click(ctx, p)
+	case OpHover:
+		return d.hover(ctx, p)
 	case OpPage:
 		return d.page(ctx, p)
 	case OpNavigate:

@@ -10,7 +10,8 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.result: compared
             $.stdout_json.protected_changes: 3
-            $.stdout_json.weakenings: 42
+            $.stdout_json.weakenings: 39
+            $.stdout_json.additions: 3
             $.stdout_json.diff.weakenings[0].kind: scenario_removed
             $.stdout_json.diff.weakenings[0].scenario: D-001
             $.stdout_json.diff.weakenings[0].assertions_lost: 3
@@ -70,7 +71,7 @@ scenarios:
             $.stdout_json.diff.weakenings[38].kind: table_row_removed
             $.stdout_json.diff.weakenings[38].scenario: t1_two
             $.stdout_json.diff.weakenings[38].assertions_lost: 1
-          length: { $.stdout_json.diff.weakenings: 42 }
+          length: { $.stdout_json.diff.weakenings: 39 }
       - id: moved
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
@@ -166,19 +167,19 @@ scenarios:
             $.stdout_json.diff.weakenings[30].kind: rule_waived
             $.stdout_json.diff.weakenings[30].scenario: D-013
             $.stdout_json.diff.weakenings[30].step: w3
-            $.stdout_json.diff.weakenings[39].kind: rule_waived
-            $.stdout_json.diff.weakenings[39].scenario: D-022
-            $.stdout_json.diff.weakenings[39].step: check
-            $.stdout_json.diff.weakenings[40].kind: rule_waived
-            $.stdout_json.diff.weakenings[40].scenario: t2_two
-            $.stdout_json.diff.weakenings[40].step: case
-            $.stdout_json.diff.weakenings[41].kind: rule_waived
-            $.stdout_json.diff.weakenings[41].scenario: t2_two
-            $.stdout_json.diff.weakenings[41].step: case
+            $.stdout_json.diff.additions[0].kind: rule_waived
+            $.stdout_json.diff.additions[0].scenario: D-022
+            $.stdout_json.diff.additions[0].step: check
+            $.stdout_json.diff.additions[1].kind: rule_waived
+            $.stdout_json.diff.additions[1].scenario: t2_two
+            $.stdout_json.diff.additions[1].step: case
+            $.stdout_json.diff.additions[2].kind: rule_waived
+            $.stdout_json.diff.additions[2].scenario: t2_two
+            $.stdout_json.diff.additions[2].step: case
           contains:
-            $.stdout_json.diff.weakenings[39].detail: the scenario is added with EXE-07 waived
-            $.stdout_json.diff.weakenings[40].detail: row t2_two of table T2 is added under the table's EXE-07 waiver
-            $.stdout_json.diff.weakenings[41].detail: row t2_two of table T2 is added under the table's EXE-09 waiver
+            $.stdout_json.diff.additions[0].detail: the scenario is added with EXE-07 waived
+            $.stdout_json.diff.additions[1].detail: row t2_two of table T2 is added under the table's EXE-07 waiver
+            $.stdout_json.diff.additions[2].detail: row t2_two of table T2 is added under the table's EXE-09 waiver
       - id: logs
         do: cli.run
         with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
@@ -1544,7 +1545,7 @@ scenarios:
             $.stdout_text:
               - 'PROCTOR WEAKENING: app/lib.rs: suppression_added: line 1 adds #[allow(: "#![allow(dead_code)]", which silences a lint, type or static-analysis check instead of fixing what it found. If the change wasn''t meant, restore it'
               - 'PROCTOR WEAKENING: app/lib.rs: suppression_added: line 3 adds #[allow(: "#[allow(clippy::unwrap_used)]"'
-              - 'PROCTOR: 2 weakenings, 0 changed actions or expectations, 0 added steps, 0 protected files changed'
+              - 'PROCTOR: 2 weakenings, 0 additions, 0 changed actions or expectations, 0 added steps, 0 protected files changed'
 
   - id: DIF-067
     name: proctor diff without --json lists a suppression_added weakening above the line saying no protected file changed, when none did
@@ -1570,3 +1571,36 @@ scenarios:
             $.stdout_json.weakenings: 1
             $.stdout_json.diff.weakenings[0]: { file: proctor/discovery.yaml, kind: discovery_removed, detail: "expectations DD-001: it was removed, so the scenario's expectations are no longer checked for whether they check anything", assertions_lost: 0 }
           length: { $.stdout_json.diff.weakenings: 1 }
+
+  - id: DIF-070
+    name: proctor diff lists a waiver in an added scenario, a relation between two added drivers and a file no base environment script can read as additions, apart from the weakenings, and names the flags a workflow lost
+    steps:
+      - id: additions
+        do: cli.run
+        with: { command: diffmut-diff, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/additions/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/additions/head] }
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.weakenings: 5
+            $.stdout_json.additions: 3
+            $.stdout_json.diff.weakenings[0].kind: state_check_declared
+            $.stdout_json.diff.weakenings[0].driver: api
+            $.stdout_json.diff.weakenings[1].kind: sim_route_answers_app
+            $.stdout_json.diff.weakenings[1].route: rooted
+            $.stdout_json.diff.weakenings[2].file: proctor/env/beside.sh
+            $.stdout_json.diff.weakenings[3].file: proctor/env/up
+            $.stdout_json.diff.weakenings[4].kind: workflow_changed
+            $.stdout_json.diff.weakenings[4].changes: ["--base-environment is no longer given", "PROCTOR_SERIES 0.25 became 0.26"]
+            $.stdout_json.diff.additions[0].kind: state_check_declared
+            $.stdout_json.diff.additions[0].driver: sender
+            $.stdout_json.diff.additions[1]: { scenario: NEW-1, step: send, kind: rule_waived, detail: "the scenario is added with EXE-07 waived: the answer is all there is to see here", assertions_lost: 0 }
+            $.stdout_json.diff.additions[2]: { file: proctor/stack/start.sh, kind: environment_script_changed, detail: "a file proctor/env/up names: was added, in a folder and by a name no environment file of the base reads; read the file", assertions_lost: 0 }
+            $.stdout_json.diff.information[0].file: services/api/prompts/system.md
+          length: { $.stdout_json.diff.weakenings: 5, $.stdout_json.diff.additions: 3, $.stdout_json.diff.information: 1 }
+      - id: text
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/additions/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/additions/head] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains:
+            $.stdout_text: "\nAdditions that loosen nothing the base checks (approve each as new):\n  state_check_declared driver sender: "

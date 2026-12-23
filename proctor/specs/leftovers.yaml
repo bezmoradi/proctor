@@ -73,3 +73,13 @@ scenarios:
           equal: { $.exit_code: 3 }
           contains:
             $.stdout_text: "EXE-03  proctor/environments/selfcheck/leftovers/http-status/specs/s.yaml: scenario H-001 steps[0] (read): $.expect.equal: every http.request step expects its status: give equal: { $.status: <code> }, such as equal: { $.status: 200 }\n"
+
+  - id: LFT-006
+    name: a run removes what a checkout that no longer exists left behind while another run of the project is active, and never the folder of a checkout a run still uses, even one that was moved away
+    steps:
+      - id: checkouts
+        do: cli.run
+        with: { command: instances-kept, args: [checkouts] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "while a run is active: three two \nafter it: three \n" }

@@ -618,17 +618,14 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		if len(d.info.Targets) > 0 {
 			reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", strings.Join(writtenTargets(d), ", "), pathKin(d, "the read"))
 		}
-		notCounted := ""
-		if len(rejected) > 0 {
-			notCounted = "; not counted: " + strings.Join(rejected, "; ")
-		}
 		if d.at.row {
 			r.add(Invalid, StateCheckRule, p, "%s acts, but its row is one step, built from the table's do, so no later step can check the state it changed: give the table steps, with a later step in each row that observes it (see Rows of several steps in the specifications guide)%s%s. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
-				stepIn(where, st.ID, d.at.row), reads, notCounted)
+				stepIn(where, st.ID, d.at.row), reads, notCounted(rejected))
 			continue
 		}
-		r.add(Invalid, StateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed: add a later step that observes it%s%s. The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use ${run.id}, a ${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
-			stepIn(where, st.ID, d.at.row), reads, notCounted)
+		r.add(Invalid, StateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed: add a later step that observes it%s%s%s",
+			stepIn(where, st.ID, d.at.row), reads, notCounted(rejected), stateCheckNote)
+		r.Findings[len(r.Findings)-1].refused = strings.Join(rejected, "\x00")
 	}
 }
 
@@ -806,7 +803,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 		var msgs []string
 		if d.acts() {
 			for _, v := range dataLeaves(st.With, d.info.Data) {
-				if v == "" || refersToRunScoped(v) || refersToSaved(v) {
+				if v == "" || len(d.info.Data) == 0 && namesFile(d.info.Files, st.With, v) || refersToRunScoped(v) || refersToSaved(v) {
 					continue
 				}
 				for _, later := range ds[i+1:] {
@@ -977,6 +974,19 @@ func dataLeaves(with any, data []string) []string {
 		}
 	}
 	return out
+}
+
+func namesFile(files map[string]model.FileRef, with any, v string) bool {
+	for at := range files {
+		path, err := expr.ParsePath(at)
+		if err != nil {
+			continue
+		}
+		if s, ok := path.Select(with); ok && s == v {
+			return true
+		}
+	}
+	return false
 }
 
 func readsRunScoped(d described) bool {

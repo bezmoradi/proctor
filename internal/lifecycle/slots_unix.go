@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -88,7 +89,11 @@ func SlotHeld(dir string, i int) (bool, error) {
 }
 
 func lockSlot(dir string, i int) (*os.File, bool, error) {
-	f, err := os.OpenFile(filepath.Join(dir, "slot-"+strconv.Itoa(i)+".lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	return tryLock(filepath.Join(dir, "slot-"+strconv.Itoa(i)+".lock"))
+}
+
+func tryLock(path string) (*os.File, bool, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, false, err
 	}
@@ -107,6 +112,40 @@ func (s *Slots) Release() {
 		f.Close()
 	}
 	s.files = nil
+}
+
+var held struct {
+	sync.Mutex
+	files map[string]*os.File
+}
+
+func HoldShared(path string) error {
+	held.Lock()
+	defer held.Unlock()
+	if held.files[path] != nil {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return err
+	}
+	if held.files == nil {
+		held.files = map[string]*os.File{}
+	}
+	held.files[path] = f
+	return nil
+}
+
+func TryLock(path string) (func(), bool, error) {
+	f, busy, err := tryLock(path)
+	if err != nil || busy {
+		return nil, busy, err
+	}
+	return func() { f.Close() }, false, nil
 }
 
 func Lock(ctx context.Context, path string) (func(), error) {

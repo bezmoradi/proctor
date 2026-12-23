@@ -1,0 +1,18 @@
+scenarios:
+  - id: OLD-1
+    name: a root post
+    steps:
+      - id: post
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: / }
+        expect: { equal: { $.status: 201 } }
+  - id: NEW-1
+    name: an added scenario with a waiver
+    steps:
+      - id: send
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: / }
+        waive: { EXE-07: the answer is all there is to see here }
+        expect: { equal: { $.status: 201 } }

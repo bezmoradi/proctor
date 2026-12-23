@@ -16,7 +16,7 @@ const (
 )
 
 var officialActs = map[string][]string{
-	"browser":  {"open", "fill", "click", "navigate", "authenticator", "clock"},
+	"browser":  {"open", "fill", "click", "hover", "navigate", "authenticator", "clock"},
 	"cli":      {"start", "signal", "stdin"},
 	"compose":  {"run", "start", "signal"},
 	"desktop":  {"keys", "type", "audio", "set_clipboard"},
@@ -61,6 +61,8 @@ func stepKind(c *model.Config, st model.Step) string {
 	}
 	policy := resolvedPolicy(c, name)
 	switch d.Official + "." + op {
+	case "http.burst":
+		return httpRequestKind(text("method"), with["path"], nil)
 	case "http.request":
 		return httpRequestKind(text("method"), with["path"], policy)
 	case "lambda.url":

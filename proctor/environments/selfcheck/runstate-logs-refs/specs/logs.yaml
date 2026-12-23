@@ -69,6 +69,24 @@ scenarios:
         with: { command: count, args: ["login ${run.id}"] }
         expect: { equal: { $.exit_code: 0, $.stdout_text: "1\n" } }
 
+  - id: R-006
+    name: an entry whose step never ran is not judged
+    expect_logs:
+      - { level: ERROR, message: "late ${run.id}" }
+    steps:
+      - id: broken
+        do: cli.run
+        with: { command: missing }
+        expect: { equal: { $.exit_code: 0, $.stdout_json: 4711 } }
+      - id: log
+        do: cli.run
+        with: { command: log, args: ['{"level":"ERROR","msg":"late ${run.id}"}'] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: count
+        do: cli.run
+        with: { command: count, args: ["late ${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "1\n" } }
+
 tables:
   - id: R-T01
     name: a table's expect_logs uses the run id its rows and setup share

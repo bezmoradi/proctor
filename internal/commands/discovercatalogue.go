@@ -28,7 +28,7 @@ func writeCatalogue(w io.Writer, entries []discover.CatalogueEntry) {
 				line += ": " + safe(a.Where()) + ": " + safe(foundLine(*a))
 			}
 			if len(ch.Also) > 0 {
-				line += "; also failed: " + plural.Word(len(ch.Also), "case ", "cases ") + safe(cutLine(strings.Join(ch.Also, ", ")))
+				line += "; also failed: " + plural.Word(len(ch.Also), "case ", "cases ") + safe(cutLine(strings.Join(alsoCases(ch.Also), ", ")))
 			}
 			if ch.Reason != "" {
 				line += ": " + safe(cutLine(ch.Reason))
@@ -37,4 +37,12 @@ func writeCatalogue(w io.Writer, entries []discover.CatalogueEntry) {
 			writeFailedWith(w, "        ", ch.FailedWith)
 		}
 	}
+}
+
+func alsoCases(list []discover.Also) []string {
+	out := make([]string, len(list))
+	for i, a := range list {
+		out[i] = a.Case
+	}
+	return out
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"proctor/internal/integrity"
 	"proctor/internal/runner"
 )
 
@@ -15,7 +16,8 @@ func newVersionCmd(stdout, stderr io.Writer) *cobra.Command {
 		Use:   "version",
 		Short: "Print Proctor's version, or with --features the features this build has",
 		Long: `Prints Proctor's version, and with --features the features this build has and the release that
-brought each.`,
+brought each. A build made between releases says on stderr which series requires.proctor may
+name.`,
 		Example: `  proctor version
   proctor version --features
   proctor version --json`,
@@ -38,6 +40,9 @@ brought each.`,
 				}
 			default:
 				fmt.Fprintln(stdout, Version)
+				if b := integrity.SeriesOf(Version); b.Development {
+					fmt.Fprintf(stderr, "proctor version: a development build made after %s: it runs projects whose requires.proctor names %q or %q, and only %q lets one use what was added since\n", b.At, b.From, b.From.Next(), b.From.Next())
+				}
 			}
 			return nil
 		},

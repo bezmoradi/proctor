@@ -1820,3 +1820,42 @@ scenarios:
             $.stdout_json.report.findings[0].message: "budget.shrink is 6, which leaves no run to try a simpler row: 6 run the counterexample again, one before shrinking and up to 5 after it; give at least 7, such as 100, or 0 for no shrinking"
           length:
             $.stdout_json.report.findings: 1
+
+  - id: VAL-073
+    name: validation refuses a campaign that generates fewer cases than an each class it requires has values (DSC-03) and an approved transcript whose poll window is in an older release's form (TRN-04), and lets a table of desktop.keys expect its window's alias in every row
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-late/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-03, path: proctor/environments/selfcheck/validation-late/discovery.yaml, message: "cases[0] (table LT-T01): required[0] \"status.each\" counts once each of the 4 values has run, but the campaign gives the table only 3 cases: budget.cases is 5 for each of 1 seed, split between 2 tables; raise budget.cases to at least 8, list fewer values, or take status.each out of required" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: TRN-04, path: proctor/environments/selfcheck/validation-late/approved/late/LT-001.transcript.yaml, message: "step show has the poll window \"1m0s\", which this release writes as \"1m\", so no run can match the transcript; write it so, or remove the file, run LT-001 and approve the transcript it writes with proctor approve" }
+          length:
+            $.stdout_json.report.findings: 2
+
+  - id: VAL-074
+    name: a binding with a key it doesn't take is invalid (exit 3) in run, discover and mutate alike
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/binding-unknown-key/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: "unknown key \"base_url\"" }
+      - id: discover
+        do: cli.run
+        with: { command: commands-proctor, args: [discover, -c, proctor/environments/selfcheck/binding-unknown-key/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: ["unknown key \"base_url\"", "RESULT: INVALID (exit 3, local, non-authoritative)"] }
+      - id: mutate
+        do: cli.run
+        with: { command: commands-proctor, args: [mutate, -c, proctor/environments/selfcheck/binding-unknown-key/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 3 }
+          contains: { $.stdout_text: ["unknown key \"base_url\"", "RESULT: INVALID (exit 3, local, non-authoritative)"] }

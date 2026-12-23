@@ -84,6 +84,7 @@ type authReport struct {
 	Mode             string                  `json:"mode"`
 	Aborted          bool                    `json:"aborted,omitempty"`
 	Reason           string                  `json:"reason,omitempty"`
+	ApprovalNeeded   string                  `json:"approval_needed,omitempty"`
 	Trust            authTrust               `json:"trust"`
 	Provenance       authProvenance          `json:"provenance"`
 	ProtectedChanges *protdiff.Result        `json:"protected_changes"`
@@ -105,6 +106,12 @@ type authReport struct {
 
 	runViolationsFrom int
 	failures          map[string]bool
+	approvals         int
+}
+
+func (ar *authReport) awaitApproval(head string) {
+	ar.ApprovalNeeded = head
+	ar.approvals++
 }
 
 func (ar *authReport) failure(msg string) {
@@ -265,6 +272,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		head = tested
 	}
 	if approved != "" && head != "" && approved != head {
+		ar.awaitApproval(head)
 		violate("INT-23", "--approved-head %s isn't the head this run tests, %s; give the head whose changes the trusted job found approved by a code owner", approved, head)
 	}
 	envCommit, origin := base, originBase
@@ -308,7 +316,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 
 	var be *copiedEnv
 	if base != "" {
-		be = loadEnv(repo, envCommit, origin, o.c.config, violate, invalid)
+		be = loadEnv(repo, envCommit, origin, o.c.config, violate, invalid, func() { ar.awaitApproval(head) })
 	}
 	if ar.Provenance.Environment == "" {
 		ar.Provenance.Environment = "unnamed"
@@ -482,6 +490,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			return max(code, exitError)
 		}
 	}
+	noteUnproven(stderr, o.reportTo.path, code, false, ar.Drivers)
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" && !o.rehearse {
 		if f, err := openAppend(path); err == nil {
 			writeSummary(f, ar, rep, o.c.config)
@@ -1023,7 +1032,32 @@ func changeLines(res *protdiff.Result) [][2]string {
 	return out
 }
 
+func approvalNeeded(head string) string {
+	return fmt.Sprintf("no scenario failed, since none ran: a code owner must approve head %s, and the job then runs again with --approved-head %s", head, head)
+}
+
+func outcomeHead(ar *authReport, out *runner.Outcome) string {
+	switch {
+	case ar.ApprovalNeeded != "":
+		others := ""
+		if n := len(ar.Violations) + len(ar.Errors) - ar.approvals; n > 0 {
+			others = fmt.Sprintf("; %s below would stop it too, so fix that first", plural.Count(n, "other finding"))
+		}
+		return "APPROVAL NEEDED: " + approvalNeeded(ar.ApprovalNeeded) + others
+	case ar.ExitCode == exitOK:
+		return ""
+	case out == nil || out.Summary.Failed+out.Summary.Errors == 0 && out.Summary.Passed == 0:
+		return "NOTHING RAN: no scenario failed, since none ran; what stopped the run is below"
+	case out.Summary.Failed > 0:
+		return fmt.Sprintf("SCENARIOS FAILED: %d of %s, listed below with the claim each failed first", out.Summary.Failed, plural.Count(out.Summary.Scenarios, "scenario"))
+	}
+	return "NO SCENARIO FAILED: something else kept the run from passing, and it is below"
+}
+
 func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out *runner.Outcome) {
+	if head := outcomeHead(ar, out); head != "" {
+		fmt.Fprintf(w, "%s\n\n", head)
+	}
 	fmt.Fprintf(w, "PROCTOR RUN  (%s)\n\n", modeLabel(ar.Mode))
 	p := ar.Provenance
 	switch {
@@ -1071,6 +1105,9 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 			for _, ch := range wk.Changes {
 				fmt.Fprintln(w, "                   "+safe(ch))
 			}
+		}
+		for _, a := range ar.ProtectedChanges.Additions {
+			fmt.Fprintf(w, "ADDITION           %s %s: %s\n", safe(a.Kind), safe(weakeningPlace(a, rep.ConfigPath)), safe(a.Detail))
 		}
 		for _, f := range ar.ProtectedChanges.Files {
 			fmt.Fprintf(w, "APPROVAL REQUIRED  %s %s\n", safe(f.Change), safe(f.Path))
@@ -1130,6 +1167,9 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	if ar.Aborted {
 		fmt.Fprintln(w, "**The run was interrupted** (SIGINT or SIGTERM): no scenario started after it, so this result is incomplete.")
 		fmt.Fprintln(w)
+	}
+	if ar.ApprovalNeeded != "" {
+		fmt.Fprintf(w, "**Approval needed:** %s.\n\n", md(approvalNeeded(ar.ApprovalNeeded)))
 	}
 	p := ar.Provenance
 	fmt.Fprintf(w, "Tested commit %s, base %s", code(orDash(p.TestedCommit)), code(orDash(p.Base)))
@@ -1195,6 +1235,9 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 			for _, ch := range wk.Changes {
 				fmt.Fprintf(w, "  - %s\n", md(ch))
 			}
+		}
+		for _, a := range ar.ProtectedChanges.Additions {
+			fmt.Fprintf(w, "- addition in %s: %s\n", md(weakeningPlace(a, config)), md(a.Detail))
 		}
 		for _, f := range ar.ProtectedChanges.Files {
 			fmt.Fprintf(w, "- %s %s\n", md(f.Change), code(f.Path))

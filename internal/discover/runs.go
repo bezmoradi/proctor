@@ -37,6 +37,7 @@ type stateRun struct {
 	fails   []Failure
 	skipped []string
 	refused bool
+	onLog   bool
 }
 
 func (r stateRun) failedText() string {
@@ -52,7 +53,7 @@ func (r stateRun) leftText() string {
 	logs := []string{""}
 	for _, f := range r.fails {
 		switch {
-		case f.onLog():
+		case f.OnLog():
 			logs = append(logs, f.Message)
 		case !slices.Contains(ids, f.Invariant):
 			ids = append(ids, f.Invariant)
@@ -244,7 +245,7 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 		return stateRun{status: runHeld}
 	}
 	if w.onlyReason(sc) {
-		return stateRun{status: runDiscarded, reason: w.failedText()}
+		return stateRun{status: runDiscarded, onLog: true, reason: w.failedText()}
 	}
 	where, why := unfinishedCleanup(sc)
 	if sc.Message != "" {
@@ -253,7 +254,7 @@ func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {
 	if why == "" {
 		why = w.unreadText(sc)
 	}
-	return stateRun{status: runDiscarded, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + where + ": " + why)}
+	return stateRun{status: runDiscarded, onLog: sc.Reason == runner.ReasonAppLogs, reason: strings.TrimSpace(string(sc.Result) + " " + sc.Reason + where + ": " + why)}
 }
 
 func (e *engine) stepMessage(st runner.StepResult) string {

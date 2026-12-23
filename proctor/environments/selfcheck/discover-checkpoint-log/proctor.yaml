@@ -1,0 +1,28 @@
+project: discover-checkpoint-log
+manifest: manifest.yaml
+discovery: discovery.yaml
+app_logs: {}
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        order:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-checkpoint-log/app/order.sh, "${instance.name}"]
+          kind: act
+          targets: [orders]
+          extra_args: 1
+        state:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-checkpoint-log/app/order.sh, "${instance.name}", state]
+          kind: observe
+          targets: [orders]
+invariants:
+  - id: empty
+    do: cli.run
+    with: { command: state }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "no order\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

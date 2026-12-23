@@ -10,7 +10,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
+	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/model"
 	"proctor/internal/transcript"
 )
@@ -118,11 +122,37 @@ func (r *Report) loadApproved(src Source, c *model.Config) {
 			r.add(Invalid, "TRN-04", ap, "isn't a transcript: its first line must be %q; approve the received file with proctor approve instead of writing it by hand", model.TranscriptFirstLine)
 			continue
 		case found:
+			for _, w := range oldWindows(data) {
+				r.add(Invalid, "TRN-04", ap, "step %s has the poll window %q, which this release writes as %q, so no run can match the transcript; write it so, or remove the file, run %s and approve the transcript it writes with proctor approve", w.step, w.written, w.now, o.scenario)
+			}
 			a.Found, a.Data, a.SHA256 = true, data, sha(data)
 			r.Hashes[ap] = a.SHA256
 		}
 		r.attachApproval(o.scenario, o.spec, a)
 	}
+}
+
+type oldWindow struct{ step, written, now string }
+
+func oldWindows(data []byte) []oldWindow {
+	var t struct {
+		Steps []struct {
+			ID   string `yaml:"id"`
+			Poll struct {
+				Window string `yaml:"window"`
+			} `yaml:"poll"`
+		} `yaml:"steps"`
+	}
+	if yaml.Unmarshal(data, &t) != nil {
+		return nil
+	}
+	var out []oldWindow
+	for _, s := range t.Steps {
+		if d, err := time.ParseDuration(s.Poll.Window); err == nil && duration.Format(d) != s.Poll.Window {
+			out = append(out, oldWindow{step: s.ID, written: s.Poll.Window, now: duration.Format(d)})
+		}
+	}
+	return out
 }
 
 func (r *Report) attachApproval(scenario, specID string, a *model.Approval) {

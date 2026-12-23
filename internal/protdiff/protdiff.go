@@ -56,6 +56,8 @@ type Weakening struct {
 	Detail         string   `json:"detail"`
 	Changes        []string `json:"changes,omitempty"`
 	AssertionsLost int      `json:"assertions_lost"`
+
+	addition bool
 }
 
 type DriverChange struct {
@@ -86,6 +88,7 @@ type Result struct {
 	Files        []FileChange        `json:"files"`
 	Scenarios    []ScenarioChange    `json:"scenarios"`
 	Weakenings   []Weakening         `json:"weakenings"`
+	Additions    []Weakening         `json:"additions"`
 	Drivers      []DriverChange      `json:"driver_changes"`
 	Expectations []ExpectationChange `json:"expectation_changes"`
 	Moves        []AssertionMove     `json:"assertion_moves"`
@@ -107,6 +110,9 @@ func (r Result) MarshalJSON() ([]byte, error) {
 	}
 	if f.Weakenings == nil {
 		f.Weakenings = []Weakening{}
+	}
+	if f.Additions == nil {
+		f.Additions = []Weakening{}
 	}
 	if f.Drivers == nil {
 		f.Drivers = []DriverChange{}
@@ -411,7 +417,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 		ws, ds := compareDrivers(&model.Config{}, hc, bt, ht, root)
 		res.Weakenings = append(res.Weakenings, ws...)
 		res.Drivers = append(res.Drivers, ds...)
-		res.Weakenings = append(res.Weakenings, compareRelations(&model.Config{}, hc)...)
+		res.Weakenings = append(res.Weakenings, additions(compareRelations(&model.Config{}, hc))...)
 		_, ic := compareIdentityCheck(&model.Config{}, hc)
 		res.Drivers = append(res.Drivers, ic...)
 	case bFound && hFound && (bt[configPath].OID != ht[configPath].OID || bt[configPath].Mode != ht[configPath].Mode):
@@ -502,11 +508,11 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 		case c.Change == "removed":
 			res.Weakenings = append(res.Weakenings, Weakening{Scenario: c.ID, Kind: "scenario_removed", Detail: "the scenario was removed" + unlistedNote(bs[c.ID].file, ht, hListed)})
 		case c.Change == "added" && h != nil && h.Case != nil:
-			res.Weakenings = append(res.Weakenings, addedRowWaivers(c.ID, h)...)
+			res.Weakenings = append(res.Weakenings, additions(addedRowWaivers(c.ID, h))...)
 			res.Added = append(res.Added, addedRowSteps(c.ID, h, bs, addedTables)...)
 		case c.Change == "added" && h != nil:
 			for _, st := range append(append(append(append([]model.Step(nil), h.Setup...), h.Steps...), h.Cleanup...), h.Teardown...) {
-				res.Weakenings = append(res.Weakenings, addedStepWaivers(c.ID, st, "the scenario is added")...)
+				res.Weakenings = append(res.Weakenings, additions(addedStepWaivers(c.ID, st, "the scenario is added"))...)
 			}
 			res.Added = append(res.Added, addedSteps(c.ID, h, nil, addedTables)...)
 		case c.compared() && b != nil && h != nil:
@@ -566,6 +572,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	if err := compareTampering(repo, configPath, protected, bFound, tamperSide{tree: bt, cfg: bc, scenario: bs}, tamperSide{tree: ht, cfg: hc, scenario: hs}, res); err != nil {
 		return nil, err
 	}
+	res.splitAdditions()
 	return res, nil
 }
 
@@ -1376,7 +1383,9 @@ func compareRelations(b, h *model.Config) []Weakening {
 				continue
 			}
 			reported[e] = true
-			out = append(out, Weakening{Driver: rel.Act.Driver, Kind: "state_check_declared",
+			_, actKnown := b.Drivers[rel.Act.Driver]
+			_, readKnown := b.Drivers[sh.Driver]
+			out = append(out, Weakening{Driver: rel.Act.Driver, Kind: "state_check_declared", addition: !actKnown && !readKnown,
 				Detail: fmt.Sprintf("relations gained %s: a read on driver %s of %s now counts as the state check after an act on driver %s on %s, which EXE-07 would otherwise refuse as on another driver, and as the guard before a destructive act on it as written (EXE-09); judge whether the act really changes what that read shows", e, sh.Driver, sh.Target, rel.Act.Driver, rel.Act.Target)})
 		}
 	}

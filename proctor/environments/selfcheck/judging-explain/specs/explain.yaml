@@ -121,3 +121,19 @@ scenarios:
             $.exit_code: 0
             $.stdout_json.tools[0].name: search
             $.stdout_json.tools[5].name: write
+  - id: E-013
+    name: a failed equal on a long list shows the element that differs, not the start of both lists
+    steps:
+      - id: rows
+        do: cli.run
+        with: { command: rows }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json: [{ id: 0, name: item-00 }, { id: 1, name: item-01 }, { id: 2, name: item-02 }, { id: 3, name: item-03 }, { id: 4, name: item-04 }, { id: 5, name: item-05 }, { id: 6, name: item-06 }, { id: 7, name: item-07 }, { id: 8, name: item-08 }, { id: 9, name: item-09 }, { id: 10, name: item-10 }, { id: 11, name: item-11 }, { id: 12, name: item-12 }, { id: 13, name: item-13 }, { id: 14, name: item-14 }, { id: 15, name: item-15 }, { id: 16, name: item-16 }, { id: 17, name: item-17 }, { id: 18, name: item-18 }, { id: 19, name: item-19 }] }
+  - id: E-014
+    name: a failed equal on a short text of several lines shows its two values once below the cause
+    steps:
+      - id: status
+        do: cli.run
+        with: { command: status }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "header\nstate line\n" }

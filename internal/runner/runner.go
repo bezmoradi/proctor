@@ -133,6 +133,7 @@ type Assertion struct {
 	Redacted    []string `json:"redacted,omitempty"`
 	Differences []string `json:"differences,omitempty"`
 	InnerActual bool     `json:"-"`
+	Elements    *int     `json:"-"`
 	vacuous     bool
 	explain     explainer
 }
@@ -418,7 +419,11 @@ type Proof struct {
 }
 
 func (p Proof) Failed() bool {
-	return p.Status != protocol.ProofProven && p.Status != protocol.ProofUnproven
+	return p.Status != protocol.ProofProven && !p.Unproven()
+}
+
+func (p Proof) Unproven() bool {
+	return p.Status == protocol.ProofUnproven
 }
 
 type DriverInfo struct {
@@ -1181,7 +1186,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 					w := r.openLogs()
 					res = r.scenario(ctx, p, sc, out.RunID)
 					if w != nil {
-						res.AppLogs = r.closeLogs(ctx, w, sc.ExpectLogs, res.vars, sc.ApprovedLogWanted())
+						res.AppLogs = r.closeLogs(ctx, w, sc.ExpectLogs, res.vars, unranStep([]ScenarioResult{res}), sc.ApprovedLogWanted())
 						applyLogs(res.AppLogs, &res.Result, &res.Reason, &res.Cause)
 					}
 					res.vars = nil
@@ -1232,7 +1237,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				continue
 			}
 			closing := time.Now()
-			al := r.closeLogs(ctx, table.w, sc.ExpectLogs, r.tableLogVars(p, sc, out.RunID, groups[p+"\x00"+sc.Case.GroupKey]), sc.ApprovedLogWanted())
+			al := r.closeLogs(ctx, table.w, sc.ExpectLogs, r.tableLogVars(p, sc, out.RunID, groups[p+"\x00"+sc.Case.GroupKey]), unranStep(out.Scenarios[table.rows[0]:]), sc.ApprovedLogWanted())
 			if last := &out.Scenarios[len(out.Scenarios)-1]; last.Result != NotRun {
 				last.DurationMS += millis(time.Since(closing))
 			}
@@ -1438,7 +1443,7 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			case pe.Data.Cause == CauseNotConfigured:
 				return fmt.Sprintf("driver %s: not_configured: %s; not retried, because waiting won't fix how the driver was configured", h.name, pe.Message)
 			case rctx.Err() != nil && ctx.Err() == nil:
-				return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
+				return fmt.Sprintf("driver %s: not ready after %s, the --ready-timeout: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
 			case brokenClient(err):
 				return fmt.Sprintf("driver %s: %s", h.name, pe.Message)
 			}
@@ -1457,7 +1462,7 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			if ctx.Err() != nil {
 				return fmt.Sprintf("driver %s: the run was interrupted while waiting: %s", h.name, last)
 			}
-			return fmt.Sprintf("driver %s: not ready after %s: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
+			return fmt.Sprintf("driver %s: not ready after %s, the --ready-timeout: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
 		case <-time.After(readyPause):
 		}
 	}

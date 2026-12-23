@@ -1,0 +1,2 @@
+specifications:
+  - { id: orders, path: specs/orders.yaml }

@@ -1,0 +1,54 @@
+scenarios:
+  - id: REF-001
+    name: request forms the http driver refuses
+    steps:
+      - id: twice
+        do: app.request
+        identity: anonymous
+        with: { method: GET, path: "/a/${run.id}", headers: { X-A: a }, header_lines: [{ name: x-a, value: b }] }
+        expect: { equal: { $.status: 200, $.body.ok: true } }
+      - id: computed
+        do: app.request
+        identity: anonymous
+        with: { method: GET, path: "/a/${run.id}", header_lines: [{ name: "${run.id}", value: b }] }
+        expect: { equal: { $.status: 200, $.body.ok: true } }
+      - id: owned
+        do: app.request
+        identity: anonymous
+        with: { method: GET, path: "/a/${run.id}", header_lines: [{ name: Content-Length, value: 3 }] }
+        expect: { equal: { $.status: 200, $.body.ok: true } }
+      - id: login
+        do: app.request
+        identity: anonymous
+        with: { method: GET, path: "/a/${run.id}", header_lines: [{ name: Authorization, value: x }] }
+        expect: { equal: { $.status: 200, $.body.ok: true } }
+      - id: no-body
+        do: app.request
+        identity: anonymous
+        with: { method: GET, path: "/a/${run.id}", chunked: true }
+        expect: { equal: { $.status: 200, $.body.ok: true } }
+      - id: one-copy
+        do: app.burst
+        identity: anonymous
+        with: { method: GET, path: "/a/${run.id}", copies: 1 }
+        expect: { any: { $.answers: { status: 200 } } }
+      - id: odd-copy
+        do: app.burst
+        identity: anonymous
+        with: { method: GET, path: "/a/${run.id}", copies: [{}, { path: /b }] }
+        expect: { any: { $.answers: { status: 200 } } }
+      - id: bad-copy
+        do: app.burst
+        identity: anonymous
+        with: { method: GET, path: "/a/${run.id}", copies: [{}, { headers: { Host: b } }] }
+        expect: { any: { $.answers: { status: 200 } } }
+      - id: listed
+        do: app.burst
+        identity: anonymous
+        with: { method: GET, path: "/a/${run.id}", copies: [{}, { header_lines: [{ name: X-A }] }] }
+        expect: { any: { $.answers: { status: 200 } } }
+      - id: no-status
+        do: app.burst
+        identity: anonymous
+        with: { method: GET, path: "/a/${run.id}", copies: 2 }
+        expect: { length: { $.answers: 2 } }

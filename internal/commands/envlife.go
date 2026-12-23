@@ -248,6 +248,25 @@ func acquireSlot(base string, n int) (*lifecycle.Slots, bool, error) {
 	return lifecycle.AcquireSlot(base, n)
 }
 
+func notKept(n int) string {
+	return fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", n, n, keptRule)
+}
+
+func takeKept(base string, n int) (*lifecycle.Slots, int, string) {
+	slots, busy, err := acquireSlot(base, n)
+	switch {
+	case err != nil:
+		return nil, exitError, "instance slots: " + err.Error()
+	case busy:
+		return nil, exitError, fmt.Sprintf("instance %d is in use by another run of this project; wait for it to finish", n)
+	}
+	if !keptAt(base)(n) {
+		slots.Release()
+		return nil, exitInvalid, notKept(n)
+	}
+	return slots, exitOK, ""
+}
+
 func takeSlots(base string, asked, limit int, config, need string) (*lifecycle.Slots, int, string) {
 	if err := pruneCheckouts(base); err != nil {
 		return nil, exitError, "instance slots: " + err.Error()

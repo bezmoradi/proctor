@@ -267,6 +267,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			ArgsSchema: KeysArgs,
 			FactSchema: KeysFact,
 			Credential: protocol.CredentialNone,
+			Data:       []string{"$.keys"},
 			Files:      []string{"$.audio.file"},
 		}, {
 			Name:       OpType,

@@ -1,0 +1,7 @@
+project: additions
+manifest: manifest.yaml
+drivers:
+  api: { official: http }
+identities:
+  anonymous: { type: none }
+environment: { up: env/up, down: env/down }

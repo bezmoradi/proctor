@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -96,7 +95,7 @@ type copiedEnv struct {
 	files  []gitrepo.Entry
 }
 
-func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string, violate func(rule, format string, args ...any), invalid func(format string, args ...any)) *copiedEnv {
+func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string, violate func(rule, format string, args ...any), invalid func(format string, args ...any), awaitApproval func()) *copiedEnv {
 	unreadable := func(err error) *copiedEnv {
 		violate("INT-08", "reading the environment of %s: %v; check that this clone has %s %s, and fetch it if not", origin.what, err, origin.what, commit)
 		return nil
@@ -107,6 +106,11 @@ func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string,
 	}
 	lr := integrity.LoadConfig(cs, config)
 	if lr.Config == nil {
+		if origin.from == envFromBase && lr.OtherSeries {
+			awaitApproval()
+			invalid("%s: an authoritative run starts the environment of %s %s, whose %s is for another release series than this Proctor %s; a pull request that moves the suite to another series gets this, since the base still names the old one; a code owner approves the pull request, and the run gives --approved-head with its head (docs/guides/ci-github.md#when-the-bases-environment-is-broken)", baseEnvRule, origin.what, commit, config, Version)
+			return nil
+		}
 		why := make([]string, 0, len(lr.Findings))
 		for _, f := range lr.Findings {
 			why = append(why, f.Rule+": "+f.Message)
@@ -115,11 +119,7 @@ func loadEnv(repo *gitrepo.Repo, commit string, origin envOrigin, config string,
 		if len(why) > 0 {
 			reason = " (" + strings.Join(why, "; ") + ")"
 		}
-		fix := origin.fix
-		if origin.from == envFromBase && slices.ContainsFunc(lr.Findings, func(f integrity.Finding) bool { return f.Rule == "INT-22" }) {
-			fix = "a pull request that moves the suite to another series gets this, since the base still names the old one; a code owner approves the pull request, and the run gives --approved-head with its head (docs/guides/ci-github.md#when-the-bases-environment-is-broken)"
-		}
-		invalid("%s: an authoritative run starts the environment of %s %s, whose %s can't be read%s; %s", baseEnvRule, origin.what, commit, config, reason, fix)
+		invalid("%s: an authoritative run starts the environment of %s %s, whose %s can't be read%s; %s", baseEnvRule, origin.what, commit, config, reason, origin.fix)
 		return nil
 	}
 	if lr.Config.Environment == nil {

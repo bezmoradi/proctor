@@ -25,7 +25,7 @@
         "attempts": 4
       },
       "also_failed": [
-        "gen-1-12"
+        { "case": "gen-1-12", "message": "value differs: expected 0, got 1" }
       ]
     }
   ]

@@ -1,0 +1,12 @@
+version: 1
+seeds: [1]
+budget: { cases: 5, wall: 1m, shrink: 0 }
+cases:
+  - table: LT-T01
+    domains:
+      status: { enum: { values: [new, paid, sent, lost] } }
+    required: [status.each]
+  - table: LT-T02
+    domains:
+      size: { enum: { values: [s, m] } }
+    required: [size.each]

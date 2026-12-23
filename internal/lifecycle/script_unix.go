@@ -20,7 +20,10 @@ import (
 	"proctor/internal/toolpath"
 )
 
-const killGrace = 5 * time.Second
+const (
+	killGrace = 5 * time.Second
+	exitGrace = time.Second
+)
 
 func Supported() error { return nil }
 
@@ -64,6 +67,9 @@ func (g *Group) Stop() ([]string, error) {
 		return nil, nil
 	}
 	left, err := g.members()
+	for settled := time.Now().Add(exitGrace); err == nil && len(left) > 0 && time.Now().Before(settled); left, err = g.members() {
+		time.Sleep(100 * time.Millisecond)
+	}
 	if err == nil && len(left) == 0 {
 		return nil, nil
 	}
@@ -106,7 +112,7 @@ func (g *Group) members() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot list the process group: %w", err)
 	}
-	b, err := exec.Command(ps, "-A", "-o", "pid=", "-o", "pgid=", "-o", "comm=").Output()
+	b, err := exec.Command(ps, "-A", "-o", "pid=", "-o", "pgid=", "-o", "stat=", "-o", "comm=").Output()
 	if err != nil {
 		return nil, fmt.Errorf("cannot list the process group: %w", err)
 	}
@@ -114,7 +120,7 @@ func (g *Group) members() ([]string, error) {
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
-		if len(f) < 3 {
+		if len(f) < 4 || strings.HasPrefix(f[2], "Z") {
 			continue
 		}
 		pid, err1 := strconv.Atoi(f[0])
@@ -122,7 +128,7 @@ func (g *Group) members() ([]string, error) {
 		if err1 != nil || err2 != nil || pgid != g.pgid || pid == g.pgid {
 			continue
 		}
-		left = append(left, filepath.Base(strings.Join(f[2:], " "))+" (pid "+f[0]+")")
+		left = append(left, filepath.Base(strings.Join(f[3:], " "))+" (pid "+f[0]+")")
 	}
 	return left, nil
 }

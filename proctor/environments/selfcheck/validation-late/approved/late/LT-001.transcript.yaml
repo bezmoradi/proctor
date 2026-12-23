@@ -1,0 +1,14 @@
+format: "proctor-transcript/1"
+scenario: "LT-001"
+specification: "late"
+steps:
+  - do: "cli.run"
+    fact:
+      exit_code: 0
+      stdout_text: "ready\n"
+    id: "show"
+    phase: "steps"
+    poll:
+      mode: "eventually"
+      window: "1m0s"
+    result: "PASS"

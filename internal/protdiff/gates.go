@@ -91,7 +91,11 @@ func gatesChanged(repo Source, configPath string, extra []string, bt, ht map[str
 		if strings.HasPrefix(p, actionsDir) {
 			what, trust = "local action", ""
 		}
-		out = append(out, Weakening{File: p, Kind: "workflow_changed",
+		flags, err := workflowFlags(repo, bt, ht, p)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Weakening{File: p, Kind: "workflow_changed", Changes: flags,
 			Detail: fmt.Sprintf("the %s: %s%s; a job may now run proctor differently, ignore its exit code, or not run it, and still pass%s", what, change, runs, trust)})
 	}
 	return out, nil

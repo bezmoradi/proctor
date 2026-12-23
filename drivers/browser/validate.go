@@ -69,6 +69,10 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.waitClaim(args, p.Expect)
 		v.onlyInData("$.with.selector", args["selector"])
 		v.onlyInData("$.with.wait_for", args["wait_for"])
+	case OpHover:
+		v.r.NoStateChange = true
+		v.selector(args, "selector")
+		v.onlyInData("$.with.selector", args["selector"])
 	case OpPage:
 		v.r.Kind = protocol.KindObserve
 		no := false
@@ -95,7 +99,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		}
 		v.onlyInData("$.with", p.Args)
 	default:
-		v.add("EXE-01", "$.do", "the browser driver has no operation %q; it has %s", p.Op, strings.Join([]string{OpOpen, OpFill, OpClick, OpPage, OpNavigate, OpAuthenticator, OpCredentials, OpStorage, OpClock}, ", "))
+		v.add("EXE-01", "$.do", "the browser driver has no operation %q; it has %s", p.Op, strings.Join([]string{OpOpen, OpFill, OpClick, OpHover, OpPage, OpNavigate, OpAuthenticator, OpCredentials, OpStorage, OpClock}, ", "))
 	}
 	return v.r, nil
 }

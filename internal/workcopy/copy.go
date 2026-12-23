@@ -21,6 +21,7 @@ type Env struct {
 	LogDir      string
 	Marker      string
 	InstanceDir string
+	KeptEnv     string
 	Env         []string
 	UpLimit     lifecycle.Limit
 	DownLimit   lifecycle.Limit
@@ -89,6 +90,15 @@ func (e Env) StartIn(ctx context.Context, dir, label string, vars func(dir strin
 			c.Problem = err.Error()
 			return c
 		}
+	}
+	if e.KeptEnv != "" {
+		vars, err := lifecycle.ReadEnvFile(e.KeptEnv)
+		if err != nil {
+			c.Problem = "PROCTOR_ENV_FILE, as the up script left it: " + err.Error()
+			return c
+		}
+		body(ctx, dir, vars)
+		return c
 	}
 	envDir, err := os.MkdirTemp("", e.Prefix+"-env-*")
 	if err != nil {

@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,6 +33,7 @@ const (
 	checkoutsDir      = "checkouts"
 	checkoutRecord    = "checkout"
 	checkoutsLock     = "checkouts.lock"
+	checkoutUse       = "in-use.lock"
 	maxCheckoutRecord = 4 << 10
 	checkoutKey       = 16
 	sharedDir         = "shared"
@@ -292,6 +292,9 @@ func checkoutFolder(base, repoDir string) (string, error) {
 			return "", err
 		}
 	}
+	if err := lifecycle.HoldShared(filepath.Join(here, checkoutUse)); err != nil {
+		return "", fmt.Errorf("marking the checkout's folder as in use: %w", err)
+	}
 	if recorded, err := recordedCheckout(here); err != nil || recorded != root {
 		if err := writePrivate(filepath.Join(here, checkoutRecord), []byte(root+"\n")); err != nil {
 			return "", fmt.Errorf("recording the checkout's path: %w", err)
@@ -324,36 +327,29 @@ func recordedCheckout(here string) (string, error) {
 	return path, nil
 }
 
+func removeCheckout(base, here, path string) error {
+	unhold, busy, err := lifecycle.TryLock(filepath.Join(here, checkoutUse))
+	if err != nil || busy {
+		return nil
+	}
+	defer unhold()
+	for n := 1; n <= model.MaxSlots; n++ {
+		if _, err := os.Lstat(filepath.Join(slotHome(base, n), keptFile)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if k, err := readKept(slotHome(base, n)); err != nil || k.Checkout == path {
+			return nil
+		}
+	}
+	return os.RemoveAll(here)
+}
+
 func pruneCheckouts(base string) error {
 	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock))
 	if err != nil {
 		return nil
 	}
 	defer release()
-	locks, err := filepath.Glob(filepath.Join(base, "slot-*.lock"))
-	if err != nil {
-		return err
-	}
-	var kept []string
-	for _, l := range locks {
-		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(l), "slot-"), ".lock"))
-		if err != nil {
-			return nil
-		}
-		if busy, err := lifecycle.SlotHeld(base, n); err != nil || busy {
-			return nil
-		}
-	}
-	for n := 1; n <= model.MaxSlots; n++ {
-		if _, err := os.Lstat(filepath.Join(slotHome(base, n), keptFile)); errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		k, err := readKept(slotHome(base, n))
-		if err != nil {
-			return nil
-		}
-		kept = append(kept, k.Checkout)
-	}
 	dir := filepath.Join(base, checkoutsDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -365,13 +361,13 @@ func pruneCheckouts(base string) error {
 		}
 		here := filepath.Join(dir, e.Name())
 		path, err := recordedCheckout(here)
-		if err != nil || slices.Contains(kept, path) {
+		if err != nil {
 			continue
 		}
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if err := os.RemoveAll(here); err != nil {
+		if err := removeCheckout(base, here, path); err != nil {
 			return fmt.Errorf("removing %s, the state of the checkout %s, which no longer exists: %w; remove the folder", here, path, err)
 		}
 	}
@@ -598,17 +594,10 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	used, queue := iq.used, iq.queue
 	var slots *lifecycle.Slots
 	if o.reuse > 0 {
-		var busy bool
-		slots, busy, err = acquireSlot(base, o.reuse)
-		switch {
-		case err != nil:
-			return setup(exitError, "instance slots: "+err.Error())
-		case busy:
-			return setup(exitError, fmt.Sprintf("instance %d is in use by another run of this project; wait for it to finish", o.reuse))
-		}
-		if !keptAt(base)(o.reuse) {
-			slots.Release()
-			return setup(exitInvalid, fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", o.reuse, o.reuse, keptRule))
+		var code int
+		var why string
+		if slots, code, why = takeKept(base, o.reuse); why != "" {
+			return setup(code, why)
 		}
 	} else {
 		var code int
@@ -796,6 +785,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			out.Result = resultName(out.ExitCode)
 		}
 	}
+	noteUnproven(stderr, o.reportTo.path, out.ExitCode, out.Selection != nil, out.Drivers)
 	return emit(func(w io.Writer, asJSON bool) int {
 		return writeInstancesRun(w, stderr, asJSON, rep, out, doc, o.tree, inputs)
 	})

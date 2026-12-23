@@ -27,6 +27,12 @@ drivers:
           args: [-c, "printf '%s' '[{\"a\":1}]'"]
           kind: observe
           targets: [checks]
+        late:
+          program: sh
+          args: [-c, 'd=$TMPDIR; [ -n "$d" ] || d=/tmp; f="$d/proctor-judging-seq-$1"; n=$(cat "$f" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" >"$f"; if [ "$n" -gt 2 ]; then sleep 1; echo changed; else echo held; fi', late]
+          kind: observe
+          targets: [counters]
+          extra_args: 1
         slow:
           program: sh
           args: [-c, "sleep 3; echo done"]

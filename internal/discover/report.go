@@ -7,6 +7,7 @@ const (
 	ShrinkBudgetSpent = "budget_spent"
 	ShrinkStopped     = "stopped"
 	ShrinkFlaky       = "flaky"
+	ShrinkUnconfirmed = "unconfirmed"
 
 	Reproduces       = "reproduces"
 	DoesNotReproduce = "does_not_reproduce"
@@ -101,11 +102,31 @@ type Family struct {
 	Observed      []Observed   `json:"observed,omitempty"`
 	Discards      []Discard    `json:"discards,omitempty"`
 	UnjudgedCases []Unjudged   `json:"unjudged_cases,omitempty"`
+	RanCases      []RanCase    `json:"ran_cases,omitempty"`
+	Unvaried      bool         `json:"unvaried,omitempty"`
+	DurationMS    int64        `json:"duration_ms"`
+
+	WrittenFailed []WrittenFailure `json:"written_failed,omitempty"`
 }
 
 type Required struct {
-	Class     string `json:"class"`
-	Exercised bool   `json:"exercised"`
+	Class     string     `json:"class"`
+	Exercised bool       `json:"exercised"`
+	Rows      int        `json:"rows"`
+	Passed    int        `json:"passed"`
+	Observed  []Observed `json:"observed,omitempty"`
+}
+
+type RanCase struct {
+	Case   string `json:"case"`
+	Result string `json:"result"`
+	Row    string `json:"row"`
+}
+
+type WrittenFailure struct {
+	Case string `json:"case"`
+	Assertion
+	Invariant string `json:"invariant,omitempty"`
 }
 
 type Discard struct {
@@ -147,11 +168,12 @@ type Counterexample struct {
 	Seed           int64     `json:"seed,omitempty"`
 	Case           string    `json:"case"`
 	Assertion      Assertion `json:"assertion"`
+	OriginalSaid   string    `json:"original_message,omitempty"`
 	Invariant      string    `json:"invariant,omitempty"`
 	Original       Row       `json:"original"`
 	Shrunk         Row       `json:"shrunk"`
 	Shrink         Shrink    `json:"shrink"`
-	Also           []string  `json:"also_failed,omitempty"`
+	Also           []Also    `json:"also_failed,omitempty"`
 	FoundShrinking string    `json:"found_while_shrinking,omitempty"`
 	FailedWith
 }

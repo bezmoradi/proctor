@@ -1,0 +1,14 @@
+project: additions
+manifest: manifest.yaml
+drivers:
+  api: { official: http }
+  sender: { official: http }
+  outbox: { official: http }
+identities:
+  anonymous: { type: none }
+environment: { up: env/up, down: env/down }
+relations:
+  - act: { driver: sender, target: /send }
+    shows: [{ driver: outbox, target: /outbox }]
+  - act: { driver: api, target: / }
+    shows: [{ driver: outbox, target: /outbox }]

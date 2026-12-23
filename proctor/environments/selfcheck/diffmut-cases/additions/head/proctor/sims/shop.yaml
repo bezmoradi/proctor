@@ -1,0 +1,11 @@
+version: 1
+routes:
+  - id: other
+    match: { method: GET, path: /other }
+    respond: { status: 200 }
+  - id: item
+    match: { method: POST, path: "/items/{id}" }
+    respond: { status: 200 }
+  - id: rooted
+    match: { method: POST, path: "/{id}" }
+    respond: { status: 200 }

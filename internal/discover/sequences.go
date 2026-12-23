@@ -44,6 +44,7 @@ type seqFail struct {
 	catch   SequenceCatch
 	catches []SequenceCatch
 	skipped []string
+	run     stateRun
 }
 
 type seqFound struct {
@@ -60,7 +61,8 @@ type seqSearch struct {
 func newSeqSearch() *seqSearch {
 	simpler := func(a, b seqFail) bool { return a.catch.Step < b.catch.Step }
 	keyOf := func(f seqFail) string { return f.catch.key() }
-	return &seqSearch{first: &sightings[seqFail]{simpler: simpler, keyOf: keyOf}, all: &sightings[seqFail]{simpler: simpler, keyOf: keyOf}, nexts: map[int64]int{}}
+	said := func(f seqFail) string { return f.catch.Assertion.Message }
+	return &seqSearch{first: &sightings[seqFail]{simpler: simpler, keyOf: keyOf, said: said}, all: &sightings[seqFail]{simpler: simpler, keyOf: keyOf, said: said}, nexts: map[int64]int{}}
 }
 
 func (ss *seqSearch) rekey() {
@@ -369,7 +371,7 @@ func (en *seqEntry) judged(r stateRun, ops []string) (stateRun, []SequenceCatch)
 		}
 		c := SequenceCatch{Kind: CatchInvariant, Step: len(ops), Operation: opOf(ops[len(ops)-1]), Invariant: f.Invariant, Assertion: f.Assertion, fromSkippedCleanup: f.fromSkippedCleanup}
 		switch {
-		case f.onLog():
+		case f.OnLog():
 			c.Kind, c.Assertion = CatchLog, f.steady(values)
 		case f.Invariant == "":
 			pos := slices.Index(ids, f.Step)
@@ -435,9 +437,18 @@ func (e *engine) sequences(ctx context.Context) {
 				began := time.Now()
 				rs, cs := e.runSequenceBatch(ctx, en, batch)
 				passed, failed, discarded, unjudged, notRun := 0, 0, drawnDiscarded, 0, drawnNotRun
+				cut := e.cutOff(len(batch), func(i int) (bool, bool) {
+					r := rs[i]
+					return len(cs[i]) == 0 && r.status == runNotRun, len(cs[i]) == 0 && r.status != runHeld && !r.refused
+				})
 				for i, b := range batch {
 					r := rs[i]
 					switch {
+					case i == cut:
+						notRun++
+						if en.rep.Reason == "" {
+							en.rep.Reason = e.haltReason(ctx)
+						}
 					case len(cs[i]) > 0:
 						failed++
 						ss.note(seqFail{en: en, seed: seed, id: b.id, ops: b.ops, catches: cs[i], skipped: r.skipped}, "")
@@ -585,7 +596,7 @@ func (e *engine) shrinkSequence(ctx context.Context, ss *seqSearch, fd *seqFound
 	kept := map[string]seqFail{seqKey(ce.Shrunk): fd.seqFail}
 	run := func(ops []string) (seqFail, *SequenceCatch) {
 		r, cs := e.runSequence(ctx, fd.en, ce.Case, ops, false)
-		got := seqFail{en: fd.en, seed: fd.seed, ops: ops, catches: cs, skipped: r.skipped}
+		got := seqFail{en: fd.en, seed: fd.seed, ops: ops, catches: cs, skipped: r.skipped, run: r}
 		noted := got
 		if before, again := kept[seqKey(ops)]; again {
 			ss.learn(e, before.catches, cs)
@@ -614,14 +625,29 @@ func (e *engine) shrinkSequence(ctx context.Context, ss *seqSearch, fd *seqFound
 	at := &e.out.SequenceCounterexamples[fd.at]
 	at.Shrunk, at.Shrink = cur, s
 	at.Others, at.SkippedCleanup = otherCatches(got.catches, ce.Catch, len(cur)), got.skipped
+	if now, ok := amongCatches(got.catches, ce.Catch); ok && now.Assertion.Message != ce.Catch.Assertion.Message {
+		at.Catch, at.OriginalSaid = now, ce.Catch.Assertion.Message
+	}
 	e.note("shrank sequence %s %s: %s after %s", ce.Sequence, ce.Case, s.Result, plural.Count(s.Attempts, "run"))
 }
 
 func seqKey(ops []string) string { return strings.Join(ops, "\x00") }
 
-func seqOutcome(cs []SequenceCatch) string {
-	if len(cs) == 0 {
-		return "passed or didn't run to a result"
+func (f seqFail) unlike() string {
+	if len(f.catches) > 0 || f.run.status == runHeld {
+		return ShrinkFlaky
+	}
+	return ShrinkUnconfirmed
+}
+
+func seqOutcome(got seqFail) string {
+	cs := got.catches
+	switch {
+	case len(cs) > 0:
+	case got.run.status == runHeld:
+		return "passed"
+	default:
+		return "didn't run to a result: " + got.run.reason
 	}
 	said := make([]string, len(cs))
 	for i, c := range cs {
@@ -647,7 +673,7 @@ func (e *engine) shrinkSteps(ctx context.Context, en *seqEntry, ce SequenceCount
 	if confirm && e.haltReason(ctx) == "" {
 		s.Attempts++
 		if got, same := run(cur); same == nil && e.haltReason(ctx) == "" {
-			s.Result, s.Reason = ShrinkFlaky, "run again before shrinking, its steps "+seqOutcome(got.catches)+", so they weren't shrunk"
+			s.Result, s.Reason = got.unlike(), "run again before shrinking, its steps "+seqOutcome(got)+", so they weren't shrunk"
 			return cur, s
 		}
 	}
@@ -662,7 +688,7 @@ func (e *engine) shrinkSteps(ctx context.Context, en *seqEntry, ce SequenceCount
 		}
 		s.Attempts++
 		if got, same := run(cur); same == nil && e.haltReason(ctx) == "" {
-			s.Result, s.Reason = ShrinkFlaky, "run again after shrinking, the shrunk steps "+seqOutcome(got.catches)+", so the steps up to the catch, which failed twice, are kept"
+			s.Result, s.Reason = got.unlike(), "run again after shrinking, the shrunk steps "+seqOutcome(got)+", so the steps up to the catch, which failed twice, are kept"
 			cur = slices.Clone(ce.Shrunk)
 		}
 	}

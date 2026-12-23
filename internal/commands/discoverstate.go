@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -62,9 +63,7 @@ func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
 		if ce.Row != nil {
 			fmt.Fprintf(w, "  row: %s\n", safe(cutLine(ce.Row.Row)))
 		}
-		if len(ce.Also) > 0 {
-			fmt.Fprintf(w, "  the same assertion also failed in: %s\n", safe(strings.Join(ce.Also, ", ")))
-		}
+		writeAlso(w, "the same assertion also failed in", ce.Assertion.Message, ce.Also)
 		writeFailedWith(w, "  ", discover.FailedWith{Others: ce.Others})
 	}
 	for _, ce := range out.SequenceCounterexamples {
@@ -73,17 +72,16 @@ func writeDiscoverStateFound(w io.Writer, out *discover.Outcome) {
 			fmt.Fprintf(w, " (seed %d)", ce.Seed)
 		}
 		fmt.Fprintf(w, ": %s: %s\n", safe(ce.Catch.Where()), safe(foundLine(ce.Catch.Assertion)))
-		fmt.Fprintf(w, "  original: %s\n  shrunk:   %s  (%s after %s", safe(cutLine(strings.Join(ce.Original, ", "))), safe(cutLine(strings.Join(ce.Shrunk, ", "))), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
+		writeOriginal(w, strings.Join(ce.Original, ", "), ce.OriginalSaid)
+		fmt.Fprintf(w, "  shrunk:   %s  (%s after %s", safe(cutLine(strings.Join(ce.Shrunk, ", "))), safe(ce.Shrink.Result), plural.Count(ce.Shrink.Attempts, "run"))
 		if ce.Shrink.Reason != "" {
 			fmt.Fprintf(w, ": %s", safe(ce.Shrink.Reason))
 		}
 		fmt.Fprintln(w, ")")
-		if len(ce.Also) > 0 {
-			fmt.Fprintf(w, "  the same failure also came in: %s\n", safe(strings.Join(ce.Also, ", ")))
-		}
-		if ce.FoundShrinking != "" {
-			fmt.Fprintf(w, "  found while shrinking %s\n", safe(ce.FoundShrinking))
-		}
+		writeAlso(w, "the same failure also came in", ce.Catch.Assertion.Message, ce.Also)
+		writeFoundShrinking(w, ce.FoundShrinking, slices.ContainsFunc(out.SequenceCounterexamples, func(o discover.SequenceCounterexample) bool {
+			return o.Case == ce.FoundShrinking && o.Sequence == ce.Sequence && o.Catch.Operation == ce.Catch.Operation && o.Catch.Kind == discover.CatchStep && ce.Catch.Kind == discover.CatchStep
+		}))
 		for i, o := range ce.Others {
 			if i == maxShownOthers {
 				break

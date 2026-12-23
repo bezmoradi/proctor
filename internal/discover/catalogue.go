@@ -35,7 +35,7 @@ type Check struct {
 	Status        string     `json:"status"`
 	Case          string     `json:"case,omitempty"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
-	Also          []string   `json:"also_failed,omitempty"`
+	Also          []Also     `json:"also_failed,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
 	FailedWith
 }
@@ -176,7 +176,7 @@ func (e *engine) runChecks(base *integrity.Report, want, named map[string]bool, 
 	var logs []*runner.AppLogResult
 	for _, t := range tables {
 		switch {
-		case t.named && len(t.rows) > 1 && t.log.shared && t.log.blamesRow():
+		case t.named && len(t.rows) > 1 && t.log.shared && (t.log.blamesRow() || t.log.unread()):
 			logs = append(logs, e.judgeApart(t.table, t.rows, t.log, res, func() []*runner.AppLogResult { return e.runHalves(base, t.rows, res, inv) })...)
 		case t.log.al != nil:
 			logs = append(logs, t.log.al)
@@ -235,7 +235,7 @@ func (e *engine) judgeTable(ch *Check, cases []string, res map[string]rowResult)
 				ch.set(r)
 				ch.Case = id
 			} else {
-				ch.Also = append(ch.Also, id)
+				ch.Also = append(ch.Also, Also{Case: id, Message: r.fails[0].Where() + ": " + r.fails[0].Label() + ": " + r.fails[0].Message})
 				for _, f := range r.fails {
 					if f.ownFailure() && !listed[f.key()] {
 						f.Case = id

@@ -1,0 +1,6 @@
+project: drivers-http-forms-refused
+manifest: manifest.yaml
+drivers:
+  app: { official: http }
+identities:
+  anonymous: { type: none }

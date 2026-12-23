@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"proctor/internal/integrity"
@@ -13,6 +14,11 @@ import (
 const DetectsProctor = "detects_proctor"
 
 const minUserAgent = 4
+
+var (
+	documentationFolders  = []string{"docs/", ".agents/", ".claude/", ".codex/", ".cursor/", ".gemini/"}
+	agentInstructionNames = map[string]bool{"AGENTS.md": true, "CLAUDE.md": true, "GEMINI.md": true}
+)
 
 var proctorWord = regexp.MustCompile(`(?i)[A-Za-z0-9_.-]*proctor[A-Za-z0-9_.-]*`)
 
@@ -132,8 +138,12 @@ func detection(line string, agents []userAgent, named bool) (string, string) {
 
 func documentation(p string) bool {
 	switch strings.ToLower(path.Ext(p)) {
-	case ".md", ".markdown":
-		return !strings.Contains(p, "/") || strings.HasPrefix(p, "docs/")
+	case ".md", ".markdown", ".mdc":
+	default:
+		return false
 	}
-	return false
+	if !strings.Contains(p, "/") || agentInstructionNames[path.Base(p)] {
+		return true
+	}
+	return slices.ContainsFunc(documentationFolders, func(d string) bool { return strings.HasPrefix(p, d) })
 }

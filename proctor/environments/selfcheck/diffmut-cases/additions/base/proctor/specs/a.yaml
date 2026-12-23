@@ -1,0 +1,9 @@
+scenarios:
+  - id: OLD-1
+    name: a root post
+    steps:
+      - id: post
+        do: api.request
+        identity: anonymous
+        with: { method: POST, path: / }
+        expect: { equal: { $.status: 201 } }

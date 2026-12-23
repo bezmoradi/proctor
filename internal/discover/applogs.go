@@ -19,7 +19,7 @@ const (
 	logWordSeparators = "\"'`,;=()[]{}<>"
 )
 
-func (a Assertion) onLog() bool {
+func (a Assertion) OnLog() bool {
 	return a.Kind == KindUnexpectedLog || a.Kind == KindSecretInLog || a.Kind == KindExpectedLog
 }
 
@@ -148,10 +148,32 @@ func (w logWindow) clause() string {
 	return "; " + w.failedText()
 }
 
+func (w logWindow) trouble() string {
+	if len(w.fails) > 0 {
+		return "the application's log failed"
+	}
+	return "the application's log held a line Proctor couldn't judge"
+}
+
+func (w logWindow) again() string {
+	if len(w.fails) > 0 {
+		return "failed the same way"
+	}
+	return "logged one"
+}
+
+func (w logWindow) unread() bool {
+	return w.al != nil && w.al.Result != runner.Pass && (w.al.FirstUnparsed != "" || w.al.FirstUnmapped != "")
+}
+
 func (w logWindow) unreadText(sc runner.ScenarioResult) string {
 	if w.al == nil || sc.Reason != runner.ReasonAppLogs {
 		return ""
 	}
+	return w.unreadLines()
+}
+
+func (w logWindow) unreadLines() string {
 	parts := []string{w.al.Message}
 	for _, line := range []string{w.al.FirstUnparsed, w.al.FirstUnmapped} {
 		if line != "" {
@@ -178,7 +200,7 @@ func (r rowResult) again(alone rowResult, together []Failure) rowResult {
 			}
 		}
 		return alone
-	case !r.onLog:
+	case !r.onLog && !r.unread:
 		return r
 	case alone.status == rowNotRun || alone.refused:
 		r.reason += "; it wasn't run again with fewer rows: " + alone.reason
@@ -195,7 +217,7 @@ func (e *engine) judgeApart(table string, rows []*row, w logWindow, res map[stri
 		together[i] = res[rw.id]
 	}
 	if e.haltReason(e.wall) == "" {
-		e.note("table %s: the application's log failed while %d rows ran together; running them again in halves", table, w.rows)
+		e.note("table %s: %s while %d rows ran together; running them again in halves", table, w.trouble(), w.rows)
 	}
 	found := halves()
 	e.shapes.learn(assertionsOf(w.fails), assertionsOf(e.apart(w, found)))
@@ -206,7 +228,7 @@ func (e *engine) judgeApart(table string, rows []*row, w logWindow, res map[stri
 	if len(missing) == 0 {
 		return found
 	}
-	why := fmt.Sprintf("the application's log failed while %d rows ran together, and no smaller run of them failed the same way: %s", w.rows, messages(missing))
+	why := fmt.Sprintf("%s while %d rows ran together, and no smaller run of them %s: %s", w.trouble(), w.rows, w.again(), messages(missing))
 	told := false
 	for i, rw := range rows {
 		r := res[rw.id]
@@ -240,6 +262,9 @@ func (e *engine) unplaced(w logWindow, found []*runner.AppLogResult) []Failure {
 		placed[f.key()] = true
 	}
 	missing := slices.DeleteFunc(slices.Clone(w.fails), func(f Failure) bool { return placed[f.key()] })
+	if w.unread() && !slices.ContainsFunc(found, func(al *runner.AppLogResult) bool { return logWindow{al: al}.unread() }) {
+		missing = append(missing, Failure{Step: runner.AppLogCheck, Kind: KindUnexpectedLog, Message: w.unreadLines()})
+	}
 	if len(missing) == 0 && w.al.UnexpectedCount > len(w.al.Unexpected) && lines < w.al.UnexpectedCount {
 		missing = append(missing, Failure{Step: runner.AppLogCheck, Kind: KindUnexpectedLog,
 			Message: fmt.Sprintf("it logged %s at a failing level, and smaller runs only %d", plural.Count(w.al.UnexpectedCount, "unexpected line"), lines)})

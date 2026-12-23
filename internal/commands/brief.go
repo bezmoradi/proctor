@@ -18,13 +18,14 @@ const (
 )
 
 type briefDoc struct {
-	Result     string   `json:"result"`
-	ExitCode   int      `json:"exit_code"`
-	Mode       string   `json:"mode"`
-	Aborted    bool     `json:"aborted"`
-	Violations []string `json:"violations"`
-	Errors     []string `json:"errors"`
-	Report     *struct {
+	Result         string   `json:"result"`
+	ExitCode       int      `json:"exit_code"`
+	Mode           string   `json:"mode"`
+	Aborted        bool     `json:"aborted"`
+	Violations     []string `json:"violations"`
+	ApprovalNeeded string   `json:"approval_needed"`
+	Errors         []string `json:"errors"`
+	Report         *struct {
 		Findings []integrity.Finding `json:"findings"`
 	} `json:"report"`
 	Instances *struct {
@@ -77,6 +78,9 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 			}
 			briefFull(w, label, loc, f.Message)
 		}
+	}
+	if d.ApprovalNeeded != "" {
+		briefFull(w, "APPROVAL NEEDED", "", approvalNeeded(d.ApprovalNeeded))
 	}
 	for _, v := range d.Violations {
 		briefFull(w, "INTEGRITY", "", v)
@@ -261,7 +265,7 @@ func assertionLine(a runner.Assertion) string {
 		label += fmt.Sprintf(" claim[%d]", *a.Claim)
 	}
 	head := []rune(label + ": " + assertionText(a))
-	if len(a.Differences) == 0 {
+	if len(a.Differences) == 0 || shownWhole(a) {
 		return string(head)
 	}
 	tail := []rune("; " + a.Differences[0])
