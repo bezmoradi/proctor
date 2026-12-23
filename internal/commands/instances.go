@@ -241,7 +241,7 @@ func planFiles(rep *integrity.Report, files []runner.SpecFile) []lifecycle.PlanF
 	out := make([]lifecycle.PlanFile, len(files))
 	for i, f := range files {
 		e := entries[f.Path]
-		pf := lifecycle.PlanFile{Path: f.Path, Group: e.Group, Place: e.Place}
+		pf := lifecycle.PlanFile{Group: e.Group, Place: e.Place}
 		if f.Spec != nil {
 			for _, sc := range f.Spec.Scenarios {
 				pf.Steps += len(sc.Setup) + len(sc.Steps) + len(sc.Cleanup) + len(sc.Teardown)

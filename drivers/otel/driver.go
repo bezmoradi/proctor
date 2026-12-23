@@ -31,7 +31,6 @@ const (
 	SpansPath    = "/__proctor/spans"
 	LogsPath     = "/__proctor/logs"
 	MaxResponse  = 15 << 20
-	MaxReturned  = 1000
 	CallTimeout  = 10 * time.Second
 	ReadyAttempt = 3 * time.Second
 )

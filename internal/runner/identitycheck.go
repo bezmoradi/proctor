@@ -145,7 +145,7 @@ func (r *Runner) checkIdentity(ctx context.Context, h *host, op protocol.Operati
 	if perr != nil {
 		res.Cause, res.Message = perr.Data.Cause, perr.Message
 		switch perr.Data.Cause {
-		case CauseInvalidRequest, CauseNotConfigured:
+		case CauseInvalidRequest, protocol.CauseNotConfigured:
 			res.Result = Fail
 		default:
 			res.Result = Error

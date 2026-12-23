@@ -125,7 +125,6 @@ func (c *Config) Files() ProtectedFiles { return c.files }
 
 type FileRef struct {
 	Path   string
-	Size   int64
 	SHA256 string
 }
 

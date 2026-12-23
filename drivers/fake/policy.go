@@ -21,8 +21,7 @@ const (
 )
 
 type redaction struct {
-	written string
-	segs    []jsonpath.Segment
+	segs []jsonpath.Segment
 }
 
 type policy struct {
@@ -114,7 +113,7 @@ func parseRedact(spec modeSpec, mode string, r any, bad func(string, ...any)) []
 			bad("redact[%d] repeats %q", i, s)
 		default:
 			seen[jsonpath.String(segs)] = true
-			out = append(out, redaction{written: s, segs: segs})
+			out = append(out, redaction{segs: segs})
 		}
 	}
 	return out

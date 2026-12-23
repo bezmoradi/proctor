@@ -67,7 +67,7 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 		if sc, err := en.compose(ce.Case, ops); err != nil {
 			why = err.Error()
 		} else {
-			why = e.capturedInSequence(en, sc.Steps, ops, ce.Catch)
+			why = e.capturedInSequence(sc.Steps, ops, ce.Catch)
 		}
 	}
 	if why != "" {
@@ -94,7 +94,7 @@ func (e *engine) replaySteps(ctx context.Context, en *seqEntry, ce SequenceCount
 	return out
 }
 
-func (e *engine) capturedInSequence(en *seqEntry, steps []model.Step, ops []string, c SequenceCatch) string {
+func (e *engine) capturedInSequence(steps []model.Step, ops []string, c SequenceCatch) string {
 	if c.Kind == CatchInvariant || c.Assertion.OnLog() {
 		return e.capturedOutside(c.Invariant, c.Assertion)
 	}

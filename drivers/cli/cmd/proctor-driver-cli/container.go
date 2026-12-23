@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"path"
 	"path/filepath"
@@ -74,7 +75,7 @@ type containerTarget struct {
 	mu      sync.Mutex
 	info    inspected
 	volumes map[string]volume
-	keeper  *containerKeeper
+	keeper  io.WriteCloser
 }
 
 func (t *containerTarget) id() string {

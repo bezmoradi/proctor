@@ -313,7 +313,7 @@ func copySims(from, dir string, pins []pinnedProgram, temps map[string]string) e
 		if err != nil {
 			return err
 		}
-		tmp, err := verifiedTemp(dir, p.name, p.sum, f)
+		tmp, err := verifiedTemp(dir, p.sum, f)
 		f.Close()
 		if err != nil {
 			return fmt.Errorf("%s: %v", file, err)
@@ -367,7 +367,7 @@ func downloadSims(ctx context.Context, dir, arch string, pins []pinnedProgram, t
 		if _, dup := temps[name]; dup {
 			return fmt.Errorf("%s holds %s twice", url, name)
 		}
-		tmp, err := verifiedTemp(dir, name, sum, tr)
+		tmp, err := verifiedTemp(dir, sum, tr)
 		if err != nil {
 			return fmt.Errorf("%s from %s: %v", name, url, err)
 		}
@@ -385,7 +385,7 @@ func downloadSims(ctx context.Context, dir, arch string, pins []pinnedProgram, t
 	return nil
 }
 
-func verifiedTemp(dir, name, sum string, r io.Reader) (string, error) {
+func verifiedTemp(dir, sum string, r io.Reader) (string, error) {
 	tmp, err := os.CreateTemp(dir, ".sim-*")
 	if err != nil {
 		return "", err

@@ -163,7 +163,6 @@ type Route struct {
 }
 
 type Routes struct {
-	Path         string
 	SHA256       string
 	Files        map[string]string
 	List         []*Route
@@ -213,7 +212,7 @@ func Load(path string) (*Routes, error) {
 	if err := dec.Decode(&spec); err != nil {
 		return nil, &simyaml.LoadError{Msg: simyaml.Explain(err, reflect.TypeOf(&spec))}
 	}
-	rs := &Routes{Path: path, SHA256: hex.EncodeToString(sum[:]), Files: map[string]string{}, byID: map[string]*Route{}, Methods: map[string]protoreflect.MethodDescriptor{}}
+	rs := &Routes{SHA256: hex.EncodeToString(sum[:]), Files: map[string]string{}, byID: map[string]*Route{}, Methods: map[string]protoreflect.MethodDescriptor{}}
 	if err := rs.build(&spec, doc, filepath.Dir(path)); err != nil {
 		return nil, err
 	}

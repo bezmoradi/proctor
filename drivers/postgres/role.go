@@ -11,8 +11,8 @@ import (
 
 func (c *conn) roleProblems(ctx context.Context) ([]string, error) {
 	var problems []string
-	q := func(sql string, args ...any) ([][]any, error) {
-		_, rows, err := c.query(ctx, sql, args)
+	q := func(sql string) ([][]any, error) {
+		_, rows, err := c.query(ctx, sql, nil)
 		return rows, err
 	}
 

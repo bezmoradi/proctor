@@ -46,13 +46,11 @@ var builtinRedacted = []string{"authorization", "proxy-authorization", "cookie",
 var ActionKinds = []string{"result", "error", "notify", "request", "tools", "delay", "hang", "raw", "stderr", "close"}
 
 type Action struct {
-	Kind   string
-	Value  any
-	Fills  bool
-	Copies bool
-	Set    string
-	Delay  time.Duration
-	Text   string
+	Kind  string
+	Value any
+	Set   string
+	Delay time.Duration
+	Text  string
 }
 
 type Rule struct {
@@ -82,7 +80,6 @@ type Server struct {
 }
 
 type File struct {
-	Path          string
 	SHA256        string
 	Servers       []*Server
 	byID          map[string]*Server
@@ -131,7 +128,6 @@ func Load(path string) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.Path = path
 	return f, nil
 }
 
@@ -630,7 +626,7 @@ func parseAction(kind string, v any, at simyaml.Path, ctx actionContext, replied
 				return err
 			}
 		}
-		a.Value, a.Fills, a.Copies = val, fills, copies
+		a.Value = val
 		return nil
 	}
 	switch kind {

@@ -138,8 +138,8 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			out.Assertions = append(out.Assertions, unsavedSecrets(r.heldSecrets(st, lastFact, vars))...)
 		}
 	}()
-	errorf := func(cause, format string, args ...any) StepResult {
-		sr.Result, sr.Cause = Error, cause
+	errorf := func(format string, args ...any) StepResult {
+		sr.Result, sr.Cause = Error, CauseInvalidRequest
 		sr.Message = fmt.Sprintf(format, args...)
 		return sr
 	}
@@ -149,7 +149,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	sr.Action = &Action{Driver: name, Op: opName, Identity: st.Identity, Variant: st.Variant, As: st.As, On: st.On}
 	h := r.sess.hosts[name]
 	if h == nil {
-		return errorf(CauseInvalidRequest, "driver %q isn't declared in proctor.yaml", name)
+		return errorf("driver %q isn't declared in proctor.yaml", name)
 	}
 	if h.stopped != "" {
 		sr.Result, sr.Reason, sr.Message = NotRun, ReasonDriverStopped, stoppedMessage(h)
@@ -158,13 +158,13 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	sr.Origin = h.origin
 	op, ok := h.ops[opName]
 	if !ok {
-		return errorf(CauseInvalidRequest, "driver %s has no operation %q", name, opName)
+		return errorf("driver %s has no operation %q", name, opName)
 	}
 	handle := ""
 	if st.On != "" {
 		ref, msg := hs.use(st.On, h)
 		if ref == nil {
-			return errorf(CauseInvalidRequest, "%s", msg)
+			return errorf("%s", msg)
 		}
 		handle = ref.id
 	}
@@ -173,18 +173,18 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	}
 	signed, err := r.signed(st.With, vars)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "with: %v", err)
+		return errorf("with: %v", err)
 	}
 	args, err := argsFor(argsSent(op.ArgsSchema, st.With), signed, op.Escape)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "with: %v", err)
+		return errorf("with: %v", err)
 	}
 	args = textWhereText(op.ArgsSchema, st.With, args)
 	r.scrubHeaders(args)
 	r.keepWith(&sr, args)
 	files, err := r.files(op, st.With)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "%v", err)
+		return errorf("%v", err)
 	}
 	var cred *protocol.Credential
 	if st.Identity != "" && op.Credential != protocol.CredentialNone {
@@ -195,47 +195,47 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 				sr.Result, sr.Reason, sr.Message = NotRun, ReasonMissingSavedValue, msg
 				return sr
 			case from == "":
-				return errorf(CauseInvalidRequest, "identity %q is minted, but no step of this scenario and no fixture saves its credential", st.Identity)
+				return errorf("identity %q is minted, but no step of this scenario and no fixture saves its credential", st.Identity)
 			}
 			cred = &c
 			sr.Action.CredentialFrom = from
 		} else if c, ok := r.creds[credKey(st.Identity, st.Variant)]; ok {
 			cred = &c
 		} else if st.Variant != "" || r.cfg.Identities[st.Identity].Type != "none" {
-			return errorf(CauseInvalidRequest, "identity %q has no loaded credential", st.Identity)
+			return errorf("identity %q has no loaded credential", st.Identity)
 		}
 	}
 	checks, err := r.prepare(st.Expect, vars)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "%v", err)
+		return errorf("%v", err)
 	}
 	var alts [][]check
 	for i := range st.ExpectOneOf {
 		c, err := r.prepare(&st.ExpectOneOf[i], vars)
 		if err != nil {
-			return errorf(CauseInvalidRequest, "expect_one_of[%d]: %v", i, err)
+			return errorf("expect_one_of[%d]: %v", i, err)
 		}
 		alts = append(alts, c)
 	}
 	var busy []check
 	if st.Retry != nil {
 		if busy, err = r.prepare(st.Retry.While, vars); err != nil {
-			return errorf(CauseInvalidRequest, "retry.while: %v", err)
+			return errorf("retry.while: %v", err)
 		}
 	}
 	stillBusy := false
 	t, err := timingOf(st)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "%v", err)
+		return errorf("%v", err)
 	}
 	callTimeout, err := r.callTimeoutOf(ref, st)
 	if err != nil {
-		return errorf(CauseInvalidRequest, "%v", err)
+		return errorf("%v", err)
 	}
 	if t.mode == modeNever {
 		for _, c := range checks {
 			if c.perr != nil {
-				return errorf(CauseInvalidRequest, "%s %s: %v", c.kind, c.target, c.perr)
+				return errorf("%s %s: %v", c.kind, c.target, c.perr)
 			}
 		}
 	}
@@ -378,12 +378,12 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 		path, err := savePath(st.Save[name].From, vars)
 		if err != nil {
-			return errorf(CauseInvalidRequest, "save %s: %v", name, err)
+			return errorf("save %s: %v", name, err)
 		}
 		var capture *regexp.Regexp
 		if c := st.Save[name].Capture; c != "" {
 			if capture, err = model.CapturePattern(c); err != nil {
-				return errorf(CauseInvalidRequest, "save %s: %v", name, err)
+				return errorf("save %s: %v", name, err)
 			}
 		}
 		a := Assertion{Kind: "save", Target: saveTarget(name, path, st.Save[name].Capture), Result: Pass}

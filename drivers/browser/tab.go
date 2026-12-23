@@ -35,7 +35,6 @@ type request struct {
 
 type tab struct {
 	d      *Driver
-	id     string
 	ctx    context.Context
 	cancel context.CancelFunc
 	target target.ID
@@ -58,7 +57,6 @@ type tab struct {
 
 	auth        webauthn.AuthenticatorID
 	clock       bool
-	clockShift  float64
 	clockScript page.ScriptIdentifier
 }
 

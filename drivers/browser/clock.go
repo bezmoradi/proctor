@@ -168,7 +168,7 @@ func (t *tab) installClock(ctx context.Context, shift float64) error {
 	}
 	t.mu.Lock()
 	old := t.clockScript
-	t.clockScript, t.clock, t.clockShift = res.Identifier, true, shift
+	t.clockScript, t.clock = res.Identifier, true
 	t.mu.Unlock()
 	if old != "" {
 		if _, err := chromedp.Call(ctx, page.RemoveScriptToEvaluateOnNewDocument, page.RemoveScriptToEvaluateOnNewDocumentParams{Identifier: old}); err != nil {

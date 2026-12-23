@@ -231,11 +231,11 @@ func redactPath(v any, path []string) (any, bool) {
 	return v, false
 }
 
-func cutText(b []byte, limit int) (string, bool) {
-	if len(b) <= limit {
+func cutText(b []byte) (string, bool) {
+	if len(b) <= MaxTextKept {
 		return strings.ToValidUTF8(string(b), "�"), false
 	}
-	cut := b[:limit]
+	cut := b[:MaxTextKept]
 	for i := 0; i < utf8.UTFMax-1 && len(cut) > 0 && !utf8.RuneStart(b[len(cut)]); i++ {
 		cut = cut[:len(cut)-1]
 	}
@@ -255,7 +255,7 @@ func (f *File) keep(m *Message, msg map[string]any, raw []byte) {
 	case len(raw) > MaxTextKept && changed:
 		m.Text, m.Truncated = Redacted, true
 	case len(raw) > MaxTextKept:
-		m.Text, m.TextTruncated = cutText(raw, MaxTextKept)
+		m.Text, m.TextTruncated = cutText(raw)
 		m.Truncated = true
 	default:
 		m.Params, m.Result, m.Error = kept["params"], kept["result"], kept["error"]

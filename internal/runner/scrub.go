@@ -411,7 +411,7 @@ func (r *Runner) redactedWhy(c check, a Assertion, elem string, red []string) []
 			return
 		}
 		if r.listedAt(p, red) {
-			add(p, r.listedWhy(p, red))
+			add(p, r.listedWhy(p))
 			return
 		}
 		switch x := v.(type) {
@@ -434,13 +434,13 @@ func (r *Runner) redactedWhy(c check, a Assertion, elem string, red []string) []
 	case "keys":
 		switch {
 		case r.listedPath(c.target, red):
-			add(target, r.listedWhy(target, red))
+			add(target, r.listedWhy(target))
 		case r.sensitiveTarget(c.target):
 			add(target, r.sensitiveWhy(target))
 		}
 	case "any", "none", "count":
 		if r.listedPath(c.target, red) {
-			add(target, r.listedWhy(target, red))
+			add(target, r.listedWhy(target))
 			break
 		}
 		at := target
@@ -466,7 +466,7 @@ func (r *Runner) redactedWhy(c check, a Assertion, elem string, red []string) []
 	return out
 }
 
-func (r *Runner) listedWhy(p redactPath, red []string) string {
+func (r *Runner) listedWhy(p redactPath) string {
 	for _, at := range []string{p.canonical, p.dotted} {
 		parsed, err := expr.ParsePath(at)
 		if err == nil && headerPath(at, r.headers) {

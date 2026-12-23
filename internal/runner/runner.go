@@ -67,15 +67,7 @@ const (
 
 const (
 	CauseUnexpectedResponse = "unexpected_response"
-	CauseUnreachable        = protocol.CauseUnreachable
-	CauseTimeout            = protocol.CauseTimeout
-	CauseUnreadableResponse = protocol.CauseUnreadableResponse
-	CauseResponseTooLarge   = protocol.CauseResponseTooLarge
 	CauseInvalidRequest     = protocol.CauseInvalidRequest
-	CauseQueryError         = protocol.CauseQueryError
-	CauseUnsupportedResult  = protocol.CauseUnsupportedResult
-	CauseDriverFailed       = protocol.CauseDriverFailed
-	CauseNotConfigured      = protocol.CauseNotConfigured
 	CauseAppLogsUnreadable  = "app_logs_unreadable"
 	CauseAppLogsUnparsed    = "app_logs_unparsed"
 	CauseAppLogsUnmapped    = "app_logs_unmapped_level"
@@ -561,7 +553,6 @@ type Options struct {
 }
 
 type Progress struct {
-	Instance     int
 	Index, Total int
 	ID           string
 	Table        string
@@ -1379,7 +1370,6 @@ func NotStarted(specs []SpecFile, reason string, violations []string) *Outcome {
 }
 
 func (r *Runner) progress(p Progress) {
-	p.Instance = r.opt.Instance.Index
 	if r.opt.Progress != nil {
 		r.opt.Progress(p)
 	}
@@ -1439,7 +1429,7 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			switch {
 			case pe.Data.Lasting:
 				return fmt.Sprintf("driver %s: %s; not retried, because waiting won't fix it", h.name, pe.Message)
-			case pe.Data.Cause == CauseNotConfigured:
+			case pe.Data.Cause == protocol.CauseNotConfigured:
 				return fmt.Sprintf("driver %s: not_configured: %s; not retried, because waiting won't fix how the driver was configured", h.name, pe.Message)
 			case rctx.Err() != nil && ctx.Err() == nil:
 				return fmt.Sprintf("driver %s: not ready after %s, the --ready-timeout: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)

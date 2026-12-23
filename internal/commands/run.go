@@ -159,64 +159,64 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}()
 	defer func() { o.reportTo.noteWithheld("proctor run", stderr) }()
 	c := o.common
-	refuse := func(prefix, msg string) int {
-		fmt.Fprintln(stderr, prefix+safe(msg))
+	refuse := func(msg string) int {
+		fmt.Fprintln(stderr, "proctor run: "+safe(msg))
 		return refusalReport("proctor run", o.reportTo.path, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
 	}
 	var refused string
 	if o.reportTo, refused = screenReport("proctor run", o.report, c.repo, c.config, true, stderr); refused != "" {
-		return refuse("proctor run: ", refused)
+		return refuse(refused)
 	}
 	if o.badFlags != "" {
-		return refuse("proctor run: ", o.badFlags)
+		return refuse(o.badFlags)
 	}
 	if o.authoritative && o.inImages {
-		return refuse("proctor run: ", "--drivers-in-images is for local runs: an authoritative run always starts each repository driver in the image the base commit pins")
+		return refuse("--drivers-in-images is for local runs: an authoritative run always starts each repository driver in the image the base commit pins")
 	}
 	if o.brief && c.json {
-		return refuse("proctor run: ", "--brief and --json are two output forms; give one")
+		return refuse("--brief and --json are two output forms; give one")
 	}
 	o.noProgress = o.noProgress || o.brief
 	progress, endProgress := newProgress(stderr, o.noProgress)
 	defer endProgress()
 	if o.set("browser-screenshots") && o.authoritative {
-		return refuse("proctor run: ", "--browser-screenshots is for local runs: a screenshot shows whatever the page showed, including values the run typed and secrets, and can't be redacted the way a report's text is, so an authoritative run and its rehearsal never take one ("+screenshotsRule+")")
+		return refuse("--browser-screenshots is for local runs: a screenshot shows whatever the page showed, including values the run typed and secrets, and can't be redacted the way a report's text is, so an authoritative run and its rehearsal never take one (" + screenshotsRule + ")")
 	}
 	if o.authoritative && (o.set("only") || o.set("rerun-failed")) {
-		return refuse("proctor run: ", "--only and --rerun-failed are for local runs; an authoritative run always runs every listed scenario")
+		return refuse("--only and --rerun-failed are for local runs; an authoritative run always runs every listed scenario")
 	}
 	if o.rehearse && o.authoritative {
 		if name := ciVariable(); name != "" {
-			return refuse("proctor run: ", name+" is set: --rehearse is for a machine outside CI, and its result is never authoritative; a CI job runs proctor run --authoritative without it")
+			return refuse(name + " is set: --rehearse is for a machine outside CI, and its result is never authoritative; a CI job runs proctor run --authoritative without it")
 		}
 	}
 	if o.authoritative && o.instances < 1 {
-		return refuse("proctor run: ", "--instances must be at least 1 ("+instancesRule+")")
+		return refuse("--instances must be at least 1 (" + instancesRule + ")")
 	}
 	if o.set("reuse-instance") {
 		if o.authoritative {
-			return refuse("proctor run: ", "--reuse-instance is for local runs, not with --authoritative ("+keptRule+")")
+			return refuse("--reuse-instance is for local runs, not with --authoritative (" + keptRule + ")")
 		}
 		for _, name := range []string{"instances", "up-timeout", "down-timeout"} {
 			if o.set(name) {
-				return refuse("proctor run: ", "--reuse-instance and --"+name+" don't go together: --reuse-instance runs against an instance that is already up, without starting or stopping it ("+keptRule+")")
+				return refuse("--reuse-instance and --" + name + " don't go together: --reuse-instance runs against an instance that is already up, without starting or stopping it (" + keptRule + ")")
 			}
 		}
 		if msg := instanceFlagRefusal("reuse-instance", o.reuse); msg != "" {
-			return refuse("proctor run: ", msg)
+			return refuse(msg)
 		}
 	}
 	if o.authoritative && o.githubEvent {
 		for _, name := range []string{"base", "pr-head"} {
 			if o.set(name) {
-				return refuse("proctor run: ", "MODE-07: --github-event takes the commits from the event; don't give --"+name+" with it")
+				return refuse("MODE-07: --github-event takes the commits from the event; don't give --" + name + " with it")
 			}
 		}
 	}
 	if o.authoritative {
 		given, err := environmentVars(o.envVars)
 		if err != nil {
-			return refuse("proctor run: ", err.Error())
+			return refuse(err.Error())
 		}
 		commitFlag := checkedOut
 		if o.set("commit") {
@@ -228,23 +228,23 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			approved: o.approved, brief: o.brief, event: o.githubEvent, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
 	if o.set("environment-var") {
-		return refuse("proctor run: ", "--environment-var is only for --authoritative: a local run passes Proctor's environment on to its environment scripts, so set the variable there, as in NAME=VALUE proctor run, or try the authoritative run's flags as given with proctor run --authoritative --rehearse")
+		return refuse("--environment-var is only for --authoritative: a local run passes Proctor's environment on to its environment scripts, so set the variable there, as in NAME=VALUE proctor run, or try the authoritative run's flags as given with proctor run --authoritative --rehearse")
 	}
 	for _, name := range []string{"commit", "base", "pr-head", "rehearse", "approved-head", "github-event"} {
 		if o.set(name) {
-			return refuse("proctor run: ", "--"+name+" is only for --authoritative")
+			return refuse("--" + name + " is only for --authoritative")
 		}
 	}
 	repo, err := gitrepo.Open(c.repo)
 	if err != nil {
-		return refuse("proctor run: ", openRefusal(err))
+		return refuse(openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor run", stderr)
 	o.tree = readTreeState(repo, stderr)
 	if o.set("browser-screenshots") {
 		dir, err := screenshotsFolder(o.screenshots, repo.Dir())
 		if err != nil {
-			return refuse("proctor run: ", err.Error())
+			return refuse(err.Error())
 		}
 		o.screenshots = dir
 	}
@@ -264,7 +264,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		})
 	}
 	if msg := instancesRefusal(rep, o); msg != "" {
-		return refuse("proctor run: ", msg)
+		return refuse(msg)
 	}
 	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), Env: &runner.BindingEnv{}, RepoDir: repo.Dir(),
 		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Screenshots: o.screenshots}
@@ -507,14 +507,6 @@ func internalReport(who string, v any, report, authMode string, asJSON bool, std
 		}
 	}
 	return exitError
-}
-
-func reportRefusal(who, report string, authoritative, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {
-	mode := ""
-	if authoritative {
-		mode = authoritativeMode
-	}
-	return refusalReport(who, report, mode, asJSON, code, msg, stdout, stderr)
 }
 
 func refusalReport(who, report, authMode string, asJSON bool, code int, msg string, stdout, stderr io.Writer) int {

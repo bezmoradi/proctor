@@ -104,9 +104,6 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 		fmt.Fprintf(stderr, "proctor ci approval: %s\n", safe(fmt.Sprintf(format, args...)))
 		return code
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	for _, l := range o.owners {
 		if !loginPattern.MatchString(strings.TrimPrefix(l, "@")) {
 			return fail(exitInvalid, "--owner %q isn't a GitHub login", l)

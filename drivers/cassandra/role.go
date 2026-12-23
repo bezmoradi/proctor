@@ -29,7 +29,7 @@ func (d *Driver) roleProblems(ctx context.Context, c *conn) ([]string, error) {
 		return []string{fmt.Sprintf("the cluster at %s let the driver in without asking for a password, so it runs AllowAllAuthenticator: any client can write, and no role check can prove the driver only reads; %s", d.bind.hostsText(), authGuide)}, nil
 	}
 	ask := func(stmt string) ([]map[string]any, []string, error) {
-		_, rows, err := c.list(ctx, stmt)
+		rows, err := c.list(ctx, stmt)
 		if err == nil {
 			return rows, nil, nil
 		}
@@ -89,7 +89,7 @@ func (d *Driver) roleProblems(ctx context.Context, c *conn) ([]string, error) {
 			"SELECT table_name FROM system_schema.tables WHERE keyspace_name = " + quoteLiteral(ks),
 			"SELECT view_name AS table_name FROM system_schema.views WHERE keyspace_name = " + quoteLiteral(ks),
 		} {
-			_, rows, err := c.list(ctx, stmt)
+			rows, err := c.list(ctx, stmt)
 			if err != nil {
 				return nil, c.classify(ctx, err, "reading the tables of keyspace "+ks)
 			}
@@ -166,7 +166,7 @@ func resource(r string) (string, string) {
 	return "", ""
 }
 
-func (c *conn) list(ctx context.Context, stmt string) ([]string, []map[string]any, error) {
+func (c *conn) list(ctx context.Context, stmt string) ([]map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	iter := c.session.Query(stmt).Consistency(gocql.One).PageSize(PageSize).IterContext(ctx)
@@ -176,12 +176,12 @@ func (c *conn) list(ctx context.Context, stmt string) ([]string, []map[string]an
 		row, err := rr.row()
 		if err != nil {
 			_ = iter.Close()
-			return nil, nil, err
+			return nil, err
 		}
 		rows = append(rows, row)
 	}
 	if err := iter.Close(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return rr.names, rows, nil
+	return rows, nil
 }

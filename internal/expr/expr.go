@@ -54,14 +54,6 @@ func Canonical(s string) (string, bool) {
 	return p.String(), true
 }
 
-func CanonicalRelative(s string) (string, bool) {
-	p, err := ParseRelative(s)
-	if err != nil {
-		return "", false
-	}
-	return p.Relative(), true
-}
-
 func (p Path) Select(doc any) (any, bool) {
 	sel := p.lookup(doc, false)
 	return sel.Value, sel.Found

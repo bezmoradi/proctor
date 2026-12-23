@@ -688,7 +688,6 @@ func (d *Driver) add(t *tab) string {
 	d.next++
 	id := fmt.Sprintf("browser-%d", d.next)
 	d.tabs[id] = t
-	t.id = id
 	return id
 }
 

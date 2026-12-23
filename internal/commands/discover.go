@@ -100,7 +100,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	defer func() { o.reportTo.noteWithheld("proctor discover", stderr) }()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor discover: "+safe(msg))
-		return reportRefusal("proctor discover", o.reportTo.path, false, o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor discover", o.reportTo.path, "", o.json, exitInvalid, msg, stdout, stderr)
 	}
 	var refused string
 	if o.reportTo, refused = screenReport("proctor discover", o.report, o.repo, o.config, true, stderr); refused != "" {
@@ -237,7 +237,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor discover: "+safe(err.Error()))
-		return reportRefusal("proctor discover", o.reportTo.path, false, o.json, exitError, err.Error(), stdout, stderr)
+		return refusalReport("proctor discover", o.reportTo.path, "", o.json, exitError, err.Error(), stdout, stderr)
 	}
 	scripts := []*workcopy.Script{out.Prepare, out.Up, out.Down}
 	if out.Differential != nil {

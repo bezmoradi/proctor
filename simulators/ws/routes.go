@@ -37,7 +37,6 @@ type Route struct {
 }
 
 type Routes struct {
-	File          string
 	SHA256        string
 	List          []*Route
 	byID          map[string]*Route
@@ -81,7 +80,6 @@ func Load(path string) (*Routes, error) {
 	if err != nil {
 		return nil, err
 	}
-	rs.File = path
 	return rs, nil
 }
 

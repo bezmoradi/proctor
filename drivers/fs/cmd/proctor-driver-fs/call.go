@@ -163,7 +163,7 @@ func (d *driver) tree(ctx context.Context, r *root, rel string, a callArgs) (pro
 		walk = func() error {
 			dir := loc.dir
 			if loc.name != "." {
-				sub, _, err := descend(loc.dir, loc.name)
+				sub, err := descend(loc.dir, loc.name)
 				if err != nil {
 					return failf(protocol.CauseQueryError, "%s %v (%s)", shown(r, rel), problem(err), readRule)
 				}
@@ -299,7 +299,7 @@ func (w *walker) walk(dir *os.Root, prefix string, level int) error {
 }
 
 func (w *walker) walkInto(dir *os.Root, name, p string, level int) error {
-	sub, _, err := descend(dir, name)
+	sub, err := descend(dir, name)
 	if err != nil {
 		return failf(protocol.CauseQueryError, "%s %v (%s)", shown(w.root, p), problem(err), readRule)
 	}
@@ -314,7 +314,7 @@ func single(e map[string]any) bool {
 }
 
 func hasEntries(dir *os.Root, name string) bool {
-	sub, _, err := descend(dir, name)
+	sub, err := descend(dir, name)
 	if err != nil {
 		return false
 	}

@@ -61,13 +61,13 @@ type TranscriptResult struct {
 type ReceivedWriter func(specID, name string, data []byte) (string, error)
 
 type approvedKind struct {
-	noun, suffix, limitKey                               string
-	notApproved, changed, tooLarge, notWritten, unusable string
+	noun, suffix, limitKey                     string
+	notApproved, changed, tooLarge, notWritten string
 }
 
 var transcriptKind = approvedKind{noun: "transcript", suffix: model.TranscriptSuffix, limitKey: "transcripts.max_bytes",
 	notApproved: ReasonTranscriptNotApproved, changed: ReasonTranscriptChanged, tooLarge: ReasonTranscriptTooLarge,
-	notWritten: ReasonTranscriptNotWritten, unusable: ReasonTranscriptUnusable}
+	notWritten: ReasonTranscriptNotWritten}
 
 func (r *Runner) SetReceived(w ReceivedWriter) { r.opt.Received = w }
 

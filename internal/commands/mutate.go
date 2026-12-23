@@ -33,7 +33,6 @@ type mutateOptions struct {
 	readyTimeout                         time.Duration
 	startTimeout                         time.Duration
 	inImages                             bool
-	set                                  func(name string) bool
 	badFlags                             string
 	reportTo                             reportTarget
 }
@@ -52,7 +51,7 @@ checks that the specifications fail it.`,
 		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "mutate"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)
+			o.badFlags = badFlagValues(cmd)
 			return exitWith(mutateRun(o, stdout, stderr))
 		},
 	}
@@ -84,7 +83,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	defer func() { o.reportTo.noteWithheld("proctor mutate", stderr) }()
 	refuse := func(msg string) int {
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(msg))
-		return reportRefusal("proctor mutate", o.reportTo.path, false, o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor mutate", o.reportTo.path, "", o.json, exitInvalid, msg, stdout, stderr)
 	}
 	var refused string
 	if o.reportTo, refused = screenReport("proctor mutate", o.report, o.repo, o.config, true, stderr); refused != "" {
@@ -178,7 +177,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(err.Error())
 		}
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
-		return reportRefusal("proctor mutate", o.reportTo.path, false, o.json, exitError, err.Error(), stdout, stderr)
+		return refusalReport("proctor mutate", o.reportTo.path, "", o.json, exitError, err.Error(), stdout, stderr)
 	}
 	fillMutateTails(out, ci.opt.Scrub)
 	aborted := ctx.Err() != nil

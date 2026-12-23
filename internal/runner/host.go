@@ -1041,7 +1041,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 		info.Files = map[string]model.FileRef{}
 		sent = map[string]protocol.FileInfo{}
 		for at, f := range files {
-			info.Files[at] = model.FileRef{Path: f.Path, Size: f.Size, SHA256: f.SHA256}
+			info.Files[at] = model.FileRef{Path: f.Path, SHA256: f.SHA256}
 			sent[at] = f.FileInfo
 		}
 	}
