@@ -29,7 +29,7 @@ git config core.hooksPath .githooks
 - It reads each language with a tokenizer or parser, so a comment at the end of a line counts, and a `#` or `//` inside a string, a heredoc or a YAML block doesn't. A workflow's `run` scripts are read as shell. Python files need `python3`.
 - These lines stay: `//go:build`, `//go:embed`, a cgo preamble, `// indirect` in `go.mod` and a script's `#!` line. Markdown and plain text have no comments to find. It skips one folder, `proctor/environments/selfcheck/diffmut-cases/suppressions/`, whose suppressions are what `proctor diff` must find.
 - It refuses a file type it doesn't know. Add the type to `scripts/nocomments/readers.go` in the change that brings the first such file.
-- Actions are pinned to a commit with no version beside it; Dependabot reads the version from the commit's tag. In `.github/workflows/claude.yml`, `actions: read` lets Claude read a pull request's CI results.
+- Actions are pinned to a commit with no version beside it; Dependabot reads the version from the commit's tag.
 
 ## Feature releases
 
