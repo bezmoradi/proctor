@@ -131,7 +131,7 @@ services:
       - ./init/rabbitmq.conf:/etc/rabbitmq/conf.d/90-drivers.conf:ro
     ports: ["127.0.0.1:45672:5672", "127.0.0.1:45673:15672"]
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/5672"]
       interval: 3s
       timeout: 10s
       retries: 60
