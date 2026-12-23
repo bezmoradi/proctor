@@ -1,0 +1,18 @@
+project: validation-late
+manifest: manifest.yaml
+discovery: discovery.yaml
+transcripts: {}
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        show: { program: echo, kind: observe, targets: [shown], extra_args: 2 }
+  desktop:
+    official: desktop
+    policy:
+      windows:
+        editor: { title: Editor }
+environment:
+  up: env/up.sh
+  down: env/down.sh

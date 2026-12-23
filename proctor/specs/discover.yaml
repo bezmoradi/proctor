@@ -1208,7 +1208,7 @@ scenarios:
             $.stdout_json.result: invalid
             $.stdout_json.complete: false
             $.stdout_json.families: []
-          matches: { $.stdout_json.summary: "^no part ran: the drivers refused the configuration before any part ran, as proctor run would: driver cli: configure was refused: .*README\\.md.*" }
+          matches: { $.stdout_json.summary: "^no part ran: the configuration was refused before any part ran, as proctor run would refuse it: driver cli: configure was refused: .*README\\.md.*" }
 
   - id: DSC-110
     name: a sequence's operations draw their arguments, the model writes each read's expectation from the writes and deletes before it, and shrinking makes the arguments simple after deleting steps, so a write lost after a delete shrinks to three steps
@@ -1435,7 +1435,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: invalid
             $.stdout_json.complete: false
-          matches: { $.stdout_json.summary: "^no part ran: the drivers refused the configuration before any part ran, as proctor run would: driver cli: configure was refused: .*README\\.md.*" }
+          matches: { $.stdout_json.summary: "^no part ran: the configuration was refused before any part ran, as proctor run would refuse it: driver cli: configure was refused: .*README\\.md.*" }
 
   - id: DSC-123
     name: a driver program replaced after the first runs makes discover stop with an integrity violation, as proctor run does, instead of discarding every later run and calling the counterexample it found flaky

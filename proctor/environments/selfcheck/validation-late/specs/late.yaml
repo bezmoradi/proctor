@@ -1,0 +1,39 @@
+scenarios:
+  - id: LT-001
+    name: a step polled for a minute, whose approved transcript an older release wrote
+    transcript: true
+    steps:
+      - id: show
+        do: cli.run
+        with: { command: show, args: [ready] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "ready\n" } }
+        eventually: { within: 1m, every: 1s }
+tables:
+  - id: LT-T01
+    name: a status is shown as given
+    do: cli.run
+    with: { command: show, args: ["${row.status}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.status}\n" } }
+    columns: [case, status]
+    rows:
+      - [L-001, new]
+  - id: LT-T02
+    name: a size is shown as given
+    do: cli.run
+    with: { command: show, args: ["${row.size}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "${row.size}\n" } }
+    columns: [case, size]
+    rows:
+      - [L-101, s]
+  - id: LT-T03
+    name: each key reaches the editor's window
+    columns: [case, key]
+    rows:
+      - [L-201, ctrl+s]
+      - [L-202, ctrl+z]
+    steps:
+      - id: press
+        do: desktop.keys
+        with: { window: editor, keys: [{ press: "${row.key}" }] }
+        expect: { equal: { $.window: editor, $.keys: 1 } }
+        waive: { EXE-07: this fixture checks only what validate says of the table }

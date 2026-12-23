@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -57,6 +58,7 @@ type Result struct {
 	Summary     *runner.Summary  `json:"summary,omitempty"`
 	DurationMS  int64            `json:"duration_ms"`
 
+	refused   bool
 	infraStop string
 	hide      []string
 }
@@ -176,6 +178,8 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		out.Counts[r.Verdict]++
 	}
 	switch {
+	case out.Baseline.refused:
+		out.ExitCode = runner.ExitInvalid
 	case out.Baseline.Verdict != Passed:
 		out.ExitCode = 2
 	case out.Counts[Survived]+out.Counts[KilledElsewhere] > 0:
@@ -303,6 +307,8 @@ func upStop(up *workcopy.Script, label string, mutant, keepGoing, interrupted bo
 func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe func(runner.Assertion) string) {
 	if err != nil {
 		res.Verdict, res.Message = Errored, "the scenarios couldn't run: "+err.Error()
+		se, ok := errors.AsType[*runner.SetupError](err)
+		res.refused = ok && se.ExitCode == runner.ExitInvalid
 		return
 	}
 	res.RunResult, res.Summary = run.Result, &run.Summary

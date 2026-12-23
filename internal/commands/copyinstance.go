@@ -93,7 +93,7 @@ func (ci *copyInstance) release() { ci.slots.Release() }
 func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []runner.SpecFile, copyDir string, written map[string]string, subset, derived bool) (*runner.Outcome, error) {
 	b, err := readBinding(ci.inst.Text(model.InstanceBinding))
 	if err != nil {
-		return nil, err
+		return nil, &runner.SetupError{ExitCode: exitInvalid, Msgs: []string{err.Error()}}
 	}
 	opt := ci.opt
 	opt.Env = &runner.BindingEnv{Written: written}

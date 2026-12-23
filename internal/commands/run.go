@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
@@ -366,6 +367,28 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 		doc["aborted"] = true
 	}
 	return writeJSON(w, stderr, "proctor run", doc, out.ExitCode)
+}
+
+func noteUnproven(stderr io.Writer, report string, code int, partial bool, drivers []runner.DriverInfo) {
+	if report == "" || code != exitOK || partial {
+		return
+	}
+	var refs []string
+	for _, d := range drivers {
+		for _, p := range d.Proofs {
+			if ref := d.Name + "/" + p.Name; p.Status == protocol.ProofUnproven && !slices.Contains(refs, ref) {
+				refs = append(refs, ref)
+			}
+		}
+	}
+	if len(refs) == 0 {
+		return
+	}
+	noun, verb := "proof ", " is"
+	if len(refs) > 1 {
+		noun, verb = "proofs ", " are"
+	}
+	fmt.Fprintf(stderr, "proctor run: note: %s unproven, so proctor report verdict accepts this report only with --allow-unproven %s; the report's drivers[].proofs say why\n", safe(noun+strings.Join(refs, ", ")+verb), safe(strings.Join(refs, " --allow-unproven ")))
 }
 
 func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {

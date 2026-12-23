@@ -321,12 +321,12 @@ func (e *engine) probe(ctx context.Context) bool {
 	}
 	if v, ok := errors.AsType[*violationError](err); ok {
 		e.out.refused = runner.ExitIntegrity
-		e.stop = "the drivers refused the configuration before any part ran, as proctor run would: " + v.Error()
+		e.stop = "the configuration was refused before any part ran, as proctor run would refuse it: " + v.Error()
 		return false
 	}
 	if se, ok := errors.AsType[*runner.SetupError](err); ok && se.ExitCode == runner.ExitInvalid {
 		e.out.refused = se.ExitCode
-		e.stop = "the drivers refused the configuration before any part ran, as proctor run would: " + se.Error()
+		e.stop = "the configuration was refused before any part ran, as proctor run would refuse it: " + se.Error()
 		return false
 	}
 	e.stop = "the drivers couldn't start before any part ran: " + err.Error()

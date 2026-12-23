@@ -806,7 +806,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 		var msgs []string
 		if d.acts() {
 			for _, v := range dataLeaves(st.With, d.info.Data) {
-				if v == "" || refersToRunScoped(v) || refersToSaved(v) {
+				if v == "" || len(d.info.Data) == 0 && namesFile(d.info.Files, st.With, v) || refersToRunScoped(v) || refersToSaved(v) {
 					continue
 				}
 				for _, later := range ds[i+1:] {
@@ -977,6 +977,19 @@ func dataLeaves(with any, data []string) []string {
 		}
 	}
 	return out
+}
+
+func namesFile(files map[string]model.FileRef, with any, v string) bool {
+	for at := range files {
+		path, err := expr.ParsePath(at)
+		if err != nil {
+			continue
+		}
+		if s, ok := path.Select(with); ok && s == v {
+			return true
+		}
+	}
+	return false
 }
 
 func readsRunScoped(d described) bool {
