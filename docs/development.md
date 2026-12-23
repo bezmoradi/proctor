@@ -61,7 +61,9 @@ git config core.hooksPath .githooks
 - It refuses a file type it doesn't know. Add the type to `scripts/nocomments/readers.go` in the change that brings the first such file.
 - Actions are pinned to a commit with no version beside it; Dependabot reads the version from the commit's tag.
 - Dependabot also moves the images pinned in Dockerfiles and Compose files. It can't read the ones named in `.github/workflows/proctor.yml`, `scripts/lint.sh`, `examples/driver-python/proctor/proctor.yaml` and `examples/drivers/proctor/env/up.sh`: move those by hand before each release ([Releasing](#releasing)).
-- One scanner warning is switched off, in `.github/zizmor.yml`: `dangerous-triggers` for `workflow-guard.yml`. The guard needs `pull_request_target`, so that a pull request can't edit the guard that judges it. The trigger is dangerous when a workflow runs the pull request's code, and the guard runs none: it reads the list of changed files and the labels.
+- One scanner warning, `dangerous-triggers`, is switched off for two files, in `.github/zizmor.yml`. It warns about the trigger, whatever the workflow does with it:
+  - `workflow-guard.yml` needs `pull_request_target`, so that a pull request can't edit the guard that judges it. The trigger is dangerous when a workflow runs the pull request's code, and the guard runs none: it reads the list of changed files and the labels.
+  - `claude-code-review.yml` needs `issue_comment`, so that a comment can start the [review](#claude-review). The trigger is dangerous when anyone's comment can start a run: here only the owner's can, a fork's code is never checked out, and the job that runs a branch's code has a token that can only read.
 
 ## Feature releases
 
