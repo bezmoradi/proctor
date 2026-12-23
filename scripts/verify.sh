@@ -111,7 +111,7 @@ check "The checkout is as it was" "" same_tree
 echo
 echo "verify: $commit$([ -z "$clean" ] || echo ", with uncommitted changes")"
 cat "$tmp/results"
-echo "Only GitHub can run: approval, verify and verdict of the authoritative Self-check, claude-review, Linked issue, Breaking label, Workflow guard, zizmor's online audits unless GH_TOKEN is set, and a release's attestations. A merge still waits for them."
+echo "Only GitHub can run: approval, verify and verdict of the authoritative Self-check, the Claude review, Linked issue, Breaking label, Workflow guard, zizmor's online audits unless GH_TOKEN is set, and a release's attestations. A merge still waits for them."
 if [ -n "$missed" ]; then
 	echo "verify: not everything passed"
 	exit 1

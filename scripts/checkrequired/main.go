@@ -19,6 +19,7 @@ const (
 	actionsApp      = 15368
 	defaultBranch   = "main"
 	alwaysCondition = "always()"
+	onDemandType    = "labeled"
 )
 
 var (
@@ -79,7 +80,7 @@ func main() {
 		fmt.Printf("checkrequired: %d %s: every job that runs on a pull request into %s must be a required check, and must run on every one\n", len(r.problems), what, defaultBranch)
 		os.Exit(1)
 	}
-	fmt.Printf("Required checks: the %d jobs that run on pull requests are each a required check in %s, and run on every pull request into %s.\n", len(reported), rulesetPath, defaultBranch)
+	fmt.Printf("Required checks: the %d jobs that run on pull requests without being asked for with a label are each a required check in %s, and run on every pull request into %s.\n", len(reported), rulesetPath, defaultBranch)
 }
 
 func workflowFiles() ([]string, error) {
@@ -111,7 +112,7 @@ func readWorkflow(file string, reported map[string][]string, r *report) error {
 	if err != nil {
 		return err
 	}
-	if len(triggers) == 0 {
+	if len(triggers) == 0 || onDemand(triggers) {
 		return nil
 	}
 	for _, event := range slices.Sorted(maps.Keys(triggers)) {
@@ -167,6 +168,16 @@ func prTriggers(on any) (map[string]any, error) {
 		return nil, fmt.Errorf("on is neither an event, a list nor a mapping")
 	}
 	return out, nil
+}
+
+func onDemand(triggers map[string]any) bool {
+	for _, filters := range triggers {
+		f, ok := filters.(map[string]any)
+		if !ok || !slices.Equal(texts(f["types"]), []string{onDemandType}) {
+			return false
+		}
+	}
+	return true
 }
 
 func checkFilters(file, event string, filters any, r *report) {

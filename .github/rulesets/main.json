@@ -40,7 +40,6 @@
           { "context": "Linked issue", "integration_id": 15368 },
           { "context": "Breaking label", "integration_id": 15368 },
           { "context": "Workflow guard", "integration_id": 15368 },
-          { "context": "claude-review", "integration_id": 15368 },
           { "context": "Sample end to end", "integration_id": 15368 },
           { "context": "Environment example end to end", "integration_id": 15368 },
           { "context": "Drivers end to end", "integration_id": 15368 },
