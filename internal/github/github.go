@@ -20,18 +20,11 @@ import (
 	"time"
 )
 
-var Issuer = "https://token.actions.githubusercontent.com"
+const issuer = "https://token.actions.githubusercontent.com"
 
 const Audience = "proctor"
 
 const maxBody = 1 << 20
-
-func issuer() string {
-	if Issuer == "env" {
-		return os.Getenv("PROCTOR_TEST_OIDC_ISSUER")
-	}
-	return Issuer
-}
 
 func Client(timeout time.Duration) *http.Client {
 	return &http.Client{
@@ -93,10 +86,6 @@ func verify(ctx context.Context, c *http.Client, token string, now time.Time) (*
 	if head.Alg != "RS256" || head.Kid == "" {
 		return nil, fmt.Errorf("OIDC token uses alg %q; only RS256 with a key ID is accepted", head.Alg)
 	}
-	iss := issuer()
-	if iss == "" {
-		return nil, errors.New("no OIDC issuer configured")
-	}
 	var jwks struct {
 		Keys []struct {
 			Kty string `json:"kty"`
@@ -105,7 +94,7 @@ func verify(ctx context.Context, c *http.Client, token string, now time.Time) (*
 			E   string `json:"e"`
 		} `json:"keys"`
 	}
-	if err := getJSON(ctx, c, iss+"/.well-known/jwks", "", &jwks); err != nil {
+	if err := getJSON(ctx, c, issuer+"/.well-known/jwks", "", &jwks); err != nil {
 		return nil, fmt.Errorf("fetching the issuer's keys: %v", err)
 	}
 	var pub *rsa.PublicKey
@@ -142,8 +131,8 @@ func verify(ctx context.Context, c *http.Client, token string, now time.Time) (*
 	if err := decodePart(parts[1], &claims); err != nil {
 		return nil, fmt.Errorf("OIDC token claims: %v", err)
 	}
-	if s, _ := claims["iss"].(string); s != iss {
-		return nil, fmt.Errorf("OIDC token issuer is %q, not %q", s, iss)
+	if s, _ := claims["iss"].(string); s != issuer {
+		return nil, fmt.Errorf("OIDC token issuer is %q, not %q", s, issuer)
 	}
 	if !hasAudience(claims["aud"]) {
 		return nil, fmt.Errorf("OIDC token audience isn't %q", Audience)
