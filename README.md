@@ -198,6 +198,10 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 - [Architecture](docs/architecture.md): how a run flows, the packages and the repository's layout.
 - [Development](docs/development.md): working on Proctor itself: building, the self-check and releasing.
 
+## Contributing
+
+We accept issues, not pull requests. Report a bug or suggest an idea or an improvement in an issue, and we analyze it and make the change ourselves: [CONTRIBUTING.md](CONTRIBUTING.md) says how.
+
 ## Author
 
 This project is maintained by [Bez Moradi](https://github.com/bezmoradi).
