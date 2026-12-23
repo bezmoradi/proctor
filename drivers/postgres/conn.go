@@ -87,6 +87,7 @@ func (c *conn) open(ctx context.Context) error {
 	}
 	cfg := c.cfg.Copy()
 	cfg.ConnectTimeout = ConnectTimeout
+	cfg.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
 	ctx, cancel := context.WithTimeout(ctx, ConnectTimeout)
 	defer cancel()
 	pg, err := pgx.ConnectConfig(ctx, cfg)
@@ -142,7 +143,12 @@ func statementTimeout(ctx context.Context, limit time.Duration) (time.Duration, 
 	return t, nil
 }
 
+func (c *conn) begin(ctx context.Context) (pgx.Tx, error) {
+	return c.pg.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadOnly})
+}
+
 func (c *conn) query(ctx context.Context, sql string, args []any) ([]string, [][]any, error) {
+	kept := c.pg != nil && !c.pg.IsClosed()
 	if err := c.open(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -152,7 +158,14 @@ func (c *conn) query(ctx context.Context, sql string, args []any) ([]string, [][
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout+time.Second)
 	defer cancel()
-	tx, err := c.pg.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadOnly})
+	tx, err := c.begin(ctx)
+	if err != nil && kept && ctx.Err() == nil {
+		c.drop()
+		if err := c.open(ctx); err != nil {
+			return nil, nil, err
+		}
+		tx, err = c.begin(ctx)
+	}
 	if err != nil {
 		return nil, nil, c.classify(ctx, err, "connection "+c.name+": begin")
 	}
@@ -192,13 +205,13 @@ func (c *conn) query(ctx context.Context, sql string, args []any) ([]string, [][
 		if size > MaxBytes {
 			return nil, nil, protocol.Errorf(protocol.CauseResponseTooLarge, "query returned more than %d MiB of values; select fewer columns or rows, or a part of a long value, such as left(column, 100) or length(column)", MaxBytes>>20)
 		}
-		kept := make([][]byte, len(raw))
+		row := make([][]byte, len(raw))
 		for i, b := range raw {
 			if b != nil {
-				kept[i] = append([]byte{}, b...)
+				row[i] = append([]byte{}, b...)
 			}
 		}
-		raws = append(raws, kept)
+		raws = append(raws, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, nil, c.classify(ctx, err, "query")

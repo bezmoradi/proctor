@@ -2,6 +2,8 @@
 
 The drivers that read what an application stores: `postgres`, `mysql`, `sqlite`, `mongodb`, `cassandra` and `redis`, each with a user or role that can only read.
 
+A read is only as current as the server the binding names. Name the primary: a PostgreSQL, MySQL, MariaDB or Redis replica can lack a write the primary acknowledged, and Proctor doesn't check for it. MongoDB finds its primary by itself, and Cassandra's section says which [consistency](#cassandra-checks) its reads use. When the server closed a connection between two queries, such as after a restart, the PostgreSQL and MySQL drivers connect again before the next one.
+
 ## PostgreSQL checks
 
 - `postgres.query`: `connection`, `query`, `args`; fact `row_count`, `rows`. Policy `connections: { <name>: { schemas, objects, timeout } }`, with `objects` required and names lower-case and unquoted, and `timeout` (default 5s, at most 1m; DB-08 refuses another) the most a query call on the connection takes, connecting included; binding `<name>_dsn_env`. Sessions run with `application_name=proctor` and `default_transaction_read_only=on`; connecting times out after 5 s; `timeout` is the deadline of a step without a `timeout` of its own, and validation refuses a step `timeout` longer than it (exit 3, TIME-13), since the driver cancels the statement 250 ms before the deadline anyway; values read as [PostgreSQL values](#postgresql-values) says; the role check also refuses `MAINTAIN` on PostgreSQL 17 and later.
@@ -70,12 +72,12 @@ Before the first scenario, Proctor checks that the connection's user can only re
 - `SELECT` on `*.*` or on a whole database, which is wider than the declared objects even when they are all its tables, and `SELECT` on a table `proctor.yaml` doesn't declare;
 - a role granted to the user, a role active in the session, and MySQL's `mandatory_roles`, since a role's privileges can change without the user's grants changing;
 - a session that runs as another account than it logged in as, through a proxy or an anonymous account;
+- any other table or database `information_schema` shows the user, since a grant to the anonymous user `''@'%'`, such as the one older installations make for `test`, applies to every account and `SHOW GRANTS` doesn't list it;
 - a declared object that doesn't exist, isn't visible to the user, isn't a table or view, or differs in case on a server whose names are case-sensitive.
 
 A user that passes looks like this:
 
 ```sql
-- any other table or database `information_schema` shows the user, since a grant to the anonymous user `''@'%'`, such as the one older installations make for `test`, applies to every account and `SHOW GRANTS` doesn't list it;
 CREATE USER 'proctor_reader'@'%' IDENTIFIED BY '<password>';
 GRANT SELECT ON app.users TO 'proctor_reader'@'%';
 GRANT SELECT ON app.orders TO 'proctor_reader'@'%';
