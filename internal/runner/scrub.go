@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -113,14 +114,23 @@ func (s *scrubber) know(v, what string) {
 }
 
 func (s *scrubber) leaked(t string) (string, bool) {
+	bytes := decoded(t)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, k := range s.known {
-		if strings.Contains(t, k.value) {
+		if strings.Contains(t, k.value) || strings.Contains(bytes, k.value) {
 			return k.what, true
 		}
 	}
 	return "", false
+}
+
+func decoded(t string) string {
+	b, err := base64.StdEncoding.DecodeString(t)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 func (s *scrubber) holds(vs ...any) []string {
@@ -162,17 +172,21 @@ func (s *scrubber) holds(vs ...any) []string {
 	return found
 }
 
-func (s *scrubber) inLog(t string) []string {
+func (s *scrubber) inLog(texts ...string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var found []string
-	eachUnescaped(t, func(form string) {
+	look := func(form string) {
 		for _, k := range s.known {
-			if len(k.value) >= minInLog && strings.Contains(form, k.value) && !contains(found, k.what) {
+			if len(k.value) >= minInLog && strings.Contains(form, k.value) && !slices.Contains(found, k.what) {
 				found = append(found, k.what)
 			}
 		}
-	})
+	}
+	for _, t := range texts {
+		eachUnescaped(t, look)
+		look(decoded(t))
+	}
 	return found
 }
 

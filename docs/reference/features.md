@@ -21,6 +21,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `app_logs.redacted` | App-log lines in the report are redacted like the rest of it | No |
 | `app_logs.secrets` | A credential or secret Proctor knows in the application's log fails the scenario (`secret_in_app_log`) or the run (`app_log_secrets`) | No |
 | `app_logs.unran_not_judged` | An `expect_logs` entry not seen is `NOT_RUN`, not `FAIL`, when a setup or verification step of its scenario or table didn't run ([Application logs](../guides/specifications.md#application-logs)) | No |
+| `app_logs.whole_record` | With `app_logs.otel`, the search for secrets reads the whole log record | No: a judgment |
 | `approvals.not_compared` | A scenario that didn't pass on its own isn't compared with its approved transcript or log | No |
 | `approve` | The `proctor approve` command | No: a command |
 | `approved_logs` | Approved logs: `approved_log: true` and `app_logs.approved` | Yes: `approved_log: true`, `app_logs.approved` |
@@ -109,8 +110,10 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `db04.row_security` | The postgres driver refuses a verification role that row-level security hides rows from, itself or through a view (DB-04, [PostgreSQL checks](drivers/databases.md#postgresql-checks)) | No |
 | `db09.read_queries` | Validation refuses a mysql or postgres query that isn't one read, such as one that starts with another keyword, writes, locks rows or holds a second statement (DB-09) | No |
 | `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers/desktop.md)) | Yes: `official: desktop` |
+| `desktop.display_lost` | An X display that doesn't answer is an error, not a missing window or an empty clipboard | No: a judgment |
 | `desktop.focus_past_cut` | When `desktop.text`'s tree is incomplete and no node it read has the keyboard, it looks on past where the walk stopped in an active window, and fails rather than answer `null` when it can't tell ([Desktop checks](drivers/desktop.md)) | No |
 | `desktop.image_restart` | The [desktop image](drivers/desktop.md#the-desktop-image)'s entry point removes the X server's lock and socket, the session bus's socket and PulseAudio's runtime folder an earlier session left, so a container stopped and started again gets a new session | No |
+| `desktop.keymap_followed` | `desktop.keys` presses the right modifier after the keymap changed | No: a judgment |
 | `desktop.keys_data` | FIX-05 counts only the keys of a `desktop.keys` step as what it sends, not its `window`, so each row of a table can expect the window's alias ([Values an earlier run left](specifications.md#values-an-earlier-run-left)) | No |
 | `desktop.text_cuts` | `desktop.text` marks a node's text cut at 65,536 characters, and the joined `text` when one was cut or the walk stopped early, with `text_truncated`, and reports a walk that stopped before the end of the tree as `overflow` with `overflow_reason` ([Desktop checks](drivers/desktop.md)) | Partly: a claim or save on a desktop step's `$.overflow` or `$.overflow_reason` |
 | `desktop.unread_nodes` | A node `desktop.text` couldn't read, or a child it couldn't get, makes the tree incomplete: `overflow`, with an `overflow_reason` that counts them, rather than being left out silently ([Desktop checks](drivers/desktop.md)) | No |
@@ -443,9 +446,12 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `mysql` | The mysql driver: `mysql.query` runs one parameterized, read-only query on MySQL or MariaDB, after the check that its user can only read the declared objects (DB-04, MYSQL-01, [MySQL checks](drivers/databases.md#mysql-checks)) | Yes: `official: mysql` |
 | `od16.unowned_summary` | Without `protected_owners`, authoritative mode prints one `UNOWNED` line with the number of protected files (OD-16) | No |
 | `otel` | The otel driver | Yes: `official: otel` |
+| `otel.attribute_names` | `$.attribute_keys` lists the names of maps and of map keys inside lists | No: a judgment |
+| `otel.record_details` | `otel.spans` and `otel.logs` give `scope_version`, `scope_attributes`, `trace_state` and a log record's `dropped.attributes` | No: a fact field |
 | `otel.schema_url` | A span and a log record have `resource_schema_url` and `scope_schema_url`, the `schemaUrl` of the resource and of the scope the application exported them under, `""` when it sent none ([Operations and the receiver](drivers/telemetry.md#operations-and-the-receiver)) | No: a build without it refuses a claim on either field (EXE-11) |
 | `otel.secret_scan` | Telemetry holding a credential or secret Proctor knows fails the step (`secret_in_telemetry`) | No |
 | `otel.secret_scan_once` | A span or log record is searched for known credentials and secrets only in the first scenario or table case that reads it, so a later read that still returns it doesn't fail ([Telemetry](drivers/telemetry.md)) | No |
+| `otel.unranked_severity` | `severity_at_least` marks its answer incomplete when it left out a record whose severity text it can't place | No: a judgment |
 | `paths.bracket_names` | Quoted names in paths, `['…']` or `["…"]` (EXE-13) | Yes: a path in an expectation, claim or save that needs a quoted name |
 | `paths.filter_conditions` | A filter's comparisons joined by `&&`, in a claim's or a `save`'s path, in a fake's `where` and in an HTTP sim route's `body_paths` ([Paths](specifications.md#paths)) | Yes: a filter with `&&` |
 | `paths.filters` | A filter in a path, `[?@.id=='x']`, which picks the one element of a list whose value equals the given one, in an expectation, claim or `save` | Yes: a filter in a path |
@@ -615,6 +621,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `tables.steps` | A table's `steps`: each row runs several steps as its own scenario | Yes: `steps` on a table |
 | `tables.teardown` | A table's `teardown`, run once after its last row | Yes: `teardown` on a table |
 | `tbl09.cleanup_undoes_setup` | Validation refuses a table's cleanup that undoes its setup after every row (TBL-09) | No |
+| `telemetry.decoded_scan` | The search of telemetry for secrets also reads what a base64 text decodes to | No: a judgment |
 | `time05.notice` | A passing `consistently` or `never` step has a `notice` (TIME-05) | No |
 | `time08.due_schedule` | Samples are due on a fixed schedule, and due samples a slow sample overran are counted (TIME-08) | No |
 | `time14.accumulates` | `eventually` with only absence claims on a read of what has arrived so far is refused (TIME-14) | No |

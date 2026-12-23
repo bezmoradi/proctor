@@ -63,9 +63,9 @@ type otelRecord struct {
 }
 
 type otelAnswer struct {
-	Matched *int         `json:"matched"`
-	Records []otelRecord `json:"records"`
-	Stats   *otelStats   `json:"stats"`
+	Matched *int              `json:"matched"`
+	Records []json.RawMessage `json:"records"`
+	Stats   *otelStats        `json:"stats"`
 }
 
 func CheckOTelEndpoint(endpoint string) error {
@@ -172,14 +172,45 @@ func (o OTel) Since(m Mark) (Window, error) {
 		return Window{}, fmt.Errorf("the receiver matched %s but returned %d", plural.Count(*ans.Matched, "log record"), len(ans.Records))
 	}
 	var w Window
-	for _, rec := range ans.Records {
-		line, err := otelLine(rec)
+	for _, raw := range ans.Records {
+		line, err := readRecord(raw)
 		if err != nil {
-			return Window{}, err
+			return Window{}, fmt.Errorf("POST %s answered a log record that can't be read: %v", otelLogsPath, err)
 		}
 		w.Lines = append(w.Lines, line)
 	}
 	return w, nil
+}
+
+func readRecord(raw json.RawMessage) (Line, error) {
+	var rec otelRecord
+	var all any
+	for _, out := range []any{&rec, &all} {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		if err := dec.Decode(out); err != nil {
+			return Line{}, err
+		}
+	}
+	text, err := otelLine(rec)
+	return Line{Text: text, Hidden: texts(all)}, err
+}
+
+func texts(v any) []string {
+	var out []string
+	switch x := v.(type) {
+	case string:
+		out = append(out, x)
+	case []any:
+		for _, e := range x {
+			out = append(out, texts(e)...)
+		}
+	case map[string]any:
+		for k, e := range x {
+			out = append(append(out, k), texts(e)...)
+		}
+	}
+	return out
 }
 
 func otelLine(rec otelRecord) (string, error) {

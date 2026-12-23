@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -29,12 +30,19 @@ type Event struct {
 	Name       string         `json:"name"`
 	Time       string         `json:"time"`
 	Attributes map[string]any `json:"attributes"`
+	names      []string
 }
 
 type Link struct {
 	TraceID    string         `json:"trace_id"`
 	SpanID     string         `json:"span_id"`
+	TraceState string         `json:"trace_state"`
 	Attributes map[string]any `json:"attributes"`
+	names      []string
+}
+
+type LogDropped struct {
+	Attributes uint32 `json:"attributes"`
 }
 
 type Dropped struct {
@@ -48,6 +56,8 @@ type Span struct {
 	ReceivedAt     string         `json:"received_at"`
 	Service        string         `json:"service"`
 	Scope          string         `json:"scope"`
+	ScopeVersion   string         `json:"scope_version"`
+	ScopeAttrs     map[string]any `json:"scope_attributes"`
 	ScopeSchema    string         `json:"scope_schema_url"`
 	Resource       map[string]any `json:"resource"`
 	ResourceSchema string         `json:"resource_schema_url"`
@@ -55,6 +65,7 @@ type Span struct {
 	TraceID        string         `json:"trace_id"`
 	SpanID         string         `json:"span_id"`
 	ParentSpanID   string         `json:"parent_span_id"`
+	TraceState     string         `json:"trace_state"`
 	Name           string         `json:"name"`
 	Kind           string         `json:"kind"`
 	Status         Status         `json:"status"`
@@ -64,6 +75,7 @@ type Span struct {
 	Events         []Event        `json:"events"`
 	Links          []Link         `json:"links"`
 	Dropped        Dropped        `json:"dropped"`
+	names          []string
 	size           int64
 }
 
@@ -72,6 +84,8 @@ type Log struct {
 	ReceivedAt     string         `json:"received_at"`
 	Service        string         `json:"service"`
 	Scope          string         `json:"scope"`
+	ScopeVersion   string         `json:"scope_version"`
+	ScopeAttrs     map[string]any `json:"scope_attributes"`
 	ScopeSchema    string         `json:"scope_schema_url"`
 	Resource       map[string]any `json:"resource"`
 	ResourceSchema string         `json:"resource_schema_url"`
@@ -85,6 +99,8 @@ type Log struct {
 	TraceID        string         `json:"trace_id"`
 	SpanID         string         `json:"span_id"`
 	EventName      string         `json:"event_name"`
+	Dropped        LogDropped     `json:"dropped"`
+	names          []string
 	size           int64
 	level          int32
 }
@@ -139,6 +155,14 @@ func checkID(raw []byte, size int, at string, optional bool) (string, *fault) {
 	return hex.EncodeToString(raw), nil
 }
 
+func logID(raw []byte, size int) string {
+	id, f := checkID(raw, size, "", true)
+	if f != nil {
+		return ""
+	}
+	return id
+}
+
 func stamp(ns uint64) string {
 	if ns == 0 {
 		return ""
@@ -180,29 +204,60 @@ func value(v *commonpb.AnyValue) any {
 		return out
 	case *commonpb.AnyValue_KvlistValue:
 		out := map[string]any{}
+		repeated := map[string]bool{}
 		for _, kv := range x.KvlistValue.GetValues() {
-			out[kv.GetKey()] = value(kv.GetValue())
+			keep(out, repeated, kv.GetKey(), value(kv.GetValue()))
 		}
 		return out
 	}
 	return nil
 }
 
-func flatten(kvs []*commonpb.KeyValue) map[string]any {
+func keep(out map[string]any, repeated map[string]bool, key string, v any) {
+	first, has := out[key]
+	switch {
+	case !has:
+		out[key] = v
+	case repeated[key]:
+		out[key] = append(first.([]any), v)
+	default:
+		out[key] = []any{first, v}
+		repeated[key] = true
+	}
+}
+
+func flatten(kvs []*commonpb.KeyValue) (map[string]any, []string) {
 	out := map[string]any{}
+	repeated := map[string]bool{}
+	var names []string
 	var walk func(prefix string, kvs []*commonpb.KeyValue)
 	walk = func(prefix string, kvs []*commonpb.KeyValue) {
 		for _, kv := range kvs {
 			key := prefix + kv.GetKey()
-			if l, ok := kv.GetValue().GetValue().(*commonpb.AnyValue_KvlistValue); ok {
-				walk(key+".", l.KvlistValue.GetValues())
+			names = append(names, key)
+			if l := kv.GetValue().GetKvlistValue(); len(l.GetValues()) > 0 {
+				walk(key+".", l.GetValues())
 				continue
 			}
-			out[key] = value(kv.GetValue())
+			names = append(names, innerNames(key+".", kv.GetValue())...)
+			keep(out, repeated, key, value(kv.GetValue()))
 		}
 	}
 	walk("", kvs)
-	return out
+	return out, names
+}
+
+func innerNames(prefix string, v *commonpb.AnyValue) []string {
+	var names []string
+	for _, e := range v.GetArrayValue().GetValues() {
+		names = append(names, innerNames(prefix, e)...)
+	}
+	for _, kv := range v.GetKvlistValue().GetValues() {
+		key := prefix + kv.GetKey()
+		names = append(names, key)
+		names = append(names, innerNames(key+".", kv.GetValue())...)
+	}
+	return names
 }
 
 func serviceOf(res map[string]any) string {
@@ -212,17 +267,18 @@ func serviceOf(res map[string]any) string {
 	return "unknown_service"
 }
 
-func resourceOf(r *resourcepb.Resource) map[string]any {
+func resourceOf(r *resourcepb.Resource) (map[string]any, []string) {
 	return flatten(r.GetAttributes())
 }
 
 func normalizeSpans(td *tracepb.TracesData, now string) ([]*Span, *fault) {
 	var out []*Span
 	for i, rs := range td.GetResourceSpans() {
-		res := resourceOf(rs.GetResource())
+		res, resNames := resourceOf(rs.GetResource())
 		service := serviceOf(res)
 		for j, ss := range rs.GetScopeSpans() {
-			scope := ss.GetScope().GetName()
+			scope := ss.GetScope()
+			scopeAttrs, scopeNames := flatten(scope.GetAttributes())
 			for k, sp := range ss.GetSpans() {
 				at := fmt.Sprintf("resourceSpans[%d].scopeSpans[%d].spans[%d]", i, j, k)
 				tid, f := checkID(sp.GetTraceId(), 16, at+".traceId", false)
@@ -237,17 +293,21 @@ func normalizeSpans(td *tracepb.TracesData, now string) ([]*Span, *fault) {
 				if f != nil {
 					return nil, f
 				}
+				attributes, names := flatten(sp.GetAttributes())
 				s := &Span{
 					ReceivedAt:     now,
 					Service:        service,
-					Scope:          scope,
+					Scope:          scope.GetName(),
+					ScopeVersion:   scope.GetVersion(),
+					ScopeAttrs:     scopeAttrs,
 					ScopeSchema:    ss.GetSchemaUrl(),
 					Resource:       res,
 					ResourceSchema: rs.GetSchemaUrl(),
-					Attributes:     flatten(sp.GetAttributes()),
+					Attributes:     attributes,
 					TraceID:        tid,
 					SpanID:         sid,
 					ParentSpanID:   pid,
+					TraceState:     sp.GetTraceState(),
 					Name:           sp.GetName(),
 					Kind:           spanKinds[sp.GetKind()],
 					Status:         Status{Code: statusCodes[sp.GetStatus().GetCode()], Message: sp.GetStatus().GetMessage()},
@@ -256,6 +316,7 @@ func normalizeSpans(td *tracepb.TracesData, now string) ([]*Span, *fault) {
 					Events:         []Event{},
 					Links:          []Link{},
 					Dropped:        Dropped{Attributes: sp.GetDroppedAttributesCount(), Events: sp.GetDroppedEventsCount(), Links: sp.GetDroppedLinksCount()},
+					names:          slices.Concat(names, resNames, scopeNames),
 				}
 				if s.Kind == "" {
 					s.Kind = "unspecified"
@@ -267,7 +328,8 @@ func normalizeSpans(td *tracepb.TracesData, now string) ([]*Span, *fault) {
 					s.DurationMS = float64(en-st) / 1e6
 				}
 				for _, ev := range sp.GetEvents() {
-					s.Events = append(s.Events, Event{Name: ev.GetName(), Time: stamp(ev.GetTimeUnixNano()), Attributes: flatten(ev.GetAttributes())})
+					attributes, names := flatten(ev.GetAttributes())
+					s.Events = append(s.Events, Event{Name: ev.GetName(), Time: stamp(ev.GetTimeUnixNano()), Attributes: attributes, names: names})
 				}
 				for l, ln := range sp.GetLinks() {
 					lat := fmt.Sprintf("%s.links[%d]", at, l)
@@ -279,7 +341,8 @@ func normalizeSpans(td *tracepb.TracesData, now string) ([]*Span, *fault) {
 					if f != nil {
 						return nil, f
 					}
-					s.Links = append(s.Links, Link{TraceID: ltid, SpanID: lsid, Attributes: flatten(ln.GetAttributes())})
+					attributes, names := flatten(ln.GetAttributes())
+					s.Links = append(s.Links, Link{TraceID: ltid, SpanID: lsid, TraceState: ln.GetTraceState(), Attributes: attributes, names: names})
 				}
 				out = append(out, s)
 			}
@@ -288,23 +351,16 @@ func normalizeSpans(td *tracepb.TracesData, now string) ([]*Span, *fault) {
 	return out, nil
 }
 
-func normalizeLogs(ld *logspb.LogsData, now string) ([]*Log, *fault) {
+func normalizeLogs(ld *logspb.LogsData, now string) []*Log {
 	var out []*Log
-	for i, rl := range ld.GetResourceLogs() {
-		res := resourceOf(rl.GetResource())
+	for _, rl := range ld.GetResourceLogs() {
+		res, resNames := resourceOf(rl.GetResource())
 		service := serviceOf(res)
-		for j, sl := range rl.GetScopeLogs() {
-			scope := sl.GetScope().GetName()
-			for k, lr := range sl.GetLogRecords() {
-				at := fmt.Sprintf("resourceLogs[%d].scopeLogs[%d].logRecords[%d]", i, j, k)
-				tid, f := checkID(lr.GetTraceId(), 16, at+".traceId", true)
-				if f != nil {
-					return nil, f
-				}
-				sid, f := checkID(lr.GetSpanId(), 8, at+".spanId", true)
-				if f != nil {
-					return nil, f
-				}
+		for _, sl := range rl.GetScopeLogs() {
+			scope := sl.GetScope()
+			scopeAttrs, scopeNames := flatten(scope.GetAttributes())
+			for _, lr := range sl.GetLogRecords() {
+				attributes, names := flatten(lr.GetAttributes())
 				n := int32(lr.GetSeverityNumber())
 				sev := severityName(n)
 				if sev == "" {
@@ -317,26 +373,34 @@ func normalizeLogs(ld *logspb.LogsData, now string) ([]*Log, *fault) {
 				out = append(out, &Log{
 					ReceivedAt:     now,
 					Service:        service,
-					Scope:          scope,
+					Scope:          scope.GetName(),
+					ScopeVersion:   scope.GetVersion(),
+					ScopeAttrs:     scopeAttrs,
 					ScopeSchema:    sl.GetSchemaUrl(),
 					Resource:       res,
 					ResourceSchema: rl.GetSchemaUrl(),
-					Attributes:     flatten(lr.GetAttributes()),
+					Attributes:     attributes,
 					Time:           stamp(lr.GetTimeUnixNano()),
 					ObservedTime:   stamp(lr.GetObservedTimeUnixNano()),
 					SeverityNumber: n,
 					Severity:       sev,
 					SeverityText:   lr.GetSeverityText(),
 					Body:           value(lr.GetBody()),
-					TraceID:        tid,
-					SpanID:         sid,
+					TraceID:        logID(lr.GetTraceId(), 16),
+					SpanID:         logID(lr.GetSpanId(), 8),
 					EventName:      lr.GetEventName(),
+					Dropped:        LogDropped{Attributes: lr.GetDroppedAttributesCount()},
+					names:          slices.Concat(names, resNames, scopeNames),
 					level:          level,
 				})
 			}
 		}
 	}
-	return out, nil
+	return out
+}
+
+func (l *Log) unranked() bool {
+	return l.level < 1 && (l.SeverityNumber != 0 || l.SeverityText != "")
 }
 
 func sizeOf(v any) int64 {
@@ -407,11 +471,9 @@ func matchAttributes(attrs map[string]any, equal map[string]any, contains map[st
 	return true
 }
 
-func addKeys(seen map[string]bool, maps ...map[string]any) {
-	for _, m := range maps {
-		for k := range m {
-			seen[k] = true
-		}
+func addNames(seen map[string]bool, names []string) {
+	for _, name := range names {
+		seen[name] = true
 	}
 }
 

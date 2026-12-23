@@ -100,6 +100,8 @@ var spanSchema = object(map[string]any{
 	"received_at":         text,
 	"service":             text,
 	"scope":               text,
+	"scope_version":       text,
+	"scope_attributes":    freeObject,
 	"scope_schema_url":    text,
 	"resource":            freeObject,
 	"resource_schema_url": text,
@@ -107,6 +109,7 @@ var spanSchema = object(map[string]any{
 	"trace_id":            text,
 	"span_id":             text,
 	"parent_span_id":      text,
+	"trace_state":         text,
 	"name":                text,
 	"kind":                map[string]any{"type": "string", "enum": SpanKinds},
 	"status": object(map[string]any{
@@ -122,9 +125,10 @@ var spanSchema = object(map[string]any{
 		"attributes": freeObject,
 	})},
 	"links": map[string]any{"type": "array", "items": object(map[string]any{
-		"trace_id":   text,
-		"span_id":    text,
-		"attributes": freeObject,
+		"trace_id":    text,
+		"span_id":     text,
+		"trace_state": text,
+		"attributes":  freeObject,
 	})},
 	"dropped": object(map[string]any{
 		"attributes": count,
@@ -146,6 +150,8 @@ var logSchema = object(map[string]any{
 	"received_at":         text,
 	"service":             text,
 	"scope":               text,
+	"scope_version":       text,
+	"scope_attributes":    freeObject,
 	"scope_schema_url":    text,
 	"resource":            freeObject,
 	"resource_schema_url": text,
@@ -159,6 +165,7 @@ var logSchema = object(map[string]any{
 	"trace_id":            text,
 	"span_id":             text,
 	"event_name":          text,
+	"dropped":             object(map[string]any{"attributes": count}),
 })
 
 func factSchema(list string, item any, extra map[string]any) map[string]any {

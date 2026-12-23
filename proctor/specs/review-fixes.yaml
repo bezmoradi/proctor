@@ -111,3 +111,20 @@ scenarios:
               - "pipe-coverage: exit 3: isn't a regular file\n"
               - "header: exit 3: header X-Note holds a line break or another control character\n"
               - "unused: exit 3: DDB-01 |drivers.dynamodb.policy: tables.spare: no step|DB-07 |drivers.mysql.policy: connections.spare: no step|drivers.postgres.policy: connections.spare: no step|SQS-03 |drivers.sqs.policy: peek_hold: held: no step|SQS-01 |drivers.sqs.policy: queues.spare: no step\n"
+  - id: REV-006
+    name: "a secret in telemetry's bytes, scope, trace state or a hidden attribute is found, an empty text filter is refused, a severity that can't be placed is told, and a log line is judged once it is whole"
+    steps:
+      - id: telemetry
+        do: cli.run
+        with: { command: review, args: [telemetry] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "reads: exit 1: FAIL     S-1|FAIL     S-2|FAIL     S-3|FAIL     S-4|FAIL     S-5|ERROR    E-1|body_contains is empty after inserting saved values|ERROR    E-2|attribute_contains.case is empty after inserting saved values|FAIL     V-1|severity_at_least left out 1 log record whose severity isn't one of OpenTelemetry's, so it can't be compared|PASS     V-2|PASS     V-3|PASS     V-4\n"
+              - "fields: exit 0: PASS     S-6|PASS     L-1\n"
+              - "app: exit 1: FAIL     A-1|FAIL     A-2|FAIL     A-3|FAIL     A-4|PASS     A-5\n"
+              - "tail-0.6: exit 1: FAIL     T-1|level=ERROR msg=firstHalf|PASS     T-2\n"
+              - "tail-1.4: exit 1: FAIL     T-1|level=ERROR msg=first|PASS     T-2\n"

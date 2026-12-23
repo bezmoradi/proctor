@@ -22,8 +22,13 @@ type Mark struct {
 	refused otelRefused
 }
 
+type Line struct {
+	Text   string
+	Hidden []string
+}
+
 type Window struct {
-	Lines []string
+	Lines []Line
 	Note  string
 	Tail  string
 	End   Mark
@@ -115,6 +120,19 @@ func (f File) Since(m Mark) (Window, error) {
 	}
 	rd := bufio.NewReader(fh)
 	end := start
+	if start > 0 {
+		before := make([]byte, 1)
+		if _, err := fh.ReadAt(before, start-1); err != nil {
+			return Window{}, err
+		}
+		if before[0] != '\n' {
+			rest, err := rd.ReadString('\n')
+			end += int64(len(rest))
+			if err != nil && !errors.Is(err, io.EOF) {
+				return Window{}, err
+			}
+		}
+	}
 	for {
 		line, err := rd.ReadString('\n')
 		end += int64(len(line))
@@ -126,7 +144,7 @@ func (f File) Since(m Mark) (Window, error) {
 			return Window{}, err
 		}
 		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
-		w.Lines = append(w.Lines, line)
+		w.Lines = append(w.Lines, Line{Text: line})
 	}
 }
 

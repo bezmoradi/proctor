@@ -22,7 +22,7 @@ import (
 type logWindow struct {
 	mark  applogs.Mark
 	err   error
-	prior []string
+	prior []applogs.Line
 	notes []string
 }
 
@@ -48,16 +48,26 @@ func (r *Runner) markLogs() (applogs.Mark, error) {
 	return m.After(r.logJudged), err
 }
 
-func (r *Runner) readLogs(m applogs.Mark) (applogs.Window, error) {
+func (r *Runner) readLogs(ctx context.Context, m applogs.Mark) (applogs.Window, error) {
 	win, err := r.logs.Since(m)
-	if err != nil || win.Tail == "" {
+	if err != nil || !r.failingTail(win) {
 		return win, err
 	}
-	if rd := r.logRules.Read(win.Tail); rd.Parsed && rd.Failing {
-		win.Lines = append(win.Lines, win.Tail)
-		r.logJudged = win.End
+	r.flushLogs(ctx)
+	if win, err = r.logs.Since(m); err != nil || !r.failingTail(win) {
+		return win, err
 	}
+	win.Lines = append(win.Lines, applogs.Line{Text: win.Tail})
+	r.logJudged = win.End
 	return win, nil
+}
+
+func (r *Runner) failingTail(win applogs.Window) bool {
+	if win.Tail == "" {
+		return false
+	}
+	rd := r.logRules.Read(win.Tail)
+	return rd.Parsed && rd.Failing
 }
 
 func (r *Runner) flushLogs(ctx context.Context) {
@@ -72,7 +82,7 @@ func (r *Runner) pauseLogs(ctx context.Context, w *logWindow) {
 		return
 	}
 	r.flushLogs(ctx)
-	win, err := r.readLogs(w.mark)
+	win, err := r.readLogs(ctx, w.mark)
 	if err != nil {
 		w.err = fmt.Errorf("before the environment invariants: %v", err)
 		return
@@ -132,7 +142,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		return res
 	}
 	r.flushLogs(ctx)
-	win, err := r.readLogs(w.mark)
+	win, err := r.readLogs(ctx, w.mark)
 	if err != nil {
 		res.Result, res.Cause = Error, CauseAppLogsUnreadable
 		res.Message = fmt.Sprintf("cannot read the application's log after the scenario: %v", err)
@@ -158,15 +168,19 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 		}
 	}
 	if keep {
-		res.window, res.kept = win.Lines, true
+		res.kept = true
+		for _, line := range win.Lines {
+			res.window = append(res.window, line.Text)
+		}
 	}
 	nonEmpty := 0
 	var tr applogs.Tracker
-	for _, line := range win.Lines {
+	for _, written := range win.Lines {
+		line := written.Text
 		if strings.TrimSpace(line) != "" {
 			nonEmpty++
 		}
-		if found := r.scrub.inLog(line); len(found) > 0 {
+		if found := r.scrub.inLog(append([]string{line}, written.Hidden...)...); len(found) > 0 {
 			res.SecretLines++
 			res.Secrets = addFound(res.Secrets, found)
 		}
