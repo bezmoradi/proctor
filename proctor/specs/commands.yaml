@@ -996,7 +996,7 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: "proctor mutants html: mutant M-01: app.txt: edits[0]: the edit didn't apply: found 0 times, expected 1; the source changed since the run, so the page would show the wrong lines; rerun proctor mutate, or render with the source as it was\nexit 2\n" }
+          contains: { $.stdout_text: "proctor mutants html: mutant M-01: app.txt no longer has the sha256 the run recorded; the source changed since the run, so the page would show the wrong lines; rerun proctor mutate, or draw the pages with the source as it was\nexit 2\n" }
       - id: mutants
         do: cli.run
         with: { command: refusals, args: [diff-mutants-broken] }

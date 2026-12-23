@@ -28,3 +28,43 @@ scenarios:
             $.stdout_text:
               - "comment-end: exit 3: scenario Q-1|scenario Q-2\n"
               - "lost-put: exit 2: the table may hold the write even so|ERROR    put  store.put  (query_error)|RESULT: ERROR\n"
+  - id: REV-003
+    name: "mutants html: a diff shows the lines the mutant ran, a changed source is refused, and old pages go"
+    steps:
+      - id: pages
+        do: cli.run
+        with: { command: review, args: [pages] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "mutate: exit 1: killed 2|survived 10|RESULT: FAILED\n"
+              - "pages: exit 0: Wrote 3 files\n"
+              - "M-01 1:1 - if a == 1 && b == 1 { / + if a != 1 && b != 1 {\n"
+              - "M-02 1:2 - one two / + ONE TWO\n"
+              - "M-06 1:2 - one two / + \n"
+              - "M-09 1:3 - solo / + solo / + more\n"
+              - "M-03 1:3 - solo / -   indented() / + //  indented()\n"
+              - "M-07 1:3 - solo / + (the lines are removed)\n"
+              - "M-04 1:4 -   indented() / -   next() / +     next()\n"
+              - "M-05 1:4 -   indented() / -   next() / +   ret   next(2)\n"
+              - "M-08 1:6 - last(1) / + (the lines are removed)\n"
+              - "M-11 1:6 - last(1) / + LAST(1)\n"
+              - "M-10 2:1 - far / + FAR\n"
+              - "M-11 2:1 - far / + FAR\n"
+              - "M-12 2:1 - far / + f\\u202ear\n"
+              - "M-10 2:4 - near / + NEAR\n"
+              - "Also changes</dt><dd><a href=\"file-0001.html#m11\">app.txt:6\n"
+              - "M-10 far apart other.txt:1\n"
+              - "changed: exit 2: mutant M-10: other.txt no longer has the sha256 the run recorded\n"
+              - "one: exit 1: RESULT: FAILED\n"
+              - "replaced: exit 0: Wrote 2 files\n"
+              - "file-0001.html\n"
+              - "index.html\n"
+              - "1 selected\n"
+              - " Scenarios  only  A-1  \n"
+              - "errored: exit 0: Wrote 2 files\n"
+              - "First error  A-1 step s: ERROR (cause timeout): nothing answered \n"
+              - "No mutant survived. 1 of 1 selected ended in error or never ran, so nothing is known about them. \n"

@@ -22,11 +22,16 @@ Proctor isn't backward compatible: each release series, such as 0.27, reads only
 - An authoritative run or a rehearsal with a cli driver exits 4 (INT-23) when the checkout doesn't hold the tested commit, or holds other changes to it: check out the tested commit in the verify job, and write generated files elsewhere or list them in a committed `.gitignore`. It also counts a file a command names through a symbolic link as changed ([A cli suite](ci-github.md#a-cli-suite)).
 - `report verdict` rejects a report that contradicts its own passes or leaves out what a run always writes, and refuses `--needs '{}'` (exit 3): give it a report as `run --report` wrote it, and the verdict job a `needs:` list ([The verdict](ci-github.md#the-verdict)).
 - `proctor discover --replay` exits 2, not 0, for a counterexample nothing judged: run the campaign again when the specification it came from changed ([Replaying and promoting](discovery.md#replaying-and-promoting)).
+- A verification role or user that passed can fail DB-04, and the run stops (exit 4): a PostgreSQL role that row-level security hides rows from, or that may run a `SECURITY DEFINER` function, `CREATE` in the database, or read a sequence or a large object, and a MySQL user that a grant to the anonymous user reaches. Each message names what to change ([PostgreSQL checks](../reference/drivers/databases.md#postgresql-checks), [MySQL checks](../reference/drivers/databases.md#mysql-checks)).
+- A MongoDB connection to a server that isn't the writable primary, and a redis binding to a node of a Redis Cluster, are never ready (exit 2): name the primary, or a single Redis server.
+- `mutants html` draws nothing when a mutated file changed at all since the run (exit 2), where it warned: run `mutate` again after a change ([The HTML report](mutation-testing.md#the-html-report)).
 
 ### What reads or counts differently in 0.28
 
 - `proctor diff` compares every specification the manifest lists, also one under `environments/` or without a `.yaml` name, compares a sim's `.json` file, and lists a removed `proctor.yaml` as `not_analysed` and a check that became `never` as `time_check_changed`: expect weakenings it missed ([proctor diff](../reference/diff.md)).
 - A last log line at a failing level counts before its line break is written, and a run whose log can't be read after the last scenario exits 2, where it could exit 0 ([Application logs](specifications.md#application-logs)).
+- A log export the receiver refuses while a scenario runs is an error of the log check, and a secret the log holds with escapes is found, where both passed ([Application logs](specifications.md#application-logs)).
+- A DynamoDB write is sent once, and one whose answer is lost is an ERROR that says the table may hold it ([DynamoDB updates and deletes](../reference/drivers/aws.md#dynamodb-updates-and-deletes)).
 - An environment invariant whose driver stopped is `invariant_error`, never `left_state_behind`.
 - A command whose text output can't be written exits 2, where it exited 0, and a failed run with `--json` keeps its exit 1.
 - `proctor env down` exits 2 when a kept instance's record can't be read, where it said nothing was kept up, and `run --rerun-failed` refuses a report without scenario results (exit 3).

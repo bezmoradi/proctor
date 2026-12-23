@@ -15,14 +15,14 @@
   --notrun: #57606a;
   --notrun-bg: #eaeef2;
   --unrun-bg: #f0f0f0;
-  --unrun-text: #6e7781;
+  --link: #0550ae;
 }
 
 body {
   margin: 0 auto;
   max-width: 90rem;
   padding: 1rem 1.5rem 3rem;
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 0.9375rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--text);
   background: var(--bg);
 }
@@ -44,15 +44,19 @@ h3 {
 
 code, pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
+  font-size: 0.8125rem;
+}
+
+h1 code {
+  font-size: inherit;
 }
 
 a {
-  color: #0550ae;
+  color: var(--link);
 }
 
 a:focus-visible {
-  outline: 2px solid #0550ae;
+  outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 
@@ -62,6 +66,14 @@ a:focus-visible {
 
 table {
   border-collapse: collapse;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+caption, .mutant h3, .run, main li, .facts dd {
+  overflow-wrap: anywhere;
 }
 
 caption {
@@ -84,6 +96,7 @@ th, td {
 
 .files th[scope="row"] {
   font-weight: normal;
+  min-width: 12rem;
   overflow-wrap: anywhere;
 }
 
@@ -106,20 +119,19 @@ th, td {
   border: 1px solid currentColor;
   border-radius: 0.25rem;
   padding: 0 0.35rem;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
-.v-killed .verdict, .verdict.v-killed { color: var(--killed); background: var(--killed-bg); }
-.v-survived .verdict, .verdict.v-survived { color: var(--survived); background: var(--survived-bg); }
-.v-killed_elsewhere .verdict, .verdict.v-killed_elsewhere { color: var(--elsewhere); background: var(--elsewhere-bg); }
-.v-error .verdict, .verdict.v-error { color: var(--error); background: var(--error-bg); }
-.v-not_run .verdict, .verdict.v-not_run { color: var(--notrun); background: var(--notrun-bg); }
+.verdict.v-killed { color: var(--killed); background: var(--killed-bg); }
+.verdict.v-survived { color: var(--survived); background: var(--survived-bg); }
+.verdict.v-killed_elsewhere { color: var(--elsewhere); background: var(--elsewhere-bg); }
+.verdict.v-error { color: var(--error); background: var(--error-bg); }
+.verdict.v-not_run { color: var(--notrun); background: var(--notrun-bg); }
 
 .source {
   width: 100%;
-  table-layout: auto;
 }
 
 .source td {
@@ -130,13 +142,17 @@ th, td {
 .source .n {
   text-align: right;
   color: var(--muted);
+  -webkit-user-select: none;
   user-select: none;
   font-variant-numeric: tabular-nums;
 }
 
-.source .cov, .source .vs {
+.source .cov {
   white-space: nowrap;
-  font-size: 12px;
+}
+
+.source .cov, .source .vs {
+  font-size: 0.75rem;
 }
 
 .source .code {
@@ -144,13 +160,14 @@ th, td {
 }
 
 .source .code code {
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 4;
 }
 
 .source tr.unrun {
   background: var(--unrun-bg);
-  color: var(--unrun-text);
+  color: var(--muted);
 }
 
 .source tr.mutated.v-killed { background: var(--killed-bg); }
@@ -196,14 +213,15 @@ th, td {
 .diff-at {
   margin: 0.25rem 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .diff pre {
   margin: 0.25rem 0;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--line);
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 4;
 }
 
@@ -220,6 +238,7 @@ th, td {
 }
 
 .sign {
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -227,8 +246,40 @@ th, td {
   padding-left: 1.25rem;
 }
 
-@media (forced-colors: active) {
-  .verdict {
-    border-color: CanvasText;
+@media (max-width: 40rem) {
+  .mutant dl, .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .source, .source caption, .source tbody {
+    display: block;
+  }
+
+  .source thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .source tr {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .source td {
+    border: 0;
+  }
+
+  .source .code, .source tr.detail td {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    width: auto;
+    min-width: 0;
+  }
+
+  .source tr.detail td {
+    padding-left: 0.5rem;
   }
 }

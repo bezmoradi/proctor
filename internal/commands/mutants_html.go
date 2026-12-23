@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -53,7 +54,7 @@ file's source with its mutants.`,
 	f := cmd.Flags()
 	f.StringVar(&o.out, "out", "", "the folder to write the pages to, outside the repository; new or empty unless --force (required)")
 	f.StringVar(&o.coverage, "coverage", "", "a Go coverage profile in text form; lines the specifications never ran are greyed")
-	f.BoolVar(&o.force, "force", false, "write into a folder that isn't empty, replacing the pages' files in it")
+	f.BoolVar(&o.force, "force", false, "write into a folder that isn't empty, replacing an earlier report's pages in it")
 	return cmd
 }
 
@@ -111,16 +112,16 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 		ProctorVersion: doc.Provenance.ProctorVersion, RenderedBy: Version, Repository: root,
 		Config: doc.Provenance.Config, MutantsFile: doc.Provenance.Mutants,
 		StartedAt: doc.Provenance.StartedAt, EndedAt: doc.Provenance.EndedAt, DurationMS: doc.Provenance.DurationMS,
-		Result: doc.Result, ExitCode: doc.ExitCode, Stopped: doc.Stopped, Baseline: resultLine(doc.Baseline), Coverage: o.coverage,
+		Result: doc.Result, ExitCode: doc.ExitCode, Stopped: doc.Stopped, Baseline: resultLine(doc.Baseline) + baselineScope(doc.Selected), Coverage: o.coverage,
+		Scenarios: doc.Selected.Scenarios, KilledByOnly: doc.Selected.KilledByOnly,
 	}
-	pages, more, err := mutreport.Render(mutreport.Input{Run: run, Mutants: doc.Mutants, Sources: sources, Coverage: cov})
+	pages, err := mutreport.Render(mutreport.Input{Run: run, Mutants: doc.Mutants, Sources: sources, Coverage: cov})
 	if err != nil {
 		if _, ok := errors.AsType[*mutreport.StaleError](err); ok {
 			return refuse(exitError, err.Error())
 		}
 		return refuse(exitError, "drawing the pages: "+err.Error())
 	}
-	warnings = append(warnings, more...)
 	inputs := []string{from}
 	if o.coverage != "" {
 		inputs = append(inputs, o.coverage)
@@ -142,6 +143,9 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	if fi, err := os.Lstat(out); err != nil || !fi.IsDir() {
 		return refuse(exitError, fmt.Sprintf("--out %s isn't a folder any more", o.out))
 	}
+	if err := removeOldPages(out, pages); err != nil {
+		return refuse(exitError, "removing an earlier report's pages: "+err.Error())
+	}
 	for _, p := range pages {
 		if err := writePrivate(filepath.Join(out, p.Name), p.Data); err != nil {
 			return refuse(exitError, "writing the pages: "+err.Error())
@@ -152,6 +156,28 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	}
 	fmt.Fprintf(stdout, "Wrote %s (%s) to %s; open %s\n", plural.Count(len(pages), "file"), plural.Count(len(pages)-1, "file page"), safe(o.out), safe(filepath.Join(o.out, "index.html")))
 	return exitOK
+}
+
+var filePage = regexp.MustCompile(`^file-[0-9]{4,}\.html$`)
+
+func removeOldPages(dir string, pages []mutreport.Page) error {
+	keep := map[string]bool{}
+	for _, p := range pages {
+		keep[p.Name] = true
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !filePage.MatchString(e.Name()) || keep[e.Name()] {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func readMutateReport(p string) (*mutateDoc, error) {
@@ -215,7 +241,7 @@ func readMutateReport(p string) (*mutateDoc, error) {
 }
 
 func htmlOutDir(p, root string, force bool) (string, error) {
-	real, inside, err := outsideFolder(p, root, force, "or --force to replace the pages' files in it")
+	real, inside, err := outsideFolder(p, root, force, "or --force to replace an earlier report's pages in it")
 	if err != nil {
 		return "", err
 	}

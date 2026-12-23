@@ -5,28 +5,14 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-)
 
-func unsafeRune(r rune) bool {
-	switch {
-	case unicode.IsControl(r):
-		return true
-	case r == ' ', r == ' ':
-		return true
-	case r == '؜', r == '‎', r == '‏':
-		return true
-	case r >= '‪' && r <= '‮':
-		return true
-	case r >= '⁦' && r <= '⁩':
-		return true
-	}
-	return false
-}
+	"proctor/internal/model"
+)
 
 func safe(s string) string {
 	clean := true
 	for i, r := range s {
-		if unsafeRune(r) || (r == utf8.RuneError && !strings.HasPrefix(s[i:], "�")) {
+		if model.HiddenRune(r) || (r == utf8.RuneError && !strings.HasPrefix(s[i:], "�")) {
 			clean = false
 			break
 		}
@@ -46,9 +32,9 @@ func safe(s string) string {
 			b.WriteString(`\n`)
 		case r == '\r':
 			b.WriteString(`\r`)
-		case unsafeRune(r) && r < 0x80:
+		case model.HiddenRune(r) && r < 0x80:
 			fmt.Fprintf(&b, `\x%02x`, r)
-		case unsafeRune(r):
+		case model.HiddenRune(r):
 			fmt.Fprintf(&b, `\u%04x`, r)
 		default:
 			b.WriteString(s[i : i+n])

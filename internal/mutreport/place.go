@@ -3,6 +3,7 @@ package mutreport
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
@@ -45,45 +46,63 @@ func hunks(text string, edits []model.Edit, index []int) ([]Hunk, error) {
 	if _, err := model.ApplyEdits(text, edits, index); err != nil {
 		return nil, err
 	}
-	var out []Hunk
+	var changes []change
 	for k, e := range edits {
 		spans, err := locate(text, e)
 		if err != nil {
 			return nil, fmt.Errorf("edits[%d]: %v", index[k], err)
 		}
 		for _, sp := range spans {
-			out = append(out, hunkAt(text, sp[0], sp[1], e.Replace))
+			changes = append(changes, change{start: sp[0], end: sp[1], replace: e.Replace})
 		}
+	}
+	sort.Slice(changes, func(i, j int) bool { return changes[i].start < changes[j].start })
+	var out []Hunk
+	for len(changes) > 0 {
+		h, n := hunkOf(text, changes)
+		out = append(out, h)
+		changes = changes[n:]
 	}
 	return out, nil
 }
 
-func hunkAt(text string, start, end int, replace string) Hunk {
-	ls := strings.LastIndexByte(text[:start], '\n') + 1
-	le := len(text)
-	switch {
-	case end > start && text[end-1] == '\n':
-		le = end
-	default:
-		if i := strings.IndexByte(text[end:], '\n'); i >= 0 {
-			le = end + i + 1
-		}
+type change struct {
+	start, end int
+	replace    string
+}
+
+func hunkOf(text string, changes []change) (Hunk, int) {
+	from := strings.LastIndexByte(text[:changes[0].start], '\n') + 1
+	at, to := from, from
+	after := ""
+	n := 0
+	for n < len(changes) && (n == 0 || changes[n].start < to) {
+		c := changes[n]
+		after += text[at:c.start] + c.replace
+		at = c.end
+		to = lineEnd(text, at, after)
+		n++
 	}
 	return Hunk{
-		Line:   1 + strings.Count(text[:start], "\n"),
-		Before: splitLines(text[ls:le]),
-		After:  splitLines(text[ls:start] + replace + text[end:le]),
+		Line:   1 + strings.Count(text[:from], "\n"),
+		Before: splitLines(text[from:to]),
+		After:  splitLines(after + text[at:to]),
+	}, n
+}
+
+func lineEnd(text string, at int, after string) int {
+	if text[at-1] == '\n' && (after == "" || strings.HasSuffix(after, "\n")) {
+		return at
 	}
+	if i := strings.IndexByte(text[at:], '\n'); i >= 0 {
+		return at + i + 1
+	}
+	return len(text)
 }
 
 func splitLines(s string) []string {
-	s = strings.TrimSuffix(s, "\n")
 	if s == "" {
 		return nil
 	}
-	return strings.Split(s, "\n")
-}
-
-func sourceLines(text string) []string {
-	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
 }
