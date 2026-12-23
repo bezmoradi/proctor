@@ -1,0 +1,9 @@
+env:
+  PROCTOR_SERIES: "0.25"
+jobs:
+  verify:
+    steps:
+      - run: >
+          proctor run --mode authoritative
+          --base-environment
+          --report out

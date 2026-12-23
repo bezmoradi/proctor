@@ -534,7 +534,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 |---|---|---|---|
 | `result`, `exit_code` | text, number | | `compared` (0) when the two sides were compared, whatever changed, so `weakenings` and `protected_changes` tell a script what it found; `invalid` (3) or `integrity_violation` (4) when they weren't |
 | `errors` | list of text | when they weren't compared | why ([Errors](#errors)) |
-| `protected_changes`, `weakenings` | number | when compared | how many protected files changed, and how many weakenings there are |
+| `protected_changes`, `weakenings`, `additions` | number | when compared | how many protected files changed, and how many weakenings and [additions](diff.md#additions) there are |
 | `diff` | object | when compared | below |
 
 `diff`, which is also the authoritative report's `protected_changes`; [proctor diff](diff.md) describes each kind:
@@ -545,6 +545,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `files` | list of objects | | each protected file that changed, with `change` (`added`, `removed`, `modified` or `moved`), `path`, `from` (a moved file's old path), and `old_mode` and `new_mode` when its mode changed |
 | `scenarios` | list of objects | | each scenario that changed, with `change` (`added`, `removed`, `modified`, `moved`, `renamed` or `reordered`), `id`, `file`, for a moved one `from_file` and `modified`, and for a [renamed](diff.md#renamed-scenarios) one `from_id`, its id in the base, `assertions_kept`, how many of the base scenario's verification assertions a shared step holds as they were, and `assertions_not_kept`, the rest, which its weakenings and changes account for |
 | `weakenings` | list of objects | | each weakening, with `kind`, `detail` and `assertions_lost`, the place it applies to (`scenario` and `step`, `driver`, `mutant`, `coverage`, or `file` and `route`), none for one in the configuration as a whole, and `changes`, the lines printed under it, when it has any |
+| `additions` | list of objects | | each [addition](diff.md#additions), with the fields of a weakening |
 | `driver_changes` | list of objects | | each driver change that isn't a weakening, with `driver`, `kind` and `detail` |
 | `expectation_changes` | list of objects | | each changed action or expectation, with `scenario`, `step`, `what`, `from` and `to` |
 | `assertion_moves` | list of objects | | each assertion that moved to another step sending the same request, with `scenario`, `from_step`, `to_step`, `assertion` and `value` |

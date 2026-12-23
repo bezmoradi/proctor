@@ -142,7 +142,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		return refuse(exitIntegrity, "INT-08: "+err.Error()+gitReadFix)
 	}
 	if c.json {
-		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": diffCompared, "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "diff": res}, exitOK)
+		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": diffCompared, "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "additions": len(res.Additions), "diff": res}, exitOK)
 	}
 	if o.brief {
 		writeBrief(stdout, res, c.config, o)
@@ -159,6 +159,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		return exitOK
 	}
 	writeWeakenings(stdout, res.Weakenings, c.config)
+	writeAdditions(stdout, res.Additions, c.config)
 	if len(res.Files) > 0 {
 		fmt.Fprintln(stdout, "Changed files:")
 	}
@@ -246,10 +247,18 @@ func diffModeProblem(o diffOptions, folders bool) string {
 const briefDetailLimit = 160
 
 func writeWeakenings(w io.Writer, ws []protdiff.Weakening, config string) {
+	writeListed(w, "Weakenings (review these first):", ws, config)
+}
+
+func writeAdditions(w io.Writer, ws []protdiff.Weakening, config string) {
+	writeListed(w, "Additions that loosen nothing the base checks (approve each as new):", ws, config)
+}
+
+func writeListed(w io.Writer, heading string, ws []protdiff.Weakening, config string) {
 	if len(ws) == 0 {
 		return
 	}
-	fmt.Fprintln(w, "Weakenings (review these first):")
+	fmt.Fprintln(w, heading)
 	for _, wk := range ws {
 		line := fmt.Sprintf("  %-20s %s: %s", safe(wk.Kind), safe(weakeningPlace(wk, config)), safe(wk.Detail))
 		if wk.AssertionsLost > 0 {
@@ -309,7 +318,7 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 	default:
 		where = fmt.Sprintf("in %s against %s", shortID(res.Head), shortID(res.Base))
 	}
-	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %s, %s, %s, %s changed %s; %s, and proctor diff without --brief lists every change.", plural.Count(len(res.Weakenings), "weakening"), changedActions(len(res.Expectations)), plural.Count(len(res.Added), "added step"), plural.Count(res.Count(), "protected file"), where, approveWhat(res.Count()))))
+	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %s, %s, %s, %s, %s changed %s; %s, and proctor diff without --brief lists every change.", plural.Count(len(res.Weakenings), "weakening"), plural.Count(len(res.Additions), "addition"), changedActions(len(res.Expectations)), plural.Count(len(res.Added), "added step"), plural.Count(res.Count(), "protected file"), where, approveWhat(res.Count()))))
 }
 
 func approveWhat(changed int) string {

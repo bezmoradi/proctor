@@ -100,6 +100,13 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 			}
 		}
 	}
+	baseFolders := map[string]bool{}
+	for _, s := range queue {
+		if _, ok := b.tree[s]; ok {
+			baseFolders[path.Dir(s)] = true
+		}
+	}
+	baseNamed := map[string]bool{}
 	seeded := len(queue)
 	files, dirs := map[string]bool{}, map[string][]string{}
 	for _, p := range all {
@@ -136,6 +143,7 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 						case cand == p:
 						case files[cand]:
 							visit(cand, "a file "+p+" names")
+							baseNamed[cand] = baseNamed[cand] || side == 0
 							if !containsString(namedBy[cand], p) {
 								namedBy[cand] = append(namedBy[cand], p)
 								linked[cand] = append(linked[cand], p)
@@ -144,6 +152,7 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 							for _, f := range dirs[cand] {
 								visit(f, "a file in "+cand+"/, which "+p+" names")
 								linked[f] = append(linked[f], p)
+								baseNamed[f] = baseNamed[f] || side == 0
 							}
 						}
 					}
@@ -160,6 +169,11 @@ func environmentFilesChanged(repo Source, configPath string, extra []string, b, 
 		what, err := fileChangeText(repo, b.tree, h.tree, p)
 		if err != nil {
 			return nil, nil, err
+		}
+		if _, inBase := b.tree[p]; !inBase && !baseNamed[p] && !baseFolders[path.Dir(p)] {
+			out = append(out, Weakening{File: p, Kind: "environment_script_changed", addition: true,
+				Detail: fmt.Sprintf("%s: %s, in a folder and by a name no environment file of the base reads; read the file", reason[p], what)})
+			continue
 		}
 		out = append(out, Weakening{File: p, Kind: "environment_script_changed",
 			Detail: fmt.Sprintf("%s: %s; the environment the scenarios run against may now differ, such as a stand-in answering where the application did; read the file diff", reason[p], what)})

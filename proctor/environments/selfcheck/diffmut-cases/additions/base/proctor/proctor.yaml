@@ -1,0 +1,8 @@
+project: additions
+manifest: manifest.yaml
+requires: { proctor: "0.26" }
+drivers:
+  api: { official: http }
+identities:
+  anonymous: { type: none }
+environment: { up: env/up, down: env/down }

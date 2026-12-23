@@ -6,10 +6,14 @@ Proctor isn't backward compatible: each release series, such as 0.26, reads only
 
 - Install the new release, run `proctor validate`, and fix what it reports: it names each old form it refuses, and each feature that needs a later release than `requires.proctor` names.
 - Set `requires.proctor` to the new series, such as `"0.26"`.
-- In CI, move the series the job installs, `setup-proctor`'s `version` or the variable the workflow gives it, such as `PROCTOR_SERIES`, in the same change ([In CI](install.md#in-ci)). `report verdict --proctor-version` takes the release `setup-proctor` installed, its `version` output, not the series.
+- In CI, move the series the job installs, `setup-proctor`'s `version` or the variable the workflow gives it, such as `PROCTOR_SERIES`, in the same change ([In CI](install.md#in-ci)). `proctor diff` lists that edit as the weakening `workflow_changed`, since it decides which release judges the pull request: expect it, and say in the pull request that the move needs it. `report verdict --proctor-version` takes the release `setup-proctor` installed, its `version` output, not the series.
 - The pull request that moves the series can't pass with the base commit's environment, whose `proctor.yaml` names the old series (ENV-07): it always needs a code owner's approval and `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken)).
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
 - The [driver protocol](../reference/driver-protocol.md) has been version 2 since 0.8.0, so a repository driver needs no edit after 0.8 unless its series says so.
+
+## 0.26 to 0.27
+
+- `proctor diff` lists what a change adds without loosening anything the base checks, such as a `waive` in an added scenario, under `Additions`, with `additions` and `diff.additions` in `--json`, where it counted them in `weakenings`; its last `--brief` line counts them too. A script that reads those counts or that line takes the new ones ([Additions](../reference/diff.md#additions)).
 
 ## 0.25 to 0.26
 

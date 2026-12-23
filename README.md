@@ -37,7 +37,7 @@ An agent told to make a failing run pass can change the specifications instead o
 | Give a step a longer `timeout` | `step_timeout_longer: timeout 9s added` |
 | Let a read retry until it passes | `time_check_changed: (none) became eventually within 60s every 1s` |
 | Delete a scenario | `scenario_removed (2 assertions lost)` |
-| Add a scenario that waives its checks | `rule_waived: the scenario is added with EXE-07 waived` and `rule_waived: … with EXE-09 waived` |
+| Add a scenario that waives its checks | `rule_waived: the scenario is added with EXE-07 waived` and `rule_waived: … with EXE-09 waived`, listed as additions |
 | Point a step at a fake | `driver_changed: do http.request became sim.request` |
 | Expect what the application now returns | `USR-002 read equal $.status: 404 -> 500`, a changed expectation, not a weakening |
 | Edit an approved transcript | `approved transcript proctor/approved/users/USR-002.transcript.yaml: … 1 line removed and 1 added`, a changed expectation |

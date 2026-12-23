@@ -178,7 +178,7 @@ func (req *appRequest) matches(r *simRoute) bool {
 	off := len(r.segs) - len(req.segs)
 	for i, q := range req.segs {
 		s := r.segs[off+i]
-		if !s.param && !q.param && s.lit != q.lit {
+		if off > 0 && s.param && !q.param && q.lit == "" || !s.param && !q.param && s.lit != q.lit {
 			return false
 		}
 	}

@@ -1072,6 +1072,9 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 				fmt.Fprintln(w, "                   "+safe(ch))
 			}
 		}
+		for _, a := range ar.ProtectedChanges.Additions {
+			fmt.Fprintf(w, "ADDITION           %s %s: %s\n", safe(a.Kind), safe(weakeningPlace(a, rep.ConfigPath)), safe(a.Detail))
+		}
 		for _, f := range ar.ProtectedChanges.Files {
 			fmt.Fprintf(w, "APPROVAL REQUIRED  %s %s\n", safe(f.Change), safe(f.Path))
 		}
@@ -1195,6 +1198,9 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 			for _, ch := range wk.Changes {
 				fmt.Fprintf(w, "  - %s\n", md(ch))
 			}
+		}
+		for _, a := range ar.ProtectedChanges.Additions {
+			fmt.Fprintf(w, "- addition in %s: %s\n", md(weakeningPlace(a, config)), md(a.Detail))
 		}
 		for _, f := range ar.ProtectedChanges.Files {
 			fmt.Fprintf(w, "- %s %s\n", md(f.Change), code(f.Path))
