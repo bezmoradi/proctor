@@ -12,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
 	"proctor/internal/strictyaml"
@@ -483,7 +484,7 @@ func parseSimValue(n *yaml.Node) (simValue, error) {
 		if !ok {
 			return simValue{}, errors.New("matches isn't text")
 		}
-		if _, err := regexp.Compile(`^(?:` + src + `)$`); err != nil {
+		if _, err := pattern.Whole(src); err != nil {
 			return simValue{}, err
 		}
 		return simValue{pattern: src, isRE: true}, nil
@@ -993,7 +994,7 @@ func valueNarrower(b, h simValue) bool {
 	case h.isRE && h.pattern == b.pattern:
 		return true
 	case hIsExact:
-		re, err := regexp.Compile(`^(?:` + b.pattern + `)$`)
+		re, err := pattern.Whole(b.pattern)
 		return err == nil && re.MatchString(hExact)
 	}
 	return false
@@ -1051,7 +1052,7 @@ func disjointValues(a, b simValue) bool {
 	case a.isRE:
 		a, b = b, a
 	}
-	re, err := regexp.Compile(`^(?:` + b.pattern + `)$`)
+	re, err := pattern.Whole(b.pattern)
 	return err == nil && !re.MatchString(a.exact)
 }
 

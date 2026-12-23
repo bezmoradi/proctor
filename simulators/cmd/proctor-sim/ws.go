@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"proctor/simulators/simtls"
 	simws "proctor/simulators/ws"
 )
 
@@ -21,10 +22,8 @@ func runWs(args []string) {
 	flags := flag.NewFlagSet("proctor-sim ws", flag.ContinueOnError)
 	addr := flags.String("addr", "127.0.0.1:18195", "address to listen on")
 	routesFile := flags.String("file", "", "the route file (required)")
-	certFile := flags.String("cert", "", "TLS: your own PEM certificate (with --key)")
-	keyFile := flags.String("key", "", "TLS: your own PEM private key (with --cert)")
-	tlsNames := flags.String("tls-name", "", "TLS: comma-separated host names and IP addresses for a certificate made at start (with --ca-out)")
-	caOut := flags.String("ca-out", "", "TLS: where to write the CA certificate that signs the --tls-name certificate")
+	var serve simtls.Flags
+	serve.Register(flags, "the --tls-name certificate")
 	parseFlags(flags, args)
 	fail := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "proctor-sim ws: "+format+"\n", args...)
@@ -33,15 +32,11 @@ func runWs(args []string) {
 	if *routesFile == "" {
 		fail("--file FILE is required")
 	}
-	switch {
-	case (*certFile == "") != (*keyFile == ""):
-		fail("--cert and --key go together")
-	case *tlsNames != "" && *caOut == "":
-		fail("--tls-name needs --ca-out, the file the CA that signs its certificate is written to")
-	case *caOut != "" && *tlsNames == "":
-		fail("--ca-out writes the CA for --tls-name, and there is no --tls-name")
-	case *certFile != "" && *tlsNames != "":
-		fail("--cert/--key and --tls-name/--ca-out are two ways to serve TLS; give one")
+	if err := serve.Check(); err != nil {
+		fail("%v", err)
+	}
+	if err := serve.CheckCAUsed(); err != nil {
+		fail("%v", err)
 	}
 	routes, err := simws.Load(*routesFile)
 	if err != nil {
@@ -49,33 +44,10 @@ func runWs(args []string) {
 	}
 	logger := log.New(os.Stderr, "proctor-sim ws: ", log.LstdFlags|log.LUTC)
 
-	var tlsConfig *tls.Config
-	switch {
-	case *certFile != "":
-		cert, err := tls.LoadX509KeyPair(*certFile, *keyFile)
-		if err != nil {
-			fail("--cert/--key: %v", err)
-		}
-		tlsConfig = simws.ServerTLS(cert)
-	case *tlsNames != "":
-		dns, ips, err := simws.SplitNames(*tlsNames)
-		if err != nil {
-			fail("%v", err)
-		}
-		ca, err := simws.NewCA(dns, ips)
-		if err != nil {
-			fail("making the CA: %v", err)
-		}
-		cert, err := ca.Leaf(dns, ips)
-		if err != nil {
-			fail("making the TLS certificate: %v", err)
-		}
-		if err := simws.WriteCA(*caOut, ca.PEM); err != nil {
-			fail("%v", err)
-		}
-		tlsConfig = simws.ServerTLS(cert)
+	tlsConfig, err := serve.Config("http/1.1")
+	if err != nil {
+		fail("%v", err)
 	}
-
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "proctor-sim ws: %v\n", err)

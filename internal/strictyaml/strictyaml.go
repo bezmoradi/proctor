@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
-	"math/big"
 	"reflect"
 	"regexp"
 	"slices"
@@ -16,6 +14,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/exact"
 	protoschema "github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -183,21 +182,10 @@ func inexact(n *yaml.Node) string {
 		return ""
 	}
 	f, isFloat := v.(float64)
-	if !isFloat || math.IsNaN(f) || math.IsInf(f, 0) {
+	if !isFloat {
 		return ""
 	}
-	text := strings.ReplaceAll(n.Value, "_", "")
-	mantissa, _, _ := strings.Cut(strings.ToLower(text), "e")
-	exact := f == 0 && !strings.ContainsAny(mantissa, "123456789")
-	if f != 0 {
-		written, ok := new(big.Rat).SetString(text)
-		read, _ := new(big.Rat).SetString(strconv.FormatFloat(f, 'g', -1, 64))
-		exact = !ok || written.Cmp(read) == 0
-	}
-	if exact {
-		return ""
-	}
-	return fmt.Sprintf("the number %s can't be held exactly and would be read as %s; give a whole number up to 18446744073709551615 or a number of at most 15 digits, or quote it where text is meant", n.Value, strconv.FormatFloat(f, 'g', -1, 64))
+	return exact.Problem(n.Value, f)
 }
 
 func finish(errs Errors) error {

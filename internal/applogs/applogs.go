@@ -231,7 +231,10 @@ func (r Rules) jsonEntry(line string) (Entry, bool) {
 	dec := json.NewDecoder(strings.NewReader(trimmed))
 	dec.UseNumber()
 	var obj map[string]any
-	if err := dec.Decode(&obj); err != nil || dec.More() {
+	if err := dec.Decode(&obj); err != nil {
+		return Entry{}, false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return Entry{}, false
 	}
 	e := Entry{Message: text(obj[r.MessageField]), Time: text(obj["time"]), object: obj, message: obj[r.MessageField]}

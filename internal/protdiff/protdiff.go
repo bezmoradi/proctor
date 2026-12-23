@@ -17,6 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
@@ -2904,11 +2905,11 @@ func impliedBy(a assertion, rel string, held any, found bool, whole any) bool {
 		return found && literal(held) && literal(a.value) && !expr.Equal(a.value, held)
 	case "matches":
 		text, isText := held.(string)
-		pattern, isPattern := a.value.(string)
-		if !found || !isText || !isPattern || !literal(held) || !literal(a.value) {
+		source, isSource := a.value.(string)
+		if !found || !isText || !isSource || !literal(held) || !literal(a.value) {
 			return false
 		}
-		re, err := regexp.Compile("^(?:" + pattern + ")$")
+		re, err := pattern.Whole(source)
 		return err == nil && re.MatchString(text)
 	case "contains":
 		text, isText := held.(string)

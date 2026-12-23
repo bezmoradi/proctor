@@ -1,11 +1,9 @@
 package simgrpc
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 
 	"google.golang.org/grpc/metadata"
@@ -74,7 +72,7 @@ func (rs *Routes) render(m proto.Message) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return decodeJSON(b)
+	return fakerec.DecodeJSON(b)
 }
 
 func (rs *Routes) canonicalSubset(md protoreflect.MessageDescriptor, v any) (any, error) {
@@ -195,19 +193,6 @@ func subset(want, got any) bool {
 	default:
 		return fakerec.JSONEqual(want, got)
 	}
-}
-
-func decodeJSON(b []byte) (any, error) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, err
-	}
-	if dec.More() {
-		return nil, fmt.Errorf("trailing data after the JSON value")
-	}
-	return v, nil
 }
 
 func redactPath(v any, path []string) any {

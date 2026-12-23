@@ -598,6 +598,7 @@ var features = []feature{
 	{"sim01.authoritative_file_required", "0.8.0"},
 	{"sims.cache", "0.9.0"},
 	{"sims.download", "0.8.0"},
+	{"sims.json_values", "0.28.0"},
 	{"spec.os", "0.21.0"},
 	{"spy", "0.8.0"},
 	{"spy.jsonl", "0.8.0"},

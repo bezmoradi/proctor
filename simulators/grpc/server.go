@@ -411,7 +411,7 @@ func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, controlError{Error: "the fault is not valid: " + err.Error(), Code: "bad_request"})
 		return
 	}
-	if dec.More() {
+	if !fakerec.AtEnd(dec) {
 		writeJSON(w, http.StatusBadRequest, controlError{Error: "trailing data after the fault", Code: "bad_request"})
 		return
 	}

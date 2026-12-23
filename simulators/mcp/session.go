@@ -480,6 +480,10 @@ func (s *Sim) end(l *live, by string) {
 	}
 	l.ended = true
 	l.mu.Unlock()
+	if l.rec == nil {
+		l.cancel()
+		return
+	}
 	s.journal.update(func() {
 		l.rec.Open = false
 		if l.rec.ClosedBy == "" {

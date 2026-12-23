@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -451,7 +451,7 @@ func trivialPattern(x any) bool {
 	if !isText || refs.Has(s) {
 		return false
 	}
-	re, err := regexp.Compile(`^(?:` + s + `)$`)
+	re, err := pattern.Whole(s)
 	if err != nil {
 		return false
 	}

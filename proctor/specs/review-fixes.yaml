@@ -128,3 +128,30 @@ scenarios:
               - "app: exit 1: FAIL     A-1|FAIL     A-2|FAIL     A-3|FAIL     A-4|PASS     A-5\n"
               - "tail-0.6: exit 1: FAIL     T-1|level=ERROR msg=firstHalf|PASS     T-2\n"
               - "tail-1.4: exit 1: FAIL     T-1|level=ERROR msg=first|PASS     T-2\n"
+  - id: REV-007
+    name: "the simulators: values JSON can't hold, half a pattern, text after a JSON value, a session closed before it opens and an unreadable SIZE, and a log line with a brace too many"
+    steps:
+      - id: fakes
+        do: cli.run
+        with: { command: review, args: [fakes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "date: exit 2: line 5: 2026-01-02 is a date to YAML, which no JSON value equals; quote it, as \"2026-01-02\"\n"
+              - "number: exit 2: line 5: the number 123456789012345678901 can't be held exactly and would be read as 1.2345678901234568e+20; give a whole number up to 18446744073709551615 or a number of at most 15 digits, or quote it where text is meant\n"
+              - "pattern: exit 2: line 4: route r: match.query.q: invalid RE2 pattern: error parsing regexp: unexpected ): `x)|(?:order`\n"
+              - "largest number: 200 {\"n\":18446744073709551615}\n"
+              - "fault, then a brace: 400 {\"error\":\"trailing data after the fault\",\"code\":\"bad_request\"}\n"
+              - "close: RemoteDisconnected\n"
+              - "error, close: 200 {\"error\":{\"code\":-1,\"message\":\"no\"},\"id\":1,\"jsonrpc\":\"2.0\"}\n"
+              - "another server: 200\n"
+              - "message, then a brace: 400\n"
+              - "reset: 204\n"
+              - "SIZE=abc: 501\n"
+              - "SIZE: 501\n"
+              - "SIZE=99999999999999999999999: 552\n"
+              - "SIZE=100: 250\n"
+              - "broken-line: exit 2: ERROR    B-1|app_logs_unparsed|ERROR    B-2|PASS     B-3|RESULT: ERROR\n"

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/bezmoradi/proctor/protocol/pattern"
 )
 
 const (
@@ -36,7 +38,7 @@ func NewMatch(p Path, op string, value any) (Match, error) {
 		if !ok {
 			return Match{}, fmt.Errorf("%s: matches takes an RE2 pattern as text", p.src)
 		}
-		re, err := regexp.Compile(`^(?:` + s + `)$`)
+		re, err := pattern.Whole(s)
 		if err != nil {
 			return Match{}, fmt.Errorf("%s: invalid RE2 pattern: %v", p.src, err)
 		}

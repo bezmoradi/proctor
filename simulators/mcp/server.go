@@ -225,16 +225,16 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusRequestEntityTooLarge, -32600, fmt.Sprintf("the message is over %d bytes", MaxMessageRead))
 		return
 	}
-	parsed, isJSON := decodeJSON(raw)
+	parsed, err := fakerec.DecodeJSON(raw)
 	msg, isObject := parsed.(map[string]any)
-	if !isJSON || !isObject {
+	if err != nil || !isObject {
 		rec := &Message{Type: "invalid", Rule: -1}
 		rec.Text, rec.TextTruncated = cutText(raw, MaxTextKept)
 		rec.Truncated = rec.TextTruncated
 		code, why := -32700, "the body isn't one JSON value"
 		if _, batch := parsed.([]any); batch {
 			code, why = -32600, "a POST holds one JSON-RPC message; batches aren't part of MCP since 2025-06-18"
-		} else if isJSON {
+		} else if err == nil {
 			code, why = -32600, "the body isn't a JSON-RPC message, which is an object"
 		}
 		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusBadRequest, code, why)
@@ -585,9 +585,9 @@ func (s *Sim) stdio(w http.ResponseWriter, r *http.Request) {
 
 func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 	rec := &Message{Server: l.srv.ID, Session: l.id, Transport: TransportStdio, Rule: -1}
-	parsed, isJSON := decodeJSON(raw)
+	parsed, err := fakerec.DecodeJSON(raw)
 	msg, isObject := parsed.(map[string]any)
-	if !isJSON || !isObject {
+	if err != nil || !isObject {
 		rec.Type = "invalid"
 		rec.Text, rec.TextTruncated = cutText(raw, MaxTextKept)
 		rec.Truncated = rec.TextTruncated

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 )
@@ -312,7 +313,7 @@ func (d *driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	}
 	var vhosts []*regexp.Regexp
 	for i, p := range c.VirtualHosts {
-		re, err := regexp.Compile(`\A(?:` + p + `)\z`)
+		re, err := pattern.Whole(p)
 		switch {
 		case p == "":
 			bad("connection: virtual_hosts[%d] is empty", i)

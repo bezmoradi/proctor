@@ -12,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 )
@@ -616,12 +617,9 @@ func CompilePattern(written, source string) (*regexp.Regexp, error) {
 }
 
 func compilePattern(shown, source string) (*regexp.Regexp, error) {
-	if _, err := regexp.Compile(source); err != nil {
-		return nil, fmt.Errorf("pattern %s isn't a valid RE2 regular expression: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", shown, err)
-	}
-	re, err := regexp.Compile(`\A(?:` + source + `)\z`)
+	re, err := pattern.Whole(source)
 	if err != nil {
-		return nil, fmt.Errorf("pattern %s: %v", shown, err)
+		return nil, fmt.Errorf("pattern %s isn't a valid RE2 regular expression: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", shown, err)
 	}
 	if re.MatchString("") {
 		return nil, fmt.Errorf("pattern %s matches empty text, so it would pass an empty value; require at least one character (for example + instead of *)", shown)

@@ -16,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/exact"
 )
 
 type Path []any
@@ -183,39 +184,7 @@ func checkStrict(n *yaml.Node) error {
 func NodeJSON(n *yaml.Node) (any, error) {
 	switch n.Kind {
 	case yaml.ScalarNode:
-		switch n.ShortTag() {
-		case "!!null":
-			return nil, nil
-		case "!!bool":
-			var b bool
-			if err := n.Decode(&b); err != nil {
-				return nil, fmt.Errorf("line %d: %v", n.Line, err)
-			}
-			return b, nil
-		case "!!int":
-			var i int64
-			if err := n.Decode(&i); err == nil {
-				return json.Number(strconv.FormatInt(i, 10)), nil
-			}
-			var f float64
-			if err := n.Decode(&f); err != nil {
-				return nil, fmt.Errorf("line %d: %v", n.Line, err)
-			}
-			return json.Number(strconv.FormatFloat(f, 'g', -1, 64)), nil
-		case "!!float":
-			var f float64
-			if err := n.Decode(&f); err != nil {
-				return nil, fmt.Errorf("line %d: %v", n.Line, err)
-			}
-			if math.IsNaN(f) || math.IsInf(f, 0) {
-				return nil, fmt.Errorf("line %d: %s is not a JSON number", n.Line, n.Value)
-			}
-			return json.Number(strconv.FormatFloat(f, 'g', -1, 64)), nil
-		case "!!str":
-			return n.Value, nil
-		default:
-			return nil, fmt.Errorf("line %d: %s values aren't JSON; quote %q to make it text", n.Line, n.ShortTag(), n.Value)
-		}
+		return scalarJSON(n)
 	case yaml.MappingNode:
 		out := make(map[string]any, len(n.Content)/2)
 		for i := 0; i+1 < len(n.Content); i += 2 {
@@ -237,7 +206,37 @@ func NodeJSON(n *yaml.Node) (any, error) {
 		}
 		return out, nil
 	}
-	return nil, fmt.Errorf("line %d: not a JSON value", n.Line)
+	return nil, NodeErrAt(n, "not a JSON value")
+}
+
+func scalarJSON(n *yaml.Node) (any, error) {
+	var v any
+	if err := n.Decode(&v); err != nil {
+		return nil, NodeErrAt(n, "%v", err)
+	}
+	switch x := v.(type) {
+	case nil, bool, string:
+		return x, nil
+	case int:
+		return json.Number(strconv.Itoa(x)), nil
+	case int64:
+		return json.Number(strconv.FormatInt(x, 10)), nil
+	case uint64:
+		return json.Number(strconv.FormatUint(x, 10)), nil
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return nil, NodeErrAt(n, "%s is not a JSON number; quote it to make it text", n.Value)
+		}
+		if why := exact.Problem(n.Value, x); why != "" {
+			return nil, NodeErrAt(n, "%s", why)
+		}
+		return json.Number(strconv.FormatFloat(x, 'g', -1, 64)), nil
+	}
+	kind := n.ShortTag() + " data"
+	if kind == "!!timestamp data" {
+		kind = "a date"
+	}
+	return nil, NodeErrAt(n, "%s is %s to YAML, which no JSON value equals; quote it, as %q", n.Value, kind, n.Value)
 }
 
 func LineOf(n *yaml.Node, at Path) int {

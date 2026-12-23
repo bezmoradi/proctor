@@ -135,8 +135,8 @@ func (j *Journal) push(e entry) {
 
 func (j *Journal) update(f func()) {
 	j.mu.Lock()
+	defer j.mu.Unlock()
 	f()
-	j.mu.Unlock()
 }
 
 func (j *Journal) last() uint64 {
@@ -185,19 +185,6 @@ func encode(v any) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
-}
-
-func decodeJSON(b []byte) (any, bool) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if _, err := dec.Token(); err == nil {
-		return nil, false
-	}
-	return v, true
 }
 
 func deepCopy(v any) any {

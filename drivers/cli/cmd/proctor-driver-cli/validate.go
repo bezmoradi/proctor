@@ -10,6 +10,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/drivers/cli/terminal"
 )
@@ -503,7 +504,7 @@ func failsOnSilentRun(matcher string, ref any, has bool, want any) bool {
 		if !isText {
 			return true
 		}
-		re, err := regexp.Compile(`^(?:` + s + `)$`)
+		re, err := pattern.Whole(s)
 		return err != nil || !re.MatchString(fmt.Sprint(ref))
 	case "length":
 		return !lengthHolds(want, refLength(ref))

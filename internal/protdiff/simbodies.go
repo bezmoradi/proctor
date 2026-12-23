@@ -3,12 +3,13 @@ package protdiff
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/pattern"
 )
 
 const (
@@ -90,7 +91,7 @@ func parseSimBodyPaths(n *yaml.Node) (map[string]simBodyPath, error) {
 				if !ok {
 					return nil, errors.New("matches isn't text")
 				}
-				if _, err := regexp.Compile(`^(?:` + src + `)$`); err != nil {
+				if _, err := pattern.Whole(src); err != nil {
 					return nil, err
 				}
 				val = src
@@ -152,7 +153,7 @@ func parseSimAI(kind string, n *yaml.Node) (*simAI, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s isn't text", key)
 		}
-		if _, err := regexp.Compile(`^(?:` + src + `)$`); err != nil {
+		if _, err := pattern.Whole(src); err != nil {
 			return nil, err
 		}
 		v := &simValue{pattern: src, isRE: true}
@@ -213,7 +214,7 @@ func bodyPathNarrower(b, h simBodyPath) bool {
 		return true
 	case b.op == simOpMatches && h.op == "":
 		s, isText := h.value.(string)
-		re, err := regexp.Compile(`^(?:` + fmt.Sprint(b.value) + `)$`)
+		re, err := pattern.Whole(fmt.Sprint(b.value))
 		return isText && err == nil && re.MatchString(s)
 	}
 	return false

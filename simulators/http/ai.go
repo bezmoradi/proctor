@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"proctor/simulators/simyaml"
 )
 
@@ -204,7 +205,7 @@ func buildAIMatch(kind string, v any) (*aiMatch, error) {
 		if !isText {
 			return nil, fmt.Errorf("%s.%s takes an RE2 pattern as text", at, key)
 		}
-		re, err := regexp.Compile(`^(?:` + src + `)$`)
+		re, err := pattern.Whole(src)
 		if err != nil {
 			return nil, fmt.Errorf("%s.%s: invalid RE2 pattern: %v", at, key, err)
 		}

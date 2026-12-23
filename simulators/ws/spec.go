@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/pattern"
 	"proctor/simulators/simyaml"
 )
 
@@ -441,7 +442,7 @@ func parseValueMatch(v any, at simyaml.Path, what string) (ValueMatch, *simyaml.
 	case map[string]any:
 		if len(x) == 1 {
 			if src, ok := x["matches"].(string); ok {
-				re, err := regexp.Compile(`^(?:` + src + `)$`)
+				re, err := pattern.Whole(src)
 				if err != nil {
 					return ValueMatch{}, simyaml.ErrAt(at.Key("matches"), "invalid RE2 pattern: %v", err)
 				}

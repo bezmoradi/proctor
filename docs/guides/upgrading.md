@@ -29,6 +29,8 @@ Proctor isn't backward compatible: each release series, such as 0.27, reads only
 - An authoritative run counts a changed file joined to a cli command's one-letter option, such as `-fscripts/build.awk`, so the change needs a code owner's approval (exit 4, INT-23) ([A cli suite](ci-github.md#a-cli-suite)).
 - An authoritative run refuses a cli `container` that joins another container's namespace, has a device cgroup rule or request (`--gpus`), was started with `systempaths=unconfined`, or mounts a `.docker` folder (exit 4, MODE-06): start it without them. One with an ordinary volume, refused before, passes ([Commands in a container](../reference/drivers/programs.md#commands-in-a-container)).
 - `proctor-sandbox` refuses an image that declares a `VOLUME`, such as a database's (exit 125): give the path a `--tmpfs PATH:SIZE`, or use another image.
+- `proctor-sim http` and `grpc` exit 2 on an unquoted date, and `http`, `grpc`, `ws` and `mcp` on a number that can't be held exactly: quote it ([The file a sim serves](../reference/drivers/fakes.md#the-file-a-sim-serves)).
+- A `matches` pattern with an unbalanced parenthesis, such as `x)|(?:order`, is refused in a sim's file, a fake's `where` and a cli or http policy, where it matched part of a text: correct it.
 - `validate` refuses an http header value that holds a control character (exit 3, EXE-01), where only the run did.
 
 ### What reads or counts differently in 0.28
@@ -47,6 +49,8 @@ Proctor isn't backward compatible: each release series, such as 0.27, reads only
 - A desktop session whose X server ended makes a step an ERROR (`unreachable`), where `desktop.window` found no window and `desktop.clipboard` an empty selection. `desktop.text` fails when two showing windows of an application share the title, where it could read the wrong one, and has `overflow: true` when a node's text can't be read, where the node had no text.
 - The docker driver reads a bind of any path in `/var/lib/docker` or `/run/user`, and of `.docker/desktop`, as `docker_socket`, where it was `host_path`.
 - A compose job whose service takes a secret or config from an `environment` variable gets the binding's value, where it never started, and the volumes an image declares go with the job's container.
+- A line of the application's log with text after its JSON object, such as a second `}`, doesn't parse (ERROR `app_logs_unparsed`), and a WebSocket or MCP message with such text isn't JSON to the simulators: the first matches no `json` rule, the second gets 400.
+- The mail simulator answers 501 to a `SIZE` that isn't a whole number, where it took the message.
 - A DynamoDB write is sent once, and one whose answer is lost is an ERROR that says the table may hold it ([DynamoDB updates and deletes](../reference/drivers/aws.md#dynamodb-updates-and-deletes)).
 - An environment invariant whose driver stopped is `invariant_error`, never `left_state_behind`.
 - A command whose text output can't be written exits 2, where it exited 0, and a failed run with `--json` keeps its exit 1.
