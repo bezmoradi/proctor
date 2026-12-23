@@ -245,6 +245,8 @@ rehearse-series-moved)
 	cat "$tmp/head.yaml" >proctor/proctor.yaml || exit 9
 	commit head
 	run proctor run --authoritative --rehearse --base HEAD~1 --report "$tmp/r.json"
+	run proctor run --authoritative --rehearse --base HEAD~1 --report "$tmp/r.json" --brief
+	run proctor report verdict "$tmp/r.json"
 	;;
 text-local-report-gone | text-local-report-gone-selected)
 	mkdir "$tmp/rd" || exit 9

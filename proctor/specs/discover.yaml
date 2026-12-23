@@ -1622,7 +1622,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "(?s).*\nNo part ran: the environment wasn't ready before any part ran: driver http: not ready after 1s: [^\n]*connection refused \\([0-9]+s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "(?s).*\nNo part ran: the environment wasn't ready before any part ran: driver http: not ready after 1s, the --ready-timeout: [^\n]*connection refused \\([0-9]+s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
           excludes: { $.stdout_text: "INCONCLUSIVE" }
 
   - id: DSC-135

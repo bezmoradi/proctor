@@ -213,6 +213,7 @@ func (r *Report) checkRunningBuild(configPath string, data []byte) bool {
 	}
 	if ceiling, reads := b.Ceiling(want.Series()); !reads || ceiling.Before(want) {
 		r.add(Invalid, requiresRule, configPath, "%s", seriesRefusal(given, want, b))
+		r.OtherSeries = true
 		return false
 	}
 	r.minimum = &want

@@ -30,6 +30,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `auth03.distinct_ids` | Identities' `id` and `user_id` values must differ (AUTH-03) | No |
 | `auth04.identity_check` | `identity_check` before the first scenario (AUTH-04) | Yes: `identity_check` |
 | `auth05.identity_named` | Validation refuses a step without `identity` whose operation can send a credential; a step that sends none names an identity of type `none` (AUTH-05) | No |
+| `authoritative.first_line` | An authoritative run that doesn't pass starts its output with whether scenarios failed, nothing ran or a code owner's approval is missing, and the report names the head to approve as `approval_needed` ([Reading a failed run](../guides/failures.md#1-read-the-first-line-and-the-exit-code)) | No |
 | `browser` | The browser driver | Yes: `official: browser` |
 | `browser.authenticator` | `browser.authenticator` adds a virtual WebAuthn authenticator to a page, and `browser.credentials` reads its credentials (BROWSER-07) | Yes: a `browser.authenticator` or `browser.credentials` step |
 | `browser.clock` | `clock: install` on `browser.open` gives the page a fake clock, which `browser.clock` moves (BROWSER-08) | Yes: `clock` on `browser.open`, a `browser.clock` step |
@@ -483,6 +484,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.cleanup_not_needed` | A scenario whose cleanup steps were each NOT_RUN `cleanup_not_needed` reports its cleanup as `NOT_NEEDED`, not `PASS` | No |
 | `report.cut_value_pointer` | A failed assertion whose expected or actual value the terminal or `report show` cuts says whether the JSON report holds the whole value or its first 64 KiB ([Reports](reports.md)) | No |
 | `report.equal_elsewhere` | A failed `equal` on a path with a literal list index whose expected value sits at another index of that list says where in `differences`, and suggests `any` ([Reports](reports.md)) | No |
+| `report.error_line` | The terminal's summary line of a scenario that ended ERROR names the step that errored first and the start of its message ([Reading a failed run](../guides/failures.md)) | No |
 | `report.file_argument` | `proctor report show`, `report verdict` and `mutants html` take the report they read as their last argument ([Commands](cli.md#commands)) | No: a command's arguments |
 | `report.first_failure` | A scenario's `first_failure` in the report | No |
 | `report.handle_close_failed` | A handle whose close failed turns a passing scenario into ERROR, reason `handle_close_failed` ([Handles](driver-protocol.md#handles)) | No |
@@ -511,6 +513,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.verdict_cancelled` | `proctor report verdict --needs` says a run was cancelled, in one line, without reading the report, when every job that didn't succeed was `cancelled`, and exits 1, not 3 ([The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `report.verdict_driver_proof` | `proctor report verdict --proof DRIVER/NAME` and `--allow-unproven DRIVER/NAME` look only at the proofs of the driver `proctor.yaml` names `DRIVER` ([The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `report.verdict_fresh_instance` | `proctor report verdict --mode local` rejects a report whose run reused an instance `proctor env up` kept up (`instances.runs[].kept`), that lists no instances, or that doesn't show that each one's `up` passed ([The verdict](../guides/ci-github.md#the-verdict)) | No |
+| `report.verdict_not_run` | `proctor report verdict` tells scenarios that didn't run from those that failed, and says on its `REJECTED` line when a code owner's approval is what's missing ([The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `report.verdict_relied_on` | `ACCEPTED` names each unproven proof `--allow-unproven` let through, and says that the verdict doesn't check the approval of the protected changes it counts; an authoritative report whose `summary.protected_changes` isn't a count is rejected ([The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `report.verdict_report_shape` | `proctor report verdict` rejects a report without a `summary` whose `scenarios` count is the number of different scenarios it lists, a placed file's counted once, one without `summary.integrity_violations`, one whose `drivers`, a proof, `proofs` or `summary.integrity_violations` has the wrong type, one with a scenario entry that has no `id` or `specification`, names an instance the report doesn't list, or repeats another for the same instance, and an authoritative report without a `drivers` list or whose tested commit, base, run or attempt is missing ([The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `report.verdict_unowned_changes` | `proctor report verdict` rejects an authoritative report whose `trust.unowned_protected_changes` is missing or lists a file (INT-25, [The verdict](../guides/ci-github.md#the-verdict)) | No |
@@ -610,6 +613,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `validate.reuse_instance` | `proctor validate --reuse-instance N`, which starts the drivers with the binding, `PROCTOR_ENV_FILE` and `${instance.*}` values of instance N that `proctor env up` left up, without contacting the application | No: a flag |
 | `version.feature_releases` | `proctor version --features` prints each feature with the release that brought it, and `--json` gives `features` as an object from name to release | No |
 | `version.protocol` | `proctor version --json` gives `protocol`, the driver protocol version this build speaks ([Protocol versions](driver-protocol.md#versions)) | No |
+| `version.series` | `proctor version` of a build made between releases says on stderr which series `requires.proctor` may name ([Commands](cli.md#commands)) | No |
 | `waive.reason_length` | Validation refuses a waiver whose reason is shorter than 10 characters, under the waived rule ([Validation](specifications.md#validation)) | No |
 | `waive.rows` | A table waiver that names its rows | Yes: `rows` |
 | `waive.state_check` | `waive: { EXE-07: <reason> }` waives a step's state check ([Validation](specifications.md#validation)) | Yes: `waive: { EXE-07: … }` |

@@ -172,11 +172,14 @@ func writeFindings(w io.Writer, findings []integrity.Finding) []string {
 			}
 			continue
 		}
-		msg, note := f.WithoutNote()
+		msg, note := f.Head()
 		if note != "" && !slices.Contains(notes, note) {
 			notes = append(notes, note)
 		}
 		fmt.Fprintf(w, "%s %-7s %s%s\n", label, safe(f.Rule), safe(loc), safe(msg))
+		for _, why := range f.NotCounted() {
+			fmt.Fprintf(w, "%18s- not counted: %s\n", "", safe(why))
+		}
 	}
 	return notes
 }
@@ -525,9 +528,9 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 			line += fmt.Sprintf("  [instance %d]", sc.Instance)
 		}
 		if sc.Reason != "" {
-			line += "  (" + safe(sc.Reason) + causeText(sc.Cause) + ")"
+			line += "  (" + safe(sc.Reason) + causeText(sc.Cause) + erroredAt(sc) + ")"
 		} else if sc.Cause != "" && sc.Result == runner.Error {
-			line += "  (" + safe(sc.Cause) + ")"
+			line += "  (" + safe(sc.Cause) + erroredAt(sc) + ")"
 		}
 		fmt.Fprintln(w, line+cleanupNote(sc)+dirtyNote(sc))
 		if sc.Message != "" {
@@ -768,6 +771,34 @@ func stepLabel(st runner.StepResult) string {
 		label = "case " + safe(st.Case) + " " + label
 	}
 	return label
+}
+
+func erroredAt(sc runner.ScenarioResult) string {
+	if sc.Result != runner.Error {
+		return ""
+	}
+	i := slices.IndexFunc(sc.Steps, func(st runner.StepResult) bool { return st.Result == runner.Error })
+	if i < 0 {
+		return ""
+	}
+	at := " at " + stepLabel(sc.Steps[i])
+	if claim := firstClaim(sc.Steps[i]); claim != "" {
+		at += ": " + safe(briefly(claim))
+	}
+	return at
+}
+
+const summaryReason = 120
+
+func briefly(s string) string {
+	if len(s) <= summaryReason {
+		return s
+	}
+	cut := s[:summaryReason]
+	if i := strings.LastIndexByte(cut, ' '); i > 0 {
+		cut = cut[:i]
+	}
+	return strings.ToValidUTF8(cut, "") + "…"
 }
 
 func writeFirstFailure(w io.Writer, sc runner.ScenarioResult) {

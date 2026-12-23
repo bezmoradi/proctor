@@ -82,6 +82,7 @@ docs/guides/ci-github.md.`,
 type verdictCheck struct {
 	unmet    []string
 	unproven []string
+	head     string
 }
 
 func (v *verdictCheck) fail(format string, args ...any) {
@@ -204,6 +205,8 @@ func reportVerdict(o verdictOptions, args []string, stdout, stderr io.Writer) in
 	what := "REJECTED"
 	if code == exitInvalid {
 		what = "REJECTED: the report can't be read as one Proctor report"
+	} else if v.head != "" {
+		what = "REJECTED: " + v.head
 	}
 	fmt.Fprintf(stdout, "%s (%s, REP-13): %s\n", what, safe(report), plural.Count(len(v.unmet), "unmet condition"))
 	for _, msg := range v.unmet {
@@ -268,7 +271,12 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	case mode != o.mode:
 		v.fail("the report's mode is %q, not %s; run in mode %s", mode, o.mode, o.mode)
 	}
-	notPass := notPassing(doc)
+	notPass, ran := notPassing(doc)
+	awaited := approvalAwaited(doc)
+	if awaited != "" && !ran {
+		v.head = "no scenario failed, and a code owner's approval is needed"
+		v.fail("%s", approvalNeeded(awaited))
+	}
 	result, _ := str(doc, "result")
 	ec, ecOK := doc["exit_code"].(float64)
 	resultAt := len(v.unmet)
@@ -292,7 +300,18 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	case len(scenarios) == 0:
 		v.fail("the report has no scenarios, so it shows nothing passed; check that the manifest lists the specifications and the run selected them")
 	case len(notPass) > 0:
-		v.fail("%s didn't pass: %s; fix what failed, as docs/guides/failures.md describes, and run again", plural.Count(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
+		if ran {
+			v.fail("%s didn't pass: %s; fix what failed, as docs/guides/failures.md describes, and run again", plural.Count(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "))
+			break
+		}
+		if v.head == "" {
+			v.head = "no scenario failed, but not every one ran"
+		}
+		fix := "fix what kept them from running, as docs/guides/failures.md describes, and run again"
+		if awaited != "" {
+			fix = "they run once it is approved"
+		}
+		v.fail("no scenario failed, but %s didn't run: %s; %s", plural.Count(len(notPass), "scenario"), strings.Join(firstN(notPass, 10), ", "), fix)
 	}
 	consistent := ecOK && (result == resultName(int(ec)) || result == partialResult && ec == exitOK)
 	if (result != "passed" || !ecOK || ec != 0) && (!consistent || len(v.unmet) == resultAt) {
@@ -380,15 +399,23 @@ func checkSummary(doc map[string]any, scenarios []any, v *verdictCheck) {
 	}
 }
 
-func notPassing(doc map[string]any) []string {
+func approvalAwaited(doc map[string]any) string {
+	head, _ := str(doc, "approval_needed")
+	if !fullSHA.MatchString(head) {
+		return ""
+	}
+	return head
+}
+
+func notPassing(doc map[string]any) (notPass []string, ran bool) {
 	scenarios, _ := doc["scenarios"].([]any)
-	var notPass []string
 	for _, s := range scenarios {
 		sc, ok := s.(map[string]any)
 		r, _ := str(sc, "result")
 		if !ok || r == "PASS" {
 			continue
 		}
+		ran = ran || r != string(runner.NotRun)
 		id, _ := str(sc, "id")
 		if t, _ := str(sc, "table"); t != "" {
 			id = t + "/" + id
@@ -398,7 +425,7 @@ func notPassing(doc map[string]any) []string {
 		}
 		notPass = append(notPass, fmt.Sprintf("%s %s", id, r))
 	}
-	return notPass
+	return notPass, ran
 }
 
 func checkScenarioEntries(doc map[string]any, scenarios []any, v *verdictCheck) {

@@ -44,7 +44,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           matches:
-            $.stdout_text: "(?s)PROCTOR RUN  \\(authoritative\\)\n.*\nWorkflow:        unverified\n.*\nINTEGRITY MODE-03: the job offers no OIDC token, [^\n]*\nINTEGRITY INT-11: can't ask GitHub to check CODEOWNERS[^\n]*\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, authoritative\\)\n"
+            $.stdout_text: "(?s)NOTHING RAN: no scenario failed, since none ran; what stopped the run is below\n\nPROCTOR RUN  \\(authoritative\\)\n.*\nWorkflow:        unverified\n.*\nINTEGRITY MODE-03: the job offers no OIDC token, [^\n]*\nINTEGRITY INT-11: can't ask GitHub to check CODEOWNERS[^\n]*\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, authoritative\\)\n"
       - id: rehearsed
         do: cli.run
         with:
@@ -276,7 +276,7 @@ scenarios:
             $.stdout_json.summary.not_run: 1
             $.stdout_json.scenarios[0].result: NOT_RUN
             $.stdout_json.scenarios[0].reason: environment_not_ready
-          matches: { $.stdout_json.readiness: "instance 1 \\(commands-not-ready-01\\): not ready: driver http: not ready after 1s: .*" }
+          matches: { $.stdout_json.readiness: "instance 1 \\(commands-not-ready-01\\): not ready: driver http: not ready after 1s, the --ready-timeout: .*" }
       - id: missing-driver
         do: cli.run
         with:
@@ -533,7 +533,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           matches:
-            $.stdout_text: "(?s)^PROCTOR RUN  \\(rehearsal, non-authoritative\\)\n.*\nWorkflow:        skipped \\(rehearsal\\)\nWorkflow change: skipped\n.*\nSKIPPED            MODE-03: [^\n]*\\(rehearsal\\)\nSKIPPED            INT-11: [^\n]*\\(rehearsal\\)\nINTEGRITY REP-11: [^\n]*\n.*\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, rehearsal, non-authoritative\\)\n$"
+            $.stdout_text: "(?s)^NOTHING RAN: no scenario failed, since none ran; what stopped the run is below\n\nPROCTOR RUN  \\(rehearsal, non-authoritative\\)\n.*\nWorkflow:        skipped \\(rehearsal\\)\nWorkflow change: skipped\n.*\nSKIPPED            MODE-03: [^\n]*\\(rehearsal\\)\nSKIPPED            INT-11: [^\n]*\\(rehearsal\\)\nINTEGRITY REP-11: [^\n]*\n.*\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, rehearsal, non-authoritative\\)\n$"
       - id: features
         do: cli.run
         with: { command: features }
@@ -1428,7 +1428,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 4 }
           matches:
-            $.stdout_text: "(?s)^PROCTOR RUN .*\nERROR     writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, rehearsal, non-authoritative\\)\n$"
+            $.stdout_text: "(?s)^NOTHING RAN: [^\n]*\n\nPROCTOR RUN .*\nERROR     writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n\nNo scenario was run\\.\nRESULT: INTEGRITY_VIOLATION \\(exit 4, rehearsal, non-authoritative\\)\n$"
       - id: local
         do: cli.run
         with: { command: refusals, args: [json-local-report-gone] }
@@ -1474,7 +1474,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR NOT_RUN: N-001 \\(environment_not_ready\\): not ready: driver http: not ready after 1s: [^\n]*connection refused\nRESULT: ERROR: 0 failed, 0 errors, 1 not run, 0 passed of 1 scenario \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR NOT_RUN: N-001 \\(environment_not_ready\\): not ready: driver http: not ready after 1s, the --ready-timeout: [^\n]*connection refused\nRESULT: ERROR: 0 failed, 0 errors, 1 not run, 0 passed of 1 scenario \\(exit 2, local, non-authoritative\\)\n$"
       - id: mutate
         do: cli.run
         with: { command: commands-proctor, args: [mutate, --config=proctor/environments/selfcheck/campaigns-not-ready/proctor.yaml, --ready-timeout=1s, --no-progress] }
@@ -1482,7 +1482,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "(?s).*\n                 first error: N-001: NOT_RUN \\(environment_not_ready\\): not ready: driver http: not ready after 1s: [^\n]*connection refused\n.*"
+            $.stdout_text: "(?s).*\n                 first error: N-001: NOT_RUN \\(environment_not_ready\\): not ready: driver http: not ready after 1s, the --ready-timeout: [^\n]*connection refused\n.*"
 
   - id: CMD-044
     name: drivers pin refuses an image whose manifest doesn't decode, instead of pinning it with no platforms

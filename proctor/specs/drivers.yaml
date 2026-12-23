@@ -10,7 +10,7 @@ scenarios:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: ["\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.expect: $.header_lists.Content-Type[0] names header \"Content-Type\" with capital letters; the driver reports header names in lower case, so write $.header_lists.content-type[0]\nINVALID   HTTP-08 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-006 steps[0] (located): $.save.loc: $.headers.Location[0] names header \"Location\" with capital letters; the driver reports header names in lower case, so write $.headers.location[0]\n", "\nINVALID   AUTH-05 proctor/environments/selfcheck/drivers-refusals/specs/refusals.yaml: scenario H-007 steps[0] (nameless): identity: operation http.request can send a credential, so name the identity it acts as: one it sends, or one of type none, such as anonymous, to send none\n"] }
           matches:
-            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario H-001 step create acts, but no later step of the scenario checks the state it changed.*EXE-07 +[^\\n]*scenario H-002 step create acts, but no later step of the scenario checks the state it changed[^\\n]*not counted: step refused expects an outcome its driver doesn't count as reading state.*EXE-09 +[^\\n]*scenario H-003 step delete acts destructively on a fixed target \\(http\\.request /api/things/fixed\\).*EXE-09 +[^\\n]*scenario H-004 step remove acts destructively on a fixed target \\(http\\.request /api/remove \\{\"id\":\"fixed\"\\}\\).*EXE-07 +[^\\n]*scenario H-005 step search: waives EXE-07, but the rule doesn't apply to this step: the step doesn't act.*HTTP-12 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.http\\.policy: destructive POST /api/unused: no step of the listed specifications uses this entry.*"
+            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario H-001 step create acts, but no later step of the scenario checks the state it changed.*EXE-07 +[^\\n]*scenario H-002 step create acts, but no later step of the scenario checks the state it changed[^\\n]*\n +- not counted: step refused expects an outcome its driver doesn't count as reading state.*EXE-09 +[^\\n]*scenario H-003 step delete acts destructively on a fixed target \\(http\\.request /api/things/fixed\\).*EXE-09 +[^\\n]*scenario H-004 step remove acts destructively on a fixed target \\(http\\.request /api/remove \\{\"id\":\"fixed\"\\}\\).*EXE-07 +[^\\n]*scenario H-005 step search: waives EXE-07, but the rule doesn't apply to this step: the step doesn't act.*HTTP-12 +[^\\n]*proctor/environments/selfcheck/drivers-refusals/proctor\\.yaml: drivers\\.http\\.policy: destructive POST /api/unused: no step of the listed specifications uses this entry.*"
       - id: features
         do: cli.run
         with: { command: features }
@@ -49,7 +49,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario B-001 step submit acts, but no later step of the scenario checks the state it changed[^\\n]*not counted: step thanks expects an outcome its driver doesn't count as reading state.*EXE-07 +[^\\n]*scenario B-002 step open: waives EXE-07, but the rule doesn't apply to this step: driver web says web\\.open changes no state, so the step needs no state check; remove the waiver.*EXE-07 +[^\\n]*scenario B-002 step name: waives EXE-07, but the rule doesn't apply to this step: driver web says web\\.fill changes no state, so the step needs no state check; remove the waiver.*"
+            $.stdout_text: "(?s).*EXE-07 +[^\\n]*scenario B-001 step submit acts, but no later step of the scenario checks the state it changed[^\\n]*\n +- not counted: step thanks expects an outcome its driver doesn't count as reading state.*EXE-07 +[^\\n]*scenario B-002 step open: waives EXE-07, but the rule doesn't apply to this step: driver web says web\\.open changes no state, so the step needs no state check; remove the waiver.*EXE-07 +[^\\n]*scenario B-002 step name: waives EXE-07, but the rule doesn't apply to this step: driver web says web\\.fill changes no state, so the step needs no state check; remove the waiver.*"
 
   - id: DRV-004
     name: validate refuses eventually with only none or a zero length on every read a driver says accumulates (TIME-14)
@@ -166,8 +166,8 @@ scenarios:
             "$.stdout_json.scenarios[1].steps[1].assertions[0].target": "$.spans[-1].name"
             "$.stdout_json.scenarios[2].id": "J-003"
             "$.stdout_json.scenarios[2].steps[1].result": "PASS"
-            "$.stdout_json.scenarios[2].steps[1].assertions[1].target": "$.headers.set-cookie[0]"
-            "$.stdout_json.scenarios[2].steps[1].assertions[1].actual": "[redacted]"
+            "$.stdout_json.scenarios[2].steps[1].assertions[2].target": "$.headers.set-cookie[0]"
+            "$.stdout_json.scenarios[2].steps[1].assertions[2].actual": "[redacted]"
             "$.stdout_json.scenarios[2].steps[2].result": "PASS"
             "$.stdout_json.scenarios[2].steps[3].result": "PASS"
             "$.stdout_json.scenarios[2].steps[4].result": "FAIL"
@@ -248,8 +248,8 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains:
             $.stdout_text:
-              - "… (840001 bytes of JSON); the JSON report (--json or --report FILE) keeps its first 64 KiB\n"
-              - "… (1000 bytes); the JSON report (--json or --report FILE) holds the whole value\n"
+              - "equal $.stdout_json: value differs; the JSON report (--json or --report FILE) keeps its first 64 KiB\n                      $.stdout_json: expected 1 element, got 60000\n"
+              - "equal $.stdout_text: value differs; the JSON report (--json or --report FILE) holds the whole value\n"
 
   - id: DRV-011
     name: the totp driver computes in setup and steps without an expectation, waits for a later time step for a second code of the same secret, holds back only the secret the binding's used_until names and not a URI a step saved, fails at once when that step starts after the deadline, and refuses a bad seed or URI, a secret in another argument, a wait, a compute step in cleanup and a used_until without its secret
@@ -379,7 +379,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           matches:
-            $.stdout_text: "(?s)^PROCTOR VALIDATE .*\nINVALID   MCP-01  [^\n]*\\(connect\\): \\$\\.with\\.path: [^\n]*\nINVALID   MCP-01  [^\n]*\nINVALID   MCP-01  [^\n]*\nINVALID   MCP-02  [^\n]*\\(undeclared\\)[^\n]*\nINVALID   MCP-02  [^\n]*\\(templated\\)[^\n]*\nINVALID   EXE-03  [^\n]*\\(no-outcome\\)[^\n]*\nINVALID   MCP-01  [^\n]*\\(own-method\\)[^\n]*\nINVALID   MCP-02  [^\n]*\\(custom\\)[^\n]*\nINVALID   AUTH-07 [^\n]*\\(secret-name\\)[^\n]*\nINVALID   MCP-05  [^\n]*\\(header-names\\): \\$\\.expect: [^\n]*with capital letters[^\n]*so write \\$\\.headers\\.www-authenticate\\[0\\]\nINVALID   MCP-05  [^\n]*\\(header-names\\): \\$\\.save\\.sid: [^\n]*\"mcp-session-id\", which the fact never holds[^\n]*claim \\$\\.session instead[^\n]*\nINVALID   EXE-07  [^\n]*M-101 step unchecked acts[^\n]*that reads notes,[^\n]*\nINVALID   FIX-05  [^\n]*M-102 step add [^\n]*\nINVALID   EXE-09  [^\n]*M-102 step delete [^\n]*\nINVALID   MCP-02  [^\n]*drivers-mcp-invalid/proctor\\.yaml: drivers\\.mcp\\.policy: tools: unused: [^\n]*\n\nRESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
+            $.stdout_text: "(?s)^PROCTOR VALIDATE .*\nINVALID   MCP-01  [^\n]*\\(connect\\): \\$\\.with\\.path: [^\n]*\nINVALID   MCP-01  [^\n]*\nINVALID   MCP-01  [^\n]*\nINVALID   MCP-02  [^\n]*\\(undeclared\\)[^\n]*\nINVALID   MCP-02  [^\n]*\\(templated\\)[^\n]*\nINVALID   EXE-03  [^\n]*\\(no-outcome\\)[^\n]*\nINVALID   MCP-01  [^\n]*\\(own-method\\)[^\n]*\nINVALID   MCP-02  [^\n]*\\(custom\\)[^\n]*\nINVALID   AUTH-07 [^\n]*\\(secret-name\\)[^\n]*\nINVALID   MCP-05  [^\n]*\\(header-names\\): \\$\\.expect: [^\n]*with capital letters[^\n]*so write \\$\\.headers\\.www-authenticate\\[0\\]\nINVALID   MCP-05  [^\n]*\\(header-names\\): \\$\\.save\\.sid: [^\n]*\"mcp-session-id\", which the fact never holds[^\n]*claim \\$\\.session instead[^\n]*\nINVALID   EXE-07  [^\n]*M-101 step unchecked acts[^\n]*that reads notes,[^\n]*\n +- not counted: step secret-name reads resources, which isn't notes\n +- not counted: step header-names reads tools, which isn't notes\nINVALID   FIX-05  [^\n]*M-102 step add [^\n]*\nINVALID   EXE-09  [^\n]*M-102 step delete [^\n]*\nINVALID   MCP-02  [^\n]*drivers-mcp-invalid/proctor\\.yaml: drivers\\.mcp\\.policy: tools: unused: [^\n]*\nNote: EXE-07: [^\n]*\n\nRESULT: INVALID \\(exit 3, local, non-authoritative\\)\n$"
       - id: messages
         do: cli.run
         with:

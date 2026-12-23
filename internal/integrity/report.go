@@ -30,6 +30,7 @@ type Finding struct {
 	Message string `json:"message"`
 	subject string
 	detail  string
+	refused string
 }
 
 func (f Finding) Shared() (subject, detail string) {
@@ -40,7 +41,33 @@ func (f Finding) WithoutNote() (message, note string) {
 	if m, ok := strings.CutSuffix(f.Message, incompleteNote); ok {
 		return m, "Until" + strings.TrimPrefix(incompleteNote, "; until") + "."
 	}
+	if m, ok := strings.CutSuffix(f.Message, stateCheckNote); ok {
+		return m, StateCheckRule + ": the" + strings.TrimPrefix(stateCheckNote, ". The") + "."
+	}
 	return f.Message, ""
+}
+
+func (f Finding) NotCounted() []string {
+	if f.refused == "" {
+		return nil
+	}
+	return strings.Split(f.refused, "\x00")
+}
+
+const notCountedText = "; not counted: "
+
+const stateCheckNote = ". The read counts with at least one expectation, an accepted credential and an outcome its driver counts as reading state (for http a 2xx, 3xx, 404, 409, 410, 412 or 423 status), when it is tied to this act: its inputs or expectations use ${run.id}, a ${uuid.<label>}, a saved value, the whole of a value this act sends or an identity value in its target, it reads what has arrived on a handle opened at or before this act, or an earlier step makes the same read before this act and expects something else. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check"
+
+func (f Finding) Head() (message, note string) {
+	message, note = f.WithoutNote()
+	return strings.TrimSuffix(message, notCounted(f.NotCounted())), note
+}
+
+func notCounted(why []string) string {
+	if len(why) == 0 {
+		return ""
+	}
+	return notCountedText + strings.Join(why, "; ")
 }
 
 type Warning struct {
@@ -63,6 +90,7 @@ type Report struct {
 	Commit        string            `json:"commit,omitempty"`
 	ConfigPath    string            `json:"config"`
 	ProtectedRoot string            `json:"protected_root"`
+	OtherSeries   bool              `json:"-"`
 	Specs         []SpecFile        `json:"specifications"`
 	ScenarioIDs   []string          `json:"scenario_ids"`
 	Unlisted      []string          `json:"unlisted"`

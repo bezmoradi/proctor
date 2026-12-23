@@ -267,7 +267,7 @@ scenarios:
             $.stdout_json.instances.runs[0].specifications: [a, b, c, d]
             $.stdout_json.instances.runs[1].specifications: []
           matches:
-            $.stdout_json.readiness: "instance 2 \\(runstate-instances-stopped-02\\): not ready: driver http: not ready after 1s: .*"
+            $.stdout_json.readiness: "instance 2 \\(runstate-instances-stopped-02\\): not ready: driver http: not ready after 1s, the --ready-timeout: .*"
           length: { $.stdout_json.scenarios: 4, $.stdout_json.instances.runs: 2 }
 
   - id: RST-009
@@ -560,9 +560,9 @@ scenarios:
         expect:
           equal: { $.exit_code: 1 }
           contains:
-            $.stdout_text: "run exit 0\nREJECTED ("
+            $.stdout_text: "run exit 0\nREJECTED: no scenario failed, but not every one ran ("
           matches:
-            $.stdout_text: "(?s).*1 scenario didn't pass: OS-00[23] NOT_RUN \\(os_not_listed: its os doesn't list the system the run was on, so nothing shows it passes\\).*"
+            $.stdout_text: "(?s).*no scenario failed, but 1 scenario didn't run: OS-00[23] NOT_RUN \\(os_not_listed: its os doesn't list the system the run was on, so nothing shows it passes\\).*"
 
   - id: RST-018
     name: an interrupted run records the step each unfinished scenario was on, how long that step had run, and an eventually step's last sample, as a failure does

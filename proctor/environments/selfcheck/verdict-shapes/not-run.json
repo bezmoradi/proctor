@@ -1,0 +1,80 @@
+{
+ "mode": "local",
+ "result": "error",
+ "exit_code": 2,
+ "violations": [],
+ "errors": [],
+ "scenarios": [
+  {
+   "instance": 1,
+   "id": "F-001",
+   "name": "F-001",
+   "specification": "proctor/specs/first.yaml",
+   "result": "NOT_RUN",
+   "reason": "environment_not_ready"
+  },
+  {
+   "instance": 2,
+   "id": "F-001",
+   "name": "F-001",
+   "specification": "proctor/specs/first.yaml",
+   "result": "NOT_RUN",
+   "reason": "environment_not_ready"
+  },
+  {
+   "instance": 1,
+   "id": "A-001",
+   "name": "A-001",
+   "specification": "proctor/specs/a.yaml",
+   "result": "NOT_RUN",
+   "reason": "environment_not_ready"
+  },
+  {
+   "instance": 2,
+   "id": "T-001",
+   "name": "T-001",
+   "specification": "proctor/specs/t.yaml",
+   "result": "NOT_RUN",
+   "table": "T",
+   "reason": "environment_not_ready"
+  }
+ ],
+ "instances": {
+  "runs": [
+   {
+    "index": 1,
+    "kept": false,
+    "up": {
+     "exit_code": 0
+    }
+   },
+   {
+    "index": 2,
+    "kept": false,
+    "up": {
+     "exit_code": 0
+    }
+   }
+  ]
+ },
+ "summary": {
+  "scenarios": 3,
+  "integrity_violations": null
+ },
+ "drivers": [
+  {
+   "instance": 1,
+   "name": "cli",
+   "proofs": [
+    {
+     "name": "sandbox",
+     "status": "unproven"
+    }
+   ]
+  }
+ ],
+ "provenance": {
+  "proctor_version": "0.10.0",
+  "worktree_dirty": false
+ }
+}

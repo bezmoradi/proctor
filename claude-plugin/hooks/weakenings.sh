@@ -5,7 +5,7 @@ session=$(printf '%s\n' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space
 state=${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}}/proctor-weakenings
 last=$state/${session:-none}
 if printf '%s\n' "$input" | grep -q '"hook_event_name"[[:space:]]*:[[:space:]]*"SessionStart"'; then
-	rm -f "$last" "$last.err"
+	rm -f "$last"
 	exit 0
 fi
 group_over=20
@@ -26,7 +26,15 @@ else
 	out=$(PROCTOR_NO_UPDATE_CHECK=1 proctor diff -c "$config" --base "$base" --working-tree --brief 2>&1)
 	code=$?
 	if [ "$code" -ne 0 ]; then
-		out="Proctor's weakening check of the working tree against $base didn't run (proctor diff exit $code): $(printf '%s\n' "$out" | head -n 1)"
+		from=$(git merge-base "$base" HEAD 2>/dev/null)
+		if [ -n "$from" ] && ! grep -q '^protected_paths:' "$config"; then
+			set -- "$(dirname "$config")" .github CODEOWNERS docs/CODEOWNERS
+			git diff --quiet "$from" -- "$@" 2>/dev/null && [ -z "$(git ls-files -o --exclude-standard -- "$@" 2>/dev/null)" ] && exit 0
+		fi
+		behind=$(git rev-list --count "HEAD..$base" 2>/dev/null || echo 0)
+		at="the checkout $top"
+		[ "$behind" -eq 0 ] || at="$at, which is $behind commit(s) behind $base,"
+		out="Proctor's weakening check of $at against $base didn't run (proctor diff exit $code): $(printf '%s\n' "$out" | head -n 1)"
 	else
 		heading="Proctor compared the working tree with $base:"
 	fi

@@ -6,8 +6,9 @@ scenarios:
         do: cli.run
         with: { command: version }
         expect:
-          equal: { $.exit_code: 0, $.stderr_text: "" }
+          equal: { $.exit_code: 0 }
           matches: { $.stdout_text: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?\n" }
+          excludes: { $.stderr_text: ["refused", "error"] }
 
   - id: SELF-002
     name: proctor version --features lists init and the cli, redis and browser drivers

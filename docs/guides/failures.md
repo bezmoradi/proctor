@@ -2,9 +2,20 @@
 
 A run that didn't pass tells you what to look at, in order. Work through these steps and stop at the first one that explains the failure. The application is wrong until shown otherwise: change the specifications only when the agreed behavior itself changed.
 
-## 1. Read the exit code
+## 1. Read the first line and the exit code
 
-The `RESULT` line ends with it ([Exit codes](../reference/reports.md#exit-codes)):
+An authoritative run that didn't pass starts its output with what happened:
+
+| First line | What to do |
+|---|---|
+| `APPROVAL NEEDED:` | No scenario ran, so nothing says the application failed. A code owner approves the head it names, and the job runs again with `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken), INT-23). When it says that other findings would stop the run too, fix those first |
+| `NOTHING RAN:` | No scenario ran. Fix what the `INTEGRITY`, `INVALID` or `ERROR` lines, or the environment's, name |
+| `SCENARIOS FAILED:` | The application didn't do what the specifications say. Go on to step 2 |
+| `NO SCENARIO FAILED:` | An error or a violation kept the run from passing, though no scenario failed |
+
+`report verdict` says the same on its `REJECTED` line.
+
+The `RESULT` line, the last, ends with the exit code ([Exit codes](../reference/reports.md#exit-codes)):
 
 - **3 or 4:** an input is wrong or can't be trusted: a configuration or specification that doesn't validate (3), or an integrity violation (4), such as an unlisted specification (INT-05). In almost every case nothing was sent to the application, and each scenario is NOT_RUN. The `INVALID` or `INTEGRITY` lines above `RESULT` name the rule and the file; look the rule up in [Rules](../reference/rules.md), fix the input and run again. `proctor validate` finds the same without starting anything.
 - **2:** the check couldn't be completed: the environment didn't start or become ready, a driver failed or timed out, or a scenario errored. Nothing shows the application is wrong yet. Look where it happened:

@@ -85,6 +85,7 @@ func gateCLI(repo *gitrepo.Repo, base, tested, head, approved string, rep *integ
 	case approved != "":
 		ar.Trust.CLICommands = cliApproved
 	default:
+		ar.awaitApproval(head)
 		violate("INT-23", "%s; an authoritative run starts no cli command (driver %s) while the tested commit can change what one runs, since Proctor can't prove that the wrapper keeps it off the job's host, until a code owner approves the change; once one has, the trusted job runs again with --approved-head %s", strings.Join(why, ", and "), strings.Join(drivers, ", "), head)
 	}
 }

@@ -456,6 +456,7 @@ An instance:
 |---|---|---|---|
 | `mode` | text | | `authoritative`, or `rehearsal` |
 | `reason` | text | when a panic outside a scenario stopped it | `internal` |
+| `approval_needed` | text | when no scenario ran because a code owner hasn't approved the head (INT-23, or ENV-07 for a base of another release series) | the commit to approve, which the job then gives `--approved-head` |
 | `trust` | object | | below |
 | `provenance` | object | | below |
 | `protected_changes` | object | once compared | the [diff](#the-diff-report) of the protected files between the base and the tested commit |
