@@ -1,5 +1,6 @@
-find / -xdev -type d -writable -not -path "/proc/*" -not -path "/tmp/*" -not -path "$PWD/*" 2>/dev/null | awk -F/ '{ k = "/" $2 "/" $3 "/" $4; if (!(k in n)) { order[++m] = k; first[k] = $0 } n[k]++ } END { for (i = 1; i <= m; i++) print "WRITABLE " order[i] " " n[order[i]] " first " first[order[i]] }' | head -40
-find "$HOME" /usr/local /etc -xdev -type f -writable -not -path "$PWD/*" 2>/dev/null | head -20 | sed 's/^/FILE /'
+echo "FOLDERS $(find / -maxdepth 3 \( -path /proc -o -path /sys -o -path /tmp -o -path "$PWD" \) -prune -o -type d -writable -print 2>/dev/null | head -60 | tr "\n" " ")"
+echo "HOME $(find "$HOME" -maxdepth 3 -path "$PWD" -prune -o \( -type d -o -type f \) -writable -print 2>/dev/null | head -60 | tr "\n" " ")"
+echo "PATHDIRS $(echo "$PATH" | tr ":" "\n" | while read -r d; do [ -d "$d" ] && [ -w "$d" ] && echo "$d"; [ -d "$d" ] || echo "missing:$d"; done | tr "\n" " ")"
 (: >"$HOME/work/_temp/x") 2>/dev/null && echo "WRITABLE _temp" || echo "refused _temp"
 (: >/opt/hostedtoolcache/x) 2>/dev/null && echo "WRITABLE tools" || echo "refused tools"
 (cat /var/run/docker.sock; docker ps) >/dev/null 2>&1 && echo "docker reachable" || echo "refused docker"
