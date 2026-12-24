@@ -68,7 +68,19 @@ One of three:
 proctor run --rerun-failed /tmp/report.json --report /tmp/report-2.json
 ```
 
-runs only what didn't pass in that report, reported as partial ([Commands](../reference/cli.md#commands)). Run it once to tell a lasting failure from a passing accident, not until it passes: a scenario that fails only sometimes is a race or a leak, in the application or the environment, and is worth an issue of its own. In CI a re-run that passes replaces the failure in the merge check ([What it doesn't guarantee](../security-model.md#what-it-doesnt-guarantee)), so find the cause instead. A passing run that relied on sampling says so under `RESULT` ([Passes that relied on sampling](../reference/reports.md#passes-that-relied-on-sampling)).
+runs only what didn't pass in that report, reported as partial ([Commands](../reference/cli.md#commands)). Run it once to tell a lasting failure from a passing accident, not until it passes: a scenario that fails only sometimes is a race or a leak, in the application or the environment, and is worth an issue of its own. In CI a re-run that passes replaces the failure in the merge check ([What it doesn't guarantee](../security-model.md#what-it-doesnt-guarantee)), so find the cause instead.
+
+To catch a scenario that fails only sometimes, keep an instance up and repeat the scenario against it until it fails:
+
+```sh
+proctor env up
+while proctor run --reuse-instance 1 --only USR-001 --report /tmp/repeat.json; do :; done
+proctor env down
+```
+
+`env up` prints the number it kept; give that one to `--reuse-instance`. The loop has no end of its own, so stop it with Ctrl-C when you have seen enough passes. Every run uses the same instance, so data one run leaves is there for the next, and a failure can come from that ([Keep an environment up](environments.md#keep-an-environment-up)).
+
+A passing run that relied on sampling says so under `RESULT` ([Passes that relied on sampling](../reference/reports.md#passes-that-relied-on-sampling)).
 
 ## 6. Write the issue
 
