@@ -57,6 +57,7 @@ type Refusal struct {
 	Code         int      `json:"code"`
 	Text         string   `json:"text"`
 	Fault        bool     `json:"fault"`
+	FaultID      string   `json:"fault_id"`
 	AuthUser     string   `json:"auth_user"`
 	TLS          bool     `json:"tls"`
 	EnvelopeFrom string   `json:"envelope_from"`
@@ -79,6 +80,7 @@ type Command struct {
 	Status    string `json:"status"`
 	Text      string `json:"text"`
 	Fault     bool   `json:"fault"`
+	FaultID   string `json:"fault_id"`
 }
 
 type entry struct {

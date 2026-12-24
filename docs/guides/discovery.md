@@ -334,16 +334,16 @@ faults:
 
 ```yaml
 # the step added first to USR-001 for avatars-down
-- { id: discover-fault, do: avatars.fail, as: discover_fault, with: { route: avatar, status: 503 }, expect: { equal: { $.active: true } }, save: { discover_fault_mark: $.last_seq } }
+- { id: discover-fault, do: avatars.fail, as: discover_fault, with: { route: avatar, status: 503 }, expect: { equal: { $.active: true } }, save: { discover_fault_mark: $.last_seq, discover_fault_id: $.id } }
 # and the step added first to its cleanup
-- { id: discover-fault-fired, do: avatars.received, with: { after: "${discover_fault_mark}", where: { $.fault: true } }, expect: { present: [$.count] }, eventually: { within: 1s } }
+- { id: discover-fault-fired, do: avatars.received, with: { after: "${discover_fault_mark}", where: { $.fault_id: "${discover_fault_id}" } }, expect: { present: [$.count] }, eventually: { within: 1s } }
 ```
 
 The steps' ids, the handle and the saved mark get `-1`, `_1` and so on when the scenario already uses them. Every check of the drivers but EXE-07 still runs ([How a run goes](#how-a-run-goes)), so arguments the fake refuses, such as a `fail` with status 200 (FAKE-01), or an operation the fake's mode doesn't have, discard that run with the fake's reason. Faults run one at a time, each in a scenario of its own, and the fault lasts until that scenario ends.
 
 Before the first fault on a scenario, Proctor runs the scenario once as it is, without any fault: the control. A fault's run is judged only when its control passed, since a scenario that fails on its own says nothing about the fault; otherwise the run isn't made, and is `not_run` and inconclusive, with the control's failure as the reason.
 
-The step added to the cleanup reads what the fake recorded after the fault was set with `fault: true`, the requests, calls or mail it changed ([Fakes](../reference/drivers/fakes.md#faults-and-answers)), whether the scenario passed or failed. A run in which the fault never fired, such as one on a route the scenario never calls, is `unexercised`, and the result inconclusive: the scenario never met the fault, so its result says nothing about it. A run in which the fault fired is judged by `expect`:
+The step added to the cleanup reads what the fake recorded with this fault's `fault_id`, the requests, calls or mail it changed, so a fault or answers the scenario sets itself never count as it ([Fakes](../reference/drivers/fakes.md#faults-and-answers)), whether the scenario passed or failed. A run in which the fault never fired, such as one on a route the scenario never calls, is `unexercised`, and the result inconclusive: the scenario never met the fault, so its result says nothing about it. A run in which the fault fired is judged by `expect`:
 
 | `expect` | The scenario passes | The scenario fails an assertion of a step |
 |---|---|---|

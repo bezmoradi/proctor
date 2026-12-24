@@ -78,7 +78,7 @@ var attachmentSchema = obj(map[string]any{
 var modes = map[string]modeSpec{
 	ModeHTTP: {sim: true, settings: true, tls: true, ops: []string{OpReceived, OpFail, OpRespond}, kinds: []string{"request"}, noun: "request", target: routesTarget, fields: map[string]any{
 		"route": str, "method": str, "host": str, "path": str, "tls": boolSchema, "query": stringLists, "headers": stringLists,
-		"body": true, "body_text": str, "body_truncated": boolSchema, "body_invalid": str, "body_bytes": count, "body_sha256": map[string]any{"type": "object"}, "status": count, "fault": boolSchema, "refused": str,
+		"body": true, "body_text": str, "body_truncated": boolSchema, "body_invalid": str, "body_bytes": count, "body_sha256": map[string]any{"type": "object"}, "status": count, "fault": boolSchema, "fault_id": str, "refused": str,
 	}},
 	ModeWS: {sim: true, settings: true, tls: true, ops: []string{OpReceived, OpScript}, kinds: []string{"session"}, noun: "session", target: routesTarget, fields: map[string]any{
 		"route": str, "path": str, "tls": boolSchema, "query": stringLists, "headers": stringLists, "status": count, "upgraded": boolSchema,
@@ -89,7 +89,7 @@ var modes = map[string]modeSpec{
 	}},
 	ModeGRPC: {sim: true, settings: true, tls: true, ops: []string{OpReceived, OpFail}, kinds: []string{"call"}, noun: "call", target: methodsTarget, fields: map[string]any{
 		"route": str, "method": str, "tls": boolSchema, "metadata": stringLists, "message": true, "message_text": str, "message_truncated": boolSchema,
-		"message_invalid": str, "message_bytes": count, "unknown_fields": boolSchema, "code": str, "sent": count, "fault": boolSchema,
+		"message_invalid": str, "message_bytes": count, "unknown_fields": boolSchema, "code": str, "sent": count, "fault": boolSchema, "fault_id": str,
 	}},
 	ModeOIDC: {sim: true, settings: true, tls: true, ops: []string{OpReceived, OpLogin}, kinds: []string{"request"}, noun: "request", target: clientsTarget, fields: map[string]any{
 		"endpoint": str, "method": str, "host": str, "path": str, "tls": boolSchema, "query": stringLists, "headers": stringLists, "form": stringLists,
@@ -100,7 +100,7 @@ var modes = map[string]modeSpec{
 		"cc": stringList, "reply_to": stringList, "subject": str, "message_id": str, "date": str, "text": true, "html": nullableText,
 		"attachments": map[string]any{"type": "array", "items": attachmentSchema}, "headers": stringLists, "size": count, "text_truncated": boolSchema,
 		"html_truncated": boolSchema, "delivered": stringList, "stage": map[string]any{"type": "string", "enum": []string{"connect", "auth", "mail", "rcpt", "data"}}, "code": intSchema,
-		"fault": boolSchema, "user": str, "tag": str, "command": str, "args": str, "mailbox": str, "status": true,
+		"fault": boolSchema, "fault_id": str, "user": str, "tag": str, "command": str, "args": str, "mailbox": str, "status": true,
 	}},
 	ModeSES: {sim: true, ops: []string{OpReceived}, kinds: []string{"email"}, noun: "email", target: sentTarget, fields: map[string]any{
 		"message_id": str, "from": str, "to": stringList, "cc": stringList, "bcc": stringList, "reply_to": stringList, "subject": str, "text": str, "html": str,

@@ -1,0 +1,12 @@
+scenarios:
+  - id: RPD-001
+    name: "discover counts a fault as fired only when it changed something itself, not when the scenario's own fault or answers did"
+    steps:
+      - id: faults
+        do: cli.run
+        with: { command: reported-drivers, args: [faults] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "OWN-ANSWERS: passed, fired False, unexercised\nOWN-FAULT: passed, fired False, unexercised\nBOTH: failed, fired True, counterexample\ndiscover: exit 1\n"

@@ -289,6 +289,7 @@ var features = []feature{
 	{"fake", "0.8.0"},
 	{"fake.address_case", "0.8.0"},
 	{"fake.cut_records_counted", "0.18.0"},
+	{"fake.fault_id", "0.28.0"},
 	{"fake.file", "0.8.0"},
 	{"fake.mcp", "0.21.0"},
 	{"fake.received", "0.8.0"},

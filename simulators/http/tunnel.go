@@ -28,25 +28,25 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request, h InterceptHost,
 	line := fmt.Sprintf("CONNECT %s -> %s", r.Host, TunnelRoute)
 	hj, ok := w.(http.Hijacker)
 	if !ok {
-		s.journal.answered(e, http.StatusInternalServerError, false)
+		s.journal.answered(e, http.StatusInternalServerError, nil)
 		s.logf("%s 500 (the connection can't be taken over)", line)
 		http.Error(w, SimName+": the connection can't carry a tunnel", http.StatusInternalServerError)
 		return
 	}
 	conn, brw, err := hj.Hijack()
 	if err != nil {
-		s.journal.answered(e, 0, false)
+		s.journal.answered(e, 0, nil)
 		s.logf("%s (no answer: %v)", line, err)
 		return
 	}
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Time{})
 	if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
-		s.journal.answered(e, 0, false)
+		s.journal.answered(e, 0, nil)
 		s.logf("%s (no answer: %v)", line, err)
 		return
 	}
-	s.journal.answered(e, http.StatusOK, false)
+	s.journal.answered(e, http.StatusOK, nil)
 	s.logf("%s 200", line)
 	raw := conn
 	if n := brw.Reader.Buffered(); n > 0 {
@@ -84,7 +84,7 @@ func (s *Server) serveTunneled(w http.ResponseWriter, r *http.Request, h Interce
 		body := readBody(r.Body)
 		e := s.routes.entry(r, "", nil, body)
 		s.journal.add(e)
-		s.journal.answered(e, http.StatusMisdirectedRequest, false)
+		s.journal.answered(e, http.StatusMisdirectedRequest, nil)
 		s.logf("%s https://%s%s -> (misdirected) 421: the tunnel was opened for %s", r.Method, r.Host, r.URL.EscapedPath(), h)
 		s.routes.base(w.Header(), r)
 		w.Header().Set("Content-Type", "application/json")

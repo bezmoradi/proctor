@@ -62,6 +62,13 @@ type FaultInfo struct {
 	Remaining *int   `json:"remaining,omitempty"`
 }
 
+func (f *Fault) id() string {
+	if f == nil {
+		return ""
+	}
+	return f.ID
+}
+
 func (f *Fault) info() FaultInfo {
 	i := FaultInfo{ID: f.ID, Route: f.Spec.Route, ExpiresAt: f.Expires.UTC().Format(time.RFC3339Nano), Status: f.Spec.Status, Reset: f.Spec.Reset, DelayMS: f.Spec.DelayMS, Times: f.Spec.Times, Answers: len(f.Spec.Answers), Then: f.Spec.Then}
 	if f.Spec.Times > 0 || len(f.Spec.Answers) > 0 {

@@ -83,3 +83,6 @@ specifications:
   - id: review-fixes
     path: specs/review-fixes.yaml
     split: scenarios
+  - id: reported-drivers
+    path: specs/reported-drivers.yaml
+    split: scenarios

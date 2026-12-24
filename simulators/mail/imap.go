@@ -108,7 +108,7 @@ func (s *Server) serveIMAP(id uint64, c net.Conn, implicit bool) {
 	if f := s.faults.Take("imap", "CONNECT", s.now()); f != nil {
 		x.untagged("BYE %s", f.Text)
 		_ = x.flush()
-		x.record("", "CONNECT", "", result{status: "BYE", text: f.Text}, true)
+		x.record("", "CONNECT", "", result{status: "BYE", text: f.Text}, f)
 		return
 	}
 	x.untagged("OK [CAPABILITY %s] %s %s ready (a test fake)", x.caps(), s.hostname, SimName)
@@ -141,7 +141,7 @@ func (s *Server) serveIMAP(id uint64, c net.Conn, implicit bool) {
 	}
 }
 
-func (x *imapSession) record(tag, cmd, args string, res result, fault bool) {
+func (x *imapSession) record(tag, cmd, args string, res result, fault *Fault) {
 	text := res.text
 	if res.code != "" {
 		text = "[" + res.code + "] " + text
@@ -152,10 +152,10 @@ func (x *imapSession) record(tag, cmd, args string, res result, fault bool) {
 			user = strings.Trim(u, `"`)
 		}
 	}
-	c := &Command{At: x.s.stamp(), Session: x.id, User: user, TLS: x.tls, Tag: tag, Command: cmd, Args: args, Mailbox: x.boxName(), Status: res.status, Text: text, Fault: fault}
+	c := &Command{At: x.s.stamp(), Session: x.id, User: user, TLS: x.tls, Tag: tag, Command: cmd, Args: args, Mailbox: x.boxName(), Status: res.status, Text: text, Fault: fault != nil, FaultID: fault.id()}
 	seq := x.s.journal.AddCommand(c)
 	switch {
-	case fault:
+	case fault != nil:
 		x.s.logf("imap #%d session %d: %s answered %s %s (fault)", seq, x.id, cmd, res.status, res.text)
 	case res.status != "OK":
 		x.s.logf("imap #%d session %d: %s answered %s %s", seq, x.id, cmd, res.status, text)
@@ -210,7 +210,7 @@ func (x *imapSession) handle(segs []segment) {
 		} else {
 			x.raw(tag + " " + f.Answer + " " + f.Text + "\r\n")
 		}
-		x.record(tag, logged, args, res, true)
+		x.record(tag, logged, args, res, f)
 		return
 	}
 	var res result
@@ -220,7 +220,7 @@ func (x *imapSession) handle(segs []segment) {
 	case "STARTTLS":
 		res = x.starttls(tag)
 		if res.status == "" {
-			x.record(tag, logged, args, ok("Begin TLS negotiation now"), false)
+			x.record(tag, logged, args, ok("Begin TLS negotiation now"), nil)
 			return
 		}
 	case "IDLE":
@@ -240,7 +240,7 @@ func (x *imapSession) handle(segs []segment) {
 		line += " [" + res.code + "]"
 	}
 	x.raw(line + " " + res.text + "\r\n")
-	x.record(tag, logged, args, res, false)
+	x.record(tag, logged, args, res, nil)
 }
 
 var tagRE = regexp.MustCompile(`^[!#$&',\-./0-9:;<=>?@A-Z\[^_` + "`" + `a-z|}~]{1,64}$`)
