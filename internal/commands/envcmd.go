@@ -254,7 +254,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 	}
 	if o.set("instance") {
 		var busy bool
-		slots, busy, err = acquireSlot(base, o.instance)
+		slots, busy, err = acquireSlot(base, o.instance, o.notices)
 		switch {
 		case err != nil:
 			fmt.Fprintf(stderr, "proctor env up: instance slots: %s\n", safe(err.Error()))
@@ -271,7 +271,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 	} else {
 		var code int
 		var msg string
-		if slots, code, msg = takeSlots(base, 1, limit, site.rep.ConfigPath, "an instance kept up needs a free instance number"); slots == nil {
+		if slots, code, msg = takeSlots(base, 1, limit, site.rep.ConfigPath, "an instance kept up needs a free instance number", o.notices); slots == nil {
 			fmt.Fprintln(stderr, "proctor env up: "+safe(msg))
 			return code
 		}

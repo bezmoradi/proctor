@@ -350,6 +350,7 @@ var features = []feature{
 	{"instance.dir", "0.8.0"},
 	{"instance.fixed_width", "0.15.0"},
 	{"instance.prune_checkouts", "0.25.0"},
+	{"instance.prune_unused", "0.28.0"},
 	{"instance.values", "0.7.0"},
 	{"int02.fixtures_id", "0.15.0"},
 	{"int02.table_ids", "0.8.0"},

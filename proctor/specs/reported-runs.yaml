@@ -17,3 +17,19 @@ scenarios:
               proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
               up: exit 0: 1 of the notice
               proctor env up: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
+  - id: RPR-004
+    name: "a run removes the folder of a checkout unused for more than 14 days, and keeps one that is in use, kept, left up, used 13 days ago, without a record, with a broken record, or not made by proctor"
+    steps:
+      - id: folders
+        do: cli.run
+        with: { command: reported-runs, args: [folders] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              before: broken busy kept leftup old recent unknown
+              the run: exit 0: parsing time "soon"|RESULT: PASSED
+              folders proctor didn't make stay
+              after: broken busy kept last leftup recent unknown
+              the unknown one counts from now

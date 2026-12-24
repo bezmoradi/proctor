@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -23,21 +24,27 @@ import (
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/runner"
+	"proctor/internal/workcopy"
 )
 
 const (
-	instancesBase     = "proctor-instances"
-	upMarker          = "up.started"
-	recoverLog        = "recover.log"
-	instancesRule     = "ENV-02"
-	checkoutsDir      = "checkouts"
-	checkoutRecord    = "checkout"
-	checkoutsLock     = "checkouts.lock"
-	checkoutUse       = "in-use.lock"
-	maxCheckoutRecord = 4 << 10
-	checkoutKey       = 16
-	sharedDir         = "shared"
+	instancesBase      = "proctor-instances"
+	upMarker           = "up.started"
+	recoverLog         = "recover.log"
+	instancesRule      = "ENV-02"
+	checkoutsDir       = "checkouts"
+	checkoutRecord     = "checkout"
+	checkoutsLock      = "checkouts.lock"
+	checkoutUse        = "in-use.lock"
+	checkoutLastUsed   = "last-used"
+	checkoutUnusedDays = 14
+	removingPrefix     = "removing-"
+	maxRecord          = 4 << 10
+	checkoutKey        = 16
+	sharedDir          = "shared"
 )
+
+var removingName = regexp.MustCompile(fmt.Sprintf("^%s[0-9a-f]{%d}$", removingPrefix, checkoutKey))
 
 const reusedNote = "already up, kept by proctor env up, so it may not be running this checkout's current code"
 
@@ -284,9 +291,8 @@ func checkoutFolder(base, repoDir string) (string, error) {
 		return "", fmt.Errorf("the lock on %s: %w", checkoutsDir, err)
 	}
 	defer release()
-	sum := sha256.Sum256([]byte(root))
 	dir := filepath.Join(base, checkoutsDir)
-	here := filepath.Join(dir, hex.EncodeToString(sum[:])[:checkoutKey])
+	here := filepath.Join(dir, checkoutName(root))
 	for _, p := range []string{dir, here} {
 		if err := privateFolder(p); err != nil {
 			return "", err
@@ -300,11 +306,26 @@ func checkoutFolder(base, repoDir string) (string, error) {
 			return "", fmt.Errorf("recording the checkout's path: %w", err)
 		}
 	}
+	if err := recordUse(here); err != nil {
+		return "", err
+	}
 	return here, nil
 }
 
-func recordedCheckout(here string) (string, error) {
-	f, err := os.OpenFile(filepath.Join(here, checkoutRecord), os.O_RDONLY|noFollow|nonBlock, 0)
+func checkoutName(root string) string {
+	sum := sha256.Sum256([]byte(root))
+	return hex.EncodeToString(sum[:])[:checkoutKey]
+}
+
+func recordUse(here string) error {
+	if err := writePrivate(filepath.Join(here, checkoutLastUsed), []byte(time.Now().UTC().Format(time.RFC3339)+"\n")); err != nil {
+		return fmt.Errorf("recording when the checkout's folder was last used: %w", err)
+	}
+	return nil
+}
+
+func recordedLine(path string) (string, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|noFollow|nonBlock, 0)
 	if err != nil {
 		return "", err
 	}
@@ -316,62 +337,144 @@ func recordedCheckout(here string) (string, error) {
 	if !fi.Mode().IsRegular() {
 		return "", fmt.Errorf("%s isn't a regular file", f.Name())
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxCheckoutRecord+1))
+	data, err := io.ReadAll(io.LimitReader(f, maxRecord+1))
 	if err != nil {
 		return "", err
 	}
-	path, ok := strings.CutSuffix(string(data), "\n")
-	if !ok || len(data) > maxCheckoutRecord || !filepath.IsAbs(path) || strings.ContainsAny(path, "\n\x00") {
-		return "", fmt.Errorf("%s doesn't hold one absolute path", f.Name())
+	line, ok := strings.CutSuffix(string(data), "\n")
+	if !ok || len(data) > maxRecord || line == "" || strings.ContainsAny(line, "\n\x00") {
+		return "", fmt.Errorf("%s doesn't hold one line of text", f.Name())
+	}
+	return line, nil
+}
+
+func recordedCheckout(here string) (string, error) {
+	path, err := recordedLine(filepath.Join(here, checkoutRecord))
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(path) || checkoutName(path) != filepath.Base(here) {
+		return "", fmt.Errorf("%s doesn't hold the path its folder is named after", filepath.Join(here, checkoutRecord))
 	}
 	return path, nil
 }
 
-func removeCheckout(base, here, path string) error {
-	unhold, busy, err := lifecycle.TryLock(filepath.Join(here, checkoutUse))
-	if err != nil || busy {
-		return nil
+func checkoutUnused(here string) (bool, error) {
+	text, err := recordedLine(filepath.Join(here, checkoutLastUsed))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, recordUse(here)
 	}
-	defer unhold()
+	if err != nil {
+		return false, err
+	}
+	used, err := time.Parse(time.RFC3339, text)
+	if err != nil {
+		return false, err
+	}
+	return time.Since(used) > checkoutUnusedDays*24*time.Hour, nil
+}
+
+func leftUpFrom(base, path string) bool {
+	for n := 1; n <= model.MaxSlots; n++ {
+		from, err := recordedLine(filepath.Join(slotHome(base, n), upMarker))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil || from == path {
+			return true
+		}
+	}
+	return false
+}
+
+func keptFrom(base, path string) bool {
 	for n := 1; n <= model.MaxSlots; n++ {
 		if _, err := os.Lstat(filepath.Join(slotHome(base, n), keptFile)); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if k, err := readKept(slotHome(base, n)); err != nil || k.Checkout == path {
-			return nil
+			return true
 		}
 	}
-	return os.RemoveAll(here)
+	return false
 }
 
-func pruneCheckouts(base string) error {
+func setAside(base, here, path string) (string, error) {
+	unhold, busy, err := lifecycle.TryLock(filepath.Join(here, checkoutUse))
+	if err != nil || busy {
+		return "", err
+	}
+	defer unhold()
+	if keptFrom(base, path) {
+		return "", nil
+	}
+	aside := filepath.Join(filepath.Dir(here), removingPrefix+filepath.Base(here))
+	if err := workcopy.RemoveTree(aside); err != nil {
+		return "", err
+	}
+	return aside, os.Rename(here, aside)
+}
+
+func unneededCheckouts(base string, warn func(string, error)) []string {
 	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock), nil)
 	if err != nil {
+		warn(base, err)
 		return nil
 	}
 	defer release()
 	dir := filepath.Join(base, checkoutsDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		warn(dir, err)
 		return nil
 	}
+	var out []string
 	for _, e := range entries {
-		if !e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+		here := filepath.Join(dir, e.Name())
+		if !e.IsDir() {
 			continue
 		}
-		here := filepath.Join(dir, e.Name())
+		if removingName.MatchString(e.Name()) {
+			out = append(out, here)
+			continue
+		}
 		path, err := recordedCheckout(here)
 		if err != nil {
 			continue
 		}
-		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-			continue
+		_, gone := os.Lstat(path)
+		if !errors.Is(gone, fs.ErrNotExist) {
+			if gone != nil || leftUpFrom(base, path) {
+				continue
+			}
+			unused, err := checkoutUnused(here)
+			if err != nil {
+				warn(here, err)
+			}
+			if !unused {
+				continue
+			}
 		}
-		if err := removeCheckout(base, here, path); err != nil {
-			return fmt.Errorf("removing %s, the state of the checkout %s, which no longer exists: %w; remove the folder", here, path, err)
+		aside, err := setAside(base, here, path)
+		switch {
+		case err != nil:
+			warn(here, err)
+		case aside != "":
+			out = append(out, aside)
 		}
 	}
-	return nil
+	return out
+}
+
+func pruneCheckouts(base string, notices io.Writer) {
+	warn := func(path string, err error) {
+		fmt.Fprintf(notices, "proctor: clearing away what unused checkouts left in %s: %s\n", safe(lifecycle.ShownPath(path)), safe(err.Error()))
+	}
+	for _, aside := range unneededCheckouts(base, warn) {
+		if err := workcopy.RemoveTree(aside); err != nil {
+			warn(aside, fmt.Errorf("%w; no run uses this folder, so remove it by hand", err))
+		}
+	}
 }
 
 func freshFolder(p string) error {
@@ -596,13 +699,13 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if o.reuse > 0 {
 		var code int
 		var why string
-		if slots, code, why = takeKept(base, o.reuse); why != "" {
+		if slots, code, why = takeKept(base, o.reuse, stderr); why != "" {
 			return setup(code, why)
 		}
 	} else {
 		var code int
 		var msg string
-		if slots, code, msg = takeSlots(base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+plural.Count(used, "free instance number")); slots == nil {
+		if slots, code, msg = takeSlots(base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+plural.Count(used, "free instance number"), stderr); slots == nil {
 			return setup(code, msg)
 		}
 	}
