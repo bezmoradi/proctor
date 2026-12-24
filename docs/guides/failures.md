@@ -27,7 +27,7 @@ The `RESULT` line, the last, ends with the exit code ([Exit codes](../reference/
 
 ## 2. Find the first failing step
 
-Read each scenario's first step that failed or errored, not its last. A step after a failure can fail only because of it: a step not sent is NOT_RUN `earlier_step_failed`, and an observation that was still sent after a skipped act is marked `(after a skipped act)` (`after_skipped_act` in the report), so its result, a pass included, may come from the act that didn't run. Distrust it until the first failure is explained.
+Read each scenario's first step that failed or errored, not its last. A step after a failure can fail only because of it: a step not sent is NOT_RUN `earlier_step_failed`, and an observation that was still sent after a skipped act is marked `(after a skipped act)` (`after_skipped_act` in the report), so its result, a pass included, may come from the act that didn't run. Distrust it until the first failure is explained. So that a failed scenario ends soon, an `eventually`, `consistently` or `never` step after a skipped act takes one sample instead of its whole window, also when it waits for an earlier act that did run, and its message or `notice` says so.
 
 `proctor run --brief` prints only that first step for each scenario that didn't pass, with its first failed assertion ([Brief run output](../reference/cli.md#brief-run-output)):
 

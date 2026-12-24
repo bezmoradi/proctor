@@ -617,6 +617,7 @@ var features = []feature{
 	{"step.timeout", "0.1.0"},
 	{"step.wait", "0.8.0"},
 	{"steps.after_skipped_act_any_result", "0.8.0"},
+	{"steps.skipped_act_one_sample", "0.28.0"},
 	{"table.time", "0.1.0"},
 	{"tables.cleanup_row", "0.8.0"},
 	{"tables.covers", "0.1.0"},

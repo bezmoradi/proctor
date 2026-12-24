@@ -18,6 +18,29 @@ scenarios:
               authoritative verdict: exit 1: the run was stopped before it ended|the report is unfinished (reason: unfinished)
               authoritative brief: exit 0: RESULT: PASSED
               authoritative ended: passed 0 None 0 error; A-1 PASS
+  - id: RPR-002
+    name: "once an act was skipped, eventually, consistently and never take one sample instead of their whole window, in a scenario and in a table, and say so"
+    steps:
+      - id: skipped
+        do: cli.run
+        with: { command: reported-runs, args: [skipped] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              the skipped act was not waited for
+              S-1 fails FAIL None None
+              S-1 act NOT_RUN None None
+              S-1 waits FAIL 1 the expectations didn't all hold at the only sample; an earlier act of the scenario was skipped, so the step took one sample instead of its 9s window
+              S-1 stays PASS 1 an earlier act of the scenario was skipped, so the step took one sample instead of its 8s window
+              S-1 absent PASS 1 an earlier act of the scenario was skipped, so the step took one sample instead of its 7s window
+              one fails FAIL None None
+              one act NOT_RUN None None
+              one waits FAIL 1 the expectations didn't all hold at the only sample; an earlier act of the scenario was skipped, so the step took one sample instead of its 9s window
+              one stays PASS 1 an earlier act of the scenario was skipped, so the step took one sample instead of its 8s window
+              one absent PASS 1 an earlier act of the scenario was skipped, so the step took one sample instead of its 7s window
   - id: RPR-003
     name: "a run and env up say once that they wait for another run to end its prepare script, also with --brief, and a run that waits for nothing says nothing"
     steps:

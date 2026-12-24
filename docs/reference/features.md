@@ -620,6 +620,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `step.timeout` | `timeout` on a step or an invariant | Yes: `timeout` |
 | `step.wait` | `wait` on a step or a table of one step, a pause before it is sent (TIME-15, [Pacing and repeating a step](../guides/specifications.md#pacing-and-repeating-a-step)) | Yes: `wait` |
 | `steps.after_skipped_act_any_result` | A step that runs after an earlier failure skipped one of the scenario's acts is marked `after_skipped_act` whatever its result, so a pass that may come from the skipped act shows it ([Reports](reports.md)) | No |
+| `steps.skipped_act_one_sample` | After a failure skipped one of the scenario's acts, `eventually`, `consistently` and `never` take one sample instead of their window ([Reading a failed run](../guides/failures.md#2-find-the-first-failing-step)) | No |
 | `table.time` | `eventually`, `consistently` or `never` on a table | Yes: on a table |
 | `tables.cleanup_row` | A table's cleanup can use `${row.<column>}` and the values its row saved | Yes: `${row...}` in a table's cleanup |
 | `tables.covers` | Table coverage, `covers` and `dimensions` (TBL-07) | Yes: `covers`, `dimensions` |

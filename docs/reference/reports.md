@@ -314,7 +314,7 @@ A step is listed in a scenario's `steps`, a fixture's `steps`, `dirty_at_start`,
 | `duration_ms` | number | when it ran | how long it took, without `waited_ms` |
 | `samples` | number | a sampled step | how many samples it took |
 | `samples_skipped` | number | when above 0 | the due times a slow sample overran |
-| `notice` | text | when there is one | such as a pass on samples (TIME-05), or a fixture step run again before a credential expires |
+| `notice` | text | when there is one | such as a pass on samples (TIME-05), a pass on one sample after a skipped act, or a fixture step run again before a credential expires |
 | `waited_ms` | number | a step with [`wait`](../guides/specifications.md#pacing-and-repeating-a-step) | the time it paused before it was sent (feature `step.wait`) |
 | `repetitions` | list of objects | a step with `repeat` | one per repetition sent, in order, below (feature `step.repeat`) |
 | `assertions` | list of objects | when it asserted anything | [Assertions](#assertions) |
