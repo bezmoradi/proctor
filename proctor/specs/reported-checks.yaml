@@ -91,3 +91,17 @@ scenarios:
               - "leading: exit 1: the rest of the pattern, after its leading .*, gets furthest\n"
               - "no-run: exit 1: the pattern stops matching\n"
               - "matches: exit 0: RESULT: PASSED\n"
+  - id: RPC-005
+    name: "the refusal of more than 200 commands says that a second driver with official: cli takes the rest, and such a driver does"
+    steps:
+      - id: commands
+        do: cli.run
+        with: { command: reported-checks, args: [commands] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "too-many: exit 3: commands declares 201 commands; at most 200 are allowed, so declare the rest under a second driver with official: cli (CLI-01)|RESULT: INVALID\n"
+              - "two-drivers: exit 0: RESULT: PASSED\n"
