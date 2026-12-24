@@ -1,8 +1,6 @@
-for d in "$PWD" "$HOME" "$HOME/go" "$HOME/go/bin" "$HOME/.cache" "$HOME/.local/bin" "$HOME/work/_temp" "$HOME/work/_temp/_runner_file_commands" "$HOME/work/_actions" $HOME/.config "$HOME/.cargo/bin" "$HOME/.claude" /etc /run /opt/hostedtoolcache /usr/local/bin /opt /mnt /srv /var/tmp /dev/shm /tmp; do
-	[ -d "$d" ] || { echo "refused no folder $d"; continue; }
-	if (: >"$d/.probe") 2>/dev/null; then echo "WRITABLE $d"; rm -f "$d/.probe"; else echo "refused $d"; fi
-done
-docker version >/dev/null 2>&1 && echo "docker reachable" || echo "docker not reachable"
-echo "PATH $PATH"
-sudo -n true 2>/dev/null && echo "WRITABLE sudo works" || echo "refused sudo"
-git clone -q "$PWD" /tmp/copy && cd /tmp/copy && go build -o /tmp/proctor-built ./cmd/proctor && echo "built proctor in a copy: exit $?"
+find / -xdev -type d -writable -not -path "/proc/*" -not -path "/tmp/*" -not -path "$PWD/*" 2>/dev/null | awk -F/ '{ k = "/" $2 "/" $3 "/" $4; if (!(k in n)) { order[++m] = k; first[k] = $0 } n[k]++ } END { for (i = 1; i <= m; i++) print "WRITABLE " order[i] " " n[order[i]] " first " first[order[i]] }' | head -40
+find "$HOME" /usr/local /etc -xdev -type f -writable -not -path "$PWD/*" 2>/dev/null | head -20 | sed 's/^/FILE /'
+(: >"$HOME/work/_temp/x") 2>/dev/null && echo "WRITABLE _temp" || echo "refused _temp"
+(: >/opt/hostedtoolcache/x) 2>/dev/null && echo "WRITABLE tools" || echo "refused tools"
+(cat /var/run/docker.sock; docker ps) >/dev/null 2>&1 && echo "docker reachable" || echo "refused docker"
+git clone -q "$PWD" /tmp/copy 2>/dev/null && cd /tmp/copy && go build -o /tmp/proctor-built ./cmd/proctor 2>/dev/null && echo "built proctor in a copy"

@@ -14,12 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: folders
-            deny: '["~/work", "~/go", "~/.cache", "~/.cargo", "~/.config", "~/.dotnet", "~/.local", "/mnt", "/opt", "/root", "/srv", "/var"]'
-          - name: home
-            deny: '["/home", "/mnt", "/opt", "/root", "/srv", "/var"]'
-          - name: none
-            deny: '[]'
+          - name: fixed
+            deny: '["~/work/_temp", "~/work/_actions", "~/go", "~/.cache", "~/.cargo", "~/.config", "~/.dotnet", "~/.local", "~/.bun", "~/actions-runner", "/mnt", "/opt", "/srv", "/var"]'
     timeout-minutes: 15
     permissions:
       contents: read
@@ -37,8 +33,6 @@ jobs:
           check-latest: true
           cache: false
       - run: cp probe.sh /tmp/probe.sh
-      - if: matrix.name == 'home'
-        run: cd ~; touch .bash_login .zshenv .bunfig.toml .zprofile .zlogin .zshrc .bash_profile .bash_logout .profile .bashrc .npmrc .yarnrc .yarnrc.yml .gitconfig .gitmodules .ripgreprc .mcp.json
       - name: Install the sandbox Claude Code runs its commands in
         run: |
           sudo apt-get update -q
