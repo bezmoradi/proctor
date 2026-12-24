@@ -368,6 +368,7 @@ var features = []feature{
 	{"int11.not_found_cause", "0.8.0"},
 	{"int13.folder_entry_slash", "0.10.0"},
 	{"int14.validate", "0.8.0"},
+	{"int15.bool_values", "0.28.0"},
 	{"int15.every_problem", "0.9.0"},
 	{"int15.json_values", "0.28.0"},
 	{"int15.set_checks_skipped", "0.8.0"},

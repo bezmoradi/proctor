@@ -118,3 +118,21 @@ scenarios:
           contains:
             $.stdout_text:
               - "left: exit 2: PASS     F-1|ERROR    F-2|left_state_behind|got [{\"links\":1,\"mode\":\""
+  - id: RPC-007
+    name: "a key that takes true or false refuses yes, a quoted no and null instead of reading them as one of the two"
+    steps:
+      - id: settings
+        do: cli.run
+        with: { command: reported-checks, args: [settings] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "true: exit 0: RESULT: PASSED\n"
+              - "false: exit 0: RESULT: PASSED\n"
+              - "quoted-no: exit 3: expected true or false, got the text \"no\"; write false"
+              - "yes: exit 3: expected true or false, got the text \"yes\"; write true"
+              - "null: exit 3: expected true or false, got null; give the value, or leave the key out"
+              - "quoted-true: exit 3: expected true or false"
