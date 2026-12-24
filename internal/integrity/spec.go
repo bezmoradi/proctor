@@ -1330,7 +1330,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		case sc != nil && r.savedIn[name] != "" && r.savedIn[name] != sc.ID:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; scenario %s saves %s, but a saved value doesn't carry from one scenario to another: save it in an earlier step of this one, or in a fixture step, which every scenario reads as ${%s%s}", where, name, r.savedIn[name], name, expr.FixturePrefix, name)
 		default:
-			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; save it in an earlier step, or correct the name", where, name)
+			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; save it in an earlier step, correct the name, or write $${%s} for the text ${%s} itself", where, name, name, name)
 		}
 	case expr.IsFixture(name):
 		r.checkFixtureRef(p, where, name, saved, c)
