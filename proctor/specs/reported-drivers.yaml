@@ -40,3 +40,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "plurals: exit 0: lists 1 entry|lists 2 entries|holds 1 byte|holds 2 bytes|with 1 byte on stdin\n"
+  - id: RPD-004
+    name: "every copy of an http.burst on a jar sends its cookies, the jar keeps what each answer set, and the report hides them"
+    steps:
+      - id: burst
+        do: cli.run
+        with: { command: reported-drivers, args: [burst] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "burst: exit 0: PASS     B-1|RESULT: PASSED\nrequests with a hidden Cookie header: 2, shown: 0\n"

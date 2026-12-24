@@ -329,6 +329,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `http.body_invalid_fails` | Every assertion on `$.body` fails when the body claims to be JSON but isn't (HTTP-10) | No |
 | `http.body_truncated` | `$.body_text` keeps the first 64 KiB of a body, `$.body_truncated` says whether it was cut, and a claim on a cut text fails (HTTP-13) | Partly: a claim or save on an http step's `$.body_truncated` |
 | `http.burst` | `http.burst` sends 2 to 50 copies of a request at once and gives every answer ([Requests at once](drivers/apis.md#requests-at-once)) | Yes: an `http.burst` step |
+| `http.burst_jar` | `on: <jar>` on `http.burst` sends the jar's cookies with every copy and keeps what the answers set ([Requests at once](drivers/apis.md#requests-at-once)) | Yes: `on` on an `http.burst` step |
 | `http.ca_bundle` | `ca_bundle` in the http binding: an `https` `base_url` trusts only the CA certificates of that PEM file | No: the binding |
 | `http.chunked` | `http.request` takes `chunked: true`, which sends the body in chunks without a `Content-Length` ([Headers and chunked bodies](drivers/apis.md#headers-and-chunked-bodies)) | Yes: `chunked` |
 | `http.connection_header` | A step's `headers` and `header_lines` may set `Connection` ([Headers and chunked bodies](drivers/apis.md#headers-and-chunked-bodies)) | Yes: `Connection` in `headers` |

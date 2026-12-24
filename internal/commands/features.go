@@ -326,6 +326,7 @@ var features = []feature{
 	{"http.body_invalid_fails", "0.1.0"},
 	{"http.body_truncated", "0.1.0"},
 	{"http.burst", "0.27.0"},
+	{"http.burst_jar", "0.28.0"},
 	{"http.ca_bundle", "0.8.0"},
 	{"http.chunked", "0.27.0"},
 	{"http.connection_header", "0.27.0"},
