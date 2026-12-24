@@ -110,6 +110,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `db04.owns_any_object` | The postgres driver refuses a verification role that owns any object (DB-04) | No |
 | `db04.row_security` | The postgres driver refuses a verification role that row-level security hides rows from, itself or through a view (DB-04, [PostgreSQL checks](drivers/databases.md#postgresql-checks)) | No |
 | `db09.read_queries` | Validation refuses a mysql or postgres query that isn't one read, such as one that starts with another keyword, writes, locks rows or holds a second statement (DB-09) | No |
+| `ddb06.repeated_puts` | Validation refuses a `dynamodb.put` of a key an earlier put of the scenario wrote into the same table, when no step between them could delete the item (DDB-06, [Puts of one key](drivers/aws.md#puts-of-one-key)) | No |
 | `desktop` | The desktop driver: keys, typing, sound into a virtual microphone, the clipboard, windows and their text through AT-SPI, in an X11 session reached through the binding's `wrapper` ([Desktop checks](drivers/desktop.md)) | Yes: `official: desktop` |
 | `desktop.display_lost` | An X display that doesn't answer is an error, not a missing window or an empty clipboard | No: a judgment |
 | `desktop.focus_past_cut` | When `desktop.text`'s tree is incomplete and no node it read has the keyboard, it looks on past where the walk stopped in an active window, and fails rather than answer `null` when it can't tell ([Desktop checks](drivers/desktop.md)) | No |

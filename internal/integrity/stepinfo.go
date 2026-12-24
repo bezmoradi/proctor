@@ -83,6 +83,7 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 			markShowsUses(ds, c, used, true)
 			where := scenarioWhere(sc)
 			r.checkStateChecks(sf.Path, where, ds, c, relUsed)
+			r.checkRepeatedPuts(sf.Path, ds, c, sc.Case != nil)
 			markCheckedSetup(ds, c, checked)
 			if sc.Case == nil {
 				r.checkRunScoped(sf.Path, where, ds, c, false, relUsed)

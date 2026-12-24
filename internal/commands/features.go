@@ -107,6 +107,7 @@ var features = []feature{
 	{"db04.owns_any_object", "0.1.0"},
 	{"db04.row_security", "0.28.0"},
 	{"db09.read_queries", "0.8.0"},
+	{"ddb06.repeated_puts", "0.28.0"},
 	{"desktop", "0.8.0"},
 	{"desktop.display_lost", "0.28.0"},
 	{"desktop.focus_past_cut", "0.19.0"},

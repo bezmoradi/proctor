@@ -1,0 +1,26 @@
+scenarios:
+  - id: RPC-001
+    name: "validate refuses a second dynamodb.put of one key in a scenario or a row only when nothing between the two puts could delete the item"
+    steps:
+      - id: puts
+        do: cli.run
+        with: { command: reported-checks, args: [puts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "same-item: exit 3: steps[1] (second): puts the same item into table users, as step first did, and no step between them can delete it, so this put always fails: put only creates an item. Change the item with store.update, or give this one another key|RESULT: INVALID\n"
+              - "same-key: exit 3: steps[1] (second): puts an item with the key {\"at\":1,\"id\":\"a-$${run.id}\"} into table users, as step first did, and no step between them can delete it, so this put always fails: put only creates an item. Change the item with store.update, or give this one another key|RESULT: INVALID\n"
+              - "read-between: exit 3: steps[2] (second): puts an item with the key {\"at\":1,\"id\":\"a-$${run.id}\"} into table users, as step first did, and no step between them can delete it, so this put always fails: put only creates an item. Change the item with store.update, or give this one another key|RESULT: INVALID\n"
+              - "key-unknown: exit 0: RESULT: PASSED\n"
+              - "other-sort-key: exit 0: RESULT: PASSED\n"
+              - "deleted-between: exit 0: RESULT: PASSED\n"
+              - "wait-between: exit 0: RESULT: PASSED\n"
+              - "key-skipped: exit 0: RESULT: PASSED\n"
+              - "put-in-cleanup: exit 0: RESULT: PASSED\n"
+              - "act-between: exit 0: RESULT: PASSED\n"
+              - "command-between: exit 0: RESULT: PASSED\n"
+              - "rows-apart: exit 0: RESULT: PASSED\n"
+              - "row-same: exit 3: case two steps[1] (second): puts an item with the key {\"id\":\"d-$${run.id}\"} into table users, as step first did, and no step between them can delete it, so this put always fails: put only creates an item. Change the item with store.update, or give this one another key|RESULT: INVALID\n"
