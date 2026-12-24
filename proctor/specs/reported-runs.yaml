@@ -1,6 +1,6 @@
 scenarios:
   - id: RPR-001
-    name: "a run killed while its down scripts run leaves a report that says it is unfinished and that no verdict accepts, and a run that ends replaces it, in both modes"
+    name: "a run killed while its down scripts run leaves a report that says it is unfinished and that no verdict accepts, and a run that ends replaces it, in both modes, whether its scenario passed or failed"
     steps:
       - id: unfinished
         do: cli.run
@@ -18,6 +18,14 @@ scenarios:
               authoritative verdict: exit 1: the run was stopped before it ended|the report is unfinished (reason: unfinished)
               authoritative brief: exit 0: RESULT: PASSED
               authoritative ended: passed 0 None 0 error; A-1 PASS
+              local killed in down: error 2 unfinished 1 error; A-1 FAIL
+              local verdict: exit 1: the run was stopped before it ended|the report is unfinished (reason: unfinished)
+              local brief: exit 1: RESULT: FAILED
+              local ended: failed 1 None 0 error; A-1 FAIL
+              authoritative killed in down: error 2 unfinished 1 error; A-1 FAIL
+              authoritative verdict: exit 1: the run was stopped before it ended|the report is unfinished (reason: unfinished)
+              authoritative brief: exit 1: RESULT: FAILED
+              authoritative ended: failed 1 None 0 error; A-1 FAIL
   - id: RPR-002
     name: "once an act was skipped, eventually, consistently and never take one sample instead of their whole window, in a scenario and in a table, and say so"
     steps:

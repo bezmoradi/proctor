@@ -47,3 +47,8 @@ killed_in_down local
 echo change >README
 commit head
 killed_in_down authoritative --authoritative --rehearse --base HEAD~1
+sed -i.was 's/ok.n"/other"/' proctor/specs/a.yaml
+rm proctor/specs/a.yaml.was
+commit failing
+killed_in_down local
+killed_in_down authoritative --authoritative --rehearse --base HEAD~1 --approved-head "$(git rev-parse HEAD)"

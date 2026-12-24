@@ -631,7 +631,8 @@ func (ar *authReport) saveUnfinished(path string, stderr io.Writer, rep *integri
 		return
 	}
 	saved := *ar
-	saved.complete(rep, out, runner.WorseExit(code, exitError), aborted)
+	saved.complete(rep, out, code, aborted)
+	saved.ExitCode, saved.Result = exitError, resultName(exitError)
 	saved.Reason, saved.Errors = runner.ReasonUnfinished, append(slices.Clone(ar.Errors), unfinishedNote)
 	writeUnfinished(path, func(w io.Writer) { writeJSON(w, stderr, "proctor run", &saved, saved.ExitCode) })
 }
