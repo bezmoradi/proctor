@@ -68,7 +68,7 @@ modules)
 	sort -u "$tmp/listed" | comm -13 - "$tmp/folders" >"$tmp/skipped"
 	if [ -s "$tmp/skipped" ]; then
 		cat "$tmp/skipped"
-		echo "check-go: ./... leaves these folders out, so no check reads their Go code; look for a go.mod line that ignores them, a folder name that starts with _ or ., or a build tag that no build for Linux or macOS sets"
+		echo "check-go: ./... leaves these folders out for this machine's processor on Linux and macOS, so golangci-lint doesn't read their Go code; look for a go.mod line that ignores them, a folder name that starts with _ or ., or a build tag or file name that limits them to another system or processor"
 		failed="$failed skipped-folders"
 	fi
 	report "these failed, a module being vetted, built and compared with go mod tidy and go fix with GOWORK=off"
