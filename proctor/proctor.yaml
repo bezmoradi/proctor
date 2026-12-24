@@ -688,8 +688,23 @@ drivers:
           args: [proctor/environments/selfcheck/review/run.sh]
           kind: observe
           extra_args: 1
+        reported-drivers:
+          program: sh
+          args: [proctor/environments/selfcheck/reported-drivers/run.sh]
+          kind: observe
+          extra_args: 1
         round8:
           program: sh
           args: [proctor/environments/selfcheck/round8/run.sh]
+          kind: observe
+          extra_args: 1
+        reported-checks:
+          program: sh
+          args: [proctor/environments/selfcheck/reported-checks/run.sh]
+          kind: observe
+          extra_args: 1
+        reported-runs:
+          program: sh
+          args: [proctor/environments/selfcheck/reported-runs/run.sh]
           kind: observe
           extra_args: 1

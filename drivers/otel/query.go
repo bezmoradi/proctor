@@ -258,7 +258,7 @@ func baseFact(matched, kept, unranked int, services, keys []string, r refused) m
 	}
 	var why []string
 	if r.Requests+r.Spans+r.Logs > 0 {
-		why = append(why, fmt.Sprintf("the receiver refused %d requests, %d spans and %d log records since it started, so records may be missing; restart it to clear this", r.Requests, r.Spans, r.Logs))
+		why = append(why, fmt.Sprintf("the receiver refused %s, %s and %s since it started, so records may be missing; restart it to clear this", plural.Count(int(r.Requests), "request"), plural.Count(int(r.Spans), "span"), plural.Count(int(r.Logs), "log record")))
 	}
 	if matched > kept {
 		why = append(why, fmt.Sprintf("%d records matched and the fact holds the first %d; filter more narrowly", matched, kept))

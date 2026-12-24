@@ -285,6 +285,16 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 	result, _ := str(doc, "result")
 	ec, ecOK := doc["exit_code"].(float64)
 	resultAt := len(v.unmet)
+	switch reason, _ := str(doc, "reason"); reason {
+	case runner.ReasonUnfinished:
+		v.head = "the run was stopped before it ended"
+		v.fail("the report is unfinished (reason: %s): it was written before the environment's down scripts ended, and nothing replaced it, so the run was stopped there; run again and let it end", reason)
+	case runner.ReasonDownFailed:
+		if len(notPass) == 0 {
+			v.head = "every scenario passed, but the environment's down script failed"
+		}
+		v.fail("the environment's down script failed (reason: %s), so it may have left something behind; fix it, as instances.runs[].problem says, and run again", reason)
+	}
 	if a, present := doc["aborted"]; present && a != false {
 		v.fail("the run was aborted (aborted: %s); run again and let it finish", valueShown(a))
 	}

@@ -218,6 +218,7 @@ func KindOf(v any) string {
 type ElementCond struct {
 	Operand string
 	Literal string
+	OfList  bool
 }
 
 func (p Path) ElementFilter() (string, []ElementCond, bool) {
@@ -227,7 +228,7 @@ func (p Path) ElementFilter() (string, []ElementCond, bool) {
 	}
 	var conds []ElementCond
 	for _, c := range p.steps[n-1].Filter.Conds {
-		conds = append(conds, ElementCond{Operand: jsonpath.Relative(c.Path), Literal: c.Literal})
+		conds = append(conds, ElementCond{Operand: jsonpath.Relative(c.Path), Literal: c.Literal, OfList: len(c.Path) > 0 && c.Path[0].IsIndex})
 	}
 	return jsonpath.String(p.steps[:n-1]), conds, true
 }

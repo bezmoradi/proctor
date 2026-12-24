@@ -20,6 +20,8 @@ import (
 	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
+const maxChromeTemp = 50
+
 type lastingError struct{ msg string }
 
 func (e *lastingError) Error() string { return e.msg }
@@ -136,6 +138,12 @@ func (e *engine) start(done chan struct{}) {
 			chromedp.Flag("disable-domain-reliability", true),
 			chromedp.Flag("disable-notifications", true),
 		)
+		if len(os.TempDir()) > maxChromeTemp {
+			opts = append(opts, chromedp.Env("TMPDIR=."), chromedp.ModifyCmdFunc(func(cmd *exec.Cmd) {
+				cmd.Dir = prof.dir
+				dieWithDriver(cmd)
+			}))
+		}
 		allocCtx, allocCancel = chromedp.NewExecAllocator(e.life, opts...)
 		detail = "started " + path
 	}

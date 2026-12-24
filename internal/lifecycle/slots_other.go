@@ -22,7 +22,7 @@ func SlotHeld(dir string, i int) (bool, error) {
 
 func (s *Slots) Release() {}
 
-func Lock(ctx context.Context, path string) (func(), error) {
+func Lock(ctx context.Context, path string, waiting func()) (func(), error) {
 	return nil, Supported()
 }
 

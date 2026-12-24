@@ -16,6 +16,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/control"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const hidden = "[hidden]"
@@ -347,7 +348,7 @@ func (d *Driver) send(ctx context.Context, p protocol.CallParams) (protocol.Call
 	return protocol.CallResult{
 		Fact: map[string]any{"sent": true},
 		Evidence: protocol.Evidence{
-			Summary:        fmt.Sprintf("send %s frame on %s (%d bytes)", kind, p.Handle, len(data)),
+			Summary:        fmt.Sprintf("send %s frame on %s (%s)", kind, p.Handle, plural.Count(len(data), "byte")),
 			RequestExcerpt: excerpt(string(data)),
 			DurationMS:     elapsed,
 		},

@@ -20,6 +20,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/jsonl"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const (
@@ -340,12 +341,12 @@ func (d *driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
-	summary := fmt.Sprintf("wrote %d bytes to the stdin of command %s (pid %d)", n, proc.c.Name, proc.pid)
+	summary := fmt.Sprintf("wrote %s to the stdin of command %s (pid %d)", plural.Count(n, "byte"), proc.c.Name, proc.pid)
 	if a.Close {
 		summary += ", then closed it"
 	}
 	res, _ := done(map[string]any{"command": proc.c.Name, "bytes": n, "closed": a.Close}, summary)
-	res.Evidence.RequestExcerpt = fmt.Sprintf("%d bytes on stdin", len(text))
+	res.Evidence.RequestExcerpt = plural.Count(len(text), "byte") + " on stdin"
 	if a.Close {
 		res.Evidence.RequestExcerpt += ", then close it"
 	}
@@ -620,7 +621,7 @@ func requestExcerpt(argv []string, dir string, env map[string]string, stdin *str
 		s += " without network"
 	}
 	if stdin != nil {
-		s += fmt.Sprintf(" with %d bytes on stdin", len(*stdin))
+		s += " with " + plural.Count(len(*stdin), "byte") + " on stdin"
 	}
 	return s
 }

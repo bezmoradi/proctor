@@ -15,6 +15,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const (
@@ -101,7 +102,7 @@ func (d *Driver) storage(ctx context.Context, p protocol.CallParams) (protocol.C
 		m    map[string]any
 	}{{"local_storage", local}, {"session_storage", session}} {
 		keys := slices.Sorted(maps.Keys(part.m))
-		fmt.Fprintf(&sb, "%s: %d keys", part.name, len(keys))
+		fmt.Fprintf(&sb, "%s: %s", part.name, plural.Count(len(keys), "key"))
 		if len(keys) > 0 {
 			shown := keys
 			if len(shown) > 20 {
@@ -119,7 +120,7 @@ func (d *Driver) storage(ctx context.Context, p protocol.CallParams) (protocol.C
 			"cookies":         cookies,
 		},
 		Evidence: protocol.Evidence{
-			Summary:         fmt.Sprintf("%s: %s, %d local storage keys, %d session storage keys, %d cookies", what, origin, len(local), len(session), len(cookies)),
+			Summary:         fmt.Sprintf("%s: %s, %s, %s, %s", what, origin, plural.Count(len(local), "local storage key"), plural.Count(len(session), "session storage key"), plural.Count(len(cookies), "cookie")),
 			ResponseExcerpt: excerpt(sb.String()),
 			DurationMS:      time.Since(start).Milliseconds(),
 		},

@@ -43,7 +43,7 @@ A step that observes can be sampled until its expectations hold (`eventually`), 
   eventually: { within: 10s, every: 500ms }
 ```
 
-`consistently` and `never` take `for` instead of `within`. A step that acts can't be sampled (TIME-11), and the window and interval are bounded by `time_limits` in `proctor.yaml`. Samples are due every `every` from the first and at the window's end, so a check schedules 1 + window ÷ `every`, rounded up, samples, and more than 1000 is refused (TIME-07): `within: 250s` with `every: 250ms` schedules 1001. The last sample always runs, and it decides the step however late it is read: a sample counts by when it is due, not by when its answer comes, since leaving a late one out would let a slow machine pass a check it never made. A failed `consistently` step whose sample answered after the window says when it was due and when the answer came; when what it reads may change right after the window, give `for` a margin, such as `3s` for a state that lasts 4 seconds. A sample that overruns due times is followed at once by one for the latest, and the missed ones are counted in the step's `samples_skipped` (TIME-08). A passing `consistently` or `never` step has a `notice` in the JSON report, and the run prints one `Note:` line counting them, because samples can't see a change between them or after the window (TIME-05).
+`consistently` and `never` take `for` instead of `within`. A step that acts can't be sampled (TIME-11), and the window and interval are bounded by `time_limits` in `proctor.yaml`. Samples are due every `every` from the first and at the window's end, so a check schedules 1 + window ÷ `every`, rounded up, samples, and more than 1000 is refused (TIME-07): `within: 250s` with `every: 250ms` schedules 1001. The last sample always runs, and it decides the step however late it is read: a sample counts by when it is due, not by when its answer comes, since leaving a late one out would let a slow machine pass a check it never made. A failed `consistently` step whose sample answered after the window says when it was due and when the answer came; when what it reads may change right after the window, give `for` a margin, such as `3s` for a state that lasts 4 seconds. A sample that overruns due times is followed at once by one for the latest, and the missed ones are counted in the step's `samples_skipped` (TIME-08). A passing `consistently` or `never` step has a `notice` in the JSON report, and the run prints one `Note:` line counting them, because samples can't see a change between them or after the window (TIME-05). Once a failure skipped one of the scenario's acts, each of the three takes one sample ([Reading a failed run](failures.md#2-find-the-first-failing-step)).
 
 ## Checking that a refused act changed nothing
 
@@ -106,7 +106,7 @@ A scenario that can only pass on some systems, such as one that reads what `syst
         contains: { $.stdout_text: "active (running)" }
 ```
 
-A table takes `os` too, for all its rows. On a system `os` doesn't list, the scenario is NOT_RUN `os_not_listed`, with the message `runs only on linux (os); this run is on darwin`, and a driver that only such scenarios use isn't started, unless an invariant, a fixture, the identity check or a relation names it, another driver takes its policy, or it is a fake, which the application may call. A local run whose only scenarios that didn't pass are NOT_RUN `os_not_listed` exits 0 as `partial`, and its `RESULT` line says how many didn't run and why; it isn't a full pass, so an authoritative run exits 2 and `proctor report verdict` refuses the report: run the suite in CI on a system every scenario lists. `proctor mutate` runs every scenario, so a baseline with such a scenario is ERROR. An empty `os`, a system outside that list or one named twice is refused (exit 3, EXE-18), and `proctor diff` lists an `os` added, or a system it lost, as `os_narrowed` ([`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds)).
+A table takes `os` too, for all its rows. On a system `os` doesn't list, the scenario is NOT_RUN `os_not_listed`, with the message `runs only on linux (os); this run is on darwin`, and a driver that only such scenarios use isn't started, unless an invariant, a fixture, the identity check or a relation names it, another driver takes its policy, or it is a fake, which the application may call. A local run whose only scenarios that didn't pass are NOT_RUN `os_not_listed` exits 0 as `partial`, and its `RESULT` line says how many didn't run and why; it isn't a full pass, so an authoritative run exits 2 and `proctor report verdict` refuses the report: run the suite in CI on a system every scenario lists, or keep the scenarios of each system in a suite of their own. A `validate` that passes ends with a note that says how many scenarios don't run on this system, and its exit code stays 0 (feature `validate.os_note`). `proctor mutate` runs every scenario, so a baseline with such a scenario is ERROR. An empty `os`, a system outside that list or one named twice is refused (exit 3, EXE-18), and `proctor diff` lists an `os` added, or a system it lost, as `os_narrowed` ([`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds)).
 
 ## Step timeouts
 
@@ -495,6 +495,18 @@ invariants:
     with: { method: GET, path: /api/sessions }
     expect: { equal: { $.status: 200, $.body.count: 0 } }
 ```
+
+Files a scenario leaves in a folder that several scenarios share are found the same way, with [`files.tree`](../reference/drivers/programs.md#file-checks) of an fs driver named `files`:
+
+```yaml
+invariants:
+  - id: shared-folder-empty
+    do: files.tree
+    with: { root: work, exclude: [.keep] }
+    expect: { equal: { $.entries: [] } }
+```
+
+`exclude` names what belongs there, and `equal` on `$.entries` rather than `$.count` makes the failure list each file left, under the scenario that left it.
 
 Proctor checks every invariant before the first scenario and after each scenario and table row that ran, after its cleanup:
 

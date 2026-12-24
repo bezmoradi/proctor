@@ -555,6 +555,21 @@ func checkText(n *yaml.Node, t reflect.Type, at []int, field string, add func(*E
 				return located(path, "expected a whole number, got null; give the value, or leave the key out")
 			})
 		}
+	case reflect.Bool:
+		if n.Kind != yaml.ScalarNode {
+			return
+		}
+		var asRead bool
+		switch {
+		case n.Tag == "!!null":
+			report(func(path string) string {
+				return located(path, "expected true or false, got null; give the value, or leave the key out")
+			})
+		case n.Tag == "!!str" && n.Decode(&asRead) == nil:
+			report(func(path string) string {
+				return located(path, fmt.Sprintf("expected true or false, got the text %q; write %t", n.Value, asRead))
+			})
+		}
 	case reflect.Struct:
 		if n.Kind != yaml.MappingNode {
 			return

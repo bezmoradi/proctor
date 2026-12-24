@@ -219,6 +219,7 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 			logRefTables[sc.Case.Key] = true
 			r.checkLogRefs(p, "table "+sc.Case.Label(), sc, c, sc.Setup)
 		}
+		r.checkControlOverlaps(p, sc, c)
 		r.checkMinted(p, sc, c)
 	}
 }
@@ -864,11 +865,7 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 			}
 			if q, err := expr.ParseQuery(k); err == nil && list.name == "absent" {
 				if of, conds, last := q.ElementFilter(); last {
-					parts := make([]string, len(conds))
-					for i, c := range conds {
-						parts[i] = fmt.Sprintf("%q: %s", c.Operand, c.Literal)
-					}
-					claim := "{ " + strings.Join(parts, ", ") + " }"
+					claim := filterClaim(conds)
 					if len(conds) == 1 && conds[0].Operand == model.ElementKey {
 						claim = conds[0].Literal
 					}
@@ -891,6 +888,7 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 	for _, k := range slices.Sorted(maps.Keys(ex.Length)) {
 		note("length", k)
 		r.checkLength(p, where, never, k, ex.Length[k])
+		r.checkLengthOfElement(p, where, never, k, ex.Length[k])
 	}
 	for _, k := range slices.Sorted(maps.Keys(ex.Unordered)) {
 		note("unordered", k)
@@ -1090,6 +1088,40 @@ func (r *Report) checkLength(p, where, never, k string, v any) {
 	case hasLeast && least == 0 && len(bounds) == 1:
 		r.add(Invalid, "EXE-03", p, "%s: length of %s has %s 0, which every list meets, so it checks only that the value is a list; give a bound above 0, or add %s", where, k, model.LengthAtLeast, model.LengthAtMost)
 	}
+}
+
+func filterClaim(conds []expr.ElementCond) string {
+	parts := make([]string, len(conds))
+	for i, c := range conds {
+		parts[i] = fmt.Sprintf("%q: %s", c.Operand, c.Literal)
+	}
+	return "{ " + strings.Join(parts, ", ") + " }"
+}
+
+func elementNotList(q expr.Path) (string, []expr.ElementCond, bool) {
+	of, conds, last := q.ElementFilter()
+	return of, conds, last && slices.ContainsFunc(conds, func(c expr.ElementCond) bool { return !c.OfList })
+}
+
+func (r *Report) checkLengthOfElement(p, where, never, k string, v any) {
+	q, err := expr.ParseQuery(k)
+	if err != nil {
+		return
+	}
+	of, conds, single := elementNotList(q)
+	if !single {
+		return
+	}
+	claim := filterClaim(conds)
+	matches := "<n>"
+	if n, isWhole := v.(int); isWhole {
+		matches = strconv.Itoa(n)
+	}
+	instead := fmt.Sprintf("to say how many elements match, write count: { %q: { where: %s, is: %s } }", of, claim, matches)
+	if emptyLength(v) {
+		instead = fmt.Sprintf("to say that no element matches, write none: { %q: %s }", of, claim)
+	}
+	r.add(Invalid, "EXE-03", p, "%s: length of %s names the one element its filter picks, which isn't a list, so %s; %s", where, k, never, instead)
 }
 
 func (r *Report) checkBound(p, where, what string, v any) {
@@ -1330,7 +1362,7 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		case sc != nil && r.savedIn[name] != "" && r.savedIn[name] != sc.ID:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; scenario %s saves %s, but a saved value doesn't carry from one scenario to another: save it in an earlier step of this one, or in a fixture step, which every scenario reads as ${%s%s}", where, name, r.savedIn[name], name, expr.FixturePrefix, name)
 		default:
-			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; save it in an earlier step, or correct the name", where, name)
+			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; save it in an earlier step, correct the name, or write $${%s} for the text ${%s} itself", where, name, name, name)
 		}
 	case expr.IsFixture(name):
 		r.checkFixtureRef(p, where, name, saved, c)

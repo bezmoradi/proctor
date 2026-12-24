@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -232,9 +233,7 @@ func (d *Driver) post(ctx context.Context, c control, req any, want string) (pro
 	se := readSimError(body)
 	switch {
 	case status == http.StatusConflict && se.active() != nil:
-		a := se.active()
-		on := firstText(a, "target", "route", "server", "method", "client", "user")
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: a %s on %s would overlap the active %s %v on %s, which expires at %v; one an earlier scenario or run left behind blocks a new one until it expires or is deleted with DELETE %s/%v", RuleOverlap, c.noun, want, c.noun, a["id"], on, a["expires_at"], c.path, a["id"])
+		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %s", RuleOverlap, d.overlap(c, want, se.active()))
 	case status == http.StatusNotFound && slices.Contains(c.unknown, se.Code):
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %s; %s", RuleUnknown, se.Error, c.advice)
 	case status == http.StatusNotFound:
@@ -273,10 +272,34 @@ func (d *Driver) post(ctx context.Context, c control, req any, want string) (pro
 	}, nil
 }
 
-func firstText(m map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if s, ok := m[k].(string); ok && s != "" {
-			return s
+func (d *Driver) overlap(c control, want string, active map[string]any) string {
+	noun := c.noun
+	if c.path == FaultsPath {
+		noun = "fault"
+		if active["answers"] != nil {
+			noun = "answers"
+		}
+	}
+	id, _ := active["id"].(string)
+	on := controlled(active)
+	head := fmt.Sprintf("the %s on %s would overlap the active %s %s on %s", c.noun, want, noun, id, on)
+	if o, known := d.open[id]; known && !o.left {
+		fix := "set both in one step, let the earlier one be used up first (times, or answers without then: keep), or give each a scenario of its own"
+		if c.path == ScriptsPath {
+			fix = "set both in one step, or give each a scenario of its own"
+		}
+		return fmt.Sprintf("%s, which an earlier step of this scenario set and which lasts until the scenario ends or %v; %s", head, active["expires_at"], fix)
+	}
+	return fmt.Sprintf("%s, which expires at %v; this scenario didn't set it with this driver, so an earlier scenario or run left it behind or something else set it, and it blocks a new one until it expires or is deleted with DELETE %s/%s", head, active["expires_at"], c.path, id)
+}
+
+func controlled(active map[string]any) string {
+	if target, ok := active["target"].(string); ok && target != "" {
+		return target
+	}
+	for _, kind := range []string{"route", "server", "method", "client", "user"} {
+		if name, ok := active[kind].(string); ok && name != "" {
+			return kind + " " + name
 		}
 	}
 	return "(unknown)"

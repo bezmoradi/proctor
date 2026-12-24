@@ -1003,6 +1003,9 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if official == "http" && op == "request" && (st.As != "" || st.On != "") {
 		u.note("http.cookies", where)
 	}
+	if official == "http" && op == "burst" && st.On != "" {
+		u.note("http.burst_jar", where)
+	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "http" && op == "open" {
 		for _, key := range []string{"method", "body", "body_text", "body_base64", "body_fill", "body_file"} {
 			if with[key] != nil {

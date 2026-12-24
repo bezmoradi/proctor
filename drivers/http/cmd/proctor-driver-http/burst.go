@@ -239,6 +239,12 @@ func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	if err != nil {
 		return fail("burst: %v", err)
 	}
+	var jar *trackedJar
+	if p.Handle != "" {
+		if jar, err = d.jars.lookup(p.Handle); err != nil {
+			return protocol.CallResult{}, err
+		}
+	}
 	outs := make([]outgoing, len(copies))
 	for i, c := range copies {
 		var a requestArgs
@@ -247,6 +253,11 @@ func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.Cal
 		}
 		if outs[i], err = d.build(ctx, a, p.Credential, nil); err != nil {
 			return fail("burst: request %d: %v; none was sent", i, err)
+		}
+		if jar != nil {
+			for _, c := range jar.Cookies(outs[i].req.URL) {
+				outs[i].req.AddCookie(c)
+			}
 		}
 	}
 	type answer struct {
@@ -267,6 +278,9 @@ func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.Cal
 				return
 			}
 			defer resp.Body.Close()
+			if jar != nil {
+				jar.SetCookies(outs[i].req.URL, resp.Cookies())
+			}
 			body, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 			switch {
 			case err != nil:

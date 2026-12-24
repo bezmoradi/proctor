@@ -13,10 +13,14 @@ import (
 	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
-const pkceOptional = "optional"
+const (
+	pkceOptional    = "optional"
+	authTimeSent    = "sent"
+	authTimeLeftOut = "left out"
+)
 
 var (
-	oidcTopKeys    = []string{"version", "redact", "clients", "users", "lifetimes"}
+	oidcTopKeys    = []string{"version", "redact", "clients", "users", "lifetimes", "auth_time"}
 	oidcClientKeys = []string{"id", "secret_env", "redirect_uris", "post_logout_redirect_uris", "grants", "pkce", "scopes", "audience"}
 	oidcUserKeys   = []string{"id", "sub", "claims"}
 	oidcRedactKeys = []string{"headers", "query", "form"}
@@ -51,6 +55,7 @@ type oidcFile struct {
 	users     []*oidcUser
 	lifetimes map[string]time.Duration
 	redact    map[string][]string
+	authTime  string
 }
 
 func oidcShaped(doc *yaml.Node) bool {
@@ -86,7 +91,19 @@ func parseOIDCFile(p string, doc *yaml.Node) (*oidcFile, error) {
 	if v, _ := scalarText(nodeChild(top, "version")); v != "1" {
 		return nil, errors.New("version isn't 1")
 	}
-	f := &oidcFile{path: p, lifetimes: map[string]time.Duration{}, redact: map[string][]string{}}
+	f := &oidcFile{path: p, lifetimes: map[string]time.Duration{}, redact: map[string][]string{}, authTime: authTimeSent}
+	if n := nodeChild(top, "auth_time"); n != nil {
+		if n.Kind != yaml.ScalarNode || n.Tag != "!!bool" {
+			return nil, errors.New("auth_time isn't true or false")
+		}
+		var sent bool
+		if err := n.Decode(&sent); err != nil {
+			return nil, fmt.Errorf("auth_time: %v", err)
+		}
+		if !sent {
+			f.authTime = authTimeLeftOut
+		}
+	}
 	if n := nodeChild(top, "redact"); n != nil {
 		if err := checkKeys(n, "redact", oidcRedactKeys); err != nil {
 			return nil, err
@@ -278,6 +295,9 @@ func compareOIDC(b, h *oidcFile) ([]Weakening, []ExpectationChange) {
 	}
 	if len(longer) > 0 {
 		weaken("sim_lifetime_longer", "a code or token lives longer, so an application that doesn't refresh, or keeps using what expired, may pass", longer)
+	}
+	if b.authTime != h.authTime {
+		change("sim_auth_time_changed", "auth_time "+b.authTime, "auth_time "+h.authTime)
 	}
 	var hidden []string
 	for _, k := range oidcRedactKeys {

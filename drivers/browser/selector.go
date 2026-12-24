@@ -447,7 +447,7 @@ func scriptOnce[T any](ctx context.Context, fn string, args []any, sels []select
 		if err != nil {
 			return zero, err
 		}
-		return chromedp.Run(ctx, chromedp.Evaluate[T](expr))
+		return chromedp.Run(ctx, chromedp.Evaluate[T](expr, chromedp.EvalAwaitPromise))
 	}
 	packed, err := json.Marshal(args)
 	if err != nil {
@@ -464,6 +464,7 @@ func scriptOnce[T any](ctx context.Context, fn string, args []any, sels []select
 		ObjectID:            objs[0],
 		Arguments:           call,
 		ReturnByValue:       &yes,
+		AwaitPromise:        &yes,
 		Silent:              &yes,
 	})
 	if err != nil {

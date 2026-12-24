@@ -15,6 +15,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const (
@@ -523,7 +524,7 @@ func (p *process) fact() (map[string]any, string) {
 			state += fmt.Sprintf(", stopped at its timeout of %s", duration.Format(p.c.limit))
 		}
 	}
-	return fact, fmt.Sprintf("command %s (pid %d%s) %s; stdout %d bytes, stderr %d bytes", p.c.Name, p.pid, p.where, state, stdoutTotal, stderrTotal)
+	return fact, fmt.Sprintf("command %s (pid %d%s) %s; stdout %s, stderr %s", p.c.Name, p.pid, p.where, state, plural.Count(int(stdoutTotal), "byte"), plural.Count(int(stderrTotal), "byte"))
 }
 
 func (p *process) write(ctx context.Context, text string, closeAfter bool) (int, error) {
@@ -561,11 +562,11 @@ func (p *process) write(ctx context.Context, text string, closeAfter bool) (int,
 	select {
 	case r := <-done:
 		if r.err != nil {
-			return r.n, protocol.Errorf(protocol.CauseQueryError, "command %s: writing its stdin failed after %d of %d bytes, as when the program has closed its stdin or exited: %v", p.c.Name, r.n, len(text), r.err)
+			return r.n, protocol.Errorf(protocol.CauseQueryError, "command %s: writing its stdin failed after %d of %s, as when the program has closed its stdin or exited: %v", p.c.Name, r.n, plural.Count(len(text), "byte"), r.err)
 		}
 		return r.n, nil
 	case <-ctx.Done():
-		return 0, protocol.Errorf(protocol.CauseTimeout, "command %s didn't read the %d bytes written to its stdin before the step's deadline; the rest is written as it reads", p.c.Name, len(text))
+		return 0, protocol.Errorf(protocol.CauseTimeout, "command %s didn't read the %s written to its stdin before the step's deadline; the rest is written as it reads", p.c.Name, plural.Count(len(text), "byte"))
 	}
 }
 

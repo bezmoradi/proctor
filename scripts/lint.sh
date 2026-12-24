@@ -103,7 +103,7 @@ secrets)
 		exit 1
 	fi
 	fetch "https://github.com/gitleaks/gitleaks/releases/download/v$gitleaks/gitleaks_${gitleaks}_$1.tar.gz" "$2" gitleaks
-	"$tmp/gitleaks" git --config .gitleaks.toml --log-opts="--full-history --diff-filter=tuxdb HEAD" --ignore-gitleaks-allow --redact --no-banner --verbose .
+	"$tmp/gitleaks" git --config .gitleaks.toml --log-opts="--full-history -m --diff-filter=tuxdb HEAD" --ignore-gitleaks-allow --redact --no-banner --verbose .
 	;;
 tests)
 	find . \( -name '*_test.go' -o -name testdata \) -not -path './.git/*' >"$tmp/found" || exit 1
@@ -117,7 +117,7 @@ actionlint)
 	docker run --rm --network none -v "$root:/repo:ro" -w /repo "$actionlint"
 	;;
 zizmor)
-	docker run --rm -e GH_TOKEN -v "$root:/repo:ro" -w /repo "$zizmor" --strict-collection --no-progress --color never .github actions
+	docker run --rm -e GH_TOKEN -v "$root:/repo:ro" -w /repo "$zizmor" --strict-collection --collect=all --no-progress --color never .github actions
 	;;
 reference-workflows)
 	for f in proctor.yml proctor-cli.yml; do
@@ -125,7 +125,7 @@ reference-workflows)
 	done
 	chmod 755 "$tmp"
 	docker run --rm --network none -v "$tmp:/repo:ro" -w /repo "$actionlint" proctor.yml proctor-cli.yml || failed=1
-	docker run --rm --network none -v "$tmp:/repo:ro" -w /repo "$zizmor" --offline --no-progress --color never proctor.yml proctor-cli.yml || failed=1
+	docker run --rm --network none -v "$tmp:/repo:ro" -w /repo "$zizmor" --offline --collect=all --no-progress --color never proctor.yml proctor-cli.yml || failed=1
 	[ -z "${failed:-}" ]
 	;;
 *)

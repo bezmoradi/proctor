@@ -30,6 +30,13 @@ func NodeErrAt(n *yaml.Node, format string, args ...any) *LoadError {
 	return &LoadError{Line: line, Msg: fmt.Sprintf(format, args...)}
 }
 
+func Bool(n *yaml.Node, key string) error {
+	if n == nil || n.Kind == yaml.ScalarNode && n.Tag == "!!bool" {
+		return nil
+	}
+	return NodeErrAt(n, "%s must be true or false; leave the key out for its default", key)
+}
+
 func Child(n *yaml.Node, key string) *yaml.Node {
 	if n == nil || n.Kind != yaml.MappingNode {
 		return nil

@@ -393,7 +393,7 @@ scenarios:
             $.stdout_json.faults.runs[0].fired: true
             $.stdout_json.faults.runs[0].verdict: counterexample
             $.stdout_json.faults.runs[0].assertion: { step: greet, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" }
-            $.stdout_json.faults.runs[0].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}"
+            $.stdout_json.faults.runs[0].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq, discover_fault_id: $.id}}"
             $.stdout_json.faults.runs[1].fault: error-body
             $.stdout_json.faults.runs[1].scenario: FLT-001
             $.stdout_json.faults.runs[1].status: passed
@@ -429,7 +429,7 @@ scenarios:
             $.stdout_json.faults.as_expected: 3
             $.stdout_json.faults.runs[0].status: passed
             $.stdout_json.faults.runs[0].verdict: as_expected
-            $.stdout_json.faults.runs[0].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}"
+            $.stdout_json.faults.runs[0].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq, discover_fault_id: $.id}}"
             $.stdout_json.faults.runs[0].fired: true
             $.stdout_json.faults.runs[1].status: failed
             $.stdout_json.faults.runs[1].fired: true
@@ -439,7 +439,7 @@ scenarios:
             $.stdout_json.faults.runs[1].assertion: { step: greet, kind: equal, target: $.stdout_text, message: "value differs: expected \"hello\\n\", got \"greeting unavailable\\n\"" }
             $.stdout_json.faults.runs[2].scenario: FLT-003
             $.stdout_json.faults.runs[2].verdict: as_expected
-            $.stdout_json.faults.runs[2].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}"
+            $.stdout_json.faults.runs[2].step: "{id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq, discover_fault_id: $.id}}"
 
   - id: DSC-032
     name: a fault the fake refuses is discarded with the fake's reason, and a campaign whose every fault is discarded is inconclusive, exit 2, never a pass
@@ -882,7 +882,7 @@ scenarios:
             $.stdout_json.result: inconclusive
             $.stdout_json.replayed[0]: { key: faults, fault: never-declared, scenario: FLT-002, status: discarded, runs: [{ input: fault, status: discarded, reason: the campaign has no fault never-declared }] }
             $.stdout_json.replayed[1].runs[0].reason: "the report says fault error-body expects pass, but the campaign's fault expects fail"
-            $.stdout_json.replayed[2].runs[0].reason: "fault reset now adds another step to scenario FLT-002 than the one the report captured: {id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq}}"
+            $.stdout_json.replayed[2].runs[0].reason: "fault reset now adds another step to scenario FLT-002 than the one the report captured: {id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq, discover_fault_id: $.id}}"
             $.stdout_json.summary: "replayed 3 of 3 fault counterexamples from proctor/environments/selfcheck/discover-replay-reports/faults-forged.json: 0 reproduce, 3 discarded"
             $.stderr_text: ""
           absent: [$.stdout_json.promoted, $.stdout_json.faults]

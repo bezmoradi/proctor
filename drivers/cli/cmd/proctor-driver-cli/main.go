@@ -13,6 +13,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/drivers/cli/sandbox"
 	"proctor/drivers/cli/terminal"
 )
@@ -588,7 +589,7 @@ func (d *driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 		proofs = append(proofs, protocol.Proof{
 			Name:   "network_none",
 			Status: protocol.ProofProven,
-			Detail: fmt.Sprintf("each of the %d commands with network: none (%s) runs without network, enforced by %s. A probe the driver started the same way couldn't connect to a listener the driver opened on 127.0.0.1, which the driver itself reached%s (%s)", len(offline), strings.Join(offline, ", "), networkMechanism(), around, networkRule),
+			Detail: fmt.Sprintf("%s with network: none (%s) runs without network, enforced by %s. A probe the driver started the same way couldn't connect to a listener the driver opened on 127.0.0.1, which the driver itself reached%s (%s)", plural.Word(len(offline), "the command", fmt.Sprintf("each of the %d commands", len(offline))), strings.Join(offline, ", "), networkMechanism(), around, networkRule),
 		})
 	}
 	return protocol.ProveResult{Proofs: proofs}, nil
@@ -611,7 +612,7 @@ func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	if d.wrapper != nil {
 		through = ", through the wrapper " + d.wrapper.path
 	}
-	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("%d commands resolve to programs; they run in %s%s", len(d.commands), d.repo.root, through)}, nil
+	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("%s in %s%s", plural.Word(len(d.commands), "1 command resolves to a program; it runs", fmt.Sprintf("%d commands resolve to programs; they run", len(d.commands))), d.repo.root, through)}, nil
 }
 
 func (d *driver) Close(ctx context.Context, p protocol.CloseParams) error {

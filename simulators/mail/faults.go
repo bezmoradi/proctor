@@ -44,6 +44,13 @@ func (f *Fault) Target() string {
 	return "smtp/" + f.Stage
 }
 
+func (f *Fault) id() string {
+	if f == nil {
+		return ""
+	}
+	return f.ID
+}
+
 func (f *Fault) Info() map[string]any {
 	m := map[string]any{"id": f.ID, "protocol": f.Protocol, "target": f.Target(), "text": f.Text, "used": f.Used, "expires_at": f.Expires.UTC().Format(time.RFC3339)}
 	if f.Protocol == "smtp" {

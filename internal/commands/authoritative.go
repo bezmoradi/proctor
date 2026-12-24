@@ -435,35 +435,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		ar.failure("the run has no environment to start: the base commit's environment scripts weren't read; this is a bug in Proctor, so report it with the run's report")
 		code = exitError
 	}
-	if rep != nil && rep.Config != nil && rep.Config.Requires != nil {
-		ar.RequiresProctor = rep.RequiresProctor
-	}
-	ar.Aborted = ctx.Err() != nil
-	if ar.Aborted && code == exitOK {
-		code = exitError
-	}
-	ar.ExitCode, ar.Result = code, resultName(code)
-	if out == nil {
-		reason := ""
-		switch {
-		case code == exitInvalid:
-			reason = runner.ReasonConfigurationError
-		case code == exitError && ar.Aborted:
-			reason = runner.ReasonAborted
-		}
-		var specs []runner.SpecFile
-		if rep != nil {
-			specs = specFiles(rep)
-		}
-		stopped := runner.NotStarted(specs, reason, nil)
-		ar.Scenarios, ar.Tables, ar.Summary = stopped.Scenarios, stopped.Tables, &stopped.Summary
-	}
-	ar.Summary.IntegrityViolations = append([]string{}, ar.Violations...)
-	if ar.ProtectedChanges != nil {
-		n := ar.ProtectedChanges.Count()
-		ar.Summary.ProtectedChanges = &n
-	}
-	ar.Provenance.EndedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	code = ar.complete(rep, out, code, ctx.Err() != nil)
 
 	data, err := json.MarshalIndent(ar, "", "  ")
 	switch {
@@ -480,7 +452,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		if code == exitOK {
 			code = exitError
 		}
-		ar.ExitCode, ar.Result = code, resultName(code)
+		ar.ExitCode, ar.Result, ar.Reason = code, resultName(code), ""
 		ar.failure(msg)
 		if out != nil {
 			out.ExitCode, out.Result = code, ar.Result
@@ -619,6 +591,50 @@ func folderChanged(base, head map[string]gitrepo.Entry, prefix string) bool {
 		}
 	}
 	return false
+}
+
+func (ar *authReport) complete(rep *integrity.Report, out *runner.Outcome, code int, aborted bool) int {
+	if rep != nil && rep.Config != nil && rep.Config.Requires != nil {
+		ar.RequiresProctor = rep.RequiresProctor
+	}
+	ar.Aborted = aborted
+	if aborted && code == exitOK {
+		code = exitError
+	}
+	ar.ExitCode, ar.Result = code, resultName(code)
+	if out == nil {
+		reason := ""
+		switch {
+		case code == exitInvalid:
+			reason = runner.ReasonConfigurationError
+		case code == exitError && aborted:
+			reason = runner.ReasonAborted
+		}
+		var specs []runner.SpecFile
+		if rep != nil {
+			specs = specFiles(rep)
+		}
+		stopped := runner.NotStarted(specs, reason, nil)
+		ar.Scenarios, ar.Tables, ar.Summary = stopped.Scenarios, stopped.Tables, &stopped.Summary
+	}
+	ar.Summary.IntegrityViolations = append([]string{}, ar.Violations...)
+	if ar.ProtectedChanges != nil {
+		n := ar.ProtectedChanges.Count()
+		ar.Summary.ProtectedChanges = &n
+	}
+	ar.Provenance.EndedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	return code
+}
+
+func (ar *authReport) saveUnfinished(path string, stderr io.Writer, rep *integrity.Report, out *runner.Outcome, code int, aborted bool) {
+	if path == "" {
+		return
+	}
+	saved := *ar
+	saved.complete(rep, out, code, aborted)
+	saved.ExitCode, saved.Result = exitError, resultName(exitError)
+	saved.Reason, saved.Errors = runner.ReasonUnfinished, append(slices.Clone(ar.Errors), unfinishedNote)
+	writeUnfinished(path, func(w io.Writer) { writeJSON(w, stderr, "proctor run", &saved, saved.ExitCode) })
 }
 
 func newAuthReport(mode string) *authReport {
@@ -1017,6 +1033,8 @@ func outcomeHead(ar *authReport, out *runner.Outcome) string {
 		return ""
 	case out == nil || out.Summary.Failed+out.Summary.Errors == 0 && out.Summary.Passed == 0:
 		return "NOTHING RAN: no scenario failed, since none ran; what stopped the run is below"
+	case ar.Reason == runner.ReasonDownFailed:
+		return "EVERY SCENARIO PASSED: only the environment's down script failed, and why is below"
 	case out.Summary.Failed > 0:
 		return fmt.Sprintf("SCENARIOS FAILED: %d of %s, listed below with the claim each failed first", out.Summary.Failed, plural.Count(out.Summary.Scenarios, "scenario"))
 	}
@@ -1135,6 +1153,10 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	fmt.Fprintf(w, "## Proctor: %s (exit %d)\n\n", strings.ToUpper(ar.Result), ar.ExitCode)
 	if ar.Aborted {
 		fmt.Fprintln(w, "**The run was interrupted** (SIGINT or SIGTERM): no scenario started after it, so this result is incomplete.")
+		fmt.Fprintln(w)
+	}
+	if ar.Reason == runner.ReasonDownFailed {
+		fmt.Fprintln(w, "**Every scenario passed.** Only the environment's down script failed.")
 		fmt.Fprintln(w)
 	}
 	if ar.ApprovalNeeded != "" {

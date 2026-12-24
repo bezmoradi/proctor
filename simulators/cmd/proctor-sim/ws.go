@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/simulators/simtls"
 	simws "proctor/simulators/ws"
 )
@@ -79,7 +80,7 @@ func runWs(args []string) {
 		scheme, control = "wss", "https"
 		ln = tls.NewListener(ln, tlsConfig)
 	}
-	logger.Printf("version %s listening on %s://%s, control API %s://%s/%s/ (%d routes from %s, sha256 %s)", Version, scheme, ln.Addr(), control, ln.Addr(), simws.ControlRoot, len(routes.List), *routesFile, routes.SHA256)
+	logger.Printf("version %s listening on %s://%s, control API %s://%s/%s/ (%s from %s, sha256 %s)", Version, scheme, ln.Addr(), control, ln.Addr(), simws.ControlRoot, plural.Count(len(routes.List), "route"), *routesFile, routes.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(os.Stderr, "proctor-sim ws: %v\n", err)
 		os.Exit(1)

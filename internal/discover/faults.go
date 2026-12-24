@@ -24,8 +24,10 @@ const (
 	faultStepID   = "discover-fault"
 	faultHandle   = "discover_fault"
 	faultMark     = "discover_fault_mark"
+	faultSavedID  = "discover_fault_id"
 	firedSuffix   = "-fired"
 	lastSeq       = "$.last_seq"
+	controlID     = "$.id"
 	neverFired    = "the fake recorded nothing the fault changed after the fault was set, so the fault never fired and the run says nothing about it"
 	controlFailed = "the scenario didn't pass without the fault, so a run with it can't be judged: "
 	controlNotRun = "the scenario's control run without the fault didn't run, so the fault wasn't tried: "
@@ -76,25 +78,27 @@ func faultStep(sc *model.Scenario, f model.Fault) (string, error) {
 	if args.Kind != yaml.MappingNode {
 		return "", fmt.Errorf("fault %s: %s isn't a mapping", f.ID, op)
 	}
-	id, as, mark := faultStepID, faultHandle, faultMark
-	for n := 1; stepTaken(sc, id, as, mark); n++ {
-		id, as, mark = fmt.Sprintf("%s-%d", faultStepID, n), fmt.Sprintf("%s_%d", faultHandle, n), fmt.Sprintf("%s_%d", faultMark, n)
+	id, as, mark, savedID := faultStepID, faultHandle, faultMark, faultSavedID
+	for n := 1; stepTaken(sc, id, as, mark, savedID); n++ {
+		id, as, mark, savedID = fmt.Sprintf("%s-%d", faultStepID, n), fmt.Sprintf("%s_%d", faultHandle, n), fmt.Sprintf("%s_%d", faultMark, n), fmt.Sprintf("%s_%d", faultSavedID, n)
 	}
 	str := func(v string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v} }
 	mapping := func(kv ...*yaml.Node) *yaml.Node { return &yaml.Node{Kind: yaml.MappingNode, Content: kv} }
 	active := mapping(str("equal"), mapping(str("$.active"), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"}))
 	step, err := flow(mapping(str("id"), str(id), str("do"), str(f.Driver+"."+op), str("as"), str(as), str("with"), copyNode(args), str("expect"), active,
-		str("save"), mapping(str(mark), str(lastSeq))))
+		str("save"), mapping(str(mark), str(lastSeq), str(savedID), str(controlID))))
 	if err != nil {
 		return "", fmt.Errorf("fault %s: its step: %w", f.ID, err)
 	}
 	return step, nil
 }
 
-func stepTaken(sc *model.Scenario, id, as, saved string) bool {
+func stepTaken(sc *model.Scenario, id, as, mark, savedID string) bool {
 	for _, list := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
 		for _, st := range list {
-			if _, ok := st.Save[saved]; ok || st.ID == id || st.ID == id+firedSuffix || st.As == as {
+			_, marks := st.Save[mark]
+			_, names := st.Save[savedID]
+			if marks || names || st.ID == id || st.ID == id+firedSuffix || st.As == as {
 				return true
 			}
 		}
@@ -104,16 +108,19 @@ func stepTaken(sc *model.Scenario, id, as, saved string) bool {
 
 func firedStep(fault model.Step) (model.Step, error) {
 	driver, _, ok := strings.Cut(fault.Do, ".")
-	mark := ""
+	mark, savedID := "", ""
 	for name, from := range fault.Save {
-		if from.From == lastSeq {
+		switch from.From {
+		case lastSeq:
 			mark = name
+		case controlID:
+			savedID = name
 		}
 	}
-	if !ok || mark == "" {
-		return model.Step{}, fmt.Errorf("the fault's step saves no mark from %s, so whether the fault fired can't be read", lastSeq)
+	if !ok || mark == "" || savedID == "" {
+		return model.Step{}, fmt.Errorf("the fault's step doesn't save both its mark from %s and its id from %s, so whether the fault fired can't be read", lastSeq, controlID)
 	}
-	text := fmt.Sprintf("{id: %q, do: %q, with: {after: %q, where: {$.fault: true}}, expect: {present: [$.count]}, eventually: {within: 1s}}", fault.ID+firedSuffix, driver+".received", "${"+mark+"}")
+	text := fmt.Sprintf("{id: %q, do: %q, with: {after: %q, where: {$.fault_id: %q}}, expect: {present: [$.count]}, eventually: {within: 1s}}", fault.ID+firedSuffix, driver+".received", "${"+mark+"}", "${"+savedID+"}")
 	var st model.Step
 	if err := yaml.Unmarshal([]byte(text), &st); err != nil {
 		return model.Step{}, fmt.Errorf("the step that reads whether the fault fired doesn't parse: %v", err)

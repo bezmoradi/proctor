@@ -1,0 +1,135 @@
+scenarios:
+  - id: RPR-001
+    name: "a run killed while its down scripts run leaves a report that says it is unfinished and that no verdict accepts, and a run that ends replaces it, in both modes, whether its scenario passed or failed"
+    steps:
+      - id: unfinished
+        do: cli.run
+        with: { command: reported-runs, args: [unfinished] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              local killed in down: error 2 unfinished 1 error; A-1 PASS
+              local verdict: exit 1: the run was stopped before it ended|the report is unfinished (reason: unfinished)
+              local brief: exit 0: RESULT: PASSED
+              local ended: passed 0 None 0 error; A-1 PASS
+              authoritative killed in down: error 2 unfinished 1 error; A-1 PASS
+              authoritative verdict: exit 1: the run was stopped before it ended|the report is unfinished (reason: unfinished)
+              authoritative brief: exit 0: RESULT: PASSED
+              authoritative ended: passed 0 None 0 error; A-1 PASS
+              local killed in down: error 2 unfinished 1 error; A-1 FAIL
+              local verdict: exit 1: the run was stopped before it ended|the report is unfinished (reason: unfinished)
+              local brief: exit 1: RESULT: FAILED
+              local ended: failed 1 None 0 error; A-1 FAIL
+              authoritative killed in down: error 2 unfinished 1 error; A-1 FAIL
+              authoritative verdict: exit 1: the run was stopped before it ended|the report is unfinished (reason: unfinished)
+              authoritative brief: exit 1: RESULT: FAILED
+              authoritative ended: failed 1 None 0 error; A-1 FAIL
+  - id: RPR-002
+    name: "once an act was skipped, eventually, consistently and never take one sample instead of their whole window, in a scenario and in a table, and say so"
+    steps:
+      - id: skipped
+        do: cli.run
+        with: { command: reported-runs, args: [skipped] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              the skipped act was not waited for
+              S-1 fails FAIL None None
+              S-1 act NOT_RUN None None
+              S-1 waits FAIL 1 the expectations didn't all hold at the only sample; an earlier act of the scenario was skipped, so the step took one sample instead of its 9s window
+              S-1 stays PASS 1 an earlier act of the scenario was skipped, so the step took one sample instead of its 8s window
+              S-1 absent PASS 1 an earlier act of the scenario was skipped, so the step took one sample instead of its 7s window
+              one fails FAIL None None
+              one act NOT_RUN None None
+              one waits FAIL 1 the expectations didn't all hold at the only sample; an earlier act of the scenario was skipped, so the step took one sample instead of its 9s window
+              one stays PASS 1 an earlier act of the scenario was skipped, so the step took one sample instead of its 8s window
+              one absent PASS 1 an earlier act of the scenario was skipped, so the step took one sample instead of its 7s window
+  - id: RPR-003
+    name: "a run and env up say once that they wait for another run to end its prepare script, also with --brief, and a run that waits for nothing says nothing"
+    steps:
+      - id: waiting
+        do: cli.run
+        with: { command: reported-runs, args: [waiting] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              alone: exit 0: 0 of the notice
+              run: exit 0: 1 of the notice
+              proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
+              brief: exit 0: 1 of the notice
+              proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
+              up: exit 0: 1 of the notice
+              proctor env up: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
+  - id: RPR-004
+    name: "a run removes the folder of a checkout unused for more than 14 days, and keeps one that is in use, kept, left up, used 13 days ago, without a record, with a broken record, or not made by proctor"
+    steps:
+      - id: folders
+        do: cli.run
+        with: { command: reported-runs, args: [folders] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              before: broken busy kept leftup old recent unknown
+              the run: exit 0: parsing time "soon"|RESULT: PASSED
+              folders proctor didn't make stay
+              after: broken busy kept last leftup recent unknown
+              the unknown one counts from now
+  - id: RPR-005
+    name: "when every scenario passed and only the down script failed, the result, --brief, the report and the verdict say so, and a run with a failed scenario does not"
+    steps:
+      - id: down
+        do: cli.run
+        with: { command: reported-runs, args: [down] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              local: exit 2: RESULT: ERROR (exit 2, local, non-authoritative; every scenario that ran passed, and only the down script failed)
+              reason: down_failed
+              brief: exit 2: RESULT: ERROR: 0 failed, 0 errors, 0 not run, 1 passed of 1 scenario (exit 2, local, non-authoritative; every scenario that ran passed, and only the down script failed)
+              selected: exit 2: RESULT: ERROR (exit 2, local, non-authoritative; 1 of 1 scenario selected; every scenario that ran passed, and only the down script failed)
+              verdict: exit 1: every scenario passed, but the environment's down script failed
+              authoritative: exit 2: EVERY SCENARIO PASSED: only the environment's down script failed, and why is below|RESULT: ERROR (exit 2, rehearsal, non-authoritative; every scenario that ran passed, and only the down script failed)
+              reason: down_failed
+              failed: exit 1: RESULT: FAILED (exit 1, local, non-authoritative)
+              reason: None
+  - id: RPR-006
+    name: "a secret sent to a fake is reported with how far the read reached first, in the cause line and with --brief"
+    steps:
+      - id: overflow
+        do: cli.run
+        with: { command: reported-runs, args: [overflow] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              brief: exit 1: step uploads (secret_sent_to_fake): this read overflowed (overf
+              cause: exit 1: cause: uploads failed first: this read overflowed (overflow: true
+              reaches-back: exit 1: cause: logged-in failed first: this read reaches back before this
+  - id: RPR-007
+    name: "--only and report show take a table case as <table>/<case>, and answer another spelling of its case with the right one"
+    steps:
+      - id: table
+        do: cli.run
+        with: { command: reported-runs, args: [table] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              case: exit 0: RESULT: PARTIAL: 0 failed, 0 errors, 0 not run, 1 passed of 1 scenario (exit 0, local, non-authoritative; 1 of 2 scenarios selected)
+              plain: exit 0: RESULT: PARTIAL: 0 failed, 0 errors, 0 not run, 1 passed of 1 scenario (exit 0, local, non-authoritative; 1 of 2 scenarios selected)
+              other-case: exit 3: did you mean T-1/one?
+              unknown: exit 3: T-1/three
+              show: exit 0: PASS     table T-1 case one

@@ -119,7 +119,7 @@ func parsePolicy(raw any) (map[string]*command, error) {
 	pol, _ := raw.(map[string]any)
 	list, _ := pol[clipolicy.CommandsKey].(map[string]any)
 	if len(list) > maxCommands {
-		bad("commands declares %d commands; at most %d are allowed", len(list), maxCommands)
+		bad("commands declares %d commands; at most %d are allowed, so declare the rest under a second driver with official: cli", len(list), maxCommands)
 	}
 	if d, isObject := pol[clipolicy.DefaultsKey].(map[string]any); isObject {
 		var s settings

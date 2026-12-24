@@ -66,7 +66,7 @@ A placed file's scenarios run once per instance: each run is in the report, and 
 Runs from several checkouts of one project, such as Git worktrees where agents build side by side, need nothing of their own: each run takes the lowest instance numbers no other run of the project holds, up to `instances.max`, so scripts that derive ports and names from `PROCTOR_INSTANCE` never collide. Runs go on at the same time as long as their instances together stay within `instances.max`, so raise it to let that many run side by side once each instance has its own state; a run that would go past it is refused (exit 3, ENV-02), naming the instances that hold the numbers, and can start again once one is free. Don't wrap `proctor run` in a lock or a wait for a port of your own; the cap already keeps runs apart.
 
 - The numbers live under `$TMPDIR/proctor-instances/<name>/` ([Instance names and folders](environments.md#instance-names-and-folders)), so only runs with the same `TMPDIR` share them. Start every run with the same `TMPDIR`, or keep ports apart some other way, such as a range of ports per checkout in `up`.
-- `prepare` runs under one lock for the project, so two checkouts prepare one at a time; keep `prepare` short, since the others wait for it.
+- `prepare` runs under one lock for the project, so two checkouts prepare one at a time; keep `prepare` short, since the others wait for it, and say so.
 - Each checkout has its own `PROCTOR_SHARED_DIR` and `prepare.log`, so one checkout's build never reaches another's instances ([What the scripts get](environments.md#what-the-scripts-get)).
 
 ## Run

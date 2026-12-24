@@ -168,14 +168,14 @@ func (s *Server) handle(_ any, stream grpc.ServerStream) error {
 		case <-t.C:
 		case <-ctx.Done():
 			t.Stop()
-			s.journal.answered(e, "", 0, fault != nil)
+			s.journal.answered(e, "", 0, fault)
 			s.logf("%s (%s, no answer: the client went away, its deadline passed, or the sim is stopping)", line, faultNote(fault))
 			return status.FromContextError(ctx.Err()).Err()
 		}
 	}
 	switch {
 	case fault != nil && fault.Spec.Code != "":
-		s.journal.answered(e, fault.Spec.Code, 0, true)
+		s.journal.answered(e, fault.Spec.Code, 0, fault)
 		s.logf("%s %s (%s)", line, fault.Spec.Code, fault.describe())
 		stream.SetTrailer(metadata.Pairs(SimTrailer, "fault"))
 		return status.Error(CodeNames[fault.Spec.Code], fault.Spec.Message)
@@ -184,7 +184,7 @@ func (s *Server) handle(_ any, stream grpc.ServerStream) error {
 		if desc == nil {
 			why = "; the method isn't defined in the route file's protos"
 		}
-		s.journal.answered(e, "UNIMPLEMENTED", 0, fault != nil)
+		s.journal.answered(e, "UNIMPLEMENTED", 0, fault)
 		s.logf("%s UNIMPLEMENTED%s", line, faultSuffix(fault))
 		stream.SetTrailer(metadata.Pairs(SimTrailer, "unmatched"))
 		return status.Errorf(codes.Unimplemented, "%s: no route matches %s%s", SimName, name, why)
@@ -196,7 +196,7 @@ func (s *Server) handle(_ any, stream grpc.ServerStream) error {
 	}
 	for _, m := range replies {
 		if err := stream.SendMsg(m); err != nil {
-			s.journal.answered(e, "", sent, fault != nil)
+			s.journal.answered(e, "", sent, fault)
 			s.logf("%s (sent %d of %d messages, then the client went away: %v)", line, sent, len(replies), err)
 			return err
 		}
@@ -204,11 +204,11 @@ func (s *Server) handle(_ any, stream grpc.ServerStream) error {
 	}
 	if route.status != nil {
 		code := CodeName(route.status.Code)
-		s.journal.answered(e, code, sent, fault != nil)
+		s.journal.answered(e, code, sent, fault)
 		s.logf("%s %s%s", line, code, sentNote(route, sent, faultSuffix(fault)))
 		return status.FromProto(&spb.Status{Code: int32(route.status.Code), Message: route.status.Message, Details: route.status.Details}).Err()
 	}
-	s.journal.answered(e, "OK", sent, fault != nil)
+	s.journal.answered(e, "OK", sent, fault)
 	s.logf("%s OK%s", line, sentNote(route, sent, faultSuffix(fault)))
 	return nil
 }
