@@ -61,4 +61,4 @@ Your last message is the whole report, in Markdown and in simple words. It is po
 3. **Findings**, most serious first, each as `### [Severity] what fails`, with Where (`path:line`), Proof, Trigger, Consequence and Fix.
 4. **Open risks**, if there are any.
 5. **What I checked**: the files you read in full, skimmed or didn't read, the commands you ran with their results, each acceptance criterion as met, not met or not checked, and what nobody has checked.
-6. The last line, alone and exactly one of these, because the workflow reads it: `Verdict: block`, `Verdict: unsure` or `Verdict: pass`.
+6. The last line, alone and exactly one of these, because the workflow reads it: `Verdict: block`, `Verdict: unsure` or `Verdict: pass`. Only `pass` opens the merge.

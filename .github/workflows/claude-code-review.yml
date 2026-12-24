@@ -11,9 +11,33 @@ defaults:
     shell: bash
 
 jobs:
+  block:
+    name: Claude review block
+    if: github.event.issue.pull_request && github.event.comment.user.login == 'bezmoradi' && startsWith(github.event.comment.body, '@claude review')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    outputs:
+      id: ${{ steps.block.outputs.id }}
+    steps:
+      - name: Block the merge until this review passes
+        id: block
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWS: repos/${{ github.repository }}/pulls/${{ github.event.issue.number }}/reviews
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api --paginate "$REVIEWS" --jq '.[] | select(.user.login == "github-actions[bot]" and .state == "CHANGES_REQUESTED") | .id' > "$RUNNER_TEMP/earlier"
+          id=$(gh api --method POST "$REVIEWS" -f event=REQUEST_CHANGES -f "body=**The merge is blocked**: Claude was asked to [review this pull request]($RUN). It opens when a review of the latest commit passes, or when the owner dismisses this block." --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          while read -r earlier; do
+            gh api --method PUT "$REVIEWS/$earlier/dismissals" -f "message=A newer review was asked for, and blocks the merge instead." --jq .state
+          done < "$RUNNER_TEMP/earlier"
+
   review:
     name: Claude review
-    if: github.event.issue.pull_request && github.event.comment.user.login == 'bezmoradi' && startsWith(github.event.comment.body, '@claude review')
+    needs: block
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -113,8 +137,8 @@ jobs:
 
   comment:
     name: Claude review comment
-    needs: review
-    if: always() && needs.review.result != 'skipped'
+    needs: [block, review]
+    if: always() && needs.block.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -132,14 +156,18 @@ jobs:
           NUMBER: ${{ github.event.issue.number }}
           SHA: ${{ needs.review.outputs.sha }}
           RESULT: ${{ needs.review.result }}
+          BLOCK: ${{ needs.block.outputs.id }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           limit=60000
           body="$RUNNER_TEMP/body.md"
           report="$RUNNER_TEMP/review/report.md"
+          pull="repos/$GITHUB_REPOSITORY/pulls/$NUMBER"
+          verdict=none
           if [ "$RESULT" != success ]; then
             echo "**Claude did not review ${SHA:-this pull request}**: the review ended as $RESULT. [See the run]($RUN), then ask again with a new comment that starts with \`@claude review\`." > "$body"
           else
+            verdict=$(grep -xE 'Verdict: (block|unsure|pass)' "$report" | tail -n 1)
             echo "**Claude reviewed $SHA** in $(jq -r .minutes "$RUNNER_TEMP/review/cost.json") minutes, for about \$$(jq -r .dollars "$RUNNER_TEMP/review/cost.json"). A later push isn't covered: ask again with a new comment that starts with \`@claude review\`." > "$body"
             echo >> "$body"
             if [ "$(wc -c < "$report")" -gt "$limit" ]; then
@@ -149,3 +177,15 @@ jobs:
             python3 -Ic 'import sys; sys.stdout.buffer.write(open(sys.argv[1], "rb").read(int(sys.argv[2])).decode(errors="ignore").encode())' "$report" "$limit" >> "$body"
           fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F "body=@$body" --jq .html_url
+          if [ "$verdict" != "Verdict: pass" ]; then
+            echo "The verdict is '$verdict', so the merge stays blocked."
+            exit 0
+          fi
+          head=$(gh api "$pull" --jq .head.sha)
+          if [ "$head" != "$SHA" ]; then
+            echo "::warning::The pull request's latest commit is now $head, which this review didn't cover, so the merge stays blocked."
+            exit 0
+          fi
+          if [ "$(gh api "$pull/reviews/$BLOCK" --jq .state)" = CHANGES_REQUESTED ]; then
+            gh api --method PUT "$pull/reviews/$BLOCK/dismissals" -f "message=The review of $SHA passed." --jq .state
+          fi
