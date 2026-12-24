@@ -132,7 +132,7 @@ func (j *jars) lookup(handle string) (*trackedJar, error) {
 		if strings.HasPrefix(handle, jarPrefix) {
 			return nil, protocol.Errorf(protocol.CauseInvalidRequest, "the http driver has no open cookie jar %q", handle)
 		}
-		return nil, protocol.Errorf(protocol.CauseInvalidRequest, "handle %q isn't a cookie jar; %s runs on a handle a %s step opened with as", handle, opRequest, opRequest)
+		return nil, protocol.Errorf(protocol.CauseInvalidRequest, "handle %q isn't a cookie jar; %s and %s run on a handle a %s step opened with as", handle, opRequest, opBurst, opRequest)
 	}
 	return jar, nil
 }

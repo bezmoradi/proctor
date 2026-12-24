@@ -89,3 +89,6 @@ specifications:
   - id: reported-runs
     path: specs/reported-runs.yaml
     split: scenarios
+  - id: reported-drivers
+    path: specs/reported-drivers.yaml
+    split: scenarios

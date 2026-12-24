@@ -97,7 +97,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		line += " (upgrade to " + r.Header.Get("Upgrade") + " not served: the sim never switches protocols)"
 	}
 	if refused != nil {
-		s.journal.answered(e, http.StatusBadRequest, false)
+		s.journal.answered(e, http.StatusBadRequest, nil)
 		s.logf("%s 400 (refused: %s)", line, refused.Error())
 		s.routes.base(w.Header(), r)
 		w.Header().Set("X-Proctor-Sim", "refused")
@@ -121,14 +121,14 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		case <-t.C:
 		case <-r.Context().Done():
 			t.Stop()
-			s.journal.answered(e, 0, fault != nil)
+			s.journal.answered(e, 0, fault)
 			s.logf("%s (%s, no answer: the client went away or the sim is stopping)", line, faultNote(fault))
 			panic(http.ErrAbortHandler)
 		}
 	}
 	switch {
 	case fault != nil && fault.Spec.Reset:
-		s.journal.answered(e, 0, true)
+		s.journal.answered(e, 0, fault)
 		s.logf("%s (fault reset)", line)
 		resetConn(w)
 		return
@@ -151,7 +151,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 				hdr.Set("Content-Type", "text/plain; charset=utf-8")
 			}
 		}
-		s.journal.answered(e, fault.Spec.Status, true)
+		s.journal.answered(e, fault.Spec.Status, fault)
 		s.logf("%s (fault %d)", line, fault.Spec.Status)
 		w.WriteHeader(fault.Spec.Status)
 		_, _ = w.Write(payload)
@@ -160,13 +160,13 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		s.routes.base(w.Header(), r)
 		payload, served, err := fault.Answer.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
 		if err != nil {
-			s.journal.answered(e, http.StatusInternalServerError, true)
+			s.journal.answered(e, http.StatusInternalServerError, fault)
 			s.logf("%s 500 (%s could not be rendered: %v)", line, fault.describe(), err)
 			http.Error(w, SimName+": the answer could not be rendered", http.StatusInternalServerError)
 			return
 		}
 		s.memory.remember(served)
-		s.journal.answered(e, fault.Answer.status, true)
+		s.journal.answered(e, fault.Answer.status, fault)
 		note := fault.describe()
 		if sn := fault.Answer.streamNote(); sn != "" {
 			note += ", " + sn
@@ -182,7 +182,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 			status, note = http.StatusForbidden, "proxy"
 			msg = fmt.Sprintf("%s --proxy recorded CONNECT %s and opens no tunnel: the route file's intercept doesn't list it", SimName, r.Host)
 		}
-		s.journal.answered(e, status, fault != nil)
+		s.journal.answered(e, status, fault)
 		s.logf("%s %d%s", line, status, faultSuffix(fault))
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Proctor-Sim", note)
@@ -191,7 +191,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 		return
 	case route == nil:
-		s.journal.answered(e, http.StatusNotFound, fault != nil)
+		s.journal.answered(e, http.StatusNotFound, fault)
 		s.logf("%s 404%s", line, faultSuffix(fault))
 		s.routes.base(w.Header(), r)
 		w.Header().Set("Content-Type", "application/json")
@@ -203,13 +203,13 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	s.routes.base(w.Header(), r)
 	payload, served, err := route.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
 	if err != nil {
-		s.journal.answered(e, http.StatusInternalServerError, fault != nil)
+		s.journal.answered(e, http.StatusInternalServerError, fault)
 		s.logf("%s 500 (the answer could not be rendered: %v)", line, err)
 		http.Error(w, SimName+": the route's answer could not be rendered", http.StatusInternalServerError)
 		return
 	}
 	s.memory.remember(served)
-	s.journal.answered(e, route.status, fault != nil)
+	s.journal.answered(e, route.status, fault)
 	suffix := faultSuffix(fault)
 	if sn := route.streamNote(); sn != "" {
 		suffix += " (" + sn + ")"
@@ -333,7 +333,7 @@ func (s *Server) answerPreflight(w http.ResponseWriter, r *http.Request, in *inc
 	hdr := w.Header()
 	s.routes.base(hdr, r)
 	status, why := s.routes.preflight(hdr, r, in.segs)
-	s.journal.answered(e, status, false)
+	s.journal.answered(e, status, nil)
 	line := fmt.Sprintf("%s %s -> %s %d", r.Method, r.URL.EscapedPath(), CORSRoute, status)
 	if why != "" {
 		s.logf("%s: %s", line, why)

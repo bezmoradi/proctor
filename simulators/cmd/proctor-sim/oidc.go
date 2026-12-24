@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	simoidc "proctor/simulators/oidc"
 	"proctor/simulators/simtls"
 )
@@ -104,7 +105,7 @@ func runOIDC(args []string) {
 		scheme = "https"
 		ln = tls.NewListener(ln, tlsConfig)
 	}
-	logger.Printf("version %s listening on %s://%s, issuer %s, signing key %s made at start (%d clients and %d users from %s, sha256 %s)", Version, scheme, ln.Addr(), *issuer, signer.Kid, len(config.Clients), len(config.Users), *configFile, config.SHA256)
+	logger.Printf("version %s listening on %s://%s, issuer %s, signing key %s made at start (%s and %s from %s, sha256 %s)", Version, scheme, ln.Addr(), *issuer, signer.Kid, plural.Count(len(config.Clients), "client"), plural.Count(len(config.Users), "user"), *configFile, config.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(os.Stderr, "proctor-sim oidc: %v\n", err)
 		os.Exit(1)

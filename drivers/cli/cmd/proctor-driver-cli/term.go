@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/drivers/cli/terminal"
 )
 
@@ -242,7 +243,7 @@ func fitList(list []any, room int, name string, why []string) ([]any, int, []str
 			if i == 0 {
 				kept = "none fit"
 			}
-			why = append(why, fmt.Sprintf("%s has %d entries, of which %s in the %d bytes the driver sends beside the rest of the screen; the others are left out", name, len(list), kept, answerBudget))
+			why = append(why, fmt.Sprintf("%s has %d %s, of which %s in the %d bytes the driver sends beside the rest of the screen; the others are left out", name, len(list), plural.Word(len(list), "entry", "entries"), kept, answerBudget))
 			return list[:i], room - used, why
 		}
 		used += size
@@ -339,10 +340,10 @@ func (d *driver) typeKeys(ctx context.Context, proc *process, a stdinArgs, began
 	}
 	var parts []string
 	if a.Paste != nil {
-		parts = append(parts, fmt.Sprintf("pasted %d bytes", len(*a.Paste)))
+		parts = append(parts, "pasted "+plural.Count(len(*a.Paste), "byte"))
 	}
 	if a.Text != nil {
-		parts = append(parts, fmt.Sprintf("typed %d bytes", len(*a.Text)))
+		parts = append(parts, "typed "+plural.Count(len(*a.Text), "byte"))
 	}
 	if len(a.Keys) > 0 {
 		parts = append(parts, "pressed "+strings.Join(a.Keys, ", "))
@@ -351,7 +352,7 @@ func (d *driver) typeKeys(ctx context.Context, proc *process, a stdinArgs, began
 	return protocol.CallResult{
 		Fact: map[string]any{"command": proc.c.Name, "bytes": n, "closed": false},
 		Evidence: protocol.Evidence{
-			Summary:        fmt.Sprintf("%s into the terminal of command %s (pid %d%s), %d bytes", what, proc.c.Name, proc.pid, proc.where, n),
+			Summary:        fmt.Sprintf("%s into the terminal of command %s (pid %d%s), %s", what, proc.c.Name, proc.pid, proc.where, plural.Count(n, "byte")),
 			RequestExcerpt: what,
 			DurationMS:     time.Since(began).Milliseconds(),
 		},

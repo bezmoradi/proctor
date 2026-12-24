@@ -46,6 +46,7 @@ type Entry struct {
 	BodySHA256    map[string]any      `json:"body_sha256,omitempty"`
 	Status        int                 `json:"status"`
 	Fault         bool                `json:"fault"`
+	FaultID       string              `json:"fault_id"`
 	Refused       string              `json:"refused,omitempty"`
 
 	size int64
@@ -79,9 +80,9 @@ func (j *Journal) add(e *Entry) uint64 {
 	return e.Seq
 }
 
-func (j *Journal) answered(e *Entry, status int, fault bool) {
+func (j *Journal) answered(e *Entry, status int, fault *Fault) {
 	j.mu.Lock()
-	e.Status, e.Fault = status, fault
+	e.Status, e.Fault, e.FaultID = status, fault != nil, fault.id()
 	j.mu.Unlock()
 }
 

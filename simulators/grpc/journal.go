@@ -40,6 +40,7 @@ type Entry struct {
 	Code             string              `json:"code"`
 	Sent             int                 `json:"sent"`
 	Fault            bool                `json:"fault"`
+	FaultID          string              `json:"fault_id"`
 
 	size int64
 }
@@ -72,9 +73,9 @@ func (j *Journal) add(e *Entry) uint64 {
 	return e.Seq
 }
 
-func (j *Journal) answered(e *Entry, code string, sent int, fault bool) {
+func (j *Journal) answered(e *Entry, code string, sent int, fault *Fault) {
 	j.mu.Lock()
-	e.Code, e.Sent, e.Fault = code, sent, fault
+	e.Code, e.Sent, e.Fault, e.FaultID = code, sent, fault != nil, fault.id()
 	j.mu.Unlock()
 }
 

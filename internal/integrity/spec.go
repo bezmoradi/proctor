@@ -219,6 +219,7 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 			logRefTables[sc.Case.Key] = true
 			r.checkLogRefs(p, "table "+sc.Case.Label(), sc, c, sc.Setup)
 		}
+		r.checkControlOverlaps(p, sc, c)
 		r.checkMinted(p, sc, c)
 	}
 }

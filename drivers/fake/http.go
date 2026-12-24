@@ -13,6 +13,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -701,7 +702,7 @@ func (d *Driver) respond(ctx context.Context, p protocol.CallParams) (protocol.C
 			if then == ThenKeep {
 				after = "then the last of them again"
 			}
-			return fmt.Sprintf("respond (route %s: %d answers, %s, for %s) -> answers %s until %s, after request %d", c.target, len(answers), after, duration.Format(ttl), c.id, c.expiresAt, c.lastSeq)
+			return fmt.Sprintf("respond (route %s: %s, %s, for %s) -> answers %s until %s, after request %d", c.target, plural.Count(len(answers), "answer"), after, duration.Format(ttl), c.id, c.expiresAt, c.lastSeq)
 		},
 	}, req, "route "+a.Route)
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/urlport"
@@ -420,7 +421,7 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 		}
 		return protocol.ReadyResult{Detail: err.Error()}, nil
 	}
-	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("GET %s answered: %s %s holds %d spans and %d log records", StatsPath, st.Receiver, st.Version, st.Spans, st.Logs)}, nil
+	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("GET %s answered: %s %s holds %s and %s", StatsPath, st.Receiver, st.Version, plural.Count(st.Spans, "span"), plural.Count(st.Logs, "log record"))}, nil
 }
 
 func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {

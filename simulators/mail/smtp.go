@@ -98,7 +98,7 @@ func (x *smtpSession) refuse(stage string, code int, text string, f *Fault, subj
 	if stage == "auth" && user == "" {
 		user = x.attempt
 	}
-	r := &Refusal{At: x.s.stamp(), Session: x.id, Stage: stage, Code: code, Text: text, Fault: f != nil, AuthUser: user, TLS: x.tls, EnvelopeFrom: x.from, EnvelopeTo: append([]string{}, x.rcpts...), Subject: subject}
+	r := &Refusal{At: x.s.stamp(), Session: x.id, Stage: stage, Code: code, Text: text, Fault: f != nil, FaultID: f.id(), AuthUser: user, TLS: x.tls, EnvelopeFrom: x.from, EnvelopeTo: append([]string{}, x.rcpts...), Subject: subject}
 	seq := x.s.journal.AddRefusal(r)
 	how := ""
 	if f != nil {

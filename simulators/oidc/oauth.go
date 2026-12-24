@@ -29,7 +29,9 @@ var (
 
 var standardScopes = []string{"openid", "profile", "email", "address", "phone", "offline_access"}
 
-var idTokenClaims = []string{"sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "azp", "at_hash", "sid"}
+const authTimeClaim = "auth_time"
+
+var idTokenClaims = []string{"sub", "iss", "aud", "exp", "iat", authTimeClaim, "nonce", "azp", "at_hash", "sid"}
 
 func (s *Server) discovery(x *exchange) {
 	scopes := map[string]bool{}
@@ -49,7 +51,9 @@ func (s *Server) discovery(x *exchange) {
 	}
 	claims := map[string]bool{}
 	for _, c := range idTokenClaims {
-		claims[c] = true
+		if c != authTimeClaim || s.config.AuthTime {
+			claims[c] = true
+		}
 	}
 	for _, u := range s.config.Users {
 		for k := range u.Claims {
@@ -459,8 +463,8 @@ func (s *Server) issue(x *exchange, g *Grant, scope []string, withNonce bool) {
 	if len(scope) > 0 {
 		at["scope"] = strings.Join(scope, " ")
 	}
-	if g.User != nil {
-		at["auth_time"] = g.AuthTime.Unix()
+	if g.User != nil && s.config.AuthTime {
+		at[authTimeClaim] = g.AuthTime.Unix()
 	}
 	maps.Copy(at, g.ATClaims)
 	access, err := s.signer.Sign("at+jwt", at)
@@ -498,7 +502,9 @@ func (s *Server) idToken(g *Grant, access string, withNonce bool, now time.Time)
 	claims["azp"] = g.Client.ID
 	claims["iat"] = now.Unix()
 	claims["exp"] = now.Add(g.Lifetimes.IDToken).Unix()
-	claims["auth_time"] = g.AuthTime.Unix()
+	if s.config.AuthTime {
+		claims[authTimeClaim] = g.AuthTime.Unix()
+	}
 	claims["sid"] = g.ID
 	claims["at_hash"] = HalfHash(access)
 	if withNonce && g.Nonce != "" {

@@ -1,0 +1,70 @@
+scenarios:
+  - id: RPD-001
+    name: "discover counts a fault as fired only when it changed something itself, not when the scenario's own fault or answers did"
+    steps:
+      - id: faults
+        do: cli.run
+        with: { command: reported-drivers, args: [faults] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "OWN-ANSWERS: passed, fired False, unexercised\nOWN-FAULT: passed, fired False, unexercised\nBOTH: failed, fired True, counterexample\ndiscover: exit 1\n"
+  - id: RPD-002
+    name: "two controls of one scenario that must overlap are refused by validate, and a run says who set the active one"
+    steps:
+      - id: overlap
+        do: cli.run
+        with: { command: reported-drivers, args: [overlap] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "same: exit 3: FAKE-03|overlaps the fail on route a that step first set|RESULT: INVALID\n"
+              - "every: exit 3: FAKE-03|overlaps the fail on every route that step first set|RESULT: INVALID\n"
+              - "used-up: exit 0: RESULT: PASSED\n"
+              - "other-route: exit 0: RESULT: PASSED\n"
+              - "own-at-run: exit 2: FAKE-03: the fault on route a would overlap the active fault|which an earlier step of this scenario set|give each a scenario of its own|RESULT: ERROR\n"
+              - "left-at-run: exit 2: FAKE-03: the fault on route a would overlap the active fault|an earlier scenario or run left it behind|is deleted with DELETE /__proctor/faults/|RESULT: ERROR\n"
+              - "campaign: exit 3: DSC-06|its fail on every route overlaps the fail on route a that step first of scenario S-1 sets|RESULT: INVALID\n"
+  - id: RPD-003
+    name: "the fs and cli drivers write 1 entry and 1 byte, and 2 entries and 2 bytes"
+    steps:
+      - id: plurals
+        do: cli.run
+        with: { command: reported-drivers, args: [plurals] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "plurals: exit 0: lists 1 entry|lists 2 entries|holds 1 byte|holds 2 bytes|with 1 byte on stdin\n"
+  - id: RPD-004
+    name: "every copy of an http.burst on a jar sends its cookies, the jar keeps what each answer set, and the report hides them"
+    steps:
+      - id: burst
+        do: cli.run
+        with: { command: reported-drivers, args: [burst] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "burst: exit 0: PASS     B-1|RESULT: PASSED\nrequests with a hidden Cookie header: 2, shown: 0\n"
+  - id: RPD-005
+    name: "auth_time: false leaves the claim out of proctor-sim oidc's tokens, a value that isn't true or false is refused, and diff lists the change"
+    steps:
+      - id: oidc
+        do: cli.run
+        with: { command: reported-drivers, args: [oidc] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "== given\nid_token has auth_time: True iat: True\naccess_token has auth_time: True iat: True\nclaims_supported has auth_time: True\n"
+              - "== text\nthe sim didn't start: auth_time must be true or false; leave the key out for its default\n"
+              - "== empty\nthe sim didn't start: auth_time must be true or false; leave the key out for its default\n"
+              - "== left-out\nid_token has auth_time: False iat: True\naccess_token has auth_time: False iat: True\nclaims_supported has auth_time: False\n"
+              - "diff: exit 0: sim_auth_time_changed|auth_time sent|auth_time left out\n"

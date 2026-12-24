@@ -10,6 +10,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 type receivedArgs struct {
@@ -100,7 +101,7 @@ func (d *Driver) summary(sc fakerec.Scope, a fakerec.Answer) string {
 		s += fmt.Sprintf(", %d unmatched", a.Unmatched)
 	}
 	if a.PartialBytes > 0 {
-		s += fmt.Sprintf(", and %d bytes of a last line without its line break, not read yet", a.PartialBytes)
+		s += ", and " + plural.Count(int(a.PartialBytes), "byte") + " of a last line without its line break, not read yet"
 	}
 	if a.Overflow {
 		s += " (overflow)"

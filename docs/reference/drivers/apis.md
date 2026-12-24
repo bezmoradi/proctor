@@ -141,7 +141,8 @@ with:
 - The fact is `answers`, a list in the copies' order, each with what a request's fact holds, such as `$.answers[0].status`. The answers' bodies together are at most 10 MiB, split evenly. One request without an answer makes the step ERROR, though the others may have been handled.
 - It must claim a status: `any` or `count` on `$.answers` with `status`, or `equal` on one answer's (EXE-03). Which copy wins a race isn't fixed, so prefer `count`.
 - With `GET`, `HEAD` or `OPTIONS` it observes, but is never a state check. With any other method it acts, so a later step must read what it changed (EXE-07), and `reads` doesn't apply to it.
-- It takes no credential variant (AUTH-06), cookie jar, `trace`, `timing` or raw body.
+- With `on: <jar>`, every copy sends the cookies the [cookie jar](#host-names-and-cookies) held before the burst, and the jar keeps what the answers set (feature `http.burst_jar`). The answers' cookies go in as they arrive, so when several set the same cookie, the last to arrive stays, as in a browser. `as` can't open a jar on a burst: sign in with an `http.request` first.
+- It takes no credential variant (AUTH-06), `trace`, `timing` or raw body.
 - All are sent within moments of each other, but nothing makes the application handle them at the same time: a race that shows only sometimes can pass, so give enough copies.
 
 ### Response time
