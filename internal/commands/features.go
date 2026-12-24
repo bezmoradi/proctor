@@ -516,6 +516,7 @@ var features = []feature{
 	{"report.leading_wildcard_differences", "0.20.0"},
 	{"report.local_commit", "0.8.0"},
 	{"report.local_label", "0.1.0"},
+	{"report.missing_text_differences", "0.28.0"},
 	{"report.not_run_once", "0.8.0"},
 	{"report.passes_with_help", "0.8.0"},
 	{"report.proof_names", "0.8.0"},

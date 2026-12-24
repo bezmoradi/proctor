@@ -63,3 +63,31 @@ scenarios:
               - "json: exit 0: \"os_note\": \"2 scenarios\n"
               - "all: exit 0: RESULT: PASSED\n"
               - "all-json: exit 0: \n"
+  - id: RPC-004
+    name: "a pattern with a .* further on names the first text it needs that the text doesn't hold after it, and says what it said before where that can't be told"
+    steps:
+      - id: patterns
+        do: cli.run
+        with: { command: reported-checks, args: [patterns] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "second: exit 1: the pattern needs \"refunded\" after a .*, and the text doesn't hold it past line 1, column 16 (byte 15 of 50)\n"
+              - "third: exit 1: the pattern needs \"created\" after a .*, and the text doesn't hold it past line 2, column 13 (byte 28 of 50)\n"
+              - "group: exit 1: the pattern needs \"Courier\" after a .*, and the text doesn't hold it past line 2, column 13 (byte 28 of 50)\n"
+              - "any-case: exit 1: the pattern needs \"COURIER\" (in any letter case) after a .*, and the text doesn't hold it past line 2, column 13 (byte 28 of 50)\n"
+              - "any-case-matches: exit 0: RESULT: PASSED\n"
+              - "one-line: exit 1: the pattern needs \"sent\" after a .*, and the text holds it only on a later line, which .* can't reach without (?s), past line 1, column 6 (byte 5 of 50)\n"
+              - "line-by-line: exit 1: the pattern needs \"sent\" after a .*, and the text holds it only on a later line, which .* can't reach without (?s), past line 2, column 6 (byte 21 of 50)\n"
+              - "one-line-start: exit 1: the pattern needs \"sent\" after a .*, and the text holds it only on a later line, which .* can't reach without (?s)\n"
+              - "from-start: exit 1: the pattern needs \"refunded\" after a .*, and the text doesn't hold it anywhere\n"
+              - "plus: exit 1: the pattern needs \"paid\" after a .+, and the text doesn't hold it past line 2, column 13 (byte 28 of 50)\n"
+              - "alternation: exit 1: the whole text, 50 bytes, matches the start\n"
+              - "class: exit 1: the whole text, 50 bytes, matches the start\n"
+              - "top-alternation: exit 1: the whole text, 50 bytes, matches the start\n"
+              - "leading: exit 1: the rest of the pattern, after its leading .*, gets furthest\n"
+              - "no-run: exit 1: the pattern stops matching\n"
+              - "matches: exit 0: RESULT: PASSED\n"

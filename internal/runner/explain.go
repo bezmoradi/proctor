@@ -298,6 +298,9 @@ func (r *Runner) explainPattern(target string, re *regexp.Regexp, source, text s
 		if s.clean(source) != source {
 			return []string{"the pattern holds a hidden value, so where it stops matching isn't shown: it would tell how much of the hidden value the text holds"}
 		}
+		if gap, ok := patternGap(re, text); ok {
+			return []string{gapDifference(s, text, gap)}
+		}
 		if rc, ok := patternReach(re, text); ok {
 			return []string{reachDifference(s, text, rc)}
 		}
@@ -399,6 +402,130 @@ func patternReach(re *regexp.Regexp, text string) (reach, bool) {
 		list, starts, nextStarts = next, nextStarts, starts
 	}
 	return best, true
+}
+
+type gap struct {
+	literal  string
+	anyCase  bool
+	run      string
+	from     int
+	lineOnly bool
+}
+
+func gapDifference(s *scrubber, text string, g gap) string {
+	from, inside := s.outside(text, g.from)
+	what := CompactJSON(g.literal)
+	if g.anyCase {
+		what += " (in any letter case)"
+	}
+	past := fmt.Sprintf("past %s%s, where what comes before that %s can first end", position(text, from), s.after(text, from), g.run)
+	switch {
+	case inside:
+		past = fmt.Sprintf("past a hidden value that starts at %s, where what comes before that %s can first end", position(text, from), g.run)
+	case from == 0:
+		past = "anywhere"
+	}
+	if g.lineOnly && from == 0 {
+		return fmt.Sprintf("the pattern needs %s after a %s, and the text holds it only on a later line, which %s can't reach without (?s)", what, g.run, g.run)
+	}
+	if g.lineOnly {
+		return fmt.Sprintf("the pattern needs %s after a %s, and the text holds it only on a later line, which %s can't reach without (?s), %s", what, g.run, g.run, past)
+	}
+	return fmt.Sprintf("the pattern needs %s after a %s, and the text doesn't hold it %s", what, g.run, past)
+}
+
+func anyRun(re *syntax.Regexp) bool {
+	return (re.Op == syntax.OpStar || re.Op == syntax.OpPlus) && (re.Sub[0].Op == syntax.OpAnyChar || re.Sub[0].Op == syntax.OpAnyCharNotNL)
+}
+
+func pieces(re *syntax.Regexp) []*syntax.Regexp {
+	if re.Op != syntax.OpCapture && re.Op != syntax.OpConcat {
+		return []*syntax.Regexp{re}
+	}
+	var out []*syntax.Regexp
+	for _, sub := range re.Sub {
+		out = append(out, pieces(sub)...)
+	}
+	return out
+}
+
+func patternGap(re *regexp.Regexp, text string) (gap, bool) {
+	parsed, err := syntax.Parse(re.String(), syntax.Perl)
+	if err != nil {
+		return gap{}, false
+	}
+	all := pieces(parsed.Simplify())
+	if len(all) < 2 || all[0].Op != syntax.OpBeginText {
+		return gap{}, false
+	}
+	work := 0
+	failing := sort.Search(len(all), func(n int) bool {
+		_, reached := earliestEnd(all[:n+1], text, &work)
+		return !reached
+	})
+	if work > maxPatternWork || failing == len(all) || all[failing].Op != syntax.OpLiteral {
+		return gap{}, false
+	}
+	run := failing - 1
+	for run > 1 && !anyRun(all[run]) {
+		run--
+	}
+	if run <= 1 {
+		return gap{}, false
+	}
+	from, reached := earliestEnd(all[:run], text, &work)
+	literal, err := regexp.Compile(all[failing].String())
+	if err != nil || !reached || work > maxPatternWork {
+		return gap{}, false
+	}
+	g := gap{literal: string(all[failing].Rune), anyCase: all[failing].Flags&syntax.FoldCase != 0, run: ".*", from: from}
+	if all[run].Op == syntax.OpPlus {
+		g.run = ".+"
+	}
+	if at := literal.FindStringIndex(text[from:]); at != nil {
+		g.lineOnly = run == failing-1 && all[run].Sub[0].Op == syntax.OpAnyCharNotNL && strings.Contains(text[from:from+at[0]], "\n")
+		return g, g.lineOnly
+	}
+	return g, true
+}
+
+func earliestEnd(part []*syntax.Regexp, text string, work *int) (int, bool) {
+	prog, err := syntax.Compile(&syntax.Regexp{Op: syntax.OpConcat, Sub: part})
+	if err != nil {
+		*work = maxPatternWork + 1
+		return 0, false
+	}
+	m := &patternVM{prog: prog, seen: make([]int, len(prog.Inst))}
+	before, list := rune(-1), []uint32{uint32(prog.Start)}
+	for i := 0; ; {
+		r, w := rune(-1), 0
+		if i < len(text) {
+			r, w = utf8.DecodeRuneInString(text[i:])
+		}
+		flag := syntax.EmptyOpContext(before, r)
+		m.stamp++
+		var now []uint32
+		for _, pc := range list {
+			now = m.add(now, pc, flag)
+		}
+		if m.matched == m.stamp {
+			return i, true
+		}
+		if w == 0 || len(now) == 0 {
+			return 0, false
+		}
+		list = list[:0]
+		for _, pc := range now {
+			if *work++; *work > maxPatternWork {
+				return 0, false
+			}
+			if inst := &prog.Inst[pc]; takes(inst, r) {
+				list = append(list, inst.Out)
+			}
+		}
+		before = r
+		i += w
+	}
 }
 
 func patternDifference(s *scrubber, text string, at int) string {
@@ -577,9 +704,10 @@ func patternStop(re *regexp.Regexp, text string) (int, bool) {
 }
 
 type patternVM struct {
-	prog  *syntax.Prog
-	seen  []int
-	stamp int
+	prog    *syntax.Prog
+	seen    []int
+	stamp   int
+	matched int
 }
 
 func (m *patternVM) add(list []uint32, pc uint32, flag syntax.EmptyOp) []uint32 {
@@ -599,7 +727,10 @@ func (m *patternVM) add(list []uint32, pc uint32, flag syntax.EmptyOp) []uint32 
 			return m.add(list, inst.Out, flag)
 		}
 		return list
-	case syntax.InstFail, syntax.InstMatch:
+	case syntax.InstMatch:
+		m.matched = m.stamp
+		return list
+	case syntax.InstFail:
 		return list
 	}
 	return append(list, pc)
