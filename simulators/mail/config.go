@@ -223,6 +223,9 @@ func buildUser(s *userSpec, n *yaml.Node, getenv func(string) string) (*User, er
 	if pw == "" {
 		return nil, simyaml.NodeErrAt(at("password_env"), "user %s: environment variable %s is not set or empty; set it to the password the application logs in with", s.Name, s.PasswordEnv)
 	}
+	if err := simyaml.Bool(simyaml.Child(n, "save_sent"), "save_sent"); err != nil {
+		return nil, err
+	}
 	u := &User{Name: s.Name, password: []byte(pw), SaveSent: s.SaveSent}
 	if len(s.Addresses) > MaxAddresses {
 		return nil, simyaml.NodeErrAt(at("addresses"), "addresses lists %d addresses; at most %d", len(s.Addresses), MaxAddresses)
