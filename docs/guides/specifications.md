@@ -106,7 +106,7 @@ A scenario that can only pass on some systems, such as one that reads what `syst
         contains: { $.stdout_text: "active (running)" }
 ```
 
-A table takes `os` too, for all its rows. On a system `os` doesn't list, the scenario is NOT_RUN `os_not_listed`, with the message `runs only on linux (os); this run is on darwin`, and a driver that only such scenarios use isn't started, unless an invariant, a fixture, the identity check or a relation names it, another driver takes its policy, or it is a fake, which the application may call. A local run whose only scenarios that didn't pass are NOT_RUN `os_not_listed` exits 0 as `partial`, and its `RESULT` line says how many didn't run and why; it isn't a full pass, so an authoritative run exits 2 and `proctor report verdict` refuses the report: run the suite in CI on a system every scenario lists. `proctor mutate` runs every scenario, so a baseline with such a scenario is ERROR. An empty `os`, a system outside that list or one named twice is refused (exit 3, EXE-18), and `proctor diff` lists an `os` added, or a system it lost, as `os_narrowed` ([`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds)).
+A table takes `os` too, for all its rows. On a system `os` doesn't list, the scenario is NOT_RUN `os_not_listed`, with the message `runs only on linux (os); this run is on darwin`, and a driver that only such scenarios use isn't started, unless an invariant, a fixture, the identity check or a relation names it, another driver takes its policy, or it is a fake, which the application may call. A local run whose only scenarios that didn't pass are NOT_RUN `os_not_listed` exits 0 as `partial`, and its `RESULT` line says how many didn't run and why; it isn't a full pass, so an authoritative run exits 2 and `proctor report verdict` refuses the report: run the suite in CI on a system every scenario lists, or keep the scenarios of each system in a suite of their own. A `validate` that passes ends with a note that says how many scenarios don't run on this system, and its exit code stays 0 (feature `validate.os_note`). `proctor mutate` runs every scenario, so a baseline with such a scenario is ERROR. An empty `os`, a system outside that list or one named twice is refused (exit 3, EXE-18), and `proctor diff` lists an `os` added, or a system it lost, as `os_narrowed` ([`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds)).
 
 ## Step timeouts
 
@@ -495,6 +495,18 @@ invariants:
     with: { method: GET, path: /api/sessions }
     expect: { equal: { $.status: 200, $.body.count: 0 } }
 ```
+
+Files a scenario leaves in a folder that several scenarios share are found the same way, with [`files.tree`](../reference/drivers/programs.md#file-checks) of an fs driver named `files`:
+
+```yaml
+invariants:
+  - id: shared-folder-empty
+    do: files.tree
+    with: { root: work, exclude: [.keep] }
+    expect: { equal: { $.entries: [] } }
+```
+
+`exclude` names what belongs there, and `equal` on `$.entries` rather than `$.count` makes the failure list each file left, under the scenario that left it.
 
 Proctor checks every invariant before the first scenario and after each scenario and table row that ran, after its cleanup:
 

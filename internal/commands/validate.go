@@ -5,12 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
+	"runtime"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
@@ -142,11 +147,39 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	if n, ok := r.Need(); ok {
 		r.LowestRelease = n.Lowest.String()
 	}
+	if code == exitOK {
+		dc.osNote = otherSystemsNote(r)
+	}
 	if v, missing := r.MissingRequires(); missing && code == exitOK {
 		dc.requiresNote = true
 		r.RequiresProctor = v
 	}
 	return write(stdout, stderr, c.json, "VALIDATE", r, dc, code, resultName(code))
+}
+
+func otherSystemsNote(r *integrity.Report) string {
+	n, systems := 0, map[string]bool{}
+	for _, sf := range r.Specs {
+		for i := range sf.Spec.Scenarios {
+			sc := &sf.Spec.Scenarios[i]
+			if sc.RunsOn(runtime.GOOS) {
+				continue
+			}
+			list, err := model.OSValues(&sc.OS)
+			if err != nil {
+				continue
+			}
+			n++
+			for _, system := range list {
+				systems[system] = true
+			}
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s %s only on %s (os), and this system is %s, so a run here leaves %s NOT_RUN: a local run can still exit 0, but an authoritative run on %s exits 2. Run it on a system every scenario lists, or keep the scenarios of each system in a suite of their own.",
+		plural.Count(n, "scenario"), plural.Word(n, "runs", "run"), strings.Join(slices.Sorted(maps.Keys(systems)), " and "), runtime.GOOS, plural.Word(n, "it", "them"), runtime.GOOS)
 }
 
 func validateBinding(r *integrity.Report, p string, env *runner.BindingEnv) (*model.Binding, *runner.SetupError) {

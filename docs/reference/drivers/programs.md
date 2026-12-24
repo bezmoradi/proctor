@@ -43,6 +43,7 @@ drivers:
   - `step_env: [<NAME>, ...]`: the variables a step may set itself, as `with: { command: build, env: { CI: "${row.switch}" } }`, such as one value per table row (feature `cli.step_env`); a variable the step leaves out isn't set. A step's `env` naming a variable its command's `step_env` doesn't list is refused (exit 3, CLI-03), so the policy stays the list of what a specification can change. `step_env` can't list `PATH`, `HOME`, `TMPDIR` or a variable starting with `LD_` or `DYLD_`, which choose the programs and libraries that run (exit 3, CLI-01): give those a fixed value in `fixed_env`. The step's request excerpt ends with the variables it set, `with CI="1"`, and a transcript holds them in the step's `with`.
 
   A variable listed in two of the three, or twice, isn't a variable name, or holds a NUL or a control character other than tab, line feed and carriage return in `fixed_env`, is refused (exit 3, CLI-01).
+- A policy declares at most 200 commands (exit 3, CLI-01). A larger suite declares the rest under a second driver with `official: cli`, such as `tools`, whose steps are `tools.run`; a read on one of the two counts as the state check of an act on the other only through a [relation](../specifications.md#state-checks-across-drivers).
 - The policy's `defaults: { fixed_env, env, dir, timeout, grace }` gives every command those keys unless it gives its own, so a suite sets `HOME` and its application's home folder once (feature `cli.policy_defaults`):
 
   ```yaml

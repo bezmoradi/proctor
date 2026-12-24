@@ -737,6 +737,9 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		if c.kind == "contains" && sel.Miss != nil && len(sel.Miss.Matches) > 1 {
 			why += ", or write { each: <text> } to judge every element it picks, or { some: <text> } for one of them"
 		}
+		if of, _, last := c.path.ElementFilter(); c.kind == "length" && last && sel.Miss != nil && sel.Miss.NotList == "" {
+			why += ", or say how many elements match with count on " + of
+		}
 		a.Expected = c.want
 		fail(why)
 		return r.redactAssertion(a, c, elem, red)

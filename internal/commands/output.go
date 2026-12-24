@@ -39,6 +39,7 @@ type driverCheck struct {
 	outsideGit   bool
 	stopped      *runner.Outcome
 	requiresNote bool
+	osNote       string
 }
 
 const localMode = "local, non-authoritative"
@@ -94,6 +95,9 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 			doc["git"] = false
 			doc["note"] = outsideGitNote
 		}
+		if dc.osNote != "" {
+			doc["os_note"] = dc.osNote
+		}
 		if dc.stopped != nil {
 			addStopped(doc, dc.stopped)
 		}
@@ -130,6 +134,9 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	writeShutdownProblems(w, dc.drivers)
 	for _, n := range notes {
 		fmt.Fprintf(w, "\nNote: %s\n", safe(n))
+	}
+	if dc.osNote != "" {
+		fmt.Fprintf(w, "\nNote: %s\n", dc.osNote)
 	}
 	writeRequiresBlock(w, r)
 	if dc.requiresNote {

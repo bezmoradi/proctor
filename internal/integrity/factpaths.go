@@ -183,6 +183,9 @@ func (f *factPaths) check(root schema.Shape, matcher, target string) (schema.Sha
 		return schema.Shape{}, false
 	}
 	if needs := factPathNeeds[matcher]; len(needs) > 0 && !sh.Open() && !allowsAny(sh, needs) {
+		if _, _, refused := elementNotList(p); refused && matcher == "length" {
+			return schema.Shape{}, false
+		}
 		if matcher == "excludes" {
 			f.add(at, "%s: excludes needs a value that can hold text, such as text, a number, a list or an object, but the fact of %s holds %s there; check that value with equal instead", target, f.do, sh.TypeText())
 			return schema.Shape{}, false

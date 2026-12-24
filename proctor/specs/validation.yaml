@@ -1004,7 +1004,7 @@ scenarios:
           matches:
             $.stdout_json.report.findings[0].message: "scenario VLR-001: expect_logs\\[2\\] message: \\$\\{secret\\.api\\} may be used only in with, .*"
             $.stdout_json.report.findings[1].message: "scenario VLR-001: expect_logs\\[3\\] message: \\$\\{token\\} is saved with secret: true, and a log line that holds a secret fails the scenario \\(secret_in_app_log\\) whatever expect_logs lists; match the line by text that leaves the secret out"
-            $.stdout_json.report.findings[2].message: "scenario VLR-001: expect_logs\\[4\\] message: \\$\\{nope\\} isn't saved by an earlier step of this scenario; save it in an earlier step, or correct the name"
+            $.stdout_json.report.findings[2].message: "scenario VLR-001: expect_logs\\[4\\] message: \\$\\{nope\\} isn't saved by an earlier step of this scenario; save it in an earlier step, correct the name, or write \\$\\$\\{nope\\} for the text \\$\\{nope\\} itself"
             $.stdout_json.report.findings[3].message: "scenario VLR-001: expect_logs\\[5\\] message: \\$\\{fill\\(3\\)\\} may be used only in with"
             $.stdout_json.report.findings[4].message: "table VLR-T01: expect_logs\\[1\\] message: \\$\\{row\\.n\\}: expect_logs is checked once against the whole table's log, not one row's, so it can't use \\$\\{row\\.\\.\\.\\}"
             $.stdout_json.report.findings[5].message: "table VLR-T01: expect_logs\\[2\\] message: \\$\\{got\\} isn't saved by the table's setup; expect_logs is checked once for the whole table, so it can use only what the setup saves"

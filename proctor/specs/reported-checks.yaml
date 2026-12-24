@@ -1,0 +1,120 @@
+scenarios:
+  - id: RPC-001
+    name: "validate refuses a second dynamodb.put of one key in a scenario or a row only when nothing between the two puts could delete the item"
+    steps:
+      - id: puts
+        do: cli.run
+        with: { command: reported-checks, args: [puts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "same-item: exit 3: steps[1] (second): puts the same item into table users, as step first did, and no step between them can delete it, so this put always fails: put only creates an item. Change the item with store.update, or give this one another key|RESULT: INVALID\n"
+              - "same-key: exit 3: steps[1] (second): puts an item with the key {\"at\":1,\"id\":\"a-$${run.id}\"} into table users, as step first did, and no step between them can delete it, so this put always fails: put only creates an item. Change the item with store.update, or give this one another key|RESULT: INVALID\n"
+              - "read-between: exit 3: steps[2] (second): puts an item with the key {\"at\":1,\"id\":\"a-$${run.id}\"} into table users, as step first did, and no step between them can delete it, so this put always fails: put only creates an item. Change the item with store.update, or give this one another key|RESULT: INVALID\n"
+              - "key-unknown: exit 0: RESULT: PASSED\n"
+              - "other-sort-key: exit 0: RESULT: PASSED\n"
+              - "deleted-between: exit 0: RESULT: PASSED\n"
+              - "wait-between: exit 0: RESULT: PASSED\n"
+              - "key-skipped: exit 0: RESULT: PASSED\n"
+              - "put-in-cleanup: exit 0: RESULT: PASSED\n"
+              - "act-between: exit 0: RESULT: PASSED\n"
+              - "command-between: exit 0: RESULT: PASSED\n"
+              - "rows-apart: exit 0: RESULT: PASSED\n"
+              - "row-same: exit 3: case two steps[1] (second): puts an item with the key {\"id\":\"d-$${run.id}\"} into table users, as step first did, and no step between them can delete it, so this put always fails: put only creates an item. Change the item with store.update, or give this one another key|RESULT: INVALID\n"
+  - id: RPC-002
+    name: "validate refuses length of the element a filter picks and names count or none, and an undeclared reference says how to write it as text"
+    steps:
+      - id: claims
+        do: cli.run
+        with: { command: reported-checks, args: [claims] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "length-whole: exit 3: length of $.stdout_json.items[?@.n==1] names the one element its filter picks, which isn't a list, so the step can never pass; to say how many elements match, write count: { \"$.stdout_json.items\": { where: { \"n\": 1 }, is: 2 } }\n"
+              - "length-none: exit 3: length of $.stdout_json.items[?@.id=='z'] names the one element its filter picks, which isn't a list, so the step can never pass; to say that no element matches, write none: { \"$.stdout_json.items\": { \"id\": 'z' } }\n"
+              - "length-bounds: exit 3: length of $.stdout_json.items[?@.id=='a' && @.n==1] names the one element its filter picks, which isn't a list, so the step can never pass; to say how many elements match, write count: { \"$.stdout_json.items\": { where: { \"id\": 'a', \"n\": 1 }, is: <n> } }\n"
+              - "length-element: exit 3: length of $.stdout_json.words[?@=='x'] names the one element its filter picks, which isn't a list, so the step can never pass; to say how many elements match, write count: { \"$.stdout_json.words\": { where: { \"$\": 'x' }, is: 2 } }\n"
+              - "length-further: exit 0: RESULT: PASSED\n"
+              - "length-of-list: exit 0: RESULT: PASSED\n"
+              - "it must pick exactly one, so filter on a value only one element has, such as one holding $${run.id}, or say how many elements match with count on $.stdout_json.rows\n"
+              - "count-instead: exit 0: RESULT: PASSED\n"
+              - "literal: exit 3: $${HOME} isn't saved by an earlier step of this scenario; save it in an earlier step, correct the name, or write $$$${HOME} for the text $${HOME} itself\n"
+              - "literal-escaped: exit 1: contains $.stdout_text: doesn't contain the expected text: expected \"$${HOME}\""
+  - id: RPC-003
+    name: "validate says how many scenarios this system leaves NOT_RUN, in text and in JSON, without changing its result, and says nothing when every scenario lists the system"
+    steps:
+      - id: systems
+        do: cli.run
+        with: { command: reported-checks, args: [systems] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "one: exit 0: 1 scenario runs only on OTHER (os), and this system is HERE, so a run here leaves it NOT_RUN: a local run can still exit 0, but an authoritative run on HERE exits 2. Run it on a system every scenario lists, or keep the scenarios of each system in a suite of their own.|RESULT: PASSED\n"
+              - "two: exit 0: 2 scenarios run only on OTHER (os), and this system is HERE, so a run here leaves them NOT_RUN: a local run can still exit 0, but an authoritative run on HERE exits 2. Run it on a system every scenario lists, or keep the scenarios of each system in a suite of their own.|RESULT: PASSED\n"
+              - "json: exit 0: \"os_note\": \"2 scenarios\n"
+              - "all: exit 0: RESULT: PASSED\n"
+              - "all-json: exit 0: \n"
+  - id: RPC-004
+    name: "a pattern with a .* further on names the first text it needs that the text doesn't hold after it, and says what it said before where that can't be told"
+    steps:
+      - id: patterns
+        do: cli.run
+        with: { command: reported-checks, args: [patterns] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "second: exit 1: the pattern needs \"refunded\" after a .*, and the text doesn't hold it past line 1, column 16 (byte 15 of 50)\n"
+              - "third: exit 1: the pattern needs \"created\" after a .*, and the text doesn't hold it past line 2, column 13 (byte 28 of 50)\n"
+              - "group: exit 1: the pattern needs \"Courier\" after a .*, and the text doesn't hold it past line 2, column 13 (byte 28 of 50)\n"
+              - "any-case: exit 1: the pattern needs \"COURIER\" (in any letter case) after a .*, and the text doesn't hold it past line 2, column 13 (byte 28 of 50)\n"
+              - "any-case-matches: exit 0: RESULT: PASSED\n"
+              - "one-line: exit 1: the pattern needs \"sent\" after a .*, and the text holds it only on a later line, which .* can't reach without (?s), past line 1, column 6 (byte 5 of 50)\n"
+              - "line-by-line: exit 1: the pattern needs \"sent\" after a .*, and the text holds it only on a later line, which .* can't reach without (?s), past line 2, column 6 (byte 21 of 50)\n"
+              - "one-line-start: exit 1: the pattern needs \"sent\" after a .*, and the text holds it only on a later line, which .* can't reach without (?s)\n"
+              - "from-start: exit 1: the pattern needs \"refunded\" after a .*, and the text doesn't hold it anywhere\n"
+              - "plus: exit 1: the pattern needs \"paid\" after a .+, and the text doesn't hold it past line 2, column 13 (byte 28 of 50)\n"
+              - "alternation: exit 1: the whole text, 50 bytes, matches the start\n"
+              - "class: exit 1: the whole text, 50 bytes, matches the start\n"
+              - "top-alternation: exit 1: the whole text, 50 bytes, matches the start\n"
+              - "leading: exit 1: the rest of the pattern, after its leading .*, gets furthest\n"
+              - "no-run: exit 1: the pattern stops matching\n"
+              - "matches: exit 0: RESULT: PASSED\n"
+  - id: RPC-005
+    name: "the refusal of more than 200 commands says that a second driver with official: cli takes the rest, and such a driver does"
+    steps:
+      - id: commands
+        do: cli.run
+        with: { command: reported-checks, args: [commands] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "too-many: exit 3: commands declares 201 commands; at most 200 are allowed, so declare the rest under a second driver with official: cli (CLI-01)|RESULT: INVALID\n"
+              - "two-drivers: exit 0: RESULT: PASSED\n"
+  - id: RPC-006
+    name: "an invariant on files.tree blames the scenario that left a file in a shared folder, and names the file"
+    steps:
+      - id: shared
+        do: cli.run
+        with: { command: reported-checks, args: [shared] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "left: exit 2: PASS     F-1|ERROR    F-2|left_state_behind|got [{\"links\":1,\"mode\":\""
