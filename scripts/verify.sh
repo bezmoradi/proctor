@@ -78,6 +78,9 @@ check "Lint" "" sh scripts/lint.sh go
 check "Architecture" "" sh scripts/check-arch.sh
 check "Build" "" sh scripts/check-build.sh
 check "Cross-builds" "" sh scripts/check-go.sh cross
+archives="the release archives weren't built"
+check "Release archives" "$clean" scripts/release.sh 0.0.0-rehearsal "$tmp/dist" && archives=
+check "Release archives' contents" "$archives" scripts/check-release.sh 0.0.0-rehearsal "$tmp/dist"
 check "Vulnerabilities" "" sh scripts/check-go.sh vulnerabilities
 check "Programs for the examples" "" scripts/build.sh "$tmp/bin" && built=
 
@@ -111,7 +114,7 @@ check "The checkout is as it was" "" same_tree
 echo
 echo "verify: $commit$([ -z "$clean" ] || echo ", with uncommitted changes")"
 cat "$tmp/results"
-echo "Only GitHub can run: approval, verify and verdict of the authoritative Self-check, claude-review, Linked issue, Breaking label, Workflow guard, zizmor's online audits unless GH_TOKEN is set, and a release's attestations. A merge still waits for them."
+echo "Only GitHub can run: approval, verify and verdict of the authoritative Self-check, the Claude review, Linked issue, Breaking label, Workflow guard, zizmor's online audits unless GH_TOKEN is set, and a release's attestations. A merge still waits for its required checks, all of these but the Claude review and the attestations."
 if [ -n "$missed" ]; then
 	echo "verify: not everything passed"
 	exit 1

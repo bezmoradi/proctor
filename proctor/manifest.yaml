@@ -1,57 +1,85 @@
 specifications:
   - id: self
     path: specs/self.yaml
+    split: scenarios
   - id: judging
     path: specs/judging.yaml
+    split: scenarios
   - id: runstate
     path: specs/runstate.yaml
+    split: scenarios
   - id: diffmut
     path: specs/diffmut.yaml
+    split: scenarios
   - id: discover
     path: specs/discover.yaml
+    split: scenarios
   - id: commands
     path: specs/commands.yaml
+    split: scenarios
   - id: validation
     path: specs/validation.yaml
+    split: scenarios
   - id: drivers
     path: specs/drivers.yaml
+    split: scenarios
   - id: followup
     path: specs/followup.yaml
+    split: scenarios
   - id: trust
     path: specs/trust.yaml
+    split: scenarios
   - id: robustness
     path: specs/robustness.yaml
+    split: scenarios
   - id: output
     path: specs/output.yaml
+    split: scenarios
   - id: authoring
     path: specs/authoring.yaml
+    split: scenarios
   - id: leftovers
     path: specs/leftovers.yaml
+    split: scenarios
   - id: review
     path: specs/review.yaml
+    split: scenarios
   - id: review2
     path: specs/review2.yaml
+    split: scenarios
   - id: audit
     path: specs/audit.yaml
+    split: scenarios
   - id: final
     path: specs/final.yaml
+    split: scenarios
   - id: round2-commands
     path: specs/round2-commands.yaml
+    split: scenarios
   - id: round2-engine
     path: specs/round2-engine.yaml
+    split: scenarios
   - id: round3
     path: specs/round3.yaml
+    split: scenarios
   - id: round4
     path: specs/round4.yaml
+    split: scenarios
   - id: round5
     path: specs/round5.yaml
+    split: scenarios
   - id: round6
     path: specs/round6.yaml
+    split: scenarios
   - id: round7
     path: specs/round7.yaml
+    split: scenarios
   - id: round8
     path: specs/round8.yaml
+    split: scenarios
   - id: review-gaps
     path: specs/review-gaps.yaml
+    split: scenarios
   - id: review-fixes
     path: specs/review-fixes.yaml
+    split: scenarios

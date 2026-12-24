@@ -39,4 +39,4 @@ scenarios:
             $.stdout_json.result: error
             $.stdout_json.summary.scenarios: 0
           matches:
-            $.stdout_json.errors[0]: '^driver status: cannot pull 127\.0\.0\.1:45000/proctor-drivers/status@sha256:0{64}: .*manifest unknown'
+            $.stdout_json.errors[0]: '^driver status: cannot pull 127\.0\.0\.1:45000/proctor-drivers/status@sha256:0{64}: .*(manifest unknown|failed to resolve reference "[^"]+": [^ ]+: not found)'

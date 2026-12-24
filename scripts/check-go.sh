@@ -2,6 +2,11 @@
 cd "$(dirname -- "$0")/.." || exit 2
 govulncheck=v1.9.0
 failed=
+modules=$(git ls-files --cached --others --exclude-standard -- go.mod '*/go.mod' | sed 's,/*go\.mod$,,; s,^$,.,') || exit 2
+[ -n "$modules" ] || {
+	echo "check-go: git lists no go.mod, so there is no module to check"
+	exit 2
+}
 
 report() {
 	if [ -n "$failed" ]; then
@@ -12,7 +17,7 @@ report() {
 
 cross_build() {
 	missed=
-	for m in . protocol drivers/* simulators examples/sample; do
+	for m in $modules; do
 		echo "cross-build: $1 $m"
 		(cd "$m" && export GOOS="${1%/*}" GOARCH="${1#*/}" CGO_ENABLED=0 GOWORK=off && go build -o /dev/null ./... && go vet ./...) || missed="$missed $m"
 	done
@@ -33,10 +38,23 @@ modules)
 		echo "check-go: gofmt would change these files; run gofmt -w on them"
 		failed="$failed format"
 	fi
-	for m in protocol drivers/* simulators examples/sample; do
-		(cd "$m" && GOWORK=off go vet ./... && GOWORK=off go build -o /dev/null ./...) || failed="$failed $m"
+	for m in $modules; do
+		(
+			cd "$m" && export GOWORK=off || exit 1
+			missed=
+			go vet ./... || missed=1
+			go build -o /dev/null ./... || missed=1
+			go mod tidy -diff || missed=1
+			outdated=$(go fix -diff ./...) || missed=1
+			if [ -n "$outdated" ]; then
+				printf '%s\n' "$outdated"
+				echo "check-go: go fix would change $m as above; run go fix ./... in it"
+				missed=1
+			fi
+			[ -z "$missed" ]
+		) || failed="$failed $m"
 	done
-	report "these failed, a module being vetted and built with GOWORK=off"
+	report "these failed, a module being vetted, built and compared with go mod tidy and go fix with GOWORK=off"
 	;;
 cross)
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/cross.XXXXXX") || exit 1
@@ -54,7 +72,7 @@ cross)
 	report "cross-builds failed for"
 	;;
 vulnerabilities)
-	for m in . protocol drivers/* simulators examples/sample; do
+	for m in $modules; do
 		echo "govulncheck: $m"
 		(cd "$m" && GOWORK=off go run "golang.org/x/vuln/cmd/govulncheck@$govulncheck" ./...) || failed="$failed $m"
 	done

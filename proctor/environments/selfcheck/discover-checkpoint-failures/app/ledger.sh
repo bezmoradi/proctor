@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-f="/tmp/discover-checkpoint-failures-$1/open"
+f="${TMPDIR:?}/discover-checkpoint-failures-$1/open"
 case "$2" in
 begin) : >"$f" ;;
 end) rm -f "$f" ;;

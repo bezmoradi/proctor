@@ -1,5 +1,5 @@
 #!/bin/sh
-d="/tmp/discover-fault-failures-$1"
+d="${TMPDIR:?}/discover-fault-failures-$1"
 s=ok
 curl -s "$SIM_URL/v1/greeting" >/dev/null || s=bad
 case "$2" in

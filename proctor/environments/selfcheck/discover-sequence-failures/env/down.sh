@@ -1,2 +1,2 @@
 #!/bin/sh
-rm -rf "/tmp/discover-sequence-failures-$PROCTOR_INSTANCE_NAME"
+rm -rf "${TMPDIR:?}/discover-sequence-failures-$PROCTOR_INSTANCE_NAME"

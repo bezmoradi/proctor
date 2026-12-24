@@ -1,2 +1,2 @@
 #!/bin/sh
-rm -rf "/tmp/discover-ledger-$PROCTOR_INSTANCE_NAME"
+rm -rf "${TMPDIR:?}/discover-ledger-$PROCTOR_INSTANCE_NAME"

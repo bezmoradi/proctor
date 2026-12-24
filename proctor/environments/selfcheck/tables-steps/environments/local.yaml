@@ -1,4 +1,0 @@
-environment: local
-drivers:
-  cli:
-    values: { WORK: /tmp/proctor-selfcheck-tables-steps }
