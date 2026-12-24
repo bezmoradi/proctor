@@ -22,7 +22,7 @@ type Slots struct {
 const slotsLock = "slots.lock"
 
 func lockSlots(dir string) (func(), error) {
-	release, err := Lock(context.Background(), filepath.Join(dir, slotsLock))
+	release, err := Lock(context.Background(), filepath.Join(dir, slotsLock), nil)
 	if err != nil {
 		return nil, fmt.Errorf("the lock on the instance numbers: %w", err)
 	}
@@ -148,7 +148,7 @@ func TryLock(path string) (func(), bool, error) {
 	return func() { f.Close() }, false, nil
 }
 
-func Lock(ctx context.Context, path string) (func(), error) {
+func Lock(ctx context.Context, path string, waiting func()) (func(), error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, err
@@ -161,6 +161,10 @@ func Lock(ctx context.Context, path string) (func(), error) {
 		if !errors.Is(err, syscall.EWOULDBLOCK) {
 			f.Close()
 			return nil, err
+		}
+		if waiting != nil {
+			waiting()
+			waiting = nil
 		}
 		select {
 		case <-ctx.Done():

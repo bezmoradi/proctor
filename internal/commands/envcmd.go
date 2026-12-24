@@ -27,6 +27,7 @@ type envOptions struct {
 	upTimeout, downTimeout time.Duration
 	set                    func(name string) bool
 	badFlags               string
+	notices                io.Writer
 }
 
 func newEnvCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -122,7 +123,7 @@ func newEnvUpCmd(stdout, stderr io.Writer) *cobra.Command {
 		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "env up"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			o.set, o.badFlags = cmd.Flags().Changed, badFlagValues(cmd)
+			o.set, o.badFlags, o.notices = cmd.Flags().Changed, badFlagValues(cmd), stderr
 			return exitWith(envEmit("env up", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int { return envUp(o, rep, out, errw) }))
 		},
 	}
@@ -295,7 +296,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 		fmt.Fprintf(stderr, "proctor env up: instance folder: %s\n", safe(err.Error()))
 		return pathErrorCode(err)
 	}
-	doc.Prepare, doc.PrepareProblem = site.place.prepare(ctx, site.scripts, 1, o.upTimeout, hidden)
+	doc.Prepare, doc.PrepareProblem = site.place.prepare(ctx, site.scripts, 1, o.upTimeout, hidden, waitingForPrepare("proctor env up", o.notices))
 	if doc.PrepareProblem != "" {
 		l.run.Problem = "not started, because the prepare script failed"
 		return show(exitError)

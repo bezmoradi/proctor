@@ -83,3 +83,6 @@ specifications:
   - id: review-fixes
     path: specs/review-fixes.yaml
     split: scenarios
+  - id: reported-runs
+    path: specs/reported-runs.yaml
+    split: scenarios

@@ -563,6 +563,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |
 | `run.only` | `proctor run --only` | No: a flag |
 | `run.plan_fewer_reason` | When a run starts fewer instances than `--instances` asks for, it says why on stderr | No |
+| `run.prepare_wait` | A command that waits for another run's `prepare` script says so once on stderr ([Environments](../guides/environments.md#what-the-scripts-get)) | No |
 | `run.proof_once` | A failed driver proof is printed once, as its `INTEGRITY` line, not also under its driver in the `Drivers:` list ([Results and reasons](reports.md#results-and-reasons)) | No |
 | `run.recover_down` | A run first runs `down` for an instance number whose last run never finished its own | No |
 | `run.rehearse` | `proctor run --authoritative --rehearse`: every authoritative check but the GitHub-only ones, reported as `mode: rehearsal` | No: a flag |

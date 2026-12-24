@@ -64,11 +64,17 @@ func localScripts(rep *integrity.Report, repoDir string) envScripts {
 		binding: model.InstanceBinding, prefix: rep.Config.InstancePrefix(), env: lifecycle.ScriptEnv}
 }
 
-func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout time.Duration, hidden []string) (*scriptRun, string) {
+func waitingForPrepare(who string, stderr io.Writer) func() {
+	return func() {
+		fmt.Fprintf(stderr, "%s: waiting for another run of this project to end its prepare script, since only one runs prepare at a time\n", who)
+	}
+}
+
+func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout time.Duration, hidden []string, waiting func()) (*scriptRun, string) {
 	if s.prepare == "" {
 		return nil, ""
 	}
-	release, err := lifecycle.Lock(ctx, filepath.Join(p.base, "prepare.lock"))
+	release, err := lifecycle.Lock(ctx, filepath.Join(p.base, "prepare.lock"), waiting)
 	if err != nil {
 		return nil, "the prepare script couldn't take its lock: " + err.Error()
 	}

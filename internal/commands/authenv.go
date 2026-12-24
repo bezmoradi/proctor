@@ -324,7 +324,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 			return stopped(pathErrorCode(err), "instance folder: "+err.Error())
 		}
 	}
-	doc.Prepare, doc.PrepareProblem = place.prepare(ctx, s, used, o.upTimeout, hidden)
+	doc.Prepare, doc.PrepareProblem = place.prepare(ctx, s, used, o.upTimeout, hidden, waitingForPrepare("proctor run", o.progressOut))
 	if doc.PrepareProblem != "" {
 		for _, l := range lives {
 			l.run.Problem = doc.notStarted()

@@ -76,6 +76,7 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 	ci := newCopyInstance(inst, shared, prefix, slots, rep, repoDir, t)
 	ci.env.Up, ci.env.Down, ci.env.LogDir, ci.env.Marker = envUp, envDown, home, filepath.Join(home, upMarker)
 	if envPrepare != "" {
+		ci.env.Waiting = waitingForPrepare(who, stderr)
 		ci.prepare, ci.prepareLock = filepath.Join(repoDir, filepath.FromSlash(envPrepare)), filepath.Join(base, "prepare.lock")
 	}
 	return ci, nil

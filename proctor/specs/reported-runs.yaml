@@ -1,0 +1,19 @@
+scenarios:
+  - id: RPR-003
+    name: "a run and env up say once that they wait for another run to end its prepare script, also with --brief, and a run that waits for nothing says nothing"
+    steps:
+      - id: waiting
+        do: cli.run
+        with: { command: reported-runs, args: [waiting] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              alone: exit 0: 0 of the notice
+              run: exit 0: 1 of the notice
+              proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
+              brief: exit 0: 1 of the notice
+              proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
+              up: exit 0: 1 of the notice
+              proctor env up: waiting for another run of this project to end its prepare script, since only one runs prepare at a time

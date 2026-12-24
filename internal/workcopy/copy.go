@@ -25,6 +25,7 @@ type Env struct {
 	Env         []string
 	UpLimit     lifecycle.Limit
 	DownLimit   lifecycle.Limit
+	Waiting     func()
 }
 
 type Copy struct {
@@ -39,7 +40,7 @@ type Copy struct {
 
 func (e Env) Prepare(ctx context.Context, path, lock, repoDir, sharedDir string) *Script {
 	logPath := filepath.Join(e.LogDir, "prepare.log")
-	release, err := lifecycle.Lock(ctx, lock)
+	release, err := lifecycle.Lock(ctx, lock, e.Waiting)
 	if err != nil {
 		return &Script{Path: path, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: lifecycle.ShownPath(logPath)}
 	}

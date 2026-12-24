@@ -1248,7 +1248,7 @@ SIMS_DIR=$(proctor sims download --platform "linux/$(docker version --format '{{
 export SIMS_DIR
 ```
 
-`proctor sims download` prints only the folder's absolute path on standard output, and every program in it has the SHA-256 the running `proctor` holds, which its release build, or `scripts/build.sh`, recorded, so the sims match the `proctor` that reads them and need no other check. When it can't give such a folder, it exits 2 with the reason on standard error. The folder is:
+`proctor sims download` prints only the folder's absolute path on standard output, and every program in it has the SHA-256 the running `proctor` holds, which its release build, or `scripts/build.sh`, recorded, so the sims match the `proctor` that reads them and need no other check. While another `proctor` downloads the same programs, it says so on standard error and waits. When it can't give such a folder, it exits 2 with the reason on standard error. The folder is:
 
 - beside `proctor`, for a release on Linux of that architecture, whose archive already holds them;
 - `proctor-sims-linux-<arch>/` beside `proctor`, for a build of [`scripts/build.sh`](../../development.md), which cross-builds both platforms' programs there and builds their SHA-256 into `proctor`, so it downloads nothing; copy that folder with `proctor`. A `proctor` built any other way holds no SHA-256 to check one with, and refuses;

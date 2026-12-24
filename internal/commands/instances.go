@@ -279,7 +279,7 @@ func checkoutFolder(base, repoDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock))
+	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock), nil)
 	if err != nil {
 		return "", fmt.Errorf("the lock on %s: %w", checkoutsDir, err)
 	}
@@ -345,7 +345,7 @@ func removeCheckout(base, here, path string) error {
 }
 
 func pruneCheckouts(base string) error {
-	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock))
+	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock), nil)
 	if err != nil {
 		return nil
 	}
@@ -646,7 +646,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	inputs := localInputs(o, rep.Config)
 	bound := make([][]bindingVariable, len(insts))
 	if o.reuse == 0 {
-		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden)
+		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden, waitingForPrepare("proctor run", stderr))
 	}
 	placed := iq.placed
 	progressMu := &sync.Mutex{}
