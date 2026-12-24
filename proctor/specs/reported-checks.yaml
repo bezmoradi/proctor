@@ -105,3 +105,16 @@ scenarios:
             $.stdout_text:
               - "too-many: exit 3: commands declares 201 commands; at most 200 are allowed, so declare the rest under a second driver with official: cli (CLI-01)|RESULT: INVALID\n"
               - "two-drivers: exit 0: RESULT: PASSED\n"
+  - id: RPC-006
+    name: "an invariant on files.tree blames the scenario that left a file in a shared folder, and names the file"
+    steps:
+      - id: shared
+        do: cli.run
+        with: { command: reported-checks, args: [shared] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "left: exit 2: PASS     F-1|ERROR    F-2|left_state_behind|got [{\"links\":1,\"mode\":\""

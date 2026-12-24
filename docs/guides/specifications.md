@@ -496,6 +496,18 @@ invariants:
     expect: { equal: { $.status: 200, $.body.count: 0 } }
 ```
 
+Files a scenario leaves in a folder that several scenarios share are found the same way, with [`files.tree`](../reference/drivers/programs.md#file-checks) of an fs driver named `files`:
+
+```yaml
+invariants:
+  - id: shared-folder-empty
+    do: files.tree
+    with: { root: work, exclude: [.keep] }
+    expect: { equal: { $.entries: [] } }
+```
+
+`exclude` names what belongs there, and `equal` on `$.entries` rather than `$.count` makes the failure list each file left, under the scenario that left it.
+
 Proctor checks every invariant before the first scenario and after each scenario and table row that ran, after its cleanup:
 
 - If one doesn't hold after a scenario that started in a clean environment, the scenario left state behind: a PASS becomes ERROR `left_state_behind`, and a FAIL or ERROR keeps its result. Either way `left_state_behind` in the report, and the terminal under the scenario, show each invariant that failed, with its expected and actual values.
