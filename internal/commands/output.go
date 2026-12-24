@@ -564,11 +564,22 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	case allStopped:
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; every scenario NOT_RUN %s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, safe(stoppedBy))
 	case sel != nil:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %s selected%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, plural.Count(sel.Total, "scenario"), osNote(out))
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s; %d of %s selected%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, sel.Selected, plural.Count(sel.Total, "scenario"), resultNote(out))
 	default:
-		fmt.Fprintf(w, "RESULT: %s (exit %d, %s%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, osNote(out))
+		fmt.Fprintf(w, "RESULT: %s (exit %d, %s%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, resultNote(out))
 	}
 	writePassesWithHelp(w, out.Summary.PassesWithHelp)
+}
+
+func resultNote(out *runner.Outcome) string {
+	return osNote(out) + downNote(out.Reason)
+}
+
+func downNote(reason string) string {
+	if reason != runner.ReasonDownFailed {
+		return ""
+	}
+	return "; " + downFailedNote
 }
 
 func osNote(out *runner.Outcome) string {

@@ -342,6 +342,8 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	wg.Wait()
 	defer func() {
+		doc.finish(scrub)
+		ar.saveUnfinished(o.reportTo.path, o.progressOut, rep, out, code, ctx.Err() != nil)
 		problems := make([]string, used)
 		var down sync.WaitGroup
 		var downCaught firstPanic
@@ -356,15 +358,27 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		}
 		down.Wait()
 		defer downCaught.raise()
+		aborted, failed := ctx.Err() != nil, false
+		if aborted {
+			code = runner.WorseExit(code, exitError)
+		}
 		for k, why := range problems {
 			if why == "" {
 				continue
 			}
+			failed = true
 			lives[k].run.Problem = strings.TrimPrefix(lives[k].run.Problem+"; "+why, "; ")
-			code = runner.WorseExit(code, exitError)
-			if out != nil {
-				out.ExitCode, out.Result = code, resultName(code)
+		}
+		if out != nil {
+			out.Aborted = out.Aborted || aborted
+			out.ExitCode, out.Result = code, resultName(code)
+			if failed {
+				out.DownFailed()
+				ar.Reason = out.Reason
 			}
+		}
+		if failed {
+			code = runner.WorseExit(code, exitError)
 		}
 	}()
 	upCaught.raise()

@@ -11,6 +11,7 @@ An authoritative run that didn't pass starts its output with what happened:
 | `APPROVAL NEEDED:` | No scenario ran, so nothing says the application failed. A code owner approves the head it names, and the job runs again with `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken), INT-23). When it says that other findings would stop the run too, fix those first |
 | `NOTHING RAN:` | No scenario ran. Fix what the `INTEGRITY`, `INVALID` or `ERROR` lines, or the environment's, name |
 | `SCENARIOS FAILED:` | The application didn't do what the specifications say. Go on to step 2 |
+| `EVERY SCENARIO PASSED:` | Only the environment's `down` script failed. Read its log, fix it, and stop what it left behind |
 | `NO SCENARIO FAILED:` | An error or a violation kept the run from passing, though no scenario failed |
 
 `report verdict` says the same on its `REJECTED` line.

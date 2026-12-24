@@ -1,4 +1,23 @@
 scenarios:
+  - id: RPR-001
+    name: "a run killed while its down scripts run leaves a report that says it is unfinished and that no verdict accepts, and a run that ends replaces it, in both modes"
+    steps:
+      - id: unfinished
+        do: cli.run
+        with: { command: reported-runs, args: [unfinished] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              local killed in down: error 2 unfinished 1 error; A-1 PASS
+              local verdict: exit 1: the run was stopped before it ended|the report is unfinished (reason: unfinished)
+              local brief: exit 0: RESULT: PASSED
+              local ended: passed 0 None 0 error; A-1 PASS
+              authoritative killed in down: error 2 unfinished 1 error; A-1 PASS
+              authoritative verdict: exit 1: the run was stopped before it ended|the report is unfinished (reason: unfinished)
+              authoritative brief: exit 0: RESULT: PASSED
+              authoritative ended: passed 0 None 0 error; A-1 PASS
   - id: RPR-003
     name: "a run and env up say once that they wait for another run to end its prepare script, also with --brief, and a run that waits for nothing says nothing"
     steps:
@@ -33,3 +52,23 @@ scenarios:
               folders proctor didn't make stay
               after: broken busy kept last leftup recent unknown
               the unknown one counts from now
+  - id: RPR-005
+    name: "when every scenario passed and only the down script failed, the result, --brief, the report and the verdict say so, and a run with a failed scenario does not"
+    steps:
+      - id: down
+        do: cli.run
+        with: { command: reported-runs, args: [down] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              local: exit 2: RESULT: ERROR (exit 2, local, non-authoritative; every scenario that ran passed, and only the down script failed)
+              reason: down_failed
+              brief: exit 2: RESULT: ERROR: 0 failed, 0 errors, 0 not run, 1 passed of 1 scenario (exit 2, local, non-authoritative; every scenario that ran passed, and only the down script failed)
+              selected: exit 2: RESULT: ERROR (exit 2, local, non-authoritative; 1 of 1 scenario selected; every scenario that ran passed, and only the down script failed)
+              verdict: exit 1: every scenario passed, but the environment's down script failed
+              authoritative: exit 2: EVERY SCENARIO PASSED: only the environment's down script failed, and why is below|RESULT: ERROR (exit 2, rehearsal, non-authoritative; every scenario that ran passed, and only the down script failed)
+              reason: down_failed
+              failed: exit 1: RESULT: FAILED (exit 1, local, non-authoritative)
+              reason: None

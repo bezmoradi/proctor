@@ -756,20 +756,66 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	var wg sync.WaitGroup
 	var caught firstPanic
 	var testing atomic.Int64
+	var downFailed atomic.Bool
 	testing.Store(int64(len(insts)))
 	treeChange := ""
+	tested := &instancesDoc{Prepare: doc.Prepare, PrepareProblem: doc.PrepareProblem, Runs: make([]instanceRun, len(insts))}
+	testedParts := make([]runner.Part, len(insts))
+	var out *runner.Outcome
+	judge := func() {
+		treeChange = o.tree.readAgain()
+		for _, vars := range bound {
+			inputs.BindingVariables = append(inputs.BindingVariables, vars...)
+		}
+		runner.AddLeftOver(queue, testedParts)
+		out = runner.Merge(opt.RunID, testedParts, files, placed, manifestOrder(rep))
+		if out.Target == "" {
+			var targets []string
+			for _, run := range tested.Runs {
+				if run.Target != "" && !slices.Contains(targets, run.Target) {
+					targets = append(targets, run.Target)
+				}
+			}
+			out.Target = strings.Join(targets, ", ")
+		}
+		out.ScrubWith(opt.Scrub)
+		tested.finish(opt.Scrub)
+		if out.OnlyOSNotListed(testedParts) {
+			out.ExitCode, out.Result = exitOK, partialResult
+		}
+		if sel != nil {
+			out.Selection = sel
+			if out.ExitCode == exitOK {
+				out.Result = partialResult
+			}
+		}
+		if rd != nil {
+			if err := rd.finish(out, rep, "local", ""); err != nil {
+				fmt.Fprintf(stderr, "proctor run: writing the received transcripts' manifest: %s\n", safe(err.Error()))
+				out.ExitCode = runner.WorseExit(out.ExitCode, exitError)
+				out.Result = resultName(out.ExitCode)
+			}
+		}
+		if o.reportTo.path != "" {
+			unfinished := *out
+			unfinished.Aborted = ctx.Err() != nil
+			unfinished.ExitCode, unfinished.Result, unfinished.Reason = exitError, resultName(exitError), runner.ReasonUnfinished
+			writeUnfinished(o.reportTo.path, func(w io.Writer) { writeLocalRunDoc(w, stderr, rep, &unfinished, o.tree, inputs, tested) })
+		}
+	}
 	for k := range insts {
 		wg.Go(func() {
 			defer caught.catch()
-			tested := sync.OnceFunc(func() {
-				if testing.Add(-1) == 0 {
-					treeChange = o.tree.readAgain()
-				}
-			})
-			defer tested()
 			l := lives[k]
 			in := l.in
 			run := l.run
+			ended := sync.OnceFunc(func() {
+				tested.Runs[k], testedParts[k] = *run, parts[k]
+				if testing.Add(-1) == 0 {
+					judge()
+				}
+			})
+			defer ended()
 			parts[k] = runner.Part{Instance: in}
 			fail := func(code int, why string) {
 				run.Problem, run.code = why, code
@@ -808,10 +854,10 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				code, why := l.startUp(ctx, o.upTimeout, hidden)
 				if run.Up != nil {
 					defer func() {
-						tested()
+						ended()
 						if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
 							run.Problem = strings.TrimPrefix(run.Problem+"; "+why, "; ")
-							parts[k].Code, parts[k].Problem = runner.WorseExit(parts[k].Code, exitError), run.Problem
+							downFailed.Store(true)
 						}
 					}()
 				}
@@ -863,43 +909,15 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if treeChange != "" {
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(treeChange))
 	}
-	for _, vars := range bound {
-		inputs.BindingVariables = append(inputs.BindingVariables, vars...)
-	}
-	runner.AddLeftOver(queue, parts)
-	out := runner.Merge(opt.RunID, parts, files, placed, manifestOrder(rep))
-	if out.Target == "" {
-		var targets []string
-		for _, run := range doc.Runs {
-			if run.Target != "" && !slices.Contains(targets, run.Target) {
-				targets = append(targets, run.Target)
-			}
-		}
-		out.Target = strings.Join(targets, ", ")
-	}
-	out.ScrubWith(opt.Scrub)
 	doc.finish(opt.Scrub)
-	if out.OnlyOSNotListed(parts) {
-		out.ExitCode, out.Result = exitOK, partialResult
-	}
-	if sel != nil {
-		out.Selection = sel
-		if out.ExitCode == exitOK {
-			out.Result = partialResult
-		}
-	}
 	if ctx.Err() != nil {
 		out.Aborted = true
 		if out.ExitCode == exitOK {
 			out.ExitCode, out.Result = exitError, resultName(exitError)
 		}
 	}
-	if rd != nil {
-		if err := rd.finish(out, rep, "local", ""); err != nil {
-			fmt.Fprintf(stderr, "proctor run: writing the received transcripts' manifest: %s\n", safe(err.Error()))
-			out.ExitCode = runner.WorseExit(out.ExitCode, exitError)
-			out.Result = resultName(out.ExitCode)
-		}
+	if downFailed.Load() {
+		out.DownFailed()
 	}
 	noteUnproven(stderr, o.reportTo.path, out.ExitCode, out.Selection != nil, out.Drivers)
 	return emit(func(w io.Writer, asJSON bool) int {

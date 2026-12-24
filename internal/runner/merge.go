@@ -344,6 +344,14 @@ func (o *Outcome) summarizeOnce() {
 	})
 }
 
+func (o *Outcome) DownFailed() {
+	if o.ExitCode == 0 && o.Summary.Passed == o.Summary.Scenarios {
+		o.Reason = ReasonDownFailed
+	}
+	o.ExitCode = WorseExit(o.ExitCode, ExitError)
+	o.Result = resultNames[o.ExitCode]
+}
+
 var onceRank = map[Result]int{Pass: 0, NotRun: 1, Error: 2, Fail: 3}
 
 func (o *Outcome) ScrubWith(sh *SharedScrub) {

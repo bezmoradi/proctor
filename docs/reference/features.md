@@ -506,6 +506,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.claim_differences` | A failed `any` names its closest element and the claim keys it differs at, and says in `differences` where its values differ | No |
 | `report.cleanup_not_needed` | A scenario whose cleanup steps were each NOT_RUN `cleanup_not_needed` reports its cleanup as `NOT_NEEDED`, not `PASS` | No |
 | `report.cut_value_pointer` | A failed assertion whose expected or actual value the terminal or `report show` cuts says whether the JSON report holds the whole value or its first 64 KiB ([Reports](reports.md)) | No |
+| `report.down_failed` | When every scenario passed and only a `down` script failed, the report's `reason` is `down_failed`, and the `RESULT` line, `--brief`, the first line of an authoritative run and `report verdict` say so ([Results and reasons](reports.md#results-and-reasons)) | No |
 | `report.equal_elsewhere` | A failed `equal` on a path with a literal list index whose expected value sits at another index of that list says where in `differences`, and suggests `any` ([Reports](reports.md)) | No |
 | `report.error_line` | The terminal's summary line of a scenario that ended ERROR names the step that errored first and the start of its message ([Reading a failed run](../guides/failures.md)) | No |
 | `report.file_argument` | `proctor report show`, `report verdict` and `mutants html` take the report they read as their last argument ([Commands](cli.md#commands)) | No: a command's arguments |
@@ -530,6 +531,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.status_first` | A step's assertions on `$.status` come first, so a failure's cause line names the status before what the body lacks ([Matchers](specifications.md#matchers)) | No |
 | `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |
 | `report.summary_fields` | The summary's `plain_scenarios`, `table_cases`, `steps`, `failed_ids` and `errored_ids` | No |
+| `report.unfinished` | `run` writes its `--report` when the scenarios have ended, marked `unfinished` so that no verdict accepts it, and replaces it when the run ends ([Results and reasons](reports.md#results-and-reasons)) | No |
 | `report.unproven_note` | `proctor run --report` that passes names on stderr each proof a driver reports as unproven, with the `--allow-unproven` that `report verdict` needs ([The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `report.values_cut` | In a JSON report, an assertion's `expected` or `actual` whose JSON is longer than 64 KiB holds the start of that JSON, as text, and `expected_cut` or `actual_cut` its length (a text's in bytes, a list's or object's JSON's), so a report's size doesn't grow with what a step read; the terminal, `run --brief` and `report show` show it as before ([Reports](reports.md#assertions)) | No |
 | `report.verdict` | The `proctor report verdict` command: a pipeline's final gate on a saved report ([The verdict](../guides/ci-github.md#the-verdict)) | No: a command |

@@ -21,6 +21,7 @@ type briefDoc struct {
 	Result         string   `json:"result"`
 	ExitCode       int      `json:"exit_code"`
 	Mode           string   `json:"mode"`
+	Reason         string   `json:"reason"`
 	Aborted        bool     `json:"aborted"`
 	Violations     []string `json:"violations"`
 	ApprovalNeeded string   `json:"approval_needed"`
@@ -176,7 +177,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	if sel := d.Selection; sel != nil {
 		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, plural.Count(sel.Total, "scenario"))
 	}
-	fmt.Fprintf(w, "RESULT: %s%s (exit %d, %s)\n", strings.ToUpper(result), counts, code, mode)
+	fmt.Fprintf(w, "RESULT: %s%s (exit %d, %s%s)\n", strings.ToUpper(result), counts, code, mode, downNote(d.Reason))
 }
 
 func briefLine(w io.Writer, label, where, detail string) {

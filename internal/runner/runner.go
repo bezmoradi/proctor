@@ -64,6 +64,8 @@ const (
 	ReasonDriverNotInBase     = "driver_not_in_base"
 	ReasonDriverStopped       = "driver_stopped"
 	ReasonOSNotListed         = "os_not_listed"
+	ReasonUnfinished          = "unfinished"
+	ReasonDownFailed          = "down_failed"
 )
 
 const (
@@ -460,6 +462,7 @@ type Outcome struct {
 	Summary    Summary          `json:"summary"`
 	ExitCode   int              `json:"exit_code"`
 	Result     string           `json:"result"`
+	Reason     string           `json:"reason,omitempty"`
 	Received   string           `json:"received,omitempty"`
 	Selection  *Selection       `json:"selection,omitempty"`
 	DirtyStart []StepResult     `json:"dirty_at_start,omitempty"`
