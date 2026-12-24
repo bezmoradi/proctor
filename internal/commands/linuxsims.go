@@ -181,7 +181,9 @@ func cachedSims(arch string, pins []pinnedProgram, stderr io.Writer) (string, er
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), simsTimeout)
 	defer cancel()
-	unlock, err := lifecycle.Lock(ctx, dest+".lock")
+	unlock, err := lifecycle.Lock(ctx, dest+".lock", func() {
+		fmt.Fprintf(stderr, "proctor sims download: another proctor is downloading the sims for linux/%s; waiting for it to end\n", arch)
+	})
 	if err != nil {
 		return "", fmt.Errorf("locking %s: %v", dest+".lock", err)
 	}

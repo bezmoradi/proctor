@@ -355,6 +355,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `instance.dir` | `${instance.dir}` in steps, expectations, invariants and a cli command's `program`, `dir`, `args` and `fixed_env`, and the folder Proctor makes for it in a run that starts no instance | Yes: the reference in any of those |
 | `instance.fixed_width` | An instance's name and folder hold its number in two digits, `shop-01` and `<name>/01/`, so `${instance.name}` and `${instance.dir}` keep their length from instance 1 to 64 ([Instance names and folders](../guides/environments.md#instance-names-and-folders)) | No: the form of a value Proctor makes |
 | `instance.prune_checkouts` | Taking instance numbers removes `checkouts/<checkout>/` of a checkout whose recorded path no longer exists, unless an instance kept up names it or another run is using it ([Environments](../guides/environments.md)) | No |
+| `instance.prune_unused` | Taking instance numbers also removes the folder of a checkout that still exists when nothing used it for 14 days, unless another run is using it or an instance kept or left up belongs to it ([Environments](../guides/environments.md#logs-numbers-and-what-is-left-running)) | No |
 | `instance.values` | `${instance.index}` and `${instance.name}` | Yes: either reference |
 | `int02.fixtures_id` | Validation refuses a scenario or case id `fixtures` in any letter case, the name the fixtures run under (INT-02) | No |
 | `int02.table_ids` | Validation refuses a table id that isn't a letter or digit followed by up to 127 letters, digits, `.`, `_` or `-` (INT-02) | No |
@@ -507,8 +508,10 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.claim_differences` | A failed `any` names its closest element and the claim keys it differs at, and says in `differences` where its values differ | No |
 | `report.cleanup_not_needed` | A scenario whose cleanup steps were each NOT_RUN `cleanup_not_needed` reports its cleanup as `NOT_NEEDED`, not `PASS` | No |
 | `report.cut_value_pointer` | A failed assertion whose expected or actual value the terminal or `report show` cuts says whether the JSON report holds the whole value or its first 64 KiB ([Reports](reports.md)) | No |
+| `report.down_failed` | When every scenario passed and only a `down` script failed, the report's `reason` is `down_failed`, and the `RESULT` line, `--brief`, the first line of an authoritative run and `report verdict` say so ([Results and reasons](reports.md#results-and-reasons)) | No |
 | `report.equal_elsewhere` | A failed `equal` on a path with a literal list index whose expected value sits at another index of that list says where in `differences`, and suggests `any` ([Reports](reports.md)) | No |
 | `report.error_line` | The terminal's summary line of a scenario that ended ERROR names the step that errored first and the start of its message ([Reading a failed run](../guides/failures.md)) | No |
+| `report.fake_scope_first` | For `secret_sent_to_fake`, the `cause:` line and `run --brief` start with how far the read reached, as the step's message does ([Secrets sent to a fake](drivers/fakes.md#secrets-sent-to-a-fake)) | No |
 | `report.file_argument` | `proctor report show`, `report verdict` and `mutants html` take the report they read as their last argument ([Commands](cli.md#commands)) | No: a command's arguments |
 | `report.first_failure` | A scenario's `first_failure` in the report | No |
 | `report.handle_close_failed` | A handle whose close failed turns a passing scenario into ERROR, reason `handle_close_failed` ([Handles](driver-protocol.md#handles)) | No |
@@ -532,6 +535,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.status_first` | A step's assertions on `$.status` come first, so a failure's cause line names the status before what the body lacks ([Matchers](specifications.md#matchers)) | No |
 | `report.status_response` | When an `equal` on `$.status` fails, the report shows the response's `error` and `message` | No |
 | `report.summary_fields` | The summary's `plain_scenarios`, `table_cases`, `steps`, `failed_ids` and `errored_ids` | No |
+| `report.unfinished` | `run` writes its `--report` when the scenarios have ended, marked `unfinished` so that no verdict accepts it, and replaces it when the run ends ([Results and reasons](reports.md#results-and-reasons)) | No |
 | `report.unproven_note` | `proctor run --report` that passes names on stderr each proof a driver reports as unproven, with the `--allow-unproven` that `report verdict` needs ([The verdict](../guides/ci-github.md#the-verdict)) | No |
 | `report.values_cut` | In a JSON report, an assertion's `expected` or `actual` whose JSON is longer than 64 KiB holds the start of that JSON, as text, and `expected_cut` or `actual_cut` its length (a text's in bytes, a list's or object's JSON's), so a report's size doesn't grow with what a step read; the terminal, `run --brief` and `report show` show it as before ([Reports](reports.md#assertions)) | No |
 | `report.verdict` | The `proctor report verdict` command: a pipeline's final gate on a saved report ([The verdict](../guides/ci-github.md#the-verdict)) | No: a command |
@@ -565,7 +569,9 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.instances_queue` | The instances of a run take files from one shared queue, largest first by step count, instead of a plan made before the run from saved durations ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |
 | `run.only` | `proctor run --only` | No: a flag |
+| `run.only_table_case` | `run --only`, `mutate --only` and `report show` also take a table case as `<table>/<case>`, as a run prints it ([Commands](cli.md#commands)) | No |
 | `run.plan_fewer_reason` | When a run starts fewer instances than `--instances` asks for, it says why on stderr | No |
+| `run.prepare_wait` | A command that waits for another run's `prepare` script says so once on stderr ([Environments](../guides/environments.md#what-the-scripts-get)) | No |
 | `run.proof_once` | A failed driver proof is printed once, as its `INTEGRITY` line, not also under its driver in the `Drivers:` list ([Results and reasons](reports.md#results-and-reasons)) | No |
 | `run.recover_down` | A run first runs `down` for an instance number whose last run never finished its own | No |
 | `run.rehearse` | `proctor run --authoritative --rehearse`: every authoritative check but the GitHub-only ones, reported as `mode: rehearsal` | No: a flag |
@@ -619,6 +625,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `step.timeout` | `timeout` on a step or an invariant | Yes: `timeout` |
 | `step.wait` | `wait` on a step or a table of one step, a pause before it is sent (TIME-15, [Pacing and repeating a step](../guides/specifications.md#pacing-and-repeating-a-step)) | Yes: `wait` |
 | `steps.after_skipped_act_any_result` | A step that runs after an earlier failure skipped one of the scenario's acts is marked `after_skipped_act` whatever its result, so a pass that may come from the skipped act shows it ([Reports](reports.md)) | No |
+| `steps.skipped_act_one_sample` | After a failure skipped one of the scenario's acts, `eventually`, `consistently` and `never` take one sample instead of their window ([Reading a failed run](../guides/failures.md#2-find-the-first-failing-step)) | No |
 | `table.time` | `eventually`, `consistently` or `never` on a table | Yes: on a table |
 | `tables.cleanup_row` | A table's cleanup can use `${row.<column>}` and the values its row saved | Yes: `${row...}` in a table's cleanup |
 | `tables.covers` | Table coverage, `covers` and `dimensions` (TBL-07) | Yes: `covers`, `dimensions` |

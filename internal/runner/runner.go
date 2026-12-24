@@ -64,6 +64,8 @@ const (
 	ReasonDriverNotInBase     = "driver_not_in_base"
 	ReasonDriverStopped       = "driver_stopped"
 	ReasonOSNotListed         = "os_not_listed"
+	ReasonUnfinished          = "unfinished"
+	ReasonDownFailed          = "down_failed"
 )
 
 const (
@@ -460,6 +462,7 @@ type Outcome struct {
 	Summary    Summary          `json:"summary"`
 	ExitCode   int              `json:"exit_code"`
 	Result     string           `json:"result"`
+	Reason     string           `json:"reason,omitempty"`
 	Received   string           `json:"received,omitempty"`
 	Selection  *Selection       `json:"selection,omitempty"`
 	DirtyStart []StepResult     `json:"dirty_at_start,omitempty"`
@@ -1658,11 +1661,10 @@ func (r *Runner) tableCaseSteps(ctx context.Context, p string, sc model.Scenario
 			res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: PhaseVerification, Result: NotRun, Reason: stop})
 			continue
 		}
-		sr := interrupted(r.step(ctx, stepRef(p, sc.ID, PhaseVerification, i), st, recording(StepResult{ID: st.ID, Phase: PhaseVerification}, keep), vars, hs))
-		sr.AfterSkippedAct = skippedAct
+		sr := interrupted(r.step(ctx, stepRef(p, sc.ID, PhaseVerification, i), st, recording(StepResult{ID: st.ID, Phase: PhaseVerification, AfterSkippedAct: skippedAct}, keep), vars, hs))
 		switch sr.Result {
 		case Fail:
-			noteFailure(&res, &sr, skippedAct)
+			noteFailure(&res, sr)
 			res.Result, failed = Fail, true
 		case Error:
 			if !failed {
@@ -1705,15 +1707,14 @@ func (r *Runner) scenario(ctx context.Context, p string, sc model.Scenario, runI
 			res.Steps = append(res.Steps, StepResult{ID: st.ID, Phase: phase, Result: NotRun, Reason: stop})
 			return
 		}
-		sr := interrupted(r.step(ctx, stepRef(p, sc.ID, phase, i), st, recording(StepResult{ID: st.ID, Phase: phase}, keep), vars, hs))
-		sr.AfterSkippedAct = skippedAct
+		sr := interrupted(r.step(ctx, stepRef(p, sc.ID, phase, i), st, recording(StepResult{ID: st.ID, Phase: phase, AfterSkippedAct: skippedAct}, keep), vars, hs))
 		switch {
 		case phase == PhaseSetup && sr.Result != Pass:
 			sr.Result, sr.Reason = Error, ReasonSetupFailed
 			res.Result, res.Reason, res.Cause = Error, ReasonSetupFailed, sr.Cause
 			stop = ReasonSetupFailed
 		case sr.Result == Fail:
-			noteFailure(&res, &sr, skippedAct)
+			noteFailure(&res, sr)
 			res.Result, failed = Fail, true
 		case sr.Result == Error:
 			if !failed {
@@ -1768,11 +1769,10 @@ func (r *Runner) computes(p, scenario string, i int) bool {
 	return ok && in.Kind == protocol.KindCompute
 }
 
-func noteFailure(res *ScenarioResult, sr *StepResult, skippedAct bool) {
+func noteFailure(res *ScenarioResult, sr StepResult) {
 	if res.FirstFailure == "" {
 		res.FirstFailure = sr.ID
 	}
-	sr.AfterSkippedAct = skippedAct
 }
 
 func (r *Runner) afterFailure(p, scenario string, i int, st model.Step, vars expr.Vars, hs *handleSet) (string, string) {

@@ -365,7 +365,26 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 	if out.Aborted {
 		doc["aborted"] = true
 	}
+	if out.Reason != "" {
+		doc["reason"] = out.Reason
+	}
+	if out.Reason == runner.ReasonUnfinished {
+		doc["errors"] = []string{unfinishedNote}
+	}
 	return writeJSON(w, stderr, "proctor run", doc, out.ExitCode)
+}
+
+const (
+	unfinishedNote = "this report was written when the last scenario had ended, before the run did: the run was stopped while its down scripts ran, so whether they passed is unknown, and no verdict accepts it; run again"
+	downFailedNote = "every scenario that ran passed, and only the down script failed"
+)
+
+func writeUnfinished(path string, render func(w io.Writer)) {
+	var buf bytes.Buffer
+	render(&buf)
+	if buf.Len() > 0 {
+		_ = writePrivate(path, buf.Bytes())
+	}
 }
 
 func noteUnproven(stderr io.Writer, report string, code int, partial bool, drivers []runner.DriverInfo) {
@@ -764,7 +783,7 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		for _, sc := range f.Spec.Scenarios {
 			keys := []string{sc.ID, specID}
 			if sc.Case != nil {
-				keys = append(keys, sc.Case.Table, sc.Case.Label())
+				keys = append(keys, sc.Case.Table, sc.Case.Label(), sc.Case.Label()+"/"+sc.ID)
 			}
 			picked := false
 			for _, k := range keys {
@@ -799,7 +818,7 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 			for _, sc := range f.Spec.Scenarios {
 				known = append(known, sc.ID)
 				if sc.Case != nil {
-					known = append(known, sc.Case.Table, sc.Case.Label())
+					known = append(known, sc.Case.Table, sc.Case.Label(), sc.Case.Label()+"/"+sc.ID)
 				}
 			}
 		}

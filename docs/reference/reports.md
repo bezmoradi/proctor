@@ -26,6 +26,7 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 | `cleanup_not_needed` | A cleanup step with `unless_passed` didn't run because the step it names passed; it doesn't count against the scenario |
 | `cleanup_unguarded` | A guarded destructive cleanup act on a fixed target didn't run, because one of the steps that guard it failed or errored, or none of them ran; its message names them ([Cleanup](../guides/specifications.md#cleanup)) |
 | `configuration_error` | The configuration or a specification is invalid (exit 3), so nothing ran |
+| `down_failed` | The run's own `reason`, never a scenario's: every scenario that ran passed and nothing else went wrong, but a `down` script failed (exit 2), so it may have left something behind |
 | `driver_not_in_base` | Authoritative mode: the scenario uses a repository driver the base commit doesn't have (exit 2) |
 | `driver_stopped` | A driver the scenario uses was stopped earlier in the run, after it didn't answer in time or crashed, and couldn't be [started again](../guides/specifications.md#step-timeouts), so nothing was sent; the steps' `message` names where it stopped |
 | `earlier_step_failed`, `earlier_step_errored` | An earlier step failed or errored, so this step wasn't sent |
@@ -51,7 +52,13 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 | `setup_failed` | A setup step didn't pass, so the scenario's steps didn't run: the scenario is ERROR, the setup step ERROR and each step NOT_RUN with this reason, while its cleanup still runs. When a table's setup doesn't pass, its rows are NOT_RUN and the table is ERROR, each with this reason |
 | `transcript_not_approved`, `transcript_changed` | FAIL: the scenario has no approved transcript yet, or its transcript differs from the approved one (see [Approved transcripts](../guides/approvals.md#approved-transcripts)) |
 | `transcript_too_large`, `transcript_not_written`, `transcript_unusable` | ERROR: the transcript is over `max_bytes`, the received file couldn't be written, or the approved file couldn't be compared |
+| `unfinished` | The run's own `reason`, never a scenario's: the report was written when the last scenario had ended, and the run was stopped before it could replace it (below) |
 | `trust_violation` | A driver's proof failed, such as the read-only check of a database role (DB-04) or a Redis user (REDIS-05), so no scenario ran (exit 4). The terminal prints each failed proof once, as an `INTEGRITY` line naming the driver and the proof, not also under the driver in `Drivers:`; the report keeps it in `violations` and `drivers[].proofs` (feature `run.proof_once`) |
+
+A run killed in the middle leaves no report of its own, or this one:
+
+- `run --report FILE` writes `FILE` once the last scenario has ended, before the `down` scripts have, with `result` `error`, exit code 2, `reason` `unfinished` and an entry in `errors`, and replaces it when the run ends. If the run is killed in between, that report stays: its scenarios' results are real, so `report show` and `run --rerun-failed` read it, and `report verdict` rejects it.
+- A kill while a scenario runs, or of `mutate` or `discover` before the end, loses the results so far, and a report an earlier run wrote to `FILE` stays. Give each run its own `FILE`, or delete the old one first. An interrupt (Ctrl-C or SIGTERM) isn't a kill: the run then stops, runs `down` and writes its report.
 
 ## Causes
 
@@ -127,7 +134,8 @@ Every local report, one that stops early included, has `trust` and `summary`.
 | `exit_code` | number | | the exit code |
 | `mode` | text | | `local`; `authoritative` or `rehearsal` in [the authoritative report](#the-authoritative-report) |
 | `aborted` | boolean | after an interrupt | `true` |
-| `errors` | list of text | when the run stopped before its scenarios, such as on a flag, the binding or a driver that didn't start, or its `--report` couldn't be written at the end | why ([Errors](#errors)) |
+| `reason` | text | when there is one | `down_failed` or `unfinished`, or `internal` when a panic outside a scenario stopped the run ([Results and reasons](#results-and-reasons)) |
+| `errors` | list of text | when the run stopped before its scenarios, such as on a flag, the binding or a driver that didn't start, its `--report` couldn't be written at the end, or the report is `unfinished` | why ([Errors](#errors)) |
 | `trust` | object | | in local mode, `authoritative: false` and `reason`, which says that local mode reads the working tree, so the result is not evidence for a commit |
 | `provenance` | object | unless the run stopped before its scenarios | [Provenance](#provenance) |
 | `run_id` | text | with `provenance` | the run's ID, which the `Received:` folder's `manifest.json` repeats |
@@ -306,7 +314,7 @@ A step is listed in a scenario's `steps`, a fixture's `steps`, `dirty_at_start`,
 | `duration_ms` | number | when it ran | how long it took, without `waited_ms` |
 | `samples` | number | a sampled step | how many samples it took |
 | `samples_skipped` | number | when above 0 | the due times a slow sample overran |
-| `notice` | text | when there is one | such as a pass on samples (TIME-05), or a fixture step run again before a credential expires |
+| `notice` | text | when there is one | such as a pass on samples (TIME-05), a pass on one sample after a skipped act, or a fixture step run again before a credential expires |
 | `waited_ms` | number | a step with [`wait`](../guides/specifications.md#pacing-and-repeating-a-step) | the time it paused before it was sent (feature `step.wait`) |
 | `repetitions` | list of objects | a step with `repeat` | one per repetition sent, in order, below (feature `step.repeat`) |
 | `assertions` | list of objects | when it asserted anything | [Assertions](#assertions) |
@@ -450,12 +458,11 @@ An instance:
 
 ### The authoritative report
 
-`run --authoritative` reports the run report's `result`, `exit_code`, `aborted`, `violations`, `errors`, `drivers`, `target`, `readiness`, `dirty_at_start`, `fixtures`, `app_log_secrets`, `identity_check`, `summary`, `scenarios`, `tables` and `received`, and these:
+`run --authoritative` reports the run report's `result`, `exit_code`, `aborted`, `reason`, `violations`, `errors`, `drivers`, `target`, `readiness`, `dirty_at_start`, `fixtures`, `app_log_secrets`, `identity_check`, `summary`, `scenarios`, `tables` and `received`, and these:
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `mode` | text | | `authoritative`, or `rehearsal` |
-| `reason` | text | when a panic outside a scenario stopped it | `internal` |
 | `approval_needed` | text | when no scenario ran because a code owner hasn't approved the head (INT-23, or ENV-07 for a base of another release series) | the commit to approve, which the job then gives `--approved-head` |
 | `trust` | object | | below |
 | `provenance` | object | | below |

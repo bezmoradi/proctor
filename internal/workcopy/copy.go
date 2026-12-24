@@ -20,11 +20,13 @@ type Env struct {
 	Up, Down    string
 	LogDir      string
 	Marker      string
+	Checkout    string
 	InstanceDir string
 	KeptEnv     string
 	Env         []string
 	UpLimit     lifecycle.Limit
 	DownLimit   lifecycle.Limit
+	Waiting     func()
 }
 
 type Copy struct {
@@ -39,7 +41,7 @@ type Copy struct {
 
 func (e Env) Prepare(ctx context.Context, path, lock, repoDir, sharedDir string) *Script {
 	logPath := filepath.Join(e.LogDir, "prepare.log")
-	release, err := lifecycle.Lock(ctx, lock)
+	release, err := lifecycle.Lock(ctx, lock, e.Waiting)
 	if err != nil {
 		return &Script{Path: path, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: lifecycle.ShownPath(logPath)}
 	}
@@ -133,7 +135,7 @@ func (e Env) StartIn(ctx context.Context, dir, label string, vars func(dir strin
 	env := lifecycle.ScriptEnv(append(set, e.Env...)...)
 	up, down := filepath.Join(dir, filepath.FromSlash(e.Up)), filepath.Join(dir, filepath.FromSlash(e.Down))
 	if e.Marker != "" {
-		if err := os.WriteFile(e.Marker, nil, 0o600); err != nil {
+		if err := os.WriteFile(e.Marker, []byte(e.Checkout+"\n"), 0o600); err != nil {
 			_, _ = group.Stop()
 			c.Problem = "cannot mark the instance as started: " + err.Error()
 			c.Stop = c.Problem

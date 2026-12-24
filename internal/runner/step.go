@@ -242,6 +242,12 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	start := time.Now()
 	var last sampleResult
 	n, k, skipped, lastDue := 0, 0, 0, t.lastDue()
+	oneSample := sr.AfterSkippedAct && t.mode != "" && t.mode != modeRetry
+	sampledOnce := ""
+	if oneSample {
+		lastDue = 0
+		sampledOnce = fmt.Sprintf("an earlier act of the scenario was skipped, so the step took one sample instead of its %s window", duration.Format(t.window))
+	}
 	for {
 		s, perr := r.sample(ctx, h, op, args, files, cred, handle, op.OpensHandle && st.As != "", checks, callTimeout, hs.window)
 		if s.handle != "" {
@@ -351,8 +357,16 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		sr.Result = Fail
 		switch t.mode {
 		case modeEventually:
+			if oneSample {
+				sr.Message = "the expectations didn't all hold at the only sample; " + sampledOnce
+				break
+			}
 			sr.Message = fmt.Sprintf("the expectations didn't all hold within %s (%s); the last sample is shown", duration.Format(t.window), plural.Count(n, "sample"))
 		case modeConsistently:
+			if oneSample {
+				sr.Message = "the only sample didn't meet the expectations; " + sampledOnce
+				break
+			}
 			sr.Message = fmt.Sprintf("sample %d, after %s of the %s window, didn't meet the expectations", n, duration.Format(elapsed), duration.Format(t.window))
 			if elapsed > t.window {
 				sr.Message = fmt.Sprintf("sample %d didn't meet the expectations; it was due at %s of the %s window and its answer came at %s, and the last sample decides however late it is read: if what it reads may change right after the window, give a shorter for", n, duration.Format(t.due(k)), duration.Format(t.window), duration.Format(elapsed))
@@ -451,6 +465,9 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		sr.Cause = CauseUnexpectedResponse
 	} else if t.mode == modeConsistently || t.mode == modeNever {
 		sr.Notice = SamplingNotice
+		if oneSample {
+			sr.Notice = sampledOnce
+		}
 	}
 	return sr
 }

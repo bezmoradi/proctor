@@ -64,11 +64,17 @@ func localScripts(rep *integrity.Report, repoDir string) envScripts {
 		binding: model.InstanceBinding, prefix: rep.Config.InstancePrefix(), env: lifecycle.ScriptEnv}
 }
 
-func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout time.Duration, hidden []string) (*scriptRun, string) {
+func waitingForPrepare(who string, stderr io.Writer) func() {
+	return func() {
+		fmt.Fprintf(stderr, "%s: waiting for another run of this project to end its prepare script, since only one runs prepare at a time\n", who)
+	}
+}
+
+func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout time.Duration, hidden []string, waiting func()) (*scriptRun, string) {
 	if s.prepare == "" {
 		return nil, ""
 	}
-	release, err := lifecycle.Lock(ctx, filepath.Join(p.base, "prepare.lock"))
+	release, err := lifecycle.Lock(ctx, filepath.Join(p.base, "prepare.lock"), waiting)
 	if err != nil {
 		return nil, "the prepare script couldn't take its lock: " + err.Error()
 	}
@@ -119,7 +125,7 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 	if err := os.WriteFile(l.envFile, nil, 0o600); err != nil {
 		return exitError, "cannot create PROCTOR_ENV_FILE: " + err.Error()
 	}
-	if err := os.WriteFile(filepath.Join(l.home, upMarker), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(l.home, upMarker), []byte(l.s.checkout+"\n"), 0o600); err != nil {
 		os.Remove(l.envFile)
 		return exitError, "cannot mark the instance as started: " + err.Error()
 	}
@@ -241,10 +247,8 @@ func slotHome(base string, slot int) string {
 	return filepath.Join(base, model.InstanceNumber(slot))
 }
 
-func acquireSlot(base string, n int) (*lifecycle.Slots, bool, error) {
-	if err := pruneCheckouts(base); err != nil {
-		return nil, false, err
-	}
+func acquireSlot(base string, n int, notices io.Writer) (*lifecycle.Slots, bool, error) {
+	pruneCheckouts(base, notices)
 	return lifecycle.AcquireSlot(base, n)
 }
 
@@ -252,8 +256,8 @@ func notKept(n int) string {
 	return fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", n, n, keptRule)
 }
 
-func takeKept(base string, n int) (*lifecycle.Slots, int, string) {
-	slots, busy, err := acquireSlot(base, n)
+func takeKept(base string, n int, notices io.Writer) (*lifecycle.Slots, int, string) {
+	slots, busy, err := acquireSlot(base, n, notices)
 	switch {
 	case err != nil:
 		return nil, exitError, "instance slots: " + err.Error()
@@ -267,10 +271,8 @@ func takeKept(base string, n int) (*lifecycle.Slots, int, string) {
 	return slots, exitOK, ""
 }
 
-func takeSlots(base string, asked, limit int, config, need string) (*lifecycle.Slots, int, string) {
-	if err := pruneCheckouts(base); err != nil {
-		return nil, exitError, "instance slots: " + err.Error()
-	}
+func takeSlots(base string, asked, limit int, config, need string, notices io.Writer) (*lifecycle.Slots, int, string) {
+	pruneCheckouts(base, notices)
 	slots, err := lifecycle.AcquireSlots(base, asked, limit, keptAt(base))
 	var short *lifecycle.Shortage
 	switch {

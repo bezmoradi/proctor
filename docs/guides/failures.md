@@ -11,6 +11,7 @@ An authoritative run that didn't pass starts its output with what happened:
 | `APPROVAL NEEDED:` | No scenario ran, so nothing says the application failed. A code owner approves the head it names, and the job runs again with `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken), INT-23). When it says that other findings would stop the run too, fix those first |
 | `NOTHING RAN:` | No scenario ran. Fix what the `INTEGRITY`, `INVALID` or `ERROR` lines, or the environment's, name |
 | `SCENARIOS FAILED:` | The application didn't do what the specifications say. Go on to step 2 |
+| `EVERY SCENARIO PASSED:` | Only the environment's `down` script failed. Read its log, fix it, and stop what it left behind |
 | `NO SCENARIO FAILED:` | An error or a violation kept the run from passing, though no scenario failed |
 
 `report verdict` says the same on its `REJECTED` line.
@@ -26,7 +27,7 @@ The `RESULT` line, the last, ends with the exit code ([Exit codes](../reference/
 
 ## 2. Find the first failing step
 
-Read each scenario's first step that failed or errored, not its last. A step after a failure can fail only because of it: a step not sent is NOT_RUN `earlier_step_failed`, and an observation that was still sent after a skipped act is marked `(after a skipped act)` (`after_skipped_act` in the report), so its result, a pass included, may come from the act that didn't run. Distrust it until the first failure is explained.
+Read each scenario's first step that failed or errored, not its last. A step after a failure can fail only because of it: a step not sent is NOT_RUN `earlier_step_failed`, and an observation that was still sent after a skipped act is marked `(after a skipped act)` (`after_skipped_act` in the report), so its result, a pass included, may come from the act that didn't run. Distrust it until the first failure is explained. So that a failed scenario ends soon, an `eventually`, `consistently` or `never` step after a skipped act takes one sample instead of its whole window, also when it waits for an earlier act that did run, and its message or `notice` says so.
 
 `proctor run --brief` prints only that first step for each scenario that didn't pass, with its first failed assertion ([Brief run output](../reference/cli.md#brief-run-output)):
 
@@ -39,7 +40,7 @@ PROCTOR FAIL: USR-001 step read: equal $.body.role: value differs: expected "adm
 RESULT: FAILED: 1 failed, 0 errors, 0 not run, 5 passed of 6 scenarios (exit 1, local, non-authoritative)
 ```
 
-`proctor run --brief` prints one line for each scenario that didn't pass ([Brief run output](../reference/cli.md#brief-run-output)). From a saved report, `proctor report show USR-001 FILE` prints that scenario's steps as the run did, with `cause: <step> failed first: <claim>` on a FAIL: the step is `first_failure` in the report, and the claim is that step's first assertion that didn't pass, or its message when none failed, on one line of at most 400 characters, as `--brief` prints it, such as `cause: read failed first: equal $.body.role: value differs: expected "admin", got "user"`, and on an ERROR `cause: <step> errored first (cause <cause>): <claim or message>` for its first step that errored, such as `cause: slow errored first (cause timeout): GET /slow: request failed: …`. A `proctor run` without `--brief` prints the same line above the scenario's steps.
+`proctor run --brief` prints one line for each scenario that didn't pass ([Brief run output](../reference/cli.md#brief-run-output)). From a saved report, `proctor report show USR-001 FILE` prints that scenario's steps as the run did, with `cause: <step> failed first: <claim>` on a FAIL: the step is `first_failure` in the report, and the claim is that step's first assertion that didn't pass, or its message when none failed or for `secret_sent_to_fake`, whose message starts with how far the read reached, on one line of at most 400 characters, as `--brief` prints it, such as `cause: read failed first: equal $.body.role: value differs: expected "admin", got "user"`, and on an ERROR `cause: <step> errored first (cause <cause>): <claim or message>` for its first step that errored, such as `cause: slow errored first (cause timeout): GET /slow: request failed: …`. A `proctor run` without `--brief` prints the same line above the scenario's steps.
 
 ## 3. Read what came back
 
@@ -67,7 +68,19 @@ One of three:
 proctor run --rerun-failed /tmp/report.json --report /tmp/report-2.json
 ```
 
-runs only what didn't pass in that report, reported as partial ([Commands](../reference/cli.md#commands)). Run it once to tell a lasting failure from a passing accident, not until it passes: a scenario that fails only sometimes is a race or a leak, in the application or the environment, and is worth an issue of its own. In CI a re-run that passes replaces the failure in the merge check ([What it doesn't guarantee](../security-model.md#what-it-doesnt-guarantee)), so find the cause instead. A passing run that relied on sampling says so under `RESULT` ([Passes that relied on sampling](../reference/reports.md#passes-that-relied-on-sampling)).
+runs only what didn't pass in that report, reported as partial ([Commands](../reference/cli.md#commands)). Run it once to tell a lasting failure from a passing accident, not until it passes: a scenario that fails only sometimes is a race or a leak, in the application or the environment, and is worth an issue of its own. In CI a re-run that passes replaces the failure in the merge check ([What it doesn't guarantee](../security-model.md#what-it-doesnt-guarantee)), so find the cause instead.
+
+To catch a scenario that fails only sometimes, keep an instance up and repeat the scenario against it until it fails:
+
+```sh
+proctor env up
+while proctor run --reuse-instance 1 --only USR-001 --report /tmp/repeat.json; do :; done
+proctor env down
+```
+
+`env up` prints the number it kept; give that one to `--reuse-instance`. The loop has no end of its own, so stop it with Ctrl-C when you have seen enough passes. Every run uses the same instance, so data one run leaves is there for the next, and a failure can come from that ([Keep an environment up](environments.md#keep-an-environment-up)).
+
+A passing run that relied on sampling says so under `RESULT` ([Passes that relied on sampling](../reference/reports.md#passes-that-relied-on-sampling)).
 
 ## 6. Write the issue
 

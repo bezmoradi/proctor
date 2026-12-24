@@ -86,3 +86,6 @@ specifications:
   - id: reported-checks
     path: specs/reported-checks.yaml
     split: scenarios
+  - id: reported-runs
+    path: specs/reported-runs.yaml
+    split: scenarios
