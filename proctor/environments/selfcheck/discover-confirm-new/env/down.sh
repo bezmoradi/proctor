@@ -1,2 +1,2 @@
 #!/bin/sh
-rm -rf "/tmp/discover-confirm-new-$PROCTOR_INSTANCE_NAME"
+rm -rf "${TMPDIR:?}/discover-confirm-new-$PROCTOR_INSTANCE_NAME"

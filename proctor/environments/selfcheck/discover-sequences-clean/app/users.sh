@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-d="/tmp/discover-users-$1"
+d="${TMPDIR:?}/discover-users-$1"
 case "${3-u0}" in
 u[0-9]*) ;;
 *) echo '{"error":"bad id"}' && exit 2 ;;

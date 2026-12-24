@@ -35,6 +35,13 @@ export APP_IMAGE APP_PORT IDP_PORT
 compose up --detach --wait --wait-timeout 120
 running=$(docker inspect --format '{{.Image}}' "$(compose ps -q app)") || fail "can't read the image the app container runs"
 
+tries=0
+until curl -fs --noproxy '*' -o /dev/null --max-time 2 -H 'Host: idp:8080' "http://127.0.0.1:$IDP_PORT/proctor/.well-known/openid-configuration"; do
+	tries=$((tries + 1))
+	[ "$tries" -lt 60 ] || fail "the environment's identity provider didn't answer within a minute; its log: docker compose --project-name $PROCTOR_INSTANCE_NAME logs idp"
+	sleep 1
+done
+
 lines=
 for id in $identities; do
 	printf '%s' "$id" | grep -qE '^[a-z][a-z0-9_]*$' || fail "each name in identities must be lower-case letters, digits and _"

@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-d="/tmp/discover-skipped-cleanup-$1"
+d="${TMPDIR:?}/discover-skipped-cleanup-$1"
 case "$2" in
 put) echo "$3" >>"$d/items" && echo ok ;;
 look) if [ "$(wc -l <"$d/items")" -gt 1 ] || [ "${3#item-}" -gt 50 ]; then echo wrong; else echo right; fi ;;

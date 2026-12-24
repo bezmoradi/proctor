@@ -6,12 +6,14 @@ protected_owners: ["@bezmoradi"]
 environment:
   up: env/up.sh
   down: env/down.sh
+  instances: { max: 4 }
 drivers:
   cli:
     official: cli
     policy:
       defaults:
         env: [PROCTOR_NO_UPDATE_CHECK]
+        fixed_env: { TMPDIR: "${instance.dir}/tmp" }
       commands:
         version:
           program: proctor

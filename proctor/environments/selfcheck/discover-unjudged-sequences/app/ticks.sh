@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-f="/tmp/discover-ticks-$1"
+f="${TMPDIR:?}/discover-ticks-$1"
 case $2 in
 tick)
 	echo tick >>"$f"

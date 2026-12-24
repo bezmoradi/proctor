@@ -1,2 +1,2 @@
 #!/bin/sh
-rm -rf "/tmp/discover-users-$PROCTOR_INSTANCE_NAME"
+rm -rf "${TMPDIR:?}/discover-users-$PROCTOR_INSTANCE_NAME"

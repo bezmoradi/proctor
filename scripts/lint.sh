@@ -45,9 +45,17 @@ platform=$(uname -s)/$(uname -m)
 case ${1:-} in
 go)
 	failed=
-	for m in . protocol drivers/* simulators examples/sample; do
-		echo "golangci-lint: $m"
-		(cd "$m" && GOWORK=off go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$golangci" run --config "$root/.golangci.yml" ./...) || failed="$failed $m"
+	modules=$(git ls-files --cached --others --exclude-standard -- go.mod '*/go.mod' | sed 's,/*go\.mod$,,; s,^$,.,') || exit 2
+	[ -n "$modules" ] || {
+		echo "lint: git lists no go.mod, so there is no module to check"
+		exit 2
+	}
+	GOBIN="$tmp" go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$golangci" || exit 1
+	for m in $modules; do
+		for os in linux darwin; do
+			echo "golangci-lint: $m for $os"
+			(cd "$m" && GOOS=$os CGO_ENABLED=0 GOWORK=off "$tmp/golangci-lint" run --config "$root/.golangci.yml" ./...) || failed="$failed $m($os)"
+		done
 	done
 	if [ -n "$failed" ]; then
 		echo "lint: golangci-lint failed in:$failed"
@@ -95,7 +103,7 @@ secrets)
 		exit 1
 	fi
 	fetch "https://github.com/gitleaks/gitleaks/releases/download/v$gitleaks/gitleaks_${gitleaks}_$1.tar.gz" "$2" gitleaks
-	"$tmp/gitleaks" git --config .gitleaks.toml --log-opts="--full-history --diff-filter=tuxdb HEAD" --redact --no-banner --verbose .
+	"$tmp/gitleaks" git --config .gitleaks.toml --log-opts="--full-history --diff-filter=tuxdb HEAD" --ignore-gitleaks-allow --redact --no-banner --verbose .
 	;;
 tests)
 	find . \( -name '*_test.go' -o -name testdata \) -not -path './.git/*' >"$tmp/found" || exit 1

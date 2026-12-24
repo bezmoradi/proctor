@@ -7,37 +7,37 @@ drivers:
       commands:
         state:
           program: sh
-          args: [-c, 'if [ -e "/tmp/runstate-inv-${instance.name}/left" ]; then echo left; else echo clean; fi']
+          args: [-c, 'if [ -e "${instance.dir}/state/left" ]; then echo left; else echo clean; fi']
           kind: observe
           targets: [state]
         leave:
           program: sh
-          args: [-c, ': >"/tmp/runstate-inv-${instance.name}/left"']
+          args: [-c, ': >"${instance.dir}/state/left"']
           kind: act
           targets: [state]
         clear:
           program: sh
-          args: [-c, 'rm -f "/tmp/runstate-inv-${instance.name}/left"']
+          args: [-c, 'rm -f "${instance.dir}/state/left"']
           kind: act
           targets: [state]
         probe:
-          program: "/tmp/runstate-inv-${instance.name}/probe"
+          program: "${instance.dir}/state/probe"
           args: [ok]
           kind: observe
           targets: [probe]
         probe-state:
           program: sh
-          args: [-c, 'if [ -x "/tmp/runstate-inv-${instance.name}/probe" ]; then echo present; else echo gone; fi']
+          args: [-c, 'if [ -x "${instance.dir}/state/probe" ]; then echo present; else echo gone; fi']
           kind: observe
           targets: [probe]
         break-probe:
           program: sh
-          args: [-c, 'rm -f "/tmp/runstate-inv-${instance.name}/probe"']
+          args: [-c, 'rm -f "${instance.dir}/state/probe"']
           kind: act
           targets: [probe]
         mend-probe:
           program: sh
-          args: [-c, 'ln -s /bin/echo "/tmp/runstate-inv-${instance.name}/probe"']
+          args: [-c, 'ln -s /bin/echo "${instance.dir}/state/probe"']
           kind: act
           targets: [probe]
 invariants:
