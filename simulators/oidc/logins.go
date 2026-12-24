@@ -105,9 +105,12 @@ func (ls *Logins) take(client string) *Login {
 	ls.mu.Lock()
 	defer ls.mu.Unlock()
 	ls.purge(time.Now())
-	for _, l := range ls.active {
-		if l.Client == client && (l.Times == 0 || l.Used < l.Times) {
+	for id, l := range ls.active {
+		if l.Client == client {
 			l.Used++
+			if l.Times > 0 && l.Used >= l.Times {
+				delete(ls.active, id)
+			}
 			return l
 		}
 	}

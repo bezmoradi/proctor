@@ -68,3 +68,14 @@ scenarios:
               - "== empty\nthe sim didn't start: auth_time must be true or false; leave the key out for its default\n"
               - "== left-out\nid_token has auth_time: False iat: True\naccess_token has auth_time: False iat: True\nclaims_supported has auth_time: False\n"
               - "diff: exit 0: sim_auth_time_changed|auth_time sent|auth_time left out\n"
+  - id: RPD-006
+    name: "a login of proctor-sim oidc that its times used up makes room for the next one of its client, and one with uses left doesn't"
+    steps:
+      - id: logins
+        do: cli.run
+        with: { command: reported-drivers, args: [logins] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "used-up: exit 0: PASS     L-1|RESULT: PASSED\none-use-left: exit 2: FAKE-03: the login on client web would overlap the active login|RESULT: ERROR\n"
