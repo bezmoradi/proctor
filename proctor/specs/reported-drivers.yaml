@@ -51,3 +51,20 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "burst: exit 0: PASS     B-1|RESULT: PASSED\nrequests with a hidden Cookie header: 2, shown: 0\n"
+  - id: RPD-005
+    name: "auth_time: false leaves the claim out of proctor-sim oidc's tokens, a value that isn't true or false is refused, and diff lists the change"
+    steps:
+      - id: oidc
+        do: cli.run
+        with: { command: reported-drivers, args: [oidc] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "== given\nid_token has auth_time: True iat: True\naccess_token has auth_time: True iat: True\nclaims_supported has auth_time: True\n"
+              - "== text\nthe sim didn't start: auth_time must be true or false; leave the key out for its default\n"
+              - "== empty\nthe sim didn't start: auth_time must be true or false; leave the key out for its default\n"
+              - "== left-out\nid_token has auth_time: False iat: True\naccess_token has auth_time: False iat: True\nclaims_supported has auth_time: False\n"
+              - "diff: exit 0: sim_auth_time_changed|auth_time sent|auth_time left out\n"

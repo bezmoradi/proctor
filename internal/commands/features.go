@@ -600,6 +600,7 @@ var features = []feature{
 	{"sim.body_kept", "0.21.0"},
 	{"sim.body_sha256", "0.21.0"},
 	{"sim.modes", "0.8.0"},
+	{"sim.oidc_auth_time", "0.28.0"},
 	{"sim01.authoritative_file_required", "0.8.0"},
 	{"sims.cache", "0.9.0"},
 	{"sims.download", "0.8.0"},

@@ -57,6 +57,7 @@ type fileSpec struct {
 	Clients   []clientSpec `yaml:"clients"`
 	Users     []userSpec   `yaml:"users"`
 	Lifetimes lifetimeSpec `yaml:"lifetimes"`
+	AuthTime  *bool        `yaml:"auth_time"`
 }
 
 type redactSpec struct {
@@ -147,6 +148,7 @@ type Config struct {
 	Clients       []*Client
 	Users         []*User
 	Lifetimes     Lifetimes
+	AuthTime      bool
 	clientByID    map[string]*Client
 	userByID      map[string]*User
 	redactHeaders map[string]bool
@@ -247,6 +249,10 @@ func (c *Config) build(spec *fileSpec, top *yaml.Node, getenv func(string) strin
 		c.userByID[u.ID] = u
 		c.Users = append(c.Users, u)
 	}
+	if err := simyaml.Bool(simyaml.Child(top, "auth_time"), "auth_time"); err != nil {
+		return err
+	}
+	c.AuthTime = spec.AuthTime == nil || *spec.AuthTime
 	return c.buildLifetimes(spec.Lifetimes, simyaml.Child(top, "lifetimes"))
 }
 
