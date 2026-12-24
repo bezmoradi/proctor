@@ -510,6 +510,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `report` | object | once it read the configuration | below |
 | `drivers` | list of objects | `validate`, once the drivers started | [Drivers](#drivers) |
 | `errors` | list of text | `validate`, when it was refused before it read the configuration, or the drivers couldn't check the steps | why ([Errors](#errors)) |
+| `os_note` | text | from a `validate` that passes, when a scenario's `os` doesn't list this system | how many scenarios a run here leaves NOT_RUN, and the systems they name ([Scenarios for one system](../guides/specifications.md#scenarios-for-one-system)) |
 | `git`, `note` | boolean, text | outside Git | `false`, and a note that the folder was read as it is |
 
 `report`:

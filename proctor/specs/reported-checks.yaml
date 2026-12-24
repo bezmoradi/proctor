@@ -46,3 +46,20 @@ scenarios:
               - "count-instead: exit 0: RESULT: PASSED\n"
               - "literal: exit 3: $${HOME} isn't saved by an earlier step of this scenario; save it in an earlier step, correct the name, or write $$$${HOME} for the text $${HOME} itself\n"
               - "literal-escaped: exit 1: contains $.stdout_text: doesn't contain the expected text: expected \"$${HOME}\""
+  - id: RPC-003
+    name: "validate says how many scenarios this system leaves NOT_RUN, in text and in JSON, without changing its result, and says nothing when every scenario lists the system"
+    steps:
+      - id: systems
+        do: cli.run
+        with: { command: reported-checks, args: [systems] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "one: exit 0: 1 scenario runs only on OTHER (os), and this system is HERE, so a run here leaves it NOT_RUN: a local run can still exit 0, but an authoritative run on HERE exits 2. Run it on a system every scenario lists, or keep the scenarios of each system in a suite of their own.|RESULT: PASSED\n"
+              - "two: exit 0: 2 scenarios run only on OTHER (os), and this system is HERE, so a run here leaves them NOT_RUN: a local run can still exit 0, but an authoritative run on HERE exits 2. Run it on a system every scenario lists, or keep the scenarios of each system in a suite of their own.|RESULT: PASSED\n"
+              - "json: exit 0: \"os_note\": \"2 scenarios\n"
+              - "all: exit 0: RESULT: PASSED\n"
+              - "all-json: exit 0: \n"

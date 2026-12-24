@@ -637,6 +637,7 @@ var features = []feature{
 	{"update_check.series", "0.8.0"},
 	{"validate.integrity", "0.8.0"},
 	{"validate.no_git", "0.1.0"},
+	{"validate.os_note", "0.28.0"},
 	{"validate.reuse_instance", "0.8.0"},
 	{"version.feature_releases", "0.9.0"},
 	{"version.protocol", "0.8.0"},
