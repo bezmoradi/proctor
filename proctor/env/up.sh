@@ -27,10 +27,12 @@ for name in PROCTOR_SELF_SANDBOX PROCTOR_SELF_IMAGE PROCTOR_SELF_BUILT PROCTOR_S
 	esac
 done
 umask 077
+work="$PROCTOR_SELF_WORK/$PROCTOR_INSTANCE"
+mkdir "$work"
 {
 	printf 'environment: github-actions\n'
 	printf 'drivers:\n  cli:\n    PROCTOR_NO_UPDATE_CHECK_env: PROCTOR_NO_UPDATE_CHECK\n'
 	printf '    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --env, PROCTOR_NO_UPDATE_CHECK, --env, SELFCHECK_BINDING, --env, SELFCHECK_ENV_FILE, --]\n' \
-		"$PROCTOR_SELF_SANDBOX" "$PROCTOR_SELF_IMAGE" "$PROCTOR_CHECKOUT" "$PROCTOR_SELF_PROGRAMS" "$PROCTOR_SELF_WORK"
+		"$PROCTOR_SELF_SANDBOX" "$PROCTOR_SELF_IMAGE" "$PROCTOR_CHECKOUT" "$PROCTOR_SELF_PROGRAMS" "$work"
 	printf 'image: { built_digest: "%s", running_digest: "%s" }\n' "$PROCTOR_SELF_BUILT" "$PROCTOR_SELF_IMAGE"
 } >"$binding"
