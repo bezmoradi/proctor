@@ -72,7 +72,7 @@ python)
 	;;
 shell)
 	tracked '*.sh' '.githooks/*'
-	xargs -0 docker run --rm --network none -v "$root:/mnt:ro" -w /mnt "$shellcheck" -S warning <"$tmp/files"
+	xargs -0 docker run --rm --network none -v "$root:/mnt:ro" -w /mnt "$shellcheck" --norc -S warning <"$tmp/files"
 	;;
 links)
 	tracked '*.md'
@@ -88,7 +88,7 @@ spelling)
 	esac
 	fetch "https://github.com/crate-ci/typos/releases/download/v$typos/typos-v$typos-$1.tar.gz" "$2" ./typos
 	tracked
-	xargs -0 "$tmp/typos" --config .typos.toml <"$tmp/files"
+	xargs -0 "$tmp/typos" --isolated --config .typos.toml <"$tmp/files"
 	;;
 secrets)
 	case $platform in
