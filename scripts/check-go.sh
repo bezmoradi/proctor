@@ -30,6 +30,9 @@ cross_build() {
 
 case ${1:-} in
 modules)
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-go.XXXXXX") || exit 1
+	trap 'rm -rf "$tmp"' EXIT
+	trap 'exit 1' HUP INT TERM
 	go build ./... || failed="$failed go-build"
 	go vet ./... || failed="$failed go-vet"
 	unformatted=$(gofmt -l .) || failed="$failed gofmt"
@@ -42,6 +45,9 @@ modules)
 		(
 			cd "$m" && export GOWORK=off || exit 1
 			missed=
+			for os in linux darwin; do
+				GOOS=$os CGO_ENABLED=0 go list -f '{{.Dir}}' ./... >>"$tmp/listed" || missed=1
+			done
 			go vet ./... || missed=1
 			go build -o /dev/null ./... || missed=1
 			go mod tidy -diff || missed=1
@@ -54,6 +60,17 @@ modules)
 			[ -z "$missed" ]
 		) || failed="$failed $m"
 	done
+	git ls-files --cached --others --exclude-standard -- '*.go' >"$tmp/tracked" || exit 1
+	while IFS= read -r file; do
+		[ ! -f "$file" ] || printf '%s\n' "$file"
+	done <"$tmp/tracked" >"$tmp/files"
+	root=$(pwd) awk '{ sub("/?[^/]*$", ""); print ENVIRON["root"] ($0 == "" ? "" : "/" $0) }' "$tmp/files" | sort -u >"$tmp/folders"
+	sort -u "$tmp/listed" | comm -13 - "$tmp/folders" >"$tmp/skipped"
+	if [ -s "$tmp/skipped" ]; then
+		cat "$tmp/skipped"
+		echo "check-go: ./... leaves these folders out for this machine's processor on Linux and macOS, so golangci-lint doesn't read their Go code; look for a go.mod line that ignores them, a folder name that starts with _ or ., or a build tag or file name that limits them to another system or processor"
+		failed="$failed skipped-folders"
+	fi
 	report "these failed, a module being vetted, built and compared with go mod tidy and go fix with GOWORK=off"
 	;;
 cross)

@@ -11,9 +11,36 @@ defaults:
     shell: bash
 
 jobs:
+  block:
+    name: Claude review block
+    if: github.event.issue.pull_request && github.event.comment.user.login == 'bezmoradi' && startsWith(github.event.comment.body, '@claude review')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: claude-review-block-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      pull-requests: write
+    outputs:
+      id: ${{ steps.block.outputs.id }}
+    steps:
+      - name: Block the merge until this review passes
+        id: block
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWS: repos/${{ github.repository }}/pulls/${{ github.event.issue.number }}/reviews
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api --paginate "$REVIEWS" --jq '.[] | select(.user.login == "github-actions[bot]" and .state == "CHANGES_REQUESTED") | .id' > "$RUNNER_TEMP/earlier"
+          id=$(gh api --method POST "$REVIEWS" -f event=REQUEST_CHANGES -f "body=**The merge is blocked**: Claude was asked to [review this pull request]($RUN). It opens when a review of the latest commit passes, or when the owner dismisses this block." --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          while read -r earlier; do
+            gh api --method PUT "$REVIEWS/$earlier/dismissals" -f "message=A newer review was asked for, and blocks the merge instead." --jq .state
+          done < "$RUNNER_TEMP/earlier"
+
   review:
     name: Claude review
-    if: github.event.issue.pull_request && github.event.comment.user.login == 'bezmoradi' && startsWith(github.event.comment.body, '@claude review')
+    needs: block
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -25,6 +52,7 @@ jobs:
     outputs:
       sha: ${{ steps.head.outputs.sha }}
       report: claude-review-${{ github.run_attempt }}
+      verdict: ${{ steps.report.outputs.verdict }}
     steps:
       - name: Find the pull request's latest commit, and refuse a fork's
         id: head
@@ -70,8 +98,11 @@ jobs:
           settings: |
             {
               "sandbox": {
+                "enabled": true,
+                "failIfUnavailable": true,
+                "allowUnsandboxedCommands": false,
                 "filesystem": { "allowWrite": ["/tmp", "${{ runner.temp }}", "~/.cache", "~/go"] },
-                "network": { "allowedDomains": ["github.com", "*.github.com", "*.githubusercontent.com", "proxy.golang.org", "sum.golang.org", "storage.googleapis.com"] }
+                "network": { "allowedDomains": ["github.com", "*.github.com", "*.githubusercontent.com", "proxy.golang.org", "sum.golang.org", "storage.googleapis.com", "vuln.go.dev"] }
               }
             }
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -90,6 +121,7 @@ jobs:
             --allowedTools "Bash,Read,Grep,Glob,WebFetch,WebSearch,ToolSearch,Agent"
             --disallowedTools "Edit,Write,NotebookEdit"
       - name: Take the report, which is the reviewer's reply
+        id: report
         env:
           EXECUTION: ${{ steps.claude.outputs.execution_file }}
         run: |
@@ -97,10 +129,14 @@ jobs:
           jq '[.[] | select(.type == "result")] | last' "$EXECUTION" > "$RUNNER_TEMP/result.json"
           jq -r .result "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/review/report.md"
           cat "$RUNNER_TEMP/review/report.md" >> "$GITHUB_STEP_SUMMARY"
-          if ! grep -qxE 'Verdict: (block|unsure|pass)' "$RUNNER_TEMP/review/report.md"; then
-            echo "::error::The reviewer's reply holds no verdict, so nothing was reviewed."
-            exit 1
-          fi
+          last=$(awk 'NF { line = $0 } END { print line }' "$RUNNER_TEMP/review/report.md")
+          case $last in
+            "Verdict: block" | "Verdict: unsure" | "Verdict: pass") echo "verdict=${last#Verdict: }" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::The last line of the reviewer's reply isn't a verdict, so nothing was reviewed."
+              exit 1
+              ;;
+          esac
           jq '{minutes: (.duration_ms / 60000 | round), dollars: (.total_cost_usd * 100 | round / 100)}' "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/review/cost.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -110,8 +146,8 @@ jobs:
 
   comment:
     name: Claude review comment
-    needs: review
-    if: always() && needs.review.result != 'skipped'
+    needs: [block, review]
+    if: always() && needs.block.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -129,11 +165,14 @@ jobs:
           NUMBER: ${{ github.event.issue.number }}
           SHA: ${{ needs.review.outputs.sha }}
           RESULT: ${{ needs.review.result }}
+          VERDICT: ${{ needs.review.outputs.verdict }}
+          BLOCK: ${{ needs.block.outputs.id }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           limit=60000
           body="$RUNNER_TEMP/body.md"
           report="$RUNNER_TEMP/review/report.md"
+          pull="repos/$GITHUB_REPOSITORY/pulls/$NUMBER"
           if [ "$RESULT" != success ]; then
             echo "**Claude did not review ${SHA:-this pull request}**: the review ended as $RESULT. [See the run]($RUN), then ask again with a new comment that starts with \`@claude review\`." > "$body"
           else
@@ -146,3 +185,15 @@ jobs:
             python3 -Ic 'import sys; sys.stdout.buffer.write(open(sys.argv[1], "rb").read(int(sys.argv[2])).decode(errors="ignore").encode())' "$report" "$limit" >> "$body"
           fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F "body=@$body" --jq .html_url
+          if [ "$RESULT" != success ] || [ "$VERDICT" != pass ]; then
+            echo "The review ended as $RESULT with the verdict '$VERDICT', so the merge stays blocked."
+            exit 0
+          fi
+          head=$(gh api "$pull" --jq .head.sha)
+          if [ "$head" != "$SHA" ]; then
+            echo "::warning::The pull request's latest commit is now $head, which this review didn't cover, so the merge stays blocked."
+            exit 0
+          fi
+          if [ "$(gh api "$pull/reviews/$BLOCK" --jq .state)" = CHANGES_REQUESTED ]; then
+            gh api --method PUT "$pull/reviews/$BLOCK/dismissals" -f "message=The review of $SHA passed." --jq .state
+          fi

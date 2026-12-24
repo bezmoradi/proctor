@@ -5,11 +5,16 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-files.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 git -c core.quotePath=false ls-files -z --cached --others --exclude-standard >"$tmp/z" || exit 1
-tr '\0' '\n' <"$tmp/z" >"$tmp/list"
+tr '\n\0' '?\n' <"$tmp/z" >"$tmp/list"
 [ -s "$tmp/list" ] || {
 	echo "scripts/check-files.sh: git lists no files"
 	exit 1
 }
+
+if LC_ALL=C grep -vE '^[A-Za-z0-9._][A-Za-z0-9._/-]*$' "$tmp/list"; then
+	echo "scripts/check-files.sh: rename the paths above: a check could read one as an option or a pattern, so a path holds only letters, digits, dots, hyphens, underscores and slashes, and doesn't start with a hyphen"
+	exit 1
+fi
 
 while IFS= read -r f; do
 	[ -f "$f" ] || continue
@@ -26,4 +31,4 @@ if [ -s "$tmp/problems" ]; then
 	cat "$tmp/problems"
 	exit 1
 fi
-echo "Files: none over 512 KiB, no CRLF, no conflict markers and no paths differing only by case."
+echo "Files: none over 512 KiB, no CRLF, no conflict markers, no paths differing only by case and none a check could misread."
