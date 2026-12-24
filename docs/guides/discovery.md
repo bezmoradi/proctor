@@ -339,7 +339,7 @@ faults:
 - { id: discover-fault-fired, do: avatars.received, with: { after: "${discover_fault_mark}", where: { $.fault_id: "${discover_fault_id}" } }, expect: { present: [$.count] }, eventually: { within: 1s } }
 ```
 
-The steps' ids, the handle and the saved mark get `-1`, `_1` and so on when the scenario already uses them. Every check of the drivers but EXE-07 still runs ([How a run goes](#how-a-run-goes)), so arguments the fake refuses, such as a `fail` with status 200 (FAKE-01), or an operation the fake's mode doesn't have, discard that run with the fake's reason. Faults run one at a time, each in a scenario of its own, and the fault lasts until that scenario ends.
+The steps' ids, the handle and the saved values get `-1`, `_1` and so on when the scenario already uses them. Every check of the drivers but EXE-07 still runs ([How a run goes](#how-a-run-goes)), so arguments the fake refuses, such as a `fail` with status 200 (FAKE-01), or an operation the fake's mode doesn't have, discard that run with the fake's reason. Faults run one at a time, each in a scenario of its own, and the fault lasts until that scenario ends. So a scenario that sets a `fail` or `respond` of its own on the fault's target can't take the fault, and validation refuses it when both must be active at once (DSC-06).
 
 Before the first fault on a scenario, Proctor runs the scenario once as it is, without any fault: the control. A fault's run is judged only when its control passed, since a scenario that fails on its own says nothing about the fault; otherwise the run isn't made, and is `not_run` and inconclusive, with the control's failure as the reason.
 

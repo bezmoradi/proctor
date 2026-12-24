@@ -10,17 +10,17 @@ scenarios:
       - id: answer-in-push
         do: notes.script
         as: b
-        with: { server: notes, push: [{ result: { content: [] } }] }
+        with: { server: files, push: [{ result: { content: [] } }] }
         expect: { equal: { $.active: true } }
       - id: reply-before-request
         do: notes.script
         as: c
-        with: { server: notes, on_message: [{ match: { method: tools/call }, then: [{ result: { text: "{{reply.result}}" } }] }] }
+        with: { server: search, on_message: [{ match: { method: tools/call }, then: [{ result: { text: "{{reply.result}}" } }] }] }
         expect: { equal: { $.active: true } }
       - id: unanswered
         do: notes.script
         as: d
-        with: { server: notes, on_message: [{ match: { method: tools/list }, then: [{ notify: { method: notifications/message } }] }] }
+        with: { server: mail, on_message: [{ match: { method: tools/list }, then: [{ notify: { method: notifications/message } }] }] }
         expect: { equal: { $.active: true } }
       - id: after-hang
         do: notes.script
@@ -30,7 +30,7 @@ scenarios:
       - id: nothing
         do: notes.script
         as: f
-        with: { server: notes, for: 2h }
+        with: { server: calendar, for: 2h }
         expect: { equal: { $.active: true } }
       - id: read
         do: notes.received

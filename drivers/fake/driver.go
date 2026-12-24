@@ -38,6 +38,7 @@ const (
 type opened struct {
 	path string
 	what string
+	left bool
 }
 
 type Driver struct {
@@ -294,8 +295,12 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
 	defer cancel()
 	err := d.deleteControl(ctx, o.path, p.Handle)
-	if err == nil {
-		delete(d.open, p.Handle)
+	if err != nil {
+		if known {
+			o.left = true
+			d.open[p.Handle] = o
+		}
+		return err
 	}
 	return err
 }

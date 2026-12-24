@@ -961,21 +961,24 @@ func (f *discoveryFile) checkFaults() {
 			f.add(dscFaults, "%s: driver is required: a driver %s declares with official: fake", where, f.r.ConfigPath)
 		} else if dc, ok := f.c.Drivers[ft.Driver]; !ok {
 			f.add(dscFaults, "%s: driver %s isn't a driver in %s; name one declared with official: fake", where, ft.Driver, f.r.ConfigPath)
-		} else if dc.Official != "fake" {
+		} else if dc.Official != model.OfficialFake {
 			f.add(dscFaults, "%s: driver %s isn't a fake (it is %s); name a driver declared with official: fake, whose sim makes the fault", where, ft.Driver, dc.Label())
 		}
+		op, args := "fail", &ft.Fail
+		if ft.Respond.Kind != 0 {
+			op, args = "respond", &ft.Respond
+		}
+		var with any
 		switch {
 		case ft.Fail.Kind != 0 && ft.Respond.Kind != 0:
 			f.add(dscFaults, "%s: gives both fail and respond; give one, the fake operation that makes the fault", where)
 		case ft.Fail.Kind == 0 && ft.Respond.Kind == 0:
 			f.add(dscFaults, "%s: needs fail or respond: the arguments of the fake's fail or respond step, such as fail: { route: \"*\", status: 503 }", where)
+		case args.Kind != yaml.MappingNode || len(args.Content) == 0:
+			f.add(dscFaults, "%s: %s must be a mapping of the fake's %s arguments, such as { route: \"*\", status: 503 }", where, op, op)
 		default:
-			op, n := "fail", &ft.Fail
-			if ft.Respond.Kind != 0 {
-				op, n = "respond", &ft.Respond
-			}
-			if n.Kind != yaml.MappingNode || len(n.Content) == 0 {
-				f.add(dscFaults, "%s: %s must be a mapping of the fake's %s arguments, such as { route: \"*\", status: 503 }", where, op, op)
+			if err := args.Decode(&with); err != nil {
+				f.add(dscFaults, "%s: %s: %v", where, op, err)
 			}
 		}
 		if len(ft.Scenarios) == 0 || len(ft.Scenarios) > model.MaxFaultScenarios {
@@ -988,7 +991,9 @@ func (f *discoveryFile) checkFaults() {
 				continue
 			}
 			seen[id] = j
-			f.scenario(dscFaults, fmt.Sprintf("%s: scenarios[%d]", where, j), "scenario", id)
+			if sc := f.scenario(dscFaults, fmt.Sprintf("%s: scenarios[%d]", where, j), "scenario", id); sc != nil {
+				f.checkFaultOverlap(where, op, ft, with, sc)
+			}
 		}
 		switch ft.Expect {
 		case model.FaultExpectPass, model.FaultExpectFail:

@@ -10,3 +10,22 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "OWN-ANSWERS: passed, fired False, unexercised\nOWN-FAULT: passed, fired False, unexercised\nBOTH: failed, fired True, counterexample\ndiscover: exit 1\n"
+  - id: RPD-002
+    name: "two controls of one scenario that must overlap are refused by validate, and a run says who set the active one"
+    steps:
+      - id: overlap
+        do: cli.run
+        with: { command: reported-drivers, args: [overlap] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "same: exit 3: FAKE-03|overlaps the fail on route a that step first set|RESULT: INVALID\n"
+              - "every: exit 3: FAKE-03|overlaps the fail on every route that step first set|RESULT: INVALID\n"
+              - "used-up: exit 0: RESULT: PASSED\n"
+              - "other-route: exit 0: RESULT: PASSED\n"
+              - "own-at-run: exit 2: FAKE-03: the fault on route a would overlap the active fault|which an earlier step of this scenario set|give each a scenario of its own|RESULT: ERROR\n"
+              - "left-at-run: exit 2: FAKE-03: the fault on route a would overlap the active fault|an earlier scenario or run left it behind|is deleted with DELETE /__proctor/faults/|RESULT: ERROR\n"
+              - "campaign: exit 3: DSC-06|its fail on every route overlaps the fail on route a that step first of scenario S-1 sets|RESULT: INVALID\n"

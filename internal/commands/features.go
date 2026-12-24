@@ -292,6 +292,7 @@ var features = []feature{
 	{"fake.fault_id", "0.28.0"},
 	{"fake.file", "0.8.0"},
 	{"fake.mcp", "0.21.0"},
+	{"fake.overlap_validated", "0.28.0"},
 	{"fake.received", "0.8.0"},
 	{"fake.respond_keep", "0.8.0"},
 	{"fake.secret_scan", "0.8.0"},
