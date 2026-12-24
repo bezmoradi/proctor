@@ -594,7 +594,7 @@ func (d *Driver) click(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	}
 	navs, loads := t.counters()
 	commits := t.committed()
-	if err := t.awaitOne(wctx, cctx, what, sel); err != nil {
+	if err := t.awaitStill(wctx, cctx, what, sel); err != nil {
 		return protocol.CallResult{}, err
 	}
 	if err := chromedp.Do(wctx, clickOn(sel)); err != nil {

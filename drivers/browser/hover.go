@@ -55,7 +55,7 @@ func (d *Driver) hover(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	wctx, wcancel := waitWithin(cctx)
 	defer wcancel()
 	what := fmt.Sprintf("hover %s on %s", a.Selector, p.Handle)
-	if err := t.awaitOne(wctx, cctx, what, sel); err != nil {
+	if err := t.awaitStill(wctx, cctx, what, sel); err != nil {
 		return protocol.CallResult{}, err
 	}
 	look := func(move bool) (hoverState, error) {

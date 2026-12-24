@@ -43,6 +43,7 @@ var features = []feature{
 	{"browser.strict_selectors", "0.8.0"},
 	{"browser.viewport", "0.8.0"},
 	{"browser.wait_for_met", "0.8.0"},
+	{"browser.waits_until_still", "0.28.0"},
 	{"cassandra", "0.8.0"},
 	{"ci.approval", "0.8.0"},
 	{"ci.approval_cli_files", "0.17.0"},
