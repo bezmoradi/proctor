@@ -66,4 +66,4 @@ jobs:
         if: always()
         env:
           EXECUTION: ${{ steps.claude.outputs.execution_file }}
-        run: jq -r '.. | .content? // empty | if type == "string" then . else (.. | .text? // empty) end' "$EXECUTION" | grep -E '^(WRITABLE|refused|exit|docker|go:|built)' | sort -u; jq -r '[.[]|select(.type=="result")]|last|.result' "$EXECUTION"
+        run: jq -r '[.[] | select(.type == "result")] | last | .result' "$EXECUTION"
