@@ -45,7 +45,9 @@ modules)
 		(
 			cd "$m" && export GOWORK=off || exit 1
 			missed=
-			go list -f '{{.Dir}}' ./... >>"$tmp/listed" || missed=1
+			for os in linux darwin; do
+				GOOS=$os CGO_ENABLED=0 go list -f '{{.Dir}}' ./... >>"$tmp/listed" || missed=1
+			done
 			go vet ./... || missed=1
 			go build -o /dev/null ./... || missed=1
 			go mod tidy -diff || missed=1
@@ -58,14 +60,15 @@ modules)
 			[ -z "$missed" ]
 		) || failed="$failed $m"
 	done
-	git ls-files --cached --others --exclude-standard -- '*.go' >"$tmp/files" || exit 1
+	git ls-files --cached --others --exclude-standard -- '*.go' >"$tmp/tracked" || exit 1
+	while IFS= read -r file; do
+		[ ! -f "$file" ] || printf '%s\n' "$file"
+	done <"$tmp/tracked" >"$tmp/files"
 	root=$(pwd) awk '{ sub("/?[^/]*$", ""); print ENVIRON["root"] ($0 == "" ? "" : "/" $0) }' "$tmp/files" | sort -u >"$tmp/folders"
-	sort -u "$tmp/listed" | comm -13 - "$tmp/folders" | while IFS= read -r folder; do
-		[ ! -d "$folder" ] || printf '%s\n' "$folder"
-	done >"$tmp/skipped"
+	sort -u "$tmp/listed" | comm -13 - "$tmp/folders" >"$tmp/skipped"
 	if [ -s "$tmp/skipped" ]; then
 		cat "$tmp/skipped"
-		echo "check-go: ./... leaves these folders out, so no check reads their Go code; remove the go.mod line that ignores them, or a leading _ or . from the folder's name"
+		echo "check-go: ./... leaves these folders out, so no check reads their Go code; look for a go.mod line that ignores them, a folder name that starts with _ or ., or a build tag that no build for Linux or macOS sets"
 		failed="$failed skipped-folders"
 	fi
 	report "these failed, a module being vetted, built and compared with go mod tidy and go fix with GOWORK=off"

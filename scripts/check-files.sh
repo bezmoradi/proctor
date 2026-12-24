@@ -5,7 +5,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-files.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 git -c core.quotePath=false ls-files -z --cached --others --exclude-standard >"$tmp/z" || exit 1
-tr '\0' '\n' <"$tmp/z" >"$tmp/list"
+tr '\n\0' '?\n' <"$tmp/z" >"$tmp/list"
 [ -s "$tmp/list" ] || {
 	echo "scripts/check-files.sh: git lists no files"
 	exit 1

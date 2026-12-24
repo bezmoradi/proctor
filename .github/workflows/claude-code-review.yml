@@ -49,6 +49,7 @@ jobs:
     outputs:
       sha: ${{ steps.head.outputs.sha }}
       report: claude-review-${{ github.run_attempt }}
+      verdict: ${{ steps.report.outputs.verdict }}
     steps:
       - name: Find the pull request's latest commit, and refuse a fork's
         id: head
@@ -117,6 +118,7 @@ jobs:
             --allowedTools "Bash,Read,Grep,Glob,WebFetch,WebSearch,ToolSearch,Agent"
             --disallowedTools "Edit,Write,NotebookEdit"
       - name: Take the report, which is the reviewer's reply
+        id: report
         env:
           EXECUTION: ${{ steps.claude.outputs.execution_file }}
         run: |
@@ -124,10 +126,14 @@ jobs:
           jq '[.[] | select(.type == "result")] | last' "$EXECUTION" > "$RUNNER_TEMP/result.json"
           jq -r .result "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/review/report.md"
           cat "$RUNNER_TEMP/review/report.md" >> "$GITHUB_STEP_SUMMARY"
-          if ! grep -qxE 'Verdict: (block|unsure|pass)' "$RUNNER_TEMP/review/report.md"; then
-            echo "::error::The reviewer's reply holds no verdict, so nothing was reviewed."
-            exit 1
-          fi
+          last=$(awk 'NF { line = $0 } END { print line }' "$RUNNER_TEMP/review/report.md")
+          case $last in
+            "Verdict: block" | "Verdict: unsure" | "Verdict: pass") echo "verdict=${last#Verdict: }" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::The last line of the reviewer's reply isn't a verdict, so nothing was reviewed."
+              exit 1
+              ;;
+          esac
           jq '{minutes: (.duration_ms / 60000 | round), dollars: (.total_cost_usd * 100 | round / 100)}' "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/review/cost.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -156,6 +162,7 @@ jobs:
           NUMBER: ${{ github.event.issue.number }}
           SHA: ${{ needs.review.outputs.sha }}
           RESULT: ${{ needs.review.result }}
+          VERDICT: ${{ needs.review.outputs.verdict }}
           BLOCK: ${{ needs.block.outputs.id }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -163,11 +170,9 @@ jobs:
           body="$RUNNER_TEMP/body.md"
           report="$RUNNER_TEMP/review/report.md"
           pull="repos/$GITHUB_REPOSITORY/pulls/$NUMBER"
-          verdict=none
           if [ "$RESULT" != success ]; then
             echo "**Claude did not review ${SHA:-this pull request}**: the review ended as $RESULT. [See the run]($RUN), then ask again with a new comment that starts with \`@claude review\`." > "$body"
           else
-            verdict=$(grep -xE 'Verdict: (block|unsure|pass)' "$report" | tail -n 1)
             echo "**Claude reviewed $SHA** in $(jq -r .minutes "$RUNNER_TEMP/review/cost.json") minutes, for about \$$(jq -r .dollars "$RUNNER_TEMP/review/cost.json"). A later push isn't covered: ask again with a new comment that starts with \`@claude review\`." > "$body"
             echo >> "$body"
             if [ "$(wc -c < "$report")" -gt "$limit" ]; then
@@ -177,8 +182,8 @@ jobs:
             python3 -Ic 'import sys; sys.stdout.buffer.write(open(sys.argv[1], "rb").read(int(sys.argv[2])).decode(errors="ignore").encode())' "$report" "$limit" >> "$body"
           fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F "body=@$body" --jq .html_url
-          if [ "$verdict" != "Verdict: pass" ]; then
-            echo "The verdict is '$verdict', so the merge stays blocked."
+          if [ "$RESULT" != success ] || [ "$VERDICT" != pass ]; then
+            echo "The review ended as $RESULT with the verdict '$VERDICT', so the merge stays blocked."
             exit 0
           fi
           head=$(gh api "$pull" --jq .head.sha)
