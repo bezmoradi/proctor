@@ -1,0 +1,69 @@
+name: Probe
+on:
+  pull_request:
+    types: [opened, synchronize]
+permissions: {}
+defaults:
+  run:
+    shell: bash
+jobs:
+  probe:
+    if: github.head_ref == 'review-sandbox-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - run: cp probe.sh /tmp/probe.sh
+      - name: Install the sandbox Claude Code runs its commands in
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --ro-bind / / --unshare-user --unshare-pid true
+          socat -V > /dev/null
+      - name: Review the pull request
+        id: claude
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GOPATH: /tmp/go
+          GOCACHE: /tmp/go-build
+        with:
+          settings: |
+            {
+              "sandbox": {
+                "enabled": true,
+                "failIfUnavailable": true,
+                "allowUnsandboxedCommands": false,
+                "filesystem": { "allowWrite": ["/tmp"], "denyWrite": ["/home", "/mnt", "/opt", "/root", "/srv", "/var"] },
+                "network": { "allowedDomains": ["github.com", "*.github.com", "*.githubusercontent.com", "proxy.golang.org", "sum.golang.org", "storage.googleapis.com", "vuln.go.dev"] }
+              }
+            }
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Run this one command with the Bash tool, exactly as it is, and reply with its complete output: sh /tmp/probe.sh
+          claude_args: |
+            --model claude-haiku-5-5
+            --effort medium
+            --permission-mode default
+            --allowedTools "Bash,Read,Grep,Glob,WebFetch,WebSearch,ToolSearch,Agent"
+            --disallowedTools "Edit,Write,NotebookEdit"
+      - name: Show what the commands did
+        if: always()
+        env:
+          EXECUTION: ${{ steps.claude.outputs.execution_file }}
+        run: jq -r '.. | .content? // empty | if type == "string" then . else (.. | .text? // empty) end' "$EXECUTION" | grep -E '^(WRITABLE|refused|exit|docker|go:|built)' | sort -u; jq -r '[.[]|select(.type=="result")]|last|.result' "$EXECUTION"
