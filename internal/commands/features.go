@@ -273,6 +273,7 @@ var features = []feature{
 	{"exe03.count_twins", "0.8.0"},
 	{"exe03.empty_list_claims", "0.8.0"},
 	{"exe03.equal_pinned", "0.17.0"},
+	{"exe03.length_of_element", "0.28.0"},
 	{"exe03.no_body", "0.1.0"},
 	{"exe07.absence_ties", "0.8.0"},
 	{"exe07.handle_ties", "0.8.0"},

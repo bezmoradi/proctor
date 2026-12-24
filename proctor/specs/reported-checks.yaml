@@ -24,3 +24,25 @@ scenarios:
               - "command-between: exit 0: RESULT: PASSED\n"
               - "rows-apart: exit 0: RESULT: PASSED\n"
               - "row-same: exit 3: case two steps[1] (second): puts an item with the key {\"id\":\"d-$${run.id}\"} into table users, as step first did, and no step between them can delete it, so this put always fails: put only creates an item. Change the item with store.update, or give this one another key|RESULT: INVALID\n"
+  - id: RPC-002
+    name: "validate refuses length of the element a filter picks and names count or none, and an undeclared reference says how to write it as text"
+    steps:
+      - id: claims
+        do: cli.run
+        with: { command: reported-checks, args: [claims] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "length-whole: exit 3: length of $.stdout_json.items[?@.n==1] names the one element its filter picks, which isn't a list, so the step can never pass; to say how many elements match, write count: { \"$.stdout_json.items\": { where: { \"n\": 1 }, is: 2 } }\n"
+              - "length-none: exit 3: length of $.stdout_json.items[?@.id=='z'] names the one element its filter picks, which isn't a list, so the step can never pass; to say that no element matches, write none: { \"$.stdout_json.items\": { \"id\": 'z' } }\n"
+              - "length-bounds: exit 3: length of $.stdout_json.items[?@.id=='a' && @.n==1] names the one element its filter picks, which isn't a list, so the step can never pass; to say how many elements match, write count: { \"$.stdout_json.items\": { where: { \"id\": 'a', \"n\": 1 }, is: <n> } }\n"
+              - "length-element: exit 3: length of $.stdout_json.words[?@=='x'] names the one element its filter picks, which isn't a list, so the step can never pass; to say how many elements match, write count: { \"$.stdout_json.words\": { where: { \"$\": 'x' }, is: 2 } }\n"
+              - "length-further: exit 0: RESULT: PASSED\n"
+              - "length-of-list: exit 0: RESULT: PASSED\n"
+              - "it must pick exactly one, so filter on a value only one element has, such as one holding $${run.id}, or say how many elements match with count on $.stdout_json.rows\n"
+              - "count-instead: exit 0: RESULT: PASSED\n"
+              - "literal: exit 3: $${HOME} isn't saved by an earlier step of this scenario; save it in an earlier step, correct the name, or write $$$${HOME} for the text $${HOME} itself\n"
+              - "literal-escaped: exit 1: contains $.stdout_text: doesn't contain the expected text: expected \"$${HOME}\""
