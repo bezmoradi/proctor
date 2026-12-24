@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	simgrpc "proctor/simulators/grpc"
 	"proctor/simulators/simtls"
 )
@@ -84,7 +85,7 @@ func runGRPC(args []string) {
 		scheme = "TLS"
 		ln = tls.NewListener(ln, tlsConfig)
 	}
-	logger.Printf("version %s listening on %s with %s (%d routes, %d methods from %d protos in %s, sha256 %s)", Version, ln.Addr(), scheme, len(routes.List), len(routes.Methods), len(routes.Files), *routesFile, routes.SHA256)
+	logger.Printf("version %s listening on %s with %s (%s, %s from %s in %s, sha256 %s)", Version, ln.Addr(), scheme, plural.Count(len(routes.List), "route"), plural.Count(len(routes.Methods), "method"), plural.Count(len(routes.Files), "proto"), *routesFile, routes.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(os.Stderr, "proctor-sim grpc: %v\n", err)
 		os.Exit(1)

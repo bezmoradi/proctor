@@ -18,6 +18,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	simmcp "proctor/simulators/mcp"
 )
 
@@ -78,7 +79,7 @@ func runMCP(args []string) {
 			_ = srv.Close()
 		}
 	}()
-	logger.Printf("version %s listening on http://%s, control API http://%s/%s/ (%d servers from %s, sha256 %s)", Version, ln.Addr(), ln.Addr(), simmcp.ControlRoot, len(f.Servers), *file, f.SHA256)
+	logger.Printf("version %s listening on http://%s, control API http://%s/%s/ (%s from %s, sha256 %s)", Version, ln.Addr(), ln.Addr(), simmcp.ControlRoot, plural.Count(len(f.Servers), "server"), *file, f.SHA256)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(os.Stderr, "proctor-sim mcp: %v\n", err)
 		os.Exit(1)

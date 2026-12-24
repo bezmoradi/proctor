@@ -12,6 +12,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const (
@@ -202,7 +203,7 @@ func (d *Driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 		fact["killed"] = killed
 		addStreams(fact, stdout, stdoutTotal, stderr, stderrTotal, false)
 		return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{
-			Summary:         fmt.Sprintf("job %s is running after %d ms; stdout %d bytes, stderr %d bytes", proc.j.Name, duration.Milliseconds(), stdoutTotal, stderrTotal),
+			Summary:         fmt.Sprintf("job %s is running after %d ms; stdout %s, stderr %s", proc.j.Name, duration.Milliseconds(), plural.Count(int(stdoutTotal), "byte"), plural.Count(int(stderrTotal), "byte")),
 			ResponseExcerpt: responseExcerpt(outcome{stdout: stdout, stderr: stderr}),
 			DurationMS:      time.Since(began).Milliseconds(),
 		}}, nil
@@ -225,7 +226,7 @@ func (d *Driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 		state += fmt.Sprintf(", stopped at its timeout of %s", duration.Format(proc.j.limit))
 	}
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{
-		Summary:         fmt.Sprintf("job %s %s; stdout %d bytes, stderr %d bytes", proc.j.Name, state, out.stdoutTotal, out.stderrTotal),
+		Summary:         fmt.Sprintf("job %s %s; stdout %s, stderr %s", proc.j.Name, state, plural.Count(int(out.stdoutTotal), "byte"), plural.Count(int(out.stderrTotal), "byte")),
 		ResponseExcerpt: responseExcerpt(out),
 		DurationMS:      time.Since(began).Milliseconds(),
 	}}, nil

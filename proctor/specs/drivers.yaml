@@ -222,8 +222,8 @@ scenarios:
           contains:
             "$.stdout_json.scenarios[0].steps[0].evidence.request_excerpt": "{\"key\":\"token\",\"value\":{\"stringValue\":\"[redacted]\"}}"
             "$.stdout_json.scenarios[0].steps[1].message": "secret \"leak\" is in the telemetry at $.spans[0].attributes.token (shown as [redacted])"
-            "$.stdout_json.scenarios[1].steps[1].assertions[0].message": "the driver marked $.spans incomplete (overflow: true; the receiver refused 1 requests"
-            "$.stdout_json.scenarios[1].steps[1].assertions[1].message": "the driver marked $.spans incomplete (overflow: true; the receiver refused 1 requests"
+            "$.stdout_json.scenarios[1].steps[1].assertions[0].message": "the driver marked $.spans incomplete (overflow: true; the receiver refused 1 request"
+            "$.stdout_json.scenarios[1].steps[1].assertions[1].message": "the driver marked $.spans incomplete (overflow: true; the receiver refused 1 request"
             "$.stdout_json.scenarios[2].steps[1].evidence.response_excerpt": "Set-Cookie: [hidden]"
             "$.stdout_json.scenarios[5].steps[0].message": "FAKE-02"
             "$.stdout_json.scenarios[2].steps[4].assertions[1].message": "element [0] of $.entries is a record the driver cut short (truncated: true), so none on $.entries can't be judged"

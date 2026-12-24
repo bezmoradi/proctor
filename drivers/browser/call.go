@@ -21,6 +21,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const hidden = "[hidden]"
@@ -820,7 +821,7 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "page on %s: counts %s (%q) isn't valid CSS: %s", p.Handle, name, a.Counts[name], el.Invalid)
 		}
 		counts[name] = el.Count
-		fmt.Fprintf(&sb, "%s (%s): %d matches\n", name, a.Counts[name], el.Count)
+		fmt.Fprintf(&sb, "%s (%s): %d %s\n", name, a.Counts[name], el.Count, plural.Word(el.Count, "match", "matches"))
 	}
 	var unsure []string
 	for _, name := range slices.Sorted(maps.Keys(sels)) {
@@ -880,7 +881,7 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 	return protocol.CallResult{
 		Fact: fact,
 		Evidence: protocol.Evidence{
-			Summary:         fmt.Sprintf("page on %s: %s, %d selectors, %d counts, %d console errors, %d failed requests%s", p.Handle, shownPath(t.scrub(read.URL)), len(sels), len(a.Counts), len(console), len(failedReqs), state),
+			Summary:         fmt.Sprintf("page on %s: %s, %s, %s, %s, %s%s", p.Handle, shownPath(t.scrub(read.URL)), plural.Count(len(sels), "selector"), plural.Count(len(a.Counts), "count"), plural.Count(len(console), "console error"), plural.Count(len(failedReqs), "failed request"), state),
 			ResponseExcerpt: excerpt(t.state(cctx).lines() + "\n" + sb.String()),
 			DurationMS:      time.Since(start).Milliseconds(),
 		},
@@ -995,6 +996,6 @@ func (d *Driver) screenshot(ctx context.Context, p protocol.CallParams) (protoco
 	}
 	return protocol.CallResult{
 		Fact:     map[string]any{"png": r.Data},
-		Evidence: protocol.Evidence{Summary: fmt.Sprintf("screenshot of %s: %d bytes", p.Handle, len(r.Data)), DurationMS: time.Since(start).Milliseconds()},
+		Evidence: protocol.Evidence{Summary: fmt.Sprintf("screenshot of %s: %s", p.Handle, plural.Count(len(r.Data), "byte")), DurationMS: time.Since(start).Milliseconds()},
 	}, nil
 }

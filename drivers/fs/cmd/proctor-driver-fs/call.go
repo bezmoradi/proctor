@@ -15,6 +15,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonl"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const excerptBytes = 1 << 10
@@ -205,7 +206,7 @@ func (d *driver) tree(ctx context.Context, r *root, rel string, a callArgs) (pro
 		fact["overflow"] = true
 		fact["overflow_reason"] = w.why
 	}
-	ev.Summary = fmt.Sprintf("%s lists %d entries", shown(r, rel), len(list))
+	ev.Summary = fmt.Sprintf("%s lists %d %s", shown(r, rel), len(list), plural.Word(len(list), "entry", "entries"))
 	if w.why != "" {
 		ev.Summary += "; " + w.why
 	}
@@ -383,7 +384,7 @@ func treeExcerpt(entries []map[string]any) string {
 			line += " -> " + t
 		}
 		if s, ok := e["size"].(int64); ok {
-			line += fmt.Sprintf(" (%d bytes)", s)
+			line += fmt.Sprintf(" (%s)", plural.Count(int(s), "byte"))
 		}
 		if b.Len()+len(line) > excerptBytes {
 			fmt.Fprintf(&b, "… and %d more", len(entries)-i)
@@ -478,7 +479,7 @@ func (d *driver) read(ctx context.Context, r *root, rel string, a callArgs) (pro
 	if cut {
 		head = head[:keepBytes]
 	}
-	ev.Summary = fmt.Sprintf("%s holds %d bytes, read as %s", shown(r, rel), c.total, format)
+	ev.Summary = fmt.Sprintf("%s holds %s, read as %s", shown(r, rel), plural.Count(int(c.total), "byte"), format)
 	note := func(why string) {
 		fact["overflow"] = true
 		fact["overflow_reason"] = why

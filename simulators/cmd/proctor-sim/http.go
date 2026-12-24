@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	simhttp "proctor/simulators/http"
 	"proctor/simulators/simtls"
 )
@@ -141,7 +142,7 @@ func runHTTP(args []string) {
 			mode = fmt.Sprintf(", proxy: CONNECT to %s opens a TLS tunnel with a certificate from the CA in %s, and every other CONNECT is recorded and refused", strings.Join(names, ", "), serve.CAOut)
 		}
 	}
-	logger.Printf("version %s listening on %s://%s (%d routes from %s, sha256 %s%s)", Version, scheme, ln.Addr(), len(routes.List), *routesFile, routes.SHA256, mode)
+	logger.Printf("version %s listening on %s://%s (%s from %s, sha256 %s%s)", Version, scheme, ln.Addr(), plural.Count(len(routes.List), "route"), *routesFile, routes.SHA256, mode)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(os.Stderr, "proctor-sim http: %v\n", err)
 		os.Exit(1)

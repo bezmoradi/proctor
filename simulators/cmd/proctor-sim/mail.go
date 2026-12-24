@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	simmail "proctor/simulators/mail"
 	"proctor/simulators/simtls"
 )
@@ -129,7 +130,7 @@ func runMail(args []string) {
 	if !isLoopback(cln.Addr()) {
 		logger.Printf("warning: the control API listens on %s, beyond loopback; it hands out every message the application sent, so keep it on a private network", cln.Addr())
 	}
-	logger.Printf("version %s as %s: %s, control http://%s (%d users from %s, sha256 %s); nothing is relayed", Version, *hostname, strings.Join(parts, ", "), cln.Addr(), len(config.Users), *configFile, config.SHA256)
+	logger.Printf("version %s as %s: %s, control http://%s (%s from %s, sha256 %s); nothing is relayed", Version, *hostname, strings.Join(parts, ", "), cln.Addr(), plural.Count(len(config.Users), "user"), *configFile, config.SHA256)
 	select {
 	case <-ctx.Done():
 	case err := <-errs:

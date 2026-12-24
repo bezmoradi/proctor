@@ -14,6 +14,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/cabundle"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 )
@@ -216,20 +217,20 @@ func (d *Driver) readyDetail(rs simRoutes) string {
 	head := fmt.Sprintf("GET %s: %s %s %s", RoutesPath, SimName, d.mode, rs.Version)
 	switch d.mode {
 	case ModeHTTP, ModeWS:
-		return fmt.Sprintf("%s with %d routes, route file sha256 %s", head, len(rs.Routes), rs.SHA256)
+		return fmt.Sprintf("%s with %s, route file sha256 %s", head, plural.Count(len(rs.Routes), "route"), rs.SHA256)
 	case ModeGRPC:
-		return fmt.Sprintf("%s with %d routes over %d methods, route file sha256 %s", head, len(rs.Routes), len(rs.Methods), rs.SHA256)
+		return fmt.Sprintf("%s with %s over %s, route file sha256 %s", head, plural.Count(len(rs.Routes), "route"), plural.Count(len(rs.Methods), "method"), rs.SHA256)
 	case ModeOIDC:
-		return fmt.Sprintf("%s, issuer %s, with %d clients and %d users, configuration sha256 %s", head, rs.Issuer, len(rs.Clients), len(rs.userNames()), rs.SHA256)
+		return fmt.Sprintf("%s, issuer %s, with %s and %s, configuration sha256 %s", head, rs.Issuer, plural.Count(len(rs.Clients), "client"), plural.Count(len(rs.userNames()), "user"), rs.SHA256)
 	case ModeMail:
 		kinds := make([]string, 0, len(rs.Listeners))
 		for k, v := range rs.Listeners {
 			kinds = append(kinds, k+" "+v)
 		}
 		sort.Strings(kinds)
-		return fmt.Sprintf("%s (%s) with %d users, configuration sha256 %s", head, strings.Join(kinds, ", "), len(rs.userNames()), rs.SHA256)
+		return fmt.Sprintf("%s (%s) with %s, configuration sha256 %s", head, strings.Join(kinds, ", "), plural.Count(len(rs.userNames()), "user"), rs.SHA256)
 	case ModeMCP:
-		return fmt.Sprintf("%s with %d servers, file sha256 %s", head, len(rs.Servers), rs.SHA256)
+		return fmt.Sprintf("%s with %s, file sha256 %s", head, plural.Count(len(rs.Servers), "server"), rs.SHA256)
 	case ModeSES:
 		ids := "any sender"
 		if len(rs.Identities) > 0 {
@@ -302,7 +303,8 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 		}
 		return err
 	}
-	return err
+	delete(d.open, p.Handle)
+	return nil
 }
 
 func (d *Driver) controlPath() string {

@@ -29,3 +29,14 @@ scenarios:
               - "own-at-run: exit 2: FAKE-03: the fault on route a would overlap the active fault|which an earlier step of this scenario set|give each a scenario of its own|RESULT: ERROR\n"
               - "left-at-run: exit 2: FAKE-03: the fault on route a would overlap the active fault|an earlier scenario or run left it behind|is deleted with DELETE /__proctor/faults/|RESULT: ERROR\n"
               - "campaign: exit 3: DSC-06|its fail on every route overlaps the fail on route a that step first of scenario S-1 sets|RESULT: INVALID\n"
+  - id: RPD-003
+    name: "the fs and cli drivers write 1 entry and 1 byte, and 2 entries and 2 bytes"
+    steps:
+      - id: plurals
+        do: cli.run
+        with: { command: reported-drivers, args: [plurals] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "plurals: exit 0: lists 1 entry|lists 2 entries|holds 1 byte|holds 2 bytes|with 1 byte on stdin\n"

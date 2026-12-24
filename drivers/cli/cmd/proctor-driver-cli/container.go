@@ -20,6 +20,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"github.com/bezmoradi/proctor/protocol/dockersocket"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const (
@@ -488,7 +489,7 @@ func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
 			}
 		}
 	}
-	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("%d commands resolve to programs in %s, where they run", len(cs), d.target.describe())}
+	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("%s in %s, where %s", plural.Word(len(cs), "1 command resolves to a program", fmt.Sprintf("%d commands resolve to programs", len(cs))), d.target.describe(), plural.Word(len(cs), "it runs", "they run"))}
 }
 
 func (t *containerTarget) isolation() (bool, string) {
