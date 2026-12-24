@@ -506,6 +506,7 @@ var features = []feature{
 	{"report.down_failed", "0.28.0"},
 	{"report.equal_elsewhere", "0.21.0"},
 	{"report.error_line", "0.27.0"},
+	{"report.fake_scope_first", "0.28.0"},
 	{"report.file_argument", "0.8.0"},
 	{"report.first_failure", "0.1.0"},
 	{"report.handle_close_failed", "0.8.0"},

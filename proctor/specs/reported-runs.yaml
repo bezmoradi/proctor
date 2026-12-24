@@ -95,6 +95,20 @@ scenarios:
               reason: down_failed
               failed: exit 1: RESULT: FAILED (exit 1, local, non-authoritative)
               reason: None
+  - id: RPR-006
+    name: "a secret sent to a fake is reported with how far the read reached first, in the cause line and with --brief"
+    steps:
+      - id: overflow
+        do: cli.run
+        with: { command: reported-runs, args: [overflow] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              brief: exit 1: step uploads (secret_sent_to_fake): this read overflowed (overf
+              cause: exit 1: cause: uploads failed first: this read overflowed (overflow: true
+              reaches-back: exit 1: cause: logged-in failed first: this read reaches back before this
   - id: RPR-007
     name: "--only and report show take a table case as <table>/<case>, and answer another spelling of its case with the right one"
     steps:

@@ -509,6 +509,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.down_failed` | When every scenario passed and only a `down` script failed, the report's `reason` is `down_failed`, and the `RESULT` line, `--brief`, the first line of an authoritative run and `report verdict` say so ([Results and reasons](reports.md#results-and-reasons)) | No |
 | `report.equal_elsewhere` | A failed `equal` on a path with a literal list index whose expected value sits at another index of that list says where in `differences`, and suggests `any` ([Reports](reports.md)) | No |
 | `report.error_line` | The terminal's summary line of a scenario that ended ERROR names the step that errored first and the start of its message ([Reading a failed run](../guides/failures.md)) | No |
+| `report.fake_scope_first` | For `secret_sent_to_fake`, the `cause:` line and `run --brief` start with how far the read reached, as the step's message does ([Secrets sent to a fake](drivers/fakes.md#secrets-sent-to-a-fake)) | No |
 | `report.file_argument` | `proctor report show`, `report verdict` and `mutants html` take the report they read as their last argument ([Commands](cli.md#commands)) | No: a command's arguments |
 | `report.first_failure` | A scenario's `first_failure` in the report | No |
 | `report.handle_close_failed` | A handle whose close failed turns a passing scenario into ERROR, reason `handle_close_failed` ([Handles](driver-protocol.md#handles)) | No |

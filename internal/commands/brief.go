@@ -243,6 +243,9 @@ func briefFailure(sc runner.ScenarioResult) (string, string) {
 }
 
 func firstClaim(st runner.StepResult) string {
+	if st.Reason == runner.ReasonSecretSentToFake {
+		return shortLine(st.Message)
+	}
 	for _, a := range st.Assertions {
 		if a.Result == runner.Pass {
 			continue
