@@ -122,7 +122,7 @@ func reportShow(o reportOptions, args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		for _, sc := range out.Scenarios {
-			if sc.ID == id || sc.Table == id {
+			if sc.ID == id || sc.Table == id || sc.Table != "" && sc.Table+"/"+sc.ID == id {
 				picked = append(picked, sc)
 				found = true
 			}

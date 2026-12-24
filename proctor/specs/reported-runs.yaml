@@ -95,3 +95,19 @@ scenarios:
               reason: down_failed
               failed: exit 1: RESULT: FAILED (exit 1, local, non-authoritative)
               reason: None
+  - id: RPR-007
+    name: "--only and report show take a table case as <table>/<case>, and answer another spelling of its case with the right one"
+    steps:
+      - id: table
+        do: cli.run
+        with: { command: reported-runs, args: [table] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              case: exit 0: RESULT: PARTIAL: 0 failed, 0 errors, 0 not run, 1 passed of 1 scenario (exit 0, local, non-authoritative; 1 of 2 scenarios selected)
+              plain: exit 0: RESULT: PARTIAL: 0 failed, 0 errors, 0 not run, 1 passed of 1 scenario (exit 0, local, non-authoritative; 1 of 2 scenarios selected)
+              other-case: exit 3: did you mean T-1/one?
+              unknown: exit 3: T-1/three
+              show: exit 0: PASS     table T-1 case one

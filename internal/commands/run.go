@@ -783,7 +783,7 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		for _, sc := range f.Spec.Scenarios {
 			keys := []string{sc.ID, specID}
 			if sc.Case != nil {
-				keys = append(keys, sc.Case.Table, sc.Case.Label())
+				keys = append(keys, sc.Case.Table, sc.Case.Label(), sc.Case.Label()+"/"+sc.ID)
 			}
 			picked := false
 			for _, k := range keys {
@@ -818,7 +818,7 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 			for _, sc := range f.Spec.Scenarios {
 				known = append(known, sc.ID)
 				if sc.Case != nil {
-					known = append(known, sc.Case.Table, sc.Case.Label())
+					known = append(known, sc.Case.Table, sc.Case.Label(), sc.Case.Label()+"/"+sc.ID)
 				}
 			}
 		}

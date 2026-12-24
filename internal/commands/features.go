@@ -562,6 +562,7 @@ var features = []feature{
 	{"run.instances_queue", "0.13.0"},
 	{"run.json_refusals", "0.7.0"},
 	{"run.only", "0.5.0"},
+	{"run.only_table_case", "0.28.0"},
 	{"run.plan_fewer_reason", "0.8.0"},
 	{"run.prepare_wait", "0.28.0"},
 	{"run.proof_once", "0.8.0"},

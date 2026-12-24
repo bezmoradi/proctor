@@ -565,6 +565,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.instances_queue` | The instances of a run take files from one shared queue, largest first by step count, instead of a plan made before the run from saved durations ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |
 | `run.only` | `proctor run --only` | No: a flag |
+| `run.only_table_case` | `run --only`, `mutate --only` and `report show` also take a table case as `<table>/<case>`, as a run prints it ([Commands](cli.md#commands)) | No |
 | `run.plan_fewer_reason` | When a run starts fewer instances than `--instances` asks for, it says why on stderr | No |
 | `run.prepare_wait` | A command that waits for another run's `prepare` script says so once on stderr ([Environments](../guides/environments.md#what-the-scripts-get)) | No |
 | `run.proof_once` | A failed driver proof is printed once, as its `INTEGRITY` line, not also under its driver in the `Drivers:` list ([Results and reasons](reports.md#results-and-reasons)) | No |
