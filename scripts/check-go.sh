@@ -30,6 +30,9 @@ cross_build() {
 
 case ${1:-} in
 modules)
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-go.XXXXXX") || exit 1
+	trap 'rm -rf "$tmp"' EXIT
+	trap 'exit 1' HUP INT TERM
 	go build ./... || failed="$failed go-build"
 	go vet ./... || failed="$failed go-vet"
 	unformatted=$(gofmt -l .) || failed="$failed gofmt"
@@ -42,6 +45,7 @@ modules)
 		(
 			cd "$m" && export GOWORK=off || exit 1
 			missed=
+			go list -f '{{.Dir}}' ./... >>"$tmp/listed" || missed=1
 			go vet ./... || missed=1
 			go build -o /dev/null ./... || missed=1
 			go mod tidy -diff || missed=1
@@ -54,6 +58,16 @@ modules)
 			[ -z "$missed" ]
 		) || failed="$failed $m"
 	done
+	git ls-files --cached --others --exclude-standard -- '*.go' >"$tmp/files" || exit 1
+	root=$(pwd) awk '{ sub("/?[^/]*$", ""); print ENVIRON["root"] ($0 == "" ? "" : "/" $0) }' "$tmp/files" | sort -u >"$tmp/folders"
+	sort -u "$tmp/listed" | comm -13 - "$tmp/folders" | while IFS= read -r folder; do
+		[ ! -d "$folder" ] || printf '%s\n' "$folder"
+	done >"$tmp/skipped"
+	if [ -s "$tmp/skipped" ]; then
+		cat "$tmp/skipped"
+		echo "check-go: ./... leaves these folders out, so no check reads their Go code; remove the go.mod line that ignores them, or a leading _ or . from the folder's name"
+		failed="$failed skipped-folders"
+	fi
 	report "these failed, a module being vetted, built and compared with go mod tidy and go fix with GOWORK=off"
 	;;
 cross)

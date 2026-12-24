@@ -32,7 +32,7 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           OPENED: ${{ github.event.pull_request.created_at }}
           OWNER: bezmoradi
-          GUARDED: '^(\.github/|\.githooks/|actions/|scripts/|claude-plugin/|\.claude-plugin/|(.*/)?(\.golangci\.|\.go-arch-lint\.|\.gitleaks|\.typos\.toml$|\.markdownlint|\.?lychee\.toml$|\.lycheeignore$|\.gitattributes$|\.gitmodules$|\.lfsconfig$))'
+          GUARDED: '^(\.github/|\.githooks/|actions/|scripts/|claude-plugin/|\.claude-plugin/|(.*/)?(\.golangci\.|\.go-arch-lint\.|\.gitleaks|\.typos\.toml$|\.markdownlint|\.lycheeignore$|\.gitattributes$|\.gitmodules$|\.lfsconfig$))'
         run: |
           set -euo pipefail
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" > "$RUNNER_TEMP/files.json"

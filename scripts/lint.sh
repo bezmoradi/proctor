@@ -76,7 +76,7 @@ shell)
 	;;
 links)
 	tracked '*.md'
-	xargs -0 docker run --rm --network none -v "$root:/input:ro" -w /input "$lychee" --offline --include-fragments --no-progress <"$tmp/files"
+	xargs -0 docker run --rm --network none -v "$root:/input:ro" -w /input "$lychee" --config /dev/null --offline --include-fragments --no-progress <"$tmp/files"
 	;;
 spelling)
 	case $platform in
