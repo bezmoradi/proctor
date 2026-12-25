@@ -623,7 +623,8 @@ func (d *Driver) httpFail(ctx context.Context, p protocol.CallParams) (protocol.
 	}
 	parts = append(parts, "for "+duration.Format(ttl))
 	return d.post(ctx, control{
-		op: OpFail, path: FaultsPath, noun: "fault",
+		unasked: a.For == nil,
+		op:      OpFail, path: FaultsPath, noun: "fault",
 		target:  func(out map[string]any) string { return routesTarget + "/" + textOf(out, "route") },
 		unknown: []string{"unknown_route"}, advice: "name a route the sim's route file has, or add it there",
 		summary: func(c controlResult) string {
@@ -694,7 +695,8 @@ func (d *Driver) respond(ctx context.Context, p protocol.CallParams) (protocol.C
 	}
 	req := map[string]any{"route": a.Route, "answers": answers, "then": then, "ttl_ms": ttl.Milliseconds()}
 	return d.post(ctx, control{
-		op: OpRespond, path: FaultsPath, noun: "answers",
+		unasked: a.For == nil,
+		op:      OpRespond, path: FaultsPath, noun: "answers",
 		target:  func(out map[string]any) string { return routesTarget + "/" + textOf(out, "route") },
 		unknown: []string{"unknown_route"}, advice: "name a route the sim's route file has, or add it there",
 		summary: func(c controlResult) string {

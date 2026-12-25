@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,11 +45,25 @@ func (p *progressLog) update(ev runner.Progress) {
 			cleanup = "  cleanup " + string(ev.Cleanup)
 		}
 		fmt.Fprintf(p.w, "%s[%d/%d] %-8s %-10s %.1fs%s\n", p.prefix, ev.Index, ev.Total, ev.Result, safe(progressName(ev)), ev.Elapsed.Seconds(), cleanup)
+		if ev.Scenario != nil {
+			fmt.Fprintf(p.w, "%s           cause: %s\n", p.prefix, safe(progressCause(*ev.Scenario)))
+		}
 		return
 	}
 	stop := make(chan struct{})
 	p.stop = stop
 	go p.watch(ev, time.Now(), stop)
+}
+
+func progressCause(sc runner.ScenarioResult) string {
+	if line := firstFailure(sc); line != "" {
+		return line
+	}
+	where, detail := briefFailure(sc)
+	if where = strings.TrimSpace(where); detail == "" {
+		return where
+	}
+	return strings.TrimPrefix(where+": "+shortLine(detail), ": ")
 }
 
 func (p *progressLog) watch(ev runner.Progress, began time.Time, stop chan struct{}) {

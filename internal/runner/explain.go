@@ -584,6 +584,10 @@ func (s *scrubber) after(text string, at int) string {
 func (s *scrubber) spans(text string, from, to int) [][2]int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.spansLocked(text, from, to)
+}
+
+func (s *scrubber) spansLocked(text string, from, to int) [][2]int {
 	longest := 0
 	for _, v := range append(append([]string(nil), s.values...), s.numbers...) {
 		longest = max(longest, len(v))

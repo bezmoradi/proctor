@@ -289,7 +289,8 @@ func (d *Driver) script(ctx context.Context, p protocol.CallParams) (protocol.Ca
 		how = "refuses"
 	}
 	return d.post(ctx, control{
-		op: OpScript, path: ScriptsPath, noun: "script",
+		unasked: args["for"] == nil,
+		op:      OpScript, path: ScriptsPath, noun: "script",
 		target:  func(out map[string]any) string { return routesTarget + "/" + textOf(out, "route") },
 		unknown: []string{"unknown_route"}, advice: "name a route the sim's route file has, or add it there",
 		summary: func(c controlResult) string {

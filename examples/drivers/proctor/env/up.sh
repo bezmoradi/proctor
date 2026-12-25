@@ -10,7 +10,7 @@ docker exec proctor-drivers-cassandra cqlsh -u cassandra -p cassandra -f /init/c
 
 rabbitmq_admin=admin:drivers-admin
 mq() {
-  curl -fsS -u "$rabbitmq_admin" -H 'content-type: application/json' -X PUT "http://127.0.0.1:45673/api/$1" -d "$2"
+  curl -fsS -u "$rabbitmq_admin" -H 'content-type: application/json' -X PUT "http://127.0.0.1:27673/api/$1" -d "$2"
 }
 mq users/proctor '{"password":"drivers-proctor","tags":""}'
 mq 'permissions/%2F/proctor' '{"configure":"^(amq\\.gen-.*)$","write":"^(amq\\.gen-.*|events|amq\\.default)$","read":"^(amq\\.gen-.*|events)$"}'
@@ -30,22 +30,22 @@ sims() {
   root=examples/drivers/proctor/environments
   sms=$PROCTOR_INSTANCE_DIR/sms.jsonl
   : >"$sms"
-  "$sim" grpc --file "$root/sims/notes.yaml" --addr 127.0.0.1:48198 </dev/null >>"$PROCTOR_INSTANCE_DIR/grpc.log" 2>&1 &
+  "$sim" grpc --file "$root/sims/notes.yaml" --addr 127.0.0.1:30198 </dev/null >>"$PROCTOR_INSTANCE_DIR/grpc.log" 2>&1 &
   echo $! >"$PROCTOR_INSTANCE_DIR/grpc.pid"
-  "$sim" oidc --file "$root/sims/identity.yaml" --addr 127.0.0.1:48196 </dev/null >>"$PROCTOR_INSTANCE_DIR/oidc.log" 2>&1 &
+  "$sim" oidc --file "$root/sims/identity.yaml" --addr 127.0.0.1:30196 </dev/null >>"$PROCTOR_INSTANCE_DIR/oidc.log" 2>&1 &
   echo $! >"$PROCTOR_INSTANCE_DIR/oidc.pid"
-  SMS_FILE=$sms python3 -I "$root/fakes/sms.py" 48197 </dev/null >>"$PROCTOR_INSTANCE_DIR/sms.log" 2>&1 &
+  SMS_FILE=$sms python3 -I "$root/fakes/sms.py" 30197 </dev/null >>"$PROCTOR_INSTANCE_DIR/sms.log" 2>&1 &
   echo $! >"$PROCTOR_INSTANCE_DIR/sms.pid"
-  for port in 48196 48197 48198; do
-    listening "$port"
-  done
+  listening 30196 oidc
+  listening 30197 sms
+  listening 30198 grpc
 }
 
 listening() {
   tries=0
   until curl -s -o /dev/null "http://127.0.0.1:$1/__proctor/routes"; do
     tries=$((tries + 1))
-    [ "$tries" -le 100 ] || { echo "up.sh: nothing listens on 127.0.0.1:$1" >&2; exit 1; }
+    [ "$tries" -le 100 ] || { echo "up.sh: nothing listens on 127.0.0.1:$1; $2.log says:" >&2; cat "$PROCTOR_INSTANCE_DIR/$2.log" >&2; exit 1; }
     sleep 0.1
   done
 }
@@ -86,7 +86,7 @@ cat >"$PROCTOR_INSTANCE_DIR/binding.yaml" <<YAML
 environment: local
 image: { built_digest: "$built", running_digest: "$running" }
 drivers:
-  status: { base_url: "http://127.0.0.1:45673" }
+  status: { base_url: "http://127.0.0.1:27673" }
 YAML
 UP
   printf '#!/bin/sh\n' >"$repo/proctor/env/down.sh"
@@ -105,7 +105,7 @@ UP
 }
 
 image_repo() {
-  repository=127.0.0.1:45000/proctor-drivers/status
+  repository=127.0.0.1:27000/proctor-drivers/status
   image=$repository:local
   docker compose -f examples/drivers/compose.yaml build driver-image
   tries=0
@@ -132,24 +132,24 @@ drivers-failures-*)
   redis_user=channel-reader mq_user=publisher:drivers-publisher drivers="mysql mariadb mongo cassandra sqlite redis mq idp desktop sms slow"
   sims
   printf '{"to":"POST /v1/messages","colour":"red"}\n' >>"$PROCTOR_INSTANCE_DIR/sms.jsonl"
-  "$sim" grpc --file examples/drivers/failures/environments/sims/slow.yaml --addr 127.0.0.1:48199 </dev/null >>"$PROCTOR_INSTANCE_DIR/slow.log" 2>&1 &
+  "$sim" grpc --file examples/drivers/failures/environments/sims/slow.yaml --addr 127.0.0.1:30199 </dev/null >>"$PROCTOR_INSTANCE_DIR/slow.log" 2>&1 &
   echo $! >"$PROCTOR_INSTANCE_DIR/slow.pid"
-  listening 48199
+  listening 30199 slow
   ;;
-*) drivers="writer mysql mariadb mongo cassandra sqlite redis sentinel mq notes notes_sim idp auth sms_api sms desktop nested" && sims && image_repo ;;
+*) drivers="writer mysql mariadb mongo cassandra sqlite redis sentinel mq notes notes_sim idp auth sms_api sms desktop here box nested" && sims && image_repo ;;
 esac
 {
-  printf 'DRIVERS_POSTGRES_DSN=%s\n' "postgres://writer:drivers-writer@127.0.0.1:45432/shop?sslmode=disable"
-  printf 'DRIVERS_POSTGRES_FILTERED_DSN=%s\n' "postgres://filtered:drivers-filtered@127.0.0.1:45432/filtered?sslmode=disable"
-  printf 'DRIVERS_POSTGRES_FUNCTIONS_DSN=%s\n' "postgres://functions:drivers-functions@127.0.0.1:45432/functions?sslmode=disable"
-  printf 'DRIVERS_MYSQL_DSN=%s\n' "$user:drivers-$user@tcp(127.0.0.1:43306)/shop"
-  printf 'DRIVERS_MARIADB_DSN=%s\n' "$user:drivers-$user@tcp(127.0.0.1:43307)/shop"
-  printf 'DRIVERS_MONGO_URI=%s\n' "mongodb://$user:drivers-$user@127.0.0.1:47017/shop?authSource=shop"
+  printf 'DRIVERS_POSTGRES_DSN=%s\n' "postgres://writer:drivers-writer@127.0.0.1:27432/shop?sslmode=disable"
+  printf 'DRIVERS_POSTGRES_FILTERED_DSN=%s\n' "postgres://filtered:drivers-filtered@127.0.0.1:27432/filtered?sslmode=disable"
+  printf 'DRIVERS_POSTGRES_FUNCTIONS_DSN=%s\n' "postgres://functions:drivers-functions@127.0.0.1:27432/functions?sslmode=disable"
+  printf 'DRIVERS_MYSQL_DSN=%s\n' "$user:drivers-$user@tcp(127.0.0.1:25306)/shop"
+  printf 'DRIVERS_MARIADB_DSN=%s\n' "$user:drivers-$user@tcp(127.0.0.1:25307)/shop"
+  printf 'DRIVERS_MONGO_URI=%s\n' "mongodb://$user:drivers-$user@127.0.0.1:29017/shop?authSource=shop"
   printf 'DRIVERS_CASSANDRA_PASSWORD=%s\n' "drivers-$user"
   printf 'DRIVERS_REDIS_PASSWORD=%s\n' "drivers-$redis_user"
   printf 'DRIVERS_SENTINEL_PASSWORD=%s\n' drivers-reader
-  printf 'DRIVERS_RABBITMQ_URL=%s\n' "amqp://$mq_user@127.0.0.1:45672/%2F"
-  printf 'DRIVERS_RABBITMQ_MANAGEMENT_URL=%s\n' 'http://monitor:drivers-monitor@127.0.0.1:45673'
+  printf 'DRIVERS_RABBITMQ_URL=%s\n' "amqp://$mq_user@127.0.0.1:27672/%2F"
+  printf 'DRIVERS_RABBITMQ_MANAGEMENT_URL=%s\n' 'http://monitor:drivers-monitor@127.0.0.1:27673'
 } >"$PROCTOR_ENV_FILE"
 
 binding() {
@@ -159,18 +159,20 @@ binding() {
   mysql) printf '  mysql: { shop_dsn_env: DRIVERS_MYSQL_DSN }\n' ;;
   mariadb) printf '  mariadb: { shop_dsn_env: DRIVERS_MARIADB_DSN }\n' ;;
   mongo) printf '  mongo: { shop_uri_env: DRIVERS_MONGO_URI }\n' ;;
-  cassandra) printf '  cassandra:\n    hosts: ["127.0.0.1:49042"]\n    datacenter: dc1\n    username: %s\n    password_env: DRIVERS_CASSANDRA_PASSWORD\n' "$user" ;;
+  cassandra) printf '  cassandra:\n    hosts: ["127.0.0.1:31042"]\n    datacenter: dc1\n    username: %s\n    password_env: DRIVERS_CASSANDRA_PASSWORD\n' "$user" ;;
   sqlite) printf '  sqlite:\n    databases: { app: %s }\n' "'$db'" ;;
-  redis) printf '  redis:\n    address: 127.0.0.1:46379\n    username: %s\n    password_env: DRIVERS_REDIS_PASSWORD\n' "$redis_user" ;;
-  sentinel) printf '  sentinel:\n    sentinel: { addresses: ["127.0.0.1:46380"], master: drivers }\n    username: sentinel-reader\n    password_env: DRIVERS_SENTINEL_PASSWORD\n' ;;
+  redis) printf '  redis:\n    address: 127.0.0.1:28379\n    username: %s\n    password_env: DRIVERS_REDIS_PASSWORD\n' "$redis_user" ;;
+  sentinel) printf '  sentinel:\n    sentinel: { addresses: ["127.0.0.1:28380"], master: drivers }\n    username: sentinel-reader\n    password_env: DRIVERS_SENTINEL_PASSWORD\n' ;;
   mq) printf '  mq:\n    url_env: DRIVERS_RABBITMQ_URL\n    management_url_env: DRIVERS_RABBITMQ_MANAGEMENT_URL\n' ;;
-  notes) printf '  notes: { target: "127.0.0.1:48198", plaintext: true, user_agent: proctor-drivers }\n' ;;
-  slow) printf '  slow: { target: "127.0.0.1:48199", plaintext: true, user_agent: proctor-drivers }\n' ;;
-  notes_sim) printf '  notes_sim: { endpoint: "http://127.0.0.1:48198" }\n' ;;
-  idp) printf '  idp: { endpoint: "http://127.0.0.1:48196" }\n' ;;
-  auth) printf '  auth: { base_url: "http://127.0.0.1:48196", user_agent: proctor-drivers }\n' ;;
-  sms_api) printf '  sms_api: { base_url: "http://127.0.0.1:48197", user_agent: proctor-drivers }\n' ;;
+  notes) printf '  notes: { target: "127.0.0.1:30198", plaintext: true, user_agent: proctor-drivers }\n' ;;
+  slow) printf '  slow: { target: "127.0.0.1:30199", plaintext: true, user_agent: proctor-drivers }\n' ;;
+  notes_sim) printf '  notes_sim: { endpoint: "http://127.0.0.1:30198" }\n' ;;
+  idp) printf '  idp: { endpoint: "http://127.0.0.1:30196" }\n' ;;
+  auth) printf '  auth: { base_url: "http://127.0.0.1:30196", user_agent: proctor-drivers }\n' ;;
+  sms_api) printf '  sms_api: { base_url: "http://127.0.0.1:30197", user_agent: proctor-drivers }\n' ;;
   desktop) printf '  desktop: { wrapper: [%s, exec, -i, proctor-drivers-desktop] }\n' "$(command -v docker)" ;;
+  here) printf '  here: {}\n' ;;
+  box) printf '  box: { container: { name: proctor-drivers-postgres, socket: /var/run/docker.sock } }\n' ;;
   nested) printf '  nested: {}\n' ;;
   sms) printf '  sms: { file: %s }\n' "'$PROCTOR_INSTANCE_DIR/sms.jsonl'" ;;
   esac

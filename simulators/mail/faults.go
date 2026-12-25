@@ -5,11 +5,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"proctor/simulators/simexpiry"
 )
 
 const (
@@ -78,8 +81,9 @@ func (f *Fault) describe() string {
 }
 
 type Faults struct {
-	mu   sync.Mutex
-	list map[string]*Fault
+	mu      sync.Mutex
+	list    map[string]*Fault
+	expired simexpiry.Log
 }
 
 type faultRequest struct {
@@ -181,6 +185,7 @@ func (fs *Faults) Add(f *Fault, now time.Time) *Fault {
 func (fs *Faults) expireLocked(now time.Time) {
 	for id, f := range fs.list {
 		if !now.Before(f.Expires) {
+			fs.expired.Note(id, f.Expires)
 			delete(fs.list, id)
 		}
 	}
@@ -204,14 +209,13 @@ func (fs *Faults) Take(protocol, stage string, now time.Time) *Fault {
 	return nil
 }
 
-func (fs *Faults) Remove(id string) bool {
+func (fs *Faults) Remove(id string, now time.Time) (removed bool, expired simexpiry.Log) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
-	if _, ok := fs.list[id]; !ok {
-		return false
-	}
+	fs.expireLocked(now)
+	_, removed = fs.list[id]
 	delete(fs.list, id)
-	return true
+	return removed, maps.Clone(fs.expired)
 }
 
 func (fs *Faults) List(now time.Time) []map[string]any {
@@ -232,6 +236,6 @@ func (fs *Faults) List(now time.Time) []map[string]any {
 
 func (fs *Faults) Reset() {
 	fs.mu.Lock()
-	fs.list = nil
+	fs.list, fs.expired = nil, nil
 	fs.mu.Unlock()
 }

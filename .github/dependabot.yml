@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: quarterly
     cooldown:
       default-days: 7
     groups:
@@ -17,7 +17,7 @@ updates:
       - /simulators
       - /examples/sample
     schedule:
-      interval: weekly
+      interval: quarterly
     cooldown:
       default-days: 7
     groups:
@@ -29,7 +29,7 @@ updates:
       - /examples/github
       - /examples/sample
     schedule:
-      interval: weekly
+      interval: quarterly
     cooldown:
       default-days: 7
     groups:
@@ -42,7 +42,7 @@ updates:
       - /examples/github/proctor/environments
       - /examples/sample
     schedule:
-      interval: weekly
+      interval: quarterly
     cooldown:
       default-days: 7
     groups:

@@ -264,6 +264,7 @@ type StepResult struct {
 	local *scrubber
 
 	timing string
+	window time.Duration
 }
 
 type ScenarioResult struct {
@@ -574,6 +575,7 @@ type Progress struct {
 	Cleanup      Result
 	Elapsed      time.Duration
 	Reason       string
+	Scenario     *ScenarioResult
 }
 
 func DefaultCallTimeout(maxCall time.Duration) time.Duration {
@@ -1225,7 +1227,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				res.DurationMS = millis(elapsed)
 			}
 			out.add(p, sc, res)
-			done := Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel, Done: true, Result: res.Result, Cleanup: res.Cleanup, Elapsed: elapsed}
+			done := Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel, Done: true, Result: res.Result, Cleanup: res.Cleanup, Elapsed: elapsed, Scenario: r.failure(res)}
 			if res.Result == NotRun {
 				done.Reason = res.Reason
 			}
@@ -1250,6 +1252,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			}
 			for j, ev := range table.done {
 				ev.Result = out.Scenarios[table.rows[j]].Result
+				ev.Scenario = r.failure(out.Scenarios[table.rows[j]])
 				if ev.Result != NotRun {
 					ev.Reason = ""
 				}
@@ -1275,7 +1278,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	out.LogSecrets = r.scanWholeLog()
 	for i, ev := range shown {
 		if i < len(own) && out.Scenarios[i].Result != own[i] {
-			ev.Result, ev.Reason = out.Scenarios[i].Result, out.Scenarios[i].Reason
+			ev.Result, ev.Reason, ev.Scenario = out.Scenarios[i].Result, out.Scenarios[i].Reason, r.failure(out.Scenarios[i])
 			r.progress(ev)
 		}
 	}

@@ -94,6 +94,7 @@ type SeedCounts struct {
 type Family struct {
 	Table         string `json:"table"`
 	Specification string `json:"specification"`
+	Search
 	Counts
 	Seeds         []SeedCounts `json:"seeds"`
 	MaxDiscard    *float64     `json:"max_discard,omitempty"`

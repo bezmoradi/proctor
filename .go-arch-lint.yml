@@ -21,6 +21,7 @@ vendors:
   protocol-exact: { in: github.com/bezmoradi/proctor/protocol/exact }
   protocol-jsonpath: { in: github.com/bezmoradi/proctor/protocol/jsonpath }
   protocol-pattern: { in: github.com/bezmoradi/proctor/protocol/pattern }
+  protocol-number: { in: github.com/bezmoradi/proctor/protocol/number }
   protocol-plural: { in: github.com/bezmoradi/proctor/protocol/plural }
   protocol-refs: { in: github.com/bezmoradi/proctor/protocol/refs }
   protocol-schema: { in: github.com/bezmoradi/proctor/protocol/schema }
@@ -52,7 +53,7 @@ components:
 
 deps:
   expr:
-    canUse: [protocol-jsonpath, protocol-refs]
+    canUse: [protocol-jsonpath, protocol-number, protocol-refs]
   strictyaml:
     canUse: [protocol-duration, protocol-exact, protocol-schema, yaml]
   model:

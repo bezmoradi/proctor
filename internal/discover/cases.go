@@ -2,7 +2,6 @@ package discover
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
@@ -154,7 +153,7 @@ func (e *engine) addCase(cs *caseSearch, s *sighting[failedRow]) {
 
 func (e *engine) renamed(f *family, rw *row) *row {
 	e.nexts[rw.seed]++
-	out, err := e.build(f, fmt.Sprintf("gen-%d-%d", rw.seed, e.nexts[rw.seed]), rw.seed, rw.vals)
+	out, err := e.build(f, caseID(rowPrefix, rw.seed, e.nexts[rw.seed]), rw.seed, rw.vals)
 	if err != nil {
 		e.cantRun("a counterexample's row couldn't be written under a case id of its own", err)
 		return rw

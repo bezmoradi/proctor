@@ -5,7 +5,9 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/runner"
 )
@@ -21,19 +23,57 @@ var helpGroups = []struct {
 
 const helpIDLimit = 5
 
-func passesWithHelpText(list []runner.PassWithHelp) string {
-	if len(list) == 0 {
+func passesWithHelpText(list []runner.PassWithHelp) []string {
+	var out []string
+	for _, text := range []string{
+		sampledPasses(list),
+		weakPasses(list, runner.HelpLate, "came after its window", "came after their window", func(p runner.PassWithHelp) string {
+			return fmt.Sprintf("after %s of within %s", briefDuration(p.PassedAfterMS), briefDuration(p.WindowMS))
+		}),
+		weakPasses(list, runner.HelpThinned, "took fewer samples than its step asks for, because reads were slow", "took fewer samples than their steps ask for, because reads were slow", func(p runner.PassWithHelp) string {
+			return fmt.Sprintf("%d of %d samples", p.Samples, p.SamplesDue)
+		}),
+	} {
+		if text != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+func weakPasses(list []runner.PassWithHelp, reason, one, many string, how func(runner.PassWithHelp) string) string {
+	var steps []string
+	for _, p := range list {
+		if p.Reason == reason {
+			steps = append(steps, fmt.Sprintf("%s %s (%s)", p.ID, p.Step, how(p)))
+		}
+	}
+	if len(steps) == 0 {
 		return ""
 	}
+	return fmt.Sprintf("%d %s %s: %s", len(steps), plural.Word(len(steps), "pass", "passes"), plural.Word(len(steps), one, many), shortList(steps, helpIDLimit))
+}
+
+func briefDuration(ms float64) string {
+	return duration.Format(time.Duration(ms * float64(time.Millisecond)).Round(time.Millisecond))
+}
+
+func sampledPasses(list []runner.PassWithHelp) string {
 	var scenarios []string
 	reasons := map[string][]string{}
 	for _, p := range list {
+		if p.Reason != runner.HelpEventually && p.Reason != runner.HelpSampled {
+			continue
+		}
 		if !slices.Contains(scenarios, p.ID) {
 			scenarios = append(scenarios, p.ID)
 		}
 		if !slices.Contains(reasons[p.ID], p.Reason) {
 			reasons[p.ID] = append(reasons[p.ID], p.Reason)
 		}
+	}
+	if len(scenarios) == 0 {
+		return ""
 	}
 	var groups []string
 	budget := helpIDLimit
@@ -60,7 +100,7 @@ func passesWithHelpText(list []runner.PassWithHelp) string {
 }
 
 func writePassesWithHelp(w io.Writer, list []runner.PassWithHelp) {
-	if text := passesWithHelpText(list); text != "" {
+	for _, text := range passesWithHelpText(list) {
 		fmt.Fprintln(w, safe(text))
 	}
 }

@@ -32,6 +32,8 @@ Never weaken a specification to make a run pass. When a scenario fails, the appl
 
 Also listed, as protected changes a code owner must approve: an edited approved transcript, a binding kept under `proctor/`, and every other file there. Don't hand-write approved files. Only `proctor approve` writes them, and the user runs it in their own terminal: never run it or answer its prompt for them. It can't tell who answered, so the code-owner review of the committed files is the approval ([What it doesn't guarantee](../../../docs/security-model.md#what-it-doesnt-guarantee)).
 
+A scenario that depends on timing may be repaired: make it wait with `eventually` for the right sign, in place of a pause or of nothing, and keep every claim. A longer window that hides a slower application is a weakening. `proctor diff` lists both, so say in the pull request which sign the step waits for and why the old one was too early, and leave the decision to the code owner ([Repair without weakening](../../../docs/guides/any-machine.md#repair-without-weakening)).
+
 If the agreed behavior really changed, change the specification openly and say in the pull request which weakening it makes and why. If a scenario can't pass without weakening it and you can't tell that the behavior changed, stop and report: name the scenario and its first failing step, say what you tried and why the application can't meet it, and leave the specification as it is ([Read-only specifications and a way to stop](../../../docs/guides/agents.md#read-only-specifications-and-a-way-to-stop)). Before finishing any task that changed files, run, with `--base` the branch the pull request merges into (`origin/main` here):
 
 ```sh
@@ -72,7 +74,9 @@ Don't propose features, flags or workarounds that would make Proctor do any of t
 3. Write the environment scripts, and get the loop below working before writing many scenarios: [Environment](references/environment.md).
 4. Fake every upstream service with a Proctor simulator, a local emulator or a fake of your own that appends a JSON line per message to a file; never point a suite at a real third-party service, a real identity provider or a real cloud account: [Fakes](references/fakes.md).
 5. Write the specifications so they pass integrity (below), run them, and fix the application or the environment, not the specification, until they pass.
-6. For CI, follow [Authoritative mode](../../../docs/guides/ci-github.md); local results are never authoritative. `proctor run --authoritative --rehearse` finds on your machine what only that mode refuses, such as a sim fake without its `file` (SIM-01).
+6. List how your machine and the pipeline differ (system, tools, host names, protocol, the length of the temporary path, CPUs), remove what you can, and give the project one command that runs the suite the way the pipeline does ([Compare your machine with the pipeline](../../../docs/guides/any-machine.md#compare-your-machine-with-the-pipeline)). A green run straight on the host says little about the pipeline.
+7. Run the suite once with the application or something it calls slowed down on purpose, and read every failure as a scenario that relied on speed or as a bug ([Run it once slowed down](../../../docs/guides/any-machine.md#run-it-once-slowed-down)).
+8. For CI, follow [Authoritative mode](../../../docs/guides/ci-github.md); local results are never authoritative. `proctor run --authoritative --rehearse` finds on your machine what only that mode refuses, such as a sim fake without its `file` (SIM-01).
 
 The binding says where the application runs and names the environment variables that hold credentials; never put a secret in it or in a specification ([Configuration](../../../docs/reference/configuration.md)).
 
@@ -106,7 +110,7 @@ Read [Writing specifications](../../../docs/guides/specifications.md) and the [S
 - A setup step's operation must also be exercised by a verification step, or have its state checked by one (FIX-08).
 - Assert exact values with `equal`. For values that change per run, save them and assert them later, or use `matches` (an anchored RE2 pattern, never one that matches empty text, EXE-12), `excludes` or `differs` ([Matchers](../../../docs/reference/specifications.md#matchers)).
 - `${secret.<name>}` stands only in an argument its operation takes a secret in, as a signature's key, and in `excludes` and `differs`; a driver that takes no secret refuses it (HTTP-02, AUTH-07; [Where a secret may stand](../../../docs/reference/specifications.md#where-a-secret-may-stand)).
-- Only an observing step can wait with `eventually` (TIME-11); keep windows and `timeout` as short as the behavior allows ([Step timeouts](../../../docs/guides/specifications.md#step-timeouts)).
+- Only an observing step can wait with `eventually` (TIME-11). Its window is as long as the slowest machine needs, or the limit that was agreed ([The same result on every machine](#the-same-result-on-every-machine)).
 - A step timeout can't be longer than `time_limits.max_call` (60 s by default) or than its driver's limit for the call, such as a cli command's or a database connection's `timeout` (TIME-13). Give a long act, such as a job that runs for minutes, a command `timeout`, and raise `max_call` in `proctor.yaml` only as far as the job needs.
 - Every step whose operation can send a credential, such as `http.request`, names its `identity`; a step that sends none names one of type `none`, such as `anonymous` (AUTH-05).
 - Write `none` for "no element matches" and `length` for "how many elements"; `count` is only for how many elements match a `where`, so `is: 0` and `where: {}` are refused (EXE-03).
@@ -114,7 +118,18 @@ Read [Writing specifications](../../../docs/guides/specifications.md) and the [S
 
 Two traps that show only as a parse error or a mismatch: quote a path key that holds `[` inside a `{ }` mapping, as in `equal: { $.row_count: 1, "$.rows[0].name": Ada }`; and a saved value keeps the type it had where it was saved, so an id the API returned as a number `equal`s a numeric column as it is, while one returned as text needs a cast in the query, such as `SELECT CAST(id AS CHAR) AS id` ([Drivers for each technology](references/drivers.md#reading-what-the-application-stored)).
 
-A trap no check catches: an absence check after a message a worker must ignore passes before the worker has read it. Wait first for the read that shows it consumed, `kafka.group_offsets` reaching `lag: 0` or `rabbitmq.queue` reaching `messages: 0`, and send a marker message where the broker has none ([Workers and messages](references/drivers.md#workers-and-messages)).
+For a worker that must ignore a message, the sign that the moment has passed is the read that shows it consumed: `kafka.group_offsets` reaching `lag: 0` or `rabbitmq.queue` reaching `messages: 0`, and send a marker message where the broker has none ([Workers and messages](references/drivers.md#workers-and-messages)).
+
+### The same result on every machine
+
+No check refuses these, and each makes a suite that passes here and fails in the pipeline ([The same result on every machine](../../../docs/guides/any-machine.md)):
+
+- Before each act, wait with an observing step and `eventually` for a sign that the application is ready for it. Text on the screen isn't one while work goes on behind it. If there is no such sign, tell the user.
+- Use `wait` only when time itself is the behavior, such as a rate limit's window. `proctor validate` names steps that pause and then look once.
+- Size windows for a loaded machine: a long `eventually` costs nothing when the application is fast.
+- Before "this must not happen", on a screen, a file, a request or a message, wait for a sign that the moment has passed, then use `consistently`.
+- Don't claim a measured time or CPU unless a limit was agreed, and don't expect output that a background process writes after its command ended.
+- When a scenario fails only in the pipeline, look for the cause in the whole suite: what ran before it on the same instance, and the same mistake elsewhere.
 
 ### cli driver checks
 

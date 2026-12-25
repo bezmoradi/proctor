@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +19,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/number"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -555,15 +555,15 @@ func (p *process) useRPC(r run) {
 	}
 }
 
-func (p *process) stdoutSource(r io.Reader) io.Reader {
+func (p *process) stdoutSink() io.Writer {
 	if p.rpc == nil {
-		return r
+		return p.stdout
 	}
 	go func() {
 		<-p.stdout.done
 		p.rpc.end()
 	}()
-	return io.TeeReader(r, p.rpc)
+	return io.MultiWriter(p.rpc, p.stdout)
 }
 
 func (s *rpcSession) Write(b []byte) (int, error) {
@@ -837,11 +837,8 @@ func idKey(v any) (string, bool) {
 	case string:
 		return "s:" + x, true
 	case json.Number:
-		r, ok := new(big.Rat).SetString(x.String())
-		if !ok {
-			return "", false
-		}
-		return "n:" + r.RatString(), true
+		key, ok := number.Key(x)
+		return "n:" + key, ok
 	}
 	return "", false
 }

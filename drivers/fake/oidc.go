@@ -155,7 +155,8 @@ func (d *Driver) login(ctx context.Context, p protocol.CallParams) (protocol.Cal
 		how = fmt.Sprintf("answers %v", e["code"])
 	}
 	return d.post(ctx, control{
-		op: OpLogin, path: LoginsPath, noun: "login",
+		unasked: args["for"] == nil,
+		op:      OpLogin, path: LoginsPath, noun: "login",
 		target:  func(out map[string]any) string { return clientsTarget + "/" + textOf(out, "client") },
 		unknown: []string{"unknown_client", "unknown_user"}, advice: "name a client or user the sim's configuration has, or add it there",
 		summary: func(c controlResult) string {

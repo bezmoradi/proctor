@@ -265,13 +265,30 @@ func (s *scrubber) with(o *scrubber) *scrubber {
 func (s *scrubber) clean(t string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, v := range s.values {
-		t = strings.ReplaceAll(t, v, redacted)
-	}
+	t = hideSpans(t, s.spansLocked(t, 0, len(t)))
 	for _, v := range s.numbers {
 		t = replaceWhole(t, v)
 	}
 	return t
+}
+
+func hideSpans(t string, spans [][2]int) string {
+	if len(spans) == 0 {
+		return t
+	}
+	var b strings.Builder
+	last := 0
+	for i := 0; i < len(spans); {
+		from, to := spans[i][0], spans[i][1]
+		for i++; i < len(spans) && spans[i][0] < to; i++ {
+			to = max(to, spans[i][1])
+		}
+		b.WriteString(t[last:from])
+		b.WriteString(redacted)
+		last = to
+	}
+	b.WriteString(t[last:])
+	return b.String()
 }
 
 const (
@@ -595,6 +612,54 @@ func (r *Runner) scrubStep(st *StepResult) {
 		st.Implied[i].Problem = s.clean(st.Implied[i].Problem)
 		scrubAssertions(s, st.Implied[i].Assertions)
 	}
+}
+
+func (r *Runner) failure(sc ScenarioResult) *ScenarioResult {
+	if sc.Result != Fail && sc.Result != Error {
+		return nil
+	}
+	bare := ScenarioResult{ID: sc.ID, Result: sc.Result, Reason: sc.Reason, FirstFailure: sc.FirstFailure}
+	for _, st := range sc.Steps {
+		if st.Result == Fail || st.Result == Error {
+			bare.Steps = append(bare.Steps, StepResult{ID: st.ID, Phase: st.Phase, Case: st.Case, Result: st.Result, Reason: st.Reason, Cause: st.Cause, Message: r.scrub.with(st.local).clean(claimOnly(st))})
+		}
+	}
+	if sc.AppLogs != nil {
+		bare.AppLogs = &AppLogResult{Result: sc.AppLogs.Result, Message: valuesLater}
+	}
+	bare.Transcript, bare.ApprovedLog = resultOnly(sc.Transcript), resultOnly(sc.ApprovedLog)
+	if len(bare.Steps) == 0 && bare.AppLogs == nil && bare.Transcript == nil && bare.ApprovedLog == nil {
+		bare.Message = valuesLater
+	}
+	return &bare
+}
+
+const valuesLater = "the end of the run says why"
+
+func claimOnly(st StepResult) string {
+	i := slices.IndexFunc(st.Assertions, func(a Assertion) bool { return a.Result != Pass })
+	if i < 0 || st.Assertions[i].Kind == KindSecretScan {
+		return st.Reason
+	}
+	a := st.Assertions[i]
+	target := a.Target
+	for _, valueAfter := range []string{"[?", " capture "} {
+		if shown, _, holds := strings.Cut(target, valueAfter); holds {
+			target = shown + "…"
+		}
+	}
+	claim := strings.TrimSpace(a.Kind + " " + target)
+	if a.Claim != nil {
+		claim += fmt.Sprintf(" claim[%d]", *a.Claim)
+	}
+	return claim
+}
+
+func resultOnly(tr *TranscriptResult) *TranscriptResult {
+	if tr == nil {
+		return nil
+	}
+	return &TranscriptResult{Result: tr.Result, Message: valuesLater}
 }
 
 func scrubAssertions(s *scrubber, as []Assertion) {

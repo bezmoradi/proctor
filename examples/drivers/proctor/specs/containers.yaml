@@ -1,0 +1,88 @@
+scenarios:
+  - id: BOX-001
+    name: a program that exits while a child still holds its output gives the same answer in a container as on the host, without the child's later output and without waiting for it
+    steps:
+      - id: here-stdout
+        do: here.run
+        with: { command: sh, args: ["echo first; (sleep 2; echo LATE) & exit 0"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "first\n" }, at_most: { $.duration_ms: 1500 } }
+      - id: here-stderr
+        do: here.run
+        with: { command: sh, args: ["echo first >&2; (sleep 2; echo LATE >&2) & exit 3"] }
+        expect: { equal: { $.exit_code: 3, $.stderr_text: "first\n" }, at_most: { $.duration_ms: 1500 } }
+      - id: here-grace
+        do: here.run
+        with: { command: sh, args: ["trap 'echo bye; exit 7' TERM; echo first; sleep 30 & wait"] }
+        timeout: 4s
+        expect: { equal: { $.exit_code: 7, $.stdout_text: "first\nbye\n", $.timed_out: true, $.killed: false } }
+      - id: box-stdout
+        do: box.run
+        with: { command: sh, args: ["echo first; (sleep 2; echo LATE) & exit 0"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "first\n" }, at_most: { $.duration_ms: 1500 } }
+      - id: box-stderr
+        do: box.run
+        with: { command: sh, args: ["echo first >&2; (sleep 2; echo LATE >&2) & exit 3"] }
+        expect: { equal: { $.exit_code: 3, $.stderr_text: "first\n" }, at_most: { $.duration_ms: 1500 } }
+      - id: box-grace
+        do: box.run
+        with: { command: sh, args: ["trap 'echo bye; exit 7' TERM; echo first; sleep 30 & wait"] }
+        timeout: 4s
+        expect: { equal: { $.exit_code: 7, $.stdout_text: "first\nbye\n", $.timed_out: true, $.killed: false } }
+  - id: BOX-002
+    name: a started program that exits while a child still holds its output has exited in a container as on the host, and what the child writes later is read
+    steps:
+      - id: here-start
+        do: here.start
+        as: here_process
+        with: { command: started, args: ["echo first; (sleep 4; echo LATE) & exit 6"] }
+        expect: { equal: { $.command: started } }
+      - id: here-exited
+        on: here_process
+        do: here.output
+        eventually: { within: 2s, every: 100ms }
+        expect: { equal: { $.exited: true, $.exit_code: 6, $.stdout_text: "first\n" } }
+      - id: here-later
+        on: here_process
+        do: here.output
+        eventually: { within: 10s, every: 200ms }
+        expect: { equal: { $.exited: true, $.stdout_text: "first\nLATE\n" } }
+      - id: box-start
+        do: box.start
+        as: box_process
+        with: { command: started, args: ["echo first; (sleep 4; echo LATE) & exit 6"] }
+        expect: { equal: { $.command: started } }
+      - id: box-exited
+        on: box_process
+        do: box.output
+        eventually: { within: 2s, every: 100ms }
+        expect: { equal: { $.exited: true, $.exit_code: 6, $.stdout_text: "first\n" } }
+      - id: box-later
+        on: box_process
+        do: box.output
+        eventually: { within: 10s, every: 200ms }
+        expect: { equal: { $.exited: true, $.stdout_text: "first\nLATE\n" } }
+  - id: BOX-003
+    name: a program a signal stops leaves only its own output in a container as on the host, and one that prints its parent's command line loses none of it
+    steps:
+      - id: here-signal
+        do: here.run
+        with: { command: sh, args: ["echo first; kill -TERM $$"] }
+        expect: { equal: { $.exit_code: -1, $.stdout_text: "first\n", $.stderr_text: "" } }
+      - id: here-deadline
+        do: here.run
+        with: { command: sh, args: ["exec sleep 30"] }
+        timeout: 3s
+        expect: { equal: { $.exit_code: -1, $.stderr_text: "", $.timed_out: true } }
+      - id: box-signal
+        do: box.run
+        with: { command: sh, args: ["echo first; kill -TERM $$"] }
+        expect: { equal: { $.exit_code: 143, $.stdout_text: "first\n", $.stderr_text: "" } }
+      - id: box-deadline
+        do: box.run
+        with: { command: sh, args: ["exec sleep 30"] }
+        timeout: 3s
+        expect: { equal: { $.exit_code: 143, $.stderr_text: "", $.timed_out: true } }
+      - id: box-parent
+        do: box.run
+        with: { command: sh, args: ["tr '\\000' ' ' </proc/$PPID/cmdline; echo; echo after"] }
+        expect: { equal: { $.exit_code: 0, $.stderr_text: "" }, contains: { $.stdout_text: "echo; echo after \nafter\n" } }

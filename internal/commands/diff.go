@@ -141,6 +141,11 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	case err != nil:
 		return refuse(exitIntegrity, "INT-08: "+err.Error()+gitReadFix)
 	}
+	if !folders {
+		if err := noteOwnerless(src, res); err != nil {
+			return refuse(exitIntegrity, "INT-25: "+err.Error())
+		}
+	}
 	if c.json {
 		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": diffCompared, "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "additions": len(res.Additions), "diff": res}, exitOK)
 	}
@@ -270,6 +275,27 @@ func writeListed(w io.Writer, heading string, ws []protdiff.Weakening, config st
 		}
 	}
 	fmt.Fprintln(w)
+}
+
+func noteOwnerless(src protdiff.Source, res *protdiff.Result) error {
+	tree, err := src.Tree(res.Base)
+	if err != nil {
+		return fmt.Errorf("listing the base commit's files: %v", err)
+	}
+	codeowners, file, err := codeownersAt(src, tree)
+	switch {
+	case err != nil:
+		res.Information = append(res.Information, protdiff.Information{Kind: "no_code_owner", File: file,
+			Detail: "which changed files have no code owner can't be told, since the base commit's file can't be read: " + err.Error()})
+		return nil
+	case file == "":
+		return nil
+	}
+	for _, p := range codeowners.Ownerless(changedPaths(res)) {
+		res.Information = append(res.Information, protdiff.Information{Kind: "no_code_owner", File: p,
+			Detail: "no rule in the base commit's " + file + " gives this file an owner, so an authoritative run refuses the change (INT-25); add a rule for it on the base branch first"})
+	}
+	return nil
 }
 
 func writeInformation(w io.Writer, info []protdiff.Information) {

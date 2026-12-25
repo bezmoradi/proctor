@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"proctor/simulators/simexpiry"
 )
 
 const (
@@ -70,13 +72,15 @@ func (l *Login) describe() string {
 }
 
 type Logins struct {
-	mu     sync.Mutex
-	active map[string]*Login
+	mu      sync.Mutex
+	active  map[string]*Login
+	expired simexpiry.Log
 }
 
 func (ls *Logins) purge(now time.Time) {
 	for id, l := range ls.active {
 		if !now.Before(l.Expires) {
+			ls.expired.Note(id, l.Expires)
 			delete(ls.active, id)
 		}
 	}
@@ -117,15 +121,13 @@ func (ls *Logins) take(client string) *Login {
 	return nil
 }
 
-func (ls *Logins) remove(id string) bool {
+func (ls *Logins) remove(id string) (removed bool, expired simexpiry.Log) {
 	ls.mu.Lock()
 	defer ls.mu.Unlock()
 	ls.purge(time.Now())
-	if _, ok := ls.active[id]; !ok {
-		return false
-	}
+	_, removed = ls.active[id]
 	delete(ls.active, id)
-	return true
+	return removed, maps.Clone(ls.expired)
 }
 
 func (ls *Logins) list() []LoginInfo {
@@ -142,7 +144,7 @@ func (ls *Logins) list() []LoginInfo {
 
 func (ls *Logins) reset() {
 	ls.mu.Lock()
-	ls.active = nil
+	ls.active, ls.expired = nil, nil
 	ls.mu.Unlock()
 }
 

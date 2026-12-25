@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/fakerec"
 )
 
@@ -210,6 +211,7 @@ type control struct {
 	target  func(out map[string]any) string
 	unknown []string
 	advice  string
+	unasked bool
 	summary func(c controlResult) string
 }
 
@@ -256,7 +258,7 @@ func (d *Driver) post(ctx context.Context, c control, req any, want string) (pro
 	}
 	res := controlResult{id: id, target: c.target(out), lastSeq: last}
 	res.expiresAt, _ = out["expires_at"].(string)
-	d.open[id] = opened{path: c.path, what: res.target}
+	d.open[id] = opened{path: c.path, what: res.target, unasked: c.unasked}
 	excerpt := string(payload)
 	if len(excerpt) > 4000 {
 		excerpt = excerpt[:4000] + "..."
@@ -310,7 +312,8 @@ func textOf(m map[string]any, key string) string {
 	return s
 }
 
-func (d *Driver) deleteControl(ctx context.Context, path, id string) error {
+func (d *Driver) deleteControl(ctx context.Context, o opened, id string) error {
+	path := o.path
 	status, body, err := d.do(ctx, http.MethodDelete, path+"/"+url.PathEscape(id), nil)
 	if err != nil {
 		return err
@@ -322,6 +325,11 @@ func (d *Driver) deleteControl(ctx context.Context, path, id string) error {
 		if strings.HasPrefix(readSimError(body).Code, "unknown_") {
 			return nil
 		}
+	case http.StatusGone:
+		if !o.unasked {
+			return nil
+		}
+		return protocol.Lastingf(protocol.CauseInvalidRequest, "%s: what this scenario set on %s ended before the scenario did: it has no for, so it lasts %s, and %s; the sim went back to its usual answers from then on. Give it a for longer than the scenario takes, up to 1h", RuleExpired, o.what, duration.Format(DefaultFor), readSimError(body).Error)
 	}
 	return protocol.Errorf(protocol.CauseUnreadableResponse, "DELETE %s/%s answered %d: %s", path, id, status, readSimError(body).Error)
 }

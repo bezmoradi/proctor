@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/number"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -277,6 +278,11 @@ func ToText(v any) string {
 }
 
 func Equal(want, got any) bool {
+	if w, ok := want.(json.Number); ok {
+		if g, ok := got.(json.Number); ok {
+			return number.Equal(w, g)
+		}
+	}
 	if wn, ok := Number(want); ok {
 		gn, ok := Number(got)
 		return ok && wn.Cmp(gn) == 0

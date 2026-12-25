@@ -106,6 +106,7 @@ type family struct {
 	needs     []*need
 	ran       []RanCase
 	took      time.Duration
+	listed    [][]value
 }
 
 type need struct {
@@ -717,99 +718,44 @@ func (e *engine) generate(ctx context.Context) {
 	c := e.p.Campaign
 	total := *c.Budget.Cases
 	cs := newCaseSearch()
-	pc := &pace{planned: total * len(c.Seeds)}
-	for _, seed := range c.Seeds {
-		next := 0
+	pc := &pace{}
+	for fi, f := range fams {
+		n := share(total, len(fams), fi) * len(c.Seeds)
+		if f.rep.Sampled = f.list(n); f.listed != nil {
+			n = len(f.listed)
+			f.rep.Possible = n
+		}
+		pc.planned += n
+	}
+	for si, seed := range c.Seeds {
 		for fi, f := range fams {
+			if f.listed != nil {
+				if si == 0 {
+					e.runCases(ctx, cs, pc, f, noSeed, &f.rep.Counts, len(f.listed), func(i int) []value { return f.listed[i] })
+					f.rep.settle(f.rep.Counts)
+				}
+				continue
+			}
 			n := share(total, len(fams), fi)
-			sc := SeedCounts{Seed: seed, Requested: n}
+			sc := SeedCounts{Seed: seed}
 			g := newGen(seed, f.cfg.Table)
 			targets := make([][]func(*gen) value, len(f.cols))
 			for i, col := range f.cols {
 				targets[i] = col.targets(g, (n+3)/4)
 			}
-			made := 0
-			for made < n && e.haltReason(ctx) == "" {
-				var batch []*row
-				for made < n && len(batch) < batchSize {
-					vals := make([]value, len(f.cols))
-					for i, col := range f.cols {
-						if made < len(targets[i]) {
-							vals[i] = targets[i][made](g)
-						} else {
-							vals[i] = col.random(g)
-						}
-					}
-					made++
-					next++
-					pc.made++
-					sc.Generated++
-					rw, err := e.build(f, fmt.Sprintf("gen-%d-%d", seed, next), seed, vals)
-					if err != nil {
-						e.stop = err.Error()
-						sc.NotRun++
-						break
-					}
-					if f.seen[rw.key] || f.ref.keys[rw.key] {
-						sc.Duplicate++
-						continue
-					}
-					f.seen[rw.key] = true
-					batch = append(batch, rw)
-				}
-				began := time.Now()
-				res := e.runRows(e.wall, f.ref, batch)
-				took := time.Since(began)
-				var passed, failed, discarded, unjudged, notRun int
-				cut := e.cutOff(len(batch), func(i int) (bool, bool) {
-					r := res[batch[i].id]
-					return r.status == rowNotRun, r.status == rowDiscarded && !r.refused
-				})
-				for i, rw := range batch {
-					r := res[rw.id]
-					if i == cut {
-						notRun++
-						continue
-					}
-					switch r.status {
-					case rowPassed, rowFailed:
-						f.keep(rw, r)
-						if r.status == rowPassed {
-							passed++
-						} else {
-							failed++
-							cs.note(f, rw, r, "")
-						}
-					case rowDiscarded:
-						if r.refused {
-							discarded++
-							f.rep.Discards = append(f.rep.Discards, Discard{Case: rw.id, Reason: r.reason})
-							continue
-						}
-						unjudged++
-						f.rep.UnjudgedCases = append(f.rep.UnjudgedCases, unjudgedRow(rw, r.reason))
-					default:
-						notRun++
+			e.runCases(ctx, cs, pc, f, seed, &sc.Counts, n, func(made int) []value {
+				vals := make([]value, len(f.cols))
+				for i, col := range f.cols {
+					if made < len(targets[i]) {
+						vals[i] = targets[i][made](g)
+					} else {
+						vals[i] = col.random(g)
 					}
 				}
-				e.keepRan(f, batch, res)
-				sc.Passed += passed
-				sc.Failed += failed
-				sc.Executed += passed + failed
-				sc.Discarded += discarded
-				sc.Unjudged += unjudged
-				sc.NotRun += notRun
-				e.note("seed %d table %s: %s: %d passed, %d failed, %d discarded%s, %d not run (%.1fs)", seed, f.cfg.Table, plural.Count(len(batch), "case"), passed, failed, discarded, progressUnjudged(unjudged), notRun, took.Seconds())
-				f.took += took
-				pc.add(took, passed+failed+unjudged)
-				e.warnPace(pc)
-			}
-			if made < n || sc.NotRun > 0 {
-				e.cut = true
-			}
+				return vals
+			})
 			f.rep.Seeds = append(f.rep.Seeds, sc)
 		}
-		e.nexts[seed] = next
 	}
 	if e.cut && ctx.Err() == nil && e.stop == "" && e.dirty == "" {
 		e.out.Truncated = "budget.wall (" + c.Budget.Wall + ") ran out before every requested case ran" + pc.clause()
@@ -818,6 +764,83 @@ func (e *engine) generate(ctx context.Context) {
 	for _, f := range fams {
 		e.runWritten(ctx, f)
 		e.out.Families = append(e.out.Families, f.summary())
+	}
+}
+
+func (e *engine) runCases(ctx context.Context, cs *caseSearch, pc *pace, f *family, seed int64, sc *Counts, n int, give func(i int) []value) {
+	sc.Requested = n
+	from := seedLabel(seed)
+	made := 0
+	for made < n && e.haltReason(ctx) == "" {
+		var batch []*row
+		for made < n && len(batch) < batchSize {
+			vals := give(made)
+			made++
+			e.nexts[seed]++
+			pc.made++
+			sc.Generated++
+			rw, err := e.build(f, caseID(rowPrefix, seed, e.nexts[seed]), seed, vals)
+			if err != nil {
+				e.stop = err.Error()
+				sc.NotRun++
+				break
+			}
+			if f.seen[rw.key] || seed != noSeed && f.ref.keys[rw.key] {
+				sc.Duplicate++
+				continue
+			}
+			f.seen[rw.key] = true
+			batch = append(batch, rw)
+		}
+		began := time.Now()
+		res := e.runRows(e.wall, f.ref, batch)
+		took := time.Since(began)
+		var passed, failed, discarded, unjudged, notRun int
+		cut := e.cutOff(len(batch), func(i int) (bool, bool) {
+			r := res[batch[i].id]
+			return r.status == rowNotRun, r.status == rowDiscarded && !r.refused
+		})
+		for i, rw := range batch {
+			r := res[rw.id]
+			if i == cut {
+				notRun++
+				continue
+			}
+			switch r.status {
+			case rowPassed, rowFailed:
+				f.keep(rw, r)
+				if r.status == rowPassed {
+					passed++
+				} else {
+					failed++
+					cs.note(f, rw, r, "")
+				}
+			case rowDiscarded:
+				if r.refused {
+					discarded++
+					f.rep.Discards = append(f.rep.Discards, Discard{Case: rw.id, Reason: r.reason})
+					continue
+				}
+				unjudged++
+				f.rep.UnjudgedCases = append(f.rep.UnjudgedCases, unjudgedRow(rw, r.reason))
+			default:
+				notRun++
+			}
+		}
+		e.keepRan(f, batch, res)
+		sc.Passed += passed
+		sc.Failed += failed
+		sc.Executed += passed + failed
+		sc.Discarded += discarded
+		sc.Unjudged += unjudged
+		sc.NotRun += notRun
+		e.note("%s table %s: %s: %d passed, %d failed, %d discarded%s, %d not run (%.1fs)", from, f.cfg.Table, plural.Count(len(batch), "case"), passed, failed, discarded, progressUnjudged(unjudged), notRun, took.Seconds())
+		f.took += took
+		pc.add(took, passed+failed+unjudged)
+		e.warnPace(pc)
+	}
+	if made < n || sc.NotRun > 0 {
+		e.cut = true
 	}
 }
 
@@ -1362,6 +1385,7 @@ func (o *Outcome) casesResult(c *model.Discovery, seeds []string) keyResult {
 		return keyResult{}
 	}
 	k := keyResult{found: len(o.Counterexamples)}
+	var ran []searched
 	for _, f := range o.Families {
 		o.Executed += f.Executed
 		if f.MaxDiscard != nil && float64(f.Discarded) > *f.MaxDiscard*float64(f.Generated-f.Duplicate) {
@@ -1369,6 +1393,10 @@ func (o *Outcome) casesResult(c *model.Discovery, seeds []string) keyResult {
 		}
 		if f.Unjudged > 0 {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("table %s: %d of the %s %s; %s", f.Table, f.Unjudged, plural.Count(f.Generated-f.Duplicate, "distinct generated case"), firstUnjudged(f.UnjudgedCases), runUnjudgedRow))
+		}
+		ran = append(ran, searched{name: "table " + f.Table, Search: f.Search})
+		if f.Possible > 0 && f.Executed == 0 {
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("table %s: no possible case ran to a pass or a failure", f.Table))
 		}
 		for _, sc := range f.Seeds {
 			if sc.Executed == 0 {
@@ -1382,9 +1410,9 @@ func (o *Outcome) casesResult(c *model.Discovery, seeds []string) keyResult {
 		}
 	}
 	if k.found > 0 {
-		k.summary = fmt.Sprintf("found %s in %s that ran, %s", plural.Count(k.found, "counterexample"), plural.Count(o.Executed, "generated case"), fromSeeds(seeds))
+		k.summary = fmt.Sprintf("found %s in %s that ran, %s", plural.Count(k.found, "counterexample"), plural.Count(o.Executed, "generated case"), searchedFrom(ran, rowsUnit, seeds))
 	} else {
-		k.summary = fmt.Sprintf("found no counterexample in %s that ran, %s", plural.Count(o.Executed, "generated case"), fromSeeds(seeds))
+		k.summary = fmt.Sprintf("found no counterexample in %s that ran, %s", plural.Count(o.Executed, "generated case"), searchedFrom(ran, rowsUnit, seeds))
 	}
 	return k
 }

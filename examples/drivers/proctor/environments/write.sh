@@ -5,7 +5,7 @@ case $id in
 '' | *[!A-Za-z0-9-]*) echo "write.sh: id $id isn't letters, digits and -" >&2; exit 2 ;;
 esac
 user_sql="INSERT INTO users (id, email, active, balance, created) VALUES ('$id', '$id@example.test', TRUE, 12.50, '2026-01-02 03:04:05.678')"
-redis() { docker exec proctor-drivers-redis redis-cli -p 46379 --user writer --pass drivers-writer --no-auth-warning "$@"; }
+redis() { docker exec proctor-drivers-redis redis-cli -p 28379 --user writer --pass drivers-writer --no-auth-warning "$@"; }
 case $store in
 mysql) docker exec proctor-drivers-mysql mysql -uwriter -pdrivers-writer shop -e "$user_sql" ;;
 mariadb) docker exec proctor-drivers-mariadb mariadb -uwriter -pdrivers-writer shop -e "$user_sql" ;;

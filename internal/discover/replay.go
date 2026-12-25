@@ -31,8 +31,8 @@ const (
 )
 
 var (
-	generatedRow      = regexp.MustCompile(`^gen-(0|-?[1-9][0-9]*)-[1-9][0-9]*$`)
-	generatedSequence = regexp.MustCompile(`^seq-(0|-?[1-9][0-9]*)-[1-9][0-9]*$`)
+	generatedRow      = regexp.MustCompile(`^gen-(all|[1-9][0-9]*)-[1-9][0-9]*$`)
+	generatedSequence = regexp.MustCompile(`^seq-(all|[1-9][0-9]*)-[1-9][0-9]*$`)
 )
 
 type Subject struct {

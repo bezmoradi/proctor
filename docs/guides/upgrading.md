@@ -11,6 +11,22 @@ Proctor isn't backward compatible: each release series, such as 0.28, reads only
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
 - The [driver protocol](../reference/driver-protocol.md) has been version 2 since 0.8.0, so a repository driver needs no edit after 0.8 unless its series says so.
 
+## 0.28 to 0.29
+
+Three checks that could pass on something nobody judged now fail. A step that starts to fail was passing for the wrong reason:
+
+- Under `never`, `absent` through a filter that picks no element, and any claim through a filter that picks several, fails the step: claim `none` on the list, or filter on a value only one element has ([Paths](../reference/specifications.md#paths)).
+- A fake's `where` with `contains` on a path that counts from the end of a list, such as `$.messages[-1].text`, sets `overflow` for an entry that lost its newest elements: count from the start, use `[*]`, or send less in one session ([Reading what a fake received](../reference/drivers/fakes.md#reading-what-a-fake-received)).
+- A claim or a `save` that counts from the end of a list that was cut, or a claim through a filter on one, fails: count from the start, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).
+
+`proctor discover` runs every possible case once when all of them fit the budget, so such a table or entry has case ids `gen-all-<n>` or `seq-all-<n>`, an empty `seeds` list in the report and no `seed` on its counterexamples: a script that reads them needs `possible` and `all_tried` instead ([Every possible case](discovery.md#every-possible-case)).
+
+In a container, a cli command now ends when its program does, as on this machine, not when the last child holding its output does: a claim on what such a child wrote later fails, so have the program wait for its children ([Commands in a container](../reference/drivers/programs.md#commands-in-a-container)).
+
+`proctor run --only` runs the files in the order you name them, no longer in manifest order: name them in manifest order to keep it.
+
+A scenario that sets a fault, answers, a script, a login or a seed on a fake without `for`, and takes longer than 10 minutes, is ERROR FAKE-07: give the step a `for` ([Faults and answers](../reference/drivers/fakes.md#faults-and-answers)).
+
 ## 0.27 to 0.28
 
 ### Edits for 0.28

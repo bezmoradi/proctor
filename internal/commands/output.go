@@ -40,6 +40,21 @@ type driverCheck struct {
 	stopped      *runner.Outcome
 	requiresNote bool
 	osNote       string
+	notes        []string
+}
+
+type platform struct {
+	OS   string `json:"os"`
+	Arch string `json:"arch"`
+	CPUs int    `json:"cpus"`
+}
+
+func thisPlatform() platform {
+	return platform{OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.GOMAXPROCS(0)}
+}
+
+func (p platform) String() string {
+	return p.OS + "/" + p.Arch + ", " + plural.Count(p.CPUs, "CPU")
 }
 
 const localMode = "local, non-authoritative"
@@ -98,6 +113,9 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 		if dc.osNote != "" {
 			doc["os_note"] = dc.osNote
 		}
+		if len(dc.notes) > 0 {
+			doc["notes"] = dc.notes
+		}
 		if dc.stopped != nil {
 			addStopped(doc, dc.stopped)
 		}
@@ -137,6 +155,9 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	}
 	if dc.osNote != "" {
 		fmt.Fprintf(w, "\nNote: %s\n", dc.osNote)
+	}
+	for _, n := range dc.notes {
+		fmt.Fprintf(w, "\nNote: %s\n", safe(n))
 	}
 	writeRequiresBlock(w, r)
 	if dc.requiresNote {
@@ -465,6 +486,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	}
 	fmt.Fprintf(w, "Target:          %s\n", safe(target))
 	fmt.Fprintf(w, "Configuration:   %s\n", safe(rep.ConfigPath))
+	fmt.Fprintf(w, "Platform:        %s\n", thisPlatform())
 	if extra != nil {
 		extra(w)
 	}
@@ -823,36 +845,40 @@ func briefly(s string) string {
 }
 
 func writeFirstFailure(w io.Writer, sc runner.ScenarioResult) {
-	if sc.Result == runner.Error {
-		for _, st := range sc.Steps {
-			if st.Result != runner.Error {
-				continue
-			}
-			line := stepLabel(st) + " errored first"
-			if st.Cause != "" {
-				line += " (cause " + safe(st.Cause) + ")"
-			}
-			if claim := firstClaim(st); claim != "" {
-				line += ": " + safe(claim)
-			}
-			fmt.Fprintf(w, "           cause: %s\n", line)
-			return
+	if line := firstFailure(sc); line != "" {
+		fmt.Fprintf(w, "           cause: %s\n", line)
+	}
+}
+
+func firstFailure(sc runner.ScenarioResult) string {
+	switch sc.Result {
+	case runner.Error:
+		i := slices.IndexFunc(sc.Steps, func(st runner.StepResult) bool { return st.Result == runner.Error })
+		if i < 0 {
+			return ""
 		}
-		return
-	}
-	if sc.Result != runner.Fail || sc.FirstFailure == "" {
-		return
-	}
-	for _, st := range sc.Steps {
-		if st.Phase == runner.PhaseVerification && st.Result == runner.Fail && st.ID == sc.FirstFailure {
-			line := stepLabel(st) + " failed first"
-			if claim := firstClaim(st); claim != "" {
-				line += ": " + safe(claim)
-			}
-			fmt.Fprintf(w, "           cause: %s\n", line)
-			return
+		line := stepLabel(sc.Steps[i]) + " errored first"
+		if cause := sc.Steps[i].Cause; cause != "" {
+			line += " (cause " + safe(cause) + ")"
 		}
+		return withClaim(line, sc.Steps[i])
+	case runner.Fail:
+		i := slices.IndexFunc(sc.Steps, func(st runner.StepResult) bool {
+			return st.Phase == runner.PhaseVerification && st.Result == runner.Fail && st.ID == sc.FirstFailure
+		})
+		if i < 0 {
+			return ""
+		}
+		return withClaim(stepLabel(sc.Steps[i])+" failed first", sc.Steps[i])
 	}
+	return ""
+}
+
+func withClaim(line string, st runner.StepResult) string {
+	if claim := firstClaim(st); claim != "" {
+		line += ": " + safe(claim)
+	}
+	return line
 }
 
 func writeSteps(w io.Writer, sc runner.ScenarioResult) {

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
@@ -35,6 +36,7 @@ type Server struct {
 	memory  *Memory
 	logger  *log.Logger
 	version string
+	arrival sync.Mutex
 }
 
 func New(routes *Routes, version string, logger *log.Logger) *Server {
@@ -76,15 +78,11 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	if route != nil {
 		routeID, name = route.ID, route.ID
 	}
-	var fault *Fault
-	if refused == nil {
-		fault = s.faults.take(routeID)
-	}
 	e := s.routes.entry(r, routeID, route, body)
 	if refused != nil {
 		e.Refused = refused.Error()
 	}
-	seq := s.journal.add(e)
+	fault, seq := s.arrive(e, routeID, refused == nil)
 	target := escaped
 	switch {
 	case r.Method == http.MethodConnect:
@@ -327,6 +325,16 @@ func resetConn(w http.ResponseWriter) {
 	_ = raw.Close()
 }
 
+func (s *Server) arrive(e *Entry, routeID string, accepted bool) (*Fault, uint64) {
+	s.arrival.Lock()
+	defer s.arrival.Unlock()
+	var fault *Fault
+	if accepted {
+		fault = s.faults.take(routeID)
+	}
+	return fault, s.journal.add(e)
+}
+
 func (s *Server) answerPreflight(w http.ResponseWriter, r *http.Request, in *incoming, body capture) {
 	e := s.routes.entry(r, CORSRoute, nil, body)
 	s.journal.add(e)
@@ -427,8 +435,9 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id := strings.TrimPrefix(p, FaultsPath+"/")
-		if !s.faults.remove(id) {
-			writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("no active fault %q", id), Code: "unknown_fault"})
+		if removed, expired := s.faults.remove(id); !removed {
+			status, message, code := expired.Missing("fault", id)
+			writeJSON(w, status, controlError{Error: message, Code: code})
 			return
 		}
 		s.logf("fault %s deleted", id)

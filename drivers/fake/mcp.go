@@ -272,7 +272,8 @@ func (d *Driver) mcpScript(ctx context.Context, p protocol.CallParams) (protocol
 		pushed = fmt.Sprintf(", pushing %d actions to its open sessions", len(l))
 	}
 	return d.post(ctx, control{
-		op: OpScript, path: ScriptsPath, noun: "script",
+		unasked: args["for"] == nil,
+		op:      OpScript, path: ScriptsPath, noun: "script",
 		target:  func(out map[string]any) string { return serversTarget + "/" + textOf(out, "server") },
 		unknown: []string{"unknown_server"}, advice: "name a server the sim's file has, or add it there",
 		summary: func(c controlResult) string {

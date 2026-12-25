@@ -26,6 +26,8 @@ type Part struct {
 
 var exitRank = map[int]int{0: 0, ExitError: 1, 1: 2, ExitInvalid: 3, ExitIntegrity: 4}
 
+var identityRank = map[Result]int{Pass: 0, NotRun: 1, Error: 2, Fail: 3}
+
 func WorseExit(a, b int) int {
 	if exitRank[b] > exitRank[a] {
 		return b
@@ -126,7 +128,7 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 		for _, v := range o.Violations {
 			out.Violations = append(out.Violations, tag+v)
 		}
-		if o.Identity != nil && (out.Identity == nil || o.Identity.Result != Pass && out.Identity.Result == Pass) {
+		if o.Identity != nil && (out.Identity == nil || identityRank[o.Identity.Result] > identityRank[out.Identity.Result]) {
 			out.Identity = o.Identity
 		}
 		for _, d := range o.Drivers {

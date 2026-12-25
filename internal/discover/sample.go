@@ -53,7 +53,7 @@ func Samples(src integrity.Source, rep *integrity.Report) (*Sample, error) {
 				}
 			}
 			next++
-			rw, err := e.build(f, fmt.Sprintf("gen-%d-%d", seed, next), seed, vals)
+			rw, err := e.build(f, caseID(rowPrefix, seed, next), seed, vals)
 			if err != nil {
 				return nil, err
 			}

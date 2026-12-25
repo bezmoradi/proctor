@@ -5,10 +5,12 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"sort"
 	"sync"
 	"time"
 
+	"proctor/simulators/simexpiry"
 	"proctor/simulators/simyaml"
 )
 
@@ -40,13 +42,15 @@ func (s *Script) info() ScriptInfo {
 }
 
 type Scripts struct {
-	mu     sync.Mutex
-	active map[string]*Script
+	mu      sync.Mutex
+	active  map[string]*Script
+	expired simexpiry.Log
 }
 
 func (ss *Scripts) purge(now time.Time) {
 	for id, s := range ss.active {
 		if !now.Before(s.Expires) {
+			ss.expired.Note(id, s.Expires)
 			delete(ss.active, id)
 		}
 	}
@@ -82,15 +86,13 @@ func (ss *Scripts) lookup(server string) *Script {
 	return nil
 }
 
-func (ss *Scripts) remove(id string) bool {
+func (ss *Scripts) remove(id string) (removed bool, expired simexpiry.Log) {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	ss.purge(time.Now())
-	if _, ok := ss.active[id]; !ok {
-		return false
-	}
+	_, removed = ss.active[id]
 	delete(ss.active, id)
-	return true
+	return removed, maps.Clone(ss.expired)
 }
 
 func (ss *Scripts) list() []ScriptInfo {
@@ -107,7 +109,7 @@ func (ss *Scripts) list() []ScriptInfo {
 
 func (ss *Scripts) reset() {
 	ss.mu.Lock()
-	ss.active = nil
+	ss.active, ss.expired = nil, nil
 	ss.mu.Unlock()
 }
 

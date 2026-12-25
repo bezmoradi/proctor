@@ -79,6 +79,8 @@ policy:
     - { path: "/v1/users/{}/messages", acts: [/v1/messages/mark-read] }
 ```
 
+Here `{}` stands for one whole `${...}` and nothing beside it: a step that reads `/shelves/s-${run.id}` needs the entry `/shelves/s-{}`, and `/shelves/{}` isn't used by it (HTTP-12). In a [relation's target](../specifications.md#state-checks-across-drivers), `{}` matches any text within a segment.
+
 `proctor diff` lists each added path as a `state_check_declared` weakening.
 
 A POST that deletes or overwrites what it names can be declared in the policy's `destructive` list, so EXE-09 guards it like a DELETE:

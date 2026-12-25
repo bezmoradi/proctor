@@ -338,6 +338,7 @@ type driver struct {
 	wrapper  *wrapper
 	target   *containerTarget
 	procs    processes
+	keeper   keeper
 }
 
 func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.HelloResult, error) {
@@ -643,7 +644,7 @@ func main() {
 	if len(os.Args) == 4 && os.Args[1] == containerKeeperArg {
 		os.Exit(containerKeeperChild(os.Args[2], os.Args[3]))
 	}
-	d := &driver{}
+	d := &driver{keeper: keeper{args: []string{keeperArg}}}
 	err := protocol.Serve(d)
 	d.procs.stopAll()
 	if err != nil {

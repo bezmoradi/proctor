@@ -41,8 +41,8 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 	}
 	for _, sq := range out.Sequences {
 		fmt.Fprintf(w, "\n  sequence %s (from %s, %s): %s\n", safe(sq.ID), safe(sq.From), safe(sq.Specification), sq.Status)
-		for _, sc := range sq.Seeds {
-			fmt.Fprintf(w, "    seed %d: %s\n", sc.Seed, countsLine(sc.Counts))
+		if sq.Status == discover.SequenceRan {
+			writeSearch(w, "sequence", sq.Search, sq.Counts, sq.Seeds)
 		}
 		if sq.Reason != "" {
 			fmt.Fprintf(w, "    %s\n", safe(cutLine(sq.Reason)))

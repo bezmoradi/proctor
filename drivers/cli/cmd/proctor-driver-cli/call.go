@@ -175,12 +175,16 @@ func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.C
 	if c.limit > 0 && c.limit < limit {
 		limit = c.limit
 	}
-	pr.r.limit = limit
+	whole := deadline
+	if c.limit > 0 {
+		whole = min(whole, c.limit)
+	}
+	pr.r.limit, pr.r.grace = limit, min(pr.r.grace, whole/2)
 	var out outcome
 	if d.target != nil {
 		out, err = d.runInContainer(ctx, pr.r, c, began)
 	} else {
-		out, err = execute(ctx, pr.r)
+		out, err = execute(ctx, pr.r, &d.keeper)
 	}
 	if _, ok := errors.AsType[*protocol.Error](err); ok {
 		return protocol.CallResult{}, err
@@ -211,11 +215,14 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "the scenario already has %d processes open, the most it may have; each stops when the scenario ends; start fewer processes in one scenario (%s)", maxProcesses, processRule)
 	}
 	pr.r.limit = c.limit
+	if c.limit > 0 {
+		pr.r.grace = min(pr.r.grace, c.limit/2)
+	}
 	var proc *process
 	if d.target != nil {
-		proc, err = d.startContainer(ctx, pr.r, c)
+		proc, err = d.startContainer(ctx, pr.r, c, keepOutputOpen)
 	} else {
-		proc, err = startProcess(pr.r, c)
+		proc, err = startProcess(pr.r, c, &d.keeper)
 	}
 	if err != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "command %s: cannot start %s: %v", c.Name, pr.started, err)
@@ -398,14 +405,16 @@ func (o outcome) fact(name string) map[string]any {
 	if o.signal != "" {
 		fact["signal"] = o.signal
 	}
-	addStreams(fact, o.stdout, o.stdoutTotal, true, o.stderr, o.stderrTotal, true, true)
+	addStreams(fact, o.stdout, o.stdoutTotal, true, o.stderr, o.stderrTotal, true, true, o.late)
 	o.usage.add(fact)
 	return fact
 }
 
-func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, errOut []byte, errTotal int64, errDone bool, whole bool) {
+func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, errOut []byte, errTotal int64, errDone bool, whole bool, late bool) {
 	stdout, stdoutCut := keep(out, outTotal, outDone)
 	stderr, stderrCut := keep(errOut, errTotal, errDone)
+	stdoutOver := stdoutCut
+	stdoutCut, stderrCut = stdoutCut || late, stderrCut || late
 	var stdoutJSON any
 	hasJSON := false
 	if whole && !stdoutCut {
@@ -438,7 +447,10 @@ func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, e
 	fact["stderr_truncated"] = stderrCut
 	fact["overflow"] = stdoutCut || stderrCut || linesLeftOut
 	var why []string
-	if stdoutCut {
+	if late {
+		why = append(why, "the command's output was still open after it ended, and Docker had not delivered the rest of it, so its last part may be missing")
+	}
+	if stdoutOver {
 		why = append(why, fmt.Sprintf("stdout wrote %d bytes, past the %d kept", outTotal, streamLimit))
 	}
 	if linesLeftOut {
@@ -554,6 +566,12 @@ func summary(c *command, o outcome, deadline time.Duration) string {
 	}
 	if o.stdoutTotal > streamLimit || o.stderrTotal > streamLimit {
 		s += "; output past 1 MiB was cut"
+	}
+	if o.late {
+		s += "; its output was still open after it ended, so its last part may be missing"
+	}
+	if o.left {
+		s += fmt.Sprintf("; a process it started had left its process group and still held its stdout or stderr %d ms later, so what that process wrote after the command ended isn't in the fact, and the driver can't stop it", drainGrace.Milliseconds())
 	}
 	if o.before >= slowDocker || o.after >= slowDocker {
 		s += fmt.Sprintf("; Docker's API took %d ms before it started, checking the program in the container and creating the exec, and %d ms after it exited, killing its process group", o.before.Milliseconds(), o.after.Milliseconds())

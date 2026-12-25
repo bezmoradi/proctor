@@ -136,3 +136,116 @@ scenarios:
               - "yes: exit 3: expected true or false, got the text \"yes\"; write true"
               - "null: exit 3: expected true or false, got null; give the value, or leave the key out"
               - "quoted-true: exit 3: expected true or false"
+  - id: RPC-008
+    name: "never fails a claim through a filter that picks no one element, and nothing that counts from the end of a cut list is judged or saved"
+    steps:
+      - id: unjudged
+        do: cli.run
+        with: { command: reported-checks, args: [unjudged] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "never: exit 1: FAIL     N-1|because the filter in $.stdout_json.none[?@.id=='a'].flag picks no element, so absent on it can't be judged, so never|FAIL     N-2|because the filter in $.stdout_json.gone[?@.id=='a'].flag picks no element, so absent on it can't be judged, so never|FAIL     N-3|because the filter in $.stdout_json.items[?@.id=='a'].flag picks several elements, so which one absent claims can't be told, so never|FAIL     N-4|because the filter in $.stdout_json.items[?@.id=='a'].text picks several elements, so which one contains claims can't be told, so never|FAIL     N-5|because the filter in $.stdout_json.items[?@.id=='a'].text picks several elements, so which one present claims can't be told, so never|PASS     N-6|PASS     N-7|PASS     N-8|RESULT: FAILED\n"
+              - "chats: exit 1: FAIL     C-1|so whether it is in scope can't be told|, so equal on $.count can't be judged|PASS     C-2|PASS     C-3|PASS     C-4|FAIL     C-5|, so contains on $.entries[0].messages[999].text can't be judged|FAIL     C-6|, so matches on $.entries[0].messages[999].text can't be judged|FAIL     C-7|, so at_least on $.entries[0].messages[999].bytes can't be judged|FAIL     C-8|, so present on $.entries[0].messages[999].text can't be judged|PASS     C-9|PASS     C-10|FAIL     C-11|, so any on $.entries can't be judged|FAIL     C-12|, so keys on $.entries[0].messages[999] can't be judged|PASS     C-13|PASS     C-14|FAIL     C-15|PASS     C-16|FAIL     C-17|FAIL     C-18|, so contains on $.entries[0].messages[?@.type=='text'].text can't be judged|PASS     C-19|FAIL     C-20|can't save $.entries[0].messages[-1].text: |PASS     C-21|PASS     C-22|FAIL     C-23|can't save $.entries[-1].seq: |FAIL     C-24|FAIL     C-25|PASS     C-26|FAIL     C-27|can't save $.entries[0].messages[?@.text=='crashed'].type: |FAIL     C-28|PASS     C-29|RESULT: FAILED\n"
+  - id: RPC-009
+    name: "discover runs every possible case once when all of them fit the budget, whatever the seed, and says a search was a sample, or was cut short, when it wasn't all of them"
+    steps:
+      - id: every
+        do: cli.run
+        with: { command: reported-checks, args: [every] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "seed-1: exit 1: every possible case: requested 12, generated 12, duplicate 0, discarded 0, ran 12 (passed 11, failed 1), not run 0|all tried: every possible case ran to a pass or a failure|gen-all-10|Found 1 counterexample in 12 generated cases that ran, every possible case\n"
+              - "seed-1: 13 ran, 12 different\n"
+              - "seed-2: exit 1: every possible case: requested 12, generated 12, duplicate 0, discarded 0, ran 12 (passed 11, failed 1), not run 0|all tried: every possible case ran to a pass or a failure|gen-all-10|Found 1 counterexample in 12 generated cases that ran, every possible case\n"
+              - "seed-2: 13 ran, 12 different\n"
+              - "seed-3: exit 1: every possible case: requested 12, generated 12, duplicate 0, discarded 0, ran 12 (passed 11, failed 1), not run 0|all tried: every possible case ran to a pass or a failure|gen-all-10|Found 1 counterexample in 12 generated cases that ran, every possible case\n"
+              - "seed-3: 13 ran, 12 different\n"
+              - "two-seeds: exit 1: every possible case: requested 12, generated 12, duplicate 0, discarded 0, ran 12 (passed 11, failed 1), not run 0|all tried: every possible case ran to a pass or a failure|gen-all-10|Found 1 counterexample in 12 generated cases that ran, every possible case\n"
+              - "two-seeds: 13 ran, 12 different\n"
+              - "one-over: exit 1: a sample: more cases are possible than the 11 budget.cases gives over the campaign's seeds|Found 1 counterexample in 8 generated cases that ran, from seed 1\n"
+              - "one-over: 9 ran, 9 different\n"
+              - "texts: exit 0: a sample: the texts n can hold can't be listed|Found no counterexample in 12 generated cases that ran, from seed 1\n"
+              - "texts: 12 ran, 12 different\n"
+              - "lists: exit 0: every possible case: requested 13, generated 13, duplicate 0, discarded 0, ran 13 (passed 13, failed 0), not run 0|all tried: every possible case ran to a pass or a failure|Found no counterexample in 13 generated cases that ran, every possible case\n"
+              - "lists: 13 ran, 13 different\n"
+              - "orders: exit 1: every possible sequence: requested 6, generated 6, duplicate 0, discarded 0, ran 6 (passed 5, failed 1), not run 0|all tried: every possible sequence ran to a pass or a failure|seq-all-3|Sequences found 1 counterexample in 6 generated sequences that ran, every possible sequence\n"
+              - "saved: exit 0: every possible sequence: requested 4, generated 4, duplicate 0, discarded 0, ran 4 (passed 4, failed 0), not run 0|all tried: every possible sequence ran to a pass or a failure|Sequences found 0 counterexamples in 4 generated sequences that ran, every possible sequence\n"
+              - "cut-short: exit 2: NOT all tried|not every possible case of table SUM\n"
+  - id: RPC-010
+    name: "a command cli.run started is stopped when the run is interrupted, so it doesn't go on after proctor has ended"
+    steps:
+      - id: leftover
+        do: cli.run
+        with: { command: reported-checks, args: [leftover] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "interrupted: exit 2\nthe command ended with the run\n" }
+  - id: RPC-011
+    name: "a scenario that didn't pass shows what failed while the run goes on, without a value that a later scenario may show to be secret, and a pass that came after its window or took fewer samples than asked is named"
+    steps:
+      - id: timing
+        do: cli.run
+        with: { command: reported-checks, args: [timing] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "while the run goes:\ncause: read failed first: equal $.stdout_text\ncause: read failed first: equal $.exit_code\ncause: read failed first: equal $.stdout_text\ncause: spans failed first: secret_in_telemetry\nexit 1\nthe secret, while the run goes: 0, at the end: 0\ngot \"session [redacted]\\n\"\n1 pass came after its window: LATE read (after 1.5s or more of within 1s)\n1 pass took fewer samples than its step asks for, because reads were slow: THIN read (a few of 21 samples)\n2\n"
+  - id: RPC-012
+    name: "validate names the steps that wait a fixed time and look once, the claims only this machine can give and the protected files no CODEOWNERS rule covers, and diff names a changed one"
+    steps:
+      - id: notes
+        do: cli.run
+        with: { command: reported-checks, args: [notes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "steps: exit 0: Note: 1 step waits for a fixed time and then looks once: PAUSES once (2s). On a slower machine that look can come too early: use eventually when the step waits for something to happen, and keep wait only when the time itself is what the application measures.|Note: 1 step reads what a cli driver gives only on the machine Proctor runs on, never in a container: MEASURES memory (max_rss_kib, signal). Where the binding runs the commands in a container, such as in a pipeline, the fields are missing, so such a claim fails, or passes without showing anything when it is absent.\n"
+              - "owners: exit 0: Note: no rule in .github/CODEOWNERS gives an owner to 5 protected files: .github/CODEOWNERS, proctor/env/down.sh, proctor/env/up.sh, proctor/manifest.yaml, proctor/proctor.yaml. An authoritative run refuses a change to such a file until the base branch has a rule for it (INT-25).\n"
+              - "committed: exit 0: Note: no rule in .github/CODEOWNERS gives an owner to 5 protected files: .github/CODEOWNERS, proctor/env/down.sh, proctor/env/up.sh, proctor/manifest.yaml, proctor/proctor.yaml. An authoritative run refuses a change to such a file until the base branch has a rule for it (INT-25).\n"
+              - "diff: exit 0: no_code_owner            proctor/env/up.sh: no rule in the base commit's .github/CODEOWNERS gives this file an owner, so an authoritative run refuses the change (INT-25); add a rule for it on the base branch first\n"
+              - "brief: exit 0: PROCTOR NOTE: proctor/env/up.sh: no_code_owner: no rule in the base commit's .github/CODEOWNERS gives this file an owner, so an authoritative run refuses the change (INT-25); add a rule for it on the base branch first.\n"
+  - id: RPC-013
+    name: "--only runs the files in the order given, a group together, so the files a report says an instance ran can be run again in that order, and a report and the terminal name the platform"
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: reported-checks, args: [replay] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "d,a: d1 d2 a1 a2; the report says d,a\na,d: a1 a2 d1 d2; the report says a,d\nd2,a1,d1: d1 d2 a1; the report says d,a\nc,a: c1 c2 a1 a2; the report says c,a\nplatform: True True True\n1\n"
+  - id: RPC-014
+    name: "a number too large to work out equals itself, and secrets that overlap in a text are hidden whole"
+    steps:
+      - id: exact
+        do: cli.run
+        with: { command: reported-checks, args: [exact] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exact: exit 1: PASS     SAME|FAIL     OTHER|PASS     EDGE|FAIL     SECRETS|got \"see [redacted] here\n\"; it holds the secret saved as \"one\" and the secret saved as \"two\", shown as [redacted]\n"
+  - id: RPC-015
+    name: "an identity check that answers as another user on any instance exits 3, whichever instance it is"
+    steps:
+      - id: identities
+        do: cli.run
+        with: { command: reported-checks, args: [identities] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "wrong user on instance 1, no answer on the other: exit 3: answers as another user|RESULT: INVALID\nwrong user on instance 2, no answer on the other: exit 3: answers as another user|RESULT: INVALID\n"

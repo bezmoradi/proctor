@@ -258,7 +258,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		n++
 		sr.DurationMS = millis(time.Since(start))
 		if t.mode != "" {
-			sr.Samples, sr.timing = n, t.mode
+			sr.Samples, sr.timing, sr.window = n, t.mode, t.window
 		}
 		if perr != nil {
 			sr.Result, sr.Cause, sr.Message = Error, perr.Data.Cause, perr.Message
@@ -409,7 +409,12 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			a.At = at
 		}
 		kept, mark, isCut := truncatedText(check{kind: "equal", target: at, path: path}, last.fact, got, op.FactSchema)
+		unsure := lastUnknown(path, last.fact, op)
 		switch {
+		case unsure != "":
+			a.Present = ok
+			a.Result, a.Message = Fail, fmt.Sprintf("can't save %s: %s, so which element it picks can't be told; count from the start of the list, or narrow the read so that nothing is left out", path, unsure)
+			sr.Result = Fail
 		case !ok && sel.Miss != nil:
 			a.Result, a.Message = Fail, "nothing to save: "+sel.Miss.Error()
 			sr.Result = Fail

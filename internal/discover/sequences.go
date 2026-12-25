@@ -34,6 +34,7 @@ type seqEntry struct {
 	seen        map[string]bool
 	cols        map[string]*column
 	targets     map[string][]func(*gen) value
+	listed      [][]string
 }
 
 type seqFail struct {
@@ -421,99 +422,35 @@ func (e *engine) sequences(ctx context.Context) {
 	}
 	total := *c.Budget.Cases
 	ss := newSeqSearch()
-	for _, seed := range c.Seeds {
-		next := 0
-		for ei, en := range entries {
-			n := share(total, len(entries), ei)
-			if en.rep.Status == SequenceNotRun {
-				continue
-			}
-			sc := SeedCounts{Seed: seed, Requested: n}
-			g := newGen(seed, "sequence "+en.cfg.ID)
-			en.targets = map[string][]func(*gen) value{}
-			var batch []seqRun
-			var drawnDiscarded, drawnNotRun int
-			flush := func() {
-				began := time.Now()
-				rs, cs := e.runSequenceBatch(ctx, en, batch)
-				passed, failed, discarded, unjudged, notRun := 0, 0, drawnDiscarded, 0, drawnNotRun
-				cut := e.cutOff(len(batch), func(i int) (bool, bool) {
-					r := rs[i]
-					return len(cs[i]) == 0 && r.status == runNotRun, len(cs[i]) == 0 && r.status != runHeld && !r.refused
-				})
-				for i, b := range batch {
-					r := rs[i]
-					switch {
-					case i == cut:
-						notRun++
-						if en.rep.Reason == "" {
-							en.rep.Reason = e.haltReason(ctx)
-						}
-					case len(cs[i]) > 0:
-						failed++
-						ss.note(seqFail{en: en, seed: seed, id: b.id, ops: b.ops, catches: cs[i], skipped: r.skipped}, "")
-					case r.status == runHeld:
-						passed++
-					case r.status == runNotRun:
-						notRun++
-						if en.rep.Reason == "" {
-							en.rep.Reason = r.reason
-						}
-					case r.refused:
-						discarded++
-						en.rep.Discards = append(en.rep.Discards, Discard{Case: b.id, Reason: r.reason})
-					default:
-						unjudged++
-						en.rep.UnjudgedCases = append(en.rep.UnjudgedCases, Unjudged{Case: b.id, Reason: r.reason, Steps: b.ops})
-					}
-				}
-				sc.Passed += passed
-				sc.Failed += failed
-				sc.Executed += passed + failed
-				sc.Discarded += discarded
-				sc.Unjudged += unjudged
-				sc.NotRun += notRun
-				e.note("seed %d sequence %s: %s: %d passed, %d failed, %d discarded%s, %d not run (%.1fs)", seed, en.cfg.ID, plural.Count(passed+failed+discarded+unjudged+notRun, "sequence"), passed, failed, discarded, progressUnjudged(unjudged), notRun, time.Since(began).Seconds())
-				batch, drawnDiscarded, drawnNotRun = nil, 0, 0
-			}
-			for made := range n {
-				if why := e.haltReason(ctx); why != "" {
-					drawnNotRun += n - made
-					if en.rep.Reason == "" {
-						en.rep.Reason = why
-					}
-					break
-				}
-				ops, bad := en.generate(g, true)
-				key := seqKey(ops)
-				if en.seen[key] {
-					ops, bad = en.generate(g, false)
-					key = seqKey(ops)
-				}
-				next++
-				id := fmt.Sprintf("seq-%d-%d", seed, next)
-				sc.Generated++
-				if en.seen[key] {
-					sc.Duplicate++
-					continue
-				}
-				en.seen[key] = true
-				if bad != "" {
-					drawnDiscarded++
-					en.rep.Discards = append(en.rep.Discards, Discard{Case: id, Reason: bad})
-					continue
-				}
-				batch = append(batch, seqRun{id: id, ops: ops})
-				if len(batch) == batchSize {
-					flush()
-				}
-			}
-			if len(batch) > 0 || drawnDiscarded > 0 || drawnNotRun > 0 {
-				flush()
-			}
-			en.rep.Seeds = append(en.rep.Seeds, sc)
+	for ei, en := range entries {
+		if en.rep.Status == SequenceNotRun {
+			continue
 		}
-		ss.nexts[seed] = next
+		if en.rep.Sampled = en.list(share(total, len(entries), ei) * len(c.Seeds)); en.listed != nil {
+			en.rep.Possible = len(en.listed)
+		}
+	}
+	for si, seed := range c.Seeds {
+		for ei, en := range entries {
+			switch {
+			case en.rep.Status == SequenceNotRun:
+			case en.listed != nil && si == 0:
+				e.runDrawn(ctx, ss, en, noSeed, &en.rep.Counts, len(en.listed), func(i int) ([]string, string) { return en.listed[i], "" })
+				en.rep.settle(en.rep.Counts)
+			case en.listed == nil:
+				sc := SeedCounts{Seed: seed}
+				g := newGen(seed, "sequence "+en.cfg.ID)
+				en.targets = map[string][]func(*gen) value{}
+				e.runDrawn(ctx, ss, en, seed, &sc.Counts, share(total, len(entries), ei), func(int) ([]string, string) {
+					ops, bad := en.generate(g, true)
+					if en.seen[seqKey(ops)] {
+						ops, bad = en.generate(g, false)
+					}
+					return ops, bad
+				})
+				en.rep.Seeds = append(en.rep.Seeds, sc)
+			}
+		}
 	}
 	e.findSequences(ctx, ss)
 	for _, en := range entries {
@@ -521,6 +458,87 @@ func (e *engine) sequences(ctx context.Context) {
 			en.rep.add(sc.Counts)
 		}
 		e.out.Sequences = append(e.out.Sequences, *en.rep)
+	}
+}
+
+func (e *engine) runDrawn(ctx context.Context, ss *seqSearch, en *seqEntry, seed int64, sc *Counts, n int, give func(i int) ([]string, string)) {
+	sc.Requested = n
+	from := seedLabel(seed)
+	var batch []seqRun
+	var drawnDiscarded, drawnNotRun int
+	flush := func() {
+		began := time.Now()
+		rs, cs := e.runSequenceBatch(ctx, en, batch)
+		passed, failed, discarded, unjudged, notRun := 0, 0, drawnDiscarded, 0, drawnNotRun
+		cut := e.cutOff(len(batch), func(i int) (bool, bool) {
+			r := rs[i]
+			return len(cs[i]) == 0 && r.status == runNotRun, len(cs[i]) == 0 && r.status != runHeld && !r.refused
+		})
+		for i, b := range batch {
+			r := rs[i]
+			switch {
+			case i == cut:
+				notRun++
+				if en.rep.Reason == "" {
+					en.rep.Reason = e.haltReason(ctx)
+				}
+			case len(cs[i]) > 0:
+				failed++
+				ss.note(seqFail{en: en, seed: seed, id: b.id, ops: b.ops, catches: cs[i], skipped: r.skipped}, "")
+			case r.status == runHeld:
+				passed++
+			case r.status == runNotRun:
+				notRun++
+				if en.rep.Reason == "" {
+					en.rep.Reason = r.reason
+				}
+			case r.refused:
+				discarded++
+				en.rep.Discards = append(en.rep.Discards, Discard{Case: b.id, Reason: r.reason})
+			default:
+				unjudged++
+				en.rep.UnjudgedCases = append(en.rep.UnjudgedCases, Unjudged{Case: b.id, Reason: r.reason, Steps: b.ops})
+			}
+		}
+		sc.Passed += passed
+		sc.Failed += failed
+		sc.Executed += passed + failed
+		sc.Discarded += discarded
+		sc.Unjudged += unjudged
+		sc.NotRun += notRun
+		e.note("%s sequence %s: %s: %d passed, %d failed, %d discarded%s, %d not run (%.1fs)", from, en.cfg.ID, plural.Count(passed+failed+discarded+unjudged+notRun, "sequence"), passed, failed, discarded, progressUnjudged(unjudged), notRun, time.Since(began).Seconds())
+		batch, drawnDiscarded, drawnNotRun = nil, 0, 0
+	}
+	for made := range n {
+		if why := e.haltReason(ctx); why != "" {
+			drawnNotRun += n - made
+			if en.rep.Reason == "" {
+				en.rep.Reason = why
+			}
+			break
+		}
+		ops, bad := give(made)
+		key := seqKey(ops)
+		ss.nexts[seed]++
+		id := caseID(sequencePrefix, seed, ss.nexts[seed])
+		sc.Generated++
+		if en.seen[key] {
+			sc.Duplicate++
+			continue
+		}
+		en.seen[key] = true
+		if bad != "" {
+			drawnDiscarded++
+			en.rep.Discards = append(en.rep.Discards, Discard{Case: id, Reason: bad})
+			continue
+		}
+		batch = append(batch, seqRun{id: id, ops: ops})
+		if len(batch) == batchSize {
+			flush()
+		}
+	}
+	if len(batch) > 0 || drawnDiscarded > 0 || drawnNotRun > 0 {
+		flush()
 	}
 }
 
@@ -580,7 +598,7 @@ func (e *engine) addSequence(ss *seqSearch, s *sighting[seqFail]) {
 	b := s.best
 	if s.from != "" || slices.ContainsFunc(ss.found, func(fd *seqFound) bool { return fd.id == b.id }) {
 		ss.nexts[b.seed]++
-		b.id = fmt.Sprintf("seq-%d-%d", b.seed, ss.nexts[b.seed])
+		b.id = caseID(sequencePrefix, b.seed, ss.nexts[b.seed])
 	}
 	e.out.SequenceCounterexamples = append(e.out.SequenceCounterexamples, SequenceCounterexample{Sequence: b.en.cfg.ID, From: b.en.cfg.From, Specification: b.en.ref.path,
 		Seed: b.seed, Case: b.id, Catch: b.catch, Original: slices.Clone(b.ops), Shrunk: slices.Clone(b.ops[:b.catch.Step]),

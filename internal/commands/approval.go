@@ -224,18 +224,26 @@ func baseCodeowners(repo *gitrepo.Repo, base string) (*github.Codeowners, string
 	if err != nil {
 		return nil, "", fmt.Errorf("reading the base commit's CODEOWNERS: %v; check that this clone has the base commit, and fetch it if not", err)
 	}
+	owners, file, err := codeownersAt(repo, tree)
+	if err != nil {
+		return nil, "", fmt.Errorf("at the base commit: %v", err)
+	}
+	return owners, file, nil
+}
+
+func codeownersAt(src protdiff.Source, tree map[string]gitrepo.Entry) (*github.Codeowners, string, error) {
 	for _, p := range integrity.CodeownersPaths {
 		e, ok := tree[p]
 		if !ok || !e.Regular() {
 			continue
 		}
-		data, err := repo.Blob(e.OID)
+		data, err := src.Blob(e.OID)
 		if err != nil {
-			return nil, "", fmt.Errorf("reading the base commit's %s: %v", p, err)
+			return nil, p, fmt.Errorf("reading %s: %v", p, err)
 		}
 		owners, err := github.ParseCodeowners(data)
 		if err != nil {
-			return nil, "", fmt.Errorf("the base commit's %s: %v", p, err)
+			return nil, p, fmt.Errorf("%s: %v", p, err)
 		}
 		return owners, p, nil
 	}
