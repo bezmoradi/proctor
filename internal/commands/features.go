@@ -203,6 +203,7 @@ var features = []feature{
 	{"discover.checkpoints", "0.23.0"},
 	{"discover.confirm", "0.24.0"},
 	{"discover.differential", "0.23.0"},
+	{"discover.every_case", "0.29.0"},
 	{"discover.expectations", "0.23.0"},
 	{"discover.expectations_untested", "0.26.0"},
 	{"discover.faults", "0.23.0"},

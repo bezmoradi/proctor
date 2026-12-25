@@ -35,6 +35,7 @@ func (o *Outcome) sequencesResult(c *model.Discovery, seeds []string) keyResult 
 	}
 	k := keyResult{found: len(o.SequenceCounterexamples)}
 	ran := 0
+	var from []searched
 	for _, sq := range o.Sequences {
 		ran += sq.Executed
 		if sq.Status == SequenceNotRun {
@@ -43,6 +44,10 @@ func (o *Outcome) sequencesResult(c *model.Discovery, seeds []string) keyResult 
 		}
 		if sq.Unjudged > 0 {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("sequence %s: %d of the %s %s; %s", sq.ID, sq.Unjudged, plural.Count(sq.Generated-sq.Duplicate, "distinct generated sequence"), firstUnjudged(sq.UnjudgedCases), runUnjudgedSteps))
+		}
+		from = append(from, searched{name: sq.ID, Search: sq.Search})
+		if sq.Possible > 0 && sq.Executed == 0 {
+			k.inconclusive = append(k.inconclusive, fmt.Sprintf("sequence %s: no possible sequence ran to a pass or a catch", sq.ID))
 		}
 		for _, sc := range sq.Seeds {
 			if sc.Executed == 0 {
@@ -53,7 +58,7 @@ func (o *Outcome) sequencesResult(c *model.Discovery, seeds []string) keyResult 
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("sequence %s: %d of the %s weren't run: %s", sq.ID, sq.NotRun, plural.Count(sq.Requested, "requested sequence"), sq.Reason))
 		}
 	}
-	k.summary = fmt.Sprintf("sequences found %s in %s that ran, %s", plural.Count(k.found, "counterexample"), plural.Count(ran, "generated sequence"), fromSeeds(seeds))
+	k.summary = fmt.Sprintf("sequences found %s in %s that ran, %s", plural.Count(k.found, "counterexample"), plural.Count(ran, "generated sequence"), searchedFrom(from, sequencesUnit, seeds))
 	return k
 }
 

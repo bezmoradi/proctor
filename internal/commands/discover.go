@@ -388,9 +388,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 	}
 	for _, f := range out.Families {
 		fmt.Fprintf(w, "\n  %s (%s)\n", safe(f.Table), safe(f.Specification))
-		for _, sc := range f.Seeds {
-			fmt.Fprintf(w, "    seed %d: %s\n", sc.Seed, countsLine(sc.Counts))
-		}
+		writeSearch(w, "case", f.Search, f.Counts, f.Seeds)
 		for _, rq := range f.Required {
 			writeRequired(w, rq, f.Executed)
 		}
@@ -639,6 +637,16 @@ func writeFoundShrinking(w io.Writer, from string, sameStep bool) {
 		maybe = ", which fails at the same step, so both may be one bug"
 	}
 	fmt.Fprintf(w, "  found while shrinking %s%s\n", safe(from), maybe)
+}
+
+func writeSearch(w io.Writer, unit string, s discover.Search, all discover.Counts, seeds []discover.SeedCounts) {
+	if s.Possible > 0 {
+		fmt.Fprintf(w, "    every possible %s: %s\n", unit, countsLine(all))
+	}
+	for _, sc := range seeds {
+		fmt.Fprintf(w, "    seed %d: %s\n", sc.Seed, countsLine(sc.Counts))
+	}
+	fmt.Fprintf(w, "    %s\n", safe(s.Text(unit, all)))
 }
 
 func countsLine(c discover.Counts) string {

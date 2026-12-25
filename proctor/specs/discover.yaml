@@ -326,7 +326,7 @@ scenarios:
             $.stdout_json.result: no_counterexample
             $.stdout_json.sequences[0].status: ran
             $.stdout_json.sequences[0].executed: 4
-            $.stdout_json.summary: sequences found 0 counterexamples in 4 generated sequences that ran, from seed 1
+            $.stdout_json.summary: sequences found 0 counterexamples in 4 generated sequences that ran, every possible sequence
           absent: [$.stdout_json.sequence_counterexamples, $.stdout_json.inconclusive]
 
   - id: DSC-018
@@ -661,7 +661,7 @@ scenarios:
             $.stdout_json.result: no_counterexample
             $.stdout_json.families[0].executed: 2
             $.stdout_json.catalogue: [{ id: C-01, requirement: a word is said back as it was given, result: checked, checks: [{ id: CLEAN-001, kind: scenario, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }, { id: CLEAN-T01, kind: table, specification: proctor/environments/selfcheck/discover-catalogue-clean/specs/words.yaml, status: passed }] }]
-            $.stdout_json.summary: "found no counterexample in 2 generated cases that ran, from seed 1; ran the checks of 1 catalogue requirement: 1 checked, 0 counterexample, 0 partly checked, 0 drift"
+            $.stdout_json.summary: "found no counterexample in 2 generated cases that ran, every possible case; ran the checks of 1 catalogue requirement: 1 checked, 0 counterexample, 0 partly checked, 0 drift"
 
   - id: DSC-060
     name: a fault on a route the scenario never calls never fires, so its run is unexercised and the campaign inconclusive, exit 2, never as expected

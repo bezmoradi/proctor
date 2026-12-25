@@ -74,6 +74,7 @@ type Sequence struct {
 	Specification string `json:"specification"`
 	Status        string `json:"status"`
 	Reason        string `json:"reason,omitempty"`
+	Search
 	Counts
 	Seeds         []SeedCounts `json:"seeds"`
 	Discards      []Discard    `json:"discards,omitempty"`

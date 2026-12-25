@@ -150,3 +150,32 @@ scenarios:
             $.stdout_text:
               - "never: exit 1: FAIL     N-1|because the filter in $.stdout_json.none[?@.id=='a'].flag picks no element, so absent on it can't be judged, so never|FAIL     N-2|because the filter in $.stdout_json.gone[?@.id=='a'].flag picks no element, so absent on it can't be judged, so never|FAIL     N-3|because the filter in $.stdout_json.items[?@.id=='a'].flag picks several elements, so which one absent claims can't be told, so never|FAIL     N-4|because the filter in $.stdout_json.items[?@.id=='a'].text picks several elements, so which one contains claims can't be told, so never|FAIL     N-5|because the filter in $.stdout_json.items[?@.id=='a'].text picks several elements, so which one present claims can't be told, so never|PASS     N-6|PASS     N-7|PASS     N-8|RESULT: FAILED\n"
               - "chats: exit 1: FAIL     C-1|so whether it is in scope can't be told|, so equal on $.count can't be judged|PASS     C-2|PASS     C-3|PASS     C-4|FAIL     C-5|, so contains on $.entries[0].messages[999].text can't be judged|FAIL     C-6|, so matches on $.entries[0].messages[999].text can't be judged|FAIL     C-7|, so at_least on $.entries[0].messages[999].bytes can't be judged|FAIL     C-8|, so present on $.entries[0].messages[999].text can't be judged|PASS     C-9|PASS     C-10|FAIL     C-11|, so any on $.entries can't be judged|FAIL     C-12|, so keys on $.entries[0].messages[999] can't be judged|PASS     C-13|PASS     C-14|FAIL     C-15|PASS     C-16|FAIL     C-17|FAIL     C-18|, so contains on $.entries[0].messages[?@.type=='text'].text can't be judged|PASS     C-19|FAIL     C-20|can't save $.entries[0].messages[-1].text: |PASS     C-21|PASS     C-22|FAIL     C-23|can't save $.entries[-1].seq: |RESULT: FAILED\n"
+  - id: RPC-009
+    name: "discover runs every possible case once when all of them fit the budget, whatever the seed, and says a search was a sample, or was cut short, when it wasn't all of them"
+    steps:
+      - id: every
+        do: cli.run
+        with: { command: reported-checks, args: [every] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "seed-1: exit 1: every possible case: requested 12, generated 12, duplicate 0, discarded 0, ran 12 (passed 11, failed 1), not run 0|all tried: every possible case ran to a pass or a failure|gen-all-10|Found 1 counterexample in 12 generated cases that ran, every possible case\n"
+              - "seed-1: 13 ran, 12 different\n"
+              - "seed-2: exit 1: every possible case: requested 12, generated 12, duplicate 0, discarded 0, ran 12 (passed 11, failed 1), not run 0|all tried: every possible case ran to a pass or a failure|gen-all-10|Found 1 counterexample in 12 generated cases that ran, every possible case\n"
+              - "seed-2: 13 ran, 12 different\n"
+              - "seed-3: exit 1: every possible case: requested 12, generated 12, duplicate 0, discarded 0, ran 12 (passed 11, failed 1), not run 0|all tried: every possible case ran to a pass or a failure|gen-all-10|Found 1 counterexample in 12 generated cases that ran, every possible case\n"
+              - "seed-3: 13 ran, 12 different\n"
+              - "two-seeds: exit 1: every possible case: requested 12, generated 12, duplicate 0, discarded 0, ran 12 (passed 11, failed 1), not run 0|all tried: every possible case ran to a pass or a failure|gen-all-10|Found 1 counterexample in 12 generated cases that ran, every possible case\n"
+              - "two-seeds: 13 ran, 12 different\n"
+              - "one-over: exit 1: a sample: more cases are possible than the 11 budget.cases gives over the campaign's seeds|Found 1 counterexample in 8 generated cases that ran, from seed 1\n"
+              - "one-over: 9 ran, 9 different\n"
+              - "texts: exit 0: a sample: the texts n can hold can't be listed|Found no counterexample in 12 generated cases that ran, from seed 1\n"
+              - "texts: 12 ran, 12 different\n"
+              - "lists: exit 0: every possible case: requested 13, generated 13, duplicate 0, discarded 0, ran 13 (passed 13, failed 0), not run 0|all tried: every possible case ran to a pass or a failure|Found no counterexample in 13 generated cases that ran, every possible case\n"
+              - "lists: 13 ran, 13 different\n"
+              - "orders: exit 1: every possible sequence: requested 6, generated 6, duplicate 0, discarded 0, ran 6 (passed 5, failed 1), not run 0|all tried: every possible sequence ran to a pass or a failure|seq-all-3|Sequences found 1 counterexample in 6 generated sequences that ran, every possible sequence\n"
+              - "saved: exit 0: every possible sequence: requested 4, generated 4, duplicate 0, discarded 0, ran 4 (passed 4, failed 0), not run 0|all tried: every possible sequence ran to a pass or a failure|Sequences found 0 counterexamples in 4 generated sequences that ran, every possible sequence\n"
+              - "cut-short: exit 2: NOT all tried|not every possible case of table SUM\n"

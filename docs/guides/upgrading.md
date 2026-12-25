@@ -19,6 +19,8 @@ Three checks that could pass on something nobody judged now fail. A step that st
 - A fake's `where` with `contains` on a path that counts from the end of a list, such as `$.messages[-1].text`, sets `overflow` for an entry that lost its newest elements: count from the start, use `[*]`, or send less in one session ([Reading what a fake received](../reference/drivers/fakes.md#reading-what-a-fake-received)).
 - A claim or a `save` that counts from the end of a list that was cut, or a claim through a filter on one, fails: count from the start, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).
 
+`proctor discover` runs every possible case once when all of them fit the budget, so such a table or entry has case ids `gen-all-<n>` or `seq-all-<n>`, an empty `seeds` list in the report and no `seed` on its counterexamples: a script that reads them needs `possible` and `all_tried` instead ([Every possible case](discovery.md#every-possible-case)).
+
 ## 0.27 to 0.28
 
 ### Edits for 0.28
