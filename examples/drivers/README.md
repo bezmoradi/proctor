@@ -10,7 +10,7 @@ These three suites run official drivers that no example application uses against
 
 What `proctor/` covers:
 
-- `mysql` against MySQL 8.4 and MariaDB 11.8, `mongodb`, `cassandra` with password authentication and roles, `sqlite` on a file in the instance's folder, and `redis` with keys, Pub/Sub and a master found through Sentinel. A cli `writer` command stores each row, document or key through the server's own client, and the driver then reads it.
+- `mysql` against MySQL 26.7 and MariaDB 13.1, `mongodb`, `cassandra` with password authentication and roles, `sqlite` on a file in the instance's folder, and `redis` with keys, Pub/Sub and a master found through Sentinel. A cli `writer` command stores each row, document or key through the server's own client, and the driver then reads it.
 - `rabbitmq`: publish, subscribe and queue depth through the management API.
 - `grpc` with unary and server-streaming calls against `proctor-sim grpc`, a fake of mode `grpc` reading those calls and failing one, a fake of mode `oidc` with an authorization code login through the `http` driver, and a fake of mode `custom` reading what a Python fake written by hand recorded.
 - `desktop` in a session built from [`drivers/desktop/image/`](../../drivers/desktop/image/), with a GTK window ([`desktop/`](desktop/)).
