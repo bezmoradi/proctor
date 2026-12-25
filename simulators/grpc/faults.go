@@ -4,11 +4,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"proctor/simulators/simexpiry"
 )
 
 const (
@@ -73,8 +75,9 @@ func (f *Fault) describe() string {
 }
 
 type Faults struct {
-	mu     sync.Mutex
-	active map[string]*Fault
+	mu      sync.Mutex
+	active  map[string]*Fault
+	expired simexpiry.Log
 }
 
 func (s FaultSpec) check() error {
@@ -109,6 +112,7 @@ func knownCode(name string) bool {
 func (fs *Faults) purge(now time.Time) {
 	for id, f := range fs.active {
 		if !now.Before(f.Expires) {
+			fs.expired.Note(id, f.Expires)
 			delete(fs.active, id)
 		}
 	}
@@ -158,13 +162,13 @@ func (fs *Faults) take(method string) *Fault {
 	return nil
 }
 
-func (fs *Faults) remove(id string) bool {
+func (fs *Faults) remove(id string) (removed bool, expired simexpiry.Log) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	fs.purge(time.Now())
-	_, ok := fs.active[id]
+	_, removed = fs.active[id]
 	delete(fs.active, id)
-	return ok
+	return removed, maps.Clone(fs.expired)
 }
 
 func (fs *Faults) list() []FaultInfo {
@@ -180,7 +184,7 @@ func (fs *Faults) list() []FaultInfo {
 
 func (fs *Faults) reset() {
 	fs.mu.Lock()
-	fs.active = nil
+	fs.active, fs.expired = nil, nil
 	fs.mu.Unlock()
 }
 

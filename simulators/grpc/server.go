@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	_ "google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -51,6 +52,7 @@ type Server struct {
 	version string
 	grpc    *grpc.Server
 	health  *health.Server
+	arrival sync.Mutex
 }
 
 func New(routes *Routes, version string, logger *log.Logger) *Server {
@@ -152,8 +154,10 @@ func (s *Server) handle(_ any, stream grpc.ServerStream) error {
 	if route != nil {
 		e.Route, label = route.ID, route.ID
 	}
+	s.arrival.Lock()
 	fault := s.faults.take(name)
 	s.journal.add(e)
+	s.arrival.Unlock()
 	line := fmt.Sprintf("%s -> %s", name, label)
 	delay := time.Duration(0)
 	if route != nil {
@@ -332,8 +336,9 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id := strings.TrimPrefix(p, FaultsPath+"/")
-		if !s.faults.remove(id) {
-			writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("no active fault %q", id), Code: "unknown_fault"})
+		if removed, expired := s.faults.remove(id); !removed {
+			status, message, code := expired.Missing("fault", id)
+			writeJSON(w, status, controlError{Error: message, Code: code})
 			return
 		}
 		s.logf("fault %s deleted", id)

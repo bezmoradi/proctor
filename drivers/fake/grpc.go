@@ -126,7 +126,8 @@ func (d *Driver) grpcFail(ctx context.Context, p protocol.CallParams) (protocol.
 	}
 	parts = append(parts, "for "+duration.Format(ttl))
 	return d.post(ctx, control{
-		op: OpFail, path: FaultsPath, noun: "fault",
+		unasked: a.For == nil,
+		op:      OpFail, path: FaultsPath, noun: "fault",
 		target:  func(out map[string]any) string { return methodsTarget + "/" + textOf(out, "method") },
 		unknown: []string{"unknown_method"}, advice: "name a method the sim's protos define, or add it there",
 		summary: func(c controlResult) string {

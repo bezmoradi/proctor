@@ -30,6 +30,7 @@ const (
 	RuleLine      = "FAKE-04"
 	RuleBinding   = "FAKE-05"
 	RuleFile      = "FAKE-06"
+	RuleExpired   = "FAKE-07"
 	RuleSimFile   = "SIM-01"
 	CallTimeout   = 10 * time.Second
 	ReadyAttempt  = 3 * time.Second
@@ -37,9 +38,10 @@ const (
 )
 
 type opened struct {
-	path string
-	what string
-	left bool
+	path    string
+	what    string
+	left    bool
+	unasked bool
 }
 
 type Driver struct {
@@ -295,7 +297,7 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
 	defer cancel()
-	err := d.deleteControl(ctx, o.path, p.Handle)
+	err := d.deleteControl(ctx, o, p.Handle)
 	if err != nil {
 		if known {
 			o.left = true
@@ -330,7 +332,7 @@ func (d *Driver) Shutdown() {
 	sort.Strings(ids)
 	for _, id := range ids {
 		o := d.open[id]
-		if err := d.deleteControl(ctx, o.path, id); err != nil {
+		if err := d.deleteControl(ctx, o, id); err != nil {
 			fmt.Fprintf(os.Stderr, "fake: couldn't delete %s on %s at shutdown: %v; it ends at its expiry\n", id, o.what, err)
 			continue
 		}

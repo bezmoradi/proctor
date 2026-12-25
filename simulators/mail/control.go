@@ -93,8 +93,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id := strings.TrimPrefix(p, FaultsPath+"/")
-		if !s.faults.Remove(id) {
-			writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("no active fault %q", id), Code: "unknown_fault"})
+		if removed, expired := s.faults.Remove(id, s.now()); !removed {
+			status, message, code := expired.Missing("fault", id)
+			writeJSON(w, status, controlError{Error: message, Code: code})
 			return
 		}
 		s.logf("fault %s deleted", id)
@@ -114,9 +115,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id := strings.TrimPrefix(p, SeedsPath+"/")
-		n, found := s.store.RemoveSeed(id)
-		if !found {
-			writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("no active seed %q", id), Code: "unknown_seed"})
+		n, removed, expired := s.store.RemoveSeed(id, s.now())
+		if !removed {
+			status, message, code := expired.Missing("seed", id)
+			writeJSON(w, status, controlError{Error: message, Code: code})
 			return
 		}
 		s.logf("seed %s deleted with its %d messages", id, n)

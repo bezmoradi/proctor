@@ -351,8 +351,9 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id := strings.TrimPrefix(p, LoginsPath+"/")
-		if !s.logins.remove(id) {
-			writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("no active login %q", id), Code: "unknown_login"})
+		if removed, expired := s.logins.remove(id); !removed {
+			status, message, code := expired.Missing("login", id)
+			writeJSON(w, status, controlError{Error: message, Code: code})
 			return
 		}
 		s.logf("login %s deleted", id)

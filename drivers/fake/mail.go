@@ -297,7 +297,8 @@ func (d *Driver) mailFail(ctx context.Context, p protocol.CallParams) (protocol.
 		what += fmt.Sprintf(", %d times", a.Times)
 	}
 	return d.post(ctx, control{
-		op: OpFail, path: FaultsPath, noun: "fault",
+		unasked: a.For == nil,
+		op:      OpFail, path: FaultsPath, noun: "fault",
 		target: func(out map[string]any) string { return textOf(out, "target") },
 		summary: func(c controlResult) string {
 			return fmt.Sprintf("fail (%s, for %s) -> fault %s until %s, after entry %d", what, duration.Format(ttl), c.id, c.expiresAt, c.lastSeq)
@@ -322,7 +323,8 @@ func (d *Driver) seed(ctx context.Context, p protocol.CallParams) (protocol.Call
 	list, _ := args["messages"].([]any)
 	req := map[string]any{"user": user, "folder": folder, "messages": args["messages"], "ttl_ms": ttl.Milliseconds()}
 	return d.post(ctx, control{
-		op: OpSeed, path: SeedsPath, noun: "seed",
+		unasked: args["for"] == nil,
+		op:      OpSeed, path: SeedsPath, noun: "seed",
 		target: func(out map[string]any) string {
 			return "imap/users/" + textOf(out, "user") + "/" + textOf(out, "folder")
 		},

@@ -4,10 +4,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"proctor/simulators/simexpiry"
 )
 
 const (
@@ -94,6 +97,7 @@ type Store struct {
 	validity uint32
 	changed  chan struct{}
 	seeds    map[string]*Seed
+	expired  simexpiry.Log
 	bytes    int64
 }
 
@@ -107,7 +111,7 @@ func NewStore(c *Config, now time.Time) (*Store, error) {
 
 func (s *Store) load(now time.Time) error {
 	s.boxes = map[string][]*Mailbox{}
-	s.seeds = map[string]*Seed{}
+	s.seeds, s.expired = map[string]*Seed{}, nil
 	s.bytes = 0
 	for _, u := range s.config.Users {
 		var list []*Mailbox
@@ -260,10 +264,12 @@ func (s *Store) userNames() []string {
 	return out
 }
 
-func (s *Store) RemoveSeed(id string) (int, bool) {
+func (s *Store) RemoveSeed(id string, now time.Time) (messages int, removed bool, expired simexpiry.Log) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.removeSeedLocked(id)
+	s.expireLocked(now)
+	messages, removed = s.removeSeedLocked(id)
+	return messages, removed, maps.Clone(s.expired)
 }
 
 func (s *Store) removeSeedLocked(id string) (int, bool) {
@@ -282,6 +288,10 @@ func (s *Store) removeSeedLocked(id string) (int, bool) {
 func (s *Store) Expire(now time.Time) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.expireLocked(now)
+}
+
+func (s *Store) expireLocked(now time.Time) []string {
 	var gone []string
 	for id, sd := range s.seeds {
 		if !now.Before(sd.Expires) {
@@ -290,6 +300,7 @@ func (s *Store) Expire(now time.Time) []string {
 	}
 	sort.Strings(gone)
 	for _, id := range gone {
+		s.expired.Note(id, s.seeds[id].Expires)
 		s.removeSeedLocked(id)
 	}
 	return gone

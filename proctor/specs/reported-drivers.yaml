@@ -79,3 +79,12 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "used-up: exit 0: PASS     L-1|RESULT: PASSED\none-use-left: exit 2: FAKE-03: the login on client web would overlap the active login|RESULT: ERROR\n"
+  - id: RPD-007
+    name: "proctor-sim http logs parallel requests in the order it gives a route's answers to them"
+    steps:
+      - id: order
+        do: cli.run
+        with: { command: reported-drivers, args: [order] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "out of order in 0 of 40 rounds\n" }

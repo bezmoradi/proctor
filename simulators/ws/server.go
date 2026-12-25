@@ -553,8 +553,9 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id := strings.TrimPrefix(p, ScriptsPath+"/")
-		if !s.scripts.remove(id) {
-			writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("no active script %q", id), Code: "unknown_script"})
+		if removed, expired := s.scripts.remove(id); !removed {
+			status, message, code := expired.Missing("script", id)
+			writeJSON(w, status, controlError{Error: message, Code: code})
 			return
 		}
 		s.logf("script %s deleted", id)
