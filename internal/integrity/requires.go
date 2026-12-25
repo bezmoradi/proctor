@@ -364,8 +364,13 @@ func (r *Report) judgeUsed(used map[string]string) {
 }
 
 type featureUses struct {
-	c    *model.Config
-	used map[string]string
+	c        *model.Config
+	used     map[string]string
+	commands map[string]map[string]clipolicy.Command
+}
+
+func newFeatureUses(c *model.Config) *featureUses {
+	return &featureUses{c: c, used: map[string]string{}, commands: map[string]map[string]clipolicy.Command{}}
 }
 
 func (u *featureUses) note(feature, where string) {
@@ -480,7 +485,7 @@ var (
 var fillMessageDrivers = map[string]bool{"grpc": true, "kafka": true, "lambda": true, "rabbitmq": true, "sqs": true}
 
 func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Manifest) map[string]string {
-	u := &featureUses{c: c, used: map[string]string{}}
+	u := newFeatureUses(c)
 	u.config(cfg)
 	if man != nil {
 		for _, e := range man.Specifications {
@@ -1092,12 +1097,31 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 func (u *featureUses) commandTimeout(driver string, with any) bool {
 	args, _ := with.(map[string]any)
 	name, _ := args["command"].(string)
-	policy, err := u.c.PolicyOf(driver)
-	if name == "" || err != nil {
+	if name == "" {
 		return false
 	}
-	commands, _ := clipolicy.Expand(policy)
+	commands, known := u.commands[driver]
+	if !known {
+		if policy, err := u.c.PolicyOf(driver); err == nil {
+			commands, _ = clipolicy.Expand(policy)
+		}
+		u.commands[driver] = commands
+	}
 	return commands[name].Fields["timeout"] != nil
+}
+
+func StepPaths(st *model.Step) []string {
+	var out []string
+	if st.Expect != nil {
+		out = expectPaths(st.Expect)
+	}
+	for i := range st.ExpectOneOf {
+		out = append(out, expectPaths(&st.ExpectOneOf[i])...)
+	}
+	for _, name := range slices.Sorted(maps.Keys(st.Save)) {
+		out = append(out, st.Save[name].From)
+	}
+	return out
 }
 
 func expectPaths(ex *model.Expect) []string {
@@ -1173,7 +1197,7 @@ func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model
 	if c == nil {
 		return
 	}
-	u := &featureUses{c: c, used: map[string]string{}}
+	u := newFeatureUses(c)
 	for i := range c.Invariants {
 		for _, f := range info[model.InvariantRef(i)].Features {
 			u.note(f, fmt.Sprintf("%s invariant %s", r.ConfigPath, c.Invariants[i].ID))
