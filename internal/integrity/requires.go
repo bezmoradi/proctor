@@ -98,6 +98,15 @@ func SeriesOf(version string) BuildSeries {
 	return BuildSeries{From: at.Series(), At: at, Known: true, Development: m[4] != "" && describeTail.MatchString(m[4])}
 }
 
+func BuiltAfterItsRelease(version string) bool {
+	m := versionForm.FindStringSubmatch(strings.TrimPrefix(version, "v"))
+	if m == nil {
+		return false
+	}
+	at := describeTail.FindStringIndex(m[4])
+	return at != nil && at[0] == 0
+}
+
 func (b BuildSeries) Ceiling(s Series) (Release, bool) {
 	switch {
 	case !b.Known:

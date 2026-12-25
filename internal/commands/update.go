@@ -327,5 +327,5 @@ func isNewer(a, b string) bool {
 			return va.core[i] > vb.core[i]
 		}
 	}
-	return vb.pre != ""
+	return vb.pre != "" && !integrity.BuiltAfterItsRelease(b)
 }
