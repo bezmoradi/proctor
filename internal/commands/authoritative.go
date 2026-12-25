@@ -167,6 +167,7 @@ type authProvenance struct {
 	StartedAt      string                         `json:"started_at"`
 	EndedAt        string                         `json:"ended_at"`
 	Inputs         *runInputs                     `json:"inputs,omitempty"`
+	Platform       platform                       `json:"platform"`
 }
 
 func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writer) int {
@@ -641,7 +642,7 @@ func newAuthReport(mode string) *authReport {
 	ar := &authReport{Mode: mode, Violations: []string{}, Errors: []string{}, Drivers: []runner.DriverInfo{}, Scenarios: []runner.ScenarioResult{}}
 	ar.Trust = authTrust{WorkflowIdentity: "unverified", WorkflowChanged: "unknown", CodeownersErrors: []string{}, UnownedProtectedPaths: []string{},
 		RepositoryDriversFromBase: []string{}, RepositoryDriversNotInBase: []string{}, CLICommands: cliNotYet, CLIFilesChanged: []string{}}
-	ar.Provenance = authProvenance{ProctorVersion: Version, Parents: []string{}, StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	ar.Provenance = authProvenance{ProctorVersion: Version, Platform: thisPlatform(), Parents: []string{}, StartedAt: time.Now().UTC().Format(time.RFC3339Nano),
 		CIRunID: os.Getenv("GITHUB_RUN_ID"), CIRunAttempt: os.Getenv("GITHUB_RUN_ATTEMPT"), Repository: os.Getenv("GITHUB_REPOSITORY")}
 	if mode == rehearsalMode {
 		ar.Trust.Reason, ar.Trust.Skipped = rehearsalReason, []string{skippedIdentity, skippedCodeowners}
@@ -970,7 +971,7 @@ func unowned(repo *gitrepo.Repo, base, tested string, rep *integrity.Report, vio
 	return codeowners.Unowned(paths, rep.Config.ProtectedOwners)
 }
 
-func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result, violate func(rule, format string, args ...any)) []string {
+func changedPaths(ch *protdiff.Result) []string {
 	var paths []string
 	for _, f := range ch.Files {
 		paths = append(paths, f.Path)
@@ -979,7 +980,11 @@ func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result
 		}
 	}
 	sort.Strings(paths)
-	paths = slices.Compact(paths)
+	return slices.Compact(paths)
+}
+
+func ownerlessChanges(repo *gitrepo.Repo, base, root string, ch *protdiff.Result, violate func(rule, format string, args ...any)) []string {
+	paths := changedPaths(ch)
 	codeowners, file, err := baseCodeowners(repo, base)
 	if err != nil {
 		violate("INT-25", "%v", err)
@@ -1288,7 +1293,7 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 		}
 	}
 	if ar.Summary != nil {
-		if text := passesWithHelpText(ar.Summary.PassesWithHelp); text != "" {
+		for _, text := range passesWithHelpText(ar.Summary.PassesWithHelp) {
 			fmt.Fprintf(w, "\n%s (information only).\n", md(text))
 		}
 	}

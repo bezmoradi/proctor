@@ -188,3 +188,64 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 0, $.stdout_text: "interrupted: exit 2\nthe command ended with the run\n" }
+  - id: RPC-011
+    name: "a scenario that didn't pass shows its cause while the run goes on, and a pass that came after its window or took fewer samples than asked is named"
+    steps:
+      - id: timing
+        do: cli.run
+        with: { command: reported-checks, args: [timing] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "while the run goes:\ncause: read failed first: equal $.stdout_text: value differs: expected \"done\\n\", got \"ready\\n\"\ncause: read failed first: equal $.exit_code: value differs: expected 0, got -1\nexit 1\n1 pass came after its window: LATE read (after 1.5s or more of within 1s)\n1 pass took fewer samples than its step asks for, because reads were slow: THIN read (a few of 21 samples)\n2\n"
+  - id: RPC-012
+    name: "validate names the steps that wait a fixed time and look once, the claims only this machine can give and the protected files no CODEOWNERS rule covers, and diff names a changed one"
+    steps:
+      - id: notes
+        do: cli.run
+        with: { command: reported-checks, args: [notes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "steps: exit 0: Note: 1 step waits for a fixed time and then looks once: PAUSES once (2s). On a slower machine that look can come too early: use eventually when the step waits for something to happen, and keep wait only when the time itself is what the application measures.|Note: 1 step reads what a cli driver gives only on the machine Proctor runs on, never in a container: MEASURES memory (max_rss_kib, signal). Where the binding runs the commands in a container, such as in a pipeline, the fields are missing, so such a claim fails, or passes without showing anything when it is absent.\n"
+              - "owners: exit 0: Note: no rule in .github/CODEOWNERS gives an owner to 5 protected files: .github/CODEOWNERS, proctor/env/down.sh, proctor/env/up.sh, proctor/manifest.yaml, proctor/proctor.yaml. An authoritative run refuses a change to such a file until the base branch has a rule for it (INT-25).\n"
+              - "committed: exit 0: Note: no rule in .github/CODEOWNERS gives an owner to 5 protected files: .github/CODEOWNERS, proctor/env/down.sh, proctor/env/up.sh, proctor/manifest.yaml, proctor/proctor.yaml. An authoritative run refuses a change to such a file until the base branch has a rule for it (INT-25).\n"
+              - "diff: exit 0: no_code_owner            proctor/env/up.sh: no rule in the base commit's .github/CODEOWNERS gives this file an owner, so an authoritative run refuses the change (INT-25); add a rule for it on the base branch first\n"
+              - "brief: exit 0: PROCTOR NOTE: proctor/env/up.sh: no_code_owner: no rule in the base commit's .github/CODEOWNERS gives this file an owner, so an authoritative run refuses the change (INT-25); add a rule for it on the base branch first.\n"
+  - id: RPC-013
+    name: "--only runs the files in the order given, a group together, so the files a report says an instance ran can be run again in that order, and a report and the terminal name the platform"
+    steps:
+      - id: replay
+        do: cli.run
+        with: { command: reported-checks, args: [replay] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "d,a: d1 d2 a1 a2; the report says d,a\na,d: a1 a2 d1 d2; the report says a,d\nd2,a1,d1: d1 d2 a1; the report says d,a\nc,a: c1 c2 a1 a2; the report says c,a\nplatform: True True True\n1\n"
+  - id: RPC-014
+    name: "a number too large to work out equals itself, and secrets that overlap in a text are hidden whole"
+    steps:
+      - id: exact
+        do: cli.run
+        with: { command: reported-checks, args: [exact] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "exact: exit 1: PASS     SAME|FAIL     OTHER|FAIL     SECRETS|got \"see [redacted] here\n\"; it holds the secret saved as \"one\" and the secret saved as \"two\", shown as [redacted]\n"
+  - id: RPC-015
+    name: "an identity check that answers as another user on any instance exits 3, whichever instance it is"
+    steps:
+      - id: identities
+        do: cli.run
+        with: { command: reported-checks, args: [identities] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "wrong user on instance 1, no answer on the other: exit 3: answers as another user|RESULT: INVALID\nwrong user on instance 2, no answer on the other: exit 3: answers as another user|RESULT: INVALID\n"

@@ -118,6 +118,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		r.CheckCLIPrograms(programState(r, repo, repoDir, cs))
 	}
 	dc := &driverCheck{outsideGit: !inGit}
+	var steps map[model.StepRef]model.StepInfo
 	if r.Config != nil {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
@@ -133,7 +134,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 			}
 		}
 		if b != nil || !o.set("reuse-instance") {
-			_, dc.drivers, dc.setup = describeSteps(ctx, r, b, opt)
+			steps, dc.drivers, dc.setup = describeSteps(ctx, r, b, opt)
 			if dc.setup == nil {
 				checkSamples(ctx, r, src, b, opt)
 			}
@@ -149,6 +150,9 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	}
 	if code == exitOK {
 		dc.osNote = otherSystemsNote(r)
+		if dc.notes, err = validateNotes(r, steps, repo, inGit, r.Commit); err != nil {
+			return refuse(err.Error())
+		}
 	}
 	if v, missing := r.MissingRequires(); missing && code == exitOK {
 		dc.requiresNote = true

@@ -12,7 +12,7 @@ When every scenario of a run is NOT_RUN for one reason, such as `environment_not
 
 The `Drivers:` list of `validate` and `run` gives an official driver as `<name> official <kind> <version>  sha256 <first 16 hex digits>`, with each name padded with spaces to the longest one, then one space, so the columns line up, as `db   official postgres 0.9.0  sha256 …` and `http official http 0.9.0  sha256 …` in a run with both; `unpinned` stands before `sha256` for one whose checksum `proctor` doesn't hold (INT-17). A repository driver's line names its program and where it runs ([Repository drivers](../guides/repository-drivers.md#in-authoritative-mode)). The JSON report's [`drivers`](#drivers) give the same facts as fields (feature `drivers.kind_always`). On a run on several instances, a driver whose line and proofs are the same on every instance is listed once, marked `(all instances)`.
 
-A run's `Target:` line names the binding's `environment`: `unnamed (the binding gives no environment)` without one, and `(not started)` when no instance of an [environment run](../guides/environments.md) got as far as reading its binding. Under a scenario's `app-logs` line, the terminal shows each unexpected log line, and `first_unparsed` and `first_unmapped`, cut at 240 bytes with `[cut at <n> of <m> bytes; the JSON report has the whole line]`, and shows a line once for each level and message, followed by `and <k> more unexpected lines with the same level and message`, such as a line a [repeated step](../guides/specifications.md#pacing-and-repeating-a-step) logs each time; the report's `app_logs.unexpected` keeps each line it lists whole.
+A run's `Platform:` line names the system, the processor and how many CPUs the run could use, such as `Platform:        linux/arm64, 4 CPUs`, as `provenance.platform` does in the report, so two runs that disagree can be compared. Its `Target:` line names the binding's `environment`: `unnamed (the binding gives no environment)` without one, and `(not started)` when no instance of an [environment run](../guides/environments.md) got as far as reading its binding. Under a scenario's `app-logs` line, the terminal shows each unexpected log line, and `first_unparsed` and `first_unmapped`, cut at 240 bytes with `[cut at <n> of <m> bytes; the JSON report has the whole line]`, and shows a line once for each level and message, followed by `and <k> more unexpected lines with the same level and message`, such as a line a [repeated step](../guides/specifications.md#pacing-and-repeating-a-step) logs each time; the report's `app_logs.unexpected` keeps each line it lists whole.
 
 ## Results and reasons
 
@@ -84,7 +84,7 @@ A step's, a scenario's or the app-log check's `cause` says what kept a check fro
 
 ## Passes that relied on sampling
 
-A PASS is a PASS, but some needed more than one look. The report's `summary.passes_with_help` lists each setup or verification step of a passing scenario or table case that passed only this way, with `id` (a table case as `<table>/<case>`), `step`, `reason` and `samples`, and the terminal prints one line under `RESULT` that counts the scenarios and puts each in one group: an `eventually` step passed on a later sample, a `consistently` or `never` step passed on samples (TIME-05), or `both`, so the groups add up to the count (feature `report.passes_with_help`). The line names the first five scenarios and counts the rest, as `and 7 more`, and ends by pointing at `summary.passes_with_help`, which lists each step:
+A PASS is a PASS, but some needed more than one look. The report's `summary.passes_with_help` lists each setup or verification step of a passing scenario or table case that passed only this way, with `id` (a table case as `<table>/<case>`), `step`, `reason` and `samples`, and the terminal prints one line under `RESULT` that counts the scenarios with the first two reasons below and puts each in one group: an `eventually` step passed on a later sample, a `consistently` or `never` step passed on samples (TIME-05), or `both`, so the groups add up to the count (feature `report.passes_with_help`). The line names the first five scenarios and counts the rest, as `and 7 more`, and ends by pointing at `summary.passes_with_help`, which lists each step:
 
 ```text
 RESULT: FAILED (exit 1, local, non-authoritative)
@@ -95,6 +95,17 @@ RESULT: FAILED (exit 1, local, non-authoritative)
 |---|---|
 | `eventually` | An `eventually` step passed on a later sample than its first: what it waits for wasn't so when the step began |
 | `sampled` | A `consistently` or `never` step passed on samples, and a change between them, or after its window, can't be seen (TIME-05) |
+| `late` | An `eventually` step whose passing sample was answered after its window: `window_ms` is the window, and `passed_after_ms` how long after the step began the answer came |
+| `thinned` | A `consistently` or `never` step whose reads were too slow for its `every`, so it passed on `samples` of the `samples_due` it asks for |
+
+`late` and `thinned` each have a line of their own, with the first five steps, since a slow machine makes them and they say how little the pass rests on (feature `report.weak_passes`):
+
+```text
+1 pass came after its window: EV-002 read (after 3.01s of within 1s)
+1 pass took fewer samples than its step asks for, because reads were slow: CON-002 read (3 of 31 samples)
+```
+
+Neither changes the result. A sample counts by when it was due, not by when its answer came, and there is no smallest number of samples: a limit would fail a run for the machine's speed, which says nothing about the application. If the window matters, make the read faster, or give `within` or `every` the time the read takes on the slowest machine that runs the suite.
 
 It is information only: the result stays PASS, because each such wait is written in the specification, where `proctor diff` lists a change to it (`time_check_changed`, `wait_longer`, `window_shorter`, `sampling_sparser`). A scenario placed on every instance is listed once. Cleanup and teardown steps, whose `eventually` and `retry` wait for the environment rather than check the application, and invariants aren't listed. A driver Proctor [started again](../guides/specifications.md#step-timeouts) isn't a reason: it starts again only before a scenario, so no passing scenario ran across a restart, and `drivers[].restarts` names each one. The field is left out when no pass relied on sampling; the authoritative job summary has the same line, which points at the report's field.
 
@@ -182,6 +193,7 @@ A Git LFS file passes as its pointer or as the content its pointer names. A file
 | `commit` | text | left out in a repository with no commit yet, and when Proctor can't read HEAD, where `worktree_dirty` is `true` | the full ID of the commit checked out when the run started |
 | `worktree_dirty` | boolean | | `true` when the working tree differed from `commit`, as above, when the run started or after its last scenario, when HEAD moved in between, or when either couldn't be read |
 | `inputs` | object | | the time limits and variables the run was given: [Inputs](#inputs) |
+| `platform` | object | | the machine Proctor ran on: `os`, `arch` and `cpus`, the CPUs it could use (feature `report.platform`) |
 
 #### Inputs
 
@@ -505,6 +517,7 @@ An instance:
 | `run_id` | text | once the run started | the run's ID |
 | `started_at`, `ended_at` | text | | when it started and ended |
 | `inputs` | object | unless the run was refused before it started | the time limits and variables the run was given: [Inputs](#inputs); `report verdict` rejects a report without it or `config` |
+| `platform` | object | | the machine Proctor ran on, as in the local report's [provenance](#provenance) |
 
 A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fields with `mode: rehearsal`, `trust.reason`, `trust.skipped` (each check it skipped, with its rule), and `skipped` as `trust.workflow_identity` and `trust.workflow_changed`.
 
@@ -518,6 +531,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `drivers` | list of objects | `validate`, once the drivers started | [Drivers](#drivers) |
 | `errors` | list of text | `validate`, when it was refused before it read the configuration, or the drivers couldn't check the steps | why ([Errors](#errors)) |
 | `os_note` | text | from a `validate` that passes, when a scenario's `os` doesn't list this system | how many scenarios a run here leaves NOT_RUN, and the systems they name ([Scenarios for one system](../guides/specifications.md#scenarios-for-one-system)) |
+| `notes` | list of text | from a `validate` that passes, when there are any | what the specifications rest on that may differ on another machine, and protected files without a code owner ([What validate notes](cli.md#what-validate-notes)) |
 | `git`, `note` | boolean, text | outside Git | `false`, and a note that the folder was read as it is |
 
 `report`:

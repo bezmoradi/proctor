@@ -83,3 +83,13 @@ Each instance starts every driver the selection uses, since it may take any file
 An approved transcript replaces the instance's name with `${instance.name}`, its folder with `${instance.dir}` and the scenario's run id with `${run.id}`, so it compares the same on every instance; a value built from `${instance.index}` isn't replaced. Only the text is replaced, never a value that counts it, such as the `Content-Length` of a response whose body echoes `${run.id}`, so such a count holds only while the value's length does. Proctor keeps the length of each the same on every instance and on any number of instances ([The run id](../reference/specifications.md#the-run-id), [Instance names and folders](environments.md#instance-names-and-folders)), with two exceptions: a placed scenario's run id is 3 characters longer than the same scenario's unplaced, so placing a file, or no longer placing it, changes such a count, and the instance's folder is under `$TMPDIR`, whose length differs from one machine to another, so a count of `${instance.dir}` holds only where `TMPDIR` is the same. A file placed on every instance must give the same received transcript or log on each, or the later one is ERROR `transcript_not_written`.
 
 An authoritative run starts its instances with the base commit's environment scripts ([The environment from the base commit](ci-github.md#the-environment-from-the-base-commit)), up to the base commit's `instances.max`, from the same queue. `proctor diff` lists `instances.max` rising above 1, a file leaving its group and a changed or removed `place` as weakenings, and a file joining a group or gaining a place with the other changes (see [`proctor diff`](../reference/diff.md)).
+
+## Repeat what one instance ran
+
+Which instance runs which file changes from run to run, so a failure that needs one file to have run before another on the same instance can come and go. The report keeps what each instance ran, in order: `instances.runs[]` has the instance's `index` and its `specifications`. Give those ids to `--only` on one instance to run the same files in the same order again (feature `run.only_order`):
+
+```sh
+proctor run --only b,d,a
+```
+
+When that fails too, take ids away until only the two files that matter are left. A file with `split: scenarios` is listed under each instance that ran some of it: give the ids of the scenarios that have the instance's number in `scenarios[].instance` instead of the file's.

@@ -320,6 +320,7 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 		"sha256":          rep.Hashes,
 		"worktree_dirty":  tree.dirty,
 		"inputs":          inputs,
+		"platform":        thisPlatform(),
 	}
 	if tree.commit != "" {
 		prov["commit"] = tree.commit
@@ -729,6 +730,14 @@ func stoppedOutcome(rep *integrity.Report, code int, aborted bool, violations []
 
 const partialResult = "partial"
 
+func selectionKeys(sc model.Scenario, specID string) []string {
+	keys := []string{sc.ID, specID}
+	if sc.Case != nil {
+		keys = append(keys, sc.Case.Table, sc.Case.Label(), sc.Case.Label()+"/"+sc.ID)
+	}
+	return keys
+}
+
 func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runner.SpecFile, *runner.Selection, error) {
 	all := specFiles(rep)
 	if len(only) == 0 && rerun == "" {
@@ -746,6 +755,7 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 	for _, id := range only {
 		add(id)
 	}
+	named := order
 	fromReport := map[string]bool{}
 	if rerun != "" {
 		prev, err := readReport(rerun)
@@ -772,6 +782,11 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 	if len(order) == 0 {
 		return nil, nil, fmt.Errorf("--only names no scenario")
 	}
+	groups := map[string]string{}
+	for _, e := range rep.Manifest.Specifications {
+		groups[e.ID] = e.Group
+	}
+	at, groupAt := map[string]int{}, map[string]int{}
 	matched := map[string]bool{}
 	sel := &runner.Selection{Only: only, RerunFailed: rerun}
 	var out []runner.SpecFile
@@ -781,12 +796,8 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		cp := *f.Spec
 		cp.Scenarios = nil
 		for _, sc := range f.Spec.Scenarios {
-			keys := []string{sc.ID, specID}
-			if sc.Case != nil {
-				keys = append(keys, sc.Case.Table, sc.Case.Label(), sc.Case.Label()+"/"+sc.ID)
-			}
 			picked := false
-			for _, k := range keys {
+			for _, k := range selectionKeys(sc, specID) {
 				if want[k] {
 					matched[k] = true
 					picked = true
@@ -798,7 +809,29 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		}
 		sel.Selected += len(cp.Scenarios)
 		out = append(out, runner.SpecFile{Path: f.Path, Spec: &cp})
+		firstNamed := len(named)
+		for _, sc := range cp.Scenarios {
+			for _, k := range selectionKeys(sc, specID) {
+				if i := slices.Index(named, k); i >= 0 {
+					firstNamed = min(firstNamed, i)
+				}
+			}
+		}
+		if g := groups[specID]; g != "" {
+			if i, known := groupAt[g]; known {
+				firstNamed = min(firstNamed, i)
+			}
+			groupAt[g] = firstNamed
+		}
+		at[f.Path] = firstNamed
 	}
+	place := func(f runner.SpecFile) int {
+		if g := groups[rep.SpecIDs[f.Path]]; g != "" {
+			return groupAt[g]
+		}
+		return at[f.Path]
+	}
+	slices.SortStableFunc(out, func(a, b runner.SpecFile) int { return place(a) - place(b) })
 	var unknown, gone []string
 	for _, id := range order {
 		switch {

@@ -23,6 +23,10 @@ Three checks that could pass on something nobody judged now fail. A step that st
 
 In a container, a cli command now ends when its program does, as on this machine, not when the last child holding its output does: a claim on what such a child wrote later fails, so have the program wait for its children ([Commands in a container](../reference/drivers/programs.md#commands-in-a-container)).
 
+`proctor run --only` runs the files in the order you name them, no longer in manifest order: name them in manifest order to keep it.
+
+A scenario that sets a fault, answers, a script, a login or a seed on a fake without `for`, and takes longer than 10 minutes, is ERROR FAKE-07: give the step a `for` ([Faults and answers](../reference/drivers/fakes.md#faults-and-answers)).
+
 ## 0.27 to 0.28
 
 ### Edits for 0.28
