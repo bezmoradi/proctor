@@ -283,8 +283,13 @@ func noteOwnerless(src protdiff.Source, res *protdiff.Result) error {
 		return fmt.Errorf("listing the base commit's files: %v", err)
 	}
 	codeowners, file, err := codeownersAt(src, tree)
-	if err != nil || file == "" {
-		return err
+	switch {
+	case err != nil:
+		res.Information = append(res.Information, protdiff.Information{Kind: "no_code_owner", File: file,
+			Detail: "which changed files have no code owner can't be told, since the base commit's file can't be read: " + err.Error()})
+		return nil
+	case file == "":
+		return nil
 	}
 	for _, p := range codeowners.Ownerless(changedPaths(res)) {
 		res.Information = append(res.Information, protdiff.Information{Kind: "no_code_owner", File: p,

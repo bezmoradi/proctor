@@ -239,11 +239,11 @@ func codeownersAt(src protdiff.Source, tree map[string]gitrepo.Entry) (*github.C
 		}
 		data, err := src.Blob(e.OID)
 		if err != nil {
-			return nil, "", fmt.Errorf("reading %s: %v", p, err)
+			return nil, p, fmt.Errorf("reading %s: %v", p, err)
 		}
 		owners, err := github.ParseCodeowners(data)
 		if err != nil {
-			return nil, "", fmt.Errorf("%s: %v", p, err)
+			return nil, p, fmt.Errorf("%s: %v", p, err)
 		}
 		return owners, p, nil
 	}
