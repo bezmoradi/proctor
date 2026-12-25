@@ -13,6 +13,8 @@ drivers:
     policy:
       commands:
         read: { program: sh, args: [-c, 'sleep "\$1"; echo ready', read], kind: observe, extra_args: 1 }
+        token: { program: echo, args: ['{"token":"hunter2hunter2"}'], kind: observe }
+        leak: { program: echo, args: ['session hunter2hunter2'], kind: observe }
         hold: { program: sh, args: [-c, 'until [ -e "$tmp/go" ]; do sleep 0.1; done; echo go'], kind: observe }
 Y
 cat >proctor/specs/a.yaml <<'Y'
@@ -25,6 +27,14 @@ scenarios:
     name: can't be read
     steps:
       - { id: read, do: app.run, with: { command: read, args: ["9"] }, timeout: 500ms, expect: { equal: { $.exit_code: 0, $.stdout_text: "ready\n" } } }
+  - id: LEAK
+    name: fails on a value that only a later scenario shows to be secret
+    steps:
+      - { id: read, do: app.run, with: { command: leak }, expect: { equal: { $.exit_code: 0, $.stdout_text: "no session\n" } } }
+  - id: TOKEN
+    name: reads the secret
+    steps:
+      - { id: read, do: app.run, with: { command: token }, expect: { equal: { $.exit_code: 0 }, present: [$.stdout_json.token] } }
   - id: LATE
     name: the first answer comes after the window
     steps:
@@ -56,5 +66,7 @@ grep -A1 -E '(FAIL|ERROR) ' "$tmp/progress" | grep 'cause:' | sed 's/^ *//'
 touch "$tmp/go"
 wait "$run"
 echo "exit $?"
+echo "the secret, while the run goes: $(grep -c hunter2 "$tmp/progress"), at the end: $(grep -c hunter2 "$tmp/said")"
+grep -o 'got "session .*' "$tmp/said" | sort -u
 grep -E 'after its window|fewer samples' "$tmp/said" | sed -E 's/after 1\.[5-9][0-9]*s of/after 1.5s or more of/; s/\([2-4] of 21/(a few of 21/'
 grep -cE '"reason": "(late|thinned)"' "$tmp/report.json"

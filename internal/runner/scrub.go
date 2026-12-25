@@ -618,32 +618,48 @@ func (r *Runner) failure(sc ScenarioResult) *ScenarioResult {
 	if sc.Result != Fail && sc.Result != Error {
 		return nil
 	}
-	sc.Message = r.scrub.clean(sc.Message)
-	sc.Steps = slices.Clone(sc.Steps)
-	for i := range sc.Steps {
-		st := &sc.Steps[i]
-		st.Action, st.Evidence, st.Repetitions, st.Implied = nil, nil, nil, nil
-		st.Assertions = slices.Clone(st.Assertions)
-		for j := range st.Assertions {
-			a := &st.Assertions[j]
-			a.Differences, a.Redacted, a.Secrets = slices.Clone(a.Differences), slices.Clone(a.Redacted), slices.Clone(a.Secrets)
+	bare := ScenarioResult{ID: sc.ID, Result: sc.Result, Reason: sc.Reason, FirstFailure: sc.FirstFailure}
+	for _, st := range sc.Steps {
+		if st.Result == Fail || st.Result == Error {
+			bare.Steps = append(bare.Steps, StepResult{ID: st.ID, Phase: st.Phase, Case: st.Case, Result: st.Result, Reason: st.Reason, Cause: st.Cause, Message: r.scrub.with(st.local).clean(claimOnly(st))})
 		}
-		r.scrubStep(st)
 	}
 	if sc.AppLogs != nil {
-		al := *sc.AppLogs
-		al.Message = r.scrub.clean(al.Message)
-		sc.AppLogs = &al
+		bare.AppLogs = &AppLogResult{Result: sc.AppLogs.Result, Message: valuesLater}
 	}
-	sc.Transcript, sc.ApprovedLog = scrubbedMessage(r.scrub, sc.Transcript), scrubbedMessage(r.scrub, sc.ApprovedLog)
-	return &sc
+	bare.Transcript, bare.ApprovedLog = resultOnly(sc.Transcript), resultOnly(sc.ApprovedLog)
+	if len(bare.Steps) == 0 && bare.AppLogs == nil && bare.Transcript == nil && bare.ApprovedLog == nil {
+		bare.Message = valuesLater
+	}
+	return &bare
 }
 
-func scrubbedMessage(s *scrubber, tr *TranscriptResult) *TranscriptResult {
+const valuesLater = "the end of the run says why"
+
+func claimOnly(st StepResult) string {
+	i := slices.IndexFunc(st.Assertions, func(a Assertion) bool { return a.Result != Pass })
+	if i < 0 || st.Reason == ReasonSecretSentToFake {
+		return st.Reason
+	}
+	a := st.Assertions[i]
+	target := a.Target
+	for _, valueAfter := range []string{"[?", " capture "} {
+		if shown, _, holds := strings.Cut(target, valueAfter); holds {
+			target = shown + "…"
+		}
+	}
+	claim := strings.TrimSpace(a.Kind + " " + target)
+	if a.Claim != nil {
+		claim += fmt.Sprintf(" claim[%d]", *a.Claim)
+	}
+	return claim
+}
+
+func resultOnly(tr *TranscriptResult) *TranscriptResult {
 	if tr == nil {
 		return nil
 	}
-	return &TranscriptResult{Result: tr.Result, Message: s.clean(tr.Message)}
+	return &TranscriptResult{Result: tr.Result, Message: valuesLater}
 }
 
 func scrubAssertions(s *scrubber, as []Assertion) {
