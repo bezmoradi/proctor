@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/bezmoradi/proctor/protocol v0.0.0
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 )
 
 replace github.com/bezmoradi/proctor/protocol => ../../protocol
