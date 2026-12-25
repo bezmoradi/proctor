@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"strconv"
 	"syscall"
@@ -43,26 +42,6 @@ var signals = map[string]syscall.Signal{
 	"CONT": syscall.SIGCONT,
 }
 
-func startKeeper() (*exec.Cmd, *os.File, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, nil, fmt.Errorf("the driver can't find its own program: %v", err)
-	}
-	rd, wr, err := os.Pipe()
-	if err != nil {
-		return nil, nil, err
-	}
-	cmd := &exec.Cmd{Path: exe, Args: []string{exe, keeperArg}, Dir: "/", Env: []string{}, Stdin: rd}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	err = cmd.Start()
-	_ = rd.Close()
-	if err != nil {
-		_ = wr.Close()
-		return nil, nil, err
-	}
-	return cmd, wr, nil
-}
-
 func keeperChild() int {
 	ignoreStops()
 	groups := map[int]bool{}
@@ -84,6 +63,23 @@ func keeperChild() int {
 		}
 	}
 	return 0
+}
+
+func readNow(f *os.File, b []byte) int {
+	conn, err := f.SyscallConn()
+	if err != nil {
+		return 0
+	}
+	n := 0
+	_ = conn.Read(func(fd uintptr) bool {
+		for {
+			n, err = syscall.Read(int(fd), b)
+			if !errors.Is(err, syscall.EINTR) {
+				return true
+			}
+		}
+	})
+	return max(n, 0)
 }
 
 func signalGroup(group int, name string) error {

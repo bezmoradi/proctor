@@ -136,7 +136,7 @@ drivers-failures-*)
   echo $! >"$PROCTOR_INSTANCE_DIR/slow.pid"
   listening 48199
   ;;
-*) drivers="writer mysql mariadb mongo cassandra sqlite redis sentinel mq notes notes_sim idp auth sms_api sms desktop nested" && sims && image_repo ;;
+*) drivers="writer mysql mariadb mongo cassandra sqlite redis sentinel mq notes notes_sim idp auth sms_api sms desktop here box nested" && sims && image_repo ;;
 esac
 {
   printf 'DRIVERS_POSTGRES_DSN=%s\n' "postgres://writer:drivers-writer@127.0.0.1:45432/shop?sslmode=disable"
@@ -171,6 +171,8 @@ binding() {
   auth) printf '  auth: { base_url: "http://127.0.0.1:48196", user_agent: proctor-drivers }\n' ;;
   sms_api) printf '  sms_api: { base_url: "http://127.0.0.1:48197", user_agent: proctor-drivers }\n' ;;
   desktop) printf '  desktop: { wrapper: [%s, exec, -i, proctor-drivers-desktop] }\n' "$(command -v docker)" ;;
+  here) printf '  here: {}\n' ;;
+  box) printf '  box: { container: { name: proctor-drivers-postgres, socket: /var/run/docker.sock } }\n' ;;
   nested) printf '  nested: {}\n' ;;
   sms) printf '  sms: { file: %s }\n' "'$PROCTOR_INSTANCE_DIR/sms.jsonl'" ;;
   esac

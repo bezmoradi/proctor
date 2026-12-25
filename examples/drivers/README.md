@@ -14,6 +14,7 @@ What `proctor/` covers:
 - `rabbitmq`: publish, subscribe and queue depth through the management API.
 - `grpc` with unary and server-streaming calls against `proctor-sim grpc`, a fake of mode `grpc` reading those calls and failing one, a fake of mode `oidc` with an authorization code login through the `http` driver, and a fake of mode `custom` reading what a Python fake written by hand recorded.
 - `desktop` in a session built from [`drivers/desktop/image/`](../../drivers/desktop/image/), with a GTK window ([`desktop/`](desktop/)).
+- `cli` with a `container` in its binding, next to one that runs on this machine: each scenario gives both the same command, such as one that exits while a child still holds its output, and expects the same answer.
 - A repository driver given only as an image pinned by digest: `up.sh` builds the [Python example driver](../driver-python/) into an image, pushes it to a local registry, and writes a small repository that pins it. It removes the image from Docker's own images, so a cli step that runs that repository's suite locally and in an authoritative rehearsal pulls it from the registry. Another repository pins a digest the registry doesn't hold, and its run must stop before any step, naming the image it can't pull.
 
 The gRPC sim answers neither client-streaming nor bidirectional calls, so those calls of the `grpc` driver aren't covered here.

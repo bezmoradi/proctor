@@ -7,6 +7,8 @@ specifications:
     path: specs/apis.yaml
   - id: desktop
     path: specs/desktop.yaml
+  - id: containers
+    path: specs/containers.yaml
   - id: images
     path: specs/images.yaml
   - id: rabbitmq

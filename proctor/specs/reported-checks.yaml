@@ -179,3 +179,12 @@ scenarios:
               - "orders: exit 1: every possible sequence: requested 6, generated 6, duplicate 0, discarded 0, ran 6 (passed 5, failed 1), not run 0|all tried: every possible sequence ran to a pass or a failure|seq-all-3|Sequences found 1 counterexample in 6 generated sequences that ran, every possible sequence\n"
               - "saved: exit 0: every possible sequence: requested 4, generated 4, duplicate 0, discarded 0, ran 4 (passed 4, failed 0), not run 0|all tried: every possible sequence ran to a pass or a failure|Sequences found 0 counterexamples in 4 generated sequences that ran, every possible sequence\n"
               - "cut-short: exit 2: NOT all tried|not every possible case of table SUM\n"
+  - id: RPC-010
+    name: "a command cli.run started is stopped when the run is interrupted, so it doesn't go on after proctor has ended"
+    steps:
+      - id: leftover
+        do: cli.run
+        with: { command: reported-checks, args: [leftover] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "interrupted: exit 2\nthe command ended with the run\n" }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"path"
 	"path/filepath"
@@ -61,10 +60,24 @@ command)
 esac
 `
 
-const launchScript = `printf '%s\n' "$$"; exec "$@"`
+const (
+	terminalLaunchScript = `printf '%s %s\n' "$$" "$$"; exec "$@"`
+
+	launchScript = `
+trap : HUP INT QUIT ILL TRAP ABRT BUS FPE USR1 SEGV USR2 PIPE ALRM TERM
+exec 3>&2 2>/dev/null
+` + containerShell + ` -c 'printf "%s %s\n" "$1" "$$"; shift 2; exec "$@"' proctor-program "$$" "$@" 2>&3 3>&-
+set -- "$1" "$?"
+printf '%s%s\n' "$1" "$2"
+printf '%s%s\n' "$1" "$2" >&3
+`
+	exitWithProgram = `exit "$2"`
+	keepOutputOpen  = `exec sleep 86400`
+)
 
 const (
 	killScript        = `kill -"$1" -"$2" 2>/dev/null || kill -"$1" "$2" 2>/dev/null; exit 0`
+	killAllScript     = `kill -"$1" "$3" 2>/dev/null; ` + killScript
 	programKillScript = `kill -"$1" "$2" 2>/dev/null; exit 0`
 )
 
@@ -76,7 +89,7 @@ type containerTarget struct {
 	mu      sync.Mutex
 	info    inspected
 	volumes map[string]volume
-	keeper  io.WriteCloser
+	keeper  keeper
 }
 
 func (t *containerTarget) id() string {
@@ -170,6 +183,7 @@ func (t *containerTarget) settle(ctx context.Context) (string, bool) {
 		return fmt.Sprintf("container %s is now %s, not %s, the container the driver became ready with; keep the container in place while Proctor runs (%s)", t.name, shortID(info.ID), shortID(t.info.ID), connectionRule), true
 	}
 	t.info, t.volumes = info, volumes
+	t.keeper.args = []string{containerKeeperArg, t.socket, info.ID}
 	return "", false
 }
 
@@ -657,12 +671,12 @@ func argFiles(c *command, args []string, from string) []argFile {
 	return out
 }
 
-func (t *containerTarget) kill(ctx context.Context, pid int, name string, whole bool) error {
-	script := programKillScript
-	if whole {
-		script = killScript
+func (t *containerTarget) kill(ctx context.Context, script, name string, pids ...int) error {
+	cmd := []string{containerShell, "-c", script, "proctor-kill", name}
+	for _, pid := range pids {
+		cmd = append(cmd, strconv.Itoa(pid))
 	}
-	_, errOut, code, err := t.api.script(ctx, t.id(), []string{containerShell, "-c", script, "proctor-kill", name, strconv.Itoa(pid)}, "")
+	_, errOut, code, err := t.api.script(ctx, t.id(), cmd, "")
 	if err != nil {
 		return err
 	}

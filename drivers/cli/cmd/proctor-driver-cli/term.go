@@ -36,7 +36,7 @@ type term struct {
 	last     time.Time
 	wrote    time.Time
 	grew     chan struct{}
-	out      *io.PipeWriter
+	out      io.Writer
 	master   *os.File
 	settings *os.File
 	resize   func(cols, rows int) error
@@ -48,7 +48,7 @@ type term struct {
 	once    sync.Once
 }
 
-func newTerm(spec ttySpec, in io.Writer, out *io.PipeWriter) *term {
+func newTerm(spec ttySpec, in, out io.Writer) *term {
 	t := &term{screen: terminal.New(spec.cols, spec.rows, spec.background), start: time.Now(), grew: make(chan struct{}), out: out, in: in, answers: make(chan []byte, answerQueue), done: make(chan struct{})}
 	go t.answer()
 	return t
@@ -100,7 +100,6 @@ func (t *term) close() {
 	if t.master != nil {
 		_ = t.master.Close()
 	}
-	_ = t.out.Close()
 }
 
 type ttyInput struct {

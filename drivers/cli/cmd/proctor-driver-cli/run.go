@@ -10,9 +10,14 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol"
 )
 
 const (
+	noKeeper   = "the driver can't start the keeper that stops what a command started if the driver ends"
+	keeperLost = "the driver couldn't tell its keeper which process group to stop if the driver ends, so it killed the program"
+
 	drainGrace  = 200 * time.Millisecond
 	groupPoll   = 20 * time.Millisecond
 	arrivalSlot = time.Millisecond
@@ -49,6 +54,8 @@ type outcome struct {
 	stderr      []byte
 	stdoutTotal int64
 	stderrTotal int64
+	late        bool
+	left        bool
 	usage       *usage
 }
 
@@ -91,24 +98,27 @@ func newTimedCapture() *capture {
 }
 
 func (c *capture) drain(r io.Reader) {
+	c.gather(c, r)
+}
+
+func (c *capture) gather(w io.Writer, r io.Reader) {
 	defer close(c.done)
-	b := make([]byte, 32<<10)
-	for {
-		n, err := r.Read(b)
-		if n > 0 {
-			c.mu.Lock()
-			c.total += int64(n)
-			if room := streamLimit - len(c.buf); room > 0 {
-				c.buf = append(c.buf, b[:min(n, room)]...)
-				c.arrived()
-			}
-			c.notify()
-			c.mu.Unlock()
-		}
-		if err != nil {
-			return
-		}
+	_, _ = io.Copy(w, r)
+}
+
+func (c *capture) Write(b []byte) (int, error) {
+	if len(b) == 0 {
+		return 0, nil
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.total += int64(len(b))
+	if room := streamLimit - len(c.buf); room > 0 {
+		c.buf = append(c.buf, b[:min(len(b), room)]...)
+		c.arrived()
+	}
+	c.notify()
+	return len(b), nil
 }
 
 func (c *capture) arrived() {
@@ -179,7 +189,7 @@ func (r run) closeReaders(outR, errR *os.File) {
 	}
 }
 
-func execute(ctx context.Context, r run) (outcome, error) {
+func execute(ctx context.Context, r run, k *keeper) (outcome, error) {
 	var opened []*os.File
 	closeAll := func() {
 		for _, f := range opened {
@@ -216,11 +226,24 @@ func execute(ctx context.Context, r run) (outcome, error) {
 			return outcome{}, err
 		}
 	}
+	if canStop {
+		if err := k.start(); err != nil {
+			closeAll()
+			return outcome{}, protocol.Errorf(protocol.CauseDriverFailed, "%s: %v", noKeeper, err)
+		}
+	}
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		closeAll()
 		return outcome{}, err
 	}
+	if err := k.add(cmd.Process.Pid); err != nil {
+		killGroup(cmd)
+		_ = cmd.Wait()
+		closeAll()
+		return outcome{}, protocol.Errorf(protocol.CauseDriverFailed, "%s: %v", keeperLost, err)
+	}
+	defer k.done(cmd.Process.Pid)
 	_ = outW.Close()
 	_ = errW.Close()
 	_ = inR.Close()
@@ -229,8 +252,9 @@ func execute(ctx context.Context, r run) (outcome, error) {
 		_ = inW.Close()
 	}()
 	stdout, stderr := newCapture(), newCapture()
-	go stdout.drain(outR)
-	go stderr.drain(errR)
+	outEnd, errEnd := newOutputEnd(outR), newOutputEnd(errR)
+	go stdout.drain(outEnd)
+	go stderr.drain(errEnd)
 	waited := make(chan struct{})
 	go func() {
 		_ = cmd.Wait()
@@ -260,17 +284,8 @@ func execute(ctx context.Context, r run) (outcome, error) {
 	killGroup(cmd)
 	<-waited
 	duration := time.Since(start)
-	grace := time.NewTimer(drainGrace)
-	defer grace.Stop()
-	for _, c := range []*capture{stdout, stderr} {
-		select {
-		case <-c.done:
-		case <-grace.C:
-			_ = outR.Close()
-			_ = errR.Close()
-			<-c.done
-		}
-	}
+	settle(outEnd, errEnd)
+	left := !closedWithin(drainGrace, stdout, stderr)
 	_ = inW.Close()
 	_ = outR.Close()
 	_ = errR.Close()
@@ -292,8 +307,22 @@ func execute(ctx context.Context, r run) (outcome, error) {
 		stderr:      stderr.buf,
 		stdoutTotal: stdout.total,
 		stderrTotal: stderr.total,
+		left:        left,
 		usage:       used,
 	}, nil
+}
+
+func closedWithin(limit time.Duration, streams ...*capture) bool {
+	t := time.NewTimer(limit)
+	defer t.Stop()
+	for _, c := range streams {
+		select {
+		case <-c.done:
+		case <-t.C:
+			return false
+		}
+	}
+	return true
 }
 
 func stopped(ctx context.Context, cmd *exec.Cmd, waited <-chan struct{}, grace time.Duration) bool {

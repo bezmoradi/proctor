@@ -55,6 +55,9 @@ type process struct {
 	waited  chan struct{}
 	stopped chan struct{}
 
+	killSent sync.Once
+	killed9  chan struct{}
+
 	sigMu sync.Mutex
 	gone  bool
 
@@ -70,6 +73,7 @@ type process struct {
 	timedOut bool
 	termed   bool
 	killed   bool
+	late     bool
 	grace    time.Duration
 
 	inMu     sync.Mutex
@@ -87,8 +91,7 @@ type processOps interface {
 
 type hostOps struct {
 	cmd    *exec.Cmd
-	keeper *exec.Cmd
-	watch  *os.File
+	keeper *keeper
 	group  int
 	outR   *os.File
 	errR   *os.File
@@ -121,20 +124,7 @@ func (h *hostOps) closeOutput() {
 
 func (h *hostOps) release() {
 	if h.group > 0 {
-		_, _ = fmt.Fprintf(h.watch, "-%d\n", h.group)
-	}
-	_ = h.watch.Close()
-	_ = h.keeper.Process.Kill()
-	done := make(chan struct{})
-	go func() {
-		_ = h.keeper.Wait()
-		close(done)
-	}()
-	t := time.NewTimer(reapWait)
-	defer t.Stop()
-	select {
-	case <-done:
-	case <-t.C:
+		h.keeper.done(h.group)
 	}
 }
 
@@ -192,12 +182,11 @@ func (ps *processes) stopAll() {
 	}
 }
 
-func startProcess(r run, c *command) (*process, error) {
-	keeper, watch, err := startKeeper()
-	if err != nil {
-		return nil, fmt.Errorf("the driver can't start the keeper that stops the process group if the driver ends: %v", err)
+func startProcess(r run, c *command, k *keeper) (*process, error) {
+	if err := k.start(); err != nil {
+		return nil, fmt.Errorf("%s: %v", noKeeper, err)
 	}
-	ops := &hostOps{keeper: keeper, watch: watch}
+	ops := &hostOps{keeper: k}
 	p := newProcess(c, ops)
 	p.useRPC(r)
 	var opened []*os.File
@@ -217,6 +206,7 @@ func startProcess(r run, c *command) (*process, error) {
 	}
 	cmd := &exec.Cmd{Path: r.path, Args: r.argv, Dir: r.dir, Env: r.env}
 	var outR, outW, errR, errW, inR, inW, master, slave *os.File
+	var err error
 	if r.tty != nil {
 		if master, slave, err = openTerminal(r.tty.cols, r.tty.rows); err != nil {
 			return fail(fmt.Errorf("the driver can't open a terminal for it: %v", err))
@@ -249,43 +239,43 @@ func startProcess(r run, c *command) (*process, error) {
 	ops.cmd = cmd
 	p.pid = cmd.Process.Pid
 	p.group, ops.group = p.pid, p.pid
-	if _, err := fmt.Fprintf(watch, "+%d\n", p.pid); err != nil {
+	if err := k.add(p.pid); err != nil {
 		_ = ops.kill()
 		_ = cmd.Wait()
-		return fail(fmt.Errorf("the driver couldn't tell its keeper which process group to stop if the driver ends, so it killed the program: %v", err))
+		return fail(fmt.Errorf("%s: %v", keeperLost, err))
 	}
+	var ends []*outputEnd
 	if r.tty != nil {
 		_ = slave.Close()
-		pr, pw := io.Pipe()
-		t := newTerm(*r.tty, master, pw)
+		t := newTerm(*r.tty, master, p.stdout)
 		t.master = master
 		if !r.wrapped {
 			t.settings = master
 		}
 		t.resize = func(cols, rows int) error { return resizeTerminal(master, cols, rows) }
 		p.tty, ops.tty, p.in = t, t, ttyInput{t}
-		go p.stdout.drain(pr)
-		go p.stderr.drain(strings.NewReader(""))
-		go func() {
-			_, _ = io.Copy(t, master)
-			_ = pw.Close()
-		}()
+		ends = []*outputEnd{newOutputEnd(master)}
+		go p.stdout.gather(t, ends[0])
+		close(p.stderr.done)
 	} else {
 		_ = outW.Close()
 		_ = errW.Close()
 		_ = inR.Close()
 		ops.outR, ops.errR = outR, errR
 		p.in = inW
-		go p.stdout.drain(p.stdoutSource(outR))
-		go p.stderr.drain(errR)
+		ends = []*outputEnd{newOutputEnd(outR), newOutputEnd(errR)}
+		go p.stdout.gather(p.stdoutSink(), ends[0])
+		go p.stderr.drain(ends[1])
 	}
 	go func() {
 		_ = cmd.Wait()
+		end := time.Now()
+		settle(ends...)
 		var used *usage
 		if !r.wrapped {
 			used = resourceUsage(cmd.ProcessState)
 		}
-		p.exit(cmd.ProcessState.ExitCode(), exitSignal(cmd.ProcessState), used)
+		p.exit(end, cmd.ProcessState.ExitCode(), exitSignal(cmd.ProcessState), used)
 	}()
 	p.feed(r)
 	if r.limit > 0 {
@@ -295,12 +285,12 @@ func startProcess(r run, c *command) (*process, error) {
 }
 
 func newProcess(c *command, ops processOps) *process {
-	return &process{c: c, ops: ops, waited: make(chan struct{}), stopped: make(chan struct{}), stdout: newTimedCapture(), stderr: newCapture()}
+	return &process{c: c, ops: ops, waited: make(chan struct{}), stopped: make(chan struct{}), killed9: make(chan struct{}), stdout: newTimedCapture(), stderr: newCapture()}
 }
 
-func (p *process) exit(code int, sig string, used *usage) {
+func (p *process) exit(end time.Time, code int, sig string, used *usage) {
 	p.mu.Lock()
-	p.end = time.Now()
+	p.end = end
 	p.exitCode = code
 	p.signal = sig
 	p.usage = used
@@ -495,7 +485,7 @@ func (p *process) release() {
 func (p *process) fact() (map[string]any, string) {
 	exited := p.exited()
 	p.mu.Lock()
-	end, code, sig, used, timedOut, killed := p.end, p.exitCode, p.signal, p.usage, p.timedOut, p.killed
+	end, code, sig, used, timedOut, killed, late := p.end, p.exitCode, p.signal, p.usage, p.timedOut, p.killed, p.late
 	p.mu.Unlock()
 	if !exited {
 		end = time.Now()
@@ -510,7 +500,7 @@ func (p *process) fact() (map[string]any, string) {
 		"timed_out":   timedOut,
 		"killed":      killed,
 	}
-	addStreams(fact, stdout, stdoutTotal, stdoutDone, stderr, stderrTotal, stderrDone, exited && stdoutDone)
+	addStreams(fact, stdout, stdoutTotal, stdoutDone, stderr, stderrTotal, stderrDone, exited && stdoutDone, late)
 	state := fmt.Sprintf("is running after %d ms", ran.Milliseconds())
 	if exited {
 		fact["exit_code"] = code

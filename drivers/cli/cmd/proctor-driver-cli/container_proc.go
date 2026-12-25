@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,10 +23,13 @@ const (
 	signalTimeout      = 10 * time.Second
 	slowDocker         = time.Second
 	answerMargin       = 500 * time.Millisecond
+	markedStatePoll    = time.Second
+	deliveryWait       = 10 * time.Second
 )
 
 type containerOps struct {
 	t     *containerTarget
+	p     *process
 	group int
 	a     *attached
 	tty   *term
@@ -38,7 +40,15 @@ var errContainerEnded = errors.New("the container has stopped, so nothing in it 
 func (o *containerOps) signal(name string, whole bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), signalTimeout)
 	defer cancel()
-	err := o.t.kill(ctx, o.group, name, whole)
+	var err error
+	switch {
+	case !whole:
+		err = o.t.kill(ctx, programKillScript, name, o.p.pid)
+	case name == "KILL" && !o.p.exited():
+		err = o.t.kill(ctx, killAllScript, name, o.group, o.p.pid)
+	default:
+		err = o.t.kill(ctx, killScript, name, o.group)
+	}
 	if err != nil && ctx.Err() == nil && o.t.ended(ctx) {
 		return fmt.Errorf("%w: %v", errContainerEnded, err)
 	}
@@ -46,6 +56,7 @@ func (o *containerOps) signal(name string, whole bool) error {
 }
 
 func (o *containerOps) kill() error {
+	o.p.killSent.Do(func() { close(o.p.killed9) })
 	return o.signal("KILL", true)
 }
 
@@ -58,7 +69,7 @@ func (o *containerOps) closeOutput() {
 
 func (o *containerOps) release() {
 	if o.group > 0 {
-		o.t.keeperDone(o.group)
+		o.t.keeper.done(o.group)
 	}
 }
 
@@ -77,54 +88,73 @@ func (s *stdinConn) Close() error {
 	return err
 }
 
+type started struct {
+	group   int
+	program int
+}
+
 type pidSplit struct {
 	out  io.Writer
 	head []byte
 	done bool
-	pid  chan int
+	pids chan started
 }
 
 func (s *pidSplit) Write(b []byte) (int, error) {
 	if s.done {
 		return s.out.Write(b)
 	}
-	n := len(b)
-	before, after, ok := bytes.Cut(b, []byte{'\n'})
-	if !ok {
-		if len(s.head)+len(b) > 32 {
-			s.done = true
-			close(s.pid)
-			return s.out.Write(append(s.head, b...))
-		}
-		s.head = append(s.head, b...)
-		return n, nil
+	s.head = append(s.head, b...)
+	line, rest, whole := bytes.Cut(s.head, []byte{'\n'})
+	if !whole {
+		return len(b), nil
 	}
-	s.head = bytes.TrimSuffix(append(s.head, before...), []byte{'\r'})
-	s.done = true
-	if pid, err := strconv.Atoi(string(s.head)); err == nil && pid > 0 {
-		s.pid <- pid
+	var got started
+	if _, err := fmt.Sscanf(strings.TrimSuffix(string(line), "\r"), "%d %d", &got.group, &got.program); err == nil && got.group > 0 && got.program > 0 {
+		s.pids <- got
 	}
-	close(s.pid)
-	if _, err := s.out.Write(after); err != nil {
+	s.finish()
+	if len(rest) == 0 {
+		return len(b), nil
+	}
+	if _, err := s.out.Write(rest); err != nil {
 		return 0, err
 	}
-	return n, nil
+	return len(b), nil
 }
 
-func (d *driver) startContainer(ctx context.Context, r run, c *command) (*process, error) {
+func (s *pidSplit) finish() {
+	if !s.done {
+		s.done = true
+		close(s.pids)
+	}
+}
+
+func (d *driver) startContainer(ctx context.Context, r run, c *command, then string) (*process, error) {
 	t := d.target
-	if err := t.ensureKeeper(); err != nil {
+	if err := t.keeper.start(); err != nil {
 		return nil, fmt.Errorf("the driver can't start the keeper that stops what it started in the container if the driver ends: %v", err)
 	}
 	cctx, cancel := context.WithTimeout(ctx, startWait)
 	defer cancel()
-	cmd := append([]string{containerShell, "-c", launchScript, "proctor-launch", r.path}, r.argv[1:]...)
+	mark, err := newEndMark()
+	if err != nil {
+		return nil, err
+	}
+	launch := []string{containerShell, "-c", launchScript + then, "proctor-launch", mark}
+	marked := []byte(mark)
+	poll := markedStatePoll
+	if r.tty != nil {
+		launch, marked, poll = []string{containerShell, "-c", terminalLaunchScript, "proctor-launch"}, nil, statePoll
+	}
+	cmd := append(append(launch, r.path), r.argv[1:]...)
 	execID, err := t.api.create(cctx, t.id(), cmd, r.env, r.dir, r.tty)
 	if err != nil {
 		return nil, err
 	}
 	ops := &containerOps{t: t}
 	p := newProcess(c, ops)
+	ops.p = p
 	p.useRPC(r)
 	p.where = " in " + t.describe()
 	p.start = time.Now()
@@ -134,11 +164,9 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 	}
 	ops.a = a
 	p.in = &stdinConn{a: a}
-	outR, outW := io.Pipe()
-	errR, errW := io.Pipe()
-	var sink io.Writer = outW
+	sink := p.stdoutSink()
 	if r.tty != nil {
-		tt := newTerm(*r.tty, &stdinConn{a: a}, outW)
+		tt := newTerm(*r.tty, &stdinConn{a: a}, p.stdout)
 		tt.resize = func(cols, rows int) error {
 			ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
 			defer cancel()
@@ -146,42 +174,37 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 		}
 		p.tty, ops.tty, p.in, sink = tt, tt, ttyInput{tt}, tt
 	}
-	split := &pidSplit{out: sink, pid: make(chan int, 1)}
+	codes := make(chan int, 2)
+	out := &markedOutput{out: sink, mark: marked, code: codes}
+	errOut := &markedOutput{out: p.stderr, mark: marked, code: codes}
+	split := &pidSplit{out: out, pids: make(chan started, 1)}
 	ended := make(chan struct{})
 	go func() {
 		if r.tty != nil {
 			_, _ = io.Copy(split, a.rd)
 		} else {
-			_ = a.demux(split, errW)
+			_ = a.demux(split, errOut)
 		}
-		if !split.done {
-			split.done = true
-			close(split.pid)
-		}
-		_ = outW.Close()
-		_ = errW.Close()
+		split.finish()
+		out.flush()
+		errOut.flush()
+		close(p.stdout.done)
+		close(p.stderr.done)
 		close(ended)
 	}()
-	go p.stdout.drain(p.stdoutSource(outR))
-	go p.stderr.drain(errR)
-	var pid int
+	var pids started
 	select {
-	case got, ok := <-split.pid:
-		if ok {
-			pid = got
-		}
+	case pids = <-split.pids:
 	case <-cctx.Done():
 	}
-	if pid == 0 {
+	if pids.program == 0 {
 		if p.tty != nil {
 			p.tty.close()
 		}
 		_ = a.conn.Close()
 		<-ended
-		<-p.stderr.done
 		said, _, _ := p.stderr.snapshot()
 		if r.tty != nil {
-			<-p.stdout.done
 			said, _, _ = p.stdout.snapshot()
 		}
 		msg := strings.Join(strings.Fields(strings.ToValidUTF8(string(said), "?")), " ")
@@ -193,9 +216,13 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 		}
 		return nil, fmt.Errorf("%s in %s didn't start the program (%s); the driver needs %s in the container, a POSIX shell, to start a command", containerShell, t.describe(), msg, containerShell)
 	}
-	p.pid, p.group, ops.group = pid, pid, pid
-	t.keeperAdd(pid)
-	go p.waitExec(t, execID, ended)
+	p.pid, p.group, ops.group = pids.program, pids.group, pids.group
+	if err := t.keeper.add(p.group); err != nil {
+		_ = ops.kill()
+		_ = a.conn.Close()
+		return nil, fmt.Errorf("%s: %v", keeperLost, err)
+	}
+	go p.waitExec(t, execID, poll, codes, ended)
 	p.feed(r)
 	if r.limit > 0 {
 		go p.deadline(r.limit, r.grace)
@@ -203,26 +230,64 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 	return p, nil
 }
 
-func (p *process) waitExec(t *containerTarget, execID string, ended <-chan struct{}) {
-	tick := time.NewTicker(statePoll)
+func (p *process) waitExec(t *containerTarget, execID string, poll time.Duration, codes <-chan int, ended <-chan struct{}) {
+	tick := time.NewTicker(poll)
 	defer tick.Stop()
+	marks := 0
+	closed := ended
 	for {
+		select {
+		case code := <-codes:
+			if marks++; marks == 2 {
+				p.exit(time.Now(), code, "", nil)
+				return
+			}
+			continue
+		case <-tick.C:
+		case <-closed:
+			closed = nil
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
 		st, err := t.api.state(ctx, execID)
 		cancel()
 		switch {
 		case err == nil && !st.Running && st.ExitCode != nil:
-			p.exit(*st.ExitCode, "", nil)
+			end := time.Now()
+			p.awaitOutputEnd(2-marks, codes, ended)
+			p.exit(end, *st.ExitCode, "", nil)
 			return
 		case errors.Is(err, errNoContainer):
-			p.exit(-1, "", nil)
+			p.exit(time.Now(), -1, "", nil)
 			return
 		}
+	}
+}
+
+func (p *process) awaitOutputEnd(marks int, codes <-chan int, ended <-chan struct{}) {
+	limit := time.NewTimer(deliveryWait)
+	defer limit.Stop()
+	var killed <-chan time.Time
+	sent := p.killed9
+	for marks > 0 {
 		select {
-		case <-tick.C:
+		case <-codes:
+			marks--
+			continue
 		case <-ended:
-			ended = nil
+			return
+		case <-sent:
+			sent = nil
+			t := time.NewTimer(drainGrace)
+			defer t.Stop()
+			killed = t.C
+			continue
+		case <-killed:
+		case <-limit.C:
 		}
+		p.mu.Lock()
+		p.late = true
+		p.mu.Unlock()
+		return
 	}
 }
 
@@ -237,7 +302,7 @@ func (p *process) endText() string {
 
 func (d *driver) runInContainer(ctx context.Context, r run, c *command, began time.Time) (outcome, error) {
 	r.closeStdin = true
-	p, err := d.startContainer(ctx, r, c)
+	p, err := d.startContainer(ctx, r, c, exitWithProgram)
 	if err != nil {
 		return outcome{}, err
 	}
@@ -287,53 +352,12 @@ func (d *driver) runInContainer(ctx context.Context, r run, c *command, began ti
 		termed:      p.termed,
 		killed:      p.killed,
 		grace:       p.grace,
+		late:        p.late,
 		stdout:      stdout,
 		stderr:      stderr,
 		stdoutTotal: stdoutTotal,
 		stderrTotal: stderrTotal,
 	}, nil
-}
-
-func (t *containerTarget) ensureKeeper() error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.keeper != nil {
-		return nil
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	cmd := exec.Command(self, containerKeeperArg, t.socket, t.info.ID)
-	cmd.Dir = "/"
-	cmd.Env = []string{}
-	ownSession(cmd)
-	w, err := cmd.StdinPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	t.keeper = w
-	go func() { _ = cmd.Wait() }()
-	return nil
-}
-
-func (t *containerTarget) keeperAdd(group int) {
-	t.keeperLine("+" + strconv.Itoa(group))
-}
-
-func (t *containerTarget) keeperDone(group int) {
-	t.keeperLine("-" + strconv.Itoa(group))
-}
-
-func (t *containerTarget) keeperLine(line string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.keeper != nil {
-		_, _ = io.WriteString(t.keeper, line+"\n")
-	}
 }
 
 func containerKeeperChild(socket, id string) int {
@@ -360,7 +384,7 @@ func containerKeeperChild(socket, id string) int {
 	}
 	for group := range live {
 		ctx, cancel := context.WithTimeout(context.Background(), signalTimeout)
-		_ = t.kill(ctx, group, "KILL", true)
+		_ = t.kill(ctx, killScript, "KILL", group)
 		cancel()
 	}
 	return 0

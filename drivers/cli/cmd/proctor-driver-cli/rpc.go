@@ -555,15 +555,15 @@ func (p *process) useRPC(r run) {
 	}
 }
 
-func (p *process) stdoutSource(r io.Reader) io.Reader {
+func (p *process) stdoutSink() io.Writer {
 	if p.rpc == nil {
-		return r
+		return p.stdout
 	}
 	go func() {
 		<-p.stdout.done
 		p.rpc.end()
 	}()
-	return io.TeeReader(r, p.rpc)
+	return io.MultiWriter(p.rpc, p.stdout)
 }
 
 func (s *rpcSession) Write(b []byte) (int, error) {

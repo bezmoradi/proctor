@@ -87,6 +87,18 @@ drivers:
       windows:
         notes: { title: Notes, class: notes }
         crowd: { title: Crowd, class: notes }
+  here:
+    official: cli
+    policy:
+      commands:
+        sh: { program: /bin/sh, args: [-c], kind: observe, extra_args: 1, timeout: 20s, grace: 1s }
+        started: { program: /bin/sh, args: [-c], kind: act, targets: [process], extra_args: 1, start: true, grace: 1s }
+  box:
+    official: cli
+    policy:
+      commands:
+        sh: { program: /bin/sh, args: [-c], kind: observe, extra_args: 1, timeout: 20s, grace: 1s }
+        started: { program: /bin/sh, args: [-c], kind: act, targets: [process], extra_args: 1, start: true, grace: 1s }
   nested:
     official: cli
     policy:

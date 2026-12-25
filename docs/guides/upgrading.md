@@ -21,6 +21,8 @@ Three checks that could pass on something nobody judged now fail. A step that st
 
 `proctor discover` runs every possible case once when all of them fit the budget, so such a table or entry has case ids `gen-all-<n>` or `seq-all-<n>`, an empty `seeds` list in the report and no `seed` on its counterexamples: a script that reads them needs `possible` and `all_tried` instead ([Every possible case](discovery.md#every-possible-case)).
 
+In a container, a cli command now ends when its program does, as on this machine, not when the last child holding its output does: a claim on what such a child wrote later fails, so have the program wait for its children ([Commands in a container](../reference/drivers/programs.md#commands-in-a-container)).
+
 ## 0.27 to 0.28
 
 ### Edits for 0.28

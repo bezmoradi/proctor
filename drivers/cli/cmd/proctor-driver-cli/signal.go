@@ -168,7 +168,6 @@ func (p *process) awaitOutput(ctx context.Context, re *regexp.Regexp) (time.Time
 		}
 		if p.exited() {
 			if !matched {
-				p.drained()
 				matched = p.matches(re)
 			}
 			if matched {
@@ -189,15 +188,6 @@ func (p *process) awaitOutput(ctx context.Context, re *regexp.Regexp) (time.Time
 			}
 			return time.Time{}, protocol.Errorf(protocol.CauseTimeout, "command %s: its %s didn't match %q in the %d ms until the step's deadline, so no signal was sent; give the step a longer timeout, or read what the program wrote with %s", p.c.Name, what, re.String(), time.Since(began).Milliseconds(), read)
 		}
-	}
-}
-
-func (p *process) drained() {
-	t := time.NewTimer(drainGrace)
-	defer t.Stop()
-	select {
-	case <-p.stdout.done:
-	case <-t.C:
 	}
 }
 
