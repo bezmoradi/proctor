@@ -157,7 +157,11 @@ func (d *Driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.C
 		return protocol.CallResult{}, err
 	}
 	defer proc.remove()
-	go proc.deadline(limit)
+	whole := deadline
+	if j.limit > 0 {
+		whole = min(whole, j.limit)
+	}
+	go proc.deadline(limit, min(j.grace, whole/2))
 	<-proc.waited
 	out, err := proc.finish(ctx)
 	if err != nil {
@@ -231,9 +235,9 @@ func (d *Driver) launch(pr prepared) (*proc, error) {
 	return p, nil
 }
 
-func (p *proc) deadline(limit time.Duration) {
+func (p *proc) deadline(limit, grace time.Duration) {
 	defer close(p.timer)
-	termGrace := min(p.j.grace, max(limit, 0)/2)
+	termGrace := min(grace, max(limit, 0))
 	timer := time.NewTimer(max(limit-termGrace, 0))
 	defer timer.Stop()
 	select {

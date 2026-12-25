@@ -94,7 +94,7 @@ func (d *Driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 		return protocol.CallResult{}, err
 	}
 	if j.limit > 0 {
-		go proc.deadline(j.limit)
+		go proc.deadline(j.limit, min(j.grace, j.limit/2))
 	} else {
 		close(proc.timer)
 	}

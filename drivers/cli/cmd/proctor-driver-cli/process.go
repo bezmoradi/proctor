@@ -316,7 +316,7 @@ func (p *process) feed(r run) {
 }
 
 func (p *process) deadline(limit, grace time.Duration) {
-	termGrace := min(grace, limit/2)
+	termGrace := min(grace, limit)
 	timer := time.NewTimer(limit - termGrace)
 	defer timer.Stop()
 	select {

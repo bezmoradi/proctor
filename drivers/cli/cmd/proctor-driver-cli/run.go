@@ -262,7 +262,7 @@ func execute(ctx context.Context, r run, k *keeper) (outcome, error) {
 	}()
 	var termGrace time.Duration
 	if canStop {
-		termGrace = min(r.grace, max(r.limit, 0)/2)
+		termGrace = min(r.grace, max(r.limit, 0))
 	}
 	timer := time.NewTimer(max(r.limit-termGrace, 0))
 	defer timer.Stop()

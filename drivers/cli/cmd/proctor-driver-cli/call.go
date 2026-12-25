@@ -175,7 +175,11 @@ func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.C
 	if c.limit > 0 && c.limit < limit {
 		limit = c.limit
 	}
-	pr.r.limit = limit
+	whole := deadline
+	if c.limit > 0 {
+		whole = min(whole, c.limit)
+	}
+	pr.r.limit, pr.r.grace = limit, min(pr.r.grace, whole/2)
 	var out outcome
 	if d.target != nil {
 		out, err = d.runInContainer(ctx, pr.r, c, began)
@@ -211,6 +215,9 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "the scenario already has %d processes open, the most it may have; each stops when the scenario ends; start fewer processes in one scenario (%s)", maxProcesses, processRule)
 	}
 	pr.r.limit = c.limit
+	if c.limit > 0 {
+		pr.r.grace = min(pr.r.grace, c.limit/2)
+	}
 	var proc *process
 	if d.target != nil {
 		proc, err = d.startContainer(ctx, pr.r, c, keepOutputOpen)
