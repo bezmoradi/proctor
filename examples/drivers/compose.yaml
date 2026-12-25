@@ -8,7 +8,7 @@ services:
       POSTGRES_DB: shop
     volumes:
       - ./init/postgres.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    ports: ["127.0.0.1:45432:5432"]
+    ports: ["127.0.0.1:27432:5432"]
     healthcheck:
       test: ["CMD", "psql", "-U", "postgres", "-h", "127.0.0.1", "-d", "shop", "-c", "SELECT 1 FROM users LIMIT 0"]
       interval: 2s
@@ -21,7 +21,7 @@ services:
       MYSQL_ROOT_PASSWORD: drivers-root
     volumes:
       - ./init/mysql.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    ports: ["127.0.0.1:43306:3306"]
+    ports: ["127.0.0.1:25306:3306"]
     healthcheck:
       test: ["CMD", "mysql", "-h", "127.0.0.1", "--protocol=tcp", "-uroot", "-pdrivers-root", "-e", "SELECT 1 FROM shop.users LIMIT 0"]
       interval: 2s
@@ -34,7 +34,7 @@ services:
       MARIADB_ROOT_PASSWORD: drivers-root
     volumes:
       - ./init/mysql.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    ports: ["127.0.0.1:43307:3306"]
+    ports: ["127.0.0.1:25307:3306"]
     healthcheck:
       test: ["CMD", "mariadb", "-h", "127.0.0.1", "--protocol=tcp", "-uroot", "-pdrivers-root", "-e", "SELECT 1 FROM shop.users LIMIT 0"]
       interval: 2s
@@ -49,7 +49,7 @@ services:
       MONGO_INITDB_DATABASE: shop
     volumes:
       - ./init/mongo.js:/docker-entrypoint-initdb.d/init.js:ro
-    ports: ["127.0.0.1:47017:27017"]
+    ports: ["127.0.0.1:29017:27017"]
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "-u", "reader", "-p", "drivers-reader", "--authenticationDatabase", "shop", "shop", "--eval", "db.runCommand({ping: 1}).ok"]
       interval: 2s
@@ -66,7 +66,7 @@ services:
       CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
     volumes:
       - ./init/cassandra.cql:/init/cassandra.cql:ro
-    ports: ["127.0.0.1:49042:9042"]
+    ports: ["127.0.0.1:31042:9042"]
     healthcheck:
       test: ["CMD", "cqlsh", "-u", "cassandra", "-p", "cassandra", "-e", "DESCRIBE KEYSPACES"]
       interval: 5s
@@ -76,12 +76,12 @@ services:
   redis:
     image: redis:8.2@sha256:6958cfe3442d4b115602fcba225504639ce0044f8839dd7f0923220ce9acfc15
     container_name: proctor-drivers-redis
-    command: ["redis-server", "--port", "46379", "--aclfile", "/etc/redis/users.acl"]
+    command: ["redis-server", "--port", "28379", "--aclfile", "/etc/redis/users.acl"]
     volumes:
       - ./init/redis.acl:/etc/redis/users.acl:ro
-    ports: ["127.0.0.1:46379:46379", "127.0.0.1:46380:46380"]
+    ports: ["127.0.0.1:28379:28379", "127.0.0.1:28380:28380"]
     healthcheck:
-      test: ["CMD", "redis-cli", "-p", "46379", "--user", "writer", "--pass", "drivers-writer", "--no-auth-warning", "PING"]
+      test: ["CMD", "redis-cli", "-p", "28379", "--user", "writer", "--pass", "drivers-writer", "--no-auth-warning", "PING"]
       interval: 2s
       timeout: 5s
       retries: 30
@@ -95,7 +95,7 @@ services:
     volumes:
       - ./init/sentinel.conf:/init/sentinel.conf:ro
     healthcheck:
-      test: ["CMD", "redis-cli", "-p", "46380", "SENTINEL", "get-master-addr-by-name", "drivers"]
+      test: ["CMD", "redis-cli", "-p", "28380", "SENTINEL", "get-master-addr-by-name", "drivers"]
       interval: 2s
       timeout: 5s
       retries: 30
@@ -111,10 +111,10 @@ services:
   registry:
     image: registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5
     container_name: proctor-drivers-registry
-    ports: ["127.0.0.1:45000:5000"]
+    ports: ["127.0.0.1:27000:5000"]
   driver-image:
     profiles: [base]
-    image: 127.0.0.1:45000/proctor-drivers/status:local
+    image: 127.0.0.1:27000/proctor-drivers/status:local
     build:
       context: ../driver-python/proctor/drivers/status
       dockerfile_inline: |
@@ -129,7 +129,7 @@ services:
       RABBITMQ_DEFAULT_PASS: drivers-admin
     volumes:
       - ./init/rabbitmq.conf:/etc/rabbitmq/conf.d/90-drivers.conf:ro
-    ports: ["127.0.0.1:45672:5672", "127.0.0.1:45673:15672"]
+    ports: ["127.0.0.1:27672:5672", "127.0.0.1:27673:15672"]
     healthcheck:
       test: ["CMD", "bash", "-c", ": </dev/tcp/127.0.0.1/5672"]
       interval: 3s
