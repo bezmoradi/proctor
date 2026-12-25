@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/number"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -282,6 +283,9 @@ func Equal(want, got any) bool {
 		return ok && wn.Cmp(gn) == 0
 	}
 	switch w := want.(type) {
+	case json.Number:
+		g, ok := got.(json.Number)
+		return ok && number.Equal(w, g)
 	case nil:
 		return got == nil
 	case bool:

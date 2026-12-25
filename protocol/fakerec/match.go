@@ -3,13 +3,13 @@ package fakerec
 import (
 	"encoding/json"
 	"fmt"
-	"math/big"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/number"
 	"github.com/bezmoradi/proctor/protocol/pattern"
 )
 
@@ -223,12 +223,7 @@ func JSONEqual(a, b any) bool {
 	switch x := a.(type) {
 	case json.Number:
 		y, ok := b.(json.Number)
-		if !ok {
-			return false
-		}
-		ra, okA := new(big.Rat).SetString(x.String())
-		rb, okB := new(big.Rat).SetString(y.String())
-		return okA && okB && ra.Cmp(rb) == 0
+		return ok && number.Equal(x, y)
 	case map[string]any:
 		y, ok := b.(map[string]any)
 		if !ok || len(x) != len(y) {

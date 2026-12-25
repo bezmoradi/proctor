@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"math/big"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/number"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
@@ -383,12 +383,7 @@ func sameValue(want, got any) bool {
 		return isText && !refs.Has(g) && refs.Literal(g) == w
 	case json.Number:
 		g, isNumber := got.(json.Number)
-		if !isNumber {
-			return false
-		}
-		a, okA := new(big.Rat).SetString(w.String())
-		b, okB := new(big.Rat).SetString(g.String())
-		return okA && okB && a.Cmp(b) == 0
+		return isNumber && number.Equal(w, g)
 	case bool:
 		g, isBool := got.(bool)
 		return isBool && g == w
