@@ -198,7 +198,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "while the run goes:\ncause: read failed first: equal $.stdout_text\ncause: read failed first: equal $.exit_code\ncause: read failed first: equal $.stdout_text\nexit 1\nthe secret, while the run goes: 0, at the end: 0\ngot \"session [redacted]\\n\"\n1 pass came after its window: LATE read (after 1.5s or more of within 1s)\n1 pass took fewer samples than its step asks for, because reads were slow: THIN read (a few of 21 samples)\n2\n"
+            $.stdout_text: "while the run goes:\ncause: read failed first: equal $.stdout_text\ncause: read failed first: equal $.exit_code\ncause: read failed first: equal $.stdout_text\ncause: spans failed first: secret_in_telemetry\nexit 1\nthe secret, while the run goes: 0, at the end: 0\ngot \"session [redacted]\\n\"\n1 pass came after its window: LATE read (after 1.5s or more of within 1s)\n1 pass took fewer samples than its step asks for, because reads were slow: THIN read (a few of 21 samples)\n2\n"
   - id: RPC-012
     name: "validate names the steps that wait a fixed time and look once, the claims only this machine can give and the protected files no CODEOWNERS rule covers, and diff names a changed one"
     steps:

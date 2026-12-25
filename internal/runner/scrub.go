@@ -638,7 +638,7 @@ const valuesLater = "the end of the run says why"
 
 func claimOnly(st StepResult) string {
 	i := slices.IndexFunc(st.Assertions, func(a Assertion) bool { return a.Result != Pass })
-	if i < 0 || st.Reason == ReasonSecretSentToFake {
+	if i < 0 || st.Assertions[i].Kind == KindSecretScan {
 		return st.Reason
 	}
 	a := st.Assertions[i]
