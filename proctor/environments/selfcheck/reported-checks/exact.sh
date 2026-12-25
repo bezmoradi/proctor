@@ -22,6 +22,11 @@ scenarios:
     steps:
       - { id: first, do: app.run, with: { command: print, args: ['{"n":1e10000000}'] }, expect: { equal: { $.exit_code: 0 }, present: [$.stdout_json.n] }, save: { n: $.stdout_json.n } }
       - { id: again, do: app.run, with: { command: print, args: ['{"n":1e10000001}'] }, expect: { equal: { $.exit_code: 0, $.stdout_json.n: "${n}" } } }
+  - id: EDGE
+    name: a number written on either side of what can be worked out is equal to itself
+    steps:
+      - { id: first, do: app.run, with: { command: print, args: ['{"n":10e1000000}'] }, expect: { equal: { $.exit_code: 0 }, present: [$.stdout_json.n] }, save: { n: $.stdout_json.n } }
+      - { id: again, do: app.run, with: { command: print, args: ['{"n":1e1000001}'] }, expect: { equal: { $.exit_code: 0, $.stdout_json.n: "${n}" } } }
   - id: SECRETS
     name: two secrets that overlap in one text
     steps:
@@ -29,4 +34,4 @@ scenarios:
       - { id: two, do: app.run, with: { command: print, args: ["MIDDLE-end"] }, expect: { equal: { $.exit_code: 0 }, contains: { $.stdout_text: end } }, save: { two: { from: $.stdout_text, capture: "(\\S+)", secret: true } } }
       - { id: both, do: app.run, with: { command: print, args: ["see left-part-MIDDLE-end here"] }, expect: { equal: { $.exit_code: 0, $.stdout_text: "nothing\n" } } }
 Y
-lines=9 say exact '^(PASS|FAIL|ERROR) +[A-Z]+|got "see .*' proctor run --no-progress
+lines=10 say exact '^(PASS|FAIL|ERROR) +[A-Z]+|got "see .*' proctor run --no-progress

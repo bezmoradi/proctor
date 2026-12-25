@@ -149,7 +149,7 @@ scenarios:
           contains:
             $.stdout_text:
               - "never: exit 1: FAIL     N-1|because the filter in $.stdout_json.none[?@.id=='a'].flag picks no element, so absent on it can't be judged, so never|FAIL     N-2|because the filter in $.stdout_json.gone[?@.id=='a'].flag picks no element, so absent on it can't be judged, so never|FAIL     N-3|because the filter in $.stdout_json.items[?@.id=='a'].flag picks several elements, so which one absent claims can't be told, so never|FAIL     N-4|because the filter in $.stdout_json.items[?@.id=='a'].text picks several elements, so which one contains claims can't be told, so never|FAIL     N-5|because the filter in $.stdout_json.items[?@.id=='a'].text picks several elements, so which one present claims can't be told, so never|PASS     N-6|PASS     N-7|PASS     N-8|RESULT: FAILED\n"
-              - "chats: exit 1: FAIL     C-1|so whether it is in scope can't be told|, so equal on $.count can't be judged|PASS     C-2|PASS     C-3|PASS     C-4|FAIL     C-5|, so contains on $.entries[0].messages[999].text can't be judged|FAIL     C-6|, so matches on $.entries[0].messages[999].text can't be judged|FAIL     C-7|, so at_least on $.entries[0].messages[999].bytes can't be judged|FAIL     C-8|, so present on $.entries[0].messages[999].text can't be judged|PASS     C-9|PASS     C-10|FAIL     C-11|, so any on $.entries can't be judged|FAIL     C-12|, so keys on $.entries[0].messages[999] can't be judged|PASS     C-13|PASS     C-14|FAIL     C-15|PASS     C-16|FAIL     C-17|FAIL     C-18|, so contains on $.entries[0].messages[?@.type=='text'].text can't be judged|PASS     C-19|FAIL     C-20|can't save $.entries[0].messages[-1].text: |PASS     C-21|PASS     C-22|FAIL     C-23|can't save $.entries[-1].seq: |RESULT: FAILED\n"
+              - "chats: exit 1: FAIL     C-1|so whether it is in scope can't be told|, so equal on $.count can't be judged|PASS     C-2|PASS     C-3|PASS     C-4|FAIL     C-5|, so contains on $.entries[0].messages[999].text can't be judged|FAIL     C-6|, so matches on $.entries[0].messages[999].text can't be judged|FAIL     C-7|, so at_least on $.entries[0].messages[999].bytes can't be judged|FAIL     C-8|, so present on $.entries[0].messages[999].text can't be judged|PASS     C-9|PASS     C-10|FAIL     C-11|, so any on $.entries can't be judged|FAIL     C-12|, so keys on $.entries[0].messages[999] can't be judged|PASS     C-13|PASS     C-14|FAIL     C-15|PASS     C-16|FAIL     C-17|FAIL     C-18|, so contains on $.entries[0].messages[?@.type=='text'].text can't be judged|PASS     C-19|FAIL     C-20|can't save $.entries[0].messages[-1].text: |PASS     C-21|PASS     C-22|FAIL     C-23|can't save $.entries[-1].seq: |FAIL     C-24|FAIL     C-25|PASS     C-26|FAIL     C-27|can't save $.entries[0].messages[?@.text=='crashed'].type: |FAIL     C-28|PASS     C-29|RESULT: FAILED\n"
   - id: RPC-009
     name: "discover runs every possible case once when all of them fit the budget, whatever the seed, and says a search was a sample, or was cut short, when it wasn't all of them"
     steps:
@@ -189,7 +189,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_text: "interrupted: exit 2\nthe command ended with the run\n" }
   - id: RPC-011
-    name: "a scenario that didn't pass shows its cause while the run goes on, and a pass that came after its window or took fewer samples than asked is named"
+    name: "a scenario that didn't pass shows what failed while the run goes on, without a value that a later scenario may show to be secret, and a pass that came after its window or took fewer samples than asked is named"
     steps:
       - id: timing
         do: cli.run
@@ -198,7 +198,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "while the run goes:\ncause: read failed first: equal $.stdout_text: value differs: expected \"done\\n\", got \"ready\\n\"\ncause: read failed first: equal $.exit_code: value differs: expected 0, got -1\nexit 1\n1 pass came after its window: LATE read (after 1.5s or more of within 1s)\n1 pass took fewer samples than its step asks for, because reads were slow: THIN read (a few of 21 samples)\n2\n"
+            $.stdout_text: "while the run goes:\ncause: read failed first: equal $.stdout_text\ncause: read failed first: equal $.exit_code\ncause: read failed first: equal $.stdout_text\nexit 1\nthe secret, while the run goes: 0, at the end: 0\ngot \"session [redacted]\\n\"\n1 pass came after its window: LATE read (after 1.5s or more of within 1s)\n1 pass took fewer samples than its step asks for, because reads were slow: THIN read (a few of 21 samples)\n2\n"
   - id: RPC-012
     name: "validate names the steps that wait a fixed time and look once, the claims only this machine can give and the protected files no CODEOWNERS rule covers, and diff names a changed one"
     steps:
@@ -237,7 +237,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "exact: exit 1: PASS     SAME|FAIL     OTHER|FAIL     SECRETS|got \"see [redacted] here\n\"; it holds the secret saved as \"one\" and the secret saved as \"two\", shown as [redacted]\n"
+            $.stdout_text: "exact: exit 1: PASS     SAME|FAIL     OTHER|PASS     EDGE|FAIL     SECRETS|got \"see [redacted] here\n\"; it holds the secret saved as \"one\" and the secret saved as \"two\", shown as [redacted]\n"
   - id: RPC-015
     name: "an identity check that answers as another user on any instance exits 3, whichever instance it is"
     steps:
