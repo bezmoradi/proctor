@@ -25,6 +25,8 @@ Before each act, wait for something that shows the application is ready for it: 
 
 If the application shows no such sign, say so to the people who own it, since its users can't see it either. Don't put a pause in its place.
 
+The opposite case is an act that must land while something is still running, such as a second import that has to be refused. Make the work long enough through its input, such as many records, or a setting the application already has, and first wait for the sign that it runs. Never count on the next step being quick enough.
+
 ## Pause only when time is the behavior
 
 `wait` is for time the application itself measures, such as a rate limit's window, a debounce or the gap between two key presses ([Pacing and repeating a step](specifications.md#pacing-and-repeating-a-step)). A step that pauses and then looks once guesses how long the work takes, and `proctor validate` names each one in a `Note:` line ([What validate notes](../reference/cli.md#what-validate-notes)).
@@ -62,7 +64,7 @@ Then give the project one command that runs the suite on your machine the way th
 
 Before you call a suite done, run it once with something slowed down on purpose, and read every failure: each one is a scenario that relied on speed, or a bug that only a slow machine shows.
 
-- **The application:** give its container less CPU, such as `docker update --cpus 0.2 <container>` while `proctor env up` keeps the environment there, then `proctor run --reuse-instance <n>`.
+- **The application:** give its container less CPU, such as `docker update --cpus 0.2 <container>` while `proctor env up` keeps the environment there, then `proctor run --reuse-instance <n>`. An application that mostly waits barely notices that, so make its own work take longer instead, through its input or a setting it has.
 - **What it calls:** give a simulator's route a `delay` ([HTTP fakes](../reference/drivers/fakes.md#http-fakes)).
 - **A program it starts:** put a script of the same name before it on the application's `PATH`, which sleeps a second or two and then runs the real one.
 
