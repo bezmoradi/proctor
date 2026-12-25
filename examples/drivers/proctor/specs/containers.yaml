@@ -61,3 +61,28 @@ scenarios:
         do: box.output
         eventually: { within: 10s, every: 200ms }
         expect: { equal: { $.exited: true, $.stdout_text: "first\nLATE\n" } }
+  - id: BOX-003
+    name: a program a signal stops leaves only its own output in a container as on the host, and one that prints its parent's command line loses none of it
+    steps:
+      - id: here-signal
+        do: here.run
+        with: { command: sh, args: ["echo first; kill -TERM $$"] }
+        expect: { equal: { $.exit_code: -1, $.stdout_text: "first\n", $.stderr_text: "" } }
+      - id: here-deadline
+        do: here.run
+        with: { command: sh, args: ["exec sleep 30"] }
+        timeout: 3s
+        expect: { equal: { $.exit_code: -1, $.stderr_text: "", $.timed_out: true } }
+      - id: box-signal
+        do: box.run
+        with: { command: sh, args: ["echo first; kill -TERM $$"] }
+        expect: { equal: { $.exit_code: 143, $.stdout_text: "first\n", $.stderr_text: "" } }
+      - id: box-deadline
+        do: box.run
+        with: { command: sh, args: ["exec sleep 30"] }
+        timeout: 3s
+        expect: { equal: { $.exit_code: 143, $.stderr_text: "", $.timed_out: true } }
+      - id: box-parent
+        do: box.run
+        with: { command: sh, args: ["tr '\\000' ' ' </proc/$PPID/cmdline; echo; echo after"] }
+        expect: { equal: { $.exit_code: 0, $.stderr_text: "" }, contains: { $.stdout_text: "echo; echo after \nafter\n" } }

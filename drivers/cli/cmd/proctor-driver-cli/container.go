@@ -66,7 +66,7 @@ const (
 	launchScript = `
 trap : HUP INT QUIT ILL TRAP ABRT BUS FPE USR1 SEGV USR2 PIPE ALRM TERM
 exec 3>&2 2>/dev/null
-` + containerShell + ` -c 'printf "%s %s\n" "$1" "$$"; shift 2; exec "$@"' proctor-program "$$" "$@" 2>&3 3>&-
+(exec ` + containerShell + ` -c 'printf "%s %s\n" "$1" "$$"; shift 2; exec "$@"' proctor-program "$$" "$@" 2>&3 3>&-)
 set -- "$1" "$?"
 printf '%s%s\n' "$1" "$2"
 printf '%s%s\n' "$1" "$2" >&3

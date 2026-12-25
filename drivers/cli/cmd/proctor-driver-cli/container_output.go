@@ -8,7 +8,10 @@ import (
 	"strconv"
 )
 
-const endMarkStart = "\x1eproctor-end-"
+const (
+	endMarkStart   = "\x1eproctor-end-"
+	exitCodeDigits = 3
+)
 
 func newEndMark() (string, error) {
 	b := make([]byte, 16)
@@ -31,25 +34,33 @@ func (m *markedOutput) Write(b []byte) (int, error) {
 	}
 	buf := append(m.held, b...)
 	m.held = nil
-	at := bytes.Index(buf, m.mark)
-	if at < 0 {
-		at = len(buf) - startOf(m.mark, buf)
-		m.held = bytes.Clone(buf[at:])
-		return len(b), m.pass(buf[:at])
+	for {
+		at := bytes.Index(buf, m.mark)
+		if at < 0 {
+			at = len(buf) - startOf(m.mark, buf)
+			m.held = bytes.Clone(buf[at:])
+			return len(b), m.pass(buf[:at])
+		}
+		text := buf[at+len(m.mark):]
+		digits := len(text) - len(bytes.TrimLeft(text, "0123456789"))
+		if digits == len(text) && digits <= exitCodeDigits {
+			m.held = bytes.Clone(buf[at:])
+			return len(b), m.pass(buf[:at])
+		}
+		if code, err := strconv.Atoi(string(text[:digits])); err == nil && digits <= exitCodeDigits && text[digits] == '\n' {
+			m.mark = nil
+			err := m.pass(buf[:at])
+			m.code <- code
+			if err != nil {
+				return 0, err
+			}
+			return len(b), m.pass(text[digits+1:])
+		}
+		if err := m.pass(buf[:at+len(m.mark)]); err != nil {
+			return 0, err
+		}
+		buf = text
 	}
-	if err := m.pass(buf[:at]); err != nil {
-		return 0, err
-	}
-	text, rest, whole := bytes.Cut(buf[at+len(m.mark):], []byte{'\n'})
-	if !whole {
-		m.held = bytes.Clone(buf[at:])
-		return len(b), nil
-	}
-	m.mark = nil
-	if code, err := strconv.Atoi(string(text)); err == nil {
-		m.code <- code
-	}
-	return len(b), m.pass(rest)
 }
 
 func (m *markedOutput) pass(b []byte) error {
