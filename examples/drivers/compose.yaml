@@ -15,7 +15,7 @@ services:
       timeout: 5s
       retries: 90
   mysql:
-    image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+    image: mysql:26.7@sha256:625f74ddf93652d9d0f8d4ea7d741b9189554a5e96d27bb770abd0902d89c6e3
     container_name: proctor-drivers-mysql
     environment:
       MYSQL_ROOT_PASSWORD: drivers-root
@@ -28,7 +28,7 @@ services:
       timeout: 5s
       retries: 90
   mariadb:
-    image: mariadb:11.8@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+    image: mariadb:13.1@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c
     container_name: proctor-drivers-mariadb
     environment:
       MARIADB_ROOT_PASSWORD: drivers-root
@@ -41,7 +41,7 @@ services:
       timeout: 5s
       retries: 90
   mongo:
-    image: mongo:8.2@sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3
+    image: mongo:9.0@sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5
     container_name: proctor-drivers-mongo
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
@@ -122,7 +122,7 @@ services:
         COPY driver.py /driver/driver.py
         ENTRYPOINT ["python3", "/driver/driver.py"]
   rabbitmq:
-    image: rabbitmq:4.2-management@sha256:576aeaa75079aaa056cbec02de01327105d9c4dac6ab5281fc837993d0dacc20
+    image: rabbitmq:4.4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5
     container_name: proctor-drivers-rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: admin
