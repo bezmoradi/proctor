@@ -498,7 +498,7 @@ func (c check) matchUnknown(fact, el any, op protocol.Operation) bool {
 	}
 	list, _ := shapeAt(factShape(op.FactSchema), c.path.Segments())
 	item, _ := list.DeclaredItem()
-	return readsFromEndOfCut(c.subs, el, item)
+	return picksFromCut(c.subs, el, item)
 }
 
 func couldMatch(subs []subCheck, el any, elShape schema.Shape, cutRecord bool) bool {
@@ -506,7 +506,7 @@ func couldMatch(subs []subCheck, el any, elShape schema.Shape, cutRecord bool) b
 	for _, s := range subs {
 		got, ok := s.path.Select(el)
 		switch {
-		case cutRecord && readsFromEndOfCut([]subCheck{s}, el, elShape):
+		case cutRecord && picksFromCut([]subCheck{s}, el, elShape):
 			unknown = true
 		case ok && expr.Equal(s.want, got):
 		case !ok && cutRecord:
@@ -1320,7 +1320,7 @@ func (c check) picksPastCut(list expr.Path) bool {
 func lastUnknown(p expr.Path, fact any, op protocol.Operation) string {
 	c := check{kind: "save", target: p.String(), path: p}
 	segs := p.Segments()
-	if len(segs) > 1 && segs[1].IsIndex && segs[1].Index < 0 {
+	if len(segs) > 1 && picksByWhole(segs[1]) {
 		if list, _, over := overflowed(c, fact, op.Name); over {
 			return leftOutReason(fact, list)
 		}
@@ -1329,17 +1329,21 @@ func lastUnknown(p expr.Path, fact any, op protocol.Operation) string {
 		return ""
 	}
 	list, mark, cut := cutList(p, 2, fact, factShape(op.FactSchema))
-	if at := len(list.Segments()); !cut || at == len(segs) || !segs[at].IsIndex {
+	if at := len(list.Segments()); !cut || at == len(segs) || !picksByWhole(segs[at]) {
 		return ""
 	}
 	return fmt.Sprintf("the driver cut %s short (%s: true)", list, mark)
 }
 
-func readsFromEndOfCut(subs []subCheck, el any, elShape schema.Shape) bool {
+func picksByWhole(seg expr.Segment) bool {
+	return seg.Filter != nil || seg.IsIndex && seg.Index < 0
+}
+
+func picksFromCut(subs []subCheck, el any, elShape schema.Shape) bool {
 	return slices.ContainsFunc(subs, func(s subCheck) bool {
 		list, _, cut := cutList(s.path, 0, el, elShape)
 		segs, at := s.path.Segments(), len(list.Segments())
-		return cut && at < len(segs) && segs[at].IsIndex
+		return cut && at < len(segs) && picksByWhole(segs[at])
 	})
 }
 

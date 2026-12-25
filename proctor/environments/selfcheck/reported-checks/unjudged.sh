@@ -65,6 +65,8 @@ drivers:
       commands:
         cut: { program: python3, args: [proctor/env/chat.py, "$port", "1005", crashed], kind: act, targets: [chat] }
         whole: { program: python3, args: [proctor/env/chat.py, "$port", "3", crashed], kind: act, targets: [chat] }
+        twins: { program: python3, args: [proctor/env/chat.py, "$port", "1005", crashed, crashed], kind: act, targets: [chat] }
+        three: { program: python3, args: [proctor/env/chat.py, "$port", "3", crashed, crashed], kind: act, targets: [chat] }
   chat: { official: fake, policy: { mode: ws, file: environments/chat.yaml } }
 relations: [{ act: { driver: cli, target: chat }, shows: [{ driver: chat, target: routes }] }]
 Y
@@ -110,4 +112,10 @@ cat >>proctor/specs/a.yaml <<'Y'
       - { id: send, do: cli.run, with: { command: cut }, expect: { equal: { $.exit_code: 0 } } }
       - { id: read, do: chat.received, with: { after: "${mark}", where: { "$.messages[-1].text": ready } }, expect: { present: ["$.entries[0]"] }, save: { last: "$.entries[-1].seq" } }
 Y
+chat C-24 twins '' ', any: { $.entries: { "$.messages[?@.text==\"crashed\"].type": text } }'
+chat C-25 three '' ', any: { $.entries: { "$.messages[?@.text==\"crashed\"].type": text } }'
+chat C-26 whole '' ', any: { $.entries: { "$.messages[?@.text==\"crashed\"].type": text } }'
+chat C-27 twins '' '' ', save: { kind: "$.entries[0].messages[?@.text==\"crashed\"].type" }'
+chat C-28 three '' '' ', save: { kind: "$.entries[0].messages[?@.text==\"crashed\"].type" }'
+chat C-29 whole '' '' ', save: { kind: "$.entries[0].messages[?@.text==\"crashed\"].type" }'
 lines=90 say chats '^(PASS|FAIL|ERROR) +C-[0-9]+|can.t save [^:]*: |so whether it is in scope can.t be told|, so [a-z_]+ on [^ ]+ can.t be judged|because .*, so never|^RESULT: [A-Z]+' proctor run --no-progress
