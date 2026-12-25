@@ -474,7 +474,7 @@ func (c check) anyUnknown(fact any, list []any, op protocol.Operation) string {
 	if c.inCutRecord(fact, op) {
 		return cutRecordReason(c.kind, c.target)
 	}
-	record := fakeRead(fact, op.Name) && len(c.path.Segments()) == 1
+	record := c.listsRecords(fact, op)
 	item, app := shapeAt(factShape(op.FactSchema), c.path.Segments())
 	if app {
 		return ""
@@ -488,11 +488,26 @@ func (c check) anyUnknown(fact any, list []any, op protocol.Operation) string {
 	return ""
 }
 
+func (c check) listsRecords(fact any, op protocol.Operation) bool {
+	return fakeRead(fact, op.Name) && len(c.path.Segments()) == 1
+}
+
+func (c check) matchUnknown(fact, el any, op protocol.Operation) bool {
+	if !c.listsRecords(fact, op) || !isCutRecord(el) {
+		return false
+	}
+	list, _ := shapeAt(factShape(op.FactSchema), c.path.Segments())
+	item, _ := list.DeclaredItem()
+	return readsFromEndOfCut(c.subs, el, item)
+}
+
 func couldMatch(subs []subCheck, el any, elShape schema.Shape, cutRecord bool) bool {
 	unknown := false
 	for _, s := range subs {
 		got, ok := s.path.Select(el)
 		switch {
+		case cutRecord && readsFromEndOfCut([]subCheck{s}, el, elShape):
+			unknown = true
 		case ok && expr.Equal(s.want, got):
 		case !ok && cutRecord:
 			unknown = true
@@ -638,6 +653,16 @@ func filterMiss(c check, sel expr.Selection) (string, bool) {
 	return "", false
 }
 
+func filterUnjudged(c check, sel expr.Selection, claimed string) string {
+	switch {
+	case sel.Miss != nil && len(sel.Miss.Matches) > 1:
+		return fmt.Sprintf("the filter in %s picks several elements, so which one %s claims can't be told", claimed, c.kind)
+	case c.kind == "absent":
+		return fmt.Sprintf("the filter in %s picks no element, so absent on it can't be judged", claimed)
+	}
+	return ""
+}
+
 func absentParent(c check, fact any) (string, bool) {
 	segs := c.path.Segments()
 	if len(segs) < 2 {
@@ -740,7 +765,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		if of, _, last := c.path.ElementFilter(); c.kind == "length" && last && sel.Miss != nil && sel.Miss.NotList == "" {
 			why += ", or say how many elements match with count on " + of
 		}
-		a.Expected = c.want
+		a.Expected, a.unjudged = c.want, filterUnjudged(c, sel, claimed)
 		fail(why)
 		return r.redactAssertion(a, c, elem, red)
 	}
@@ -998,11 +1023,17 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			fail("not a list")
 		default:
 			a.Present = true
-			idx := -1
+			idx, unsure := -1, -1
 			for i, el := range list {
-				if matchesAll(c.subs, el) {
+				if !matchesAll(c.subs, el) {
+					continue
+				}
+				if !c.matchUnknown(fact, el, op) {
 					idx = i
 					break
+				}
+				if unsure < 0 {
+					unsure = i
 				}
 			}
 			has := "has these values"
@@ -1010,6 +1041,10 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 				has = "is this value"
 			}
 			switch {
+			case c.kind == "any" && idx < 0 && unsure >= 0:
+				a.Actual, elem = list[unsure], fmt.Sprintf("%s[%d]", c.target, unsure)
+				a.unjudged = cutRecordReason(c.kind, claimed)
+				fail(fmt.Sprintf("element [%d] %s in the part the driver kept, but the claim counts from the end of a list the driver cut short, so any on %s can't be judged; count from the start of the list, or narrow the read so that no cut record matches", unsure, has, c.target))
 			case c.kind == "any" && idx < 0:
 				a.Actual = list
 				fail(elementsText(len(list), has))
@@ -1238,23 +1273,19 @@ func cutRecordAt(c check, fact, got any, factSchema any) (string, bool) {
 		if cutRecordUnjudgedBelow[c.kind] {
 			return fmt.Sprintf("%s, which holds it, is a record the driver cut short", c.path.Prefix(2)), true
 		}
-		if !cutRecordWholeBelow[c.kind] {
-			break
-		}
-		if list, mark, cut := cutList(c, fact, factSchema); cut {
+		if list, mark, cut := cutList(c.path, 2, fact, factShape(factSchema)); cut && (cutRecordWholeBelow[c.kind] || c.picksPastCut(list)) {
 			return fmt.Sprintf("%s is a list the driver cut short (%s: true), in %s, a record the driver cut short", list, mark, c.path.Prefix(2)), true
 		}
-		if holdsCutRecordPart(got, factSchema, segs) {
+		if cutRecordWholeBelow[c.kind] && holdsCutRecordPart(got, factSchema, segs) {
 			return fmt.Sprintf("%s, which holds it, is a record the driver cut short", c.path.Prefix(2)), true
 		}
 	}
 	return "", false
 }
 
-func cutList(c check, fact, factSchema any) (expr.Path, string, bool) {
-	segs := c.path.Segments()
-	sh := factShape(factSchema)
-	for k := 2; k < len(segs); k++ {
+func cutList(p expr.Path, from int, doc any, sh schema.Shape) (expr.Path, string, bool) {
+	segs := p.Segments()
+	for k := from; k < len(segs); k++ {
 		seg := segs[k]
 		if seg.IsIndex || seg.Wildcard || seg.Filter != nil {
 			continue
@@ -1265,14 +1296,51 @@ func cutList(c check, fact, factSchema any) (expr.Path, string, bool) {
 		if k+1 < len(segs) && segs[k+1].IsIndex && segs[k+1].Index >= 0 {
 			continue
 		}
-		parent, _ := c.path.Prefix(k).Lookup(fact).Value.(map[string]any)
+		parent, _ := p.Prefix(k).Lookup(doc).Value.(map[string]any)
 		_, isList := parent[seg.Name].([]any)
 		mark := seg.Name + cutMarkSuffix
 		if isList && parent[mark] == true {
-			return c.path.Prefix(k + 1), mark, true
+			return p.Prefix(k + 1), mark, true
 		}
 	}
 	return expr.Path{}, "", false
+}
+
+func (c check) picksPastCut(list expr.Path) bool {
+	segs, at := c.path.Segments(), len(list.Segments())
+	switch {
+	case at == len(segs):
+		return false
+	case segs[at].IsIndex:
+		return c.kind != "present" || at+1 < len(segs)
+	}
+	return !overflowJudged[c.kind] && c.quant != model.ContainsSome
+}
+
+func lastUnknown(p expr.Path, fact any, op protocol.Operation) string {
+	c := check{kind: "save", target: p.String(), path: p}
+	segs := p.Segments()
+	if len(segs) > 1 && segs[1].IsIndex && segs[1].Index < 0 {
+		if list, _, over := overflowed(c, fact, op.Name); over {
+			return leftOutReason(fact, list)
+		}
+	}
+	if !c.inCutRecord(fact, op) {
+		return ""
+	}
+	list, mark, cut := cutList(p, 2, fact, factShape(op.FactSchema))
+	if at := len(list.Segments()); !cut || at == len(segs) || !segs[at].IsIndex {
+		return ""
+	}
+	return fmt.Sprintf("the driver cut %s short (%s: true)", list, mark)
+}
+
+func readsFromEndOfCut(subs []subCheck, el any, elShape schema.Shape) bool {
+	return slices.ContainsFunc(subs, func(s subCheck) bool {
+		list, _, cut := cutList(s.path, 0, el, elShape)
+		segs, at := s.path.Segments(), len(list.Segments())
+		return cut && at < len(segs) && segs[at].IsIndex
+	})
 }
 
 func holdsCutRecordPart(got, factSchema any, segs []expr.Segment) bool {
@@ -1973,6 +2041,11 @@ func (r *Runner) judgeEach(c check, fact any, op protocol.Operation, a Assertion
 		}
 		if sel.Found {
 			texts = append(texts, sel.Value)
+		}
+	}
+	if c.quant == model.ContainsSome && passed == 0 && unknown < 0 && c.inCutRecord(fact, op) {
+		if list, _, cut := cutList(c.path, 2, fact, factShape(op.FactSchema)); cut && len(list.Segments()) < len(c.path.Segments()) {
+			unknown, why = 0, cutRecordReason(c.kind, claimed)
 		}
 	}
 	a.Present = true

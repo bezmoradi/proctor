@@ -117,7 +117,7 @@ func (s Scope) Undecided(rec map[string]any, cutFields []string) bool {
 		}
 	}
 	for _, m := range s.Where {
-		if readsCut(m) && (m.Op != OpContains || !m.Holds(rec)) {
+		if readsCut(m) && (m.Op != OpContains || m.Path.FromEnd() || !m.Holds(rec)) {
 			return true
 		}
 	}
