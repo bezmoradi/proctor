@@ -241,7 +241,7 @@ scenarios:
             $.stdout_json.counts: { PROVEN: 1, BROKEN: 2, UNKNOWN: 1, INVALID: 1 }
             $.stdout_json.proofs[0]: { id: NOT-001, name: Not answers the opposite, function: calc.Not, file: proctor/proofs/rules.yaml, verdict: PROVEN, cases: 2 }
             $.stdout_json.proofs[1]: { id: LIMIT-001, name: a charge nobody checks stays under the limit, function: calc.Charge, file: proctor/proofs/rules.yaml, verdict: BROKEN, breaks: "result <= limit", with: [{ name: spent, value: "40" }, { name: limit, value: "41" }, { name: amount, value: "2" }, { name: "on", value: "true" }], gives: "result = 42" }
-            $.stdout_json.proofs[2]: { id: LOOP-001, name: a loop ends at zero, function: calc.Loop, file: proctor/proofs/rules.yaml, verdict: UNKNOWN, why: "calc/calc.go:13: a for loop isn't supported yet" }
+            $.stdout_json.proofs[2]: { id: LATER-001, name: a number comes back as it is, function: calc.Later, file: proctor/proofs/rules.yaml, verdict: UNKNOWN, why: "calc/calc.go:13: a defer statement isn't supported yet" }
             $.stdout_json.proofs[3]: { id: HALF-001, name: a division never panics, function: calc.Half, file: proctor/proofs/more.yaml, verdict: BROKEN, breaks: "it panics: integer divide by zero, at calc/calc.go:10", with: [{ name: a, value: "1" }, { name: b, value: "0" }] }
             $.stdout_json.proofs[4]: { id: HALF-002, name: nothing is asked, function: calc.Half, file: proctor/proofs/more.yaml, verdict: INVALID, rule: PRF-04, why: "PRF-04: no input meets requires, so any rule would hold; correct requires" }
           matches:
@@ -330,7 +330,7 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stderr_text: ""
-            $.stdout_json.proofs[0].with: [{ name: a, value: not nil }, { name: a.spent, value: "5" }, { name: a.open, value: "true" }, { name: amount, value: "2" }, { name: before, value: nil }]
-            $.stdout_json.proofs[0].gives: "left = 7, err = nil, after(a.spent) = 7, after(a.open) = true"
+            $.stdout_json.proofs[0].with: [{ name: a, value: not nil }, { name: a.Name, value: "\"\"" }, { name: a.spent, value: "5" }, { name: a.open, value: "true" }, { name: amount, value: "2" }, { name: before, value: nil }]
+            $.stdout_json.proofs[0].gives: "left = 7, err = nil, after(a.Name) = \"\", after(a.spent) = 7, after(a.open) = true"
             $.stdout_json.proofs[1].with: [{ name: a, value: nil }, { name: amount, value: "2" }, { name: before, value: not nil }]
             $.stdout_json.proofs[1].gives: "left = 0, err != nil"
