@@ -482,6 +482,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `progress.not_run_reason` | A NOT_RUN scenario's progress line names its reason in place of its time | No |
 | `progress.revised_results` | A progress line is printed again when a late comparison changes a scenario's result | No |
 | `progress.table_rows` | Progress lines name a table's row as `<table>/<case>` | No |
+| `proofs` | `proctor prove` settles the rules in the files the manifest lists under `proofs` for every input of a Go function ([Proofs](proofs.md)) | Yes: `proofs` in the manifest |
 | `rabbitmq` | The rabbitmq driver | Yes: `official: rabbitmq` |
 | `rabbitmq.deliver_trace_queue` | A firehose subscription to `amq.rabbitmq.trace` with routing key `deliver.<queue>` also reads `queue/<queue>`, so it checks a `rabbitmq.publish` to that queue on the same driver ([The default exchange and the firehose](drivers/brokers.md#the-default-exchange-and-the-firehose)) | No |
 | `rabbitmq.permission_probes` | The rabbitmq driver's `scoped_permissions` proof (RABBITMQ-04) probes its user's configure, write and read permissions on names outside the policy and fails when RabbitMQ allows one, and the `monitoring_user` proof checks the management API's user ([The binding and permissions](drivers/brokers.md#the-binding-and-permissions)) | No |

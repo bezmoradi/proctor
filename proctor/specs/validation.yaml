@@ -424,7 +424,7 @@ scenarios:
             $.stdout_json.report.findings[0].rule: "INT-15"
             $.stdout_json.report.findings[0].path: "proctor/environments/selfcheck/validation-typo-manifest/manifest.yaml"
           contains:
-            $.stdout_json.report.findings[0].message: "line 1: unknown key \"specificatons\" in the top level, did you mean \"specifications\"? (allowed: specifications)"
+            $.stdout_json.report.findings[0].message: "line 1: unknown key \"specificatons\" in the top level, did you mean \"specifications\"? (allowed: specifications, proofs)"
           length:
             $.stdout_json.report.findings: 1
       - id: specification

@@ -1,0 +1,38 @@
+#!/bin/sh
+. proctor/environments/selfcheck/review/lib.sh
+
+project() {
+	repo "$1"
+	printf 'project: prove\nmanifest: manifest.yaml\nenvironment: { up: env/up.sh, down: env/down.sh }\ndrivers:\n  cli: { official: cli, policy: { commands: { ok: { program: echo, args: [hello], kind: observe } } } }\n' >proctor/proctor.yaml
+	printf 'specifications:\n  - { id: a, path: specs/a.yaml }\nproofs:\n  - { id: rules, path: proofs/rules.yaml }\n' >proctor/manifest.yaml
+	cat >proctor/specs/a.yaml <<'Y'
+scenarios:
+  - id: A-1
+    name: a command that greets
+    steps:
+      - { id: ok, do: cli.run, with: { command: ok }, expect: { equal: { $.exit_code: 0, $.stdout_text: "hello\n" } } }
+Y
+	mkdir -p proctor/proofs calc
+	printf 'module example.invalid/calc\n\ngo 1.24\n' >go.mod
+}
+
+code() {
+	{
+		printf 'package calc\n\n'
+		cat
+	} >"${1:-calc/calc.go}"
+}
+
+rules() {
+	{
+		echo 'proofs:'
+		cat
+	} >proctor/proofs/rules.yaml
+}
+
+prove() {
+	proctor prove "$@" >"$tmp/said" 2>&1
+	code=$?
+	sed -E "s#$tmp#TMP#g; s#(linux|darwin)/(amd64|arm64)#SYSTEM#g" "$tmp/said"
+	echo "exit $code"
+}

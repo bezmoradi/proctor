@@ -1,0 +1,121 @@
+package integrity
+
+import (
+	"fmt"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"proctor/internal/model"
+	"proctor/internal/strictyaml"
+)
+
+const proofRule = "PRF-01"
+
+func (r *Report) loadProofs(src Source, manifestPath string) {
+	if r.nullProofs(src, manifestPath) {
+		return
+	}
+	list := r.Manifest.Proofs
+	if list != nil && len(list) == 0 {
+		r.add(Invalid, proofRule, manifestPath, "proofs lists no files; list each proof file with an id and a path, or leave proofs out")
+	}
+	files, proofs := map[string]bool{}, map[string]string{}
+	for i, e := range list {
+		where := fmt.Sprintf("proofs[%d]", i)
+		if r.manifestPartial && (e.ID == "" || e.Path == "") {
+			continue
+		}
+		if !idPattern.MatchString(e.ID) {
+			r.add(Invalid, "INT-02", manifestPath, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, e.ID)
+		} else if files[e.ID] {
+			r.add(Invalid, "INT-02", manifestPath, "%s: duplicate proof file id %q; give each proof file an id of its own", where, e.ID)
+		}
+		files[e.ID] = true
+		if err := checkRelPath(e.Path); err != nil {
+			r.add(Violation, "INT-01", manifestPath, "%s: %v; give the path relative to %s/, in clean form", where, err, r.ProtectedRoot)
+			continue
+		}
+		full := r.ProtectedRoot + "/" + e.Path
+		if r.listed[full] || full == r.ConfigPath || full == manifestPath {
+			r.add(Invalid, "INT-02", manifestPath, "%s: %s is already the configuration, the manifest or a listed file; give the proofs a file of their own", where, full)
+			continue
+		}
+		r.listed[full] = true
+		r.loadProofFile(src, full, proofs)
+	}
+}
+
+func (r *Report) nullProofs(src Source, p string) bool {
+	data, ok, err := src.ReadFile(p)
+	if err != nil || !ok {
+		return false
+	}
+	doc, err := strictyaml.Parse(data)
+	if err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return false
+	}
+	mark, m := len(r.Findings), doc.Content[0]
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == "proofs" {
+			r.checkNullValues(p, &yaml.Node{Kind: yaml.MappingNode, Content: m.Content[i : i+2]}, "")
+		}
+	}
+	return len(r.Findings) > mark
+}
+
+func (r *Report) loadProofFile(src Source, full string, seen map[string]string) {
+	var file model.ProofFile
+	read, whole := r.decode(src, full, &file, false)
+	if !read {
+		return
+	}
+	if r.nullProofs(src, full) {
+		return
+	}
+	if whole && len(file.Proofs) == 0 {
+		r.add(Invalid, proofRule, full, "the file lists no proofs; list at least one under proofs")
+	}
+	for i, p := range file.Proofs {
+		where := fmt.Sprintf("proofs[%d]", i)
+		if idPattern.MatchString(p.ID) {
+			where += " (" + p.ID + ")"
+		}
+		if whole {
+			r.checkProof(full, where, p, seen)
+		}
+	}
+	r.Proofs = append(r.Proofs, file.Proofs...)
+}
+
+func (r *Report) checkProof(full, where string, p model.Proof, seen map[string]string) {
+	if !idPattern.MatchString(p.ID) {
+		r.add(Invalid, proofRule, full, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, p.ID)
+	} else if first, dup := seen[p.ID]; dup {
+		r.add(Invalid, proofRule, full, "%s: %s already holds a proof with this id; give each proof an id of its own", where, first)
+	} else {
+		seen[p.ID] = full
+	}
+	if strings.TrimSpace(p.Name) == "" {
+		r.add(Invalid, proofRule, full, "%s: name is required; say in words what the proof shows", where)
+	}
+	if strings.TrimSpace(p.Function) == "" {
+		r.add(Invalid, proofRule, full, "%s: function is required; give the function's folder from the repository's top level and its name, such as internal/billing.Charge", where)
+	}
+	if len(p.Ensures) == 0 {
+		r.add(Invalid, proofRule, full, "%s: ensures is required; list at least one rule the function must meet, such as \"result >= 0\"", where)
+	}
+	if p.Requires != nil && len(p.Requires) == 0 {
+		r.add(Invalid, proofRule, full, "%s: requires lists no rules; leave it out when every input is allowed", where)
+	}
+	for _, list := range []struct {
+		key   string
+		rules []string
+	}{{"requires", p.Requires}, {"ensures", p.Ensures}} {
+		for j, text := range list.rules {
+			if strings.TrimSpace(text) == "" {
+				r.add(Invalid, proofRule, full, "%s: %s[%d] is empty; write a rule, or remove the entry", where, list.key, j)
+			}
+		}
+	}
+}

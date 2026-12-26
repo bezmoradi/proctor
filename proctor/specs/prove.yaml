@@ -1,0 +1,152 @@
+scenarios:
+  - id: PRV-001
+    name: "prove says PROVEN for a rule that holds, and BROKEN with the input, the result and the rule for one that doesn't"
+    steps:
+      - id: basics
+        do: cli.run
+        with: { command: prove, args: [basics] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   LIMIT-001  a charge never takes spending over the limit\nPROVEN   NOT-001  Not answers the opposite\n\n2 proofs: 2 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\nBROKEN   LIMIT-002  a charge nobody checks stays under the limit\n  breaks: result <= limit\n  with: spent = 40, limit = 41, amount = 2\n  gives: result = 42\nBROKEN   NOT-002  Not answers the same\n  breaks: result == on\n  with: on = true\n  gives: result = false\n\n2 proofs: 2 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+  - id: PRV-002
+    name: "numbers in Go code wrap at their width and numbers in a rule never do, so an overflow breaks a rule and can't hide in it"
+    steps:
+      - id: overflow
+        do: cli.run
+        with: { command: prove, args: [overflow] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   ADD-1  a sum is at least its part\n  breaks: result >= a\n  with: a = 9223372036854775807, b = 1\n  gives: result = -9223372036854775808\nPROVEN   ADD-2  a sum of small numbers is at least its part\nBROKEN   ADD-3  an overflow of the code can't hide in the rule\n  breaks: result == a + b\n  with: a = 9223372036854775807, b = 1\n  gives: result = -9223372036854775808\nPROVEN   ADD-4  a sum that fits is exact\nBROKEN   SUB-1  an unsigned difference is exact\n  breaks: result == a - b\n  with: a = 0, b = 1\n  gives: result = 4294967295\nPROVEN   SUB-2  an unsigned difference that isn't negative is exact\nBROKEN   MUL-1  a product is exact\n  breaks: result == a * b\n  with: a = 16, b = 8\n  gives: result = -128\nPROVEN   MUL-2  a small product is exact\nBROKEN   DIV-1  a negative number divided by -1 is positive\n  breaks: result > 0\n  with: a = -9223372036854775808, b = -1\n  gives: result = -9223372036854775808\nPROVEN   DIV-2  every negative number but the least divided by -1 is positive\nPROVEN   DIV-3  division drops the fraction towards zero\nBROKEN   DIV-4  division rounds down\n  breaks: result == -4\n  with: a = -7, b = 2\n  gives: result = -3\nPROVEN   REM-1  a remainder takes the sign of the dividend\nBROKEN   REM-2  a remainder is never negative\n  breaks: result >= 0\n  with: a = -7, b = 2\n  gives: result = -1\nPROVEN   REM-3  the least number leaves no remainder with -1\nBROKEN   NEG-1  minus a negative number is positive\n  breaks: result > 0\n  with: a = -32768\n  gives: result = -32768\nPROVEN   NEG-2  minus a negative number but the least is positive\nBROKEN   LOW-1  a cut number is the same\n  breaks: result == a\n  with: a = 256\n  gives: result = 0\nPROVEN   LOW-2  a number of one byte is the same\nBROKEN   WIDE-1  a widened number is the same\n  breaks: result == a\n  with: a = -1\n  gives: result = 65535\nPROVEN   WIDE-2  a widened negative number counts from the top\nBROKEN   SAME-1  the top bit becomes the sign\n  breaks: result == a\n  with: a = 18446744073709551615\n  gives: result = -1\n\n22 proofs: 11 proven, 11 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+  - id: PRV-003
+    name: "shifts at and over the width, the operators on bits, and unsigned division, remainder and order give what Go gives"
+    steps:
+      - id: operators
+        do: cli.run
+        with: { command: prove, args: [operators] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   LEFT8-1  shifted by the width nothing is left\nBROKEN   LEFT8-2  shifted by one less than the width nothing is left\n  breaks: result == 0\n  with: a = 1, n = 7\n  gives: result = -128\nPROVEN   LEFT64-1  shifted by the width nothing is left\nBROKEN   LEFT64-2  shifted by one less than the width nothing is left\n  breaks: result == 0\n  with: a = 1, n = 63\n  gives: result = 9223372036854775808\nPROVEN   RIGHT8-1  the sign fills a signed number\nBROKEN   RIGHT8-2  a signed number shifted out is zero\n  breaks: result == 0\n  with: a = -128, n = 256\n  gives: result = -1\nPROVEN   RIGHT64-1  the sign fills a signed number\nBROKEN   RIGHT64-2  a signed number shifted out is zero\n  breaks: result == 0\n  with: a = -5, n = 64\n  gives: result = -1\nPROVEN   RIGHTU8-1  an unsigned number shifted out is zero\nBROKEN   RIGHTU8-2  an unsigned number is filled with its top bit\n  breaks: result == 255\n  with: a = 255, n = 7\n  gives: result = 1\nPROVEN   RIGHTU64-1  an unsigned number shifted out is zero\nBROKEN   RIGHTU64-2  an unsigned number shifted by 63 is zero\n  breaks: result == 0\n  with: a = 9223372036854775808, n = 63\n  gives: result = 1\nPROVEN   BITS-1  the parts of a number join to its bits\nBROKEN   BITS-2  the parts of a number don't join\n  breaks: result == 12\n  with: a = 12, b = 10\n  gives: result = 14\nPROVEN   FLIP-1  flipping a signed number is minus it less one\nBROKEN   FLIP-2  flipping a signed number is minus it\n  breaks: result == -a\n  with: a = 0\n  gives: result = -1\nPROVEN   FLIPU-1  flipping a byte takes it from 255\nBROKEN   FLIPU-2  flipping a byte is minus it less one\n  breaks: result == -a - 1\n  with: a = 1\n  gives: result = 254\nPROVEN   DIVU-1  an unsigned number is divided without a sign\nPROVEN   REMU-1  an unsigned remainder has no sign\nPROVEN   BELOW-1  unsigned numbers are ordered without a sign\n\n21 proofs: 12 proven, 9 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+  - id: PRV-004
+    name: "a function that can panic for an allowed input is BROKEN with the place, and a guard by &&, || or an early return counts"
+    steps:
+      - id: panics
+        do: cli.run
+        with: { command: prove, args: [panics] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   DIV-1  a division by zero panics\n  breaks: it panics: integer divide by zero, at calc/calc.go:3\n  with: a = 1, b = 0\nPROVEN   DIV-2  a division by another number doesn't\nPROVEN   AND-1  a condition before && guards the division\nBROKEN   AND-2  a condition after && doesn't\n  breaks: it panics: integer divide by zero, at calc/calc.go:7\n  with: a = 1, b = 0\nPROVEN   OR-1  a condition before || guards the division\nBROKEN   OR-2  a wrong condition before || doesn't\n  breaks: it panics: integer divide by zero, at calc/calc.go:12\n  with: a = 1, b = 0\nPROVEN   EARLY-1  an early return guards the division\nBROKEN   EARLY-2  a wrong early return doesn't\n  breaks: it panics: integer divide by zero, at calc/calc.go:27\n  with: a = 1, b = 0\nBROKEN   SHIFT-1  a negative shift count panics\n  breaks: it panics: negative shift amount, at calc/calc.go:31\n  with: a = 1, n = -1\nPROVEN   SHIFT-2  any other shift count doesn't\nBROKEN   PANIC-1  a panic that is reached breaks the proof\n  breaks: it panics: panic is called, at calc/calc.go:35\n  with: a = 201\nPROVEN   PANIC-2  a panic that isn't reached doesn't\nBROKEN   UNUSED-1  a division nobody reads still panics\n  breaks: it panics: integer divide by zero, at calc/calc.go:41\n  with: a = 1, b = 0\n\n13 proofs: 6 proven, 7 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+  - id: PRV-005
+    name: "variables keep Go's scopes, named results come back from a bare return, and a rule reads the parameters as they were given"
+    steps:
+      - id: scopes
+        do: cli.run
+        with: { command: prove, args: [scopes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   SHADOW-1  an inner variable leaves the outer one alone\nBROKEN   SHADOW-2  an assignment in a block reaches the outer variable\n  breaks: result == a\n  with: a = 1\n  gives: result = 7\nPROVEN   NAMED-1  a bare return gives the named result\nBROKEN   NAMED-2  a bare return gives the parameter\n  breaks: total == a\n  with: a = 10\n  gives: total = 5\nPROVEN   SWAP-1  both sides of an assignment are read first\nBROKEN   SWAP-2  an assignment happens from left to right\n  breaks: result == 0\n  with: a = 1, b = 2\n  gives: result = 1\nPROVEN   STEPS-1  each step counts\nBROKEN   STEPS-2  a step is left out\n  breaks: result == 2 * (a + 1)\n  with: a = 1\n  gives: result = 6\nPROVEN   INPUT-1  a rule reads the parameter as it was given\nBROKEN   INPUT-2  a rule reads the parameter as the code left it\n  breaks: result == a\n  with: a = 5\n  gives: result = 1\nPROVEN   BOTH-1  truth values join over the branches\nBROKEN   BOTH-2  truth values join the wrong way\n  breaks: either == (a && b)\n  with: a = true, b = false\n  gives: either = true\n\n12 proofs: 6 proven, 6 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+  - id: PRV-006
+    name: "anything prove doesn't translate gives UNKNOWN with the construct, its file and line, also in one branch or in code nothing reaches"
+    steps:
+      - id: unsupported
+        do: cli.run
+        with: { command: prove, args: [unsupported] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  Loop  n\n  why: calc/calc.go:8: a for loop isn't supported yet\nUNKNOWN  Call  n\n  why: calc/calc.go:14: a call of Loop isn't supported yet\nUNKNOWN  Branch  n\n  why: calc/calc.go:18: a for loop isn't supported yet\nUNKNOWN  Float  n\n  why: calc/calc.go:25: a value of type float64 isn't supported yet\nUNKNOWN  Text  n\n  why: calc/calc.go:31: a value of type string isn't supported yet\nUNKNOWN  Ranges  n\n  why: calc/calc.go:37: a range loop isn't supported yet\nUNKNOWN  Strange  n\n  why: calc/calc.go:42: a parameter of type uintptr isn't supported yet\nUNKNOWN  Struct  n\n  why: calc/calc.go:45: a composite literal isn't supported yet\nUNKNOWN  Pointer  n\n  why: calc/calc.go:50: the address of a variable isn't supported yet\nUNKNOWN  Map  n\n  why: calc/calc.go:55: a composite literal isn't supported yet\nUNKNOWN  Slice  n\n  why: calc/calc.go:60: a composite literal isn't supported yet\nUNKNOWN  Goto  n\n  why: calc/calc.go:65: a goto statement isn't supported yet\nUNKNOWN  Defer  n\n  why: calc/calc.go:71: a defer statement isn't supported yet\nUNKNOWN  Closure  n\n  why: calc/calc.go:76: a function literal isn't supported yet\nUNKNOWN  Global  n\n  why: calc/calc.go:81: the package-level variable rate isn't supported yet\nUNKNOWN  SetGlobal  n\n  why: calc/calc.go:84: the package-level variable rate isn't supported yet\nUNKNOWN  Switch  n\n  why: calc/calc.go:89: a switch statement isn't supported yet\nUNKNOWN  Builtin  n\n  why: calc/calc.go:96: a call of min isn't supported yet\nUNKNOWN  PanicCall  n\n  why: calc/calc.go:100: a call of Loop isn't supported yet\nUNKNOWN  DeadCode  n\n  why: calc/calc.go:107: a for loop isn't supported yet\nUNKNOWN  FloatParameter  n\n  why: calc/calc.go:111: a parameter of type float64 isn't supported yet\nUNKNOWN  TextResult  n\n  why: calc/calc.go:113: a result of type string isn't supported yet\nUNKNOWN  Two  n\n  why: calc/calc.go:115: a function with 2 results isn't supported yet\nUNKNOWN  Nothing  n\n  why: calc/calc.go:117: a function without a result isn't supported yet\nUNKNOWN  Many  n\n  why: calc/calc.go:119: a variadic parameter isn't supported yet\nUNKNOWN  Generic  n\n  why: calc/calc.go:121: a generic function isn't supported yet\nUNKNOWN  Outside  n\n  why: calc/calc.go:123: a function without a body in Go isn't supported yet\nUNKNOWN  Clash  n\n  why: calc/calc.go:125: a parameter named result beside a result without a name isn't supported yet\nUNKNOWN  Renumbered  n\n  why: calc/calc.go:128: a call of Loop isn't supported yet\n\n29 proofs: 29 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\nUNKNOWN  WRONG  a package that doesn't compile\n  why: the package in wrong doesn't compile: wrong/wrong.go:3:30: invalid operation: a + \"x\" (mismatched types int and untyped string)\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+  - id: PRV-007
+    name: "prove refuses requires no input can meet, a rule it can't read and a function that isn't there, with the place"
+    steps:
+      - id: invalid
+        do: cli.run
+        with: { command: prove, args: [invalid] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "INVALID  NONE-1  no number is both\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  NONE-2  no int is so large\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  TEXT-1  n\n  PRF-03: ensures[0] \"result =\": it isn't one expression in Go's syntax: expected '==', found '='\nINVALID  TEXT-2  n\n  PRF-03: ensures[0] \"result == a / 2\": character 13: / isn't allowed; a rule takes parameters, the result, whole numbers, true, false, + - *, == != < <= > >=, && || ! and parentheses\nINVALID  TEXT-3  n\n  PRF-03: ensures[0] \"result == b\": character 11: b names nothing here; the names are a, ok, result\nINVALID  TEXT-4  n\n  PRF-03: ensures[0] \"result\": it is a number, but a rule must be true or false\nINVALID  TEXT-5  n\n  PRF-03: ensures[0] \"ok < true\": character 1: < takes numbers, but ok is true or false\nINVALID  TEXT-6  n\n  PRF-03: ensures[0] \"0 <= a <= 5\": character 1: <= takes numbers, but 0 <= a is true or false\nINVALID  TEXT-7  n\n  PRF-03: ensures[0] \"ok == a\": character 1: == takes two numbers or two values that are true or false, not one of each\nINVALID  TEXT-8  n\n  PRF-03: ensures[0] \"result == 1.5\": character 11: 1.5 isn't allowed; a rule takes parameters, the result, whole numbers, true, false, + - *, == != < <= > >=, && || ! and parentheses\nINVALID  TEXT-9  n\n  PRF-03: ensures[0] \"result == int(a)\": character 11: int(a) isn't allowed; a rule takes parameters, the result, whole numbers, true, false, + - *, == != < <= > >=, && || ! and parentheses\nINVALID  TEXT-10  n\n  PRF-03: requires[0] \"result == a\": character 1: result names nothing here; the names are a, ok\nINVALID  TEXT-11  n\n  PRF-03: ensures[0] \"result == a // || true\": character 13: a rule can't hold a comment\nINVALID  TEXT-12  n\n  PRF-03: ensures[0] \"!a\": character 2: ! takes a value that is true or false, but a is a number\nINVALID  TEXT-13  n\n  PRF-03: ensures[0] \"a && ok\": character 1: && takes values that are true or false, but a is a number\nINVALID  TEXT-14  n\n  PRF-03: ensures[0] \"result == a\": character 1: result names nothing here; the names are a, total\nINVALID  TEXT-15  n\n  PRF-03: ensures[0] \"ok + 1 == 2\": character 1: + takes numbers, but ok is true or false\nINVALID  GONE-1  n\n  PRF-02: the package in calc has no function Missing on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-2  n\n  PRF-02: there is no folder calculator; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-3  n\n  PRF-02: Close in calc is a method of account, and only a function can be proven; name a function that isn't a method\nINVALID  GONE-4  n\n  PRF-02: calc.account.Close names a method or a field, and only a function can be proven; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-5  n\n  PRF-02: Held in calc is a variable, not a function; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-6  n\n  PRF-02: the folder proctor holds no Go package for SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\n\n23 proofs: 23 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
+  - id: PRV-008
+    name: "validate and prove check the manifest's proofs and each proof file, and a repository without proofs is as before"
+    steps:
+      - id: files
+        do: cli.run
+        with: { command: prove, args: [files] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== good\nPROVEN   SAME  n\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== validate\nRESULT: PASSED (exit 0, local, non-authoritative)\n== no-proofs\nINVALID   PRF-01  proctor/proofs/rules.yaml: the file lists no proofs; list at least one under proofs\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== null-proofs\nINVALID   INT-15  proctor/proofs/rules.yaml: line 1: proofs has no value; give it, or leave the key out\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== unknown-key\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: unknown key \"require\" in proofs[0], did you mean \"requires\"? (allowed: id, name, function, requires, ensures)\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== duplicate-key\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: duplicate key \"id\" (first at line 2)\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== no-ensures\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (SAME): ensures is required; list at least one rule the function must meet, such as \"result >= 0\"\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== empty-ensures\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (SAME): ensures is required; list at least one rule the function must meet, such as \"result >= 0\"\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== blank-rule\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (SAME): ensures[0] is empty; write a rule, or remove the entry\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== null-requires\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].requires has no value; give it, or leave the key out\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== empty-requires\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (SAME): requires lists no rules; leave it out when every input is allowed\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== rule-not-text\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].ensures[0]: expected text, got true; quote it, as \"true\", if you mean the text\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== no-id\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0]: invalid id \"\"; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== bad-id\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0]: invalid id \"a b\"; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== no-name\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (SAME): name is required; say in words what the proof shows\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== no-function\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (SAME): function is required; give the function's folder from the repository's top level and its name, such as internal/billing.Charge\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== no-folder\n  PRF-02: \"Same\" doesn't name a function; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== outside\n  PRF-02: \"../calc\" isn't a clean path to a folder inside the repository; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== same-id\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[1] (SAME): proctor/proofs/rules.yaml already holds a proof with this id; give each proof an id of its own\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== none\nINTEGRITY INT-05  proctor/proofs/rules.yaml: looks like a specification, but the manifest doesn't list it, so it would never run; list it in the manifest, under proofs if it holds proofs, or move a file that isn't a specification under proctor/environments/, or declare it as mutation.mutants, dimensions or discovery in proctor/proctor.yaml\nRESULT: INTEGRITY_VIOLATION (exit 4, local, non-authoritative)\nexit 4\n== empty-list\nINVALID   PRF-01  proctor/manifest.yaml: proofs lists no files; list each proof file with an id and a path, or leave proofs out\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== null-list\nINVALID   INT-15  proctor/manifest.yaml: line 3: proofs has no value; give it, or leave the key out\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== gone\nINTEGRITY INT-01  proctor/proofs/gone.yaml: not found; check the path that names it, or add the file\nRESULT: INTEGRITY_VIOLATION (exit 4, local, non-authoritative)\nexit 4\n== outside\nINTEGRITY INT-01  proctor/manifest.yaml: proofs[0]: path \"../rules.yaml\" leaves its folder; give the path relative to proctor/, in clean form\nRESULT: INTEGRITY_VIOLATION (exit 4, local, non-authoritative)\nexit 4\n== a-specification\nINVALID   INT-02  proctor/manifest.yaml: proofs[0]: proctor/specs/a.yaml is already the configuration, the manifest or a listed file; give the proofs a file of their own\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== listed-twice\nINVALID   INT-02  proctor/manifest.yaml: proofs[1]: duplicate proof file id \"rules\"; give each proof file an id of its own\nINVALID   INT-02  proctor/manifest.yaml: proofs[1]: proctor/proofs/rules.yaml is already the configuration, the manifest or a listed file; give the proofs a file of their own\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== without-files\nproctor prove: PRF-01: the manifest proctor/manifest.yaml lists no proofs, so there is nothing to prove; write a file such as proctor/proofs/billing.yaml and list it, as proofs: [{ id: billing, path: proofs/billing.yaml }]\nexit 3\nRESULT: PASSED (exit 0, local, non-authoritative)\n"
+  - id: PRV-009
+    name: "prove prints the proofs in file order and exits with the worst result: 3 for INVALID, then 1 for BROKEN, then 2 for UNKNOWN"
+    steps:
+      - id: mix
+        do: cli.run
+        with: { command: prove, args: [mix] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== proven\nPROVEN   YES  it holds\n1 proof: 1 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== unknown\nPROVEN   YES  it holds\nUNKNOWN  MAYBE  nobody knows\n2 proofs: 1 proven, 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== broken\nUNKNOWN  MAYBE  nobody knows\nBROKEN   NO  it breaks\nPROVEN   YES  it holds\n3 proofs: 1 proven, 1 broken, 1 unknown\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== invalid\nPROVEN   YES  it holds\nBROKEN   NO  it breaks\nINVALID  WRONG  it says nothing\nUNKNOWN  MAYBE  nobody knows\n4 proofs: 1 proven, 1 broken, 1 unknown, 1 invalid\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n== two-files\nPROVEN   YES  it holds\nPROVEN   LAST  from the second file\n2 proofs: 2 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+  - id: PRV-010
+    name: "prove runs only the Z3 it pins: a proctor-z3 beside proctor that isn't it is refused, one in the cache is replaced, a z3 of your own is left alone, and without Z3 nothing is PROVEN"
+    steps:
+      - id: solver
+        do: cli.run
+        with: { command: prove, args: [solver] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== missing-and-no-network\nproctor prove: downloading Z3 5.5.0 from https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/WHEEL\nproctor prove: downloading Z3 5.5.0, which settles the proofs: Get \"https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/WHEEL\": proxyconnect tcp: dial tcp 127.0.0.1:1: connect: connection refused\nexit 2\nfolders left: 0\n== missing-with-a-z3-of-your-own-beside\nproctor prove: downloading Z3 5.5.0 from https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/WHEEL\nproctor prove: downloading Z3 5.5.0, which settles the proofs: Get \"https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/WHEEL\": proxyconnect tcp: dial tcp 127.0.0.1:1: connect: connection refused\nexit 2\n== from-the-cache-with-a-z3-of-your-own-beside\nPROVEN   SAME  n\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== another-program-beside\nproctor prove: TMP/bin/proctor-z3 has SHA-256 X, but this proctor pins X; put Z3 5.5.0's own program there, or remove the file, and Proctor downloads it\nexit 2\n== another-program-in-the-cache\nproctor prove: downloading Z3 5.5.0 from https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/WHEEL\nproctor prove: downloading Z3 5.5.0, which settles the proofs: Get \"https://github.com/Z3Prover/z3/releases/download/z3-5.5.0/WHEEL\": proxyconnect tcp: dial tcp 127.0.0.1:1: connect: connection refused\nexit 2\n"
+  - id: PRV-011
+    name: "prove reads the files the host builds and the constants of the packages a file imports"
+    steps:
+      - id: packages
+        do: cli.run
+        with: { command: prove, args: [packages] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   CAP-1  a constant of another package counts\nBROKEN   CAP-2  a constant of another package is wrong\n  breaks: result <= 99\n  with: a = 100\n  gives: result = 100\nPROVEN   ONLY-1  the file for this system counts\nBROKEN   ONLY-2  the file for another system counts\n  breaks: result == 0\n  with: a = 1\n  gives: result = 1\nINVALID  TEST-1  a function of a test isn't there\n  PRF-02: the package in calc has no function InTest on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nPROVEN   TOP-1  a function at the top of the repository\n\n6 proofs: 3 proven, 2 broken, 1 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
+  - id: PRV-012
+    name: "a question too hard for Z3 is UNKNOWN by a limit on work, not on time, so another run says the same"
+    steps:
+      - id: first
+        do: cli.run
+        with: { command: prove, args: [limit] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  FACTORS  no two numbers have this product\n  why: whether result != 4611686018427387847 holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; split the function, or let requires allow fewer inputs\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: again
+        do: cli.run
+        with: { command: prove, args: [limit] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  FACTORS  no two numbers have this product\n  why: whether result != 4611686018427387847 holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; split the function, or let requires allow fewer inputs\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+  - id: PRV-013
+    name: "a question that needs more memory than Proctor allows Z3 is UNKNOWN and says so"
+    steps:
+      - id: memory
+        do: cli.run
+        with: { command: prove, args: [memory] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  WIDE  two large products differ\n  why: whether (a+1)*(b+3)*(a+5)*(b+7)*(a+9)*(b+11)*(a+13)*(b+15)*(a+17)*(b+19)*(a+21)*(b+23) != a*b*a*b*a*b*a*b*a*b*a*b + 7919 holds: Z3 needed more than the 2 GB of memory Proctor allows it; split the function, or use smaller numbers in the rule\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"

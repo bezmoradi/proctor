@@ -1,0 +1,106 @@
+package proof
+
+import (
+	"fmt"
+	"math/big"
+)
+
+type Type struct {
+	Bits   int
+	Signed bool
+}
+
+var Bool = Type{}
+
+func (t Type) IsBool() bool { return t == Bool }
+
+type Op string
+
+const (
+	OpConst   Op = "const"
+	OpVar     Op = "var"
+	OpAdd     Op = "add"
+	OpSub     Op = "sub"
+	OpMul     Op = "mul"
+	OpDiv     Op = "div"
+	OpRem     Op = "rem"
+	OpNeg     Op = "neg"
+	OpAnd     Op = "and"
+	OpOr      Op = "or"
+	OpXor     Op = "xor"
+	OpNot     Op = "not"
+	OpShl     Op = "shl"
+	OpShr     Op = "shr"
+	OpConvert Op = "convert"
+	OpEq      Op = "eq"
+	OpLt      Op = "lt"
+	OpLe      Op = "le"
+	OpChoose  Op = "choose"
+)
+
+type Expr struct {
+	Op     Op
+	Type   Type
+	Name   string
+	Number *big.Int
+	Args   []Expr
+}
+
+type Variable struct {
+	Name    string
+	Type    Type
+	Unnamed bool
+}
+
+type Place struct {
+	File string
+	Line int
+}
+
+func (p Place) String() string { return fmt.Sprintf("%s:%d", p.File, p.Line) }
+
+type StepKind string
+
+const (
+	StepAssign      StepKind = "assign"
+	StepBranch      StepKind = "branch"
+	StepReturn      StepKind = "return"
+	StepPanic       StepKind = "panic"
+	StepUnsupported StepKind = "unsupported"
+)
+
+type Step struct {
+	Kind   StepKind
+	Place  Place
+	Target Variable
+	Value  Expr
+	Then   []Step
+	Else   []Step
+	What   string
+}
+
+type Function struct {
+	Params []Variable
+	Result Variable
+	Steps  []Step
+}
+
+func Const(t Type, n *big.Int) Expr { return Expr{Op: OpConst, Type: t, Number: n} }
+
+func Truth(v bool) Expr {
+	n := new(big.Int)
+	if v {
+		n.SetInt64(1)
+	}
+	return Const(Bool, n)
+}
+
+func Read(v Variable) Expr { return Expr{Op: OpVar, Type: v.Type, Name: v.Name} }
+
+func Apply(op Op, t Type, args ...Expr) Expr { return Expr{Op: op, Type: t, Args: args} }
+
+func Not(e Expr) Expr { return Apply(OpNot, Bool, e) }
+
+func Both(a, b Expr) Expr { return Apply(OpAnd, Bool, a, b) }
+
+func Either(a, b Expr) Expr { return Apply(OpOr, Bool, a, b) }

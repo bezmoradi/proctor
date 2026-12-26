@@ -1,0 +1,148 @@
+package smt
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+	"time"
+
+	"proctor/internal/proof"
+)
+
+const (
+	workLimit   = 20_000_000
+	hangLimit   = 2 * time.Minute
+	memoryLimit = 2048
+	outputLimit = 1 << 20
+	shownOutput = 200
+)
+
+type Z3 struct {
+	Program string
+}
+
+func (z Z3) Find(ctx context.Context, q proof.Question) proof.Answer {
+	a, err := z.find(ctx, q)
+	if err != nil {
+		return proof.Answer{Undecided: err.Error()}
+	}
+	return a
+}
+
+func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
+	s, err := write(q)
+	if err != nil {
+		return proof.Answer{}, err
+	}
+	limited, cancel := context.WithTimeout(ctx, hangLimit)
+	defer cancel()
+	cmd := exec.CommandContext(limited, z.Program, "-in", "-smt2", fmt.Sprintf("-memory:%d", memoryLimit))
+	cmd.Env = []string{}
+	cmd.WaitDelay = time.Second
+	var complaint bounded
+	cmd.Stderr = &complaint
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return proof.Answer{}, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return proof.Answer{}, err
+	}
+	if err := cmd.Start(); err != nil {
+		return proof.Answer{}, fmt.Errorf("Z3 can't be started: %w", err)
+	}
+	a, talkErr := talk(in, bufio.NewReader(io.LimitReader(out, outputLimit)), s, q.Wanted)
+	if talkErr != nil {
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	switch {
+	case ctx.Err() != nil:
+		return proof.Answer{}, errors.New("it was interrupted")
+	case errors.Is(limited.Err(), context.DeadlineExceeded):
+		return proof.Answer{}, fmt.Errorf("Z3 hung: it reached neither an answer nor its work limit in %s, so it was stopped", hangLimit)
+	case complaint.String() == "(error \"out of memory\")\n":
+		return proof.Answer{}, fmt.Errorf("Z3 needed more than the %d GB of memory Proctor allows it; split the function, or use smaller numbers in the rule", memoryLimit/1024)
+	case talkErr != nil && complaint.Len() > 0:
+		return proof.Answer{}, fmt.Errorf("%w; it complained: %q", talkErr, complaint.String())
+	case talkErr != nil:
+		return proof.Answer{}, talkErr
+	case waitErr != nil:
+		return proof.Answer{}, fmt.Errorf("Z3 failed: %w", waitErr)
+	case complaint.Len() > 0:
+		return proof.Answer{}, fmt.Errorf("Z3 complained: %q", complaint.String())
+	}
+	return a, nil
+}
+
+func talk(in io.WriteCloser, out *bufio.Reader, s *script, wanted []proof.Variable) (proof.Answer, error) {
+	if _, err := io.WriteString(in, s.text.String()); err != nil {
+		return proof.Answer{}, fmt.Errorf("Z3 didn't read the question: %w", err)
+	}
+	line, err := out.ReadString('\n')
+	if err != nil {
+		return proof.Answer{}, fmt.Errorf("Z3 ended without an answer: %q", cut(line))
+	}
+	var a proof.Answer
+	question := ""
+	switch line {
+	case "unsat\n":
+	case "sat\n":
+		a.Found = true
+		question = s.valuesQuestion(wanted)
+	case "unknown\n":
+		question = "(get-info :reason-unknown)\n"
+	default:
+		return proof.Answer{}, fmt.Errorf("Z3 gave an answer that can't be read: %q", cut(line))
+	}
+	if _, err := io.WriteString(in, question); err != nil {
+		return proof.Answer{}, fmt.Errorf("Z3 didn't read the question: %w", err)
+	}
+	if err := in.Close(); err != nil {
+		return proof.Answer{}, err
+	}
+	rest, err := io.ReadAll(out)
+	if err != nil {
+		return proof.Answer{}, fmt.Errorf("reading Z3's answer: %w", err)
+	}
+	switch text := string(rest); {
+	case line == "unknown\n":
+		return proof.Answer{}, unknown(text)
+	case a.Found:
+		a.Values, err = s.values(text, wanted)
+		return a, err
+	case text != "":
+		return proof.Answer{}, fmt.Errorf("Z3 said more than unsat: %q", cut(text))
+	}
+	return a, nil
+}
+
+func unknown(text string) error {
+	const limitReached = "(:reason-unknown \"canceled\")\n"
+	if text == limitReached {
+		return errors.New("Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; split the function, or let requires allow fewer inputs")
+	}
+	return fmt.Errorf("Z3 found no answer: %q", cut(text))
+}
+
+func cut(s string) string {
+	if len(s) > shownOutput {
+		return strings.ToValidUTF8(s[:shownOutput], "") + "..."
+	}
+	return s
+}
+
+type bounded struct{ bytes.Buffer }
+
+func (b *bounded) Write(p []byte) (int, error) {
+	if room := shownOutput - b.Len(); room > 0 {
+		b.Buffer.Write(p[:min(room, len(p))])
+	}
+	return len(p), nil
+}

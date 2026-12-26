@@ -181,6 +181,7 @@ func Load(src Source, configPath string) *Report {
 		r.validateSpec(sf, cfg, seenScenario)
 	}
 	r.unreadFirst(mark)
+	r.loadProofs(src, manifestPath)
 	r.loadMutation(src, cfg)
 	r.loadEnvironment(src, cfg)
 	r.scanScripts(src, cfg)
@@ -692,7 +693,7 @@ var (
 	nullKeysFree  = map[string]bool{"policy": true, "with": true, "expect": true}
 )
 
-func (r *Report) checkNullValues(n *yaml.Node, at string) {
+func (r *Report) checkNullValues(p string, n *yaml.Node, at string) {
 	switch n.Kind {
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
@@ -701,20 +702,20 @@ func (r *Report) checkNullValues(n *yaml.Node, at string) {
 			switch {
 			case v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null":
 				if !nullKeysNamed[name] {
-					r.add(Invalid, "INT-15", r.ConfigPath, "line %d: %s has no value; give it, or leave the key out", k.Line, name)
+					r.add(Invalid, "INT-15", p, "line %d: %s has no value; give it, or leave the key out", k.Line, name)
 				}
 			case !nullKeysFree[k.Value]:
-				r.checkNullValues(v, name)
+				r.checkNullValues(p, v, name)
 			}
 		}
 	case yaml.SequenceNode:
 		for i, v := range n.Content {
 			name := fmt.Sprintf("%s[%d]", at, i)
 			if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
-				r.add(Invalid, "INT-15", r.ConfigPath, "line %d: %s has no value; give it, or remove the entry", v.Line, name)
+				r.add(Invalid, "INT-15", p, "line %d: %s has no value; give it, or remove the entry", v.Line, name)
 				continue
 			}
-			r.checkNullValues(v, name)
+			r.checkNullValues(p, v, name)
 		}
 	}
 }
@@ -725,7 +726,7 @@ func (r *Report) checkNullKeys(data []byte) {
 		return
 	}
 	m := doc.Content[0]
-	r.checkNullValues(m, "")
+	r.checkNullValues(r.ConfigPath, m, "")
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == "app_logs" && m.Content[i+1].ShortTag() == "!!null" {
 			r.add(Invalid, "EXE-10", r.ConfigPath, "line %d: app_logs has no value; write app_logs: {} to check the application's log with the default settings, or remove the key", m.Content[i].Line)

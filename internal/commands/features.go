@@ -479,6 +479,7 @@ var features = []feature{
 	{"progress.not_run_reason", "0.8.0"},
 	{"progress.revised_results", "0.6.0"},
 	{"progress.table_rows", "0.1.0"},
+	{"proofs", "0.29.0"},
 	{"rabbitmq", "0.8.0"},
 	{"rabbitmq.deliver_trace_queue", "0.8.0"},
 	{"rabbitmq.permission_probes", "0.8.0"},

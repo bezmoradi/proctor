@@ -105,6 +105,7 @@ type Report struct {
 	Manifest    *model.Manifest `json:"-"`
 	Mutants     []model.Mutant  `json:"-"`
 	MutantsPath string          `json:"mutants,omitempty"`
+	Proofs      []model.Proof   `json:"-"`
 
 	DimensionsPath string            `json:"dimensions,omitempty"`
 	Dimensions     *model.Dimensions `json:"-"`

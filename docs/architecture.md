@@ -36,6 +36,8 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, and the queue order of the files instances take |
 | `internal/workcopy` | The copy of the working tree that `mutate` and `discover` run in, and its environment scripts brought up and down |
 | `internal/mutate`, `internal/mutreport` | Mutation runs and the HTML report |
+| `internal/proof` | [Proofs](reference/proofs.md): the steps a function is translated into, which know no language and no solver, the rules, the questions to ask and the verdicts, with the ports for a language reader and a solver |
+| `internal/golang`, `internal/smt` | The reader that translates a Go function and parses the rules; the solver that asks Z3, a separate program |
 | `internal/discover` | [Discovery](guides/discovery.md): generating table rows from a campaign's domains, running and judging them, shrinking, replaying and promoting counterexamples |
 
 ## Repository layout
