@@ -77,7 +77,6 @@ type walker struct {
 	paths
 	following
 	by      string
-	free    Variable
 	targets []Variable
 	returns []outcome
 	exits   *exits
@@ -101,7 +100,7 @@ func Unsupported(steps []Step) *Step {
 }
 
 func walk(f Function, how following) (paths, error) {
-	w := &walker{following: how, by: f.By, free: f.Free, targets: f.Results}
+	w := &walker{following: how, by: f.By, targets: f.Results}
 	w.stores = map[string]Expr{}
 	w.caller = how.given(f)
 	start := Truth(true)
@@ -216,17 +215,20 @@ func (w *walker) step(s Step, st state) (state, error) {
 }
 
 func (w *walker) any(s Step, st state) (state, error) {
-	if len(s.Targets) != 1 || s.Targets[0].Type != address {
-		return state{}, flawed("the translated function lets something other than one number be any")
+	target, err := s.opened()
+	if err == nil && target.Type != address {
+		err = flawed("the translated function lets something other than one number be any")
 	}
-	target := s.Targets[0]
+	if err != nil {
+		return state{}, err
+	}
 	least, most := target, target
 	least.Name, most.Name = "least "+target.Name, "most "+target.Name
 	ends, err := w.values(s, []Variable{least, most}, st)
 	if err != nil {
 		return state{}, err
 	}
-	free := Read(w.free)
+	free := s.firstFree()
 	if s.Kind == StepRoom {
 		if free, err = resolve(free, st.vars); err != nil {
 			return state{}, err
@@ -237,15 +239,25 @@ func (w *walker) any(s Step, st state) (state, error) {
 	ends[1] = w.name("room for "+target.Name, limited.Values[1])
 	w.addGap(missing, st, s.Place)
 	if sameValue(ends[0], ends[1]) {
-		st.vars[target.Name] = ends[0]
+		w.opened(s, target, free, ends[0], st)
 		return st, nil
 	}
 	v := anyPoint{Variable{Name: fmt.Sprintf("%s, any %d", target.Name, len(w.anys)), Type: target.Type}, target.Name, *st.live}
 	w.anys, w.unknown = append(w.anys, v), append(w.unknown, v.Variable)
 	between := Both(Apply(OpLe, Bool, ends[0], Read(v.Variable)), Apply(OpLe, Bool, Read(v.Variable), ends[1]))
 	live := w.name("possible", Both(*st.live, between))
-	st.live, st.vars[target.Name] = &live, Read(v.Variable)
+	st.live = &live
+	w.opened(s, target, free, Read(v.Variable), st)
 	return st, nil
+}
+
+func (w *walker) opened(s Step, target Variable, free, size Expr, st state) {
+	if s.Kind == StepRoom {
+		first := s.Targets[2]
+		st.vars[s.Targets[0].Name] = free
+		st.vars[first.Name] = w.name(first.Name, Apply(OpAdd, address, free, size))
+	}
+	st.vars[target.Name] = size
 }
 
 func (w *walker) values(s Step, targets []Variable, st state) ([]Expr, error) {

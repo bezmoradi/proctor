@@ -30,7 +30,7 @@ type fault struct{ error }
 type reader struct {
 	types   map[string]proof.Type
 	named   map[string]string
-	free    bool
+	free    proof.Variable
 	nilable []proof.Variable
 	loops   int
 	spots   int
@@ -76,7 +76,7 @@ func read(f *function) (out proof.Function, err error) {
 	if f.Free != "" {
 		out.Free = proof.Variable{Name: f.Free, Type: address}
 		r.declare("function.free", out.Free)
-		r.free = true
+		r.free = out.Free
 	}
 	if (len(out.Memories) > 0) != (f.Free != "") {
 		fail("function.free", "a function with memories names the first free address, and one without memories has none")
@@ -359,19 +359,24 @@ func (r *reader) step(at string, s step) proof.Step {
 		out.Values = r.exprs(at+".values", s.Values, 1)
 		out.Targets = r.targets(at, s.Targets)
 		r.fits(at, out)
+		if kind == proof.StepRoom {
+			out.Targets = append(out.Targets, r.free)
+		}
 	}
 	return out
 }
 
 func (r *reader) fits(at string, s proof.Step) {
 	targets := s.Targets
-	if s.Kind == proof.StepRoom && !r.free {
+	if s.Kind == proof.StepRoom && r.free.Name == "" {
 		fail(at, "room is taken from the first free address, and this function names none in free")
 	}
-	if s.Kind != proof.StepAssign {
-		if len(targets) != 1 || targets[0].Type != address {
-			fail(at+".targets", "the kind %s has one target, of int64", s.Kind)
-		}
+	switch isNumber := func(v proof.Variable) bool { return v.Type == address }; {
+	case s.Kind == proof.StepAny && (len(targets) != 1 || !isNumber(targets[0])):
+		fail(at+".targets", "the kind any has one target, of int64")
+	case s.Kind == proof.StepRoom && (len(targets) != 2 || !isNumber(targets[0]) || !isNumber(targets[1])):
+		fail(at+".targets", "the kind room has two targets, both int64: where the new list starts, and how many items it has room for")
+	case s.Kind == proof.StepAny:
 		targets = []proof.Variable{targets[0], targets[0]}
 	}
 	if len(targets) != len(s.Values) {
@@ -390,6 +395,9 @@ func (r *reader) targets(at string, list []variable) []proof.Variable {
 		at := index(at+".targets", i)
 		read := r.variable(at, v)
 		within(at, v.Name, v.Within, r.nilable)
+		if read.Name == r.free.Name && r.free.Name != "" {
+			fail(at, "%q is the first free address, which only Proctor raises; take new memory with a step of the kind room", read.Name)
+		}
 		if was, known := r.types[read.Name]; known && was != read.Type {
 			fail(at, "%q is %s here and %s before", read.Name, writeType(read.Type), writeType(was))
 		}

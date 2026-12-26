@@ -161,7 +161,7 @@ With these answers, `requires: ["prices != nil", "len(prices) <= 3"]` and `ensur
 | `assumes` | required: what the translation takes for granted, in words, such as how large a number can be. It is printed under PROVEN and BROKEN |
 | `params`, `results` | [variables](#variables): what the function takes and returns, without memories |
 | `memories` | variables whose types are memories: one for each type of item the lists hold |
-| `free` | the name of an `int64` variable: the first address that no list uses. Required with `memories`, and left out without them. Don't declare it elsewhere |
+| `free` | the name of an `int64` variable: the first address that no list uses. Required with `memories`, and left out without them. Don't declare it elsewhere. Only a `room` step raises it: a step that names it as a target is refused |
 | `given` | the [lists](#lists-and-text) the parameters hold |
 | `returned` | the lists the results hold, and `after(x)` for a list `x` the function can change. They are read in the memories as the function leaves them |
 | `unread` | parts a rule can't read, each with its `name` and, in `is`, what it is |
@@ -192,7 +192,7 @@ Every step has a `kind`, the `file`, as a path from the repository's top level, 
 | `unsupported` | `what` | the program can't translate what stands here. `what` names it, such as `a call of min`, and the message says `a call of min isn't supported yet`. The proof is UNKNOWN, even when no input gets here |
 | `call` | `targets`, `body` | the steps of a called function, written in place. Its `return` sets `targets` |
 | `any` | `targets`: one `int64`; `values`: the least and the greatest | sets the target to any number between the two, both included, when the language doesn't say which one. The proof is UNKNOWN when an input can put the least above the greatest |
-| `room` | `targets`: one `int64`, the room a new list gets; `values`: how many items it needs room for, and the most items the language allows | sets the target to any number between the two. An input that needs more than the most, or more than the addresses from `free` on leave (they end at 2^55), is left out, because no machine has that much memory. The proof is UNKNOWN when an input can need less than 0, or can be left out while `free` is under 2^31: with so little in use, memory can't have run out, so `values` are wrong or a `panic` before the step is missing. It needs `free` |
+| `room` | `targets`: two `int64`, where a new list starts and how many items it has room for; `values`: how many items it needs room for, and the most items the language allows | sets the first target to `free` and the second to any number between the two `values`, then raises `free` by that number. An input that needs more than the most, or more than the addresses from `free` on leave (they end at 2^55), is left out, because no machine has that much memory. The proof is UNKNOWN when an input can need less than 0, or can be left out while `free` is under 2^31: with so little in use, memory can't have run out, so `values` are wrong or a `panic` before the step is missing. It needs `free` |
 
 - Every path ends in a `return` or a `panic`.
 - The steps may assign to a parameter. A rule of `ensures` still sees the value the caller gave.
@@ -253,7 +253,7 @@ A list is a stretch of a memory. Its item `i` is at the address `start` + `i`. T
 - **A text** is a list of its bytes, in a `uint8[]` memory, without `capacity` and `set`.
 - **An item that is text** has three memories: `memory` for where each text starts and `length` for how long it is, both `int64[]`, and `text` for the bytes, `uint8[]`.
 - **To write an item**, assign the memory: `numbers` becomes `put(numbers, address, item)`.
-- **To make a new list**, take its capacity from a `room` step, use the addresses from `free` on, then raise `free` by the capacity. Never lower it. When the language gives no spare room, both `values` of `room` are the length. Use `room` for the memory a new list takes, and `any` for every other number the language leaves open.
+- **To make a new list**, take its `start` and `capacity` from a `room` step, then write its items from `start` on. When the language gives no spare room, both `values` of `room` are the length. Use `room` for the memory a new list takes, and `any` for every other number the language leaves open.
 
 ### Loops
 
@@ -314,7 +314,7 @@ For the variable a list names as its `start`, report the address the case gave, 
 
 ### What Proctor can't catch
 
-- **A mistake that shows on few inputs**, or only with long lists. The comparison tries a sample. A failure the translation leaves out, such as an exception for one number of 2^64, can go unnoticed, and PROVEN is then wrong.
+- **A mistake that shows on few inputs**, or only with long lists. The comparison tries a sample. A failure the translation leaves out, such as an exception for one number of 2^64, can go unnoticed, and PROVEN is then wrong. So can a `room` step that asks for far more items than the function does once a list is long: Proctor then takes the memory for used up and leaves out the longer lists.
 - **A program that doesn't run the real function**, or runs another one.
 - **Wrong names**, such as two lists with each other's name: a rule then speaks of the other one.
 - **A false `assumes`.** It is text for people, and Proctor doesn't check it.

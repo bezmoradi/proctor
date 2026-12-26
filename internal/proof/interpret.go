@@ -23,7 +23,6 @@ var (
 type environment map[string]exactValue
 
 type exactRun struct {
-	free     Variable
 	left     int
 	memories []Variable
 	size     int64
@@ -86,7 +85,7 @@ func (f Function) follow(c Case, most int, picker picker) (followed, error) {
 	if f.Free.Name != "" {
 		env[f.Free.Name] = exactValue{number: big.NewInt(size)}
 	}
-	r := &exactRun{free: f.Free, left: most, memories: f.Memories, size: size, visits: map[visit]bool{}, latest: map[int]environment{}, repeated: map[int]int{}, picker: picker, texts: f.textStarts(), top: size}
+	r := &exactRun{left: most, memories: f.Memories, size: size, visits: map[visit]bool{}, latest: map[int]environment{}, repeated: map[int]int{}, picker: picker, texts: f.textStarts(), top: size}
 	end, err := r.steps(f.Steps, env)
 	if err != nil {
 		return followed{}, err

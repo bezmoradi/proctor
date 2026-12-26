@@ -63,8 +63,12 @@ func writeSteps(list []proof.Step) []step {
 }
 
 func writeStep(s proof.Step) step {
+	targets := s.Targets
+	if s.Kind == proof.StepRoom {
+		targets = targets[:2]
+	}
 	out := step{
-		Kind: string(s.Kind), File: s.Place.File, Line: s.Place.Line, Targets: each(s.Targets, writeVariable),
+		Kind: string(s.Kind), File: s.Place.File, Line: s.Place.Line, Targets: each(targets, writeVariable),
 		Values: each(s.Values, writeExpr), Condition: writeOptional(s.Condition),
 		Then: writeSteps(s.Then), Else: writeSteps(s.Else), Body: writeSteps(s.Body),
 	}

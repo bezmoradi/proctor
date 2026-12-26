@@ -42,27 +42,41 @@ def listed(name, parts):
 def rooms(how, length):
     more = apply("add", length, number(1))
     return {
-        "below": [more, number(LONGEST)],
         "tight": [more, more],
         "short": [more, number(2)],
         "limited": [more, number(1000)],
         "negative": [apply("sub", length, number(1)), number(LONGEST)],
+        "claimed": [more, number(1000)],
         "large": [apply("choose", apply("lt", length, number(1000)), more, number(1 << 60)), number(LONGEST)],
-    }[how]
+    }.get(how, [more, number(LONGEST)])
+
+
+def before(how):
+    ahead = {
+        "claimed": apply("choose", apply("lt", number(1000), read(PRICES[1])), number(1 << 32), number(0)),
+    }.get(how)
+    if ahead is None:
+        return []
+    return [step("room", targets=named(["ahead", "size ahead"], [NUMBER, NUMBER]), values=[ahead, ahead])]
+
+
+def afar(how):
+    if how != "afar":
+        return []
+    return [assign(("numbers", MEMORY, apply("put", read("numbers"), number(LONGEST), number(7))))]
 
 
 def translation(how):
     start, length, room, is_set = map(read, KEPT)
-    free, price = read("free"), read("price")
-    grown = apply("copy", read("numbers"), free, read("numbers"), start, length)
+    new, price = read("new"), read("price")
+    grown = apply("copy", read("numbers"), new, read("numbers"), start, length)
     append = [
-        step("room", targets=[{"name": "more", "type": NUMBER}], values=rooms(how, length)),
-        assign(("numbers", MEMORY, apply("put", grown, apply("add", free, length), price)),
-               (KEPT[0], NUMBER, free), (KEPT[1], NUMBER, apply("add", length, number(1))), (KEPT[2], NUMBER, read("more")),
-               ("free", NUMBER, apply("add", free, read("more")))),
+        step("room", targets=named(["new", "more"], [NUMBER, NUMBER]), values=rooms(how, length)),
+        assign(("numbers", MEMORY, apply("put", grown, apply("add", new, length), price)),
+               (KEPT[0], NUMBER, new), (KEPT[1], NUMBER, apply("add", length, number(1))), (KEPT[2], NUMBER, read("more"))),
     ]
     turns = read("turns")
-    none = [("free", NUMBER, free), *[(n, k, number(0) if k == NUMBER else {"op": "const", "type": TRUTH, "number": "1"}) for n, k in zip(KEPT, KINDS)], ("turns", NUMBER, number(0))]
+    none = [*[(n, k, number(0) if k == NUMBER else {"op": "const", "type": TRUTH, "number": "1"}) for n, k in zip(KEPT, KINDS)], ("turns", NUMBER, number(0))]
     loop = step("loop", condition=apply("lt", turns, read(PRICES[1])), body=[
         assign(("price", NUMBER, apply("item", read("numbers"), apply("add", read(PRICES[0]), turns)))),
         step("branch", condition=apply("lt", price, read("limit")), then=append),
@@ -82,7 +96,7 @@ def translation(how):
         "returned": [listed("result", ["start of result", "length of result", "room of result", "result is set"])],
         "steps": [
             step("branch", condition=apply("not", read(PRICES[3])), then=[step("panic", what="TypeError")]),
-            assign(*none), loop, step("return", values=[start, length, room, is_set]),
+            assign(*none), *before(how), *afar(how), loop, step("return", values=[start, length, room, is_set]),
         ],
     }
 

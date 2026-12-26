@@ -171,8 +171,15 @@ func (a exactValue) equals(b exactValue, size int64) bool {
 	if a.memory.cells == nil || b.memory.cells == nil {
 		return false
 	}
-	for i := range size {
-		m, n := a.memory.item(i), b.memory.item(i)
+	return a.memory.sameBelow(size, b.memory) && b.memory.sameBelow(size, a.memory)
+}
+
+func (r remembered) sameBelow(size int64, o remembered) bool {
+	for at := range r.cells.items {
+		if at < 0 || at >= size {
+			continue
+		}
+		m, n := r.item(at), o.item(at)
 		if (m == nil) != (n == nil) || m != nil && m.Cmp(n) != 0 {
 			return false
 		}

@@ -15,6 +15,7 @@ const (
 	mostItems     = 256
 	makeLength    = "makeslice: len out of range"
 	makeCapacity  = "makeslice: cap out of range"
+	startName     = "start"
 	capacityName  = "capacity"
 	allocatedName = "new"
 )
@@ -145,10 +146,10 @@ func (t *translator) pin(s *spot) {
 	}
 }
 
-func (t *translator) claim(at token.Pos, needed, most proof.Expr) proof.Expr {
-	size := t.variable(capacityName, number)
-	t.emit(t.step(proof.StepRoom, at, []proof.Variable{size}, []proof.Expr{needed, most}))
-	return proof.Read(size)
+func (t *translator) claim(at token.Pos, needed, most proof.Expr) (start, capacity proof.Expr) {
+	from, size := t.variable(startName, number), t.variable(capacityName, number)
+	t.emit(t.step(proof.StepRoom, at, []proof.Variable{from, size, t.free}, []proof.Expr{needed, most}))
+	return proof.Read(from), proof.Read(size)
 }
 
 type piece struct {
@@ -213,14 +214,13 @@ func (t *translator) marks(m *memory) {
 	}
 }
 
-func (t *translator) allocate(at token.Pos, of types.Type, m *memory, length, capacity proof.Expr, blank bool, pieces ...piece) value {
+func (t *translator) allocate(at token.Pos, of types.Type, m *memory, start, length, capacity proof.Expr, blank bool, pieces ...piece) value {
 	out := t.fresh(allocatedName, of)
-	free := proof.Read(t.free)
 	var w writes
 	for k, v := range m.vars {
-		memory, to := proof.Read(v), free
+		memory, to := proof.Read(v), start
 		if blank {
-			memory = t.blank(m, k, free, capacity)
+			memory = t.blank(m, k, start, capacity)
 		}
 		for _, p := range pieces {
 			memory = p.onto(memory, k, to)
@@ -228,11 +228,10 @@ func (t *translator) allocate(at token.Pos, of types.Type, m *memory, length, ca
 		}
 		w.set(v, memory)
 	}
-	parts := []proof.Expr{free, length, capacity, proof.Truth(true)}
+	parts := []proof.Expr{start, length, capacity, proof.Truth(true)}
 	for i, v := range out.vars {
 		w.set(v, parts[i])
 	}
-	w.set(t.free, plus(free, capacity))
 	t.write(at, w)
 	return value{of: of, parts: reads(out.vars)}
 }
@@ -278,8 +277,8 @@ func (t *translator) listed(e *ast.CompositeLit, of types.Type) (value, error) {
 		items.values[i] = v
 	}
 	count := numberOf(length)
-	t.claim(e.Pos(), count, count)
-	return t.allocate(e.Pos(), of, m, count, count, false, items), nil
+	start, _ := t.claim(e.Pos(), count, count)
+	return t.allocate(e.Pos(), of, m, start, count, count, false, items), nil
 }
 
 func (t *translator) made(e *ast.CallExpr, of types.Type) (value, error) {
@@ -304,8 +303,8 @@ func (t *translator) made(e *ast.CallExpr, of types.Type) (value, error) {
 		capacity = asNumber(sizes[1])
 		t.unlessFits(e.Pos(), proof.Both(within(sizes[1], most, proof.OpLe), proof.Apply(proof.OpLe, proof.Bool, length, capacity)), makeCapacity)
 	}
-	t.claim(e.Pos(), capacity, capacity)
-	return t.allocate(e.Pos(), of, m, length, capacity, true), nil
+	start, _ := t.claim(e.Pos(), capacity, capacity)
+	return t.allocate(e.Pos(), of, m, start, length, capacity, true), nil
 }
 
 func (t *translator) unlessFits(at token.Pos, fits proof.Expr, what string) {
@@ -395,19 +394,18 @@ func (t *translator) gives(list []ast.Expr, to types.Type) ([]value, error) {
 }
 
 func (t *translator) grow(at token.Pos, m *memory, x list, more piece, length, set proof.Expr, to variables) {
-	capacity, free := t.claim(at, length, numberOf(mostBytes/m.size)), proof.Read(t.free)
+	start, capacity := t.claim(at, length, numberOf(mostBytes/m.size))
 	var w writes
 	for k, v := range m.vars {
-		moved := proof.Apply(proof.OpCopy, v.Type, proof.Read(v), free, proof.Read(v), x.start, x.length)
-		moved = more.onto(moved, k, plus(free, x.length))
+		moved := proof.Apply(proof.OpCopy, v.Type, proof.Read(v), start, proof.Read(v), x.start, x.length)
+		moved = more.onto(moved, k, plus(start, x.length))
 		spare := proof.Apply(proof.OpSub, number, capacity, length)
-		w.set(v, proof.Apply(proof.OpFill, v.Type, moved, plus(free, length), spare, zero(itemType(v))))
+		w.set(v, proof.Apply(proof.OpFill, v.Type, moved, plus(start, length), spare, zero(itemType(v))))
 	}
-	w.set(to.start, free)
+	w.set(to.start, start)
 	w.set(to.length, length)
 	w.set(to.capacity, capacity)
 	w.set(to.set, set)
-	w.set(t.free, plus(free, capacity))
 	t.write(at, w)
 }
 
@@ -493,8 +491,8 @@ func (t *translator) asBytes(e *ast.CallExpr, to types.Type) (value, error) {
 	if err != nil {
 		return value{}, err
 	}
-	capacity := t.claim(e.Pos(), from.count(), numberOf(mostBytes))
-	return t.allocate(e.Pos(), to, m, from.count(), capacity, true, from), nil
+	start, capacity := t.claim(e.Pos(), from.count(), numberOf(mostBytes))
+	return t.allocate(e.Pos(), to, m, start, from.count(), capacity, true, from), nil
 }
 
 func (t *translator) asText(at token.Pos, to types.Type, pieces ...piece) (value, error) {
@@ -506,8 +504,8 @@ func (t *translator) asText(at token.Pos, to types.Type, pieces ...piece) (value
 	for _, p := range pieces {
 		length = plus(length, p.count())
 	}
-	t.claim(at, length, least(length, numberOf(mostBytes)))
-	return t.allocate(at, to, m, length, length, false, pieces...), nil
+	start, _ := t.claim(at, length, least(length, numberOf(mostBytes)))
+	return t.allocate(at, to, m, start, length, length, false, pieces...), nil
 }
 
 func (t *translator) joined(e ast.Expr, of types.Type) (value, error) {

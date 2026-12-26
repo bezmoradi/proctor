@@ -24,6 +24,8 @@ kept='every(k, 0, len(kept), kept[k] < limit)'
 	proof SHORT short 'len(result) <= 2' 'len(kept) <= 2'
 	proof LIMITED limited 'len(result) <= 1000' 'len(kept) <= 1000'
 	proof LARGE large 'len(result) <= 1000' 'len(kept) <= 1000'
+	proof CLAIMED claimed 'len(result) <= 1000' 'len(kept) <= 1000'
+	proof AFAR afar "$lower" "$kept"
 	proof NEGATIVE negative "$lower" "$kept"
 } >proctor/proofs/rules.yaml
 prove

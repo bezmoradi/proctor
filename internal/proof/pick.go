@@ -79,6 +79,24 @@ const (
 	ofRoom       = "asks for room for fewer than no items, or for more than there is while its lists take little memory"
 )
 
+func (s Step) opened() (Variable, error) {
+	switch {
+	case len(s.Values) != 2:
+	case s.Kind == StepAny && len(s.Targets) == 1:
+		return s.Targets[0], nil
+	case s.Kind == StepRoom && len(s.Targets) == 3:
+		return s.Targets[1], nil
+	}
+	return Variable{}, flawed("the translated function lets another number of values than one be any")
+}
+
+func (s Step) firstFree() Expr {
+	if s.Kind == StepRoom {
+		return Read(s.Targets[2])
+	}
+	return Expr{}
+}
+
 func (s Step) ranged(free Expr) (Step, gap) {
 	needed, most := s.Values[0], s.Values[1]
 	below := func(a, b Expr) Expr { return Apply(OpLt, Bool, a, b) }
@@ -92,10 +110,11 @@ func (s Step) ranged(free Expr) (Step, gap) {
 }
 
 func (r *exactRun) any(s Step, env environment) error {
-	if len(s.Targets) != 1 || len(s.Values) != 2 {
-		return flawed("the translated function lets another number of values than one be any")
+	target, err := s.opened()
+	if err != nil {
+		return err
 	}
-	limited, missing := s.ranged(Read(r.free))
+	limited, missing := s.ranged(s.firstFree())
 	ends, err := r.values(append(slices.Clip(limited.Values), missing.when), env)
 	if err != nil {
 		return err
@@ -110,8 +129,13 @@ func (r *exactRun) any(s Step, env environment) error {
 		return errTooLarge
 	}
 	n := r.picker(least, most)
-	r.picks = append(r.picks, pick{s.Targets[0].Name, n, least.Cmp(most) < 0})
-	env[s.Targets[0].Name] = exactValue{number: n}
+	r.picks = append(r.picks, pick{target.Name, n, least.Cmp(most) < 0})
+	if s.Kind == StepRoom {
+		start, free := s.Targets[0].Name, s.Targets[2].Name
+		from := env[free].number
+		env[start], env[free] = exactValue{number: from}, exactValue{number: new(big.Int).Add(from, n)}
+	}
+	env[target.Name] = exactValue{number: n}
 	return nil
 }
 
