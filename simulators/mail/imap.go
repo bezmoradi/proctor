@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"regexp"
@@ -18,6 +19,8 @@ import (
 
 const (
 	IdleLimit    = 30 * time.Minute
+	closingTime  = time.Second
+	closingBytes = 1 << 20
 	internalDate = "_2-Jan-2006 15:04:05 -0700"
 )
 
@@ -120,16 +123,11 @@ func (s *Server) serveIMAP(id uint64, c net.Conn, implicit bool) {
 		segs, err := x.readCommand()
 		if ce, ok := errors.AsType[*commandError](err); ok {
 			if ce.closes {
-				s.logf("imap session %d: answered BYE %s", id, ce.msg)
-				x.untagged("BYE %s", ce.msg)
-				_ = x.flush()
+				x.refuse(ce.start, "BYE", ce.msg)
+				x.closeAfterAnswer()
 				return
 			}
-			tag := ce.tag
-			if tag == "" {
-				tag = "*"
-			}
-			x.raw(tag + " BAD " + ce.msg + "\r\n")
+			x.refuse(ce.start, "BAD", ce.msg)
 			if x.flush() != nil {
 				return
 			}
@@ -148,6 +146,47 @@ func (s *Server) serveIMAP(id uint64, c net.Conn, implicit bool) {
 	}
 }
 
+func (x *imapSession) closeAfterAnswer() {
+	if x.flush() != nil {
+		return
+	}
+	if c, ok := x.conn.(interface{ CloseWrite() error }); ok && c.CloseWrite() == nil {
+		_ = x.conn.SetReadDeadline(time.Now().Add(closingTime))
+		_, _ = io.CopyN(io.Discard, x.r, closingBytes)
+	}
+}
+
+func (x *imapSession) refuse(start, status, why string) {
+	tag, _, _ := strings.Cut(start, " ")
+	if status == "BYE" || !validTag(tag) {
+		x.untagged("%s %s", status, why)
+	} else {
+		x.raw(tag + " " + status + " " + why + "\r\n")
+	}
+	cmd := commandName(start)
+	if cmd == "" {
+		tag = ""
+	}
+	x.record(tag, cmd, Redacted, result{status: status, text: why}, nil)
+}
+
+func commandName(start string) string {
+	f := strings.Fields(strings.ToUpper(start))
+	switch {
+	case len(f) < 2 || !validTag(f[0]):
+		return ""
+	case f[1] == "UID" && len(f) > 2 && slices.Contains(uidCommands, f[2]):
+		return "UID " + f[2]
+	case f[1] == "UID" || isCommand(f[1]):
+		return f[1]
+	}
+	return ""
+}
+
+func isCommand(name string) bool {
+	return name != "CONNECT" && slices.Contains(IMAPCommands, name)
+}
+
 func (x *imapSession) record(tag, cmd, args string, res result, fault *Fault) {
 	text := res.text
 	if res.code != "" {
@@ -161,6 +200,9 @@ func (x *imapSession) record(tag, cmd, args string, res result, fault *Fault) {
 	}
 	c := &Command{At: x.s.stamp(), Session: x.id, User: user, TLS: x.tls, Tag: tag, Command: cmd, Args: args, Mailbox: x.boxName(), Status: res.status, Text: text, Fault: fault != nil, FaultID: fault.id()}
 	seq := x.s.journal.AddCommand(c)
+	if cmd == "" {
+		cmd = "a command"
+	}
 	switch {
 	case fault != nil:
 		x.s.logf("imap #%d session %d: %s answered %s %s (fault)", seq, x.id, cmd, res.status, res.text)
@@ -172,20 +214,15 @@ func (x *imapSession) record(tag, cmd, args string, res result, fault *Fault) {
 }
 
 func (x *imapSession) handle(segs []segment) {
+	start := segs[0].text
+	tag, _, _ := strings.Cut(start, " ")
 	nodes, err := parseNodes(segs)
-	tag := ""
-	if len(segs) > 0 {
-		tag, _, _ = strings.Cut(segs[0].text, " ")
+	if err != nil {
+		x.refuse(start, "BAD", err.Error())
+		return
 	}
-	if err != nil || len(nodes) < 2 || nodes[0].kind != tokAtom || nodes[1].kind != tokAtom || !validTag(tag) {
-		if tag == "" || !validTag(tag) {
-			tag = "*"
-		}
-		why := "a command is a tag and a command name"
-		if err != nil {
-			why = err.Error()
-		}
-		x.raw(tag + " BAD " + why + "\r\n")
+	if len(nodes) < 2 || nodes[0].kind != tokAtom || nodes[1].kind != tokAtom || !validTag(tag) {
+		x.refuse(start, "BAD", "a command is a tag and a command name")
 		return
 	}
 	cmd := strings.ToUpper(nodes[1].s)
@@ -193,16 +230,20 @@ func (x *imapSession) handle(segs []segment) {
 	uid := false
 	if cmd == "UID" {
 		if len(rest) == 0 || rest[0].kind != tokAtom {
-			x.raw(tag + " BAD UID needs a command\r\n")
+			x.refuse(start, "BAD", "UID needs a command")
 			return
 		}
 		uid = true
 		cmd = strings.ToUpper(rest[0].s)
 		rest = rest[1:]
 		if !slices.Contains(uidCommands, cmd) {
-			x.raw(tag + " BAD UID " + cmd + " is not a UID command\r\n")
+			x.refuse(start, "BAD", "UID goes with "+strings.Join(uidCommands, ", "))
 			return
 		}
+	}
+	if !isCommand(cmd) {
+		x.refuse(start, "BAD", "unknown command; "+SimName+" speaks IMAP4rev1")
+		return
 	}
 	logged := cmd
 	if uid {
@@ -321,10 +362,8 @@ func (x *imapSession) dispatch(cmd string, uid bool, a []node) result {
 		return x.fetch(uid, a)
 	case "STORE":
 		return x.store(uid, a)
-	case "COPY", "MOVE":
-		return x.copyMove(cmd, uid, a)
 	}
-	return bad("unknown command %s; %s speaks IMAP4rev1", cmd, SimName)
+	return x.copyMove(cmd, uid, a)
 }
 
 func first(a []node) (string, bool) {
@@ -949,7 +988,7 @@ func (x *imapSession) idle() result {
 		_ = x.conn.SetReadDeadline(time.Now().Add(IdleLimit))
 		line, err := readLine(x.r, maxIMAPLine)
 		if err == nil && !strings.EqualFold(strings.TrimSpace(line), "DONE") {
-			err = fmt.Errorf("expected DONE, got %q", line)
+			err = errors.New("the client sent another line")
 		}
 		done <- err
 	}()

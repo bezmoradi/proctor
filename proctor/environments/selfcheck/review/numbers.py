@@ -1,50 +1,20 @@
 import json
 import os
 import re
-import socket
-import ssl
 
+from mailsim import Mailbox, start_mail
 from simulators import FOLDER, ask, start, stop, write
 
 WRAPS_TO_FIVE_SECONDS = 2**58 + 5000
 
 
-class Mailbox:
-    def __init__(self, port, authority):
-        context = ssl.create_default_context(cafile=authority)
-        self.connection = context.wrap_socket(socket.create_connection(("127.0.0.1", port), timeout=3), server_hostname="127.0.0.1")
-        self.answers = self.connection.makefile("rb")
-        self.answers.readline()
-
-    def send(self, line):
-        said = []
-        try:
-            self.connection.sendall(f"t {line}\r\n".encode())
-            while not said or not said[-1].startswith("t "):
-                got = self.answers.readline().decode()
-                if not got:
-                    said.append("closed")
-                    break
-                said.append(got.strip())
-        except OSError as error:
-            said.append(type(error).__name__)
-        return " | ".join(said)
-
-
 def mail():
-    authority = os.path.join(FOLDER, "ca.pem")
-    users = "version: 1\nusers:\n  - name: a@example.test\n    password_env: MPW\n    addresses: [a@example.test]\n    messages: [{ folder: INBOX, from: c@example.test, to: [a@example.test], subject: hi, text: hello }]\n"
-    port = start("mail", "--smtp", "127.0.0.1:0", "--imaps", "127.0.0.1:0", "--control", "127.0.0.1:0", "--tls-name", "127.0.0.1", "--ca-out", authority, "--file", write("mail.yaml", users))
-
-    def opened():
-        box = Mailbox(port("imaps"), authority)
-        box.send("LOGIN a@example.test mail-password-1")
-        box.send("EXAMINE INBOX")
-        return box
+    port = start_mail()
+    imaps = port("imaps")
 
     def told(line):
         try:
-            print(f"{line}: {opened().send(line)}")
+            print(f"{line}: {Mailbox(imaps).login().send(line)}")
         except OSError as error:
             print(f"{line}: {type(error).__name__}")
 

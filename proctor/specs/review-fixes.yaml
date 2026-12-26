@@ -263,3 +263,44 @@ scenarios:
               - "oidc ttl_ms: 400 {\"error\":\"ttl_ms must be 1000 to 3600000\",\"code\":\"bad_request\"}\n"
               - "oidc lifetimes_ms: 400 {\"error\":\"lifetimes_ms.code must be 1000 to 600000\",\"code\":\"bad_request\"}\n"
               - "otel end_time: 2554-07-21T23:34:33.709551615Z\n"
+  - id: REV-012
+    name: "the mail simulator: the rest of a refused command is never read as commands, a command's size has a limit, and a refused command is logged without a password"
+    steps:
+      - id: refusals
+        do: cli.run
+        with: { command: review, args: [refusals] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              a literal over the limit, then others: t BAD literal of 88000 bytes is larger than 65536 | u OK NOOP completed
+              the same, then one that waits: t BAD literal of 88000 bytes is larger than 65536 | u OK NOOP completed
+              the same, then an impossible one: * BYE the size of a literal: "99999999999" is not a whole number from 0 to 4294967295, so where the next command starts is unknown | closed
+              a long line: * BAD line too long | u OK NOOP completed
+              a long line, then a literal: * BYE line too long, and it ends in a literal, so where the next command starts is unknown | closed
+              1001 literals: t BAD a command takes at most 1000 literals | u OK NOOP completed
+              the largest message: * 2 EXISTS | t OK [APPENDUID N 2] APPEND completed | u OK NOOP completed
+              a message a byte larger: t BAD literal of 36700161 bytes is larger than 36700160 | u OK NOOP completed
+              two messages of 20 MiB: t BAD a command is at most 37748736 bytes, its literals included | u OK NOOP completed
+              mail after an impossible literal: * BYE the size of a literal: "99999999999" is not a whole number from 0 to 4294967295, so where the next command starts is unknown | closed
+              log: session 1: LOGIN answered BAD the size of a literal: "99999999999" is not a whole number from 0 to 4294967295
+              log: session 1: a command answered BAD a command is a tag and a command name
+              log: session 2: LOGIN answered BAD the size of a literal: "99999999999" is not a whole number from 0 to 4294967295
+              log: session 2: a command answered BAD unknown command; proctor-sim speaks IMAP4rev1
+              log: session 3: LOGIN answered BAD the size of a literal: "99999999999" is not a whole number from 0 to 4294967295
+              log: session 3: a command answered BAD unknown command; proctor-sim speaks IMAP4rev1
+              log: session 4: LOGIN answered BYE the size of a literal: "99999999999" is not a whole number from 0 to 4294967295, so where the next command starts is unknown
+              log: session 5: LOGIN answered BAD literal of 75000 bytes is larger than 65536
+              log: session 6: LOGIN answered BAD unclosed quoted string
+              log: session 7: UID answered BAD UID goes with FETCH, SEARCH, STORE, COPY, MOVE, EXPUNGE
+              log: session 8: UID answered BAD UID goes with FETCH, SEARCH, STORE, COPY, MOVE, EXPUNGE
+              log: session 9: AUTHENTICATE answered BAD the size of a literal: "99999999999" is not a whole number from 0 to 4294967295
+              log: session 9: a command answered BAD a command is a tag and a command name
+              log: session 10: UID FETCH answered BAD unclosed (
+              log: session 11: IDLE answered BAD IDLE ended without DONE: the client sent another line
+              log: session 13: APPEND answered BAD APPEND takes flags in parentheses and a quoted date
+              received: 200 LOGIN,,NOOP,LOGIN,,NOOP,LOGIN,,NOOP,LOGIN,LOGIN,NOOP,LOGIN,NOOP,UID,NOOP,UID,NOOP,AUTHENTICATE,,NOOP,UID FETCH,NOOP,LOGIN,EXAMINE,IDLE,AUTHENTICATE,NOOP,LOGIN,EXAMINE,APPEND
+              their arguments: [redacted], [redacted], INBOX [message of 15 bytes] [message of 4 bytes]
+              a password in the log: False
+              a password in received: False

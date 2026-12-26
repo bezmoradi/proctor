@@ -41,22 +41,25 @@ type smtpSession struct {
 
 func readLine(r *bufio.Reader, limit int) (string, error) {
 	var buf []byte
+	tooLong := false
 	for {
 		chunk, err := r.ReadSlice('\n')
-		buf = append(buf, chunk...)
-		if len(buf) > limit {
-			for errors.Is(err, bufio.ErrBufferFull) {
-				_, err = r.ReadSlice('\n')
-			}
-			return "", errLineTooLong
-		}
-		if errors.Is(err, bufio.ErrBufferFull) {
-			continue
-		}
-		if err != nil {
+		if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
 			return "", err
 		}
-		return strings.TrimRight(string(buf), "\r\n"), nil
+		tooLong = tooLong || len(buf)+len(chunk) > limit
+		if tooLong {
+			buf = append(buf[:0], buf[max(0, len(buf)-len("+}\r\n")):]...)
+		}
+		buf = append(buf, chunk...)
+		if err != nil {
+			continue
+		}
+		line := strings.TrimRight(string(buf), "\r\n")
+		if tooLong {
+			return line, errLineTooLong
+		}
+		return line, nil
 	}
 }
 

@@ -3,6 +3,7 @@ package simmail
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +16,8 @@ import (
 const (
 	maxIMAPLine     = 64 << 10
 	maxLiteral      = 64 << 10
-	maxIMAPSegments = 1000
+	maxIMAPLiterals = 1000
+	maxIMAPCommand  = 36 << 20
 )
 
 const (
@@ -66,7 +68,7 @@ func nonZeroNumber(s string) (uint32, error) {
 }
 
 type commandError struct {
-	tag    string
+	start  string
 	msg    string
 	closes bool
 }
@@ -75,45 +77,68 @@ func (e *commandError) Error() string { return e.msg }
 
 func (x *imapSession) readCommand() ([]segment, error) {
 	var segs []segment
-	for {
+	var start string
+	var refused *commandError
+	size := 0
+	for lines := 0; ; lines++ {
 		_ = x.conn.SetReadDeadline(x.deadline())
 		line, err := readLine(x.r, maxIMAPLine)
 		if errors.Is(err, errLineTooLong) {
-			return nil, &commandError{msg: "line too long"}
+			if strings.HasSuffix(line, "+}") {
+				return nil, &commandError{start: start, msg: "line too long, and it ends in a literal, so where the next command starts is unknown", closes: true}
+			}
+			return nil, cmp.Or(refused, &commandError{start: start, msg: "line too long"})
 		}
 		if err != nil {
 			return nil, err
 		}
+		text, n, plus := line, uint32(0), false
 		m := literalRE.FindStringSubmatch(line)
-		if m == nil {
-			segs = append(segs, segment{text: line})
-			return segs, nil
+		if m != nil {
+			text = line[:len(line)-len(m[0])]
+			plus = m[2] == "+"
 		}
-		plus := m[2] == "+"
-		text := line[:len(line)-len(m[0])]
-		tag, _, _ := strings.Cut(strings.TrimSpace(segs0(segs, text)), " ")
-		n, err := number(m[1])
-		if err != nil {
-			msg := fmt.Sprintf("the size of a literal: %v", err)
-			if plus {
-				msg += ", so where the next command starts is unknown"
-			}
-			return nil, &commandError{tag: tag, msg: msg, closes: plus}
+		if lines == 0 {
+			start = text
 		}
-		limit := uint32(maxLiteral)
-		if isAppend(segs0(segs, text)) {
-			limit = MaxMessage
-		}
-		if n > limit || len(segs) >= maxIMAPSegments {
-			if plus {
-				if _, err := io.CopyN(io.Discard, x.r, int64(n)); err != nil {
-					return nil, err
+		if m != nil {
+			if n, err = number(m[1]); err != nil {
+				msg := fmt.Sprintf("the size of a literal: %v", err)
+				if plus {
+					msg += ", so where the next command starts is unknown"
 				}
-				_, _ = readLine(x.r, maxIMAPLine)
+				return nil, &commandError{start: start, msg: msg, closes: plus}
 			}
-			return nil, &commandError{tag: tag, msg: fmt.Sprintf("literal of %d bytes is larger than %d", n, limit)}
 		}
-		if !plus {
+		if refused == nil {
+			limit := uint32(maxLiteral)
+			if isAppend(start) {
+				limit = MaxMessage
+			}
+			size += len(line)
+			switch {
+			case n > limit:
+				refused = &commandError{start: start, msg: fmt.Sprintf("literal of %d bytes is larger than %d", n, limit)}
+			case m != nil && len(segs) >= maxIMAPLiterals:
+				refused = &commandError{start: start, msg: fmt.Sprintf("a command takes at most %d literals", maxIMAPLiterals)}
+			case size+int(n) > maxIMAPCommand:
+				refused = &commandError{start: start, msg: fmt.Sprintf("a command is at most %d bytes, its literals included", maxIMAPCommand)}
+			}
+			size += int(n)
+		}
+		switch {
+		case refused != nil && plus:
+			_ = x.conn.SetReadDeadline(x.deadline())
+			if _, err := io.CopyN(io.Discard, x.r, int64(n)); err != nil {
+				return nil, err
+			}
+			segs = nil
+			continue
+		case refused != nil:
+			return nil, refused
+		case m == nil:
+			return append(segs, segment{text: text}), nil
+		case !plus:
 			x.raw("+ Ready for literal data\r\n")
 			if err := x.flush(); err != nil {
 				return nil, err
@@ -126,13 +151,6 @@ func (x *imapSession) readCommand() ([]segment, error) {
 		}
 		segs = append(segs, segment{text: text, literal: buf, hasLit: true})
 	}
-}
-
-func segs0(segs []segment, text string) string {
-	if len(segs) > 0 {
-		return segs[0].text
-	}
-	return text
 }
 
 func isAppend(text string) bool {
@@ -272,15 +290,17 @@ func logArgs(segs []segment, cmd string, rest []node) string {
 		}
 		return Redacted
 	case "AUTHENTICATE":
-		if len(rest) >= 1 {
-			if m, ok := rest[0].str(); ok {
-				if len(rest) > 1 {
-					return m + " " + Redacted
-				}
-				return m
-			}
+		if len(rest) == 0 {
+			return ""
 		}
-		return ""
+		mechanism, _ := rest[0].str()
+		switch {
+		case !strings.EqualFold(mechanism, "PLAIN"):
+			return Redacted
+		case len(rest) == 1:
+			return mechanism
+		}
+		return mechanism + " " + Redacted
 	}
 	var b strings.Builder
 	for i, seg := range segs {
@@ -295,7 +315,7 @@ func logArgs(segs []segment, cmd string, rest []node) string {
 		b.WriteString(text)
 		if seg.hasLit {
 			switch {
-			case cmd == "APPEND" && i == len(segs)-2:
+			case cmd == "APPEND" && (i > 0 || len(strings.Fields(seg.text)) > 2):
 				fmt.Fprintf(&b, "[message of %d bytes]", len(seg.literal))
 			case len(seg.literal) <= 200 && printable(seg.literal):
 				b.WriteString(quote(string(seg.literal)))
