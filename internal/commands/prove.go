@@ -65,8 +65,14 @@ See docs/reference/proofs.md.`,
 }
 
 func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code int) {
+	var reader *proofReader
 	defer func() {
 		if v := recover(); v != nil {
+			if reader != nil {
+				if err := reader.Close(); err != nil {
+					fmt.Fprintf(stderr, "%s: %s\n", proveCommand, unremoved(err))
+				}
+			}
 			code = reportInternal(proveCommand, v, o.reportTo.path, false, o.json, stdout, stderr)
 		}
 	}()
@@ -106,8 +112,7 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 	if err != nil {
 		return refuse(exitError, err.Error())
 	}
-	reader, err := newProofReader(rep, repo.Dir())
-	if err != nil {
+	if reader, err = newProofReader(rep, repo.Dir()); err != nil {
 		return refuse(exitError, err.Error())
 	}
 	shown := func(proofResult) {}
@@ -116,7 +121,7 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 	}
 	doc := settleProofs(ctx, rep.Proofs, reader, smt.Z3{Program: z3}, shown)
 	if err := reader.Close(); err != nil {
-		msg := "removing the temporary files: " + safe(err.Error())
+		msg := unremoved(err)
 		fmt.Fprintf(stderr, "%s: %s\n", proveCommand, msg)
 		doc.Errors = append(doc.Errors, msg)
 		doc.ExitCode = runner.WorseExit(doc.ExitCode, exitError)
@@ -139,6 +144,8 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 		return writeProofTotals(w, doc)
 	})
 }
+
+func unremoved(err error) string { return "removing the temporary files: " + safe(err.Error()) }
 
 type proveDoc struct {
 	Result     string               `json:"result"`
