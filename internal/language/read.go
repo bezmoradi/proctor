@@ -1,0 +1,360 @@
+package language
+
+import (
+	"fmt"
+	"math/big"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"proctor/internal/proof"
+)
+
+const (
+	mostBits     = 128
+	mostDeep     = 1_000
+	mostListSize = 1 << 48
+)
+
+var (
+	address  = proof.Type{Bits: 64, Signed: true}
+	typeText = regexp.MustCompile(`^(u?int)([1-9][0-9]{0,2})$`)
+	decimal  = regexp.MustCompile(`^(0|-?[1-9][0-9]{0,39})$`)
+)
+
+type fault struct{ error }
+
+type reader struct {
+	types map[string]proof.Type
+	loops int
+}
+
+func fail(at, format string, args ...any) {
+	message := fmt.Sprintf(format, args...)
+	if at != "" {
+		message = at + ": " + message
+	}
+	panic(fault{fmt.Errorf("%s", message)})
+}
+
+func guard(err *error) {
+	switch v := recover().(type) {
+	case nil:
+	case fault:
+		*err = v.error
+	default:
+		panic(v)
+	}
+}
+
+func index(at string, i int) string { return at + "[" + strconv.Itoa(i) + "]" }
+
+func read(f *function) (out proof.Function, err error) {
+	defer guard(&err)
+	if strings.TrimSpace(f.Assumes) == "" {
+		fail("function.assumes", "it is missing; say what the translation takes for granted, such as how wide a number is")
+	}
+	r := &reader{types: map[string]proof.Type{}}
+	out.Params = r.fresh("function.params", f.Params, false)
+	out.Results = r.fresh("function.results", f.Results, false)
+	for i, u := range f.Unread {
+		if u.Name == "" || u.Is == "" {
+			fail(index("function.unread", i), "it needs a name and is")
+		}
+		out.Unread = append(out.Unread, proof.Unread(u))
+	}
+	out.Memories = r.fresh("function.memories", f.Memories, true)
+	if f.Free != "" {
+		out.Free = proof.Variable{Name: f.Free, Type: address}
+		r.declare("function.free", out.Free)
+	}
+	out.Given = r.lists("function.given", f.Given)
+	out.Returned = r.lists("function.returned", f.Returned)
+	out.Steps = r.steps("function.steps", f.Steps)
+	return out, nil
+}
+
+func readType(at, text string) proof.Type {
+	name, memory := strings.CutSuffix(text, "[]")
+	if name == "bool" {
+		return proof.Type{Memory: memory}
+	}
+	if m := typeText.FindStringSubmatch(name); m != nil {
+		if bits, err := strconv.Atoi(m[2]); err == nil && bits <= mostBits {
+			return proof.Type{Bits: bits, Signed: m[1] == "int", Memory: memory}
+		}
+	}
+	fail(at, "%q isn't a type; a type is bool, int1 to int%d or uint1 to uint%d, with [] after it for a memory", text, mostBits, mostBits)
+	return proof.Type{}
+}
+
+func readNumber(at, text string, t proof.Type) *big.Int {
+	if !decimal.MatchString(text) {
+		fail(at, "%q isn't a whole number in decimal", text)
+	}
+	n, _ := new(big.Int).SetString(text, 10)
+	if !holds(t, n) {
+		fail(at, "%s isn't a value of %s", text, writeType(t))
+	}
+	return n
+}
+
+func holds(t proof.Type, n *big.Int) bool {
+	switch {
+	case t.IsBool():
+		return n.Sign() >= 0 && n.BitLen() <= 1
+	case !t.Signed:
+		return n.Sign() >= 0 && n.BitLen() <= t.Bits
+	case n.Sign() < 0:
+		return new(big.Int).Not(n).BitLen() < t.Bits
+	}
+	return n.BitLen() < t.Bits
+}
+
+func readVariable(at string, v variable) proof.Variable {
+	if v.Name == "" {
+		fail(at, "it has no name")
+	}
+	return proof.Variable{Name: v.Name, Type: readType(at+".type", v.Type), Aliases: v.Aliases, Unnamed: v.Unnamed, Nilable: v.Nilable, Within: v.Within}
+}
+
+func (r *reader) declare(at string, v proof.Variable) {
+	if _, taken := r.types[v.Name]; taken {
+		fail(at, "the name %q is taken", v.Name)
+	}
+	r.types[v.Name] = v.Type
+}
+
+func (r *reader) fresh(at string, list []variable, memory bool) []proof.Variable {
+	var out []proof.Variable
+	for i, v := range list {
+		read := readVariable(index(at, i), v)
+		if read.Type.Memory != memory {
+			fail(index(at, i), "%s can't stand here; params and results have no memories, and memories nothing else", v.Type)
+		}
+		r.declare(index(at, i), read)
+		out = append(out, read)
+	}
+	return out
+}
+
+func (r *reader) known(at, name string) proof.Type {
+	t, ok := r.types[name]
+	if !ok {
+		fail(at, "it reads %q, which nothing before it gives a value", name)
+	}
+	return t
+}
+
+func (r *reader) part(at, name string, want proof.Type) {
+	if t := r.known(at, name); t != want {
+		fail(at, "%q is %s, and %s belongs here", name, writeType(t), writeType(want))
+	}
+}
+
+func (r *reader) lists(at string, all []list) []proof.List {
+	var out []proof.List
+	for i, l := range all {
+		out = append(out, r.list(index(at, i), l))
+	}
+	return out
+}
+
+func (r *reader) list(at string, l list) proof.List {
+	if l.Name == "" {
+		fail(at, "it has no name")
+	}
+	r.part(at+".start", l.Start, address)
+	r.part(at+".length", l.Length, address)
+	if (l.Capacity == "") != (l.Set == "") {
+		fail(at, "a list has both capacity and set, and a text has neither")
+	}
+	if l.Set != "" {
+		r.part(at+".capacity", l.Capacity, address)
+		r.part(at+".set", l.Set, proof.Bool)
+	}
+	if l.Most < 1 || l.Most > mostListSize {
+		fail(at+".most", "%d isn't from 1 to %d", l.Most, int64(mostListSize))
+	}
+	if len(l.Items) == 0 {
+		fail(at+".items", "it is empty; a list names the memory of its items")
+	}
+	out := proof.List{Name: l.Name, Aliases: l.Aliases, Unnamed: l.Unnamed, Within: l.Within, Start: l.Start, Length: l.Length, Capacity: l.Capacity, Set: l.Set, Most: l.Most}
+	for i, it := range l.Items {
+		at := index(at+".items", i)
+		if !r.known(at+".memory", it.Memory).Memory {
+			fail(at+".memory", "%q isn't a memory", it.Memory)
+		}
+		if (it.Length == "") != (it.Text == "") {
+			fail(at, "an item that is text has both length and text, and another has neither")
+		}
+		if it.Text != "" {
+			r.part(at+".memory", it.Memory, memoryOf(address))
+			r.part(at+".length", it.Length, memoryOf(address))
+			r.part(at+".text", it.Text, memoryOf(proof.Type{Bits: 8}))
+		}
+		out.Items = append(out.Items, proof.Item(it))
+	}
+	return out
+}
+
+func memoryOf(t proof.Type) proof.Type {
+	t.Memory = true
+	return t
+}
+
+func itemOf(t proof.Type) proof.Type {
+	t.Memory = false
+	return t
+}
+
+var members = map[proof.StepKind][]string{
+	proof.StepAssign:      {"targets", "values"},
+	proof.StepAny:         {"targets", "values"},
+	proof.StepBranch:      {"condition", "then", "else"},
+	proof.StepLoop:        {"condition", "body", "loop"},
+	proof.StepCall:        {"targets", "body"},
+	proof.StepReturn:      {"values"},
+	proof.StepPanic:       {"what"},
+	proof.StepUnsupported: {"what"},
+	proof.StepBreak:       nil,
+	proof.StepContinue:    nil,
+}
+
+func (r *reader) steps(at string, list []step) []proof.Step {
+	var out []proof.Step
+	for i, s := range list {
+		out = append(out, r.step(index(at, i), s))
+	}
+	return out
+}
+
+func (r *reader) step(at string, s step) proof.Step {
+	kind := proof.StepKind(s.Kind)
+	allowed, ok := members[kind]
+	if !ok {
+		fail(at+".kind", "%q isn't a kind of step", s.Kind)
+	}
+	for _, m := range []struct {
+		name  string
+		given bool
+	}{
+		{"targets", s.Targets != nil},
+		{"values", s.Values != nil},
+		{"condition", s.Condition != nil},
+		{"then", s.Then != nil},
+		{"else", s.Else != nil},
+		{"body", s.Body != nil},
+		{"loop", s.Loop != nil},
+		{"what", s.What != nil},
+	} {
+		if m.given && !slices.Contains(allowed, m.name) {
+			fail(at, "the kind %s has no member %q", kind, m.name)
+		}
+	}
+	if s.File == "" || path.Clean(s.File) != s.File || path.IsAbs(s.File) || s.File == ".." || strings.HasPrefix(s.File, "../") {
+		fail(at+".file", "%q isn't a file of the repository, as a clean path from its top level", s.File)
+	}
+	if s.Line < 1 {
+		fail(at+".line", "%d isn't a line; the first line is 1", s.Line)
+	}
+	out := proof.Step{Kind: kind, Place: proof.Place{File: s.File, Line: s.Line}}
+	switch kind {
+	case proof.StepPanic, proof.StepUnsupported:
+		if s.What == nil || strings.TrimSpace(*s.What) == "" {
+			fail(at+".what", "it is missing")
+		}
+		out.What = *s.What
+	case proof.StepBranch:
+		out.Condition = r.condition(at, s.Condition)
+		out.Then = r.steps(at+".then", s.Then)
+		out.Else = r.steps(at+".else", s.Else)
+	case proof.StepLoop:
+		r.loop(at, s, &out)
+	case proof.StepCall:
+		out.Body = r.steps(at+".body", s.Body)
+		out.Targets = r.targets(at, s.Targets)
+	case proof.StepReturn:
+		out.Values = r.exprs(at+".values", s.Values, 1)
+	case proof.StepAssign, proof.StepAny:
+		out.Values = r.exprs(at+".values", s.Values, 1)
+		out.Targets = r.targets(at, s.Targets)
+		r.fits(at, out)
+	}
+	return out
+}
+
+func (r *reader) fits(at string, s proof.Step) {
+	targets := s.Targets
+	if s.Kind == proof.StepAny {
+		if len(targets) != 1 || targets[0].Type != address {
+			fail(at+".targets", "the kind any has one target, of int64")
+		}
+		targets = []proof.Variable{targets[0], targets[0]}
+	}
+	if len(targets) != len(s.Values) {
+		fail(at+".values", "%d values are given, and %d belong here", len(s.Values), len(targets))
+	}
+	for i, t := range targets {
+		if t.Type != s.Values[i].Type {
+			fail(index(at+".values", i), "it is %s, and %q is %s", writeType(s.Values[i].Type), t.Name, writeType(t.Type))
+		}
+	}
+}
+
+func (r *reader) targets(at string, list []variable) []proof.Variable {
+	var out []proof.Variable
+	for i, v := range list {
+		at := index(at+".targets", i)
+		read := readVariable(at, v)
+		if was, known := r.types[read.Name]; known && was != read.Type {
+			fail(at, "%q is %s here and %s before", read.Name, writeType(read.Type), writeType(was))
+		}
+		r.types[read.Name] = read.Type
+		out = append(out, read)
+	}
+	return out
+}
+
+func (r *reader) condition(at string, e *expr) proof.Expr {
+	if e == nil {
+		fail(at+".condition", "it is missing")
+	}
+	out := r.expr(at+".condition", *e, 1)
+	if !out.Type.IsBool() {
+		fail(at+".condition", "it is %s, and a condition is bool", writeType(out.Type))
+	}
+	return out
+}
+
+func (r *reader) loop(at string, s step, out *proof.Step) {
+	if s.Loop == nil {
+		fail(at+".loop", "it is missing")
+	}
+	l := *s.Loop
+	if strings.TrimSpace(l.Line) == "" {
+		fail(at+".loop.line", "it is missing; give the first line of the loop as the source has it")
+	}
+	read := &proof.Loop{Number: r.loops, Line: l.Line, Called: l.Called}
+	r.loops++
+	if l.Left != nil {
+		read.Left = r.expr(at+".loop.left", *l.Left, 1)
+		if read.Left.Type.IsBool() || read.Left.Type.Memory {
+			fail(at+".loop.left", "it is %s, and what falls with every turn is a number", writeType(read.Left.Type))
+		}
+	}
+	for i, v := range l.Variables {
+		at := index(at+".loop.variables", i)
+		variable := readVariable(at, v)
+		r.part(at, variable.Name, variable.Type)
+		read.Variables = append(read.Variables, variable)
+	}
+	read.Lists = r.lists(at+".loop.lists", l.Lists)
+	read.Test = r.steps(at+".loop.test", l.Test)
+	out.Condition = r.condition(at, s.Condition)
+	out.Body = r.steps(at+".body", s.Body)
+	read.After = r.steps(at+".loop.after", l.After)
+	out.Loop = read
+}

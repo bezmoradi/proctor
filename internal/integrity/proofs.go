@@ -115,6 +115,9 @@ func (r *Report) checkProof(full, where string, p model.Proof, seen map[string]s
 	if strings.TrimSpace(p.Function) == "" {
 		r.add(Invalid, proofRule, full, "%s: function is required; give the function's folder from the repository's top level and its name, such as internal/billing.Charge", where)
 	}
+	if name, function, ok := LanguageOf(p.Function); ok {
+		r.checkLanguage(full, where, name, function)
+	}
 	if len(p.Ensures) == 0 {
 		r.add(Invalid, proofRule, full, "%s: ensures is required; list at least one rule the function must meet, such as \"result >= 0\"", where)
 	}
@@ -152,5 +155,26 @@ func (r *Report) checkRules(full, where, key string, rules []string) {
 		if strings.TrimSpace(text) == "" {
 			r.add(Invalid, proofRule, full, "%s: %s[%d] is empty; write a rule, or remove the entry", where, key, i)
 		}
+	}
+}
+
+func LanguageOf(function string) (driver, name string, ok bool) {
+	return strings.Cut(function, ":")
+}
+
+func (r *Report) checkLanguage(full, where, name, function string) {
+	d, ok := r.Config.Drivers[name]
+	switch {
+	case !ok:
+		r.add(Invalid, "INT-12", full, "%s: function names driver %q, which proctor.yaml doesn't configure; add the driver that reads the language under drivers, or name a Go function without a colon", where, name)
+	case d.Official != "" || !d.Repository():
+		r.add(Invalid, "INT-12", full, "%s: function names driver %q, an official driver, and none of those reads functions; name a repository driver with the operations translate and run", where, name)
+	case d.Operations["translate"] != kindObserve || d.Operations["run"] != kindObserve:
+		r.add(Invalid, "INT-12", full, "%s: function names driver %q, which doesn't read functions; that needs operations: { translate: observe, run: observe }", where, name)
+	case len(d.Command) == 0:
+		r.add(Invalid, "INT-12", full, "%s: function names driver %q, which has only an image; proctor prove runs it on this machine, where the source is, so give the driver a command", where, name)
+	}
+	if strings.TrimSpace(function) == "" {
+		r.add(Invalid, proofRule, full, "%s: function names no function after %q; give what the driver finds it by, such as %s:shop/price.py:discount", where, name+":", name)
 	}
 }
