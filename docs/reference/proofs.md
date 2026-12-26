@@ -142,8 +142,9 @@ An entry has `keeps`, `decreases` or both.
 
 - `keeps "every(k, 0, lo, x[k] < t)" is false before turn 2 for x = [1, 3], t = 2; there lo = 1, hi = 2`: a real call breaks the rule, so correct it.
 - `a turn may not keep "at != 7": from n = 1000, at = 5, turns = 2, which the loop may never reach`: the rule may be true in every real call, but the rules don't say enough to show it. Add a rule that leaves out the state shown, such as `at == 2 * turns`.
-- `keeps isn't enough to show result == n`, with such a state: the same, for a rule of `ensures` or a panic.
+- `keeps isn't enough to show result == n`, with such a state: the same, for a rule of `ensures` or a panic. When `loops` has no entry for the loop, it says `it needs a rule under loops to show result == n`.
 - `it isn't shown that it ends`: give `decreases`. A loop that never ends is never PROVEN.
+- One of the last two, with `a loop in a called function takes no rules`: let `requires` limit its turns, or prove the function that holds the loop.
 
 An entry whose line no loop of the function has is INVALID ([PRF-03](rules.md#proofs-prf)), and the message lists the lines the function has. So a changed loop line can't leave its rules behind unnoticed.
 
