@@ -150,7 +150,11 @@ func (v *view) stateFor(ctx context.Context, t task, w wide) (string, error) {
 		at.env[m.Name] = newMemory(a.Memories[own+i])
 	}
 	for _, e := range exact {
-		if held, err := at.truth(e); err != nil || !held {
+		held, err := at.truth(e)
+		if errors.Is(err, errNothingThere) {
+			return "", nil
+		}
+		if err != nil || !held {
 			return "", fmt.Errorf("Z3 found a state of the loop %q that isn't one by exact arithmetic, for %s; %s", t.at.loop.Line, f.shown(c), ourMistake)
 		}
 	}

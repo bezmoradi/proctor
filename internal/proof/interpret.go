@@ -374,7 +374,7 @@ func (r *exactRun) value(e Expr, env environment) (exactValue, error) {
 		if n := args[0].memory.item(at); n != nil {
 			return exactValue{number: n}, nil
 		}
-		return exactValue{}, flawed("the translated function reads address %d, where nothing is", at)
+		return exactValue{}, flawed("the translated function reads address %d, %w", at, errNothingThere)
 	case OpPut, OpCopy, OpFill:
 		m, err := r.changed(e.Op, args)
 		return exactValue{memory: m}, err
@@ -407,7 +407,7 @@ func (r *exactRun) count(args []exactValue) (exactValue, error) {
 		}
 		item := args[0].memory.item(start.Int64() + i)
 		if item == nil {
-			return exactValue{}, flawed("the translated function counts address %d, where nothing is", start.Int64()+i)
+			return exactValue{}, flawed("the translated function counts address %d, %w", start.Int64()+i, errNothingThere)
 		}
 		if item.Cmp(args[3].number) == 0 {
 			n++

@@ -89,6 +89,9 @@ func (q *inquiry) matchLoops(entries []LoopRules, given []plan) error {
 			}
 		}
 		if len(same) != all {
+			if err := q.supported(); err != nil {
+				return err
+			}
 			return &Refusal{RuleText, fmt.Sprintf("loops[%d] %q: %s", i, e.Loop, q.unmatched(line, loops, len(same), all))}
 		}
 		same[nth].listed, same[nth].keeps, same[nth].decreases = true, given[i].keeps, given[i].decreases
