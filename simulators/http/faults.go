@@ -111,7 +111,7 @@ func (s FaultSpec) check() error {
 			return fmt.Errorf("then must be %s (the last answer repeats until the answers are deleted or expire) or %s (the route answers again, the default)", ThenKeep, ThenRoute)
 		case len(s.Answers) == 0 || len(s.Answers) > MaxAnswers:
 			return fmt.Errorf("answers must list 1 to %d answers", MaxAnswers)
-		case s.TTLMS < 0 || s.TTLMS > 0 && (time.Duration(s.TTLMS)*time.Millisecond < MinTTL || time.Duration(s.TTLMS)*time.Millisecond > MaxTTL):
+		case s.TTLMS != 0 && (s.TTLMS < MinTTL.Milliseconds() || s.TTLMS > MaxTTL.Milliseconds()):
 			return fmt.Errorf("ttl_ms must be from %d to %d", MinTTL.Milliseconds(), MaxTTL.Milliseconds())
 		}
 		return nil
@@ -129,13 +129,13 @@ func (s FaultSpec) check() error {
 		return fmt.Errorf("status %d isn't a fault: a fault's status is from %d to 599; to answer with another successful answer, give answers instead", s.Status, MinFaultStatus)
 	case s.JSON != nil && s.Text != nil:
 		return fmt.Errorf("give json or text, not both")
-	case s.DelayMS < 0 || s.DelayMS > 0 && (time.Duration(s.DelayMS)*time.Millisecond < MinDelay || time.Duration(s.DelayMS)*time.Millisecond > MaxDelay):
+	case s.DelayMS != 0 && (s.DelayMS < MinDelay.Milliseconds() || s.DelayMS > MaxDelay.Milliseconds()):
 		return fmt.Errorf("delay_ms must be from 1 to %d", MaxDelay.Milliseconds())
 	case !s.Reset && s.Status == 0 && s.DelayMS == 0:
 		return fmt.Errorf("give status, reset, delay_ms or answers")
 	case s.Times < 0 || s.Times > MaxTimes:
 		return fmt.Errorf("times must be from 1 to %d, or left out for no limit", MaxTimes)
-	case s.TTLMS < 0 || s.TTLMS > 0 && (time.Duration(s.TTLMS)*time.Millisecond < MinTTL || time.Duration(s.TTLMS)*time.Millisecond > MaxTTL):
+	case s.TTLMS != 0 && (s.TTLMS < MinTTL.Milliseconds() || s.TTLMS > MaxTTL.Milliseconds()):
 		return fmt.Errorf("ttl_ms must be from %d to %d", MinTTL.Milliseconds(), MaxTTL.Milliseconds())
 	}
 	if s.JSON != nil && !json.Valid(s.JSON) {

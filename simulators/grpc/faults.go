@@ -92,13 +92,13 @@ func (s FaultSpec) check() error {
 		return fmt.Errorf("message is the status message of the fault's code, so it needs a code")
 	case len(s.Message) > MaxFaultMsg:
 		return fmt.Errorf("message is longer than %d bytes", MaxFaultMsg)
-	case s.DelayMS < 0 || s.DelayMS > 0 && (time.Duration(s.DelayMS)*time.Millisecond < MinDelay || time.Duration(s.DelayMS)*time.Millisecond > MaxDelay):
+	case s.DelayMS != 0 && (s.DelayMS < MinDelay.Milliseconds() || s.DelayMS > MaxDelay.Milliseconds()):
 		return fmt.Errorf("delay_ms must be from 1 to %d", MaxDelay.Milliseconds())
 	case s.Code == "" && s.DelayMS == 0:
 		return fmt.Errorf("give code, delay_ms or both")
 	case s.Times < 0 || s.Times > MaxTimes:
 		return fmt.Errorf("times must be from 1 to %d, or left out for no limit", MaxTimes)
-	case s.TTLMS < 0 || s.TTLMS > 0 && (time.Duration(s.TTLMS)*time.Millisecond < MinTTL || time.Duration(s.TTLMS)*time.Millisecond > MaxTTL):
+	case s.TTLMS != 0 && (s.TTLMS < MinTTL.Milliseconds() || s.TTLMS > MaxTTL.Milliseconds()):
 		return fmt.Errorf("ttl_ms must be from %d to %d", MinTTL.Milliseconds(), MaxTTL.Milliseconds())
 	}
 	return nil

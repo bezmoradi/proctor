@@ -2,7 +2,7 @@
 here=$(pwd)
 tmp=$(mktemp -d) || exit 9
 . proctor/environments/selfcheck/review/lib.sh
-python3 "$here/proctor/environments/selfcheck/review/fakes.py" "$(dirname "$(command -v proctor)")/proctor-sim" "$TMPDIR" 2>&1
+python3 -B "$here/proctor/environments/selfcheck/review/fakes.py" "$(dirname "$(command -v proctor)")/proctor-sim" "$TMPDIR" 2>&1
 
 repo broken
 cat >proctor/proctor.yaml <<'Y'

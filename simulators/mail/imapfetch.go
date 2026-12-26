@@ -11,15 +11,17 @@ import (
 	"strings"
 )
 
+type byteRange struct{ start, length uint32 }
+
 type fetchItem struct {
 	name    string
 	section *section
-	partial []int
+	partial *byteRange
 	peek    bool
 }
 
 type section struct {
-	parts  []int
+	parts  []uint32
 	spec   string
 	fields []string
 }
@@ -30,7 +32,7 @@ func (s *section) String() string {
 		if i > 0 {
 			b.WriteByte('.')
 		}
-		b.WriteString(strconv.Itoa(p))
+		fmt.Fprint(&b, p)
 	}
 	if s.spec != "" {
 		if len(s.parts) > 0 {
@@ -46,7 +48,7 @@ func (s *section) String() string {
 
 var bodyItemRE = regexp.MustCompile(`(?i)^(BODY|BODY\.PEEK|BINARY|BINARY\.PEEK)\[([^\]]*)\](?:<([0-9]+)(?:\.([0-9]+))?>)?$`)
 
-var partNumRE = regexp.MustCompile(`^[1-9][0-9]*$`)
+var partNumRE = regexp.MustCompile(`^[0-9]+$`)
 
 func parseSection(text string) (*section, error) {
 	s := &section{}
@@ -57,7 +59,10 @@ func parseSection(text string) (*section, error) {
 		if !partNumRE.MatchString(p) {
 			break
 		}
-		n, _ := strconv.Atoi(p)
+		n, err := nonZeroNumber(p)
+		if err != nil {
+			return nil, fmt.Errorf("a part number in section %q: %w", text, err)
+		}
 		s.parts = append(s.parts, n)
 		head = after
 	}
@@ -134,14 +139,18 @@ func parseFetchItems(n []node) ([]fetchItem, error) {
 		}
 		it := fetchItem{name: "BODY", section: sec, peek: kind == "BODY.PEEK"}
 		if m[3] != "" {
-			start, _ := strconv.Atoi(m[3])
-			it.partial = []int{start}
-			if m[4] != "" {
-				l, _ := strconv.Atoi(m[4])
-				it.partial = append(it.partial, l)
-			} else {
-				return nil, fmt.Errorf("a partial fetch needs <start.length>")
+			if m[4] == "" {
+				return nil, errors.New("a partial fetch needs <start.length>")
 			}
+			start, err := number(m[3])
+			if err != nil {
+				return nil, fmt.Errorf("the start in <%s.%s>: %w", m[3], m[4], err)
+			}
+			length, err := nonZeroNumber(m[4])
+			if err != nil {
+				return nil, fmt.Errorf("the length in <%s.%s>: %w", m[3], m[4], err)
+			}
+			it.partial = &byteRange{start, length}
 		}
 		out = append(out, it)
 	}
@@ -194,8 +203,8 @@ func (x *imapSession) fetch(uid bool, a []node) result {
 				data := sectionData(m.Part(), it.section)
 				label := "BODY[" + it.section.String() + "]"
 				if it.partial != nil {
-					data = partial(data, it.partial)
-					label += "<" + strconv.Itoa(it.partial[0]) + ">"
+					data = it.partial.of(data)
+					label += fmt.Sprintf("<%d>", it.partial.start)
 				}
 				parts = append(parts, append([]byte(label+" "), literal(data)...))
 				seen = seen || !it.peek
@@ -225,19 +234,12 @@ func (x *imapSession) fetch(uid bool, a []node) result {
 	return ok("FETCH completed")
 }
 
-func partial(data []byte, p []int) []byte {
-	start := p[0]
-	if start >= len(data) {
-		return []byte{}
-	}
-	end := len(data)
-	if len(p) > 1 && start+p[1] < end {
-		end = start + p[1]
-	}
-	return data[start:end]
+func (r *byteRange) of(data []byte) []byte {
+	rest := data[min(uint64(r.start), uint64(len(data))):]
+	return rest[:min(uint64(r.length), uint64(len(rest)))]
 }
 
-func resolvePart(root *Part, parts []int) *Part {
+func resolvePart(root *Part, parts []uint32) *Part {
 	p := root
 	for _, n := range parts {
 		target := p
@@ -246,7 +248,7 @@ func resolvePart(root *Part, parts []int) *Part {
 		}
 		switch {
 		case len(target.Children) > 0:
-			if n > len(target.Children) {
+			if uint64(n) > uint64(len(target.Children)) {
 				return nil
 			}
 			p = target.Children[n-1]

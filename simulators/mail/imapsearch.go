@@ -57,16 +57,12 @@ func (p *searchParser) date() (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%q is not a date such as 1-Feb-2026", s)
 }
 
-func (p *searchParser) number() (int, error) {
+func (p *searchParser) number() (uint32, error) {
 	s, err := p.text()
 	if err != nil {
 		return 0, err
 	}
-	n, err := strconv.Atoi(s)
-	if err != nil || n < 0 {
-		return 0, fmt.Errorf("%q is not a number", s)
-	}
-	return n, nil
+	return number(s)
 }
 
 func sameDay(a, b time.Time) int {
@@ -211,9 +207,9 @@ func (p *searchParser) key() (criterion, error) {
 		}
 		return func(m *Message, _ uint32) bool {
 			if k == "LARGER" {
-				return len(m.Raw) > size
+				return uint64(len(m.Raw)) > uint64(size)
 			}
-			return len(m.Raw) < size
+			return uint64(len(m.Raw)) < uint64(size)
 		}, nil
 	case "NOT":
 		c, err := p.key()

@@ -237,10 +237,10 @@ func (c *Config) ParseLogin(body []byte) (*Login, time.Duration, *ControlRefusal
 	}
 	ttl := DefaultTTL
 	if req.TTLMS != nil {
-		ttl = time.Duration(*req.TTLMS) * time.Millisecond
-		if ttl < MinTTL || ttl > MaxTTL {
+		if *req.TTLMS < MinTTL.Milliseconds() || *req.TTLMS > MaxTTL.Milliseconds() {
 			return nil, 0, refuse(400, "bad_request", "ttl_ms must be %d to %d", MinTTL.Milliseconds(), MaxTTL.Milliseconds())
 		}
+		ttl = time.Duration(*req.TTLMS) * time.Millisecond
 	}
 	if req.Error != nil {
 		if req.User != "" || req.TokenError != nil || len(req.Claims) > 0 || len(req.ATClaims) > 0 || len(req.LifetimesMS) > 0 {
@@ -286,11 +286,10 @@ func (c *Config) ParseLogin(body []byte) (*Login, time.Duration, *ControlRefusal
 		if rg == nil {
 			return nil, 0, refuse(400, "bad_request", "lifetimes_ms.%s is not a lifetime; give code, access_token, id_token or refresh_token", name)
 		}
-		d := time.Duration(ms) * time.Millisecond
-		if d < rg.Min || d > rg.Max {
+		if ms < rg.Min.Milliseconds() || ms > rg.Max.Milliseconds() {
 			return nil, 0, refuse(400, "bad_request", "lifetimes_ms.%s must be %d to %d", name, rg.Min.Milliseconds(), rg.Max.Milliseconds())
 		}
-		l.Lifetimes[name] = d
+		l.Lifetimes[name] = time.Duration(ms) * time.Millisecond
 	}
 	return l, ttl, nil
 }
