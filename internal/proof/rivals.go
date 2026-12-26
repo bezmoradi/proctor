@@ -17,7 +17,7 @@ func wrongReadings() []reading {
 	}
 }
 
-func (q *inquiry) searchMistakes(ctx context.Context) [][]*big.Int {
+func (q *inquiry) searchMistakes(ctx context.Context) []Case {
 	if fewInputs(q.function.Params) {
 		return nil
 	}
@@ -25,23 +25,23 @@ func (q *inquiry) searchMistakes(ctx context.Context) [][]*big.Int {
 	for _, wrong := range wrongReadings() {
 		for _, question := range q.misread(wrong) {
 			if a := q.solver.Find(ctx, question); a.Found {
-				found = append(found, a.Values)
+				found = append(found, a.Case)
 			}
 		}
 	}
 	return found
 }
 
-func (q *inquiry) searchEdges(ctx context.Context) [][]*big.Int {
+func (q *inquiry) searchEdges(ctx context.Context) []Case {
 	if found, searched := q.edges[q.name]; searched {
 		return slices.Clip(found)
 	}
-	var found [][]*big.Int
+	var found []Case
 	for _, e := range q.paths.edges {
 		ask := q.ask(e.taken)
 		ask.Quick = true
 		if a := q.solver.Find(ctx, ask); a.Found {
-			found = append(found, a.Values)
+			found = append(found, a.Case)
 		}
 	}
 	q.edges[q.name] = found

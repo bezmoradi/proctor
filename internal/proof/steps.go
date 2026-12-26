@@ -9,6 +9,7 @@ import (
 type Type struct {
 	Bits   int
 	Signed bool
+	Memory bool
 }
 
 var Bool = Type{}
@@ -37,6 +38,12 @@ const (
 	OpLt      Op = "lt"
 	OpLe      Op = "le"
 	OpChoose  Op = "choose"
+	OpItem    Op = "item"
+	OpPut     Op = "put"
+	OpCopy    Op = "copy"
+	OpFill    Op = "fill"
+	OpEvery   Op = "every"
+	OpCount   Op = "count"
 )
 
 type Expr struct {
@@ -75,6 +82,10 @@ const (
 	StepReturn      StepKind = "return"
 	StepCall        StepKind = "call"
 	StepPanic       StepKind = "panic"
+	StepAny         StepKind = "any"
+	StepLoop        StepKind = "loop"
+	StepBreak       StepKind = "break"
+	StepContinue    StepKind = "continue"
 	StepUnsupported StepKind = "unsupported"
 )
 
@@ -87,14 +98,19 @@ type Step struct {
 	Then      []Step
 	Else      []Step
 	Body      []Step
+	Loop      *Loop
 	What      string
 }
 
 type Function struct {
-	Params  []Variable
-	Results []Variable
-	Unread  []Unread
-	Steps   []Step
+	Params   []Variable
+	Results  []Variable
+	Unread   []Unread
+	Memories []Variable
+	Free     Variable
+	Given    []List
+	Returned []List
+	Steps    []Step
 }
 
 func (v Variable) answersTo(name string) bool {

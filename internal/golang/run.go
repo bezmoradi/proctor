@@ -3,6 +3,7 @@ package golang
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"go/types"
 	"io"
@@ -26,7 +27,7 @@ const (
 	errorKind     = "error"
 )
 
-func (r *Reader) Run(ctx context.Context, name string, cases [][]*big.Int) ([]proof.Outcome, error) {
+func (r *Reader) Run(ctx context.Context, name string, cases []proof.Case) ([]proof.Outcome, error) {
 	folder, function, _ := strings.CutLast(name, ".")
 	folder, function = r.owner(folder, function)
 	src, err := r.load(ctx, folder)
@@ -45,16 +46,19 @@ func (r *Reader) Run(ctx context.Context, name string, cases [][]*big.Int) ([]pr
 		return nil, p.failed
 	}
 	f := src.translated[function]
+	if len(f.Memories) > 0 || slices.ContainsFunc(cases, func(c proof.Case) bool { return len(c.Memories) > 0 }) {
+		return nil, errors.New("a list or text can't be given to the function yet")
+	}
 	outcomes, err := p.run(ctx, requests(index, f.Function, cases), len(cases), f.Results)
 	p.failed = err
 	return outcomes, err
 }
 
-func requests(index int, f proof.Function, cases [][]*big.Int) string {
+func requests(index int, f proof.Function, cases []proof.Case) string {
 	var b strings.Builder
 	for _, c := range cases {
 		b.WriteString(strconv.Itoa(index))
-		for i, n := range c {
+		for i, n := range c.Values {
 			if b.WriteByte(' '); f.Params[i].Type.IsBool() {
 				b.WriteString(strconv.FormatBool(n.Sign() != 0))
 			} else {

@@ -1,0 +1,36 @@
+package proof
+
+import "math/big"
+
+type Memory []*big.Int
+
+type Case struct {
+	Values   []*big.Int
+	Memories []Memory
+}
+
+type List struct {
+	Name     string
+	Aliases  []string
+	Unnamed  bool
+	Within   string
+	Start    string
+	Length   string
+	Capacity string
+	Set      string
+	Items    []Item
+	Most     int64
+}
+
+type Item struct {
+	Name   string
+	Memory string
+	Length string
+	Text   string
+}
+
+type Seen struct {
+	Values   []*big.Int
+	Items    []Memory
+	Memories []Memory
+}

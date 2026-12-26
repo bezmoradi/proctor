@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/big"
 	"slices"
 )
 
@@ -30,7 +29,7 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 				undecided = fmt.Errorf("%s: %s", d.asks, a.Undecided)
 			}
 		case a.Found:
-			return q.confirm(ctx, d, a.Values)
+			return q.confirm(ctx, d, a.Case)
 		}
 	}
 	if undecided != nil {
@@ -88,8 +87,8 @@ func (q *inquiry) ask(wanted ...Expr) Question {
 	}
 }
 
-func (q *inquiry) confirm(ctx context.Context, d doubt, input []*big.Int) (Verdict, error) {
-	cases := [][]*big.Int{input}
+func (q *inquiry) confirm(ctx context.Context, d doubt, input Case) (Verdict, error) {
+	cases := []Case{input}
 	rows, err := q.evaluate(ctx, cases)
 	if err != nil {
 		return Verdict{}, err
@@ -103,9 +102,9 @@ func (q *inquiry) confirm(ctx context.Context, d doubt, input []*big.Int) (Verdi
 		return Verdict{}, err
 	}
 	if !slices.Contains(broken, d.name()) {
-		return Verdict{}, fmt.Errorf("Z3 found that %s breaks %s, but the function's own answer (%s) doesn't by exact arithmetic; %s", given(q.function.Params, input), d.name(), q.told(input, outcomes[0]), ourMistake)
+		return Verdict{}, fmt.Errorf("Z3 found that %s breaks %s, but the function's own answer (%s) doesn't by exact arithmetic; %s", given(q.function.Params, input.Values), d.name(), q.told(input, outcomes[0]), ourMistake)
 	}
-	v := Verdict{Result: Broken, Breaks: d.breaks, Input: inputOf(q.function.Params, input)}
+	v := Verdict{Result: Broken, Breaks: d.breaks, Input: inputOf(q.function.Params, input.Values)}
 	if d.rule != nil {
 		v.Gives = q.told(input, outcomes[0])
 	}

@@ -43,6 +43,9 @@ func (z Z3) Evaluate(ctx context.Context, t proof.Table) ([][]*big.Int, error) {
 }
 
 func newRounds(t proof.Table) (*rounds, error) {
+	if err := plain(t.Memories, t.Cells, t.Whole); err != nil {
+		return nil, err
+	}
 	head := &script{}
 	head.options(workLimit)
 	s := &script{names: map[string]symbol{}}
@@ -84,7 +87,7 @@ func (r *rounds) ask(in io.Writer) error {
 	for i, c := range r.table.Cases {
 		fmt.Fprintf(out, "(push)\n(echo \"case %d\")\n", i)
 		for k, v := range r.table.Inputs {
-			value, err := constant(v.Type, c[k])
+			value, err := constant(v.Type, c.Values[k])
 			if err != nil {
 				return err
 			}
@@ -109,12 +112,12 @@ func (r *rounds) read(out *bufio.Reader) ([][]*big.Int, error) {
 		if err != nil {
 			return nil, err
 		}
-		for k, n := range c {
+		for k, n := range c.Values {
 			if values[k].Cmp(n) != 0 {
 				return nil, fmt.Errorf("Z3 read %s as %s in case %d", n, values[k], i)
 			}
 		}
-		rows[i] = values[len(c):]
+		rows[i] = values[len(c.Values):]
 	}
 	rest, err := io.ReadAll(out)
 	if err != nil {

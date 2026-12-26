@@ -20,7 +20,7 @@ type chooser struct {
 	params []Variable
 	pools  [][]*big.Int
 	source *rand.PCG
-	cases  [][]*big.Int
+	cases  []Case
 	taken  map[string]bool
 }
 
@@ -32,7 +32,7 @@ func fewInputs(params []Variable) bool {
 	return bits <= everyInputBits
 }
 
-func chooseCases(f Function, rules []rule) [][]*big.Int {
+func chooseCases(f Function, rules []rule) []Case {
 	c := newChooser(f, rules)
 	if fewInputs(f.Params) {
 		c.everyInput(nil)
@@ -162,7 +162,7 @@ func (c *chooser) add(input []*big.Int) {
 	}
 	if key := strings.Join(texts, " "); !c.taken[key] {
 		c.taken[key] = true
-		c.cases = append(c.cases, input)
+		c.cases = append(c.cases, Case{Values: input})
 	}
 }
 

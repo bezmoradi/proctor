@@ -1,12 +1,15 @@
 package smt
 
 import (
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
 
 	"proctor/internal/proof"
 )
+
+var errMemory = errors.New("a question about a list or text isn't supported yet")
 
 type script struct {
 	text  strings.Builder
@@ -30,11 +33,24 @@ var signedOps = map[proof.Op][2]string{
 
 var truthOps = map[proof.Op]string{proof.OpAnd: "and", proof.OpOr: "or", proof.OpNot: "not"}
 
+func plain(memories []proof.Variable, cells int, whole bool) error {
+	switch {
+	case len(memories) > 0 || cells != 0:
+		return errMemory
+	case whole:
+		return errors.New("a question in whole numbers isn't supported yet")
+	}
+	return nil
+}
+
 func (s *script) options(work int) {
 	fmt.Fprintf(&s.text, "(set-option :rlimit %d)\n(set-logic QF_BV)\n", work)
 }
 
 func write(q proof.Question) (*script, error) {
+	if err := plain(q.Memories, q.Cells, q.Whole); err != nil {
+		return nil, err
+	}
 	s := &script{names: map[string]symbol{}}
 	if q.Quick {
 		s.options(quickLimit)
@@ -90,6 +106,9 @@ func (s *script) definitions(list []proof.Definition) error {
 }
 
 func (s *script) add(v proof.Variable) (string, error) {
+	if v.Type.Memory {
+		return "", errMemory
+	}
 	if _, taken := s.names[v.Name]; taken {
 		return "", fmt.Errorf("the translated function has two variables named %s", v.Name)
 	}
@@ -115,6 +134,8 @@ func (s *script) expr(e proof.Expr) (string, error) {
 			return "", fmt.Errorf("the translated function reads %s, which has no value of that type", e.Name)
 		}
 		return v.name, nil
+	case proof.OpItem, proof.OpPut, proof.OpCopy, proof.OpFill, proof.OpEvery, proof.OpCount:
+		return "", errMemory
 	}
 	args := make([]string, len(e.Args))
 	for i, a := range e.Args {

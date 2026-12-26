@@ -57,6 +57,8 @@ func shapeOf(e Expr) string {
 
 func typeName(t Type) string {
 	switch {
+	case t.Memory:
+		return "memory of " + typeName(Type{Bits: t.Bits, Signed: t.Signed})
 	case t.IsBool():
 		return "bool"
 	case t.Signed:
@@ -67,7 +69,7 @@ func typeName(t Type) string {
 
 func (q *inquiry) compareOperators(ctx context.Context, names []string, operators map[string]Expr) error {
 	var t Table
-	var inputs [][][]*big.Int
+	var inputs [][]Case
 	most := 0
 	for _, name := range names {
 		e := operators[name]
@@ -87,9 +89,9 @@ func (q *inquiry) compareOperators(ctx context.Context, names []string, operator
 	for n := range most {
 		var row []*big.Int
 		for _, tried := range inputs {
-			row = append(row, tried[n%len(tried)]...)
+			row = append(row, tried[n%len(tried)].Values...)
 		}
-		t.Cases = append(t.Cases, row)
+		t.Cases = append(t.Cases, Case{Values: row})
 	}
 	table, err := q.table(ctx, t)
 	if err != nil {
@@ -97,19 +99,19 @@ func (q *inquiry) compareOperators(ctx context.Context, names []string, operator
 	}
 	for i, name := range names {
 		for n, args := range inputs[i] {
-			want, defined, err := meaning(operators[name], args)
+			want, defined, err := meaning(operators[name], args.Values)
 			if err != nil {
 				return err
 			}
 			if defined && want.Cmp(table[n][i]) != 0 {
-				return fmt.Errorf("Z3 is told the wrong operator: %s of %s gives %s in the formula, and %s by exact arithmetic; %s", name, args, table[n][i], want, ourMistake)
+				return fmt.Errorf("Z3 is told the wrong operator: %s of %s gives %s in the formula, and %s by exact arithmetic; %s", name, args.Values, table[n][i], want, ourMistake)
 			}
 		}
 	}
 	return nil
 }
 
-func operatorInputs(e Expr, params []Variable) [][]*big.Int {
+func operatorInputs(e Expr, params []Variable) []Case {
 	c := &chooser{params: params, taken: map[string]bool{}}
 	pools := make([][]*big.Int, len(params))
 	for i, p := range params {

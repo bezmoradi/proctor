@@ -34,6 +34,7 @@ func (r *Refusal) Error() string { return r.Rule + ": " + r.Message }
 type Claim struct {
 	Function          string
 	Requires, Ensures []string
+	Loops             []LoopRules
 }
 
 type Reader interface {
@@ -46,12 +47,15 @@ type Question struct {
 	Definitions []Definition
 	Conditions  []Expr
 	Wanted      []Variable
+	Memories    []Variable
+	Cells       int
+	Whole       bool
 	Quick       bool
 }
 
 type Answer struct {
-	Found     bool
-	Values    []*big.Int
+	Found bool
+	Case
 	Undecided string
 }
 
@@ -59,7 +63,10 @@ type Table struct {
 	Inputs      []Variable
 	Definitions []Definition
 	Wanted      []Variable
-	Cases       [][]*big.Int
+	Memories    []Variable
+	Cells       int
+	Whole       bool
+	Cases       []Case
 }
 
 type Solver interface {
@@ -68,12 +75,13 @@ type Solver interface {
 }
 
 type Outcome struct {
-	Values []*big.Int
-	Panic  string
+	Seen
+	Panic string
+	Turns []Turn
 }
 
 type Runner interface {
-	Run(ctx context.Context, function string, cases [][]*big.Int) ([]Outcome, error)
+	Run(ctx context.Context, function string, cases []Case) ([]Outcome, error)
 }
 
 type Verdict struct {
@@ -110,12 +118,12 @@ type Engine struct {
 	reader  Reader
 	solver  Solver
 	runner  Runner
-	edges   map[string][][]*big.Int
+	edges   map[string][]Case
 	checked map[string]bool
 }
 
 func NewEngine(reader Reader, solver Solver, runner Runner) *Engine {
-	return &Engine{reader, solver, runner, map[string][][]*big.Int{}, map[string]bool{}}
+	return &Engine{reader, solver, runner, map[string][]Case{}, map[string]bool{}}
 }
 
 func (e *Engine) Prove(ctx context.Context, c Claim) Verdict {
@@ -133,6 +141,9 @@ func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
 	requires, err := parseRules("requires", c.Requires, e.reader)
 	if err != nil {
 		return Verdict{}, err
+	}
+	if len(c.Loops) > 0 {
+		return Verdict{}, errors.New("rules at a loop aren't supported yet")
 	}
 	ensures, err := parseRules("ensures", c.Ensures, e.reader)
 	if err != nil {
@@ -212,12 +223,12 @@ func checkInputs(ctx context.Context, f Function, requires []rule, solver Solver
 		return nil
 	}
 	for _, c := range chooseCases(f, requires) {
-		met, err := allHold(requires, named(f.Params, c))
+		met, err := allHold(requires, named(f.Params, c.Values))
 		if err != nil {
 			return err
 		}
 		if met {
-			return fmt.Errorf("Z3 found no input that meets requires, but by exact arithmetic one does: %s; %s", given(f.Params, c), ourMistake)
+			return fmt.Errorf("Z3 found no input that meets requires, but by exact arithmetic one does: %s; %s", given(f.Params, c.Values), ourMistake)
 		}
 	}
 	return &Refusal{RuleNoInput, "no input meets requires, so any rule would hold; correct requires"}

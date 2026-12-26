@@ -15,7 +15,7 @@ func (q *inquiry) checkRules(ctx context.Context) error {
 		for _, level := range borders(r.expr) {
 			a := q.solver.Find(ctx, Question{Inputs: free.Params, Conditions: append(assumptions(free.Params), level), Wanted: free.Params, Quick: true})
 			if a.Found {
-				cases = append(cases, a.Values)
+				cases = append(cases, a.Case)
 			}
 		}
 	}
@@ -39,7 +39,7 @@ func partsOf(rules []rule) []Term {
 	return out
 }
 
-func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function, cases [][]*big.Int) error {
+func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function, cases []Case) error {
 	t := Table{Inputs: free.Params, Cases: cases}
 	for i, part := range parts {
 		b, err := bind(part, scope{known: free.Params})
@@ -55,14 +55,14 @@ func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function,
 		return err
 	}
 	for n, c := range cases {
-		values := withTruths(named(free.Params, c))
+		values := withTruths(named(free.Params, c.Values))
 		for i, part := range parts {
 			exact, err := calculate(part, values)
 			if err != nil {
 				return fmt.Errorf("the rule %s can't be calculated: %w", part.Text, err)
 			}
 			if formula := amountOf(t.Wanted[i], table[n][i]); !formula.equals(exact) {
-				return disagree(part.Text, given(free.Params, c), formula, exact)
+				return disagree(part.Text, given(free.Params, c.Values), formula, exact)
 			}
 		}
 	}

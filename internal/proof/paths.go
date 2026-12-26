@@ -56,7 +56,11 @@ func Unsupported(steps []Step) *Step {
 		if s.Kind == StepUnsupported {
 			return s
 		}
-		for _, part := range [][]Step{s.Then, s.Else, s.Body} {
+		parts := [][]Step{s.Then, s.Else, s.Body}
+		if s.Loop != nil {
+			parts = append(parts, s.Loop.Test, s.Loop.After)
+		}
+		for _, part := range parts {
 			if u := Unsupported(part); u != nil {
 				return u
 			}
@@ -66,6 +70,9 @@ func Unsupported(steps []Step) *Step {
 }
 
 func walk(f Function) (paths, error) {
+	if len(f.Memories)+len(f.Given)+len(f.Returned) > 0 || f.Free.Name != "" {
+		return paths{}, errors.New("a list or text isn't supported yet")
+	}
 	w := &walker{targets: f.Results}
 	start := Truth(true)
 	st := state{live: &start, vars: map[string]Expr{}}
