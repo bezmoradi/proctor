@@ -190,12 +190,13 @@ Every step has a `kind`, the `file`, as a path from the repository's top level, 
 | `panic` | `what` | the function fails here, as with an exception nobody catches. `run` must give the same text |
 | `unsupported` | `what` | the program can't translate what stands here. `what` names it, such as `a call of min`, and the message says `a call of min isn't supported yet`. The proof is UNKNOWN, even when no input gets here |
 | `call` | `targets`, `body` | the steps of a called function, written in place. Its `return` sets `targets` |
-| `any` | `targets`: one `int64`; `values`: the least and the greatest | sets the target to any number between the two, both included, when the language doesn't say which one |
+| `any` | `targets`: one `int64`; `values`: the least and the greatest | sets the target to any number between the two, both included, when the language doesn't say which one. The proof is UNKNOWN when an input can put the least above the greatest |
 
 - Every path ends in a `return` or a `panic`.
 - The steps may assign to a parameter. A rule of `ensures` still sees the value the caller gave.
 - **A variable that a branch or a loop sets, and a later step reads, needs a value before that branch or loop**, such as 0, even when every path through it sets the variable. Otherwise the proof is UNKNOWN: `reads x before it has a value`.
 - `targets` are written in full, with their type, each time.
+- **What a rule can write stands for one thing.** The names and aliases of `params`, `results`, `given` and `returned` all differ, unless `unnamed`, and so do those of one loop's `variables` and `lists`, and the fields of one list.
 
 ### Expressions
 
@@ -311,8 +312,9 @@ For the variable a list names as its `start`, report the address the case gave, 
 
 ### What Proctor can't catch
 
-- **A mistake that shows on few inputs.** The comparison tries a sample. A failure the translation leaves out, such as an exception for one number of 2^64, can go unnoticed, and PROVEN is then wrong.
+- **A mistake that shows on few inputs**, or only with long lists. The comparison tries a sample. A failure the translation leaves out, such as an exception for one number of 2^64, can go unnoticed, and PROVEN is then wrong.
 - **A program that doesn't run the real function**, or runs another one.
+- **Wrong names**, such as two lists with each other's name: a rule then speaks of the other one.
 - **A false `assumes`.** It is text for people, and Proctor doesn't check it.
 - **A forgotten `start`**, in a function with one list: the lists Proctor chooses then all start at 0. Keep a proof of a function that takes two lists of one type, where the second starts later.
 - **A wrong `most`**, when it is lower than the language allows.

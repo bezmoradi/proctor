@@ -34,6 +34,7 @@ type side struct {
 type paths struct {
 	definitions []Definition
 	sides       []side
+	settled     []side
 	edges       []side
 	panics      []panicPoint
 	gaps        []panicPoint
@@ -74,6 +75,7 @@ type outcome struct {
 type walker struct {
 	paths
 	following
+	by      string
 	targets []Variable
 	returns []outcome
 	exits   *exits
@@ -97,7 +99,7 @@ func Unsupported(steps []Step) *Step {
 }
 
 func walk(f Function, how following) (paths, error) {
-	w := &walker{following: how, targets: f.Results}
+	w := &walker{following: how, by: f.By, targets: f.Results}
 	w.stores = map[string]Expr{}
 	w.caller = how.given(f)
 	start := Truth(true)
@@ -222,6 +224,9 @@ func (w *walker) any(s Step, st state) (state, error) {
 	if err != nil {
 		return state{}, err
 	}
+	if w.by != "" {
+		w.addGap(gap{Apply(OpLt, Bool, ends[1], ends[0]), ofNone}, st, s.Place)
+	}
 	if sameValue(ends[0], ends[1]) {
 		st.vars[target.Name] = ends[0]
 		return st, nil
@@ -289,6 +294,7 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	w.watch(cond, st, s.Place)
 	met := w.name("met", cond)
 	if met.Op == OpConst {
+		w.settled = append(w.settled, side{*st.live, visit{s.Place, !isZero(met), w.turn}})
 		if met.Number.Sign() != 0 {
 			return w.steps(s.Then, st)
 		}

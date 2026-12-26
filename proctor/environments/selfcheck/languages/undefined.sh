@@ -25,11 +25,11 @@ chosen() { printf '{"kind": "assign", %s, "targets": [{"name": "%s", "type": "in
 followed='{"kind": "any", '$(at 2)', "targets": [{"name": "one", "type": "int64"}], "values": [{"op": "const", "type": "int64", "number": "1"}, {"op": "const", "type": "int64", "number": "1"}]}'
 returned() { printf '{"kind": "return", %s, "values": [%s]}' "$(at "$1")" "$2"; }
 shift='{"op": "shr", "args": ['$(number 8)', '$(name step)']}'
-function() { printf '{"assumes": "code fits 32 bits", "params": [{"name": "code", "type": "int32"}], "results": [{"name": "result", "type": "int32"}], "steps": [%s]}' "$1"; }
-function "$(chosen 2 step -1), $(returned 3 "$shift")" | translated halved
-function "$followed, $(chosen 2 step -1), $(returned 3 "$shift")" | translated followed
-function "$followed, $(chosen 7 people 0), $(returned 8 '{"op": "div", "args": ['"$(number 8)"', '"$(name people)"']}')" | translated shared
-function "$followed, $(chosen 12 step -1), $(returned 13 '{"op": "choose", "args": [{"op": "le", "args": ['"$(number 0)"', '"$(name step)"']}, '"$shift"', '"$(number 4)"']}')" | translated guarded
+describe() { printf '{"assumes": "code fits 32 bits", "params": [{"name": "code", "type": "int32"}], "results": [{"name": "result", "type": "int32"}], "steps": [%s]}' "$1"; }
+describe "$(chosen 2 step -1), $(returned 3 "$shift")" | translated halved
+describe "$followed, $(chosen 2 step -1), $(returned 3 "$shift")" | translated followed
+describe "$followed, $(chosen 7 people 0), $(returned 8 '{"op": "div", "args": ['"$(number 8)"', '"$(name people)"']}')" | translated shared
+describe "$followed, $(chosen 12 step -1), $(returned 13 '{"op": "choose", "args": [{"op": "le", "args": ['"$(number 0)"', '"$(name step)"']}, '"$shift"', '"$(number 4)"']}')" | translated guarded
 sed 's/^    file, name = args\["function"\].split(":")$/&\n    name = {"followed": "halved"}.get(name, name) if "cases" in args else name/' "$fixture" >proctor/drivers/python/reader.py
 one_rule halved followed shared guarded
 prove

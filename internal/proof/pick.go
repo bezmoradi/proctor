@@ -79,8 +79,10 @@ func (r *exactRun) any(s Step, env environment) error {
 	switch {
 	case least == nil || most == nil:
 		return flawed("the translated function lets a memory be any")
+	case least.Cmp(most) > 0 && r.by != "":
+		return undefinedAs(ofNone)
 	case least.Cmp(most) > 0:
-		return &flaw{errors.New("the translated function needs more memory than a program can have"), noRange, true}
+		return errors.New("the translated function needs more memory than a program can have")
 	case least.Cmp(big.NewInt(int64(r.left))) > 0:
 		return errTooLarge
 	}

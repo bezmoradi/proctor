@@ -9,7 +9,6 @@ const (
 	inTranslation = "%[2]s translated the function, so correct its translation"
 	inEither      = "%[2]s gave both, so correct how it translates the function, or how it runs it"
 	noOutcome     = "%[2]s translated the function, so put a branch with a panic before this step"
-	noRange       = "%[2]s translated the function, and the least number of an any step is above its greatest there, so correct that"
 )
 
 const (
@@ -19,8 +18,7 @@ const (
 
 type flaw struct {
 	error
-	advice   string
-	expected bool
+	advice string
 }
 
 func (e *flaw) Unwrap() error { return e.error }
@@ -32,7 +30,7 @@ func flawed(format string, args ...any) error {
 func (f Function) blamed(err error) error {
 	found, ok := errors.AsType[*flaw](err)
 	switch {
-	case !ok || f.By == "" && found.expected:
+	case !ok:
 		return err
 	case f.By == "":
 		return fmt.Errorf("%w; %s", err, ourMistake)

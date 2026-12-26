@@ -31,6 +31,12 @@ says withincircle '{"function": {"assumes": "x", "params": [{"name": "p", "type"
 says withinloop '{"function": {"assumes": "x", "params": [{"name": "p", "type": "bool", "nilable": true}, {"name": "a", "type": "int8", "within": "p"}], "steps": [{"kind": "loop", "file": "shop/price.py", "line": 1, "condition": {"op": "var", "name": "p"}, "loop": {"line": "for", "variables": [{"name": "a", "type": "int8", "within": "p"}]}}]}}'
 says nilnumber '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int8", "nilable": true}]}}'
 says again '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int8"}, {"name": "a", "type": "int8"}]}}'
+lists() { printf '{"function": {"assumes": "x", "params": [{"name": "s", "type": "int64"}, {"name": "n", "type": "int64", "aliases": ["size"]}], "memories": [{"name": "m", "type": "uint8[]"}], "free": "f", "given": [%s]}}' "$1"; }
+list() { printf '{"name": "%s", "start": "s", "length": "n", "most": 9, "items": [%s]}' "$1" "$2"; }
+plain='{"memory": "m"}'
+says listagain "$(lists "$(list t "$plain"), $(list t "$plain")")"
+says listasalias "$(lists "$(list size "$plain")")"
+says fieldagain "$(lists "$(list t '{"name": ".a", "memory": "m"}, {"name": ".a", "memory": "m"}')")"
 gives operator "{\"op\": \"pow\", \"args\": [$a, $a]}"
 gives counts "{\"op\": \"count\", \"args\": [$a, $a, $a, $a]}"
 gives alone "{\"op\": \"add\", \"args\": [$a]}"

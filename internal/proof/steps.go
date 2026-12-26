@@ -70,6 +70,7 @@ type Unread struct {
 type Place struct {
 	File string
 	Line int
+	Spot int
 	Site int
 }
 

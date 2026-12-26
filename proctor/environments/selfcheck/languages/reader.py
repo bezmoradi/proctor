@@ -47,12 +47,13 @@ def translate(args):
     return text
 
 
-def called(function, values):
+def called(function, case):
+    values = case["values"][:function.__code__.co_argcount]
     try:
         result = function(*[int(v) for v in values])
     except ZeroDivisionError:
         return {"panic": "division by zero"}
-    return {"values": [str(int(result))]}
+    return {"values": [str(int(result))], "memories": case["memories"]}
 
 
 def run(args):
@@ -63,7 +64,7 @@ def run(args):
     spec = importlib.util.spec_from_file_location("source", os.path.join(args["root"], file))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return json.dumps({"outcomes": [called(getattr(module, name), c["values"]) for c in args["cases"]]})
+    return json.dumps({"outcomes": [called(getattr(module, name), c) for c in args["cases"]]})
 
 
 def reply(request):

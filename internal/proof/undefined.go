@@ -10,6 +10,7 @@ import (
 const (
 	byZero     = "divides by zero"
 	byNegative = "shifts by a negative count"
+	ofNone     = "picks a number from a range that holds none"
 )
 
 type gap struct {
@@ -45,14 +46,14 @@ func gapsIn(e Expr) []gap {
 	}
 	switch e.Op {
 	case OpDiv, OpRem:
-		return addGap(out, OpEq, e.Args[1], byZero)
+		return gapOf(out, OpEq, e.Args[1], byZero)
 	case OpShl, OpShr:
-		return addGap(out, OpLt, e.Args[1], byNegative)
+		return gapOf(out, OpLt, e.Args[1], byNegative)
 	}
 	return out
 }
 
-func addGap(out []gap, op Op, by Expr, what string) []gap {
+func gapOf(out []gap, op Op, by Expr, what string) []gap {
 	when := Apply(op, Bool, by, zeroOf(by.Type))
 	if by.Op == OpConst {
 		when = folded(when)
@@ -65,15 +66,19 @@ func addGap(out []gap, op Op, by Expr, what string) []gap {
 
 func (w *walker) findGaps(e Expr, st state, at Place) {
 	for _, g := range gapsIn(e) {
-		if w.fold {
-			g.when = simplify(g.when, w.stores)
-		}
-		if w.excluded(g.when, *st.live) {
-			continue
-		}
-		if reached := w.name("undefined", Both(*st.live, g.when)); !isZero(reached) {
-			w.gaps = append(w.gaps, panicPoint{reached, g.what, at, st.loop, len(w.assumed)})
-		}
+		w.addGap(g, st, at)
+	}
+}
+
+func (w *walker) addGap(g gap, st state, at Place) {
+	if w.fold {
+		g.when = simplify(g.when, w.stores)
+	}
+	if w.excluded(g.when, *st.live) {
+		return
+	}
+	if reached := w.name("undefined", Both(*st.live, g.when)); !isZero(reached) {
+		w.gaps = append(w.gaps, panicPoint{reached, g.what, at, st.loop, len(w.assumed)})
 	}
 }
 
