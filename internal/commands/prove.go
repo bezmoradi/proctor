@@ -34,6 +34,10 @@ function into formulas and lets the solver Z3 look for an input that meets requi
 rule of ensures or makes the function panic. PROVEN means there is none, BROKEN shows one, and
 UNKNOWN says why it can't tell.
 
+It needs the go command: it builds each package and runs the compiled function on this machine,
+with the package's init functions, to compare it with the formulas before it says PROVEN or
+BROKEN. A difference is UNKNOWN.
+
 Exit codes: 0 every proof PROVEN; otherwise 3 with an INVALID one, else 1 with a BROKEN one,
 else 2 with an UNKNOWN one.
 
@@ -75,13 +79,22 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) int {
 	if err != nil {
 		return refuse(exitError, err.Error())
 	}
-	return proveAll(ctx, rep.Proofs, golang.NewReader(repo.Dir()), smt.Z3{Program: z3}, stdout)
+	reader, err := golang.NewReader(repo.Dir())
+	if err != nil {
+		return refuse(exitError, err.Error())
+	}
+	code := proveAll(ctx, rep.Proofs, proof.NewEngine(reader, smt.Z3{Program: z3}, reader), stdout)
+	if err := reader.Close(); err != nil {
+		fmt.Fprintf(stderr, "%s: removing the temporary files: %s\n", proveCommand, safe(err.Error()))
+		return runner.WorseExit(code, exitError)
+	}
+	return code
 }
 
-func proveAll(ctx context.Context, proofs []model.Proof, reader proof.Reader, solver proof.Solver, stdout io.Writer) int {
+func proveAll(ctx context.Context, proofs []model.Proof, engine *proof.Engine, stdout io.Writer) int {
 	code, counts := exitOK, map[proof.Result]int{}
 	for _, p := range proofs {
-		v := proof.Prove(ctx, proof.Claim{Function: p.Function, Requires: p.Requires, Ensures: p.Ensures}, reader, solver)
+		v := engine.Prove(ctx, proof.Claim{Function: p.Function, Requires: p.Requires, Ensures: p.Ensures})
 		writeVerdict(stdout, p, v)
 		counts[v.Result]++
 		code = runner.WorseExit(code, proofExit(v.Result))
@@ -112,6 +125,8 @@ func proofExit(r proof.Result) int {
 func writeVerdict(w io.Writer, p model.Proof, v proof.Verdict) {
 	fmt.Fprintf(w, "%-8s %s  %s\n", v.Result, p.ID, safe(p.Name))
 	switch v.Result {
+	case proof.Proven:
+		fmt.Fprintf(w, "  compared: the formula and the compiled function agree in %s\n", plural.Count(v.Cases, "case"))
 	case proof.Broken:
 		fmt.Fprintf(w, "  breaks: %s\n", safe(v.Breaks))
 		if len(v.With) > 0 {

@@ -10,7 +10,12 @@ import (
 	"proctor/internal/proof"
 )
 
-const resultName = "result"
+const (
+	resultName    = "result"
+	divideByZero  = "integer divide by zero"
+	negativeShift = "negative shift amount"
+	panicCalled   = "panic is called"
+)
 
 type unsupported struct {
 	what string
@@ -25,6 +30,22 @@ type translator struct {
 	taken  map[string]bool
 	result types.Object
 	steps  []proof.Step
+}
+
+func (s *source) translateAll() {
+	s.translated = map[string]proof.Function{}
+	for _, file := range s.syntax {
+		for _, d := range file.Decls {
+			decl, ok := d.(*ast.FuncDecl)
+			if !ok || decl.Recv != nil || decl.Name.Name == "init" || decl.Name.Name == "_" {
+				continue
+			}
+			f, err := s.translate(decl)
+			if err == nil && proof.Unsupported(f.Steps) == nil {
+				s.translated[decl.Name.Name] = f
+			}
+		}
+	}
 }
 
 func (s *source) translate(decl *ast.FuncDecl) (proof.Function, error) {

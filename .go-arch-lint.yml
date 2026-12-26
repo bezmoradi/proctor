@@ -46,6 +46,7 @@ components:
   mutreport: { in: internal/mutreport }
   proof: { in: internal/proof }
   golang: { in: internal/golang }
+  golang-harness: { in: internal/golang/harness }
   smt: { in: internal/smt }
   toolpath: { in: internal/toolpath }
   commands: { in: internal/commands }
@@ -95,7 +96,7 @@ deps:
     mayDependOn: [model, mutate]
     canUse: [protocol-duration, protocol-plural]
   golang:
-    mayDependOn: [proof]
+    mayDependOn: [lifecycle, proof]
   smt:
     mayDependOn: [proof]
   commands:

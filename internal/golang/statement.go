@@ -109,7 +109,7 @@ func (t *translator) panics(call *ast.CallExpr) error {
 			return err
 		}
 	}
-	t.panicStep(call.Pos(), "panic is called")
+	t.panicStep(call.Pos(), panicCalled)
 	return nil
 }
 

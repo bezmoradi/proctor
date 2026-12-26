@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
 )
 
@@ -18,8 +19,15 @@ type panicPoint struct {
 	place   Place
 }
 
+type side struct {
+	taken Expr
+	place Place
+}
+
 type paths struct {
 	definitions []Definition
+	sides       []side
+	edges       []side
 	panics      []panicPoint
 	returned    Expr
 	result      Variable
@@ -40,14 +48,14 @@ type walker struct {
 	returns    []outcome
 }
 
-func firstUnsupported(steps []Step) *Step {
+func Unsupported(steps []Step) *Step {
 	for i := range steps {
 		s := &steps[i]
 		if s.Kind == StepUnsupported {
 			return s
 		}
 		for _, part := range [][]Step{s.Then, s.Else} {
-			if u := firstUnsupported(part); u != nil {
+			if u := Unsupported(part); u != nil {
 				return u
 			}
 		}
@@ -110,6 +118,7 @@ func (w *walker) step(s Step, st state) (state, error) {
 		if err != nil {
 			return state{}, err
 		}
+		w.watch(value, *st.live, s.Place)
 		st.vars[s.Target.Name] = Read(w.define(s.Target.Name, value))
 		return st, nil
 	case StepReturn:
@@ -117,6 +126,7 @@ func (w *walker) step(s Step, st state) (state, error) {
 		if err != nil {
 			return state{}, err
 		}
+		w.watch(value, *st.live, s.Place)
 		w.returns = append(w.returns, outcome{*st.live, value})
 		return state{}, nil
 	case StepBranch:
@@ -130,9 +140,11 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	if err != nil {
 		return state{}, err
 	}
+	w.watch(cond, *st.live, s.Place)
 	met := Read(w.define("met", cond))
 	taken := Read(w.define("then", Both(*st.live, met)))
 	skipped := Read(w.define("else", Both(*st.live, Not(met))))
+	w.sides = append(w.sides, side{taken, s.Place}, side{skipped, s.Place})
 	then, err := w.steps(s.Then, state{&taken, maps.Clone(st.vars)})
 	if err != nil {
 		return state{}, err
@@ -157,6 +169,37 @@ func (w *walker) branch(s Step, st state) (state, error) {
 		joined.vars[name] = Read(w.define(name, Apply(OpChoose, a.Type, *then.live, a, b)))
 	}
 	return joined, nil
+}
+
+func (w *walker) watch(e Expr, live Expr, at Place) {
+	reach := func(cond Expr) { w.edges = append(w.edges, side{Both(live, cond), at}) }
+	switch e.Op {
+	case OpDiv, OpRem:
+		x, y := e.Args[0], e.Args[1]
+		if y.Op != OpConst {
+			reach(Apply(OpEq, Bool, y, Const(y.Type, new(big.Int))))
+		}
+		reach(Both(farHalf(x), Not(farHalf(y))))
+		if x.Type.Signed && y.Op != OpConst {
+			least, _ := limits(x.Type)
+			reach(Both(Apply(OpEq, Bool, x, Const(x.Type, least)), Apply(OpEq, Bool, y, Const(y.Type, big.NewInt(-1)))))
+		}
+	case OpShl, OpShr:
+		if count := e.Args[1]; count.Type.Signed && count.Op != OpConst {
+			reach(Apply(OpLt, Bool, count, Const(count.Type, new(big.Int))))
+		}
+	}
+	for _, a := range e.Args {
+		w.watch(a, live, at)
+	}
+}
+
+func farHalf(x Expr) Expr {
+	if x.Type.Signed {
+		return Apply(OpLt, Bool, x, Const(x.Type, new(big.Int)))
+	}
+	_, most := limits(x.Type)
+	return Apply(OpLt, Bool, Const(x.Type, new(big.Int).Rsh(most, 1)), x)
 }
 
 func typed(e Expr, t Type, vars map[string]Expr) (Expr, error) {

@@ -1,70 +1,115 @@
 package golang
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
-	"go/build"
 	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 const (
-	listLimit  = 10 * time.Minute
-	listOutput = "{{.ImportPath}}\t{{.Export}}"
+	listedFields = "Dir,ImportPath,GoFiles,CgoFiles,IgnoredGoFiles,TestGoFiles,XTestGoFiles,Module,Error"
+	listedImport = "{{.ImportPath}}\t{{.Export}}"
 )
+
+var errInterrupted = errors.New("it was interrupted")
+
+type listing struct {
+	Dir, ImportPath                                              string
+	GoFiles, CgoFiles, IgnoredGoFiles, TestGoFiles, XTestGoFiles []string
+	Module                                                       *struct{ GoVersion string }
+	Error                                                        *struct{ Err string }
+}
 
 func (r *Reader) loadPackage(ctx context.Context, folder string) (*source, error) {
 	s := &source{folder: folder, files: token.NewFileSet()}
 	dir := filepath.Join(r.root, filepath.FromSlash(folder))
-	host := build.Default
-	host.GOOS, host.GOARCH = runtime.GOOS, runtime.GOARCH
-	pkg, err := host.ImportDir(dir, 0)
-	if _, none := errors.AsType[*build.NoGoError](err); none {
-		return nil, refuse("the folder %s holds no Go package for %s; %s", s.shown(), platform, functionForm)
-	}
+	tools, err := r.toolchain(ctx, dir)
 	if err != nil {
-		return nil, fmt.Errorf("the package in %s can't be read: %s", s.shown(), strings.ReplaceAll(err.Error(), dir+string(filepath.Separator), ""))
+		return nil, s.unread(err)
 	}
-	if len(pkg.CgoFiles) > 0 {
-		return nil, fmt.Errorf("the package in %s uses cgo (%s), which isn't supported yet", s.shown(), pkg.CgoFiles[0])
+	if err := s.list(ctx, r, dir); err != nil {
+		return nil, err
 	}
-	for _, name := range pkg.GoFiles {
-		data, err := os.ReadFile(filepath.Join(dir, name))
+	for _, name := range s.listed.GoFiles {
+		data, err := os.ReadFile(filepath.Join(s.listed.Dir, name))
 		if err != nil {
 			return nil, err
 		}
 		f, err := parser.ParseFile(s.files, path.Join(folder, name), data, parser.SkipObjectResolution)
 		if err != nil {
-			return nil, s.uncompiled(err)
+			return nil, s.uncompiled(err, tools)
 		}
 		s.syntax = append(s.syntax, f)
 	}
-	exports, err := exportFiles(ctx, dir, s.imports())
+	exports, err := r.exportFiles(ctx, dir, s.imports())
 	if err != nil {
 		return nil, fmt.Errorf("the imports of the package in %s can't be read: %w", s.shown(), err)
 	}
 	if err := s.check(exports); err != nil {
-		return nil, s.uncompiled(err)
+		return nil, s.uncompiled(err, tools)
 	}
+	s.translateAll()
 	return s, nil
 }
 
-func (s *source) uncompiled(err error) error {
+func (s *source) list(ctx context.Context, r *Reader, dir string) error {
+	text, err := r.goCommand(ctx, dir, nil, "list", "-e", "-json="+listedFields, "--", ".")
+	if err != nil {
+		return s.unread(err)
+	}
+	if err := json.Unmarshal(text, &s.listed); err != nil {
+		return s.unread(fmt.Errorf("go list gave an answer that can't be read: %w", err))
+	}
+	l := s.listed
+	compiled, tests := len(l.GoFiles)+len(l.CgoFiles), len(l.TestGoFiles)+len(l.XTestGoFiles)
+	switch {
+	case compiled == 0 && tests > 0:
+		return refuse("the folder %s holds only tests for %s, and a function of a test can't be proven; %s", s.shown(), platform, functionForm)
+	case compiled == 0 && (len(l.IgnoredGoFiles) > 0 || !holdsGo(dir)):
+		return refuse("the folder %s holds no Go package for %s; %s", s.shown(), platform, functionForm)
+	case l.Error != nil:
+		return s.unread(errors.New(oneLineOf(strings.ReplaceAll(l.Error.Err, dir+string(filepath.Separator), ""))))
+	case len(l.CgoFiles) > 0:
+		return fmt.Errorf("the package in %s uses cgo (%s), which isn't supported yet", s.shown(), l.CgoFiles[0])
+	case compiled == 0 || l.Dir == "" || l.ImportPath == "":
+		return s.unread(errors.New("go list named no files for it"))
+	}
+	if l.Module != nil && l.Module.GoVersion != "" {
+		s.version = "go" + l.Module.GoVersion
+	}
+	if newerLanguage(s.version) {
+		return s.unread(fmt.Errorf("its module is written for %s, and this proctor was built with %s, which can't check newer code; use a newer proctor", s.version, ownVersion()))
+	}
+	return nil
+}
+
+func holdsGo(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	return err != nil || slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasSuffix(e.Name(), ".go") })
+}
+
+func (s *source) unread(err error) error {
+	return fmt.Errorf("the package in %s can't be read: %w", s.shown(), err)
+}
+
+func (s *source) uncompiled(err error, tools toolchain) error {
+	if tools.newer() {
+		return fmt.Errorf("the package in %s can't be checked: %w; the go command is %s, and this proctor was built with %s, which may not know newer code; use a newer proctor", s.shown(), err, tools.GOVERSION, ownVersion())
+	}
 	return fmt.Errorf("the package in %s doesn't compile: %w", s.shown(), err)
 }
 
@@ -84,6 +129,7 @@ func (s *source) imports() []string {
 func (s *source) check(exports map[string]string) error {
 	var first error
 	conf := types.Config{
+		GoVersion: s.version,
 		Importer: importer.ForCompiler(s.files, "gc", func(p string) (io.ReadCloser, error) {
 			file := exports[p]
 			if file == "" {
@@ -115,30 +161,16 @@ func (s *source) located(err error) error {
 	return err
 }
 
-func exportFiles(ctx context.Context, dir string, imports []string) (map[string]string, error) {
+func (r *Reader) exportFiles(ctx context.Context, dir string, imports []string) (map[string]string, error) {
 	if len(imports) == 0 {
 		return nil, nil
 	}
-	limited, cancel := context.WithTimeout(ctx, listLimit)
-	defer cancel()
-	cmd := exec.CommandContext(limited, "go", append([]string{"list", "-export", "-f", listOutput, "--"}, imports...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	switch {
-	case ctx.Err() != nil:
-		return nil, errors.New("it was interrupted")
-	case limited.Err() != nil:
-		return nil, fmt.Errorf("go list didn't end within %s", listLimit)
-	case err != nil && stderr.Len() > 0:
-		return nil, fmt.Errorf("go list: %s", strings.TrimSpace(stderr.String()))
-	case err != nil:
-		return nil, fmt.Errorf("go list: %w", err)
+	text, err := r.goCommand(ctx, dir, nil, append([]string{"list", "-export", "-f", listedImport, "--"}, imports...)...)
+	if err != nil {
+		return nil, err
 	}
 	out := map[string]string{}
-	for line := range strings.Lines(stdout.String()) {
+	for line := range strings.Lines(string(text)) {
 		p, file, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
 		if !ok {
 			return nil, fmt.Errorf("go list gave a line that can't be read: %q", line)

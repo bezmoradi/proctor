@@ -30,26 +30,26 @@ var signedOps = map[proof.Op][2]string{
 
 var truthOps = map[proof.Op]string{proof.OpAnd: "and", proof.OpOr: "or", proof.OpNot: "not"}
 
+func (s *script) options(work int) {
+	fmt.Fprintf(&s.text, "(set-option :rlimit %d)\n(set-logic QF_BV)\n", work)
+}
+
 func write(q proof.Question) (*script, error) {
 	s := &script{names: map[string]symbol{}}
-	fmt.Fprintf(&s.text, "(set-option :rlimit %d)\n(set-logic QF_BV)\n", workLimit)
-	for _, v := range q.Inputs {
-		name, err := s.add(v)
-		if err != nil {
-			return nil, err
-		}
-		fmt.Fprintf(&s.text, "(declare-const %s %s)\n", name, sort(v.Type))
+	if q.Quick {
+		s.options(quickLimit)
+	} else {
+		s.options(workLimit)
 	}
-	for _, d := range q.Definitions {
-		value, err := s.expr(d.Value)
-		if err != nil {
-			return nil, err
-		}
-		name, err := s.add(d.Variable)
-		if err != nil {
-			return nil, err
-		}
-		fmt.Fprintf(&s.text, "(define-fun %s () %s %s)\n", name, sort(d.Variable.Type), value)
+	names, err := s.inputs(q.Inputs)
+	if err != nil {
+		return nil, err
+	}
+	for i, v := range q.Inputs {
+		fmt.Fprintf(&s.text, "(declare-const %s %s)\n", names[i], sort(v.Type))
+	}
+	if err := s.definitions(q.Definitions); err != nil {
+		return nil, err
 	}
 	for _, c := range q.Conditions {
 		value, err := s.expr(c)
@@ -60,6 +60,33 @@ func write(q proof.Question) (*script, error) {
 	}
 	s.text.WriteString("(check-sat)\n")
 	return s, nil
+}
+
+func (s *script) inputs(list []proof.Variable) ([]string, error) {
+	names := make([]string, len(list))
+	for i, v := range list {
+		name, err := s.add(v)
+		if err != nil {
+			return nil, err
+		}
+		names[i] = name
+	}
+	return names, nil
+}
+
+func (s *script) definitions(list []proof.Definition) error {
+	for _, d := range list {
+		value, err := s.expr(d.Value)
+		if err != nil {
+			return err
+		}
+		name, err := s.add(d.Variable)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&s.text, "(define-fun %s () %s %s)\n", name, sort(d.Variable.Type), value)
+	}
+	return nil
 }
 
 func (s *script) add(v proof.Variable) (string, error) {

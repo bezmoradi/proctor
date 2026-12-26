@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -20,8 +21,10 @@ const functionForm = "give a function's folder from the repository's top level a
 var platform = runtime.GOOS + "/" + runtime.GOARCH
 
 type Reader struct {
-	root     string
-	packages map[string]loaded
+	root      string
+	goProgram string
+	packages  map[string]loaded
+	folder    string
 }
 
 type loaded struct {
@@ -30,15 +33,42 @@ type loaded struct {
 }
 
 type source struct {
-	folder string
-	files  *token.FileSet
-	syntax []*ast.File
-	info   *types.Info
-	types  *types.Package
+	folder     string
+	version    string
+	listed     listing
+	files      *token.FileSet
+	syntax     []*ast.File
+	info       *types.Info
+	types      *types.Package
+	translated map[string]proof.Function
+	built      *program
+	buildErr   error
 }
 
-func NewReader(root string) *Reader {
-	return &Reader{root: root, packages: map[string]loaded{}}
+func NewReader(root string) (*Reader, error) {
+	program, err := exec.LookPath("go")
+	if err != nil {
+		return nil, fmt.Errorf("the go command, which names the files of a package and builds the function to compare with, isn't there: %w; install Go, or put its folder on PATH", err)
+	}
+	return &Reader{root: root, goProgram: program, packages: map[string]loaded{}}, nil
+}
+
+func (r *Reader) Close() error {
+	if r.folder == "" {
+		return nil
+	}
+	return os.RemoveAll(r.folder)
+}
+
+func (r *Reader) newFolder() (string, error) {
+	if r.folder == "" {
+		folder, err := os.MkdirTemp("", "proctor-prove-")
+		if err != nil {
+			return "", err
+		}
+		r.folder = folder
+	}
+	return os.MkdirTemp(r.folder, "package-")
 }
 
 func refuse(format string, args ...any) error {
@@ -56,6 +86,9 @@ func (r *Reader) Function(ctx context.Context, name string) (proof.Function, err
 	src, err := r.load(ctx, folder)
 	if err != nil {
 		return proof.Function{}, err
+	}
+	if f, whole := src.translated[function]; whole {
+		return f, nil
 	}
 	decl, err := src.find(function)
 	if err != nil {

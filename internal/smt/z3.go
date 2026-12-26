@@ -16,11 +16,14 @@ import (
 
 const (
 	workLimit   = 20_000_000
+	quickLimit  = 5_000_000
 	hangLimit   = 2 * time.Minute
 	memoryLimit = 2048
 	outputLimit = 1 << 20
 	shownOutput = 200
 )
+
+var errInterrupted = errors.New("it was interrupted")
 
 type Z3 struct {
 	Program string
@@ -39,6 +42,16 @@ func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
 	if err != nil {
 		return proof.Answer{}, err
 	}
+	var a proof.Answer
+	err = z.converse(ctx, outputLimit, func(in io.WriteCloser, out *bufio.Reader) error {
+		var err error
+		a, err = talk(in, out, s, q.Wanted)
+		return err
+	})
+	return a, err
+}
+
+func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, *bufio.Reader) error) error {
 	limited, cancel := context.WithTimeout(ctx, hangLimit)
 	defer cancel()
 	cmd := exec.CommandContext(limited, z.Program, "-in", "-smt2", fmt.Sprintf("-memory:%d", memoryLimit))
@@ -48,37 +61,39 @@ func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
 	cmd.Stderr = &complaint
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		return proof.Answer{}, err
+		return err
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return proof.Answer{}, err
+		return err
 	}
-	if err := cmd.Start(); err != nil {
-		return proof.Answer{}, fmt.Errorf("Z3 can't be started: %w", err)
+	if err := cmd.Start(); err != nil && ctx.Err() != nil {
+		return errInterrupted
+	} else if err != nil {
+		return fmt.Errorf("Z3 can't be started: %w", err)
 	}
-	a, talkErr := talk(in, bufio.NewReader(io.LimitReader(out, outputLimit)), s, q.Wanted)
+	talkErr := talk(in, bufio.NewReader(io.LimitReader(out, most)))
 	if talkErr != nil {
 		cancel()
 	}
 	waitErr := cmd.Wait()
 	switch {
 	case ctx.Err() != nil:
-		return proof.Answer{}, errors.New("it was interrupted")
+		return errInterrupted
 	case errors.Is(limited.Err(), context.DeadlineExceeded):
-		return proof.Answer{}, fmt.Errorf("Z3 hung: it reached neither an answer nor its work limit in %s, so it was stopped", hangLimit)
+		return fmt.Errorf("Z3 hung: it reached neither an answer nor its work limit in %s, so it was stopped", hangLimit)
 	case complaint.String() == "(error \"out of memory\")\n":
-		return proof.Answer{}, fmt.Errorf("Z3 needed more than the %d GB of memory Proctor allows it; split the function, or use smaller numbers in the rule", memoryLimit/1024)
+		return fmt.Errorf("Z3 needed more than the %d GB of memory Proctor allows it; split the function, or use smaller numbers in the rule", memoryLimit/1024)
 	case talkErr != nil && complaint.Len() > 0:
-		return proof.Answer{}, fmt.Errorf("%w; it complained: %q", talkErr, complaint.String())
+		return fmt.Errorf("%w; it complained: %q", talkErr, complaint.String())
 	case talkErr != nil:
-		return proof.Answer{}, talkErr
+		return talkErr
 	case waitErr != nil:
-		return proof.Answer{}, fmt.Errorf("Z3 failed: %w", waitErr)
+		return fmt.Errorf("Z3 failed: %w", waitErr)
 	case complaint.Len() > 0:
-		return proof.Answer{}, fmt.Errorf("Z3 complained: %q", complaint.String())
+		return fmt.Errorf("Z3 complained: %q", complaint.String())
 	}
-	return a, nil
+	return nil
 }
 
 func talk(in io.WriteCloser, out *bufio.Reader, s *script, wanted []proof.Variable) (proof.Answer, error) {

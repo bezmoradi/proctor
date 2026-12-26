@@ -177,14 +177,14 @@ func (t *translator) operand(op token.Token, e ast.Expr) (proof.Expr, error) {
 
 func (t *translator) division(op proof.Op, at token.Pos, x, y proof.Expr) proof.Expr {
 	if y.Op != proof.OpConst || y.Number.Sign() == 0 {
-		t.panicIf(at, proof.Apply(proof.OpEq, proof.Bool, y, zero(y.Type)), "integer divide by zero")
+		t.panicIf(at, proof.Apply(proof.OpEq, proof.Bool, y, zero(y.Type)), divideByZero)
 	}
 	return proof.Apply(op, x.Type, x, y)
 }
 
 func (t *translator) shift(op token.Token, at token.Pos, x, count proof.Expr) proof.Expr {
 	if count.Type.Signed {
-		t.panicIf(at, proof.Apply(proof.OpLt, proof.Bool, count, zero(count.Type)), "negative shift amount")
+		t.panicIf(at, proof.Apply(proof.OpLt, proof.Bool, count, zero(count.Type)), negativeShift)
 	}
 	kind := proof.OpShl
 	if op == token.SHR {

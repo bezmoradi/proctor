@@ -33,6 +33,17 @@ rules() {
 prove() {
 	proctor prove "$@" >"$tmp/said" 2>&1
 	code=$?
-	sed -E "s#$tmp#TMP#g; s#(linux|darwin)/(amd64|arm64)#SYSTEM#g" "$tmp/said"
+	sed -E "s#$tmp#TMP#g; s#(linux|darwin)/(amd64|arm64)#SYSTEM#g; s#agree in [0-9]+ cases#agree in N cases#" "$tmp/said"
 	echo "exit $code"
+}
+
+go_wrapper() {
+	real=$(command -v go) || exit 9
+	mkdir "$tmp/go" || exit 9
+	{
+		printf '#!/bin/sh\nreal="%s" tmp="%s" top="%s"\n' "$real" "$tmp" "$r"
+		cat
+	} >"$tmp/go/go"
+	chmod 755 "$tmp/go/go"
+	PATH=$tmp/go:$PATH
 }

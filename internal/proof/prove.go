@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"slices"
+	"strings"
 )
 
 type Result string
@@ -44,6 +45,7 @@ type Question struct {
 	Definitions []Definition
 	Conditions  []Expr
 	Wanted      []Variable
+	Quick       bool
 }
 
 type Answer struct {
@@ -52,8 +54,25 @@ type Answer struct {
 	Undecided string
 }
 
+type Table struct {
+	Inputs      []Variable
+	Definitions []Definition
+	Wanted      []Variable
+	Cases       [][]*big.Int
+}
+
 type Solver interface {
 	Find(ctx context.Context, q Question) Answer
+	Evaluate(ctx context.Context, t Table) ([][]*big.Int, error)
+}
+
+type Outcome struct {
+	Value *big.Int
+	Panic string
+}
+
+type Runner interface {
+	Run(ctx context.Context, function string, cases [][]*big.Int) ([]Outcome, error)
 }
 
 type Verdict struct {
@@ -62,6 +81,7 @@ type Verdict struct {
 	Breaks string
 	With   []string
 	Gives  string
+	Cases  int
 }
 
 type rule struct {
@@ -72,12 +92,26 @@ type rule struct {
 
 type doubt struct {
 	breaks, asks string
-	unmet        []Expr
-	returns      bool
+	panics       string
+	reached      Expr
+	rule         *rule
+	broken       Expr
 }
 
-func Prove(ctx context.Context, c Claim, reader Reader, solver Solver) Verdict {
-	v, err := prove(ctx, c, reader, solver)
+type Engine struct {
+	reader  Reader
+	solver  Solver
+	runner  Runner
+	edges   map[string][][]*big.Int
+	checked map[string]bool
+}
+
+func NewEngine(reader Reader, solver Solver, runner Runner) *Engine {
+	return &Engine{reader, solver, runner, map[string][][]*big.Int{}, map[string]bool{}}
+}
+
+func (e *Engine) Prove(ctx context.Context, c Claim) Verdict {
+	v, err := e.prove(ctx, c)
 	if _, refused := errors.AsType[*Refusal](err); refused {
 		return Verdict{Result: Invalid, Why: err.Error()}
 	}
@@ -87,19 +121,19 @@ func Prove(ctx context.Context, c Claim, reader Reader, solver Solver) Verdict {
 	return v
 }
 
-func prove(ctx context.Context, c Claim, reader Reader, solver Solver) (Verdict, error) {
-	requires, err := parseRules("requires", c.Requires, reader)
+func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
+	requires, err := parseRules("requires", c.Requires, e.reader)
 	if err != nil {
 		return Verdict{}, err
 	}
-	ensures, err := parseRules("ensures", c.Ensures, reader)
+	ensures, err := parseRules("ensures", c.Ensures, e.reader)
 	if err != nil {
 		return Verdict{}, err
 	}
 	if len(ensures) == 0 {
 		return Verdict{}, &Refusal{RuleText, "ensures holds no rule"}
 	}
-	f, err := reader.Function(ctx, c.Function)
+	f, err := e.reader.Function(ctx, c.Function)
 	if err != nil {
 		return Verdict{}, err
 	}
@@ -109,17 +143,18 @@ func prove(ctx context.Context, c Claim, reader Reader, solver Solver) (Verdict,
 	if err := bindRules(ensures, append(slices.Clip(f.Params), f.Result)); err != nil {
 		return Verdict{}, err
 	}
-	if err := checkInputs(ctx, f, requires, solver); err != nil {
+	if err := checkInputs(ctx, f, requires, e.solver); err != nil {
 		return Verdict{}, err
 	}
-	if u := firstUnsupported(f.Steps); u != nil {
+	if u := Unsupported(f.Steps); u != nil {
 		return Verdict{}, fmt.Errorf("%s: %s isn't supported yet", u.Place, u.What)
 	}
 	p, err := walk(f)
 	if err != nil {
 		return Verdict{}, err
 	}
-	return settle(ctx, f, p, requires, ensures, solver)
+	q := &inquiry{Engine: e, name: c.Function, function: f, paths: p, requires: requires, ensures: ensures}
+	return q.settle(ctx)
 }
 
 func parseRules(where string, texts []string, reader Reader) ([]rule, error) {
@@ -162,67 +197,37 @@ func checkInputs(ctx context.Context, f Function, requires []rule, solver Solver
 		return nil
 	}
 	a := solver.Find(ctx, Question{Inputs: f.Params, Conditions: conditions(requires)})
-	switch {
-	case a.Undecided != "":
+	if a.Undecided != "" {
 		return fmt.Errorf("whether an input meets requires: %s", a.Undecided)
-	case !a.Found:
-		return &Refusal{RuleNoInput, "no input meets requires, so any rule would hold; correct requires"}
 	}
-	return nil
+	if a.Found {
+		return nil
+	}
+	for _, c := range chooseCases(f, requires) {
+		met, err := allHold(requires, named(f.Params, c))
+		if err != nil {
+			return err
+		}
+		if met {
+			return fmt.Errorf("Z3 found no input that meets requires, but by exact arithmetic one does: %s; %s", given(f.Params, c), ourMistake)
+		}
+	}
+	return &Refusal{RuleNoInput, "no input meets requires, so any rule would hold; correct requires"}
 }
 
-func settle(ctx context.Context, f Function, p paths, requires, ensures []rule, solver Solver) (Verdict, error) {
-	var doubts []doubt
-	for _, x := range p.panics {
-		doubts = append(doubts, doubt{breaks: fmt.Sprintf("it panics: %s, at %s", x.what, x.place), asks: fmt.Sprintf("whether it panics (%s, at %s)", x.what, x.place), unmet: []Expr{x.reached}})
+func given(params []Variable, values []*big.Int) string {
+	if len(params) == 0 {
+		return "a call without parameters"
 	}
-	if p.result.Name != "" {
-		result := map[string]Expr{f.Result.Name: Read(p.result)}
-		for _, v := range f.Params {
-			result[v.Name] = Read(v)
-		}
-		for _, r := range ensures {
-			held, err := resolve(r.expr, result)
-			if err != nil {
-				return Verdict{}, err
-			}
-			doubts = append(doubts, doubt{breaks: r.text, asks: fmt.Sprintf("whether %s holds", r.text), unmet: []Expr{p.returned, Not(held)}, returns: true})
-		}
-	}
-	if len(doubts) == 0 {
-		return Verdict{}, errors.New("the translated function neither returns nor panics")
-	}
-	var undecided error
-	for _, d := range doubts {
-		q := Question{Inputs: f.Params, Definitions: p.definitions, Conditions: append(conditions(requires), d.unmet...), Wanted: f.Params}
-		if d.returns {
-			q.Wanted = append(slices.Clip(f.Params), p.result)
-		}
-		a := solver.Find(ctx, q)
-		switch {
-		case a.Undecided != "":
-			if undecided == nil {
-				undecided = fmt.Errorf("%s: %s", d.asks, a.Undecided)
-			}
-		case a.Found:
-			return broken(f, d, a.Values), nil
-		}
-	}
-	if undecided != nil {
-		return Verdict{}, undecided
-	}
-	return Verdict{Result: Proven}, nil
+	return strings.Join(allShown(params, values), ", ")
 }
 
-func broken(f Function, d doubt, values []*big.Int) Verdict {
-	v := Verdict{Result: Broken, Breaks: d.breaks}
-	for i, p := range f.Params {
-		v.With = append(v.With, shown(p, values[i]))
+func allShown(params []Variable, values []*big.Int) []string {
+	out := make([]string, len(params))
+	for i, p := range params {
+		out[i] = shown(p, values[i])
 	}
-	if d.returns {
-		v.Gives = shown(f.Result, values[len(f.Params)])
-	}
-	return v
+	return out
 }
 
 func shown(v Variable, n *big.Int) string {

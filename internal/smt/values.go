@@ -9,7 +9,10 @@ import (
 	"proctor/internal/proof"
 )
 
-var valueLine = regexp.MustCompile(`^\((v\d+) (true|false|#x[0-9a-f]+|#b[01]+)\)$`)
+var (
+	valueLine = regexp.MustCompile(`^\((v\d+) (true|false|#x[0-9a-f]+|#b[01]+)\)$`)
+	literal   = regexp.MustCompile(`^#(x[0-9a-f]+|b[01]+)$`)
+)
 
 func (s *script) valuesQuestion(wanted []proof.Variable) string {
 	if len(wanted) == 0 {
@@ -70,8 +73,12 @@ func value(text string, t proof.Type) (*big.Int, bool) {
 	if !ok || bits != t.Bits {
 		return nil, false
 	}
+	return signed(n, t), true
+}
+
+func signed(n *big.Int, t proof.Type) *big.Int {
 	if t.Signed && n.Bit(t.Bits-1) == 1 {
-		n.Sub(n, new(big.Int).Lsh(big.NewInt(1), uint(t.Bits)))
+		return n.Sub(n, new(big.Int).Lsh(big.NewInt(1), uint(t.Bits)))
 	}
-	return n, true
+	return n
 }

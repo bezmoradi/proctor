@@ -20,6 +20,17 @@ func FlipU(a uint8) uint8   { return ^a }
 func DivU(a, b uint8) uint8 { return a / b }
 func RemU(a, b uint8) uint8 { return a % b }
 func Below(a, b uint8) bool { return a <= b && !(a >= b) }
+func AddTo(a, b uint8) uint8 { a += b; return a }
+func SubTo(a, b uint8) uint8 { a -= b; return a }
+func MulTo(a, b uint8) uint8 { a *= b; return a }
+func DivTo(a, b uint8) uint8 { a /= b; return a }
+func RemTo(a, b uint8) uint8 { a %= b; return a }
+func AndTo(a, b uint8) uint8 { a &= b; return a }
+func OrTo(a, b uint8) uint8 { a |= b; return a }
+func XorTo(a, b uint8) uint8 { a ^= b; return a }
+func AndNotTo(a, b uint8) uint8 { a &^= b; return a }
+func LeftTo(a, b uint8) uint8 { a <<= b; return a }
+func RightTo(a, b uint8) uint8 { a >>= b; return a }
 G
 rules <<'Y'
   - { id: LEFT8-1, name: shifted by the width nothing is left, function: calc.Left8, requires: ["n >= 8"], ensures: ["result == 0"] }
@@ -43,5 +54,16 @@ rules <<'Y'
   - { id: DIVU-1, name: an unsigned number is divided without a sign, function: calc.DivU, requires: ["a == 200", "b == 3"], ensures: ["result == 66"] }
   - { id: REMU-1, name: an unsigned remainder has no sign, function: calc.RemU, requires: ["a == 200", "b == 3"], ensures: ["result == 2"] }
   - { id: BELOW-1, name: unsigned numbers are ordered without a sign, function: calc.Below, ensures: ["result == (a < b)"] }
+  - { id: ADD-TO, name: a += b changes a by b, function: calc.AddTo, requires: ["a == 13", "b == 3"], ensures: ["result == 16"] }
+  - { id: SUB-TO, name: a -= b changes a by b, function: calc.SubTo, requires: ["a == 13", "b == 3"], ensures: ["result == 10"] }
+  - { id: MUL-TO, name: a *= b changes a by b, function: calc.MulTo, requires: ["a == 13", "b == 3"], ensures: ["result == 39"] }
+  - { id: DIV-TO, name: a /= b changes a by b, function: calc.DivTo, requires: ["a == 13", "b == 3"], ensures: ["result == 4"] }
+  - { id: REM-TO, name: a %= b changes a by b, function: calc.RemTo, requires: ["a == 13", "b == 3"], ensures: ["result == 1"] }
+  - { id: AND-TO, name: a &= b changes a by b, function: calc.AndTo, requires: ["a == 13", "b == 3"], ensures: ["result == 1"] }
+  - { id: OR-TO, name: a |= b changes a by b, function: calc.OrTo, requires: ["a == 13", "b == 3"], ensures: ["result == 15"] }
+  - { id: XOR-TO, name: a ^= b changes a by b, function: calc.XorTo, requires: ["a == 13", "b == 3"], ensures: ["result == 14"] }
+  - { id: ANDNOT-TO, name: a &^= b changes a by b, function: calc.AndNotTo, requires: ["a == 13", "b == 3"], ensures: ["result == 12"] }
+  - { id: LEFT-TO, name: a <<= b changes a by b, function: calc.LeftTo, requires: ["a == 13", "b == 3"], ensures: ["result == 104"] }
+  - { id: RIGHT-TO, name: a >>= b changes a by b, function: calc.RightTo, requires: ["a == 13", "b == 3"], ensures: ["result == 1"] }
 Y
 prove
