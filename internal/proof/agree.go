@@ -17,6 +17,7 @@ const (
 	middleCells   = 32
 	mostCompared  = 100
 	mostUndecided = 3
+	mostTold      = 300
 )
 
 type column struct {
@@ -117,6 +118,11 @@ func (q *inquiry) addSides(ctx context.Context, views []*view) error {
 			met[s.visit] = found
 		}
 	}
+	for _, v := range views {
+		if err := q.varySides(v.sides); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -134,9 +140,9 @@ func (q *inquiry) learnSide(ctx context.Context, v *view, s side) (bool, error) 
 		switch {
 		case a.Undecided != "" && cells > 0 && cells < v.roomy():
 		case a.Undecided != "":
-			return false, fmt.Errorf("which input takes the branch at %s, to compare it with the %s: %s", s.place, q.function.real(), a.Undecided)
+			return false, fmt.Errorf("which input takes %s, to compare it with the %s: %s", s.what(), q.function.real(), a.Undecided)
 		case a.Found && cells == 0 && len(q.function.Memories) > 0:
-			return false, fmt.Errorf("the branch at %s is taken only with lists too long to compare it with the %s", s.place, q.function.real())
+			return false, fmt.Errorf("%s is taken only with lists too long to compare it with the %s", s.what(), q.function.real())
 		case a.Found:
 			return true, q.learn(a.Case)
 		}
@@ -471,11 +477,26 @@ func insideOf(count Expr, at int64) Expr {
 }
 
 func (f Function) shown(c Case) string {
-	told := toldInputs(f.shownGiven(c))
+	given := f.shownGiven(c)
+	for i := range given {
+		given[i].Value = shortened(given[i].Value)
+	}
+	told := toldInputs(given)
 	if told == "" {
 		return "a call without parameters"
 	}
 	return told
+}
+
+func shortened(told string) string {
+	if len(told) <= mostTold {
+		return told
+	}
+	cut := strings.LastIndex(told[:mostTold], ", ")
+	if cut < 0 {
+		return told
+	}
+	return fmt.Sprintf("%s, … (%d more characters)", told[:cut], len(told)-cut)
 }
 
 func (f Function) toldResults(c Case, o Outcome) string {

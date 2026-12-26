@@ -32,6 +32,7 @@ type exactRun struct {
 	longest  int
 	visits   map[visit]bool
 	turn     int
+	at       Place
 	heads    []head
 	latest   map[int]environment
 	repeated map[int]int
@@ -194,6 +195,7 @@ func (r *exactRun) steps(steps []Step, env environment) (ending, error) {
 }
 
 func (r *exactRun) step(s Step, env environment) (ending, error) {
+	r.at = s.Place
 	switch s.Kind {
 	case StepPanic:
 		return ending{kind: StepPanic, what: s.What, at: s.Place}, nil
@@ -244,12 +246,13 @@ func (r *exactRun) branch(s Step, env environment) (ending, error) {
 }
 
 func (r *exactRun) met(condition Expr, at Place, env environment) (bool, error) {
+	r.at = at
 	v, err := r.value(condition, env)
 	if err != nil {
 		return false, err
 	}
 	met := v.number.Sign() != 0
-	r.visits[visit{at, met, r.turn}] = true
+	r.visits[visit{place: at, yes: met, turn: r.turn}] = true
 	return met, nil
 }
 
@@ -430,6 +433,9 @@ func (r *exactRun) lazily(e Expr, env environment) (v exactValue, decided bool, 
 		return exactValue{}, false, err
 	}
 	met := first.number.Sign() != 0
+	if e.Op == OpChoose && r.visits != nil {
+		r.visits[visit{r.at, met, r.turn, &e.Args[0]}] = true
+	}
 	switch {
 	case isTruth && met == (e.Op == OpOr):
 		return first, true, nil

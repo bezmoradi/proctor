@@ -155,7 +155,7 @@ func (f followed) covers(c cover) bool {
 		return f.turns[c.loop.loop.Number] >= c.turns
 	}
 	for v := range f.visits {
-		if v.place == c.place && v.yes == c.yes {
+		if v.sameSide(c.visit) {
 			return true
 		}
 	}
@@ -164,7 +164,7 @@ func (f followed) covers(c cover) bool {
 
 func (q *inquiry) coverLoops(ctx context.Context, v *view) error {
 	for _, s := range v.sides {
-		c := cover{place: s.place, yes: s.yes}
+		c := cover{place: s.place, yes: s.yes, of: s.of}
 		if q.covered(c) {
 			continue
 		}
@@ -184,8 +184,11 @@ func (q *inquiry) coverLoops(ctx context.Context, v *view) error {
 			}
 		}
 		if !q.covered(c) {
-			return fmt.Errorf("no input was found that takes the branch at %s, to compare it with the %s", s.place, q.function.real())
+			return fmt.Errorf("no input was found that takes %s, to compare it with the %s", s.what(), q.function.real())
 		}
+	}
+	if err := q.varySides(v.sides); err != nil {
+		return err
 	}
 	for _, p := range v.points {
 		c := cover{place: p.place, yes: true, turns: 2, loop: p}
@@ -238,7 +241,7 @@ func (q *inquiry) coverFar(ctx context.Context, v *view, s side) error {
 func (c cover) taken(v *view) Expr {
 	out := Truth(false)
 	for _, s := range slices.Concat(v.sides, v.settled) {
-		if s.place == c.place && s.yes == c.yes && s.turn >= c.turns {
+		if s.sameSide(c.visit) && s.turn >= c.turns {
 			out = shorterTruth(Either(out, s.taken), out, s.taken)
 		}
 	}

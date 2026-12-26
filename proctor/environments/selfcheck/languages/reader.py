@@ -48,12 +48,15 @@ def translate(args):
 
 
 def called(function, case):
-    values = case["values"][:function.__code__.co_argcount]
+    memories = [[int(n) for n in m] for m in case["memories"] or []]
+    given = [int(v) for v in case["values"]] + memories
     try:
-        result = function(*[int(v) for v in values])
+        result = function(*given[:function.__code__.co_argcount])
     except ZeroDivisionError:
         return {"panic": "division by zero"}
-    return {"values": [str(int(result))], "memories": case["memories"]}
+    except IndexError:
+        return {"panic": "outside"}
+    return {"values": [str(int(result))], "memories": [[str(n) for n in m] for m in memories]}
 
 
 def run(args):

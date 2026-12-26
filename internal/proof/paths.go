@@ -24,6 +24,7 @@ type visit struct {
 	place Place
 	yes   bool
 	turn  int
+	of    *Expr
 }
 
 type side struct {
@@ -250,6 +251,9 @@ func (w *walker) values(s Step, targets []Variable, st state) ([]Expr, error) {
 			return nil, err
 		}
 		w.watch(value, st, s.Place)
+		if err := w.choices(s.Values[i], st, s.Place); err != nil {
+			return nil, err
+		}
 		out[i] = value
 	}
 	for i, t := range targets {
@@ -292,9 +296,12 @@ func (w *walker) branch(s Step, st state) (state, error) {
 		return state{}, err
 	}
 	w.watch(cond, st, s.Place)
+	if err := w.choices(s.Condition, st, s.Place); err != nil {
+		return state{}, err
+	}
 	met := w.name("met", cond)
 	if met.Op == OpConst {
-		w.settled = append(w.settled, side{*st.live, visit{s.Place, !isZero(met), w.turn}})
+		w.settled = append(w.settled, side{*st.live, visit{place: s.Place, yes: !isZero(met), turn: w.turn}})
 		if met.Number.Sign() != 0 {
 			return w.steps(s.Then, st)
 		}
@@ -316,7 +323,7 @@ func (st state) on(live Expr) state { return state{&live, maps.Clone(st.vars), s
 
 func (w *walker) fork(met Expr, st state, at Place) (taken, skipped Expr) {
 	taken, skipped = w.name("then", Both(*st.live, met)), w.name("else", Both(*st.live, Not(met)))
-	w.sides = append(w.sides, side{taken, visit{at, true, w.turn}}, side{skipped, visit{at, false, w.turn}})
+	w.sides = append(w.sides, side{taken, visit{place: at, yes: true, turn: w.turn}}, side{skipped, visit{place: at, turn: w.turn}})
 	return taken, skipped
 }
 

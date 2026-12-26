@@ -253,6 +253,8 @@ A function with at most 512 possible inputs is compared on every one. For any ot
 
 An input Z3 can't find quickly for the last two is left out. The choice is the same on every run. Inputs that `requires` leaves out are compared too.
 
+Each side of an `if` is compared on at least four inputs where Proctor can make them: when few of the chosen inputs reach it, Proctor changes the other numbers and items of one that does, as long as it still takes that side. For a function in another language, this covers both sides of each `choose` too, but not one inside an `every`.
+
 PROVEN also needs one real input that meets `requires` by exact numbers, without Z3. When none of the inputs Proctor tries does, the result is UNKNOWN: rules that contradict each other would let anything be proven. Make `requires` simpler, or check that some input meets it.
 
 **The comparison samples inputs. It doesn't make PROVEN certain:** for a function with more than 512 possible inputs, a mistake in Proctor's own translation that shows on very few inputs could go unnoticed, and PROVEN could then be wrong. In Go that takes a mistake in something not compared on the way, or one that shows only for a rare number that no `if`, `&&` or `||` leads to. In another language it is more likely, most of all in a function whose results say little about what it calculated, such as one that is true for a single number out of 2^64.

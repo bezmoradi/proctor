@@ -54,7 +54,7 @@ func unended(steps []Step, what string) error {
 }
 
 func (f Function) disagree(ours, where, gets string, c Case, own, real string) error {
-	return &flaw{error: fmt.Errorf("%s and the %s disagree%s: for %s %s %s, and the function gives %s", ours, f.real(), where, f.shown(c), gets, own, real), advice: inEither}
+	return &flaw{error: fmt.Errorf("%s and the %s disagree%s: for %s %s %s, and the function gives %s", ours, f.real(), where, f.shown(c), gets, shortened(own), shortened(real)), advice: inEither}
 }
 
 func (f Function) uncompared() error {

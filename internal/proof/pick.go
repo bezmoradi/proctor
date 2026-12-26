@@ -30,11 +30,18 @@ func growing(step int64) picker {
 }
 
 func roomyPick(least, most *big.Int) *big.Int {
-	return smaller(plus(new(big.Int).Lsh(least, 1), 8), most)
+	return smaller(plus(raised(least, 1), 8), most)
 }
 
 func widestPick(least, most *big.Int) *big.Int {
-	return smaller(plus(new(big.Int).Mul(least, big.NewInt(3)), 64), most)
+	return smaller(plus(raised(least, 2), 64), most)
+}
+
+func raised(least *big.Int, times int64) *big.Int {
+	if least.Sign() < 0 {
+		return least
+	}
+	return new(big.Int).Mul(least, big.NewInt(times+1))
 }
 
 func shownPick(n *big.Int) picker {

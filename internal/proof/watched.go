@@ -29,13 +29,13 @@ func (w *walker) watched(s Step, st state) error {
 		return nil
 	}
 	taken := w.name("then", Both(*st.live, met))
-	w.sides = append(w.sides, side{taken, visit{s.Place, true, w.turn}})
+	w.sides = append(w.sides, side{taken, visit{place: s.Place, yes: true, turn: w.turn}})
 	_, err = w.steps(s.Then, st.on(taken))
 	return err
 }
 
 func ofBranches(sides []side) []side {
-	return slices.DeleteFunc(slices.Clone(sides), func(s side) bool { return s.place.Site != 0 })
+	return slices.DeleteFunc(slices.Clone(sides), func(s side) bool { return s.place.Site != 0 || s.of != nil })
 }
 
 func (r *exactRun) watch(s Step, env environment) error {
