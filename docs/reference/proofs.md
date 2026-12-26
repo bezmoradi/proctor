@@ -100,7 +100,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
       - "result != -1 || every(i, 0, len(x), x[i] != t)"
 ```
 
-**A rule that can read outside a list is INVALID** ([PRF-03](rules.md#proofs-prf)), and the message shows a list for which it does. Put a condition before the read: `len(x) > 0 && x[0] > 0` or `len(x) == 0 || x[0] > 0`. An earlier rule of `requires` guards the later ones, all of `requires` guards `ensures`, and the ends of `every` and `some` guard the rule in them.
+**A rule that can read outside a list is INVALID** ([PRF-03](rules.md#proofs-prf)), and the message shows a list for which it does. When Proctor first finds an input that breaks a rule or makes the function panic, it answers BROKEN with that input instead. Put a condition before the read: `len(x) > 0 && x[0] > 0` or `len(x) == 0 || x[0] > 0`. An earlier rule of `requires` guards the later ones, all of `requires` guards `ensures`, and the ends of `every` and `some` guard the rule in them.
 
 **Two lists can share memory**, as in Go: `Copy(m[1:3], m[0:2])` gives a function two lists with one item in common. A proof covers such calls too, unless `requires` says `apart(x, y)`.
 

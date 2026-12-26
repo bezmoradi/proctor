@@ -109,6 +109,22 @@ func Forever(a int8) int8 {
 	}
 	return a
 }
+
+type Bag struct {
+	Items []int16
+	Name  string
+}
+
+func Held(a int8) int8 {
+	var numbers []int32
+	var text string
+	bag := Bag{}
+	for i := range int8(2) {
+		_, _, _ = numbers, text, bag
+		a = i
+	}
+	return a
+}
 G
 rules <<'Y'
   - { id: BITS-1, name: a number of eight bits takes at most eight turns, function: calc.Bits, ensures: ["0 <= n && n <= 8", "(n == 0) == (a == 0)", "(n == 8) == (a == 255)"] }
@@ -126,5 +142,6 @@ rules <<'Y'
   - { id: UP-2, name: a number with a limit doesn't, function: calc.Up, requires: ["a <= 9"], ensures: ["a < 0 || n == a", "a >= 0 || n == 0"] }
   - { id: UPWARDS-1, name: Proctor finds simple rules at a called function's loop itself, function: calc.Upwards, ensures: ["result >= 0"] }
   - { id: FOREVER-1, name: a loop that never ends proves nothing, function: calc.Forever, ensures: ["false"] }
+  - { id: HELD-1, name: lists and text that only the loop can see, function: calc.Held, ensures: ["result == 1"] }
 Y
 prove | stateless
