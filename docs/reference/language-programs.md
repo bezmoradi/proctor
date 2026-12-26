@@ -1,0 +1,310 @@
+# Language programs
+
+[`proctor prove`](proofs.md) translates Go itself. For any other language, a program of yours does two things: it translates a function into the form on this page, and it runs the real function. Proctor does the rest: it reads the rules, asks the solver, chooses inputs, and compares the translation with the real function on them.
+
+A language program is a [repository driver](../guides/repository-drivers.md) with two operations, `translate` and `run`. It can be written in any language, and speaks the [driver protocol](driver-protocol.md) like every driver. [`examples/language-python/`](../../examples/language-python/proctor/proctor.yaml) is a whole project with one for Python, in one file without dependencies: copy it to start.
+
+**A PROVEN from a language program is worth as much as the review of that program.** It gives both the translation and the outcomes, so nothing else notices when it leaves the same thing out of both ([What Proctor can't catch](#what-proctor-cant-catch)). Its source lies in the protected `proctor/drivers/<name>/` for that reason.
+
+## Declare it and name a function
+
+```yaml
+# proctor/proctor.yaml
+drivers:
+  python:
+    command: [python3, reader.py]
+    operations: { translate: observe, run: observe }
+```
+
+```yaml
+# proctor/proofs/prices.yaml
+proofs:
+  - id: DISCOUNT-1
+    name: a discount never makes the price negative
+    function: python:shop/price.py:discount
+    requires: ["price >= 0"]
+    ensures: ["result >= 0"]
+```
+
+In `function`, the text before the first colon names the driver. What follows is for the program alone: Proctor passes it on as it is, and only refuses an empty one. A rule is written the same way for every language ([Rules](proofs.md#rules)).
+
+- The driver needs a `command`. Proctor always runs it on this machine, as your user, because a driver's container doesn't hold the source. A driver with only an `image` is refused ([INT-12](rules.md)).
+- It gets its `policy` in `configure`, but no connection and no secrets.
+- `proctor prove` starts it once, for the first proof that names it. A program that stops or doesn't answer in time makes that proof UNKNOWN and is started again for the next one. One that can't be started isn't tried again.
+- Each call may take as long as `time_limits.max_call` in `proctor.yaml` allows, 60 seconds when it isn't set.
+
+## The two operations
+
+Both get their arguments in `args` of a `call`, and answer with `fact` ([Messages](driver-protocol.md#messages)).
+
+| Operation | `args` | `fact` |
+|---|---|---|
+| `translate` | `root`: the repository's top level, from the driver's folder, such as `../../..`; `function`: the text after the colon | exactly one of `function`, the translation, and `missing`, which says why there is no such function. A missing function is INVALID ([PRF-02](rules.md#proofs-prf)) |
+| `run` | `root` and `function` as above, and `cases`, the inputs | `outcomes`, one for each case, in their order |
+
+An `error` instead of a `fact` makes the proof UNKNOWN with the error's message. Never leave out something the program can't translate: answer an error, or put an `unsupported` step where it stands. Either is UNKNOWN; a silent gap can be a wrong PROVEN.
+
+## A complete example
+
+This function counts the prices below a limit:
+
+```python
+def count_low(prices, limit):
+    low = 0
+    for price in prices:
+        if price < limit:
+            low += 1
+    return low
+```
+
+This is the whole `fact` that `translate` answers for it:
+
+```json
+{"function": {
+  "assumes": "limit and every price lie between -2^63 and 2^63-1",
+  "params": [
+    {"name": "start of prices", "type": "int64"},
+    {"name": "length of prices", "type": "int64"},
+    {"name": "room of prices", "type": "int64"},
+    {"name": "prices is set", "type": "bool"},
+    {"name": "limit", "type": "int64"}],
+  "results": [{"name": "result", "type": "int64"}],
+  "memories": [{"name": "numbers", "type": "int64[]"}],
+  "free": "first free address",
+  "given": [
+    {"name": "prices", "start": "start of prices", "length": "length of prices", "capacity": "room of prices",
+     "set": "prices is set", "most": 1099511627776, "items": [{"memory": "numbers"}]}],
+  "steps": [
+    {"kind": "assign", "file": "shop/price.py", "line": 2,
+     "targets": [{"name": "low", "type": "int64"}, {"name": "turns", "type": "int64"}],
+     "values": [{"op": "const", "type": "int64", "number": "0"}, {"op": "const", "type": "int64", "number": "0"}]},
+    {"kind": "loop", "file": "shop/price.py", "line": 3,
+     "condition": {"op": "lt", "args": [{"op": "var", "name": "turns"}, {"op": "var", "name": "length of prices"}]},
+     "body": [
+       {"kind": "assign", "file": "shop/price.py", "line": 3,
+        "targets": [{"name": "price", "type": "int64"}],
+        "values": [{"op": "item", "args": [
+          {"op": "var", "name": "numbers"},
+          {"op": "add", "args": [{"op": "var", "name": "start of prices"}, {"op": "var", "name": "turns"}]}]}]},
+       {"kind": "branch", "file": "shop/price.py", "line": 4,
+        "condition": {"op": "lt", "args": [{"op": "var", "name": "price"}, {"op": "var", "name": "limit"}]},
+        "then": [
+          {"kind": "assign", "file": "shop/price.py", "line": 5,
+           "targets": [{"name": "low", "type": "int64"}],
+           "values": [{"op": "add", "args": [{"op": "var", "name": "low"}, {"op": "const", "type": "int64", "number": "1"}]}]}]}],
+     "loop": {
+       "line": "for price in prices",
+       "after": [
+         {"kind": "assign", "file": "shop/price.py", "line": 3,
+          "targets": [{"name": "turns", "type": "int64"}],
+          "values": [{"op": "add", "args": [{"op": "var", "name": "turns"}, {"op": "const", "type": "int64", "number": "1"}]}]}],
+       "left": {"op": "sub", "args": [{"op": "var", "name": "length of prices"}, {"op": "var", "name": "turns"}]},
+       "variables": [{"name": "low", "type": "int64"}, {"name": "turns", "type": "int64"}, {"name": "limit", "type": "int64"}]}},
+    {"kind": "return", "file": "shop/price.py", "line": 6, "values": [{"op": "var", "name": "low"}]}]}}
+```
+
+And this is the `fact` of a `run` with the one case `{"values": ["0", "2", "2", "1", "2"], "memories": [["1", "5"]]}`, which is `count_low([1, 5], 2)`:
+
+```json
+{"outcomes": [{
+  "values": ["1"],
+  "memories": [["1", "5"]],
+  "turns": [
+    {"loop": 0, "values": ["0", "0", "2"], "memories": [["1", "5"]]},
+    {"loop": 0, "values": ["1", "1", "2"], "memories": [["1", "5"]]}]}]}
+```
+
+With these answers, `requires: ["len(prices) <= 3"]` and `ensures: ["result <= len(prices)"]` are PROVEN.
+
+## The form
+
+- A member that is empty may be left out. `null`, a member this page doesn't name and a member given twice are refused.
+- **The function's numbers are text** in decimal, such as `"-1"`, because many JSON libraries round large numbers. A truth value is `"0"` or `"1"`. Only `line`, `most` and `loop` in a turn are JSON numbers.
+- **A type** is `bool`, `int1` to `int128` or `uint1` to `uint128`. `int8` holds -128 to 127, and `uint8` 0 to 255. With `[]` behind it, as in `int64[]`, it is a memory, which holds one such item at every address. An address is an `int64`.
+- A name has one type in the whole function. It may hold any characters, so a name with a space, such as `length of prices`, is one no rule can write.
+
+### The function
+
+| Member | Meaning |
+|---|---|
+| `assumes` | required: what the translation takes for granted, in words, such as how large a number can be. It is printed under PROVEN and BROKEN |
+| `params`, `results` | [variables](#variables): what the function takes and returns, without memories |
+| `memories` | variables whose types are memories: one for each type of item the lists hold |
+| `free` | the name of an `int64` variable: the first address that no list uses. Required with `memories`, and left out without them. Don't declare it elsewhere |
+| `given` | the [lists](#lists-and-text) the parameters hold |
+| `returned` | the lists the results hold, and `after(x)` for a list `x` the function can change. They are read in the memories as the function leaves them |
+| `unread` | parts a rule can't read, each with its `name` and, in `is`, what it is |
+| `steps` | the [steps](#steps) |
+
+### Variables
+
+| Member | Meaning |
+|---|---|
+| `name`, `type` | required |
+| `aliases` | other names a rule may use |
+| `unnamed` | `true` when no rule may name it |
+| `nilable` | `true` for a `bool` that says whether something is there: 1 is not nil, and 0 is nil. A rule compares it with `nil` |
+| `within` | the name of the `nilable` truth this value belongs to, such as the pointer whose field it is. When that is nil, the value is 0. It must name a `nilable` truth |
+
+### Steps
+
+Every step has a `kind`, the `file`, as a path from the repository's top level, and the `line`, from 1. Messages show both. The other members depend on the kind:
+
+| `kind` | Members | Meaning |
+|---|---|---|
+| `assign` | `targets`: variables; `values`: as many expressions | sets all targets at once, from the values before the step |
+| `branch` | `condition`, `then`, `else` | takes the steps of `then` or `else` |
+| `loop` | `condition`, `body`, `loop` | [a loop](#loops) |
+| `break`, `continue` | | leaves the innermost loop, or goes on with its next turn |
+| `return` | `values`: one for each of `results` | ends the function, or the `call` it stands in |
+| `panic` | `what` | the function fails here, as with an exception nobody catches. `run` must give the same text |
+| `unsupported` | `what` | the program can't translate what stands here. `what` names it, such as `a call of min`, and the message says `a call of min isn't supported yet`. The proof is UNKNOWN, even when no input gets here |
+| `call` | `targets`, `body` | the steps of a called function, written in place. Its `return` sets `targets` |
+| `any` | `targets`: one `int64`; `values`: the least and the greatest | sets the target to any number between the two, both included, when the language doesn't say which one |
+
+- Every path ends in a `return` or a `panic`.
+- **A variable that a branch or a loop sets, and a later step reads, needs a value before that branch or loop**, such as 0, even when every path through it sets the variable. Otherwise the proof is UNKNOWN: `reads x before it has a value`.
+- `targets` are written in full, with their type, each time.
+
+### Expressions
+
+An expression is an object with `op`. Three of them have members of their own:
+
+- `{"op": "const", "type": "int64", "number": "5"}`
+- `{"op": "var", "name": "limit"}`
+- `{"op": "convert", "type": "int8", "args": [...]}`, from one type of number to another
+
+The others have only `op` and `args`. Proctor works out their types. Both numbers of an operation have the same type, so convert one first when they differ; a shift's count may have a type of its own.
+
+| `op` | `args` | Result |
+|---|---|---|
+| `add`, `sub`, `mul`, `neg` | two numbers; `neg` one | the exact result, wrapped to the type |
+| `div`, `rem` | two numbers | division **towards zero**: -7 by 2 is -3, with the rest -1. The rest has the sign of the first number. The least number of a signed type divided by -1 wraps to itself |
+| `and`, `or`, `not` | truths, or numbers bit by bit | |
+| `xor` | two numbers | bit by bit |
+| `shl`, `shr` | a number and a count | bits shifted out are lost. A count as large as the width or larger gives 0, or -1 for `shr` of a negative number. `shr` of a signed number keeps its sign |
+| `eq` | two numbers or two truths | a truth |
+| `lt`, `le` | two numbers | a truth: less than, and less than or equal. The type says whether they are compared with a sign |
+| `choose` | a truth, and two values of one type | the first value when the truth holds, else the second |
+| `item` | a memory, an address | the item there |
+| `put` | a memory, an address, an item | the memory with that one item changed |
+| `copy` | a memory, an address, a source memory, an address in it, a count | the first memory with that many items of the source written at the address. The source is read as it was before |
+| `fill` | a memory, an address, a count, an item | the memory with that item at that many addresses |
+| `every` | a `var` that also has its `type`, a first and an end number, a truth | whether the truth holds for every value of the variable from the first up to, but not including, the end. The variable's name is used nowhere else |
+
+**Numbers wrap.** Where the language's numbers don't, use types wide enough for each result: the sum of two `int64` fits `int65`, and their product `int128`. Mark what could need more than 128 bits `unsupported`. Keep types as narrow as is right, since wide multiplications and divisions are hard for the solver.
+
+**Nothing in an expression fails by itself.** Where the real function fails, put a `branch` with a `panic` before the step:
+
+- **division:** when the divisor can be 0;
+- **a shift:** when the count can be negative. Proctor asks the solver whether an unguarded count can be, and the proof is then UNKNOWN;
+- **a list:** when an index can lie outside it. No operator checks an address.
+
+### Lists and text
+
+A list is a stretch of a memory. Its item `i` is at the address `start` + `i`. Two lists of one type share a memory, and can overlap.
+
+| Member | Meaning |
+|---|---|
+| `name` | required: the name rules use, such as `prices` in `len(prices)` and `prices[0]` |
+| `start`, `length`, `capacity` | the names of `int64` variables: where it starts, how many items it has, and for how many it has room. Of a parameter's list, they are among `params` |
+| `set` | the name of a `bool` variable: 0 when the list is nil. Then the other three are 0 |
+| `most` | required: the greatest capacity the list can have, from 1 to 281474976710656 (2^48) |
+| `items` | required: one entry for a list of plain values, `{"memory": "numbers"}`. For a list of objects, one for each field, with the field's `name` after a dot, as `.price`, and a memory of its own |
+| `aliases`, `unnamed`, `within` | as for a variable |
+
+- **A text** is a list of its bytes, in a `uint8[]` memory, without `capacity` and `set`.
+- **An item that is text** has three memories: `memory` for where each text starts and `length` for how long it is, both `int64[]`, and `text` for the bytes, `uint8[]`.
+- **To write an item**, assign the memory: `numbers` becomes `put(numbers, address, item)`.
+- **To make a new list**, use the addresses from `free` on, then raise `free` by the list's capacity. Never lower it.
+
+### Loops
+
+A turn runs `test`, then checks `condition`, and leaves the loop when it is false. Otherwise it runs the step's `body` and then `after`. `continue` goes to `after`, and `break` leaves without it. The step's `loop` holds:
+
+| Member | Meaning |
+|---|---|
+| `line` | required: the loop's first line as the source has it. A proof names the loop by it ([Rules at a loop](proofs.md#rules-at-a-loop)) |
+| `test`, `after` | steps, as above |
+| `left` | a number that is never negative at the start of a turn and falls with each, when the program knows one. Proctor proves it, and doesn't rely on it |
+| `variables`, `lists` | what a rule at the loop may name. They must have values before the loop |
+| `called` | for a loop in a called function: that function's name. It takes no rules, and `run` doesn't report its turns |
+
+Give each loop a variable `turns` that is 0 before it and grows by 1 at the end of `after`, and list it in `variables`: rules at a loop use that name for the number of turns that have ended.
+
+## Running the real function
+
+`run` gets `cases`. In each, `values` holds one number for each of `params`, and `memories` one list of items for each of `memories`. All memories of a case have the same number of items, at the addresses from 0. So a list is the items from `start` to `start` + `length`, and those behind it, up to `start` + `capacity`, are its spare room.
+
+Call the real function with exactly that input and report what it did. **Never calculate an outcome from the translation**: the comparison would then only compare the program with itself. An input can break `requires`, be nil, or hold two lists that overlap. If the language has no such value and the function could tell the difference, make the function `unsupported`.
+
+| Member of an outcome | Meaning |
+|---|---|
+| `values` | one for each of `results` |
+| `items` | for each list of `returned`, and each entry of its `items`, the list's items now. An item that is text gives two entries: the lengths, then the bytes of all texts in one list |
+| `memories` | for each of `memories`, the caller's items after the call, as many as the case gave |
+| `panic` | instead of these three, when the function failed: the `what` of the `panic` step it corresponds to |
+| `turns` | for each turn of each loop without `called`, in the order they ran, at most the first 64: `loop`, and `values`, `items` and `memories` for the loop's `variables` and `lists`. They are taken after `test`, when the condition holds and before `body` starts. A function that panics still reports the turns before |
+
+`loop` is the loop's number. Loops count from 0 in the order of the steps: a loop comes before those in its `test`, then its `body`, then its `after`.
+
+Where a list starts is `-1` when it lies in new memory, has no room, or is a text.
+
+A program that can't observe the turns of a loop must answer `unsupported` for it.
+
+## What Proctor checks
+
+- **The answer's form:** every name, type, member and number, before anything is calculated. What is wrong makes the proof UNKNOWN, with its place, such as `function.steps[0].values[0]: add doesn't take int64, int8`.
+- **The translation:** it is compared with the real function on many inputs, turns of loops included ([The comparison](proofs.md#the-comparison)). When they differ, the proof is UNKNOWN and the message shows the input and both results.
+- **A broken rule:** before Proctor says BROKEN, the real function runs with the input found.
+
+| Limit | Value |
+|---|---|
+| one answer | 16 MiB |
+| values in a translation | 100,000 |
+| values in the outcomes of one `run` | 1,000,000 |
+| bytes in one text, such as a name | 4,096 |
+| operators inside one another in an expression | 1,000 |
+| JSON inside JSON | 4,000 levels |
+| turns followed, and items of a list | as for Go ([Loops](proofs.md#loops), [Limits](proofs.md#limits)) |
+
+### What Proctor can't catch
+
+- **A mistake that shows on few inputs.** The comparison tries a sample. A failure the translation leaves out, such as an exception for one number of 2^64, can go unnoticed, and PROVEN is then wrong.
+- **A program that doesn't run the real function**, or runs another one.
+- **A false `assumes`.** It is text for people, and Proctor doesn't check it.
+- **A wrong `most`**, when it is lower than the language allows.
+
+## Test the program
+
+Both operations are ordinary steps, so specifications test them like any driver's. Here the function `split` divides by its second parameter:
+
+```yaml
+# proctor/specs/reader.yaml
+scenarios:
+  - id: READ-001
+    name: the reader says when a function isn't there
+    steps:
+      - id: missing
+        do: python.translate
+        with: { root: ../../.., function: "shop/price.py:refund" }
+        expect:
+          equal: { $.missing: "shop/price.py has no function refund" }
+  - id: RUN-001
+    name: the reader runs the real function, a division by zero included
+    steps:
+      - id: run
+        do: python.run
+        with:
+          root: ../../..
+          function: "shop/price.py:split"
+          cases:
+            - { values: ["7", "2"], memories: [] }
+            - { values: ["1", "0"], memories: [] }
+        expect:
+          equal:
+            $.outcomes[0].values[0]: "4"
+            $.outcomes[1].panic: division by zero
+```
+
+Steps show what the program answers, but only `proctor prove` checks the form. So also keep proofs of small functions, one for each construct the program translates: a PROVEN for a rule that holds, and a BROKEN for one that doesn't.

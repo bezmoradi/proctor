@@ -22,7 +22,7 @@ type exit struct {
 }
 
 type loopCopy struct {
-	proof.Loop
+	*proof.Loop
 	stmt             ast.Stmt
 	seen             []*types.Var
 	variables, lists []place
@@ -134,13 +134,27 @@ func (t *translator) newLoop(s ast.Stmt, body *ast.BlockStmt, ranged *ast.RangeS
 		return nil, proof.Variable{}, t.unsupported("a loop in a case that another case falls into", s.Pos())
 	}
 	t.frame.loops[s] = true
-	l := &proof.Loop{Number: t.loopCount, Line: t.src.line(s.Pos(), body.Lbrace), Called: t.frame.called}
-	t.loopCount++
+	l := &proof.Loop{Line: t.src.line(s.Pos(), body.Lbrace), Called: t.frame.called}
 	turns := t.set(turnsName, s.Pos(), numberOf(0))
 	if err := t.nameable(l, s, body, ranged, turns); err != nil {
 		return nil, turns, err
 	}
 	return l, turns, nil
+}
+
+func numberLoops(steps []proof.Step, from int) int {
+	for _, s := range steps {
+		parts := [][]proof.Step{s.Then, s.Else, s.Body}
+		if s.Loop != nil {
+			s.Loop.Number = from
+			from++
+			parts = [][]proof.Step{s.Loop.Test, s.Body, s.Loop.After}
+		}
+		for _, part := range parts {
+			from = numberLoops(part, from)
+		}
+	}
+	return from
 }
 
 func (s *source) line(from, to token.Pos) string {
@@ -166,7 +180,7 @@ func (t *translator) nameable(l *proof.Loop, s ast.Stmt, body *ast.BlockStmt, ra
 			}
 		}
 	}
-	c := loopCopy{stmt: s, variables: []place{{kind: turnsPlace}}}
+	c := loopCopy{Loop: l, stmt: s, variables: []place{{kind: turnsPlace}}}
 	for _, o := range t.visible(scope, at, hidden) {
 		named = named || o.Name() == turnsName
 		c.seen = append(c.seen, o)
@@ -184,7 +198,6 @@ func (t *translator) nameable(l *proof.Loop, s ast.Stmt, body *ast.BlockStmt, ra
 		}
 	}
 	if t.frame.called == "" {
-		c.Loop = *l
 		t.loops = append(t.loops, c)
 	}
 	return nil
@@ -374,7 +387,7 @@ func (t *translator) fallingIn(cond ast.Expr, counter types.Object, up bool) pro
 		return proof.Expr{}
 	}
 	var out proof.Expr
-	order, count, loops := t.order, t.count, t.loopCount
+	order, count := t.order, t.count
 	steps := t.inside(func() {
 		low, lowErr := t.scalar(small)
 		high, highErr := t.scalar(large)
@@ -382,7 +395,7 @@ func (t *translator) fallingIn(cond ast.Expr, counter types.Object, up bool) pro
 			out = difference(high, low)
 		}
 	})
-	t.order, t.count, t.loopCount = order, count, loops
+	t.order, t.count = order, count
 	if len(steps) > 0 {
 		return proof.Expr{}
 	}

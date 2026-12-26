@@ -20,6 +20,8 @@ says null "{\"function\": {$head, \"steps\": null}}"
 says silent '{"function": {"params": [], "steps": []}}'
 says width '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int129"}]}}'
 says name '{"function": {"assumes": "x", "params": [{"name": "", "type": "int8"}]}}'
+says memory '{"function": {"assumes": "x", "memories": [{"name": "m", "type": "int8[]"}]}}'
+says nomemory '{"function": {"assumes": "x", "free": "f"}}'
 says again '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int8"}, {"name": "a", "type": "int8"}]}}'
 gives operator "{\"op\": \"pow\", \"args\": [$a, $a]}"
 gives counts "{\"op\": \"count\", \"args\": [$a, $a, $a, $a]}"

@@ -119,6 +119,8 @@ jobs:
         run: sh scripts/check-examples.sh sample "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: The Python example driver, on the host and in its image
         run: sh scripts/check-examples.sh python "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
+      - name: The Python functions' proofs, through a language program
+        run: sh scripts/check-examples.sh language "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: Proctor checks itself
         run: sh scripts/check-examples.sh self "$RUNNER_TEMP/proctor" "$RUNNER_TEMP"
       - name: Upload the report
