@@ -27,6 +27,17 @@ func None(n int8) []int { return nil }
 func Cut(x []int) []int { return x[:0] }
 
 func Same(x, y []int) bool { return x[0] == y[0] }
+
+func Last(x []int8) int8 {
+	for len(x) > 1 {
+		x = x[1:]
+	}
+	return x[0]
+}
+
+func Whole(x []int) []int { return x }
+
+func Three(x []int) int { return len(x[:3]) }
 G
 rules <<'Y'
   - { id: FIRST-1, name: the first item of a list of any length, function: calc.First, ensures: ["len(x) == 0 || result == x[0]", "len(x) != 0 || result == 0"] }
@@ -46,5 +57,9 @@ rules <<'Y'
   - { id: SAME-1, name: two lists share an item, function: calc.Same, requires: ["len(x) == 2", "len(y) == 2", "x[0] == 1", "x[1] == 2", "y[0] == 2", "y[1] == 3", "!apart(x, y)"], ensures: ["result"] }
   - { id: SAME-2, name: the second list starts first, function: calc.Same, requires: ["len(x) == 2", "len(y) == 2", "x[0] == 2", "x[1] == 3", "y[0] == 1", "y[1] == 2", "!apart(x, y)"], ensures: ["result"] }
   - { id: SAME-3, name: two lists that are apart, function: calc.Same, requires: ["len(x) == 1", "len(y) == 1", "x[0] == 1", "y[0] == 2", "apart(x, y)"], ensures: ["result"] }
+  - { id: LAST-1, name: a parameter set anew leaves the list of the caller, function: calc.Last, requires: ["0 < len(x) && len(x) <= 3"], ensures: ["result == x[len(x) - 1]", "len(after(x)) == len(x)"] }
+  - { id: WHOLE-1, name: a result shares the list it came from, function: calc.Whole, requires: ["len(x) <= 3"], ensures: ["sameItems(result, x)", "len(x) == 0 || !apart(result, x)"] }
+  - { id: WHOLE-2, name: a result is a list of its own, function: calc.Whole, requires: ["len(x) == 1", "x[0] == 7"], ensures: ["apart(result, x)"] }
+  - { id: THREE-1, name: a slice past the spare items panics, function: calc.Three, requires: ["len(x) == 2", "x[0] == 7", "x[1] == 8"], ensures: ["false"] }
 Y
 prove

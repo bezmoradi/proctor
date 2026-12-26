@@ -6,6 +6,8 @@ code <<'G'
 func Length(x []int) int { return len(x) }
 
 func Size(s string) int { return len(s) }
+
+func Count(x []int, a uint32) int { return len(x) }
 G
 rules <<'Y'
   - { id: ITEM-1, name: an index nothing guards, function: calc.Length, requires: ["x[0] > 0"], ensures: ["true"] }
@@ -18,5 +20,6 @@ rules <<'Y'
   - { id: NONE-1, name: no list is that short, function: calc.Length, requires: ["len(x) < 0"], ensures: ["true"] }
   - { id: NONE-2, name: no list is both, function: calc.Length, requires: ["len(x) == 2", "sorted(x)", "x[0] > x[1]"], ensures: ["true"] }
   - { id: LONG-1, name: a list too long to try, function: calc.Length, requires: ["len(x) > 5000000"], ensures: ["result > 0"] }
+  - { id: RARE-1, name: an index behind the end for one number in many, function: calc.Count, requires: ["len(x) != 1 || x[0] == 7"], ensures: ["a * a * a != 1860867 || len(x) != 1 || x[1] <= 5 || x[1] > 5"] }
 Y
 prove

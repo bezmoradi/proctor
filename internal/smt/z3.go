@@ -149,8 +149,8 @@ func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string
 }
 
 func unknown(text string) error {
-	const limitReached = "(:reason-unknown \"canceled\")\n"
-	if text == limitReached {
+	switch text {
+	case "(:reason-unknown \"canceled\")\n", "(:reason-unknown \"max. resource limit exceeded\")\n":
 		return errors.New("Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; split the function, or let requires allow fewer inputs")
 	}
 	return fmt.Errorf("Z3 found no answer: %q", cut(text))

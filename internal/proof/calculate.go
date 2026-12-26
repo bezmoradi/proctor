@@ -398,7 +398,8 @@ func sameItems(x, y Memory) bool {
 }
 
 func (l *listed) apart(other *listed) bool {
-	if l.room.Sign() == 0 || other.room.Sign() == 0 || !slices.Equal(l.memories, other.memories) {
+	sameMemory := func(a, b string) bool { return memoryName(a) == memoryName(b) }
+	if l.room.Sign() == 0 || other.room.Sign() == 0 || !slices.EqualFunc(l.memories, other.memories, sameMemory) {
 		return true
 	}
 	end := func(o *listed) *big.Int { return new(big.Int).Add(o.start, o.room) }

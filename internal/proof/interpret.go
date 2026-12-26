@@ -119,6 +119,9 @@ func (f Function) follow(c Case, most int) (followed, error) {
 		return followed{}, errors.New("the translated function returns another number of values than it says")
 	}
 	final := maps.Clone(end.env)
+	for i, p := range f.Params {
+		final[p.Name] = exactValue{number: c.Values[i]}
+	}
 	for i, v := range f.Results {
 		final[v.Name] = end.values[i]
 	}
