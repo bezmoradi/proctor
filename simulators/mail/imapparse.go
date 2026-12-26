@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -46,11 +47,28 @@ type segment struct {
 	hasLit  bool
 }
 
-var literalRE = regexp.MustCompile(`\{([0-9]{1,10})(\+?)\}$`)
+var literalRE = regexp.MustCompile(`\{([0-9]+)(\+?)\}$`)
+
+func number(s string) (uint32, error) {
+	n, err := strconv.ParseUint(s, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("%q is not a whole number from 0 to %d", s, uint32(math.MaxUint32))
+	}
+	return uint32(n), nil
+}
+
+func nonZeroNumber(s string) (uint32, error) {
+	n, err := number(s)
+	if err != nil || s[0] == '0' {
+		return 0, fmt.Errorf("%q is not a whole number from 1 to %d without leading zeros", s, uint32(math.MaxUint32))
+	}
+	return n, nil
+}
 
 type commandError struct {
-	tag string
-	msg string
+	tag    string
+	msg    string
+	closes bool
 }
 
 func (e *commandError) Error() string { return e.msg }
@@ -71,10 +89,18 @@ func (x *imapSession) readCommand() ([]segment, error) {
 			segs = append(segs, segment{text: line})
 			return segs, nil
 		}
-		n, _ := strconv.Atoi(m[1])
 		plus := m[2] == "+"
 		text := line[:len(line)-len(m[0])]
-		limit := maxLiteral
+		tag, _, _ := strings.Cut(strings.TrimSpace(segs0(segs, text)), " ")
+		n, err := number(m[1])
+		if err != nil {
+			msg := fmt.Sprintf("the size of a literal: %v", err)
+			if plus {
+				msg += ", so where the next command starts is unknown"
+			}
+			return nil, &commandError{tag: tag, msg: msg, closes: plus}
+		}
+		limit := uint32(maxLiteral)
 		if isAppend(segs0(segs, text)) {
 			limit = MaxMessage
 		}
@@ -85,7 +111,6 @@ func (x *imapSession) readCommand() ([]segment, error) {
 				}
 				_, _ = readLine(x.r, maxIMAPLine)
 			}
-			tag, _, _ := strings.Cut(strings.TrimSpace(segs0(segs, text)), " ")
 			return nil, &commandError{tag: tag, msg: fmt.Sprintf("literal of %d bytes is larger than %d", n, limit)}
 		}
 		if !plus {

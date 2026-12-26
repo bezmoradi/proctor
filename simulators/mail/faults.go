@@ -104,9 +104,8 @@ func ParseFault(b []byte, now time.Time) (*Fault, error) {
 	if err := dec.Decode(&r); err != nil {
 		return nil, fmt.Errorf("the fault must be a JSON object with protocol, then stage and code (smtp) or command and answer (imap), text, times and ttl_ms: %v", err)
 	}
-	ttl := time.Duration(r.TTLMS) * time.Millisecond
 	switch {
-	case ttl < MinFaultTTL || ttl > MaxFaultTTL:
+	case r.TTLMS < MinFaultTTL.Milliseconds() || r.TTLMS > MaxFaultTTL.Milliseconds():
 		return nil, fmt.Errorf("ttl_ms %d must be from 1000 (1s) to 3600000 (1h)", r.TTLMS)
 	case r.Times < 0 || r.Times > MaxFaultTimes:
 		return nil, fmt.Errorf("times %d must be from 1 to %d", r.Times, MaxFaultTimes)
@@ -122,7 +121,7 @@ func ParseFault(b []byte, now time.Time) (*Fault, error) {
 	}
 	tag := make([]byte, 8)
 	_, _ = rand.Read(tag)
-	f := &Fault{ID: "fault-" + hex.EncodeToString(tag), Protocol: r.Protocol, Text: r.Text, Times: r.Times, Expires: now.Add(ttl)}
+	f := &Fault{ID: "fault-" + hex.EncodeToString(tag), Protocol: r.Protocol, Text: r.Text, Times: r.Times, Expires: now.Add(time.Duration(r.TTLMS) * time.Millisecond)}
 	switch r.Protocol {
 	case "smtp":
 		switch {

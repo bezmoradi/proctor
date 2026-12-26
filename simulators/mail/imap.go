@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"regexp"
 	"slices"
@@ -118,6 +119,12 @@ func (s *Server) serveIMAP(id uint64, c net.Conn, implicit bool) {
 	for !x.closed {
 		segs, err := x.readCommand()
 		if ce, ok := errors.AsType[*commandError](err); ok {
+			if ce.closes {
+				s.logf("imap session %d: answered BYE %s", id, ce.msg)
+				x.untagged("BYE %s", ce.msg)
+				_ = x.flush()
+				return
+			}
 			tag := ce.tag
 			if tag == "" {
 				tag = "*"
@@ -693,7 +700,9 @@ func (x *imapSession) appendMessage(a []node) result {
 	return okCode(fmt.Sprintf("APPENDUID %d %d", b.UIDValidity, m.UID), "APPEND completed")
 }
 
-type seqRange struct{ lo, hi uint32 }
+const lastNumber = uint64(math.MaxUint32) + 1
+
+type seqRange struct{ lo, hi uint64 }
 
 func parseSet(s string) ([]seqRange, error) {
 	var out []seqRange
@@ -720,30 +729,30 @@ func parseSet(s string) ([]seqRange, error) {
 	return out, nil
 }
 
-func setNumber(s string) (uint32, error) {
+func setNumber(s string) (uint64, error) {
 	if s == "*" {
-		return ^uint32(0), nil
+		return lastNumber, nil
 	}
-	n, err := strconv.ParseUint(s, 10, 32)
-	if err != nil || n == 0 {
+	n, err := nonZeroNumber(s)
+	if err != nil {
 		return 0, fmt.Errorf("%q is not a message number or *", s)
 	}
-	return uint32(n), nil
+	return uint64(n), nil
 }
 
 func inSet(set []seqRange, n, max uint32) bool {
 	for _, r := range set {
 		lo, hi := r.lo, r.hi
-		if lo == ^uint32(0) {
-			lo = max
+		if lo == lastNumber {
+			lo = uint64(max)
 		}
-		if hi == ^uint32(0) {
-			hi = max
+		if hi == lastNumber {
+			hi = uint64(max)
 		}
 		if lo > hi {
 			lo, hi = hi, lo
 		}
-		if n >= lo && n <= hi {
+		if uint64(n) >= lo && uint64(n) <= hi {
 			return true
 		}
 	}

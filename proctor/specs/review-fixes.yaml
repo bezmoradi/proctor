@@ -214,3 +214,52 @@ scenarios:
               - "an unknown reference in a query: exit 3: unsupported reference $${bob id}: supported are $${run.id}, $${<identity>.<value>} and $${name} for values saved by earlier steps|unsupported reference $${bob id}: supported are $${run.id}, $${uuid.<label>}, $${instance.index}, $${instance.name}, $${instance.dir}, $${repeat.index}, $${fill(N)}, $${secret.<name>}, $${time.now}, $${time.today}, $${hmac.sha256(...)}, $${fixture.<name>}, $${<identity>.<value>} and $${name} for values saved by earlier steps\n"
               - "a named pipe as ca_bundle: exit 3: ca_bundle TMP/ca.pem isn't a regular file \n"
               - "a failed step's excerpt: exit 1: access_token\\\":\\\"[redacted]\\\"|max_tokens\\\":\\\"1024\\\"|secret_hits\\\":[\\\"stripe\\\"]|totalTokens\\\":\\\"77\\\"\n"
+  - id: REV-011
+    name: "the simulators: an IMAP number, a time in ms or a timestamp too large to hold is refused or kept whole, and the simulator still answers"
+    steps:
+      - id: numbers
+        do: cli.run
+        with: { command: review, args: [numbers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "FETCH 1 BODY[]<1.9223372036854775807>: t BAD the length in <1.9223372036854775807>: \"9223372036854775807\" is not a whole number from 1 to 4294967295 without leading zeros\n"
+              - "NOOP: t OK NOOP completed\n"
+              - "FETCH 1 BODY[HEADER.FIELDS (SUBJECT)]<6.13>: * 1 FETCH (BODY[HEADER.FIELDS (SUBJECT)]<6> {9} | t: hi |  | ) | t OK FETCH completed\n"
+              - "FETCH 1 BODY[HEADER.FIELDS (SUBJECT)]<6.4294967295>: * 1 FETCH (BODY[HEADER.FIELDS (SUBJECT)]<6> {9} | t: hi |  | ) | t OK FETCH completed\n"
+              - "FETCH 1 BODY[HEADER.FIELDS (SUBJECT)]<99999.1>: * 1 FETCH (BODY[HEADER.FIELDS (SUBJECT)]<99999> {0} | ) | t OK FETCH completed\n"
+              - "FETCH 1 BODY[HEADER.FIELDS (SUBJECT)]<4294967295.4294967295>: * 1 FETCH (BODY[HEADER.FIELDS (SUBJECT)]<4294967295> {0} | ) | t OK FETCH completed\n"
+              - "FETCH 1 BODY[HEADER.FIELDS (SUBJECT)]<6.0>: t BAD the length in <6.0>: \"0\" is not a whole number from 1 to 4294967295 without leading zeros\n"
+              - "FETCH 1 BODY[HEADER.FIELDS (SUBJECT)]<6.013>: t BAD the length in <6.013>: \"013\" is not a whole number from 1 to 4294967295 without leading zeros\n"
+              - "FETCH 1 BODY[HEADER.FIELDS (SUBJECT)]<6.4294967296>: t BAD the length in <6.4294967296>: \"4294967296\" is not a whole number from 1 to 4294967295 without leading zeros\n"
+              - "FETCH 1 BODY[HEADER.FIELDS (SUBJECT)]<4294967296.1>: t BAD the start in <4294967296.1>: \"4294967296\" is not a whole number from 0 to 4294967295\n"
+              - "FETCH 1 BODY[HEADER.FIELDS (SUBJECT)]<6>: t BAD a partial fetch needs <start.length>\n"
+              - "FETCH 1 BODY[4294967296]: t BAD a part number in section \"4294967296\": \"4294967296\" is not a whole number from 1 to 4294967295 without leading zeros\n"
+              - "FETCH 1 BODY[1.99999999999999999999.MIME]: t BAD a part number in section \"1.99999999999999999999.MIME\": \"99999999999999999999\" is not a whole number from 1 to 4294967295 without leading zeros\n"
+              - "FETCH * UID: * 1 FETCH (UID 1) | t OK FETCH completed\n"
+              - "FETCH 4294967295 UID: t OK FETCH completed\n"
+              - "UID FETCH 4294967295 UID: t OK FETCH completed\n"
+              - "UID SEARCH UID 4294967295: * SEARCH | t OK SEARCH completed\n"
+              - "FETCH 4294967296 UID: t BAD \"4294967296\" is not a message number or *\n"
+              - "SEARCH LARGER 4294967295: * SEARCH | t OK SEARCH completed\n"
+              - "SEARCH LARGER 4294967296: t BAD \"4294967296\" is not a whole number from 0 to 4294967295\n"
+              - "SEARCH SMALLER -0: t BAD \"-0\" is not a whole number from 0 to 4294967295\n"
+              - "NOOP {4294967295}: t BAD literal of 4294967295 bytes is larger than 65536\n"
+              - "NOOP {4294967296}: t BAD the size of a literal: \"4294967296\" is not a whole number from 0 to 4294967295\n"
+              - "NOOP {99999999999999999999}: t BAD the size of a literal: \"99999999999999999999\" is not a whole number from 0 to 4294967295\n"
+              - "NOOP {99999999999999999999+}: * BYE the size of a literal: \"99999999999999999999\" is not a whole number from 0 to 4294967295, so where the next command starts is unknown | closed\n"
+              - "logged: answered BYE the size of a literal: \"99999999999999999999\" is not a whole number from 0 to 4294967295, so where the next command starts is unknown\n"
+              - "mail seed: 400 {\"error\":\"ttl_ms 288230376151716744 must be from 1000 (1s) to 3600000 (1h)\",\"code\":\"bad_request\"}\n"
+              - "mail fault: 400 {\"error\":\"ttl_ms 288230376151716744 must be from 1000 (1s) to 3600000 (1h)\",\"code\":\"bad_request\"}\n"
+              - "http ttl_ms: 400 {\"error\":\"ttl_ms must be from 1000 to 3600000\",\"code\":\"bad_request\"}\n"
+              - "http delay_ms: 400 {\"error\":\"delay_ms must be from 1 to 600000\",\"code\":\"bad_request\"}\n"
+              - "http answers' ttl_ms: 400 {\"error\":\"ttl_ms must be from 1000 to 3600000\",\"code\":\"bad_request\"}\n"
+              - "http an answer's delay_ms: 400 {\"error\":\"answers[0]: delay_ms must be from 1 to 600000\",\"code\":\"bad_request\"}\n"
+              - "grpc ttl_ms: 400 {\"error\":\"ttl_ms must be from 1000 to 3600000\",\"code\":\"bad_request\"}\n"
+              - "grpc delay_ms: 400 {\"error\":\"delay_ms must be from 1 to 600000\",\"code\":\"bad_request\"}\n"
+              - "oidc ttl_ms: 400 {\"error\":\"ttl_ms must be 1000 to 3600000\",\"code\":\"bad_request\"}\n"
+              - "oidc lifetimes_ms: 400 {\"error\":\"lifetimes_ms.code must be 1000 to 600000\",\"code\":\"bad_request\"}\n"
+              - "otel end_time: 2554-07-21T23:34:33.709551615Z\n"
