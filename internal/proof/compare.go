@@ -142,6 +142,13 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 		return nil, fmt.Errorf("Proctor's formula and the compiled function disagree: for %s the formula gives %s, and the function gives %s; %s",
 			q.function.shown(input), q.function.toldResults(input, formula), q.function.toldResults(input, real), ourMistake)
 	}
+	own, err := q.function.follow(input, mostRun, leastPick)
+	if err != nil {
+		return nil, fmt.Errorf("for %s: %w", q.function.shown(input), err)
+	}
+	if err := q.function.sameWatched(input, own.Outcome, real); err != nil {
+		return nil, err
+	}
 	values, where := named(q.function.Params, input.Values), q.function.shown(input)
 	allowed := true
 	for i, rule := range q.requires {

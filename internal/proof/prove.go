@@ -75,8 +75,9 @@ type Solver interface {
 
 type Outcome struct {
 	Seen
-	Panic string
-	Turns []Turn
+	Panic   string
+	Turns   []Turn
+	Watched []Watch
 }
 
 type Runner interface {

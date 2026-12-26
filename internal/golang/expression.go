@@ -161,7 +161,10 @@ func (t *translator) lazily(op token.Token, at token.Pos, x proof.Expr, right fu
 	if op == token.LOR {
 		known, needed = proof.OpOr, proof.Not(x)
 	}
-	if len(steps) == 0 {
+	if onlyWatches(steps) {
+		if len(steps) > 0 {
+			t.watchBranch(at, needed, steps)
+		}
 		return proof.Apply(known, proof.Bool, x, y), nil
 	}
 	v := t.temporary(at, x)

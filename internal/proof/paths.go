@@ -199,6 +199,8 @@ func (w *walker) step(s Step, st state) (state, error) {
 		return w.any(s, st)
 	case StepCall:
 		return w.call(s, st)
+	case StepWatch, StepWatchBranch:
+		return st, w.watched(s, st)
 	case StepBranch:
 		return w.branch(s, st)
 	case StepLoop:

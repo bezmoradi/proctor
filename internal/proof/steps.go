@@ -70,6 +70,7 @@ type Unread struct {
 type Place struct {
 	File string
 	Line int
+	Site int
 }
 
 func (p Place) String() string { return fmt.Sprintf("%s:%d", p.File, p.Line) }
@@ -87,6 +88,8 @@ const (
 	StepBreak       StepKind = "break"
 	StepContinue    StepKind = "continue"
 	StepUnsupported StepKind = "unsupported"
+	StepWatch       StepKind = "watch"
+	StepWatchBranch StepKind = "watch branch"
 )
 
 type Step struct {

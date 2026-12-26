@@ -15,8 +15,24 @@ import (
 const (
 	casesPipe   = 3
 	answersPipe = 4
-	mostTurns   = 64
 	outside     = -1
+)
+
+type Most struct{ Turns, Watched int }
+
+type (
+	Any    = any
+	Bool   = bool
+	Int    = int
+	Int8   = int8
+	Int16  = int16
+	Int32  = int32
+	Int64  = int64
+	Uint   = uint
+	Uint8  = uint8
+	Uint16 = uint16
+	Uint32 = uint32
+	Uint64 = uint64
 )
 
 type Function struct {
@@ -59,14 +75,18 @@ type recording struct {
 	cells *cells
 	turns int
 	words []string
+	seen  []string
+	sites int
 }
 
 var (
+	most     Most
 	errGiven = errors.New("an error given by the caller")
 	current  *recording
 )
 
-func Serve(functions ...Function) {
+func Serve(limits Most, functions ...Function) {
+	most = limits
 	in, out := os.NewFile(casesPipe, "cases"), os.NewFile(answersPipe, "answers")
 	answers := bufio.NewWriter(out)
 	known, err := readAll(functions)
@@ -83,7 +103,7 @@ func Serve(functions ...Function) {
 }
 
 func Turn(loop, turns int, seen ...any) {
-	if current.turns == mostTurns {
+	if current.turns == most.Turns {
 		return
 	}
 	current.turns++
@@ -94,6 +114,14 @@ func Turn(loop, turns int, seen ...any) {
 	l := current.loops[loop]
 	current.words = append(current.words, strconv.Itoa(loop))
 	current.words = append(current.words, current.cells.seen(l, roots, turns)...)
+}
+
+func Watch[T any](site int, v T) T {
+	if current.sites < most.Watched {
+		current.sites++
+		current.seen = append(append(current.seen, strconv.Itoa(site)), scalar(reflect.ValueOf(v))...)
+	}
+	return v
 }
 
 func readAll(functions []Function) ([]function, error) {
@@ -187,10 +215,12 @@ func (f function) answer(words []string) (string, error) {
 			return "", err
 		}
 		if ending(again) != ending(said) {
-			return "", fmt.Errorf("the function gives %q, and its copy that reports each turn gives %q; what depends on the capacity Go picks for a new list can differ", said, again)
+			return "", fmt.Errorf("the function gives %q, and its copy that reports the values on the way gives %q; what depends on the capacity Go picks for a new list can differ", said, again)
 		}
 	}
-	return strings.Join(append([]string{said, "turns", strconv.Itoa(current.turns)}, current.words...), " "), nil
+	turns := append([]string{said, "turns", strconv.Itoa(current.turns)}, current.words...)
+	watched := append([]string{"watched", strconv.Itoa(current.sites)}, current.seen...)
+	return strings.Join(append(turns, watched...), " "), nil
 }
 
 func (f function) run(call reflect.Value, words []string) (string, error) {

@@ -269,7 +269,7 @@ func (t *translator) compound(s *ast.AssignStmt, op token.Token) error {
 	if target != nil {
 		t.check(target)
 		x = t.held(target)
-	} else if x, err = t.expr(s.Lhs[0]); err != nil {
+	} else if x, err = t.evaluate(s.Lhs[0]); err != nil {
 		return err
 	}
 	if isText(of) {
@@ -421,8 +421,14 @@ func (t *translator) incDec(s *ast.IncDecStmt) error {
 	if target != nil {
 		t.check(target)
 		x = t.held(target).parts[0]
-	} else if x, err = t.scalar(s.X); err != nil {
-		return err
+	} else {
+		v, err := t.evaluate(s.X)
+		if err != nil {
+			return err
+		}
+		if x, err = t.single(s.X, v); err != nil {
+			return err
+		}
 	}
 	op := proof.OpAdd
 	if s.Tok == token.DEC {

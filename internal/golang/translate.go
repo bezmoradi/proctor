@@ -39,6 +39,7 @@ type translation struct {
 	decl    *ast.FuncDecl
 
 	loopCount int
+	watching  watching
 }
 
 type givenPointer struct {
@@ -69,6 +70,7 @@ type translator struct {
 	free        proof.Variable
 	texts       constants
 	loops       []loopCopy
+	watching    watching
 }
 
 func (t *translator) unsupported(what string, at token.Pos) error {
@@ -89,8 +91,8 @@ func (s *source) translate(decl *ast.FuncDecl) (translation, error) {
 	at := s.place(decl.Name.Pos())
 	c := callee{src: s, decl: decl}
 	t := &translator{
-		src: s, start: at, vars: map[types.Object]value{}, taken: map[string]bool{}, checked: map[string]bool{},
-		calls: []string{c.id()}, order: newOrder(), frame: frame{loops: map[ast.Stmt]bool{}},
+		src: s, watching: newWatching(s), start: at, vars: map[types.Object]value{}, taken: map[string]bool{}, checked: map[string]bool{},
+		calls: []string{c.id()}, order: newOrder(), frame: frame{decl: decl, loops: map[ast.Stmt]bool{}},
 		memories: map[string]*memory{}, texts: constants{at: map[string]int64{}},
 	}
 	f, err := t.signature(decl)
@@ -106,6 +108,7 @@ func (s *source) translate(decl *ast.FuncDecl) (translation, error) {
 	}
 	f.Steps, f.loops, f.decl = append(t.placeTexts(at), t.steps...), t.loops, decl
 	f.loopCount = numberLoops(f.Steps, 0)
+	f.watching = t.watching
 	t.addMemories(&f)
 	return f, nil
 }

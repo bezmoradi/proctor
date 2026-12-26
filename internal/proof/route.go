@@ -563,6 +563,9 @@ func (q *inquiry) sameAs(s *study, run followed, real Outcome) error {
 	if len(own.Turns) != len(real.Turns) {
 		return wrong(" on the turns of its loops", fmt.Sprint(len(own.Turns)), fmt.Sprint(len(real.Turns)))
 	}
+	if err := f.sameWatched(s.input, own, real); err != nil {
+		return err
+	}
 	loops := map[int]*Loop{}
 	anyStep(f.Steps, func(s Step) bool {
 		if s.Kind == StepLoop && s.Loop.Called == "" {

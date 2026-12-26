@@ -10,6 +10,7 @@ import (
 )
 
 type frame struct {
+	decl    *ast.FuncDecl
 	results []types.Type
 	named   []value
 	after   []proof.Variable
@@ -141,12 +142,13 @@ func (t *translator) inline(c callee, e *ast.CallExpr) ([]value, error) {
 	}
 	var targets []proof.Variable
 	var out []value
-	inner := frame{called: c.name(), loops: map[ast.Stmt]bool{}}
+	inner := frame{decl: c.decl, called: c.name(), loops: map[ast.Stmt]bool{}}
 	for r := range c.of.Results().Variables() {
 		v := t.fresh(c.decl.Name.Name+"()", r.Type())
 		targets, out = append(targets, v.vars...), append(out, v)
 		inner.results = append(inner.results, r.Type())
 	}
+	t.watchCall(c, e)
 	outerSrc, outerFrame := t.src, t.frame
 	t.calls = append(t.calls, c.id())
 	place := outerSrc.place(e.Pos())

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"proctor/internal/proof"
 )
 
 const (
@@ -108,13 +110,13 @@ func (s *source) mainText(harness string, functions []string, mark string) strin
 	reflect, testing, serve := s.freeName("reflect_"), s.freeName("testing_"), s.freeName("harness_")
 	var b strings.Builder
 	fmt.Fprintf(&b, "package %s\n\nimport (\n\t%s \"reflect\"\n\t%s \"testing\"\n\n\t%s %q\n)\n\n", s.types.Name(), reflect, testing, serve, s.listed.ImportPath+"/"+harness)
-	fmt.Fprintf(&b, "var %sTurn = %s.Turn\n\n", mark, serve)
-	fmt.Fprintf(&b, "func %s(*%s.M) {\n\t%s.Serve(\n", entryPoint, testing, serve)
-	for _, name := range functions {
+	fmt.Fprintf(&b, "var %sTurn = %s.Turn\n\n%s\n", mark, serve, watchFunctions(mark, serve))
+	fmt.Fprintf(&b, "func %s(*%s.M) {\n\t%s.Serve(%s.Most{Turns: %d, Watched: %d},\n", entryPoint, testing, serve, serve, proof.MostTurns, proof.MostWatched)
+	for i, name := range functions {
 		f := s.translated[name]
 		fmt.Fprintf(&b, "\t\t%s.Function{Call: %s.ValueOf(%s), In: %q, Out: %q, Lists: %q, Cells: %q", serve, reflect, goName(f.decl, f.decl.Name.Name), written(f.in), written(f.out), written(f.lists), written(f.cells))
-		if len(f.loops) > 0 {
-			fmt.Fprintf(&b, ", Copy: %s.ValueOf(%s), Loops: []%s.Loop{", reflect, goName(f.decl, copyName(f.decl, mark)), serve)
+		if f.copied() {
+			fmt.Fprintf(&b, ", Copy: %s.ValueOf(%s), Loops: []%s.Loop{", reflect, goName(f.decl, copyPrefix(mark, i)+f.decl.Name.Name), serve)
 			for _, l := range f.loops {
 				fmt.Fprintf(&b, "{Number: %d, Variables: %q, Lists: %q}, ", l.Number, written(l.variables), written(l.lists))
 			}
