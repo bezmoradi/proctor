@@ -121,14 +121,36 @@ func (r *Report) checkProof(full, where string, p model.Proof, seen map[string]s
 	if p.Requires != nil && len(p.Requires) == 0 {
 		r.add(Invalid, proofRule, full, "%s: requires lists no rules; leave it out when every input is allowed", where)
 	}
-	for _, list := range []struct {
-		key   string
-		rules []string
-	}{{"requires", p.Requires}, {"ensures", p.Ensures}} {
-		for j, text := range list.rules {
-			if strings.TrimSpace(text) == "" {
-				r.add(Invalid, proofRule, full, "%s: %s[%d] is empty; write a rule, or remove the entry", where, list.key, j)
-			}
+	r.checkRules(full, where, "requires", p.Requires)
+	r.checkRules(full, where, "ensures", p.Ensures)
+	if p.Loops != nil && len(p.Loops) == 0 {
+		r.add(Invalid, proofRule, full, "%s: loops lists no loops; leave it out when no loop needs a rule", where)
+	}
+	for i, l := range p.Loops {
+		r.checkProofLoop(full, where, fmt.Sprintf("loops[%d]", i), l)
+	}
+}
+
+func (r *Report) checkProofLoop(full, where, key string, l model.ProofLoop) {
+	if strings.TrimSpace(l.Loop) == "" {
+		r.add(Invalid, proofRule, full, "%s: %s: loop is required; give the first line of the loop as the code has it, from for to before the brace, such as \"for lo < hi\"", where, key)
+	}
+	switch {
+	case l.Keeps == nil && l.Decreases == "":
+		r.add(Invalid, proofRule, full, "%s: %s: keeps or decreases is required; keeps lists the rules every turn keeps, and decreases is a whole number that falls with every turn", where, key)
+	case l.Keeps != nil && len(l.Keeps) == 0:
+		r.add(Invalid, proofRule, full, "%s: %s: keeps lists no rules; leave it out when decreases is enough", where, key)
+	}
+	r.checkRules(full, where, key+".keeps", l.Keeps)
+	if l.Decreases != "" && strings.TrimSpace(l.Decreases) == "" {
+		r.add(Invalid, proofRule, full, "%s: %s: decreases is empty; write a whole number that falls with every turn, or leave it out", where, key)
+	}
+}
+
+func (r *Report) checkRules(full, where, key string, rules []string) {
+	for i, text := range rules {
+		if strings.TrimSpace(text) == "" {
+			r.add(Invalid, proofRule, full, "%s: %s[%d] is empty; write a rule, or remove the entry", where, key, i)
 		}
 	}
 }

@@ -23,7 +23,11 @@ const (
 	shownOutput = 200
 )
 
-const notEveryItem = "Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names"
+const (
+	notEveryItem = "Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names"
+	notCounted   = "Z3 found values that could break it, but it isn't told how many items of a list equal a value, so they may be wrong"
+	notInWhole   = "Z3 found values that could break it, but it was asked in whole numbers, which can't say what an operator such as ^, | or a shift by a variable gives, so they may be wrong"
+)
 
 var errInterrupted = errors.New("it was interrupted")
 
@@ -50,7 +54,7 @@ func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
 	}
 	var a proof.Answer
 	err = z.converse(ctx, int64(outputLimit+longestLine*len(list)), func(in io.WriteCloser, out *bufio.Reader) error {
-		text, found, err := talk(in, out, s.text.String(), ask)
+		text, found, err := talk(in, out, s.question(), ask)
 		if err != nil || !found {
 			return err
 		}
@@ -58,10 +62,23 @@ func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
 		a.Case, err = readCase(text, list, q)
 		return err
 	})
-	if a.Found && len(s.open) > 0 {
-		a.Found, a.Undecided = false, notEveryItem
+	if a.Found {
+		a.Undecided = s.left()
+		a.Found = a.Undecided == ""
 	}
 	return a, err
+}
+
+func (s *script) left() string {
+	switch {
+	case len(s.open) > 0:
+		return notEveryItem
+	case s.uncounted:
+		return notCounted
+	case s.guessed:
+		return notInWhole
+	}
+	return ""
 }
 
 func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, *bufio.Reader) error) error {

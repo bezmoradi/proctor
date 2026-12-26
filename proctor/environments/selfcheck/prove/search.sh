@@ -67,7 +67,7 @@ rules <<'Y'
   - { id: SUM-1, name: a sum wraps, function: calc.Sum, requires: ["len(x) == 2", "x[0] == 1", "x[1] == 9223372036854775807"], ensures: ["total >= 0"] }
   - { id: FIND-1, name: a search in up to three items finds what is there, function: calc.Find, requires: ["len(x) <= 3", "sorted(x)"], ensures: ["result == -1 || 0 <= result && result < len(x) && x[result] == t", "result != -1 || every(i, 0, len(x), x[i] != t)"] }
 Y
-prove
+prove | stateless
 rules <<'Y'
   - { id: SKIPS-1, name: a search finds what is there, function: calc.Skips, requires: ["sorted(x)"], ensures: ["result != -1 || every(i, 0, len(x), x[i] != t)"] }
 Y

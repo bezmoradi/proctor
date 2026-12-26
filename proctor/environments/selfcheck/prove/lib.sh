@@ -47,3 +47,5 @@ go_wrapper() {
 	chmod 755 "$tmp/go/go"
 	PATH=$tmp/go:$PATH
 }
+
+stateless() { sed -E 's/: from .*, which the loop may never reach/: STATE/'; }

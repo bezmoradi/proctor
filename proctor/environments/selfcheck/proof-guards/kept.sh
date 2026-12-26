@@ -34,3 +34,13 @@ edited another-order
 change money.yaml -e 's/"spent >= 0", "limit >= spent"/"limit >= spent", "spent >= 0"/' -e 's/"result <= limit", "result >= spent"/"result >= spent", "result <= limit"/'
 manifest dates money
 listed
+edited loop-rules-added
+printf '    loops: [{ loop: "for at < n", keeps: ["at >= 0"], decreases: n - at }]\n' >>proctor/proofs/dates.yaml
+listed
+cp proctor/proofs/dates.yaml "$base/proctor/proofs/dates.yaml"
+edited loop-rules-changed
+change dates.yaml -e 's/at >= 0/true/' -e 's/n - at/n/'
+listed
+edited loop-rules-removed
+change dates.yaml '/loops/d'
+listed

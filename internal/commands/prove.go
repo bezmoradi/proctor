@@ -176,7 +176,7 @@ func settleProofs(ctx context.Context, proofs []model.Proof, engine *proof.Engin
 		doc.Counts[r] = 0
 	}
 	for _, p := range proofs {
-		r := newProofResult(p, engine.Prove(ctx, proof.Claim{Function: p.Function, Requires: p.Requires, Ensures: p.Ensures}))
+		r := newProofResult(p, engine.Prove(ctx, claimOf(p)))
 		settled(r)
 		doc.Proofs = append(doc.Proofs, r)
 		doc.Counts[r.Verdict]++
@@ -184,6 +184,14 @@ func settleProofs(ctx context.Context, proofs []model.Proof, engine *proof.Engin
 	}
 	doc.Aborted = ctx.Err() != nil && doc.ExitCode != exitOK
 	return doc
+}
+
+func claimOf(p model.Proof) proof.Claim {
+	c := proof.Claim{Function: p.Function, Requires: p.Requires, Ensures: p.Ensures}
+	for _, l := range p.Loops {
+		c.Loops = append(c.Loops, proof.LoopRules(l))
+	}
+	return c
 }
 
 func newProofResult(p model.Proof, v proof.Verdict) proofResult {
