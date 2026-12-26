@@ -20,10 +20,8 @@ func Charge(spent, limit, amount int64, on bool) int64 {
 
 func Half(a, b int8) int8 { return a / b }
 
-func Loop(n int) int {
-	for n > 0 {
-		n--
-	}
+func Later(n int) int {
+	defer func() {}()
 	return n
 }
 
@@ -39,10 +37,10 @@ G
     function: calc.Charge
     requires: ["spent == 40", "limit == 41", "amount == 2", "on"]
     ensures: ["result >= spent", "result <= limit"]
-  - id: LOOP-001
-    name: a loop ends at zero
-    function: calc.Loop
-    ensures: ["result <= 0"]
+  - id: LATER-001
+    name: a number comes back as it is
+    function: calc.Later
+    ensures: ["result == n"]
 Y
 	printf 'specifications:\n  - { id: a, path: specs/a.yaml }\nproofs:\n  - { id: rules, path: proofs/rules.yaml }\n  - { id: more, path: proofs/more.yaml }\n' >proctor/manifest.yaml
 	cat >proctor/proofs/more.yaml <<'Y'
