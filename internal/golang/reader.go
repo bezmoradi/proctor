@@ -199,5 +199,5 @@ func kind(o types.Object) string {
 
 func (s *source) place(p token.Pos) proof.Place {
 	at := s.files.PositionFor(p, false)
-	return proof.Place{File: at.Filename, Line: at.Line}
+	return proof.Place{File: at.Filename, Line: at.Line, Spot: at.Column}
 }

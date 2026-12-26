@@ -35,6 +35,7 @@ type side struct {
 type paths struct {
 	definitions []Definition
 	sides       []side
+	settled     []side
 	edges       []side
 	panics      []panicPoint
 	returned    Expr
@@ -289,6 +290,7 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	w.watch(cond, *st.live, s.Place)
 	met := w.name("met", cond)
 	if met.Op == OpConst {
+		w.settled = append(w.settled, side{*st.live, visit{s.Place, !isZero(met), w.turn}})
 		if met.Number.Sign() != 0 {
 			return w.steps(s.Then, st)
 		}

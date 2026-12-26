@@ -237,7 +237,7 @@ func (q *inquiry) coverFar(ctx context.Context, v *view, s side) error {
 
 func (c cover) taken(v *view) Expr {
 	out := Truth(false)
-	for _, s := range v.sides {
+	for _, s := range slices.Concat(v.sides, v.settled) {
 		if s.place == c.place && s.yes == c.yes && s.turn >= c.turns {
 			out = shorterTruth(Either(out, s.taken), out, s.taken)
 		}

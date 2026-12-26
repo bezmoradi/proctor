@@ -17,6 +17,8 @@ const (
 	mostDeep     = 1_000
 	mostListSize = 1 << 48
 	givenWhere   = "params"
+
+	nothingToPick = "any has no number to pick, as its greatest is below its least"
 )
 
 var (
@@ -29,8 +31,10 @@ type fault struct{ error }
 
 type reader struct {
 	types   map[string]proof.Type
+	named   map[string]bool
 	nilable []proof.Variable
 	loops   int
+	spots   int
 }
 
 func fail(at, format string, args ...any) {
@@ -58,7 +62,7 @@ func read(f *function) (out proof.Function, err error) {
 	if strings.TrimSpace(f.Assumes) == "" {
 		fail("function.assumes", "it is missing; say what the translation takes for granted, such as how wide a number is")
 	}
-	r := &reader{types: map[string]proof.Type{}}
+	r := &reader{types: map[string]proof.Type{}, named: map[string]bool{}}
 	out.Params = r.fresh("function.params", f.Params, false)
 	r.allWithin("function.params", out.Params, out.Params)
 	out.Results = r.fresh("function.results", f.Results, false)
@@ -153,6 +157,18 @@ func (r *reader) declare(at string, v proof.Variable) {
 	r.types[v.Name] = v.Type
 }
 
+func (r *reader) nameOnce(at string, unnamed bool, name string, aliases []string) {
+	if unnamed {
+		return
+	}
+	for _, n := range append([]string{name}, aliases...) {
+		if r.named[n] {
+			fail(at, "the name %q is taken, so a rule could mean either", n)
+		}
+		r.named[n] = true
+	}
+}
+
 func (r *reader) fresh(at string, list []variable, memory bool) []proof.Variable {
 	var out []proof.Variable
 	for i, v := range list {
@@ -161,6 +177,9 @@ func (r *reader) fresh(at string, list []variable, memory bool) []proof.Variable
 			fail(index(at, i), "%s can't stand here; params and results have no memories, and memories nothing else", v.Type)
 		}
 		r.declare(index(at, i), read)
+		if !memory {
+			r.nameOnce(index(at, i), read.Unnamed, read.Name, read.Aliases)
+		}
 		out = append(out, read)
 	}
 	return out
@@ -192,6 +211,7 @@ func (r *reader) list(at string, l list, among []proof.Variable, where string) p
 	if l.Name == "" {
 		fail(at, "it has no name")
 	}
+	r.nameOnce(at, l.Unnamed, l.Name, l.Aliases)
 	part := func(member, name string, want proof.Type) {
 		r.holds(at+member, name, want)
 		if !slices.ContainsFunc(among, func(v proof.Variable) bool { return v.Name == name }) {
@@ -219,8 +239,13 @@ func (r *reader) list(at string, l list, among []proof.Variable, where string) p
 	}
 	within(at, l.Set, l.Within, pointers)
 	out := proof.List{Name: l.Name, Aliases: l.Aliases, Unnamed: l.Unnamed, Within: l.Within, Start: l.Start, Length: l.Length, Capacity: l.Capacity, Set: l.Set, Most: l.Most}
+	fields := map[string]bool{}
 	for i, it := range l.Items {
 		at := index(at+".items", i)
+		if fields[it.Name] {
+			fail(at, "another item of the list has the name %q", it.Name)
+		}
+		fields[it.Name] = true
 		if !r.known(at+".memory", it.Memory).Memory {
 			fail(at+".memory", "%q isn't a memory", it.Memory)
 		}
@@ -263,9 +288,18 @@ var members = map[proof.StepKind][]string{
 func (r *reader) steps(at string, list []step) []proof.Step {
 	var out []proof.Step
 	for i, s := range list {
-		out = append(out, r.step(index(at, i), s))
+		read := r.step(index(at, i), s)
+		if read.Kind == proof.StepAny {
+			out = append(out, emptyRange(read))
+		}
+		out = append(out, read)
 	}
 	return out
+}
+
+func emptyRange(s proof.Step) proof.Step {
+	empty := proof.Apply(proof.OpLt, proof.Bool, s.Values[1], s.Values[0])
+	return proof.Step{Kind: proof.StepBranch, Place: s.Place, Condition: empty, Then: []proof.Step{{Kind: proof.StepPanic, Place: s.Place, What: nothingToPick}}}
 }
 
 func (r *reader) step(at string, s step) proof.Step {
@@ -297,7 +331,8 @@ func (r *reader) step(at string, s step) proof.Step {
 	if s.Line < 1 {
 		fail(at+".line", "%d isn't a line; the first line is 1", s.Line)
 	}
-	out := proof.Step{Kind: kind, Place: proof.Place{File: s.File, Line: s.Line}}
+	r.spots++
+	out := proof.Step{Kind: kind, Place: proof.Place{File: s.File, Line: s.Line, Spot: r.spots}}
 	switch kind {
 	case proof.StepPanic, proof.StepUnsupported:
 		if s.What == nil || strings.TrimSpace(*s.What) == "" {
@@ -383,14 +418,18 @@ func (r *reader) loop(at string, s step, out *proof.Step) {
 			fail(at+".loop.left", "it is %s, and what falls with every turn is a number", writeType(read.Left.Type))
 		}
 	}
+	outside := r.named
+	r.named = map[string]bool{}
 	for i, v := range l.Variables {
 		at := index(at+".loop.variables", i)
 		variable := r.variable(at, v)
+		r.nameOnce(at, variable.Unnamed, variable.Name, variable.Aliases)
 		r.holds(at, variable.Name, variable.Type)
 		within(at, v.Name, v.Within, r.nilable)
 		read.Variables = append(read.Variables, variable)
 	}
 	read.Lists = r.lists(at+".loop.lists", l.Lists, read.Variables, "loop's variables")
+	r.named = outside
 	read.Test = r.steps(at+".loop.test", l.Test)
 	out.Condition = r.condition(at, s.Condition)
 	out.Body = r.steps(at+".body", s.Body)
