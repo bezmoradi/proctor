@@ -2,6 +2,7 @@ package proof
 
 import (
 	"context"
+	"fmt"
 	"math/big"
 	"slices"
 )
@@ -48,46 +49,57 @@ func (q *inquiry) searchEdges(ctx context.Context) [][]*big.Int {
 }
 
 func (q *inquiry) misread(wrong reading) []Question {
-	definitions, differs := slices.Clone(q.paths.definitions), false
-	for i, d := range definitions {
-		var changed bool
-		definitions[i].Value, changed = reread(d.Value, wrong)
-		differs = differs || changed
+	r := rereader{wrong: wrong}
+	for _, d := range q.paths.definitions {
+		d.Value = r.reread(d.Value)
+		r.definitions = append(r.definitions, d)
 	}
 	panics, breaks := Truth(false), Truth(false)
 	for _, d := range q.doubts {
-		reached, changed := reread(d.reached, wrong)
-		differs = differs || changed
+		reached := r.reread(d.reached)
 		if d.rule == nil {
 			panics = Either(panics, reached)
 		} else {
 			breaks = Either(breaks, Both(reached, d.broken))
 		}
 	}
-	if !differs {
+	if !r.differs {
 		return nil
 	}
 	var out []Question
 	for _, e := range []Expr{panics, breaks} {
 		if e.Op != OpConst {
 			ask := q.ask(append(conditions(q.requires), e)...)
-			ask.Definitions, ask.Quick = definitions, true
+			ask.Definitions, ask.Quick = r.definitions, true
 			out = append(out, ask)
 		}
 	}
 	return out
 }
 
-func reread(e Expr, wrong reading) (Expr, bool) {
-	args, differs := slices.Clone(e.Args), false
+type rereader struct {
+	wrong       reading
+	definitions []Definition
+	differs     bool
+}
+
+func (r *rereader) reread(e Expr) Expr {
+	args := make([]Expr, len(e.Args))
 	for i, a := range e.Args {
-		var changed bool
-		args[i], changed = reread(a, wrong)
-		differs = differs || changed
+		args[i] = r.reread(a)
 	}
 	e.Args = args
-	other, changed := wrong(e)
-	return other, changed || differs
+	other, changed := r.wrong(e)
+	if !changed {
+		return other
+	}
+	r.differs = true
+	if len(other.Args) == 0 {
+		return other
+	}
+	v := Variable{Name: fmt.Sprintf("misread@%d", len(r.definitions)), Type: other.Type}
+	r.definitions = append(r.definitions, Definition{v, other})
+	return Read(v)
 }
 
 func otherSign(ops ...Op) reading {

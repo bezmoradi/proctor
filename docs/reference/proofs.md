@@ -78,7 +78,7 @@ A rule is an expression in Go's syntax that is true or false. It takes:
 
 A division by zero, a negative shift count, a field read or written through a nil pointer and a reached `panic` make the function panic. Anything else, such as a loop, `break`, a slice, an interface other than `error` or a package-level variable, gives UNKNOWN, also in a branch that no input reaches.
 
-Go leaves open whether a value is read before or after a call in the same statement that changes it, as in `a.spent + a.Charge(5)`, and which of the two comes first when a division and a later call can both panic. Such a statement is UNKNOWN: give the first part a statement of its own.
+Go leaves open whether a value is read before or after a call in the same statement that changes it, as in `a.spent + a.Charge(5)`, and which of the two comes first when a division and a later call can both panic. So does an assignment such as `a, b = a << n, a / b`, where two values can panic and one reads what the assignment changes. Such a statement is UNKNOWN: give the first part a statement of its own.
 
 `int` and `uint` count as 64 bits wide.
 

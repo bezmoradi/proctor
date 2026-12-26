@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"math/big"
+	"slices"
 
 	"proctor/internal/proof"
 )
@@ -174,6 +175,9 @@ func (t *translator) assignment(s *ast.AssignStmt) error {
 	if err != nil {
 		return err
 	}
+	if t.order.panicking > 1 && t.changesRead(s.Lhs) {
+		return t.unsupported("values that can panic in an assignment that changes what they read, an order Go leaves open,", s.Pos())
+	}
 	for i, l := range s.Lhs {
 		if isBlank(l) {
 			continue
@@ -183,6 +187,19 @@ func (t *translator) assignment(s *ast.AssignStmt) error {
 		}
 	}
 	return nil
+}
+
+func (t *translator) changesRead(targets []ast.Expr) bool {
+	for _, l := range targets {
+		if name, ok := ast.Unparen(l).(*ast.Ident); ok && (name.Name == "_" || t.src.info.Defs[name] != nil) {
+			continue
+		}
+		v, err := t.look(l)
+		if err != nil || slices.ContainsFunc(v.vars, func(part proof.Variable) bool { return t.order.reads[part.Name] }) {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *translator) wanted(target ast.Expr, of types.Type) types.Type {
@@ -220,7 +237,13 @@ func (t *translator) list(list []ast.Expr, targets []types.Type) ([]value, error
 	}
 	out := make([]value, len(list))
 	for i, e := range list {
+		before := t.order.panics
+		t.order.panics = false
 		v, err := t.value(e, targets[i])
+		if t.order.panics {
+			t.order.panicking++
+		}
+		t.order.panics = t.order.panics || before
 		if err != nil {
 			return nil, err
 		}

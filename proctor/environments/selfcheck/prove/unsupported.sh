@@ -129,13 +129,18 @@ func Outside(a int) int
 
 func Clash(result int) int { return result }
 
+func Order(a, b, n int) int {
+	a, b = a<<n, a/b
+	return a - b
+}
+
 //line other.go:1000
 func Renumbered(a int) int { return Loop(a) }
 G
 printf '' >calc/calc.s
 {
 	echo 'proofs:'
-	for f in Loop Call Branch Float Text Ranges Strange Struct Pointer Map Slice Goto Defer Closure Global SetGlobal Switch Builtin PanicCall DeadCode FloatParameter TextResult Two Nothing Many Generic Outside Clash Renumbered; do
+	for f in Loop Call Branch Float Text Ranges Strange Struct Pointer Map Slice Goto Defer Closure Global SetGlobal Switch Builtin PanicCall DeadCode FloatParameter TextResult Two Nothing Many Generic Outside Clash Order Renumbered; do
 		printf '  - { id: %s, name: n, function: calc.%s, ensures: ["true"] }\n' "$f" "$f"
 	done
 } >proctor/proofs/rules.yaml

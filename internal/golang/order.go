@@ -11,8 +11,9 @@ import (
 var copyMark = regexp.MustCompile(`~[0-9]+`)
 
 type order struct {
-	reads  map[string]bool
-	panics bool
+	reads     map[string]bool
+	panics    bool
+	panicking int
 }
 
 func newOrder() order { return order{reads: map[string]bool{}} }
