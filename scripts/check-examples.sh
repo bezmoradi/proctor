@@ -35,6 +35,7 @@ python)
 	fi
 	;;
 self)
+	sh scripts/place-z3.sh "$bin"
 	proctor validate
 	proctor run --instances 4
 	;;
