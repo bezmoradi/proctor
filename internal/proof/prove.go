@@ -7,7 +7,6 @@ import (
 	"math/big"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 type Result string
@@ -104,6 +103,7 @@ type rule struct {
 	where, text string
 	term        Term
 	expr        Expr
+	accesses    []access
 }
 
 type doubt struct {
@@ -111,7 +111,10 @@ type doubt struct {
 	panics       string
 	reached      Expr
 	rule         *rule
+	access       *access
 	broken       Expr
+	bound        []Variable
+	split        bool
 }
 
 type Engine struct {
@@ -143,7 +146,7 @@ func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
 		return Verdict{}, err
 	}
 	if len(c.Loops) > 0 {
-		return Verdict{}, errors.New("rules at a loop aren't supported yet")
+		return Verdict{}, errors.New(loopRulesUnsupported)
 	}
 	ensures, err := parseRules("ensures", c.Ensures, e.reader)
 	if err != nil {
@@ -156,23 +159,25 @@ func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
 	if err != nil {
 		return Verdict{}, err
 	}
-	if err := bindRules(requires, f.Params, f.Unread); err != nil {
+	if err := bindRules(requires, f.before()); err != nil {
 		return Verdict{}, err
 	}
-	if err := bindRules(ensures, f.outcomes(), f.Unread); err != nil {
+	if err := bindRules(ensures, f.afterwards()); err != nil {
 		return Verdict{}, err
+	}
+	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures}
+	if !f.plain() {
+		return q.follow(ctx)
 	}
 	if err := checkInputs(ctx, f, requires, e.solver); err != nil {
 		return Verdict{}, err
 	}
-	if u := Unsupported(f.Steps); u != nil {
-		return Verdict{}, fmt.Errorf("%s: %s isn't supported yet", u.Place, u.What)
-	}
-	p, err := walk(f)
-	if err != nil {
+	if err := q.supported(); err != nil {
 		return Verdict{}, err
 	}
-	q := &inquiry{Engine: e, name: c.Function, function: f, paths: p, requires: requires, ensures: ensures}
+	if q.paths, err = walk(f, following{}); err != nil {
+		return Verdict{}, err
+	}
 	return q.settle(ctx)
 }
 
@@ -189,10 +194,11 @@ func parseRules(where string, texts []string, reader Reader) ([]rule, error) {
 	return out, nil
 }
 
-func bindRules(rules []rule, names []Variable, unread []Unread) error {
+func bindRules(rules []rule, names scope) error {
 	for i := range rules {
 		var err error
-		if rules[i].expr, err = bindRule(rules[i].term, scope{names, unread}); err != nil {
+		names.where = rules[i].where
+		if rules[i].expr, rules[i].accesses, err = bindRule(rules[i].term, names); err != nil {
 			return rules[i].refusal(err)
 		}
 	}
@@ -215,12 +221,16 @@ func checkInputs(ctx context.Context, f Function, requires []rule, solver Solver
 	if len(requires) == 0 {
 		return nil
 	}
-	a := solver.Find(ctx, Question{Inputs: f.Params, Conditions: slices.Concat(assumptions(f.Params), conditions(requires))})
+	a := solver.Find(ctx, Question{Inputs: f.Params, Conditions: slices.Concat(assumptions(f.Params), conditions(requires)), Wanted: f.Params})
 	if a.Undecided != "" {
 		return fmt.Errorf("whether an input meets requires: %s", a.Undecided)
 	}
 	if a.Found {
-		return nil
+		met, err := allHold(requires, named(f.Params, a.Values))
+		if err == nil && !met {
+			err = fmt.Errorf("Z3 found that %s meets requires, but by exact arithmetic it doesn't; %s", f.shown(a.Case), ourMistake)
+		}
+		return err
 	}
 	for _, c := range chooseCases(f, requires) {
 		met, err := allHold(requires, named(f.Params, c.Values))
@@ -228,36 +238,10 @@ func checkInputs(ctx context.Context, f Function, requires []rule, solver Solver
 			return err
 		}
 		if met {
-			return fmt.Errorf("Z3 found no input that meets requires, but by exact arithmetic one does: %s; %s", given(f.Params, c.Values), ourMistake)
+			return fmt.Errorf("Z3 found no input that meets requires, but by exact arithmetic one does: %s; %s", f.shown(c), ourMistake)
 		}
 	}
 	return &Refusal{RuleNoInput, "no input meets requires, so any rule would hold; correct requires"}
-}
-
-func given(params []Variable, values []*big.Int) string {
-	told := allShown(params, values)
-	if len(told) == 0 {
-		return "a call without parameters"
-	}
-	return strings.Join(told, ", ")
-}
-
-func allShown(params []Variable, values []*big.Int) []string {
-	var out []string
-	for _, in := range inputOf(params, values) {
-		out = append(out, in.String())
-	}
-	return out
-}
-
-func inputOf(params []Variable, values []*big.Int) []Input {
-	var out []Input
-	for i, p := range params {
-		if at := pointerOf(p, params); at < 0 || values[at].Sign() != 0 {
-			out = append(out, Input{p.Name, valueText(p, values[i])})
-		}
-	}
-	return out
 }
 
 func (in Input) String() string {

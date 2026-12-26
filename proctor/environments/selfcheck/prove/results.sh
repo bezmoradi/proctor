@@ -27,7 +27,7 @@ func Spread(a, b int8) (int8, int8) { return Turned(a, b) }
 
 func Clash(result2 int8) (int8, int8) { return result2, 1 }
 
-func Texts(a int8) (int8, string) { return a, "a" }
+func Fractions(a int8) (int8, float64) { return a, 1 }
 G
 rules <<'Y'
   - { id: DIVIDE-1, name: the parts join to the number, function: calc.Divide, requires: ["b != 0", "b != -1"], ensures: ["result1 * b + result2 == a"] }
@@ -38,6 +38,6 @@ rules <<'Y'
   - { id: SPREAD-1, name: the results of a call are returned in their order, function: calc.Spread, ensures: ["result1 == b", "result2 == a"] }
   - { id: SPREAD-2, name: the results of a call change places, function: calc.Spread, requires: ["a == 1", "b == 2"], ensures: ["result1 == a"] }
   - { id: CLASH, name: a parameter has the name of a result, function: calc.Clash, ensures: ["true"] }
-  - { id: TEXTS, name: a text among the results, function: calc.Texts, ensures: ["result1 == a"] }
+  - { id: FRACTIONS, name: a fraction among the results, function: calc.Fractions, ensures: ["result1 == a"] }
 Y
 prove

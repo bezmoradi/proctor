@@ -56,11 +56,11 @@ func (t *translator) operation(e *ast.BinaryExpr) (proof.Expr, error) {
 	case token.LAND, token.LOR:
 		return t.shortCircuit(e)
 	case token.EQL, token.NEQ:
-		x, err := t.expr(e.X)
+		x, err := t.compared(e.X)
 		if err != nil {
 			return proof.Expr{}, err
 		}
-		y, err := t.expr(e.Y)
+		y, err := t.compared(e.Y)
 		if err != nil {
 			return proof.Expr{}, err
 		}
@@ -69,6 +69,9 @@ func (t *translator) operation(e *ast.BinaryExpr) (proof.Expr, error) {
 			same = proof.Not(same)
 		}
 		return same, err
+	}
+	if isText(t.src.info.TypeOf(e.X)) {
+		return proof.Expr{}, t.unsupported("the operator "+e.Op.String(), e.OpPos)
 	}
 	x, err := t.scalar(e.X)
 	if err != nil {
@@ -86,6 +89,8 @@ func (t *translator) equal(x, y value, at token.Pos) (proof.Expr, error) {
 		return proof.Not(x.to.set), nil
 	case y.null && !x.null && isError(x.of):
 		return proof.Not(x.parts[0]), nil
+	case y.null && !x.null && isList(x.of):
+		return proof.Not(listOf(x.parts).set), nil
 	case x.to != nil && y.to != nil:
 		return proof.Expr{}, t.unsupported("a comparison of two pointers", at)
 	case x.null || y.null || x.to != nil || y.to != nil:
@@ -95,16 +100,35 @@ func (t *translator) equal(x, y value, at token.Pos) (proof.Expr, error) {
 	if !l.comparable() || !l.sameShape(t.src.layoutOf(y.of)) {
 		return proof.Expr{}, t.unsupported("a comparison of values of type "+t.src.typeName(x.of), at)
 	}
-	same := proof.Truth(true)
-	for i := range x.parts {
-		part := proof.Apply(proof.OpEq, proof.Bool, x.parts[i], y.parts[i])
-		if i == 0 {
-			same = part
-		} else {
-			same = proof.Both(same, part)
-		}
+	if y.text != nil {
+		x, y = y, x
 	}
-	return same, nil
+	if x.text == nil && len(l.lists) == 0 {
+		return samePlain(x.parts, y.parts), nil
+	}
+	bytes, err := t.memory(nil, at)
+	if err != nil {
+		return proof.Expr{}, err
+	}
+	if x.text != nil {
+		return sameAsConstant(bytes, y, *x.text), nil
+	}
+	var same []proof.Expr
+	from := 0
+	for _, text := range l.lists {
+		same = append(same, samePlain(x.parts[from:text.first], y.parts[from:text.first]))
+		from = text.end()
+		same = append(same, t.sameText(bytes, listOf(x.parts[text.first:from]), listOf(y.parts[text.first:from])))
+	}
+	return allOf(append(same, samePlain(x.parts[from:], y.parts[from:]))), nil
+}
+
+func samePlain(x, y []proof.Expr) proof.Expr {
+	same := make([]proof.Expr, len(x))
+	for i := range x {
+		same[i] = proof.Apply(proof.OpEq, proof.Bool, x[i], y[i])
+	}
+	return allOf(same)
 }
 
 func (t *translator) shortCircuit(e *ast.BinaryExpr) (proof.Expr, error) {

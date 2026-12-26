@@ -26,6 +26,8 @@ const (
 	otherFields  = "Dir,ImportPath,GoFiles,CgoFiles,Module,Export"
 )
 
+var sizes = types.SizesFor("gc", runtime.GOARCH)
+
 var errInterrupted = errors.New("it was interrupted")
 
 type listing struct {
@@ -62,7 +64,7 @@ func (r *Reader) loadPackage(ctx context.Context, folder string) (*source, error
 }
 
 func newSource(folder string) *source {
-	return &source{folder: folder, files: token.NewFileSet(), layouts: map[types.Type]layout{}, declared: map[string]*ast.FuncDecl{}}
+	return &source{folder: folder, files: token.NewFileSet(), layouts: map[types.Type]layout{}, texts: map[string][]byte{}, declared: map[string]*ast.FuncDecl{}}
 }
 
 func (s *source) parse() error {
@@ -75,7 +77,7 @@ func (s *source) parse() error {
 		if err != nil {
 			return err
 		}
-		s.syntax = append(s.syntax, f)
+		s.syntax, s.texts[path.Join(s.folder, name)] = append(s.syntax, f), data
 		for _, d := range f.Decls {
 			if decl, ok := d.(*ast.FuncDecl); ok && decl.Name.Name != "_" && (decl.Recv != nil || decl.Name.Name != "init") {
 				s.declared[declKey(decl)] = decl
@@ -156,14 +158,14 @@ func (s *source) check() error {
 			}
 			return os.Open(file)
 		}),
-		Sizes: types.SizesFor("gc", runtime.GOARCH),
+		Sizes: sizes,
 		Error: func(err error) {
 			if first == nil {
 				first = err
 			}
 		},
 	}
-	s.info = &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	s.info = &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Scopes: map[ast.Node]*types.Scope{}}
 	pkg, err := conf.Check(s.listed.ImportPath, s.files, s.syntax, s.info)
 	if first != nil {
 		return s.located(first)

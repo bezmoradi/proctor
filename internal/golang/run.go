@@ -3,7 +3,6 @@ package golang
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"go/types"
 	"io"
@@ -24,7 +23,9 @@ const (
 	longestAnswer = 256
 	longestValue  = 32
 	runtimeFault  = "runtime error: "
-	errorKind     = "error"
+	setKind       = "set"
+	givenKind     = "given"
+	mostTurns     = 64
 )
 
 func (r *Reader) Run(ctx context.Context, name string, cases []proof.Case) ([]proof.Outcome, error) {
@@ -42,32 +43,84 @@ func (r *Reader) Run(ctx context.Context, name string, cases []proof.Case) ([]pr
 	if index < 0 {
 		return nil, fmt.Errorf("the program that runs the function doesn't hold %s", function)
 	}
-	if p.failed != nil {
-		return nil, p.failed
+	if err := p.failed[function]; err != nil {
+		return nil, err
 	}
 	f := src.translated[function]
-	if len(f.Memories) > 0 || slices.ContainsFunc(cases, func(c proof.Case) bool { return len(c.Memories) > 0 }) {
-		return nil, errors.New("a list or text can't be given to the function yet")
+	asked, most, err := requests(index, f, cases)
+	if err != nil {
+		return nil, err
 	}
-	outcomes, err := p.run(ctx, requests(index, f.Function, cases), len(cases), f.Results)
-	p.failed = err
+	outcomes, err := p.run(ctx, asked, most, cases, f)
+	if err != nil {
+		p.failed[function] = err
+	}
 	return outcomes, err
 }
 
-func requests(index int, f proof.Function, cases []proof.Case) string {
+func requests(index int, f translation, cases []proof.Case) (asked string, most int64, err error) {
 	var b strings.Builder
 	for _, c := range cases {
+		if len(c.Values) != len(f.Params) || len(c.Memories) != len(f.Memories) {
+			return "", 0, fmt.Errorf("an input with %d values and %d memories for a function with %d and %d", len(c.Values), len(c.Memories), len(f.Params), len(f.Memories))
+		}
 		b.WriteString(strconv.Itoa(index))
 		for i, n := range c.Values {
-			if b.WriteByte(' '); f.Params[i].Type.IsBool() {
-				b.WriteString(strconv.FormatBool(n.Sign() != 0))
-			} else {
-				b.WriteString(n.String())
+			writeWord(&b, f.Params[i].Type, n)
+		}
+		count := cellsOf(c)
+		b.WriteString(" " + strconv.Itoa(count))
+		for i, m := range c.Memories {
+			if len(m) != count {
+				return "", 0, fmt.Errorf("an input whose memories hold %d and %d items", count, len(m))
+			}
+			for _, n := range m {
+				writeWord(&b, itemType(f.Memories[i]), n)
 			}
 		}
 		b.WriteByte('\n')
+		most += longestAnswer + longestValue*f.mostWords(int64(count))
 	}
-	return b.String() + "end\n"
+	return b.String() + "end\n", most, nil
+}
+
+func (f translation) slowest() string {
+	inits := "the package's init functions and variables, which run first"
+	if f.loopCount > 0 {
+		return "the function's loops, one of which may never end, and at " + inits
+	}
+	return inits
+}
+
+func cellsOf(c proof.Case) int {
+	if len(c.Memories) == 0 {
+		return 0
+	}
+	return len(c.Memories[0])
+}
+
+func writeWord(b *strings.Builder, of proof.Type, n *big.Int) {
+	if b.WriteByte(' '); of.IsBool() {
+		b.WriteString(strconv.FormatBool(n.Sign() != 0))
+	} else {
+		b.WriteString(n.String())
+	}
+}
+
+func (f translation) mostWords(count int64) int64 {
+	most := mostSeen(f.Results, f.Returned, count)
+	for _, l := range f.loops {
+		most += mostTurns * mostSeen(l.Variables, l.Lists, count)
+	}
+	return most + int64(len(f.Memories))*count*(1+mostTurns)
+}
+
+func mostSeen(variables []proof.Variable, lists []proof.List, count int64) int64 {
+	words := int64(len(variables))
+	for _, l := range lists {
+		words += int64(len(l.Items)) * (1 + max(count, mostTextBytes))
+	}
+	return words
 }
 
 type answered struct {
@@ -75,7 +128,7 @@ type answered struct {
 	err      error
 }
 
-func (p *program) run(ctx context.Context, asked string, count int, results []proof.Variable) ([]proof.Outcome, error) {
+func (p *program) run(ctx context.Context, asked string, most int64, cases []proof.Case, f translation) ([]proof.Outcome, error) {
 	casesOut, casesIn, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -103,7 +156,7 @@ func (p *program) run(ctx context.Context, asked string, count int, results []pr
 	}()
 	read := make(chan answered, 1)
 	go func() {
-		outcomes, err := answers(answersOut, count, results)
+		outcomes, err := answers(io.LimitReader(answersOut, most+longestAnswer), cases, f)
 		read <- answered{outcomes, err}
 	}()
 	s := lifecycle.RunCommand(ctx, cmd, lifecycle.Limit{Time: runLimit})
@@ -119,7 +172,7 @@ func (p *program) run(ctx context.Context, asked string, count int, results []pr
 	case s.Stopped:
 		return nil, errInterrupted
 	case s.TimedOut:
-		return nil, fmt.Errorf("the program that runs the function didn't end within %s, so it was stopped; look at the package's init functions and variables, which run first", runLimit)
+		return nil, fmt.Errorf("the program that runs the function didn't end within %s, so it was stopped; look at %s", runLimit, f.slowest())
 	case !s.OK() && said.String() == "" && got.err != nil:
 		return nil, fmt.Errorf("the program that runs the function failed (%s): %w", s.Error, got.err)
 	case !s.OK():
@@ -132,15 +185,18 @@ func (p *program) run(ctx context.Context, asked string, count int, results []pr
 	return got.outcomes, nil
 }
 
-func answers(pipe io.Reader, count int, results []proof.Variable) ([]proof.Outcome, error) {
-	in := bufio.NewReader(io.LimitReader(pipe, int64(count+1)*int64(longestAnswer+len(results)*longestValue)))
-	out := make([]proof.Outcome, count)
+func answers(pipe io.Reader, cases []proof.Case, f translation) ([]proof.Outcome, error) {
+	in := bufio.NewReader(pipe)
+	out, count := make([]proof.Outcome, len(cases)), len(cases)
 	for i := range out {
 		line, err := in.ReadString('\n')
+		if fault, failed := strings.CutPrefix(line, "fault "); failed {
+			return nil, fmt.Errorf("case %d: %s", i, oneLineOf(fault))
+		}
 		if err != nil {
 			return nil, fmt.Errorf("it ended after %d of %d answers", i, count)
 		}
-		if out[i], err = outcome(line, i, results); err != nil {
+		if out[i], err = f.outcome(line, i, cellsOf(cases[i])); err != nil {
 			return nil, err
 		}
 	}
@@ -154,43 +210,120 @@ func answers(pipe io.Reader, count int, results []proof.Variable) ([]proof.Outco
 	return out, nil
 }
 
-func outcome(line string, i int, results []proof.Variable) (proof.Outcome, error) {
-	unreadable := fmt.Errorf("answer %d can't be read: %q", i, line)
+func (f translation) outcome(line string, i, count int) (proof.Outcome, error) {
 	body, ours := strings.CutPrefix(strings.TrimSuffix(line, "\n"), strconv.Itoa(i)+" ")
-	if !ours {
-		return proof.Outcome{}, unreadable
+	out, rest, ok := f.panicked(body)
+	w := &words{left: strings.Split(rest, " "), good: ours && ok, cells: f.Memories, inCase: count}
+	if out.Panic == "" {
+		w.word("values")
+		out.Seen = w.seen(f.Results, f.Returned)
 	}
-	if body == "panic called" {
-		return proof.Outcome{Panic: panicCalled}, nil
-	}
-	if quoted, ok := strings.CutPrefix(body, "panic runtime "); ok {
-		text, err := strconv.Unquote(quoted)
-		text, known := strings.CutPrefix(text, runtimeFault)
-		if err != nil || !known || text == "" {
-			return proof.Outcome{}, unreadable
+	w.word("turns")
+	for range w.count(mostTurns) {
+		number := w.count(mostSteps)
+		at := slices.IndexFunc(f.loops, func(l loopCopy) bool { return l.Number == number })
+		if at < 0 {
+			w.good = false
+			break
 		}
-		return proof.Outcome{Panic: text}, nil
+		out.Turns = append(out.Turns, proof.Turn{Loop: number, Seen: w.seen(f.loops[at].Variables, f.loops[at].Lists)})
 	}
-	words := strings.Split(body, " ")
-	if len(words) != 1+2*len(results) || words[0] != "values" {
-		return proof.Outcome{}, unreadable
-	}
-	out := proof.Outcome{Values: make([]*big.Int, len(results))}
-	for k, r := range results {
-		n, ok := answeredValue(words[1+2*k], words[2+2*k], r)
-		if !ok {
-			return proof.Outcome{}, unreadable
-		}
-		out.Values[k] = n
+	if !w.good || len(w.left) > 0 {
+		return proof.Outcome{}, fmt.Errorf("answer %d can't be read: %q", i, oneLineOf(line))
 	}
 	return out, nil
 }
 
+func (f translation) panicked(body string) (out proof.Outcome, rest string, ok bool) {
+	if rest, called := strings.CutPrefix(body, "panic called "); called {
+		return proof.Outcome{Panic: panicCalled}, rest, true
+	}
+	text, raised := strings.CutPrefix(body, "panic runtime ")
+	if !raised {
+		return proof.Outcome{}, body, true
+	}
+	quoted, err := strconv.QuotedPrefix(text)
+	if err != nil {
+		return proof.Outcome{}, "", false
+	}
+	said, err := strconv.Unquote(quoted)
+	said, known := strings.CutPrefix(said, runtimeFault)
+	for _, short := range []string{indexRange, sliceRange} {
+		if strings.HasPrefix(said, short+" [") {
+			said = short
+		}
+	}
+	rest, more := strings.CutPrefix(text[len(quoted):], " ")
+	return proof.Outcome{Panic: said}, rest, err == nil && known && said != "" && more
+}
+
+type words struct {
+	left   []string
+	good   bool
+	cells  []proof.Variable
+	inCase int
+}
+
+func (w *words) seen(variables []proof.Variable, lists []proof.List) proof.Seen {
+	out := proof.Seen{Values: make([]*big.Int, len(variables))}
+	for i, v := range variables {
+		out.Values[i] = w.value(v)
+	}
+	for _, l := range lists {
+		for _, item := range l.Items {
+			at := slices.IndexFunc(w.cells, func(m proof.Variable) bool { return m.Name == item.Memory })
+			out.Items = append(out.Items, w.memory(w.cells[at], w.count(max(w.inCase, mostTextBytes))))
+		}
+	}
+	for _, m := range w.cells {
+		out.Memories = append(out.Memories, w.memory(m, w.inCase))
+	}
+	return out
+}
+
+func (w *words) memory(of proof.Variable, count int) proof.Memory {
+	out := make(proof.Memory, count)
+	for i := range out {
+		out[i] = w.value(proof.Variable{Type: itemType(of)})
+	}
+	return out
+}
+
+func itemType(memory proof.Variable) proof.Type {
+	return proof.Type{Bits: memory.Type.Bits, Signed: memory.Type.Signed}
+}
+
+func (w *words) next() string {
+	if len(w.left) == 0 {
+		w.good = false
+		return ""
+	}
+	word := w.left[0]
+	w.left = w.left[1:]
+	return word
+}
+
+func (w *words) word(wanted string) { w.good = w.next() == wanted && w.good }
+
+func (w *words) count(most int) int {
+	n, err := strconv.Atoi(w.next())
+	if err != nil || n < 0 || n > most {
+		w.good = false
+		return 0
+	}
+	return n
+}
+
+func (w *words) value(of proof.Variable) *big.Int {
+	n, ok := answeredValue(w.next(), w.next(), of)
+	w.good = w.good && ok
+	return n
+}
 func answeredValue(kind, text string, of proof.Variable) (*big.Int, bool) {
-	if (kind == errorKind) != of.Nilable {
+	if (kind == setKind) != of.Nilable {
 		return nil, false
 	}
-	if !of.Nilable {
+	if !of.Nilable && kind != givenKind {
 		o := types.Universe.Lookup(kind)
 		if o == nil {
 			return nil, false

@@ -10,24 +10,62 @@ import (
 )
 
 var (
-	valueLine = regexp.MustCompile(`^\((v\d+) (true|false|#x[0-9a-f]+|#b[01]+)\)$`)
+	valueLine = regexp.MustCompile(`^\(([vc]\d+) (true|false|#x[0-9a-f]+|#b[01]+)\)$`)
 	literal   = regexp.MustCompile(`^#(x[0-9a-f]+|b[01]+)$`)
 )
 
-func (s *script) valuesQuestion(wanted []proof.Variable) string {
-	if len(wanted) == 0 {
-		return ""
-	}
-	names := make([]string, len(wanted))
-	for i, v := range wanted {
-		names[i] = s.names[v.Name].name
-	}
-	return "(get-value (" + strings.Join(names, " ") + "))\n"
+type wanted struct {
+	name string
+	t    proof.Type
 }
 
-func (s *script) values(text string, wanted []proof.Variable) ([]*big.Int, error) {
+func (s *script) wants(q proof.Question) ([]wanted, string, error) {
+	var out []wanted
+	for _, v := range q.Wanted {
+		name, err := s.expr(proof.Read(v))
+		if err != nil {
+			return nil, "", err
+		}
+		out = append(out, wanted{name, v.Type})
+	}
+	var ask strings.Builder
+	for _, m := range q.Memories {
+		for at := range q.Cells {
+			c := wanted{fmt.Sprintf("c%d", len(out)), item(m.Type)}
+			fmt.Fprintf(&ask, "(define-fun %s () %s (%s %s))\n", c.name, sort(c.t), s.names[m.Name].name, address(uint64(at)))
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
+		return nil, "", nil
+	}
+	names := make([]string, len(out))
+	for i, w := range out {
+		names[i] = w.name
+	}
+	fmt.Fprintf(&ask, "(get-value (%s))\n", strings.Join(names, " "))
+	return out, ask.String(), nil
+}
+
+func readCase(text string, list []wanted, q proof.Question) (proof.Case, error) {
+	values, err := readValues(text, list)
+	if err != nil {
+		return proof.Case{}, err
+	}
+	scalars := len(q.Wanted)
+	c := proof.Case{Values: values[:scalars:scalars]}
+	if q.Cells > 0 {
+		for i := range q.Memories {
+			first := scalars + i*q.Cells
+			c.Memories = append(c.Memories, proof.Memory(values[first:first+q.Cells:first+q.Cells]))
+		}
+	}
+	return c, nil
+}
+
+func readValues(text string, list []wanted) ([]*big.Int, error) {
 	unreadable := fmt.Errorf("Z3 gave values that can't be read: %q", cut(text))
-	if len(wanted) == 0 {
+	if len(list) == 0 {
 		if text != "" {
 			return nil, unreadable
 		}
@@ -36,16 +74,16 @@ func (s *script) values(text string, wanted []proof.Variable) ([]*big.Int, error
 	body, opened := strings.CutPrefix(text, "(")
 	body, closed := strings.CutSuffix(body, ")\n")
 	lines := strings.Split(body, "\n ")
-	if !opened || !closed || len(lines) != len(wanted) {
+	if !opened || !closed || len(lines) != len(list) {
 		return nil, unreadable
 	}
-	out := make([]*big.Int, len(wanted))
-	for i, v := range wanted {
+	out := make([]*big.Int, len(list))
+	for i, v := range list {
 		m := valueLine.FindStringSubmatch(lines[i])
-		if m == nil || m[1] != s.names[v.Name].name {
+		if m == nil || m[1] != v.name {
 			return nil, unreadable
 		}
-		n, ok := value(m[2], v.Type)
+		n, ok := value(m[2], v.t)
 		if !ok {
 			return nil, unreadable
 		}

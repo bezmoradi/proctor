@@ -33,7 +33,7 @@ rules() {
 prove() {
 	proctor prove "$@" >"$tmp/said" 2>&1
 	code=$?
-	sed -E "s#$tmp#TMP#g; s#(linux|darwin)/(amd64|arm64)#SYSTEM#g; s#agree in [0-9]+ cases#agree in N cases#" "$tmp/said"
+	sed -E "s#$tmp#TMP#g; s#(linux|darwin)/(amd64|arm64)#SYSTEM#g; s#agree in [0-9]+ cases?#agree in N cases#; s#within [0-9]+ turns?#within N turns#; s#at most [0-9]+ items? in#at most N items in#" "$tmp/said"
 	echo "exit $code"
 }
 

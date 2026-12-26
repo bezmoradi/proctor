@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -30,7 +29,7 @@ var harnessSource string
 type program struct {
 	path, workDir string
 	functions     []string
-	failed        error
+	failed        map[string]error
 }
 
 func (r *Reader) build(ctx context.Context, s *source) (*program, error) {
@@ -48,7 +47,7 @@ func (r *Reader) compile(ctx context.Context, s *source) (*program, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &program{path: filepath.Join(folder, programName), workDir: filepath.Join(folder, "work"), functions: slices.Sorted(maps.Keys(s.translated))}
+	p := &program{path: filepath.Join(folder, programName), workDir: filepath.Join(folder, "work"), failed: map[string]error{}, functions: slices.Sorted(maps.Keys(s.translated))}
 	goWork := filepath.Join(folder, "go")
 	for _, d := range []string{p.workDir, goWork} {
 		if err := os.Mkdir(d, folderPerm); err != nil {
@@ -74,15 +73,16 @@ func (s *source) overlay(folder string, functions []string) (string, error) {
 	for _, name := range slices.Concat(s.listed.TestGoFiles, s.listed.XTestGoFiles) {
 		replace[filepath.Join(s.listed.Dir, name)] = ""
 	}
-	for _, f := range []struct{ place, name, text string }{
-		{filepath.Join(s.listed.Dir, mainTest), "main.go", s.mainText(harness, functions)},
-		{filepath.Join(s.listed.Dir, harness, "serve.go"), "serve.go", harnessSource},
-	} {
-		written := filepath.Join(folder, f.name)
-		if err := os.WriteFile(written, []byte(f.text), filePerm); err != nil {
+	mark := s.unusedMark()
+	files := s.copies(functions, mark)
+	files[filepath.Join(s.listed.Dir, mainTest)] = s.mainText(harness, functions, mark)
+	files[filepath.Join(s.listed.Dir, harness, "serve.go")] = harnessSource
+	for i, at := range slices.Sorted(maps.Keys(files)) {
+		written := filepath.Join(folder, fmt.Sprintf("file%d.go", i))
+		if err := os.WriteFile(written, []byte(files[at]), filePerm); err != nil {
 			return "", err
 		}
-		replace[f.place] = written
+		replace[at] = written
 	}
 	text, err := json.Marshal(map[string]any{"Replace": replace})
 	if err != nil {
@@ -104,29 +104,26 @@ func (s *source) freeFolder() (string, error) {
 	}
 }
 
-func (s *source) mainText(harness string, functions []string) string {
+func (s *source) mainText(harness string, functions []string, mark string) string {
 	reflect, testing, serve := s.freeName("reflect_"), s.freeName("testing_"), s.freeName("harness_")
 	var b strings.Builder
 	fmt.Fprintf(&b, "package %s\n\nimport (\n\t%s \"reflect\"\n\t%s \"testing\"\n\n\t%s %q\n)\n\n", s.types.Name(), reflect, testing, serve, s.listed.ImportPath+"/"+harness)
+	fmt.Fprintf(&b, "var %sTurn = %s.Turn\n\n", mark, serve)
 	fmt.Fprintf(&b, "func %s(*%s.M) {\n\t%s.Serve(\n", entryPoint, testing, serve)
 	for _, name := range functions {
 		f := s.translated[name]
-		fmt.Fprintf(&b, "\t\t%s.Function{Call: %s.ValueOf(%s), In: %q, Out: %q},\n", serve, reflect, f.goName, written(f.in), written(f.out))
+		fmt.Fprintf(&b, "\t\t%s.Function{Call: %s.ValueOf(%s), In: %q, Out: %q, Lists: %q, Cells: %q", serve, reflect, goName(f.decl, f.decl.Name.Name), written(f.in), written(f.out), written(f.lists), written(f.cells))
+		if len(f.loops) > 0 {
+			fmt.Fprintf(&b, ", Copy: %s.ValueOf(%s), Loops: []%s.Loop{", reflect, goName(f.decl, copyName(f.decl, mark)), serve)
+			for _, l := range f.loops {
+				fmt.Fprintf(&b, "{Number: %d, Variables: %q, Lists: %q}, ", l.Number, written(l.variables), written(l.lists))
+			}
+			b.WriteString("}")
+		}
+		b.WriteString("},\n")
 	}
 	b.WriteString("\t)\n}\n")
 	return b.String()
-}
-
-func written(paths [][]int) string {
-	places := make([]string, len(paths))
-	for i, path := range paths {
-		steps := make([]string, len(path))
-		for k, step := range path {
-			steps[k] = strconv.Itoa(step)
-		}
-		places[i] = strings.Join(steps, ".")
-	}
-	return strings.Join(places, " ")
 }
 
 func (s *source) freeName(name string) string {

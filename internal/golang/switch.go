@@ -33,6 +33,7 @@ func (t *translator) switches(s *ast.SwitchStmt) error {
 	for _, c := range s.Body.List {
 		w.clauses = append(w.clauses, c.(*ast.CaseClause))
 	}
+	defer t.within(t.newSwitch(s))()
 	return t.clause(w, 0)
 }
 
@@ -63,8 +64,7 @@ func (t *translator) clauseBody(w switching, i int) {
 	body := w.clauses[i].Body
 	if n := len(body); n > 0 {
 		if last, ok := body[n-1].(*ast.BranchStmt); ok && last.Tok == token.FALLTHROUGH {
-			t.block(body[:n-1])
-			t.clauseBody(w, i+1)
+			t.sequence(body[:n-1], func() { t.clauseBody(w, i+1) })
 			return
 		}
 	}
@@ -87,7 +87,7 @@ func (t *translator) match(tag *value, e ast.Expr) (proof.Expr, error) {
 	if tag == nil {
 		return t.scalar(e)
 	}
-	v, err := t.expr(e)
+	v, err := t.compared(e)
 	if err != nil {
 		return proof.Expr{}, err
 	}

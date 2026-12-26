@@ -19,8 +19,10 @@ var assignOperators = map[token.Token]token.Token{
 	token.SHL_ASSIGN: token.SHL, token.SHR_ASSIGN: token.SHR,
 }
 
-func (t *translator) block(list []ast.Stmt) {
-	for _, s := range list {
+func (t *translator) block(list []ast.Stmt) { t.sequence(list, func() {}) }
+
+func (t *translator) sequence(list []ast.Stmt, end func()) {
+	for i, s := range list {
 		if t.stopped {
 			return
 		}
@@ -28,16 +30,27 @@ func (t *translator) block(list []ast.Stmt) {
 		if err == nil && t.count > mostSteps {
 			err = &unsupported{fmt.Sprintf("a function that takes more than %d steps with the functions it calls", mostSteps), t.start}
 		}
+		if left := t.leftBy(s); err == nil && left != nil {
+			t.unless(s.Pos(), *left, func() { t.sequence(list[i+1:], end) })
+			return
+		}
 		if err == nil {
 			continue
 		}
-		u, ok := errors.AsType[*unsupported](err)
-		if !ok {
-			u = &unsupported{err.Error(), t.src.place(s.Pos())}
-		}
-		t.emit(proof.Step{Kind: proof.StepUnsupported, Place: u.at, What: u.what})
-		t.stopped = true
+		t.refuse(err, s.Pos())
 	}
+	if !t.stopped {
+		end()
+	}
+}
+
+func (t *translator) refuse(err error, at token.Pos) {
+	u, ok := errors.AsType[*unsupported](err)
+	if !ok {
+		u = &unsupported{err.Error(), t.src.place(at)}
+	}
+	t.emit(proof.Step{Kind: proof.StepUnsupported, Place: u.at, What: u.what})
+	t.stopped = true
 }
 
 func (t *translator) statement(s ast.Stmt) error {
@@ -62,6 +75,12 @@ func (t *translator) statement(s ast.Stmt) error {
 		return t.declaration(s)
 	case *ast.ExprStmt:
 		return t.effect(s)
+	case *ast.ForStmt:
+		return t.forLoop(s)
+	case *ast.RangeStmt:
+		return t.rangeLoop(s)
+	case *ast.BranchStmt:
+		return t.jump(s)
 	}
 	return t.unsupported(describeStatement(s), s.Pos())
 }
@@ -71,7 +90,7 @@ func (t *translator) effect(s *ast.ExprStmt) error {
 	if !ok {
 		return t.unsupported(describeExpr(s.X), s.Pos())
 	}
-	if t.isPanic(call) {
+	if t.builtin(call) == "panic" {
 		return t.panics(call)
 	}
 	_, err := t.call(call)
@@ -118,13 +137,13 @@ func (t *translator) returnStep(at token.Pos, values []value) {
 	t.emit(t.step(proof.StepReturn, at, nil, append(parts, reads(t.frame.after)...)))
 }
 
-func (t *translator) isPanic(call *ast.CallExpr) bool {
-	name, ok := ast.Unparen(call.Fun).(*ast.Ident)
-	if !ok {
-		return false
+func (t *translator) builtin(call *ast.CallExpr) string {
+	if name, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
+		if b, ok := t.src.info.Uses[name].(*types.Builtin); ok {
+			return b.Name()
+		}
 	}
-	b, ok := t.src.info.Uses[name].(*types.Builtin)
-	return ok && b.Name() == "panic"
+	return ""
 }
 
 func (t *translator) panics(call *ast.CallExpr) error {
@@ -150,11 +169,14 @@ func (t *translator) panicStep(at token.Pos, what string) {
 func (t *translator) panicIf(at token.Pos, cond proof.Expr, what string) {
 	then := t.inside(func() { t.panicStep(at, what) })
 	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(at), Condition: cond, Then: then})
-	t.order.panics = true
+	t.order.panics++
 }
 
 func (t *translator) assignment(s *ast.AssignStmt) error {
 	if op, compound := assignOperators[s.Tok]; compound {
+		if isText(t.src.info.TypeOf(s.Lhs[0])) {
+			return t.unsupported("the operator "+s.Tok.String(), s.TokPos)
+		}
 		x, err := t.scalar(s.Lhs[0])
 		if err != nil {
 			return err
@@ -238,12 +260,10 @@ func (t *translator) list(list []ast.Expr, targets []types.Type) ([]value, error
 	out := make([]value, len(list))
 	for i, e := range list {
 		before := t.order.panics
-		t.order.panics = false
 		v, err := t.value(e, targets[i])
-		if t.order.panics {
+		if t.order.panics > before {
 			t.order.panicking++
 		}
-		t.order.panics = t.order.panics || before
 		if err != nil {
 			return nil, err
 		}
