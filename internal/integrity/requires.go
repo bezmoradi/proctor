@@ -497,6 +497,9 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 	u := newFeatureUses(c)
 	u.config(cfg)
 	if man != nil {
+		if len(man.Proofs) > 0 {
+			u.note("proofs", "the manifest")
+		}
 		for _, e := range man.Specifications {
 			if e.Group != "" {
 				u.note("manifest.groups", "the manifest's "+e.ID)

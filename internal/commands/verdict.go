@@ -53,8 +53,9 @@ reused one that env up kept up, and its working tree must have been the commit c
 nothing added, when the run started and when its last scenario ended. The flags add what the
 report must match. It prints every condition the report doesn't meet, as ::error:: lines when
 GITHUB_ACTIONS is true. ACCEPTED names the commit, or says that a local report names none, names
-each proof that --allow-unproven let through, and says when protected changes still need an
-approval that the verdict doesn't check.
+each proof that --allow-unproven let through, says when protected changes still need an
+approval that the verdict doesn't check, and counts the proof files whose proofs a local run
+didn't settle, which only proctor prove does.
 When every job in --needs that didn't succeed was cancelled, it says in one line that the run
 was cancelled, without reading the report, and rejects it.
 
@@ -369,6 +370,11 @@ func checkVerdict(o verdictOptions, doc map[string]any, v *verdictCheck) {
 			v.fail("the report names no tested commit (provenance.commit), so it can't be tied to %s; run on a commit, in a Git checkout", o.commit)
 		case o.commit != "" && commit != o.commit:
 			v.fail("the report tested commit %s, not %s; give the verdict the report of the run on that commit", commit, o.commit)
+		}
+		if mode == "local" {
+			if _, ok := wholeCount(doc["unsettled_proof_files"]); !ok {
+				v.fail("the report's unsettled_proof_files is %s, not a count, so nothing shows whether the manifest lists proofs the run didn't settle; give the verdict the JSON report the run wrote with --report", countMember(doc, "unsettled_proof_files"))
+			}
 		}
 		if prov["worktree_dirty"] != false {
 			tested := "a commit"
@@ -738,15 +744,11 @@ func checkAuthoritativeVerdict(o verdictOptions, doc, prov map[string]any, v *ve
 	if o.runID != "" && (runID != o.runID || attempt != o.runAttempt) {
 		v.fail("the report comes from run %q attempt %q, not run %s attempt %s; give the verdict the report of this job's run and attempt", runID, attempt, o.runID, o.runAttempt)
 	}
-	count, present := obj(doc, "summary")["protected_changes"]
-	if n, ok := count.(float64); !ok || n < 0 || n != float64(int(n)) {
-		shown := "missing"
-		if present {
-			shown = countShown(count)
-		}
-		v.fail("the report's summary.protected_changes is %s, not a count, so nothing shows how many protected changes need a code owner's approval; give the verdict the JSON report the run wrote with --report", shown)
-	} else if o.set("protected-changes") && n != float64(o.protected) {
-		v.fail("the report counts %s (summary.protected_changes), not the %d the trusted job found between the commits; give the verdict the report of the run on the same base and tested commit", plural.Count(int(n), "protected change"), o.protected)
+	summary := obj(doc, "summary")
+	if n, ok := wholeCount(summary["protected_changes"]); !ok {
+		v.fail("the report's summary.protected_changes is %s, not a count, so nothing shows how many protected changes need a code owner's approval; give the verdict the JSON report the run wrote with --report", countMember(summary, "protected_changes"))
+	} else if o.set("protected-changes") && n != o.protected {
+		v.fail("the report counts %s (summary.protected_changes), not the %d the trusted job found between the commits; give the verdict the report of the run on the same base and tested commit", plural.Count(n, "protected change"), o.protected)
 	}
 	checkInputs(prov, v)
 	checkOwnerless(doc, v)
@@ -807,6 +809,22 @@ func checkInputs(prov map[string]any, v *verdictCheck) {
 	if len(bad) > 0 {
 		v.fail("the report's provenance.inputs lacks a value, or holds one no run writes, at %s, so it doesn't show what the run was given; give the verdict the JSON report the run wrote with --report", strings.Join(firstN(bad, 10), ", "))
 	}
+}
+
+func wholeCount(v any) (int, bool) {
+	n, ok := v.(float64)
+	if !ok || n < 0 || n != float64(int(n)) {
+		return 0, false
+	}
+	return int(n), true
+}
+
+func countMember(m map[string]any, key string) string {
+	v, present := m[key]
+	if !present {
+		return "missing"
+	}
+	return countShown(v)
 }
 
 func countShown(v any) string {
@@ -883,6 +901,9 @@ func acceptedLine(o verdictOptions, doc map[string]any, unproven []string) strin
 	}
 	if len(unproven) > 0 {
 		line += fmt.Sprintf("; unproven, let through by --allow-unproven: %s", strings.Join(unproven, ", "))
+	}
+	if n, _ := wholeCount(doc["unsettled_proof_files"]); n > 0 {
+		line += fmt.Sprintf("; the manifest lists %s, whose proofs this run didn't settle: run proctor prove", plural.Count(n, "proof file"))
 	}
 	return line
 }

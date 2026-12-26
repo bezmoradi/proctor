@@ -95,6 +95,7 @@ example "Self-check, in local mode" "" self
 started=sample
 example "Sample" "$docker" sample
 example "Python example driver" "${docker:-$jq}" python
+example "Python functions, proven" "$jq" language
 [ -n "$docker" ] || stop_examples
 example "Environment example" "$docker" environment
 example "Environment example leaves nothing running" "$docker" environment-left

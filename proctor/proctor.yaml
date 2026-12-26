@@ -703,6 +703,26 @@ drivers:
           args: [proctor/environments/selfcheck/reported-checks/run.sh]
           kind: observe
           extra_args: 1
+        prove:
+          program: sh
+          args: [proctor/environments/selfcheck/prove/run.sh]
+          kind: observe
+          extra_args: 1
+        prove-report:
+          program: sh
+          args: [proctor/environments/selfcheck/prove-report/run.sh]
+          kind: observe
+          extra_args: 1
+        languages:
+          program: sh
+          args: [proctor/environments/selfcheck/languages/run.sh]
+          kind: observe
+          extra_args: 1
+        proof-guards:
+          program: sh
+          args: [proctor/environments/selfcheck/proof-guards/run.sh]
+          kind: observe
+          extra_args: 1
         reported-runs:
           program: sh
           args: [proctor/environments/selfcheck/reported-runs/run.sh]

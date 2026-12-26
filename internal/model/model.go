@@ -348,6 +348,12 @@ func (r *Redaction) HeaderNames() map[string]bool {
 
 type Manifest struct {
 	Specifications []ManifestEntry `yaml:"specifications"`
+	Proofs         []ManifestProof `yaml:"proofs"`
+}
+
+type ManifestProof struct {
+	ID   string `yaml:"id"`
+	Path string `yaml:"path"`
 }
 
 type ManifestEntry struct {

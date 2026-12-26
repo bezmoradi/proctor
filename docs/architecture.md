@@ -36,6 +36,8 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, and the queue order of the files instances take |
 | `internal/workcopy` | The copy of the working tree that `mutate` and `discover` run in, and its environment scripts brought up and down |
 | `internal/mutate`, `internal/mutreport` | Mutation runs and the HTML report |
+| `internal/proof` | [Proofs](reference/proofs.md): the steps a function is translated into, which know no language and no solver, the rules, the questions to ask, the inputs to compare the formulas with the real function on, and the verdicts, with the ports for a language reader, a solver and a runner of the real function |
+| `internal/golang`, `internal/smt` | The reader that translates a Go function, with the functions of its module it calls, into those steps, which hold only named numbers and truth values, and parses the rules, and the runner that builds the package with `go test -c` and calls the compiled function in a process of its own, through `internal/golang/harness`, the source of the package built into that program, together with a copy of each function that reports the values it calculates on the way; the solver that asks Z3, a separate program |
 | `internal/discover` | [Discovery](guides/discovery.md): generating table rows from a campaign's domains, running and judging them, shrinking, replaying and promoting counterexamples |
 
 ## Repository layout
@@ -43,12 +45,14 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | Path | Contents |
 |---|---|
 | `cmd/proctor`, `internal/` | The CLI |
+| `cmd/proctor-driver-golang/` | A driver that answers `translate` and `run` of the [language form](reference/language-programs.md) with `internal/golang`, so that the self-check proves the same Go rules with and without the form and compares the results. `scripts/build.sh` builds it, and no release ships it |
 | `cmd/proctor-spy/` | `proctor-spy`, which records how the application starts another program ([Watching a subprocess](reference/drivers/fakes.md#programs-the-application-starts)) |
 | `drivers/<name>/` | The official drivers, one Go module each (`browser`, `cassandra`, `cli`, `compose`, `desktop`, `docker`, `dynamodb`, `fake`, `fs`, `grpc`, `http`, `kafka`, `lambda`, `mcp`, `mongodb`, `mysql`, `otel`, `postgres`, `rabbitmq`, `redis`, `sqlite`, `sqs`, `totp`, `ws`) |
 | `drivers/cli/cmd/proctor-sandbox/`, `drivers/cli/sandbox/` | `proctor-sandbox`, which runs a cli command in a locked-down container, and its options, which the cli driver reads too to prove `sandbox` ([proctor-sandbox](reference/drivers/programs.md#proctor-sandbox)) |
 | `protocol/` | The Go module `github.com/bezmoradi/proctor/protocol`, Proctor's own implementation of the [driver protocol](reference/driver-protocol.md), shared by `proctor` and the official drivers and not offered to drivers outside this repository, which implement the protocol themselves ([Writing a driver](guides/repository-drivers.md#writing-a-driver)); `protocol/simprobe/` is the `not_a_sim` probe the drivers of an application share ([Fakes standing in for the application](reference/drivers/fakes.md#fakes-standing-in-for-the-application)); `protocol/fakerec/` is the scope, filter and answer of a fake's read, which the sims and the fake driver share ([Reading what a fake received](reference/drivers/fakes.md#reading-what-a-fake-received)); `protocol/cmd/proctor-driver-testops/` is a driver with test operations (`echo`, `fail`, `sleep`, `open`, `poke`, `die`) that no release ships |
 | `simulators/` | One Go module: `proctor-sim`, run as `proctor-sim MODE`, with a package per mode: `http`, `ws`, `grpc`, `oidc`, `mail`, `ses` and `mcp`, the fakes the fake driver reads, and `otel`, the OTLP/HTTP receiver the otel driver reads ([The sim program](reference/drivers/fakes.md#the-sim-program)) |
-| `scripts/build.sh` | Builds `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy`, and the Linux simulators and `proctor-spy` for containers |
+| `scripts/build.sh` | Builds `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy`, the Linux simulators and `proctor-spy` for containers, and `proctor-driver-golang` for the self-check |
+| `scripts/place-z3.sh` | Puts the Z3 a built `proctor` pins beside it, for the self-check |
 | `scripts/release.sh`, `scripts/check-patch-release.sh`, `.github/workflows/release.yml` | Builds the release archives; refuses a patch release that holds a pull request not labelled `not-breaking`; drafts a release from a `v*` tag on main |
 | `scripts/install.sh`, `scripts/release-install.sh` | The install script's template, which refuses to run; `release.sh` renders it into the release with the version and the archives' checksums |
 | `.github/workflows/ci.yml`, `pull-requests.yml`, `workflow-guard.yml` | CI and pull request checks |
@@ -60,5 +64,6 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `examples/github/` | The reference GitHub workflows, CODEOWNERS file and disposable environment, laid out as a repository's root, with a small notes API and its `proctor/` folder that CI runs the workflow's steps against |
 | `examples/sample/` | A sample users API and its `proctor/` folder, checked with official drivers only, run end to end in CI |
 | `examples/driver-python/` | A repository driver in one Python file with no dependencies, and a project that runs it on the host and in its pinned `python` image; CI runs it against the sample |
+| `examples/language-python/` | A [language program](reference/language-programs.md) for Python in one file with no dependencies, with its specifications and proofs, which CI runs |
 | `proctor/` | Proctor's check of itself with the cli driver, run in CI (see [Self-check](development.md#self-check)) |
 | `.claude-plugin/marketplace.json`, `claude-plugin/` | The Claude Code plugin marketplace and its `proctor` plugin: the skill, the weakening hook (on `Stop`, and on `SessionStart` after a compaction) and the Git `pre-push` hook of [Coding agents](guides/agents.md) |

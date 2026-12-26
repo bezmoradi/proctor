@@ -219,3 +219,118 @@ scenarios:
               - "exit 4\nPROCTOR APPROVAL NEEDED: no scenario failed, since none ran: a code owner must approve head "
               - "REP-13): 5 unmet conditions\n"
           excludes: { $.stdout_text: ["fix it on the base branch", "install"] }
+
+  - id: OUT-012
+    name: "prove --json prints one document on stdout and nothing on stderr, with the result, the commit, the count of each verdict, and for each proof what its verdict rests on, for PROVEN, BROKEN, UNKNOWN and INVALID"
+    steps:
+      - id: verdicts
+        do: cli.run
+        with: { command: prove-report, args: [verdicts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stderr_text: ""
+            $.stdout_json.result: invalid
+            $.stdout_json.exit_code: 3
+            $.stdout_json.mode: local
+            $.stdout_json.command: prove
+            $.stdout_json.trust.authoritative: false
+            $.stdout_json.provenance.config: proctor/proctor.yaml
+            $.stdout_json.provenance.worktree_dirty: false
+            $.stdout_json.counts: { PROVEN: 1, BROKEN: 2, UNKNOWN: 1, INVALID: 1 }
+            $.stdout_json.proofs[0]: { id: NOT-001, name: Not answers the opposite, function: calc.Not, file: proctor/proofs/rules.yaml, verdict: PROVEN, cases: 2 }
+            $.stdout_json.proofs[1]: { id: LIMIT-001, name: a charge nobody checks stays under the limit, function: calc.Charge, file: proctor/proofs/rules.yaml, verdict: BROKEN, breaks: "result <= limit", with: [{ name: spent, value: "40" }, { name: limit, value: "41" }, { name: amount, value: "2" }, { name: "on", value: "true" }], gives: "result = 42" }
+            $.stdout_json.proofs[2]: { id: LATER-001, name: a number comes back as it is, function: calc.Later, file: proctor/proofs/rules.yaml, verdict: UNKNOWN, why: "calc/calc.go:13: a defer statement isn't supported yet" }
+            $.stdout_json.proofs[3]: { id: HALF-001, name: a division never panics, function: calc.Half, file: proctor/proofs/more.yaml, verdict: BROKEN, breaks: "it panics: integer divide by zero, at calc/calc.go:10", with: [{ name: a, value: "1" }, { name: b, value: "0" }] }
+            $.stdout_json.proofs[4]: { id: HALF-002, name: nothing is asked, function: calc.Half, file: proctor/proofs/more.yaml, verdict: INVALID, rule: PRF-04, why: "PRF-04: no input meets requires, so any rule would hold; correct requires" }
+          matches:
+            $.stdout_json.provenance.commit: "^[0-9a-f]{40}$"
+            $.stdout_json.provenance.proctor_version: "^[0-9]+\\..*"
+          length: { "$.stdout_json.proofs": 5 }
+          absent: ["$.stdout_json.errors", "$.stdout_json.aborted"]
+
+  - id: OUT-013
+    name: prove --json gives each input value as text, so a number beyond 2^53 keeps every digit in any JSON reader, and a name with quotes and control characters as the terminal shows it
+    steps:
+      - id: exact
+        do: cli.run
+        with: { command: prove-report, args: [exact] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stderr_text: ""
+            $.stdout_json.proofs[0].name: "say \"no\"\\tor\\n\\x1b[31mred\\x1b[0m \\u009b1m \\u202eback <b>"
+            $.stdout_json.proofs[0].with: [{ name: a, value: "18446744073709551615" }, { name: b, value: "-9007199254740993" }]
+            $.stdout_json.proofs[0].gives: "result = 18446744073709551615"
+            $.stdout_json.proofs[0].breaks: "result < 18446744073709551615"
+
+  - id: OUT-014
+    name: prove never prints a control or direction character of a proof's name, as text or with --json
+    steps:
+      - id: names
+        do: cli.run
+        with: { command: prove-report, args: [plain-names] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   ODD  say \"no\"\\tor\\n\\x1b[31mred\\x1b[0m \\u009b1m \\u202eback <b>\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\nexit 0\nhidden characters in the document: 0\n"
+
+  - id: OUT-015
+    name: "prove --report writes what --json prints with mode 0600 beside unchanged text, also for a refusal before the command starts, says when the working tree differs from its commit, refuses the paths run --report refuses, and exits 2 when the report can't be written at the end"
+    steps:
+      - id: files
+        do: cli.run
+        with: { command: prove-report, args: [files] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== report\nPROVEN   SAME  n\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\nwritten: \"result\":\"passed\",\"exit_code\":0,\"mode\":\"local\",\"command\":\"prove\",\"worktree_dirty\":false\"verdict\":\"PROVEN\", 1\nthe text is the same as without --report\nthe file holds what --json prints\n== edited\nwritten: \"result\":\"passed\",\"exit_code\":0,\"mode\":\"local\",\"command\":\"prove\",\"worktree_dirty\":true\"verdict\":\"PROVEN\", 1\n== unknown-flag\nproctor prove: unknown flag: --nope\nRun 'proctor prove --help' for usage.\nexit 3\nwritten: \"exit_code\":3,\"mode\":\"local\",\"result\":\"invalid\", 1\n== protected\nproctor prove: --report proctor/report.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\nexit 3\nno report\n== folder\nproctor prove: --report TMP/folder is a folder; give the path of the report file\nexit 3\n== link\nproctor prove: --report TMP/link.json is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path\nexit 3\nno report\n== no-folder\nproctor prove: --report TMP/missing/out.json: its folder TMP/missing doesn't exist; create it first\nexit 3\n== refused as JSON\nexit 3\n    \"--report proctor/report.json is inside the protected paths of proctor/proctor.yaml; a report is written outside them, so a run never changes the files it checks and its report can't be committed among them: give a path outside them, such as one outside the repository\"\n  \"exit_code\": 3,\n  \"result\": \"invalid\",\n== taken-away\nproctor prove: writing the report: open TMP/taken/.proctor-N: no such file or directory\nPROVEN   SAME  n\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nERROR    writing the report: open TMP/taken/.proctor-N: no such file or directory\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== taken away as JSON\nexit 2\n    \"writing the report: open TMP/taken/.proctor-N: no such file or directory\"\n  \"exit_code\": 2,\n      \"verdict\": \"PROVEN\"\n  \"result\": \"error\",\n"
+
+  - id: OUT-016
+    name: prove --json prints a refusal before any proof as JSON, with the message in errors and on stderr
+    steps:
+      - id: none
+        do: cli.run
+        with: { command: prove-report, args: [none] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stderr_text: "proctor prove: PRF-01: the manifest proctor/manifest.yaml lists no proofs, so there is nothing to prove; write a file such as proctor/proofs/billing.yaml and list it, as proofs: [{ id: billing, path: proofs/billing.yaml }]\n"
+            $.stdout_json.result: invalid
+            $.stdout_json.exit_code: 3
+            $.stdout_json.mode: local
+            $.stdout_json.errors: ["PRF-01: the manifest proctor/manifest.yaml lists no proofs, so there is nothing to prove; write a file such as proctor/proofs/billing.yaml and list it, as proofs: [{ id: billing, path: proofs/billing.yaml }]"]
+      - id: mistake
+        do: cli.run
+        with: { command: prove-report, args: [mistake] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stderr_text: ""
+            $.stdout_json.result: invalid
+            $.stdout_json.report.findings:
+              - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 2: unknown key "file" in proofs[0] (allowed: id, name, function, requires, ensures, loops)' }
+              - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 3: unknown key "File" in proofs[1] (allowed: id, name, function, requires, ensures, loops)' }
+              - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 4: unknown key "-" in proofs[2] (allowed: id, name, function, requires, ensures, loops)' }
+
+  - id: OUT-017
+    name: prove --json names each field of a struct, says whether an error or a pointer is nil, leaves out the fields of a nil pointer, and gives every result with what the function left in the struct
+    steps:
+      - id: structs
+        do: cli.run
+        with: { command: prove-report, args: [structs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stderr_text: ""
+            $.stdout_json.proofs[0].with: [{ name: a, value: not nil }, { name: a.Name, value: "\"\"" }, { name: a.spent, value: "5" }, { name: a.open, value: "true" }, { name: amount, value: "2" }, { name: before, value: nil }]
+            $.stdout_json.proofs[0].gives: "left = 7, err = nil, after(a.Name) = \"\", after(a.spent) = 7, after(a.open) = true"
+            $.stdout_json.proofs[1].with: [{ name: a, value: nil }, { name: amount, value: "2" }, { name: before, value: not nil }]
+            $.stdout_json.proofs[1].gives: "left = 0, err != nil"

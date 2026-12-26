@@ -44,10 +44,16 @@ components:
   discover: { in: internal/discover }
   lifecycle: { in: internal/lifecycle }
   mutreport: { in: internal/mutreport }
+  proof: { in: internal/proof }
+  golang: { in: internal/golang }
+  golang-harness: { in: internal/golang/harness }
+  language: { in: internal/language }
+  smt: { in: internal/smt }
   toolpath: { in: internal/toolpath }
   commands: { in: internal/commands }
   cmd: { in: cmd/proctor }
   spy: { in: cmd/proctor-spy }
+  driver-golang: { in: cmd/proctor-driver-golang }
   checkrequired: { in: scripts/checkrequired }
   nocomments: { in: scripts/nocomments }
 
@@ -91,11 +97,20 @@ deps:
   mutreport:
     mayDependOn: [model, mutate]
     canUse: [protocol-duration, protocol-plural]
+  golang:
+    mayDependOn: [lifecycle, proof]
+  language:
+    mayDependOn: [proof]
+  smt:
+    mayDependOn: [proof]
   commands:
-    mayDependOn: [applogs, discover, expr, github, gitrepo, integrity, lifecycle, model, mutate, mutreport, protdiff, runner, strictyaml, toolpath, transcript, workcopy]
+    mayDependOn: [applogs, discover, expr, github, gitrepo, golang, integrity, language, lifecycle, model, mutate, mutreport, proof, protdiff, runner, smt, strictyaml, toolpath, transcript, workcopy]
     canUse: [cobra, pflag, protocol-clipolicy, protocol-duration, protocol-plural, protocol-urlport, yaml]
   cmd:
     mayDependOn: [commands]
+  driver-golang:
+    mayDependOn: [golang, language]
+    canUse: [protocol]
   checkrequired:
     canUse: [yaml]
   nocomments:

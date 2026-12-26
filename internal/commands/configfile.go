@@ -19,6 +19,7 @@ var worktreeConfig = map[string]string{
 	"proctor run":         "authoritative",
 	"proctor mutate":      "",
 	"proctor discover":    "",
+	"proctor prove":       "",
 	"proctor approve":     "",
 	"proctor drivers pin": "",
 	"proctor env up":      "",

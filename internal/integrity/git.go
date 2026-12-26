@@ -293,7 +293,7 @@ func (r *Report) CheckUnlisted(paths []string, err error) {
 			continue
 		}
 		r.Unlisted = append(r.Unlisted, p)
-		r.add(Violation, "INT-05", p, "looks like a specification, but the manifest doesn't list it, so it would never run; list it in the manifest, or move a file that isn't a specification under %s/environments/, or declare it as mutation.mutants, dimensions or discovery in %s", r.ProtectedRoot, r.ConfigPath)
+		r.add(Violation, "INT-05", p, "looks like a specification, but the manifest doesn't list it, so it would never run; list it in the manifest, under proofs if it holds proofs, or move a file that isn't a specification under %s/environments/, or declare it as mutation.mutants, dimensions or discovery in %s", r.ProtectedRoot, r.ConfigPath)
 	}
 }
 

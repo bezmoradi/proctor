@@ -2,7 +2,7 @@
 set -e
 cd "$(dirname -- "$0")/.."
 usage() {
-	echo "usage: scripts/check-examples.sh init|sample|python|self|environment|environment-left|drivers|failures|refused|sandbox|github <folder of the built programs> <folder for reports>" >&2
+	echo "usage: scripts/check-examples.sh init|sample|python|language|self|environment|environment-left|drivers|failures|refused|sandbox|github <folder of the built programs> <folder for reports>" >&2
 	exit 2
 }
 [ $# = 3 ] || usage
@@ -34,7 +34,26 @@ python)
 		exit 1
 	fi
 	;;
+language)
+	config=examples/language-python/proctor/proctor.yaml
+	proctor validate -c "$config"
+	proctor run -c "$config"
+	code=0
+	proctor prove -c "$config" --report "$out/language-report.json" || code=$?
+	got=$(jq -c '[.proofs[] | [.id, .verdict]]' "$out/language-report.json")
+	want='[["DISCOUNT-1","PROVEN"],["SPLIT-1","PROVEN"],["SPLIT-2","BROKEN"],["BONUS-1","PROVEN"],["CAPPED-1","UNKNOWN"]]'
+	if [ "$code" != 1 ] || [ "$got" != "$want" ]; then
+		echo "check-examples: the Python functions' proofs exited $code, not 1, or were $got, not $want."
+		exit 1
+	fi
+	left=$(git status --porcelain --ignored examples/language-python | grep __pycache__ || true)
+	if [ -n "$left" ]; then
+		echo "check-examples: running the Python functions left $left in the working tree."
+		exit 1
+	fi
+	;;
 self)
+	sh scripts/place-z3.sh "$bin"
 	proctor validate
 	proctor run --instances 4
 	;;

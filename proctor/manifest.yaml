@@ -92,3 +92,9 @@ specifications:
   - id: reported-drivers
     path: specs/reported-drivers.yaml
     split: scenarios
+  - id: prove
+    path: specs/prove.yaml
+    split: scenarios
+  - id: languages
+    path: specs/languages.yaml
+    split: scenarios

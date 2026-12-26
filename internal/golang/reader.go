@@ -1,0 +1,203 @@
+package golang
+
+import (
+	"context"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"io/fs"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"proctor/internal/proof"
+)
+
+const functionForm = "give a function's folder from the repository's top level and its name, such as internal/billing.Charge"
+
+var platform = runtime.GOOS + "/" + runtime.GOARCH
+
+type Reader struct {
+	root      string
+	goProgram string
+	packages  map[string]loaded
+	folder    string
+}
+
+type loaded struct {
+	source *source
+	err    error
+}
+
+type source struct {
+	folder     string
+	version    string
+	listed     listing
+	files      *token.FileSet
+	syntax     []*ast.File
+	texts      map[string][]byte
+	info       *types.Info
+	types      *types.Package
+	layouts    map[types.Type]layout
+	declared   map[string]*ast.FuncDecl
+	errors     map[string]bool
+	others     *others
+	translated map[string]translation
+	built      *program
+	buildErr   error
+}
+
+func NewReader(root string) (*Reader, error) {
+	program, err := exec.LookPath("go")
+	if err != nil {
+		return nil, fmt.Errorf("the go command, which names the files of a package and builds the function to compare with, isn't there: %w; install Go, or put its folder on PATH", err)
+	}
+	return &Reader{root: root, goProgram: program, packages: map[string]loaded{}}, nil
+}
+
+func (r *Reader) Close() error {
+	if r.folder == "" {
+		return nil
+	}
+	return os.RemoveAll(r.folder)
+}
+
+func (r *Reader) newFolder() (string, error) {
+	if r.folder == "" {
+		folder, err := os.MkdirTemp("", "proctor-prove-")
+		if err != nil {
+			return "", err
+		}
+		r.folder = folder
+	}
+	return os.MkdirTemp(r.folder, "package-")
+}
+
+func refuse(format string, args ...any) error {
+	return &proof.Refusal{Rule: proof.RuleFunction, Message: fmt.Sprintf(format, args...)}
+}
+
+func (r *Reader) Function(ctx context.Context, name string) (proof.Function, error) {
+	folder, function, ok := strings.CutLast(name, ".")
+	if !ok || !token.IsIdentifier(function) || function == "_" {
+		return proof.Function{}, refuse("%q doesn't name a function; %s", name, functionForm)
+	}
+	folder, function = r.owner(folder, function)
+	src, err := r.load(ctx, folder)
+	if err != nil {
+		return proof.Function{}, err
+	}
+	if f, whole := src.translated[function]; whole {
+		return f.Function, nil
+	}
+	decl, err := src.find(function)
+	if err != nil {
+		return proof.Function{}, err
+	}
+	f, err := src.translate(decl)
+	return f.Function, err
+}
+
+func (r *Reader) owner(folder, function string) (string, string) {
+	if owner, of, nested := strings.CutLast(folder, "."); nested && token.IsIdentifier(of) && r.checkFolder(folder) != nil && r.checkFolder(owner) == nil {
+		return owner, of + "." + function
+	}
+	return folder, function
+}
+
+func (r *Reader) load(ctx context.Context, folder string) (*source, error) {
+	if l, done := r.packages[folder]; done {
+		return l.source, l.err
+	}
+	var l loaded
+	if l.err = r.checkFolder(folder); l.err == nil {
+		l.source, l.err = r.loadPackage(ctx, folder)
+	}
+	r.packages[folder] = l
+	return l.source, l.err
+}
+
+func (r *Reader) checkFolder(folder string) error {
+	if folder == "" {
+		return nil
+	}
+	if !fs.ValidPath(folder) || folder == "." || strings.Contains(folder, `\`) {
+		return refuse("%q isn't a clean path to a folder inside the repository; %s", folder, functionForm)
+	}
+	at := r.root
+	for part := range strings.SplitSeq(folder, "/") {
+		entries, err := os.ReadDir(at)
+		if err != nil {
+			return fmt.Errorf("looking for the folder %s: %w", folder, err)
+		}
+		found := false
+		for _, e := range entries {
+			found = found || e.Name() == part && e.IsDir()
+		}
+		if !found {
+			return refuse("there is no folder %s; %s", folder, functionForm)
+		}
+		at = filepath.Join(at, part)
+	}
+	return nil
+}
+
+func (s *source) shown() string {
+	if s.folder == "" {
+		return "the repository's top level"
+	}
+	return s.folder
+}
+
+func (s *source) find(name string) (*ast.FuncDecl, error) {
+	if decl := s.declared[name]; decl != nil {
+		return decl, nil
+	}
+	if of, method, ok := strings.Cut(name, "."); ok {
+		return nil, s.noMethod(of, method)
+	}
+	if o := s.types.Scope().Lookup(name); o != nil {
+		return nil, refuse("%s in %s is a %s, not a function; %s", name, s.shown(), kind(o), functionForm)
+	}
+	for _, key := range slices.Sorted(maps.Keys(s.declared)) {
+		if strings.HasSuffix(key, "."+name) {
+			return nil, refuse("%s in %s is a method; name it with its type, as %s.%s", name, s.shown(), s.folder, key)
+		}
+	}
+	return nil, refuse("the package in %s has no function %s on %s; %s", s.shown(), name, platform, functionForm)
+}
+
+func (s *source) noMethod(of, method string) error {
+	if named, ok := s.types.Scope().Lookup(of).(*types.TypeName); ok {
+		o, _, _ := types.LookupFieldOrMethod(named.Type(), true, s.types, method)
+		if fn, ok := o.(*types.Func); ok && funcKey(fn) != of+"."+method {
+			from := funcKey(fn)
+			if fn.Pkg() != s.types {
+				from = fn.Pkg().Name() + "." + from
+			}
+			return refuse("%s in %s has the method %s only through a type it embeds; name %s instead", of, s.shown(), method, from)
+		}
+		return refuse("the type %s in %s has no method %s of its own on %s; %s", of, s.shown(), method, platform, functionForm)
+	}
+	return refuse("the package in %s has no type %s on %s; %s", s.shown(), of, platform, functionForm)
+}
+
+func kind(o types.Object) string {
+	switch o.(type) {
+	case *types.Const:
+		return "constant"
+	case *types.TypeName:
+		return "type"
+	}
+	return "variable"
+}
+
+func (s *source) place(p token.Pos) proof.Place {
+	at := s.files.PositionFor(p, false)
+	return proof.Place{File: at.Filename, Line: at.Line, Spot: at.Column}
+}

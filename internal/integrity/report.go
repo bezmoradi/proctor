@@ -105,6 +105,7 @@ type Report struct {
 	Manifest    *model.Manifest `json:"-"`
 	Mutants     []model.Mutant  `json:"-"`
 	MutantsPath string          `json:"mutants,omitempty"`
+	Proofs      []model.Proof   `json:"-"`
 
 	DimensionsPath string            `json:"dimensions,omitempty"`
 	Dimensions     *model.Dimensions `json:"-"`
@@ -130,6 +131,7 @@ type Report struct {
 	unread          map[*model.Step]bool
 	savedIn         map[string]string
 	manifestPartial bool
+	noEnvironment   bool
 	repeating       bool
 	fixtures        bool
 }

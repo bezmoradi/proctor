@@ -1,0 +1,23 @@
+proofs:
+  - id: DISCOUNT-1
+    name: a discount never makes the price negative or larger
+    function: python:examples/language-python/shop/price.py:discount
+    requires: ["price >= 0", "off >= 0"]
+    ensures: ["0 <= result", "result <= price"]
+  - id: SPLIT-1
+    name: three equal shares cover the price, and nobody pays a whole unit too much
+    function: python:examples/language-python/shop/price.py:split
+    requires: ["people == 3", "0 <= price", "price < 1000000"]
+    ensures: ["result * 3 >= price", "(result - 1) * 3 < price"]
+  - id: SPLIT-2
+    name: any number of people can share a price
+    function: python:examples/language-python/shop/price.py:split
+    ensures: ["people <= 0 || price <= 0 || result > 0"]
+  - id: BONUS-1
+    name: a bonus never takes points away
+    function: python:examples/language-python/shop/price.py:bonus
+    ensures: ["result >= points", "member || result == points"]
+  - id: CAPPED-1
+    name: a capped price is at most 100
+    function: python:examples/language-python/shop/price.py:capped
+    ensures: ["result <= 100"]

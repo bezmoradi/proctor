@@ -62,6 +62,12 @@ func ConfigPathProblem(configPath string) string {
 }
 
 func LoadConfig(src Source, configPath string) *Report {
+	r := readConfig(src, configPath)
+	r.requireEnvironment()
+	return r
+}
+
+func readConfig(src Source, configPath string) *Report {
 	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}}
 	if msg := ConfigPathProblem(configPath); msg != "" {
 		r.add(Invalid, "MODE-01", configPath, "%s", msg)
@@ -96,32 +102,27 @@ func LoadConfig(src Source, configPath string) *Report {
 	return r
 }
 
-func Load(src Source, configPath string) *Report {
-	r := LoadConfig(src, configPath)
-	if r.Config == nil {
+func Load(src Source, configPath string) *Report { return load(src, configPath, false) }
+
+func LoadWithProofsAlone(src Source, configPath string) *Report { return load(src, configPath, true) }
+
+func load(src Source, configPath string, proofsAlone bool) *Report {
+	r := readConfig(src, configPath)
+	man, whole := r.loadManifest(src)
+	alone := proofsAlone && man != nil && len(man.Specifications) == 0 && len(man.Proofs) > 0
+	if !alone {
+		r.requireEnvironment()
+	}
+	if man == nil {
 		return r
 	}
 	cfg := r.Config
 	root := r.ProtectedRoot
-	if cfg.Manifest == "" {
-		return r
-	}
-	if err := checkRelPath(cfg.Manifest); err != nil {
-		r.add(Violation, "INT-01", configPath, "manifest path: %v; give manifest a clean path relative to %s/, such as manifest.yaml", err, root)
-		return r
-	}
 	manifestPath := root + "/" + cfg.Manifest
-	var man model.Manifest
-	read, whole := r.decode(src, manifestPath, &man, true)
-	if !read {
-		return r
-	}
-	r.Manifest = &man
-	r.manifestPartial = !whole
-	if len(man.Specifications) == 0 && whole {
+	if len(man.Specifications) == 0 && whole && !alone {
 		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications; list at least one under specifications, each with an id and a path")
 	}
-	r.validatePlacement(&man, manifestPath)
+	r.validatePlacement(man, manifestPath)
 
 	seenSpecID := map[string]bool{}
 	seenScenario := map[string]string{}
@@ -181,6 +182,7 @@ func Load(src Source, configPath string) *Report {
 		r.validateSpec(sf, cfg, seenScenario)
 	}
 	r.unreadFirst(mark)
+	r.loadProofs(src, manifestPath)
 	r.loadMutation(src, cfg)
 	r.loadEnvironment(src, cfg)
 	r.scanScripts(src, cfg)
@@ -192,6 +194,24 @@ func Load(src Source, configPath string) *Report {
 	r.loadApproved(src, cfg)
 	r.checkUsedFeatures(cfg)
 	return r
+}
+
+func (r *Report) loadManifest(src Source) (man *model.Manifest, whole bool) {
+	if r.Config == nil || r.Config.Manifest == "" {
+		return nil, false
+	}
+	if err := checkRelPath(r.Config.Manifest); err != nil {
+		r.add(Violation, "INT-01", r.ConfigPath, "manifest path: %v; give manifest a clean path relative to %s/, such as manifest.yaml", err, r.ProtectedRoot)
+		return nil, false
+	}
+	man = &model.Manifest{}
+	read, whole := r.decode(src, r.ProtectedRoot+"/"+r.Config.Manifest, man, true)
+	if !read {
+		return nil, false
+	}
+	r.Manifest = man
+	r.manifestPartial = !whole
+	return man, whole
 }
 
 func (r *Report) decode(src Source, p string, v any, set bool) (read, whole bool) {
@@ -692,7 +712,7 @@ var (
 	nullKeysFree  = map[string]bool{"policy": true, "with": true, "expect": true}
 )
 
-func (r *Report) checkNullValues(n *yaml.Node, at string) {
+func (r *Report) checkNullValues(p string, n *yaml.Node, at string) {
 	switch n.Kind {
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
@@ -701,20 +721,20 @@ func (r *Report) checkNullValues(n *yaml.Node, at string) {
 			switch {
 			case v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null":
 				if !nullKeysNamed[name] {
-					r.add(Invalid, "INT-15", r.ConfigPath, "line %d: %s has no value; give it, or leave the key out", k.Line, name)
+					r.add(Invalid, "INT-15", p, "line %d: %s has no value; give it, or leave the key out", k.Line, name)
 				}
 			case !nullKeysFree[k.Value]:
-				r.checkNullValues(v, name)
+				r.checkNullValues(p, v, name)
 			}
 		}
 	case yaml.SequenceNode:
 		for i, v := range n.Content {
 			name := fmt.Sprintf("%s[%d]", at, i)
 			if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
-				r.add(Invalid, "INT-15", r.ConfigPath, "line %d: %s has no value; give it, or remove the entry", v.Line, name)
+				r.add(Invalid, "INT-15", p, "line %d: %s has no value; give it, or remove the entry", v.Line, name)
 				continue
 			}
-			r.checkNullValues(v, name)
+			r.checkNullValues(p, v, name)
 		}
 	}
 }
@@ -725,7 +745,7 @@ func (r *Report) checkNullKeys(data []byte) {
 		return
 	}
 	m := doc.Content[0]
-	r.checkNullValues(m, "")
+	r.checkNullValues(r.ConfigPath, m, "")
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == "app_logs" && m.Content[i+1].ShortTag() == "!!null" {
 			r.add(Invalid, "EXE-10", r.ConfigPath, "line %d: app_logs has no value; write app_logs: {} to check the application's log with the default settings, or remove the key", m.Content[i].Line)

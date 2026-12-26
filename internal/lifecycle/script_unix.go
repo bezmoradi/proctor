@@ -137,16 +137,28 @@ func RunScript(ctx context.Context, path, workDir string, args, env []string, li
 	return run(ctx, nil, path, workDir, args, env, limit, out)
 }
 
+func RunCommand(ctx context.Context, cmd *exec.Cmd, limit Limit) Script {
+	s := supervise(ctx, nil, cmd, limit)
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	return s
+}
+
 func run(ctx context.Context, g *Group, path, workDir string, args, env []string, limit Limit, out *os.File) Script {
-	began := time.Now()
 	cmd := exec.Command(path, args...)
 	cmd.Dir, cmd.Env = workDir, env
 	cmd.Stdout, cmd.Stderr = out, out
+	return supervise(ctx, g, cmd, limit)
+}
+
+func supervise(ctx context.Context, g *Group, cmd *exec.Cmd, limit Limit) Script {
+	began := time.Now()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if g != nil {
 		cmd.SysProcAttr.Pgid = g.pgid
 	}
-	s := Script{Path: path, limit: limit}
+	s := Script{Path: cmd.Args[0], limit: limit}
 	if err := cmd.Start(); err != nil {
 		s.ExitCode, s.Error = -1, err.Error()
 		s.DurationMS = time.Since(began).Milliseconds()

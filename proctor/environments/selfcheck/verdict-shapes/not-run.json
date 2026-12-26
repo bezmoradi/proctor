@@ -1,5 +1,6 @@
 {
  "mode": "local",
+ "unsettled_proof_files": 0,
  "result": "error",
  "exit_code": 2,
  "violations": [],

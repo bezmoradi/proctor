@@ -44,16 +44,25 @@ jobs:
           rm -rf "$ctx"
           mkdir -p "$ctx"
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 scripts/build.sh "$ctx/proctor"
+      - name: Add what proctor prove runs, the Z3 this proctor pins and Go
+        run: |
+          ctx="$RUNNER_TEMP/subject-image"
+          sh scripts/place-z3.sh "$ctx/proctor"
+          mkdir "$ctx/go"
+          cp -R "$(go env GOROOT)/." "$ctx/go"
       - name: Build the image
         id: image
         run: |
           cat > "$RUNNER_TEMP/Dockerfile" <<EOF
           FROM $SUBJECT_BASE_IMAGE
+          COPY go/ /usr/local/go/
+          ENV GOTOOLCHAIN=local GODEBUG=installgoroot=all
+          RUN GOCACHE=/tmp/go-build /usr/local/go/bin/go install std && rm -r /tmp/go-build
           COPY proctor/ /opt/proctor/
-          ENV PATH=/opt/proctor:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          ENV PATH=/opt/proctor:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
           ENTRYPOINT ["/opt/proctor/proctor"]
           EOF
-          docker build --platform linux/amd64 --file "$RUNNER_TEMP/Dockerfile" --tag proctor-subject:tested "$RUNNER_TEMP/subject-image"
+          docker build --platform linux/amd64 --network none --file "$RUNNER_TEMP/Dockerfile" --tag proctor-subject:tested "$RUNNER_TEMP/subject-image"
           docker save proctor-subject:tested -o "$RUNNER_TEMP/image.tar"
           echo "digest=$(docker image inspect --format '{{.Id}}' proctor-subject:tested)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -1613,3 +1613,73 @@ scenarios:
         with: { command: diffmut-diff, args: [--base-dir, proctor, --head-dir, proctor, -c, environments/selfcheck/validation-discovery-catalogue/proctor.yaml] }
         expect:
           equal: { $.exit_code: 0, $.stdout_json.weakenings: 0, $.stdout_json.diff.weakenings: [], $.stdout_json.diff.files: [] }
+
+  - id: DIF-072
+    name: proctor diff lists each proof that is gone as proof_removed, whether its file, its entry in the manifest, the whole list, the proof itself or the configuration was removed
+    steps:
+      - id: removed
+        do: cli.run
+        with: { command: proof-guards, args: [removed] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== file-and-entry\nWeakenings (review these first):\n  proof_removed        proof DAY-001: the proof of internal/dates.Days and its 1 rule were removed\n== file-only\nWeakenings (review these first):\n  proof_removed        proof DAY-001: the proof of internal/dates.Days and its 1 rule were removed\n== entry-only\nWeakenings (review these first):\n  proof_removed        proof DAY-001: the proof of internal/dates.Days and its 1 rule were removed: the manifest no longer lists proctor/proofs/dates.yaml, which is still there, so proctor prove no longer reads it; validation refuses a YAML file the manifest doesn't list (INT-05)\n== whole-list\nWeakenings (review these first):\n  proof_removed        proof DAY-001: the proof of internal/dates.Days and its 1 rule were removed: the manifest no longer lists proctor/proofs/dates.yaml, which is still there, so proctor prove no longer reads it; validation refuses a YAML file the manifest doesn't list (INT-05)\n  proof_removed        proof FEE-001: the proof of internal/billing.Fee and its 1 rule were removed: the manifest no longer lists proctor/proofs/money.yaml, which is still there, so proctor prove no longer reads it; validation refuses a YAML file the manifest doesn't list (INT-05)\n  proof_removed        proof LIMIT-001: the proof of internal/billing.Charge and its 2 rules were removed: the manifest no longer lists proctor/proofs/money.yaml, which is still there, so proctor prove no longer reads it; validation refuses a YAML file the manifest doesn't list (INT-05)\n== one-proof\nWeakenings (review these first):\n  proof_removed        proof FEE-001: the proof of internal/billing.Fee and its 1 rule were removed\n== configuration-and-all\n  proof_removed        proof DAY-001: the proof of internal/dates.Days and its 1 rule were removed\n  proof_removed        proof FEE-001: the proof of internal/billing.Fee and its 1 rule were removed\n  proof_removed        proof LIMIT-001: the proof of internal/billing.Charge and its 2 rules were removed\n"
+
+  - id: DIF-073
+    name: proctor diff lists a rule of a proof's ensures that was removed as proof_ensures_removed and one replaced by another as proof_ensures_changed, also when only its spacing changed, since rules are compared as text
+    steps:
+      - id: rules
+        do: cli.run
+        with: { command: proof-guards, args: [rules] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== ensures-removed\nWeakenings (review these first):\n  proof_ensures_removed proof LIMIT-001: ensures lost \"result >= spent\", so this proof no longer shows that it holds\n== ensures-changed\nWeakenings (review these first):\n  proof_ensures_changed proof LIMIT-001: ensures \"result <= limit\" became \"result <= limit + 1\"; Proctor compares rules as text and can't tell whether the new one asks for as much, so judge it\n== ensures-changed-in-spacing\nWeakenings (review these first):\n  proof_ensures_changed proof DAY-001: ensures \"result <= 31\" became \"result<=31\"; Proctor compares rules as text and can't tell whether the new one asks for as much, so judge it\n== ensures-replaced-by-more\nWeakenings (review these first):\n  proof_ensures_removed proof DAY-001: ensures lost \"result <= 31\", so this proof no longer shows that it holds\nOther changes:\n  proof DAY-001 ensures: (none) -> \"result <= 32\"\n  proof DAY-001 ensures: (none) -> \"result >= 28\"\n== ensures-moved-to-requires\nWeakenings (review these first):\n  proof_requires_added proof DAY-001: requires gained \"month <= 12\", so the proof no longer covers an input that breaks it\n  proof_ensures_changed proof DAY-001: ensures \"result <= 31\" became \"true\"; Proctor compares rules as text and can't tell whether the new one asks for as much, so judge it\n"
+
+  - id: DIF-074
+    name: proctor diff lists a rule added to a proof's requires as proof_requires_added, one replaced by another as proof_requires_changed, and another function as proof_function_changed
+    steps:
+      - id: inputs
+        do: cli.run
+        with: { command: proof-guards, args: [inputs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== requires-added\nWeakenings (review these first):\n  proof_requires_added proof DAY-001: requires gained \"month >= 1\", so the proof no longer covers an input that breaks it\n== requires-changed\nWeakenings (review these first):\n  proof_requires_changed proof LIMIT-001: requires \"spent >= 0\" became \"spent > 0\"; Proctor compares rules as text and can't tell whether the proof still covers every input it did, so judge it\n== requires-replaced-by-more\nWeakenings (review these first):\n  proof_requires_added proof LIMIT-001: requires gained \"spent >= 1\", so the proof no longer covers an input that breaks it\n  proof_requires_added proof LIMIT-001: requires gained \"limit < 100\", so the proof no longer covers an input that breaks it\nOther changes:\n  proof LIMIT-001 requires: \"spent >= 0\" -> (none)\n== function\nWeakenings (review these first):\n  proof_function_changed proof LIMIT-001: function internal/billing.Charge became internal/billing.ChargeSafely, so the proof no longer shows anything about internal/billing.Charge\n"
+
+  - id: DIF-075
+    name: proctor diff lists an added proof or ensures rule, a removed requires rule, and a proof's new name, id or file with the other changes, never as weakenings, and says nothing about rules or proof files in another order or about rules at a loop
+    steps:
+      - id: kept
+        do: cli.run
+        with: { command: proof-guards, args: [kept] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== nothing\nno weakenings\n== stronger\nOther changes:\n  proof LIMIT-001 requires: \"spent >= 0\" -> (none)\n  proof LIMIT-001 ensures: (none) -> \"result >= 0\"\nno weakenings\n== requires-all-dropped\nOther changes:\n  proof LIMIT-001 requires: \"spent >= 0\" -> (none)\n  proof LIMIT-001 requires: \"limit >= spent\" -> (none)\nno weakenings\n== new-proof-and-file\nOther changes:\n  proof TAX-001 proof: (none) -> internal/tax.Tax requires \"price >= 0\" and \"rate >= 0\", ensures \"result >= 0\"\nno weakenings\n== another-name\nOther changes:\n  proof DAY-001 name: \"a month has no more than 31 days\" -> \"a month has at most 31 days\"\nno weakenings\n== another-id\nOther changes:\n  proof DAYS-1 id: DAY-001 -> DAYS-1\nno weakenings\n== another-id-and-rule\nWeakenings (review these first):\n  proof_removed        proof DAY-001: the proof of internal/dates.Days and its 1 rule were removed\nOther changes:\n  proof DAYS-1 proof: (none) -> internal/dates.Days ensures \"result <= 32\"\n== another-path\nOther changes:\n  proof DAY-001 file: proctor/proofs/dates.yaml -> proctor/proofs/days.yaml\nno weakenings\n== another-entry-id\nno weakenings\n== another-order\nno weakenings\n== loop-rules-added\nno weakenings\n== loop-rules-changed\nno weakenings\n== loop-rules-removed\nno weakenings\n"
+
+  - id: DIF-076
+    name: proctor diff lists a proof file or manifest it can't read, and a proof id used twice, as not_analysed, unless the file is the same on both sides
+    steps:
+      - id: unread
+        do: cli.run
+        with: { command: proof-guards, args: [unread] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== head-file\nWeakenings (review these first):\n  not_analysed         proctor/proofs/money.yaml: the head's copy doesn't decode as a proof file, so its proofs weren't compared or listed as removed or added; read the file diff\n== head-file-and-entry-gone\nWeakenings (review these first):\n  proof_removed        proof FEE-001: the proof of internal/billing.Fee and its 1 rule were removed: the manifest no longer lists proctor/proofs/money.yaml, which is still there, so proctor prove no longer reads it; validation refuses a YAML file the manifest doesn't list (INT-05)\n  proof_removed        proof LIMIT-001: the proof of internal/billing.Charge and its 2 rules were removed: the manifest no longer lists proctor/proofs/money.yaml, which is still there, so proctor prove no longer reads it; validation refuses a YAML file the manifest doesn't list (INT-05)\n== head-manifest\nWeakenings (review these first):\n  not_analysed         proctor/proctor.yaml: the head's manifest proctor/manifest.yaml doesn't decode as a manifest, so which specifications it lists is unknown: every YAML file under proctor/ that could be a specification was compared as one, and specification placement wasn't compared; validation refuses it; read the file diff\n  not_analysed         proctor/proctor.yaml: which proof files the head lists is unknown, since its configuration or manifest can't be read, so no proof was compared; read the file diff\n== same-id\nWeakenings (review these first):\n  not_analysed         proof FEE-001: the head holds proof id FEE-001 more than once, in proctor/proofs/money.yaml and proctor/proofs/dates.yaml, so only one of them was compared and a weakening in another may not be listed; validation refuses it (PRF-01); read the file diff\n  proof_removed        proof DAY-001: the proof of internal/dates.Days and its 1 rule were removed\n== base-file\nWeakenings (review these first):\n  not_analysed         proctor/proofs/money.yaml: the base's copy doesn't decode as a proof file, so its proofs weren't compared or listed as removed or added; read the file diff\n== both-files-the-same\nno weakenings\n== base-file-and-entry-gone\nWeakenings (review these first):\n  not_analysed         proctor/proofs/money.yaml: the base's copy doesn't decode as a proof file, so its proofs weren't compared or listed as removed or added; read the file diff\n== base-manifest\nWeakenings (review these first):\n  not_analysed         proctor/proctor.yaml: the base's manifest proctor/manifest.yaml doesn't decode as a manifest, so which specifications it lists is unknown: every YAML file under proctor/ that could be a specification was compared as one, and specification placement wasn't compared; validation refuses it; read the file diff\n  not_analysed         proctor/proctor.yaml: which proof files the base lists is unknown, since its configuration or manifest can't be read, so no proof was compared; read the file diff\n== base-manifest-not-yaml\nWeakenings (review these first):\n  not_analysed         proctor/proctor.yaml: the base's manifest proctor/manifest.yaml doesn't decode as a manifest, so which specifications it lists is unknown: every YAML file under proctor/ that could be a specification was compared as one, and specification placement wasn't compared; validation refuses it; read the file diff\n  not_analysed         proctor/proctor.yaml: which proof files the base lists is unknown, since its configuration or manifest can't be read, so no proof was compared; read the file diff\n  not_analysed         proctor/manifest.yaml: the base's copy doesn't parse, so its scenarios weren't compared or listed as removed or added; fix it, as validation refuses it, or read its diff\n"
+      - id: place
+        do: cli.run
+        with: { command: proof-guards, args: [json] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_json.weakenings: 1
+            $.stdout_json.diff.weakenings: [{ proof: DAY-001, kind: proof_ensures_changed, detail: "ensures \"result <= 31\" became \"result <= 32\"; Proctor compares rules as text and can't tell whether the new one asks for as much, so judge it", assertions_lost: 0 }]
+            $.stdout_json.diff.expectation_changes: [{ scenario: proof, step: DAY-001, what: name, from: "\"a month has no more than 31 days\"", to: "\"a month is short\"" }]

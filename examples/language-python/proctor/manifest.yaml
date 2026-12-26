@@ -1,0 +1,6 @@
+specifications:
+  - id: reader
+    path: specs/reader.yaml
+proofs:
+  - id: prices
+    path: proofs/prices.yaml

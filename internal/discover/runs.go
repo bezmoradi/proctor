@@ -89,6 +89,9 @@ func (e *engine) runOn(ctx context.Context, s side, rep *integrity.Report, specs
 	if se, ok := errors.AsType[*runner.SetupError](err); ok && se.ExitCode == runner.ExitIntegrity {
 		return nil, e.violated(se.Msgs)
 	}
+	if _, refused := refusedByDrivers(err); err != nil && !refused && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -116,10 +119,10 @@ func (e *engine) violated(msgs []string) error {
 }
 
 func (e *engine) cantRun(what string, err error) string {
-	if e.stop == "" {
+	if e.stop == "" && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 		e.stop = what + ": " + err.Error()
 	}
-	return e.stop
+	return e.notRunReason()
 }
 
 func (e *engine) settle(out *runner.Outcome) {

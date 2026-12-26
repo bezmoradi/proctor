@@ -4,9 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -22,7 +20,6 @@ import (
 	"strings"
 	"time"
 
-	"proctor/internal/lifecycle"
 	"proctor/internal/toolpath"
 )
 
@@ -35,7 +32,6 @@ const (
 	envReleaseDownloads = "PROCTOR_RELEASE_DOWNLOADS"
 	simsTimeout         = 10 * time.Minute
 	simsArchiveLimit    = 1 << 30
-	simsProgramLimit    = 256 << 20
 )
 
 var simPlatforms = []string{"linux/amd64", "linux/arm64"}
@@ -43,10 +39,6 @@ var simPlatforms = []string{"linux/amd64", "linux/arm64"}
 const simsLocalPrefix = "proctor-sims-linux-"
 
 var simsVersion = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]*$`)
-
-type pinnedProgram struct {
-	name, sum string
-}
 
 func linuxPins(arch string) ([]pinnedProgram, error) {
 	var out []pinnedProgram
@@ -126,150 +118,31 @@ func localSims(arch string, pins []pinnedProgram) (string, error) {
 	return "", nil
 }
 
-func checkProgram(file, sum string, everyone bool) error {
-	fi, err := os.Lstat(file)
-	if err != nil {
-		return err
-	}
-	if !fi.Mode().IsRegular() {
-		return fmt.Errorf("%s isn't a regular file", file)
-	}
-	if everyone && fi.Mode().Perm() != 0o755 {
-		return fmt.Errorf("%s has mode %04o, not 0755", file, fi.Mode().Perm())
-	}
-	f, err := os.OpenFile(file, os.O_RDONLY|noFollow|nonBlock, 0)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if st, err := f.Stat(); err != nil || !os.SameFile(fi, st) {
-		return fmt.Errorf("%s changed while it was read", file)
-	}
-	h := sha256.New()
-	if _, err := io.Copy(h, io.LimitReader(f, simsProgramLimit+1)); err != nil {
-		return fmt.Errorf("reading %s: %v", file, err)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		return fmt.Errorf("%s has SHA-256 %s, but this proctor pins %s", file, got, sum)
-	}
-	return nil
-}
-
 func cachedSims(arch string, pins []pinnedProgram, stderr io.Writer) (string, error) {
-	base, err := os.UserCacheDir()
-	if err == nil && !filepath.IsAbs(base) {
-		err = fmt.Errorf("%q isn't an absolute path", base)
-	}
-	if err != nil {
-		return "", fmt.Errorf("can't find this user's cache folder (%v); give a folder to write the programs into instead", err)
-	}
+	const who = "proctor sims download"
 	if !simsVersion.MatchString(Version) {
 		return "", fmt.Errorf("this proctor's version %q can't name a folder", Version)
 	}
-	root := filepath.Join(base, "proctor", "sims", Version)
-	if err := os.MkdirAll(base, 0o700); err != nil {
+	var written []string
+	dest, replaced, err := programCache{
+		who: who, folders: []string{"sims", Version}, name: "linux-" + arch, pins: pins, limit: simsTimeout,
+		waiting: "another proctor is downloading the sims for linux/" + arch,
+		remedy:  "give a folder to write the programs into instead",
+		fetch: func(ctx context.Context, dir string) (err error) {
+			written, err = writeLinuxSims(ctx, dir, arch, pins, "")
+			return err
+		},
+	}.place(context.Background(), stderr)
+	switch {
+	case err != nil:
 		return "", err
-	}
-	for _, d := range []string{filepath.Join(base, "proctor"), filepath.Join(base, "proctor", "sims"), root} {
-		if err := simsCacheFolder(d); err != nil {
-			return "", err
-		}
-	}
-	dest := filepath.Join(root, "linux-"+arch)
-	if cacheProblem(dest, pins) == nil {
-		return dest, nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), simsTimeout)
-	defer cancel()
-	unlock, err := lifecycle.Lock(ctx, dest+".lock", func() {
-		fmt.Fprintf(stderr, "proctor sims download: another proctor is downloading the sims for linux/%s; waiting for it to end\n", arch)
-	})
-	if err != nil {
-		return "", fmt.Errorf("locking %s: %v", dest+".lock", err)
-	}
-	defer unlock()
-	problem := cacheProblem(dest, pins)
-	if problem == nil {
-		return dest, nil
-	}
-	left, err := filepath.Glob(filepath.Join(root, ".linux-"+arch+"-*"))
-	if err != nil {
-		return "", err
-	}
-	for _, l := range left {
-		removeLeftover(l, stderr)
-	}
-	tmp, err := os.MkdirTemp(root, ".linux-"+arch+"-")
-	if err != nil {
-		return "", err
-	}
-	defer removeLeftover(tmp, stderr)
-	written, err := writeLinuxSims(ctx, tmp, arch, pins, "")
-	if err != nil {
-		return "", err
-	}
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		return "", err
-	}
-	_, statErr := os.Lstat(dest)
-	if statErr == nil {
-		old := tmp + "-old"
-		if err := os.Rename(dest, old); err != nil {
-			return "", err
-		}
-		defer removeLeftover(old, stderr)
-	}
-	if err := os.Rename(tmp, dest); err != nil {
-		return "", err
-	}
-	if statErr == nil {
-		fmt.Fprintf(stderr, "proctor sims download: replaced %s, since %s; downloaded %s for linux/%s from release %s, each matching its pinned SHA-256\n", dest, safe(problem.Error()), strings.Join(written, ", "), arch, Version)
-	} else {
-		fmt.Fprintf(stderr, "proctor sims download: downloaded %s for linux/%s from release %s into %s, each matching its pinned SHA-256\n", strings.Join(written, ", "), arch, Version, dest)
+	case len(written) == 0:
+	case replaced != nil:
+		fmt.Fprintf(stderr, "%s: replaced %s, since %s; downloaded %s for linux/%s from release %s, each matching its pinned SHA-256\n", who, dest, safe(replaced.Error()), strings.Join(written, ", "), arch, Version)
+	default:
+		fmt.Fprintf(stderr, "%s: downloaded %s for linux/%s from release %s into %s, each matching its pinned SHA-256\n", who, strings.Join(written, ", "), arch, Version, dest)
 	}
 	return dest, nil
-}
-
-func removeLeftover(dir string, stderr io.Writer) {
-	if err := os.RemoveAll(dir); err != nil {
-		fmt.Fprintf(stderr, "proctor sims download: the temporary download folder %s couldn't be removed (%v); remove it by hand\n", dir, err)
-	}
-}
-
-func cacheProblem(dest string, pins []pinnedProgram) error {
-	fi, err := os.Lstat(dest)
-	if err != nil {
-		return err
-	}
-	if p := foreignEntry(dest, fi, true); p != "" {
-		return errors.New(p)
-	}
-	if fi.Mode().Perm() != 0o755 {
-		return fmt.Errorf("%s has mode %04o, not 0755", dest, fi.Mode().Perm())
-	}
-	for _, p := range pins {
-		if err := checkProgram(filepath.Join(dest, p.name), p.sum, true); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func simsCacheFolder(dir string) error {
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	fi, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	if p := foreignEntry(dir, fi, true); p != "" {
-		return errors.New(p)
-	}
-	if fi.Mode().Perm()&0o022 != 0 {
-		return fmt.Errorf("%s can be written by other users (mode %04o)", dir, fi.Mode().Perm())
-	}
-	return nil
 }
 
 func writeLinuxSims(ctx context.Context, dir, arch string, pins []pinnedProgram, from string) ([]string, error) {
@@ -385,33 +258,6 @@ func downloadSims(ctx context.Context, dir, arch string, pins []pinnedProgram, t
 		return fmt.Errorf("%s doesn't hold %s", url, strings.Join(missing, ", "))
 	}
 	return nil
-}
-
-func verifiedTemp(dir, sum string, r io.Reader) (string, error) {
-	tmp, err := os.CreateTemp(dir, ".sim-*")
-	if err != nil {
-		return "", err
-	}
-	h := sha256.New()
-	n, werr := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(r, simsProgramLimit+1))
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		os.Remove(tmp.Name())
-		return "", err
-	}
-	if n > simsProgramLimit {
-		os.Remove(tmp.Name())
-		return "", fmt.Errorf("is larger than %d MiB", simsProgramLimit>>20)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		os.Remove(tmp.Name())
-		return "", fmt.Errorf("has SHA-256 %s, but this proctor pins %s; nothing was written", got, sum)
-	}
-	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
-		os.Remove(tmp.Name())
-		return "", err
-	}
-	return tmp.Name(), nil
 }
 
 func simsDirRefusal(dir string) string {

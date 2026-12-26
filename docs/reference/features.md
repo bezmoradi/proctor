@@ -166,6 +166,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `diff.observation_on` | `proctor diff` lists `observation_changed` for a changed `on` on a step that reads ([What a step reads](diff.md#what-a-step-reads)) | No |
 | `diff.placement` | `proctor diff` lists `group_left` and `place_changed` | No |
 | `diff.policy_paths` | `proctor diff` lists each changed path of a driver's policy, with its old and new values, under `driver_policy_changed` | No |
+| `diff.proofs` | `proctor diff` compares the proofs of the files the manifest lists under `proofs`: `proof_removed`, `proof_ensures_removed`, `proof_ensures_changed`, `proof_requires_added`, `proof_requires_changed` and `proof_function_changed` ([Proofs](diff.md#proofs)) | No |
 | `diff.protection_narrowed` | `proctor diff` lists `protection_narrowed` for a narrowed `protected_paths` or a changed `protected_owners` | No |
 | `diff.redaction_added` | `proctor diff` lists `redaction_added` | No |
 | `diff.same_output_equal` | A removed `equal` on an output's text that the step replaces with an `equal` on the whole of the same output read as JSON, such as `$.stdout_text` with `$.stdout_json`, is a change, not `assertion_removed`; an `equal` on a value holding a removed `excludes`, `keys`, `length`, `unordered`, `any`, `none` or `count`, or a `contains` with references, checks it ([`proctor diff` kinds](diff.md#proctor-diff-kinds)) | No |
@@ -482,6 +483,14 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `progress.not_run_reason` | A NOT_RUN scenario's progress line names its reason in place of its time | No |
 | `progress.revised_results` | A progress line is printed again when a late comparison changes a scenario's result | No |
 | `progress.table_rows` | Progress lines name a table's row as `<table>/<case>` | No |
+| `proofs` | `proctor prove` settles the rules in the files the manifest lists under `proofs` for every input of a Go function ([Proofs](proofs.md)) | Yes: `proofs` in the manifest |
+| `proofs.authoritative_refused` | An authoritative run, a rehearsal included, refuses a tested commit whose manifest lists proof files instead of leaving them out (PRF-05) | No |
+| `proofs.calls_and_structs` | `proctor prove` also translates `switch`, several results, calls within the module, structs, methods and errors, and a rule names a field, `nil` and, with `after(account.spent)`, what a pointer's struct holds after the call ([Go it translates](proofs.md#go-it-translates)) | No |
+| `proofs.languages` | `<driver>:<function>` in a proof names a function of another language, which a repository driver translates and runs, and `assumes` in the result says what the translation takes for granted ([Language programs](language-programs.md)) | No |
+| `proofs.list_writes` | `proctor prove` also translates writes to slices, `append`, `copy`, `make`, `clear`, `cap`, slices written out, joined text and conversions between text and bytes, and a rule at a loop names what the caller gave with `before(x)` ([Lists and text](proofs.md#lists-and-text)) | No |
+| `proofs.lists_and_loops` | `proctor prove` also translates reading slices and text, and follows loops for up to 64 turns, and a rule names items, parts and `len` of a list, with `every`, `some`, `sorted`, `count`, `sameItems` and `apart` ([Rules about lists and text](proofs.md#rules-about-lists-and-text)) | No |
+| `proofs.loop_rules` | `loops` in a proof gives the rules every turn of a loop keeps and a number that falls, so `proctor prove` settles loops over lists of any length ([Rules at a loop](proofs.md#rules-at-a-loop)) | No |
+| `proofs.report` | `proctor prove --json` and `--report` give the result as one JSON document ([The prove report](reports.md#the-prove-report)) | No |
 | `rabbitmq` | The rabbitmq driver | Yes: `official: rabbitmq` |
 | `rabbitmq.deliver_trace_queue` | A firehose subscription to `amq.rabbitmq.trace` with routing key `deliver.<queue>` also reads `queue/<queue>`, so it checks a `rabbitmq.publish` to that queue on the same driver ([The default exchange and the firehose](drivers/brokers.md#the-default-exchange-and-the-firehose)) | No |
 | `rabbitmq.permission_probes` | The rabbitmq driver's `scoped_permissions` proof (RABBITMQ-04) probes its user's configure, write and read permissions on names outside the policy and fails when RabbitMQ allows one, and the `monitoring_user` proof checks the management API's user ([The binding and permissions](drivers/brokers.md#the-binding-and-permissions)) | No |
@@ -555,6 +564,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.summary_fields` | The summary's `plain_scenarios`, `table_cases`, `steps`, `failed_ids` and `errored_ids` | No |
 | `report.unfinished` | `run` writes its `--report` when the scenarios have ended, marked `unfinished` so that no verdict accepts it, and replaces it when the run ends ([Results and reasons](reports.md#results-and-reasons)) | No |
 | `report.unproven_note` | `proctor run --report` that passes names on stderr each proof a driver reports as unproven, with the `--allow-unproven` that `report verdict` needs ([The verdict](../guides/ci-github.md#the-verdict)) | No |
+| `report.unsettled_proofs` | A local run's report counts the proof files whose proofs it didn't settle, as `unsettled_proof_files`, `proctor report verdict --mode local` names the count in `ACCEPTED`, and `proctor validate --commit` notes that an authoritative run refuses the commit ([The run report](reports.md#the-run-report)) | No |
 | `report.values_cut` | In a JSON report, an assertion's `expected` or `actual` whose JSON is longer than 64 KiB holds the start of that JSON, as text, and `expected_cut` or `actual_cut` its length (a text's in bytes, a list's or object's JSON's), so a report's size doesn't grow with what a step read; the terminal, `run --brief` and `report show` show it as before ([Reports](reports.md#assertions)) | No |
 | `report.verdict` | The `proctor report verdict` command: a pipeline's final gate on a saved report ([The verdict](../guides/ci-github.md#the-verdict)) | No: a command |
 | `report.verdict_all_proofs` | `proctor report verdict` rejects a report with a driver proof that isn't `proven` unless `--allow-unproven` names it, and `--proof` only requires that a driver reports a proof ([The verdict](../guides/ci-github.md#the-verdict)) | No |
@@ -593,6 +603,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.plan_fewer_reason` | When a run starts fewer instances than `--instances` asks for, it says why on stderr | No |
 | `run.prepare_wait` | A command that waits for another run's `prepare` script says so once on stderr ([Environments](../guides/environments.md#what-the-scripts-get)) | No |
 | `run.proof_once` | A failed driver proof is printed once, as its `INTEGRITY` line, not also under its driver in the `Drivers:` list ([Results and reasons](reports.md#results-and-reasons)) | No |
+| `run.proofs_note` | A local `proctor run` that passes notes on stderr that it settled none of the proofs the manifest lists ([Proofs](proofs.md)) | No |
 | `run.recover_down` | A run first runs `down` for an instance number whose last run never finished its own | No |
 | `run.rehearse` | `proctor run --authoritative --rehearse`: every authoritative check but the GitHub-only ones, reported as `mode: rehearsal` | No: a flag |
 | `run.report_path_checked` | `proctor run` checks the `--report` path before anything starts | No |

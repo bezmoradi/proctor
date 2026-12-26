@@ -19,7 +19,7 @@ const notedSteps = 5
 var hostOnlyFields = []string{"signal", "cpu_user_ms", "cpu_system_ms", "max_rss_kib"}
 
 func validateNotes(r *integrity.Report, steps map[model.StepRef]model.StepInfo, repo *gitrepo.Repo, inGit bool, commit string) ([]string, error) {
-	notes := []string{fixedWaitNote(r, steps), hostFieldsNote(r)}
+	notes := []string{fixedWaitNote(r, steps), hostFieldsNote(r), proofsNote(r, commit), proofsAloneNote(r)}
 	if inGit {
 		owners, err := ownerNote(r, repo, commit)
 		if err != nil {
@@ -71,6 +71,21 @@ func hostFieldsNote(r *integrity.Report) string {
 	}
 	return fmt.Sprintf("%s what a cli driver gives only on the machine Proctor runs on, never in a container: %s. Where the binding runs the commands in a container, such as in a pipeline, the fields are missing, so such a claim fails, or passes without showing anything when it is absent.",
 		plural.Count(len(found), "step")+" "+plural.Word(len(found), "reads", "read"), shortList(found, notedSteps))
+}
+
+func proofsNote(r *integrity.Report, commit string) string {
+	if commit == "" || len(r.Manifest.Proofs) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s lists %s under proofs, so an authoritative run refuses this commit, since only proctor prove, in local mode, settles proofs (PRF-05). If an authoritative run is to read this manifest, list the proofs in the manifest of a project that none reads.",
+		r.ProtectedRoot, r.Config.Manifest, plural.Count(len(r.Manifest.Proofs), "proof file"))
+}
+
+func proofsAloneNote(r *integrity.Report) string {
+	if len(r.Manifest.Specifications) > 0 {
+		return ""
+	}
+	return fmt.Sprintf("the manifest %s/%s lists proofs and no specifications: proctor prove settles them, and proctor run and proctor discover refuse such a manifest (INT-04).", r.ProtectedRoot, r.Config.Manifest)
 }
 
 func ownerNote(r *integrity.Report, repo *gitrepo.Repo, commit string) (string, error) {

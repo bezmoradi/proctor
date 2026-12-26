@@ -1,0 +1,11 @@
+tables:
+  - id: ORD-T01
+    name: an order is refused with a reason
+    steps:
+      - id: slow
+        do: slow.read
+        with: { n: "${row.n}" }
+        expect:
+          equal: { $.outcome: refused }
+    columns: [case, n]
+    rows: [[O-001, "5"]]

@@ -50,6 +50,7 @@ type Weakening struct {
 	Step           string   `json:"step,omitempty"`
 	Driver         string   `json:"driver,omitempty"`
 	Mutant         string   `json:"mutant,omitempty"`
+	Proof          string   `json:"proof,omitempty"`
 	Coverage       string   `json:"coverage,omitempty"`
 	File           string   `json:"file,omitempty"`
 	Route          string   `json:"route,omitempty"`
@@ -158,6 +159,8 @@ func (w Weakening) Place(configPath string) string {
 		return "driver " + w.Driver
 	case w.Mutant != "":
 		return "mutant " + w.Mutant
+	case w.Proof != "":
+		return proofPlace + " " + w.Proof
 	case w.Coverage != "":
 		return w.Coverage
 	case w.File != "" && w.Route != "":
@@ -428,6 +431,13 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 		res.Weakenings = append(res.Weakenings, Weakening{Kind: "not_analysed",
 			Detail: configPath + " changed but one side doesn't decode as a configuration, so its drivers, mutants, coverage, discovery campaign, scrub rules, approved logs, invariants, fixtures, conditions and specification placement weren't compared; read the file diff"})
 	}
+
+	proofWs, proofEs, err := compareProofs(repo, configPath, proofSide{name: "base", tree: bt, manifest: bm, found: bFound}, proofSide{name: "head", tree: ht, manifest: hm, found: hFound})
+	if err != nil {
+		return nil, err
+	}
+	res.Weakenings = append(res.Weakenings, proofWs...)
+	res.Expectations = append(res.Expectations, proofEs...)
 
 	bSet, err := scenarios(repo, bt, root, configPath, mutantsPath(bc, configPath), listedSpecs(bm, root))
 	if err != nil {

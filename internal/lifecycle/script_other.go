@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 )
 
 func Supported() error {
@@ -26,4 +27,8 @@ func (g *Group) Leave() []string { return nil }
 
 func RunScript(ctx context.Context, path, workDir string, args, env []string, limit Limit, out *os.File) Script {
 	return Script{Path: path, ExitCode: -1, Error: Supported().Error()}
+}
+
+func RunCommand(ctx context.Context, cmd *exec.Cmd, limit Limit) Script {
+	return Script{Path: cmd.Args[0], ExitCode: -1, Error: "running a program that may start others needs a Unix system, so Proctor can stop its whole process group"}
 }

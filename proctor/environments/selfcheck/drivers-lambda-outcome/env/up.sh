@@ -6,6 +6,7 @@ if exe=$(readlink "/proc/$PPID/exe" 2>/dev/null); then
 else
 	bin=$(dirname "$(command -v proctor-sim)")
 fi
+: >"$dir/http.log"
 "$bin/proctor-sim" http --file proctor/environments/selfcheck/drivers-lambda-outcome/environments/emulator.yaml --addr 127.0.0.1:0 >"$dir/http.log" 2>&1 &
 echo $! >"$dir/http.pid"
 tries=0

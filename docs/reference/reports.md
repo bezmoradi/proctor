@@ -111,13 +111,14 @@ It is information only: the result stays PASS, because each such wait is written
 
 ## Reports
 
-Each command that takes `--json` prints exactly one JSON document on stdout, whatever the outcome, a refusal included, and `run`, `mutate` and `discover` with `--report` write it to that file:
+Each command that takes `--json` prints exactly one JSON document on stdout, whatever the outcome, a refusal included, and `run`, `mutate`, `discover` and `prove` with `--report` write it to that file:
 
 - `run --json` and a local `run --report` write [the run report](#the-run-report); `run --authoritative` writes [the authoritative report](#the-authoritative-report), and so does a [rehearsal](../guides/ci-github.md#rehearsing-a-run).
 - `validate --json` writes [the validate report](#the-validate-report).
 - `diff --json` writes [the diff report](#the-diff-report).
 - `mutate --json` and `mutate --report` write [the mutate report](#the-mutate-report).
 - `discover --json` and `discover --report` write [the discover report](#the-discover-report).
+- `prove --json` and `prove --report` write [the prove report](#the-prove-report).
 - `env up --json`, `env down --json` and `env status --json` write [the env report](#the-env-report).
 - `drivers pin --json`, `report show --json` and `version --json` write [the other reports](#the-other-reports).
 
@@ -125,9 +126,9 @@ Every document has `result`, the outcome's name, and `exit_code`, the [exit code
 
 ### Errors
 
-A command whose output can't be written, such as to a full disk or a closed pipe, says so on stderr and exits 2, or with its own exit code when that is worse, so a failed run still exits 1. A command that refuses, or stops on an error, writes its messages on stderr, and with `--json` also lists them in the document's `errors`; a local `run`, `mutate` or `discover` whose `--report` can't be written at the end prints its terminal output with an `ERROR` line for it and a `RESULT` line for the exit it ends with. `errors` is a list of text: each message without the `proctor <command>:` that starts its line on stderr. A message that reports a rule's finding starts with the rule's ID, such as `INT-08: commit "nope" isn't in this repository; check the name, or fetch the commit`; one that only names the rule it follows ends with it, such as `(ENV-06)`.
+A command whose output can't be written, such as to a full disk or a closed pipe, says so on stderr and exits 2, or with its own exit code when that is worse, so a failed run still exits 1. A command that refuses, or stops on an error, writes its messages on stderr, and with `--json` also lists them in the document's `errors`; a local `run`, `mutate`, `discover` or `prove` whose `--report` can't be written at the end prints its terminal output with an `ERROR` line for it and a `RESULT` line for the exit it ends with. `errors` is a list of text: each message without the `proctor <command>:` that starts its line on stderr. A message that reports a rule's finding starts with the rule's ID, such as `INT-08: commit "nope" isn't in this repository; check the name, or fetch the commit`; one that only names the rule it follows ends with it, such as `(ENV-06)`.
 
-A command refused before it starts, for a flag it doesn't know or whose value it can't take, an argument it doesn't take, or a nearest `proctor/proctor.yaml` it can't look for ([Commands and flags](cli.md#commands-and-flags)), writes the same document as a command that refuses once started: `run`, `mutate` and `discover` what a refused `run` writes, in `--report` too, with or without `--json`, by the rules of [`--report`](cli.md#commands-and-flags), an `env` command the env report, `drivers pin` the pin report, and `validate`, `diff`, `report show` and `version` only `result`, `exit_code` and `errors`.
+A command refused before it starts, for a flag it doesn't know or whose value it can't take, an argument it doesn't take, or a nearest `proctor/proctor.yaml` it can't look for ([Commands and flags](cli.md#commands-and-flags)), writes the same document as a command that refuses once started: `run`, `mutate`, `discover` and `prove` what a refused `run` writes, in `--report` too, with or without `--json`, by the rules of [`--report`](cli.md#commands-and-flags), an `env` command the env report, `drivers pin` the pin report, and `validate`, `diff`, `report show` and `version` only `result`, `exit_code` and `errors`.
 
 In the tables below, a field is always there unless its "When" column says otherwise, and a list that is always there is `[]` when it holds nothing, never `null`; any other field Proctor has nothing for may be empty, `null` or left out. A table case is listed among the scenarios with its `table`, and named `<table>/<case>` in a list of IDs.
 
@@ -164,6 +165,7 @@ Every local report, one that stops early included, has `trust` and `summary`.
 | `fixtures` | list of objects | with [fixtures](../guides/specifications.md#fixtures) | [Fixtures](#fixtures) |
 | `app_log_secrets` | object | with `app_logs.file` in the binding | [Application logs](#application-logs) |
 | `instances` | object | on [instances](../guides/parallel-instances.md) | [Instances](#instances) |
+| `unsettled_proof_files` | number | in local mode, with `provenance` | how many [proof](proofs.md) files the manifest lists, none of whose proofs a run settles; `report verdict --mode local` names it in `ACCEPTED` when it isn't 0, and refuses a report without it (feature `report.unsettled_proofs`) |
 
 #### Provenance
 
@@ -531,7 +533,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `drivers` | list of objects | `validate`, once the drivers started | [Drivers](#drivers) |
 | `errors` | list of text | `validate`, when it was refused before it read the configuration, or the drivers couldn't check the steps | why ([Errors](#errors)) |
 | `os_note` | text | from a `validate` that passes, when a scenario's `os` doesn't list this system | how many scenarios a run here leaves NOT_RUN, and the systems they name ([Scenarios for one system](../guides/specifications.md#scenarios-for-one-system)) |
-| `notes` | list of text | from a `validate` that passes, when there are any | what the specifications rest on that may differ on another machine, and protected files without a code owner ([What validate notes](cli.md#what-validate-notes)) |
+| `notes` | list of text | from a `validate` that passes, when there are any | what the specifications rest on that may differ on another machine, and protected files without a code owner, and with `--commit` proofs an authoritative run refuses ([What validate notes](cli.md#what-validate-notes)) |
 | `git`, `note` | boolean, text | outside Git | `false`, and a note that the folder was read as it is |
 
 `report`:
@@ -567,7 +569,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `base`, `head` | text | | the two sides compared |
 | `files` | list of objects | | each protected file that changed, with `change` (`added`, `removed`, `modified` or `moved`), `path`, `from` (a moved file's old path), and `old_mode` and `new_mode` when its mode changed |
 | `scenarios` | list of objects | | each scenario that changed, with `change` (`added`, `removed`, `modified`, `moved`, `renamed` or `reordered`), `id`, `file`, for a moved one `from_file` and `modified`, and for a [renamed](diff.md#renamed-scenarios) one `from_id`, its id in the base, `assertions_kept`, how many of the base scenario's verification assertions a shared step holds as they were, and `assertions_not_kept`, the rest, which its weakenings and changes account for |
-| `weakenings` | list of objects | | each weakening, with `kind`, `detail` and `assertions_lost`, the place it applies to (`scenario` and `step`, `driver`, `mutant`, `coverage`, or `file` and `route`), none for one in the configuration as a whole, and `changes`, the lines printed under it, when it has any |
+| `weakenings` | list of objects | | each weakening, with `kind`, `detail` and `assertions_lost`, the place it applies to (`scenario` and `step`, `driver`, `mutant`, `proof`, `coverage`, or `file` and `route`), none for one in the configuration as a whole, and `changes`, the lines printed under it, when it has any |
 | `additions` | list of objects | | each [addition](diff.md#additions), with the fields of a weakening |
 | `driver_changes` | list of objects | | each driver change that isn't a weakening, with `driver`, `kind` and `detail` |
 | `expectation_changes` | list of objects | | each changed action or expectation, with `scenario`, `step`, `what`, `from` and `to` |
@@ -649,7 +651,7 @@ The baseline and each mutant:
 | `expectations` | object | when the campaign has `expectations`, without `--replay` | below |
 | `differential` | object | when the campaign has `differential`, unless `--replay` holds no difference | below |
 | `catalogue` | list of objects | when the campaign has `catalogue`, without `--replay` | one per entry, in the file's order, below |
-| `inconclusive` | list of text | when the run was inconclusive or stopped | each reason |
+| `inconclusive` | list of text | when the run was inconclusive or stopped, or a table's own row gave neither a pass nor a failure beside a counterexample | each reason |
 | `stopped` | text | when a script failed, what the campaign runs couldn't run, or an integrity violation stopped the run | why |
 | `leftovers` | list of text | when a copy, or the record that its instance is up, couldn't be removed | the folders and files left behind |
 | `summary` | text | | the summary line: a part for each key of the campaign, in the order `cases`, `checkpoints`, `implications`, `sequences`, `faults`, `expectations`, `differential`, `catalogue`, each after a semicolon, such as `found no counterexample in 58 generated cases that ran, from seeds 1, 2, 3; ran 3 of 3 scenarios with a fault: 3 as expected, 0 counterexamples, 0 unexercised`; with `--replay`, a part for each kind of counterexample replayed, in the order `cases`, `sequences`, `faults`, `differential`, such as `replayed 1 of 1 counterexample of cases from report.json: 1 reproduces, 1 of them only with the original row, not the shrunk one`, with `, <n> discarded` when any were; when no part gave a result, such as when `up` failed, `no part ran: <reason>`; when an integrity violation stopped the run after a part ran, `no result counts: <reason>` |
@@ -675,6 +677,38 @@ Each replayed counterexample ([Replaying and promoting](../guides/discovery.md#r
 Each promoted counterexample: `key` and what it is, as a replayed one's, `input` (`shrunk`, `original` or `fault`: what was written), `file` (the YAML written), `copy` (for a row with a file cell, where each file goes), `rerun` (the counterexample run again from the file, without the generator: `reproduces`, `does_not_reproduce` or `discarded`), `reason`, and for steps `findings`, what `validate` reports on the scenario.
 
 Each catalogue entry: `id`, `requirement`, `result` (`checked` when every check passed, `counterexample` when a check failed, `partly_checked` when some passed and the others were discarded or not run, `drift` when none ran to a pass or a failure) and `checks`, one per `checked_by` name, in order: `id`, `kind` (`scenario`, `table`, `table_case` or `invariant`, once the run got far enough to look it up), `specification` for a scenario, table or table case, `status` (`passed`, `failed`, `discarded` or `not_run`), `case`, the table's case that failed, `assertion` when it failed (as a counterexample's, `step` naming the step or invariant), `also_failed`, a table's other cases that failed, `other_failures` and `skipped_cleanup`, as a counterexample's, a table's `other_failures` also holding what each other case failed that no earlier one did, with its `case`, and `reason` when it was discarded or not run.
+
+### The prove report
+
+`prove --json` and `prove --report` ([Proofs](proofs.md)), feature `proofs.report`. A `prove` refused before its first proof writes what a refused `run` writes, with the reason in `errors`, and one stopped by a mistake in the project's files writes the validate report's `report`.
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `result`, `exit_code` | text, number | | as in the run report: `invalid` with an INVALID proof, else `failed` with a BROKEN one, else `error` with an UNKNOWN one |
+| `mode`, `command` | text | | `local` and `prove` |
+| `aborted` | boolean | after an interrupt that left a proof unsettled | `true` |
+| `errors` | list of text | when the temporary files couldn't be removed, or the report couldn't be written at the end | why ([Errors](#errors)) |
+| `trust` | object | | as in the local run report |
+| `provenance` | object | | as in the local run report, without `inputs`; `worktree_dirty` compares the tree with the commit before the first proof and after the last ([Provenance](#provenance)) |
+| `counts` | object | | how many proofs had each verdict: `PROVEN`, `BROKEN`, `UNKNOWN` and `INVALID`, 0 included |
+| `proofs` | list of objects | | each proof, in the order of the manifest and its files, below |
+
+Each proof:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `id`, `name`, `function` | text | | as its file gives them |
+| `file` | text | | the proof file, from the repository's top level |
+| `verdict` | text | | `PROVEN`, `BROKEN`, `UNKNOWN` or `INVALID` ([Results](proofs.md#results)) |
+| `cases` | number | PROVEN | in how many cases the formula and the compiled function were compared, and agreed |
+| `assumes` | text | PROVEN and BROKEN, for a function a [language program](language-programs.md) translates | what the translation takes for granted, in the program's words |
+| `breaks` | text | BROKEN | the rule the input breaks, or `it panics:` with the panic and its place |
+| `with` | list of objects | BROKEN, when the function has parameters | the input: the `name` and `value` of each parameter, and of each field of a struct, such as `account.spent`, but for the fields of a nil pointer. A list or a text is one entry with all its items |
+| `gives` | text | BROKEN, unless it panics | what the compiled function returned, such as `result = 42`, or `left = 7, err = nil, after(account.spent) = 7`, or `result = -1, after(x) = [0, 9]` for a function that takes a list |
+| `rule` | text | INVALID | the ID of the rule that refuses the proof, such as `PRF-04` |
+| `why` | text | UNKNOWN and INVALID | the reason, which for INVALID starts with `rule` |
+
+A `value` is always text: `nil` or `not nil` for an error or a pointer, `true`, `false` or a whole number's digits such as `"18446744073709551615"`: many JSON readers round a number beyond 2^53, and text keeps every digit. A list is written as the terminal shows it, such as `[1, 0]`, `[{X: 1, Y: 2}]`, `[]` or `nil`, with its spare items and the memory it shares behind it, and a text in quotes, such as `"a\xff"` ([Rules about lists and text](proofs.md#rules-about-lists-and-text)). A control or direction character in a text, such as in a proof's name, is written as the terminal shows it, such as `\x1b`.
 
 ### The env report
 
