@@ -28,6 +28,8 @@ proofs:
 | `requires` | rules an input meets; every other input is left out of the proof. Leave it out when every input is allowed |
 | `ensures` | required: rules that must hold for every input `requires` allows |
 
+Proofs are settled only by `proctor prove`, in local mode. A local `proctor run` that passes notes on stderr that it settled none, and an authoritative run refuses a manifest that lists proofs ([PRF-05](rules.md#proofs-prf)). `proctor diff` lists each removed proof, removed or changed `ensures` rule, added or changed `requires` rule and changed `function` as a weakening ([Proofs in a diff](diff.md#proofs)).
+
 ## Results
 
 | Result | Meaning | Exit |

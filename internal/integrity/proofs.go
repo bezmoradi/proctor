@@ -6,11 +6,23 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
 	"proctor/internal/strictyaml"
 )
 
-const proofRule = "PRF-01"
+const (
+	proofRule        = "PRF-01"
+	proofsRefuseRule = "PRF-05"
+)
+
+func (r *Report) ProofsRefusal() string {
+	if r.Manifest == nil || len(r.Manifest.Proofs) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s: %s/%s lists %s under proofs, and an authoritative run can't settle proofs, so it doesn't start rather than leave them out; run proctor prove in local mode, and list the proofs in the manifest of a project no authoritative run reads",
+		proofsRefuseRule, r.ProtectedRoot, r.Config.Manifest, plural.Count(len(r.Manifest.Proofs), "proof file"))
+}
 
 func (r *Report) loadProofs(src Source, manifestPath string) {
 	if r.nullProofs(src, manifestPath) {

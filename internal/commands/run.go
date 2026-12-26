@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
@@ -408,6 +409,13 @@ func noteUnproven(stderr io.Writer, report string, code int, partial bool, drive
 		noun, verb = "proofs ", " are"
 	}
 	fmt.Fprintf(stderr, "proctor run: note: %s unproven, so proctor report verdict accepts this report only with --allow-unproven %s; the report's drivers[].proofs say why\n", safe(noun+strings.Join(refs, ", ")+verb), safe(strings.Join(refs, " --allow-unproven ")))
+}
+
+func noteProofs(stderr io.Writer, code, files int) {
+	if code != exitOK || files == 0 {
+		return
+	}
+	fmt.Fprintf(stderr, "proctor run: note: the manifest lists %s, and run settles no proof, so this result doesn't say whether the proofs hold; run proctor prove\n", plural.Count(files, "proof file"))
 }
 
 func emitLocal(who, report string, asJSON bool, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {

@@ -920,6 +920,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		out.DownFailed()
 	}
 	noteUnproven(stderr, o.reportTo.path, out.ExitCode, out.Selection != nil, out.Drivers)
+	noteProofs(stderr, out.ExitCode, len(rep.Manifest.Proofs))
 	return emit(func(w io.Writer, asJSON bool) int {
 		return writeInstancesRun(w, stderr, asJSON, rep, out, doc, o.tree, inputs)
 	})

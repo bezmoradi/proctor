@@ -302,6 +302,9 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 				ar.Errors = append(ar.Errors, msg)
 			}
 		}
+		if msg := rep.ProofsRefusal(); msg != "" {
+			invalid("%s", msg)
+		}
 		ar.Provenance.SHA256 = map[string]string{}
 		maps.Copy(ar.Provenance.SHA256, rep.Hashes)
 		for k, v := range rep.ProtectedPathHashes {

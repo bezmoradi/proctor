@@ -708,6 +708,11 @@ drivers:
           args: [proctor/environments/selfcheck/prove/run.sh]
           kind: observe
           extra_args: 1
+        proof-guards:
+          program: sh
+          args: [proctor/environments/selfcheck/proof-guards/run.sh]
+          kind: observe
+          extra_args: 1
         reported-runs:
           program: sh
           args: [proctor/environments/selfcheck/reported-runs/run.sh]

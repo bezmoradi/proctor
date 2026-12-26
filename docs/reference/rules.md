@@ -146,7 +146,7 @@ See [Writing specifications](../guides/specifications.md), [Approved transcripts
 
 ## Proofs (PRF)
 
-`validate`, a run and `proctor prove` check the proof files the manifest lists under `proofs` for PRF-01; `proctor prove` finds the others when it reaches the proof. See [Proofs](proofs.md).
+`validate`, a run and `proctor prove` check the proof files the manifest lists under `proofs` for PRF-01; `proctor prove` finds PRF-02 to PRF-04 when it reaches the proof, and an authoritative run PRF-05 before it starts anything. See [Proofs](proofs.md).
 
 | Rule | What it refuses or reports | How to fix | Exit |
 |---|---|---|---|
@@ -154,6 +154,7 @@ See [Writing specifications](../guides/specifications.md), [Approved transcripts
 | PRF-02 | A `function` that names no function of the package in that folder, such as a missing folder or function, a method, a variable, or a function only a test or another system's build holds | Give the function's folder from the repository's top level and its name, such as `internal/billing.Charge`. | 3 |
 | PRF-03 | A rule of `requires` or `ensures` that can't be read: text that isn't one expression, an operator or value a rule doesn't take, a name that is neither a parameter nor the result, a number where true or false belongs or the other way round, or a value that can need more than 1024 bits | Correct the rule at the character the message names ([Rules](proofs.md#rules)). | 3 |
 | PRF-04 | `requires` that no input meets, so any rule would hold | Correct the rules of `requires`, so at least one input meets them all. | 3 |
+| PRF-05 | In authoritative mode, a rehearsal included: a tested commit whose manifest lists files under `proofs`, since only `proctor prove`, in local mode, settles proofs, and a run that left them out would look as if they held | Run `proctor prove` in local mode, and list the proofs in the manifest of a project no authoritative run reads, such as `proofs/proctor/proctor.yaml`, which `proctor prove -c` and `proctor diff -c` name; add that project's folder to the first one's `protected_paths`, so a change to it still needs approval. | 3 |
 
 ## Environments and instances (ENV)
 
