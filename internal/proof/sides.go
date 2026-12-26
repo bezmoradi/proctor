@@ -23,15 +23,7 @@ func choicesIn(e Expr) []choice {
 	var out []choice
 	for i, a := range e.Args {
 		for _, c := range choicesIn(a) {
-			if first := e.Args[0]; i > 0 {
-				switch {
-				case e.Op == OpChoose && i == 1, e.Op == OpAnd && e.Type.IsBool():
-					c.when = Both(first, c.when)
-				case e.Op == OpChoose, e.Op == OpOr && e.Type.IsBool():
-					c.when = Both(Not(first), c.when)
-				}
-			}
-			out = append(out, c)
+			out = append(out, choice{e.reaches(i, c.when), c.met, c.of})
 		}
 	}
 	if e.Op == OpChoose {

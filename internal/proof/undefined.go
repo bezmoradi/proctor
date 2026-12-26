@@ -18,30 +18,26 @@ type gap struct {
 	what string
 }
 
+func (e Expr) reaches(i int, when Expr) Expr {
+	truths := e.Type.IsBool()
+	switch {
+	case i == 0:
+		return when
+	case e.Op == OpEvery && i == 3:
+		return Not(Apply(OpEvery, Bool, e.Args[0], e.Args[1], e.Args[2], Not(when)))
+	case e.Op == OpChoose && i == 1, e.Op == OpAnd && truths:
+		return Both(e.Args[0], when)
+	case e.Op == OpChoose, e.Op == OpOr && truths:
+		return Both(Not(e.Args[0]), when)
+	}
+	return when
+}
+
 func gapsIn(e Expr) []gap {
 	var out []gap
-	behind := func(inner Expr, by func(Expr) Expr) {
-		for _, g := range gapsIn(inner) {
-			out = append(out, gap{by(g.when), g.what})
-		}
-	}
-	always := func(when Expr) Expr { return when }
-	after := func(first Expr) func(Expr) Expr { return func(when Expr) Expr { return Both(first, when) } }
-	truths := e.Type.IsBool()
 	for i, a := range e.Args {
-		switch {
-		case i == 0:
-			behind(a, always)
-		case e.Op == OpEvery && i == 3:
-			behind(a, func(when Expr) Expr {
-				return Not(Apply(OpEvery, Bool, e.Args[0], e.Args[1], e.Args[2], Not(when)))
-			})
-		case e.Op == OpChoose && i == 1, e.Op == OpAnd && truths:
-			behind(a, after(e.Args[0]))
-		case e.Op == OpChoose, e.Op == OpOr && truths:
-			behind(a, after(Not(e.Args[0])))
-		default:
-			behind(a, always)
+		for _, g := range gapsIn(a) {
+			out = append(out, gap{e.reaches(i, g.when), g.what})
 		}
 	}
 	switch e.Op {
