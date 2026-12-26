@@ -42,7 +42,7 @@ func Map(a int) int {
 }
 
 func Slice(a int) int {
-	s := []int{a}
+	s := [1]int{a}
 	return s[0]
 }
 

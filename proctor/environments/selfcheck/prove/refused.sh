@@ -2,21 +2,8 @@
 tmp=$(mktemp -d) || exit 9
 . proctor/environments/selfcheck/prove/lib.sh
 project refused
-code <<'G'
-func Append(x []int) []int { return append(x, 1) }
-
-func Make(n int) []int { return make([]int, n) }
-
-func Copy(x, y []int) int { return copy(x, y) }
-
-func Room(x []int) int { return cap(x) }
-
-func Set(x []int) int {
-	x[0] = 1
-	return 0
-}
-
-func Literal() []int { return []int{1} }
+code <<G
+const long = "$(printf '%01025d' 0)"
 
 func Runes(s string) (n int) {
 	for range s {
@@ -24,8 +11,6 @@ func Runes(s string) (n int) {
 	}
 	return n
 }
-
-func Join(s string) string { return s + "x" }
 
 func Before(s string) bool { return s < "x" }
 
@@ -41,7 +26,40 @@ func Nested(x [][]int) int { return len(x) }
 
 func Array(x [3]int) int { return x[0] }
 
-func Letters(s string) []byte { return []byte(s) }
+func Errors(x []error) int { return len(x) }
+
+func Pointers(x []*point) int { return len(x) }
+
+func Weightless(x []struct{}) int { return len(x) }
+
+func MakeNested(n int) int { return len(make([][]int, n)) }
+
+func Item(x []int) int {
+	p := &x[0]
+	return *p
+}
+
+func ToRunes(s string) int { return len([]rune(s)) }
+
+func FromRune(r rune) string { return string(r) }
+
+func Into(x, y []int) {
+	for _, x[0] = range y {
+	}
+}
+
+func Many() []int { return []int{256: 1} }
+
+func Long(s string) string { return s + long }
+
+func write(x []int) int {
+	x[0] = 1
+	return 0
+}
+
+func ReadFirst(x []int) int { return x[0] + write(x) }
+
+func ReadAppend(x []int) int { return x[0] + len(append(x[:0], 1)) }
 
 type point struct{ X, Y int }
 
@@ -74,7 +92,7 @@ func (p *point) PutOwn(x []point) int {
 G
 {
 	echo 'proofs:'
-	for f in Append Make Copy Room Set Literal Runes Join Before Labelled Nested Array Letters Put PutIn PutAs point.PutOwn; do
+	for f in Runes Before Labelled Nested Array Errors Pointers Weightless MakeNested Item ToRunes FromRune Into Many Long ReadFirst ReadAppend Put PutIn PutAs point.PutOwn; do
 		printf '  - { id: %s, name: n, function: calc.%s, ensures: ["true"] }\n' "$f" "$f"
 	done
 } >proctor/proofs/rules.yaml

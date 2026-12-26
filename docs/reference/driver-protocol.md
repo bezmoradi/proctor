@@ -1,6 +1,6 @@
 # Driver protocol
 
-A driver is a program that speaks this protocol on its stdin and stdout, in any language. Proctor only reads its answers, so this page is all a driver must do; [Repository drivers](../guides/repository-drivers.md) says how to declare, run and pin one. [`examples/driver-python/`](../../examples/driver-python/proctor/drivers/status/driver.py) is a driver in one Python file with no dependencies.
+A driver is a program that speaks this protocol on its stdin and stdout, in any language. Proctor only reads its answers, so this page is all a driver must do; [Repository drivers](../guides/repository-drivers.md) says how to declare, run and pin one. [`examples/driver-python/`](../../examples/driver-python/proctor/drivers/status/driver.py) is a driver in one Python file with no dependencies. A driver that translates functions for [`proctor prove`](proofs.md) has two operations that [Language programs](language-programs.md) describes; the method `prove` below has nothing to do with them.
 
 ## Transport
 

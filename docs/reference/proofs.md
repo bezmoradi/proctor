@@ -1,6 +1,8 @@
 # Proofs
 
-A proof says what a Go function must do for every input it allows, and `proctor prove` settles it by calculation instead of by trying cases: the solver [Z3](https://github.com/Z3Prover/z3) looks for an input that breaks a rule or makes the function panic. Proctor then compares its formulas with your compiled function, which it runs on this machine ([The comparison](#the-comparison)). Nothing is added to the Go code.
+A proof says what a function must do for every input it allows, and `proctor prove` settles it by calculation instead of by trying cases: the solver [Z3](https://github.com/Z3Prover/z3) looks for an input that breaks a rule or makes the function panic. Proctor then compares its formulas with your compiled function, which it runs on this machine ([The comparison](#the-comparison)). Nothing is added to your code.
+
+Proctor translates Go itself. For another language, a repository driver of yours translates the function and runs it ([Language programs](language-programs.md)). What this page says of the compiled function then holds for the function that driver runs.
 
 List the proof files in the manifest, and write one or more proofs in each:
 
@@ -24,7 +26,7 @@ proofs:
 |---|---|
 | `id` | required: unique over all proof files; a letter or digit, then up to 127 letters, digits, `.`, `_` or `-` |
 | `name` | required: what the proof shows, in words |
-| `function` | required: the folder from the repository's top level, a dot, and the function's name, exported or not; `.Charge` for a function at the top level. A method has its type's name before its own, as in `internal/billing.Account.Charge`, whether its receiver is a value or a pointer; a promoted method is named with the type that declares it |
+| `function` | required: the folder from the repository's top level, a dot, and the function's name, exported or not; `.Charge` for a function at the top level. A method has its type's name before its own, as in `internal/billing.Account.Charge`, whether its receiver is a value or a pointer; a promoted method is named with the type that declares it. For another language, the name of its driver, a colon, and what that driver finds the function by, such as `python:shop/price.py:discount` ([Language programs](language-programs.md)) |
 | `requires` | rules an input meets; every other input is left out of the proof. Leave it out when every input is allowed |
 | `ensures` | required: rules that must hold for every input `requires` allows |
 | `loops` | rules at the function's loops, for a loop Proctor can't settle without them ([Rules at a loop](#rules-at-a-loop)). They say how the proof is found, never what is proven |
@@ -35,7 +37,7 @@ Proofs are settled only by `proctor prove`, in local mode. A local `proctor run`
 
 | Result | Meaning | Exit |
 |---|---|---|
-| PROVEN | no allowed input breaks a rule or makes the function panic, and the formula and the compiled function agreed in the number of cases shown | 0 |
+| PROVEN | no allowed input breaks a rule or makes the function panic, and the formula and the compiled function agreed in the number of cases shown. For another language, it is worth as much as the review of its driver, and `assumes` shows what the translation takes for granted, also under BROKEN | 0 |
 | BROKEN | the input shown breaks the rule shown, or makes the function panic at the line shown; the compiled function did so when Proctor ran it with that input | 1 |
 | UNKNOWN | Proctor can't tell, and says why: the first thing in the function it doesn't translate with its file and line, a loop that needs a rule or whose rule doesn't hold ([Rules at a loop](#rules-at-a-loop)), a package that doesn't compile or can't be run, a question too hard for Z3 ([Limits](#limits)), `requires` that none of the inputs Proctor tries meets ([The comparison](#the-comparison)), or a formula that disagrees with the compiled function ([The comparison](#the-comparison)) | 2 |
 | INVALID | a rule can't be read or reads outside a list, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
@@ -83,6 +85,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 | `sameItems(x, y)` | both hold the same items, each as often, in any order |
 | `apart(x, y)` | the two lists share no memory |
 | `after(x)` | in `ensures`: the items of the parameter `x` when the function ends. `x` stays the list the caller gave |
+| `before(x)` | only in a [rule at a loop](#rules-at-a-loop): the parameter `x` as the caller gave it. There `x` is the list at that moment |
 | `'a'`, `"abc"` | a character is its number, and a text is compared with a constant by `==` and `!=` |
 
 ```yaml
@@ -131,6 +134,7 @@ An entry has `keeps`, `decreases` or both.
 
 - A rule at a loop names what Go code could name just before the loop's condition: parameters, local variables and named results, with their values at that moment. The result of a `return` isn't there yet.
 - `turns` is the number of turns that have ended. In a `range` loop that declares its key, as `for i, v := range x`, the key names the same number, so `every(k, 0, i, x[k] <= m)` speaks of the items already seen. The value `v` can't be named. A variable of the code named `turns` wins over the counter.
+- `before(x)` is the parameter `x` as the caller gave it, so a loop that writes can say what it keeps: `sameItems(x, before(x))` for a sort, and `every(k, i, len(x), x[k] == before(x)[k])` for the items it hasn't reached.
 - The rules count from the first to the last: an earlier one guards an item a later one or `decreases` reads.
 - A loop in a called function takes no rules. There Proctor has only the rules it finds itself, and `requires` can limit the turns.
 
@@ -145,6 +149,8 @@ An entry whose line no loop of the function has is INVALID ([PRF-03](rules.md#pr
 
 ## Go it translates
 
+What another language's driver translates is up to that driver.
+
 - functions and methods with any number of parameters and results, of the types `bool`, `int`, `uint`, their sized forms such as `int8` and `uint64`, `string`, slices, types declared over them, structs, and `error`. A function without results is translated when a pointer or a slice parameter lets its caller see what it did;
 - constants, also of other packages;
 - local variables, assignments, `++` and `--`, `if` and `else`, `switch` with `fallthrough`, `return`, blocks, and `panic` with a constant or a translated value;
@@ -153,12 +159,12 @@ An entry whose line no loop of the function has is INVALID ([PRF-03](rules.md#pr
 - calls of functions and methods of the same module, whose source it reads ([Calls](#calls));
 - one pointer to a struct as a parameter or receiver, and the address of a local struct passed to a call ([Pointers](#pointers));
 - errors made by `errors.New` and `fmt.Errorf`, and `nil` ([Errors](#errors));
-- slices and text: `len`, indexes, slicing, and `==` of a slice with `nil` and of a text with a text ([Lists and text](#lists-and-text));
+- slices and text: `len`, `cap`, indexes, slicing, writing an item or a field of one, `append`, `copy`, `make`, `clear`, slices written out, `+` and `+=` between texts, conversions between a text and `[]byte`, and `==` of a slice with `nil` and of a text with a text ([Lists and text](#lists-and-text));
 - `for` loops, `range` over a number or a slice, `break` and `continue` ([Loops](#loops)).
 
-A division by zero, a negative shift count, a field read or written through a nil pointer, an index or a slice outside its bounds and a reached `panic` make the function panic. Anything else, such as a map, a label, `defer`, an interface other than `error` or a package-level variable, gives UNKNOWN, also in a branch that no input reaches.
+A division by zero, a negative shift count, a field read or written through a nil pointer, an index or a slice outside its bounds, a length or capacity `make` can't take and a reached `panic` make the function panic. Anything else, such as a map, a label, `defer`, an interface other than `error` or a package-level variable, gives UNKNOWN, also in a branch that no input reaches.
 
-Go leaves open whether a value is read before or after a call in the same statement that changes it, as in `a.spent + a.Charge(5)`, and which of the two comes first when a division and a later call can both panic. So does an assignment such as `a, b = a << n, a / b`, where two values can panic and one reads what the assignment changes. Such a statement is UNKNOWN: give the first part a statement of its own.
+Go leaves open whether a value is read before or after a call in the same statement that changes it, as in `a.spent + a.Charge(5)`, and which of the two comes first when a division and a later call can both panic. So does an assignment such as `a, b = a << n, a / b`, where two values can panic and one reads what the assignment changes. The same holds for an item read before a call or an `append` in the same statement that writes to such a list, as in `x[0] + set(x)`. Such a statement is UNKNOWN: give the first part a statement of its own.
 
 `int` and `uint` count as 64 bits wide.
 
@@ -166,12 +172,22 @@ Go leaves open whether a value is read before or after a call in the same statem
 
 A slice or a text can have any length: a function that reads its items without a loop is settled for all of them. nil and an empty slice are told apart, and slices that share memory share it in the formula too.
 
-Slices are only read so far. These give UNKNOWN:
+A write to an item is seen by every slice that shares it, the caller's too, and `after(x)` shows it to a rule. `append` works as in Go:
 
-- writing an item, `append`, `copy`, `make`, `cap` and slices written out, such as `[]int{1}`;
-- slices of slices, slices of text or errors or of structs that hold them, arrays, and pointers to an item;
+- while the slice has room, it writes behind the last item, into memory other slices can share. So `append(x[:0], v)` changes the caller's `x[0]`;
+- beyond the room, it copies the items to new memory, and a later write no longer reaches the old slice.
+
+**Go doesn't promise how much room `append` or `[]byte(s)` adds**, so a proof covers every capacity that is large enough. A rule that depends on the one Go picks may stay UNKNOWN. To be sure that `append` copies, give it `x[:len(x):len(x)]`.
+
+These give UNKNOWN:
+
+- slices of slices, slices of errors or pointers, slices of structs that hold a slice or an error, slices of `struct{}`, arrays, and pointers to an item;
 - a pointer beside a slice whose items hold the pointer's struct, such as `func Put(p *point, x []point)`: the pointer could point to an item;
-- `range` over a text, which gives characters and not bytes, joining two texts, `<` between texts, and a conversion between text and a slice.
+- `range` over a text, which gives characters and not bytes, `<` between texts, `[]rune(s)` and `string(r)` of a character;
+- a `range` loop that sets an item, such as `for _, x[0] = range y`;
+- `min` and `max`;
+- a slice written out with more than 256 items;
+- a constant text of more than 1,024 bytes. The texts a function uses without joining them count together.
 
 Text is its bytes: `s[i]` and `len(s)` count bytes, also in a text that isn't valid UTF-8.
 
@@ -204,7 +220,7 @@ An error is nil or not nil, and nothing else is known of it: its text, `errors.I
 
 ### The `go` command
 
-Proctor needs the `go` command on `PATH`, and without it ends with exit 2. It asks `go list` for the package's files, for the machine's own system and architecture and with your environment, `GOFLAGS` included, so the files it translates are the files your build compiles. A module written for a newer Go than the one this `proctor` was built with is UNKNOWN, and so is code that only a newer `go` command takes. `GOFLAGS` can't hold `-overlay`, which Proctor needs itself.
+When a proof names a Go function, Proctor needs the `go` command on `PATH`, and without it ends with exit 2. It asks `go list` for the package's files, for the machine's own system and architecture and with your environment, `GOFLAGS` included, so the files it translates are the files your build compiles. A module written for a newer Go than the one this `proctor` was built with is UNKNOWN, and so is code that only a newer `go` command takes. `GOFLAGS` can't hold `-overlay`, which Proctor needs itself.
 
 ## The comparison
 
@@ -235,7 +251,7 @@ Before it says BROKEN, Proctor runs the compiled function with the input Z3 foun
 
 ### Your code runs
 
-`proctor prove` runs code of the repository on your machine, as your user, as `go test` does. Go first runs the `init` functions and package variables of the package and of everything it imports, then the functions you prove. The program gets only `PATH`, `HOME`, `TMPDIR` and `PWD`, a temporary folder as its working folder and home, and no input; what it prints is dropped. When it panics, exits or doesn't end within 10 seconds, the package's proofs are UNKNOWN with the reason.
+`proctor prove` runs code of the repository on your machine, as your user, as `go test` does. A language driver and the functions it runs are such code too, with what [a command on this machine](../guides/repository-drivers.md#a-command-on-this-machine) gets. The rest of this section is about Go: it first runs the `init` functions and package variables of the package and of everything it imports, then the functions you prove. The program gets only `PATH`, `HOME`, `TMPDIR` and `PWD`, a temporary folder as its working folder and home, and no input; what it prints is dropped. When it panics, exits or doesn't end within 10 seconds, the package's proofs are UNKNOWN with the reason.
 
 The package's own tests, `TestMain` included, are left out. Nothing is written to the checkout, and the temporary folder is removed at the end, also after an interrupt. A package that declares `TestMain` outside its tests can't be compared.
 

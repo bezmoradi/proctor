@@ -48,6 +48,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 - [Features](reference/features.md): every feature `proctor version --features` lists, what it means, and whether validation finds its use, for the lowest release `validate` names and INT-22.
 - [Discovery campaigns](reference/discovery.md): the discovery file `proctor discover` reads, every key, its limits and the classes `required` may name.
 - [Proofs](reference/proofs.md): the proof files `proctor prove` reads, what a rule may say, what the results mean, and the Go it translates.
+- [Language programs](reference/language-programs.md): how a driver of yours lets `proctor prove` settle functions of another language: the form of a translation, running the function, the limits, and testing it.
 - [Rules](reference/rules.md): every rule ID a message can name, such as EXE-14 or INT-22, what it refuses and its exit code.
 - [Reports and exit codes](reference/reports.md): exit codes, every result reason, and what each JSON report holds.
 - [`proctor diff`](reference/diff.md): every kind of change it lists, and which ones are weakenings.

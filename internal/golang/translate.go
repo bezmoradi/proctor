@@ -69,7 +69,6 @@ type translator struct {
 	free        proof.Variable
 	texts       constants
 	loops       []loopCopy
-	loopCount   int
 }
 
 func (t *translator) unsupported(what string, at token.Pos) error {
@@ -106,7 +105,7 @@ func (s *source) translate(decl *ast.FuncDecl) (translation, error) {
 		t.returnStep(decl.Body.Rbrace, nil)
 	}
 	f.Steps, f.loops, f.decl = append(t.placeTexts(at), t.steps...), t.loops, decl
-	f.loopCount = t.loopCount
+	f.loopCount = numberLoops(f.Steps, 0)
 	t.addMemories(&f)
 	return f, nil
 }

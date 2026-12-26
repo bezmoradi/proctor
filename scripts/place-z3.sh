@@ -16,6 +16,8 @@ mkdir "$HOME" "$tmp/repository"
 cd "$tmp/repository"
 git init -q
 "$bin/proctor" init >"$tmp/init"
+sed '/^requires:/,/^  proctor:/d' proctor/proctor.yaml >"$tmp/config"
+mv "$tmp/config" proctor/proctor.yaml
 printf 'module example.invalid/same\n\ngo 1.24\n' >go.mod
 printf 'package same\n\nfunc Same(a int) int { return a }\n' >same.go
 printf 'proofs:\n  - { id: same, path: proofs/same.yaml }\n' >>proctor/manifest.yaml

@@ -56,6 +56,12 @@ func describeExpr(e ast.Expr) string {
 			if _, literal := ast.Unparen(e.X).(*ast.CompositeLit); literal {
 				return "the address of a composite literal"
 			}
+			switch ast.Unparen(e.X).(type) {
+			case *ast.IndexExpr:
+				return "the address of an item"
+			case *ast.SelectorExpr:
+				return "the address of a field"
+			}
 			return "the address of a variable"
 		case token.ARROW:
 			return "a receive from a channel"

@@ -440,27 +440,10 @@ func removeState(dir string) {
 }
 
 func CheckDriver(ctx context.Context, cfg *model.Config, name string, opt Options) (DriverInfo, error) {
-	only := map[string]string{}
-	for n := range cfg.Drivers {
-		if n != name {
-			only[n] = "pin"
-		}
-	}
-	one := WithoutDrivers(cfg, only)
-	opt.Withheld = nil
-	opt, err := opt.withDefaults(one)
-	if err != nil {
-		return DriverInfo{}, asSetup(err)
-	}
-	s := &scrubber{}
-	sess, err := openSession(ctx, one, nil, opt, s)
+	sess, err := openOne(ctx, cfg, name, opt)
 	if err != nil {
 		return DriverInfo{}, err
 	}
 	sess.close()
-	infos := sess.infos()
-	if len(infos) == 0 {
-		return DriverInfo{}, fmt.Errorf("driver %s didn't start", name)
-	}
-	return infos[0], nil
+	return sess.infos()[0], nil
 }

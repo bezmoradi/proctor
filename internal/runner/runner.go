@@ -546,6 +546,7 @@ type Options struct {
 	InImages      bool
 	Homes         *DriverHomes
 	StartTimeout  time.Duration
+	fixedStart    bool
 	Checkout      string
 	ProtectedRoot string
 	Withheld      map[string]string

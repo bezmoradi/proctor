@@ -95,3 +95,6 @@ specifications:
   - id: prove
     path: specs/prove.yaml
     split: scenarios
+  - id: languages
+    path: specs/languages.yaml
+    split: scenarios

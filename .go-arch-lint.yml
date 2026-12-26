@@ -47,6 +47,7 @@ components:
   proof: { in: internal/proof }
   golang: { in: internal/golang }
   golang-harness: { in: internal/golang/harness }
+  language: { in: internal/language }
   smt: { in: internal/smt }
   toolpath: { in: internal/toolpath }
   commands: { in: internal/commands }
@@ -97,10 +98,12 @@ deps:
     canUse: [protocol-duration, protocol-plural]
   golang:
     mayDependOn: [lifecycle, proof]
+  language:
+    mayDependOn: [proof]
   smt:
     mayDependOn: [proof]
   commands:
-    mayDependOn: [applogs, discover, expr, github, gitrepo, golang, integrity, lifecycle, model, mutate, mutreport, proof, protdiff, runner, smt, strictyaml, toolpath, transcript, workcopy]
+    mayDependOn: [applogs, discover, expr, github, gitrepo, golang, integrity, language, lifecycle, model, mutate, mutreport, proof, protdiff, runner, smt, strictyaml, toolpath, transcript, workcopy]
     canUse: [cobra, pflag, protocol-clipolicy, protocol-duration, protocol-plural, protocol-urlport, yaml]
   cmd:
     mayDependOn: [commands]

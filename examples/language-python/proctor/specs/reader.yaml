@@ -1,0 +1,50 @@
+scenarios:
+  - id: READ-001
+    name: the reader translates a function with its types, its lines and what it takes for granted
+    steps:
+      - id: translate
+        do: python.translate
+        with: { root: ../../.., function: "shop/price.py:discount" }
+        expect:
+          equal:
+            $.function.params[0].name: price
+            $.function.params[0].type: int64
+            $.function.results[0].type: int65
+            $.function.steps[0].kind: branch
+            $.function.steps[0].line: 2
+            $.function.steps[0].condition.op: lt
+            $.function.steps[1].values[0].op: sub
+            $.function.assumes: price and off lie between -2^63 and 2^63-1
+  - id: READ-002
+    name: the reader says when a function isn't there, and marks what it can't read with its line
+    steps:
+      - id: missing
+        do: python.translate
+        with: { root: ../../.., function: "shop/price.py:refund" }
+        expect:
+          equal: { $.missing: "shop/price.py has no function refund" }
+      - id: unsupported
+        do: python.translate
+        with: { root: ../../.., function: "shop/price.py:capped" }
+        expect:
+          equal:
+            $.function.steps[0].kind: unsupported
+            $.function.steps[0].line: 21
+            $.function.steps[0].what: a call of min
+  - id: RUN-001
+    name: the reader runs the real function, a division that rounds down and one by zero included
+    steps:
+      - id: run
+        do: python.run
+        with:
+          root: ../../..
+          function: "shop/price.py:split"
+          cases:
+            - { values: ["7", "2"], memories: [] }
+            - { values: ["-7", "2"], memories: [] }
+            - { values: ["1", "0"], memories: [] }
+        expect:
+          equal:
+            $.outcomes[0].values[0]: "4"
+            $.outcomes[1].values[0]: "-3"
+            $.outcomes[2].panic: division by zero
