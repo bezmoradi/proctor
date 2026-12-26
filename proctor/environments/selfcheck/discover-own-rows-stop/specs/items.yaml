@@ -1,0 +1,11 @@
+tables:
+  - id: ORD-T01
+    name: every order is accepted
+    steps:
+      - id: tiring
+        do: tiring.read
+        with: { n: "${row.n}" }
+        expect:
+          equal: { $.outcome: accepted }
+    columns: [case, n]
+    rows: [[O-001, "5"]]

@@ -94,11 +94,19 @@ func (e *engine) runWritten(ctx context.Context, f *family) {
 	defer func() { e.imp = collecting }()
 	out, err := e.run(e.wall, e.base, specs, false, nil)
 	if err != nil {
+		e.cantRun("table "+f.cfg.Table+"'s own rows couldn't run", err)
 		return
 	}
 	for _, sc := range out.Scenarios {
-		if r := e.judge(out, sc); ids[sc.ID] && r.status == rowFailed {
+		if !ids[sc.ID] {
+			continue
+		}
+		switch r := e.judge(out, sc); r.status {
+		case rowPassed:
+		case rowFailed:
 			f.rep.WrittenFailed = append(f.rep.WrittenFailed, WrittenFailure{Case: sc.ID, Assertion: r.fails[0].Assertion, Invariant: r.fails[0].Invariant})
+		default:
+			e.out.Inconclusive = append(e.out.Inconclusive, "table "+f.cfg.Table+": its own row "+sc.ID+" gave neither a pass nor a failure: "+r.reason)
 		}
 	}
 	e.note("table %s: its own rows ran too: %d of %d failed", f.cfg.Table, len(f.rep.WrittenFailed), len(ids))

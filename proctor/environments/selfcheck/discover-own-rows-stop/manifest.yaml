@@ -1,0 +1,2 @@
+specifications:
+  - { id: items, path: specs/items.yaml }

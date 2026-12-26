@@ -2792,3 +2792,17 @@ scenarios:
             $.stdout_json.families[0].seeds[0].not_run: 3
             $.stdout_json.truncated: "budget.wall (1s) ran out before every requested case ran"
           absent: [$.stdout_json.stopped]
+
+  - id: DSC-188
+    name: discover names a table's own row that couldn't be judged beside a counterexample, with the reason, and never leaves it out as if it had passed
+    steps:
+      - id: tiring
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-own-rows-stop/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.inconclusive: ["table ORD-T01: its own row O-001 gave neither a pass nor a failure: NOT_RUN environment_not_ready: not ready: driver tiring: the tiring driver has had enough; not retried, because waiting won't fix it"]
+          absent: ["$.stdout_json.families[0].written_failed"]

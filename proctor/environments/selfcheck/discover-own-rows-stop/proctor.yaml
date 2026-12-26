@@ -1,0 +1,11 @@
+project: discover-own-rows-stop
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  tiring:
+    command: [python3, driver.py]
+    operations: { read: observe }
+    policy: {}
+environment:
+  up: env/up.sh
+  down: env/down.sh
