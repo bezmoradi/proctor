@@ -103,6 +103,7 @@ type Step struct {
 }
 
 type Function struct {
+	By       string
 	Params   []Variable
 	Results  []Variable
 	Unread   []Unread
@@ -118,23 +119,6 @@ func (v Variable) answersTo(name string) bool {
 }
 
 func (f Function) outcomes() []Variable { return slices.Concat(f.Params, f.Results) }
-
-func assumptions(params []Variable) []Expr {
-	var out []Expr
-	for _, p := range params {
-		if i := pointerOf(p, params); i >= 0 {
-			out = append(out, Either(Read(params[i]), Apply(OpEq, Bool, Read(p), Const(p.Type, new(big.Int)))))
-		}
-	}
-	return out
-}
-
-func pointerOf(v Variable, params []Variable) int {
-	if v.Within == "" {
-		return -1
-	}
-	return slices.IndexFunc(params, func(p Variable) bool { return p.Name == v.Within })
-}
 
 func Const(t Type, n *big.Int) Expr { return Expr{Op: OpConst, Type: t, Number: n} }
 

@@ -114,6 +114,9 @@ func (s *script) instance(e proof.Expr, bound map[string]symbol, value linear, a
 		return rule, err
 	}
 	inside, err := s.inside(e, s.sum(value))
+	if s.table {
+		return fmt.Sprintf("(ite %s %s true)", inside, rule), err
+	}
 	return fmt.Sprintf("(or (not %s) %s)", inside, rule), err
 }
 

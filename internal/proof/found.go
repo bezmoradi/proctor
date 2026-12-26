@@ -8,9 +8,9 @@ import (
 	"slices"
 )
 
-func (p *plan) counter() string {
-	last := p.loop.After[len(p.loop.After)-1]
-	return last.Targets[0].Name
+func (p *plan) counts(v Variable) bool {
+	after := p.loop.After
+	return v.answersTo(turnsTold) && len(after) > 0 && slices.ContainsFunc(after[len(after)-1].Targets, func(t Variable) bool { return t.Name == v.Name })
 }
 
 func numbersIn(e Expr) []Variable {

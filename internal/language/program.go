@@ -55,6 +55,7 @@ func (p *Program) Function(ctx context.Context, name string) (Translation, error
 	if err != nil {
 		return Translation{}, fmt.Errorf(formBroken, p.name, translateOp, err)
 	}
+	f.By = "driver " + p.name
 	t := Translation{Function: f, Assumes: answer.Function.Assumes}
 	p.functions[name] = t
 	return t, nil

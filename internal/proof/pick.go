@@ -69,7 +69,7 @@ func (f followed) samePicks(o followed) bool {
 
 func (r *exactRun) any(s Step, env environment) error {
 	if len(s.Targets) != 1 || len(s.Values) != 2 {
-		return errors.New("the translated function lets another number of values than one be any")
+		return flawed("the translated function lets another number of values than one be any")
 	}
 	ends, err := r.values(s.Values, env)
 	if err != nil {
@@ -78,9 +78,9 @@ func (r *exactRun) any(s Step, env environment) error {
 	least, most := ends[0].number, ends[1].number
 	switch {
 	case least == nil || most == nil:
-		return errors.New("the translated function lets a memory be any")
+		return flawed("the translated function lets a memory be any")
 	case least.Cmp(most) > 0:
-		return errors.New("the translated function needs more memory than a program can have")
+		return &flaw{errors.New("the translated function needs more memory than a program can have"), noRange, true}
 	case least.Cmp(big.NewInt(int64(r.left))) > 0:
 		return errTooLarge
 	}

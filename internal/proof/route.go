@@ -205,8 +205,11 @@ func (q *inquiry) studyAll() error {
 
 func (q *inquiry) study(s *study, most int) error {
 	run, err := q.function.follow(s.input, most, leastPick)
-	if err != nil {
+	if errors.Is(err, errTooLong) {
 		return err
+	}
+	if err != nil {
+		return q.forInput(s.input, err)
 	}
 	if s.ran, s.others = true, nil; run.open() {
 		if s.others, err = q.picked(s, fewPickers()); err != nil {
@@ -287,7 +290,7 @@ func (q *inquiry) matchRun(s *study, real Outcome, every bool) error {
 		met = fits(all)
 	}
 	if len(met) == 0 {
-		return fmt.Errorf("what it gives depends on the capacity Go picks for a longer list, and for %s no capacity that Proctor tried gives what the function gives: %s", q.function.shown(s.input), q.function.toldResults(s.input, real))
+		return q.function.unmatched(q.function.shown(s.input), q.function.toldResults(s.input, real))
 	}
 	s.run, s.after, s.breaks, s.others = met[0].run, met[0].after, met[0].breaks, met[1:]
 	for _, o := range s.others {
@@ -295,7 +298,13 @@ func (q *inquiry) matchRun(s *study, real Outcome, every bool) error {
 			return q.unpromised(s)
 		}
 	}
-	return nil
+	if !every {
+		return nil
+	}
+	if certain, err := q.certain(s, real); err != nil || certain {
+		return err
+	}
+	return q.unpromised(s)
 }
 
 func (s *study) broken() string {
@@ -308,7 +317,7 @@ func (s *study) broken() string {
 func (s *study) all() []*study { return append([]*study{s}, s.others...) }
 
 func (q *inquiry) unpromised(s *study) error {
-	return fmt.Errorf("for %s it depends on the capacity Go picks for a longer list, which Go doesn't promise, so a rule may hold today and break with another Go release; let the rules hold for every capacity that is large enough", q.function.shown(s.input))
+	return q.function.unpromised(q.function.shown(s.input))
 }
 
 func (q *inquiry) simplestBroken() *study {
@@ -323,11 +332,12 @@ func (q *inquiry) simplestBroken() *study {
 
 func (q *inquiry) wants(d doubt) func(*view) (goal, bool) {
 	return func(v *view) (goal, bool) {
-		i := slices.IndexFunc(v.doubts, d.same)
+		all := append(v.gapDoubts(), v.doubts...)
+		i := slices.IndexFunc(all, d.same)
 		if i < 0 {
 			return goal{}, false
 		}
-		return v.doubtful(v.doubts[i]), true
+		return v.doubtful(all[i]), true
 	}
 }
 
@@ -521,13 +531,11 @@ func (q *inquiry) searchShort(ctx context.Context) (*Case, error) {
 }
 
 func (q *inquiry) confirmFollowed(ctx context.Context, c Case) (Verdict, error) {
-	s, err := q.examine(c)
+	s, err := q.examineBare(c)
 	if err != nil {
 		return Verdict{}, err
 	}
-	if err := q.study(s, mostRun); err != nil {
-		return Verdict{}, err
-	}
+	c = s.input
 	outcomes, err := q.run(ctx, []Case{c})
 	if err != nil {
 		return Verdict{}, err
@@ -548,16 +556,37 @@ func (q *inquiry) confirmFollowed(ctx context.Context, c Case) (Verdict, error) 
 	return v, nil
 }
 
+func (q *inquiry) examineBare(c Case) (*study, error) {
+	cases := []Case{c}
+	if bare, differs := q.function.bare(c); differs {
+		cases = []Case{bare, c}
+	}
+	var s *study
+	for _, c := range cases {
+		var err error
+		if s, err = q.examine(c); err != nil {
+			return nil, err
+		}
+		if err := q.study(s, mostRun); err != nil {
+			return nil, err
+		}
+		if s.breaks != nil {
+			break
+		}
+	}
+	return s, nil
+}
+
 func (q *inquiry) sameAs(s *study, run followed, real Outcome) error {
 	f := q.function
 	if err := f.fits(s.input, real); err != nil {
 		return err
 	}
 	wrong := func(where, own, theirs string) error {
-		return fmt.Errorf("Proctor's own steps and the compiled function disagree%s: for %s Proctor gets %s, and the function gives %s; %s", where, f.shown(s.input), own, theirs, ourMistake)
+		return f.disagree("Proctor's own steps", where, "Proctor gets", s.input, own, theirs)
 	}
 	own := run.Outcome
-	if own.Panic != real.Panic || own.Panic == "" && !own.Seen.equals(real.Seen, f.Results, f.Returned, s.input.cells()) {
+	if own.Panic != real.Panic || own.Panic == "" && !own.Seen.equals(real.Seen, f.sees(s.input), f.Results, f.Returned, s.input.cells()) {
 		return wrong("", f.toldResults(s.input, own), f.toldResults(s.input, real))
 	}
 	if len(own.Turns) != len(real.Turns) {
@@ -572,17 +601,18 @@ func (q *inquiry) sameAs(s *study, run followed, real Outcome) error {
 	})
 	for i, t := range own.Turns {
 		r, l := real.Turns[i], loops[t.Loop]
-		if r.Loop != t.Loop || !t.equals(r.Seen, l.Variables, l.Lists, s.input.cells()) {
+		if r.Loop != t.Loop || !t.equals(r.Seen, sight{}, l.Variables, l.Lists, s.input.cells()) {
 			return wrong(fmt.Sprintf(" at turn %d of all turns, in the loop %q", i+1, l.Line), l.told(t.Seen), l.told(r.Seen))
 		}
 	}
 	return nil
 }
 
-func (s Seen) equals(other Seen, vars []Variable, lists []List, size int64) bool {
-	if len(other.Values) != len(vars) || len(s.Values) != len(vars) || slices.Contains(other.Values, nil) {
+func (s Seen) equals(other Seen, known sight, vars []Variable, lists []List, size int64) bool {
+	if len(other.Values) != len(vars) || len(s.Values) != len(vars) || len(other.Items) != len(s.Items) || slices.Contains(other.Values, nil) {
 		return false
 	}
+	s, other = known.with(vars, s.Values).seen(s, vars, lists), known.with(vars, other.Values).seen(other, vars, lists)
 	loose := map[string]bool{}
 	for _, l := range lists {
 		at := func(part string) int {

@@ -1,7 +1,6 @@
 package proof
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"math/big"
@@ -37,6 +36,7 @@ type paths struct {
 	sides       []side
 	edges       []side
 	panics      []panicPoint
+	gaps        []panicPoint
 	returned    Expr
 	results     []Expr
 	ways        []Expr
@@ -107,7 +107,7 @@ func walk(f Function, how following) (paths, error) {
 	case err != nil:
 		return paths{}, err
 	case end.live != nil:
-		return paths{}, errors.New("the translated function can end without a result")
+		return paths{}, unended(f.Steps, noResult)
 	}
 	w.returned, w.outs = Truth(false), w.returns
 	if len(w.returns) > 0 {
@@ -211,7 +211,7 @@ func (w *walker) step(s Step, st state) (state, error) {
 
 func (w *walker) any(s Step, st state) (state, error) {
 	if len(s.Targets) != 1 || s.Targets[0].Type != address {
-		return state{}, errors.New("the translated function lets something other than one number be any")
+		return state{}, flawed("the translated function lets something other than one number be any")
 	}
 	target := s.Targets[0]
 	least, most := target, target
@@ -234,7 +234,7 @@ func (w *walker) any(s Step, st state) (state, error) {
 
 func (w *walker) values(s Step, targets []Variable, st state) ([]Expr, error) {
 	if len(s.Values) != len(targets) {
-		return nil, fmt.Errorf("the translated function gives %d values to %d places", len(s.Values), len(targets))
+		return nil, flawed("the translated function gives %d values to %d places", len(s.Values), len(targets))
 	}
 	out := make([]Expr, len(targets))
 	for i, t := range targets {
@@ -242,7 +242,7 @@ func (w *walker) values(s Step, targets []Variable, st state) ([]Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		w.watch(value, *st.live, s.Place)
+		w.watch(value, st, s.Place)
 		out[i] = value
 	}
 	for i, t := range targets {
@@ -261,7 +261,7 @@ func (w *walker) call(s Step, st state) (state, error) {
 	case err != nil:
 		return state{}, err
 	case end.live != nil:
-		return state{}, errors.New("the called function can end without a return")
+		return state{}, unended(s.Body, noReturn)
 	case len(ends) == 0:
 		return state{}, nil
 	}
@@ -284,7 +284,7 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	if err != nil {
 		return state{}, err
 	}
-	w.watch(cond, *st.live, s.Place)
+	w.watch(cond, st, s.Place)
 	met := w.name("met", cond)
 	if met.Op == OpConst {
 		if met.Number.Sign() != 0 {
@@ -335,7 +335,12 @@ func (w *walker) merge(then, other state) state {
 	return joined
 }
 
-func (w *walker) watch(e Expr, live Expr, at Place) {
+func (w *walker) watch(e Expr, st state, at Place) {
+	w.findGaps(e, st, at)
+	w.findEdges(e, *st.live, at)
+}
+
+func (w *walker) findEdges(e Expr, live Expr, at Place) {
 	reach := func(cond Expr) { w.edges = append(w.edges, side{taken: Both(live, cond), place: at}) }
 	switch e.Op {
 	case OpDiv, OpRem:
@@ -354,7 +359,7 @@ func (w *walker) watch(e Expr, live Expr, at Place) {
 		}
 	}
 	for _, a := range e.Args {
-		w.watch(a, live, at)
+		w.findEdges(a, live, at)
 	}
 }
 
@@ -368,7 +373,7 @@ func farHalf(x Expr) Expr {
 
 func typed(e Expr, t Type, vars map[string]Expr) (Expr, error) {
 	if e.Type != t {
-		return Expr{}, errors.New("the translated value has another type than its place")
+		return Expr{}, flawed("the translated value has another type than its place")
 	}
 	return resolve(e, vars)
 }
@@ -377,7 +382,7 @@ func resolve(e Expr, vars map[string]Expr) (Expr, error) {
 	if e.Op == OpVar {
 		v, ok := vars[e.Name]
 		if !ok || v.Type != e.Type {
-			return Expr{}, fmt.Errorf("the translated function reads %s before it has a value", e.Name)
+			return Expr{}, flawed("the translated function reads %s before it has a value", e.Name)
 		}
 		return v, nil
 	}

@@ -59,7 +59,7 @@ func (l List) fill(numbers map[string]*big.Int, items []leaf, memories []Variabl
 func (l List) amount(numbers map[string]*big.Int, read reader, memories []Variable) (amount, error) {
 	start, length := numbers[l.Start], numbers[l.Length]
 	if start == nil || length == nil || !start.IsInt64() || !length.IsInt64() {
-		return amount{}, fmt.Errorf("%s starts at %v with %v items; %s", l.Name, start, length, ourMistake)
+		return amount{}, flawed("%s starts at %v with %v items", l.Name, start, length)
 	}
 	items, err := l.leaves(start.Int64(), length.Int64(), read)
 	if err != nil {
@@ -73,6 +73,7 @@ func (f Function) givenAmounts(c Case) (map[string]amount, error) {
 }
 
 func (f Function) amounts(numbers map[string]*big.Int, read reader) (map[string]amount, error) {
+	numbers = sight{f.outcomes(), numbers}.read(f.Given)
 	values := make([]*big.Int, len(f.Params))
 	for i, p := range f.Params {
 		if values[i] = numbers[p.Name]; values[i] == nil {
@@ -113,13 +114,12 @@ func (f Function) allAmounts(c Case, o Seen) (map[string]amount, error) {
 	if err != nil {
 		return nil, err
 	}
-	numbers := f.numbers(c)
+	s := f.sees(c).with(f.Results, o.Values)
+	o = s.seen(o, f.Results, f.Returned)
 	results := named(f.Results, o.Values)
 	f.dropParts(results)
 	maps.Copy(out, results)
-	for i, r := range f.Results {
-		numbers[r.Name] = o.Values[i]
-	}
+	numbers := s.read(f.lists())
 	at := 0
 	for _, l := range f.Returned {
 		items, err := l.seenLeaves(o.Items[at : at+l.entries()])
@@ -175,16 +175,15 @@ func (l List) shown(numbers map[string]*big.Int, read reader, memories []Variabl
 func (f Function) shownGiven(c Case) []Input {
 	numbers := f.numbers(c)
 	slots := f.slots()
-	return shownAll(f.Params, c.Values, slots, func(l List) string {
+	return f.shownAll(f.Params, c.Values, slots, func(l List) string {
 		return l.shown(numbers, f.reads(c), f.Memories) + f.extras(l, slots, numbers, c)
 	}, numbers)
 }
 
 func (f Function) shownResults(c Case, o Outcome) []Input {
-	numbers := f.numbers(c)
-	for i, r := range f.Results {
-		numbers[r.Name] = o.Values[i]
-	}
+	s := f.sees(c).with(f.Results, o.Values)
+	o.Seen = s.seen(o.Seen, f.Results, f.Returned)
+	numbers := s.read(f.lists())
 	told, at := map[string]string{}, 0
 	for _, l := range f.Returned {
 		told[l.Name] = unshown
@@ -194,31 +193,29 @@ func (f Function) shownResults(c Case, o Outcome) []Input {
 		at += l.entries()
 	}
 	show := func(l List) string { return told[l.Name] }
-	out := shownAll(slices.Concat(f.Results, f.Params), slices.Concat(o.Values, c.Values), f.Returned, show, numbers)
+	out := f.shownAll(slices.Concat(f.Results, f.Params), slices.Concat(o.Values, c.Values), f.Returned, show, numbers)
 	return slices.DeleteFunc(out, func(in Input) bool {
 		return slices.ContainsFunc(f.Params, func(p Variable) bool { return p.Name == in.Name }) && told[in.Name] == ""
 	})
 }
 
-func shownAll(vars []Variable, values []*big.Int, lists []List, show func(List) string, numbers map[string]*big.Int) []Input {
+func (f Function) shownAll(vars []Variable, values []*big.Int, lists []List, show func(List) string, numbers map[string]*big.Int) []Input {
 	var out []Input
+	s := sight{vars, numbers}
 	for i, v := range vars {
 		at := slices.IndexFunc(lists, func(l List) bool { return l.has(v.Name) })
-		if pointer := pointerOf(v, vars); pointer >= 0 && values[pointer].Sign() == 0 {
-			continue
-		}
 		switch {
-		case at < 0:
+		case at < 0 && !f.leavesOut(s, v.Within, values[i]):
 			out = append(out, Input{v.Name, valueText(v, values[i])})
-		case lists[at].Start == v.Name && !lists[at].absent(numbers):
+		case at >= 0 && lists[at].Start == v.Name && !f.leavesOut(s, lists[at].Within, numbers[lists[at].Length]):
 			out = append(out, Input{lists[at].Name, show(lists[at])})
 		}
 	}
 	return out
 }
 
-func (l List) absent(numbers map[string]*big.Int) bool {
-	return l.Within != "" && numbers[l.Within] != nil && numbers[l.Within].Sign() == 0
+func (f Function) leavesOut(s sight, pointer string, n *big.Int) bool {
+	return s.hides(pointer) && (f.By == "" || n.Sign() == 0)
 }
 
 func (l List) has(part string) bool {

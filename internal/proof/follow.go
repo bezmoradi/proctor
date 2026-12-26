@@ -56,7 +56,7 @@ func (w *walker) name(name string, e Expr) Expr {
 func (x *exits) leave(kind StepKind, st state) error {
 	switch {
 	case x == nil:
-		return errors.New("the translated function leaves a loop it isn't in")
+		return flawed("the translated function leaves a loop it isn't in")
 	case kind == StepBreak:
 		x.breaks = append(x.breaks, st)
 	default:
@@ -93,7 +93,7 @@ func (w *walker) loop(s Step, st state) (state, error) {
 		if err != nil {
 			return state{}, err
 		}
-		w.watch(cond, *st.live, s.Place)
+		w.watch(cond, st, s.Place)
 		met, taken := w.name("met", cond), *st.live
 		if met.Op != OpConst {
 			var skipped Expr

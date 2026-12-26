@@ -31,11 +31,11 @@ func (l List) entries() int {
 
 func (l List) leaves(start, length int64, read reader) ([]leaf, error) {
 	if length < 0 || length > mostRun {
-		return nil, fmt.Errorf("%s holds %d items; %s", l.Name, length, ourMistake)
+		return nil, flawed("%s holds %d items", l.Name, length)
 	}
 	between := func(memory string, from, count int64) (Memory, error) {
 		if count < 0 || count > mostRun {
-			return nil, fmt.Errorf("a text in %s holds %d bytes; %s", l.Name, count, ourMistake)
+			return nil, flawed("a text in %s holds %d bytes", l.Name, count)
 		}
 		out := make(Memory, count)
 		for i := range out {
@@ -63,7 +63,7 @@ func (l List) leaves(start, length int64, read reader) ([]leaf, error) {
 		out[k].isText = true
 		for i, from := range numbers {
 			if !from.IsInt64() || !lengths[i].IsInt64() {
-				return nil, fmt.Errorf("a text in %s lies outside every memory; %s", l.Name, ourMistake)
+				return nil, flawed("a text in %s lies outside every memory", l.Name)
 			}
 			text, err := between(item.Text, from.Int64(), lengths[i].Int64())
 			if err != nil {

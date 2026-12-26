@@ -94,6 +94,7 @@ func (w *walker) summary(s Step, st state) (state, error) {
 	if err != nil {
 		return state{}, err
 	}
+	w.watch(cond, head, s.Place)
 	met := w.name("met", cond)
 	taken, skipped := w.fork(met, head, s.Place)
 	p.inside = taken

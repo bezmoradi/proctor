@@ -174,7 +174,7 @@ With these answers, `requires: ["prices != nil", "len(prices) <= 3"]` and `ensur
 | `aliases` | other names a rule may use |
 | `unnamed` | `true` when no rule may name it |
 | `nilable` | `true` only for a `bool` that says whether something is there: 1 is not nil, and 0 is nil. A rule compares it with `nil` |
-| `within` | the name of the `nilable` truth this value belongs to, such as the pointer whose field it is. When that is nil, the value is 0, and Proctor tries no other. So use it only for what can't exist then: an input with another value is left out without a word. It must name a `nilable` truth, for a parameter one of `params` |
+| `within` | the name of the `nilable` truth this value belongs to, such as the pointer whose field it is. When that is nil, a rule reads the value as 0, and a truth as false. The steps still read the value itself, and Proctor tries every value it can have. It must name a `nilable` truth, for a parameter one of `params`, and at a loop one of the loop's `variables`. A truth can't lie within itself, also not by way of others |
 
 ### Steps
 
@@ -228,8 +228,10 @@ The others have only `op` and `args`. Proctor works out their types. Both number
 **Nothing in an expression fails by itself.** Where the real function fails, put a `branch` with a `panic` before the step:
 
 - **division:** when the divisor can be 0;
-- **a shift:** when the count can be negative. Proctor asks the solver whether an unguarded count can be, and the proof is then UNKNOWN;
+- **a shift:** when the count can be negative;
 - **a list:** when an index can lie outside it. No operator checks an address.
+
+Proctor asks the solver whether an unguarded divisor can be 0 and an unguarded count negative. When one can, or the solver can't tell, the proof is UNKNOWN. A `choose`, `and` or `or` guards as well as a `branch` does: the second value of `and`, for one, is only worked out when the first holds.
 
 ### Lists and text
 
@@ -258,7 +260,7 @@ A turn runs `test`, then checks `condition`, and leaves the loop when it is fals
 |---|---|
 | `line` | required: the loop's first line as the source has it. A proof names the loop by it ([Rules at a loop](proofs.md#rules-at-a-loop)) |
 | `test`, `after` | steps, as above |
-| `left` | a number that is never negative at the start of a turn and falls with each, when the program knows one. Proctor proves it when it needs it to show that the loop ends |
+| `left` | a number that is never negative at the start of a turn and falls with each, when the program knows one. Proctor proves it when it needs it to show that the loop ends. When it can't, the proof is UNKNOWN and names the loop and your program |
 | `variables`, `lists` | what a rule at the loop may name. They must have values before the loop. The four parts of each list, or the two of a text, must be among the `variables` |
 | `called` | for a loop in a called function: that function's name. It takes no rules, and `run` doesn't report its turns |
 
@@ -272,11 +274,12 @@ Call the real function with exactly that input and report what it did. **Never c
 
 - **nil:** pass what the language has instead, such as `None`, and translate what the function does with it, as the example does.
 - **spare room:** leave out the items behind the list, unless the function could see them.
+- **a value `within` a nil pointer:** it can be any number in a case, not only 0. Pass it on when the function takes it as a parameter of its own, and leave it out when it can't exist then.
 - **lists that overlap:** when the function only reads them, separate lists will do. When it writes to one and another has the same type of item, make it `unsupported`.
 
 | Member of an outcome | Meaning |
 |---|---|
-| `values` | one for each of `results` |
+| `values` | one for each of `results`. One `within` a nil pointer isn't compared |
 | `items` | for each list of `returned`, and each entry of its `items`, the list's items now. An item that is text gives two entries: the lengths, then the bytes of all texts in one list |
 | `memories` | for each of `memories`, the caller's items after the call, as many as the case gave |
 | `panic` | instead of these three, when the function failed: the `what` of the `panic` step it corresponds to |
@@ -293,7 +296,7 @@ For the variable a list names as its `start`, report the address the case gave, 
 ## What Proctor checks
 
 - **The answer's form:** every name, type, member and number, before anything is calculated. What is wrong makes the proof UNKNOWN, with its place, such as `function.steps[0].values[0]: add doesn't take int64, int8`.
-- **The translation:** it is compared with the real function on many inputs, turns of loops included ([The comparison](proofs.md#the-comparison)). When they differ, the proof is UNKNOWN and the message shows the input and both results.
+- **The translation:** it is compared with the real function on many inputs, turns of loops included ([The comparison](proofs.md#the-comparison)). When they differ, the proof is UNKNOWN and the message shows the input and both results. Your program gave both, so look at how it translates the function and at how it runs it.
 - **A broken rule:** before Proctor says BROKEN, the real function runs with the input found.
 
 | Limit | Value |
@@ -312,7 +315,6 @@ For the variable a list names as its `start`, report the address the case gave, 
 - **A program that doesn't run the real function**, or runs another one.
 - **A false `assumes`.** It is text for people, and Proctor doesn't check it.
 - **A forgotten `start`**, in a function with one list: the lists Proctor chooses then all start at 0. Keep a proof of a function that takes two lists of one type, where the second starts later.
-- **A wrong `within`**, which leaves inputs out.
 - **A wrong `most`**, when it is lower than the language allows.
 
 ## Test the program

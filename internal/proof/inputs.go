@@ -156,21 +156,15 @@ func occurring(steps []Step, rules []rule) []*big.Int {
 }
 
 func (c *chooser) add(drawn Case) {
-	input := slices.Clone(drawn.Values)
 	var texts []string
-	for i, p := range c.params {
-		if at := pointerOf(p, c.params); at >= 0 && input[at].Sign() == 0 {
-			input[i] = new(big.Int)
-		}
-	}
-	for _, numbers := range append([]Memory{input}, drawn.Memories...) {
+	for _, numbers := range append([]Memory{drawn.Values}, drawn.Memories...) {
 		for _, n := range numbers {
 			texts = append(texts, n.String())
 		}
 	}
 	if key := strings.Join(texts, " "); !c.taken[key] {
 		c.taken[key] = true
-		c.cases = append(c.cases, Case{Values: input, Memories: drawn.Memories})
+		c.cases = append(c.cases, drawn)
 	}
 }
 

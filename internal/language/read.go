@@ -144,6 +144,19 @@ func (r *reader) allWithin(at string, list, among []proof.Variable) {
 	for i, v := range list {
 		within(index(at, i), v.Name, v.Within, among)
 	}
+	holder := map[string]string{}
+	for _, v := range slices.Concat(among, list) {
+		holder[v.Name] = v.Within
+	}
+	for i, v := range list {
+		outer := v.Within
+		for range len(holder) {
+			outer = holder[outer]
+		}
+		if outer != "" {
+			fail(index(at, i)+".within", "%q lies within itself", v.Within)
+		}
+	}
 }
 
 func (r *reader) declare(at string, v proof.Variable) {
@@ -387,9 +400,9 @@ func (r *reader) loop(at string, s step, out *proof.Step) {
 		at := index(at+".loop.variables", i)
 		variable := r.variable(at, v)
 		r.holds(at, variable.Name, variable.Type)
-		within(at, v.Name, v.Within, r.nilable)
 		read.Variables = append(read.Variables, variable)
 	}
+	r.allWithin(at+".loop.variables", read.Variables, read.Variables)
 	read.Lists = r.lists(at+".loop.lists", l.Lists, read.Variables, "loop's variables")
 	read.Test = r.steps(at+".loop.test", l.Test)
 	out.Condition = r.condition(at, s.Condition)

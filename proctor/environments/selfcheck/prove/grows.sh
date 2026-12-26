@@ -39,6 +39,14 @@ func Three(v int) []int {
 	return out
 }
 
+func Spots(n int) (first, second, third []int) {
+	x := append([]int(nil), n, n, n, n, n)
+	w := append([]int(nil), n, n, n)
+	y := append(x, 1)
+	_ = append(x, 2)
+	return y, append(w, 4), append(w, 4)
+}
+
 func Fits(x []int, v int) bool { return cap(append(x[:0:0], v)) >= 1 }
 
 func Small(x []int, v int) bool { return cap(append(x[:0:0], v)) <= 1000000 }
@@ -59,5 +67,6 @@ Y
 prove
 rules <<'Y'
   - { id: ROOM-2, name: how much more it is Go does not promise, function: calc.Small, ensures: ["result"] }
+  - { id: SPOTS-1, name: whether two lists share memory depends on the room Go chose, function: calc.Spots, ensures: ["apart(second, third)"] }
 Y
 prove | sed 's/^  why: .*/  why: REASON/'

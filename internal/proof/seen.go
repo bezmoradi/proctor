@@ -112,7 +112,7 @@ func (q *inquiry) compareByRules(ctx context.Context, v *view) (Verdict, error) 
 		allowed = allowed || s.allowed
 	}
 	if !allowed {
-		return Verdict{}, errors.New("no input that meets requires could be compared with the compiled function; let requires allow shorter lists or smaller numbers")
+		return Verdict{}, q.function.uncompared()
 	}
 	return Verdict{Result: Proven, Cases: agreed}, nil
 }
@@ -184,7 +184,7 @@ func (q *inquiry) coverLoops(ctx context.Context, v *view) error {
 			}
 		}
 		if !q.covered(c) {
-			return fmt.Errorf("no input was found that takes the branch at %s, to compare it with the compiled function", s.place)
+			return fmt.Errorf("no input was found that takes the branch at %s, to compare it with the %s", s.place, q.function.real())
 		}
 	}
 	for _, p := range v.points {
@@ -203,7 +203,7 @@ func (q *inquiry) coverLoops(ctx context.Context, v *view) error {
 			return err
 		}
 		if !impossible {
-			return errors.New(p.line("no input was found that takes two turns, to compare them with the compiled function"))
+			return errors.New(p.line("no input was found that takes two turns, to compare them with the %s", q.function.real()))
 		}
 	}
 	return q.addMistakenTurns(ctx)
