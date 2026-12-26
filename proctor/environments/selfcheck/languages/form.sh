@@ -67,6 +67,7 @@ does roomless "{\"kind\": \"room\", $(at 1), \"targets\": [$start, $size], \"val
 says roomtyped "$(stores room "$start, $size" "$a, $long")"
 says roomalone "$(stores room "$start, $size" "$long")"
 says roomplace "$(stores room "$size" "$long, $long")"
+says roomtwice "$(stores room "$size, $size" "$long, $long")"
 says roomfree "$(stores room "$start, {\"name\": \"f\", \"type\": \"int64\"}" "$long, $long")"
 says freeassigned "$(stores assign '{"name": "f", "type": "int64"}' "$long")"
 says freeany "$(stores any '{"name": "f", "type": "int64"}' "$long, $long")"

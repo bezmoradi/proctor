@@ -15,6 +15,7 @@ type Definition struct {
 type panicPoint struct {
 	reached Expr
 	what    string
+	or      string
 	place   Place
 	loop    *point
 	facts   int
@@ -180,7 +181,7 @@ func (w *walker) steps(steps []Step, st state) (state, error) {
 func (w *walker) step(s Step, st state) (state, error) {
 	switch s.Kind {
 	case StepPanic:
-		w.panics = append(w.panics, panicPoint{*st.live, s.What, s.Place, st.loop, len(w.assumed)})
+		w.panics = append(w.panics, panicPoint{*st.live, s.What, s.Or, s.Place, st.loop, len(w.assumed)})
 		return state{}, nil
 	case StepAssign:
 		values, err := w.values(s, s.Targets, st)

@@ -57,11 +57,13 @@ type ending struct {
 	values []exactValue
 	env    environment
 	what   string
+	or     string
 	at     Place
 }
 
 type followed struct {
 	Outcome
+	or      string
 	at      Place
 	longest int
 	visits  map[visit]bool
@@ -93,7 +95,7 @@ func (f Function) follow(c Case, most int, picker picker) (followed, error) {
 	out := followed{Turns: r.turns, Watched: r.watched, longest: r.longest, visits: r.visits, heads: r.heads, latest: r.latest, turns: r.repeated, picks: r.picks, top: r.top}
 	switch end.kind {
 	case StepPanic:
-		out.Panic, out.at = end.what, end.at
+		out.Panic, out.or, out.at = end.what, end.or, end.at
 		return out, nil
 	case StepReturn:
 	default:
@@ -197,7 +199,7 @@ func (r *exactRun) step(s Step, env environment) (ending, error) {
 	r.at = s.Place
 	switch s.Kind {
 	case StepPanic:
-		return ending{kind: StepPanic, what: s.What, at: s.Place}, nil
+		return ending{kind: StepPanic, what: s.What, or: s.Or, at: s.Place}, nil
 	case StepBreak, StepContinue:
 		return ending{kind: s.Kind}, nil
 	case StepAssign, StepReturn:

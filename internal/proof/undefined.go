@@ -74,7 +74,7 @@ func (w *walker) addGap(g gap, st state, at Place) {
 		return
 	}
 	if reached := w.name("undefined", Both(*st.live, g.when)); !isZero(reached) {
-		w.gaps = append(w.gaps, panicPoint{reached, g.what, at, st.loop, len(w.assumed)})
+		w.gaps = append(w.gaps, panicPoint{reached, g.what, "", at, st.loop, len(w.assumed)})
 	}
 }
 

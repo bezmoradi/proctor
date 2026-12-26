@@ -106,6 +106,7 @@ type Step struct {
 	Body      []Step
 	Loop      *Loop
 	What      string
+	Or        string
 }
 
 type Function struct {

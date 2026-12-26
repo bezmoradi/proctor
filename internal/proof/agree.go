@@ -362,7 +362,7 @@ func (v *view) outcomes() []column {
 	for _, d := range v.doubts {
 		if d.rule == nil {
 			out = append(out, v.truth("whether "+d.breaks, d.reached, func(s *study) (bool, bool) {
-				return s.run.Panic != "" && panicAt(s.run.Panic, s.run.at) == d.breaks, true
+				return s.run.Panic != "" && panicAt(s.run.Panic, s.run.or, s.run.at) == d.breaks, true
 			}))
 		}
 	}

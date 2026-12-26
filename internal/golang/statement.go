@@ -173,7 +173,11 @@ func (t *translator) panicStep(at token.Pos, what string) {
 }
 
 func (t *translator) panicIf(at token.Pos, cond proof.Expr, what string) {
-	then := t.inside(func() { t.panicStep(at, what) })
+	t.panicIfEither(at, cond, what, "")
+}
+
+func (t *translator) panicIfEither(at token.Pos, cond proof.Expr, what, or string) {
+	then := []proof.Step{{Kind: proof.StepPanic, Place: t.src.place(at), What: what, Or: or}}
 	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(at), Condition: cond, Then: then})
 	t.order.panics++
 	t.order.kinds[what] = true

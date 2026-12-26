@@ -67,7 +67,26 @@ func (q *inquiry) run(ctx context.Context, cases []Case) ([]Outcome, error) {
 	if len(outcomes) != len(cases) {
 		return nil, fmt.Errorf("the formula can't be compared with the %s: it gave %d answers for %d inputs", q.function.real(), len(outcomes), len(cases))
 	}
+	for i := range outcomes {
+		if err := q.oneText(cases[i], &outcomes[i]); err != nil {
+			return nil, err
+		}
+	}
 	return outcomes, nil
+}
+
+func (q *inquiry) oneText(c Case, real *Outcome) error {
+	if real.Panic == "" || !anyStep(q.function.Steps, func(s Step) bool { return s.Or == real.Panic }) {
+		return nil
+	}
+	own, err := q.function.follow(c, mostRun, leastPick)
+	if err != nil {
+		return q.forInput(c, err)
+	}
+	if own.or == real.Panic {
+		real.Panic = own.Panic
+	}
+	return nil
 }
 
 func (q *inquiry) evaluate(ctx context.Context, cases []Case) ([]row, error) {

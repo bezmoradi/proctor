@@ -70,10 +70,19 @@ func (q *inquiry) raiseDoubts() error {
 	return nil
 }
 
-func panicAt(what string, at Place) string { return fmt.Sprintf("it panics: %s, at %s", what, at) }
+func panicAt(what, or string, at Place) string {
+	return fmt.Sprintf("it panics: %s, at %s", panicText(what, or), at)
+}
+
+func panicText(what, or string) string {
+	if or == "" {
+		return what
+	}
+	return fmt.Sprintf("%s (or %s, as the build has it)", what, or)
+}
 
 func (x panicPoint) doubt() doubt {
-	return doubt{breaks: panicAt(x.what, x.place), asks: fmt.Sprintf("whether it panics (%s, at %s)", x.what, x.place), panics: x.what, reached: x.reached}
+	return doubt{breaks: panicAt(x.what, x.or, x.place), asks: fmt.Sprintf("whether it panics (%s, at %s)", panicText(x.what, x.or), x.place), panics: x.what, reached: x.reached}
 }
 
 func merged(points []panicPoint, doubtOf func(panicPoint) doubt) []doubt {

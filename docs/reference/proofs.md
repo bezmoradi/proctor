@@ -182,6 +182,8 @@ A write to an item is seen by every slice that shares it, the caller's too, and 
 
 **Go doesn't promise how much room `append` or `[]byte(s)` adds**, so a proof covers every capacity that is large enough. A rule that depends on the one Go picks may stay UNKNOWN. To be sure that `append` copies, give it `x[:len(x):len(x)]`.
 
+**`append(x, make([]T, n)...)` with an `n` that is too large has two panic texts:** `growslice: len out of range` in a normal build, and `makeslice: len out of range` in one with `-gcflags=-N` or `-race`. Proctor takes them as the same panic, for this form only, and names both.
+
 These give UNKNOWN:
 
 - slices of slices, slices of errors or pointers, slices of structs that hold a slice or an error, slices of `struct{}`, arrays, and pointers to an item;

@@ -376,6 +376,8 @@ func (r *reader) fits(at string, s proof.Step) {
 		fail(at+".targets", "the kind any has one target, of int64")
 	case s.Kind == proof.StepRoom && (len(targets) != 2 || !isNumber(targets[0]) || !isNumber(targets[1])):
 		fail(at+".targets", "the kind room has two targets, both int64: where the new list starts, and how many items it has room for")
+	case s.Kind == proof.StepRoom && targets[0].Name == targets[1].Name:
+		fail(at+".targets", "both are %q; the start of the new list and its room need a name each", targets[0].Name)
 	case s.Kind == proof.StepAny:
 		targets = []proof.Variable{targets[0], targets[0]}
 	}

@@ -15,6 +15,7 @@ const (
 	mostItems     = 256
 	makeLength    = "makeslice: len out of range"
 	makeCapacity  = "makeslice: cap out of range"
+	growLength    = "growslice: len out of range"
 	startName     = "start"
 	capacityName  = "capacity"
 	allocatedName = "new"
@@ -158,18 +159,25 @@ type piece struct {
 	values []value
 	from   list
 	source *memory
+	blank  proof.Expr
 }
 
 func (p piece) count() proof.Expr {
-	if p.source == nil {
-		return numberOf(int64(len(p.values)))
+	switch {
+	case p.source != nil:
+		return p.from.length
+	case p.blank.Op != "":
+		return p.blank
 	}
-	return p.from.length
+	return numberOf(int64(len(p.values)))
 }
 
 func (p piece) onto(memory proof.Expr, leaf int, at proof.Expr) proof.Expr {
 	if p.source != nil {
 		return proof.Apply(proof.OpCopy, memory.Type, memory, at, proof.Read(p.source.vars[leaf]), p.from.start, p.from.length)
+	}
+	if p.blank.Op != "" {
+		return proof.Apply(proof.OpFill, memory.Type, memory, at, p.blank, zero(itemType(proof.Variable{Type: memory.Type})))
 	}
 	for i, v := range p.values {
 		memory = proof.Apply(proof.OpPut, memory.Type, memory, plus(at, numberOf(int64(i))), v.parts[leaf])
@@ -344,8 +352,11 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	if err != nil {
 		return value{}, err
 	}
+	x := listOf(base.parts)
 	var more piece
-	if e.Ellipsis.IsValid() {
+	if size := t.addedByMake(e); size != nil {
+		more.blank, err = t.added(e.Pos(), size, x, mostBytes/m.size)
+	} else if e.Ellipsis.IsValid() {
 		more, err = t.piece(e.Args[1])
 	} else {
 		more.values, err = t.gives(e.Args[1:], itemOf(of))
@@ -356,7 +367,7 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	if into == nil {
 		into = t.fresh(allocatedName, of).vars
 	}
-	x, to, count := listOf(base.parts), listVars(into), more.count()
+	to, count := listVars(into), more.count()
 	length, set := plus(x.length, count), anyOf(x.set, more)
 	t.enterRoom(e)
 	inPlace := t.inside(func() {
@@ -376,10 +387,47 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	return value{of: of, parts: reads(into)}, nil
 }
 
+func (t *translator) addedByMake(e *ast.CallExpr) ast.Expr {
+	if !e.Ellipsis.IsValid() {
+		return nil
+	}
+	call, ok := ast.Unparen(e.Args[1]).(*ast.CallExpr)
+	if !ok || t.builtin(call) != "make" || len(call.Args) != 2 {
+		return nil
+	}
+	return call.Args[1]
+}
+
+func (t *translator) added(at token.Pos, size ast.Expr, x list, most int64) (proof.Expr, error) {
+	n, err := t.scalar(size)
+	if err != nil {
+		return proof.Expr{}, err
+	}
+	count, longest := asNumber(n), numberOf(most)
+	atMost := func(a, b proof.Expr) proof.Expr { return proof.Apply(proof.OpLe, proof.Bool, a, b) }
+	if n.Type.Signed || n.Type.Bits == number.Bits {
+		t.unlessFits(at, atMost(zero(number), count), makeLength)
+	}
+	if fits := atMost(count, longest); !alwaysFits(fits) {
+		t.panicIfEither(at, proof.Not(fits), growLength, makeLength)
+	}
+	if few := atMost(count, numberOf(most/2)); !alwaysFits(few) {
+		beside := atMost(count, proof.Apply(proof.OpSub, number, longest, x.length))
+		tooLong := t.inside(func() {
+			t.claim(at, count, longest)
+			t.panicStep(at, growLength)
+		})
+		t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(at), Condition: proof.Either(few, beside), Else: tooLong})
+		t.order.panics++
+		t.order.kinds[growLength] = true
+	}
+	return count, nil
+}
+
 func anyOf(set proof.Expr, more piece) proof.Expr {
 	switch {
-	case more.source != nil:
-		return proof.Either(set, proof.Apply(proof.OpLt, proof.Bool, zero(number), more.from.length))
+	case more.source != nil || more.blank.Op != "":
+		return proof.Either(set, proof.Apply(proof.OpLt, proof.Bool, zero(number), more.count()))
 	case len(more.values) > 0:
 		return proof.Truth(true)
 	}

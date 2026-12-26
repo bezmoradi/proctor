@@ -255,7 +255,7 @@ func (q *inquiry) broken(s *study) (*doubt, error) {
 		return nil, nil
 	}
 	if s.run.Panic != "" {
-		return &doubt{panics: s.run.Panic, breaks: panicAt(s.run.Panic, s.run.at)}, nil
+		return &doubt{panics: s.run.Panic, breaks: panicAt(s.run.Panic, s.run.or, s.run.at)}, nil
 	}
 	for i := range q.ensures {
 		r := &q.ensures[i]
