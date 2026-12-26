@@ -55,7 +55,7 @@ func writeList(l proof.List) list {
 func writeSteps(list []proof.Step) []step {
 	var out []step
 	for _, s := range list {
-		if s.Kind != proof.StepWatch && s.Kind != proof.StepWatchBranch {
+		if !s.Kind.Watches() {
 			out = append(out, writeStep(s))
 		}
 	}

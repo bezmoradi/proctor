@@ -7,7 +7,7 @@ import (
 	"slices"
 )
 
-type picker func(least, most *big.Int) *big.Int
+type picker func(offer) *big.Int
 
 type pick struct {
 	target string
@@ -15,26 +15,26 @@ type pick struct {
 	open   bool
 }
 
-func leastPick(least, _ *big.Int) *big.Int { return least }
+func leastPick(o offer) *big.Int { return o.least }
 
 func growing(step int64) picker {
-	return func(least, most *big.Int) *big.Int {
+	return func(o offer) *big.Int {
 		by := big.NewInt(step)
-		n := new(big.Int).Lsh(plus(least, -1), 1)
-		if n.Cmp(least) < 0 {
-			n = least
+		n := new(big.Int).Lsh(plus(o.least, -1), 1)
+		if n.Cmp(o.least) < 0 {
+			n = o.least
 		}
 		n = new(big.Int).Div(plus(n, step-1), by)
-		return smaller(n.Mul(n, by), most)
+		return smaller(n.Mul(n, by), o.most)
 	}
 }
 
-func roomyPick(least, most *big.Int) *big.Int {
-	return smaller(plus(raised(least, 1), 8), most)
+func roomyPick(o offer) *big.Int {
+	return smaller(plus(raised(o.least, 1), 8), o.most)
 }
 
-func widestPick(least, most *big.Int) *big.Int {
-	return smaller(plus(raised(least, 2), 64), most)
+func widestPick(o offer) *big.Int {
+	return smaller(plus(raised(o.least, 2), 64), o.most)
 }
 
 func raised(least *big.Int, times int64) *big.Int {
@@ -45,9 +45,9 @@ func raised(least *big.Int, times int64) *big.Int {
 }
 
 func shownPick(n *big.Int) picker {
-	return func(least, most *big.Int) *big.Int {
-		if n.Cmp(least) < 0 || n.Cmp(most) > 0 {
-			return least
+	return func(o offer) *big.Int {
+		if n.Cmp(o.least) < 0 || n.Cmp(o.most) > 0 {
+			return o.least
 		}
 		return n
 	}
@@ -128,7 +128,7 @@ func (r *exactRun) any(s Step, env environment) error {
 	case least.Cmp(big.NewInt(int64(r.left))) > 0:
 		return errTooLarge
 	}
-	n := r.picker(least, most)
+	n := r.picker(offer{least, most, s.Place.Site, len(r.watched)})
 	r.picks = append(r.picks, pick{target.Name, n, least.Cmp(most) < 0})
 	if s.Kind == StepRoom {
 		start, free := s.Targets[0].Name, s.Targets[2].Name

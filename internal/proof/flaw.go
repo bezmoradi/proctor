@@ -54,6 +54,9 @@ func unended(steps []Step, what string) error {
 }
 
 func (f Function) disagree(ours, where, gets string, c Case, own, real string) error {
+	if where == "" && own == real {
+		where = " on a list's capacity or memory, which the results don't show"
+	}
 	return &flaw{error: fmt.Errorf("%s and the %s disagree%s: for %s %s %s, and the function gives %s", ours, f.real(), where, f.shown(c), gets, shortened(own), shortened(real)), advice: inEither}
 }
 
@@ -63,9 +66,9 @@ func (f Function) uncompared() error {
 
 func (f Function) unmatched(input, real string) error {
 	if f.By == "" {
-		return fmt.Errorf("what it gives depends on the capacity Go picks for a longer list, and for %s no capacity that Proctor tried gives what the function gives: %s", input, real)
+		return fmt.Errorf("what it gives depends on the capacity Go picks for a longer list, and for %s Proctor can't see every capacity Go picked, and none that it tried gives what the function gives: %s", input, real)
 	}
-	return fmt.Errorf("what it gives depends on the number of an any or room step, and for %s no number that Proctor tried gives what the function gives: %s", input, real)
+	return fmt.Errorf("what it gives depends on the number of an any or room step, and for %s no number that Proctor tried gives what the function gives: %s; if none that the step allows does, correct how %s translates the function, or how it runs it", input, real, f.By)
 }
 
 func (f Function) unpromised(input string) error {

@@ -17,7 +17,7 @@ type Watch struct {
 }
 
 func (w *walker) watched(s Step, st state) error {
-	if s.Kind == StepWatch {
+	if s.Kind != StepWatchBranch {
 		return nil
 	}
 	cond, err := typed(s.Condition, Bool, st.vars)
@@ -90,7 +90,7 @@ func (f Function) nextWatched(rest []Watch) string {
 func (f Function) watchStep(site int) Step {
 	var found Step
 	anyStep(f.Steps, func(s Step) bool {
-		if s.Kind == StepWatch && s.Place.Site == site {
+		if s.Kind.Watches() && s.Place.Site == site {
 			found = s
 		}
 		return found.Kind != ""

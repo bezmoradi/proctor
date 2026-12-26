@@ -89,6 +89,9 @@ func (q *inquiry) compareByRules(ctx context.Context, v *view) (Verdict, error) 
 	if err := q.coverLoops(ctx, v); err != nil {
 		return Verdict{}, err
 	}
+	if err := q.addWrittenTurns(ctx); err != nil {
+		return Verdict{}, err
+	}
 	if err := q.runAll(ctx); err != nil {
 		return Verdict{}, err
 	}

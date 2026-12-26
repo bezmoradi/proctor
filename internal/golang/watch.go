@@ -20,6 +20,7 @@ type watching struct {
 	sites   []site
 	numbers map[ast.Expr]int
 	calls   map[*ast.Ident]*ast.FuncDecl
+	room    int
 }
 
 type site struct {
@@ -28,6 +29,7 @@ type site struct {
 	of     proof.Type
 	asked  string
 	number int
+	room   bool
 }
 
 func newWatching(s *source) watching {
@@ -44,15 +46,32 @@ func (t *translator) watch(e ast.Expr, v value) {
 	if !ok {
 		return
 	}
-	number, known := t.watching.numbers[e]
-	if !known {
-		number = len(t.watching.sites) + 1
-		t.watching.numbers[e] = number
-		t.watching.sites = append(t.watching.sites, site{e: e, decl: t.frame.decl, of: of, asked: asked, number: number})
-	}
 	at := t.src.place(e.Pos())
-	at.Site = number
+	at.Site = t.watching.number(site{e: e, decl: t.frame.decl, of: of, asked: asked})
 	t.steps = append(t.steps, proof.Step{Kind: proof.StepWatch, Place: at, Values: v.parts, What: oneLine(e)})
+}
+
+func (w *watching) number(s site) int {
+	number, known := w.numbers[s.e]
+	if !known {
+		number = len(w.sites) + 1
+		w.numbers[s.e], s.number = number, number
+		w.sites = append(w.sites, s)
+	}
+	return number
+}
+
+func (t *translator) enterRoom(e ast.Expr) {
+	if !t.watching.paused && t.src == t.watching.src {
+		t.watching.room = t.watching.number(site{e: e, decl: t.frame.decl, of: number, room: true})
+	}
+}
+
+func (t *translator) leaveRoom(e ast.Expr, capacity proof.Expr) {
+	at := t.src.place(e.Pos())
+	if at.Site, t.watching.room = t.watching.room, 0; at.Site != 0 {
+		t.steps = append(t.steps, proof.Step{Kind: proof.StepWatchRoom, Place: at, Values: []proof.Expr{capacity}, What: "cap(" + oneLine(e) + ")"})
+	}
 }
 
 func (t *translator) watchBranch(at token.Pos, needed proof.Expr, steps []proof.Step) {
@@ -81,7 +100,7 @@ func (t *translator) watchCall(c callee, e *ast.CallExpr) {
 }
 
 func onlyWatches(steps []proof.Step) bool {
-	return !slices.ContainsFunc(steps, func(s proof.Step) bool { return s.Kind != proof.StepWatch && s.Kind != proof.StepWatchBranch })
+	return !slices.ContainsFunc(steps, func(s proof.Step) bool { return !s.Kind.Watches() })
 }
 
 func askedType(info *types.Info, e ast.Expr) (string, bool) {
@@ -115,6 +134,7 @@ func typedByUse(info *types.Info, e ast.Expr) bool {
 func watchFunctions(mark, harness string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "func %sWatch[T %s.Any](site %s.Int, v T) T { return %s.Watch(site, v) }\n\n", mark, harness, harness, harness)
+	fmt.Fprintf(&b, "func %sRoom[S ~[]T, T %s.Any](site %s.Int, v S) S { return %s.Room(site, v) }\n\n", mark, harness, harness, harness)
 	for _, kind := range slices.Sorted(maps.Keys(basicTypes)) {
 		if of := types.Typ[kind]; of.Info()&types.IsUntyped == 0 {
 			fmt.Fprintf(&b, "type %s = %s.%s\n", watchType(mark, of.Name()), harness, exported(of.Name()))
@@ -128,6 +148,9 @@ func watchType(mark, name string) string { return mark + exported(name) }
 func exported(name string) string { return strings.ToUpper(name[:1]) + name[1:] }
 
 func (s site) opening(mark string) string {
+	if s.room {
+		return mark + "Room(" + strconv.Itoa(s.number) + ", "
+	}
 	asked := ""
 	if s.asked != "" {
 		asked = "[" + watchType(mark, s.asked) + "]"

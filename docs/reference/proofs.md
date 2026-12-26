@@ -245,13 +245,16 @@ For a function that takes slices or text, the inputs are also slices with spare 
 
 For a function in another language, only the results and the turns of loops are compared.
 
+**The capacity Go picks** when `append` or `[]byte(text)` needs a new list is one of these values. Proctor proves the rules for every capacity that is large enough, and compares the function at the one Go really picked. So when the results differ, it is a mistake in Proctor and not a matter of the capacity. Proctor can't see a capacity picked in a function of another package, or after the first 512 values. There it tries several, and when none gives what the function gives, the result is UNKNOWN and says so.
+
 A function with at most 512 possible inputs is compared on every one. For any other, the inputs are the edges of each parameter's type, the numbers in the function and the rules with their neighbours, numbers around the widths of shifts and conversions, mixtures of these, a fixed set of scattered numbers, and inputs Z3 finds:
 
 - for each side of each `if`, what stands after each `&&` and `||`, and each panic, when the others rarely reach it;
 - for a division by zero, the least number divided by -1, a negative number divided by a positive one, and a negative shift count;
-- that would break a rule if Proctor had misread one kind of operation, such as `<` as `<=`, a signed division as an unsigned one, `a - b` as `b - a`, or every number one off.
+- that would break a rule if Proctor had misread one kind of operation, such as `<` as `<=`, a signed division as an unsigned one, `a - b` as `b - a`, or every number one off;
+- for each list the function may write into, itself or through a function it calls, one on which an item of that list isn't the same afterwards. For a list it writes into only through another one, that is an input where the two share memory.
 
-An input Z3 can't find quickly for the last two is left out. The choice is the same on every run. Inputs that `requires` leaves out are compared too.
+An input Z3 can't find quickly for the last three is left out. The choice is the same on every run. Inputs that `requires` leaves out are compared too.
 
 Each side of an `if` is compared on at least four inputs where Proctor can make them: when few of the chosen inputs reach it, Proctor changes the other numbers and items of one that does, as long as it still takes that side. For a function in another language, this covers both sides of each `choose` too, but not one inside an `every`.
 

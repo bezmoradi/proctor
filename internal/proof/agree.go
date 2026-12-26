@@ -45,6 +45,9 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 	if err := q.addMistaken(ctx, views[len(views)-1], q.learn); err != nil {
 		return Verdict{}, err
 	}
+	if err := q.addWritten(ctx, views[len(views)-1], q.learn); err != nil {
+		return Verdict{}, err
+	}
 	if err := q.runAll(ctx); err != nil {
 		return Verdict{}, err
 	}

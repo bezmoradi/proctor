@@ -124,6 +124,11 @@ func Watch[T any](site int, v T) T {
 	return v
 }
 
+func Room[S ~[]T, T any](site int, v S) S {
+	Watch(site, cap(v))
+	return v
+}
+
 func readAll(functions []Function) ([]function, error) {
 	out := make([]function, len(functions))
 	for i, f := range functions {

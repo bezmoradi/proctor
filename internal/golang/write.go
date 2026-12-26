@@ -148,7 +148,9 @@ func (t *translator) pin(s *spot) {
 
 func (t *translator) claim(at token.Pos, needed, most proof.Expr) (start, capacity proof.Expr) {
 	from, size := t.variable(startName, number), t.variable(capacityName, number)
-	t.emit(t.step(proof.StepRoom, at, []proof.Variable{from, size, t.free}, []proof.Expr{needed, most}))
+	claimed := t.step(proof.StepRoom, at, []proof.Variable{from, size, t.free}, []proof.Expr{needed, most})
+	claimed.Place.Site = t.watching.room
+	t.emit(claimed)
 	return proof.Read(from), proof.Read(size)
 }
 
@@ -356,6 +358,7 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	}
 	x, to, count := listOf(base.parts), listVars(into), more.count()
 	length, set := plus(x.length, count), anyOf(x.set, more)
+	t.enterRoom(e)
 	inPlace := t.inside(func() {
 		var w writes
 		for k, v := range m.vars {
@@ -369,6 +372,7 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	})
 	grown := t.inside(func() { t.grow(e.Pos(), m, x, more, length, set, to) })
 	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(e.Pos()), Condition: proof.Apply(proof.OpLe, proof.Bool, length, x.capacity), Then: inPlace, Else: grown})
+	t.leaveRoom(e, proof.Read(to.capacity))
 	return value{of: of, parts: reads(into)}, nil
 }
 
@@ -491,7 +495,9 @@ func (t *translator) asBytes(e *ast.CallExpr, to types.Type) (value, error) {
 	if err != nil {
 		return value{}, err
 	}
+	t.enterRoom(e)
 	start, capacity := t.claim(e.Pos(), from.count(), numberOf(mostBytes))
+	t.leaveRoom(e, capacity)
 	return t.allocate(e.Pos(), to, m, start, from.count(), capacity, true, from), nil
 }
 

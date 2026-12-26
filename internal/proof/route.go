@@ -275,19 +275,32 @@ func (q *inquiry) broken(s *study) (*doubt, error) {
 }
 
 func (q *inquiry) matchRun(s *study, real Outcome, every bool) error {
-	if !s.run.open() || q.function.fits(s.input, real) != nil {
-		return q.sameAs(s, s.run, real)
+	if err := q.function.fits(s.input, real); err != nil {
+		return err
+	}
+	if !s.run.open() {
+		if err := q.sameAs(s, s.run, real); err != nil {
+			return err
+		}
+		return q.function.sameWatched(s.input, s.run.Outcome, real)
+	}
+	seen, err := q.asReal(s, real)
+	if err != nil {
+		return err
 	}
 	fits := func(all []*study) []*study {
 		return slices.DeleteFunc(slices.Clone(all), func(o *study) bool { return q.sameAs(s, o.run, real) != nil })
 	}
 	met := fits(append(s.others, &study{run: s.run, after: s.after, breaks: s.breaks, input: s.input, names: s.names, allowed: s.allowed, ran: true}))
-	if every || len(met) == 0 {
+	if every || len(met) == 0 && seen == nil {
 		all, err := q.picked(s, pickers(real.Values))
 		if err != nil {
 			return err
 		}
 		met = fits(all)
+	}
+	if seen != nil && !slices.ContainsFunc(met, func(o *study) bool { return o.run.samePicks(seen.run) }) {
+		met = append(met, seen)
 	}
 	if len(met) == 0 {
 		return q.function.unmatched(q.function.shown(s.input), q.function.toldResults(s.input, real))
@@ -592,7 +605,7 @@ func (q *inquiry) sameAs(s *study, run followed, real Outcome) error {
 	if len(own.Turns) != len(real.Turns) {
 		return wrong(" on the turns of its loops", fmt.Sprint(len(own.Turns)), fmt.Sprint(len(real.Turns)))
 	}
-	if err := f.sameWatched(s.input, own, real); err != nil {
+	if err := f.sameWatched(s.input, f.withoutRooms(own), f.withoutRooms(real)); err != nil {
 		return err
 	}
 	loops := map[int]*Loop{}
