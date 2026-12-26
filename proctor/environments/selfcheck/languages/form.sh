@@ -42,6 +42,8 @@ gives truth "{\"op\": \"lt\", \"args\": [$a, $a]}"
 gives more "$a, $a"
 says looplist '{"function": {"assumes": "x", "params": [{"name": "s", "type": "int64"}, {"name": "n", "type": "int64"}], "memories": [{"name": "m", "type": "uint8[]"}], "free": "f", "steps": [{"kind": "loop", "file": "shop/price.py", "line": 1, "condition": {"op": "lt", "args": [{"op": "var", "name": "n"}, {"op": "var", "name": "s"}]}, "loop": {"line": "for", "variables": [{"name": "s", "type": "int64"}], "lists": [{"name": "t", "start": "s", "length": "n", "most": 9, "items": [{"memory": "m"}]}]}}]}}'
 does kind "{\"kind\": \"goto\", $(at 1)}"
+does watch "{\"kind\": \"watch\", $(at 1), \"values\": [$a], \"what\": \"a\"}"
+does watchbranch "{\"kind\": \"watch branch\", $(at 1), \"condition\": $a, \"then\": []}"
 does extra "{\"kind\": \"panic\", $(at 1), \"what\": \"x\", \"then\": []}"
 does condition "{\"kind\": \"branch\", $(at 1), \"condition\": $a}"
 does nocondition "{\"kind\": \"branch\", $(at 1)}"

@@ -236,9 +236,18 @@ PROVEN relies on two things: that Proctor translated the function and the rules 
 
 For a function that takes slices or text, the inputs are also slices with spare capacity and slices of one type that share memory, lists of different lengths, nil and empty ones included, with equal items, items at the edges of their type and the numbers of the function and the rules, and texts with bytes that aren't valid UTF-8. For a loop, the values of the function's variables at the start of each turn are compared too, not only the result.
 
+**The values on the way** are compared as well, for a function in Go: each number and truth it calculates, expression by expression and in order, in the function and in those of its package it calls. For that, Proctor builds a copy of each function that reports these values, and checks that the copy gives the same results as the function. When a value differs, the message names the expression and its line. Not compared on the way are:
+
+- lists, text, structs and pointers as a whole; the numbers read from them are;
+- what a function of another package calculates; its results are, when they are numbers or truths;
+- a comparison or shift that takes a type of your own from its place, such as `a < b` in `var ok Valid = a < b`; `ok` is, where it is read;
+- anything after the first 512 values of one call.
+
+For a function in another language, only the results and the turns of loops are compared.
+
 A function with at most 512 possible inputs is compared on every one. For any other, the inputs are the edges of each parameter's type, the numbers in the function and the rules with their neighbours, numbers around the widths of shifts and conversions, mixtures of these, a fixed set of scattered numbers, and inputs Z3 finds:
 
-- for each side of each `if` and each panic that the others rarely reach;
+- for each side of each `if`, what stands after each `&&` and `||`, and each panic, when the others rarely reach it;
 - for a division by zero, the least number divided by -1, a negative number divided by a positive one, and a negative shift count;
 - that would break a rule if Proctor had misread one kind of operation, such as `<` as `<=`, a signed division as an unsigned one, `a - b` as `b - a`, or every number one off.
 
@@ -246,7 +255,7 @@ An input Z3 can't find quickly for the last two is left out. The choice is the s
 
 PROVEN also needs one real input that meets `requires` by exact numbers, without Z3. When none of the inputs Proctor tries does, the result is UNKNOWN: rules that contradict each other would let anything be proven. Make `requires` simpler, or check that some input meets it.
 
-**The comparison samples inputs. It doesn't make PROVEN certain:** for a function with more than 512 possible inputs, a mistake in Proctor's own translation that shows on very few inputs could go unnoticed, and PROVEN could then be wrong. Outside loops only the results are compared, not the values on the way to them, so this is most likely in a function whose results say little about what it calculated, such as one that is true for a single number out of 2^64.
+**The comparison samples inputs. It doesn't make PROVEN certain:** for a function with more than 512 possible inputs, a mistake in Proctor's own translation that shows on very few inputs could go unnoticed, and PROVEN could then be wrong. In Go that takes a mistake in something not compared on the way, or one that shows only for a rare number that no `if`, `&&` or `||` leads to. In another language it is more likely, most of all in a function whose results say little about what it calculated, such as one that is true for a single number out of 2^64.
 
 When a comparison fails, the result is UNKNOWN, with the input and both outcomes: that is a mistake in Proctor, so please report it.
 

@@ -25,7 +25,6 @@ const (
 	runtimeFault  = "runtime error: "
 	setKind       = "set"
 	givenKind     = "given"
-	mostTurns     = 64
 	mostListed    = 1 << 16
 )
 
@@ -111,9 +110,9 @@ func writeWord(b *strings.Builder, of proof.Type, n *big.Int) {
 func (f translation) mostWords(count int64) int64 {
 	most := mostSeen(f.Results, f.Returned)
 	for _, l := range f.loops {
-		most += mostTurns * mostSeen(l.Variables, l.Lists)
+		most += proof.MostTurns * mostSeen(l.Variables, l.Lists)
 	}
-	return most + int64(len(f.Memories))*count*(1+mostTurns)
+	return most + 2*proof.MostWatched + int64(len(f.Memories))*count*(1+proof.MostTurns)
 }
 
 func mostSeen(variables []proof.Variable, lists []proof.List) int64 {
@@ -220,7 +219,7 @@ func (f translation) outcome(line string, i, count int) (proof.Outcome, error) {
 		out.Seen = w.seen(f.Results, f.Returned)
 	}
 	w.word("turns")
-	for range w.count(mostTurns) {
+	for range w.count(proof.MostTurns) {
 		number := w.count(mostSteps)
 		at := slices.IndexFunc(f.loops, func(l loopCopy) bool { return l.Number == number })
 		if at < 0 {
@@ -229,6 +228,8 @@ func (f translation) outcome(line string, i, count int) (proof.Outcome, error) {
 		}
 		out.Turns = append(out.Turns, proof.Turn{Loop: number, Seen: w.seen(f.loops[at].Variables, f.loops[at].Lists)})
 	}
+	w.word("watched")
+	out.Watched = w.watched(f.watching.sites)
 	if !w.good || len(w.left) > 0 {
 		return proof.Outcome{}, fmt.Errorf("answer %d can't be read: %q", i, oneLineOf(line))
 	}

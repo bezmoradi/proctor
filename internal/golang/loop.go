@@ -389,11 +389,13 @@ func (t *translator) fallingIn(cond ast.Expr, counter types.Object, up bool) pro
 	var out proof.Expr
 	order, count := t.order, t.count
 	steps := t.inside(func() {
-		low, lowErr := t.scalar(small)
-		high, highErr := t.scalar(large)
-		if lowErr == nil && highErr == nil {
-			out = difference(high, low)
-		}
+		t.unwatched(func() {
+			low, lowErr := t.scalar(small)
+			high, highErr := t.scalar(large)
+			if lowErr == nil && highErr == nil {
+				out = difference(high, low)
+			}
+		})
 	})
 	t.order, t.count = order, count
 	if len(steps) > 0 {

@@ -72,6 +72,7 @@ type exactRun struct {
 	memories []Variable
 	size     int64
 	turns    []Turn
+	watched  []Watch
 	longest  int
 	visits   map[visit]bool
 	turn     int
@@ -123,7 +124,7 @@ func (f Function) follow(c Case, most int) (followed, error) {
 	if err != nil {
 		return followed{}, err
 	}
-	out := followed{Turns: r.turns, longest: r.longest, visits: r.visits, heads: r.heads, latest: r.latest, turns: r.repeated}
+	out := followed{Turns: r.turns, Watched: r.watched, longest: r.longest, visits: r.visits, heads: r.heads, latest: r.latest, turns: r.repeated}
 	switch end.kind {
 	case StepPanic:
 		out.Panic, out.at = end.what, end.at
@@ -239,6 +240,8 @@ func (r *exactRun) step(s Step, env environment) (ending, error) {
 			return ending{kind: StepReturn, values: values, env: env}, nil
 		}
 		return ending{}, env.assign(s.Targets, values)
+	case StepWatch, StepWatchBranch:
+		return ending{}, r.watch(s, env)
 	case StepBranch:
 		return r.branch(s, env)
 	case StepCall:

@@ -58,10 +58,14 @@ func (s *source) unusedMark() string {
 
 func (s *source) copies(functions []string, mark string) map[string]string {
 	byFile := map[string][]string{}
-	for _, name := range functions {
-		if f := s.translated[name]; len(f.loops) > 0 {
-			file := s.files.PositionFor(f.decl.Pos(), false).Filename
-			byFile[file] = append(byFile[file], s.copyOf(f, mark))
+	for i, name := range functions {
+		f := s.translated[name]
+		if !f.copied() {
+			continue
+		}
+		for _, decl := range f.copiedDecls() {
+			file := s.files.PositionFor(decl.Pos(), false).Filename
+			byFile[file] = append(byFile[file], s.copyOf(f, decl, copyPrefix(mark, i), mark))
 		}
 	}
 	out := map[string]string{}
@@ -71,26 +75,45 @@ func (s *source) copies(functions []string, mark string) map[string]string {
 	return out
 }
 
-func (s *source) copyOf(f translation, mark string) string {
+func (f translation) copied() bool { return len(f.loops)+len(f.watching.sites) > 0 }
+
+func (f translation) copiedDecls() []*ast.FuncDecl {
+	decls := map[*ast.FuncDecl]bool{f.decl: true}
+	for _, decl := range f.watching.calls {
+		decls[decl] = true
+	}
+	return slices.SortedFunc(maps.Keys(decls), func(a, b *ast.FuncDecl) int { return cmp.Compare(a.Pos(), b.Pos()) })
+}
+
+func (s *source) copyOf(f translation, decl *ast.FuncDecl, prefix, mark string) string {
 	at := func(p token.Pos) int { return s.files.PositionFor(p, false).Offset }
-	from := at(f.decl.Type.Func)
-	edits := []insertion{{at(f.decl.Name.Pos()), at(f.decl.Name.End()), copyName(f.decl, mark)}}
-	for _, l := range f.loops {
-		edits = append(edits, l.edits(mark, at)...)
+	from := at(decl.Type.Func)
+	opened, closed := f.watching.edits(decl, mark, at)
+	edits := closed
+	if decl == f.decl {
+		for _, l := range f.loops {
+			edits = append(edits, l.edits(mark, at)...)
+		}
+	}
+	edits = append(append(edits, opened...), insertion{at(decl.Name.Pos()), at(decl.Name.End()), prefix + decl.Name.Name})
+	for name, called := range f.watching.calls {
+		if decl.Pos() <= name.Pos() && name.End() <= decl.End() {
+			edits = append(edits, insertion{at(name.Pos()), at(name.End()), prefix + called.Name.Name})
+		}
 	}
 	slices.SortStableFunc(edits, func(a, b insertion) int { return cmp.Compare(a.from, b.from) })
-	text := s.texts[s.files.PositionFor(f.decl.Pos(), false).Filename]
+	text := s.texts[s.files.PositionFor(decl.Pos(), false).Filename]
 	var out strings.Builder
 	for _, e := range edits {
 		out.Write(text[from:e.from])
 		out.WriteString(e.text)
 		from = e.to
 	}
-	out.Write(text[from:at(f.decl.End())])
+	out.Write(text[from:at(decl.End())])
 	return out.String()
 }
 
-func copyName(decl *ast.FuncDecl, mark string) string { return mark + "Copy" + decl.Name.Name }
+func copyPrefix(mark string, function int) string { return fmt.Sprintf("%sCopy%dOf", mark, function) }
 
 func (l loopCopy) edits(mark string, at func(token.Pos) int) []insertion {
 	count := fmt.Sprintf("%sTurns%d", mark, l.Number)

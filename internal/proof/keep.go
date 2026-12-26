@@ -64,7 +64,7 @@ func (m moment) task(broken goal, told func(state string) string) task {
 func (v *view) moments(p *point) []moment {
 	out := []moment{{at: p, vars: p.start, reached: p.live, facts: p.facts, state: p.start, first: true}}
 	if p.again.live != nil {
-		out = append(out, moment{at: p, vars: p.again.vars, reached: *p.again.live, facts: p.through, state: p.head, splits: v.sides[p.sides[0]:p.sides[1]]})
+		out = append(out, moment{at: p, vars: p.again.vars, reached: *p.again.live, facts: p.through, state: p.head, splits: ofBranches(v.sides[p.sides[0]:p.sides[1]])})
 	}
 	return out
 }

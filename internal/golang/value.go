@@ -41,6 +41,14 @@ func stored(of types.Type, vars []proof.Variable) value {
 func known(of types.Type, e proof.Expr) value { return value{of: of, parts: []proof.Expr{e}} }
 
 func (t *translator) expr(e ast.Expr) (value, error) {
+	v, err := t.evaluate(e)
+	if err == nil {
+		t.watch(e, v)
+	}
+	return v, err
+}
+
+func (t *translator) evaluate(e ast.Expr) (value, error) {
 	v, err := t.look(e)
 	if err != nil || v.null || v.to != nil {
 		return v, err
@@ -59,6 +67,10 @@ func (t *translator) scalar(e ast.Expr) (proof.Expr, error) {
 	if err != nil {
 		return proof.Expr{}, err
 	}
+	return t.single(e, v)
+}
+
+func (t *translator) single(e ast.Expr, v value) (proof.Expr, error) {
 	if v.null || v.to != nil || len(v.parts) != 1 || isError(v.of) {
 		return proof.Expr{}, t.unsupported(describeExpr(e), e.Pos())
 	}

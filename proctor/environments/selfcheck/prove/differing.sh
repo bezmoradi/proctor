@@ -1,5 +1,5 @@
 #!/bin/sh
-. proctor/environments/selfcheck/prove/lib.sh
+. proctor/environments/selfcheck/prove/planting.sh
 project differs
 code <<'G'
 func Same(a int8) int8 { return a }
@@ -31,27 +31,4 @@ func Stop(a int8) int8 {
 	return a
 }
 G
-go_wrapper <<'W'
-[ "$1" = test ] || exec "$real" "$@"
-rm -rf "$tmp/changed"
-cp -R "$top" "$tmp/changed" || exit 9
-sed "$(cat "$tmp/change")" "$top/calc/calc.go" >"$tmp/changed/calc/calc.go" || exit 9
-last=
-for a in "$@"; do
-	shift
-	if [ "$last" = -overlay ]; then
-		sed "s#\"$top/#\"$tmp/changed/#g" "$a" >"$tmp/changed.json" || exit 9
-		a=$tmp/changed.json
-	fi
-	set -- "$@" "$a"
-	last=$a
-done
-cd "$tmp/changed${PWD#"$top"}" || exit 9
-exec "$real" "$@"
-W
-differs() {
-	echo "== $1"
-	printf '%s\n' "$2" >"$tmp/change"
-	rules
-	prove | grep -vE '^(int and uint|$)'
-}
+planting
