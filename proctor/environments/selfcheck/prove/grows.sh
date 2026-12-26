@@ -69,4 +69,4 @@ rules <<'Y'
   - { id: ROOM-2, name: how much more it is Go does not promise, function: calc.Small, ensures: ["result"] }
   - { id: SPOTS-1, name: whether two lists share memory depends on the room Go chose, function: calc.Spots, ensures: ["apart(second, third)"] }
 Y
-prove | sed 's/^  why: .*/  why: REASON/'
+prove
