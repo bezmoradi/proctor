@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"strings"
 
 	"proctor/internal/proof"
@@ -65,9 +66,6 @@ func (s *script) every(e proof.Expr, at side) (string, error) {
 		}
 	}
 	if s.table {
-		if v.Type != number {
-			return "", wrongTypes(e)
-		}
 		return s.written(e, at, 0, int64(s.cells), true)
 	}
 	return s.chosen(e, at)
@@ -84,13 +82,25 @@ func (s *script) ends(e proof.Expr) (from, to linear, err error) {
 func (s *script) written(e proof.Expr, at side, first, end int64, guarded bool) (string, error) {
 	parts := []string{"(and true"}
 	for k := first; k < end; k++ {
-		text, err := s.instance(e, s.bound, linear{plus: uint64(k)}, at, guarded)
+		value, err := s.known(e.Args[0].Type, big.NewInt(k))
+		if err != nil {
+			return "", err
+		}
+		text, err := s.instance(e, s.bound, value, at, guarded)
 		if err != nil {
 			return "", err
 		}
 		parts = append(parts, text)
 	}
 	return strings.Join(parts, " ") + ")", nil
+}
+
+func (s *script) known(t proof.Type, n *big.Int) (linear, error) {
+	if t == number {
+		return linear{plus: new(big.Int).And(n, new(big.Int).SetUint64(minus)).Uint64()}, nil
+	}
+	text, err := s.constant(t, n)
+	return atom(text), err
 }
 
 func (s *script) instance(e proof.Expr, bound map[string]symbol, value linear, at side, guarded bool) (string, error) {

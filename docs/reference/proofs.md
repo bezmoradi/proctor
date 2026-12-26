@@ -83,6 +83,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 | `sameItems(x, y)` | both hold the same items, each as often, in any order |
 | `apart(x, y)` | the two lists share no memory |
 | `after(x)` | in `ensures`: the items of the parameter `x` when the function ends. `x` stays the list the caller gave |
+| `before(x)` | only in a [rule at a loop](#rules-at-a-loop): the parameter `x` as the caller gave it. There `x` is the list at that moment |
 | `'a'`, `"abc"` | a character is its number, and a text is compared with a constant by `==` and `!=` |
 
 ```yaml
@@ -131,6 +132,7 @@ An entry has `keeps`, `decreases` or both.
 
 - A rule at a loop names what Go code could name just before the loop's condition: parameters, local variables and named results, with their values at that moment. The result of a `return` isn't there yet.
 - `turns` is the number of turns that have ended. In a `range` loop that declares its key, as `for i, v := range x`, the key names the same number, so `every(k, 0, i, x[k] <= m)` speaks of the items already seen. The value `v` can't be named. A variable of the code named `turns` wins over the counter.
+- `before(x)` is the parameter `x` as the caller gave it, so a loop that writes can say what it keeps: `sameItems(x, before(x))` for a sort, and `every(k, i, len(x), x[k] == before(x)[k])` for the items it hasn't reached.
 - The rules count from the first to the last: an earlier one guards an item a later one or `decreases` reads.
 - A loop in a called function takes no rules. There Proctor has only the rules it finds itself, and `requires` can limit the turns.
 
@@ -153,12 +155,12 @@ An entry whose line no loop of the function has is INVALID ([PRF-03](rules.md#pr
 - calls of functions and methods of the same module, whose source it reads ([Calls](#calls));
 - one pointer to a struct as a parameter or receiver, and the address of a local struct passed to a call ([Pointers](#pointers));
 - errors made by `errors.New` and `fmt.Errorf`, and `nil` ([Errors](#errors));
-- slices and text: `len`, indexes, slicing, and `==` of a slice with `nil` and of a text with a text ([Lists and text](#lists-and-text));
+- slices and text: `len`, `cap`, indexes, slicing, writing an item or a field of one, `append`, `copy`, `make`, `clear`, slices written out, `+` and `+=` between texts, conversions between a text and `[]byte`, and `==` of a slice with `nil` and of a text with a text ([Lists and text](#lists-and-text));
 - `for` loops, `range` over a number or a slice, `break` and `continue` ([Loops](#loops)).
 
-A division by zero, a negative shift count, a field read or written through a nil pointer, an index or a slice outside its bounds and a reached `panic` make the function panic. Anything else, such as a map, a label, `defer`, an interface other than `error` or a package-level variable, gives UNKNOWN, also in a branch that no input reaches.
+A division by zero, a negative shift count, a field read or written through a nil pointer, an index or a slice outside its bounds, a length or capacity `make` can't take and a reached `panic` make the function panic. Anything else, such as a map, a label, `defer`, an interface other than `error` or a package-level variable, gives UNKNOWN, also in a branch that no input reaches.
 
-Go leaves open whether a value is read before or after a call in the same statement that changes it, as in `a.spent + a.Charge(5)`, and which of the two comes first when a division and a later call can both panic. So does an assignment such as `a, b = a << n, a / b`, where two values can panic and one reads what the assignment changes. Such a statement is UNKNOWN: give the first part a statement of its own.
+Go leaves open whether a value is read before or after a call in the same statement that changes it, as in `a.spent + a.Charge(5)`, and which of the two comes first when a division and a later call can both panic. So does an assignment such as `a, b = a << n, a / b`, where two values can panic and one reads what the assignment changes. The same holds for an item read before a call or an `append` in the same statement that writes to such a list, as in `x[0] + set(x)`. Such a statement is UNKNOWN: give the first part a statement of its own.
 
 `int` and `uint` count as 64 bits wide.
 
@@ -166,12 +168,22 @@ Go leaves open whether a value is read before or after a call in the same statem
 
 A slice or a text can have any length: a function that reads its items without a loop is settled for all of them. nil and an empty slice are told apart, and slices that share memory share it in the formula too.
 
-Slices are only read so far. These give UNKNOWN:
+A write to an item is seen by every slice that shares it, the caller's too, and `after(x)` shows it to a rule. `append` works as in Go:
 
-- writing an item, `append`, `copy`, `make`, `cap` and slices written out, such as `[]int{1}`;
-- slices of slices, slices of text or errors or of structs that hold them, arrays, and pointers to an item;
+- while the slice has room, it writes behind the last item, into memory other slices can share. So `append(x[:0], v)` changes the caller's `x[0]`;
+- beyond the room, it copies the items to new memory, and a later write no longer reaches the old slice.
+
+**Go doesn't promise how much room `append` or `[]byte(s)` adds**, so a proof covers every capacity that is large enough. A rule that depends on the one Go picks may stay UNKNOWN. To be sure that `append` copies, give it `x[:len(x):len(x)]`.
+
+These give UNKNOWN:
+
+- slices of slices, slices of errors or pointers, slices of structs that hold a slice or an error, slices of `struct{}`, arrays, and pointers to an item;
 - a pointer beside a slice whose items hold the pointer's struct, such as `func Put(p *point, x []point)`: the pointer could point to an item;
-- `range` over a text, which gives characters and not bytes, joining two texts, `<` between texts, and a conversion between text and a slice.
+- `range` over a text, which gives characters and not bytes, `<` between texts, `[]rune(s)` and `string(r)` of a character;
+- a `range` loop that sets an item, such as `for _, x[0] = range y`;
+- `min` and `max`;
+- a slice written out with more than 256 items;
+- a constant text of more than 1,024 bytes. The texts a function uses without joining them count together.
 
 Text is its bytes: `s[i]` and `len(s)` count bytes, also in a text that isn't valid UTF-8.
 

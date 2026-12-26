@@ -3,7 +3,6 @@ package smt
 import (
 	"fmt"
 	"maps"
-	"math/big"
 	"slices"
 
 	"proctor/internal/proof"
@@ -70,7 +69,7 @@ func (s *script) linear(e proof.Expr) (linear, error) {
 		switch e.Op {
 		case proof.OpConst:
 			if e.Number != nil {
-				return linear{plus: new(big.Int).And(e.Number, new(big.Int).SetUint64(minus)).Uint64()}, nil
+				return s.known(e.Type, e.Number)
 			}
 		case proof.OpVar:
 			if v, ok := s.symbol(e.Name); ok && v.t == e.Type {
