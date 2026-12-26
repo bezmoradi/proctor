@@ -13,7 +13,8 @@ Y
 mkdir "$tmp/bin" || exit 9
 cp "$beside/proctor" "$tmp/bin/proctor" || exit 9
 PATH=$tmp/bin:$PATH
-export HOME="$tmp/home" XDG_CACHE_HOME="$tmp/home/cache" HTTPS_PROXY=http://127.0.0.1:1
+GOCACHE=$(go env GOCACHE) || exit 9
+export GOCACHE HOME="$tmp/home" XDG_CACHE_HOME="$tmp/home/cache" HTTPS_PROXY=http://127.0.0.1:1
 mkdir "$HOME" || exit 9
 cache=$XDG_CACHE_HOME
 [ "$(uname)" != Darwin ] || cache=$HOME/Library/Caches
