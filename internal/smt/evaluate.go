@@ -32,7 +32,8 @@ func (z Z3) Evaluate(ctx context.Context, t proof.Table) ([][]*big.Int, error) {
 		if err := r.fits(c); err != nil {
 			return nil, fmt.Errorf("case %d: %w", i, err)
 		}
-		most += int64(total(r.types(c)) + longestLine)
+		packs, _ := r.packs(c)
+		most += int64(total(r.types()) + total(packs) + longestLine*(1+len(packs)))
 	}
 	var rows [][]*big.Int
 	err = z.converse(ctx, most, func(in io.WriteCloser, out *bufio.Reader) error {
@@ -97,24 +98,21 @@ func (r *rounds) fits(c proof.Case) error {
 	return nil
 }
 
-func (r *rounds) given(c proof.Case) (types []proof.Type, values []*big.Int) {
-	for i, v := range r.table.Inputs {
-		types, values = append(types, v.Type), append(values, c.Values[i])
+func (r *rounds) types() []proof.Type {
+	var out []proof.Type
+	for _, v := range slices.Concat(r.table.Inputs, r.table.Wanted) {
+		out = append(out, v.Type)
 	}
+	return out
+}
+
+func (r *rounds) packs(c proof.Case) (types []proof.Type, values []*big.Int) {
 	for i, m := range r.table.Memories {
 		if one := width(item(m.Type)); len(c.Memories[i]) > 0 {
 			types, values = append(types, proof.Type{Bits: one * len(c.Memories[i])}), append(values, packed(c.Memories[i], one))
 		}
 	}
 	return types, values
-}
-
-func (r *rounds) types(c proof.Case) []proof.Type {
-	types, _ := r.given(c)
-	for _, v := range r.table.Wanted {
-		types = append(types, v.Type)
-	}
-	return types
 }
 
 func total(types []proof.Type) int {
@@ -147,7 +145,7 @@ func (r *rounds) ask(in io.Writer) error {
 	fmt.Fprint(out, r.head)
 	for i, c := range r.table.Cases {
 		fmt.Fprintf(out, "(push)\n(echo \"case %d\")\n", i)
-		var shown []string
+		var shown, packs []string
 		for k, v := range r.table.Inputs {
 			value, err := r.constant(v.Type, c.Values[k])
 			if err != nil {
@@ -165,12 +163,12 @@ func (r *rounds) ask(in io.Writer) error {
 			if count := len(c.Memories[k]); count > 0 {
 				items := "items" + name
 				fmt.Fprintf(out, "(define-fun %s () (_ BitVec %d) (_ bv%s %[2]d))\n", items, width(t)*count, packed(c.Memories[k], width(t)))
-				shown = append(shown, items)
+				packs = append(packs, fmt.Sprintf("(simplify %s)\n", items))
 				body = fmt.Sprintf("(ite %s %s %s)", r.below(count), r.unpacked(items, t, count), body)
 			}
 			fmt.Fprintf(out, "(define-fun %s ((a %s)) %s %s)\n", name, r.sort(number), r.sort(t), body)
 		}
-		fmt.Fprintf(out, "%s(simplify (concat (ite %s #b1 #b0) %s%s))\n(pop)\n", r.round, r.inRange, strings.Join(shown, " "), r.wanted)
+		fmt.Fprintf(out, "%s(simplify (concat (ite %s #b1 #b0) %s%s))\n%s(pop)\n", r.round, r.inRange, strings.Join(shown, " "), r.wanted, strings.Join(packs, ""))
 	}
 	return out.Flush()
 }
@@ -216,20 +214,36 @@ func (r *rounds) read(out *bufio.Reader) ([][]*big.Int, error) {
 		if err != nil || line != fmt.Sprintf("case %d\n", i) {
 			return nil, fmt.Errorf("Z3 gave %q where the values of case %d begin", cut(line), i)
 		}
-		if line, err = out.ReadString('\n'); err != nil {
-			return nil, fmt.Errorf("Z3 ended without the values of case %d: %q", i, cut(line))
-		}
-		values, err := unpack(strings.TrimSuffix(line, "\n"), r.types(c))
+		line, err = readLine(out, i)
 		if err != nil {
 			return nil, err
 		}
-		_, given := r.given(c)
-		for k, n := range given {
-			if values[k].Cmp(n) != 0 {
-				return nil, fmt.Errorf("Z3 read %s as %s in case %d", n, values[k], i)
+		values, err := unpack(line, r.types())
+		if err != nil {
+			return nil, err
+		}
+		given := len(r.table.Inputs)
+		if err := same(i, values[:given], c.Values); err != nil {
+			return nil, err
+		}
+		rows[i] = values[given:]
+		types, sent := r.packs(c)
+		for k, t := range types {
+			line, err := readLine(out, i)
+			if err != nil {
+				return nil, err
+			}
+			items, ok := new(big.Int), literal.MatchString(line)
+			if ok {
+				items, ok = value(line, t)
+			}
+			if !ok {
+				return nil, fmt.Errorf("Z3 gave items that can't be read: %q", cut(line))
+			}
+			if err := same(i, []*big.Int{items}, sent[k:k+1]); err != nil {
+				return nil, err
 			}
 		}
-		rows[i] = values[len(given):]
 	}
 	rest, err := io.ReadAll(out)
 	if err != nil {
@@ -239,6 +253,23 @@ func (r *rounds) read(out *bufio.Reader) ([][]*big.Int, error) {
 		return nil, fmt.Errorf("Z3 said more than the values: %q", cut(string(rest)))
 	}
 	return rows, nil
+}
+
+func readLine(out *bufio.Reader, i int) (string, error) {
+	line, err := out.ReadString('\n')
+	if err != nil {
+		return "", fmt.Errorf("Z3 ended without the values of case %d: %q", i, cut(line))
+	}
+	return strings.TrimSuffix(line, "\n"), nil
+}
+
+func same(i int, read, sent []*big.Int) error {
+	for k, n := range sent {
+		if read[k].Cmp(n) != 0 {
+			return fmt.Errorf("Z3 read %s as %s in case %d", n, read[k], i)
+		}
+	}
+	return nil
 }
 
 func unpack(text string, types []proof.Type) ([]*big.Int, error) {

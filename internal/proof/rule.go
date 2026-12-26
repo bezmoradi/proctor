@@ -138,13 +138,13 @@ func bindName(t Term, names scope) (bound, error) {
 			continue
 		}
 		if v.Nilable {
-			return bound{expr: Read(v), orNull: true}, nil
+			return bound{expr: names.ruled(v, v.Within), orNull: true}, nil
 		}
 		if v.Type.IsBool() {
-			return bound{expr: Read(v)}, nil
+			return bound{expr: names.ruled(v, v.Within)}, nil
 		}
 		lo, hi := limits(v.Type)
-		return number(t, lo, hi, func(w Type) Expr { return widen(Read(v), w) })
+		return number(t, lo, hi, func(w Type) Expr { return widen(names.ruled(v, v.Within), w) })
 	}
 	switch t.Name {
 	case "true", "false":

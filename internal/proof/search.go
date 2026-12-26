@@ -38,7 +38,7 @@ func (q *inquiry) inputsFor(ctx context.Context, s side, c *chooser, count int) 
 	first := q.solver.Find(ctx, ask)
 	switch {
 	case first.Undecided != "":
-		return nil, fmt.Errorf("which input takes the branch at %s, to compare it with the compiled function: %s", s.place, first.Undecided)
+		return nil, fmt.Errorf("which input takes the branch at %s, to compare it with the %s: %s", s.place, q.function.real(), first.Undecided)
 	case !first.Found:
 		return nil, nil
 	}

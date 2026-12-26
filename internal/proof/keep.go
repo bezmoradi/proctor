@@ -127,7 +127,10 @@ func (v *view) falls(p *point) ([]task, error) {
 	}
 	told := func(what string) func(string) string {
 		return func(state string) string {
-			if p.decreases == nil {
+			switch {
+			case p.decreases == nil && p.by != "":
+				return p.wrongLeft(what + from(state))
+			case p.decreases == nil:
 				return p.unended()
 			}
 			return p.line("decreases %q %s%s", text, what, from(state))
@@ -200,6 +203,9 @@ func (v *view) enoughFor() ([]task, error) {
 	}
 	for _, x := range v.panics {
 		add(x.loop, x.doubt(), x.facts, goal{conditions: []Expr{x.reached}}, fmt.Sprintf("that it doesn't panic (%s, at %s)", x.what, x.place), "it may panic")
+	}
+	for _, x := range v.gaps {
+		add(x.loop, x.gapDoubt(), x.facts, goal{conditions: []Expr{x.reached}}, fmt.Sprintf("that it never %s at %s", x.what, x.place), "it may")
 	}
 	for _, o := range v.outs {
 		values := maps.Clone(v.caller)

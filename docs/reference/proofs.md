@@ -257,7 +257,7 @@ PROVEN also needs one real input that meets `requires` by exact numbers, without
 
 **The comparison samples inputs. It doesn't make PROVEN certain:** for a function with more than 512 possible inputs, a mistake in Proctor's own translation that shows on very few inputs could go unnoticed, and PROVEN could then be wrong. In Go that takes a mistake in something not compared on the way, or one that shows only for a rare number that no `if`, `&&` or `||` leads to. In another language it is more likely, most of all in a function whose results say little about what it calculated, such as one that is true for a single number out of 2^64.
 
-When a comparison fails, the result is UNKNOWN, with the input and both outcomes: that is a mistake in Proctor, so please report it.
+When a comparison fails, the result is UNKNOWN, with the input and both outcomes: that is a mistake in Proctor, so please report it. For a function a [language driver](language-programs.md) translates, it is one in the driver, and the message names it.
 
 Before it says BROKEN, Proctor runs the compiled function with the input Z3 found, and checks the rule on the real result.
 

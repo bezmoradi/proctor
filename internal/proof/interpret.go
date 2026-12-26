@@ -96,10 +96,10 @@ func (f Function) follow(c Case, most int, picker picker) (followed, error) {
 		return out, nil
 	case StepReturn:
 	default:
-		return followed{}, errors.New("the translated function can end without a result")
+		return followed{}, unended(f.Steps, noResult)
 	}
 	if len(end.values) != len(f.Results) {
-		return followed{}, errors.New("the translated function returns another number of values than it says")
+		return followed{}, flawed("the translated function returns another number of values than it says")
 	}
 	out.end = end.env
 	final := maps.Clone(end.env)
@@ -124,7 +124,7 @@ func (env environment) number(name string) (*big.Int, error) {
 	if v, ok := env[name]; ok && v.number != nil {
 		return v.number, nil
 	}
-	return nil, fmt.Errorf("the translated function reads %s before it has a value", name)
+	return nil, flawed("the translated function reads %s before it has a value", name)
 }
 
 func (r *exactRun) seen(env environment, vars []Variable, lists []List) (Seen, error) {
@@ -171,12 +171,12 @@ func (r *exactRun) seen(env environment, vars []Variable, lists []List) (Seen, e
 func (env environment) item(memory string, at int64) (*big.Int, error) {
 	m := env[memory].memory
 	if m.cells == nil {
-		return nil, fmt.Errorf("the translated function reads the memory %s before it has a value", memory)
+		return nil, flawed("the translated function reads the memory %s before it has a value", memory)
 	}
 	if n := m.item(at); n != nil {
 		return n, nil
 	}
-	return nil, fmt.Errorf("the translated function reads the memory %s at %d, %w; %s", memory, at, errNothingThere, ourMistake)
+	return nil, flawed("the translated function reads the memory %s at %d, %w", memory, at, errNothingThere)
 }
 
 func (r *exactRun) steps(steps []Step, env environment) (ending, error) {
@@ -223,7 +223,7 @@ func (r *exactRun) step(s Step, env environment) (ending, error) {
 
 func (env environment) assign(targets []Variable, values []exactValue) error {
 	if len(targets) != len(values) {
-		return fmt.Errorf("the translated function gives %d values to %d places", len(values), len(targets))
+		return flawed("the translated function gives %d values to %d places", len(values), len(targets))
 	}
 	for i, t := range targets {
 		env[t.Name] = values[i]
@@ -262,7 +262,7 @@ func (r *exactRun) call(s Step, env environment) (ending, error) {
 	case end.kind == StepPanic:
 		return end, nil
 	case end.kind != StepReturn:
-		return ending{}, errors.New("the called function can end without a return")
+		return ending{}, unended(s.Body, noReturn)
 	}
 	for name := range env {
 		env[name] = end.env[name]
@@ -353,7 +353,7 @@ func (r *exactRun) value(e Expr, env environment) (exactValue, error) {
 			r.known[e.Name], ok = v, true
 		}
 		if !ok {
-			return exactValue{}, fmt.Errorf("the translated function reads %s before it has a value", e.Name)
+			return exactValue{}, flawed("the translated function reads %s before it has a value", e.Name)
 		}
 		return v, nil
 	}
@@ -367,13 +367,13 @@ func (r *exactRun) value(e Expr, env environment) (exactValue, error) {
 	switch e.Op {
 	case OpItem:
 		if args[0].memory.cells == nil || !args[1].number.IsInt64() {
-			return exactValue{}, errors.New("the translated function reads an item of something that has none")
+			return exactValue{}, flawed("the translated function reads an item of something that has none")
 		}
 		at := args[1].number.Int64()
 		if n := args[0].memory.item(at); n != nil {
 			return exactValue{number: n}, nil
 		}
-		return exactValue{}, fmt.Errorf("the translated function reads address %d, where nothing is; %s", at, ourMistake)
+		return exactValue{}, flawed("the translated function reads address %d, where nothing is", at)
 	case OpPut, OpCopy, OpFill:
 		m, err := r.changed(e.Op, args)
 		return exactValue{memory: m}, err
@@ -384,12 +384,12 @@ func (r *exactRun) value(e Expr, env environment) (exactValue, error) {
 	numbers := make([]*big.Int, len(args))
 	for i, a := range args {
 		if numbers[i] = a.number; a.number == nil {
-			return exactValue{}, fmt.Errorf("the translated function uses %s on a memory", e.Op)
+			return exactValue{}, flawed("the translated function uses %s on a memory", e.Op)
 		}
 	}
 	n, defined, err := meaning(e, numbers)
 	if err == nil && !defined {
-		err = fmt.Errorf("the translated function uses %s where it has no value; %s", e.Op, ourMistake)
+		err = undefined(e)
 	}
 	return exactValue{number: n}, err
 }
@@ -397,7 +397,7 @@ func (r *exactRun) value(e Expr, env environment) (exactValue, error) {
 func (r *exactRun) count(args []exactValue) (exactValue, error) {
 	start, length := args[1].number, args[2].number
 	if args[0].memory.cells == nil || !start.IsInt64() || !length.IsInt64() {
-		return exactValue{}, errors.New("the translated function counts items of something that has none")
+		return exactValue{}, flawed("the translated function counts items of something that has none")
 	}
 	n := int64(0)
 	for i := range length.Int64() {
@@ -406,7 +406,7 @@ func (r *exactRun) count(args []exactValue) (exactValue, error) {
 		}
 		item := args[0].memory.item(start.Int64() + i)
 		if item == nil {
-			return exactValue{}, fmt.Errorf("the translated function counts address %d, where nothing is; %s", start.Int64()+i, ourMistake)
+			return exactValue{}, flawed("the translated function counts address %d, where nothing is", start.Int64()+i)
 		}
 		if item.Cmp(args[3].number) == 0 {
 			n++

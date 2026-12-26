@@ -18,7 +18,7 @@ func (q *inquiry) checkRules(ctx context.Context, choose func(Function, []rule) 
 	}
 	for _, r := range all {
 		for _, level := range borders(r.expr) {
-			a := q.solver.Find(ctx, Question{Inputs: free.Params, Conditions: append(assumptions(free.Params), level), Wanted: free.Params, Quick: true})
+			a := q.solver.Find(ctx, Question{Inputs: free.Params, Conditions: []Expr{level}, Wanted: free.Params, Quick: true})
 			if a.Found {
 				cases = append(cases, a.Case)
 			}

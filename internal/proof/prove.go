@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"slices"
 	"strconv"
 )
 
@@ -161,6 +160,11 @@ func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
 	if err != nil {
 		return Verdict{}, err
 	}
+	v, err := e.settle(ctx, c, f, requires, ensures, loops)
+	return v, f.blamed(err)
+}
+
+func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensures []rule, loops []plan) (Verdict, error) {
 	if err := bindRules(requires, f.before()); err != nil {
 		return Verdict{}, err
 	}
@@ -180,6 +184,7 @@ func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
 	if err := q.supported(); err != nil {
 		return Verdict{}, err
 	}
+	var err error
 	if q.paths, err = walk(f, following{}); err != nil {
 		return Verdict{}, err
 	}
@@ -226,19 +231,19 @@ func checkInputs(ctx context.Context, f Function, requires []rule, solver Solver
 	if len(requires) == 0 {
 		return nil
 	}
-	a := solver.Find(ctx, Question{Inputs: f.Params, Conditions: slices.Concat(assumptions(f.Params), conditions(requires)), Wanted: f.Params})
+	a := solver.Find(ctx, Question{Inputs: f.Params, Conditions: conditions(requires), Wanted: f.Params})
 	if a.Undecided != "" {
 		return fmt.Errorf("whether an input meets requires: %s", a.Undecided)
 	}
 	if a.Found {
-		met, err := allHold(requires, named(f.Params, a.Values))
+		met, err := f.meets(requires, a.Case)
 		if err == nil && !met {
 			err = fmt.Errorf("Z3 found that %s meets requires, but by exact arithmetic it doesn't; %s", f.shown(a.Case), ourMistake)
 		}
 		return err
 	}
 	for _, c := range chooseCases(f, requires) {
-		met, err := allHold(requires, named(f.Params, c.Values))
+		met, err := f.meets(requires, c)
 		if err != nil {
 			return err
 		}

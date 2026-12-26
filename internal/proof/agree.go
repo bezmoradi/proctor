@@ -66,7 +66,7 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 		}
 	}
 	if !allowed {
-		return Verdict{}, errors.New("no input that meets requires could be compared with the compiled function; let requires allow shorter lists or smaller numbers")
+		return Verdict{}, q.function.uncompared()
 	}
 	return Verdict{Result: Proven, Cases: agreed}, nil
 }
@@ -91,7 +91,7 @@ func (q *inquiry) learn(c Case) error {
 		return err
 	}
 	if err := q.study(s, mostRun); err != nil {
-		return fmt.Errorf("for %s: %w", q.function.shown(c), err)
+		return q.forInput(c, err)
 	}
 	return nil
 }
@@ -122,7 +122,7 @@ func (q *inquiry) addSides(ctx context.Context, views []*view) error {
 
 func (q *inquiry) learnSide(ctx context.Context, v *view, s side) (bool, error) {
 	taken := v.allowed(goal{conditions: []Expr{s.taken}})
-	for _, cells := range []int64{v.roomy(), manyCells, 0} {
+	for _, cells := range append(v.rooms(), manyCells, 0) {
 		if cells > 0 && len(q.function.Memories) == 0 {
 			continue
 		}
@@ -132,10 +132,11 @@ func (q *inquiry) learnSide(ctx context.Context, v *view, s side) (bool, error) 
 		}
 		a := shown.find(ctx, taken, false)
 		switch {
+		case a.Undecided != "" && cells > 0 && cells < v.roomy():
 		case a.Undecided != "":
-			return false, fmt.Errorf("which input takes the branch at %s, to compare it with the compiled function: %s", s.place, a.Undecided)
+			return false, fmt.Errorf("which input takes the branch at %s, to compare it with the %s: %s", s.place, q.function.real(), a.Undecided)
 		case a.Found && cells == 0 && len(q.function.Memories) > 0:
-			return false, fmt.Errorf("the branch at %s is taken only with lists too long to compare it with the compiled function", s.place)
+			return false, fmt.Errorf("the branch at %s is taken only with lists too long to compare it with the %s", s.place, q.function.real())
 		case a.Found:
 			return true, q.learn(a.Case)
 		}
@@ -150,24 +151,33 @@ func (v *view) roomy() int64 {
 	return mostCells + v.q.textRoom()
 }
 
+func (v *view) rooms() []int64 {
+	if few := fewCells + v.q.textRoom(); few < v.roomy() && len(v.q.function.Memories) > 0 {
+		return []int64{few, v.roomy()}
+	}
+	return []int64{v.roomy()}
+}
+
 func (q *inquiry) addMistaken(ctx context.Context, v *view, learn func(Case) error) error {
 	if fewInputs(q.function.Params) {
 		return nil
 	}
-	shown, err := q.view(v.shape, v.how, v.roomy())
-	if err != nil {
-		return err
+	var shown []*view
+	for _, cells := range v.rooms() {
+		s, err := q.view(v.shape, v.how, cells)
+		if err != nil {
+			return err
+		}
+		shown = append(shown, s)
 	}
 	undecided := 0
 	for _, wrong := range wrongReadings() {
-		definitions, goals := misread(wrong, shown.definitions, shown.doubts)
-		other := *shown
-		other.definitions = definitions
+		definitions, goals := misread(wrong, shown[0].definitions, shown[0].doubts)
 		for _, g := range goals {
 			if undecided == mostUndecided {
 				return nil
 			}
-			a := other.find(ctx, other.allowed(goal{conditions: []Expr{g, Not(shown.opened())}}), true)
+			a := mistakenIn(ctx, shown, definitions, g)
 			if a.Undecided != "" {
 				undecided++
 			}
@@ -179,6 +189,18 @@ func (q *inquiry) addMistaken(ctx context.Context, v *view, learn func(Case) err
 		}
 	}
 	return nil
+}
+
+func mistakenIn(ctx context.Context, shown []*view, definitions []Definition, wrong Expr) Answer {
+	var a Answer
+	for _, s := range shown {
+		other := *s
+		other.definitions = definitions
+		if a = other.find(ctx, other.allowed(goal{conditions: []Expr{wrong, Not(s.opened())}}), true); a.Found {
+			return a
+		}
+	}
+	return a
 }
 
 func (q *inquiry) runAll(ctx context.Context) error {

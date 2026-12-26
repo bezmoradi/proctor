@@ -133,7 +133,7 @@ func (v *view) all(list []Expr, values map[string]Expr) ([]Expr, error) {
 }
 
 func (v *view) raiseDoubts(given map[string]Expr) error {
-	v.doubts = panicDoubts(v.panics)
+	v.doubts = merged(v.panics, panicPoint.doubt)
 	if isZero(v.returned) {
 		return nil
 	}
@@ -346,6 +346,13 @@ func alternatives(e Expr) []Expr {
 }
 
 func (v *view) settleAll(ctx context.Context) (*doubt, error) {
+	for _, d := range v.gapDoubts() {
+		if a := v.settle(ctx, d); a.Found {
+			return &d, nil
+		} else if a.Undecided != "" {
+			return nil, d.undecided(a)
+		}
+	}
 	panics := Truth(false)
 	for _, d := range v.doubts {
 		if d.rule == nil {

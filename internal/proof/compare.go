@@ -3,7 +3,6 @@ package proof
 import (
 	"context"
 	"fmt"
-	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -61,12 +60,12 @@ func (q *inquiry) compare(ctx context.Context) (Verdict, error) {
 }
 
 func (q *inquiry) run(ctx context.Context, cases []Case) ([]Outcome, error) {
-	outcomes, err := q.runner.Run(ctx, q.name, cases)
+	outcomes, err := q.runner.Run(ctx, q.name, q.function.runnable(cases))
 	if err != nil {
-		return nil, fmt.Errorf("the formula can't be compared with the compiled function: %w", err)
+		return nil, fmt.Errorf("the formula can't be compared with the %s: %w", q.function.real(), err)
 	}
 	if len(outcomes) != len(cases) {
-		return nil, fmt.Errorf("the formula can't be compared with the compiled function: it gave %d answers for %d inputs", len(outcomes), len(cases))
+		return nil, fmt.Errorf("the formula can't be compared with the %s: it gave %d answers for %d inputs", q.function.real(), len(outcomes), len(cases))
 	}
 	return outcomes, nil
 }
@@ -138,18 +137,21 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !formula.equals(real) {
-		return nil, fmt.Errorf("Proctor's formula and the compiled function disagree: for %s the formula gives %s, and the function gives %s; %s",
-			q.function.shown(input), q.function.toldResults(input, formula), q.function.toldResults(input, real), ourMistake)
+	if !formula.equals(real, q.function, input) {
+		return nil, q.function.disagree("Proctor's formula", "", "the formula gives", input, q.function.toldResults(input, formula), q.function.toldResults(input, real))
 	}
 	own, err := q.function.follow(input, mostRun, leastPick)
 	if err != nil {
-		return nil, fmt.Errorf("for %s: %w", q.function.shown(input), err)
+		return nil, q.forInput(input, err)
 	}
 	if err := q.function.sameWatched(input, own.Outcome, real); err != nil {
 		return nil, err
 	}
-	values, where := named(q.function.Params, input.Values), q.function.shown(input)
+	values, err := q.function.givenAmounts(input)
+	if err != nil {
+		return nil, err
+	}
+	where := q.function.shown(input)
 	allowed := true
 	for i, rule := range q.requires {
 		held, err := checkRule(rule, values, where, r.requires[i])
@@ -162,7 +164,9 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 	if real.Panic != "" {
 		broken = append(broken, panicName(real.Panic))
 	} else {
-		maps.Copy(values, named(q.function.Results, real.Values))
+		if values, err = q.function.allAmounts(input, real.Seen); err != nil {
+			return nil, err
+		}
 		where += ", " + q.function.toldResults(input, real)
 		for i, rule := range q.ensures {
 			held, err := checkRule(rule, values, where, !r.broken[i])
@@ -208,8 +212,8 @@ func (q *inquiry) formulaOutcome(input Case, r row) (Outcome, error) {
 	return Outcome{}, fmt.Errorf("Proctor's formula doesn't give one outcome: for %s it gives %s; %s", q.function.shown(input), strings.Join(told, " and "), ourMistake)
 }
 
-func (o Outcome) equals(other Outcome) bool {
-	return o.Panic == other.Panic && slices.EqualFunc(o.Values, other.Values, func(a, b *big.Int) bool { return a.Cmp(b) == 0 })
+func (o Outcome) equals(other Outcome, f Function, c Case) bool {
+	return o.Panic == other.Panic && (o.Panic != "" || o.Seen.equals(other.Seen, f.sees(c), f.Results, nil, 0))
 }
 
 func panicName(what string) string { return "a panic (" + what + ")" }

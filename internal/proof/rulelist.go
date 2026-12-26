@@ -55,7 +55,8 @@ func (s scope) listOf(part string) (l List, first, isPart bool) {
 }
 
 func (s scope) view(l List) (bound, error) {
-	v := &listView{start: number64(l.Start), length: number64(l.Length), text: l.isText(), items: l.Items}
+	ruled := func(part string, t Type) Expr { return s.ruled(Variable{Name: part, Type: t}, l.Within) }
+	v := &listView{start: number64(l.Start), length: ruled(l.Length, address), text: l.isText(), items: l.Items}
 	v.room = v.length
 	for _, i := range l.Items {
 		var found [3]Variable
@@ -71,7 +72,7 @@ func (s scope) view(l List) (bound, error) {
 	if v.text {
 		return bound{list: v}, nil
 	}
-	v.room, v.set = number64(l.Capacity), Read(Variable{Name: l.Set})
+	v.room, v.set = ruled(l.Capacity, address), ruled(l.Set, Bool)
 	return bound{expr: v.set, orNull: true, list: v}, nil
 }
 

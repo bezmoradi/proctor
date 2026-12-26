@@ -27,6 +27,8 @@ says withinitself '{"function": {"assumes": "x", "params": [{"name": "p", "type"
 says withinplain '{"function": {"assumes": "x", "params": [{"name": "p", "type": "bool"}, {"name": "a", "type": "int8", "within": "p"}]}}'
 says withinresult '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int8", "within": "r"}], "results": [{"name": "r", "type": "bool", "nilable": true}]}}'
 says withinlist '{"function": {"assumes": "x", "params": [{"name": "s", "type": "int64"}, {"name": "n", "type": "int64"}], "memories": [{"name": "m", "type": "uint8[]"}], "free": "f", "given": [{"name": "t", "start": "s", "length": "n", "most": 9, "within": "p", "items": [{"memory": "m"}]}]}}'
+says withincircle '{"function": {"assumes": "x", "params": [{"name": "p", "type": "bool", "nilable": true, "within": "q"}, {"name": "q", "type": "bool", "nilable": true, "within": "p"}]}}'
+says withinloop '{"function": {"assumes": "x", "params": [{"name": "p", "type": "bool", "nilable": true}, {"name": "a", "type": "int8", "within": "p"}], "steps": [{"kind": "loop", "file": "shop/price.py", "line": 1, "condition": {"op": "var", "name": "p"}, "loop": {"line": "for", "variables": [{"name": "a", "type": "int8", "within": "p"}]}}]}}'
 says nilnumber '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int8", "nilable": true}]}}'
 says again '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int8"}, {"name": "a", "type": "int8"}]}}'
 gives operator "{\"op\": \"pow\", \"args\": [$a, $a]}"

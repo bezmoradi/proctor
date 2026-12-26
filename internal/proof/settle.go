@@ -2,7 +2,6 @@ package proof
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 )
@@ -21,6 +20,9 @@ type inquiry struct {
 
 func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 	if err := q.raiseDoubts(); err != nil {
+		return Verdict{}, err
+	}
+	if err := q.closeGaps(ctx); err != nil {
 		return Verdict{}, err
 	}
 	var undecided error
@@ -63,7 +65,7 @@ func (q *inquiry) raiseDoubts() error {
 		}
 	}
 	if len(q.doubts) == 0 {
-		return errors.New("the translated function neither returns nor panics")
+		return flawed("the translated function neither returns nor panics")
 	}
 	return nil
 }
@@ -74,10 +76,10 @@ func (x panicPoint) doubt() doubt {
 	return doubt{breaks: panicAt(x.what, x.place), asks: fmt.Sprintf("whether it panics (%s, at %s)", x.what, x.place), panics: x.what, reached: x.reached}
 }
 
-func panicDoubts(points []panicPoint) []doubt {
+func merged(points []panicPoint, doubtOf func(panicPoint) doubt) []doubt {
 	var out []doubt
 	for _, x := range points {
-		d := x.doubt()
+		d := doubtOf(x)
 		if i := slices.IndexFunc(out, d.same); i >= 0 {
 			out[i].reached = Either(out[i].reached, x.reached)
 			continue
@@ -112,12 +114,15 @@ func (q *inquiry) question(d doubt) Question {
 func (q *inquiry) ask(wanted ...Expr) Question {
 	return Question{
 		Inputs: q.function.Params, Definitions: q.paths.definitions,
-		Conditions: append(assumptions(q.function.Params), wanted...), Wanted: q.function.Params,
+		Conditions: wanted, Wanted: q.function.Params,
 	}
 }
 
 func (q *inquiry) confirm(ctx context.Context, d doubt, input Case) (Verdict, error) {
 	cases := []Case{input}
+	if bare, differs := q.function.bare(input); differs {
+		cases = []Case{bare, input}
+	}
 	rows, err := q.evaluate(ctx, cases)
 	if err != nil {
 		return Verdict{}, err
@@ -126,16 +131,22 @@ func (q *inquiry) confirm(ctx context.Context, d doubt, input Case) (Verdict, er
 	if err != nil {
 		return Verdict{}, err
 	}
-	broken, err := q.check(input, rows[0], outcomes[0])
-	if err != nil {
-		return Verdict{}, err
+	at, broken := 0, []string(nil)
+	for i, c := range cases {
+		if broken, err = q.check(c, rows[i], outcomes[i]); err != nil {
+			return Verdict{}, err
+		}
+		if at = i; slices.Contains(broken, d.name()) {
+			break
+		}
 	}
+	input = cases[at]
 	if !slices.Contains(broken, d.name()) {
-		return Verdict{}, fmt.Errorf("Z3 found that %s breaks %s, but the function's own answer (%s) doesn't by exact arithmetic; %s", q.function.shown(input), d.name(), q.function.toldResults(input, outcomes[0]), ourMistake)
+		return Verdict{}, fmt.Errorf("Z3 found that %s breaks %s, but the function's own answer (%s) doesn't by exact arithmetic; %s", q.function.shown(input), d.name(), q.function.toldResults(input, outcomes[at]), ourMistake)
 	}
 	v := Verdict{Result: Broken, Breaks: d.breaks, Input: q.function.shownGiven(input)}
 	if d.rule != nil {
-		v.Gives = q.function.toldResults(input, outcomes[0])
+		v.Gives = q.function.toldResults(input, outcomes[at])
 	}
 	return v, nil
 }

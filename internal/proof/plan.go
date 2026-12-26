@@ -10,6 +10,7 @@ import (
 const beforeCall = "before("
 
 type plan struct {
+	by        string
 	loop      *Loop
 	place     Place
 	listed    bool
@@ -68,7 +69,7 @@ func (q *inquiry) matchLoops(entries []LoopRules, given []plan) error {
 		if q.plans[s.Loop.Number] != nil {
 			return fmt.Errorf("%s: the loop %q stands twice in the translated function; %s", s.Place, s.Loop.Line, ourMistake)
 		}
-		q.plans[s.Loop.Number] = &plan{loop: s.Loop, place: s.Place, tested: numbersIn(s.Condition), limits: constantsIn(s.Condition), assigned: targets(slices.Concat(s.Loop.Test, s.Body, s.Loop.After))}
+		q.plans[s.Loop.Number] = &plan{by: q.function.By, loop: s.Loop, place: s.Place, tested: numbersIn(s.Condition), limits: constantsIn(s.Condition), assigned: targets(slices.Concat(s.Loop.Test, s.Body, s.Loop.After))}
 	}
 	for i, e := range entries {
 		line := withoutSpace(e.Loop)

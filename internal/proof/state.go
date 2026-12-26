@@ -30,7 +30,7 @@ func (p *point) shownHead(f Function, env environment, withCounter bool) ([]Inpu
 				out = append(out, Input{l.Name, v.String()})
 			}
 		case !isChanged(v.Name) || v.Unnamed:
-		case v.Name == p.counter():
+		case p.counts(v):
 			counter = append(counter, Input{turnsTold, valueText(v, n)})
 		default:
 			out = append(out, Input{v.told(), valueText(v, n)})

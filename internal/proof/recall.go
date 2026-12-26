@@ -1,8 +1,6 @@
 package proof
 
 import (
-	"errors"
-	"fmt"
 	"math/big"
 	"slices"
 )
@@ -69,7 +67,7 @@ func (r *exactRun) changed(op Op, args []exactValue) (remembered, error) {
 		count = args[2].number
 	}
 	if out.cells == nil || from == nil || count == nil {
-		return remembered{}, errors.New("the translated function writes an item of something that has none")
+		return remembered{}, flawed("the translated function writes an item of something that has none")
 	}
 	if count.Sign() <= 0 {
 		return out, nil
@@ -79,7 +77,7 @@ func (r *exactRun) changed(op Op, args []exactValue) (remembered, error) {
 	}
 	r.left -= int(count.Int64())
 	if !from.IsInt64() || !plus(from, count.Int64()).IsInt64() {
-		return remembered{}, fmt.Errorf("the translated function writes to address %s; %s", from, ourMistake)
+		return remembered{}, flawed("the translated function writes to address %s", from)
 	}
 	items := make([]*big.Int, count.Int64())
 	for i := range items {
@@ -91,7 +89,7 @@ func (r *exactRun) changed(op Op, args []exactValue) (remembered, error) {
 		default:
 			at := plus(args[3].number, int64(i))
 			if args[2].memory.cells == nil || !at.IsInt64() || args[2].memory.item(at.Int64()) == nil {
-				return remembered{}, fmt.Errorf("the translated function copies address %s, where nothing is; %s", at, ourMistake)
+				return remembered{}, flawed("the translated function copies address %s, where nothing is", at)
 			}
 			items[i] = args[2].memory.item(at.Int64())
 		}
