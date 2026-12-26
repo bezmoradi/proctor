@@ -20,19 +20,27 @@ var assignOperators = map[token.Token]token.Token{
 
 func (t *translator) block(list []ast.Stmt) {
 	for _, s := range list {
+		if t.stopped {
+			return
+		}
 		err := t.statement(s)
+		if err == nil && t.count > mostSteps {
+			err = &unsupported{fmt.Sprintf("a function that takes more than %d steps with the functions it calls", mostSteps), t.start}
+		}
 		if err == nil {
 			continue
 		}
 		u, ok := errors.AsType[*unsupported](err)
 		if !ok {
-			u = &unsupported{err.Error(), s.Pos()}
+			u = &unsupported{err.Error(), t.src.place(s.Pos())}
 		}
-		t.emit(proof.Step{Kind: proof.StepUnsupported, Place: t.src.place(u.at), What: u.what})
+		t.emit(proof.Step{Kind: proof.StepUnsupported, Place: u.at, What: u.what})
+		t.stopped = true
 	}
 }
 
 func (t *translator) statement(s ast.Stmt) error {
+	t.order = newOrder()
 	switch s := s.(type) {
 	case *ast.EmptyStmt:
 		return nil
@@ -41,6 +49,8 @@ func (t *translator) statement(s ast.Stmt) error {
 		return nil
 	case *ast.IfStmt:
 		return t.branch(s)
+	case *ast.SwitchStmt:
+		return t.switches(s)
 	case *ast.ReturnStmt:
 		return t.returns(s)
 	case *ast.AssignStmt:
@@ -50,12 +60,21 @@ func (t *translator) statement(s ast.Stmt) error {
 	case *ast.DeclStmt:
 		return t.declaration(s)
 	case *ast.ExprStmt:
-		if call, ok := s.X.(*ast.CallExpr); ok && t.isPanic(call) {
-			return t.panics(call)
-		}
-		return &unsupported{describeExpr(s.X), s.Pos()}
+		return t.effect(s)
 	}
-	return &unsupported{describeStatement(s), s.Pos()}
+	return t.unsupported(describeStatement(s), s.Pos())
+}
+
+func (t *translator) effect(s *ast.ExprStmt) error {
+	call, ok := ast.Unparen(s.X).(*ast.CallExpr)
+	if !ok {
+		return t.unsupported(describeExpr(s.X), s.Pos())
+	}
+	if t.isPanic(call) {
+		return t.panics(call)
+	}
+	_, err := t.call(call)
+	return err
 }
 
 func (t *translator) branch(s *ast.IfStmt) error {
@@ -63,8 +82,9 @@ func (t *translator) branch(s *ast.IfStmt) error {
 		if err := t.statement(s.Init); err != nil {
 			return err
 		}
+		t.order = newOrder()
 	}
-	cond, err := t.expr(s.Cond)
+	cond, err := t.scalar(s.Cond)
 	if err != nil {
 		return err
 	}
@@ -73,25 +93,28 @@ func (t *translator) branch(s *ast.IfStmt) error {
 	if s.Else != nil {
 		other = t.inside(func() { t.block([]ast.Stmt{s.Else}) })
 	}
-	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(s.Pos()), Value: cond, Then: then, Else: other})
+	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(s.Pos()), Condition: cond, Then: then, Else: other})
 	return nil
 }
 
 func (t *translator) returns(s *ast.ReturnStmt) error {
-	var value proof.Expr
-	switch len(s.Results) {
-	case 0:
-		value = proof.Read(t.vars[t.result])
-	case 1:
+	values := t.frame.named
+	if len(s.Results) > 0 {
 		var err error
-		if value, err = t.expr(s.Results[0]); err != nil {
+		if values, err = t.list(s.Results, t.frame.results); err != nil {
 			return err
 		}
-	default:
-		return &unsupported{"a return of several values", s.Pos()}
 	}
-	t.emit(proof.Step{Kind: proof.StepReturn, Place: t.src.place(s.Pos()), Value: value})
+	t.returnStep(s.Pos(), values)
 	return nil
+}
+
+func (t *translator) returnStep(at token.Pos, values []value) {
+	var parts []proof.Expr
+	for _, v := range values {
+		parts = append(parts, v.parts...)
+	}
+	t.emit(t.step(proof.StepReturn, at, nil, append(parts, reads(t.frame.after)...)))
 }
 
 func (t *translator) isPanic(call *ast.CallExpr) bool {
@@ -104,9 +127,15 @@ func (t *translator) isPanic(call *ast.CallExpr) bool {
 }
 
 func (t *translator) panics(call *ast.CallExpr) error {
-	if t.src.info.Types[call.Args[0]].Value == nil {
-		if _, err := t.expr(call.Args[0]); err != nil {
+	if arg := call.Args[0]; t.src.info.Types[arg].Value == nil {
+		v, err := t.expr(arg)
+		switch {
+		case err != nil:
 			return err
+		case v.null || v.to != nil:
+			return t.unsupported("a panic with nil or a pointer", call.Pos())
+		case isError(v.of) && v.parts[0].Op != proof.OpConst:
+			return t.unsupported("a panic with an error that can be nil", call.Pos())
 		}
 	}
 	t.panicStep(call.Pos(), panicCalled)
@@ -119,91 +148,138 @@ func (t *translator) panicStep(at token.Pos, what string) {
 
 func (t *translator) panicIf(at token.Pos, cond proof.Expr, what string) {
 	then := t.inside(func() { t.panicStep(at, what) })
-	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(at), Value: cond, Then: then})
+	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(at), Condition: cond, Then: then})
+	t.order.panics = true
 }
 
 func (t *translator) assignment(s *ast.AssignStmt) error {
 	if op, compound := assignOperators[s.Tok]; compound {
-		v, err := t.target(s.Lhs[0])
+		x, err := t.scalar(s.Lhs[0])
 		if err != nil {
 			return err
 		}
-		value, err := t.binary(op, s.TokPos, proof.Read(v), s.Rhs[0])
+		result, err := t.binary(op, s.TokPos, x, s.Rhs[0])
 		if err != nil {
 			return err
 		}
-		t.assign(s.Pos(), v, value)
-		return nil
+		return t.store(s.Lhs[0], known(t.src.info.TypeOf(s.Lhs[0]), result))
 	}
-	if len(s.Lhs) != len(s.Rhs) {
-		return &unsupported{describeExpr(s.Rhs[0]), s.Rhs[0].Pos()}
+	targets := make([]types.Type, len(s.Lhs))
+	for i, l := range s.Lhs {
+		if !isBlank(l) {
+			targets[i] = t.wanted(l, t.src.info.TypeOf(l))
+		}
 	}
-	values, err := t.values(s.Rhs)
+	values, err := t.list(s.Rhs, targets)
 	if err != nil {
 		return err
 	}
 	for i, l := range s.Lhs {
-		if name, ok := l.(*ast.Ident); ok && name.Name == "_" {
+		if isBlank(l) {
 			continue
 		}
-		v, err := t.target(l)
-		if err != nil {
+		if err := t.store(l, values[i]); err != nil {
 			return err
 		}
-		t.assign(l.Pos(), v, values[i])
 	}
 	return nil
 }
 
-func (t *translator) values(list []ast.Expr) ([]proof.Expr, error) {
-	out := make([]proof.Expr, len(list))
+func (t *translator) wanted(target ast.Expr, of types.Type) types.Type {
+	_, pointer := pointedStruct(of)
+	if _, name := ast.Unparen(target).(*ast.Ident); name && !pointer && !t.src.layoutOf(of).known {
+		return nil
+	}
+	return of
+}
+
+func isBlank(e ast.Expr) bool {
+	name, ok := e.(*ast.Ident)
+	return ok && name.Name == "_"
+}
+
+func (t *translator) list(list []ast.Expr, targets []types.Type) ([]value, error) {
+	if len(list) == 1 && len(targets) > 1 {
+		call, ok := ast.Unparen(list[0]).(*ast.CallExpr)
+		if !ok {
+			return nil, t.unsupported(describeExpr(list[0]), list[0].Pos())
+		}
+		values, err := t.call(call)
+		if err != nil {
+			return nil, err
+		}
+		for i, to := range targets {
+			if to == nil {
+				continue
+			}
+			if values[i], err = t.fit(values[i], to, list[0].Pos()); err != nil {
+				return nil, err
+			}
+		}
+		return values, nil
+	}
+	out := make([]value, len(list))
 	for i, e := range list {
-		value, err := t.expr(e)
+		v, err := t.value(e, targets[i])
 		if err != nil {
 			return nil, err
 		}
 		if len(list) > 1 {
-			value = proof.Read(t.temporary(e.Pos(), value))
+			v = t.snapshot(e.Pos(), v)
 		}
-		out[i] = value
+		out[i] = v
 	}
 	return out, nil
 }
 
-func (t *translator) target(e ast.Expr) (proof.Variable, error) {
-	name, ok := ast.Unparen(e).(*ast.Ident)
-	if !ok {
-		return proof.Variable{}, &unsupported{"an assignment to " + describeExpr(e), e.Pos()}
+func (t *translator) value(e ast.Expr, to types.Type) (value, error) {
+	if to != nil {
+		return t.give(e, to)
 	}
-	if o := t.src.info.Defs[name]; o != nil {
-		return t.declare(name, o)
-	}
-	return t.known(name)
+	return t.expr(e)
 }
 
-func (t *translator) declare(name *ast.Ident, o types.Object) (proof.Variable, error) {
-	ty, ok := typeOf(o.Type())
-	if !ok {
-		return proof.Variable{}, &unsupported{"a variable of type " + t.typeName(o.Type()), name.Pos()}
+func (t *translator) snapshot(at token.Pos, v value) value {
+	if len(v.parts) == 0 {
+		return v
 	}
-	v := t.variable(name.Name, ty)
-	t.vars[o] = v
-	return v, nil
+	vars := make([]proof.Variable, len(v.parts))
+	for i, p := range v.parts {
+		vars[i] = t.variable("temporary", p.Type)
+	}
+	t.emit(t.step(proof.StepAssign, at, vars, v.parts))
+	return value{of: v.of, parts: reads(vars)}
 }
 
-func (t *translator) known(name *ast.Ident) (proof.Variable, error) {
-	o := t.src.info.Uses[name]
-	if v, ok := t.vars[o]; ok {
-		return v, nil
+func (t *translator) store(e ast.Expr, v value) error {
+	if name, ok := ast.Unparen(e).(*ast.Ident); ok {
+		if o := t.src.info.Defs[name]; o != nil {
+			return t.declare(name, o, v)
+		}
 	}
-	if o != nil && o.Parent() == t.src.types.Scope() {
-		return proof.Variable{}, &unsupported{"the package-level variable " + name.Name, name.Pos()}
+	to, err := t.look(e)
+	if err != nil {
+		return err
 	}
-	return proof.Variable{}, &unsupported{"the name " + name.Name, name.Pos()}
+	if to.to != nil || !to.stored {
+		return t.unsupported("an assignment to "+describeExpr(e), e.Pos())
+	}
+	t.assign(e.Pos(), to.vars, v.parts)
+	return nil
+}
+
+func (t *translator) declare(name *ast.Ident, o types.Object, v value) error {
+	l := t.src.layoutOf(o.Type())
+	if !l.known || v.to != nil {
+		return t.unsupported("a variable of type "+t.src.typeName(o.Type()), name.Pos())
+	}
+	t.vars[o] = t.fresh(name.Name, o.Type())
+	t.assign(name.Pos(), t.vars[o].vars, v.parts)
+	return nil
 }
 
 func (t *translator) incDec(s *ast.IncDecStmt) error {
-	v, err := t.target(s.X)
+	x, err := t.scalar(s.X)
 	if err != nil {
 		return err
 	}
@@ -211,50 +287,55 @@ func (t *translator) incDec(s *ast.IncDecStmt) error {
 	if s.Tok == token.DEC {
 		op = proof.OpSub
 	}
-	t.assign(s.Pos(), v, proof.Apply(op, v.Type, proof.Read(v), proof.Const(v.Type, big.NewInt(1))))
-	return nil
+	return t.store(s.X, known(t.src.info.TypeOf(s.X), proof.Apply(op, x.Type, x, proof.Const(x.Type, big.NewInt(1)))))
 }
 
 func (t *translator) declaration(s *ast.DeclStmt) error {
 	d, ok := s.Decl.(*ast.GenDecl)
 	if !ok {
-		return &unsupported{"a declaration", s.Pos()}
+		return t.unsupported("a declaration", s.Pos())
 	}
 	switch d.Tok {
 	case token.CONST, token.TYPE:
 		return nil
 	case token.VAR:
 		for _, spec := range d.Specs {
+			t.order = newOrder()
 			if err := t.varSpec(spec.(*ast.ValueSpec)); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	return &unsupported{fmt.Sprintf("a declaration of %s", d.Tok), s.Pos()}
+	return t.unsupported(fmt.Sprintf("a declaration of %s", d.Tok), s.Pos())
 }
 
 func (t *translator) varSpec(s *ast.ValueSpec) error {
-	if len(s.Values) > 0 && len(s.Values) != len(s.Names) {
-		return &unsupported{describeExpr(s.Values[0]), s.Values[0].Pos()}
+	targets := make([]types.Type, len(s.Names))
+	for i, name := range s.Names {
+		if o := t.src.info.Defs[name]; o != nil {
+			targets[i] = t.wanted(name, o.Type())
+		}
 	}
-	values, err := t.values(s.Values)
-	if err != nil {
-		return err
+	var values []value
+	if len(s.Values) > 0 {
+		var err error
+		if values, err = t.list(s.Values, targets); err != nil {
+			return err
+		}
 	}
 	for i, name := range s.Names {
 		if name.Name == "_" {
 			continue
 		}
-		v, err := t.declare(name, t.src.info.Defs[name])
-		if err != nil {
+		o := t.src.info.Defs[name]
+		v := value{parts: zeros(t.src.layoutOf(o.Type()))}
+		if len(values) > 0 {
+			v = values[i]
+		}
+		if err := t.declare(name, o, v); err != nil {
 			return err
 		}
-		value := zero(v.Type)
-		if len(values) > 0 {
-			value = values[i]
-		}
-		t.assign(name.Pos(), v, value)
 	}
 	return nil
 }

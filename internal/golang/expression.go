@@ -2,10 +2,9 @@ package golang
 
 import (
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
-	"math/big"
+	"maps"
 
 	"proctor/internal/proof"
 )
@@ -35,61 +34,6 @@ func typeOf(t types.Type) (proof.Type, bool) {
 	return out, ok
 }
 
-func zero(t proof.Type) proof.Expr { return proof.Const(t, new(big.Int)) }
-
-func (t *translator) expr(e ast.Expr) (proof.Expr, error) {
-	tv := t.src.info.Types[e]
-	if tv.Value != nil {
-		return t.constant(e, tv)
-	}
-	switch e := e.(type) {
-	case *ast.ParenExpr:
-		return t.expr(e.X)
-	case *ast.Ident:
-		v, err := t.known(e)
-		return proof.Read(v), err
-	case *ast.UnaryExpr:
-		return t.unary(e)
-	case *ast.BinaryExpr:
-		if e.Op == token.LAND || e.Op == token.LOR {
-			return t.shortCircuit(e)
-		}
-		x, err := t.expr(e.X)
-		if err != nil {
-			return proof.Expr{}, err
-		}
-		return t.binary(e.Op, e.OpPos, x, e.Y)
-	case *ast.CallExpr:
-		if t.src.info.Types[e.Fun].IsType() {
-			return t.conversion(e, tv.Type)
-		}
-	}
-	return proof.Expr{}, &unsupported{describeExpr(e), e.Pos()}
-}
-
-func (t *translator) constant(e ast.Expr, tv types.TypeAndValue) (proof.Expr, error) {
-	ty, ok := typeOf(tv.Type)
-	if !ok {
-		return proof.Expr{}, &unsupported{"a value of type " + t.typeName(tv.Type), e.Pos()}
-	}
-	if ty.IsBool() {
-		return proof.Truth(constant.BoolVal(tv.Value)), nil
-	}
-	n, ok := integer(tv.Value)
-	if !ok {
-		return proof.Expr{}, &unsupported{"a constant that isn't a whole number", e.Pos()}
-	}
-	return proof.Const(ty, n), nil
-}
-
-func integer(v constant.Value) (*big.Int, bool) {
-	whole := constant.ToInt(v)
-	if whole.Kind() != constant.Int {
-		return nil, false
-	}
-	return new(big.Int).SetString(whole.ExactString(), 10)
-}
-
 func (t *translator) unary(e *ast.UnaryExpr) (proof.Expr, error) {
 	var op proof.Op
 	switch e.Op {
@@ -98,35 +42,107 @@ func (t *translator) unary(e *ast.UnaryExpr) (proof.Expr, error) {
 	case token.XOR, token.NOT:
 		op = proof.OpNot
 	default:
-		return proof.Expr{}, &unsupported{describeExpr(e), e.Pos()}
+		return proof.Expr{}, t.unsupported(describeExpr(e), e.Pos())
 	}
-	x, err := t.expr(e.X)
+	x, err := t.scalar(e.X)
 	if err != nil {
 		return proof.Expr{}, err
 	}
 	return proof.Apply(op, x.Type, x), nil
 }
 
+func (t *translator) operation(e *ast.BinaryExpr) (proof.Expr, error) {
+	switch e.Op {
+	case token.LAND, token.LOR:
+		return t.shortCircuit(e)
+	case token.EQL, token.NEQ:
+		x, err := t.expr(e.X)
+		if err != nil {
+			return proof.Expr{}, err
+		}
+		y, err := t.expr(e.Y)
+		if err != nil {
+			return proof.Expr{}, err
+		}
+		same, err := t.equal(x, y, e.OpPos)
+		if err == nil && e.Op == token.NEQ {
+			same = proof.Not(same)
+		}
+		return same, err
+	}
+	x, err := t.scalar(e.X)
+	if err != nil {
+		return proof.Expr{}, err
+	}
+	return t.binary(e.Op, e.OpPos, x, e.Y)
+}
+
+func (t *translator) equal(x, y value, at token.Pos) (proof.Expr, error) {
+	if x.null {
+		x, y = y, x
+	}
+	switch {
+	case y.null && x.to != nil:
+		return proof.Not(x.to.set), nil
+	case y.null && !x.null && isError(x.of):
+		return proof.Not(x.parts[0]), nil
+	case x.to != nil && y.to != nil:
+		return proof.Expr{}, t.unsupported("a comparison of two pointers", at)
+	case x.null || y.null || x.to != nil || y.to != nil:
+		return proof.Expr{}, t.unsupported("this comparison with nil", at)
+	}
+	l := t.src.layoutOf(x.of)
+	if !l.comparable() || !l.sameShape(t.src.layoutOf(y.of)) {
+		return proof.Expr{}, t.unsupported("a comparison of values of type "+t.src.typeName(x.of), at)
+	}
+	same := proof.Truth(true)
+	for i := range x.parts {
+		part := proof.Apply(proof.OpEq, proof.Bool, x.parts[i], y.parts[i])
+		if i == 0 {
+			same = part
+		} else {
+			same = proof.Both(same, part)
+		}
+	}
+	return same, nil
+}
+
 func (t *translator) shortCircuit(e *ast.BinaryExpr) (proof.Expr, error) {
-	x, err := t.expr(e.X)
-	if err != nil {
-		return proof.Expr{}, err
-	}
+	var out proof.Expr
+	var inner order
+	err := t.ordered(e.Pos(), func() error {
+		x, err := t.scalar(e.X)
+		if err != nil {
+			return err
+		}
+		out, err = t.lazily(e.Op, e.OpPos, x, func() (proof.Expr, error) { return t.scalar(e.Y) })
+		inner = t.order
+		return err
+	})
+	maps.Copy(t.order.reads, inner.reads)
+	return out, err
+}
+
+func (t *translator) lazily(op token.Token, at token.Pos, x proof.Expr, right func() (proof.Expr, error)) (proof.Expr, error) {
 	var y proof.Expr
-	steps := t.inside(func() { y, err = t.expr(e.Y) })
+	var err error
+	left := t.order
+	t.order = newOrder()
+	steps := t.inside(func() { y, err = right() })
+	t.order.add(left)
 	if err != nil {
 		return proof.Expr{}, err
 	}
-	op, needed := proof.OpAnd, x
-	if e.Op == token.LOR {
-		op, needed = proof.OpOr, proof.Not(x)
+	known, needed := proof.OpAnd, x
+	if op == token.LOR {
+		known, needed = proof.OpOr, proof.Not(x)
 	}
 	if len(steps) == 0 {
-		return proof.Apply(op, proof.Bool, x, y), nil
+		return proof.Apply(known, proof.Bool, x, y), nil
 	}
-	v := t.temporary(e.Pos(), x)
-	steps = append(steps, proof.Step{Kind: proof.StepAssign, Place: t.src.place(e.OpPos), Target: v, Value: y})
-	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(e.OpPos), Value: needed, Then: steps})
+	v := t.temporary(at, x)
+	steps = append(steps, t.step(proof.StepAssign, at, []proof.Variable{v}, []proof.Expr{y}))
+	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(at), Condition: needed, Then: steps})
 	return proof.Read(v), nil
 }
 
@@ -138,10 +154,6 @@ func (t *translator) binary(op token.Token, at token.Pos, x proof.Expr, right as
 	switch op {
 	case token.SHL, token.SHR:
 		return t.shift(op, at, x, y), nil
-	case token.EQL:
-		return proof.Apply(proof.OpEq, proof.Bool, x, y), nil
-	case token.NEQ:
-		return proof.Not(proof.Apply(proof.OpEq, proof.Bool, x, y)), nil
 	case token.LSS:
 		return proof.Apply(proof.OpLt, proof.Bool, x, y), nil
 	case token.LEQ:
@@ -160,17 +172,17 @@ func (t *translator) binary(op token.Token, at token.Pos, x proof.Expr, right as
 	if known, ok := integerOperators[op]; ok {
 		return proof.Apply(known, x.Type, x, y), nil
 	}
-	return proof.Expr{}, &unsupported{"the operator " + op.String(), at}
+	return proof.Expr{}, t.unsupported("the operator "+op.String(), at)
 }
 
 func (t *translator) operand(op token.Token, e ast.Expr) (proof.Expr, error) {
 	tv := t.src.info.Types[e]
 	if tv.Value == nil || op != token.SHL && op != token.SHR {
-		return t.expr(e)
+		return t.scalar(e)
 	}
 	n, ok := integer(tv.Value)
 	if !ok || !n.IsUint64() {
-		return proof.Expr{}, &unsupported{"this shift count", e.Pos()}
+		return proof.Expr{}, t.unsupported("this shift count", e.Pos())
 	}
 	return proof.Const(basicTypes[types.Uint64], n), nil
 }
@@ -191,16 +203,4 @@ func (t *translator) shift(op token.Token, at token.Pos, x, count proof.Expr) pr
 		kind = proof.OpShr
 	}
 	return proof.Apply(kind, x.Type, x, count)
-}
-
-func (t *translator) conversion(e *ast.CallExpr, to types.Type) (proof.Expr, error) {
-	ty, ok := typeOf(to)
-	if !ok {
-		return proof.Expr{}, &unsupported{"a conversion to " + t.typeName(to), e.Pos()}
-	}
-	x, err := t.expr(e.Args[0])
-	if err != nil || x.Type == ty {
-		return x, err
-	}
-	return proof.Apply(proof.OpConvert, ty, x), nil
 }

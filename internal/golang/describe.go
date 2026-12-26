@@ -13,8 +13,8 @@ func describeStatement(s ast.Stmt) string {
 		return "a for loop"
 	case *ast.RangeStmt:
 		return "a range loop"
-	case *ast.SwitchStmt, *ast.TypeSwitchStmt:
-		return "a switch statement"
+	case *ast.TypeSwitchStmt:
+		return "a type switch"
 	case *ast.SelectStmt:
 		return "a select statement"
 	case *ast.DeferStmt:
@@ -57,6 +57,9 @@ func describeExpr(e ast.Expr) string {
 	case *ast.UnaryExpr:
 		switch e.Op {
 		case token.AND:
+			if _, literal := ast.Unparen(e.X).(*ast.CompositeLit); literal {
+				return "the address of a composite literal"
+			}
 			return "the address of a variable"
 		case token.ARROW:
 			return "a receive from a channel"

@@ -35,7 +35,7 @@ func (q *inquiry) inputsFor(ctx context.Context, s side, c *chooser, count int) 
 	if count <= 0 {
 		return nil, nil
 	}
-	ask := Question{Inputs: q.function.Params, Definitions: q.paths.definitions, Conditions: []Expr{s.taken}, Wanted: q.function.Params}
+	ask := q.ask(s.taken)
 	first := q.solver.Find(ctx, ask)
 	switch {
 	case first.Undecided != "":

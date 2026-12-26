@@ -3,6 +3,7 @@ package proof
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -12,7 +13,7 @@ const ourMistake = "this is a mistake in Proctor, so report it with the function
 
 type row struct {
 	returned bool
-	result   *big.Int
+	results  []*big.Int
 	panics   []bool
 	requires []bool
 	broken   []bool
@@ -78,8 +79,8 @@ func (q *inquiry) evaluate(ctx context.Context, cases [][]*big.Int) ([]row, erro
 		t.Wanted = append(t.Wanted, v)
 	}
 	want(q.paths.returned)
-	if q.returns() {
-		want(Read(q.paths.result))
+	for _, r := range q.paths.results {
+		want(r)
 	}
 	for _, r := range q.requires {
 		want(r.expr)
@@ -113,8 +114,8 @@ func (q *inquiry) row(values []*big.Int) row {
 	}
 	truth := func() bool { return next().Sign() != 0 }
 	r := row{returned: truth()}
-	if q.returns() {
-		r.result = next()
+	for range q.paths.results {
+		r.results = append(r.results, next())
 	}
 	for range q.requires {
 		r.requires = append(r.requires, truth())
@@ -137,9 +138,9 @@ func (q *inquiry) check(input []*big.Int, r row, real Outcome) ([]string, error)
 	if err != nil {
 		return nil, err
 	}
-	if formula.Panic != real.Panic || real.Panic == "" && formula.Value.Cmp(real.Value) != 0 {
+	if !formula.equals(real) {
 		return nil, fmt.Errorf("Proctor's formula and the compiled function disagree: for %s the formula gives %s, and the function gives %s; %s",
-			given(q.function.Params, input), q.told(formula), q.told(real), ourMistake)
+			given(q.function.Params, input), q.told(input, formula), q.told(input, real), ourMistake)
 	}
 	values, where := named(q.function.Params, input), given(q.function.Params, input)
 	allowed := true
@@ -154,8 +155,8 @@ func (q *inquiry) check(input []*big.Int, r row, real Outcome) ([]string, error)
 	if real.Panic != "" {
 		broken = append(broken, panicName(real.Panic))
 	} else {
-		values[q.function.Result.Name] = amountOf(q.function.Result.Type, real.Value)
-		where += ", " + q.told(real)
+		maps.Copy(values, named(q.function.Results, real.Values))
+		where += ", " + q.told(input, real)
 		for i, rule := range q.ensures {
 			held, err := checkRule(rule, values, where, !r.broken[i])
 			if err != nil {
@@ -185,7 +186,7 @@ func (q *inquiry) formulaOutcome(input []*big.Int, r row) (Outcome, error) {
 		i++
 	}
 	if r.returned {
-		all = append(all, Outcome{Value: r.result})
+		all = append(all, Outcome{Values: r.results})
 	}
 	if len(all) == 1 {
 		return all[0], nil
@@ -195,16 +196,25 @@ func (q *inquiry) formulaOutcome(input []*big.Int, r row) (Outcome, error) {
 		told = nil
 	}
 	for _, o := range all {
-		told = append(told, q.told(o))
+		told = append(told, q.told(input, o))
 	}
 	return Outcome{}, fmt.Errorf("Proctor's formula doesn't give one outcome: for %s it gives %s; %s", given(q.function.Params, input), strings.Join(told, " and "), ourMistake)
 }
 
-func (q *inquiry) told(o Outcome) string {
+func (q *inquiry) told(input []*big.Int, o Outcome) string {
 	if o.Panic != "" {
 		return panicName(o.Panic)
 	}
-	return shown(q.function.Result, o.Value)
+	params, values := q.function.outcomes(), slices.Concat(input, o.Values)
+	told := allShown(params, values)[len(allShown(q.function.Params, input)):]
+	if len(told) == 0 {
+		return "an ordinary return"
+	}
+	return strings.Join(told, ", ")
+}
+
+func (o Outcome) equals(other Outcome) bool {
+	return o.Panic == other.Panic && slices.EqualFunc(o.Values, other.Values, func(a, b *big.Int) bool { return a.Cmp(b) == 0 })
 }
 
 func panicName(what string) string { return "a panic (" + what + ")" }

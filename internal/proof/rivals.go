@@ -37,8 +37,9 @@ func (q *inquiry) searchEdges(ctx context.Context) [][]*big.Int {
 	}
 	var found [][]*big.Int
 	for _, e := range q.paths.edges {
-		a := q.solver.Find(ctx, Question{Inputs: q.function.Params, Definitions: q.paths.definitions, Conditions: []Expr{e.taken}, Wanted: q.function.Params, Quick: true})
-		if a.Found {
+		ask := q.ask(e.taken)
+		ask.Quick = true
+		if a := q.solver.Find(ctx, ask); a.Found {
 			found = append(found, a.Values)
 		}
 	}
@@ -69,10 +70,9 @@ func (q *inquiry) misread(wrong reading) []Question {
 	var out []Question
 	for _, e := range []Expr{panics, breaks} {
 		if e.Op != OpConst {
-			out = append(out, Question{
-				Inputs: q.function.Params, Definitions: definitions, Conditions: append(conditions(q.requires), e),
-				Wanted: q.function.Params, Quick: true,
-			})
+			ask := q.ask(append(conditions(q.requires), e)...)
+			ask.Definitions, ask.Quick = definitions, true
+			out = append(out, ask)
 		}
 	}
 	return out

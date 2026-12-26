@@ -8,13 +8,14 @@ import (
 )
 
 type amount struct {
-	truth  bool
-	number *big.Int
+	truth   bool
+	nilable bool
+	number  *big.Int
 }
 
-func amountOf(t Type, n *big.Int) amount {
-	if t.IsBool() {
-		return amount{truth: n.Sign() != 0}
+func amountOf(v Variable, n *big.Int) amount {
+	if v.Type.IsBool() {
+		return amount{truth: n.Sign() != 0, nilable: v.Nilable}
 	}
 	return amount{number: n}
 }
@@ -34,7 +35,7 @@ func (a amount) String() string {
 }
 
 func withTruths(values map[string]amount) map[string]amount {
-	known := map[string]amount{"true": {truth: true}, "false": {}}
+	known := map[string]amount{"true": {truth: true}, "false": {}, "nil": {nilable: true}}
 	maps.Copy(known, values)
 	return known
 }
@@ -42,8 +43,11 @@ func withTruths(values map[string]amount) map[string]amount {
 func named(params []Variable, values []*big.Int) map[string]amount {
 	out := map[string]amount{}
 	for i, p := range params {
-		if !p.Unnamed {
-			out[p.Name] = amountOf(p.Type, values[i])
+		if p.Unnamed {
+			continue
+		}
+		for _, name := range append([]string{p.Name}, p.Aliases...) {
+			out[name] = amountOf(p, values[i])
 		}
 	}
 	return out
@@ -61,8 +65,8 @@ func allHold(rules []rule, values map[string]amount) (bool, error) {
 
 func holds(r rule, values map[string]amount) (bool, error) {
 	v, err := calculate(r.term, withTruths(values))
-	if err == nil && v.number != nil {
-		err = fmt.Errorf("%s is a number", r.text)
+	if err == nil && (v.number != nil || v.nilable) {
+		err = fmt.Errorf("%s isn't true or false", r.text)
 	}
 	if err != nil {
 		return false, fmt.Errorf("the rule %s can't be calculated: %w", r.text, err)
@@ -82,7 +86,7 @@ func calculate(t Term, values map[string]amount) (amount, error) {
 		return v, nil
 	}
 	args := make([]amount, len(t.Args))
-	numbers := 0
+	numbers, nilables := 0, 0
 	for i, a := range t.Args {
 		v, err := calculate(a, values)
 		if err != nil {
@@ -91,9 +95,14 @@ func calculate(t Term, values map[string]amount) (amount, error) {
 		if v.number != nil {
 			numbers++
 		}
+		if v.nilable {
+			nilables++
+		}
 		args[i] = v
 	}
 	switch {
+	case nilables > 0:
+		return onNil(t, args)
 	case len(args) == 1 && numbers == 0 && t.Op == "!":
 		return amount{truth: !args[0].truth}, nil
 	case len(args) == 1 && numbers == 1 && t.Op == "-":
@@ -104,6 +113,13 @@ func calculate(t Term, values map[string]amount) (amount, error) {
 		return onNumbers(t.Op, args[0].number, args[1].number)
 	}
 	return amount{}, fmt.Errorf("%s doesn't fit its values", t.Op)
+}
+
+func onNil(t Term, args []amount) (amount, error) {
+	if len(args) != 2 || !args[0].nilable || !args[1].nilable || (t.Args[0].Name == "nil") == (t.Args[1].Name == "nil") {
+		return amount{}, fmt.Errorf("%s doesn't fit its values", t.Op)
+	}
+	return onTruths(t.Op, args[0].truth, args[1].truth)
 }
 
 func onTruths(op string, a, b bool) (amount, error) {

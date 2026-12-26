@@ -1,6 +1,7 @@
 package golang
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,7 +23,7 @@ import (
 
 const (
 	listedFields = "Dir,ImportPath,GoFiles,CgoFiles,IgnoredGoFiles,TestGoFiles,XTestGoFiles,Module,Error"
-	listedImport = "{{.ImportPath}}\t{{.Export}}"
+	otherFields  = "Dir,ImportPath,GoFiles,CgoFiles,Module,Export"
 )
 
 var errInterrupted = errors.New("it was interrupted")
@@ -30,12 +31,13 @@ var errInterrupted = errors.New("it was interrupted")
 type listing struct {
 	Dir, ImportPath                                              string
 	GoFiles, CgoFiles, IgnoredGoFiles, TestGoFiles, XTestGoFiles []string
-	Module                                                       *struct{ GoVersion string }
+	Module                                                       *struct{ Path, GoVersion string }
+	Export                                                       string
 	Error                                                        *struct{ Err string }
 }
 
 func (r *Reader) loadPackage(ctx context.Context, folder string) (*source, error) {
-	s := &source{folder: folder, files: token.NewFileSet()}
+	s := newSource(folder)
 	dir := filepath.Join(r.root, filepath.FromSlash(folder))
 	tools, err := r.toolchain(ctx, dir)
 	if err != nil {
@@ -44,26 +46,43 @@ func (r *Reader) loadPackage(ctx context.Context, folder string) (*source, error
 	if err := s.list(ctx, r, dir); err != nil {
 		return nil, err
 	}
-	for _, name := range s.listed.GoFiles {
-		data, err := os.ReadFile(filepath.Join(s.listed.Dir, name))
-		if err != nil {
-			return nil, err
-		}
-		f, err := parser.ParseFile(s.files, path.Join(folder, name), data, parser.SkipObjectResolution)
-		if err != nil {
-			return nil, s.uncompiled(err, tools)
-		}
-		s.syntax = append(s.syntax, f)
+	if err := s.parse(); err != nil {
+		return nil, s.uncompiled(err, tools)
 	}
-	exports, err := r.exportFiles(ctx, dir, s.imports())
+	listed, err := r.listImports(ctx, dir, s.imports())
 	if err != nil {
 		return nil, fmt.Errorf("the imports of the package in %s can't be read: %w", s.shown(), err)
 	}
-	if err := s.check(exports); err != nil {
+	s.others = &others{from: s, listed: listed, sources: map[string]*source{}}
+	if err := s.check(); err != nil {
 		return nil, s.uncompiled(err, tools)
 	}
 	s.translateAll()
 	return s, nil
+}
+
+func newSource(folder string) *source {
+	return &source{folder: folder, files: token.NewFileSet(), layouts: map[types.Type]layout{}, declared: map[string]*ast.FuncDecl{}}
+}
+
+func (s *source) parse() error {
+	for _, name := range s.listed.GoFiles {
+		data, err := os.ReadFile(filepath.Join(s.listed.Dir, name))
+		if err != nil {
+			return err
+		}
+		f, err := parser.ParseFile(s.files, path.Join(s.folder, name), data, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		s.syntax = append(s.syntax, f)
+		for _, d := range f.Decls {
+			if decl, ok := d.(*ast.FuncDecl); ok && decl.Name.Name != "_" && (decl.Recv != nil || decl.Name.Name != "init") {
+				s.declared[declKey(decl)] = decl
+			}
+		}
+	}
+	return nil
 }
 
 func (s *source) list(ctx context.Context, r *Reader, dir string) error {
@@ -126,12 +145,12 @@ func (s *source) imports() []string {
 	return slices.Compact(out)
 }
 
-func (s *source) check(exports map[string]string) error {
+func (s *source) check() error {
 	var first error
 	conf := types.Config{
 		GoVersion: s.version,
 		Importer: importer.ForCompiler(s.files, "gc", func(p string) (io.ReadCloser, error) {
-			file := exports[p]
+			file := s.others.listed[p].Export
 			if file == "" {
 				return nil, fmt.Errorf("go list gave no compiled form of %s", p)
 			}
@@ -144,8 +163,8 @@ func (s *source) check(exports map[string]string) error {
 			}
 		},
 	}
-	s.info = &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
-	pkg, err := conf.Check(s.syntax[0].Name.Name, s.files, s.syntax, s.info)
+	s.info = &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	pkg, err := conf.Check(s.listed.ImportPath, s.files, s.syntax, s.info)
 	if first != nil {
 		return s.located(first)
 	}
@@ -161,21 +180,24 @@ func (s *source) located(err error) error {
 	return err
 }
 
-func (r *Reader) exportFiles(ctx context.Context, dir string, imports []string) (map[string]string, error) {
+func (r *Reader) listImports(ctx context.Context, dir string, imports []string) (map[string]listing, error) {
+	out := map[string]listing{}
 	if len(imports) == 0 {
-		return nil, nil
+		return out, nil
 	}
-	text, err := r.goCommand(ctx, dir, nil, append([]string{"list", "-export", "-f", listedImport, "--"}, imports...)...)
+	text, err := r.goCommand(ctx, dir, nil, append([]string{"list", "-export", "-deps", "-json=" + otherFields, "--"}, imports...)...)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]string{}
-	for line := range strings.Lines(string(text)) {
-		p, file, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
-		if !ok {
-			return nil, fmt.Errorf("go list gave a line that can't be read: %q", line)
+	for in := json.NewDecoder(bytes.NewReader(text)); ; {
+		var l listing
+		err := in.Decode(&l)
+		if errors.Is(err, io.EOF) {
+			return out, nil
 		}
-		out[p] = file
+		if err != nil {
+			return nil, fmt.Errorf("go list gave an answer that can't be read: %w", err)
+		}
+		out[l.ImportPath] = l
 	}
-	return out, nil
 }

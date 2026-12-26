@@ -318,3 +318,19 @@ scenarios:
               - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 2: unknown key "file" in proofs[0] (allowed: id, name, function, requires, ensures)' }
               - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 3: unknown key "File" in proofs[1] (allowed: id, name, function, requires, ensures)' }
               - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 4: unknown key "-" in proofs[2] (allowed: id, name, function, requires, ensures)' }
+
+  - id: OUT-017
+    name: prove --json names each field of a struct, says whether an error or a pointer is nil, leaves out the fields of a nil pointer, and gives every result with what the function left in the struct
+    steps:
+      - id: structs
+        do: cli.run
+        with: { command: prove-report, args: [structs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stderr_text: ""
+            $.stdout_json.proofs[0].with: [{ name: a, value: not nil }, { name: a.spent, value: "5" }, { name: a.open, value: "true" }, { name: amount, value: "2" }, { name: before, value: nil }]
+            $.stdout_json.proofs[0].gives: "left = 7, err = nil, after(a.spent) = 7, after(a.open) = true"
+            $.stdout_json.proofs[1].with: [{ name: a, value: nil }, { name: amount, value: "2" }, { name: before, value: not nil }]
+            $.stdout_json.proofs[1].gives: "left = 0, err != nil"

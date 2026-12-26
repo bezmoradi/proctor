@@ -30,7 +30,7 @@ type paths struct {
 	edges       []side
 	panics      []panicPoint
 	returned    Expr
-	result      Variable
+	results     []Expr
 }
 
 type state struct {
@@ -39,13 +39,15 @@ type state struct {
 }
 
 type outcome struct {
-	reached, value Expr
+	reached Expr
+	values  []Expr
+	vars    map[string]Expr
 }
 
 type walker struct {
 	paths
-	resultType Type
-	returns    []outcome
+	targets []Variable
+	returns []outcome
 }
 
 func Unsupported(steps []Step) *Step {
@@ -54,7 +56,7 @@ func Unsupported(steps []Step) *Step {
 		if s.Kind == StepUnsupported {
 			return s
 		}
-		for _, part := range [][]Step{s.Then, s.Else} {
+		for _, part := range [][]Step{s.Then, s.Else, s.Body} {
 			if u := Unsupported(part); u != nil {
 				return u
 			}
@@ -64,7 +66,7 @@ func Unsupported(steps []Step) *Step {
 }
 
 func walk(f Function) (paths, error) {
-	w := &walker{resultType: f.Result.Type}
+	w := &walker{targets: f.Results}
 	start := Truth(true)
 	st := state{live: &start, vars: map[string]Expr{}}
 	for _, p := range f.Params {
@@ -78,16 +80,35 @@ func walk(f Function) (paths, error) {
 		return paths{}, errors.New("the translated function can end without a result")
 	}
 	w.returned = Truth(false)
-	for i, r := range w.returns {
-		if i == 0 {
-			w.returned, w.result = r.reached, w.define(f.Result.Name, r.value)
-			continue
-		}
-		w.returned = Read(w.define("returned", Either(w.returned, r.reached)))
-		w.result = w.define(f.Result.Name, Apply(OpChoose, w.resultType, r.reached, r.value, Read(w.result)))
+	if len(w.returns) > 0 {
+		w.returned, w.results = w.join(f.Results, w.returns)
 	}
 	return w.paths, nil
 }
+
+func (w *walker) join(targets []Variable, returns []outcome) (Expr, []Expr) {
+	reached := returns[0].reached
+	for _, r := range returns[1:] {
+		reached = Read(w.define("returned", Either(reached, r.reached)))
+	}
+	values := make([]Expr, len(targets))
+	for i, t := range targets {
+		values[i] = w.choose(t.Name, returns, func(r outcome) Expr { return r.values[i] })
+	}
+	return reached, values
+}
+
+func (w *walker) choose(name string, returns []outcome, of func(outcome) Expr) Expr {
+	out := of(returns[0])
+	for _, r := range returns[1:] {
+		if v := of(r); !sameVariable(v, out) {
+			out = Read(w.define(name, Apply(OpChoose, v.Type, r.reached, v, out)))
+		}
+	}
+	return out
+}
+
+func sameVariable(a, b Expr) bool { return a.Op == OpVar && b.Op == OpVar && a.Name == b.Name }
 
 func (w *walker) define(name string, e Expr) Variable {
 	v := Variable{Name: fmt.Sprintf("%s@%d", name, len(w.definitions)), Type: e.Type}
@@ -114,29 +135,75 @@ func (w *walker) step(s Step, st state) (state, error) {
 		w.panics = append(w.panics, panicPoint{*st.live, s.What, s.Place})
 		return state{}, nil
 	case StepAssign:
-		value, err := typed(s.Value, s.Target.Type, st.vars)
+		values, err := w.values(s, s.Targets, st)
 		if err != nil {
 			return state{}, err
 		}
-		w.watch(value, *st.live, s.Place)
-		st.vars[s.Target.Name] = Read(w.define(s.Target.Name, value))
+		for i, t := range s.Targets {
+			st.vars[t.Name] = values[i]
+		}
 		return st, nil
 	case StepReturn:
-		value, err := typed(s.Value, w.resultType, st.vars)
+		values, err := w.values(s, w.targets, st)
 		if err != nil {
 			return state{}, err
 		}
-		w.watch(value, *st.live, s.Place)
-		w.returns = append(w.returns, outcome{*st.live, value})
+		w.returns = append(w.returns, outcome{*st.live, values, st.vars})
 		return state{}, nil
+	case StepCall:
+		return w.call(s, st)
 	case StepBranch:
 		return w.branch(s, st)
 	}
 	return state{}, fmt.Errorf("the step %q can't be followed", s.Kind)
 }
 
+func (w *walker) values(s Step, targets []Variable, st state) ([]Expr, error) {
+	if len(s.Values) != len(targets) {
+		return nil, fmt.Errorf("the translated function gives %d values to %d places", len(s.Values), len(targets))
+	}
+	out := make([]Expr, len(targets))
+	for i, t := range targets {
+		value, err := typed(s.Values[i], t.Type, st.vars)
+		if err != nil {
+			return nil, err
+		}
+		w.watch(value, *st.live, s.Place)
+		out[i] = value
+	}
+	for i, t := range targets {
+		out[i] = Read(w.define(t.Name, out[i]))
+	}
+	return out, nil
+}
+
+func (w *walker) call(s Step, st state) (state, error) {
+	targets, returns := w.targets, w.returns
+	w.targets, w.returns = s.Targets, nil
+	end, err := w.steps(s.Body, state{st.live, maps.Clone(st.vars)})
+	ends := w.returns
+	w.targets, w.returns = targets, returns
+	switch {
+	case err != nil:
+		return state{}, err
+	case end.live != nil:
+		return state{}, errors.New("the called function can end without a return")
+	case len(ends) == 0:
+		return state{}, nil
+	}
+	live, values := w.join(s.Targets, ends)
+	after := state{&live, map[string]Expr{}}
+	for _, name := range slices.Sorted(maps.Keys(st.vars)) {
+		after.vars[name] = w.choose(name, ends, func(r outcome) Expr { return r.vars[name] })
+	}
+	for i, t := range s.Targets {
+		after.vars[t.Name] = values[i]
+	}
+	return after, nil
+}
+
 func (w *walker) branch(s Step, st state) (state, error) {
-	cond, err := typed(s.Value, Bool, st.vars)
+	cond, err := typed(s.Condition, Bool, st.vars)
 	if err != nil {
 		return state{}, err
 	}
@@ -162,7 +229,7 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	joined := state{&live, map[string]Expr{}}
 	for _, name := range slices.Sorted(maps.Keys(st.vars)) {
 		a, b := then.vars[name], other.vars[name]
-		if a.Op == OpVar && b.Op == OpVar && a.Name == b.Name {
+		if sameVariable(a, b) {
 			joined.vars[name] = a
 			continue
 		}

@@ -702,12 +702,12 @@ Each proof:
 | `verdict` | text | | `PROVEN`, `BROKEN`, `UNKNOWN` or `INVALID` ([Results](proofs.md#results)) |
 | `cases` | number | PROVEN | in how many cases the formula and the compiled function were compared, and agreed |
 | `breaks` | text | BROKEN | the rule the input breaks, or `it panics:` with the panic and its place |
-| `with` | list of objects | BROKEN, when the function has parameters | the input: the `name` and `value` of each parameter |
-| `gives` | text | BROKEN, unless it panics | what the compiled function returned, such as `result = 42` |
+| `with` | list of objects | BROKEN, when the function has parameters | the input: the `name` and `value` of each parameter, and of each field of a struct, such as `account.spent`, but for the fields of a nil pointer |
+| `gives` | text | BROKEN, unless it panics | what the compiled function returned, such as `result = 42`, or `left = 7, err = nil, after(account.spent) = 7` |
 | `rule` | text | INVALID | the ID of the rule that refuses the proof, such as `PRF-04` |
 | `why` | text | UNKNOWN and INVALID | the reason, which for INVALID starts with `rule` |
 
-A `value` is always text, `true`, `false` or a whole number's digits such as `"18446744073709551615"`: many JSON readers round a number beyond 2^53, and text keeps every digit. A control or direction character in a text, such as in a proof's name, is written as the terminal shows it, such as `\x1b`.
+A `value` is always text: `nil` or `not nil` for an error or a pointer, `true`, `false` or a whole number's digits such as `"18446744073709551615"`: many JSON readers round a number beyond 2^53, and text keeps every digit. A control or direction character in a text, such as in a proof's name, is written as the terminal shows it, such as `\x1b`.
 
 ### The env report
 

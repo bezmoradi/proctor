@@ -68,8 +68,8 @@ type Solver interface {
 }
 
 type Outcome struct {
-	Value *big.Int
-	Panic string
+	Values []*big.Int
+	Panic  string
 }
 
 type Runner interface {
@@ -80,12 +80,13 @@ type Verdict struct {
 	Result Result
 	Why    string
 	Breaks string
-	With   []string
 	Gives  string
 	Cases  int
 	Input  []Input
 	Rule   string
 }
+
+const notNil = "not nil"
 
 type Input struct {
 	Name, Value string
@@ -144,10 +145,10 @@ func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
 	if err != nil {
 		return Verdict{}, err
 	}
-	if err := bindRules(requires, f.Params); err != nil {
+	if err := bindRules(requires, f.Params, f.Unread); err != nil {
 		return Verdict{}, err
 	}
-	if err := bindRules(ensures, append(slices.Clip(f.Params), f.Result)); err != nil {
+	if err := bindRules(ensures, f.outcomes(), f.Unread); err != nil {
 		return Verdict{}, err
 	}
 	if err := checkInputs(ctx, f, requires, e.solver); err != nil {
@@ -177,10 +178,10 @@ func parseRules(where string, texts []string, reader Reader) ([]rule, error) {
 	return out, nil
 }
 
-func bindRules(rules []rule, names []Variable) error {
+func bindRules(rules []rule, names []Variable, unread []Unread) error {
 	for i := range rules {
 		var err error
-		if rules[i].expr, err = bindRule(rules[i].term, names); err != nil {
+		if rules[i].expr, err = bindRule(rules[i].term, scope{names, unread}); err != nil {
 			return rules[i].refusal(err)
 		}
 	}
@@ -203,7 +204,7 @@ func checkInputs(ctx context.Context, f Function, requires []rule, solver Solver
 	if len(requires) == 0 {
 		return nil
 	}
-	a := solver.Find(ctx, Question{Inputs: f.Params, Conditions: conditions(requires)})
+	a := solver.Find(ctx, Question{Inputs: f.Params, Conditions: slices.Concat(assumptions(f.Params), conditions(requires))})
 	if a.Undecided != "" {
 		return fmt.Errorf("whether an input meets requires: %s", a.Undecided)
 	}
@@ -223,34 +224,46 @@ func checkInputs(ctx context.Context, f Function, requires []rule, solver Solver
 }
 
 func given(params []Variable, values []*big.Int) string {
-	if len(params) == 0 {
+	told := allShown(params, values)
+	if len(told) == 0 {
 		return "a call without parameters"
 	}
-	return strings.Join(allShown(params, values), ", ")
+	return strings.Join(told, ", ")
 }
 
 func allShown(params []Variable, values []*big.Int) []string {
-	out := make([]string, len(params))
-	for i, p := range params {
-		out[i] = shown(p, values[i])
+	var out []string
+	for _, in := range inputOf(params, values) {
+		out = append(out, in.String())
 	}
 	return out
 }
 
 func inputOf(params []Variable, values []*big.Int) []Input {
-	out := make([]Input, len(params))
+	var out []Input
 	for i, p := range params {
-		out[i] = Input{Name: p.Name, Value: values[i].String()}
-		if p.Type.IsBool() {
-			out[i].Value = strconv.FormatBool(values[i].Sign() != 0)
+		if at := pointerOf(p, params); at < 0 || values[at].Sign() != 0 {
+			out = append(out, Input{p.Name, valueText(p, values[i])})
 		}
 	}
 	return out
 }
 
-func shown(v Variable, n *big.Int) string {
-	if v.Type.IsBool() {
-		return fmt.Sprintf("%s = %t", v.Name, n.Sign() != 0)
+func (in Input) String() string {
+	if in.Value == notNil {
+		return in.Name + " != nil"
 	}
-	return fmt.Sprintf("%s = %s", v.Name, n)
+	return in.Name + " = " + in.Value
+}
+
+func valueText(v Variable, n *big.Int) string {
+	switch {
+	case v.Nilable && n.Sign() == 0:
+		return "nil"
+	case v.Nilable:
+		return notNil
+	case v.Type.IsBool():
+		return strconv.FormatBool(n.Sign() != 0)
+	}
+	return n.String()
 }

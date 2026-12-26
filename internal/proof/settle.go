@@ -47,9 +47,12 @@ func (q *inquiry) raiseDoubts() error {
 		})
 	}
 	if q.returns() {
-		values := map[string]Expr{q.function.Result.Name: Read(q.paths.result)}
+		values := map[string]Expr{}
 		for _, v := range q.function.Params {
 			values[v.Name] = Read(v)
+		}
+		for i, v := range q.function.Results {
+			values[v.Name] = q.paths.results[i]
 		}
 		for i := range q.ensures {
 			r := &q.ensures[i]
@@ -66,14 +69,23 @@ func (q *inquiry) raiseDoubts() error {
 	return nil
 }
 
-func (q *inquiry) returns() bool { return q.paths.result.Name != "" }
+func (q *inquiry) returns() bool {
+	return q.paths.returned.Op != OpConst || q.paths.returned.Number.Sign() != 0
+}
 
 func (q *inquiry) question(d doubt) Question {
-	out := Question{Inputs: q.function.Params, Definitions: q.paths.definitions, Conditions: append(conditions(q.requires), d.reached), Wanted: q.function.Params}
+	out := q.ask(append(conditions(q.requires), d.reached)...)
 	if d.rule != nil {
 		out.Conditions = append(out.Conditions, d.broken)
 	}
 	return out
+}
+
+func (q *inquiry) ask(wanted ...Expr) Question {
+	return Question{
+		Inputs: q.function.Params, Definitions: q.paths.definitions,
+		Conditions: append(assumptions(q.function.Params), wanted...), Wanted: q.function.Params,
+	}
 }
 
 func (q *inquiry) confirm(ctx context.Context, d doubt, input []*big.Int) (Verdict, error) {
@@ -91,11 +103,11 @@ func (q *inquiry) confirm(ctx context.Context, d doubt, input []*big.Int) (Verdi
 		return Verdict{}, err
 	}
 	if !slices.Contains(broken, d.name()) {
-		return Verdict{}, fmt.Errorf("Z3 found that %s breaks %s, but the function's own answer (%s) doesn't by exact arithmetic; %s", given(q.function.Params, input), d.name(), q.told(outcomes[0]), ourMistake)
+		return Verdict{}, fmt.Errorf("Z3 found that %s breaks %s, but the function's own answer (%s) doesn't by exact arithmetic; %s", given(q.function.Params, input), d.name(), q.told(input, outcomes[0]), ourMistake)
 	}
-	v := Verdict{Result: Broken, Breaks: d.breaks, With: allShown(q.function.Params, input), Input: inputOf(q.function.Params, input)}
+	v := Verdict{Result: Broken, Breaks: d.breaks, Input: inputOf(q.function.Params, input)}
 	if d.rule != nil {
-		v.Gives = q.told(outcomes[0])
+		v.Gives = q.told(input, outcomes[0])
 	}
 	return v, nil
 }

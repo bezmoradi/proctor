@@ -47,7 +47,7 @@ func Ranges(a int) int {
 func Strange(a uintptr) int { return 1 }
 
 func Struct(a int) int {
-	p := pair{a}
+	p := &pair{a}
 	return p.n
 }
 
@@ -93,7 +93,7 @@ func SetGlobal(a int) int {
 func Switch(a int) int {
 	switch a {
 	case 1:
-		return 2
+		break
 	}
 	return a
 }
@@ -117,7 +117,7 @@ func FloatParameter(a float64) int { return 1 }
 
 func TextResult(a int) string { return "x" }
 
-func Two(a int) (int, int) { return a, a }
+func Two(a int) (int, []int) { return a, nil }
 
 func Nothing(a int) {}
 

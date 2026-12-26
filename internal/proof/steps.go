@@ -3,6 +3,7 @@ package proof
 import (
 	"fmt"
 	"math/big"
+	"slices"
 )
 
 type Type struct {
@@ -50,6 +51,13 @@ type Variable struct {
 	Name    string
 	Type    Type
 	Unnamed bool
+	Nilable bool
+	Within  string
+	Aliases []string
+}
+
+type Unread struct {
+	Name, Is string
 }
 
 type Place struct {
@@ -65,24 +73,51 @@ const (
 	StepAssign      StepKind = "assign"
 	StepBranch      StepKind = "branch"
 	StepReturn      StepKind = "return"
+	StepCall        StepKind = "call"
 	StepPanic       StepKind = "panic"
 	StepUnsupported StepKind = "unsupported"
 )
 
 type Step struct {
-	Kind   StepKind
-	Place  Place
-	Target Variable
-	Value  Expr
-	Then   []Step
-	Else   []Step
-	What   string
+	Kind      StepKind
+	Place     Place
+	Targets   []Variable
+	Values    []Expr
+	Condition Expr
+	Then      []Step
+	Else      []Step
+	Body      []Step
+	What      string
 }
 
 type Function struct {
-	Params []Variable
-	Result Variable
-	Steps  []Step
+	Params  []Variable
+	Results []Variable
+	Unread  []Unread
+	Steps   []Step
+}
+
+func (v Variable) answersTo(name string) bool {
+	return !v.Unnamed && (v.Name == name || slices.Contains(v.Aliases, name))
+}
+
+func (f Function) outcomes() []Variable { return slices.Concat(f.Params, f.Results) }
+
+func assumptions(params []Variable) []Expr {
+	var out []Expr
+	for _, p := range params {
+		if i := pointerOf(p, params); i >= 0 {
+			out = append(out, Either(Read(params[i]), Apply(OpEq, Bool, Read(p), Const(p.Type, new(big.Int)))))
+		}
+	}
+	return out
+}
+
+func pointerOf(v Variable, params []Variable) int {
+	if v.Within == "" {
+		return -1
+	}
+	return slices.IndexFunc(params, func(p Variable) bool { return p.Name == v.Within })
 }
 
 func Const(t Type, n *big.Int) Expr { return Expr{Op: OpConst, Type: t, Number: n} }

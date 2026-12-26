@@ -9,11 +9,11 @@ import (
 
 func (q *inquiry) checkRules(ctx context.Context) error {
 	all := slices.Concat(q.requires, q.ensures)
-	free := Function{Params: append(slices.Clip(q.function.Params), q.function.Result)}
+	free := Function{Params: q.function.outcomes()}
 	cases := chooseCases(free, all)
 	for _, r := range all {
 		for _, level := range borders(r.expr) {
-			a := q.solver.Find(ctx, Question{Inputs: free.Params, Conditions: []Expr{level}, Wanted: free.Params, Quick: true})
+			a := q.solver.Find(ctx, Question{Inputs: free.Params, Conditions: append(assumptions(free.Params), level), Wanted: free.Params, Quick: true})
 			if a.Found {
 				cases = append(cases, a.Values)
 			}
@@ -42,7 +42,7 @@ func partsOf(rules []rule) []Term {
 func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function, cases [][]*big.Int) error {
 	t := Table{Inputs: free.Params, Cases: cases}
 	for i, part := range parts {
-		b, err := bind(part, free.Params)
+		b, err := bind(part, scope{known: free.Params})
 		if err != nil {
 			return err
 		}
@@ -61,7 +61,7 @@ func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function,
 			if err != nil {
 				return fmt.Errorf("the rule %s can't be calculated: %w", part.Text, err)
 			}
-			if formula := amountOf(t.Wanted[i].Type, table[n][i]); !formula.equals(exact) {
+			if formula := amountOf(t.Wanted[i], table[n][i]); !formula.equals(exact) {
 				return disagree(part.Text, given(free.Params, c), formula, exact)
 			}
 		}

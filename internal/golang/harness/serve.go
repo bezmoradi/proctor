@@ -17,10 +17,25 @@ const (
 	answersPipe = 4
 )
 
-func Serve(functions ...reflect.Value) {
+type Function struct {
+	Call    reflect.Value
+	In, Out string
+}
+
+type function struct {
+	call    reflect.Value
+	in, out [][]int
+}
+
+var errGiven = errors.New("an error given by the caller")
+
+func Serve(functions ...Function) {
 	in, out := os.NewFile(casesPipe, "cases"), os.NewFile(answersPipe, "answers")
 	answers := bufio.NewWriter(out)
-	err := serve(functions, bufio.NewReader(in), answers)
+	known, err := readAll(functions)
+	if err == nil {
+		err = serve(known, bufio.NewReader(in), answers)
+	}
 	if err != nil {
 		fmt.Fprintf(answers, "fault %q\n", err.Error())
 	}
@@ -30,7 +45,36 @@ func Serve(functions ...reflect.Value) {
 	os.Exit(0)
 }
 
-func serve(functions []reflect.Value, in *bufio.Reader, answers io.Writer) error {
+func readAll(functions []Function) ([]function, error) {
+	out := make([]function, len(functions))
+	for i, f := range functions {
+		in, inErr := paths(f.In)
+		results, outErr := paths(f.Out)
+		if err := errors.Join(inErr, outErr); err != nil {
+			return nil, fmt.Errorf("function %d: %w", i, err)
+		}
+		out[i] = function{f.Call, in, results}
+	}
+	return out, nil
+}
+
+func paths(text string) ([][]int, error) {
+	var out [][]int
+	for place := range strings.FieldsSeq(text) {
+		var path []int
+		for step := range strings.SplitSeq(place, ".") {
+			n, err := strconv.Atoi(step)
+			if err != nil {
+				return nil, err
+			}
+			path = append(path, n)
+		}
+		out = append(out, path)
+	}
+	return out, nil
+}
+
+func serve(functions []function, in *bufio.Reader, answers io.Writer) error {
 	for n := 0; ; n++ {
 		line, err := in.ReadString('\n')
 		if err != nil {
@@ -48,7 +92,7 @@ func serve(functions []reflect.Value, in *bufio.Reader, answers io.Writer) error
 		if err != nil || index < 0 || index >= len(functions) {
 			return fmt.Errorf("case %d names function %q of %d", n, words[0], len(functions))
 		}
-		args, err := arguments(functions[index].Type(), words[1:])
+		args, err := arguments(functions[index], words[1:])
 		if err != nil {
 			return fmt.Errorf("case %d: %w", n, err)
 		}
@@ -58,39 +102,72 @@ func serve(functions []reflect.Value, in *bufio.Reader, answers io.Writer) error
 	}
 }
 
-func arguments(function reflect.Type, words []string) ([]reflect.Value, error) {
-	args := make([]reflect.Value, function.NumIn())
-	if len(args) != len(words) {
-		return nil, fmt.Errorf("%d values for %d parameters", len(words), len(args))
+func arguments(f function, words []string) ([]reflect.Value, error) {
+	if len(f.in) != len(words) {
+		return nil, fmt.Errorf("%d values for %d places", len(words), len(f.in))
+	}
+	args := make([]reflect.Value, f.call.Type().NumIn())
+	for i := range args {
+		args[i] = reflect.New(f.call.Type().In(i)).Elem()
 	}
 	for i, word := range words {
-		v := reflect.New(function.In(i)).Elem()
-		var err error
-		switch bits := v.Type().Bits; v.Kind() {
-		case reflect.Bool:
-			var b bool
-			b, err = strconv.ParseBool(word)
-			v.SetBool(b)
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			var n int64
-			n, err = strconv.ParseInt(word, 10, bits())
-			v.SetInt(n)
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			var n uint64
-			n, err = strconv.ParseUint(word, 10, bits())
-			v.SetUint(n)
-		default:
-			err = errors.New("no value of this type can be given")
+		v, there := part(args[f.in[i][0]], f.in[i][1:])
+		if !there {
+			if word != "0" && word != "false" {
+				return nil, fmt.Errorf("place %d is %s within a nil pointer", i, word)
+			}
+			continue
 		}
-		if err != nil {
-			return nil, fmt.Errorf("parameter %d of type %s: %w", i, v.Type(), err)
+		if err := set(reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem(), word); err != nil {
+			return nil, fmt.Errorf("place %d of type %s: %w", i, v.Type(), err)
 		}
-		args[i] = v
 	}
 	return args, nil
 }
 
-func answer(function reflect.Value, args []reflect.Value) (text string) {
+func part(v reflect.Value, path []int) (reflect.Value, bool) {
+	for _, field := range path {
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return reflect.Value{}, false
+			}
+			v = v.Elem()
+		}
+		v = v.Field(field)
+	}
+	return v, true
+}
+
+func set(v reflect.Value, word string) error {
+	switch v.Kind() {
+	case reflect.Bool:
+		b, err := strconv.ParseBool(word)
+		v.SetBool(b)
+		return err
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		n, err := strconv.ParseInt(word, 10, v.Type().Bits())
+		v.SetInt(n)
+		return err
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		n, err := strconv.ParseUint(word, 10, v.Type().Bits())
+		v.SetUint(n)
+		return err
+	case reflect.Pointer, reflect.Interface:
+		there, err := strconv.ParseBool(word)
+		if err != nil || !there {
+			return err
+		}
+		if v.Kind() == reflect.Pointer {
+			v.Set(reflect.New(v.Type().Elem()))
+		} else {
+			v.Set(reflect.ValueOf(errGiven))
+		}
+		return nil
+	}
+	return errors.New("no value of this type can be given")
+}
+
+func answer(f function, args []reflect.Value) (text string) {
 	defer func() {
 		if text != "" {
 			return
@@ -101,14 +178,30 @@ func answer(function reflect.Value, args []reflect.Value) (text string) {
 		}
 		text = "panic called"
 	}()
-	result := function.Call(args)[0]
-	switch result.Kind() {
-	case reflect.Bool:
-		return "value bool " + strconv.FormatBool(result.Bool())
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return "value " + result.Kind().String() + " " + strconv.FormatInt(result.Int(), 10)
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return "value " + result.Kind().String() + " " + strconv.FormatUint(result.Uint(), 10)
+	outcomes := append(f.call.Call(args), args...)
+	words := []string{"values"}
+	for _, path := range f.out {
+		words = append(words, shown(f, outcomes, path))
 	}
-	return "value " + result.Kind().String()
+	return strings.Join(words, " ")
+}
+
+func shown(f function, outcomes []reflect.Value, path []int) string {
+	v, there := part(outcomes[path[0]], path[1:])
+	if !there {
+		of := f.call.Type().In(path[0] - f.call.Type().NumOut()).Elem()
+		v = reflect.Zero(of)
+		v, _ = part(v, path[1:])
+	}
+	switch v.Kind() {
+	case reflect.Bool:
+		return "bool " + strconv.FormatBool(v.Bool())
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return v.Kind().String() + " " + strconv.FormatInt(v.Int(), 10)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return v.Kind().String() + " " + strconv.FormatUint(v.Uint(), 10)
+	case reflect.Interface:
+		return "error " + strconv.FormatBool(!v.IsNil())
+	}
+	return v.Kind().String() + " unread"
 }

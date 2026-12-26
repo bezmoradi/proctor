@@ -21,11 +21,14 @@ import (
 const (
 	runLimit      = 10 * time.Second
 	longestAnswer = 256
+	longestValue  = 32
 	runtimeFault  = "runtime error: "
+	errorKind     = "error"
 )
 
 func (r *Reader) Run(ctx context.Context, name string, cases [][]*big.Int) ([]proof.Outcome, error) {
 	folder, function, _ := strings.CutLast(name, ".")
+	folder, function = r.owner(folder, function)
 	src, err := r.load(ctx, folder)
 	if err != nil {
 		return nil, err
@@ -42,7 +45,7 @@ func (r *Reader) Run(ctx context.Context, name string, cases [][]*big.Int) ([]pr
 		return nil, p.failed
 	}
 	f := src.translated[function]
-	outcomes, err := p.run(ctx, requests(index, f, cases), len(cases), f.Result.Type)
+	outcomes, err := p.run(ctx, requests(index, f.Function, cases), len(cases), f.Results)
 	p.failed = err
 	return outcomes, err
 }
@@ -68,7 +71,7 @@ type answered struct {
 	err      error
 }
 
-func (p *program) run(ctx context.Context, asked string, count int, result proof.Type) ([]proof.Outcome, error) {
+func (p *program) run(ctx context.Context, asked string, count int, results []proof.Variable) ([]proof.Outcome, error) {
 	casesOut, casesIn, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -96,7 +99,7 @@ func (p *program) run(ctx context.Context, asked string, count int, result proof
 	}()
 	read := make(chan answered, 1)
 	go func() {
-		outcomes, err := answers(answersOut, count, result)
+		outcomes, err := answers(answersOut, count, results)
 		read <- answered{outcomes, err}
 	}()
 	s := lifecycle.RunCommand(ctx, cmd, lifecycle.Limit{Time: runLimit})
@@ -125,15 +128,15 @@ func (p *program) run(ctx context.Context, asked string, count int, result proof
 	return got.outcomes, nil
 }
 
-func answers(pipe io.Reader, count int, result proof.Type) ([]proof.Outcome, error) {
-	in := bufio.NewReader(io.LimitReader(pipe, int64(count+1)*longestAnswer))
+func answers(pipe io.Reader, count int, results []proof.Variable) ([]proof.Outcome, error) {
+	in := bufio.NewReader(io.LimitReader(pipe, int64(count+1)*int64(longestAnswer+len(results)*longestValue)))
 	out := make([]proof.Outcome, count)
 	for i := range out {
 		line, err := in.ReadString('\n')
 		if err != nil {
 			return nil, fmt.Errorf("it ended after %d of %d answers", i, count)
 		}
-		if out[i], err = outcome(line, i, result); err != nil {
+		if out[i], err = outcome(line, i, results); err != nil {
 			return nil, err
 		}
 	}
@@ -147,7 +150,7 @@ func answers(pipe io.Reader, count int, result proof.Type) ([]proof.Outcome, err
 	return out, nil
 }
 
-func outcome(line string, i int, result proof.Type) (proof.Outcome, error) {
+func outcome(line string, i int, results []proof.Variable) (proof.Outcome, error) {
 	unreadable := fmt.Errorf("answer %d can't be read: %q", i, line)
 	body, ours := strings.CutPrefix(strings.TrimSuffix(line, "\n"), strconv.Itoa(i)+" ")
 	if !ours {
@@ -165,31 +168,37 @@ func outcome(line string, i int, result proof.Type) (proof.Outcome, error) {
 		return proof.Outcome{Panic: text}, nil
 	}
 	words := strings.Split(body, " ")
-	if len(words) != 3 || words[0] != "value" {
+	if len(words) != 1+2*len(results) || words[0] != "values" {
 		return proof.Outcome{}, unreadable
 	}
-	if kind := types.Universe.Lookup(words[1]); kind == nil || !isType(kind.Type(), result) {
-		return proof.Outcome{}, unreadable
-	}
-	if result.IsBool() {
-		switch words[2] {
-		case "true":
-			return proof.Outcome{Value: big.NewInt(1)}, nil
-		case "false":
-			return proof.Outcome{Value: new(big.Int)}, nil
+	out := proof.Outcome{Values: make([]*big.Int, len(results))}
+	for k, r := range results {
+		n, ok := answeredValue(words[1+2*k], words[2+2*k], r)
+		if !ok {
+			return proof.Outcome{}, unreadable
 		}
-		return proof.Outcome{}, unreadable
+		out.Values[k] = n
 	}
-	n, ok := new(big.Int).SetString(words[2], 10)
-	if !ok {
-		return proof.Outcome{}, unreadable
-	}
-	return proof.Outcome{Value: n}, nil
+	return out, nil
 }
 
-func isType(t types.Type, want proof.Type) bool {
-	got, ok := typeOf(t)
-	return ok && got == want
+func answeredValue(kind, text string, of proof.Variable) (*big.Int, bool) {
+	if (kind == errorKind) != of.Nilable {
+		return nil, false
+	}
+	if !of.Nilable {
+		o := types.Universe.Lookup(kind)
+		if o == nil {
+			return nil, false
+		}
+		if got, ok := typeOf(o.Type()); !ok || got != of.Type {
+			return nil, false
+		}
+	}
+	if of.Type.IsBool() {
+		return proof.Truth(text == "true").Number, text == "true" || text == "false"
+	}
+	return new(big.Int).SetString(text, 10)
 }
 
 type complaint struct {

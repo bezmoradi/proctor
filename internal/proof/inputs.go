@@ -125,9 +125,13 @@ func occurring(steps []Step, rules []rule) []*big.Int {
 	var inSteps func([]Step)
 	inSteps = func(list []Step) {
 		for _, s := range list {
-			inExpr(s.Value)
+			inExpr(s.Condition)
+			for _, v := range s.Values {
+				inExpr(v)
+			}
 			inSteps(s.Then)
 			inSteps(s.Else)
+			inSteps(s.Body)
 		}
 	}
 	inSteps(steps)
@@ -147,7 +151,12 @@ func occurring(steps []Step, rules []rule) []*big.Int {
 }
 
 func (c *chooser) add(input []*big.Int) {
-	texts := make([]string, len(input))
+	texts, input := make([]string, len(input)), slices.Clone(input)
+	for i, p := range c.params {
+		if at := pointerOf(p, c.params); at >= 0 && input[at].Sign() == 0 {
+			input[i] = new(big.Int)
+		}
+	}
 	for i, n := range input {
 		texts[i] = n.String()
 	}

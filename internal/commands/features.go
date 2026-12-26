@@ -482,6 +482,7 @@ var features = []feature{
 	{"progress.table_rows", "0.1.0"},
 	{"proofs", "0.29.0"},
 	{"proofs.authoritative_refused", "0.29.0"},
+	{"proofs.calls_and_structs", "0.29.0"},
 	{"proofs.report", "0.29.0"},
 	{"rabbitmq", "0.8.0"},
 	{"rabbitmq.deliver_trace_queue", "0.8.0"},

@@ -14,7 +14,7 @@ import (
 	"proctor/internal/proof"
 )
 
-const allowedInRules = "a rule takes parameters, the result, whole numbers, true, false, + - *, == != < <= > >=, && || ! and parentheses"
+const allowedInRules = "a rule takes parameters, results, their fields, after(a field) in ensures, nil, whole numbers, true, false, + - *, == != < <= > >=, && || ! and parentheses"
 
 var ruleOperators = map[token.Token]bool{
 	token.ADD: true, token.SUB: true, token.MUL: true,
@@ -62,6 +62,16 @@ func (r ruleText) term(e ast.Expr) (proof.Term, error) {
 			t.Number = n
 			return t, nil
 		}
+	case *ast.SelectorExpr:
+		if name, ok := fieldName(e); ok {
+			t.Name = name
+			return t, nil
+		}
+	case *ast.CallExpr:
+		if name, ok := afterCall(e); ok {
+			t.Name = name
+			return t, nil
+		}
 	case *ast.UnaryExpr:
 		if e.Op == token.SUB || e.Op == token.NOT {
 			return r.operation(t, e.Op, e.X)
@@ -73,6 +83,25 @@ func (r ruleText) term(e ast.Expr) (proof.Term, error) {
 		return t, fmt.Errorf("character %d: %s isn't allowed; %s", column(r.text, r.file.Offset(e.OpPos)), e.Op, allowedInRules)
 	}
 	return t, fmt.Errorf("character %d: %s isn't allowed; %s", t.Column, t.Text, allowedInRules)
+}
+
+func fieldName(e ast.Expr) (string, bool) {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return e.Name, true
+	case *ast.SelectorExpr:
+		of, ok := fieldName(e.X)
+		return of + "." + e.Sel.Name, ok
+	}
+	return "", false
+}
+
+func afterCall(e *ast.CallExpr) (string, bool) {
+	if name, ok := e.Fun.(*ast.Ident); !ok || name.Name != afterWord || len(e.Args) != 1 || e.Ellipsis.IsValid() {
+		return "", false
+	}
+	field, ok := fieldName(e.Args[0])
+	return afterName(field), ok
 }
 
 func (r ruleText) operation(t proof.Term, op token.Token, args ...ast.Expr) (proof.Term, error) {

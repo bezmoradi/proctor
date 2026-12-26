@@ -34,7 +34,7 @@ rules <<'Y'
   - { id: GONE-1, name: n, function: calc.Missing, ensures: ["true"] }
   - { id: GONE-2, name: n, function: calculator.Same, ensures: ["true"] }
   - { id: GONE-3, name: n, function: calc.Close, ensures: ["true"] }
-  - { id: GONE-4, name: n, function: calc.account.Close, ensures: ["true"] }
+  - { id: GONE-4, name: n, function: calc.account.Open, ensures: ["true"] }
   - { id: GONE-5, name: n, function: calc.Held, ensures: ["true"] }
   - { id: GONE-6, name: n, function: proctor.Same, ensures: ["true"] }
 Y

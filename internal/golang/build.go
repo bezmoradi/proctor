@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -109,10 +110,23 @@ func (s *source) mainText(harness string, functions []string) string {
 	fmt.Fprintf(&b, "package %s\n\nimport (\n\t%s \"reflect\"\n\t%s \"testing\"\n\n\t%s %q\n)\n\n", s.types.Name(), reflect, testing, serve, s.listed.ImportPath+"/"+harness)
 	fmt.Fprintf(&b, "func %s(*%s.M) {\n\t%s.Serve(\n", entryPoint, testing, serve)
 	for _, name := range functions {
-		fmt.Fprintf(&b, "\t\t%s.ValueOf(%s),\n", reflect, name)
+		f := s.translated[name]
+		fmt.Fprintf(&b, "\t\t%s.Function{Call: %s.ValueOf(%s), In: %q, Out: %q},\n", serve, reflect, f.goName, written(f.in), written(f.out))
 	}
 	b.WriteString("\t)\n}\n")
 	return b.String()
+}
+
+func written(paths [][]int) string {
+	places := make([]string, len(paths))
+	for i, path := range paths {
+		steps := make([]string, len(path))
+		for k, step := range path {
+			steps[k] = strconv.Itoa(step)
+		}
+		places[i] = strings.Join(steps, ".")
+	}
+	return strings.Join(places, " ")
 }
 
 func (s *source) freeName(name string) string {

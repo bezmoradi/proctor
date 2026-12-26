@@ -246,7 +246,7 @@ func writeProof(w io.Writer, p proofResult) {
 		if len(p.With) > 0 {
 			with := make([]string, len(p.With))
 			for i, in := range p.With {
-				with[i] = in.Name + " = " + in.Value
+				with[i] = proof.Input(in).String()
 			}
 			fmt.Fprintf(w, "  with: %s\n", strings.Join(with, ", "))
 		}

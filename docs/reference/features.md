@@ -485,6 +485,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `progress.table_rows` | Progress lines name a table's row as `<table>/<case>` | No |
 | `proofs` | `proctor prove` settles the rules in the files the manifest lists under `proofs` for every input of a Go function ([Proofs](proofs.md)) | Yes: `proofs` in the manifest |
 | `proofs.authoritative_refused` | An authoritative run, a rehearsal included, refuses a tested commit whose manifest lists proof files instead of leaving them out (PRF-05) | No |
+| `proofs.calls_and_structs` | `proctor prove` also translates `switch`, several results, calls within the module, structs, methods and errors, and a rule names a field, `nil` and, with `after(account.spent)`, what a pointer's struct holds after the call ([Go it translates](proofs.md#go-it-translates)) | No |
 | `proofs.report` | `proctor prove --json` and `--report` give the result as one JSON document ([The prove report](reports.md#the-prove-report)) | No |
 | `rabbitmq` | The rabbitmq driver | Yes: `official: rabbitmq` |
 | `rabbitmq.deliver_trace_queue` | A firehose subscription to `amq.rabbitmq.trace` with routing key `deliver.<queue>` also reads `queue/<queue>`, so it checks a `rabbitmq.publish` to that queue on the same driver ([The default exchange and the firehose](drivers/brokers.md#the-default-exchange-and-the-firehose)) | No |

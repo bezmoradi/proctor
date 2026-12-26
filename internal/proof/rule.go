@@ -3,6 +3,7 @@ package proof
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 )
 
@@ -18,22 +19,30 @@ type Term struct {
 }
 
 type bound struct {
-	expr   Expr
-	lo, hi *big.Int
+	expr         Expr
+	lo, hi       *big.Int
+	null, orNull bool
 }
 
-func bindRule(t Term, names []Variable) (Expr, error) {
+type scope struct {
+	known  []Variable
+	unread []Unread
+}
+
+func bindRule(t Term, names scope) (Expr, error) {
 	b, err := bind(t, names)
 	switch {
 	case err != nil:
 		return Expr{}, err
+	case b.kind() == nilKind || b.kind() == nilableKind:
+		return Expr{}, fmt.Errorf("it is %s, but a rule must be true or false", b.kind())
 	case !b.expr.Type.IsBool():
 		return Expr{}, fmt.Errorf("it is a number, but a rule must be true or false")
 	}
 	return b.expr, nil
 }
 
-func bind(t Term, names []Variable) (bound, error) {
+func bind(t Term, names scope) (bound, error) {
 	switch {
 	case t.Number != nil:
 		return number(t, t.Number, t.Number, func(w Type) Expr { return Const(w, t.Number) })
@@ -73,15 +82,18 @@ func bind(t Term, names []Variable) (bound, error) {
 	return bound{}, at(t, "%s isn't an operator of a rule", t.Op)
 }
 
-func bindName(t Term, names []Variable) (bound, error) {
+func bindName(t Term, names scope) (bound, error) {
 	var known []string
-	for _, v := range names {
+	for _, v := range names.known {
 		if v.Unnamed {
 			continue
 		}
 		known = append(known, v.Name)
-		if v.Name != t.Name {
+		if !v.answersTo(t.Name) {
 			continue
+		}
+		if v.Nilable {
+			return bound{expr: Read(v), orNull: true}, nil
 		}
 		if v.Type.IsBool() {
 			return bound{expr: Read(v)}, nil
@@ -92,6 +104,13 @@ func bindName(t Term, names []Variable) (bound, error) {
 	switch t.Name {
 	case "true", "false":
 		return bound{expr: Truth(t.Name == "true")}, nil
+	case "nil":
+		return bound{expr: Truth(false), null: true}, nil
+	}
+	for _, u := range names.unread {
+		if u.Name == t.Name {
+			return bound{}, at(t, "%s is %s", t.Name, u.Is)
+		}
 	}
 	return bound{}, at(t, "%s names nothing here; the names are %s", t.Name, strings.Join(known, ", "))
 }
@@ -99,7 +118,11 @@ func bindName(t Term, names []Variable) (bound, error) {
 func compare(t Term, args []bound) (bound, error) {
 	a, b := args[0], args[1]
 	equality := t.Op == "==" || t.Op == "!="
+	nils := []string{a.kind(), b.kind()}
 	switch {
+	case equality && slices.Contains(nils, nilKind) && slices.Contains(nils, nilableKind):
+	case slices.Contains(nils, nilKind) || slices.Contains(nils, nilableKind):
+		return bound{}, at(t, "%s compares %s with %s, and a rule compares an error or a pointer only with nil, by == or !=", t.Op, nils[0], nils[1])
 	case equality && a.expr.Type.IsBool() != b.expr.Type.IsBool():
 		return bound{}, at(t, "%s takes two numbers or two values that are true or false, not one of each", t.Op)
 	case !equality:
@@ -175,16 +198,34 @@ func number(t Term, lo, hi *big.Int, build func(Type) Expr) (bound, error) {
 	return bound{expr: build(Type{Bits: bits, Signed: true}), lo: lo, hi: hi}, nil
 }
 
+const (
+	numberKind  = "a number"
+	truthKind   = "true or false"
+	nilKind     = "nil"
+	nilableKind = "an error or a pointer"
+)
+
+func (b bound) kind() string {
+	switch {
+	case b.null:
+		return nilKind
+	case b.orNull:
+		return nilableKind
+	case b.expr.Type.IsBool():
+		return truthKind
+	}
+	return numberKind
+}
+
 func want(t Term, args []bound, truth bool, what string) error {
+	wanted := numberKind
+	if truth {
+		wanted = truthKind
+	}
 	for i, a := range args {
-		if a.expr.Type.IsBool() == truth {
-			continue
+		if a.kind() != wanted {
+			return at(t.Args[i], "%s takes %s, but %s is %s", t.Op, what, t.Args[i].Text, a.kind())
 		}
-		is := "a number"
-		if a.expr.Type.IsBool() {
-			is = "true or false"
-		}
-		return at(t.Args[i], "%s takes %s, but %s is %s", t.Op, what, t.Args[i].Text, is)
 	}
 	return nil
 }
