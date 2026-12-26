@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	mostAddress   = 1 << 55
 	mostItems     = 256
 	makeLength    = "makeslice: len out of range"
 	makeCapacity  = "makeslice: cap out of range"
@@ -148,8 +147,7 @@ func (t *translator) pin(s *spot) {
 
 func (t *translator) claim(at token.Pos, needed, most proof.Expr) proof.Expr {
 	size := t.variable(capacityName, number)
-	room := proof.Apply(proof.OpSub, number, numberOf(mostAddress), proof.Read(t.free))
-	t.emit(t.step(proof.StepAny, at, []proof.Variable{size}, []proof.Expr{needed, least(most, room)}))
+	t.emit(t.step(proof.StepRoom, at, []proof.Variable{size}, []proof.Expr{needed, most}))
 	return proof.Read(size)
 }
 

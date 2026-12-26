@@ -37,6 +37,7 @@ type server struct {
 	d            Driver
 	hello        bool
 	configured   bool
+	connects     bool
 	validateOnly bool
 }
 
@@ -163,7 +164,7 @@ func (s *server) handle(ctx context.Context, line []byte) (Response, bool) {
 		}
 		r, err := s.d.Hello(ctx, p)
 		if err == nil {
-			s.hello = true
+			s.hello, s.connects = true, r.ConnectionSchema != nil
 			if r.Protocol == 0 {
 				r.Protocol = Version
 			}
@@ -188,7 +189,7 @@ func (s *server) handle(ctx context.Context, line []byte) (Response, bool) {
 		r := ConfigureResult{Entries: []PolicyEntry{}}
 		if err == nil {
 			s.configured = true
-			s.validateOnly = p.Connection == nil
+			s.validateOnly = s.connects && p.Connection == nil
 			r.Entries = append(r.Entries, s.d.PolicyEntries()...)
 		}
 		return s.result(id, r, err), false

@@ -75,7 +75,7 @@ type outcome struct {
 type walker struct {
 	paths
 	following
-	by      string
+	free    Variable
 	targets []Variable
 	returns []outcome
 	exits   *exits
@@ -99,7 +99,7 @@ func Unsupported(steps []Step) *Step {
 }
 
 func walk(f Function, how following) (paths, error) {
-	w := &walker{following: how, by: f.By, targets: f.Results}
+	w := &walker{following: how, free: f.Free, targets: f.Results}
 	w.stores = map[string]Expr{}
 	w.caller = how.given(f)
 	start := Truth(true)
@@ -197,7 +197,7 @@ func (w *walker) step(s Step, st state) (state, error) {
 		}
 		w.returns = append(w.returns, outcome{*st.live, values, st.vars, st.loop})
 		return state{}, nil
-	case StepAny:
+	case StepAny, StepRoom:
 		return w.any(s, st)
 	case StepCall:
 		return w.call(s, st)
@@ -220,13 +220,16 @@ func (w *walker) any(s Step, st state) (state, error) {
 	target := s.Targets[0]
 	least, most := target, target
 	least.Name, most.Name = "least "+target.Name, "most "+target.Name
-	ends, err := w.values(s, []Variable{least, most}, st)
+	limited, missing := s.ranged(w.free)
+	ends, err := w.values(limited, []Variable{least, most}, st)
 	if err != nil {
 		return state{}, err
 	}
-	if w.by != "" {
-		w.addGap(gap{Apply(OpLt, Bool, ends[1], ends[0]), ofNone}, st, s.Place)
+	when, err := resolve(missing.when, st.vars)
+	if err != nil {
+		return state{}, err
 	}
+	w.addGap(gap{when, missing.what}, st, s.Place)
 	if sameValue(ends[0], ends[1]) {
 		st.vars[target.Name] = ends[0]
 		return st, nil

@@ -67,11 +67,32 @@ func (f followed) samePicks(o followed) bool {
 	return slices.EqualFunc(f.picks, o.picks, func(a, b pick) bool { return a.number.Cmp(b.number) == 0 })
 }
 
+const (
+	littleMemory = 1 << 31
+	ofRoom       = "asks for room for fewer than no items, or for more than there is while its lists take little memory"
+)
+
+func (s Step) ranged(free Variable) (Step, gap) {
+	if len(s.Values) != 2 {
+		return s, gap{Truth(false), ofNone}
+	}
+	needed, most := s.Values[0], s.Values[1]
+	below := func(a, b Expr) Expr { return Apply(OpLt, Bool, a, b) }
+	if s.Kind == StepAny {
+		return s, gap{below(most, needed), ofNone}
+	}
+	left := Apply(OpSub, address, numberOf(farthest), Read(free))
+	most = Apply(OpChoose, address, Apply(OpLe, Bool, most, left), most, left)
+	s.Values = []Expr{needed, most}
+	return s, gap{Either(below(needed, numberOf(0)), Both(below(most, needed), below(Read(free), numberOf(littleMemory)))), ofRoom}
+}
+
 func (r *exactRun) any(s Step, env environment) error {
 	if len(s.Targets) != 1 || len(s.Values) != 2 {
 		return flawed("the translated function lets another number of values than one be any")
 	}
-	ends, err := r.values(s.Values, env)
+	limited, missing := s.ranged(r.free)
+	ends, err := r.values(append(slices.Clip(limited.Values), missing.when), env)
 	if err != nil {
 		return err
 	}
@@ -79,10 +100,8 @@ func (r *exactRun) any(s Step, env environment) error {
 	switch {
 	case least == nil || most == nil:
 		return flawed("the translated function lets a memory be any")
-	case least.Cmp(most) > 0 && r.by != "":
-		return undefinedAs(ofNone)
-	case least.Cmp(most) > 0:
-		return errors.New("the translated function needs more memory than a program can have")
+	case ends[2].number.Sign() != 0:
+		return undefinedAs(missing.what)
 	case least.Cmp(big.NewInt(int64(r.left))) > 0:
 		return errTooLarge
 	}

@@ -48,6 +48,7 @@ The two scripts must exist and be executable, but `proctor prove` never runs the
 
 - The driver needs a `command`. Proctor always runs it on this machine, as your user, because a driver's container doesn't hold the source. A driver with only an `image` is refused ([INT-12](rules.md)).
 - It gets its `policy` in `configure`, but no connection and no secrets.
+- It gets few of your environment variables ([A command on this machine](../guides/repository-drivers.md#a-command-on-this-machine)). Fix whatever picks the code that runs, such as a build tag or a mode in a variable, in the program or its `policy`; otherwise it proves another build than the one you mean.
 - `proctor prove` starts it once, for the first proof that names it. A program that stops or doesn't answer in time makes that proof UNKNOWN and is started again for the next one. One that can't be started isn't tried again.
 - Each call may take as long as `time_limits.max_call` in `proctor.yaml` allows, 60 seconds when it isn't set.
 
@@ -191,12 +192,13 @@ Every step has a `kind`, the `file`, as a path from the repository's top level, 
 | `unsupported` | `what` | the program can't translate what stands here. `what` names it, such as `a call of min`, and the message says `a call of min isn't supported yet`. The proof is UNKNOWN, even when no input gets here |
 | `call` | `targets`, `body` | the steps of a called function, written in place. Its `return` sets `targets` |
 | `any` | `targets`: one `int64`; `values`: the least and the greatest | sets the target to any number between the two, both included, when the language doesn't say which one. The proof is UNKNOWN when an input can put the least above the greatest |
+| `room` | `targets`: one `int64`, the room a new list gets; `values`: how many items it needs room for, and the most items the language allows | sets the target to any number between the two. An input that needs more than the most, or more than the addresses from `free` on leave (they end at 2^55), is left out, because no machine has that much memory. The proof is UNKNOWN when an input can need less than 0, or can be left out while `free` is under 2^31: with so little in use, memory can't have run out, so `values` are wrong or a `panic` before the step is missing. It needs `free` |
 
 - Every path ends in a `return` or a `panic`.
 - The steps may assign to a parameter. A rule of `ensures` still sees the value the caller gave.
 - **A variable that a branch or a loop sets, and a later step reads, needs a value before that branch or loop**, such as 0, even when every path through it sets the variable. Otherwise the proof is UNKNOWN: `reads x before it has a value`.
 - `targets` are written in full, with their type, each time.
-- **What a rule can write stands for one thing.** The names and aliases of `params`, `results`, `given` and `returned` all differ, unless `unnamed`, and so do those of one loop's `variables` and `lists`, and the fields of one list.
+- **What a rule can write stands for one thing.** The names and aliases of `params`, `results`, `given` and `returned` all differ, unless `unnamed`, but for a list and its own `set`, and so do those of one loop's `variables` and `lists`, and the fields of one list.
 
 ### Expressions
 
@@ -242,7 +244,7 @@ A list is a stretch of a memory. Its item `i` is at the address `start` + `i`. T
 |---|---|
 | `name` | required: the name rules use, such as `prices` in `len(prices)` and `prices[0]` |
 | `start`, `length`, `capacity` | the names of `int64` variables: where it starts, how many items it has, and for how many it has room, which is `length` or more. A list in `given` has them among `params`, one in `returned` among `params` or `results`, and one at a loop among the loop's `variables` |
-| `set` | the name of a `bool` variable: 0 when the list is nil. Then the other three are 0 |
+| `set` | the name of a `bool` variable: 0 when the list is nil. Then the other three are 0. It may have the name of its list, which a rule then reads as the list |
 | `most` | required: the greatest capacity the list can have, from 1 to 281474976710656 (2^48) |
 | `items` | required: one entry for a list of plain values, `{"memory": "numbers"}`. For a list of objects, one for each field, with the field's `name` after a dot, as `.price`, and a memory of its own |
 | `aliases`, `unnamed`, `within` | as for a variable |
@@ -251,7 +253,7 @@ A list is a stretch of a memory. Its item `i` is at the address `start` + `i`. T
 - **A text** is a list of its bytes, in a `uint8[]` memory, without `capacity` and `set`.
 - **An item that is text** has three memories: `memory` for where each text starts and `length` for how long it is, both `int64[]`, and `text` for the bytes, `uint8[]`.
 - **To write an item**, assign the memory: `numbers` becomes `put(numbers, address, item)`.
-- **To make a new list**, use the addresses from `free` on, then raise `free` by the list's capacity. Never lower it.
+- **To make a new list**, take its capacity from a `room` step, use the addresses from `free` on, then raise `free` by the capacity. Never lower it. When the language gives no spare room, both `values` of `room` are the length. Use `room` for the memory a new list takes, and `any` for every other number the language leaves open.
 
 ### Loops
 

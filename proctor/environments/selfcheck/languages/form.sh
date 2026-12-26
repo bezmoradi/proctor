@@ -49,6 +49,10 @@ gives unknown '{"op": "var", "name": "b"}'
 gives truth "{\"op\": \"lt\", \"args\": [$a, $a]}"
 gives more "$a, $a"
 says looplist '{"function": {"assumes": "x", "params": [{"name": "s", "type": "int64"}, {"name": "n", "type": "int64"}], "memories": [{"name": "m", "type": "uint8[]"}], "free": "f", "steps": [{"kind": "loop", "file": "shop/price.py", "line": 1, "condition": {"op": "lt", "args": [{"op": "var", "name": "n"}, {"op": "var", "name": "s"}]}, "loop": {"line": "for", "variables": [{"name": "s", "type": "int64"}], "lists": [{"name": "t", "start": "s", "length": "n", "most": 9, "items": [{"memory": "m"}]}]}}]}}'
+long='{"op": "const", "type": "int64", "number": "1"}'
+roomy() { printf '{"function": {%s, "memories": [{"name": "m", "type": "uint8[]"}], "free": "f", "steps": [{"kind": "room", %s, "targets": [{"name": "b", "type": "int64"}], "values": [%s]}]}}' "$head" "$(at 1)" "$1"; }
+sets() { printf '{"function": {"assumes": "x", "params": [{"name": "s", "type": "int64"}, {"name": "s2", "type": "bool"}], "memories": [{"name": "m", "type": "uint8[]"}], "free": "f", "given": [%s]}}' "$1"; }
+named() { printf '{"name": "%s", "start": "s", "length": "s", "capacity": "s", "set": "%s", "most": 9, "items": [%s]}' "$1" "$2" "$plain"; }
 does kind "{\"kind\": \"goto\", $(at 1)}"
 does watch "{\"kind\": \"watch\", $(at 1), \"values\": [$a], \"what\": \"a\"}"
 does watchbranch "{\"kind\": \"watch branch\", $(at 1), \"condition\": $a, \"then\": []}"
@@ -57,6 +61,10 @@ does condition "{\"kind\": \"branch\", $(at 1), \"condition\": $a}"
 does nocondition "{\"kind\": \"branch\", $(at 1)}"
 does retyped "{\"kind\": \"assign\", $(at 1), \"targets\": [{\"name\": \"a\", \"type\": \"int16\"}], \"values\": [$a]}"
 does wrongvalue "{\"kind\": \"assign\", $(at 1), \"targets\": [{\"name\": \"b\", \"type\": \"int16\"}], \"values\": [$a]}"
+does roomless "{\"kind\": \"room\", $(at 1), \"targets\": [{\"name\": \"b\", \"type\": \"int64\"}], \"values\": [$long, $long]}"
+says roomtyped "$(roomy "$a, $long")"
+says roomalone "$(roomy "$long")"
+says setagain "$(sets "$(named t s2), $(named s2 s2), $(named s2 s2)")"
 does outside '{"kind": "panic", "file": "../price.py", "line": 1, "what": "x"}'
 does noline '{"kind": "panic", "file": "shop/price.py", "what": "x"}'
 does nowhat "{\"kind\": \"panic\", $(at 1)}"
