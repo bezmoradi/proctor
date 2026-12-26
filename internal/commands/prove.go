@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
-	"proctor/internal/golang"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 	"proctor/internal/proof"
@@ -30,15 +30,19 @@ func newProveCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o proveOptions
 	cmd := &cobra.Command{
 		Use:   "prove",
-		Short: "Prove rules about Go functions for every input, or show an input that breaks one",
-		Long: `Reads the proof files the manifest lists under proofs. For each proof it translates the Go
+		Short: "Prove rules about functions for every input, or show an input that breaks one",
+		Long: `Reads the proof files the manifest lists under proofs. For each proof it translates the
 function into formulas and lets the solver Z3 look for an input that meets requires and breaks a
 rule of ensures or makes the function panic. PROVEN means there is none, BROKEN shows one, and
 UNKNOWN says why it can't tell.
 
-It needs the go command: it builds each package and runs the compiled function on this machine,
-with the package's init functions, to compare it with the formulas before it says PROVEN or
-BROKEN. A difference is UNKNOWN.
+A function such as internal/billing.Charge is Go. That needs the go command: it builds each
+package and runs the compiled function on this machine, with the package's init functions, to
+compare it with the formulas before it says PROVEN or BROKEN. A difference is UNKNOWN.
+
+A function such as python:shop/price.py:discount is read and run on this machine by the
+repository driver python, which needs a command and the operations translate and run. PROVEN is
+then worth as much as the review of that driver.
 
 Exit codes: 0 every proof PROVEN; otherwise 3 with an INVALID one, else 1 with a BROKEN one,
 else 2 with an UNKNOWN one.
@@ -102,7 +106,7 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 	if err != nil {
 		return refuse(exitError, err.Error())
 	}
-	reader, err := golang.NewReader(repo.Dir())
+	reader, err := newProofReader(rep, repo.Dir())
 	if err != nil {
 		return refuse(exitError, err.Error())
 	}
@@ -110,7 +114,7 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 	if !documented {
 		shown = func(p proofResult) { writeProof(stdout, p) }
 	}
-	doc := settleProofs(ctx, rep.Proofs, proof.NewEngine(reader, smt.Z3{Program: z3}, reader), shown)
+	doc := settleProofs(ctx, rep.Proofs, reader, smt.Z3{Program: z3}, shown)
 	if err := reader.Close(); err != nil {
 		msg := "removing the temporary files: " + safe(err.Error())
 		fmt.Fprintf(stderr, "%s: %s\n", proveCommand, msg)
@@ -161,6 +165,7 @@ type proofResult struct {
 	Gives    string       `json:"gives,omitempty"`
 	Rule     string       `json:"rule,omitempty"`
 	Why      string       `json:"why,omitempty"`
+	Assumes  string       `json:"assumes,omitempty"`
 }
 
 type proofInput struct {
@@ -170,13 +175,17 @@ type proofInput struct {
 
 var proofResults = []proof.Result{proof.Proven, proof.Broken, proof.Unknown, proof.Invalid}
 
-func settleProofs(ctx context.Context, proofs []model.Proof, engine *proof.Engine, settled func(proofResult)) *proveDoc {
+func settleProofs(ctx context.Context, proofs []model.Proof, reader *proofReader, solver proof.Solver, settled func(proofResult)) *proveDoc {
+	engine := proof.NewEngine(reader, solver, reader)
 	doc := &proveDoc{ExitCode: exitOK, Mode: "local", Command: "prove", Trust: localTrust, Counts: map[proof.Result]int{}}
 	for _, r := range proofResults {
 		doc.Counts[r] = 0
 	}
 	for _, p := range proofs {
 		r := newProofResult(p, engine.Prove(ctx, claimOf(p)))
+		if r.Verdict == proof.Proven || r.Verdict == proof.Broken {
+			r.Assumes = safe(reader.assumes(p.Function))
+		}
 		settled(r)
 		doc.Proofs = append(doc.Proofs, r)
 		doc.Counts[r.Verdict]++
@@ -227,8 +236,12 @@ func writeProofTotals(w io.Writer, doc *proveDoc) int {
 			parts = append(parts, fmt.Sprintf("%d %s", doc.Counts[r], strings.ToLower(string(r))))
 		}
 	}
-	fmt.Fprintf(w, "\n%s: %s\nint and uint count as 64 bits wide.\nRESULT: %s (exit %d, %s)\n",
-		plural.Count(len(doc.Proofs), "proof"), strings.Join(parts, ", "), strings.ToUpper(doc.Result), doc.ExitCode, localMode)
+	width := ""
+	if slices.ContainsFunc(doc.Proofs, func(p proofResult) bool { return isGo(p.Function) }) {
+		width = "int and uint count as 64 bits wide.\n"
+	}
+	fmt.Fprintf(w, "\n%s: %s\n%sRESULT: %s (exit %d, %s)\n",
+		plural.Count(len(doc.Proofs), "proof"), strings.Join(parts, ", "), width, strings.ToUpper(doc.Result), doc.ExitCode, localMode)
 	return doc.ExitCode
 }
 
@@ -248,7 +261,11 @@ func writeProof(w io.Writer, p proofResult) {
 	fmt.Fprintf(w, "%-8s %s  %s\n", p.Verdict, p.ID, p.Name)
 	switch p.Verdict {
 	case proof.Proven:
-		fmt.Fprintf(w, "  compared: the formula and the compiled function agree in %s\n", plural.Count(p.Cases, "case"))
+		ran := "running"
+		if isGo(p.Function) {
+			ran = "compiled"
+		}
+		fmt.Fprintf(w, "  compared: the formula and the %s function agree in %s\n", ran, plural.Count(p.Cases, "case"))
 	case proof.Broken:
 		fmt.Fprintf(w, "  breaks: %s\n", p.Breaks)
 		if len(p.With) > 0 {
@@ -265,5 +282,8 @@ func writeProof(w io.Writer, p proofResult) {
 		fmt.Fprintf(w, "  why: %s\n", p.Why)
 	case proof.Invalid:
 		fmt.Fprintf(w, "  %s\n", p.Why)
+	}
+	if p.Assumes != "" {
+		fmt.Fprintf(w, "  assumes: %s\n", p.Assumes)
 	}
 }

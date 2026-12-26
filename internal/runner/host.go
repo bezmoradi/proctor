@@ -559,6 +559,9 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 		hint := ""
 		if errors.Is(err, protocol.ErrTimeout) {
 			hint = fmt.Sprintf("; it had %s, the --start-timeout, to start and answer hello, so a driver that builds when it starts needs a longer one", duration.Format(sess.opt.StartTimeout))
+			if sess.opt.fixedStart {
+				hint = fmt.Sprintf("; it had %s to start and answer hello", duration.Format(sess.opt.StartTimeout))
+			}
 		}
 		probs.add(ExitError, "driver %s: hello failed: %v%s%s", h.name, err, hint, sess.stderrHint(c))
 		return

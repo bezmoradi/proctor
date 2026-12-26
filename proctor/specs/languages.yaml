@@ -1,0 +1,78 @@
+scenarios:
+  - id: LNG-001
+    name: "a function a language program reads is PROVEN, BROKEN with its input, or INVALID when it isn't there, with what the translation assumes, beside a Go function"
+    steps:
+      - id: verdicts
+        do: cli.run
+        with: { command: languages, args: [verdicts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   OFF-1  a discount never passes the price\n  compared: the formula and the running function agree in N cases\n  assumes: the arguments lie between -128 and 127\nBROKEN   OFF-2  a discount leaves something\n  breaks: result > 0\n  with: price = 5, off = 5\n  gives: result = 0\n  assumes: the arguments lie between -128 and 127\nPROVEN   MORE-1  one more is more\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\nBROKEN   SHARE-1  a share divides by the people\n  breaks: it panics: division by zero, at shop/price.py:12\n  with: price = 9, people = 0\n  assumes: price is from 0 to 100, and people from 0 to 3\nINVALID  NONE-1  nothing is there\n  PRF-02: driver python finds no function shop/price.py:none: shop/price.py has no function none\n\n5 proofs: 2 proven, 2 broken, 1 invalid\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\nPROVEN   MORE-1  one more is more\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\nPROVEN   SAME-1  a Go function beside it\n  compared: the formula and the compiled function agree in N cases\n\n2 proofs: 2 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n \"id\": \"MORE-1\",\n \"assumes\": \"price lies between -128 and 127\"\n \"id\": \"SAME-1\",\n"
+  - id: LNG-002
+    name: "a proof names a repository driver with a command and both operations, and a function after its name, or validate and prove refuse it"
+    steps:
+      - id: names
+        do: cli.run
+        with: { command: languages, args: [names] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROCTOR PROVE  (local, non-authoritative)\n\nConfiguration:   proctor/proctor.yaml\nSpecifications:  1   Scenarios: 1   Unlisted: 0\n\nINVALID   INT-12  proctor/proofs/rules.yaml: proofs[0] (ruby): function names driver \"ruby\", which proctor.yaml doesn't configure; add the driver that reads the language under drivers, or name a Go function without a colon\nINVALID   INT-12  proctor/proofs/rules.yaml: proofs[1] (cli): function names driver \"cli\", an official driver, and none of those reads functions; name a repository driver with the operations translate and run\nINVALID   INT-12  proctor/proofs/rules.yaml: proofs[2] (half): function names driver \"half\", which doesn't read functions; that needs operations: { translate: observe, run: observe }\nINVALID   INT-12  proctor/proofs/rules.yaml: proofs[3] (acts): function names driver \"acts\", which doesn't read functions; that needs operations: { translate: observe, run: observe }\nINVALID   INT-12  proctor/proofs/rules.yaml: proofs[4] (shared): function names driver \"shared\", which has only an image; proctor prove runs it on this machine, where the source is, so give the driver a command\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[5] (empty): function names no function after \"python:\"; give what the driver finds it by, such as python:shop/price.py:discount\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[6] (blank): function names no function after \"python:\"; give what the driver finds it by, such as python:shop/price.py:discount\n\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n7\n"
+  - id: LNG-003
+    name: "a language program that stops, hangs, answers an error, speaks another protocol or doesn't start makes its own proof UNKNOWN and not the next one"
+    steps:
+      - id: trouble
+        do: cli.run
+        with: { command: languages, args: [trouble] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  stops  n\n  why: driver python: translate failed: the driver stopped before answering its \"call\" request (exit status 3); its stderr: the reader gave up\nPROVEN   more1  n\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\nUNKNOWN  hangs  n\n  why: driver python: translate failed: the driver didn't answer its \"call\" request before the deadline and was stopped\nPROVEN   more2  n\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\nUNKNOWN  fails  n\n  why: driver python: translate failed: line 7 has a decorator \\x1b[31m\\u202e@cache\nPROVEN   more3  n\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\n\n6 proofs: 3 proven, 3 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\nUNKNOWN  more  n\n  why: driver python: its command python3 reader.py speaks protocol 1, and this proctor (VERSION) speaks protocol 2, so Proctor can't use it; update the driver in proctor/drivers/python to protocol 2, as Proctor's docs/reference/driver-protocol.md describes (INT-24)\n\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\nUNKNOWN  more  n\n  why: driver python: hello failed: driver_failed: the driver stopped before answering its \"hello\" request (exit status 1); its stderr: ModuleNotFoundError: No module named 'nothing_there'\n\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+  - id: LNG-004
+    name: "an answer that breaks the form in any way is UNKNOWN with the place and what is wrong"
+    steps:
+      - id: form
+        do: cli.run
+        with: { command: languages, args: [form] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "  why: driver python: its answer to translate breaks the form: it needs exactly one of function, and missing, which says why no such function exists\n  why: driver python: its answer to translate breaks the form: it needs exactly one of function, and missing, which says why no such function exists\n  why: driver python: its answer to translate breaks the form: unknown member \"stepz\"\n  why: driver python: its answer to translate breaks the form: function: unknown member \"Steps\"\n  why: driver python: its answer to translate breaks the form: function: the member \"steps\" stands twice in one object\n  why: driver python: its answer to translate breaks the form: function.steps: it is null; leave the member out when it is empty\n  why: driver python: its answer to translate breaks the form: function.assumes: it is missing; say what the translation takes for granted, such as how wide a number is\n  why: driver python: its answer to translate breaks the form: function.params[0].type: \"int129\" isn't a type; a type is bool, int1 to int128 or uint1 to uint128, with [] after it for a memory\n  why: driver python: its answer to translate breaks the form: function.params[0]: it has no name\n  why: driver python: its answer to translate breaks the form: function.params[1]: the name \"a\" is taken\n  why: driver python: its answer to translate breaks the form: function.steps[0].values[0].op: \"pow\" isn't an operator\n  why: driver python: its answer to translate breaks the form: function.steps[0].values[0].op: \"count\" isn't an operator\n  why: driver python: its answer to translate breaks the form: function.steps[0].values[0]: add doesn't take int8\n  why: driver python: its answer to translate breaks the form: function.steps[0].values[0]: add doesn't take int8, int64\n  why: driver python: its answer to translate breaks the form: function.steps[0].values[0]: \"add\" has no member \"type\"\n  why: driver python: its answer to translate breaks the form: function.steps[0].values[0].number: 128 isn't a value of int8\n  why: driver python: its answer to translate breaks the form: function.steps[0].values[0].number: \"1.5\" isn't a whole number in decimal\n  why: driver python: its answer to translate breaks the form: function.steps.0.values.0.number holds a number where text belongs\n  why: driver python: its answer to translate breaks the form: function.steps[0].values[0]: it reads \"b\", which nothing before it gives a value\n  why: shop/price.py:1: the translated value has another type than its place\n  why: shop/price.py:1: the translated function gives 2 values to 1 places\n  why: driver python: its answer to translate breaks the form: function.steps[0].kind: \"goto\" isn't a kind of step\n  why: driver python: its answer to translate breaks the form: function.steps[0]: the kind panic has no member \"then\"\n  why: driver python: its answer to translate breaks the form: function.steps[0].condition: it is int8, and a condition is bool\n  why: driver python: its answer to translate breaks the form: function.steps[0].condition: it is missing\n  why: driver python: its answer to translate breaks the form: function.steps[0].targets[0]: \"a\" is int16 here and int8 before\n  why: driver python: its answer to translate breaks the form: function.steps[0].values[0]: it is int8, and \"b\" is int16\n  why: driver python: its answer to translate breaks the form: function.steps[0].file: \"../price.py\" isn't a file of the repository, as a clean path from its top level\n  why: driver python: its answer to translate breaks the form: function.steps[0].line: 0 isn't a line; the first line is 1\n  why: driver python: its answer to translate breaks the form: function.steps[0].what: it is missing\n\n30 proofs: 30 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+  - id: LNG-005
+    name: "a wrong translation shows when the real function runs, and outcomes that don't fit the function are UNKNOWN"
+    steps:
+      - id: outcomes
+        do: cli.run
+        with: { command: languages, args: [outcomes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  more  n\n  why: Proctor's formula and the compiled function disagree: for price = -128 the formula gives result = -126, and the function gives result = -127; this is a mistake in Proctor, so report it with the function and its rules\n\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n  why: the formula can't be compared with the compiled function: driver python: its answer to run breaks the form: outcomes: 0 outcomes answer 256 cases\n  why: the formula can't be compared with the compiled function: driver python: its answer to run breaks the form: outcomes holds a number where a list belongs\n  why: the formula can't be compared with the compiled function: driver python: its answer to run breaks the form: unknown member \"results\"\n  why: the formula can't be compared with the compiled function: driver python: its answer to run breaks the form: outcomes[0].values: it holds 0, and 1 belong here\n  why: the formula can't be compared with the compiled function: driver python: its answer to run breaks the form: outcomes[0].values[0]: 256 isn't a value of int9\n  why: the formula can't be compared with the compiled function: driver python: its answer to run breaks the form: outcomes[0].values[0]: \"one\" isn't a whole number in decimal\n  why: the formula can't be compared with the compiled function: driver python: its answer to run breaks the form: outcomes[0]: a function that panics has no values, items or memories\n  why: the formula can't be compared with the compiled function: driver python: its answer to run breaks the form: outcomes[0].memories: it holds 1, and 0 belong here\n  why: the formula can't be compared with the compiled function: driver python: its answer to run breaks the form: outcomes[0].turns[0].loop: the function has no loop 0 of its own\n  why: the formula can't be compared with the compiled function: driver python: its answer to run breaks the form: outcomes[0].panic: it is empty; give the text of the step that panics\n"
+  - id: LNG-006
+    name: "text from a language program is shown without control and direction characters"
+    steps:
+      - id: shown
+        do: cli.run
+        with: { command: languages, args: [shown] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  what  n\n  why: shop/price.py:1: a decorator \\x1b[31m\\u202eback\\n\\x07 isn't supported yet\nINVALID  missing  n\n  PRF-02: driver python finds no function shop/price.py:missing: no such function \\x1b[31m\\u202eback\\n\\x07\nINVALID  name  n\n  PRF-03: ensures[0] \"result == result\": character 1: result names nothing here; the names are a\\x1b[31m\\u202eback\\n\\x07\nPROVEN   more  n\n  compared: the formula and the running function agree in N cases\n  assumes: price \\x1b[31m\\u202eback\\n\\x07 lies between -128 and 127\nUNKNOWN  fails  n\n  why: driver python: translate failed: line 7 has a decorator \\x1b[31m\\u202e@cache\n\n5 proofs: 1 proven, 2 unknown, 2 invalid\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
+  - id: LNG-007
+    name: "an answer that is too large, too deep or holds too many values is UNKNOWN before Proctor spends memory on it"
+    steps:
+      - id: limits
+        do: cli.run
+        with: { command: languages, args: [limits] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  many  n\n  why: driver python: its answer to translate breaks the form: it holds more than 100000 values, the most Proctor reads\nUNKNOWN  deep  n\n  why: driver python: its answer to translate breaks the form: an expression is more than 1000 operators deep, the deepest Proctor reads\nUNKNOWN  nested  n\n  why: driver python: its answer to translate breaks the form: it is nested more than 4000 deep, the deepest Proctor reads\nUNKNOWN  long  n\n  why: driver python: its answer to translate breaks the form: function.params[0].name: a text has 5000 bytes, and a text may have 4096\nUNKNOWN  huge  n\n  why: driver python: translate failed: the driver's answer to its \"call\" request is larger than 16 MiB\n\n5 proofs: 5 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
