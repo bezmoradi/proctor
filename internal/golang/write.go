@@ -325,7 +325,7 @@ func alwaysFits(e proof.Expr) bool {
 
 func (t *translator) appended(e *ast.CallExpr, of types.Type, into []proof.Variable) (value, error) {
 	var out value
-	err := t.written(e.Pos(), func() error {
+	err := t.written(e.Pos(), "an append", func() error {
 		var err error
 		out, err = t.append(e, of, into)
 		return err
@@ -421,7 +421,7 @@ func listVars(v []proof.Variable) variables { return variables{v[0], v[1], v[2],
 
 func (t *translator) copied(e *ast.CallExpr) (proof.Expr, error) {
 	var count proof.Expr
-	err := t.written(e.Pos(), func() error {
+	err := t.written(e.Pos(), "a copy", func() error {
 		x, err := t.expr(e.Args[0])
 		if err != nil {
 			return err
@@ -454,7 +454,7 @@ func (t *translator) copied(e *ast.CallExpr) (proof.Expr, error) {
 }
 
 func (t *translator) cleared(e *ast.CallExpr) error {
-	return t.written(e.Pos(), func() error {
+	return t.written(e.Pos(), "a clear", func() error {
 		of := t.src.info.TypeOf(e.Args[0])
 		if !isList(of) {
 			return t.unsupported("a call of clear for a value of type "+t.src.typeName(of), e.Pos())

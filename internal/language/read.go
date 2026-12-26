@@ -70,6 +70,9 @@ func read(f *function) (out proof.Function, err error) {
 		out.Free = proof.Variable{Name: f.Free, Type: address}
 		r.declare("function.free", out.Free)
 	}
+	if (len(out.Memories) > 0) != (f.Free != "") {
+		fail("function.free", "a function with memories names the first free address, and one without memories has none")
+	}
 	out.Given = r.lists("function.given", f.Given)
 	out.Returned = r.lists("function.returned", f.Returned)
 	out.Steps = r.steps("function.steps", f.Steps)

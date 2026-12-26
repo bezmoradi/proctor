@@ -1,6 +1,8 @@
 # Proofs
 
-A proof says what a Go function must do for every input it allows, and `proctor prove` settles it by calculation instead of by trying cases: the solver [Z3](https://github.com/Z3Prover/z3) looks for an input that breaks a rule or makes the function panic. Proctor then compares its formulas with your compiled function, which it runs on this machine ([The comparison](#the-comparison)). Nothing is added to the Go code.
+A proof says what a function must do for every input it allows, and `proctor prove` settles it by calculation instead of by trying cases: the solver [Z3](https://github.com/Z3Prover/z3) looks for an input that breaks a rule or makes the function panic. Proctor then compares its formulas with your compiled function, which it runs on this machine ([The comparison](#the-comparison)). Nothing is added to your code.
+
+Proctor translates Go itself. For another language, a repository driver of yours translates the function and runs it ([Language programs](language-programs.md)). What this page says of the compiled function then holds for the function that driver runs.
 
 List the proof files in the manifest, and write one or more proofs in each:
 
@@ -24,7 +26,7 @@ proofs:
 |---|---|
 | `id` | required: unique over all proof files; a letter or digit, then up to 127 letters, digits, `.`, `_` or `-` |
 | `name` | required: what the proof shows, in words |
-| `function` | required: the folder from the repository's top level, a dot, and the function's name, exported or not; `.Charge` for a function at the top level. A method has its type's name before its own, as in `internal/billing.Account.Charge`, whether its receiver is a value or a pointer; a promoted method is named with the type that declares it |
+| `function` | required: the folder from the repository's top level, a dot, and the function's name, exported or not; `.Charge` for a function at the top level. A method has its type's name before its own, as in `internal/billing.Account.Charge`, whether its receiver is a value or a pointer; a promoted method is named with the type that declares it. For another language, the name of its driver, a colon, and what that driver finds the function by, such as `python:shop/price.py:discount` ([Language programs](language-programs.md)) |
 | `requires` | rules an input meets; every other input is left out of the proof. Leave it out when every input is allowed |
 | `ensures` | required: rules that must hold for every input `requires` allows |
 | `loops` | rules at the function's loops, for a loop Proctor can't settle without them ([Rules at a loop](#rules-at-a-loop)). They say how the proof is found, never what is proven |
@@ -35,7 +37,7 @@ Proofs are settled only by `proctor prove`, in local mode. A local `proctor run`
 
 | Result | Meaning | Exit |
 |---|---|---|
-| PROVEN | no allowed input breaks a rule or makes the function panic, and the formula and the compiled function agreed in the number of cases shown | 0 |
+| PROVEN | no allowed input breaks a rule or makes the function panic, and the formula and the compiled function agreed in the number of cases shown. For another language, it is worth as much as the review of its driver, and `assumes` shows what the translation takes for granted, also under BROKEN | 0 |
 | BROKEN | the input shown breaks the rule shown, or makes the function panic at the line shown; the compiled function did so when Proctor ran it with that input | 1 |
 | UNKNOWN | Proctor can't tell, and says why: the first thing in the function it doesn't translate with its file and line, a loop that needs a rule or whose rule doesn't hold ([Rules at a loop](#rules-at-a-loop)), a package that doesn't compile or can't be run, a question too hard for Z3 ([Limits](#limits)), `requires` that none of the inputs Proctor tries meets ([The comparison](#the-comparison)), or a formula that disagrees with the compiled function ([The comparison](#the-comparison)) | 2 |
 | INVALID | a rule can't be read or reads outside a list, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
@@ -147,6 +149,8 @@ An entry whose line no loop of the function has is INVALID ([PRF-03](rules.md#pr
 
 ## Go it translates
 
+What another language's driver translates is up to that driver.
+
 - functions and methods with any number of parameters and results, of the types `bool`, `int`, `uint`, their sized forms such as `int8` and `uint64`, `string`, slices, types declared over them, structs, and `error`. A function without results is translated when a pointer or a slice parameter lets its caller see what it did;
 - constants, also of other packages;
 - local variables, assignments, `++` and `--`, `if` and `else`, `switch` with `fallthrough`, `return`, blocks, and `panic` with a constant or a translated value;
@@ -216,7 +220,7 @@ An error is nil or not nil, and nothing else is known of it: its text, `errors.I
 
 ### The `go` command
 
-Proctor needs the `go` command on `PATH`, and without it ends with exit 2. It asks `go list` for the package's files, for the machine's own system and architecture and with your environment, `GOFLAGS` included, so the files it translates are the files your build compiles. A module written for a newer Go than the one this `proctor` was built with is UNKNOWN, and so is code that only a newer `go` command takes. `GOFLAGS` can't hold `-overlay`, which Proctor needs itself.
+When a proof names a Go function, Proctor needs the `go` command on `PATH`, and without it ends with exit 2. It asks `go list` for the package's files, for the machine's own system and architecture and with your environment, `GOFLAGS` included, so the files it translates are the files your build compiles. A module written for a newer Go than the one this `proctor` was built with is UNKNOWN, and so is code that only a newer `go` command takes. `GOFLAGS` can't hold `-overlay`, which Proctor needs itself.
 
 ## The comparison
 
@@ -247,7 +251,7 @@ Before it says BROKEN, Proctor runs the compiled function with the input Z3 foun
 
 ### Your code runs
 
-`proctor prove` runs code of the repository on your machine, as your user, as `go test` does. Go first runs the `init` functions and package variables of the package and of everything it imports, then the functions you prove. The program gets only `PATH`, `HOME`, `TMPDIR` and `PWD`, a temporary folder as its working folder and home, and no input; what it prints is dropped. When it panics, exits or doesn't end within 10 seconds, the package's proofs are UNKNOWN with the reason.
+`proctor prove` runs code of the repository on your machine, as your user, as `go test` does. A language driver and the functions it runs are such code too, with what [a command on this machine](../guides/repository-drivers.md#a-command-on-this-machine) gets. The rest of this section is about Go: it first runs the `init` functions and package variables of the package and of everything it imports, then the functions you prove. The program gets only `PATH`, `HOME`, `TMPDIR` and `PWD`, a temporary folder as its working folder and home, and no input; what it prints is dropped. When it panics, exits or doesn't end within 10 seconds, the package's proofs are UNKNOWN with the reason.
 
 The package's own tests, `TestMain` included, are left out. Nothing is written to the checkout, and the temporary folder is removed at the end, also after an interrupt. A package that declares `TestMain` outside its tests can't be compared.
 

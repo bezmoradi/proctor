@@ -24,7 +24,7 @@ drivers:
 - `operations` lists every operation of the driver as `act`, `observe` or `compute`; `by_args` isn't accepted, and the driver's `hello` must list exactly these.
 - A repository driver has `command`, `image` or both, and no `official` (exit 3, INT-12). Every form runs in authoritative mode too ([What runs where](#what-runs-where)).
 
-The protocol is [Driver protocol](../reference/driver-protocol.md); [`examples/driver-python/`](../../examples/driver-python/proctor/proctor.yaml) is a project with a driver in one Python file.
+The protocol is [Driver protocol](../reference/driver-protocol.md); [`examples/driver-python/`](../../examples/driver-python/proctor/proctor.yaml) is a project with a driver in one Python file. A driver can also read functions of another language for `proctor prove` ([Language programs](../reference/language-programs.md)).
 
 ## Three ways to run a driver
 

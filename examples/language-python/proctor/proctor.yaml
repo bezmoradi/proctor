@@ -1,0 +1,9 @@
+project: language-python
+manifest: manifest.yaml
+drivers:
+  python:
+    command: [python3, reader.py]
+    operations: { translate: observe, run: observe }
+environment:
+  up: env/up.sh
+  down: env/down.sh

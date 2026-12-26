@@ -38,10 +38,10 @@ func (t *translator) ordered(at token.Pos, do func() error) error {
 	if panics && outer.panics > 0 {
 		return t.unsupported("an operation that can panic before a call that can panic in one statement, an order Go leaves open,", at)
 	}
-	return t.unchanged(at, changed)
+	return t.unchanged(at, "a call", changed)
 }
 
-func (t *translator) written(at token.Pos, do func() error) error {
+func (t *translator) written(at token.Pos, what string, do func() error) error {
 	outer, from := t.order, len(t.steps)
 	t.order = newOrder()
 	t.order.panics = outer.panics
@@ -51,14 +51,14 @@ func (t *translator) written(at token.Pos, do func() error) error {
 		return err
 	}
 	_, changed := effects(t.steps[from:], t.order.reads)
-	return t.unchanged(at, changed)
+	return t.unchanged(at, what, changed)
 }
 
-func (t *translator) unchanged(at token.Pos, changed string) error {
+func (t *translator) unchanged(at token.Pos, what, changed string) error {
 	if changed == "" {
 		return nil
 	}
-	return t.unsupported("a read of "+shownRead(changed)+" before a call that changes it in one statement, an order Go leaves open,", at)
+	return t.unsupported("a read of "+shownRead(changed)+" before "+what+" that changes it in one statement, an order Go leaves open,", at)
 }
 
 func shownRead(name string) string {
