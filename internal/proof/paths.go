@@ -47,8 +47,15 @@ type paths struct {
 	heads       []*turnHead
 	outs        []outcome
 	unknown     []Variable
+	anys        []anyPoint
 	assumed     []Expr
 	caller      map[string]Expr
+}
+
+type anyPoint struct {
+	Variable
+	target  string
+	reached Expr
 }
 
 type state struct {
@@ -161,7 +168,7 @@ func (w *walker) steps(steps []Step, st state) (state, error) {
 		}
 		var err error
 		if st, err = w.step(s, st); err != nil {
-			return state{}, fmt.Errorf("%s: %w", s.Place, err)
+			return state{}, placed(s.Place, err)
 		}
 	}
 	return st, nil
@@ -188,6 +195,8 @@ func (w *walker) step(s Step, st state) (state, error) {
 		}
 		w.returns = append(w.returns, outcome{*st.live, values, st.vars, st.loop})
 		return state{}, nil
+	case StepAny:
+		return w.any(s, st)
 	case StepCall:
 		return w.call(s, st)
 	case StepBranch:
@@ -198,6 +207,29 @@ func (w *walker) step(s Step, st state) (state, error) {
 		return state{}, w.exits.leave(s.Kind, st)
 	}
 	return state{}, fmt.Errorf("the step %q can't be followed", s.Kind)
+}
+
+func (w *walker) any(s Step, st state) (state, error) {
+	if len(s.Targets) != 1 || s.Targets[0].Type != address {
+		return state{}, errors.New("the translated function lets something other than one number be any")
+	}
+	target := s.Targets[0]
+	least, most := target, target
+	least.Name, most.Name = "least "+target.Name, "most "+target.Name
+	ends, err := w.values(s, []Variable{least, most}, st)
+	if err != nil {
+		return state{}, err
+	}
+	if sameValue(ends[0], ends[1]) {
+		st.vars[target.Name] = ends[0]
+		return st, nil
+	}
+	v := anyPoint{Variable{Name: fmt.Sprintf("%s, any %d", target.Name, len(w.anys)), Type: target.Type}, target.Name, *st.live}
+	w.anys, w.unknown = append(w.anys, v), append(w.unknown, v.Variable)
+	between := Both(Apply(OpLe, Bool, ends[0], Read(v.Variable)), Apply(OpLe, Bool, Read(v.Variable), ends[1]))
+	live := w.name("possible", Both(*st.live, between))
+	st.live, st.vars[target.Name] = &live, Read(v.Variable)
+	return st, nil
 }
 
 func (w *walker) values(s Step, targets []Variable, st state) ([]Expr, error) {
@@ -269,7 +301,7 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	if err != nil {
 		return state{}, err
 	}
-	return w.merge(st.vars, then, other), nil
+	return w.merge(then, other), nil
 }
 
 func (st state) on(live Expr) state { return state{&live, maps.Clone(st.vars), st.loop} }
@@ -280,7 +312,7 @@ func (w *walker) fork(met Expr, st state, at Place) (taken, skipped Expr) {
 	return taken, skipped
 }
 
-func (w *walker) merge(before map[string]Expr, then, other state) state {
+func (w *walker) merge(then, other state) state {
 	switch {
 	case then.live == nil:
 		return other
@@ -289,8 +321,11 @@ func (w *walker) merge(before map[string]Expr, then, other state) state {
 	}
 	live := w.name("joined", Either(*then.live, *other.live))
 	joined := state{&live, map[string]Expr{}, laterLoop(then.loop, other.loop)}
-	for _, name := range slices.Sorted(maps.Keys(before)) {
+	for _, name := range slices.Sorted(maps.Keys(then.vars)) {
 		a, b := then.vars[name], other.vars[name]
+		if b.Op == "" {
+			continue
+		}
 		if sameValue(a, b) {
 			joined.vars[name] = a
 			continue

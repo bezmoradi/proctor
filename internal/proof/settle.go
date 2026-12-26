@@ -16,6 +16,7 @@ type inquiry struct {
 	doubts            []doubt
 	studies           []*study
 	plans             map[int]*plan
+	turned            bool
 }
 
 func (q *inquiry) settle(ctx context.Context) (Verdict, error) {

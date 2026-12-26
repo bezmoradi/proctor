@@ -56,6 +56,25 @@ func (f Function) facts() []Expr {
 	return out
 }
 
+func (f Function) textFacts(cells int64) []Expr {
+	var out []Expr
+	for _, i := range f.textItems() {
+		memory := Variable{Name: i.Memory, Type: Type{Bits: address.Bits, Signed: true, Memory: true}}
+		lengths := memory
+		lengths.Name = i.Length
+		at := number64("a text of " + i.Memory)
+		start, length := Apply(OpItem, address, Read(memory), at), Apply(OpItem, address, Read(lengths), at)
+		atMost := func(a, b Expr) Expr { return Apply(OpLe, Bool, a, b) }
+		inside := Both(Both(atMost(numberOf(0), start), atMost(numberOf(0), length)), Both(atMost(length, Read(f.Free)), atMost(start, Apply(OpSub, address, Read(f.Free), length))))
+		end := Read(f.Free)
+		if cells > 0 {
+			end = numberOf(cells)
+		}
+		out = append(out, Apply(OpEvery, Bool, at, numberOf(0), end, inside))
+	}
+	return out
+}
+
 func (l List) facts(free Variable) []Expr {
 	var out []Expr
 	atMost := func(a, b Expr) { out = append(out, Apply(OpLe, Bool, a, b)) }
@@ -89,10 +108,18 @@ const atTheEnd = "end of "
 func (l List) ended() List {
 	items := slices.Clone(l.Items)
 	for i := range items {
-		items[i].Memory = atTheEnd + items[i].Memory
+		items[i] = items[i].renamed(func(name string) string { return atTheEnd + name })
 	}
 	l.Items = items
 	return l
+}
+
+func (i Item) renamed(by func(string) string) Item {
+	i.Memory = by(i.Memory)
+	if i.Text != "" {
+		i.Length, i.Text = by(i.Length), by(i.Text)
+	}
+	return i
 }
 
 func memoryName(name string) string {

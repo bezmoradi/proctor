@@ -17,6 +17,7 @@ type plan struct {
 	decreases *rule
 	own       []Expr
 	tested    []Variable
+	limits    []Expr
 	assigned  []Variable
 }
 
@@ -67,7 +68,7 @@ func (q *inquiry) matchLoops(entries []LoopRules, given []plan) error {
 		if q.plans[s.Loop.Number] != nil {
 			return fmt.Errorf("%s: the loop %q stands twice in the translated function; %s", s.Place, s.Loop.Line, ourMistake)
 		}
-		q.plans[s.Loop.Number] = &plan{loop: s.Loop, place: s.Place, tested: numbersIn(s.Condition), assigned: targets(slices.Concat(s.Loop.Test, s.Body, s.Loop.After))}
+		q.plans[s.Loop.Number] = &plan{loop: s.Loop, place: s.Place, tested: numbersIn(s.Condition), limits: constantsIn(s.Condition), assigned: targets(slices.Concat(s.Loop.Test, s.Body, s.Loop.After))}
 	}
 	for i, e := range entries {
 		line := withoutSpace(e.Loop)
@@ -195,7 +196,7 @@ func (l List) asGiven() List {
 	l.Start, l.Length, l.Capacity, l.Set = asGiven(l.Start), asGiven(l.Length), asGiven(l.Capacity), asGiven(l.Set)
 	l.Items = slices.Clone(l.Items)
 	for i := range l.Items {
-		l.Items[i].Memory = asGiven(l.Items[i].Memory)
+		l.Items[i] = l.Items[i].renamed(asGiven)
 	}
 	return l
 }

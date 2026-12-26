@@ -30,6 +30,15 @@ func (q *inquiry) checkOperators(ctx context.Context, all []Expr) error {
 	return q.checkOperatorsIn(ctx, all, false)
 }
 
+func (q *inquiry) checkBoth(ctx context.Context, all []Expr) error {
+	for _, whole := range []bool{false, true} {
+		if err := q.checkOperatorsIn(ctx, all, whole); err != nil {
+			return err
+		}
+	}
+	return q.checkMemories(ctx, all)
+}
+
 func (q *inquiry) checkOperatorsIn(ctx context.Context, all []Expr, whole bool) error {
 	fresh := map[string]Expr{}
 	var names []string

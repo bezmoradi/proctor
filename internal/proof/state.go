@@ -2,26 +2,14 @@ package proof
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
 )
 
-func (p *point) shownHead(f Function, env environment, size int64, withCounter bool) ([]Input, error) {
-	numbers, memories := map[string]*big.Int{}, make([]Memory, len(f.Memories))
-	for name, v := range env {
-		if v.number != nil {
-			numbers[name] = v.number
-		}
-	}
-	for i, m := range f.Memories {
-		memories[i] = make(Memory, size)
-		for at := range memories[i] {
-			if memories[i][at] = env[m.Name].memory.item(int64(at)); memories[i][at] == nil {
-				return nil, fmt.Errorf("a state of the loop %q holds no item %d; %s", p.loop.Line, at, ourMistake)
-			}
-		}
-	}
+func (p *point) shownHead(f Function, env environment, withCounter bool) ([]Input, error) {
+	numbers := env.numbers()
 	isChanged := func(name string) bool {
 		return slices.ContainsFunc(p.changed, func(v Variable) bool { return v.Name == name })
 	}
@@ -35,7 +23,11 @@ func (p *point) shownHead(f Function, env environment, size int64, withCounter b
 		case at >= 0:
 			l := p.loop.Lists[at]
 			if l.Start == v.Name && (isChanged(l.Start) || isChanged(l.Length) || !l.isText() && (isChanged(l.Capacity) || isChanged(l.Set))) {
-				out = append(out, Input{l.Name, l.fill(numbers, l.cut(numbers, f, memories), f.Memories).String()})
+				v, err := l.amount(numbers, env.item, f.Memories)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, Input{l.Name, v.String()})
 			}
 		case !isChanged(v.Name) || v.Unnamed:
 		case v.Name == p.counter():
@@ -147,7 +139,10 @@ func (v *view) stateFor(ctx context.Context, t task, w wide) (string, error) {
 	}
 	own := len(f.Memories)
 	c := v.whole(Case{Values: a.Values[:len(f.Params)], Memories: a.Memories[:min(own, len(a.Memories))]})
-	at := v.evaluated(c, nil)
+	at, err := v.evaluated(c, nil, nil)
+	if err != nil {
+		return "", err
+	}
 	for i, u := range wanted[len(f.Params):] {
 		at.env[u.Name] = exactValue{number: a.Values[len(f.Params)+i]}
 	}
@@ -169,7 +164,10 @@ func (v *view) stateFor(ctx context.Context, t task, w wide) (string, error) {
 			env[name] = now
 		}
 	}
-	shown, err := t.at.shownHead(f, env, v.cells, true)
+	shown, err := t.at.shownHead(f, env, true)
+	if errors.Is(err, errNothingThere) {
+		return "", nil
+	}
 	return toldInputs(append(v.q.shownInput(c, t.at), shown...)), err
 }
 

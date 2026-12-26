@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/big"
 	"slices"
 )
 
@@ -19,6 +20,17 @@ func numbersIn(e Expr) []Variable {
 	var out []Variable
 	for _, a := range e.Args {
 		out = append(out, numbersIn(a)...)
+	}
+	return out
+}
+
+func constantsIn(e Expr) []Expr {
+	if e.Op == OpConst {
+		return []Expr{e}
+	}
+	var out []Expr
+	for _, a := range e.Args {
+		out = append(out, constantsIn(a)...)
 	}
 	return out
 }
@@ -62,12 +74,77 @@ func (q *inquiry) candidates(p *point) []Expr {
 			}
 		}
 	}
+	for _, a := range scope {
+		for _, c := range p.limits {
+			if isChanged(a.Name) && !c.Type.IsBool() {
+				out = append(out, limited(Read(a), c.Number)...)
+			}
+		}
+	}
+	return append(out, q.memoryCandidates(p, isChanged)...)
+}
+
+func limited(a Expr, n *big.Int) []Expr {
+	exactly := func(n *big.Int) Expr { return Const(Type{Bits: signedBits(n), Signed: true}, n) }
+	return []Expr{
+		compared(OpLe, a, exactly(plus(n, 1))), compared(OpLe, a, exactly(n)), compared(OpLt, a, exactly(n)),
+		compared(OpLe, exactly(plus(n, -1)), a), compared(OpLe, exactly(n), a), compared(OpLt, exactly(n), a),
+	}
+}
+
+func (q *inquiry) memoryCandidates(p *point, isChanged func(string) bool) []Expr {
+	free := q.function.Free
+	if free.Name == "" {
+		return nil
+	}
+	given := number64(asGiven(free.Name))
+	entry := func(v Variable) Expr { return Read(Variable{Name: atEntry + v.Name, Type: v.Type}) }
+	atMost := func(a, b Expr) Expr { return Apply(OpLe, Bool, a, b) }
+	var out []Expr
+	if isChanged(free.Name) {
+		out = append(out, atMost(entry(free), Read(free)), atMost(Read(free), numberOf(farthest)))
+	}
+	parts := func(l List) []string { return []string{l.Start, l.Length, l.Capacity, l.Set} }
 	for _, l := range p.loop.Lists {
-		if slices.ContainsFunc(p.changed, func(v Variable) bool { return l.has(v.Name) }) {
-			out = append(out, l.facts(q.function.Free)...)
+		if !slices.ContainsFunc(parts(l), isChanged) {
+			continue
+		}
+		out = append(out, l.facts(free)...)
+		if !l.isText() {
+			out = append(out, Either(Apply(OpEq, Bool, number64(l.Capacity), numberOf(0)), atMost(given, number64(l.Start))))
+		}
+	}
+	first := numberOf(q.function.firstAddress())
+	for _, m := range p.changed {
+		if !m.Type.Memory {
+			continue
+		}
+		at := number64("an address in " + m.Name)
+		same := func(from, to Expr) Expr {
+			item := func(memory Expr) Expr { return Apply(OpItem, m.Type.item(), memory, at) }
+			return Apply(OpEvery, Bool, at, from, to, Apply(OpEq, Bool, item(Read(m)), item(entry(m))))
+		}
+		out = append(out, same(first, given))
+		if isChanged(free.Name) {
+			out = append(out, same(first, entry(free)))
+		}
+		for _, l := range p.loop.Lists {
+			holds := slices.ContainsFunc(l.Items, func(i Item) bool { return i.Memory == m.Name || i.Length == m.Name })
+			if holds && !l.isText() && !slices.ContainsFunc(parts(l), isChanged) {
+				start := number64(l.Start)
+				out = append(out, same(start, Apply(OpAdd, address, start, number64(l.Capacity))))
+			}
 		}
 	}
 	return out
+}
+
+func (f Function) firstAddress() int64 {
+	first := int64(0)
+	for _, put := range constantPuts(f.Steps) {
+		first = min(first, put.Args[1].Number.Int64())
+	}
+	return first
 }
 
 func compared(op Op, a, b Expr) Expr {

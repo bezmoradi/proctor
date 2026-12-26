@@ -29,7 +29,7 @@ type listed struct {
 	room     *big.Int
 	fields   []Item
 	truths   []bool
-	items    []Memory
+	items    []leaf
 	length   int64
 	memories []string
 }
@@ -242,11 +242,11 @@ func onNumbers(op string, a, b *big.Int) (amount, error) {
 func countOf(n int64) amount { return amount{number: big.NewInt(n)} }
 
 func textAmount(t Term) amount {
-	l := &listed{text: true, start: new(big.Int), length: int64(len(t.Args)), fields: []Item{{}}, truths: []bool{false}, items: []Memory{{}}}
-	for _, a := range t.Args {
-		l.items[0] = append(l.items[0], a.Number)
+	bytes := make(Memory, len(t.Args))
+	for i, a := range t.Args {
+		bytes[i] = a.Number
 	}
-	return amount{list: l}
+	return amount{list: textOf(bytes)}
 }
 
 func (vs values) every(t Term) (amount, error) {
@@ -310,10 +310,14 @@ func (l *listed) pick(t Term, i int64, path string) (amount, error) {
 }
 
 func (l *listed) at(k int, i int64) amount {
-	if n := l.items[k][i]; !l.truths[k] {
-		return amount{number: n}
+	x := l.items[k]
+	switch {
+	case x.isText:
+		return amount{list: textOf(x.texts[i])}
+	case l.truths[k]:
+		return amount{truth: x.numbers[i].Sign() != 0}
 	}
-	return amount{truth: l.items[k][i].Sign() != 0}
+	return amount{number: x.numbers[i]}
 }
 
 func (vs values) onLists(t Term, args []amount) (amount, error) {
@@ -347,9 +351,9 @@ func (vs values) onLists(t Term, args []amount) (amount, error) {
 	case "slice":
 		return x.slice(t, args[1].number, args[2].number)
 	case "sorted":
-		return amount{truth: slices.IsSortedFunc(x.items[0], (*big.Int).Cmp)}, nil
+		return amount{truth: slices.IsSortedFunc(x.items[0].numbers, (*big.Int).Cmp)}, nil
 	case "sameItems":
-		return amount{truth: sameItems(x.items[0], args[1].list.items[0])}, nil
+		return amount{truth: sameItems(x.items[0].numbers, args[1].list.items[0].numbers)}, nil
 	case "count":
 		n := int64(0)
 		for i := range x.length {
@@ -372,7 +376,7 @@ func onListEquality(t Term, args []amount) (amount, error) {
 	case a.list == nil || b.list == nil || !a.list.text || !b.list.text:
 		return amount{}, unfit(t)
 	}
-	same := slices.EqualFunc(a.list.items[0], b.list.items[0], func(m, n *big.Int) bool { return m.Cmp(n) == 0 })
+	same := slices.EqualFunc(a.list.items[0].numbers, b.list.items[0].numbers, func(m, n *big.Int) bool { return m.Cmp(n) == 0 })
 	return amount{truth: same == (t.Op == "==")}, nil
 }
 
@@ -386,8 +390,13 @@ func (l *listed) slice(t Term, from, to *big.Int) (amount, error) {
 	out := *l
 	out.start, out.room = new(big.Int).Add(l.start, from), new(big.Int).Sub(to, from)
 	out.length, out.items = out.room.Int64(), nil
-	for _, m := range l.items {
-		out.items = append(out.items, m[from.Int64():to.Int64()])
+	for _, x := range l.items {
+		if x.isText {
+			x.texts = x.texts[from.Int64():to.Int64()]
+		} else {
+			x.numbers = x.numbers[from.Int64():to.Int64()]
+		}
+		out.items = append(out.items, x)
 	}
 	return amount{list: &out}, nil
 }

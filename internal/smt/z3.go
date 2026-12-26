@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +56,9 @@ func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
 	var a proof.Answer
 	err = z.converse(ctx, int64(outputLimit+longestLine*len(list)), func(in io.WriteCloser, out *bufio.Reader) error {
 		text, found, err := talk(in, out, s.question(), ask)
+		if errors.Is(err, errTooMuchWork) {
+			err = fmt.Errorf("%w; %s", err, advice(q))
+		}
 		if err != nil || !found {
 			return err
 		}
@@ -165,10 +169,35 @@ func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string
 	return "", false, nil
 }
 
+var errTooMuchWork = errors.New("Z3 found no answer within the work Proctor allows for one question, which is the same on every machine")
+
+func advice(q proof.Question) string {
+	all := slices.Clone(q.Conditions)
+	for _, d := range q.Definitions {
+		all = append(all, d.Value)
+	}
+	switch {
+	case slices.ContainsFunc(all, onUnknowns(proof.OpMul)):
+		return "two unknown numbers are multiplied, so let requires keep one of them small"
+	case slices.ContainsFunc(all, onUnknowns(proof.OpDiv, proof.OpRem)):
+		return "an unknown number is divided by another, so let requires keep one of them small"
+	}
+	return "split the function, or let requires allow fewer inputs"
+}
+
+func onUnknowns(ops ...proof.Op) func(proof.Expr) bool {
+	var is func(proof.Expr) bool
+	is = func(e proof.Expr) bool {
+		known := slices.ContainsFunc(e.Args, func(a proof.Expr) bool { return a.Op == proof.OpConst })
+		return slices.Contains(ops, e.Op) && !known || slices.ContainsFunc(e.Args, is)
+	}
+	return is
+}
+
 func unknown(text string) error {
 	switch text {
 	case "(:reason-unknown \"canceled\")\n", "(:reason-unknown \"max. resource limit exceeded\")\n":
-		return errors.New("Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; split the function, or let requires allow fewer inputs")
+		return errTooMuchWork
 	}
 	return fmt.Errorf("Z3 found no answer: %q", cut(text))
 }
