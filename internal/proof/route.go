@@ -430,7 +430,7 @@ func (q *inquiry) show(ctx context.Context, v *view, d doubt) (*Case, error) {
 	case err != nil:
 		return nil, err
 	case !found:
-		return nil, fmt.Errorf("%s: Z3 found that an input does this, but none that Proctor can show and run; let requires allow fewer inputs", d.asks)
+		return nil, d.unshown()
 	}
 	return &c, nil
 }

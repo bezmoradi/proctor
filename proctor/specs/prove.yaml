@@ -553,7 +553,7 @@ scenarios:
             $.stdout_text: "PROVEN   GIVEN-1  a list of texts the function never reads\n  compared: the formula and the compiled function agree in N cases\nPROVEN   GIVEN-2  the first text of a list is compared\n  compared: the formula and the compiled function agree in N cases\nPROVEN   GIVEN-3  every text of a list is compared\n  compared: the formula and the compiled function agree in N cases\nBROKEN   GIVEN-4  the last text of a list isn't its first\n  breaks: result == path[0]\n  with: path = [\"b\", \"\"]\n  gives: result = \"\", after(path) = [\"b\", \"\"]\n\n4 proofs: 3 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
 
   - id: PRV-048
-    name: "a rule at a loop that may read outside a list is UNKNOWN with a state, never called a mistake in Proctor, and a loop Proctor can't read is named as unsupported, not as missing"
+    name: "a rule at a loop that may read outside a list is UNKNOWN with a state, never called a mistake in Proctor, a loop Proctor can't read is named as unsupported, not as missing, and a state or an input too large to show is neither a mistake in Proctor nor an empty reason"
     steps:
       - id: reasons
         do: cli.run
@@ -562,4 +562,4 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  OUTSIDE-1  n\n  why: calc/calc.go:4: the loop \"for len(x) > 0\": keeps \"r < 0 || r >= turns || x[r] >= 0\" may read x[r] outside x: from before(x) = [0, 0], x = [0, 0], r = 0, turns = 2, which the loop may never reach\nUNKNOWN  LABEL-1  n\n  why: calc/calc.go:12: a label isn't supported yet\nUNKNOWN  LABEL-2  n\n  why: calc/calc.go:12: a label isn't supported yet\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  OUTSIDE-1  n\n  why: calc/calc.go:4: the loop \"for len(x) > 0\": keeps \"r < 0 || r >= turns || x[r] >= 0\" may read x[r] outside x: from before(x) = [0, 0], x = [0, 0], r = 0, turns = 2, which the loop may never reach\nUNKNOWN  LABEL-1  n\n  why: calc/calc.go:12: a label isn't supported yet\nUNKNOWN  LABEL-2  n\n  why: calc/calc.go:12: a label isn't supported yet\nUNKNOWN  LONG-1  n\n  why: calc/calc.go:24: the loop \"for len(q) > 0\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\nUNKNOWN  LONG-2  n\n  why: whether it panics (panic is called, at calc/calc.go:37): Z3 found that an input does this, but none that Proctor can show and run; let requires allow fewer inputs\n\n5 proofs: 5 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"

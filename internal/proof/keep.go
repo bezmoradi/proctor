@@ -378,6 +378,7 @@ func (q *inquiry) failed(ctx context.Context, t task, a Answer) (*failure, error
 		if err != nil || found {
 			return &failure{input: &c}, err
 		}
+		return &failure{why: t.real.unshown()}, nil
 	}
 	return &failure{why: t.real.undecided(a)}, nil
 }

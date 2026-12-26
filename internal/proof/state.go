@@ -169,7 +169,7 @@ func (v *view) stateFor(ctx context.Context, t task, w wide) (string, error) {
 		}
 	}
 	shown, err := t.at.shownHead(f, env, true)
-	if errors.Is(err, errNothingThere) {
+	if errors.Is(err, errNothingThere) || errors.Is(err, errUncounted) {
 		return "", nil
 	}
 	return toldInputs(append(v.q.shownInput(c, t.at), shown...)), err

@@ -99,6 +99,10 @@ func ruleDoubt(r *rule, returned, held Expr) doubt {
 
 func (d doubt) undecided(a Answer) error { return fmt.Errorf("%s: %s", d.asks, a.Undecided) }
 
+func (d doubt) unshown() error {
+	return fmt.Errorf("%s: Z3 found that an input does this, but none that Proctor can show and run; let requires allow fewer inputs", d.asks)
+}
+
 func (q *inquiry) returns() bool {
 	return q.paths.returned.Op != OpConst || q.paths.returned.Number.Sign() != 0
 }

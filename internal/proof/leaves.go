@@ -1,6 +1,7 @@
 package proof
 
 import (
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -11,6 +12,8 @@ type leaf struct {
 	isText  bool
 	texts   []Memory
 }
+
+var errUncounted = errors.New("not a number that Proctor can show")
 
 type reader func(memory string, at int64) (*big.Int, error)
 
@@ -31,11 +34,11 @@ func (l List) entries() int {
 
 func (l List) leaves(start, length int64, read reader) ([]leaf, error) {
 	if length < 0 || length > mostRun {
-		return nil, flawed("%s holds %d items", l.Name, length)
+		return nil, flawed("%s holds %d items, %w", l.Name, length, errUncounted)
 	}
 	between := func(memory string, from, count int64) (Memory, error) {
 		if count < 0 || count > mostRun {
-			return nil, flawed("a text in %s holds %d bytes", l.Name, count)
+			return nil, flawed("a text in %s holds %d bytes, %w", l.Name, count, errUncounted)
 		}
 		out := make(Memory, count)
 		for i := range out {
