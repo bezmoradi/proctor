@@ -19,9 +19,15 @@ type panicPoint struct {
 	place   Place
 }
 
+type visit struct {
+	place Place
+	yes   bool
+	turn  int
+}
+
 type side struct {
 	taken Expr
-	place Place
+	visit
 }
 
 type paths struct {
@@ -31,23 +37,33 @@ type paths struct {
 	panics      []panicPoint
 	returned    Expr
 	results     []Expr
+	ways        []Expr
+	ends        map[string]Expr
+	open        []openLoop
+	stores      map[string]Expr
 }
 
 type state struct {
-	live *Expr
-	vars map[string]Expr
+	live  *Expr
+	vars  map[string]Expr
+	turns int
 }
 
 type outcome struct {
 	reached Expr
 	values  []Expr
 	vars    map[string]Expr
+	turns   int
 }
 
 type walker struct {
 	paths
+	following
 	targets []Variable
 	returns []outcome
+	exits   *exits
+	copies  int
+	turn    int
 }
 
 func Unsupported(steps []Step) *Step {
@@ -56,11 +72,7 @@ func Unsupported(steps []Step) *Step {
 		if s.Kind == StepUnsupported {
 			return s
 		}
-		parts := [][]Step{s.Then, s.Else, s.Body}
-		if s.Loop != nil {
-			parts = append(parts, s.Loop.Test, s.Loop.After)
-		}
-		for _, part := range parts {
+		for _, part := range s.parts() {
 			if u := Unsupported(part); u != nil {
 				return u
 			}
@@ -69,16 +81,11 @@ func Unsupported(steps []Step) *Step {
 	return nil
 }
 
-func walk(f Function) (paths, error) {
-	if len(f.Memories)+len(f.Given)+len(f.Returned) > 0 || f.Free.Name != "" {
-		return paths{}, errors.New("a list or text isn't supported yet")
-	}
-	w := &walker{targets: f.Results}
+func walk(f Function, how following) (paths, error) {
+	w := &walker{following: how, targets: f.Results}
+	w.stores = map[string]Expr{}
 	start := Truth(true)
-	st := state{live: &start, vars: map[string]Expr{}}
-	for _, p := range f.Params {
-		st.vars[p.Name] = Read(p)
-	}
+	st := state{live: &start, vars: how.given(f)}
 	end, err := w.steps(f.Steps, st)
 	switch {
 	case err != nil:
@@ -89,6 +96,13 @@ func walk(f Function) (paths, error) {
 	w.returned = Truth(false)
 	if len(w.returns) > 0 {
 		w.returned, w.results = w.join(f.Results, w.returns)
+		w.ends = map[string]Expr{}
+		for _, m := range f.Memories {
+			w.ends[m.Name] = w.choose(m.Name, w.returns, func(r outcome) Expr { return r.vars[m.Name] })
+		}
+		for _, r := range w.returns {
+			w.ways = append(w.ways, r.reached)
+		}
 	}
 	return w.paths, nil
 }
@@ -96,7 +110,7 @@ func walk(f Function) (paths, error) {
 func (w *walker) join(targets []Variable, returns []outcome) (Expr, []Expr) {
 	reached := returns[0].reached
 	for _, r := range returns[1:] {
-		reached = Read(w.define("returned", Either(reached, r.reached)))
+		reached = w.name("returned", Either(reached, r.reached))
 	}
 	values := make([]Expr, len(targets))
 	for i, t := range targets {
@@ -108,14 +122,22 @@ func (w *walker) join(targets []Variable, returns []outcome) (Expr, []Expr) {
 func (w *walker) choose(name string, returns []outcome, of func(outcome) Expr) Expr {
 	out := of(returns[0])
 	for _, r := range returns[1:] {
-		if v := of(r); !sameVariable(v, out) {
-			out = Read(w.define(name, Apply(OpChoose, v.Type, r.reached, v, out)))
+		if v := of(r); !sameValue(v, out) {
+			out = w.name(name, Apply(OpChoose, v.Type, r.reached, v, out))
 		}
 	}
 	return out
 }
 
-func sameVariable(a, b Expr) bool { return a.Op == OpVar && b.Op == OpVar && a.Name == b.Name }
+func sameValue(a, b Expr) bool {
+	switch {
+	case a.Op != b.Op || a.Type != b.Type:
+		return false
+	case a.Op == OpVar:
+		return a.Name == b.Name
+	}
+	return a.Op == OpConst && a.Number.Cmp(b.Number) == 0
+}
 
 func (w *walker) define(name string, e Expr) Variable {
 	v := Variable{Name: fmt.Sprintf("%s@%d", name, len(w.definitions)), Type: e.Type}
@@ -155,12 +177,16 @@ func (w *walker) step(s Step, st state) (state, error) {
 		if err != nil {
 			return state{}, err
 		}
-		w.returns = append(w.returns, outcome{*st.live, values, st.vars})
+		w.returns = append(w.returns, outcome{*st.live, values, st.vars, st.turns})
 		return state{}, nil
 	case StepCall:
 		return w.call(s, st)
 	case StepBranch:
 		return w.branch(s, st)
+	case StepLoop:
+		return w.loop(s, st)
+	case StepBreak, StepContinue:
+		return state{}, w.exits.leave(s.Kind, st)
 	}
 	return state{}, fmt.Errorf("the step %q can't be followed", s.Kind)
 }
@@ -179,17 +205,17 @@ func (w *walker) values(s Step, targets []Variable, st state) ([]Expr, error) {
 		out[i] = value
 	}
 	for i, t := range targets {
-		out[i] = Read(w.define(t.Name, out[i]))
+		out[i] = w.name(t.Name, out[i])
 	}
 	return out, nil
 }
 
 func (w *walker) call(s Step, st state) (state, error) {
-	targets, returns := w.targets, w.returns
-	w.targets, w.returns = s.Targets, nil
-	end, err := w.steps(s.Body, state{st.live, maps.Clone(st.vars)})
+	targets, returns, exits, turn := w.targets, w.returns, w.exits, w.turn
+	w.targets, w.returns, w.exits = s.Targets, nil, nil
+	end, err := w.steps(s.Body, st.on(*st.live))
 	ends := w.returns
-	w.targets, w.returns = targets, returns
+	w.targets, w.returns, w.exits, w.turn = targets, returns, exits, turn
 	switch {
 	case err != nil:
 		return state{}, err
@@ -199,7 +225,10 @@ func (w *walker) call(s Step, st state) (state, error) {
 		return state{}, nil
 	}
 	live, values := w.join(s.Targets, ends)
-	after := state{&live, map[string]Expr{}}
+	after := state{&live, map[string]Expr{}, ends[0].turns}
+	for _, r := range ends {
+		after.turns = min(after.turns, r.turns)
+	}
 	for _, name := range slices.Sorted(maps.Keys(st.vars)) {
 		after.vars[name] = w.choose(name, ends, func(r outcome) Expr { return r.vars[name] })
 	}
@@ -215,38 +244,55 @@ func (w *walker) branch(s Step, st state) (state, error) {
 		return state{}, err
 	}
 	w.watch(cond, *st.live, s.Place)
-	met := Read(w.define("met", cond))
-	taken := Read(w.define("then", Both(*st.live, met)))
-	skipped := Read(w.define("else", Both(*st.live, Not(met))))
-	w.sides = append(w.sides, side{taken, s.Place}, side{skipped, s.Place})
-	then, err := w.steps(s.Then, state{&taken, maps.Clone(st.vars)})
+	met := w.name("met", cond)
+	if met.Op == OpConst {
+		if met.Number.Sign() != 0 {
+			return w.steps(s.Then, st)
+		}
+		return w.steps(s.Else, st)
+	}
+	taken, skipped := w.fork(met, st, s.Place)
+	then, err := w.steps(s.Then, st.on(taken))
 	if err != nil {
 		return state{}, err
 	}
-	other, err := w.steps(s.Else, state{&skipped, maps.Clone(st.vars)})
-	switch {
-	case err != nil:
+	other, err := w.steps(s.Else, st.on(skipped))
+	if err != nil {
 		return state{}, err
-	case then.live == nil:
-		return other, nil
-	case other.live == nil:
-		return then, nil
 	}
-	live := Read(w.define("joined", Either(*then.live, *other.live)))
-	joined := state{&live, map[string]Expr{}}
-	for _, name := range slices.Sorted(maps.Keys(st.vars)) {
+	return w.merge(st.vars, then, other), nil
+}
+
+func (st state) on(live Expr) state { return state{&live, maps.Clone(st.vars), st.turns} }
+
+func (w *walker) fork(met Expr, st state, at Place) (taken, skipped Expr) {
+	taken, skipped = w.name("then", Both(*st.live, met)), w.name("else", Both(*st.live, Not(met)))
+	w.sides = append(w.sides, side{taken, visit{at, true, w.turn}}, side{skipped, visit{at, false, w.turn}})
+	return taken, skipped
+}
+
+func (w *walker) merge(before map[string]Expr, then, other state) state {
+	switch {
+	case then.live == nil:
+		return other
+	case other.live == nil:
+		return then
+	}
+	live := w.name("joined", Either(*then.live, *other.live))
+	joined := state{&live, map[string]Expr{}, min(then.turns, other.turns)}
+	for _, name := range slices.Sorted(maps.Keys(before)) {
 		a, b := then.vars[name], other.vars[name]
-		if sameVariable(a, b) {
+		if sameValue(a, b) {
 			joined.vars[name] = a
 			continue
 		}
-		joined.vars[name] = Read(w.define(name, Apply(OpChoose, a.Type, *then.live, a, b)))
+		joined.vars[name] = w.name(name, Apply(OpChoose, a.Type, *then.live, a, b))
 	}
-	return joined, nil
+	return joined
 }
 
 func (w *walker) watch(e Expr, live Expr, at Place) {
-	reach := func(cond Expr) { w.edges = append(w.edges, side{Both(live, cond), at}) }
+	reach := func(cond Expr) { w.edges = append(w.edges, side{taken: Both(live, cond), place: at}) }
 	switch e.Op {
 	case OpDiv, OpRem:
 		x, y := e.Args[0], e.Args[1]
@@ -290,6 +336,10 @@ func resolve(e Expr, vars map[string]Expr) (Expr, error) {
 			return Expr{}, fmt.Errorf("the translated function reads %s before it has a value", e.Name)
 		}
 		return v, nil
+	}
+	if e.Op == OpEvery {
+		vars = maps.Clone(vars)
+		vars[e.Args[0].Name] = e.Args[0]
 	}
 	args := make([]Expr, len(e.Args))
 	for i, a := range e.Args {

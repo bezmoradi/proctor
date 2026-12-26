@@ -21,10 +21,10 @@ type row struct {
 }
 
 func (q *inquiry) compare(ctx context.Context) (Verdict, error) {
-	if err := q.checkOperators(ctx); err != nil {
+	if err := q.checkOperators(ctx, q.expressions()); err != nil {
 		return Verdict{}, err
 	}
-	if err := q.checkRules(ctx); err != nil {
+	if err := q.checkRules(ctx, chooseCases); err != nil {
 		return Verdict{}, err
 	}
 	cases := chooseCases(q.function, slices.Concat(q.requires, q.ensures))
@@ -54,7 +54,7 @@ func (q *inquiry) compare(ctx context.Context) (Verdict, error) {
 			return Verdict{}, err
 		}
 		if len(broken) > 0 {
-			return Verdict{}, fmt.Errorf("Z3 found no input that breaks %s, but %s does; %s", broken[0], given(q.function.Params, c.Values), ourMistake)
+			return Verdict{}, fmt.Errorf("Z3 found no input that breaks %s, but %s does; %s", broken[0], q.function.shown(c), ourMistake)
 		}
 	}
 	return Verdict{Result: Proven, Cases: len(cases)}, nil
@@ -140,9 +140,9 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 	}
 	if !formula.equals(real) {
 		return nil, fmt.Errorf("Proctor's formula and the compiled function disagree: for %s the formula gives %s, and the function gives %s; %s",
-			given(q.function.Params, input.Values), q.told(input, formula), q.told(input, real), ourMistake)
+			q.function.shown(input), q.function.toldResults(input, formula), q.function.toldResults(input, real), ourMistake)
 	}
-	values, where := named(q.function.Params, input.Values), given(q.function.Params, input.Values)
+	values, where := named(q.function.Params, input.Values), q.function.shown(input)
 	allowed := true
 	for i, rule := range q.requires {
 		held, err := checkRule(rule, values, where, r.requires[i])
@@ -156,7 +156,7 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 		broken = append(broken, panicName(real.Panic))
 	} else {
 		maps.Copy(values, named(q.function.Results, real.Values))
-		where += ", " + q.told(input, real)
+		where += ", " + q.function.toldResults(input, real)
 		for i, rule := range q.ensures {
 			held, err := checkRule(rule, values, where, !r.broken[i])
 			if err != nil {
@@ -196,21 +196,9 @@ func (q *inquiry) formulaOutcome(input Case, r row) (Outcome, error) {
 		told = nil
 	}
 	for _, o := range all {
-		told = append(told, q.told(input, o))
+		told = append(told, q.function.toldResults(input, o))
 	}
-	return Outcome{}, fmt.Errorf("Proctor's formula doesn't give one outcome: for %s it gives %s; %s", given(q.function.Params, input.Values), strings.Join(told, " and "), ourMistake)
-}
-
-func (q *inquiry) told(input Case, o Outcome) string {
-	if o.Panic != "" {
-		return panicName(o.Panic)
-	}
-	params, values := q.function.outcomes(), slices.Concat(input.Values, o.Values)
-	told := allShown(params, values)[len(allShown(q.function.Params, input.Values)):]
-	if len(told) == 0 {
-		return "an ordinary return"
-	}
-	return strings.Join(told, ", ")
+	return Outcome{}, fmt.Errorf("Proctor's formula doesn't give one outcome: for %s it gives %s; %s", q.function.shown(input), strings.Join(told, " and "), ourMistake)
 }
 
 func (o Outcome) equals(other Outcome) bool {

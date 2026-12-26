@@ -49,32 +49,37 @@ func (q *inquiry) searchEdges(ctx context.Context) []Case {
 }
 
 func (q *inquiry) misread(wrong reading) []Question {
+	definitions, goals := misread(wrong, q.paths.definitions, q.doubts)
+	var out []Question
+	for _, g := range goals {
+		ask := q.ask(append(conditions(q.requires), g)...)
+		ask.Definitions, ask.Quick = definitions, true
+		out = append(out, ask)
+	}
+	return out
+}
+
+func misread(wrong reading, definitions []Definition, doubts []doubt) ([]Definition, []Expr) {
 	r := rereader{wrong: wrong}
-	for _, d := range q.paths.definitions {
+	for _, d := range definitions {
 		d.Value = r.reread(d.Value)
 		r.definitions = append(r.definitions, d)
 	}
 	panics, breaks := Truth(false), Truth(false)
-	for _, d := range q.doubts {
+	for _, d := range doubts {
 		reached := r.reread(d.reached)
-		if d.rule == nil {
+		switch {
+		case d.access != nil:
+		case d.rule == nil:
 			panics = Either(panics, reached)
-		} else {
+		default:
 			breaks = Either(breaks, Both(reached, d.broken))
 		}
 	}
 	if !r.differs {
-		return nil
+		return nil, nil
 	}
-	var out []Question
-	for _, e := range []Expr{panics, breaks} {
-		if e.Op != OpConst {
-			ask := q.ask(append(conditions(q.requires), e)...)
-			ask.Definitions, ask.Quick = r.definitions, true
-			out = append(out, ask)
-		}
-	}
-	return out
+	return r.definitions, slices.DeleteFunc([]Expr{panics, breaks}, func(e Expr) bool { return e.Op == OpConst })
 }
 
 type rereader struct {
