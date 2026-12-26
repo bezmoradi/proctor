@@ -16,11 +16,9 @@ import (
 const longestLine = 1024
 
 type rounds struct {
-	head, round string
-	names       []string
-	table       proof.Table
-	values      []proof.Variable
-	bits        int
+	head, round, wanted string
+	names, memories     []string
+	table               proof.Table
 }
 
 func (z Z3) Evaluate(ctx context.Context, t proof.Table) ([][]*big.Int, error) {
@@ -28,8 +26,14 @@ func (z Z3) Evaluate(ctx context.Context, t proof.Table) ([][]*big.Int, error) {
 	if err != nil {
 		return nil, err
 	}
+	most := int64(longestLine)
+	for i, c := range t.Cases {
+		if err := r.fits(c); err != nil {
+			return nil, fmt.Errorf("case %d: %w", i, err)
+		}
+		most += int64(total(r.types(c)) + longestLine)
+	}
 	var rows [][]*big.Int
-	most := int64(len(t.Cases)+1) * int64(r.bits+longestLine)
 	err = z.converse(ctx, most, func(in io.WriteCloser, out *bufio.Reader) error {
 		sent := make(chan error, 1)
 		go func() { sent <- errors.Join(r.ask(in), in.Close()) }()
@@ -43,35 +47,84 @@ func (z Z3) Evaluate(ctx context.Context, t proof.Table) ([][]*big.Int, error) {
 }
 
 func newRounds(t proof.Table) (*rounds, error) {
-	if err := plain(t.Memories, t.Cells, t.Whole); err != nil {
+	if err := check(t.Inputs, t.Memories, t.Cells, t.Whole); err != nil {
 		return nil, err
 	}
-	head := &script{}
-	head.options(workLimit)
-	s := &script{names: map[string]symbol{}}
+	head := newScript(t.Cells)
+	head.options(workLimit, logic(t.Memories))
+	s := newScript(t.Cells)
+	s.table = true
 	names, err := s.inputs(t.Inputs)
+	if err != nil {
+		return nil, err
+	}
+	memories, err := s.inputs(t.Memories)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.definitions(t.Definitions); err != nil {
 		return nil, err
 	}
-	r := &rounds{names: names, table: t, values: slices.Concat(t.Inputs, t.Wanted)}
-	s.text.WriteString("(simplify (concat #b1")
-	for _, v := range r.values {
+	r := &rounds{names: names, memories: memories, table: t}
+	for _, v := range t.Wanted {
 		name, err := s.expr(proof.Read(v))
 		if err != nil {
 			return nil, err
 		}
-		if v.Type.IsBool() {
-			name = "(ite " + name + " #b1 #b0)"
-		}
-		s.text.WriteString(" " + name)
-		r.bits += width(v.Type)
+		r.wanted += " " + asBits(name, v.Type)
 	}
-	s.text.WriteString("))\n")
 	r.head, r.round = head.text.String(), s.text.String()
 	return r, nil
+}
+
+func (r *rounds) fits(c proof.Case) error {
+	if len(c.Values) != len(r.table.Inputs) || len(c.Memories) != len(r.table.Memories) {
+		return fmt.Errorf("it gives %d values and %d memories, not %d and %d", len(c.Values), len(c.Memories), len(r.table.Inputs), len(r.table.Memories))
+	}
+	for _, m := range c.Memories {
+		if len(m) > r.table.Cells {
+			return fmt.Errorf("a memory holds %d items, more than %d", len(m), r.table.Cells)
+		}
+		if slices.Contains(m, nil) {
+			return errors.New("a memory holds an item without a value")
+		}
+	}
+	return nil
+}
+
+func (r *rounds) given(c proof.Case) (types []proof.Type, values []*big.Int) {
+	for i, v := range r.table.Inputs {
+		types, values = append(types, v.Type), append(values, c.Values[i])
+	}
+	for i, m := range r.table.Memories {
+		if one := width(item(m.Type)); len(c.Memories[i]) > 0 {
+			types, values = append(types, proof.Type{Bits: one * len(c.Memories[i])}), append(values, packed(c.Memories[i], one))
+		}
+	}
+	return types, values
+}
+
+func (r *rounds) types(c proof.Case) []proof.Type {
+	types, _ := r.given(c)
+	for _, v := range r.table.Wanted {
+		types = append(types, v.Type)
+	}
+	return types
+}
+
+func total(types []proof.Type) int {
+	bits := 0
+	for _, t := range types {
+		bits += width(t)
+	}
+	return bits
+}
+
+func asBits(text string, t proof.Type) string {
+	if t.IsBool() {
+		return "(ite " + text + " #b1 #b0)"
+	}
+	return text
 }
 
 func width(t proof.Type) int {
@@ -86,16 +139,52 @@ func (r *rounds) ask(in io.Writer) error {
 	fmt.Fprint(out, r.head)
 	for i, c := range r.table.Cases {
 		fmt.Fprintf(out, "(push)\n(echo \"case %d\")\n", i)
+		var shown []string
 		for k, v := range r.table.Inputs {
 			value, err := constant(v.Type, c.Values[k])
 			if err != nil {
 				return err
 			}
 			fmt.Fprintf(out, "(define-fun %s () %s %s)\n", r.names[k], sort(v.Type), value)
+			shown = append(shown, asBits(r.names[k], v.Type))
 		}
-		fmt.Fprint(out, r.round, "(pop)\n")
+		for k, m := range r.table.Memories {
+			t, name := item(m.Type), r.memories[k]
+			body, err := constant(t, new(big.Int))
+			if err != nil {
+				return err
+			}
+			if count := len(c.Memories[k]); count > 0 {
+				items := "items" + name
+				fmt.Fprintf(out, "(define-fun %s () (_ BitVec %d) (_ bv%s %[2]d))\n", items, width(t)*count, packed(c.Memories[k], width(t)))
+				shown = append(shown, items)
+				body = fmt.Sprintf("(ite (bvult a %s) %s %s)", address(uint64(count)), unpacked(items, t, count), body)
+			}
+			fmt.Fprintf(out, "(define-fun %s ((a %s)) %s %s)\n", name, sort(number), sort(t), body)
+		}
+		fmt.Fprintf(out, "%s(simplify (concat #b1 %s%s))\n(pop)\n", r.round, strings.Join(shown, " "), r.wanted)
 	}
 	return out.Flush()
+}
+
+func packed(memory proof.Memory, one int) *big.Int {
+	all, size := new(big.Int), new(big.Int).Lsh(big.NewInt(1), uint(one))
+	for i, n := range memory {
+		low := new(big.Int).Mod(n, size)
+		all.Or(all, low.Lsh(low, uint(i*one)))
+	}
+	return all
+}
+
+func unpacked(items string, t proof.Type, count int) string {
+	one := width(t)
+	bits := one * count
+	first := resize(fmt.Sprintf("(bvmul a %s)", address(uint64(one))), proof.Type{Bits: addressBits}, bits)
+	item := fmt.Sprintf("((_ extract %d 0) (bvlshr %s %s))", one-1, items, first)
+	if t.IsBool() {
+		return "(= " + item + " #b1)"
+	}
+	return item
 }
 
 func (r *rounds) read(out *bufio.Reader) ([][]*big.Int, error) {
@@ -108,16 +197,17 @@ func (r *rounds) read(out *bufio.Reader) ([][]*big.Int, error) {
 		if line, err = out.ReadString('\n'); err != nil {
 			return nil, fmt.Errorf("Z3 ended without the values of case %d: %q", i, cut(line))
 		}
-		values, err := r.unpack(strings.TrimSuffix(line, "\n"))
+		values, err := unpack(strings.TrimSuffix(line, "\n"), r.types(c))
 		if err != nil {
 			return nil, err
 		}
-		for k, n := range c.Values {
+		_, given := r.given(c)
+		for k, n := range given {
 			if values[k].Cmp(n) != 0 {
 				return nil, fmt.Errorf("Z3 read %s as %s in case %d", n, values[k], i)
 			}
 		}
-		rows[i] = values[len(c.Values):]
+		rows[i] = values[len(given):]
 	}
 	rest, err := io.ReadAll(out)
 	if err != nil {
@@ -129,19 +219,20 @@ func (r *rounds) read(out *bufio.Reader) ([][]*big.Int, error) {
 	return rows, nil
 }
 
-func (r *rounds) unpack(text string) ([]*big.Int, error) {
-	packed, ok := new(big.Int), literal.MatchString(text)
+func unpack(text string, types []proof.Type) ([]*big.Int, error) {
+	left := total(types)
+	all, ok := new(big.Int), literal.MatchString(text)
 	if ok {
-		packed, ok = value(text, proof.Type{Bits: r.bits + 1})
+		all, ok = value(text, proof.Type{Bits: left + 1})
 	}
-	if !ok || packed.BitLen() != r.bits+1 {
+	if !ok || all.BitLen() != left+1 {
 		return nil, fmt.Errorf("Z3 gave values that can't be read: %q", cut(text))
 	}
-	out, left := make([]*big.Int, len(r.values)), r.bits
-	for i, v := range r.values {
-		left -= width(v.Type)
-		mask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(width(v.Type))), big.NewInt(1))
-		out[i] = signed(mask.And(mask, new(big.Int).Rsh(packed, uint(left))), v.Type)
+	out := make([]*big.Int, len(types))
+	for i, t := range types {
+		left -= width(t)
+		mask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(width(t))), big.NewInt(1))
+		out[i] = signed(mask.And(mask, new(big.Int).Rsh(all, uint(left))), t)
 	}
 	return out, nil
 }

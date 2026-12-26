@@ -9,19 +9,11 @@ type pair struct{ n int }
 
 var rate = 3
 
-func Loop(a int) int {
-	for i := 0; i < 3; i++ {
-		a++
-	}
-	return a
-}
-
-func Call(a int) int { return Loop(a) }
+func Call(a int) int { return Map(a) }
 
 func Branch(a int) int {
 	if a == 77 {
-		for {
-		}
+		_ = map[int]int{}
 	}
 	return a
 }
@@ -29,18 +21,6 @@ func Branch(a int) int {
 func Float(a int) int {
 	f := 1.5
 	_ = f
-	return a
-}
-
-func Text(a int) int {
-	s := "x"
-	_ = s
-	return a
-}
-
-func Ranges(a int) int {
-	for range a {
-	}
 	return a
 }
 
@@ -90,34 +70,26 @@ func SetGlobal(a int) int {
 	return a
 }
 
-func Switch(a int) int {
-	switch a {
-	case 1:
-		break
-	}
-	return a
-}
-
 func Builtin(a int) int { return min(a, 1) }
 
 func PanicCall(a int) int {
 	if a > 0 {
-		panic(Loop(a))
+		panic(Map(a))
 	}
 	return a
 }
 
 func DeadCode(a int) int {
 	return a
-	for {
-	}
+	_ = map[int]int{}
+	return a
 }
 
 func FloatParameter(a float64) int { return 1 }
 
-func TextResult(a int) string { return "x" }
+func FloatResult(a int) float64 { return 1 }
 
-func Two(a int) (int, []int) { return a, nil }
+func Two(a int) (int, map[int]int) { return a, nil }
 
 func Nothing(a int) {}
 
@@ -135,12 +107,12 @@ func Order(a, b, n int) int {
 }
 
 //line other.go:1000
-func Renumbered(a int) int { return Loop(a) }
+func Renumbered(a int) int { return Map(a) }
 G
 printf '' >calc/calc.s
 {
 	echo 'proofs:'
-	for f in Loop Call Branch Float Text Ranges Strange Struct Pointer Map Slice Goto Defer Closure Global SetGlobal Switch Builtin PanicCall DeadCode FloatParameter TextResult Two Nothing Many Generic Outside Clash Order Renumbered; do
+	for f in Call Branch Float Strange Struct Pointer Map Slice Goto Defer Closure Global SetGlobal Builtin PanicCall DeadCode FloatParameter FloatResult Two Nothing Many Generic Outside Clash Order Renumbered; do
 		printf '  - { id: %s, name: n, function: calc.%s, ensures: ["true"] }\n' "$f" "$f"
 	done
 } >proctor/proofs/rules.yaml

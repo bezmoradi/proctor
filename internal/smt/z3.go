@@ -23,6 +23,8 @@ const (
 	shownOutput = 200
 )
 
+const notEveryItem = "Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names"
+
 var errInterrupted = errors.New("it was interrupted")
 
 type Z3 struct {
@@ -42,12 +44,23 @@ func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
 	if err != nil {
 		return proof.Answer{}, err
 	}
+	list, ask, err := s.wants(q)
+	if err != nil {
+		return proof.Answer{}, err
+	}
 	var a proof.Answer
-	err = z.converse(ctx, outputLimit, func(in io.WriteCloser, out *bufio.Reader) error {
-		var err error
-		a, err = talk(in, out, s, q.Wanted)
+	err = z.converse(ctx, int64(outputLimit+longestLine*len(list)), func(in io.WriteCloser, out *bufio.Reader) error {
+		text, found, err := talk(in, out, s.text.String(), ask)
+		if err != nil || !found {
+			return err
+		}
+		a.Found = true
+		a.Case, err = readCase(text, list, q)
 		return err
 	})
+	if a.Found && len(s.open) > 0 {
+		a.Found, a.Undecided = false, notEveryItem
+	}
 	return a, err
 }
 
@@ -96,46 +109,43 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	return nil
 }
 
-func talk(in io.WriteCloser, out *bufio.Reader, s *script, wanted []proof.Variable) (proof.Answer, error) {
-	if _, err := io.WriteString(in, s.text.String()); err != nil {
-		return proof.Answer{}, fmt.Errorf("Z3 didn't read the question: %w", err)
+func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string, found bool, err error) {
+	if _, err := io.WriteString(in, text); err != nil {
+		return "", false, fmt.Errorf("Z3 didn't read the question: %w", err)
 	}
 	line, err := out.ReadString('\n')
 	if err != nil {
-		return proof.Answer{}, fmt.Errorf("Z3 ended without an answer: %q", cut(line))
+		return "", false, fmt.Errorf("Z3 ended without an answer: %q", cut(line))
 	}
-	var a proof.Answer
 	question := ""
 	switch line {
 	case "unsat\n":
 	case "sat\n":
-		a.Found = true
-		question = s.valuesQuestion(wanted)
+		question = ask
 	case "unknown\n":
 		question = "(get-info :reason-unknown)\n"
 	default:
-		return proof.Answer{}, fmt.Errorf("Z3 gave an answer that can't be read: %q", cut(line))
+		return "", false, fmt.Errorf("Z3 gave an answer that can't be read: %q", cut(line))
 	}
 	if _, err := io.WriteString(in, question); err != nil {
-		return proof.Answer{}, fmt.Errorf("Z3 didn't read the question: %w", err)
+		return "", false, fmt.Errorf("Z3 didn't read the question: %w", err)
 	}
 	if err := in.Close(); err != nil {
-		return proof.Answer{}, err
+		return "", false, err
 	}
 	rest, err := io.ReadAll(out)
 	if err != nil {
-		return proof.Answer{}, fmt.Errorf("reading Z3's answer: %w", err)
+		return "", false, fmt.Errorf("reading Z3's answer: %w", err)
 	}
 	switch text := string(rest); {
 	case line == "unknown\n":
-		return proof.Answer{}, unknown(text)
-	case a.Found:
-		a.Values, err = s.values(text, wanted)
-		return a, err
+		return "", false, unknown(text)
+	case line == "sat\n":
+		return text, true, nil
 	case text != "":
-		return proof.Answer{}, fmt.Errorf("Z3 said more than unsat: %q", cut(text))
+		return "", false, fmt.Errorf("Z3 said more than unsat: %q", cut(text))
 	}
-	return a, nil
+	return "", false, nil
 }
 
 func unknown(text string) error {

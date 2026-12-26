@@ -23,10 +23,11 @@ type List struct {
 }
 
 type Item struct {
-	Name   string
-	Memory string
-	Length string
-	Text   string
+	Name    string
+	Aliases []string
+	Memory  string
+	Length  string
+	Text    string
 }
 
 type Seen struct {

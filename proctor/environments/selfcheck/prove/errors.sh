@@ -87,7 +87,7 @@ func Typed() error {
 G
 rules <<'Y'
   - { id: PERCENT-1, name: an error comes exactly for a number out of range, function: calc.Percent, ensures: ["(err == nil) == (n >= 0 && n <= 100)", "err == nil || part == 0", "err != nil || part <= 10"] }
-  - { id: PERCENT-2, name: a number out of range gives no error, function: calc.Percent, requires: ["n == 101"], ensures: ["err == nil"] }
+  - { id: PERCENT-2, name: a number out of range gives no error, function: calc.Percent, requires: ["n == 101", 'name == "a"'], ensures: ["err == nil"] }
   - { id: SWALLOW-1, name: an error is taken back, function: calc.Swallow, ensures: ["(result != nil) == (n < 0)"] }
   - { id: FIRST-1, name: the first error counts, function: calc.First, ensures: ["(result == nil) == (a == nil && b == nil)"] }
   - { id: FIRST-2, name: only the first error counts, function: calc.First, requires: ["a == nil", "b != nil"], ensures: ["result == nil"] }

@@ -71,7 +71,7 @@ rules <<'Y'
   - { id: GRADE-2, name: fallthrough is left out, function: calc.Grade, requires: ["points == 8"], ensures: ["grade == 1"] }
   - { id: LAZY-1, name: a value after the one that matched isn't calculated, function: calc.Lazy, requires: ["a == 0 || b != 0"], ensures: ["a != 0 || result == 1"] }
   - { id: LAZY-2, name: a value before a match is calculated, function: calc.Lazy, requires: ["a == 1", "b == 0"], ensures: ["true"] }
-  - { id: STOPS, name: break isn't translated, function: calc.Stops, ensures: ["result == a"] }
+  - { id: STOPS, name: break leaves the switch, function: calc.Stops, ensures: ["result == a"] }
   - { id: TYPES, name: a switch over types isn't translated, function: calc.Types, ensures: ["result == a"] }
 Y
 prove

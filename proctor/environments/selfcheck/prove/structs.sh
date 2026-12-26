@@ -25,7 +25,7 @@ type limits struct {
 
 type account struct {
 	limits
-	owner string
+	owner float64
 	spent int8
 	_     int8
 	inner struct{ closed bool }
@@ -65,7 +65,7 @@ func Opened(p money.Purse) money.Purse { return money.Open(p) }
 
 func SameOwner(a, b account) bool { return a == b }
 
-func Named(a account) bool { return a.owner == "me" }
+func Named(a account) bool { return a.owner == 1.5 }
 
 func List(a int8) int8 {
 	b := [2]int8{a, 1}
@@ -84,11 +84,11 @@ rules <<'Y'
   - { id: NESTED-1, name: a field of an embedded struct has two names, function: calc.Nested, ensures: ["result == 2"] }
   - { id: OPENED-1, name: an unexported field of another package counts, function: calc.Opened, ensures: ["result.Coins == p.Coins", "!result.locked"] }
   - { id: OPENED-2, name: an unexported field of another package is kept, function: calc.Opened, requires: ["p.Coins == 0", "p.locked"], ensures: ["result.locked == p.locked"] }
-  - { id: OWNER, name: structs with a text can't be compared, function: calc.SameOwner, ensures: ["true"] }
-  - { id: NAMED, name: a text can't be read, function: calc.Named, ensures: ["true"] }
+  - { id: OWNER, name: structs with a fraction can't be compared, function: calc.SameOwner, ensures: ["true"] }
+  - { id: NAMED, name: a fraction can't be read, function: calc.Named, ensures: ["true"] }
   - { id: LIST, name: an array isn't translated, function: calc.List, ensures: ["true"] }
-  - { id: TEXT-1, name: a rule on a text, function: calc.Copy, ensures: ["a == a"] }
-  - { id: TEXT-2, name: a rule on a text, function: calc.Charge, ensures: ["a.owner == after.owner"] }
-  - { id: TEXT-3, name: a rule on a field that isn't there, function: calc.Copy, ensures: ["a.middle == 0"] }
+  - { id: WHOLE-1, name: a rule on a whole struct, function: calc.Copy, ensures: ["a == a"] }
+  - { id: OWNER-1, name: a rule on a fraction, function: calc.Charge, ensures: ["a.owner == after.owner"] }
+  - { id: GONE-1, name: a rule on a field that isn't there, function: calc.Copy, ensures: ["a.middle == 0"] }
 Y
 prove
