@@ -9,10 +9,6 @@ import (
 
 func describeStatement(s ast.Stmt) string {
 	switch s := s.(type) {
-	case *ast.ForStmt:
-		return "a for loop"
-	case *ast.RangeStmt:
-		return "a range loop"
 	case *ast.TypeSwitchStmt:
 		return "a type switch"
 	case *ast.SelectStmt:

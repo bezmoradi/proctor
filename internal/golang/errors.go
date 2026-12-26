@@ -16,7 +16,7 @@ func errorMaker(fn *types.Func) func(*translator, *ast.CallExpr) error {
 	return nil
 }
 
-func (t *translator) plainError(e *ast.CallExpr) error { return t.ignore(e.Args[0]) }
+func (t *translator) plainError(e *ast.CallExpr) error { return t.unused(e.Args[0]) }
 
 func (t *translator) formattedError(e *ast.CallExpr) error {
 	if e.Ellipsis.IsValid() || t.src.info.Types[e.Args[0]].Value == nil {
@@ -41,12 +41,15 @@ func (t *translator) formatted(e ast.Expr) error {
 		return t.unsupported("an error the caller may have given, as a value of fmt.Errorf, which runs its Error method,", e.Pos())
 	case !isError(tv.Type) && types.NewMethodSet(tv.Type).Len() > 0:
 		return t.unsupported("a value of type "+t.src.typeName(tv.Type)+", which has methods fmt.Errorf can run,", e.Pos())
-	case tv.Value != nil:
-		return nil
-	case isText(tv.Type):
-		return t.ignore(e)
-	case !plain && !isError(tv.Type):
+	case tv.Value == nil && !plain && !isText(tv.Type) && !isError(tv.Type):
 		return t.unsupported("a value of type "+t.src.typeName(tv.Type)+" in fmt.Errorf", e.Pos())
+	}
+	return t.unused(e)
+}
+
+func (t *translator) unused(e ast.Expr) error {
+	if t.src.info.Types[e].Value != nil {
+		return nil
 	}
 	_, err := t.expr(e)
 	return err
@@ -128,7 +131,7 @@ func changedBy(n ast.Node) []ast.Expr {
 
 func (l layout) givesErrors() bool {
 	for _, leaf := range l.leaves {
-		if leaf.nilable {
+		if leaf.kind == errorLeaf {
 			return true
 		}
 	}

@@ -40,6 +40,7 @@ type source struct {
 	listed     listing
 	files      *token.FileSet
 	syntax     []*ast.File
+	texts      map[string][]byte
 	info       *types.Info
 	types      *types.Package
 	layouts    map[types.Type]layout
