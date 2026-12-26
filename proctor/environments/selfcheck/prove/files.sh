@@ -52,3 +52,25 @@ printf 'proofs:\n  - { id: rules, path: proofs/rules.yaml }\n  - { id: rules, pa
 rm -r proctor/proofs
 printf '' | manifest without-files
 proctor validate | grep RESULT
+mkdir -p proofs/proctor/proofs
+cp -R proctor/env proofs/proctor/env
+printf 'project: rules\nmanifest: manifest.yaml\nenvironment: { up: env/up.sh, down: env/down.sh }\n' >proofs/proctor/proctor.yaml
+printf 'proofs:\n  - %s\n' "$good" >proofs/proctor/proofs/rules.yaml
+apart() {
+	echo "== $1"
+	shift
+	"$@" -c proofs/proctor/proctor.yaml >"$tmp/said" 2>&1
+	code=$?
+	grep -E '^Note: the manifest|INT-|PRF-|RESULT|PROVEN' "$tmp/said" | grep -v 'has no requires'
+	echo "exit $code"
+}
+printf 'proofs:\n  - { id: rules, path: proofs/rules.yaml }\n' >proofs/proctor/manifest.yaml
+apart alone-prove proctor prove
+apart alone-validate proctor validate
+apart alone-run proctor run
+printf 'discovery: discovery.yaml\n' >>proofs/proctor/proctor.yaml
+printf 'campaigns: []\n' >proofs/proctor/discovery.yaml
+apart alone-discover proctor discover
+printf 'proofs: []\n' >proofs/proctor/manifest.yaml
+apart nothing-prove proctor prove
+apart nothing-validate proctor validate

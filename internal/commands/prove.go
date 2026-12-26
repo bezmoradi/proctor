@@ -92,7 +92,7 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
 		return emitLocal(proveCommand, o.reportTo.path, o.json, stdout, stderr, render)
 	}
-	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, o.config)
+	rep := integrity.LoadWithProofsAlone(integrity.WorkTreeSource{Root: repo.Dir()}, o.config)
 	rep.CheckWorkTree(repo)
 	if code := rep.ExitCode(); code != exitOK {
 		return emit(func(w io.Writer, asJSON bool) int {

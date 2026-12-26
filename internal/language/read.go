@@ -16,6 +16,7 @@ const (
 	mostBits     = 128
 	mostDeep     = 1_000
 	mostListSize = 1 << 48
+	givenWhere   = "params"
 )
 
 var (
@@ -27,8 +28,9 @@ var (
 type fault struct{ error }
 
 type reader struct {
-	types map[string]proof.Type
-	loops int
+	types   map[string]proof.Type
+	nilable []proof.Variable
+	loops   int
 }
 
 func fail(at, format string, args ...any) {
@@ -58,7 +60,9 @@ func read(f *function) (out proof.Function, err error) {
 	}
 	r := &reader{types: map[string]proof.Type{}}
 	out.Params = r.fresh("function.params", f.Params, false)
+	r.allWithin("function.params", out.Params, out.Params)
 	out.Results = r.fresh("function.results", f.Results, false)
+	r.allWithin("function.results", out.Results, r.nilable)
 	for i, u := range f.Unread {
 		if u.Name == "" || u.Is == "" {
 			fail(index("function.unread", i), "it needs a name and is")
@@ -73,8 +77,8 @@ func read(f *function) (out proof.Function, err error) {
 	if (len(out.Memories) > 0) != (f.Free != "") {
 		fail("function.free", "a function with memories names the first free address, and one without memories has none")
 	}
-	out.Given = r.lists("function.given", f.Given)
-	out.Returned = r.lists("function.returned", f.Returned)
+	out.Given = r.lists("function.given", f.Given, out.Params, givenWhere)
+	out.Returned = r.lists("function.returned", f.Returned, slices.Concat(out.Params, out.Results), "params or results")
 	out.Steps = r.steps("function.steps", f.Steps)
 	return out, nil
 }
@@ -116,11 +120,30 @@ func holds(t proof.Type, n *big.Int) bool {
 	return n.BitLen() < t.Bits
 }
 
-func readVariable(at string, v variable) proof.Variable {
+func (r *reader) variable(at string, v variable) proof.Variable {
 	if v.Name == "" {
 		fail(at, "it has no name")
 	}
-	return proof.Variable{Name: v.Name, Type: readType(at+".type", v.Type), Aliases: v.Aliases, Unnamed: v.Unnamed, Nilable: v.Nilable, Within: v.Within}
+	out := proof.Variable{Name: v.Name, Type: readType(at+".type", v.Type), Aliases: v.Aliases, Unnamed: v.Unnamed, Nilable: v.Nilable, Within: v.Within}
+	if v.Nilable {
+		if out.Type != proof.Bool {
+			fail(at+".nilable", "%q is %s, and what is nil or not is bool", v.Name, writeType(out.Type))
+		}
+		r.nilable = append(r.nilable, out)
+	}
+	return out
+}
+
+func within(at, name, pointer string, among []proof.Variable) {
+	if pointer != "" && (pointer == name || !slices.ContainsFunc(among, func(v proof.Variable) bool { return v.Nilable && v.Name == pointer })) {
+		fail(at+".within", "no other nilable truth here has the name %q", pointer)
+	}
+}
+
+func (r *reader) allWithin(at string, list, among []proof.Variable) {
+	for i, v := range list {
+		within(index(at, i), v.Name, v.Within, among)
+	}
 }
 
 func (r *reader) declare(at string, v proof.Variable) {
@@ -133,7 +156,7 @@ func (r *reader) declare(at string, v proof.Variable) {
 func (r *reader) fresh(at string, list []variable, memory bool) []proof.Variable {
 	var out []proof.Variable
 	for i, v := range list {
-		read := readVariable(index(at, i), v)
+		read := r.variable(index(at, i), v)
 		if read.Type.Memory != memory {
 			fail(index(at, i), "%s can't stand here; params and results have no memories, and memories nothing else", v.Type)
 		}
@@ -151,32 +174,38 @@ func (r *reader) known(at, name string) proof.Type {
 	return t
 }
 
-func (r *reader) part(at, name string, want proof.Type) {
+func (r *reader) holds(at, name string, want proof.Type) {
 	if t := r.known(at, name); t != want {
 		fail(at, "%q is %s, and %s belongs here", name, writeType(t), writeType(want))
 	}
 }
 
-func (r *reader) lists(at string, all []list) []proof.List {
+func (r *reader) lists(at string, all []list, among []proof.Variable, where string) []proof.List {
 	var out []proof.List
 	for i, l := range all {
-		out = append(out, r.list(index(at, i), l))
+		out = append(out, r.list(index(at, i), l, among, where))
 	}
 	return out
 }
 
-func (r *reader) list(at string, l list) proof.List {
+func (r *reader) list(at string, l list, among []proof.Variable, where string) proof.List {
 	if l.Name == "" {
 		fail(at, "it has no name")
 	}
-	r.part(at+".start", l.Start, address)
-	r.part(at+".length", l.Length, address)
+	part := func(member, name string, want proof.Type) {
+		r.holds(at+member, name, want)
+		if !slices.ContainsFunc(among, func(v proof.Variable) bool { return v.Name == name }) {
+			fail(at+member, "%q isn't among the %s", name, where)
+		}
+	}
+	part(".start", l.Start, address)
+	part(".length", l.Length, address)
 	if (l.Capacity == "") != (l.Set == "") {
 		fail(at, "a list has both capacity and set, and a text has neither")
 	}
 	if l.Set != "" {
-		r.part(at+".capacity", l.Capacity, address)
-		r.part(at+".set", l.Set, proof.Bool)
+		part(".capacity", l.Capacity, address)
+		part(".set", l.Set, proof.Bool)
 	}
 	if l.Most < 1 || l.Most > mostListSize {
 		fail(at+".most", "%d isn't from 1 to %d", l.Most, int64(mostListSize))
@@ -184,6 +213,11 @@ func (r *reader) list(at string, l list) proof.List {
 	if len(l.Items) == 0 {
 		fail(at+".items", "it is empty; a list names the memory of its items")
 	}
+	pointers := r.nilable
+	if where == givenWhere {
+		pointers = among
+	}
+	within(at, l.Set, l.Within, pointers)
 	out := proof.List{Name: l.Name, Aliases: l.Aliases, Unnamed: l.Unnamed, Within: l.Within, Start: l.Start, Length: l.Length, Capacity: l.Capacity, Set: l.Set, Most: l.Most}
 	for i, it := range l.Items {
 		at := index(at+".items", i)
@@ -194,9 +228,9 @@ func (r *reader) list(at string, l list) proof.List {
 			fail(at, "an item that is text has both length and text, and another has neither")
 		}
 		if it.Text != "" {
-			r.part(at+".memory", it.Memory, memoryOf(address))
-			r.part(at+".length", it.Length, memoryOf(address))
-			r.part(at+".text", it.Text, memoryOf(proof.Type{Bits: 8}))
+			r.holds(at+".memory", it.Memory, memoryOf(address))
+			r.holds(at+".length", it.Length, memoryOf(address))
+			r.holds(at+".text", it.Text, memoryOf(proof.Type{Bits: 8}))
 		}
 		out.Items = append(out.Items, proof.Item(it))
 	}
@@ -311,7 +345,8 @@ func (r *reader) targets(at string, list []variable) []proof.Variable {
 	var out []proof.Variable
 	for i, v := range list {
 		at := index(at+".targets", i)
-		read := readVariable(at, v)
+		read := r.variable(at, v)
+		within(at, v.Name, v.Within, r.nilable)
 		if was, known := r.types[read.Name]; known && was != read.Type {
 			fail(at, "%q is %s here and %s before", read.Name, writeType(read.Type), writeType(was))
 		}
@@ -350,11 +385,12 @@ func (r *reader) loop(at string, s step, out *proof.Step) {
 	}
 	for i, v := range l.Variables {
 		at := index(at+".loop.variables", i)
-		variable := readVariable(at, v)
-		r.part(at, variable.Name, variable.Type)
+		variable := r.variable(at, v)
+		r.holds(at, variable.Name, variable.Type)
+		within(at, v.Name, v.Within, r.nilable)
 		read.Variables = append(read.Variables, variable)
 	}
-	read.Lists = r.lists(at+".loop.lists", l.Lists)
+	read.Lists = r.lists(at+".loop.lists", l.Lists, read.Variables, "loop's variables")
 	read.Test = r.steps(at+".loop.test", l.Test)
 	out.Condition = r.condition(at, s.Condition)
 	out.Body = r.steps(at+".body", s.Body)
