@@ -84,11 +84,10 @@ func (rt *Route) answerRoute(a AnswerSpec) (*Route, error) {
 		return nil, errors.New(errErrorStatus)
 	}
 	if a.DelayMS != 0 {
-		d := time.Duration(a.DelayMS) * time.Millisecond
-		if a.DelayMS < 0 || d < MinDelay || d > MaxDelay {
+		if a.DelayMS < MinDelay.Milliseconds() || a.DelayMS > MaxDelay.Milliseconds() {
 			return nil, fmt.Errorf("delay_ms must be from 1 to %d", MaxDelay.Milliseconds())
 		}
-		r.delay = d
+		r.delay = time.Duration(a.DelayMS) * time.Millisecond
 	}
 	for _, name := range slices.Sorted(maps.Keys(a.Headers)) {
 		v := a.Headers[name]

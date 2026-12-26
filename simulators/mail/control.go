@@ -228,9 +228,8 @@ func (s *Server) addSeed(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("the seed must be a JSON object with user, folder, messages and ttl_ms: %v", err), Code: "bad_request"})
 		return
 	}
-	ttl := time.Duration(req.TTLMS) * time.Millisecond
 	switch {
-	case ttl < MinSeedTTL || ttl > MaxSeedTTL:
+	case req.TTLMS < MinSeedTTL.Milliseconds() || req.TTLMS > MaxSeedTTL.Milliseconds():
 		writeJSON(w, http.StatusBadRequest, controlError{Error: fmt.Sprintf("ttl_ms %d must be from 1000 (1s) to 3600000 (1h)", req.TTLMS), Code: "bad_request"})
 		return
 	case len(req.Messages) == 0 || len(req.Messages) > MaxSeedsPerCall:
@@ -254,7 +253,7 @@ func (s *Server) addSeed(w http.ResponseWriter, r *http.Request) {
 		}
 		built = append(built, bm)
 	}
-	sd, code, msg := s.store.AddSeed(req.User, req.Folder, built, ttl, now)
+	sd, code, msg := s.store.AddSeed(req.User, req.Folder, built, time.Duration(req.TTLMS)*time.Millisecond, now)
 	if sd == nil {
 		status := http.StatusNotFound
 		if code == "too_large" {

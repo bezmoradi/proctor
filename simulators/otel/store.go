@@ -19,7 +19,10 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 )
 
-const maxSafeInt = 1 << 53
+const (
+	maxSafeInt     = 1 << 53
+	nanosPerSecond = uint64(time.Second)
+)
 
 type Status struct {
 	Code    string `json:"code"`
@@ -167,7 +170,7 @@ func stamp(ns uint64) string {
 	if ns == 0 {
 		return ""
 	}
-	return time.Unix(0, int64(ns)).UTC().Format(time.RFC3339Nano)
+	return time.Unix(int64(ns/nanosPerSecond), int64(ns%nanosPerSecond)).UTC().Format(time.RFC3339Nano)
 }
 
 func value(v *commonpb.AnyValue) any {
