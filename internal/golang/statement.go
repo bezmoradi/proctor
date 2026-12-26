@@ -169,7 +169,7 @@ func (t *translator) panicStep(at token.Pos, what string) {
 func (t *translator) panicIf(at token.Pos, cond proof.Expr, what string) {
 	then := t.inside(func() { t.panicStep(at, what) })
 	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(at), Condition: cond, Then: then})
-	t.order.panics = true
+	t.order.panics++
 }
 
 func (t *translator) assignment(s *ast.AssignStmt) error {
@@ -260,12 +260,10 @@ func (t *translator) list(list []ast.Expr, targets []types.Type) ([]value, error
 	out := make([]value, len(list))
 	for i, e := range list {
 		before := t.order.panics
-		t.order.panics = false
 		v, err := t.value(e, targets[i])
-		if t.order.panics {
+		if t.order.panics > before {
 			t.order.panicking++
 		}
-		t.order.panics = t.order.panics || before
 		if err != nil {
 			return nil, err
 		}

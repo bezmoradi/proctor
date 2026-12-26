@@ -106,13 +106,22 @@ func Order(a, b, n int) int {
 	return a - b
 }
 
+func Boom(c bool) bool {
+	if c {
+		panic("boom")
+	}
+	return c
+}
+
+func Late(a, b int, c bool) (int, bool) { return a / b, Boom(c) }
+
 //line other.go:1000
 func Renumbered(a int) int { return Map(a) }
 G
 printf '' >calc/calc.s
 {
 	echo 'proofs:'
-	for f in Call Branch Float Strange Struct Pointer Map Slice Goto Defer Closure Global SetGlobal Builtin PanicCall DeadCode FloatParameter FloatResult Two Nothing Many Generic Outside Clash Order Renumbered; do
+	for f in Call Branch Float Strange Struct Pointer Map Slice Goto Defer Closure Global SetGlobal Builtin PanicCall DeadCode FloatParameter FloatResult Two Nothing Many Generic Outside Clash Order Late Renumbered; do
 		printf '  - { id: %s, name: n, function: calc.%s, ensures: ["true"] }\n' "$f" "$f"
 	done
 } >proctor/proofs/rules.yaml

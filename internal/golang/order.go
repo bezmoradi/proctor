@@ -12,7 +12,7 @@ var copyMark = regexp.MustCompile(`~[0-9]+`)
 
 type order struct {
 	reads     map[string]bool
-	panics    bool
+	panics    int
 	panicking int
 }
 
@@ -20,7 +20,7 @@ func newOrder() order { return order{reads: map[string]bool{}} }
 
 func (o *order) add(other order) {
 	maps.Copy(o.reads, other.reads)
-	o.panics = o.panics || other.panics
+	o.panics += other.panics
 }
 
 func (t *translator) ordered(at token.Pos, do func() error) error {
@@ -32,7 +32,7 @@ func (t *translator) ordered(at token.Pos, do func() error) error {
 		return err
 	}
 	panics, changed := effects(t.steps[from:], t.order.reads)
-	if panics && outer.panics {
+	if panics && outer.panics > 0 {
 		return t.unsupported("an operation that can panic before a call that can panic in one statement, an order Go leaves open,", at)
 	}
 	if changed != "" {
