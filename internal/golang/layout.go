@@ -12,11 +12,36 @@ const mostLeaves = 256
 
 var errorType = types.Universe.Lookup("error").Type()
 
+type leafKind string
+
+const (
+	plainLeaf    leafKind = ""
+	errorLeaf    leafKind = "error"
+	startLeaf    leafKind = "start"
+	lengthLeaf   leafKind = "length"
+	capacityLeaf leafKind = "capacity"
+	listLeaf     leafKind = "list"
+)
+
 type leaf struct {
-	path    []int
-	names   []string
-	of      proof.Type
-	nilable bool
+	path  []int
+	names []string
+	of    proof.Type
+	kind  leafKind
+}
+
+func (l leaf) nilable() bool { return l.kind == errorLeaf || l.kind == listLeaf }
+
+func (k leafKind) part(name string) string {
+	switch k {
+	case startLeaf:
+		return "start of " + name
+	case lengthLeaf:
+		return "len(" + name + ")"
+	case capacityLeaf:
+		return "cap(" + name + ")"
+	}
+	return name
 }
 
 type hiddenField struct {
@@ -30,6 +55,7 @@ type span struct{ from, to int }
 type layout struct {
 	known  bool
 	leaves []leaf
+	lists  []listField
 	hidden []hiddenField
 	fields []span
 }
@@ -64,7 +90,13 @@ func (s *source) newLayout(t types.Type) layout {
 		return layout{known: true, leaves: []leaf{{names: []string{""}, of: scalar}}}
 	}
 	if isError(t) {
-		return layout{known: true, leaves: []leaf{{names: []string{""}, of: proof.Bool, nilable: true}}}
+		return layout{known: true, leaves: []leaf{{names: []string{""}, of: proof.Bool, kind: errorLeaf}}}
+	}
+	if isText(t) {
+		return layout{known: true, leaves: textLeaves, lists: []listField{{names: []string{""}}}}
+	}
+	if list, ok := t.Underlying().(*types.Slice); ok && s.fitsList(list.Elem()) {
+		return layout{known: true, leaves: listLeaves, lists: []listField{{names: []string{""}, item: list.Elem()}}}
 	}
 	fields, ok := t.Underlying().(*types.Struct)
 	if !ok {
@@ -78,6 +110,12 @@ func (s *source) newLayout(t types.Type) layout {
 				l.path = append([]int{i}, l.path...)
 				l.names = s.fieldNames(t, f, i, l.names)
 				out.leaves = append(out.leaves, l)
+			}
+			for _, list := range inner.lists {
+				list.first += from
+				list.path = append([]int{i}, list.path...)
+				list.names = s.fieldNames(t, f, i, list.names)
+				out.lists = append(out.lists, list)
 			}
 			for _, h := range inner.hidden {
 				h.name = "." + f.Name() + h.name
@@ -119,14 +157,30 @@ func (s *source) fieldNames(t types.Type, f *types.Var, i int, inner []string) [
 	return out
 }
 
-func (l layout) variables(base string) []proof.Variable {
+type naming func(field string) string
+
+func called(base string) naming { return func(field string) string { return base + field } }
+
+func calledAfter(base string) naming {
+	return func(field string) string { return afterName(base + field) }
+}
+
+func (n naming) all(fields []string) []string {
+	out := make([]string, len(fields))
+	for i, field := range fields {
+		out[i] = n(field)
+	}
+	return out
+}
+
+func (l layout) variables(name naming) []proof.Variable {
 	out := make([]proof.Variable, len(l.leaves))
 	for i, leaf := range l.leaves {
-		names := make([]string, len(leaf.names))
-		for k, n := range leaf.names {
-			names[k] = base + n
+		names := name.all(leaf.names)
+		for k := range names {
+			names[k] = leaf.kind.part(names[k])
 		}
-		out[i] = proof.Variable{Name: names[0], Type: leaf.of, Nilable: leaf.nilable, Aliases: names[1:]}
+		out[i] = proof.Variable{Name: names[0], Type: leaf.of, Nilable: leaf.nilable(), Aliases: names[1:]}
 	}
 	return out
 }
@@ -155,21 +209,13 @@ func unreadType(s *source, t types.Type) string {
 	return "a value of type " + s.typeName(t) + ", which a rule can't read yet"
 }
 
-func (l layout) paths(from ...int) [][]int {
-	var out [][]int
-	for _, leaf := range l.leaves {
-		out = append(out, slices.Concat(from, leaf.path))
-	}
-	return out
-}
-
 func (l layout) comparable() bool {
 	return !slices.ContainsFunc(l.hidden, func(h hiddenField) bool { return !h.blank }) &&
-		!slices.ContainsFunc(l.leaves, func(l leaf) bool { return l.nilable })
+		!slices.ContainsFunc(l.leaves, leaf.nilable)
 }
 
 func (l layout) sameShape(other layout) bool {
 	return l.known && other.known && slices.EqualFunc(l.leaves, other.leaves, func(a, b leaf) bool {
-		return a.of == b.of && a.nilable == b.nilable
+		return a.of == b.of && a.kind == b.kind
 	})
 }

@@ -13,6 +13,9 @@ type frame struct {
 	results []types.Type
 	named   []value
 	after   []proof.Variable
+	called  string
+	exits   []exit
+	loops   map[ast.Stmt]bool
 }
 
 type callee struct {
@@ -88,7 +91,7 @@ func (t *translator) unfit(c callee) string {
 		return "a function without a body in Go"
 	}
 	for p := range c.of.Params().Variables() {
-		if _, pointer := pointedStruct(p.Type()); !pointer && !isText(p.Type()) && !c.src.layoutOf(p.Type()).known {
+		if _, pointer := pointedStruct(p.Type()); !pointer && !c.src.layoutOf(p.Type()).known {
 			return "a parameter of type " + c.src.typeName(p.Type())
 		}
 	}
@@ -101,6 +104,8 @@ func (t *translator) unfit(c callee) string {
 }
 
 func (c callee) id() string { return c.src.listed.ImportPath + "." + declKey(c.decl) }
+
+func (c callee) name() string { return c.src.folder + "." + declKey(c.decl) }
 
 func (t *translator) cycle(c callee) string {
 	i := slices.Index(t.calls, c.id())
@@ -136,7 +141,7 @@ func (t *translator) inline(c callee, e *ast.CallExpr) ([]value, error) {
 	}
 	var targets []proof.Variable
 	var out []value
-	var inner frame
+	inner := frame{called: c.name(), loops: map[ast.Stmt]bool{}}
 	for r := range c.of.Results().Variables() {
 		v := t.fresh(c.decl.Name.Name+"()", r.Type())
 		targets, out = append(targets, v.vars...), append(out, v)

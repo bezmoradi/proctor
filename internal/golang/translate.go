@@ -16,6 +16,7 @@ const (
 	mostSteps     = 2000
 	resultName    = "result"
 	afterWord     = "after"
+	beforeWord    = "before"
 	divideByZero  = "integer divide by zero"
 	negativeShift = "negative shift amount"
 	nilPointer    = "invalid memory address or nil pointer dereference"
@@ -31,11 +32,17 @@ func (u *unsupported) Error() string { return u.what + " isn't supported yet" }
 
 type translation struct {
 	proof.Function
-	goName  string
-	in, out [][]int
+	in, out []place
+	lists   []place
+	cells   []place
+	loops   []loopCopy
+	decl    *ast.FuncDecl
+
+	loopCount int
 }
 
 type givenPointer struct {
+	name     string
 	at       value
 	fields   layout
 	position int
@@ -51,10 +58,18 @@ type translator struct {
 	frame       frame
 	order       order
 	given       *givenPointer
+	kept        []proof.List
+	keptPlaces  []place
 	givenErrors bool
 	stopped     bool
 	count       int
 	steps       []proof.Step
+	memories    map[string]*memory
+	memoryOrder []*memory
+	free        proof.Variable
+	texts       constants
+	loops       []loopCopy
+	loopCount   int
 }
 
 func (t *translator) unsupported(what string, at token.Pos) error {
@@ -76,7 +91,8 @@ func (s *source) translate(decl *ast.FuncDecl) (translation, error) {
 	c := callee{src: s, decl: decl}
 	t := &translator{
 		src: s, start: at, vars: map[types.Object]value{}, taken: map[string]bool{}, checked: map[string]bool{},
-		calls: []string{c.id()}, order: newOrder(),
+		calls: []string{c.id()}, order: newOrder(), frame: frame{loops: map[ast.Stmt]bool{}},
+		memories: map[string]*memory{}, texts: constants{at: map[string]int64{}},
 	}
 	f, err := t.signature(decl)
 	if u, ok := errors.AsType[*unsupported](err); ok {
@@ -89,13 +105,15 @@ func (s *source) translate(decl *ast.FuncDecl) (translation, error) {
 	if len(t.frame.results) == 0 {
 		t.returnStep(decl.Body.Rbrace, nil)
 	}
-	f.Steps = t.steps
+	f.Steps, f.loops, f.decl = append(t.placeTexts(at), t.steps...), t.loops, decl
+	f.loopCount = t.loopCount
+	t.addMemories(&f)
 	return f, nil
 }
 
 func (t *translator) signature(decl *ast.FuncDecl) (translation, error) {
 	at := decl.Name.Pos()
-	f := translation{goName: goName(decl)}
+	f := translation{}
 	sig := t.src.info.Defs[decl.Name].Type().(*types.Signature)
 	switch {
 	case sig.TypeParams().Len() > 0 || sig.RecvTypeParams().Len() > 0:
@@ -120,8 +138,10 @@ func (t *translator) signature(decl *ast.FuncDecl) (translation, error) {
 			return f, err
 		}
 	}
-	t.addAfter(&f, sig.Results().Len())
-	if len(f.Results) == 0 {
+	if err := t.addAfter(&f, sig.Results().Len(), at); err != nil {
+		return f, err
+	}
+	if len(f.Results)+len(f.Returned) == 0 {
 		return f, t.unsupported("a function without a result", at)
 	}
 	return f, nil
@@ -139,12 +159,6 @@ func (t *translator) parameter(f *translation, p *types.Var, unnamed string, at 
 	}
 	l := t.src.layoutOf(of)
 	switch {
-	case !pointed && isText(of):
-		t.vars[p] = value{of: of, stored: true}
-		if !hidden {
-			f.Unread = append(f.Unread, proof.Unread{Name: name, Is: unreadType(t.src, of)})
-		}
-		return nil
 	case !l.known:
 		return t.unsupported("a "+strings.TrimRight(unnamed, " 0123456789")+" of type "+t.src.typeName(p.Type()), at)
 	case pointed && t.given != nil:
@@ -157,9 +171,9 @@ func (t *translator) parameter(f *translation, p *types.Var, unnamed string, at 
 		for i := range v.vars {
 			v.vars[i].Within = name
 		}
-		t.given = &givenPointer{at: v, fields: l, position: position}
+		t.given = &givenPointer{name: name, at: v, fields: l, position: position}
 		t.vars[p] = value{of: p.Type(), to: &pointer{name: name, set: proof.Read(set), at: v}}
-		f.Params, f.in = append(f.Params, set), append(f.in, []int{position})
+		f.Params, f.in = append(f.Params, set), append(f.in, place{path: []int{position}, kind: errorLeaf})
 	}
 	t.givenErrors = t.givenErrors || l.givesErrors()
 	for i := range v.vars {
@@ -168,7 +182,15 @@ func (t *translator) parameter(f *translation, p *types.Var, unnamed string, at 
 	if !hidden {
 		f.Unread = append(f.Unread, l.unread(t.src, name)...)
 	}
-	f.Params, f.in = append(f.Params, v.vars...), append(f.in, l.paths(position)...)
+	lists, err := t.lists(l, v.vars, called(name), at)
+	if err != nil {
+		return err
+	}
+	f.Given = append(f.Given, lists...)
+	if !pointed {
+		t.keepLists(l, lists, position)
+	}
+	f.Params, f.in = append(f.Params, v.vars...), append(f.in, t.places(l, position)...)
 	return nil
 }
 
@@ -200,34 +222,68 @@ func (t *translator) result(f *translation, results *types.Tuple, i int, at toke
 		t.frame.named = append(t.frame.named, v)
 		t.assign(at, v.vars, zeros(l))
 	}
-	f.Results, f.out = append(f.Results, v.vars...), append(f.out, l.paths(i)...)
+	lists, err := t.lists(l, v.vars, called(name), at)
+	if err != nil {
+		return err
+	}
+	f.Returned, f.lists = append(f.Returned, lists...), append(f.lists, t.listPlaces(l, i)...)
+	f.Results, f.out = append(f.Results, v.vars...), append(f.out, t.places(l, i)...)
 	f.Unread = append(f.Unread, l.unread(t.src, name)...)
 	return nil
 }
 
-func (t *translator) addAfter(f *translation, results int) {
+func (t *translator) keepLists(l layout, lists []proof.List, position int) {
+	places := t.listPlaces(l, position)
+	for i, list := range lists {
+		if l.lists[i].isText() {
+			continue
+		}
+		list.Name = afterName(list.Name)
+		list.Aliases = naming(afterName).all(list.Aliases)
+		t.kept, t.keptPlaces = append(t.kept, list), append(t.keptPlaces, places[i])
+	}
+}
+
+func (t *translator) addAfter(f *translation, results int, at token.Pos) error {
+	for i, p := range t.keptPlaces {
+		p.path = append([]int{results + p.path[0]}, p.path[1:]...)
+		f.Returned, f.lists = append(f.Returned, t.kept[i]), append(f.lists, p)
+	}
 	if t.given == nil {
-		return
+		return nil
 	}
 	t.frame.after = t.given.at.vars
-	for _, v := range t.given.at.vars {
-		aliases := make([]string, len(v.Aliases))
-		for i, a := range v.Aliases {
-			aliases[i] = afterName(a)
-		}
-		v.Name, v.Aliases = afterName(v.Name), aliases
-		f.Results = append(f.Results, v)
+	l, name, position := t.given.fields, calledAfter(t.given.name), results+t.given.position
+	vars := l.variables(name)
+	for i, v := range t.given.at.vars {
+		vars[i].Within, vars[i].Unnamed = v.Within, v.Unnamed
 	}
-	f.out = append(f.out, t.given.fields.paths(results+t.given.position)...)
+	lists, err := t.lists(l, vars, name, at)
+	if err != nil {
+		return err
+	}
+	f.Returned, f.lists = append(f.Returned, lists...), append(f.lists, t.listPlaces(l, position)...)
+	f.Results, f.out = append(f.Results, vars...), append(f.out, t.places(l, position)...)
+	return nil
+}
+
+func (t *translator) addMemories(f *translation) {
+	f.Free = t.free
+	for _, m := range t.memoryOrder {
+		f.Memories = append(f.Memories, m.vars...)
+		for i := range m.vars {
+			f.cells = append(f.cells, place{path: m.item.leaves[i].path, group: m.group})
+		}
+	}
 }
 
 func afterName(field string) string { return afterWord + "(" + field + ")" }
 
-func goName(decl *ast.FuncDecl) string {
+func goName(decl *ast.FuncDecl, name string) string {
 	if decl.Recv == nil {
-		return decl.Name.Name
+		return name
 	}
-	return "(" + types.ExprString(decl.Recv.List[0].Type) + ")." + decl.Name.Name
+	return "(" + types.ExprString(decl.Recv.List[0].Type) + ")." + name
 }
 
 func declKey(decl *ast.FuncDecl) string {
@@ -309,11 +365,15 @@ func (t *translator) variable(name string, ty proof.Type) proof.Variable {
 }
 
 func (t *translator) fresh(name string, of types.Type) value {
-	return stored(of, t.src.layoutOf(of).variables(t.unique(name)))
+	return stored(of, t.src.layoutOf(of).variables(called(t.unique(name))))
 }
 
 func (t *translator) temporary(at token.Pos, e proof.Expr) proof.Variable {
-	v := t.variable("temporary", e.Type)
+	return t.set("temporary", at, e)
+}
+
+func (t *translator) set(name string, at token.Pos, e proof.Expr) proof.Variable {
+	v := t.variable(name, e.Type)
 	t.assign(at, []proof.Variable{v}, []proof.Expr{e})
 	return v
 }

@@ -49,7 +49,11 @@ func effects(steps []proof.Step, read map[string]bool) (panics bool, changed str
 				changed = v.Name
 			}
 		}
-		for _, part := range [][]proof.Step{s.Then, s.Else, s.Body} {
+		parts := [][]proof.Step{s.Then, s.Else, s.Body}
+		if s.Loop != nil {
+			parts = append(parts, s.Loop.Test, s.Loop.After)
+		}
+		for _, part := range parts {
 			p, c := effects(part, read)
 			panics = panics || p
 			if changed == "" {

@@ -15,19 +15,56 @@ import (
 const (
 	casesPipe   = 3
 	answersPipe = 4
+	mostTurns   = 64
+	outside     = -1
 )
 
 type Function struct {
-	Call    reflect.Value
-	In, Out string
+	Call, Copy            reflect.Value
+	In, Out, Lists, Cells string
+	Loops                 []Loop
 }
+
+type Loop struct {
+	Number           int
+	Variables, Lists string
+}
+
+type place struct {
+	path  []int
+	kind  string
+	group int
+}
+
+type view struct{ values, lists []place }
 
 type function struct {
-	call    reflect.Value
-	in, out [][]int
+	call, copied reflect.Value
+	in           []place
+	end          view
+	cells        []place
+	loops        map[int]view
 }
 
-var errGiven = errors.New("an error given by the caller")
+type cells struct {
+	count  int
+	groups map[int]reflect.Value
+	text   string
+	given  []string
+	places []place
+}
+
+type recording struct {
+	loops map[int]view
+	cells *cells
+	turns int
+	words []string
+}
+
+var (
+	errGiven = errors.New("an error given by the caller")
+	current  *recording
+)
 
 func Serve(functions ...Function) {
 	in, out := os.NewFile(casesPipe, "cases"), os.NewFile(answersPipe, "answers")
@@ -45,33 +82,63 @@ func Serve(functions ...Function) {
 	os.Exit(0)
 }
 
+func Turn(loop, turns int, seen ...any) {
+	if current.turns == mostTurns {
+		return
+	}
+	current.turns++
+	roots := make([]reflect.Value, len(seen))
+	for i, v := range seen {
+		roots[i] = reflect.ValueOf(v).Elem()
+	}
+	l := current.loops[loop]
+	current.words = append(current.words, strconv.Itoa(loop))
+	current.words = append(current.words, current.cells.seen(l, roots, turns)...)
+}
+
 func readAll(functions []Function) ([]function, error) {
 	out := make([]function, len(functions))
 	for i, f := range functions {
-		in, inErr := paths(f.In)
-		results, outErr := paths(f.Out)
-		if err := errors.Join(inErr, outErr); err != nil {
-			return nil, fmt.Errorf("function %d: %w", i, err)
+		read := &reading{}
+		out[i] = function{
+			call: f.Call, copied: f.Copy, in: read.places(f.In), cells: read.places(f.Cells),
+			end: view{values: read.places(f.Out), lists: read.places(f.Lists)}, loops: map[int]view{},
 		}
-		out[i] = function{f.Call, in, results}
+		for _, l := range f.Loops {
+			out[i].loops[l.Number] = view{values: read.places(l.Variables), lists: read.places(l.Lists)}
+		}
+		if read.err != nil {
+			return nil, fmt.Errorf("function %d: %w", i, read.err)
+		}
 	}
 	return out, nil
 }
 
-func paths(text string) ([][]int, error) {
-	var out [][]int
-	for place := range strings.FieldsSeq(text) {
-		var path []int
-		for step := range strings.SplitSeq(place, ".") {
-			n, err := strconv.Atoi(step)
-			if err != nil {
-				return nil, err
-			}
-			path = append(path, n)
+type reading struct{ err error }
+
+func (r *reading) places(text string) []place {
+	var out []place
+	for word := range strings.FieldsSeq(text) {
+		parts := strings.Split(word, "/")
+		if len(parts) != 3 {
+			r.err = fmt.Errorf("%q names no place", word)
+			return nil
 		}
-		out = append(out, path)
+		p := place{kind: parts[1], group: r.number(parts[2])}
+		if parts[0] != "" {
+			for step := range strings.SplitSeq(parts[0], ".") {
+				p.path = append(p.path, r.number(step))
+			}
+		}
+		out = append(out, p)
 	}
-	return out, nil
+	return out
+}
+
+func (r *reading) number(text string) int {
+	n, err := strconv.Atoi(text)
+	r.err = errors.Join(r.err, err)
+	return n
 }
 
 func serve(functions []function, in *bufio.Reader, answers io.Writer) error {
@@ -92,37 +159,171 @@ func serve(functions []function, in *bufio.Reader, answers io.Writer) error {
 		if err != nil || index < 0 || index >= len(functions) {
 			return fmt.Errorf("case %d names function %q of %d", n, words[0], len(functions))
 		}
-		args, err := arguments(functions[index], words[1:])
+		text, err := functions[index].answer(words[1:])
 		if err != nil {
 			return fmt.Errorf("case %d: %w", n, err)
 		}
-		if _, err := fmt.Fprintf(answers, "%d %s\n", n, answer(functions[index], args)); err != nil {
+		if _, err := fmt.Fprintf(answers, "%d %s\n", n, text); err != nil {
 			return err
 		}
 	}
 }
 
-func arguments(f function, words []string) ([]reflect.Value, error) {
-	if len(f.in) != len(words) {
-		return nil, fmt.Errorf("%d values for %d places", len(words), len(f.in))
+func (f function) answer(words []string) (string, error) {
+	said, err := f.run(f.call, words)
+	if err != nil {
+		return "", err
+	}
+	if f.copied.IsValid() {
+		again, err := f.run(f.copied, words)
+		if err != nil {
+			return "", err
+		}
+		if again != said {
+			return "", fmt.Errorf("the function gives %q, and its copy that reports each turn gives %q", said, again)
+		}
+	}
+	return strings.Join(append([]string{said, "turns", strconv.Itoa(current.turns)}, current.words...), " "), nil
+}
+
+func (f function) run(call reflect.Value, words []string) (string, error) {
+	args, memory, err := f.arguments(words)
+	if err != nil {
+		return "", err
+	}
+	current = &recording{loops: f.loops, cells: memory}
+	outcomes, fault := outcomesOf(call, args)
+	if fault != "" {
+		return fault, nil
+	}
+	return strings.Join(append([]string{"values"}, memory.seen(f.end, append(outcomes, args...), 0)...), " "), nil
+}
+
+func outcomesOf(call reflect.Value, args []reflect.Value) (out []reflect.Value, fault string) {
+	fault = "panic called"
+	defer func() {
+		if fault == "" {
+			return
+		}
+		if raised, ok := recover().(runtime.Error); ok {
+			fault = "panic runtime " + strconv.Quote(raised.Error())
+		}
+	}()
+	out = call.Call(args)
+	return out, ""
+}
+
+func (f function) arguments(words []string) ([]reflect.Value, *cells, error) {
+	if len(words) < len(f.in)+1 {
+		return nil, nil, fmt.Errorf("%d values for %d places", len(words), len(f.in))
+	}
+	values, rest := words[:len(f.in)], words[len(f.in):]
+	count, err := strconv.Atoi(rest[0])
+	if err != nil || count < 0 || len(rest) != 1+count*len(f.cells) {
+		return nil, nil, fmt.Errorf("%d words for %d memories of %s items", len(rest)-1, len(f.cells), rest[0])
 	}
 	args := make([]reflect.Value, f.call.Type().NumIn())
 	for i := range args {
 		args[i] = reflect.New(f.call.Type().In(i)).Elem()
 	}
-	for i, word := range words {
-		v, there := part(args[f.in[i][0]], f.in[i][1:])
-		if !there {
-			if word != "0" && word != "false" {
-				return nil, fmt.Errorf("place %d is %s within a nil pointer", i, word)
+	memory, err := f.fill(count, rest[1:])
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := 0; i < len(values); {
+		p, width := f.in[i], 1
+		if p.kind == "start" {
+			width = 2
+			if typeAt(args[p.path[0]].Type(), p.path[1:]).Kind() == reflect.Slice {
+				width = 4
 			}
+		}
+		if err := memory.give(args, p, values[i:i+width]); err != nil {
+			return nil, nil, fmt.Errorf("place %d: %w", i, err)
+		}
+		i += width
+	}
+	return args, memory, nil
+}
+
+func (f function) fill(count int, words []string) (*cells, error) {
+	out := &cells{count: count, groups: map[int]reflect.Value{}, given: words, places: f.cells}
+	texts := map[int]bool{}
+	for _, p := range f.in {
+		if p.kind != "start" {
 			continue
 		}
-		if err := set(reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem(), word); err != nil {
-			return nil, fmt.Errorf("place %d of type %s: %w", i, v.Type(), err)
+		of := typeAt(f.call.Type().In(p.path[0]), p.path[1:])
+		if of.Kind() == reflect.String {
+			texts[p.group] = true
+		} else if _, made := out.groups[p.group]; !made {
+			out.groups[p.group] = reflect.MakeSlice(reflect.SliceOf(of.Elem()), count, count)
 		}
 	}
-	return args, nil
+	for m, p := range f.cells {
+		items := words[m*count : (m+1)*count]
+		if texts[p.group] {
+			bytes := make([]byte, count)
+			for i, word := range items {
+				if err := set(reflect.ValueOf(&bytes[i]).Elem(), word); err != nil {
+					return nil, err
+				}
+			}
+			out.text = string(bytes)
+		}
+		list, made := out.groups[p.group]
+		for i := 0; made && i < count; i++ {
+			v, _ := part(list.Index(i), p.path)
+			if err := set(open(v), items[i]); err != nil {
+				return nil, fmt.Errorf("item %d of memory %d: %w", i, m, err)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (c *cells) give(args []reflect.Value, p place, words []string) error {
+	v, there := part(args[p.path[0]], p.path[1:])
+	if !there {
+		for _, word := range words {
+			if word != "0" && word != "false" {
+				return fmt.Errorf("%s within a nil pointer", word)
+			}
+		}
+		return nil
+	}
+	v = open(v)
+	if p.kind != "start" {
+		return set(v, words[0])
+	}
+	read := &reading{}
+	start, length := read.number(words[0]), read.number(words[1])
+	capacity := length
+	if v.Kind() == reflect.Slice {
+		capacity = read.number(words[2])
+	}
+	if read.err != nil {
+		return read.err
+	}
+	if start < 0 || length < 0 || capacity < length || start > c.count-capacity {
+		return fmt.Errorf("a list from %d with %d of %d items isn't within %d", start, length, capacity, c.count)
+	}
+	if v.Kind() == reflect.String {
+		v.SetString(c.text[start : start+length])
+		return nil
+	}
+	if words[3] == "false" {
+		if start != 0 || capacity != 0 {
+			return errors.New("a nil list with items")
+		}
+		return nil
+	}
+	v.Set(c.groups[p.group].Slice3(start, start+length, start+capacity).Convert(v.Type()))
+	return nil
+}
+
+func open(v reflect.Value) reflect.Value {
+	return reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem()
 }
 
 func part(v reflect.Value, path []int) (reflect.Value, bool) {
@@ -136,6 +337,24 @@ func part(v reflect.Value, path []int) (reflect.Value, bool) {
 		v = v.Field(field)
 	}
 	return v, true
+}
+
+func typeAt(t reflect.Type, path []int) reflect.Type {
+	for _, field := range path {
+		if t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		t = t.Field(field).Type
+	}
+	return t
+}
+
+func partOrZero(roots []reflect.Value, path []int) reflect.Value {
+	root := roots[path[0]]
+	if v, there := part(root, path[1:]); there {
+		return v
+	}
+	return reflect.Zero(typeAt(root.Type(), path[1:]))
 }
 
 func set(v reflect.Value, word string) error {
@@ -164,44 +383,91 @@ func set(v reflect.Value, word string) error {
 		}
 		return nil
 	}
-	return errors.New("no value of this type can be given")
+	return fmt.Errorf("no value of type %s can be given", v.Type())
 }
 
-func answer(f function, args []reflect.Value) (text string) {
-	defer func() {
-		if text != "" {
-			return
+func (c *cells) seen(what view, roots []reflect.Value, turns int) []string {
+	var words []string
+	for _, p := range what.values {
+		if p.kind == "turns" {
+			words = append(words, "int64", strconv.Itoa(turns))
+			continue
 		}
-		if fault, ok := recover().(runtime.Error); ok {
-			text = "panic runtime " + strconv.Quote(fault.Error())
-			return
-		}
-		text = "panic called"
-	}()
-	outcomes := append(f.call.Call(args), args...)
-	words := []string{"values"}
-	for _, path := range f.out {
-		words = append(words, shown(f, outcomes, path))
+		words = append(words, c.shown(partOrZero(roots, p.path), p)...)
 	}
-	return strings.Join(words, " ")
+	for _, p := range what.lists {
+		words = append(words, c.items(partOrZero(roots, p.path), p.group)...)
+	}
+	return append(words, c.now()...)
 }
 
-func shown(f function, outcomes []reflect.Value, path []int) string {
-	v, there := part(outcomes[path[0]], path[1:])
-	if !there {
-		of := f.call.Type().In(path[0] - f.call.Type().NumOut()).Elem()
-		v = reflect.Zero(of)
-		v, _ = part(v, path[1:])
+func (c *cells) shown(v reflect.Value, p place) []string {
+	switch p.kind {
+	case "start":
+		return []string{"int64", strconv.Itoa(c.address(v, p.group))}
+	case "length":
+		return []string{"int64", strconv.Itoa(v.Len())}
+	case "capacity":
+		return []string{"int64", strconv.Itoa(v.Cap())}
 	}
+	return scalar(v)
+}
+
+func (c *cells) address(v reflect.Value, group int) int {
+	list, given := c.groups[group]
+	if v.Kind() != reflect.Slice || v.Cap() == 0 || !given || c.count == 0 {
+		return outside
+	}
+	size := v.Type().Elem().Size()
+	from, first := uintptr(v.UnsafePointer()), uintptr(list.UnsafePointer())
+	if from < first || from >= first+size*uintptr(c.count) || (from-first)%size != 0 {
+		return outside
+	}
+	return int((from - first) / size)
+}
+
+func (c *cells) items(v reflect.Value, group int) []string {
+	var words []string
+	for _, p := range c.places {
+		if p.group != group {
+			continue
+		}
+		words = append(words, strconv.Itoa(v.Len()))
+		for i := range v.Len() {
+			item, _ := part(v.Index(i), p.path)
+			words = append(words, scalar(item)...)
+		}
+	}
+	return words
+}
+
+func (c *cells) now() []string {
+	var words []string
+	for m, p := range c.places {
+		list, held := c.groups[p.group]
+		for i := range c.count {
+			if held {
+				item, _ := part(list.Index(i), p.path)
+				words = append(words, scalar(item)...)
+			} else {
+				words = append(words, "given", c.given[m*c.count+i])
+			}
+		}
+	}
+	return words
+}
+
+func scalar(v reflect.Value) []string {
+	kind, text := v.Kind().String(), "unread"
 	switch v.Kind() {
 	case reflect.Bool:
-		return "bool " + strconv.FormatBool(v.Bool())
+		text = strconv.FormatBool(v.Bool())
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return v.Kind().String() + " " + strconv.FormatInt(v.Int(), 10)
+		text = strconv.FormatInt(v.Int(), 10)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return v.Kind().String() + " " + strconv.FormatUint(v.Uint(), 10)
-	case reflect.Interface:
-		return "error " + strconv.FormatBool(!v.IsNil())
+		text = strconv.FormatUint(v.Uint(), 10)
+	case reflect.Interface, reflect.Pointer, reflect.Slice:
+		kind, text = "set", strconv.FormatBool(!v.IsNil())
 	}
-	return v.Kind().String() + " unread"
+	return []string{kind, text}
 }

@@ -16,6 +16,7 @@ type value struct {
 	vars   []proof.Variable
 	stored bool
 	null   bool
+	text   *string
 	to     *pointer
 }
 
@@ -70,6 +71,8 @@ func (t *translator) scalar(e ast.Expr) (proof.Expr, error) {
 func (t *translator) look(e ast.Expr) (value, error) {
 	tv := t.src.info.Types[e]
 	switch {
+	case tv.Value != nil && isText(tv.Type):
+		return t.constantText(tv.Type, constant.StringVal(tv.Value), e.Pos())
 	case tv.Value != nil:
 		c, err := t.constant(e, tv)
 		return known(tv.Type, c), err
@@ -98,11 +101,18 @@ func (t *translator) look(e ast.Expr) (value, error) {
 	case *ast.BinaryExpr:
 		x, err := t.operation(e)
 		return known(tv.Type, x), err
+	case *ast.IndexExpr:
+		return t.indexed(e)
+	case *ast.SliceExpr:
+		return t.sliced(e)
 	case *ast.CompositeLit:
 		return t.literal(e, tv.Type)
 	case *ast.CallExpr:
 		if t.src.info.Types[e.Fun].IsType() {
 			return t.conversion(e, tv.Type)
+		}
+		if t.builtin(e) == "len" {
+			return t.length(e, tv.Type)
 		}
 		values, err := t.call(e)
 		if err != nil {
@@ -247,14 +257,6 @@ func (t *translator) ignore(e ast.Expr) error {
 	if tv.Value != nil || tv.IsNil() {
 		return nil
 	}
-	if !isText(tv.Type) {
-		return t.unsupported("a value of type "+t.src.typeName(tv.Type), e.Pos())
-	}
-	switch ast.Unparen(e).(type) {
-	case *ast.Ident, *ast.SelectorExpr:
-		_, err := t.look(e)
-		return err
-	}
 	return t.unsupported("a value of type "+t.src.typeName(tv.Type), e.Pos())
 }
 
@@ -263,6 +265,8 @@ func (t *translator) fit(v value, to types.Type, at token.Pos) (value, error) {
 	switch {
 	case v.null && isError(to):
 		return known(to, proof.Truth(false)), nil
+	case v.null && isList(to) && t.src.layoutOf(to).known:
+		return value{of: to, parts: zeros(t.src.layoutOf(to))}, nil
 	case v.null:
 		return value{}, t.unsupported("nil as a value of type "+t.src.typeName(to), at)
 	case toPointer && v.to != nil:
@@ -278,10 +282,10 @@ func (t *translator) fit(v value, to types.Type, at token.Pos) (value, error) {
 
 func (t *translator) conversion(e *ast.CallExpr, to types.Type) (value, error) {
 	ty, plain := typeOf(to)
-	if _, fields := to.Underlying().(*types.Struct); !plain && !fields {
-		return value{}, t.unsupported("a conversion to "+t.src.typeName(to), e.Pos())
-	}
 	if !plain {
+		if !sameKind(t.src.info.TypeOf(e.Args[0]), to) {
+			return value{}, t.unsupported("a conversion to "+t.src.typeName(to), e.Pos())
+		}
 		v, err := t.expr(e.Args[0])
 		if err != nil {
 			return value{}, err
