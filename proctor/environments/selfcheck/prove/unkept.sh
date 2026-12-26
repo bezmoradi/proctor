@@ -63,7 +63,7 @@ climb() {
 	printf '  - { id: %s, name: "%s", function: calc.Climb, requires: ["%s"], ensures: ["%s"], loops: [{ loop: "for at < n", %s }] }\n' "$@"
 }
 turns() { sed -E '/, turns = /s/turns = [0-9]+/turns = N/'; }
-state() { sed -E '/may never reach/ { s/= -?[0-9]+/= N/g; s/= (nil|\[[^]]*\])( \([^)]*\))?/= LIST/g; }'; }
+state() { sed -E '/may never reach/ { s/ = -?[0-9]+/ = N/g; s/ = (nil|\[[^]]*\])( \([^)]*\))?/ = LIST/g; }'; }
 {
 	climb SEEN-1 'a rule a real run breaks, although every turn can be followed' 'n == 5' 'result == 6' 'keeps: ["at <= 3"], decreases: n - at'
 	climb START-1 'a rule that is false for one number before the first turn' '0 <= n && n <= 100000' 'result >= 0' 'keeps: ["n * n != 152399025"], decreases: n - at'
