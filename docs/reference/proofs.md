@@ -33,7 +33,7 @@ proofs:
 
 Proofs are settled only by `proctor prove`, in local mode. A local `proctor run` that passes notes on stderr that it settled none, and an authoritative run refuses a manifest that lists proofs ([PRF-05](rules.md#proofs-prf)). `proctor diff` lists each removed proof, removed or changed `ensures` rule, added or changed `requires` rule and changed `function` as a weakening ([Proofs in a diff](diff.md#proofs)).
 
-The manifest may list proofs beside specifications, or proofs alone, as above. Only `validate` and `prove` take one with proofs alone; `run` and `discover` refuse it ([INT-04](rules.md)). A repository with authoritative runs keeps its proofs in such a project of their own, with a `proctor.yaml` that also names `environment` scripts, though `prove` never runs them.
+The manifest may list proofs beside specifications, or proofs alone, as above. Only `validate` and `prove` take one with proofs alone; `run` and `discover` refuse it ([INT-04](rules.md)). A repository with authoritative runs keeps its proofs in such a project of their own, whose `proctor.yaml` needs only `project` and `manifest`, and no `environment`, since nothing is started. Add `requires.proctor` to say which release series it was written for.
 
 ## Results
 

@@ -131,6 +131,7 @@ type Report struct {
 	unread          map[*model.Step]bool
 	savedIn         map[string]string
 	manifestPartial bool
+	noEnvironment   bool
 	repeating       bool
 	fixtures        bool
 }

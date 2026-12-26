@@ -38,7 +38,7 @@ func (r *Report) validateEnvironment(c *model.Config) {
 	e := c.Environment
 	p := r.ConfigPath
 	if e == nil {
-		r.add(Invalid, envMissing, p, "there is no environment: Proctor starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs, as docs/guides/environments.md shows; add them")
+		r.noEnvironment = true
 		return
 	}
 	for _, f := range []struct{ key, value string }{{"up", e.Up}, {"down", e.Down}, {"prepare", e.Prepare}} {
@@ -56,6 +56,12 @@ func (r *Report) validateEnvironment(c *model.Config) {
 	}
 	if e.MaxInstances() > 1 {
 		r.checkInstanceScopes(c)
+	}
+}
+
+func (r *Report) requireEnvironment() {
+	if r.noEnvironment {
+		r.add(Invalid, envMissing, r.ConfigPath, "there is no environment: Proctor starts the application with environment: { up, down }, scripts of your own whose up writes the binding that says where the application runs, as docs/guides/environments.md shows; add them")
 	}
 }
 

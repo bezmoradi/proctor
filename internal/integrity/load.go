@@ -62,6 +62,12 @@ func ConfigPathProblem(configPath string) string {
 }
 
 func LoadConfig(src Source, configPath string) *Report {
+	r := readConfig(src, configPath)
+	r.requireEnvironment()
+	return r
+}
+
+func readConfig(src Source, configPath string) *Report {
 	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}}
 	if msg := ConfigPathProblem(configPath); msg != "" {
 		r.add(Invalid, "MODE-01", configPath, "%s", msg)
@@ -101,31 +107,22 @@ func Load(src Source, configPath string) *Report { return load(src, configPath, 
 func LoadWithProofsAlone(src Source, configPath string) *Report { return load(src, configPath, true) }
 
 func load(src Source, configPath string, proofsAlone bool) *Report {
-	r := LoadConfig(src, configPath)
-	if r.Config == nil {
+	r := readConfig(src, configPath)
+	man, whole := r.loadManifest(src)
+	alone := proofsAlone && man != nil && len(man.Specifications) == 0 && len(man.Proofs) > 0
+	if !alone {
+		r.requireEnvironment()
+	}
+	if man == nil {
 		return r
 	}
 	cfg := r.Config
 	root := r.ProtectedRoot
-	if cfg.Manifest == "" {
-		return r
-	}
-	if err := checkRelPath(cfg.Manifest); err != nil {
-		r.add(Violation, "INT-01", configPath, "manifest path: %v; give manifest a clean path relative to %s/, such as manifest.yaml", err, root)
-		return r
-	}
 	manifestPath := root + "/" + cfg.Manifest
-	var man model.Manifest
-	read, whole := r.decode(src, manifestPath, &man, true)
-	if !read {
-		return r
-	}
-	r.Manifest = &man
-	r.manifestPartial = !whole
-	if len(man.Specifications) == 0 && whole && !(proofsAlone && len(man.Proofs) > 0) {
+	if len(man.Specifications) == 0 && whole && !alone {
 		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications; list at least one under specifications, each with an id and a path")
 	}
-	r.validatePlacement(&man, manifestPath)
+	r.validatePlacement(man, manifestPath)
 
 	seenSpecID := map[string]bool{}
 	seenScenario := map[string]string{}
@@ -197,6 +194,24 @@ func load(src Source, configPath string, proofsAlone bool) *Report {
 	r.loadApproved(src, cfg)
 	r.checkUsedFeatures(cfg)
 	return r
+}
+
+func (r *Report) loadManifest(src Source) (man *model.Manifest, whole bool) {
+	if r.Config == nil || r.Config.Manifest == "" {
+		return nil, false
+	}
+	if err := checkRelPath(r.Config.Manifest); err != nil {
+		r.add(Violation, "INT-01", r.ConfigPath, "manifest path: %v; give manifest a clean path relative to %s/, such as manifest.yaml", err, r.ProtectedRoot)
+		return nil, false
+	}
+	man = &model.Manifest{}
+	read, whole := r.decode(src, r.ProtectedRoot+"/"+r.Config.Manifest, man, true)
+	if !read {
+		return nil, false
+	}
+	r.Manifest = man
+	r.manifestPartial = !whole
+	return man, whole
 }
 
 func (r *Report) decode(src Source, p string, v any, set bool) (read, whole bool) {
