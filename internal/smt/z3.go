@@ -18,7 +18,7 @@ const (
 	workLimit   = 20_000_000
 	quickLimit  = 5_000_000
 	hangLimit   = 2 * time.Minute
-	memoryLimit = 2048
+	memoryLimit = 1024
 	outputLimit = 1 << 20
 	shownOutput = 200
 )

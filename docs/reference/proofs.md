@@ -101,4 +101,4 @@ Proctor runs Z3 5.5.0 as a separate program, on Linux and macOS, for x64 and arm
 
 Z3 stops after a fixed amount of work for each question, 20 million units of its own count (`rlimit`), and not after a time. A slower machine takes longer and gives the same answer; the whole amount takes 7 to 16 seconds on a Raspberry Pi 5. A proof that reaches the limit is UNKNOWN: split the function, or let `requires` allow fewer inputs. Looking for inputs to compare on gets a quarter of that work for each question.
 
-Two other limits only stop a Z3 that went wrong or needs too much, and give UNKNOWN too: 2 GB of memory, and 2 minutes for one question.
+Two other limits only stop a Z3 that went wrong or needs too much, and give UNKNOWN too: 1 GB of memory, and 2 minutes for one question.

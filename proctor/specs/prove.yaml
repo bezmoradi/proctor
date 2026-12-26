@@ -149,7 +149,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  WIDE  two large products differ\n  why: whether (a+1)*(b+3)*(a+5)*(b+7)*(a+9)*(b+11)*(a+13)*(b+15)*(a+17)*(b+19)*(a+21)*(b+23) != a*b*a*b*a*b*a*b*a*b*a*b + 7919 holds: Z3 needed more than the 2 GB of memory Proctor allows it; split the function, or use smaller numbers in the rule\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  WIDE  two large products differ\n  why: whether (a+1)*(b+3)*(a+5)*(b+7)*(a+9)*(b+11)*(a+13)*(b+15)*(a+17)*(b+19)*(a+21)*(b+23) != a*b*a*b*a*b*a*b*a*b*a*b + 7919 holds: Z3 needed more than the 1 GB of memory Proctor allows it; split the function, or use smaller numbers in the rule\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-014
     name: "a formula that disagrees with the compiled function is UNKNOWN with the input and both outcomes, never PROVEN and never BROKEN: a value, a panic too many, one too few or of another kind, on one path or for one edge value"
     steps:
