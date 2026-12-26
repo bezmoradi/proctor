@@ -14,6 +14,8 @@ const (
 	itemsAsked    = 4
 	sidedTurns    = 3
 	manyCells     = 2048
+	middleCells   = 32
+	mostCompared  = 100
 	mostUndecided = 3
 )
 
@@ -30,7 +32,7 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 	for _, v := range views {
 		used = append(used, v.expressions()...)
 	}
-	if err := q.checkOperators(ctx, used); err != nil {
+	if err := q.checkBoth(ctx, used); err != nil {
 		return Verdict{}, err
 	}
 	if err := q.checkRules(ctx, chooseLists); err != nil {
@@ -56,7 +58,7 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 			agreed++
 			allowed = allowed || s.allowed
 		}
-		if s.allowed && s.ran && !s.compared {
+		if s.allowed && s.ran && !s.compared && s.run.top <= mostCompared {
 			return Verdict{}, fmt.Errorf("no formula covers %s, which meets requires; %s", q.function.shown(s.input), ourMistake)
 		}
 		if s.breaks != nil {
@@ -96,9 +98,11 @@ func (q *inquiry) learn(c Case) error {
 
 func (q *inquiry) addSides(ctx context.Context, views []*view) error {
 	met := map[visit]bool{}
-	for _, s := range q.studies {
-		for side := range s.run.visits {
-			met[side] = met[side] || s.allowed
+	for _, x := range q.studies {
+		for _, s := range x.all() {
+			for side := range s.run.visits {
+				met[side] = met[side] || s.allowed
+			}
 		}
 	}
 	for _, v := range slices.Backward(views) {
@@ -141,9 +145,9 @@ func (q *inquiry) learnSide(ctx context.Context, v *view, s side) (bool, error) 
 
 func (v *view) roomy() int64 {
 	if v.shape != nil {
-		return v.shape.roomy()
+		return v.shape.roomy() + v.q.textRoom()
 	}
-	return mostCells
+	return mostCells + v.q.textRoom()
 }
 
 func (q *inquiry) addMistaken(ctx context.Context, v *view, learn func(Case) error) error {
@@ -190,7 +194,7 @@ func (q *inquiry) runAll(ctx context.Context) error {
 		return err
 	}
 	for i, s := range ended {
-		if err := q.sameAs(s, outcomes[i]); err != nil {
+		if err := q.matchRun(s, outcomes[i], false); err != nil {
 			return err
 		}
 	}
@@ -198,20 +202,30 @@ func (q *inquiry) runAll(ctx context.Context) error {
 }
 
 func (v *view) agree(ctx context.Context) error {
-	var short, long []*study
+	var short, middle, long []*study
 	for _, s := range v.q.studies {
 		if at := v.misplaced(s.input); at != "" && s.ran && !s.compared {
 			return fmt.Errorf("%s of an input lies where the formula doesn't expect it; %s", at, ourMistake)
 		}
-		switch {
-		case !s.ran || s.compared || v.shape != nil && !slices.Equal(v.shape, v.q.shapeOf(s.input)):
-		case s.input.cells() <= fewCells:
-			short = append(short, s)
-		default:
-			long = append(long, s)
+		if !s.ran || s.compared || v.shape != nil && !slices.Equal(v.shape, v.q.shapeOf(s.input)) {
+			continue
+		}
+		for _, o := range s.all() {
+			switch top := o.run.top; {
+			case top > mostCompared:
+			case top <= fewCells+v.q.textRoom():
+				short = append(short, o)
+			case top <= middleCells:
+				middle = append(middle, o)
+			default:
+				long = append(long, o)
+			}
 		}
 	}
 	if err := v.agreeOn(ctx, short, append(v.outcomes(), v.rules()...)); err != nil {
+		return err
+	}
+	if err := v.agreeOn(ctx, middle, v.outcomes()); err != nil {
 		return err
 	}
 	return v.agreeOn(ctx, long, v.outcomes())
@@ -234,10 +248,25 @@ func (v *view) agreeOn(ctx context.Context, studies []*study, columns []column) 
 	f := v.q.function
 	t := Table{Inputs: f.inputs(), Definitions: v.definitions, Memories: f.Memories}
 	for _, s := range studies {
-		t.Cells = max(t.Cells, int(s.input.cells()))
+		t.Cells = max(t.Cells, int(s.run.top))
+	}
+	for _, a := range v.anys {
+		t.Inputs = append(t.Inputs, a.Variable)
 	}
 	for _, s := range studies {
-		t.Cases = append(t.Cases, f.padded(s.input, t.Cells))
+		c := f.padded(s.input, t.Cells)
+		at, err := v.evaluated(s.input, nil, s.run.picks)
+		if err != nil {
+			return err
+		}
+		for _, a := range v.anys {
+			n := new(big.Int)
+			if picked, ok := at.env[a.Name]; ok {
+				n = picked.number
+			}
+			c.Values = append(c.Values, n)
+		}
+		t.Cases = append(t.Cases, c)
 	}
 	t.want(v.opened())
 	for _, c := range columns {
@@ -319,28 +348,46 @@ func (v *view) outcomes() []column {
 		start := slices.IndexFunc(f.Results, func(r Variable) bool { return r.Name == l.Start })
 		for _, item := range l.Items {
 			if start >= 0 && len(v.results) > 0 {
-				for k := range itemsAsked {
-					items := at
-					out = append(out, column{simplify(itemAt(v.ends[item.Memory], v.results[start], numberOf(int64(k))), v.stores), func(s *study, n *big.Int) error {
-						if s.run.Panic != "" || k >= len(s.run.Items[items]) || n.Cmp(s.run.Items[items][k]) == 0 {
-							return nil
-						}
-						return v.disagree(s, fmt.Sprintf("%s[%d]%s", l.Name, k, item.Name), n, s.run.Items[items][k])
-					}})
-				}
+				out = append(out, v.itemColumns(l, item, v.results[start], at)...)
 			}
-			at++
+			at += item.entries()
 		}
 	}
 	return out
 }
 
+func (v *view) itemColumns(l List, item Item, start Expr, at int) []column {
+	var out []column
+	ask := func(what string, e Expr, entry, k int, known func(*study) bool) {
+		out = append(out, column{simplify(e, v.stores), func(s *study, n *big.Int) error {
+			if s.run.Panic != "" || k >= len(s.run.Items[entry]) || !known(s) || n.Cmp(s.run.Items[entry][k]) == 0 {
+				return nil
+			}
+			return v.disagree(s, fmt.Sprintf(what, l.Name, k, item.Name), n, s.run.Items[entry][k])
+		}})
+	}
+	memory := item.Memory
+	if item.Text != "" {
+		memory = item.Length
+		first := itemAt(v.ends[item.Memory], start, numberOf(0))
+		for k := range itemsAsked {
+			ask("byte %[2]d of the texts%[3]s of %[1]s", itemAt(v.ends[item.Text], first, numberOf(int64(k))), at+1, k, func(s *study) bool {
+				lengths := s.run.Items[at]
+				return len(lengths) > 0 && lengths[0].Cmp(big.NewInt(int64(k))) > 0
+			})
+		}
+	}
+	for k := range itemsAsked {
+		ask("%s[%d]%s", itemAt(v.ends[memory], start, numberOf(int64(k))), at, k, func(*study) bool { return true })
+	}
+	return out
+}
+
 func (v *view) rules() []column {
-	f := v.q.function
 	var out []column
 	for i, r := range v.q.requires {
 		out = append(out, v.truth(r.text, v.requires[i], func(s *study) (bool, bool) {
-			return exactly(r, s.names, s.input.cells())
+			return exactly(r, s.names, s.run.top)
 		}))
 	}
 	for _, d := range v.doubts {
@@ -349,7 +396,7 @@ func (v *view) rules() []column {
 				if s.run.Panic != "" {
 					return false, false
 				}
-				held, known := exactly(*d.rule, f.allAmounts(s.input, s.run.Seen), s.input.cells())
+				held, known := exactly(*d.rule, s.after, s.run.top)
 				return !held, known
 			}))
 		}

@@ -12,6 +12,9 @@ const (
 	drawsOfLong   = 6
 	longDraw      = 40
 	beyondTurns   = mostTurns + 6
+
+	leastTextCells  = 4
+	longestItemText = 3
 )
 
 type style int
@@ -125,7 +128,7 @@ func constantPuts(steps []Step) []Expr {
 		for _, a := range e.Args {
 			gather(a)
 		}
-		if e.Op == OpPut && e.Args[1].Op == OpConst && e.Args[2].Op == OpConst {
+		if e.isTextConstant() {
 			out = append(out, e)
 		}
 	}
@@ -135,6 +138,10 @@ func constantPuts(steps []Step) []Expr {
 		}
 	}
 	return out
+}
+
+func (e Expr) isTextConstant() bool {
+	return e.Op == OpPut && e.Args[1].Op == OpConst && e.Args[1].Number.Sign() < 0 && e.Args[2].Op == OpConst
 }
 
 func (d *drawer) below(n int) int { return int(d.source.Uint64() % uint64(n)) }
@@ -174,9 +181,25 @@ func (d *drawer) addWord(word []*big.Int) {
 		lengths := d.lengths(func() int { return d.below(3) })
 		lengths[i] = len(word)
 		c, starts := d.place(lengths, smallItems)
-		at := slices.IndexFunc(d.function.Memories, func(m Variable) bool { return m.Name == l.Items[0].Memory })
-		copy(c.Memories[at][starts[i]:], word)
+		copy(d.memory(c, l.Items[0].Memory)[starts[i]:], word)
 		d.add(c)
+	}
+	for i, l := range d.slots {
+		for _, item := range l.Items {
+			if item.Text == "" {
+				continue
+			}
+			lengths := d.lengths(func() int { return 1 + d.below(2) })
+			c, starts := d.place(lengths, smallItems)
+			from := len(c.Memories[0])
+			for k := range c.Memories {
+				c.Memories[k] = append(c.Memories[k], blank(d.function, int64(len(word)))[k]...)
+			}
+			copy(d.memory(c, item.Text)[from:], word)
+			n := starts[i] + d.below(lengths[i])
+			d.memory(c, item.Memory)[n], d.memory(c, item.Length)[n] = big.NewInt(int64(from)), big.NewInt(int64(len(word)))
+			d.add(c)
+		}
 	}
 }
 
@@ -198,11 +221,9 @@ func (d *drawer) addLists(lengths []int, s style, null bool) {
 
 func (d *drawer) sort(c Case, starts, lengths []int) {
 	for i, l := range d.slots {
-		if len(l.Items) != 1 {
-			continue
+		if len(l.Items) == 1 && l.Items[0].Text == "" {
+			slices.SortFunc(d.memory(c, l.Items[0].Memory)[starts[i]:starts[i]+lengths[i]], (*big.Int).Cmp)
 		}
-		at := slices.IndexFunc(d.function.Memories, func(m Variable) bool { return m.Name == l.Items[0].Memory })
-		slices.SortFunc(c.Memories[at][starts[i]:starts[i]+lengths[i]], (*big.Int).Cmp)
 	}
 }
 
@@ -236,13 +257,29 @@ func (d *drawer) place(lengths []int, s style) (Case, []int) {
 			set(l.Set, 1)
 		}
 	}
-	c.Memories = blank(d.function, int64(max(1, slices.Max(slices.Collect(maps.Values(free))))))
+	texts := d.function.textItems()
+	cells := int64(max(1, slices.Max(slices.Collect(maps.Values(free)))))
+	if len(texts) > 0 {
+		cells = max(cells, leastTextCells)
+	}
+	c.Memories = blank(d.function, cells)
 	for i, m := range d.function.Memories {
 		for n := range c.Memories[i] {
 			c.Memories[i][n] = d.item(m.Type.item(), s)
 		}
 	}
+	for _, i := range texts {
+		start, length := d.memory(c, i.Memory), d.memory(c, i.Length)
+		for n := range start {
+			from := d.below(len(start) + 1)
+			start[n], length[n] = big.NewInt(int64(from)), big.NewInt(int64(d.below(min(len(start)-from, longestItemText)+1)))
+		}
+	}
 	return c, starts
+}
+
+func (d *drawer) memory(c Case, name string) Memory {
+	return c.Memories[slices.IndexFunc(d.function.Memories, func(m Variable) bool { return m.Name == name })]
 }
 
 func (d *drawer) aim(c *Case, lengths []int) {

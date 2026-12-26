@@ -47,7 +47,7 @@ func (w *walker) name(name string, e Expr) Expr {
 		return e
 	}
 	v := w.define(name, e)
-	if e.Op == OpPut {
+	if e.Type.Memory {
 		w.stores[v.Name] = e
 	}
 	return Read(v)
@@ -72,7 +72,7 @@ func (w *walker) loop(s Step, st state) (state, error) {
 	if w.plans != nil {
 		return w.summary(s, st)
 	}
-	outer, outerTurn, before := w.exits, w.turn, maps.Clone(st.vars)
+	outer, outerTurn := w.exits, w.turn
 	defer func() { w.exits, w.turn = outer, outerTurn }()
 	var ends []state
 	var last *turnHead
@@ -121,17 +121,17 @@ func (w *walker) loop(s Step, st state) (state, error) {
 		}
 		ends = append(ends, left.breaks...)
 		w.exits = nil
-		if st, err = w.steps(s.Loop.After, w.mergeAll(before, append(left.continues, body))); err != nil {
+		if st, err = w.steps(s.Loop.After, w.mergeAll(append(left.continues, body))); err != nil {
 			return state{}, err
 		}
 	}
-	return w.mergeAll(before, ends), nil
+	return w.mergeAll(ends), nil
 }
 
-func (w *walker) mergeAll(before map[string]Expr, all []state) state {
+func (w *walker) mergeAll(all []state) state {
 	out := state{}
 	for _, st := range all {
-		out = w.merge(before, st, out)
+		out = w.merge(st, out)
 	}
 	return out
 }
@@ -147,7 +147,9 @@ func (f Function) loops() bool {
 	return anyStep(f.Steps, func(s Step) bool { return s.Kind == StepLoop })
 }
 
-func (f Function) plain() bool { return len(f.Memories) == 0 && !f.loops() }
+func (f Function) plain() bool {
+	return len(f.Memories) == 0 && !anyStep(f.Steps, func(s Step) bool { return s.Kind == StepLoop || s.Kind == StepAny })
+}
 
 func anyStep(steps []Step, is func(Step) bool) bool {
 	return slices.ContainsFunc(steps, func(s Step) bool {

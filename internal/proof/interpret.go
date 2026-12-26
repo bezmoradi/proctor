@@ -5,65 +5,20 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
-	"slices"
 )
 
 const (
-	mostRun   = 50_000
-	mostHeads = mostTurns
+	mostRun       = 50_000
+	mostEvaluated = 10 * mostRun
+	mostHeads     = mostTurns
 )
 
-var errTooLong = errors.New("it runs longer than Proctor follows one input")
+var (
+	errTooLong  = errors.New("it runs longer than Proctor follows one input")
+	errTooLarge = fmt.Errorf("it makes a longer list than Proctor gives one input: %w", errTooLong)
 
-type change struct {
-	at  int64
-	was *big.Int
-}
-
-type cells struct {
-	items map[int64]*big.Int
-	past  []change
-}
-
-type remembered struct {
-	cells *cells
-	at    int
-}
-
-type exactValue struct {
-	number *big.Int
-	memory remembered
-}
-
-func newMemory(m Memory) exactValue {
-	c := &cells{items: map[int64]*big.Int{}}
-	for i, n := range m {
-		c.items[int64(i)] = n
-	}
-	return exactValue{memory: remembered{cells: c}}
-}
-
-func (r remembered) item(at int64) *big.Int {
-	for _, c := range r.cells.past[r.at:] {
-		if c.at == at {
-			return c.was
-		}
-	}
-	return r.cells.items[at]
-}
-
-func (r remembered) put(at int64, n *big.Int) remembered {
-	if r.at < len(r.cells.past) {
-		own := &cells{items: maps.Clone(r.cells.items)}
-		for _, c := range slices.Backward(r.cells.past[r.at:]) {
-			own.items[c.at] = c.was
-		}
-		r = remembered{cells: own}
-	}
-	r.cells.past = append(r.cells.past, change{at, r.cells.items[at]})
-	r.cells.items[at] = n
-	return remembered{r.cells, len(r.cells.past)}
-}
+	errNothingThere = errors.New("where nothing is")
+)
 
 type environment map[string]exactValue
 
@@ -79,6 +34,11 @@ type exactRun struct {
 	latest   map[int]environment
 	repeated map[int]int
 	defined  map[string]Expr
+	known    environment
+	picker   picker
+	picks    []pick
+	texts    map[string]bool
+	top      int64
 }
 
 type head struct {
@@ -86,6 +46,8 @@ type head struct {
 	ran        bool
 	env, entry environment
 	latest     map[int]environment
+	picks      int
+	top        int64
 }
 
 type ending struct {
@@ -104,9 +66,12 @@ type followed struct {
 	heads   []head
 	latest  map[int]environment
 	turns   map[int]int
+	picks   []pick
+	top     int64
+	end     environment
 }
 
-func (f Function) follow(c Case, most int) (followed, error) {
+func (f Function) follow(c Case, most int, picker picker) (followed, error) {
 	env := environment{}
 	for i, p := range f.Params {
 		env[p.Name] = exactValue{number: c.Values[i]}
@@ -118,12 +83,12 @@ func (f Function) follow(c Case, most int) (followed, error) {
 	if f.Free.Name != "" {
 		env[f.Free.Name] = exactValue{number: big.NewInt(size)}
 	}
-	r := &exactRun{left: most, memories: f.Memories, size: size, visits: map[visit]bool{}, latest: map[int]environment{}, repeated: map[int]int{}}
+	r := &exactRun{left: most, memories: f.Memories, size: size, visits: map[visit]bool{}, latest: map[int]environment{}, repeated: map[int]int{}, picker: picker, texts: f.textStarts(), top: size}
 	end, err := r.steps(f.Steps, env)
 	if err != nil {
 		return followed{}, err
 	}
-	out := followed{Turns: r.turns, longest: r.longest, visits: r.visits, heads: r.heads, latest: r.latest, turns: r.repeated}
+	out := followed{Turns: r.turns, longest: r.longest, visits: r.visits, heads: r.heads, latest: r.latest, turns: r.repeated, picks: r.picks, top: r.top}
 	switch end.kind {
 	case StepPanic:
 		out.Panic, out.at = end.what, end.at
@@ -135,6 +100,7 @@ func (f Function) follow(c Case, most int) (followed, error) {
 	if len(end.values) != len(f.Results) {
 		return followed{}, errors.New("the translated function returns another number of values than it says")
 	}
+	out.end = end.env
 	final := maps.Clone(end.env)
 	for i, p := range f.Params {
 		final[p.Name] = exactValue{number: c.Values[i]}
@@ -142,7 +108,7 @@ func (f Function) follow(c Case, most int) (followed, error) {
 	for i, v := range f.Results {
 		final[v.Name] = end.values[i]
 	}
-	out.Seen, err = final.seen(f.Results, f.Returned, r.memories, size)
+	out.Seen, err = r.seen(final, f.Results, f.Returned)
 	return out, err
 }
 
@@ -160,7 +126,7 @@ func (env environment) number(name string) (*big.Int, error) {
 	return nil, fmt.Errorf("the translated function reads %s before it has a value", name)
 }
 
-func (env environment) seen(vars []Variable, lists []List, memories []Variable, size int64) (Seen, error) {
+func (r *exactRun) seen(env environment, vars []Variable, lists []List) (Seen, error) {
 	var out Seen
 	for _, v := range vars {
 		n, err := env.number(v.Name)
@@ -178,22 +144,23 @@ func (env environment) seen(vars []Variable, lists []List, memories []Variable, 
 		if err != nil {
 			return Seen{}, err
 		}
-		for _, i := range l.Items {
-			items := Memory{}
-			for n := range length.Int64() {
-				item, err := env.item(i.Memory, start.Int64()+n)
-				if err != nil {
-					return Seen{}, err
-				}
-				items = append(items, item)
-			}
-			out.Items = append(out.Items, items)
+		if r.left -= int(length.Int64()); r.left < 0 {
+			return Seen{}, errTooLong
+		}
+		leaves, err := l.leaves(start.Int64(), length.Int64(), env.item)
+		if err != nil {
+			return Seen{}, err
+		}
+		for _, x := range leaves {
+			out.Items = append(out.Items, x.seen()...)
 		}
 	}
-	for _, m := range memories {
-		cells := make(Memory, size)
+	for _, m := range r.memories {
+		cells := make(Memory, r.size)
 		for i := range cells {
-			cells[i] = env[m.Name].memory.item(int64(i))
+			if cells[i] = env[m.Name].memory.item(int64(i)); r.texts[m.Name] {
+				cells[i] = nil
+			}
 		}
 		out.Memories = append(out.Memories, cells)
 	}
@@ -208,14 +175,14 @@ func (env environment) item(memory string, at int64) (*big.Int, error) {
 	if n := m.item(at); n != nil {
 		return n, nil
 	}
-	return nil, fmt.Errorf("the translated function reads the memory %s at %d, where nothing is; %s", memory, at, ourMistake)
+	return nil, fmt.Errorf("the translated function reads the memory %s at %d, %w; %s", memory, at, errNothingThere, ourMistake)
 }
 
 func (r *exactRun) steps(steps []Step, env environment) (ending, error) {
 	for _, s := range steps {
 		end, err := r.step(s, env)
 		if err != nil {
-			return ending{}, fmt.Errorf("%s: %w", s.Place, err)
+			return ending{}, placed(s.Place, err)
 		}
 		if end.kind != "" {
 			return end, nil
@@ -239,6 +206,8 @@ func (r *exactRun) step(s Step, env environment) (ending, error) {
 			return ending{kind: StepReturn, values: values, env: env}, nil
 		}
 		return ending{}, env.assign(s.Targets, values)
+	case StepAny:
+		return ending{}, r.any(s, env)
 	case StepBranch:
 		return r.branch(s, env)
 	case StepCall:
@@ -321,7 +290,7 @@ func (r *exactRun) loop(s Step, env environment) (ending, error) {
 		r.longest = max(r.longest, turn+1)
 		r.repeated[s.Loop.Number] = max(r.repeated[s.Loop.Number], turn+1)
 		if s.Loop.Called == "" && len(r.turns) < mostTurns {
-			seen, err := env.seen(s.Loop.Variables, s.Loop.Lists, r.memories, r.size)
+			seen, err := r.seen(env, s.Loop.Variables, s.Loop.Lists)
 			if err != nil {
 				return ending{}, err
 			}
@@ -343,7 +312,7 @@ func (r *exactRun) loop(s Step, env environment) (ending, error) {
 func (r *exactRun) reach(loop, turn int, env, entry environment) int {
 	now, at := maps.Clone(env), len(r.heads)
 	if len(r.heads) < mostHeads {
-		r.heads = append(r.heads, head{loop, turn, false, now, entry, maps.Clone(r.latest)})
+		r.heads = append(r.heads, head{loop, turn, false, now, entry, maps.Clone(r.latest), len(r.picks), r.top})
 	}
 	r.latest[loop] = now
 	return at
@@ -370,12 +339,15 @@ func (r *exactRun) value(e Expr, env environment) (exactValue, error) {
 		return exactValue{number: e.Number}, nil
 	case OpVar:
 		v, ok := env[e.Name]
+		if !ok {
+			v, ok = r.known[e.Name]
+		}
 		if d, later := r.defined[e.Name]; !ok && later {
 			var err error
 			if v, err = r.value(d, env); err != nil {
 				return exactValue{}, err
 			}
-			env[e.Name], ok = v, true
+			r.known[e.Name], ok = v, true
 		}
 		if !ok {
 			return exactValue{}, fmt.Errorf("the translated function reads %s before it has a value", e.Name)
@@ -399,11 +371,9 @@ func (r *exactRun) value(e Expr, env environment) (exactValue, error) {
 			return exactValue{number: n}, nil
 		}
 		return exactValue{}, fmt.Errorf("the translated function reads address %d, where nothing is; %s", at, ourMistake)
-	case OpPut:
-		if args[0].memory.cells == nil || !args[1].number.IsInt64() {
-			return exactValue{}, errors.New("the translated function writes an item of something that has none")
-		}
-		return exactValue{memory: args[0].memory.put(args[1].number.Int64(), args[2].number)}, nil
+	case OpPut, OpCopy, OpFill:
+		m, err := r.changed(e.Op, args)
+		return exactValue{memory: m}, err
 	}
 	if e.Op == OpCount {
 		return r.count(args)
@@ -469,7 +439,7 @@ func (r *exactRun) lazily(e Expr, env environment) (v exactValue, decided bool, 
 
 func (r *exactRun) every(e Expr, env environment) (exactValue, error) {
 	if len(e.Args) != 4 {
-		return exactValue{}, errors.New("the translated function asks for every value of a type")
+		return r.everyValue(e, env)
 	}
 	ends, err := r.values(e.Args[1:3], env)
 	if err != nil {
@@ -481,6 +451,44 @@ func (r *exactRun) every(e Expr, env environment) (exactValue, error) {
 		held, err := r.value(e.Args[3], inner)
 		if err != nil || held.number.Sign() == 0 {
 			return held, err
+		}
+	}
+	return exactValue{number: big.NewInt(1)}, nil
+}
+
+func (env environment) numbers() map[string]*big.Int {
+	out := map[string]*big.Int{}
+	for name, v := range env {
+		if v.number != nil {
+			out[name] = v.number
+		}
+	}
+	return out
+}
+
+func (r *exactRun) everyValue(e Expr, env environment) (exactValue, error) {
+	rule := e.Args[1]
+	if rule.Op != OpEq || rule.Args[0].Op != OpCount || rule.Args[1].Op != OpCount {
+		return exactValue{}, errors.New("the translated function asks for every value of a type")
+	}
+	inner := maps.Clone(env)
+	for _, c := range rule.Args {
+		args, err := r.values(c.Args[:3], env)
+		if err != nil {
+			return exactValue{}, err
+		}
+		if !args[2].number.IsInt64() {
+			return exactValue{}, errTooLong
+		}
+		for i := range args[2].number.Int64() {
+			at := plus(args[1].number, i)
+			if inner[e.Args[0].Name], err = r.value(Apply(OpItem, c.Args[3].Type, c.Args[0], Const(address, at)), env); err != nil {
+				return exactValue{}, err
+			}
+			held, err := r.value(rule, inner)
+			if err != nil || held.number.Sign() == 0 {
+				return held, err
+			}
 		}
 	}
 	return exactValue{number: big.NewInt(1)}, nil

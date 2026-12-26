@@ -12,8 +12,11 @@ type listView struct {
 	text                     bool
 	items                    []Item
 	memories                 []Variable
+	texts                    []textParts
 	bytes                    []*big.Int
 }
+
+type textParts struct{ lengths, bytes Variable }
 
 type itemView struct {
 	list *listView
@@ -55,11 +58,15 @@ func (s scope) view(l List) (bound, error) {
 	v := &listView{start: number64(l.Start), length: number64(l.Length), text: l.isText(), items: l.Items}
 	v.room = v.length
 	for _, i := range l.Items {
-		at := slices.IndexFunc(s.memories, func(m Variable) bool { return m.Name == i.Memory })
-		if at < 0 {
-			return bound{}, fmt.Errorf("the translated function has no memory for the items of %s", l.Name)
+		var found [3]Variable
+		for k, name := range []string{i.Memory, i.Length, i.Text}[:2*i.entries()-1] {
+			at := slices.IndexFunc(s.memories, func(m Variable) bool { return m.Name == name })
+			if at < 0 {
+				return bound{}, fmt.Errorf("the translated function has no memory for the items of %s", l.Name)
+			}
+			found[k] = s.memories[at]
 		}
-		v.memories = append(v.memories, s.memories[at])
+		v.memories, v.texts = append(v.memories, found[0]), append(v.texts, textParts{found[1], found[2]})
 	}
 	if v.text {
 		return bound{list: v}, nil
@@ -169,7 +176,7 @@ func (v *listView) item(t Term, i Expr, path string) (bound, error) {
 	for k, item := range v.items {
 		if item.isField(path) {
 			if item.Text != "" {
-				return bound{}, at(t, "text in the items of a list isn't supported yet")
+				return bound{list: v.textAt(k, i)}, nil
 			}
 			return scalar(t, v.leaf(k, i))
 		}
@@ -182,6 +189,13 @@ func (v *listView) item(t Term, i Expr, path string) (bound, error) {
 		known = append(known, strings.TrimPrefix(item.Name, "."))
 	}
 	return bound{}, at(t, "the items have no field %s that a rule can read; the fields are %s", strings.TrimPrefix(path, "."), strings.Join(known, ", "))
+}
+
+func (v *listView) textAt(k int, i Expr) *listView {
+	parts := v.texts[k]
+	out := &listView{start: v.leaf(k, i), length: itemAt(Read(parts.lengths), v.start, i), text: true, items: []Item{{Memory: parts.bytes.Name}}, memories: []Variable{parts.bytes}, texts: []textParts{{}}}
+	out.room = out.length
+	return out
 }
 
 func scalar(t Term, e Expr) (bound, error) {
@@ -211,7 +225,9 @@ func (v *listView) itemType(k int) Type {
 	return v.memories[k].Type.item()
 }
 
-func (v *listView) isPlain() bool { return len(v.items) == 1 && v.items[0].Name == "" }
+func (v *listView) isPlain() bool {
+	return len(v.items) == 1 && v.items[0].Name == "" && v.items[0].Text == ""
+}
 
 func bindOnLists(t Term, args []bound, names scope) (bound, error) {
 	lists := map[string]int{"sameItems": 2, "apart": 2}

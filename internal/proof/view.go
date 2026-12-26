@@ -10,6 +10,8 @@ import (
 const (
 	mostCells = 64
 	smallMost = 9
+
+	textItemRoom = 3
 )
 
 type shape []int64
@@ -39,6 +41,23 @@ func (s shape) total() (n int64) {
 
 func (s shape) roomy() int64 { return 2*s.total() + 8 }
 
+func (q *inquiry) textRoom() int64 {
+	items := q.function.textItems()
+	if len(items) == 0 {
+		return 0
+	}
+	room := int64(len(items) * textItemRoom)
+	for _, r := range slices.Concat(q.requires, q.ensures) {
+		anyTerm(r.term, func(t Term) bool {
+			if t.Op == "text" {
+				room += int64(len(t.Args))
+			}
+			return false
+		})
+	}
+	return room
+}
+
 func (q *inquiry) lengths(s shape) map[string]Expr {
 	out := map[string]Expr{}
 	for i, l := range q.function.slots() {
@@ -64,7 +83,7 @@ func (q *inquiry) ground(s shape) (fixed map[string]Expr, cells int64) {
 		}
 		cells += s[i]
 	}
-	cells = max(cells, 1)
+	cells = max(cells, 1) + q.textRoom()
 	if q.function.Free.Name != "" {
 		fixed[q.function.Free.Name] = numberOf(cells)
 	}
@@ -81,7 +100,7 @@ func (q *inquiry) view(s shape, how following, cells int64) (*view, error) {
 		}
 	}
 	given := v.how.given(q.function)
-	facts := q.function.facts()
+	facts := append(q.function.facts(), q.function.textFacts(cells)...)
 	if cells > 0 && q.function.Free.Name != "" {
 		facts = append(facts, Apply(OpLe, Bool, Read(q.function.Free), numberOf(cells)))
 	}
@@ -162,19 +181,38 @@ func (d doubt) same(other doubt) bool {
 }
 
 func (v *view) find(ctx context.Context, g goal, quick bool) Answer {
-	question, possible := v.question(g)
-	if !possible {
+	question, possible, err := v.question(g)
+	switch {
+	case err != nil:
+		return Answer{Undecided: err.Error()}
+	case !possible:
 		return Answer{}
 	}
 	question.Wanted, question.Quick = v.q.function.Params, quick
+	question.Whole = v.writes() != v.q.turned
 	a := v.q.solver.Find(ctx, question)
+	if a.Undecided != "" && len(question.Memories) > 0 && ctx.Err() == nil {
+		question.Whole = !question.Whole
+		if other := v.q.solver.Find(ctx, question); other.Undecided == "" {
+			a, v.q.turned = other, !v.q.turned
+		}
+	}
 	if a.Found {
 		a.Case = v.whole(a.Case)
 	}
 	return a
 }
 
-func (v *view) question(g goal) (q Question, possible bool) {
+func (v *view) writes() bool {
+	for _, e := range v.stores {
+		if !e.isTextConstant() {
+			return true
+		}
+	}
+	return false
+}
+
+func (v *view) question(g goal) (q Question, possible bool, err error) {
 	q = Question{Inputs: slices.Concat(v.q.function.inputs(), g.bound), Memories: slices.Clone(v.q.function.Memories), Cells: int(v.cells)}
 	for _, u := range v.unknown {
 		if u.Type.Memory {
@@ -188,12 +226,15 @@ func (v *view) question(g goal) (q Question, possible bool) {
 			continue
 		}
 		if isZero(c) {
-			return Question{}, false
+			return Question{}, false, nil
 		}
+		c = oneValue(c, false, &q)
 		q.Conditions = append(q.Conditions, c)
 	}
+	counted, err := v.counted(q.Conditions)
+	q.Conditions = append(q.Conditions, counted...)
 	q.Definitions = needed(v.definitions, q.Conditions)
-	return q, true
+	return q, true, err
 }
 
 func needed(all []Definition, conditions []Expr) []Definition {
@@ -355,8 +396,13 @@ func (q *inquiry) within(cells, least, most int64) []Expr {
 			within(Read(p), least, most)
 		}
 	}
+	texts := f.textItems()
 	for _, m := range f.Memories {
-		isText := slices.ContainsFunc(f.Given, func(l List) bool { return l.isText() && l.Items[0].Memory == m.Name })
+		if slices.ContainsFunc(texts, func(i Item) bool { return i.Memory == m.Name || i.Length == m.Name }) {
+			continue
+		}
+		isText := slices.ContainsFunc(texts, func(i Item) bool { return i.Text == m.Name }) ||
+			slices.ContainsFunc(f.Given, func(l List) bool { return l.isText() && l.Items[0].Memory == m.Name })
 		for i := range cells {
 			item := Apply(OpItem, m.Type.item(), Read(m), numberOf(i))
 			if isText {
@@ -390,7 +436,7 @@ func (q *inquiry) example(ctx context.Context, s shape, each int, want func(*vie
 		a := v.find(ctx, g, quick)
 		return a.Case, a.Found, nil
 	}
-	loose, found, err := try(q.lengths(s), s.roomy(), nil, false)
+	loose, found, err := try(q.lengths(s), s.roomy()+q.textRoom(), nil, false)
 	if err != nil || !found {
 		return Case{}, false, err
 	}

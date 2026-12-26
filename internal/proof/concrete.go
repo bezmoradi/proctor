@@ -28,10 +28,21 @@ func (f Function) holdsCase(c Case) error {
 			return fmt.Errorf("an input holds %s from %s with %s of %s items, which doesn't fit its %s items; %s", l.Name, start, length, room, size, ourMistake)
 		}
 	}
+	memory := func(name string) Memory {
+		return c.Memories[slices.IndexFunc(f.Memories, func(m Variable) bool { return m.Name == name })]
+	}
+	for _, i := range f.textItems() {
+		for at, start := range memory(i.Memory) {
+			length := memory(i.Length)[at]
+			if start.Sign() < 0 || length.Sign() < 0 || new(big.Int).Add(start, length).Cmp(size) > 0 {
+				return fmt.Errorf("an input holds a text from %s with %s bytes, which doesn't fit its %s; %s", start, length, size, ourMistake)
+			}
+		}
+	}
 	return nil
 }
 
-func (l List) fill(numbers map[string]*big.Int, items []Memory, memories []Variable) amount {
+func (l List) fill(numbers map[string]*big.Int, items []leaf, memories []Variable) amount {
 	out := &listed{text: l.isText(), start: numbers[l.Start], room: numbers[l.Length], length: numbers[l.Length].Int64(), fields: l.Items, items: items}
 	for _, i := range l.Items {
 		out.memories = append(out.memories, i.Memory)
@@ -45,24 +56,39 @@ func (l List) fill(numbers map[string]*big.Int, items []Memory, memories []Varia
 	return amount{list: out, nilable: true, truth: numbers[l.Set].Sign() != 0}
 }
 
-func (l List) cut(numbers map[string]*big.Int, f Function, memories []Memory) []Memory {
-	from := numbers[l.Start].Int64()
-	to := from + numbers[l.Length].Int64()
-	var out []Memory
-	for _, i := range l.Items {
-		at := slices.IndexFunc(f.Memories, func(m Variable) bool { return m.Name == i.Memory })
-		out = append(out, memories[at][from:to])
+func (l List) amount(numbers map[string]*big.Int, read reader, memories []Variable) (amount, error) {
+	start, length := numbers[l.Start], numbers[l.Length]
+	if start == nil || length == nil || !start.IsInt64() || !length.IsInt64() {
+		return amount{}, fmt.Errorf("%s starts at %v with %v items; %s", l.Name, start, length, ourMistake)
 	}
-	return out
+	items, err := l.leaves(start.Int64(), length.Int64(), read)
+	if err != nil {
+		return amount{}, err
+	}
+	return l.fill(numbers, items, memories), nil
 }
 
-func (f Function) givenAmounts(c Case) map[string]amount {
-	numbers, out := f.numbers(c), named(f.Params, c.Values)
+func (f Function) givenAmounts(c Case) (map[string]amount, error) {
+	return f.amounts(f.numbers(c), f.reads(c))
+}
+
+func (f Function) amounts(numbers map[string]*big.Int, read reader) (map[string]amount, error) {
+	values := make([]*big.Int, len(f.Params))
+	for i, p := range f.Params {
+		if values[i] = numbers[p.Name]; values[i] == nil {
+			return nil, fmt.Errorf("%s has no value; %s", p.Name, ourMistake)
+		}
+	}
+	out := named(f.Params, values)
 	f.dropParts(out)
 	for _, l := range f.Given {
-		l.name(out, l.fill(numbers, l.cut(numbers, f, c.Memories), f.Memories))
+		v, err := l.amount(numbers, read, f.Memories)
+		if err != nil {
+			return nil, err
+		}
+		l.name(out, v)
 	}
-	return out
+	return out, nil
 }
 
 func (f Function) dropParts(out map[string]amount) {
@@ -82,8 +108,11 @@ func (l List) name(out map[string]amount, v amount) {
 	}
 }
 
-func (f Function) allAmounts(c Case, o Seen) map[string]amount {
-	out := f.givenAmounts(c)
+func (f Function) allAmounts(c Case, o Seen) (map[string]amount, error) {
+	out, err := f.givenAmounts(c)
+	if err != nil {
+		return nil, err
+	}
 	numbers := f.numbers(c)
 	results := named(f.Results, o.Values)
 	f.dropParts(results)
@@ -93,10 +122,14 @@ func (f Function) allAmounts(c Case, o Seen) map[string]amount {
 	}
 	at := 0
 	for _, l := range f.Returned {
-		l.name(out, l.fill(numbers, o.Items[at:at+len(l.Items)], f.Memories))
-		at += len(l.Items)
+		items, err := l.seenLeaves(o.Items[at : at+l.entries()])
+		if err != nil {
+			return nil, err
+		}
+		l.name(out, l.fill(numbers, items, f.Memories))
+		at += l.entries()
 	}
-	return out
+	return out, nil
 }
 
 func (f Function) fits(c Case, o Outcome) error {
@@ -105,7 +138,7 @@ func (f Function) fits(c Case, o Outcome) error {
 	}
 	leaves := 0
 	for _, l := range f.Returned {
-		leaves += len(l.Items)
+		leaves += l.entries()
 	}
 	if len(o.Values) != len(f.Results) || len(o.Items) != leaves || len(o.Memories) != len(f.Memories) {
 		return fmt.Errorf("the compiled function gave %d values, %d lists of items and %d memories where %d, %d and %d were asked", len(o.Values), len(o.Items), len(o.Memories), len(f.Results), leaves, len(f.Memories))
@@ -116,25 +149,34 @@ func (f Function) fits(c Case, o Outcome) error {
 	}
 	at := 0
 	for _, l := range f.Returned {
-		for range l.Items {
+		for _, item := range l.Items {
 			if n := numbers[l.Length]; !n.IsInt64() || int64(len(o.Items[at])) != n.Int64() {
 				return fmt.Errorf("the compiled function gave %d items of %s, whose length is %s", len(o.Items[at]), l.Name, n)
 			}
-			at++
+			at += item.entries()
+		}
+		if _, err := l.seenLeaves(o.Items[at-l.entries() : at]); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
+const unshown = "?"
+
+func (l List) shown(numbers map[string]*big.Int, read reader, memories []Variable) string {
+	v, err := l.amount(numbers, read, memories)
+	if err != nil {
+		return unshown
+	}
+	return v.String()
+}
+
 func (f Function) shownGiven(c Case) []Input {
 	numbers := f.numbers(c)
-	amounts := map[string]amount{}
 	slots := f.slots()
-	for _, l := range slots {
-		amounts[l.Start] = l.fill(numbers, l.cut(numbers, f, c.Memories), f.Memories)
-	}
 	return shownAll(f.Params, c.Values, slots, func(l List) string {
-		return amounts[l.Start].String() + f.extras(l, slots, numbers, c)
+		return l.shown(numbers, f.reads(c), f.Memories) + f.extras(l, slots, numbers, c)
 	}, numbers)
 }
 
@@ -143,15 +185,18 @@ func (f Function) shownResults(c Case, o Outcome) []Input {
 	for i, r := range f.Results {
 		numbers[r.Name] = o.Values[i]
 	}
-	amounts, at := map[string]amount{}, 0
+	told, at := map[string]string{}, 0
 	for _, l := range f.Returned {
-		amounts[l.Name] = l.fill(numbers, o.Items[at:at+len(l.Items)], f.Memories)
-		at += len(l.Items)
+		told[l.Name] = unshown
+		if items, err := l.seenLeaves(o.Items[at : at+l.entries()]); err == nil {
+			told[l.Name] = l.fill(numbers, items, f.Memories).String()
+		}
+		at += l.entries()
 	}
-	show := func(l List) string { return amounts[l.Name].String() }
+	show := func(l List) string { return told[l.Name] }
 	out := shownAll(slices.Concat(f.Results, f.Params), slices.Concat(o.Values, c.Values), f.Returned, show, numbers)
 	return slices.DeleteFunc(out, func(in Input) bool {
-		return slices.ContainsFunc(f.Params, func(p Variable) bool { return p.Name == in.Name }) && amounts[in.Name].list == nil
+		return slices.ContainsFunc(f.Params, func(p Variable) bool { return p.Name == in.Name }) && told[in.Name] == ""
 	})
 }
 
@@ -182,7 +227,7 @@ func (l List) has(part string) bool {
 
 func (l *listed) quoted() string {
 	b := make([]byte, l.length)
-	for i, n := range l.items[0] {
+	for i, n := range l.items[0].numbers {
 		b[i] = byte(n.Uint64())
 	}
 	return strconv.Quote(string(b))
@@ -216,7 +261,7 @@ func (f Function) extras(l List, slots []List, numbers map[string]*big.Int, c Ca
 		spare := maps.Clone(numbers)
 		spare[l.Start] = new(big.Int).Add(numbers[l.Start], numbers[l.Length])
 		spare[l.Length] = new(big.Int).Sub(numbers[l.Capacity], numbers[l.Length])
-		out = append(out, "spare "+l.fill(spare, l.cut(spare, f, c.Memories), f.Memories).list.shownItems())
+		out = append(out, "spare "+l.shown(spare, f.reads(c), f.Memories))
 	}
 	for _, o := range slots {
 		if o.Start == l.Start {

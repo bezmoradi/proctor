@@ -10,6 +10,8 @@ import (
 const (
 	countedItems = 4
 	countedKinds = 3
+	mostCounted  = 200
+	writtenItems = 3
 )
 
 func countFacts(memory, start, length, item Expr) []Expr {
@@ -35,6 +37,97 @@ func countFacts(memory, start, length, item Expr) []Expr {
 		sum(count(start, shorter), last),
 		sum(count(first, shorter), start),
 	}
+}
+
+func oneValue(e Expr, denied bool, q *Question) Expr {
+	switch {
+	case e.Op == OpNot && e.Type.IsBool():
+		return Not(oneValue(e.Args[0], !denied, q))
+	case (e.Op == OpAnd || e.Op == OpOr) && e.Type.IsBool():
+		return Apply(e.Op, Bool, oneValue(e.Args[0], denied, q), oneValue(e.Args[1], denied, q))
+	case denied && e.Op == OpEvery && len(e.Args) == 2:
+		one := Variable{Name: fmt.Sprintf("value %d", len(q.Inputs)), Type: e.Args[0].Type}
+		q.Inputs = append(q.Inputs, one)
+		return replaced(e.Args[1], e.Args[0].Name, Read(one))
+	}
+	return e
+}
+
+func (v *view) counted(conditions []Expr) ([]Expr, error) {
+	terms := countTerms(conditions, needed(v.definitions, conditions))
+	met := map[string]bool{}
+	var out []Expr
+	for len(terms) > 0 && len(met) < mostCounted {
+		c := terms[0]
+		terms = terms[1:]
+		key := fmt.Sprint(c)
+		if met[key] {
+			continue
+		}
+		met[key] = true
+		if err := v.q.checkCounting(c.Args[3].Type); err != nil {
+			return nil, err
+		}
+		out = append(out, countFacts(c.Args[0], c.Args[1], c.Args[2], c.Args[3])...)
+		facts, more := writtenFacts(c, v.stores)
+		out, terms = append(out, facts...), append(terms, more...)
+	}
+	return out, nil
+}
+
+func countOver(memory, start, length, item Expr) Expr {
+	return Apply(OpCount, address, memory, start, length, item)
+}
+
+func writtenFacts(c Expr, stores map[string]Expr) (facts, terms []Expr) {
+	memory, start, length, item := c.Args[0], c.Args[1], c.Args[2], c.Args[3]
+	for memory.Op == OpVar && stores[memory.Name].Op != "" {
+		memory = stores[memory.Name]
+	}
+	zero, far := numberOf(0), numberOf(farthest)
+	equal := func(a, b Expr) Expr { return Apply(OpEq, Bool, a, b) }
+	atMost := func(a, b Expr) Expr { return Apply(OpLe, Bool, a, b) }
+	add := func(a, b Expr) Expr { return Apply(OpAdd, address, a, b) }
+	sub := func(a, b Expr) Expr { return Apply(OpSub, address, a, b) }
+	one := func(x Expr) Expr { return Apply(OpChoose, address, equal(x, item), numberOf(1), zero) }
+	if memory.Op == OpChoose {
+		a, b := countOver(memory.Args[1], start, length, item), countOver(memory.Args[2], start, length, item)
+		return []Expr{equal(c, Apply(OpChoose, address, memory.Args[0], a, b))}, []Expr{a, b}
+	}
+	if memory.Op != OpPut && memory.Op != OpCopy && memory.Op != OpFill {
+		return nil, nil
+	}
+	near := Truth(true)
+	limit := func(e Expr) { near = Both(near, Both(atMost(zero, e), atMost(e, far))) }
+	limit(start)
+	limit(length)
+	unless := func(met, then Expr) { facts = append(facts, Either(Not(Both(near, met)), then)) }
+	before := countOver(memory.Args[0], start, length, item)
+	terms = append(terms, before)
+	to := memory.Args[1]
+	if memory.Op == OpPut {
+		inside := Both(atMost(start, to), Apply(OpLt, Bool, sub(to, start), length))
+		was := Apply(OpItem, item.Type, memory.Args[0], to)
+		unless(Truth(true), equal(c, Apply(OpChoose, address, inside, add(before, sub(one(memory.Args[2]), one(was))), before)))
+		return facts, terms
+	}
+	count := memory.Args[2]
+	if memory.Op == OpCopy {
+		count = memory.Args[4]
+	}
+	limit(to)
+	limit(count)
+	unless(Either(atMost(add(to, count), start), atMost(add(start, length), to)), equal(c, before))
+	rest := countOver(c.Args[0], add(start, count), sub(length, count), item)
+	moved := Apply(OpChoose, address, equal(memory.Args[len(memory.Args)-1], item), count, zero)
+	if memory.Op == OpCopy {
+		limit(memory.Args[3])
+		moved = countOver(memory.Args[2], memory.Args[3], count, item)
+		terms = append(terms, moved)
+	}
+	unless(Both(equal(start, to), atMost(count, length)), equal(c, add(moved, rest)))
+	facts = append(facts, countFacts(c.Args[0], rest.Args[1], rest.Args[2], item)...)
+	return facts, terms
 }
 
 func countTerms(conditions []Expr, definitions []Definition) []Expr {
@@ -104,6 +197,70 @@ func (q *inquiry) checkCounting(of Type) error {
 			}
 		}
 	}
+	if err := checkWrittenCounts(memory, start, length, item); err != nil {
+		return err
+	}
 	q.checked[name] = true
+	return nil
+}
+
+type tried struct {
+	name string
+	ends int64
+}
+
+func checkWrittenCounts(memory, start, length, item Variable) error {
+	to, from, count, put, kept := number64("to"), number64("from"), number64("count"), Variable{Name: "put", Type: item.Type}, Variable{Name: "kept", Type: Bool}
+	always := []tried{{start.Name, writtenItems}, {length.Name, writtenItems + 1}, {to.Name, writtenItems}, {item.Name, 2}}
+	source, amount, value, side := tried{from.Name, writtenItems}, tried{count.Name, writtenItems + 1}, tried{put.Name, 2}, tried{kept.Name, 2}
+	m := Read(memory)
+	filled := Apply(OpFill, memory.Type, m, to, count, Read(put))
+	for _, w := range []struct {
+		memory Expr
+		reads  []tried
+	}{
+		{Apply(OpPut, memory.Type, m, to, Read(put)), []tried{value}},
+		{Apply(OpCopy, memory.Type, m, to, m, from, count), []tried{source, amount}},
+		{filled, []tried{amount, value}},
+		{Apply(OpChoose, memory.Type, Read(kept), m, filled), []tried{amount, value, side}},
+	} {
+		facts, _ := writtenFacts(countOver(w.memory, Read(start), Read(length), Read(item)), nil)
+		if err := checkFacts(facts, memory, slices.Concat(always, w.reads)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkFacts(facts []Expr, memory Variable, all []tried) error {
+	numbers := make([]int64, len(all))
+	for code := range int64(1) << writtenItems {
+		items := make(Memory, 2*writtenItems)
+		for i := range items {
+			items[i] = big.NewInt(code >> (i % writtenItems) & 1)
+		}
+		given := newMemory(items)
+		for at := 0; at >= 0; {
+			env := environment{memory.Name: given}
+			for i, v := range all {
+				env[v.name] = exactValue{number: big.NewInt(numbers[i])}
+			}
+			for _, fact := range facts {
+				held, err := (&exactRun{left: mostRun}).value(fact, env)
+				if err != nil {
+					return err
+				}
+				if held.number.Sign() == 0 {
+					return errors.New("a fact about count is wrong for a list that is written; " + ourMistake)
+				}
+			}
+			for at = len(all) - 1; at >= 0; at-- {
+				if numbers[at]++; numbers[at] < all[at].ends {
+					break
+				}
+				numbers[at] = 0
+			}
+		}
+	}
 	return nil
 }

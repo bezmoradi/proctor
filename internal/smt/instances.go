@@ -73,7 +73,7 @@ func (s *script) candidates(q *every, reads []read, witnesses []symbol) []linear
 	for _, own := range q.reads {
 		for _, met := range reads {
 			if met.item == own.item {
-				out = append(out, met.at.add(own.at, minus))
+				out = append(out, s.converted(met.at.add(own.at, minus), number, t))
 			}
 		}
 	}
@@ -82,11 +82,21 @@ func (s *script) candidates(q *every, reads []read, witnesses []symbol) []linear
 		witnesses = append(s.scalars, witnesses...)
 	}
 	for _, w := range witnesses {
-		if w.t == t {
-			out = append(out, w.linear())
+		if w.t.IsBool() == t.IsBool() {
+			out = append(out, s.converted(w.linear(), w.t, t))
 		}
 	}
 	return out
+}
+
+func (s *script) converted(value linear, from, to proof.Type) linear {
+	switch {
+	case from == to:
+		return value
+	case s.whole:
+		return atom(fitted(s.sum(value), to, lowest(from), highest(from)))
+	}
+	return atom(resize(s.sum(value), from, to.Bits))
 }
 
 func (s *script) findReads(q *every) error {
@@ -100,6 +110,10 @@ func (s *script) findReads(q *every) error {
 			return err
 		}
 		q.ends = []linear{from, to.add(linear{plus: 1}, minus)}
+	}
+	bound := unknownValue
+	if v.Type != number && !v.Type.IsBool() {
+		bound = s.sum(probe.converted(atom(unknownValue), v.Type, number))
 	}
 	var walk func(proof.Expr) error
 	walk = func(e proof.Expr) error {
@@ -116,10 +130,10 @@ func (s *script) findReads(q *every) error {
 				return err
 			}
 			for _, at := range places {
-				if at.times[unknownValue] != 1 {
+				if at.times[bound] != 1 {
 					continue
 				}
-				if rest := at.add(atom(unknownValue), minus); !strings.Contains(s.sum(rest), unknownValue) {
+				if rest := at.add(atom(bound), minus); !strings.Contains(s.sum(rest), unknownValue) {
 					q.reads = append(q.reads, read{e.Type, rest})
 				}
 			}

@@ -259,16 +259,9 @@ func (v *view) assuming(g goal, facts int) goal {
 }
 
 func (v *view) ask(ctx context.Context, g goal, wanted []Variable, whole, quick bool) (Answer, error) {
-	question, possible := v.question(g)
-	if !possible {
-		return Answer{}, nil
-	}
-	counts := countTerms(question.Conditions, question.Definitions)
-	for _, c := range counts {
-		if err := v.q.checkCounting(c.Args[3].Type); err != nil {
-			return Answer{}, err
-		}
-		question.Conditions = append(question.Conditions, countFacts(c.Args[0], c.Args[1], c.Args[2], c.Args[3])...)
+	question, possible, err := v.question(g)
+	if err != nil || !possible {
+		return Answer{}, err
 	}
 	question.Definitions = needed(v.definitions, slices.Concat(question.Conditions, reads(wanted)))
 	question.Wanted, question.Whole, question.Quick = wanted, whole, quick

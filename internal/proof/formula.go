@@ -15,6 +15,9 @@ func (f Function) withGiven(env environment, c Case) environment {
 	for i, m := range f.Memories {
 		out[asGiven(m.Name)] = newMemory(c.Memories[i])
 	}
+	if f.Free.Name != "" {
+		out[asGiven(f.Free.Name)] = exactValue{number: big.NewInt(c.cells())}
+	}
 	return out
 }
 
@@ -24,7 +27,7 @@ type evaluated struct {
 	run *exactRun
 }
 
-func (v *view) evaluated(c Case, latest map[int]environment) *evaluated {
+func (v *view) evaluated(c Case, latest map[int]environment, picks []pick) (*evaluated, error) {
 	env := environment{}
 	for i, p := range v.q.function.Params {
 		env[p.Name] = exactValue{number: c.Values[i]}
@@ -46,11 +49,37 @@ func (v *view) evaluated(c Case, latest map[int]environment) *evaluated {
 	for _, d := range v.definitions {
 		defined[d.Variable.Name] = d.Value
 	}
-	return &evaluated{v, env, &exactRun{defined: defined}}
+	e := &evaluated{v, env, &exactRun{defined: defined, known: environment{}}}
+	return e, e.pickAsRun(picks)
+}
+
+func (e *evaluated) pickAsRun(picks []pick) error {
+	for _, a := range e.anys {
+		if len(e.points) > 0 {
+			for _, p := range picks {
+				if p.target == a.target {
+					e.env[a.Name] = exactValue{number: p.number}
+				}
+			}
+			continue
+		}
+		reached, err := e.truth(a.reached)
+		if err != nil {
+			return err
+		}
+		if !reached {
+			continue
+		}
+		if len(picks) == 0 || picks[0].target != a.target {
+			return fmt.Errorf("the formula lets %s be any where its own steps don't; %s", a.target, ourMistake)
+		}
+		e.env[a.Name], picks = exactValue{number: picks[0].number}, picks[1:]
+	}
+	return nil
 }
 
 func (e *evaluated) value(x Expr) (exactValue, error) {
-	e.run.left = mostRun
+	e.run.left = mostEvaluated
 	return e.run.value(x, e.env)
 }
 
@@ -80,7 +109,10 @@ func (v *view) retrace(s *study) error {
 			}
 			reached, vars = *p.again.live, p.again.vars
 		}
-		before := v.evaluated(s.input, h.latest)
+		before, err := v.evaluated(s.input, h.latest, s.run.picks[:h.picks])
+		if err != nil {
+			return err
+		}
 		held, err := before.truth(reached)
 		if err != nil {
 			return err
@@ -88,13 +120,16 @@ func (v *view) retrace(s *study) error {
 		if !held {
 			return wrong(place + " the formula doesn't get there")
 		}
-		if err := before.sameState(vars, h.env, s.input.cells()); err != nil {
+		if err := before.sameState(vars, h.env, h.top); err != nil {
 			return wrong(place + " " + err.Error())
 		}
 		latest := maps.Clone(h.latest)
 		latest[h.loop] = h.env
-		now := v.evaluated(s.input, latest)
-		if err := now.sameState(p.head, h.env, s.input.cells()); err != nil {
+		now, err := v.evaluated(s.input, latest, s.run.picks[:h.picks])
+		if err != nil {
+			return err
+		}
+		if err := now.sameState(p.head, h.env, h.top); err != nil {
 			return wrong(place + " " + err.Error())
 		}
 		if s.allowed {
@@ -138,7 +173,7 @@ func (a exactValue) equals(b exactValue, size int64) bool {
 	}
 	for i := range size {
 		m, n := a.memory.item(i), b.memory.item(i)
-		if m == nil || n == nil || m.Cmp(n) != 0 {
+		if (m == nil) != (n == nil) || m != nil && m.Cmp(n) != 0 {
 			return false
 		}
 	}
@@ -146,7 +181,10 @@ func (a exactValue) equals(b exactValue, size int64) bool {
 }
 
 func (v *view) sameEnd(s *study, wrong func(string) error) error {
-	end := v.evaluated(s.input, s.run.latest)
+	end, err := v.evaluated(s.input, s.run.latest, s.run.picks)
+	if err != nil {
+		return err
+	}
 	ways := 0
 	for _, x := range v.panics {
 		held, err := end.truth(x.reached)
@@ -179,6 +217,13 @@ func (v *view) sameEnd(s *study, wrong func(string) error) error {
 			if own.number == nil || own.number.Cmp(s.run.Values[i]) != 0 {
 				return wrong(v.q.function.Results[i].Name + " has another value at the end")
 			}
+		}
+		memories := map[string]Expr{}
+		for _, m := range v.q.function.Memories {
+			memories[m.Name] = o.vars[m.Name]
+		}
+		if err := end.sameState(memories, s.run.end, s.run.top); err != nil {
+			return wrong("at the end " + err.Error())
 		}
 	}
 	if ways != 1 {

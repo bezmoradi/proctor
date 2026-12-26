@@ -108,20 +108,67 @@ func shorterChoice(e Expr) Expr {
 
 func itemOf(e Expr, stores map[string]Expr) Expr {
 	memory, at := e.Args[0], e.Args[1]
-	for at.Op == OpConst {
-		put := memory
+	for {
+		changed := memory
 		if memory.Op == OpVar {
-			put = stores[memory.Name]
+			changed = stores[memory.Name]
 		}
-		if put.Op != OpPut || put.Args[1].Op != OpConst {
-			break
+		switch changed.Op {
+		case OpPut:
+			met, known := offsetWithin(at, changed.Args[1], numberOf(1))
+			if known && met {
+				return changed.Args[2]
+			}
+			if !known {
+				return Apply(OpItem, e.Type, memory, at)
+			}
+		case OpFill:
+			met, known := offsetWithin(at, changed.Args[1], changed.Args[2])
+			if known && met {
+				return changed.Args[3]
+			}
+			if !known {
+				return Apply(OpItem, e.Type, memory, at)
+			}
+		case OpCopy:
+			met, known := offsetWithin(at, changed.Args[1], changed.Args[4])
+			if !known {
+				return Apply(OpItem, e.Type, memory, at)
+			}
+			if met {
+				by := simplify(Apply(OpSub, address, at, changed.Args[1]), nil)
+				memory, at = changed.Args[2], simplify(Apply(OpAdd, address, changed.Args[3], by), nil)
+				continue
+			}
+		default:
+			return Apply(OpItem, e.Type, memory, at)
 		}
-		if put.Args[1].Number.Cmp(at.Number) == 0 {
-			return put.Args[2]
-		}
-		memory = put.Args[0]
+		memory = changed.Args[0]
 	}
-	return Apply(OpItem, e.Type, memory, at)
+}
+
+func offsetWithin(at, from, count Expr) (inside, known bool) {
+	base, i := offset(at)
+	other, first := offset(from)
+	if !sameValue(base, other) || count.Op != OpConst {
+		return false, false
+	}
+	by := wrapped(new(big.Int).Sub(i, first), address)
+	return by.Sign() >= 0 && by.Cmp(count.Number) < 0, true
+}
+
+func offset(e Expr) (base Expr, by *big.Int) {
+	switch {
+	case e.Op == OpConst:
+		return numberOf(0), e.Number
+	case e.Op == OpAdd && e.Args[1].Op == OpConst:
+		base, by = offset(e.Args[0])
+		return base, new(big.Int).Add(by, e.Args[1].Number)
+	case e.Op == OpAdd && e.Args[0].Op == OpConst:
+		base, by = offset(e.Args[1])
+		return base, new(big.Int).Add(by, e.Args[0].Number)
+	}
+	return e, new(big.Int)
 }
 
 func numbersBetween(from, to Expr) ([]*big.Int, bool) {

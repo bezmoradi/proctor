@@ -106,11 +106,11 @@ func (w *walker) summary(s Step, st state) (state, error) {
 	}
 	p.sides[1] = len(w.sides)
 	w.exits = nil
-	if p.again, err = w.steps(s.Loop.After, w.mergeAll(p.head, append(left.continues, body))); err != nil {
+	if p.again, err = w.steps(s.Loop.After, w.mergeAll(append(left.continues, body))); err != nil {
 		return state{}, err
 	}
 	p.through = len(w.assumed)
-	out := w.mergeAll(p.start, append([]state{head.on(skipped)}, left.breaks...))
+	out := w.mergeAll(append([]state{head.on(skipped)}, left.breaks...))
 	if out.live != nil {
 		out.loop = laterLoop(out.loop, p)
 	}

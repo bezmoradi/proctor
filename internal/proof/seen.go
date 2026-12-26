@@ -32,23 +32,11 @@ func (q *inquiry) falseAt(s *study, h head) error {
 		return nil
 	}
 	f := q.function.atLoop(p.loop, p.keeps)
-	env, size := q.function.withGiven(h.env, s.input), s.input.cells()
-	c := Case{}
-	for _, v := range f.Params {
-		n, err := env.number(v.Name)
-		if err != nil {
-			return err
-		}
-		c.Values = append(c.Values, n)
+	env := q.function.withGiven(h.env, s.input)
+	names, err := f.amounts(env.numbers(), env.item)
+	if err != nil {
+		return err
 	}
-	for _, m := range f.Memories {
-		cells := make(Memory, size)
-		for i := range cells {
-			cells[i] = env[m.Name].memory.item(int64(i))
-		}
-		c.Memories = append(c.Memories, cells)
-	}
-	names := f.givenAmounts(c)
 	for _, r := range p.keeps {
 		held, err := holds(r, names)
 		if errors.Is(err, errTooMuch) {
@@ -64,7 +52,7 @@ func (q *inquiry) falseAt(s *study, h head) error {
 			continue
 		}
 		at := &point{plan: p, changed: p.assigned}
-		there, err := at.shownHead(q.function, h.env, size, false)
+		there, err := at.shownHead(q.function, h.env, false)
 		if err != nil {
 			return err
 		}
@@ -89,10 +77,8 @@ func (q *inquiry) compareByRules(ctx context.Context, v *view) (Verdict, error) 
 	for _, t := range tasks {
 		used = append(used, t.goal.conditions...)
 	}
-	for _, whole := range []bool{false, true} {
-		if err := q.checkOperatorsIn(ctx, used, whole); err != nil {
-			return Verdict{}, err
-		}
+	if err := q.checkBoth(ctx, used); err != nil {
+		return Verdict{}, err
 	}
 	if err := q.checkRules(ctx, chooseLists); err != nil {
 		return Verdict{}, err
@@ -117,8 +103,10 @@ func (q *inquiry) compareByRules(ctx context.Context, v *view) (Verdict, error) 
 		if !s.ran {
 			continue
 		}
-		if err := v.retrace(s); err != nil {
-			return Verdict{}, err
+		for _, o := range s.all() {
+			if err := v.retrace(o); err != nil {
+				return Verdict{}, err
+			}
 		}
 		agreed++
 		allowed = allowed || s.allowed
@@ -158,16 +146,20 @@ func (q *inquiry) covered(c cover) bool {
 		if !s.allowed || !s.ran {
 			return false
 		}
-		if c.loop != nil {
-			return s.run.turns[c.loop.loop.Number] >= c.turns
-		}
-		for v := range s.run.visits {
-			if v.place == c.place && v.yes == c.yes {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(s.all(), func(o *study) bool { return o.run.covers(c) })
 	})
+}
+
+func (f followed) covers(c cover) bool {
+	if c.loop != nil {
+		return f.turns[c.loop.loop.Number] >= c.turns
+	}
+	for v := range f.visits {
+		if v.place == c.place && v.yes == c.yes {
+			return true
+		}
+	}
+	return false
 }
 
 func (q *inquiry) coverLoops(ctx context.Context, v *view) error {

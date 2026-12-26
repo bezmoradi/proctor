@@ -110,7 +110,10 @@ func occurring(steps []Step, rules []rule) []*big.Int {
 	inExpr = func(e Expr) {
 		switch e.Op {
 		case OpPut:
-			return
+			if e.isTextConstant() {
+				inExpr(e.Args[0])
+				return
+			}
 		case OpConst:
 			out = append(out, e.Number)
 		case OpShl, OpShr:
