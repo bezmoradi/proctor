@@ -51,6 +51,7 @@ func (f listField) end() int {
 type memory struct {
 	group int
 	size  int64
+	of    types.Type
 	item  layout
 	vars  []proof.Variable
 }
@@ -125,12 +126,33 @@ func (t *translator) memory(item types.Type, at token.Pos) (*memory, error) {
 	if len(t.memoryOrder) == 0 {
 		t.free = t.variable(firstFreeName, number)
 	}
-	m := &memory{group: len(t.memoryOrder), size: size, item: l, vars: l.variables(called(t.unique(memoryOf + shown)))}
+	m := &memory{group: len(t.memoryOrder), size: size, of: item, item: l, vars: l.variables(called(t.unique(memoryOf + shown)))}
 	for i := range m.vars {
 		m.vars[i].Type.Memory, m.vars[i].Aliases = true, nil
 	}
 	t.memories[key], t.memoryOrder = m, append(t.memoryOrder, m)
 	return m, nil
+}
+
+func (t *translator) pointsIntoList() bool {
+	return t.given != nil && slices.ContainsFunc(t.memoryOrder, func(m *memory) bool { return m.of != nil && holds(m.of, t.given.at.of) })
+}
+
+func holds(t, part types.Type) bool {
+	if types.IdenticalIgnoreTags(t.Underlying(), part.Underlying()) {
+		return true
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		for f := range u.Fields() {
+			if holds(f.Type(), part) {
+				return true
+			}
+		}
+	case *types.Array:
+		return holds(u.Elem(), part)
+	}
+	return false
 }
 
 func (f listField) key() string {

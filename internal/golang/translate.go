@@ -133,6 +133,9 @@ func (t *translator) signature(decl *ast.FuncDecl) (translation, error) {
 			return f, err
 		}
 	}
+	if t.pointsIntoList() {
+		return f, t.unsupported("a pointer that could point to an item of a list", at)
+	}
 	for i := range sig.Results().Len() {
 		if err := t.result(&f, sig.Results(), i, at); err != nil {
 			return f, err

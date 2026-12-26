@@ -127,6 +127,7 @@ Slices are only read so far. These give UNKNOWN:
 
 - writing an item, `append`, `copy`, `make`, `cap` and slices written out, such as `[]int{1}`;
 - slices of slices, slices of text or errors or of structs that hold them, arrays, and pointers to an item;
+- a pointer beside a slice whose items hold the pointer's struct, such as `func Put(p *point, x []point)`: the pointer could point to an item;
 - `range` over a text, which gives characters and not bytes, joining two texts, `<` between texts, and a conversion between text and a slice.
 
 Text is its bytes: `s[i]` and `len(s)` count bytes, also in a text that isn't valid UTF-8.
