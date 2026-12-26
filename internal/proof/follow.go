@@ -1,0 +1,151 @@
+package proof
+
+import (
+	"errors"
+	"maps"
+	"slices"
+)
+
+const mostTurns = 64
+
+type following struct {
+	fold  bool
+	each  int
+	fixed map[string]Expr
+}
+
+type openLoop struct {
+	reached Expr
+	place   Place
+	line    string
+	turns   int
+}
+
+type exits struct {
+	breaks, continues []state
+}
+
+func (h following) given(f Function) map[string]Expr {
+	out := map[string]Expr{}
+	for _, v := range slices.Concat(f.inputs(), f.Memories) {
+		out[v.Name] = Read(v)
+		if fixed, ok := h.fixed[v.Name]; ok {
+			out[v.Name] = fixed
+		}
+	}
+	return out
+}
+
+func (w *walker) name(name string, e Expr) Expr {
+	if !w.fold {
+		return Read(w.define(name, e))
+	}
+	if e = simplify(e, w.stores); e.Op == OpConst || e.Op == OpVar {
+		return e
+	}
+	v := w.define(name, e)
+	if e.Op == OpPut {
+		w.stores[v.Name] = e
+	}
+	return Read(v)
+}
+
+func (x *exits) leave(kind StepKind, st state) error {
+	switch {
+	case x == nil:
+		return errors.New("the translated function leaves a loop it isn't in")
+	case kind == StepBreak:
+		x.breaks = append(x.breaks, st)
+	default:
+		x.continues = append(x.continues, st)
+	}
+	return nil
+}
+
+func (w *walker) loop(s Step, st state) (state, error) {
+	if s.Loop == nil || !w.fold {
+		return state{}, errors.New("a loop can't be followed here")
+	}
+	outer, outerTurn, before := w.exits, w.turn, maps.Clone(st.vars)
+	defer func() { w.exits, w.turn = outer, outerTurn }()
+	var ends []state
+	for turn := 0; ; turn++ {
+		w.exits, w.turn = nil, turn+1
+		var err error
+		if st, err = w.steps(s.Loop.Test, st); err != nil {
+			return state{}, err
+		}
+		if st.live == nil {
+			break
+		}
+		cond, err := typed(s.Condition, Bool, st.vars)
+		if err != nil {
+			return state{}, err
+		}
+		w.watch(cond, *st.live, s.Place)
+		met, taken := w.name("met", cond), *st.live
+		if met.Op != OpConst {
+			var skipped Expr
+			taken, skipped = w.fork(met, st, s.Place)
+			ends = append(ends, st.on(skipped))
+		} else if met.Number.Sign() == 0 {
+			ends = append(ends, st)
+			break
+		}
+		counted := met.Op == OpConst && s.Condition.Op != OpConst
+		if w.copies >= mostTurns || !counted && turn >= w.each {
+			w.open = append(w.open, openLoop{taken, s.Place, s.Loop.Line, st.turns})
+			break
+		}
+		w.copies++
+		left := &exits{}
+		w.exits = left
+		inside := st.on(taken)
+		inside.turns++
+		body, err := w.steps(s.Body, inside)
+		if err != nil {
+			return state{}, err
+		}
+		ends = append(ends, left.breaks...)
+		w.exits = nil
+		if st, err = w.steps(s.Loop.After, w.mergeAll(before, append(left.continues, body))); err != nil {
+			return state{}, err
+		}
+	}
+	return w.mergeAll(before, ends), nil
+}
+
+func (w *walker) mergeAll(before map[string]Expr, all []state) state {
+	out := state{}
+	for _, st := range all {
+		out = w.merge(before, st, out)
+	}
+	return out
+}
+
+func (f Function) inputs() []Variable {
+	if f.Free.Name == "" {
+		return f.Params
+	}
+	return append(slices.Clip(f.Params), f.Free)
+}
+
+func (f Function) loops() bool {
+	return anyStep(f.Steps, func(s Step) bool { return s.Kind == StepLoop })
+}
+
+func (f Function) plain() bool { return len(f.Memories) == 0 && !f.loops() }
+
+func anyStep(steps []Step, is func(Step) bool) bool {
+	return slices.ContainsFunc(steps, func(s Step) bool {
+		return is(s) || slices.ContainsFunc(s.parts(), func(part []Step) bool { return anyStep(part, is) })
+	})
+}
+
+func (s Step) parts() [][]Step {
+	out := [][]Step{s.Then, s.Else, s.Body}
+	if s.Loop != nil {
+		out = append(out, s.Loop.Test, s.Loop.After)
+	}
+	return out
+}

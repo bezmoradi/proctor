@@ -2,15 +2,20 @@ package proof
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
 )
 
-func (q *inquiry) checkRules(ctx context.Context) error {
+func (q *inquiry) checkRules(ctx context.Context, choose func(Function, []rule) []Case) error {
 	all := slices.Concat(q.requires, q.ensures)
-	free := Function{Params: q.function.outcomes()}
-	cases := chooseCases(free, all)
+	free := q.function.free()
+	cases := choose(free, all)
+	if len(free.Memories) > 0 {
+		cases = slices.DeleteFunc(cases, func(c Case) bool { return c.cells() > fewCells })
+		return q.compareParts(ctx, partsOf(all), free, cases)
+	}
 	for _, r := range all {
 		for _, level := range borders(r.expr) {
 			a := q.solver.Find(ctx, Question{Inputs: free.Params, Conditions: append(assumptions(free.Params), level), Wanted: free.Params, Quick: true})
@@ -29,6 +34,14 @@ func partsOf(rules []rule) []Term {
 		if len(t.Args) > 0 {
 			out = append(out, t)
 		}
+		switch t.Op {
+		case "field", "text":
+			return
+		case "every", "some":
+			gather(t.Args[1])
+			gather(t.Args[2])
+			return
+		}
 		for _, a := range t.Args {
 			gather(a)
 		}
@@ -40,29 +53,43 @@ func partsOf(rules []rule) []Term {
 }
 
 func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function, cases []Case) error {
-	t := Table{Inputs: free.Params, Cases: cases}
+	t := Table{Inputs: free.inputs(), Memories: free.Memories}
+	for _, c := range cases {
+		t.Cells = max(t.Cells, int(c.cells()))
+	}
+	for _, c := range cases {
+		t.Cases = append(t.Cases, free.padded(c, t.Cells))
+	}
+	var asked []Term
 	for i, part := range parts {
-		b, err := bind(part, scope{known: free.Params})
+		names := free.before()
+		names.where, names.met = fmt.Sprintf("part %d", i), &met{}
+		b, err := bind(part, names)
 		if err != nil {
 			return err
 		}
-		v := Variable{Name: fmt.Sprintf("part@%d", i), Type: b.expr.Type}
-		t.Definitions = append(t.Definitions, Definition{v, b.expr})
-		t.Wanted = append(t.Wanted, v)
+		if kind := b.kind(); kind == truthKind || kind == numberKind || kind == nilableKind {
+			asked = append(asked, part)
+			t.want(b.expr)
+		}
 	}
 	table, err := q.table(ctx, t)
 	if err != nil {
 		return err
 	}
 	for n, c := range cases {
-		values := withTruths(named(free.Params, c.Values))
-		for i, part := range parts {
-			exact, err := calculate(part, values)
+		names := free.givenAmounts(c)
+		for i, part := range asked {
+			vs := known(names)
+			exact, err := vs.calculate(part)
+			if _, outside := errors.AsType[*outsideError](err); outside || errors.Is(err, errTooMuch) || *vs.reach > int64(t.Cells) && len(free.Memories) > 0 {
+				continue
+			}
 			if err != nil {
 				return fmt.Errorf("the rule %s can't be calculated: %w", part.Text, err)
 			}
 			if formula := amountOf(t.Wanted[i], table[n][i]); !formula.equals(exact) {
-				return disagree(part.Text, given(free.Params, c.Values), formula, exact)
+				return disagree(part.Text, free.shown(c), formula, exact)
 			}
 		}
 	}

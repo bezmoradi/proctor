@@ -50,14 +50,14 @@ func chooseCases(f Function, rules []rule) []Case {
 		for _, n := range pool {
 			input := c.mixed()
 			input[i] = n
-			c.add(input)
+			c.add(Case{Values: input})
 		}
 	}
 	for range mixedCases {
-		c.add(c.mixed())
+		c.add(Case{Values: c.mixed()})
 	}
 	for range scatteredCases {
-		c.add(c.scattered())
+		c.add(Case{Values: c.scattered()})
 	}
 	return c.cases
 }
@@ -109,6 +109,8 @@ func occurring(steps []Step, rules []rule) []*big.Int {
 	var inExpr func(Expr)
 	inExpr = func(e Expr) {
 		switch e.Op {
+		case OpPut:
+			return
 		case OpConst:
 			out = append(out, e.Number)
 		case OpShl, OpShr:
@@ -129,9 +131,9 @@ func occurring(steps []Step, rules []rule) []*big.Int {
 			for _, v := range s.Values {
 				inExpr(v)
 			}
-			inSteps(s.Then)
-			inSteps(s.Else)
-			inSteps(s.Body)
+			for _, part := range s.parts() {
+				inSteps(part)
+			}
 		}
 	}
 	inSteps(steps)
@@ -150,25 +152,28 @@ func occurring(steps []Step, rules []rule) []*big.Int {
 	return out
 }
 
-func (c *chooser) add(input []*big.Int) {
-	texts, input := make([]string, len(input)), slices.Clone(input)
+func (c *chooser) add(drawn Case) {
+	input := slices.Clone(drawn.Values)
+	var texts []string
 	for i, p := range c.params {
 		if at := pointerOf(p, c.params); at >= 0 && input[at].Sign() == 0 {
 			input[i] = new(big.Int)
 		}
 	}
-	for i, n := range input {
-		texts[i] = n.String()
+	for _, numbers := range append([]Memory{input}, drawn.Memories...) {
+		for _, n := range numbers {
+			texts = append(texts, n.String())
+		}
 	}
 	if key := strings.Join(texts, " "); !c.taken[key] {
 		c.taken[key] = true
-		c.cases = append(c.cases, Case{Values: input})
+		c.cases = append(c.cases, Case{Values: input, Memories: drawn.Memories})
 	}
 }
 
 func (c *chooser) everyInput(input []*big.Int) {
 	if len(input) == len(c.params) {
-		c.add(input)
+		c.add(Case{Values: input})
 		return
 	}
 	lo, hi := new(big.Int), big.NewInt(1)
@@ -182,7 +187,7 @@ func (c *chooser) everyInput(input []*big.Int) {
 
 func (c *chooser) combine(pools [][]*big.Int, input []*big.Int) {
 	if len(input) == len(pools) {
-		c.add(input)
+		c.add(Case{Values: input})
 		return
 	}
 	for _, n := range pools[len(input)] {

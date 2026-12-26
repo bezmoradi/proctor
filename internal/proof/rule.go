@@ -2,6 +2,7 @@ package proof
 
 import (
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -22,24 +23,46 @@ type bound struct {
 	expr         Expr
 	lo, hi       *big.Int
 	null, orNull bool
+	list         *listView
+	item         *itemView
 }
 
 type scope struct {
-	known  []Variable
-	unread []Unread
+	known    []Variable
+	unread   []Unread
+	lists    []List
+	memories []Variable
+	guards   []Expr
+	bound    []Variable
+	names    map[string]bound
+	where    string
+	met      *met
 }
 
-func bindRule(t Term, names scope) (Expr, error) {
+type met struct {
+	accesses []access
+	bound    int
+}
+
+type access struct {
+	text, list string
+	guards     []Expr
+	bound      []Variable
+	outside    Expr
+}
+
+func bindRule(t Term, names scope) (Expr, []access, error) {
+	names.met = &met{}
 	b, err := bind(t, names)
 	switch {
 	case err != nil:
-		return Expr{}, err
-	case b.kind() == nilKind || b.kind() == nilableKind:
-		return Expr{}, fmt.Errorf("it is %s, but a rule must be true or false", b.kind())
+		return Expr{}, nil, err
+	case b.kind() != truthKind && b.kind() != numberKind:
+		return Expr{}, nil, fmt.Errorf("it is %s, but a rule must be true or false", b.kind())
 	case !b.expr.Type.IsBool():
-		return Expr{}, fmt.Errorf("it is a number, but a rule must be true or false")
+		return Expr{}, nil, fmt.Errorf("it is a number, but a rule must be true or false")
 	}
-	return b.expr, nil
+	return b.expr, names.met.accesses, nil
 }
 
 func bind(t Term, names scope) (bound, error) {
@@ -49,15 +72,23 @@ func bind(t Term, names scope) (bound, error) {
 	case t.Name != "":
 		return bindName(t, names)
 	}
+	if b, bindsItself, err := bindList(t, names); bindsItself || err != nil {
+		return b, err
+	}
 	args := make([]bound, len(t.Args))
 	for i, a := range t.Args {
 		b, err := bind(a, names)
 		if err != nil {
 			return bound{}, err
 		}
+		if i == 0 && b.kind() == truthKind {
+			names = names.behind(t.Op, b.expr)
+		}
 		args[i] = b
 	}
 	switch t.Op {
+	case "len", "index", "slice", "sorted", "sameItems", "apart", "count":
+		return bindOnLists(t, args, names)
 	case "!":
 		if err := want(t, args, true, "a value that is true or false"); err != nil {
 			return bound{}, err
@@ -72,7 +103,7 @@ func bind(t Term, names scope) (bound, error) {
 		}
 		return bound{expr: Either(args[0].expr, args[1].expr)}, nil
 	case "==", "!=", "<", "<=", ">", ">=":
-		return compare(t, args)
+		return compare(t, args, names)
 	case "+", "-", "*":
 		if err := want(t, args, false, "numbers"); err != nil {
 			return bound{}, err
@@ -83,8 +114,20 @@ func bind(t Term, names scope) (bound, error) {
 }
 
 func bindName(t Term, names scope) (bound, error) {
-	var known []string
+	if b, ok := names.names[t.Name]; ok {
+		return b, nil
+	}
+	if l, ok := names.list(t.Name); ok {
+		return names.view(l)
+	}
+	known := slices.Sorted(maps.Keys(names.names))
 	for _, v := range names.known {
+		if l, first, part := names.listOf(v.Name); part {
+			if first && !l.Unnamed {
+				known = append(known, l.Name)
+			}
+			continue
+		}
 		if v.Unnamed {
 			continue
 		}
@@ -115,11 +158,13 @@ func bindName(t Term, names scope) (bound, error) {
 	return bound{}, at(t, "%s names nothing here; the names are %s", t.Name, strings.Join(known, ", "))
 }
 
-func compare(t Term, args []bound) (bound, error) {
+func compare(t Term, args []bound, names scope) (bound, error) {
 	a, b := args[0], args[1]
 	equality := t.Op == "==" || t.Op == "!="
 	nils := []string{a.kind(), b.kind()}
 	switch {
+	case a.isList() || b.isList():
+		return compareLists(t, a, b, names)
 	case equality && slices.Contains(nils, nilKind) && slices.Contains(nils, nilableKind):
 	case slices.Contains(nils, nilKind) || slices.Contains(nils, nilableKind):
 		return bound{}, at(t, "%s compares %s with %s, and a rule compares an error or a pointer only with nil, by == or !=", t.Op, nils[0], nils[1])
@@ -203,10 +248,19 @@ const (
 	truthKind   = "true or false"
 	nilKind     = "nil"
 	nilableKind = "an error or a pointer"
+	listKind    = "a list"
+	textKind    = "a text"
+	itemKind    = "an item with fields"
 )
 
 func (b bound) kind() string {
 	switch {
+	case b.item != nil:
+		return itemKind
+	case b.list != nil && b.list.text:
+		return textKind
+	case b.list != nil:
+		return listKind
 	case b.null:
 		return nilKind
 	case b.orNull:

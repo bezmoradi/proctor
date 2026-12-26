@@ -4,11 +4,12 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 )
 
-func (q *inquiry) checkOperators(ctx context.Context) error {
-	var all []Expr
+func (q *inquiry) expressions() []Expr {
+	all := conditions(q.requires)
 	for _, d := range q.paths.definitions {
 		all = append(all, d.Value)
 	}
@@ -18,7 +19,14 @@ func (q *inquiry) checkOperators(ctx context.Context) error {
 			all = append(all, d.broken)
 		}
 	}
-	all = append(all, conditions(q.requires)...)
+	return all
+}
+
+func onMemory(e Expr) bool {
+	return e.Op == OpEvery || e.Op == OpCount || e.Type.Memory || slices.ContainsFunc(e.Args, func(a Expr) bool { return a.Type.Memory })
+}
+
+func (q *inquiry) checkOperators(ctx context.Context, all []Expr) error {
 	fresh := map[string]Expr{}
 	var names []string
 	var gather func(Expr)
@@ -27,7 +35,7 @@ func (q *inquiry) checkOperators(ctx context.Context) error {
 			gather(a)
 		}
 		name := shapeOf(e)
-		if _, met := fresh[name]; !met && len(e.Args) > 0 && !q.checked[name] {
+		if _, met := fresh[name]; !met && len(e.Args) > 0 && !onMemory(e) && !q.checked[name] {
 			fresh[name] = e
 			names = append(names, name)
 		}
