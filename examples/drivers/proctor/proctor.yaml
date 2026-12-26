@@ -1,6 +1,6 @@
 project: drivers
 requires:
-  proctor: "0.28"
+  proctor: "0.29"
 manifest: manifest.yaml
 drivers:
   writer:
