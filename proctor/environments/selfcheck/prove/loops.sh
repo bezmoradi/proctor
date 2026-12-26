@@ -122,9 +122,9 @@ rules <<'Y'
   - { id: BOTH-1, name: a loop in a called function, function: calc.Both, requires: ["a <= 15", "b <= 15"], ensures: ["result <= 8"] }
   - { id: BOTH-2, name: a loop in a called function counts one less, function: calc.Both, requires: ["a == 3", "b == 1"], ensures: ["result == 2"] }
   - { id: DIVIDES-1, name: a panic in the third turn, function: calc.Divides, requires: ["a == 2"], ensures: ["true"] }
-  - { id: UP-1, name: a number without a limit needs a rule at the loop, function: calc.Up, ensures: ["n >= 0"] }
+  - { id: UP-1, name: a number without a limit needs a rule at the loop, function: calc.Up, ensures: ["a < 0 || n == a"] }
   - { id: UP-2, name: a number with a limit doesn't, function: calc.Up, requires: ["a <= 9"], ensures: ["a < 0 || n == a", "a >= 0 || n == 0"] }
-  - { id: UPWARDS-1, name: a called function's loop is named where it stands, function: calc.Upwards, ensures: ["result >= 0"] }
+  - { id: UPWARDS-1, name: Proctor finds simple rules at a called function's loop itself, function: calc.Upwards, ensures: ["result >= 0"] }
   - { id: FOREVER-1, name: a loop that never ends proves nothing, function: calc.Forever, ensures: ["false"] }
 Y
-prove
+prove | stateless

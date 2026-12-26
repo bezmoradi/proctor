@@ -41,12 +41,11 @@ func (l linear) add(other linear, times uint64) linear {
 	return out
 }
 
-func (l linear) text() string {
-	names := make([]string, 0, len(l.times))
-	for name := range l.times {
-		names = append(names, name)
+func (s *script) sum(l linear) string {
+	names := slices.Sorted(maps.Keys(l.times))
+	if s.whole {
+		return l.whole(names)
 	}
-	slices.Sort(names)
 	var parts []string
 	for _, name := range names {
 		if n := l.times[name]; n != 1 {
@@ -77,13 +76,16 @@ func (s *script) linear(e proof.Expr) (linear, error) {
 			if v, ok := s.symbol(e.Name); ok && v.t == e.Type {
 				return v.linear(), nil
 			}
-		case proof.OpAdd, proof.OpSub, proof.OpNeg:
+		}
+		if adds(e.Op) {
 			return s.combined(e)
 		}
 	}
 	text, err := s.expr(e)
 	return atom(text), err
 }
+
+func adds(op proof.Op) bool { return op == proof.OpAdd || op == proof.OpSub || op == proof.OpNeg }
 
 func (s *script) combined(e proof.Expr) (linear, error) {
 	if err := checkTypes(e); err != nil {

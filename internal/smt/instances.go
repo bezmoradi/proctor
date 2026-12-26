@@ -36,7 +36,7 @@ func (s *script) instances() error {
 				}
 			}
 			for _, value := range s.candidates(q, reads, witnesses) {
-				text := value.text()
+				text := s.sum(value)
 				if q.tried[text] || made == mostInstances {
 					continue
 				}
@@ -90,8 +90,8 @@ func (s *script) candidates(q *every, reads []read, witnesses []symbol) []linear
 }
 
 func (s *script) findReads(q *every) error {
-	probe := newScript(s.cells)
-	probe.names, probe.memories, probe.bound = s.names, s.memories, maps.Clone(q.bound)
+	probe := newScript(s.cells, s.whole)
+	probe.names, probe.memories, probe.functions, probe.bound = s.names, s.memories, s.functions, maps.Clone(q.bound)
 	v := q.expr.Args[0]
 	probe.bound[v.Name] = symbol{name: unknownValue, t: v.Type}
 	if len(q.expr.Args) == 4 && v.Type == number {
@@ -119,7 +119,7 @@ func (s *script) findReads(q *every) error {
 				if at.times[unknownValue] != 1 {
 					continue
 				}
-				if rest := at.add(atom(unknownValue), minus); !strings.Contains(rest.text(), unknownValue) {
+				if rest := at.add(atom(unknownValue), minus); !strings.Contains(s.sum(rest), unknownValue) {
 					q.reads = append(q.reads, read{e.Type, rest})
 				}
 			}

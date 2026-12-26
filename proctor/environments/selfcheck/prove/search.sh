@@ -75,7 +75,7 @@ rules <<'Y'
   - { id: FIND-1, name: a search in up to three items finds what is there, function: calc.Find, requires: ["len(x) <= 3", "sorted(x)"], ensures: ["result == -1 || 0 <= result && result < len(x) && x[result] == t", "result != -1 || every(i, 0, len(x), x[i] != t)"] }
   - { id: FOURTH-1, name: only the longest list breaks it, function: calc.Fourth, requires: ["len(x) <= 4", "len(x) < 4 || x[0] == 77777 * 3 && x[1] == 1 && x[2] == 2"], ensures: ["result == 0"] }
 Y
-prove
+prove | stateless
 rules <<'Y'
   - { id: SKIPS-1, name: a search finds what is there, function: calc.Skips, requires: ["sorted(x)"], ensures: ["result != -1 || every(i, 0, len(x), x[i] != t)"] }
 Y

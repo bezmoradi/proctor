@@ -5,10 +5,17 @@ type ProofFile struct {
 }
 
 type Proof struct {
-	ID       string   `yaml:"id"`
-	Name     string   `yaml:"name"`
-	Function string   `yaml:"function"`
-	Requires []string `yaml:"requires"`
-	Ensures  []string `yaml:"ensures"`
-	File     string   `yaml:"-"`
+	ID       string      `yaml:"id"`
+	Name     string      `yaml:"name"`
+	Function string      `yaml:"function"`
+	Requires []string    `yaml:"requires"`
+	Ensures  []string    `yaml:"ensures"`
+	Loops    []ProofLoop `yaml:"loops"`
+	File     string      `yaml:"-"`
+}
+
+type ProofLoop struct {
+	Loop      string   `yaml:"loop"`
+	Keeps     []string `yaml:"keeps"`
+	Decreases string   `yaml:"decreases"`
 }

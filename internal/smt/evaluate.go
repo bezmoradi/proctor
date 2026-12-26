@@ -16,9 +16,10 @@ import (
 const longestLine = 1024
 
 type rounds struct {
-	head, round, wanted string
-	names, memories     []string
-	table               proof.Table
+	*script
+	round, wanted, inRange string
+	names, memories        []string
+	table                  proof.Table
 }
 
 func (z Z3) Evaluate(ctx context.Context, t proof.Table) ([][]*big.Int, error) {
@@ -47,13 +48,12 @@ func (z Z3) Evaluate(ctx context.Context, t proof.Table) ([][]*big.Int, error) {
 }
 
 func newRounds(t proof.Table) (*rounds, error) {
-	if err := check(t.Inputs, t.Memories, t.Cells, t.Whole); err != nil {
+	if err := check(t.Inputs, t.Memories, t.Cells); err != nil {
 		return nil, err
 	}
-	head := newScript(t.Cells)
-	head.options(workLimit, logic(t.Memories))
-	s := newScript(t.Cells)
+	s := newScript(t.Cells, t.Whole)
 	s.table = true
+	s.head = options(workLimit, logic(t.Memories, t.Whole))
 	names, err := s.inputs(t.Inputs)
 	if err != nil {
 		return nil, err
@@ -65,15 +65,20 @@ func newRounds(t proof.Table) (*rounds, error) {
 	if err := s.definitions(t.Definitions); err != nil {
 		return nil, err
 	}
-	r := &rounds{names: names, memories: memories, table: t}
+	r := &rounds{script: s, names: names, memories: memories, table: t}
+	ranges := []string{"(and true"}
 	for _, v := range t.Wanted {
 		name, err := s.expr(proof.Read(v))
 		if err != nil {
 			return nil, err
 		}
-		r.wanted += " " + asBits(name, v.Type)
+		r.wanted += " " + s.asBits(name, v.Type)
+		if t.Whole && !v.Type.IsBool() {
+			ranges = append(ranges, fits(name, v.Type))
+		}
 	}
-	r.head, r.round = head.text.String(), s.text.String()
+	r.inRange = strings.Join(ranges, " ") + ")"
+	r.round = s.text.String()
 	return r, nil
 }
 
@@ -120,9 +125,12 @@ func total(types []proof.Type) int {
 	return bits
 }
 
-func asBits(text string, t proof.Type) string {
-	if t.IsBool() {
+func (s *script) asBits(text string, t proof.Type) string {
+	switch {
+	case t.IsBool():
 		return "(ite " + text + " #b1 #b0)"
+	case s.whole:
+		return toBits(text, t)
 	}
 	return text
 }
@@ -141,16 +149,16 @@ func (r *rounds) ask(in io.Writer) error {
 		fmt.Fprintf(out, "(push)\n(echo \"case %d\")\n", i)
 		var shown []string
 		for k, v := range r.table.Inputs {
-			value, err := constant(v.Type, c.Values[k])
+			value, err := r.constant(v.Type, c.Values[k])
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "(define-fun %s () %s %s)\n", r.names[k], sort(v.Type), value)
-			shown = append(shown, asBits(r.names[k], v.Type))
+			fmt.Fprintf(out, "(define-fun %s () %s %s)\n", r.names[k], r.sort(v.Type), value)
+			shown = append(shown, r.asBits(r.names[k], v.Type))
 		}
 		for k, m := range r.table.Memories {
 			t, name := item(m.Type), r.memories[k]
-			body, err := constant(t, new(big.Int))
+			body, err := r.constant(t, new(big.Int))
 			if err != nil {
 				return err
 			}
@@ -158,11 +166,11 @@ func (r *rounds) ask(in io.Writer) error {
 				items := "items" + name
 				fmt.Fprintf(out, "(define-fun %s () (_ BitVec %d) (_ bv%s %[2]d))\n", items, width(t)*count, packed(c.Memories[k], width(t)))
 				shown = append(shown, items)
-				body = fmt.Sprintf("(ite (bvult a %s) %s %s)", address(uint64(count)), unpacked(items, t, count), body)
+				body = fmt.Sprintf("(ite %s %s %s)", r.below(count), r.unpacked(items, t, count), body)
 			}
-			fmt.Fprintf(out, "(define-fun %s ((a %s)) %s %s)\n", name, sort(number), sort(t), body)
+			fmt.Fprintf(out, "(define-fun %s ((a %s)) %s %s)\n", name, r.sort(number), r.sort(t), body)
 		}
-		fmt.Fprintf(out, "%s(simplify (concat #b1 %s%s))\n(pop)\n", r.round, strings.Join(shown, " "), r.wanted)
+		fmt.Fprintf(out, "%s(simplify (concat (ite %s #b1 #b0) %s%s))\n(pop)\n", r.round, r.inRange, strings.Join(shown, " "), r.wanted)
 	}
 	return out.Flush()
 }
@@ -176,13 +184,27 @@ func packed(memory proof.Memory, one int) *big.Int {
 	return all
 }
 
-func unpacked(items string, t proof.Type, count int) string {
+func (s *script) below(count int) string {
+	if s.whole {
+		return fmt.Sprintf("(and (<= 0 a) (< a %d))", count)
+	}
+	return fmt.Sprintf("(bvult a %s)", address(uint64(count)))
+}
+
+func (s *script) unpacked(items string, t proof.Type, count int) string {
 	one := width(t)
 	bits := one * count
-	first := resize(fmt.Sprintf("(bvmul a %s)", address(uint64(one))), proof.Type{Bits: addressBits}, bits)
+	at := "a"
+	if s.whole {
+		at = toBits(at, number)
+	}
+	first := resize(fmt.Sprintf("(bvmul %s %s)", at, address(uint64(one))), proof.Type{Bits: addressBits}, bits)
 	item := fmt.Sprintf("((_ extract %d 0) (bvlshr %s %s))", one-1, items, first)
-	if t.IsBool() {
+	switch {
+	case t.IsBool():
 		return "(= " + item + " #b1)"
+	case s.whole:
+		return fromBits(item, t)
 	}
 	return item
 }

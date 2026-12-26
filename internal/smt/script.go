@@ -1,7 +1,6 @@
 package smt
 
 import (
-	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -13,9 +12,11 @@ import (
 const (
 	plainLogic  = "QF_BV"
 	memoryLogic = "QF_UFBV"
+	wholeLogic  = "ALL"
 )
 
 type script struct {
+	head      string
 	text      strings.Builder
 	names     map[string]symbol
 	bound     map[string]symbol
@@ -25,9 +26,13 @@ type script struct {
 	scalars   []symbol
 	witnesses []symbol
 	open      []*every
+	functions *functions
 	made      int
 	cells     int
 	table     bool
+	whole     bool
+	guessed   bool
+	uncounted bool
 }
 
 type symbol struct {
@@ -36,8 +41,9 @@ type symbol struct {
 	sum  *linear
 }
 
-func newScript(cells int) *script {
-	return &script{names: map[string]symbol{}, bound: map[string]symbol{}, memories: map[string]proof.Expr{}, noted: map[string]bool{}, cells: cells}
+func newScript(cells int, whole bool) *script {
+	return &script{names: map[string]symbol{}, bound: map[string]symbol{}, memories: map[string]proof.Expr{}, noted: map[string]bool{},
+		functions: &functions{names: map[string]string{}}, cells: cells, whole: whole}
 }
 
 var integerOps = map[proof.Op]string{
@@ -52,11 +58,8 @@ var signedOps = map[proof.Op][2]string{
 
 var truthOps = map[proof.Op]string{proof.OpAnd: "and", proof.OpOr: "or", proof.OpNot: "not"}
 
-func check(inputs, memories []proof.Variable, cells int, whole bool) error {
-	switch {
-	case whole:
-		return errors.New("a question in whole numbers isn't supported yet")
-	case cells < 0:
+func check(inputs, memories []proof.Variable, cells int) error {
+	if cells < 0 {
 		return fmt.Errorf("the question asks for %d items of each memory", cells)
 	}
 	for i, v := range slices.Concat(inputs, memories) {
@@ -67,33 +70,38 @@ func check(inputs, memories []proof.Variable, cells int, whole bool) error {
 	return nil
 }
 
-func (s *script) options(work int, logic string) {
-	fmt.Fprintf(&s.text, "(set-option :rlimit %d)\n(set-logic %s)\n", work, logic)
+func options(work int, logic string) string {
+	return fmt.Sprintf("(set-option :rlimit %d)\n(set-logic %s)\n", work, logic)
 }
 
-func logic(memories []proof.Variable) string {
-	if len(memories) > 0 {
+func (s *script) question() string { return s.head + s.functions.declared.String() + s.text.String() }
+
+func logic(memories []proof.Variable, whole bool) string {
+	switch {
+	case whole:
+		return wholeLogic
+	case len(memories) > 0:
 		return memoryLogic
 	}
 	return plainLogic
 }
 
 func write(q proof.Question) (*script, error) {
-	if err := check(q.Inputs, q.Memories, q.Cells, q.Whole); err != nil {
+	if err := check(q.Inputs, q.Memories, q.Cells); err != nil {
 		return nil, err
 	}
-	s := newScript(q.Cells)
+	s := newScript(q.Cells, q.Whole)
 	work := workLimit
 	if q.Quick {
 		work = quickLimit
 	}
-	s.options(work, logic(q.Memories))
+	s.head = options(work, logic(q.Memories, q.Whole))
 	names, err := s.inputs(q.Inputs)
 	if err != nil {
 		return nil, err
 	}
 	for i, v := range q.Inputs {
-		fmt.Fprintf(&s.text, "(declare-const %s %s)\n", names[i], sort(v.Type))
+		s.declare(names[i], v.Type)
 		s.scalars = append(s.scalars, s.names[v.Name])
 	}
 	memories, err := s.inputs(q.Memories)
@@ -101,7 +109,7 @@ func write(q proof.Question) (*script, error) {
 		return nil, err
 	}
 	for i, m := range q.Memories {
-		s.memory(memories[i], sort(item(m.Type)))
+		s.memory(memories[i], item(m.Type))
 	}
 	if err := s.definitions(q.Definitions); err != nil {
 		return nil, err
@@ -157,7 +165,7 @@ func (s *script) definitions(list []proof.Definition) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(&s.text, "(define-fun %s () %s %s)\n", name, sort(d.Variable.Type), value)
+		fmt.Fprintf(&s.text, "(define-fun %s () %s %s)\n", name, s.sort(d.Variable.Type), value)
 		if err := s.simplify(d, name); err != nil {
 			return err
 		}
@@ -205,9 +213,12 @@ func (s *script) variable(e proof.Expr) (string, error) {
 	return v.name, nil
 }
 
-func sort(t proof.Type) string {
-	if t.IsBool() {
+func (s *script) sort(t proof.Type) string {
+	switch {
+	case t.IsBool():
 		return "Bool"
+	case s.whole:
+		return "Int"
 	}
 	return fmt.Sprintf("(_ BitVec %d)", t.Bits)
 }
@@ -219,7 +230,7 @@ func (s *script) write(e proof.Expr, at side) (string, error) {
 	case e.Type.Memory:
 		return "", errMemory
 	case e.Op == proof.OpConst:
-		return constant(e.Type, e.Number)
+		return s.constant(e.Type, e.Number)
 	case e.Op == proof.OpVar:
 		return s.variable(e)
 	case e.Op == proof.OpItem:
@@ -227,10 +238,14 @@ func (s *script) write(e proof.Expr, at side) (string, error) {
 	case e.Op == proof.OpEvery:
 		return s.every(e, at)
 	case e.Op == proof.OpCount:
-		return "", errors.New("counting the items of a list isn't supported yet")
+		return s.count(e)
 	}
 	if err := checkTypes(e); err != nil {
 		return "", err
+	}
+	if s.whole && e.Type == number && adds(e.Op) {
+		sum, err := s.combined(e)
+		return s.sum(sum), err
 	}
 	args := make([]string, len(e.Args))
 	for i, a := range e.Args {
@@ -240,7 +255,6 @@ func (s *script) write(e proof.Expr, at side) (string, error) {
 		}
 		args[i] = text
 	}
-	operand := e.Args[0].Type
 	call := func(name string) (string, error) {
 		return "(" + name + " " + strings.Join(args, " ") + ")", nil
 	}
@@ -249,24 +263,41 @@ func (s *script) write(e proof.Expr, at side) (string, error) {
 		return call("ite")
 	case proof.OpEq:
 		return call("=")
+	}
+	if name, ok := truthOps[e.Op]; ok && e.Args[0].Type.IsBool() {
+		return call(name)
+	}
+	if s.whole {
+		return s.arithmetic(e, args)
+	}
+	return bits(e, args)
+}
+
+func bits(e proof.Expr, args []string) (string, error) {
+	operand := e.Args[0].Type
+	call := func(name string) (string, error) {
+		return "(" + name + " " + strings.Join(args, " ") + ")", nil
+	}
+	switch e.Op {
 	case proof.OpConvert:
 		return resize(args[0], operand, e.Type.Bits), nil
 	case proof.OpShl, proof.OpShr:
 		return shift(e, args), nil
 	}
-	if operand.IsBool() {
-		if name, ok := truthOps[e.Op]; ok {
-			return call(name)
-		}
-	} else if name, ok := integerOps[e.Op]; ok {
+	if name, ok := integerOps[e.Op]; ok && !operand.IsBool() {
 		return call(name)
-	} else if pair, ok := signedOps[e.Op]; ok {
+	}
+	if pair, ok := signedOps[e.Op]; ok && !operand.IsBool() {
 		if operand.Signed {
 			return call(pair[1])
 		}
 		return call(pair[0])
 	}
-	return "", fmt.Errorf("the translated function uses %s in a way that has no meaning", e.Op)
+	return "", noMeaning(e)
+}
+
+func noMeaning(e proof.Expr) error {
+	return fmt.Errorf("the translated function uses %s in a way that has no meaning", e.Op)
 }
 
 func wrongTypes(e proof.Expr) error {
@@ -299,12 +330,14 @@ func checkTypes(e proof.Expr) error {
 	return nil
 }
 
-func constant(t proof.Type, n *big.Int) (string, error) {
+func (s *script) constant(t proof.Type, n *big.Int) (string, error) {
 	switch {
 	case n == nil:
 		return "", fmt.Errorf("the translated function holds a constant without a value")
 	case t.IsBool():
 		return fmt.Sprint(n.Sign() != 0), nil
+	case s.whole:
+		return plain(wrapped(n, t)), nil
 	}
 	size := new(big.Int).Lsh(big.NewInt(1), uint(t.Bits))
 	return fmt.Sprintf("(_ bv%s %d)", new(big.Int).Mod(n, size), t.Bits), nil

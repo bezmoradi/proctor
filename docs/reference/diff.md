@@ -138,6 +138,7 @@ A `waive` that arrives with a step added to an existing scenario stays a weakeni
 - **Rules are compared as text**, since Proctor can't tell whether a changed rule asks for as much. So any other text counts, `result<=31` for `result <= 31` too, and the detail gives both. When a list lost as many rules as it gained, the lost and the new ones are paired in order as changed; otherwise each is listed as removed or added.
 - A proof whose id changed while its function and rules didn't is the same proof renamed. One whose rules or function changed too is a removed proof and an added one.
 - These aren't weakenings, and are listed with the other changes as `proof <id>` (`expectation_changes` with `--json`, `proof` as `scenario` and the id as `step`): an added proof or `ensures` rule, a removed `requires` rule, and a proof's new `name`, `id` or `file`. Rules, proofs or files in another order, and another `id` for a file in the manifest, aren't listed.
+- A change under `loops` isn't listed at all. Every [rule at a loop](proofs.md#rules-at-a-loop) is itself proven, so a wrong, changed or missing one can turn PROVEN into UNKNOWN, which `proctor prove` shows, and never lets a proof show less: what it claims is in `requires` and `ensures`.
 - `not_analysed` names a proof file that doesn't decode on one side, unless it is the same on both, a proof id one side uses twice, and a side whose manifest or configuration can't be read, when either side may hold proofs, so that no proof was compared.
 
 ## Renamed scenarios

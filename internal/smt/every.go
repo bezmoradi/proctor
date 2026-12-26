@@ -98,12 +98,12 @@ func (s *script) instance(e proof.Expr, bound map[string]symbol, value linear, a
 	outer := s.bound
 	defer func() { s.bound = outer }()
 	s.bound = maps.Clone(bound)
-	s.bound[v.Name] = symbol{name: value.text(), t: v.Type, sum: &value}
+	s.bound[v.Name] = symbol{name: s.sum(value), t: v.Type, sum: &value}
 	rule, err := s.write(e.Args[len(e.Args)-1], at)
 	if err != nil || !guarded {
 		return rule, err
 	}
-	inside, err := s.inside(e, value.text())
+	inside, err := s.inside(e, s.sum(value))
 	return fmt.Sprintf("(or (not %s) %s)", inside, rule), err
 }
 
@@ -120,7 +120,10 @@ func (s *script) inside(e proof.Expr, value string) (string, error) {
 		return "", err
 	}
 	le, lt := "bvule", "bvult"
-	if e.Args[0].Type.Signed {
+	switch {
+	case s.whole:
+		le, lt = "<=", "<"
+	case e.Args[0].Type.Signed:
 		le, lt = "bvsle", "bvslt"
 	}
 	return fmt.Sprintf("(and (%s %s %s) (%s %s %s))", le, from, value, lt, value, to), nil
@@ -146,6 +149,6 @@ func (s *script) chosen(e proof.Expr, at side) (string, error) {
 func (s *script) fresh(kind string, t proof.Type) string {
 	s.made++
 	name := fmt.Sprintf("%s%d", kind, s.made)
-	fmt.Fprintf(&s.text, "(declare-const %s %s)\n", name, sort(t))
+	s.declare(name, t)
 	return name
 }

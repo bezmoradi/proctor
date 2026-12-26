@@ -10,8 +10,9 @@ import (
 )
 
 var (
-	valueLine = regexp.MustCompile(`^\(([vc]\d+) (true|false|#x[0-9a-f]+|#b[01]+)\)$`)
-	literal   = regexp.MustCompile(`^#(x[0-9a-f]+|b[01]+)$`)
+	valueLine  = regexp.MustCompile(`^\(([vc]\d+) (true|false|#x[0-9a-f]+|#b[01]+|\d+|\(- \d+\))\)$`)
+	wholeValue = regexp.MustCompile(`^(\d+)$|^\(- (\d+)\)$`)
+	literal    = regexp.MustCompile(`^#(x[0-9a-f]+|b[01]+)$`)
 )
 
 type wanted struct {
@@ -32,7 +33,7 @@ func (s *script) wants(q proof.Question) ([]wanted, string, error) {
 	for _, m := range q.Memories {
 		for at := range q.Cells {
 			c := wanted{fmt.Sprintf("c%d", len(out)), item(m.Type)}
-			fmt.Fprintf(&ask, "(define-fun %s () %s (%s %s))\n", c.name, sort(c.t), s.names[m.Name].name, address(uint64(at)))
+			fmt.Fprintf(&ask, "(define-fun %s () %s (%s %s))\n", c.name, s.sort(c.t), s.names[m.Name].name, s.sum(linear{plus: uint64(at)}))
 			out = append(out, c)
 		}
 	}
@@ -102,6 +103,13 @@ func value(text string, t proof.Type) (*big.Int, bool) {
 		return n, t.IsBool()
 	case t.IsBool():
 		return nil, false
+	}
+	if m := wholeValue.FindStringSubmatch(text); m != nil {
+		n, ok := new(big.Int).SetString(m[1]+m[2], 10)
+		if m[2] != "" {
+			n.Neg(n)
+		}
+		return n, ok && holds(t, n, n)
 	}
 	base, bits := 2, len(text)-2
 	if text[1] == 'x' {

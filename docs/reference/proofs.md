@@ -27,6 +27,7 @@ proofs:
 | `function` | required: the folder from the repository's top level, a dot, and the function's name, exported or not; `.Charge` for a function at the top level. A method has its type's name before its own, as in `internal/billing.Account.Charge`, whether its receiver is a value or a pointer; a promoted method is named with the type that declares it |
 | `requires` | rules an input meets; every other input is left out of the proof. Leave it out when every input is allowed |
 | `ensures` | required: rules that must hold for every input `requires` allows |
+| `loops` | rules at the function's loops, for a loop Proctor can't settle without them ([Rules at a loop](#rules-at-a-loop)). They say how the proof is found, never what is proven |
 
 Proofs are settled only by `proctor prove`, in local mode. A local `proctor run` that passes notes on stderr that it settled none, and an authoritative run refuses a manifest that lists proofs ([PRF-05](rules.md#proofs-prf)). `proctor diff` lists each removed proof, removed or changed `ensures` rule, added or changed `requires` rule and changed `function` as a weakening ([Proofs in a diff](diff.md#proofs)).
 
@@ -36,8 +37,8 @@ Proofs are settled only by `proctor prove`, in local mode. A local `proctor run`
 |---|---|---|
 | PROVEN | no allowed input breaks a rule or makes the function panic, and the formula and the compiled function agreed in the number of cases shown | 0 |
 | BROKEN | the input shown breaks the rule shown, or makes the function panic at the line shown; the compiled function did so when Proctor ran it with that input | 1 |
-| UNKNOWN | Proctor can't tell, and says why: the first thing in the function it doesn't translate with its file and line, a loop it can't follow to its end ([Loops](#loops)), a package that doesn't compile or can't be run, a question too hard for Z3 ([Limits](#limits)), `requires` that none of the inputs Proctor tries meets ([The comparison](#the-comparison)), or a formula that disagrees with the compiled function ([The comparison](#the-comparison)) | 2 |
-| INVALID | a rule can't be read or reads outside a list (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
+| UNKNOWN | Proctor can't tell, and says why: the first thing in the function it doesn't translate with its file and line, a loop that needs a rule or whose rule doesn't hold ([Rules at a loop](#rules-at-a-loop)), a package that doesn't compile or can't be run, a question too hard for Z3 ([Limits](#limits)), `requires` that none of the inputs Proctor tries meets ([The comparison](#the-comparison)), or a formula that disagrees with the compiled function ([The comparison](#the-comparison)) | 2 |
+| INVALID | a rule can't be read or reads outside a list, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
 
 With several results, the exit code is 3 when one is INVALID, else 1 when one is BROKEN, else 2 when one is UNKNOWN. A mistake in the files themselves ends the command before any proof, with the exit code of its rule ([Rules](rules.md#proofs-prf)). `--json` prints the result as one JSON document, and `--report FILE` writes it ([The prove report](reports.md#the-prove-report)).
 
@@ -100,6 +101,48 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 
 A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, and `y = [0, 3] (y[0] is x[1])` shares memory with `x`. Proctor looks for short lists with small items first.
 
+### Rules at a loop
+
+A loop over a list of any length has no fixed number of turns, so Proctor can't follow it to its end. It then needs to know what stays true from turn to turn. Proctor finds simple rules itself, such as `0 <= lo`, `lo <= hi` and `hi <= len(x)`. You write the others under `loops`:
+
+```yaml
+  - id: FIND-002
+    name: a search in a sorted list of any length finds every item that is there
+    function: internal/index.Find
+    requires: ["sorted(x)"]
+    ensures:
+      - "result == -1 || 0 <= result && result < len(x) && x[result] == t"
+      - "result != -1 || every(i, 0, len(x), x[i] != t)"
+    loops:
+      - loop: "for lo < hi"
+        keeps:
+          - "every(k, 0, lo, x[k] < t)"
+          - "every(k, hi, len(x), x[k] > t)"
+        decreases: "hi - lo"
+```
+
+| Key | Meaning |
+|---|---|
+| `loop` | required: the first line of the loop as the code has it, from `for` to before the `{`. White space doesn't count. When several loops of the function have the same line, give one entry for each, in the order of the code |
+| `keeps` | rules that are true before the first turn and after every turn |
+| `decreases` | a whole number that is never negative at the start of a turn and smaller after it, so the loop ends. A `range` loop and a counting loop, such as `for i := 0; i < n; i++`, don't need it |
+
+An entry has `keeps`, `decreases` or both.
+
+- A rule at a loop names what Go code could name just before the loop's condition: parameters, local variables and named results, with their values at that moment. The result of a `return` isn't there yet.
+- `turns` is the number of turns that have ended. In a `range` loop that declares its key, as `for i, v := range x`, the key names the same number, so `every(k, 0, i, x[k] <= m)` speaks of the items already seen. The value `v` can't be named. A variable of the code named `turns` wins over the counter.
+- The rules count from the first to the last: an earlier one guards an item a later one or `decreases` reads.
+- A loop in a called function takes no rules. There Proctor has only the rules it finds itself, and `requires` can limit the turns.
+
+**A rule at a loop is proven, not believed.** Proctor asks Z3 three things: whether the rule is true before the first turn, whether every turn keeps it when all the rules were true before, and whether the rules are enough for `ensures` and the rest of the code. So a wrong rule can never give a wrong PROVEN. The result is then UNKNOWN, and the reason says which rule failed and shows the values:
+
+- `keeps "every(k, 0, lo, x[k] < t)" is false before turn 2 for x = [1, 3], t = 2; there lo = 1, hi = 2`: a real call breaks the rule, so correct it.
+- `a turn may not keep "at != 7": from n = 1000, at = 5, turns = 2, which the loop may never reach`: the rule may be true in every real call, but the rules don't say enough to show it. Add a rule that leaves out the state shown, such as `at == 2 * turns`.
+- `keeps isn't enough to show result == n`, with such a state: the same, for a rule of `ensures` or a panic.
+- `it isn't shown that it ends`: give `decreases`. A loop that never ends is never PROVEN.
+
+An entry whose line no loop of the function has is INVALID ([PRF-03](rules.md#proofs-prf)), and the message lists the lines the function has. So a changed loop line can't leave its rules behind unnoticed.
+
 ## Go it translates
 
 - functions and methods with any number of parameters and results, of the types `bool`, `int`, `uint`, their sized forms such as `int8` and `uint64`, `string`, slices, types declared over them, structs, and `error`. A function without results is translated when a pointer or a slice parameter lets its caller see what it did;
@@ -111,7 +154,7 @@ A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Pri
 - one pointer to a struct as a parameter or receiver, and the address of a local struct passed to a call ([Pointers](#pointers));
 - errors made by `errors.New` and `fmt.Errorf`, and `nil` ([Errors](#errors));
 - slices and text: `len`, indexes, slicing, and `==` of a slice with `nil` and of a text with a text ([Lists and text](#lists-and-text));
-- `for` loops, `range` over a number or a slice, `break` and `continue`, followed for a limited number of turns ([Loops](#loops)).
+- `for` loops, `range` over a number or a slice, `break` and `continue` ([Loops](#loops)).
 
 A division by zero, a negative shift count, a field read or written through a nil pointer, an index or a slice outside its bounds and a reached `panic` make the function panic. Anything else, such as a map, a label, `defer`, an interface other than `error` or a package-level variable, gives UNKNOWN, also in a branch that no input reaches.
 
@@ -139,7 +182,7 @@ Proctor follows a loop turn by turn, at most 64 turns for one function with all 
 - a loop with a fixed number of turns, such as `for i := range 8`, or `for a != 0 { a &= a - 1 }` for a `uint8`;
 - a loop over a list whose length `requires` limits, as `len(x) <= 3` does. The more turns, the harder the question, so keep the limit small.
 
-Any other loop is UNKNOWN when nothing breaks a rule in the turns Proctor followed, on lists of up to a few items. The reason names the loop with its place, how many turns and items were tried, and says that this doesn't prove the rule for the others: **a limited look is never a PROVEN**. An input found on the way is BROKEN as always.
+Any other loop is settled by [rules at the loop](#rules-at-a-loop), those Proctor finds itself and yours, together with a proof that the loop ends. Without enough of them the result is UNKNOWN, however many turns were followed: **a limited look is never a PROVEN**. An input that breaks a rule in the turns followed is BROKEN as always.
 
 ### Structs
 
@@ -169,6 +212,7 @@ PROVEN relies on two things: that Proctor translated the function and the rules 
 
 - It builds the package with `go test -c`, once for all its proofs, with a small program around it, and runs the compiled function on chosen inputs. Z3 calculates the outcome of the formula for the same inputs, from the same text it was given for the proof. Every result, every field of a struct a pointer points to after the call, or the kind of panic, must be the same. A method is called with a real receiver, and unexported fields are set as the input says.
 - It calculates each rule, and each part of a rule, a second time, with exact numbers and without Z3, for those inputs and for chosen results. Both must agree.
+- It checks each rule at a loop at the start of the turns those runs take, so a wrong one is mostly found in a real call.
 - It checks what each operator the formula uses, such as a signed division of 64 bits, means to Z3, at the edges of its types.
 
 For a function that takes slices or text, the inputs are also slices with spare capacity and slices of one type that share memory, lists of different lengths, nil and empty ones included, with equal items, items at the edges of their type and the numbers of the function and the rules, and texts with bytes that aren't valid UTF-8. For a loop, the values of the function's variables at the start of each turn are compared too, not only the result.
@@ -202,6 +246,8 @@ Proctor runs Z3 5.5.0 as a separate program, on Linux and macOS, for x64 and arm
 ### Limits
 
 Z3 stops after a fixed amount of work for each question, 20 million units of its own count (`rlimit`), and not after a time. A slower machine takes longer and gives the same answer; the whole amount takes 7 to 16 seconds on a Raspberry Pi 5. A proof that reaches the limit is UNKNOWN: split the function, or let `requires` allow fewer inputs. Looking for inputs to compare on gets a quarter of that work for each question.
+
+**Numbers in rules at a loop** go to Z3 as whole numbers that wrap where Go's do, which means the same and is far less work. Whole numbers can't say what `^`, `|`, `&` with a number other than 0, 1, 3, 7 and so on, and a shift by a variable give. There Proctor lets the value be anything, so a rule about such a value can stay UNKNOWN although it holds.
 
 **Rules about every item** go to Z3 only for the items the function and the rules name, unless the length is fixed. That can't make a wrong rule look proven, but a rule can stay UNKNOWN although it holds.
 

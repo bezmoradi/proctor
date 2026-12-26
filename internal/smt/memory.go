@@ -3,6 +3,7 @@ package smt
 import (
 	"errors"
 	"fmt"
+	"math/big"
 
 	"proctor/internal/proof"
 )
@@ -20,8 +21,13 @@ func item(memory proof.Type) proof.Type {
 	return proof.Type{Bits: memory.Bits, Signed: memory.Signed}
 }
 
-func (s *script) memory(name, item string) {
-	fmt.Fprintf(&s.text, "(declare-fun %s (%s) %s)\n", name, sort(number), item)
+func (s *script) memory(name string, item proof.Type) {
+	if !s.whole || item.IsBool() {
+		fmt.Fprintf(&s.text, "(declare-fun %s (%s) %s)\n", name, s.sort(number), s.sort(item))
+		return
+	}
+	given := "given" + name
+	fmt.Fprintf(&s.text, "(declare-fun %s (Int) Int)\n(define-fun %s ((a Int)) Int %s)\n", given, name, kept("("+given+" a)", item))
 }
 
 func (s *script) defineMemory(d proof.Definition) error {
@@ -34,7 +40,7 @@ func (s *script) defineMemory(d proof.Definition) error {
 		return err
 	}
 	s.memories[d.Variable.Name] = d.Value
-	fmt.Fprintf(&s.text, "(define-fun %s ((a %s)) %s %s)\n", name, sort(number), sort(item(d.Variable.Type)), body)
+	fmt.Fprintf(&s.text, "(define-fun %s ((a %s)) %s %s)\n", name, s.sort(number), s.sort(item(d.Variable.Type)), body)
 	return nil
 }
 
@@ -46,14 +52,8 @@ func (s *script) read(e proof.Expr) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !s.table {
-		sum, err := s.linear(e.Args[1])
-		if err != nil {
-			return "", err
-		}
-		if err := s.note(e.Args[0], sum); err != nil {
-			return "", err
-		}
+	if err := s.note(e.Args[0], e.Args[1]); err != nil {
+		return "", err
 	}
 	return s.item(e.Args[0], at)
 }
@@ -94,12 +94,13 @@ func (s *script) item(memory proof.Expr, at string) (string, error) {
 	inside, changed := "", ""
 	switch memory.Op {
 	case proof.OpPut:
+		err = s.note(first, memory.Args[1])
 		inside, changed = fmt.Sprintf("(= a %s)", args[1]), args[2]
 	case proof.OpFill:
-		inside, changed = within(args[1], args[2]), args[3]
+		inside, changed = s.within(args[1], args[2]), args[3]
 	case proof.OpCopy:
-		inside = within(args[1], args[4])
-		changed, err = s.item(memory.Args[2], fmt.Sprintf("(bvadd (bvsub a %s) %s)", args[1], args[3]))
+		inside = s.within(args[1], args[4])
+		changed, err = s.item(memory.Args[2], s.source(args[1], args[3]))
 	case proof.OpChoose:
 		inside = args[0]
 		changed, err = s.item(memory.Args[1], at)
@@ -107,7 +108,17 @@ func (s *script) item(memory proof.Expr, at string) (string, error) {
 	return fmt.Sprintf("(ite %s %s %s)", inside, changed, old), err
 }
 
-func within(from, count string) string {
+func (s *script) source(to, from string) string {
+	if s.whole {
+		return fitted(fmt.Sprintf("(+ (- a %s) %s)", to, from), number, lowest(number), new(big.Int).Lsh(one, addressBits))
+	}
+	return fmt.Sprintf("(bvadd (bvsub a %s) %s)", to, from)
+}
+
+func (s *script) within(from, count string) string {
+	if s.whole {
+		return fmt.Sprintf("(and (< 0 %s) (<= %s a) (< (- a %s) %s))", count, from, from, count)
+	}
 	return fmt.Sprintf("(and (bvslt %s %s) (bvsle %s a) (bvult (bvsub a %s) %s))", address(0), count, from, from, count)
 }
 
@@ -136,13 +147,20 @@ func checkMemory(e proof.Expr) error {
 	return nil
 }
 
-func (s *script) note(memory proof.Expr, at linear) error {
+func (s *script) note(memory, address proof.Expr) error {
+	if s.table {
+		return nil
+	}
+	at, err := s.linear(address)
+	if err != nil {
+		return err
+	}
 	places, err := s.places(memory, at)
 	if err != nil {
 		return err
 	}
 	for _, at := range places {
-		key := fmt.Sprint(item(memory.Type), at.text())
+		key := fmt.Sprint(item(memory.Type), s.sum(at))
 		if !s.noted[key] {
 			s.noted[key] = true
 			s.reads = append(s.reads, read{item(memory.Type), at})
@@ -152,7 +170,7 @@ func (s *script) note(memory proof.Expr, at linear) error {
 }
 
 func (s *script) places(memory proof.Expr, at linear) ([]linear, error) {
-	out, met := []linear{at}, map[string]bool{at.text(): true}
+	out, met := []linear{at}, map[string]bool{s.sum(at): true}
 	var follow func(proof.Expr, linear) error
 	follow = func(m proof.Expr, at linear) error {
 		for m.Op == proof.OpVar {
@@ -181,7 +199,7 @@ func (s *script) places(memory proof.Expr, at linear) ([]linear, error) {
 			return err
 		}
 		source := at.add(to, minus).add(from, 1)
-		if text := source.text(); !met[text] && len(out) < mostReads {
+		if text := s.sum(source); !met[text] && len(out) < mostReads {
 			met[text] = true
 			out = append(out, source)
 			if err := follow(m.Args[2], source); err != nil {
