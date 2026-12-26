@@ -85,6 +85,7 @@ const (
 	StepCall        StepKind = "call"
 	StepPanic       StepKind = "panic"
 	StepAny         StepKind = "any"
+	StepRoom        StepKind = "room"
 	StepLoop        StepKind = "loop"
 	StepBreak       StepKind = "break"
 	StepContinue    StepKind = "continue"

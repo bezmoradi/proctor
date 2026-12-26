@@ -65,14 +65,14 @@ func (f Function) unmatched(input, real string) error {
 	if f.By == "" {
 		return fmt.Errorf("what it gives depends on the capacity Go picks for a longer list, and for %s no capacity that Proctor tried gives what the function gives: %s", input, real)
 	}
-	return fmt.Errorf("what it gives depends on the number of an any step, and for %s no number that Proctor tried gives what the function gives: %s", input, real)
+	return fmt.Errorf("what it gives depends on the number of an any or room step, and for %s no number that Proctor tried gives what the function gives: %s", input, real)
 }
 
 func (f Function) unpromised(input string) error {
 	if f.By == "" {
 		return fmt.Errorf("for %s it depends on the capacity Go picks for a longer list, which Go doesn't promise, so a rule may hold today and break with another Go release; let the rules hold for every capacity that is large enough", input)
 	}
-	return fmt.Errorf("for %s it depends on the number of an any step, which nothing promises, so a rule may hold in one run and break in another; let the rules hold for every number the step allows", input)
+	return fmt.Errorf("for %s it depends on the number of an any or room step, which nothing promises, so a rule may hold in one run and break in another; let the rules hold for every number the step allows", input)
 }
 
 func (p *plan) wrongLeft(what string) string {

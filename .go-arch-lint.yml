@@ -53,6 +53,7 @@ components:
   commands: { in: internal/commands }
   cmd: { in: cmd/proctor }
   spy: { in: cmd/proctor-spy }
+  driver-golang: { in: cmd/proctor-driver-golang }
   checkrequired: { in: scripts/checkrequired }
   nocomments: { in: scripts/nocomments }
 
@@ -107,6 +108,9 @@ deps:
     canUse: [cobra, pflag, protocol-clipolicy, protocol-duration, protocol-plural, protocol-urlport, yaml]
   cmd:
     mayDependOn: [commands]
+  driver-golang:
+    mayDependOn: [golang, language]
+    canUse: [protocol]
   checkrequired:
     canUse: [yaml]
   nocomments:

@@ -120,6 +120,8 @@ build_module simulators proctor-sim
 
 CGO_ENABLED=0 GOWORK=off go build -trimpath -buildvcs=false -o "$out/proctor-spy" ./cmd/proctor-spy
 echo "built $out/proctor-spy"
+CGO_ENABLED=0 GOWORK=off go build -trimpath -buildvcs=false -o "$out/proctor-driver-golang" ./cmd/proctor-driver-golang
+echo "built $out/proctor-driver-golang, only for the self-check"
 
 linux_archs="amd64 arm64"
 for arch in $linux_archs; do

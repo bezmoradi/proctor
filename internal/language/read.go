@@ -29,7 +29,8 @@ type fault struct{ error }
 
 type reader struct {
 	types   map[string]proof.Type
-	named   map[string]bool
+	named   map[string]string
+	free    bool
 	nilable []proof.Variable
 	loops   int
 	spots   int
@@ -60,7 +61,7 @@ func read(f *function) (out proof.Function, err error) {
 	if strings.TrimSpace(f.Assumes) == "" {
 		fail("function.assumes", "it is missing; say what the translation takes for granted, such as how wide a number is")
 	}
-	r := &reader{types: map[string]proof.Type{}, named: map[string]bool{}}
+	r := &reader{types: map[string]proof.Type{}, named: map[string]string{}}
 	out.Params = r.fresh("function.params", f.Params, false)
 	r.allWithin("function.params", out.Params, out.Params)
 	out.Results = r.fresh("function.results", f.Results, false)
@@ -75,6 +76,7 @@ func read(f *function) (out proof.Function, err error) {
 	if f.Free != "" {
 		out.Free = proof.Variable{Name: f.Free, Type: address}
 		r.declare("function.free", out.Free)
+		r.free = true
 	}
 	if (len(out.Memories) > 0) != (f.Free != "") {
 		fail("function.free", "a function with memories names the first free address, and one without memories has none")
@@ -168,15 +170,15 @@ func (r *reader) declare(at string, v proof.Variable) {
 	r.types[v.Name] = v.Type
 }
 
-func (r *reader) nameOnce(at string, unnamed bool, name string, aliases []string) {
+func (r *reader) nameOnce(at string, unnamed bool, name string, aliases []string, holder, set string) {
 	if unnamed {
 		return
 	}
 	for _, n := range append([]string{name}, aliases...) {
-		if r.named[n] {
+		if of, taken := r.named[n]; taken && (set == "" || of != set) {
 			fail(at, "the name %q is taken, so a rule could mean either", n)
 		}
-		r.named[n] = true
+		r.named[n] = holder
 	}
 }
 
@@ -189,7 +191,7 @@ func (r *reader) fresh(at string, list []variable, memory bool) []proof.Variable
 		}
 		r.declare(index(at, i), read)
 		if !memory {
-			r.nameOnce(index(at, i), read.Unnamed, read.Name, read.Aliases)
+			r.nameOnce(index(at, i), read.Unnamed, read.Name, read.Aliases, read.Name, "")
 		}
 		out = append(out, read)
 	}
@@ -222,7 +224,7 @@ func (r *reader) list(at string, l list, among []proof.Variable, where string) p
 	if l.Name == "" {
 		fail(at, "it has no name")
 	}
-	r.nameOnce(at, l.Unnamed, l.Name, l.Aliases)
+	r.nameOnce(at, l.Unnamed, l.Name, l.Aliases, "", l.Set)
 	part := func(member, name string, want proof.Type) {
 		r.holds(at+member, name, want)
 		if !slices.ContainsFunc(among, func(v proof.Variable) bool { return v.Name == name }) {
@@ -286,6 +288,7 @@ func itemOf(t proof.Type) proof.Type {
 var members = map[proof.StepKind][]string{
 	proof.StepAssign:      {"targets", "values"},
 	proof.StepAny:         {"targets", "values"},
+	proof.StepRoom:        {"targets", "values"},
 	proof.StepBranch:      {"condition", "then", "else"},
 	proof.StepLoop:        {"condition", "body", "loop"},
 	proof.StepCall:        {"targets", "body"},
@@ -352,7 +355,7 @@ func (r *reader) step(at string, s step) proof.Step {
 		out.Targets = r.targets(at, s.Targets)
 	case proof.StepReturn:
 		out.Values = r.exprs(at+".values", s.Values, 1)
-	case proof.StepAssign, proof.StepAny:
+	case proof.StepAssign, proof.StepAny, proof.StepRoom:
 		out.Values = r.exprs(at+".values", s.Values, 1)
 		out.Targets = r.targets(at, s.Targets)
 		r.fits(at, out)
@@ -362,9 +365,12 @@ func (r *reader) step(at string, s step) proof.Step {
 
 func (r *reader) fits(at string, s proof.Step) {
 	targets := s.Targets
-	if s.Kind == proof.StepAny {
+	if s.Kind == proof.StepRoom && !r.free {
+		fail(at, "room is taken from the first free address, and this function names none in free")
+	}
+	if s.Kind != proof.StepAssign {
 		if len(targets) != 1 || targets[0].Type != address {
-			fail(at+".targets", "the kind any has one target, of int64")
+			fail(at+".targets", "the kind %s has one target, of int64", s.Kind)
 		}
 		targets = []proof.Variable{targets[0], targets[0]}
 	}
@@ -421,11 +427,11 @@ func (r *reader) loop(at string, s step, out *proof.Step) {
 		}
 	}
 	outside := r.named
-	r.named = map[string]bool{}
+	r.named = map[string]string{}
 	for i, v := range l.Variables {
 		at := index(at+".loop.variables", i)
 		variable := r.variable(at, v)
-		r.nameOnce(at, variable.Unnamed, variable.Name, variable.Aliases)
+		r.nameOnce(at, variable.Unnamed, variable.Name, variable.Aliases, variable.Name, "")
 		r.holds(at, variable.Name, variable.Type)
 		read.Variables = append(read.Variables, variable)
 	}

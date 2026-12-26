@@ -304,3 +304,14 @@ scenarios:
               their arguments: [redacted], [redacted], INBOX [message of 15 bytes] [message of 4 bytes]
               a password in the log: False
               a password in received: False
+  - id: REV-013
+    name: "a driver that takes a connection and was configured without one refuses ready, prove and call"
+    steps:
+      - id: unconnected
+        do: cli.run
+        with: { command: review, args: [unconnected] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "configure: accepted\nready: not_configured the driver is configured for validation only, so ready isn't available\nprove: not_configured the driver is configured for validation only, so prove isn't available\ncall: not_configured the driver is configured for validation only, so call isn't available\nexit 0\n"

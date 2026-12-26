@@ -77,6 +77,7 @@ type walker struct {
 	paths
 	following
 	by      string
+	free    Variable
 	targets []Variable
 	returns []outcome
 	exits   *exits
@@ -100,7 +101,7 @@ func Unsupported(steps []Step) *Step {
 }
 
 func walk(f Function, how following) (paths, error) {
-	w := &walker{following: how, by: f.By, targets: f.Results}
+	w := &walker{following: how, by: f.By, free: f.Free, targets: f.Results}
 	w.stores = map[string]Expr{}
 	w.caller = how.given(f)
 	start := Truth(true)
@@ -198,7 +199,7 @@ func (w *walker) step(s Step, st state) (state, error) {
 		}
 		w.returns = append(w.returns, outcome{*st.live, values, st.vars, st.loop})
 		return state{}, nil
-	case StepAny:
+	case StepAny, StepRoom:
 		return w.any(s, st)
 	case StepCall:
 		return w.call(s, st)
@@ -225,9 +226,16 @@ func (w *walker) any(s Step, st state) (state, error) {
 	if err != nil {
 		return state{}, err
 	}
-	if w.by != "" {
-		w.addGap(gap{Apply(OpLt, Bool, ends[1], ends[0]), ofNone}, st, s.Place)
+	free := Read(w.free)
+	if s.Kind == StepRoom {
+		if free, err = resolve(free, st.vars); err != nil {
+			return state{}, err
+		}
 	}
+	s.Values = ends
+	limited, missing := s.ranged(free)
+	ends[1] = w.name("room for "+target.Name, limited.Values[1])
+	w.addGap(missing, st, s.Place)
 	if sameValue(ends[0], ends[1]) {
 		st.vars[target.Name] = ends[0]
 		return st, nil
