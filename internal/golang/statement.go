@@ -90,8 +90,14 @@ func (t *translator) effect(s *ast.ExprStmt) error {
 	if !ok {
 		return t.unsupported(describeExpr(s.X), s.Pos())
 	}
-	if t.builtin(call) == "panic" {
+	switch t.builtin(call) {
+	case "panic":
 		return t.panics(call)
+	case "copy":
+		_, err := t.copied(call)
+		return err
+	case "clear":
+		return t.cleared(call)
 	}
 	_, err := t.call(call)
 	return err
@@ -121,7 +127,7 @@ func (t *translator) returns(s *ast.ReturnStmt) error {
 	values := t.frame.named
 	if len(s.Results) > 0 {
 		var err error
-		if values, err = t.list(s.Results, t.frame.results); err != nil {
+		if values, err = t.list(s.Results, t.frame.results, true); err != nil {
 			return err
 		}
 	}
@@ -169,55 +175,139 @@ func (t *translator) panicStep(at token.Pos, what string) {
 func (t *translator) panicIf(at token.Pos, cond proof.Expr, what string) {
 	then := t.inside(func() { t.panicStep(at, what) })
 	t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(at), Condition: cond, Then: then})
-	t.order.panics = true
+	t.order.panics, t.order.kinds[what] = true, true
 }
 
 func (t *translator) assignment(s *ast.AssignStmt) error {
 	if op, compound := assignOperators[s.Tok]; compound {
-		if isText(t.src.info.TypeOf(s.Lhs[0])) {
-			return t.unsupported("the operator "+s.Tok.String(), s.TokPos)
-		}
-		x, err := t.scalar(s.Lhs[0])
-		if err != nil {
-			return err
-		}
-		result, err := t.binary(op, s.TokPos, x, s.Rhs[0])
-		if err != nil {
-			return err
-		}
-		return t.store(s.Lhs[0], known(t.src.info.TypeOf(s.Lhs[0]), result))
+		return t.compound(s, op)
 	}
-	targets := make([]types.Type, len(s.Lhs))
+	if done, err := t.appendsTo(s); done || err != nil {
+		return err
+	}
+	targets, spots := make([]types.Type, len(s.Lhs)), make([]*spot, len(s.Lhs))
+	variables := false
 	for i, l := range s.Lhs {
-		if !isBlank(l) {
-			targets[i] = t.wanted(l, t.src.info.TypeOf(l))
+		if isBlank(l) {
+			continue
+		}
+		targets[i] = t.wanted(l, t.src.info.TypeOf(l))
+		var err error
+		if spots[i], err = t.spot(l); err != nil {
+			return err
+		}
+		variables = variables || spots[i] == nil
+	}
+	if variables && len(s.Lhs) > 1 {
+		for _, target := range spots {
+			if target != nil {
+				t.pin(target)
+			}
 		}
 	}
-	values, err := t.list(s.Rhs, targets)
+	values, err := t.list(s.Rhs, targets, variables)
 	if err != nil {
 		return err
 	}
-	if t.order.panicking > 1 && t.changesRead(s.Lhs) {
+	if t.order.panicking > 1 && len(t.order.kinds) > 1 && t.changesRead(s.Lhs, spots) {
 		return t.unsupported("values that can panic in an assignment that changes what they read, an order Go leaves open,", s.Pos())
 	}
+	for _, target := range spots {
+		if target != nil {
+			t.check(target)
+		}
+	}
 	for i, l := range s.Lhs {
-		if isBlank(l) {
+		if isBlank(l) || spots[i] != nil {
 			continue
 		}
 		if err := t.store(l, values[i]); err != nil {
 			return err
 		}
 	}
+	t.put(s.Pos(), spots, values)
 	return nil
 }
 
-func (t *translator) changesRead(targets []ast.Expr) bool {
-	for _, l := range targets {
+func (t *translator) appendsTo(s *ast.AssignStmt) (bool, error) {
+	if s.Tok != token.ASSIGN || len(s.Lhs) != 1 || isBlank(s.Lhs[0]) {
+		return false, nil
+	}
+	call, ok := ast.Unparen(s.Rhs[0]).(*ast.CallExpr)
+	if !ok || t.builtin(call) != "append" || types.ExprString(s.Lhs[0]) != types.ExprString(call.Args[0]) {
+		return false, nil
+	}
+	if !namesVariable(s.Lhs[0]) {
+		return false, nil
+	}
+	to, err := t.look(s.Lhs[0])
+	if err != nil || !to.stored || to.to != nil || !t.src.layoutOf(to.of).known {
+		return false, err
+	}
+	_, err = t.appended(call, to.of, to.vars)
+	return true, err
+}
+
+func namesVariable(e ast.Expr) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return namesVariable(e.X)
+	}
+	return false
+}
+
+func (t *translator) compound(s *ast.AssignStmt, op token.Token) error {
+	target, err := t.spot(s.Lhs[0])
+	if err != nil {
+		return err
+	}
+	of := t.src.info.TypeOf(s.Lhs[0])
+	var x value
+	if target != nil {
+		t.check(target)
+		x = t.held(target)
+	} else if x, err = t.expr(s.Lhs[0]); err != nil {
+		return err
+	}
+	if isText(of) {
+		x, err = t.extended(x, s)
+	} else if _, plain := typeOf(of); plain {
+		var result proof.Expr
+		result, err = t.binary(op, s.TokPos, x.parts[0], s.Rhs[0])
+		x = known(of, result)
+	} else {
+		err = t.unsupported(describeExpr(s.Lhs[0]), s.Pos())
+	}
+	if err != nil {
+		return err
+	}
+	return t.keep(s.Pos(), s.Lhs[0], target, value{of: of, parts: x.parts})
+}
+
+func (t *translator) keep(at token.Pos, e ast.Expr, target *spot, v value) error {
+	if target == nil {
+		return t.store(e, v)
+	}
+	t.put(at, []*spot{target}, []value{v})
+	return nil
+}
+
+func (t *translator) changesRead(targets []ast.Expr, spots []*spot) bool {
+	read := func(part proof.Variable) bool { return t.order.reads[part.Name] }
+	for i, l := range targets {
+		if spots[i] != nil {
+			if slices.ContainsFunc(spots[i].memory.vars, read) {
+				return true
+			}
+			continue
+		}
 		if name, ok := ast.Unparen(l).(*ast.Ident); ok && (name.Name == "_" || t.src.info.Defs[name] != nil) {
 			continue
 		}
 		v, err := t.look(l)
-		if err != nil || slices.ContainsFunc(v.vars, func(part proof.Variable) bool { return t.order.reads[part.Name] }) {
+		if err != nil || slices.ContainsFunc(v.vars, read) {
 			return true
 		}
 	}
@@ -237,7 +327,7 @@ func isBlank(e ast.Expr) bool {
 	return ok && name.Name == "_"
 }
 
-func (t *translator) list(list []ast.Expr, targets []types.Type) ([]value, error) {
+func (t *translator) list(list []ast.Expr, targets []types.Type, apart bool) ([]value, error) {
 	if len(list) == 1 && len(targets) > 1 {
 		call, ok := ast.Unparen(list[0]).(*ast.CallExpr)
 		if !ok {
@@ -269,7 +359,7 @@ func (t *translator) list(list []ast.Expr, targets []types.Type) ([]value, error
 		if err != nil {
 			return nil, err
 		}
-		if len(list) > 1 {
+		if apart && len(list) > 1 {
 			v = t.snapshot(e.Pos(), v)
 		}
 		out[i] = v
@@ -324,15 +414,23 @@ func (t *translator) declare(name *ast.Ident, o types.Object, v value) error {
 }
 
 func (t *translator) incDec(s *ast.IncDecStmt) error {
-	x, err := t.scalar(s.X)
+	target, err := t.spot(s.X)
 	if err != nil {
+		return err
+	}
+	var x proof.Expr
+	if target != nil {
+		t.check(target)
+		x = t.held(target).parts[0]
+	} else if x, err = t.scalar(s.X); err != nil {
 		return err
 	}
 	op := proof.OpAdd
 	if s.Tok == token.DEC {
 		op = proof.OpSub
 	}
-	return t.store(s.X, known(t.src.info.TypeOf(s.X), proof.Apply(op, x.Type, x, proof.Const(x.Type, big.NewInt(1)))))
+	next := proof.Apply(op, x.Type, x, proof.Const(x.Type, big.NewInt(1)))
+	return t.keep(s.Pos(), s.X, target, known(t.src.info.TypeOf(s.X), next))
 }
 
 func (t *translator) declaration(s *ast.DeclStmt) error {
@@ -365,7 +463,7 @@ func (t *translator) varSpec(s *ast.ValueSpec) error {
 	var values []value
 	if len(s.Values) > 0 {
 		var err error
-		if values, err = t.list(s.Values, targets); err != nil {
+		if values, err = t.list(s.Values, targets, true); err != nil {
 			return err
 		}
 	}

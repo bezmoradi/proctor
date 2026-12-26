@@ -216,14 +216,14 @@ func (t *translator) see(l *proof.Loop, c *loopCopy, o *types.Var, i int) error 
 		v = v.to.at
 	}
 	of := t.src.layoutOf(v.of)
+	lists, err := t.lists(of, v.vars, name, o.Pos())
+	if err != nil {
+		return err
+	}
 	for k, shown := range of.variables(name) {
 		if addNames(l, v.vars[k], shown) {
 			c.variables = append(c.variables, t.places(of, i)[k])
 		}
-	}
-	lists, err := t.lists(of, v.vars, name, o.Pos())
-	if err != nil {
-		return err
 	}
 	l.Lists, c.lists = append(l.Lists, lists...), append(c.lists, t.listPlaces(of, i)...)
 	return nil
@@ -374,7 +374,7 @@ func (t *translator) fallingIn(cond ast.Expr, counter types.Object, up bool) pro
 		return proof.Expr{}
 	}
 	var out proof.Expr
-	order, count := t.order, t.count
+	order, count, loops := t.order, t.count, t.loopCount
 	steps := t.inside(func() {
 		low, lowErr := t.scalar(small)
 		high, highErr := t.scalar(large)
@@ -382,7 +382,7 @@ func (t *translator) fallingIn(cond ast.Expr, counter types.Object, up bool) pro
 			out = difference(high, low)
 		}
 	})
-	t.order, t.count = order, count
+	t.order, t.count, t.loopCount = order, count, loops
 	if len(steps) > 0 {
 		return proof.Expr{}
 	}

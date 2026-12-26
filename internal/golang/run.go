@@ -26,6 +26,7 @@ const (
 	setKind       = "set"
 	givenKind     = "given"
 	mostTurns     = 64
+	mostListed    = 1 << 16
 )
 
 func (r *Reader) Run(ctx context.Context, name string, cases []proof.Case) ([]proof.Outcome, error) {
@@ -108,17 +109,17 @@ func writeWord(b *strings.Builder, of proof.Type, n *big.Int) {
 }
 
 func (f translation) mostWords(count int64) int64 {
-	most := mostSeen(f.Results, f.Returned, count)
+	most := mostSeen(f.Results, f.Returned)
 	for _, l := range f.loops {
-		most += mostTurns * mostSeen(l.Variables, l.Lists, count)
+		most += mostTurns * mostSeen(l.Variables, l.Lists)
 	}
 	return most + int64(len(f.Memories))*count*(1+mostTurns)
 }
 
-func mostSeen(variables []proof.Variable, lists []proof.List, count int64) int64 {
+func mostSeen(variables []proof.Variable, lists []proof.List) int64 {
 	words := int64(len(variables))
 	for _, l := range lists {
-		words += int64(len(l.Items)) * (1 + max(count, mostTextBytes))
+		words += int64(len(l.Items)) * 2 * (1 + mostListed)
 	}
 	return words
 }
@@ -272,7 +273,13 @@ func (w *words) seen(variables []proof.Variable, lists []proof.List) proof.Seen 
 	for _, l := range lists {
 		for _, item := range l.Items {
 			at := slices.IndexFunc(w.cells, func(m proof.Variable) bool { return m.Name == item.Memory })
-			out.Items = append(out.Items, w.memory(w.cells[at], w.count(max(w.inCase, mostTextBytes))))
+			if item.Text == "" {
+				out.Items = append(out.Items, w.memory(w.cells[at], w.count(mostListed)))
+				continue
+			}
+			lengths := w.memory(w.cells[at+1], w.count(mostListed))
+			bytes := w.memory(proof.Variable{Type: byteType}, w.count(mostListed))
+			out.Items = append(out.Items, lengths, bytes)
 		}
 	}
 	for _, m := range w.cells {
