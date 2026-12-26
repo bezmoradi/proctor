@@ -166,7 +166,7 @@ func (t *translator) inline(c callee, e *ast.CallExpr) ([]value, error) {
 
 func (t *translator) arguments(e *ast.CallExpr, wanted []types.Type) ([]value, error) {
 	if len(e.Args) == 1 && len(wanted) > 1 {
-		return t.list(e.Args, wanted)
+		return t.list(e.Args, wanted, true)
 	}
 	out := make([]value, len(wanted))
 	for i, to := range wanted {

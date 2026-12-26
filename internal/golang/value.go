@@ -99,6 +99,9 @@ func (t *translator) look(e ast.Expr) (value, error) {
 		x, err := t.unary(e)
 		return known(tv.Type, x), err
 	case *ast.BinaryExpr:
+		if e.Op == token.ADD && isText(tv.Type) {
+			return t.joined(e, tv.Type)
+		}
 		x, err := t.operation(e)
 		return known(tv.Type, x), err
 	case *ast.IndexExpr:
@@ -111,8 +114,18 @@ func (t *translator) look(e ast.Expr) (value, error) {
 		if t.src.info.Types[e.Fun].IsType() {
 			return t.conversion(e, tv.Type)
 		}
-		if t.builtin(e) == "len" {
-			return t.length(e, tv.Type)
+		switch t.builtin(e) {
+		case "len":
+			return t.measured(e, tv.Type, func(x list) proof.Expr { return x.length })
+		case "cap":
+			return t.measured(e, tv.Type, func(x list) proof.Expr { return x.capacity })
+		case "append":
+			return t.appended(e, tv.Type, nil)
+		case "make":
+			return t.made(e, tv.Type)
+		case "copy":
+			count, err := t.copied(e)
+			return known(tv.Type, count), err
 		}
 		values, err := t.call(e)
 		if err != nil {
@@ -205,6 +218,9 @@ func (t *translator) address(e *ast.UnaryExpr, of types.Type) (value, error) {
 }
 
 func (t *translator) literal(e *ast.CompositeLit, of types.Type) (value, error) {
+	if isList(of) {
+		return t.listed(e, of)
+	}
 	fields, ok := of.Underlying().(*types.Struct)
 	l := t.src.layoutOf(of)
 	if !ok || !l.known {
@@ -282,8 +298,21 @@ func (t *translator) fit(v value, to types.Type, at token.Pos) (value, error) {
 
 func (t *translator) conversion(e *ast.CallExpr, to types.Type) (value, error) {
 	ty, plain := typeOf(to)
+	from := t.src.info.TypeOf(e.Args[0])
+	switch {
+	case t.src.info.Types[e.Args[0]].IsNil() && isList(to):
+		return t.fit(value{null: true}, to, e.Pos())
+	case isText(from) && isBytes(to):
+		return t.asBytes(e, to)
+	case isBytes(from) && isText(to):
+		p, err := t.piece(e.Args[0])
+		if err != nil {
+			return value{}, err
+		}
+		return t.asText(e.Pos(), to, p)
+	}
 	if !plain {
-		if !sameKind(t.src.info.TypeOf(e.Args[0]), to) {
+		if !sameKind(from, to) {
 			return value{}, t.unsupported("a conversion to "+t.src.typeName(to), e.Pos())
 		}
 		v, err := t.expr(e.Args[0])

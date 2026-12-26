@@ -169,6 +169,13 @@ func serve(functions []function, in *bufio.Reader, answers io.Writer) error {
 	}
 }
 
+func ending(said string) string {
+	if kind, _, found := strings.Cut(said, " ["); found && strings.HasPrefix(said, "panic runtime ") {
+		return kind
+	}
+	return said
+}
+
 func (f function) answer(words []string) (string, error) {
 	said, err := f.run(f.call, words)
 	if err != nil {
@@ -179,8 +186,8 @@ func (f function) answer(words []string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if again != said {
-			return "", fmt.Errorf("the function gives %q, and its copy that reports each turn gives %q", said, again)
+		if ending(again) != ending(said) {
+			return "", fmt.Errorf("the function gives %q, and its copy that reports each turn gives %q; what depends on the capacity Go picks for a new list can differ", said, again)
 		}
 	}
 	return strings.Join(append([]string{said, "turns", strconv.Itoa(current.turns)}, current.words...), " "), nil
@@ -248,38 +255,57 @@ func (f function) arguments(words []string) ([]reflect.Value, *cells, error) {
 
 func (f function) fill(count int, words []string) (*cells, error) {
 	out := &cells{count: count, groups: map[int]reflect.Value{}, given: words, places: f.cells}
-	texts := map[int]bool{}
 	for _, p := range f.in {
 		if p.kind != "start" {
 			continue
 		}
 		of := typeAt(f.call.Type().In(p.path[0]), p.path[1:])
-		if of.Kind() == reflect.String {
-			texts[p.group] = true
-		} else if _, made := out.groups[p.group]; !made {
+		if _, made := out.groups[p.group]; !made && of.Kind() == reflect.Slice {
 			out.groups[p.group] = reflect.MakeSlice(reflect.SliceOf(of.Elem()), count, count)
 		}
 	}
 	for m, p := range f.cells {
-		items := words[m*count : (m+1)*count]
-		if texts[p.group] {
+		if p.kind == "bytes" {
 			bytes := make([]byte, count)
-			for i, word := range items {
+			for i, word := range words[m*count : (m+1)*count] {
 				if err := set(reflect.ValueOf(&bytes[i]).Elem(), word); err != nil {
 					return nil, err
 				}
 			}
 			out.text = string(bytes)
 		}
+	}
+	for m, p := range f.cells {
+		items := words[m*count : (m+1)*count]
 		list, made := out.groups[p.group]
 		for i := 0; made && i < count; i++ {
 			v, _ := part(list.Index(i), p.path)
-			if err := set(open(v), items[i]); err != nil {
+			var err error
+			switch p.kind {
+			case "":
+				err = set(open(v), items[i])
+			case "start":
+				err = out.write(open(v), items[i], words[(m+1)*count+i])
+			}
+			if err != nil {
 				return nil, fmt.Errorf("item %d of memory %d: %w", i, m, err)
 			}
 		}
 	}
 	return out, nil
+}
+
+func (c *cells) write(v reflect.Value, words ...string) error {
+	read := &reading{}
+	start, length := read.number(words[0]), read.number(words[1])
+	if read.err != nil {
+		return read.err
+	}
+	if start < 0 || length < 0 || start > c.count-length {
+		return fmt.Errorf("text from %d with %d bytes isn't within %d", start, length, c.count)
+	}
+	v.SetString(c.text[start : start+length])
+	return nil
 }
 
 func (c *cells) give(args []reflect.Value, p place, words []string) error {
@@ -296,21 +322,16 @@ func (c *cells) give(args []reflect.Value, p place, words []string) error {
 	if p.kind != "start" {
 		return set(v, words[0])
 	}
-	read := &reading{}
-	start, length := read.number(words[0]), read.number(words[1])
-	capacity := length
-	if v.Kind() == reflect.Slice {
-		capacity = read.number(words[2])
+	if v.Kind() == reflect.String {
+		return c.write(v, words...)
 	}
+	read := &reading{}
+	start, length, capacity := read.number(words[0]), read.number(words[1]), read.number(words[2])
 	if read.err != nil {
 		return read.err
 	}
 	if start < 0 || length < 0 || capacity < length || start > c.count-capacity {
 		return fmt.Errorf("a list from %d with %d of %d items isn't within %d", start, length, capacity, c.count)
-	}
-	if v.Kind() == reflect.String {
-		v.SetString(c.text[start : start+length])
-		return nil
 	}
 	if words[3] == "false" {
 		if start != 0 || capacity != 0 {
@@ -408,6 +429,9 @@ func (c *cells) shown(v reflect.Value, p place) []string {
 	case "length":
 		return []string{"int64", strconv.Itoa(v.Len())}
 	case "capacity":
+		if v.Cap() > 0 && c.address(v, p.group) == outside {
+			return []string{"int64", strconv.Itoa(outside)}
+		}
 		return []string{"int64", strconv.Itoa(v.Cap())}
 	}
 	return scalar(v)
@@ -432,10 +456,29 @@ func (c *cells) items(v reflect.Value, group int) []string {
 		if p.group != group {
 			continue
 		}
+		if p.kind == "length" {
+			continue
+		}
 		words = append(words, strconv.Itoa(v.Len()))
+		bytes := 0
 		for i := range v.Len() {
 			item, _ := part(v.Index(i), p.path)
+			if p.kind == "start" {
+				bytes += item.Len()
+				words = append(words, "int64", strconv.Itoa(item.Len()))
+				continue
+			}
 			words = append(words, scalar(item)...)
+		}
+		if p.kind != "start" {
+			continue
+		}
+		words = append(words, strconv.Itoa(bytes))
+		for i := range v.Len() {
+			item, _ := part(v.Index(i), p.path)
+			for k := range item.Len() {
+				words = append(words, scalar(item.Index(k))...)
+			}
 		}
 	}
 	return words
@@ -448,7 +491,14 @@ func (c *cells) now() []string {
 		for i := range c.count {
 			if held {
 				item, _ := part(list.Index(i), p.path)
-				words = append(words, scalar(item)...)
+				switch p.kind {
+				case "start":
+					words = append(words, "int64", strconv.Itoa(outside))
+				case "length":
+					words = append(words, "int64", strconv.Itoa(item.Len()))
+				default:
+					words = append(words, scalar(item)...)
+				}
 			} else {
 				words = append(words, "given", c.given[m*c.count+i])
 			}

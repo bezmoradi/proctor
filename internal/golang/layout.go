@@ -21,6 +21,7 @@ const (
 	lengthLeaf   leafKind = "length"
 	capacityLeaf leafKind = "capacity"
 	listLeaf     leafKind = "list"
+	bytesLeaf    leafKind = "bytes"
 )
 
 type leaf struct {

@@ -91,7 +91,9 @@ func (t *translator) places(l layout, from ...int) []place {
 		out[i] = place{path: slices.Concat(from, leaf.path), kind: leaf.kind}
 	}
 	for _, f := range l.lists {
-		out[f.first].group = t.memories[f.key()].group
+		for i := f.first; i < f.end(); i++ {
+			out[i].group = t.memories[f.key()].group
+		}
 	}
 	return out
 }

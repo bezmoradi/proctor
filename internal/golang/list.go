@@ -84,7 +84,7 @@ func (s *source) fitsList(item types.Type) bool {
 }
 
 func (s *source) fitsItem(t types.Type) bool {
-	if _, plain := typeOf(t); plain {
+	if _, plain := typeOf(t); plain || isText(t) {
 		return true
 	}
 	fields, ok := t.Underlying().(*types.Struct)
@@ -103,7 +103,7 @@ func (s *source) fitsItem(t types.Type) bool {
 			continue
 		}
 		_, nested := f.Type().Underlying().(*types.Struct)
-		if (nested || isText(f.Type()) || isList(f.Type()) || isError(f.Type())) && !s.fitsItem(f.Type()) {
+		if (nested || isList(f.Type()) || isError(f.Type())) && !s.fitsItem(f.Type()) {
 			return false
 		}
 	}
@@ -125,6 +125,11 @@ func (t *translator) memory(item types.Type, at token.Pos) (*memory, error) {
 	}
 	if len(t.memoryOrder) == 0 {
 		t.free = t.variable(firstFreeName, number)
+	}
+	if len(l.lists) > 0 {
+		if _, err := t.memory(nil, at); err != nil {
+			return nil, err
+		}
 	}
 	m := &memory{group: len(t.memoryOrder), size: size, of: item, item: l, vars: l.variables(called(t.unique(memoryOf + shown)))}
 	for i := range m.vars {
@@ -177,9 +182,8 @@ func itemKey(t types.Type) string {
 	}
 	var b strings.Builder
 	b.WriteString("struct{")
-	for i := range fields.NumFields() {
-		f := fields.Field(i)
-		fmt.Fprintf(&b, "%s %t %s %q;", f.Id(), f.Embedded(), itemKey(f.Type()), fields.Tag(i))
+	for f := range fields.Fields() {
+		fmt.Fprintf(&b, "%s %t %s;", f.Id(), f.Embedded(), itemKey(f.Type()))
 	}
 	return b.String() + "}"
 }
@@ -200,7 +204,14 @@ func (t *translator) lists(l layout, vars []proof.Variable, name naming, at toke
 			own.Capacity, own.Set = vars[f.first+2].Name, vars[f.first+3].Name
 		}
 		for i, leaf := range m.item.leaves {
-			own.Items = append(own.Items, proof.Item{Name: leaf.names[0], Aliases: leaf.names[1:], Memory: m.vars[i].Name})
+			if leaf.kind == lengthLeaf {
+				continue
+			}
+			item := proof.Item{Name: leaf.names[0], Aliases: leaf.names[1:], Memory: m.vars[i].Name}
+			if leaf.kind == startLeaf {
+				item.Length, item.Text = m.vars[i+1].Name, t.memories[""].vars[0].Name
+			}
+			own.Items = append(own.Items, item)
 		}
 		out = append(out, own)
 	}
@@ -242,7 +253,7 @@ func (t *translator) item(from list, of types.Type, i proof.Expr, at token.Pos) 
 		out.of = types.Typ[types.Uint8]
 	}
 	for k, v := range m.vars {
-		t.order.reads[v.Name] = true
+		t.order.reads[v.Name] = of != nil
 		out.parts[k] = itemAt(v, proof.Apply(proof.OpAdd, number, from.start, i))
 	}
 	return out, nil
@@ -286,12 +297,15 @@ func (t *translator) sliced(e *ast.SliceExpr) (value, error) {
 	return out, nil
 }
 
-func (t *translator) length(e *ast.CallExpr, of types.Type) (value, error) {
+func (t *translator) measured(e *ast.CallExpr, of types.Type, part func(list) proof.Expr) (value, error) {
 	x, err := t.expr(e.Args[0])
 	if err != nil {
 		return value{}, err
 	}
-	return known(of, listOf(x.parts).length), nil
+	if isText(x.of) || isList(x.of) {
+		return known(of, part(listOf(x.parts))), nil
+	}
+	return value{}, t.unsupported(describeExpr(e), e.Pos())
 }
 
 func within(i, bound proof.Expr, compare proof.Op) proof.Expr {
