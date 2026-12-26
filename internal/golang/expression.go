@@ -37,6 +37,8 @@ func typeOf(t types.Type) (proof.Type, bool) {
 func (t *translator) unary(e *ast.UnaryExpr) (proof.Expr, error) {
 	var op proof.Op
 	switch e.Op {
+	case token.ADD:
+		return t.scalar(e.X)
 	case token.SUB:
 		op = proof.OpNeg
 	case token.XOR, token.NOT:

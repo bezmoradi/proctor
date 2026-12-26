@@ -17,6 +17,7 @@ func RightU64(a uint64, n int) uint64 {
 func Bits(a, b uint8) uint8 { return a&b | (a&^b ^ b) }
 func Flip(a int8) int8      { return ^a }
 func FlipU(a uint8) uint8   { return ^a }
+func Plus(a int8) int8      { return +a - +1 }
 func DivU(a, b uint8) uint8 { return a / b }
 func RemU(a, b uint8) uint8 { return a % b }
 func Below(a, b uint8) bool { return a <= b && !(a >= b) }
@@ -51,6 +52,8 @@ rules <<'Y'
   - { id: FLIP-2, name: flipping a signed number is minus it, function: calc.Flip, requires: ["a == 0"], ensures: ["result == -a"] }
   - { id: FLIPU-1, name: flipping a byte takes it from 255, function: calc.FlipU, ensures: ["result == 255 - a"] }
   - { id: FLIPU-2, name: flipping a byte is minus it less one, function: calc.FlipU, requires: ["a == 1"], ensures: ["result == -a - 1"] }
+  - { id: PLUS-1, name: a plus before a number changes nothing, function: calc.Plus, requires: ["a > -128"], ensures: ["result == a - 1"] }
+  - { id: PLUS-2, name: a plus before a number takes its sign, function: calc.Plus, ensures: ["result >= 0"] }
   - { id: DIVU-1, name: an unsigned number is divided without a sign, function: calc.DivU, requires: ["a == 200", "b == 3"], ensures: ["result == 66"] }
   - { id: REMU-1, name: an unsigned remainder has no sign, function: calc.RemU, requires: ["a == 200", "b == 3"], ensures: ["result == 2"] }
   - { id: BELOW-1, name: unsigned numbers are ordered without a sign, function: calc.Below, ensures: ["result == (a < b)"] }
