@@ -92,7 +92,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		}
 		src = cs
 	}
-	r := integrity.Load(src, c.config)
+	r := integrity.LoadWithProofsAlone(src, c.config)
 	if cs != nil {
 		r.Commit = cs.OID()
 	}

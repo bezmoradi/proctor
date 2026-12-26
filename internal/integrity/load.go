@@ -96,7 +96,11 @@ func LoadConfig(src Source, configPath string) *Report {
 	return r
 }
 
-func Load(src Source, configPath string) *Report {
+func Load(src Source, configPath string) *Report { return load(src, configPath, false) }
+
+func LoadWithProofsAlone(src Source, configPath string) *Report { return load(src, configPath, true) }
+
+func load(src Source, configPath string, proofsAlone bool) *Report {
 	r := LoadConfig(src, configPath)
 	if r.Config == nil {
 		return r
@@ -118,7 +122,7 @@ func Load(src Source, configPath string) *Report {
 	}
 	r.Manifest = &man
 	r.manifestPartial = !whole
-	if len(man.Specifications) == 0 && whole {
+	if len(man.Specifications) == 0 && whole && !(proofsAlone && len(man.Proofs) > 0) {
 		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications; list at least one under specifications, each with an id and a path")
 	}
 	r.validatePlacement(&man, manifestPath)

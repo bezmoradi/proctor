@@ -22,6 +22,12 @@ says width '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int1
 says name '{"function": {"assumes": "x", "params": [{"name": "", "type": "int8"}]}}'
 says memory '{"function": {"assumes": "x", "memories": [{"name": "m", "type": "int8[]"}]}}'
 says nomemory '{"function": {"assumes": "x", "free": "f"}}'
+says within '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int8", "within": "p"}]}}'
+says withinitself '{"function": {"assumes": "x", "params": [{"name": "p", "type": "bool", "nilable": true, "within": "p"}]}}'
+says withinplain '{"function": {"assumes": "x", "params": [{"name": "p", "type": "bool"}, {"name": "a", "type": "int8", "within": "p"}]}}'
+says withinresult '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int8", "within": "r"}], "results": [{"name": "r", "type": "bool", "nilable": true}]}}'
+says withinlist '{"function": {"assumes": "x", "params": [{"name": "s", "type": "int64"}, {"name": "n", "type": "int64"}], "memories": [{"name": "m", "type": "uint8[]"}], "free": "f", "given": [{"name": "t", "start": "s", "length": "n", "most": 9, "within": "p", "items": [{"memory": "m"}]}]}}'
+says nilnumber '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int8", "nilable": true}]}}'
 says again '{"function": {"assumes": "x", "params": [{"name": "a", "type": "int8"}, {"name": "a", "type": "int8"}]}}'
 gives operator "{\"op\": \"pow\", \"args\": [$a, $a]}"
 gives counts "{\"op\": \"count\", \"args\": [$a, $a, $a, $a]}"
@@ -34,6 +40,7 @@ gives json '{"op": "const", "type": "int8", "number": 1}'
 gives unknown '{"op": "var", "name": "b"}'
 gives truth "{\"op\": \"lt\", \"args\": [$a, $a]}"
 gives more "$a, $a"
+says looplist '{"function": {"assumes": "x", "params": [{"name": "s", "type": "int64"}, {"name": "n", "type": "int64"}], "memories": [{"name": "m", "type": "uint8[]"}], "free": "f", "steps": [{"kind": "loop", "file": "shop/price.py", "line": 1, "condition": {"op": "lt", "args": [{"op": "var", "name": "n"}, {"op": "var", "name": "s"}]}, "loop": {"line": "for", "variables": [{"name": "s", "type": "int64"}], "lists": [{"name": "t", "start": "s", "length": "n", "most": 9, "items": [{"memory": "m"}]}]}}]}}'
 does kind "{\"kind\": \"goto\", $(at 1)}"
 does extra "{\"kind\": \"panic\", $(at 1), \"what\": \"x\", \"then\": []}"
 does condition "{\"kind\": \"branch\", $(at 1), \"condition\": $a}"
