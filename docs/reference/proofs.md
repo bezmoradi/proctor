@@ -264,7 +264,7 @@ Proctor runs Z3 5.5.0 as a separate program, on Linux and macOS, for x64 and arm
 
 ### Limits
 
-Z3 stops after a fixed amount of work for each question, 20 million units of its own count (`rlimit`), and not after a time. A slower machine takes longer and gives the same answer; the whole amount takes 7 to 16 seconds on a Raspberry Pi 5. A proof that reaches the limit is UNKNOWN: split the function, or let `requires` allow fewer inputs. Looking for inputs to compare on gets a quarter of that work for each question.
+Z3 stops after a fixed amount of work for each question, 20 million units of its own count (`rlimit`), and not after a time. A slower machine takes longer and gives the same answer; the whole amount takes 7 to 16 seconds on a Raspberry Pi 5. A proof that reaches the limit is UNKNOWN: split the function, or let `requires` allow fewer inputs. Multiplying two unknown numbers, or dividing by one, is the usual cause: let `requires` keep one of them small. Looking for inputs to compare on gets a quarter of that work for each question.
 
 **Numbers in rules at a loop** go to Z3 as whole numbers that wrap where Go's do, which means the same and is far less work. Whole numbers can't say what `^`, `|`, `&` with a number other than 0, 1, 3, 7 and so on, and a shift by a variable give. There Proctor lets the value be anything, so a rule about such a value can stay UNKNOWN although it holds.
 
