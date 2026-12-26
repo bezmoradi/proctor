@@ -58,6 +58,9 @@ func (v *view) counted(conditions []Expr) ([]Expr, error) {
 	met := map[string]bool{}
 	var out []Expr
 	for len(terms) > 0 && len(met) < mostCounted {
+		if err := v.q.stopped(); err != nil {
+			return nil, err
+		}
 		c := terms[0]
 		terms = terms[1:]
 		key := fmt.Sprint(c)
@@ -79,10 +82,10 @@ func countOver(memory, start, length, item Expr) Expr {
 	return Apply(OpCount, address, memory, start, length, item)
 }
 
-func writtenFacts(c Expr, stores map[string]Expr) (facts, terms []Expr) {
+func writtenFacts(c Expr, kept stores) (facts, terms []Expr) {
 	memory, start, length, item := c.Args[0], c.Args[1], c.Args[2], c.Args[3]
-	for memory.Op == OpVar && stores[memory.Name].Op != "" {
-		memory = stores[memory.Name]
+	for memory.Op == OpVar && kept.memories[memory.Name].Op != "" {
+		memory = kept.memories[memory.Name]
 	}
 	zero, far := numberOf(0), numberOf(farthest)
 	equal := func(a, b Expr) Expr { return Apply(OpEq, Bool, a, b) }
@@ -138,9 +141,11 @@ func countTerms(conditions []Expr, definitions []Definition) []Expr {
 		if e.Op == OpEvery {
 			bound = append(slices.Clip(bound), e.Args[0].Name)
 		}
-		if key := fmt.Sprint(e); e.Op == OpCount && !readsAny(e, bound) && !met[key] {
-			met[key] = true
-			out = append(out, e)
+		if e.Op == OpCount && !readsAny(e, bound) {
+			if key := fmt.Sprint(e); !met[key] {
+				met[key] = true
+				out = append(out, e)
+			}
 		}
 		for _, a := range e.Args {
 			gather(a, bound)
@@ -224,7 +229,7 @@ func checkWrittenCounts(memory, start, length, item Variable) error {
 		{filled, []tried{amount, value}},
 		{Apply(OpChoose, memory.Type, Read(kept), m, filled), []tried{amount, value, side}},
 	} {
-		facts, _ := writtenFacts(countOver(w.memory, Read(start), Read(length), Read(item)), nil)
+		facts, _ := writtenFacts(countOver(w.memory, Read(start), Read(length), Read(item)), stores{})
 		if err := checkFacts(facts, memory, slices.Concat(always, w.reads)); err != nil {
 			return err
 		}

@@ -1,6 +1,7 @@
 package smt
 
 import (
+	"context"
 	"fmt"
 	"math/big"
 	"slices"
@@ -16,6 +17,7 @@ const (
 )
 
 type script struct {
+	ctx       context.Context
 	head      string
 	text      strings.Builder
 	names     map[string]symbol
@@ -41,8 +43,8 @@ type symbol struct {
 	sum  *linear
 }
 
-func newScript(cells int, whole bool) *script {
-	return &script{names: map[string]symbol{}, bound: map[string]symbol{}, memories: map[string]proof.Expr{}, noted: map[string]bool{},
+func newScript(ctx context.Context, cells int, whole bool) *script {
+	return &script{ctx: ctx, names: map[string]symbol{}, bound: map[string]symbol{}, memories: map[string]proof.Expr{}, noted: map[string]bool{},
 		functions: &functions{names: map[string]string{}}, cells: cells, whole: whole}
 }
 
@@ -86,11 +88,11 @@ func logic(memories []proof.Variable, whole bool) string {
 	return plainLogic
 }
 
-func write(q proof.Question) (*script, error) {
+func write(ctx context.Context, q proof.Question) (*script, error) {
 	if err := check(q.Inputs, q.Memories, q.Cells); err != nil {
 		return nil, err
 	}
-	s := newScript(q.Cells, q.Whole)
+	s := newScript(ctx, q.Cells, q.Whole)
 	work := workLimit
 	if q.Quick {
 		work = quickLimit
@@ -226,6 +228,9 @@ func (s *script) sort(t proof.Type) string {
 func (s *script) expr(e proof.Expr) (string, error) { return s.write(e, either) }
 
 func (s *script) write(e proof.Expr, at side) (string, error) {
+	if err := proof.Stopped(s.ctx); err != nil {
+		return "", err
+	}
 	switch {
 	case e.Type.Memory:
 		return "", errMemory

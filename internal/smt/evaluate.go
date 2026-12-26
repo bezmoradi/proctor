@@ -23,7 +23,7 @@ type rounds struct {
 }
 
 func (z Z3) Evaluate(ctx context.Context, t proof.Table) ([][]*big.Int, error) {
-	r, err := newRounds(t)
+	r, err := newRounds(ctx, t)
 	if err != nil {
 		return nil, err
 	}
@@ -48,11 +48,11 @@ func (z Z3) Evaluate(ctx context.Context, t proof.Table) ([][]*big.Int, error) {
 	return rows, err
 }
 
-func newRounds(t proof.Table) (*rounds, error) {
+func newRounds(ctx context.Context, t proof.Table) (*rounds, error) {
 	if err := check(t.Inputs, t.Memories, t.Cells); err != nil {
 		return nil, err
 	}
-	s := newScript(t.Cells, t.Whole)
+	s := newScript(ctx, t.Cells, t.Whole)
 	s.table = true
 	s.head = options(workLimit, logic(t.Memories, t.Whole))
 	names, err := s.inputs(t.Inputs)

@@ -92,13 +92,14 @@ func (q *inquiry) ground(s shape) (fixed map[string]Expr, cells int64) {
 
 func (q *inquiry) view(s shape, how following, cells int64) (*view, error) {
 	v := &view{q: q, how: how, shape: s, cells: cells}
-	v.how.fold = true
+	v.how.fold, v.how.stopped = true, q.stopped
 	var err error
 	if how.each >= 0 {
 		if v.paths, err = walk(q.function, v.how); err != nil {
 			return nil, err
 		}
 	}
+	v.stores.stopped = q.stopped
 	given := v.how.given(q.function)
 	facts := append(q.function.facts(), q.function.textFacts(cells)...)
 	if cells > 0 && q.function.Free.Name != "" {
@@ -118,7 +119,10 @@ func (q *inquiry) view(s shape, how following, cells int64) (*view, error) {
 
 func (v *view) expr(e Expr, values map[string]Expr) (Expr, error) {
 	r, err := resolve(e, values)
-	return simplify(r, v.stores), err
+	if err != nil {
+		return Expr{}, err
+	}
+	return simplify(r, v.stores), v.q.stopped()
 }
 
 func (v *view) all(list []Expr, values map[string]Expr) ([]Expr, error) {
@@ -181,6 +185,9 @@ func (d doubt) same(other doubt) bool {
 }
 
 func (v *view) find(ctx context.Context, g goal, quick bool) Answer {
+	if err := v.q.stopped(); err != nil {
+		return Answer{Undecided: err.Error()}
+	}
 	question, possible, err := v.question(g)
 	switch {
 	case err != nil:
@@ -204,7 +211,7 @@ func (v *view) find(ctx context.Context, g goal, quick bool) Answer {
 }
 
 func (v *view) writes() bool {
-	for _, e := range v.stores {
+	for _, e := range v.stores.memories {
 		if !e.isTextConstant() {
 			return true
 		}
@@ -288,6 +295,7 @@ func (v *view) doubtful(d doubt) goal {
 }
 
 func (v *view) settle(ctx context.Context, d doubt) Answer {
+	v.q.doing = "finding out " + d.asks
 	a := v.find(ctx, v.doubtful(d), true)
 	if a.Undecided == "" {
 		return a

@@ -31,6 +31,9 @@ func (q *inquiry) falseAt(s *study, h head) error {
 	if len(p.keeps) == 0 {
 		return nil
 	}
+	if err := q.stopped(); err != nil {
+		return err
+	}
 	f := q.function.atLoop(p.loop, p.keeps)
 	env := q.function.withGiven(h.env, s.input)
 	names, err := f.amounts(env.numbers(), env.item)
@@ -69,6 +72,7 @@ func (q *inquiry) compareByRules(ctx context.Context, v *view) (Verdict, error) 
 	if !slices.ContainsFunc(q.studies, func(s *study) bool { return s.allowed }) {
 		return Verdict{}, errors.New(noInputSeen)
 	}
+	q.doing = comparing
 	tasks, err := v.tasks()
 	if err != nil {
 		return Verdict{}, err
@@ -95,6 +99,7 @@ func (q *inquiry) compareByRules(ctx context.Context, v *view) (Verdict, error) 
 	if err := q.runAll(ctx); err != nil {
 		return Verdict{}, err
 	}
+	q.doing = comparing
 	if err := q.seenFalse(); err != nil {
 		return Verdict{}, err
 	}
@@ -171,6 +176,7 @@ func (q *inquiry) coverLoops(ctx context.Context, v *view) error {
 		if q.covered(c) {
 			continue
 		}
+		q.doing = "looking for an input that takes " + s.what()
 		a, err := v.decide(ctx, v.assuming(goal{conditions: []Expr{s.taken}}, len(v.assumed)), nil, 0)
 		if err != nil {
 			return err
@@ -187,7 +193,11 @@ func (q *inquiry) coverLoops(ctx context.Context, v *view) error {
 			}
 		}
 		if !q.covered(c) {
-			return fmt.Errorf("no input was found that takes %s, to compare it with the %s", s.what(), q.function.real())
+			advice := ""
+			if s.grows {
+				advice = "; if the list always has room, show it with a rule at the loop about its length, such as len(out) == 2 * turns"
+			}
+			return fmt.Errorf("no input was found that takes %s, to compare it with the %s%s", s.what(), q.function.real(), advice)
 		}
 	}
 	if err := q.varySides(v.sides); err != nil {

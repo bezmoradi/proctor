@@ -78,6 +78,9 @@ func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function,
 		return err
 	}
 	for n, c := range cases {
+		if err := q.stopped(); err != nil {
+			return err
+		}
 		names, err := free.givenAmounts(c)
 		if err != nil {
 			return err

@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+const comparing = "comparing the formula with the function"
+
 const ourMistake = "this is a mistake in Proctor, so report it with the function and its rules"
 
 type row struct {
@@ -20,6 +22,7 @@ type row struct {
 }
 
 func (q *inquiry) compare(ctx context.Context) (Verdict, error) {
+	q.doing = comparing
 	if err := q.checkOperators(ctx, q.expressions()); err != nil {
 		return Verdict{}, err
 	}
@@ -60,6 +63,7 @@ func (q *inquiry) compare(ctx context.Context) (Verdict, error) {
 }
 
 func (q *inquiry) run(ctx context.Context, cases []Case) ([]Outcome, error) {
+	q.doing = "running the function to compare it with the formula"
 	outcomes, err := q.runner.Run(ctx, q.name, q.function.runnable(cases))
 	if err != nil {
 		return nil, fmt.Errorf("the formula can't be compared with the %s: %w", q.function.real(), err)
@@ -79,7 +83,7 @@ func (q *inquiry) oneText(c Case, real *Outcome) error {
 	if real.Panic == "" || !anyStep(q.function.Steps, func(s Step) bool { return s.Or == real.Panic }) {
 		return nil
 	}
-	own, err := q.function.follow(c, mostRun, leastPick)
+	own, err := q.function.follow(q.stopped, c, mostRun, leastPick)
 	if err != nil {
 		return q.forInput(c, err)
 	}
@@ -159,7 +163,7 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 	if !formula.equals(real, q.function, input) {
 		return nil, q.function.disagree("Proctor's formula", "", "the formula gives", input, q.function.toldResults(input, formula), q.function.toldResults(input, real))
 	}
-	own, err := q.function.follow(input, mostRun, leastPick)
+	own, err := q.function.follow(q.stopped, input, mostRun, leastPick)
 	if err != nil {
 		return nil, q.forInput(input, err)
 	}

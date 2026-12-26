@@ -29,7 +29,7 @@ func (w *walker) watched(s Step, st state) error {
 		return nil
 	}
 	taken := w.name("then", Both(*st.live, met))
-	w.sides = append(w.sides, side{taken, visit{place: s.Place, yes: true, turn: w.turn}})
+	w.sides = append(w.sides, side{taken: taken, place: s.Place, yes: true, turn: w.turn})
 	_, err = w.steps(s.Then, st.on(taken))
 	return err
 }

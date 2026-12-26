@@ -31,6 +31,7 @@ type visit struct {
 type side struct {
 	taken Expr
 	visit
+	grows bool
 }
 
 type paths struct {
@@ -45,7 +46,7 @@ type paths struct {
 	ways        []Expr
 	ends        map[string]Expr
 	open        []Expr
-	stores      map[string]Expr
+	stores      stores
 	points      []*point
 	heads       []*turnHead
 	outs        []outcome
@@ -102,7 +103,7 @@ func Unsupported(steps []Step) *Step {
 
 func walk(f Function, how following) (paths, error) {
 	w := &walker{following: how, by: f.By, targets: f.Results}
-	w.stores = map[string]Expr{}
+	w.stores = stores{map[string]Expr{}, how.stopped}
 	w.caller = how.given(f)
 	start := Truth(true)
 	st := state{live: &start, vars: maps.Clone(w.caller)}
@@ -169,6 +170,9 @@ func (w *walker) steps(steps []Step, st state) (state, error) {
 	for _, s := range steps {
 		if st.live == nil {
 			return st, nil
+		}
+		if err := w.stopped(); err != nil {
+			return state{}, err
 		}
 		var err error
 		if st, err = w.step(s, st); err != nil {
@@ -322,13 +326,15 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	}
 	met := w.name("met", cond)
 	if met.Op == OpConst {
-		w.settled = append(w.settled, side{*st.live, visit{place: s.Place, yes: !isZero(met), turn: w.turn}})
+		w.settled = append(w.settled, side{taken: *st.live, place: s.Place, yes: !isZero(met), turn: w.turn})
 		if met.Number.Sign() != 0 {
 			return w.steps(s.Then, st)
 		}
 		return w.steps(s.Else, st)
 	}
 	taken, skipped := w.fork(met, st, s.Place)
+	last := w.sides[len(w.sides)-2:]
+	last[0].grows, last[1].grows = growsList(s.Then), growsList(s.Else)
 	then, err := w.steps(s.Then, st.on(taken))
 	if err != nil {
 		return state{}, err
@@ -340,11 +346,15 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	return w.merge(then, other), nil
 }
 
+func growsList(steps []Step) bool {
+	return slices.ContainsFunc(steps, func(s Step) bool { return s.Kind == StepRoom || s.Kind == StepAny })
+}
+
 func (st state) on(live Expr) state { return state{&live, maps.Clone(st.vars), st.loop} }
 
 func (w *walker) fork(met Expr, st state, at Place) (taken, skipped Expr) {
 	taken, skipped = w.name("then", Both(*st.live, met)), w.name("else", Both(*st.live, Not(met)))
-	w.sides = append(w.sides, side{taken, visit{place: at, yes: true, turn: w.turn}}, side{skipped, visit{place: at, turn: w.turn}})
+	w.sides = append(w.sides, side{taken: taken, place: at, yes: true, turn: w.turn}, side{taken: skipped, place: at, turn: w.turn})
 	return taken, skipped
 }
 

@@ -123,16 +123,23 @@ type Engine struct {
 	runner  Runner
 	edges   map[string][]Case
 	checked map[string]bool
+	doing   string
 }
 
 func NewEngine(reader Reader, solver Solver, runner Runner) *Engine {
-	return &Engine{reader, solver, runner, map[string][]Case{}, map[string]bool{}}
+	return &Engine{reader: reader, solver: solver, runner: runner, edges: map[string][]Case{}, checked: map[string]bool{}}
 }
 
 func (e *Engine) Prove(ctx context.Context, c Claim) Verdict {
-	v, err := e.prove(ctx, c)
+	limited, cancel := context.WithTimeout(ctx, proofLimit)
+	defer cancel()
+	e.doing = "translating the function"
+	v, err := e.prove(limited, c)
 	if r, refused := errors.AsType[*Refusal](err); refused {
 		return Verdict{Result: Invalid, Why: err.Error(), Rule: r.Rule}
+	}
+	if limited.Err() != nil && (err != nil || v.Result == Proven) {
+		err = e.unfinished(ctx)
 	}
 	if err != nil {
 		return Verdict{Result: Unknown, Why: err.Error()}
@@ -171,13 +178,14 @@ func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensu
 	if err := bindRules(ensures, f.afterwards()); err != nil {
 		return Verdict{}, err
 	}
-	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures}
+	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures, stopped: func() error { return Stopped(ctx) }}
 	if err := q.matchLoops(c.Loops, loops); err != nil {
 		return Verdict{}, err
 	}
 	if !f.plain() {
 		return q.follow(ctx)
 	}
+	e.doing = "looking for inputs that meet requires"
 	if err := checkInputs(ctx, f, requires, e.solver); err != nil {
 		return Verdict{}, err
 	}
@@ -185,7 +193,7 @@ func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensu
 		return Verdict{}, err
 	}
 	var err error
-	if q.paths, err = walk(f, following{}); err != nil {
+	if q.paths, err = walk(f, following{stopped: q.stopped}); err != nil {
 		return Verdict{}, err
 	}
 	return q.settle(ctx)

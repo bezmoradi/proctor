@@ -8,12 +8,14 @@ const (
 )
 
 type speller struct {
-	stores map[string]Expr
+	stores stores
 	limits []Expr
 }
 
 func (s *speller) spell(e Expr) Expr {
 	switch {
+	case s.stores.stopped.met():
+		return e
 	case e.Op == OpEvery && len(e.Args) == 4:
 		return s.every(e)
 	case e.Op == OpEvery && len(e.Args) == 2:

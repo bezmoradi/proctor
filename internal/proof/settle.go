@@ -16,6 +16,7 @@ type inquiry struct {
 	studies           []*study
 	plans             map[int]*plan
 	turned            bool
+	stopped           stopping
 }
 
 func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
@@ -27,6 +28,7 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 	}
 	var undecided error
 	for _, d := range q.doubts {
+		q.doing = "finding out " + d.asks
 		a := q.solver.Find(ctx, q.question(d))
 		switch {
 		case a.Undecided != "":

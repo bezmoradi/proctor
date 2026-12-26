@@ -23,6 +23,7 @@ var (
 type environment map[string]exactValue
 
 type exactRun struct {
+	stopped  stopping
 	left     int
 	memories []Variable
 	size     int64
@@ -75,7 +76,7 @@ type followed struct {
 	end     environment
 }
 
-func (f Function) follow(c Case, most int, picker picker) (followed, error) {
+func (f Function) follow(stopped stopping, c Case, most int, picker picker) (followed, error) {
 	env := environment{}
 	for i, p := range f.Params {
 		env[p.Name] = exactValue{number: c.Values[i]}
@@ -87,7 +88,7 @@ func (f Function) follow(c Case, most int, picker picker) (followed, error) {
 	if f.Free.Name != "" {
 		env[f.Free.Name] = exactValue{number: big.NewInt(size)}
 	}
-	r := &exactRun{left: most, memories: f.Memories, size: size, visits: map[visit]bool{}, latest: map[int]environment{}, repeated: map[int]int{}, picker: picker, texts: f.textStarts(), top: size}
+	r := &exactRun{stopped: stopped, left: most, memories: f.Memories, size: size, visits: map[visit]bool{}, latest: map[int]environment{}, repeated: map[int]int{}, picker: picker, texts: f.textStarts(), top: size}
 	end, err := r.steps(f.Steps, env)
 	if err != nil {
 		return followed{}, err
@@ -184,6 +185,9 @@ func (env environment) item(memory string, at int64) (*big.Int, error) {
 
 func (r *exactRun) steps(steps []Step, env environment) (ending, error) {
 	for _, s := range steps {
+		if r.stopped.met() {
+			return ending{}, errInterrupted
+		}
 		end, err := r.step(s, env)
 		if err != nil {
 			return ending{}, placed(s.Place, err)

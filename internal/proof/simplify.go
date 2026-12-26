@@ -2,25 +2,33 @@ package proof
 
 import "math/big"
 
-const mostWritten = 256
+const (
+	mostWritten = 256
+	mostParts   = 1 << 19
+)
 
-func simplify(e Expr, stores map[string]Expr) Expr {
+type stores struct {
+	memories map[string]Expr
+	stopped  stopping
+}
+
+func simplify(e Expr, kept stores) Expr {
 	switch {
-	case len(e.Args) == 0:
+	case len(e.Args) == 0 || kept.stopped.met():
 		return e
 	case e.Op == OpEvery && len(e.Args) == 2:
-		return writtenCounts(e, stores)
+		return writtenCounts(e, kept)
 	}
-	e, constant := simplifiedArgs(e, stores)
+	e, constant := simplifiedArgs(e, kept)
 	switch e.Op {
 	case OpPut, OpCopy, OpFill:
 		return e
 	case OpCount:
-		return writtenCount(e, stores)
+		return writtenCount(e, kept)
 	case OpItem:
-		return itemOf(e, stores)
+		return itemOf(e, kept)
 	case OpEvery:
-		return writtenEvery(e, stores)
+		return writtenEvery(e, kept)
 	}
 	if constant {
 		return folded(e)
@@ -28,10 +36,10 @@ func simplify(e Expr, stores map[string]Expr) Expr {
 	return shorter(e)
 }
 
-func simplifiedArgs(e Expr, stores map[string]Expr) (Expr, bool) {
+func simplifiedArgs(e Expr, kept stores) (Expr, bool) {
 	args, constant := make([]Expr, len(e.Args)), true
 	for i, a := range e.Args {
-		args[i] = simplify(a, stores)
+		args[i] = simplify(a, kept)
 		constant = constant && args[i].Op == OpConst
 	}
 	e.Args = args
@@ -106,12 +114,12 @@ func shorterChoice(e Expr) Expr {
 	return e
 }
 
-func itemOf(e Expr, stores map[string]Expr) Expr {
+func itemOf(e Expr, kept stores) Expr {
 	memory, at := e.Args[0], e.Args[1]
 	for {
 		changed := memory
 		if memory.Op == OpVar {
-			changed = stores[memory.Name]
+			changed = kept.memories[memory.Name]
 		}
 		switch changed.Op {
 		case OpPut:
@@ -136,8 +144,8 @@ func itemOf(e Expr, stores map[string]Expr) Expr {
 				return Apply(OpItem, e.Type, memory, at)
 			}
 			if met {
-				by := simplify(Apply(OpSub, address, at, changed.Args[1]), nil)
-				memory, at = changed.Args[2], simplify(Apply(OpAdd, address, changed.Args[3], by), nil)
+				by := simplify(Apply(OpSub, address, at, changed.Args[1]), stores{})
+				memory, at = changed.Args[2], simplify(Apply(OpAdd, address, changed.Args[3], by), stores{})
 				continue
 			}
 		default:
@@ -182,7 +190,7 @@ func numbersBetween(from, to Expr) ([]*big.Int, bool) {
 	return out, true
 }
 
-func writtenEvery(e Expr, stores map[string]Expr) Expr {
+func writtenEvery(e Expr, kept stores) Expr {
 	bound, rule := e.Args[0], e.Args[3]
 	numbers, ok := numbersBetween(e.Args[1], e.Args[2])
 	switch {
@@ -195,26 +203,40 @@ func writtenEvery(e Expr, stores map[string]Expr) Expr {
 	for i, n := range numbers {
 		values[i] = Const(bound.Type, n)
 	}
-	return allOf(rule, bound.Name, values, stores)
+	return allOf(e, rule, bound.Name, values, kept)
 }
 
-func allOf(rule Expr, name string, values []Expr, stores map[string]Expr) Expr {
+func (e Expr) parts() int {
+	n := 1
+	for _, a := range e.Args {
+		n += a.parts()
+	}
+	return n
+}
+
+func allOf(e, rule Expr, name string, values []Expr, kept stores) Expr {
+	if len(values)*rule.parts() > mostParts {
+		return e
+	}
 	out := Truth(true)
 	for _, v := range values {
-		held := simplify(replaced(rule, name, v), stores)
+		if kept.stopped.met() {
+			return e
+		}
+		held := simplify(replaced(rule, name, v), kept)
 		out = shorterTruth(Both(out, held), out, held)
 	}
 	return out
 }
 
-func writtenCounts(e Expr, stores map[string]Expr) Expr {
+func writtenCounts(e Expr, kept stores) Expr {
 	rule := e.Args[1]
 	if rule.Op != OpEq || rule.Args[0].Op != OpCount || rule.Args[1].Op != OpCount {
 		return e
 	}
 	var values []Expr
 	for _, c := range rule.Args {
-		numbers, ok := numbersBetween(numberOf(0), simplify(c.Args[2], stores))
+		numbers, ok := numbersBetween(numberOf(0), simplify(c.Args[2], kept))
 		if !ok {
 			return e
 		}
@@ -222,10 +244,10 @@ func writtenCounts(e Expr, stores map[string]Expr) Expr {
 			values = append(values, itemAt(c.Args[0], c.Args[1], Const(address, n)))
 		}
 	}
-	return allOf(rule, e.Args[0].Name, values, stores)
+	return allOf(e, rule, e.Args[0].Name, values, kept)
 }
 
-func writtenCount(e Expr, stores map[string]Expr) Expr {
+func writtenCount(e Expr, kept stores) Expr {
 	numbers, ok := numbersBetween(numberOf(0), e.Args[2])
 	if !ok {
 		return e
@@ -235,7 +257,7 @@ func writtenCount(e Expr, stores map[string]Expr) Expr {
 		same := Apply(OpEq, Bool, itemAt(e.Args[0], e.Args[1], Const(address, n)), e.Args[3])
 		out = Apply(OpAdd, address, out, Apply(OpChoose, address, same, numberOf(1), numberOf(0)))
 	}
-	return simplify(out, stores)
+	return simplify(out, kept)
 }
 
 func replaced(e Expr, name string, by Expr) Expr {

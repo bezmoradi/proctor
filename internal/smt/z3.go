@@ -30,8 +30,6 @@ const (
 	notInWhole   = "Z3 found values that could break it, but it was asked in whole numbers, which can't say what an operator such as ^, | or a shift by a variable gives, so they may be wrong"
 )
 
-var errInterrupted = errors.New("it was interrupted")
-
 type Z3 struct {
 	Program string
 }
@@ -45,7 +43,7 @@ func (z Z3) Find(ctx context.Context, q proof.Question) proof.Answer {
 }
 
 func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
-	s, err := write(q)
+	s, err := write(ctx, q)
 	if err != nil {
 		return proof.Answer{}, err
 	}
@@ -102,7 +100,7 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 		return err
 	}
 	if err := cmd.Start(); err != nil && ctx.Err() != nil {
-		return errInterrupted
+		return proof.Stopped(ctx)
 	} else if err != nil {
 		return fmt.Errorf("Z3 can't be started: %w", err)
 	}
@@ -113,7 +111,7 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	waitErr := cmd.Wait()
 	switch {
 	case ctx.Err() != nil:
-		return errInterrupted
+		return proof.Stopped(ctx)
 	case errors.Is(limited.Err(), context.DeadlineExceeded):
 		return fmt.Errorf("Z3 hung: it reached neither an answer nor its work limit in %s, so it was stopped", hangLimit)
 	case complaint.String() == "(error \"out of memory\")\n":

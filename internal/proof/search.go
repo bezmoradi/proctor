@@ -34,6 +34,7 @@ func (q *inquiry) inputsFor(ctx context.Context, s side, c *chooser, count int) 
 	if count <= 0 {
 		return nil, nil
 	}
+	q.doing = "looking for an input that takes " + s.what()
 	ask := q.ask(s.taken)
 	first := q.solver.Find(ctx, ask)
 	switch {

@@ -39,6 +39,8 @@ func (p *plan) line(format string, args ...any) string {
 	return fmt.Sprintf("%s: the loop %q: %s", p.place, p.loop.Line, fmt.Sprintf(format, args...))
 }
 
+func (p *plan) named() string { return fmt.Sprintf("the loop %q, at %s", p.loop.Line, p.place) }
+
 func from(state string) string {
 	if state == "" {
 		return ""
@@ -352,6 +354,11 @@ func (q *inquiry) byRules(ctx context.Context) (*view, *failure, error) {
 		return nil, nil, err
 	}
 	for _, t := range tasks {
+		if q.doing = "checking the rules at "; t.at != nil {
+			q.doing += t.at.named()
+		} else {
+			q.doing = "finding out " + t.real.asks
+		}
 		a, err := v.decide(ctx, v.assuming(t.goal, t.facts), t.splits, 0)
 		if err != nil {
 			return nil, nil, err

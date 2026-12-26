@@ -32,12 +32,14 @@ type study struct {
 }
 
 func (q *inquiry) follow(ctx context.Context) (Verdict, error) {
+	q.doing = "looking for inputs that meet requires"
 	if err := q.checkRequires(ctx); err != nil {
 		return Verdict{}, err
 	}
 	if err := q.supported(); err != nil {
 		return Verdict{}, err
 	}
+	q.doing = "following the first inputs through the function"
 	if err := q.studyAll(); err != nil {
 		return Verdict{}, err
 	}
@@ -47,6 +49,7 @@ func (q *inquiry) follow(ctx context.Context) (Verdict, error) {
 	if err := q.seenFalse(); err != nil {
 		return Verdict{}, err
 	}
+	q.doing = "following the function turn by turn"
 	views, found, unsettled := q.complete(ctx)
 	switch {
 	case found != nil:
@@ -157,6 +160,9 @@ func (q *inquiry) checkAccess(ctx context.Context, free *view, i, k int) error {
 }
 
 func (q *inquiry) examine(c Case) (*study, error) {
+	if err := q.stopped(); err != nil {
+		return nil, err
+	}
 	if err := q.function.holdsCase(c); err != nil {
 		return nil, err
 	}
@@ -204,7 +210,7 @@ func (q *inquiry) studyAll() error {
 }
 
 func (q *inquiry) study(s *study, most int) error {
-	run, err := q.function.follow(s.input, most, leastPick)
+	run, err := q.function.follow(q.stopped, s.input, most, leastPick)
 	if errors.Is(err, errTooLong) {
 		return err
 	}
@@ -222,7 +228,7 @@ func (q *inquiry) study(s *study, most int) error {
 func (q *inquiry) picked(s *study, pickers []picker) ([]*study, error) {
 	var out []*study
 	for _, p := range pickers {
-		run, err := q.function.follow(s.input, mostRun, p)
+		run, err := q.function.follow(q.stopped, s.input, mostRun, p)
 		if errors.Is(err, errTooLong) || err == nil && slices.ContainsFunc(out, func(o *study) bool { return o.run.samePicks(run) }) {
 			continue
 		}

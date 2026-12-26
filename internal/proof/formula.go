@@ -79,6 +79,9 @@ func (e *evaluated) pickAsRun(picks []pick) error {
 }
 
 func (e *evaluated) value(x Expr) (exactValue, error) {
+	if err := e.q.stopped(); err != nil {
+		return exactValue{}, err
+	}
 	e.run.left = mostEvaluated
 	return e.run.value(x, e.env)
 }

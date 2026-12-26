@@ -108,7 +108,7 @@ A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Pri
 
 ### Rules at a loop
 
-A loop over a list of any length has no fixed number of turns, so Proctor can't follow it to its end. It then needs to know what stays true from turn to turn. Proctor finds simple rules itself, such as `0 <= lo`, `lo <= hi` and `hi <= len(x)`. You write the others under `loops`:
+A loop over a list of any length has no fixed number of turns, so Proctor can't follow it to its end. It then needs to know what stays true from turn to turn. Proctor finds simple rules itself, such as `0 <= lo`, `lo <= hi` and `hi <= len(x)`, and that a slice keeps the room it had before the loop and has enough for the turns left, when each turn appends at most one item. You write the others under `loops`:
 
 ```yaml
   - id: FIND-002
@@ -290,4 +290,4 @@ Z3 stops after a fixed amount of work for each question, 20 million units of its
 
 A question longer than 8 MB isn't asked, and gives UNKNOWN too.
 
-Two other limits only stop a Z3 that went wrong or needs too much, and give UNKNOWN too: 1 GB of memory, and 2 minutes for one question.
+Three other limits only stop what went wrong or needs too much, and give UNKNOWN too: 1 GB of memory for Z3, 2 minutes for one question and 20 minutes for one proof. The reason for the last one says what Proctor was doing, and the proofs after it go on. Ctrl-C and SIGTERM end the whole command soon, also in the middle of a calculation: each proof left is UNKNOWN, with what Proctor was doing.

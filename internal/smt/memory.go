@@ -62,6 +62,9 @@ func (s *script) item(memory proof.Expr, at string) (string, error) {
 	if !memory.Type.Memory {
 		return "", wrongTypes(memory)
 	}
+	if err := proof.Stopped(s.ctx); err != nil {
+		return "", err
+	}
 	if memory.Op == proof.OpVar {
 		name, err := s.variable(memory)
 		return fmt.Sprintf("(%s %s)", name, at), err
@@ -170,20 +173,26 @@ func (s *script) note(memory, address proof.Expr) error {
 }
 
 func (s *script) places(memory proof.Expr, at linear) ([]linear, error) {
-	out, met := []linear{at}, map[string]bool{s.sum(at): true}
-	var follow func(proof.Expr, linear) error
-	follow = func(m proof.Expr, at linear) error {
+	type visit struct{ memory, at string }
+	first := s.sum(at)
+	out, met, followed := []linear{at}, map[string]bool{first: true}, map[visit]bool{}
+	var follow func(proof.Expr, linear, string) error
+	follow = func(m proof.Expr, at linear, text string) error {
+		if err := proof.Stopped(s.ctx); err != nil {
+			return err
+		}
 		for m.Op == proof.OpVar {
 			value, defined := s.memories[m.Name]
-			if !defined {
+			if !defined || followed[visit{m.Name, text}] {
 				return nil
 			}
+			followed[visit{m.Name, text}] = true
 			m = value
 		}
 		if m.Op != proof.OpCopy {
 			for _, a := range m.Args {
 				if a.Type.Memory {
-					if err := follow(a, at); err != nil {
+					if err := follow(a, at, text); err != nil {
 						return err
 					}
 				}
@@ -199,14 +208,14 @@ func (s *script) places(memory proof.Expr, at linear) ([]linear, error) {
 			return err
 		}
 		source := at.add(to, minus).add(from, 1)
-		if text := s.sum(source); !met[text] && len(out) < mostReads {
-			met[text] = true
+		if read := s.sum(source); !met[read] && len(out) < mostReads {
+			met[read] = true
 			out = append(out, source)
-			if err := follow(m.Args[2], source); err != nil {
+			if err := follow(m.Args[2], source, read); err != nil {
 				return err
 			}
 		}
-		return follow(m.Args[0], at)
+		return follow(m.Args[0], at, text)
 	}
-	return out, follow(memory, at)
+	return out, follow(memory, at, first)
 }

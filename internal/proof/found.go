@@ -111,6 +111,13 @@ func (q *inquiry) memoryCandidates(p *point, isChanged func(string) bool) []Expr
 		}
 		out = append(out, l.facts(free)...)
 		if !l.isText() {
+			if room := (Variable{Name: l.Capacity, Type: address}); isChanged(l.Capacity) {
+				out = append(out, atMost(entry(room), Read(room)))
+			}
+			if left := p.loop.Left; left.Op != "" && isChanged(l.Length) {
+				spare := Apply(OpSub, address, number64(l.Capacity), number64(l.Length))
+				out = append(out, compared(OpLe, left, spare), compared(OpLt, left, spare))
+			}
 			out = append(out, Either(Apply(OpEq, Bool, number64(l.Capacity), numberOf(0)), atMost(given, number64(l.Start))))
 		}
 	}
@@ -172,6 +179,9 @@ func (q *inquiry) guessRules() error {
 				if h.loop != p.loop.Number {
 					continue
 				}
+				if err := q.stopped(); err != nil {
+					return err
+				}
 				env := q.function.withGiven(h.env, s.input)
 				for name, v := range h.entry {
 					env[atEntry+name] = v
@@ -201,6 +211,7 @@ func (q *inquiry) ownRules(ctx context.Context) (*view, error) {
 		}
 		dropped := false
 		for _, p := range v.points {
+			q.doing = "looking for facts that hold at " + p.named()
 			for _, m := range v.moments(p) {
 				kept, err := v.stillKept(ctx, m)
 				if err != nil {

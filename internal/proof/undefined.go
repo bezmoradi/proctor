@@ -13,6 +13,11 @@ const (
 	ofNone     = "picks a number from a range that holds none"
 )
 
+type denied struct {
+	name string
+	is   bool
+}
+
 type gap struct {
 	when Expr
 	what string
@@ -82,20 +87,24 @@ func (w *walker) excluded(e, live Expr) bool {
 	if e.Op == OpAnd && e.Type.IsBool() {
 		return w.excluded(e.Args[0], live) || w.excluded(e.Args[1], live)
 	}
-	return isZero(e) || w.follows(live, true, e)
+	return isZero(e) || w.follows(live, true, e, map[denied]bool{})
 }
 
-func (w *walker) follows(known Expr, is bool, not Expr) bool {
+func (w *walker) follows(known Expr, is bool, not Expr, met map[denied]bool) bool {
 	if !is && sameExpr(known, not) {
 		return true
 	}
-	either := func() bool { return w.follows(known.Args[0], is, not) || w.follows(known.Args[1], is, not) }
+	either := func() bool { return w.follows(known.Args[0], is, not, met) || w.follows(known.Args[1], is, not, met) }
 	switch {
 	case known.Op == OpVar:
+		if met[denied{known.Name, is}] {
+			return false
+		}
+		met[denied{known.Name, is}] = true
 		at := slices.IndexFunc(w.definitions, func(d Definition) bool { return d.Variable.Name == known.Name })
-		return at >= 0 && w.follows(w.definitions[at].Value, is, not)
+		return at >= 0 && w.follows(w.definitions[at].Value, is, not, met)
 	case known.Op == OpNot:
-		return w.follows(known.Args[0], !is, not)
+		return w.follows(known.Args[0], !is, not, met)
 	case known.Op == OpAnd && is, known.Op == OpOr && !is:
 		return known.Type.IsBool() && either()
 	}
@@ -128,6 +137,7 @@ func undefined(e Expr) error {
 func (q *inquiry) closeGaps(ctx context.Context) error {
 	for _, x := range q.paths.gaps {
 		d := x.gapDoubt()
+		q.doing = "finding out " + d.asks
 		a := q.solver.Find(ctx, q.question(d))
 		switch {
 		case a.Undecided != "":

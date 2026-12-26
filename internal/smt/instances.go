@@ -36,6 +36,9 @@ func (s *script) instances() error {
 				}
 			}
 			for _, value := range s.candidates(q, reads, witnesses) {
+				if err := proof.Stopped(s.ctx); err != nil {
+					return err
+				}
 				text := s.sum(value)
 				if q.tried[text] || made == mostInstances {
 					continue
@@ -100,7 +103,7 @@ func (s *script) converted(value linear, from, to proof.Type) linear {
 }
 
 func (s *script) findReads(q *every) error {
-	probe := newScript(s.cells, s.whole)
+	probe := newScript(s.ctx, s.cells, s.whole)
 	probe.names, probe.memories, probe.functions, probe.bound = s.names, s.memories, s.functions, maps.Clone(q.bound)
 	v := q.expr.Args[0]
 	probe.bound[v.Name] = symbol{name: unknownValue, t: v.Type}

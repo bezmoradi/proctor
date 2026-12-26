@@ -29,6 +29,7 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 	if !slices.ContainsFunc(q.studies, func(s *study) bool { return s.allowed }) {
 		return Verdict{}, errors.New(noInputSeen)
 	}
+	q.doing = comparing
 	var used []Expr
 	for _, v := range views {
 		used = append(used, v.expressions()...)
@@ -51,6 +52,7 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 	if err := q.runAll(ctx); err != nil {
 		return Verdict{}, err
 	}
+	q.doing = comparing
 	for _, v := range views {
 		if err := v.agree(ctx); err != nil {
 			return Verdict{}, err
@@ -130,6 +132,7 @@ func (q *inquiry) addSides(ctx context.Context, views []*view) error {
 }
 
 func (q *inquiry) learnSide(ctx context.Context, v *view, s side) (bool, error) {
+	q.doing = "looking for an input that takes " + s.what()
 	taken := v.allowed(goal{conditions: []Expr{s.taken}})
 	for _, cells := range append(v.rooms(), manyCells, 0) {
 		if cells > 0 && len(q.function.Memories) == 0 {
@@ -308,6 +311,9 @@ func (v *view) agreeOn(ctx context.Context, studies []*study, columns []column) 
 		return err
 	}
 	for n, s := range studies {
+		if err := v.q.stopped(); err != nil {
+			return err
+		}
 		if table[n][0].Sign() != 0 {
 			continue
 		}

@@ -9,11 +9,12 @@ import (
 const mostTurns = 64
 
 type following struct {
-	fold  bool
-	each  int
-	fixed map[string]Expr
-	plans map[int]*plan
-	rules map[int]*plan
+	fold    bool
+	each    int
+	fixed   map[string]Expr
+	plans   map[int]*plan
+	rules   map[int]*plan
+	stopped stopping
 }
 
 type turnHead struct {
@@ -48,7 +49,7 @@ func (w *walker) name(name string, e Expr) Expr {
 	}
 	v := w.define(name, e)
 	if e.Type.Memory {
-		w.stores[v.Name] = e
+		w.stores.memories[v.Name] = e
 	}
 	return Read(v)
 }

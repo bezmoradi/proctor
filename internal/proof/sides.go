@@ -51,7 +51,7 @@ func (w *walker) choices(e Expr, st state, at Place) error {
 				taken = simplify(taken, w.stores)
 			}
 			if !isZero(taken) {
-				w.sides = append(w.sides, side{taken, visit{place: at, yes: yes, turn: w.turn, of: c.of}})
+				w.sides = append(w.sides, side{taken: taken, place: at, yes: yes, turn: w.turn, of: c.of})
 			}
 		}
 	}
@@ -62,11 +62,14 @@ func (v visit) sameSide(o visit) bool {
 	return v.place == o.place && v.yes == o.yes && v.of == o.of
 }
 
-func (v visit) what() string {
-	if v.of != nil {
-		return "one side of the choose at " + v.place.String()
+func (s side) what() string {
+	switch {
+	case s.of != nil:
+		return "one side of the choose at " + s.place.String()
+	case s.grows:
+		return "the branch at " + s.place.String() + " where a list needs more room"
 	}
-	return "the branch at " + v.place.String()
+	return "the branch at " + s.place.String()
 }
 
 func (q *inquiry) varySides(sides []side) error {
@@ -199,7 +202,7 @@ func (q varier) takes(s visit, c Case) (bool, error) {
 	case !met:
 		return false, nil
 	}
-	run, err := q.function.follow(c, mostRun, leastPick)
+	run, err := q.function.follow(q.stopped, c, mostRun, leastPick)
 	switch {
 	case errors.Is(err, errTooLong):
 		return false, nil
