@@ -93,7 +93,7 @@ func (q *inquiry) confirm(ctx context.Context, d doubt, input []*big.Int) (Verdi
 	if !slices.Contains(broken, d.name()) {
 		return Verdict{}, fmt.Errorf("Z3 found that %s breaks %s, but the function's own answer (%s) doesn't by exact arithmetic; %s", given(q.function.Params, input), d.name(), q.told(outcomes[0]), ourMistake)
 	}
-	v := Verdict{Result: Broken, Breaks: d.breaks, With: allShown(q.function.Params, input)}
+	v := Verdict{Result: Broken, Breaks: d.breaks, With: allShown(q.function.Params, input), Input: inputOf(q.function.Params, input)}
 	if d.rule != nil {
 		v.Gives = q.told(outcomes[0])
 	}

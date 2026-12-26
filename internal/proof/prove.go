@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -82,6 +83,12 @@ type Verdict struct {
 	With   []string
 	Gives  string
 	Cases  int
+	Input  []Input
+	Rule   string
+}
+
+type Input struct {
+	Name, Value string
 }
 
 type rule struct {
@@ -112,8 +119,8 @@ func NewEngine(reader Reader, solver Solver, runner Runner) *Engine {
 
 func (e *Engine) Prove(ctx context.Context, c Claim) Verdict {
 	v, err := e.prove(ctx, c)
-	if _, refused := errors.AsType[*Refusal](err); refused {
-		return Verdict{Result: Invalid, Why: err.Error()}
+	if r, refused := errors.AsType[*Refusal](err); refused {
+		return Verdict{Result: Invalid, Why: err.Error(), Rule: r.Rule}
 	}
 	if err != nil {
 		return Verdict{Result: Unknown, Why: err.Error()}
@@ -226,6 +233,17 @@ func allShown(params []Variable, values []*big.Int) []string {
 	out := make([]string, len(params))
 	for i, p := range params {
 		out[i] = shown(p, values[i])
+	}
+	return out
+}
+
+func inputOf(params []Variable, values []*big.Int) []Input {
+	out := make([]Input, len(params))
+	for i, p := range params {
+		out[i] = Input{Name: p.Name, Value: values[i].String()}
+		if p.Type.IsBool() {
+			out[i].Value = strconv.FormatBool(values[i].Sign() != 0)
+		}
 	}
 	return out
 }

@@ -53,20 +53,25 @@ type runOptions struct {
 
 type treeState struct {
 	repo   *gitrepo.Repo
+	who    string
+	marked string
 	commit string
 	dirty  bool
 }
 
-const markedDirty = "so the report says provenance.worktree_dirty: true, which proctor report verdict refuses"
+const (
+	reportedDirty = "so the report says provenance.worktree_dirty: true"
+	markedDirty   = reportedDirty + ", which proctor report verdict refuses"
+)
 
-func readTreeState(repo *gitrepo.Repo, stderr io.Writer) *treeState {
-	t := &treeState{repo: repo}
+func readTreeState(repo *gitrepo.Repo, who, marked string, stderr io.Writer) *treeState {
+	t := &treeState{repo: repo, who: who, marked: marked}
 	commit, differs, err := t.read()
 	switch {
 	case err != nil:
-		fmt.Fprintf(stderr, "proctor run: comparing the working tree with its commit failed, %s: %s\n", markedDirty, safe(err.Error()))
+		fmt.Fprintf(stderr, "%s: comparing the working tree with its commit failed, %s: %s\n", t.who, t.marked, safe(err.Error()))
 	case differs != nil && differs.Hidden:
-		fmt.Fprintf(stderr, "proctor run: the working tree differs from its commit in a way git status doesn't show, %s: %s\n", markedDirty, safe(differs.What))
+		fmt.Fprintf(stderr, "%s: the working tree differs from its commit in a way git status doesn't show, %s: %s\n", t.who, t.marked, safe(differs.What))
 	}
 	t.commit, t.dirty = commit, err != nil || differs != nil
 	return t
@@ -241,7 +246,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return refuse(openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor run", stderr)
-	o.tree = readTreeState(repo, stderr)
+	o.tree = readTreeState(repo, "proctor run", markedDirty, stderr)
 	if o.set("browser-screenshots") {
 		dir, err := screenshotsFolder(o.screenshots, repo.Dir())
 		if err != nil {
@@ -314,31 +319,37 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 	return target, nil
 }
 
-func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Outcome, tree *treeState, inputs *runInputs, instances *instancesDoc) int {
+func localProvenance(rep *integrity.Report, tree *treeState) map[string]any {
 	prov := map[string]any{
 		"proctor_version": Version,
 		"config":          rep.ConfigPath,
 		"sha256":          rep.Hashes,
 		"worktree_dirty":  tree.dirty,
-		"inputs":          inputs,
 		"platform":        thisPlatform(),
 	}
 	if tree.commit != "" {
 		prov["commit"] = tree.commit
 	}
+	return prov
+}
+
+func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Outcome, tree *treeState, inputs *runInputs, instances *instancesDoc) int {
+	prov := localProvenance(rep, tree)
+	prov["inputs"] = inputs
 	doc := map[string]any{
-		"result":     out.Result,
-		"exit_code":  out.ExitCode,
-		"mode":       "local",
-		"trust":      localTrust,
-		"provenance": prov,
-		"run_id":     out.RunID,
-		"target":     out.Target,
-		"readiness":  out.Readiness,
-		"violations": append([]string{}, out.Violations...),
-		"summary":    out.Summary,
-		"scenarios":  out.Scenarios,
-		"instances":  instances,
+		"result":                out.Result,
+		"exit_code":             out.ExitCode,
+		"mode":                  "local",
+		"trust":                 localTrust,
+		"provenance":            prov,
+		"run_id":                out.RunID,
+		"target":                out.Target,
+		"readiness":             out.Readiness,
+		"violations":            append([]string{}, out.Violations...),
+		"summary":               out.Summary,
+		"scenarios":             out.Scenarios,
+		"instances":             instances,
+		"unsettled_proof_files": len(rep.Manifest.Proofs),
 	}
 	if out.Drivers != nil {
 		doc["drivers"] = out.Drivers

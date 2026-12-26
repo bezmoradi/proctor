@@ -39,7 +39,7 @@ Proofs are settled only by `proctor prove`, in local mode. A local `proctor run`
 | UNKNOWN | Proctor can't tell, and says why: the first thing in the function it doesn't translate with its file and line, a package that doesn't compile or can't be run, a question too hard for Z3 ([Limits](#limits)), or a formula that disagrees with the compiled function ([The comparison](#the-comparison)) | 2 |
 | INVALID | a rule can't be read (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
 
-With several results, the exit code is 3 when one is INVALID, else 1 when one is BROKEN, else 2 when one is UNKNOWN. A mistake in the files themselves ends the command before any proof, with the exit code of its rule ([Rules](rules.md#proofs-prf)).
+With several results, the exit code is 3 when one is INVALID, else 1 when one is BROKEN, else 2 when one is UNKNOWN. A mistake in the files themselves ends the command before any proof, with the exit code of its rule ([Rules](rules.md#proofs-prf)). `--json` prints the result as one JSON document, and `--report FILE` writes it ([The prove report](reports.md#the-prove-report)).
 
 ## Rules
 

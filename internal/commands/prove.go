@@ -21,7 +21,9 @@ import (
 const proveCommand = "proctor prove"
 
 type proveOptions struct {
-	repo, config string
+	common
+	report   string
+	reportTo reportTarget
 }
 
 func newProveCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -44,33 +46,54 @@ else 2 with an UNKNOWN one.
 It runs the Z3 program proctor-z3 beside proctor, else the one in this user's cache folder,
 which it downloads when it isn't there; either must match the SHA-256 this proctor holds.
 See docs/reference/proofs.md.`,
-		Example: "  proctor prove",
-		Args:    noArgs,
+		Example: `  proctor prove
+  proctor prove --report /tmp/prove.json`,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := interruptContext()
 			defer stop()
 			return exitWith(prove(ctx, o, stdout, stderr))
 		},
 	}
-	f := cmd.Flags()
-	f.StringVarP(&o.repo, "repo", "r", ".", "repository folder")
-	addConfigFlag(f, &o.config, "")
+	addCommon(cmd, &o.common)
+	cmd.Flags().StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
 	return cmd
 }
 
-func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) int {
+func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code int) {
+	defer func() {
+		if v := recover(); v != nil {
+			code = reportInternal(proveCommand, v, o.reportTo.path, false, o.json, stdout, stderr)
+		}
+	}()
+	defer func() { o.reportTo.noteWithheld(proveCommand, stderr) }()
 	refuse := func(code int, msg string) int {
-		return refuseCommand(stdout, stderr, proveCommand, false, code, msg)
+		fmt.Fprintf(stderr, "%s: %s\n", proveCommand, safe(msg))
+		return refusalReport(proveCommand, o.reportTo.path, "", o.json, code, msg, stdout, stderr)
+	}
+	var refused string
+	if o.reportTo, refused = screenReport(proveCommand, o.report, o.repo, o.config, true, stderr); refused != "" {
+		return refuse(exitInvalid, refused)
 	}
 	repo, err := gitrepo.Open(o.repo)
 	if err != nil {
 		return refuse(exitInvalid, openRefusal(err))
 	}
 	defer closeRepo(repo, proveCommand, stderr)
+	documented := o.json || o.report != ""
+	tree := &treeState{}
+	if documented {
+		tree = readTreeState(repo, proveCommand, reportedDirty, stderr)
+	}
+	emit := func(render func(w io.Writer, asJSON bool) int) int {
+		return emitLocal(proveCommand, o.reportTo.path, o.json, stdout, stderr, render)
+	}
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, o.config)
 	rep.CheckWorkTree(repo)
 	if code := rep.ExitCode(); code != exitOK {
-		return write(stdout, stderr, false, "PROVE", rep, &driverCheck{}, code, resultName(code))
+		return emit(func(w io.Writer, asJSON bool) int {
+			return write(w, stderr, asJSON, "PROVE", rep, &driverCheck{}, code, resultName(code))
+		})
 	}
 	if len(rep.Proofs) == 0 {
 		return refuse(exitInvalid, fmt.Sprintf("PRF-01: the manifest %s/%s lists no proofs, so there is nothing to prove; write a file such as %s/proofs/billing.yaml and list it, as proofs: [{ id: billing, path: proofs/billing.yaml }]", rep.ProtectedRoot, rep.Config.Manifest, rep.ProtectedRoot))
@@ -83,31 +106,122 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) int {
 	if err != nil {
 		return refuse(exitError, err.Error())
 	}
-	code := proveAll(ctx, rep.Proofs, proof.NewEngine(reader, smt.Z3{Program: z3}, reader), stdout)
-	if err := reader.Close(); err != nil {
-		fmt.Fprintf(stderr, "%s: removing the temporary files: %s\n", proveCommand, safe(err.Error()))
-		return runner.WorseExit(code, exitError)
+	shown := func(proofResult) {}
+	if !documented {
+		shown = func(p proofResult) { writeProof(stdout, p) }
 	}
-	return code
+	doc := settleProofs(ctx, rep.Proofs, proof.NewEngine(reader, smt.Z3{Program: z3}, reader), shown)
+	if err := reader.Close(); err != nil {
+		msg := "removing the temporary files: " + safe(err.Error())
+		fmt.Fprintf(stderr, "%s: %s\n", proveCommand, msg)
+		doc.Errors = append(doc.Errors, msg)
+		doc.ExitCode = runner.WorseExit(doc.ExitCode, exitError)
+	}
+	doc.Result = resultName(doc.ExitCode)
+	if !documented {
+		return writeProofTotals(stdout, doc)
+	}
+	if msg := tree.changed(); msg != "" {
+		fmt.Fprintf(stderr, "%s: %s\n", proveCommand, safe(msg))
+	}
+	doc.Provenance = localProvenance(rep, tree)
+	return emit(func(w io.Writer, asJSON bool) int {
+		if asJSON {
+			return writeJSON(w, stderr, proveCommand, doc, doc.ExitCode)
+		}
+		for _, p := range doc.Proofs {
+			writeProof(w, p)
+		}
+		return writeProofTotals(w, doc)
+	})
 }
 
-func proveAll(ctx context.Context, proofs []model.Proof, engine *proof.Engine, stdout io.Writer) int {
-	code, counts := exitOK, map[proof.Result]int{}
-	for _, p := range proofs {
-		v := engine.Prove(ctx, proof.Claim{Function: p.Function, Requires: p.Requires, Ensures: p.Ensures})
-		writeVerdict(stdout, p, v)
-		counts[v.Result]++
-		code = runner.WorseExit(code, proofExit(v.Result))
+type proveDoc struct {
+	Result     string               `json:"result"`
+	ExitCode   int                  `json:"exit_code"`
+	Mode       string               `json:"mode"`
+	Command    string               `json:"command"`
+	Aborted    bool                 `json:"aborted,omitempty"`
+	Errors     []string             `json:"errors,omitempty"`
+	Trust      map[string]any       `json:"trust"`
+	Provenance map[string]any       `json:"provenance"`
+	Counts     map[proof.Result]int `json:"counts"`
+	Proofs     []proofResult        `json:"proofs"`
+}
+
+type proofResult struct {
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`
+	Function string       `json:"function"`
+	File     string       `json:"file"`
+	Verdict  proof.Result `json:"verdict"`
+	Cases    int          `json:"cases,omitempty"`
+	Breaks   string       `json:"breaks,omitempty"`
+	With     []proofInput `json:"with,omitempty"`
+	Gives    string       `json:"gives,omitempty"`
+	Rule     string       `json:"rule,omitempty"`
+	Why      string       `json:"why,omitempty"`
+}
+
+type proofInput struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+var proofResults = []proof.Result{proof.Proven, proof.Broken, proof.Unknown, proof.Invalid}
+
+func settleProofs(ctx context.Context, proofs []model.Proof, engine *proof.Engine, settled func(proofResult)) *proveDoc {
+	doc := &proveDoc{ExitCode: exitOK, Mode: "local", Command: "prove", Trust: localTrust, Counts: map[proof.Result]int{}}
+	for _, r := range proofResults {
+		doc.Counts[r] = 0
 	}
+	for _, p := range proofs {
+		r := newProofResult(p, engine.Prove(ctx, proof.Claim{Function: p.Function, Requires: p.Requires, Ensures: p.Ensures}))
+		settled(r)
+		doc.Proofs = append(doc.Proofs, r)
+		doc.Counts[r.Verdict]++
+		doc.ExitCode = runner.WorseExit(doc.ExitCode, proofExit(r.Verdict))
+	}
+	doc.Aborted = ctx.Err() != nil && doc.ExitCode != exitOK
+	return doc
+}
+
+func newProofResult(p model.Proof, v proof.Verdict) proofResult {
+	r := proofResult{ID: p.ID, Name: safe(p.Name), Function: safe(p.Function), File: safe(p.File), Verdict: v.Result,
+		Cases: v.Cases, Breaks: safe(v.Breaks), Gives: safe(v.Gives), Rule: v.Rule, Why: safe(v.Why)}
+	for _, in := range v.Input {
+		r.With = append(r.With, proofInput{Name: safe(in.Name), Value: in.Value})
+	}
+	return r
+}
+
+func (t *treeState) changed() string {
+	if t.dirty {
+		return ""
+	}
+	commit, differs, err := t.read()
+	t.dirty = err != nil || differs != nil || commit != t.commit
+	switch {
+	case err != nil:
+		return fmt.Sprintf("comparing the working tree with its commit after the last proof failed, %s: %v", t.marked, err)
+	case commit != t.commit:
+		return fmt.Sprintf("another commit was checked out while the proofs were settled, %s: HEAD was %s and is %s", t.marked, commitShown(t.commit), commitShown(commit))
+	case differs != nil:
+		return fmt.Sprintf("the working tree changed while the proofs were settled, %s: %s", t.marked, differs.What)
+	}
+	return ""
+}
+
+func writeProofTotals(w io.Writer, doc *proveDoc) int {
 	var parts []string
-	for _, r := range []proof.Result{proof.Proven, proof.Broken, proof.Unknown, proof.Invalid} {
-		if counts[r] > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", counts[r], strings.ToLower(string(r))))
+	for _, r := range proofResults {
+		if doc.Counts[r] > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", doc.Counts[r], strings.ToLower(string(r))))
 		}
 	}
-	fmt.Fprintf(stdout, "\n%s: %s\nint and uint count as 64 bits wide.\nRESULT: %s (exit %d, %s)\n",
-		plural.Count(len(proofs), "proof"), strings.Join(parts, ", "), strings.ToUpper(resultName(code)), code, localMode)
-	return code
+	fmt.Fprintf(w, "\n%s: %s\nint and uint count as 64 bits wide.\nRESULT: %s (exit %d, %s)\n",
+		plural.Count(len(doc.Proofs), "proof"), strings.Join(parts, ", "), strings.ToUpper(doc.Result), doc.ExitCode, localMode)
+	return doc.ExitCode
 }
 
 func proofExit(r proof.Result) int {
@@ -122,22 +236,26 @@ func proofExit(r proof.Result) int {
 	return exitError
 }
 
-func writeVerdict(w io.Writer, p model.Proof, v proof.Verdict) {
-	fmt.Fprintf(w, "%-8s %s  %s\n", v.Result, p.ID, safe(p.Name))
-	switch v.Result {
+func writeProof(w io.Writer, p proofResult) {
+	fmt.Fprintf(w, "%-8s %s  %s\n", p.Verdict, p.ID, p.Name)
+	switch p.Verdict {
 	case proof.Proven:
-		fmt.Fprintf(w, "  compared: the formula and the compiled function agree in %s\n", plural.Count(v.Cases, "case"))
+		fmt.Fprintf(w, "  compared: the formula and the compiled function agree in %s\n", plural.Count(p.Cases, "case"))
 	case proof.Broken:
-		fmt.Fprintf(w, "  breaks: %s\n", safe(v.Breaks))
-		if len(v.With) > 0 {
-			fmt.Fprintf(w, "  with: %s\n", safe(strings.Join(v.With, ", ")))
+		fmt.Fprintf(w, "  breaks: %s\n", p.Breaks)
+		if len(p.With) > 0 {
+			with := make([]string, len(p.With))
+			for i, in := range p.With {
+				with[i] = in.Name + " = " + in.Value
+			}
+			fmt.Fprintf(w, "  with: %s\n", strings.Join(with, ", "))
 		}
-		if v.Gives != "" {
-			fmt.Fprintf(w, "  gives: %s\n", safe(v.Gives))
+		if p.Gives != "" {
+			fmt.Fprintf(w, "  gives: %s\n", p.Gives)
 		}
 	case proof.Unknown:
-		fmt.Fprintf(w, "  why: %s\n", safe(v.Why))
+		fmt.Fprintf(w, "  why: %s\n", p.Why)
 	case proof.Invalid:
-		fmt.Fprintf(w, "  %s\n", safe(v.Why))
+		fmt.Fprintf(w, "  %s\n", p.Why)
 	}
 }

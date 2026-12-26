@@ -47,7 +47,7 @@ func wantsJSON(cmd *cobra.Command, args []string) bool {
 func refusedBeforeStart(cmd *cobra.Command, msg string, asJSON bool, stdout, stderr io.Writer) int {
 	path := cmd.CommandPath()
 	switch {
-	case path == "proctor run" || path == "proctor mutate" || path == "proctor discover":
+	case path == "proctor run" || path == "proctor mutate" || path == "proctor discover" || path == proveCommand:
 		var t reportTarget
 		if f := cmd.Flags().Lookup("report"); f != nil && f.Changed {
 			_, err := resolveConfig(cmd, stderr)

@@ -96,8 +96,9 @@ func (r *Report) loadProofFile(src Source, full string, seen map[string]string) 
 		if whole {
 			r.checkProof(full, where, p, seen)
 		}
+		p.File = full
+		r.Proofs = append(r.Proofs, p)
 	}
-	r.Proofs = append(r.Proofs, file.Proofs...)
 }
 
 func (r *Report) checkProof(full, where string, p model.Proof, seen map[string]string) {
