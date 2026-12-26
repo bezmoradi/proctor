@@ -2777,3 +2777,18 @@ scenarios:
             $.stdout_json.families[4].table: UNREAD-T01
             $.stdout_json.families[4].unvaried: true
           absent: ["$.stdout_json.families[0].unvaried", "$.stdout_json.families[1].unvaried", "$.stdout_json.families[2].unvaried", "$.stdout_json.families[3].unvaried"]
+
+  - id: DSC-187
+    name: discover says budget.wall ran out when it ends while the drivers start, and never calls that a breakdown
+    steps:
+      - id: slow
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-slow-driver/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.families[0].seeds[0].not_run: 3
+            $.stdout_json.truncated: "budget.wall (1s) ran out before every requested case ran"
+          absent: [$.stdout_json.stopped]
