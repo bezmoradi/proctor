@@ -17,6 +17,8 @@ type panicPoint struct {
 	reached Expr
 	what    string
 	place   Place
+	loop    *point
+	facts   int
 }
 
 type visit struct {
@@ -39,21 +41,27 @@ type paths struct {
 	results     []Expr
 	ways        []Expr
 	ends        map[string]Expr
-	open        []openLoop
+	open        []Expr
 	stores      map[string]Expr
+	points      []*point
+	heads       []*turnHead
+	outs        []outcome
+	unknown     []Variable
+	assumed     []Expr
+	caller      map[string]Expr
 }
 
 type state struct {
-	live  *Expr
-	vars  map[string]Expr
-	turns int
+	live *Expr
+	vars map[string]Expr
+	loop *point
 }
 
 type outcome struct {
 	reached Expr
 	values  []Expr
 	vars    map[string]Expr
-	turns   int
+	loop    *point
 }
 
 type walker struct {
@@ -84,8 +92,9 @@ func Unsupported(steps []Step) *Step {
 func walk(f Function, how following) (paths, error) {
 	w := &walker{following: how, targets: f.Results}
 	w.stores = map[string]Expr{}
+	w.caller = how.given(f)
 	start := Truth(true)
-	st := state{live: &start, vars: how.given(f)}
+	st := state{live: &start, vars: maps.Clone(w.caller)}
 	end, err := w.steps(f.Steps, st)
 	switch {
 	case err != nil:
@@ -93,7 +102,7 @@ func walk(f Function, how following) (paths, error) {
 	case end.live != nil:
 		return paths{}, errors.New("the translated function can end without a result")
 	}
-	w.returned = Truth(false)
+	w.returned, w.outs = Truth(false), w.returns
 	if len(w.returns) > 0 {
 		w.returned, w.results = w.join(f.Results, w.returns)
 		w.ends = map[string]Expr{}
@@ -161,7 +170,7 @@ func (w *walker) steps(steps []Step, st state) (state, error) {
 func (w *walker) step(s Step, st state) (state, error) {
 	switch s.Kind {
 	case StepPanic:
-		w.panics = append(w.panics, panicPoint{*st.live, s.What, s.Place})
+		w.panics = append(w.panics, panicPoint{*st.live, s.What, s.Place, st.loop, len(w.assumed)})
 		return state{}, nil
 	case StepAssign:
 		values, err := w.values(s, s.Targets, st)
@@ -177,7 +186,7 @@ func (w *walker) step(s Step, st state) (state, error) {
 		if err != nil {
 			return state{}, err
 		}
-		w.returns = append(w.returns, outcome{*st.live, values, st.vars, st.turns})
+		w.returns = append(w.returns, outcome{*st.live, values, st.vars, st.loop})
 		return state{}, nil
 	case StepCall:
 		return w.call(s, st)
@@ -225,9 +234,9 @@ func (w *walker) call(s Step, st state) (state, error) {
 		return state{}, nil
 	}
 	live, values := w.join(s.Targets, ends)
-	after := state{&live, map[string]Expr{}, ends[0].turns}
+	after := state{&live, map[string]Expr{}, nil}
 	for _, r := range ends {
-		after.turns = min(after.turns, r.turns)
+		after.loop = laterLoop(after.loop, r.loop)
 	}
 	for _, name := range slices.Sorted(maps.Keys(st.vars)) {
 		after.vars[name] = w.choose(name, ends, func(r outcome) Expr { return r.vars[name] })
@@ -263,7 +272,7 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	return w.merge(st.vars, then, other), nil
 }
 
-func (st state) on(live Expr) state { return state{&live, maps.Clone(st.vars), st.turns} }
+func (st state) on(live Expr) state { return state{&live, maps.Clone(st.vars), st.loop} }
 
 func (w *walker) fork(met Expr, st state, at Place) (taken, skipped Expr) {
 	taken, skipped = w.name("then", Both(*st.live, met)), w.name("else", Both(*st.live, Not(met)))
@@ -279,7 +288,7 @@ func (w *walker) merge(before map[string]Expr, then, other state) state {
 		return then
 	}
 	live := w.name("joined", Either(*then.live, *other.live))
-	joined := state{&live, map[string]Expr{}, min(then.turns, other.turns)}
+	joined := state{&live, map[string]Expr{}, laterLoop(then.loop, other.loop)}
 	for _, name := range slices.Sorted(maps.Keys(before)) {
 		a, b := then.vars[name], other.vars[name]
 		if sameValue(a, b) {

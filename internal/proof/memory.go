@@ -47,36 +47,40 @@ func (f Function) slots() []List {
 
 func (f Function) facts() []Expr {
 	out := assumptions(f.Params)
-	atMost := func(a, b Expr) { out = append(out, Apply(OpLe, Bool, a, b)) }
-	zero := numberOf(0)
 	if f.Free.Name != "" {
-		atMost(zero, Read(f.Free))
-		atMost(Read(f.Free), numberOf(farthest))
+		out = append(out, Apply(OpLe, Bool, numberOf(0), Read(f.Free)), Apply(OpLe, Bool, Read(f.Free), numberOf(farthest)))
 	}
 	for _, l := range f.slots() {
-		start, length, most := number64(l.Start), number64(l.Length), numberOf(l.Most)
-		room, given := length, Truth(true)
-		if !l.isText() {
-			room = number64(l.Capacity)
-			atMost(length, room)
-			given = Read(Variable{Name: l.Set})
-		}
-		none := Both(Apply(OpEq, Bool, start, zero), Apply(OpEq, Bool, room, zero))
-		if !l.isText() {
-			out = append(out, Either(given, none))
-		}
-		if l.Within != "" {
-			pointer := Read(Variable{Name: l.Within})
-			out = append(out, Either(pointer, none))
-			if !l.isText() {
-				out = append(out, Either(pointer, Not(given)))
-			}
-		}
-		atMost(zero, start)
-		atMost(zero, length)
-		atMost(room, most)
-		atMost(start, Apply(OpSub, address, Read(f.Free), room))
+		out = append(out, l.facts(f.Free)...)
 	}
+	return out
+}
+
+func (l List) facts(free Variable) []Expr {
+	var out []Expr
+	atMost := func(a, b Expr) { out = append(out, Apply(OpLe, Bool, a, b)) }
+	zero, start, length := numberOf(0), number64(l.Start), number64(l.Length)
+	room, given := length, Truth(true)
+	if !l.isText() {
+		room = number64(l.Capacity)
+		atMost(length, room)
+		given = Read(Variable{Name: l.Set})
+	}
+	none := Both(Apply(OpEq, Bool, start, zero), Apply(OpEq, Bool, room, zero))
+	if !l.isText() {
+		out = append(out, Either(given, none))
+	}
+	if l.Within != "" {
+		pointer := Read(Variable{Name: l.Within})
+		out = append(out, Either(pointer, none))
+		if !l.isText() {
+			out = append(out, Either(pointer, Not(given)))
+		}
+	}
+	atMost(zero, start)
+	atMost(zero, length)
+	atMost(room, numberOf(l.Most))
+	atMost(start, Apply(OpSub, address, Read(free), room))
 	return out
 }
 
@@ -91,7 +95,12 @@ func (l List) ended() List {
 	return l
 }
 
-func memoryName(name string) string { return strings.TrimPrefix(name, atTheEnd) }
+func memoryName(name string) string {
+	if inner, ok := strings.CutPrefix(name, beforeCall); ok {
+		name = strings.TrimSuffix(inner, ")")
+	}
+	return strings.TrimPrefix(name, atTheEnd)
+}
 
 func endedMemory(m Variable) Variable {
 	m.Name = atTheEnd + m.Name

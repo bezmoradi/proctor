@@ -15,6 +15,7 @@ type inquiry struct {
 	requires, ensures []rule
 	doubts            []doubt
 	studies           []*study
+	plans             map[int]*plan
 }
 
 func (q *inquiry) settle(ctx context.Context) (Verdict, error) {

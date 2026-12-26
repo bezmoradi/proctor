@@ -91,7 +91,7 @@ func (q *inquiry) view(s shape, how following, cells int64) (*view, error) {
 	if v.requires, err = v.all(conditions(q.requires), given); err != nil {
 		return nil, err
 	}
-	if how.each >= 0 {
+	if how.each >= 0 && how.plans == nil {
 		err = v.raiseDoubts(given)
 	}
 	return v, err
@@ -144,16 +144,17 @@ func (v *view) raiseDoubts(given map[string]Expr) error {
 }
 
 func (v *view) outside(a *access, values map[string]Expr) (goal, error) {
-	inner := maps.Clone(values)
-	for _, b := range a.bound {
-		inner[b.Name] = Read(b)
+	inner, free := maps.Clone(values), slices.Clone(a.bound)
+	for i, b := range a.bound {
+		free[i].Name = "one " + b.Name
+		inner[b.Name] = Read(free[i])
 	}
 	broken := a.outside
 	for _, g := range slices.Backward(a.guards) {
 		broken = Both(g, broken)
 	}
 	e, err := v.expr(broken, inner)
-	return goal{[]Expr{e}, a.bound}, err
+	return goal{[]Expr{e}, free}, err
 }
 
 func (d doubt) same(other doubt) bool {
@@ -161,23 +162,38 @@ func (d doubt) same(other doubt) bool {
 }
 
 func (v *view) find(ctx context.Context, g goal, quick bool) Answer {
-	question := Question{Inputs: slices.Concat(v.q.function.inputs(), g.bound), Definitions: v.definitions, Wanted: v.q.function.Params,
-		Memories: v.q.function.Memories, Cells: int(v.cells), Quick: quick}
-	for _, c := range slices.Concat(v.facts, g.conditions) {
-		if isTrue(c) {
-			continue
-		}
-		if isZero(c) {
-			return Answer{}
-		}
-		question.Conditions = append(question.Conditions, c)
+	question, possible := v.question(g)
+	if !possible {
+		return Answer{}
 	}
-	question.Definitions = needed(v.definitions, question.Conditions)
+	question.Wanted, question.Quick = v.q.function.Params, quick
 	a := v.q.solver.Find(ctx, question)
 	if a.Found {
 		a.Case = v.whole(a.Case)
 	}
 	return a
+}
+
+func (v *view) question(g goal) (q Question, possible bool) {
+	q = Question{Inputs: slices.Concat(v.q.function.inputs(), g.bound), Memories: slices.Clone(v.q.function.Memories), Cells: int(v.cells)}
+	for _, u := range v.unknown {
+		if u.Type.Memory {
+			q.Memories = append(q.Memories, u)
+		} else {
+			q.Inputs = append(q.Inputs, u)
+		}
+	}
+	for _, c := range slices.Concat(v.facts, g.conditions) {
+		if isTrue(c) {
+			continue
+		}
+		if isZero(c) {
+			return Question{}, false
+		}
+		q.Conditions = append(q.Conditions, c)
+	}
+	q.Definitions = needed(v.definitions, q.Conditions)
+	return q, true
 }
 
 func needed(all []Definition, conditions []Expr) []Definition {
@@ -316,12 +332,14 @@ func (v *view) settleAll(ctx context.Context) (*doubt, error) {
 func (v *view) opened() Expr {
 	out := Truth(false)
 	for _, o := range v.open {
-		out = shorterTruth(Either(out, o.reached), out, o.reached)
+		out = shorterTruth(Either(out, o), out, o)
 	}
 	return out
 }
 
-func (q *inquiry) small(cells, least int64) []Expr {
+func (q *inquiry) small(cells, least int64) []Expr { return q.within(cells, least, smallMost) }
+
+func (q *inquiry) within(cells, least, most int64) []Expr {
 	f := q.function
 	var out []Expr
 	within := func(e Expr, lo, hi int64) {
@@ -334,7 +352,7 @@ func (q *inquiry) small(cells, least int64) []Expr {
 	}
 	for _, p := range f.Params {
 		if !slices.ContainsFunc(f.Given, func(l List) bool { return l.has(p.Name) }) {
-			within(Read(p), least, smallMost)
+			within(Read(p), least, most)
 		}
 	}
 	for _, m := range f.Memories {
@@ -344,7 +362,7 @@ func (q *inquiry) small(cells, least int64) []Expr {
 			if isText {
 				within(item, 'a', 'z')
 			} else {
-				within(item, least, smallMost)
+				within(item, least, most)
 			}
 		}
 	}

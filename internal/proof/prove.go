@@ -145,15 +145,16 @@ func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
 	if err != nil {
 		return Verdict{}, err
 	}
-	if len(c.Loops) > 0 {
-		return Verdict{}, errors.New(loopRulesUnsupported)
-	}
 	ensures, err := parseRules("ensures", c.Ensures, e.reader)
 	if err != nil {
 		return Verdict{}, err
 	}
 	if len(ensures) == 0 {
 		return Verdict{}, &Refusal{RuleText, "ensures holds no rule"}
+	}
+	loops, err := parseLoops(c.Loops, e.reader)
+	if err != nil {
+		return Verdict{}, err
 	}
 	f, err := e.reader.Function(ctx, c.Function)
 	if err != nil {
@@ -166,6 +167,9 @@ func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
 		return Verdict{}, err
 	}
 	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures}
+	if err := q.matchLoops(c.Loops, loops); err != nil {
+		return Verdict{}, err
+	}
 	if !f.plain() {
 		return q.follow(ctx)
 	}

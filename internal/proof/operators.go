@@ -27,6 +27,10 @@ func onMemory(e Expr) bool {
 }
 
 func (q *inquiry) checkOperators(ctx context.Context, all []Expr) error {
+	return q.checkOperatorsIn(ctx, all, false)
+}
+
+func (q *inquiry) checkOperatorsIn(ctx context.Context, all []Expr, whole bool) error {
 	fresh := map[string]Expr{}
 	var names []string
 	var gather func(Expr)
@@ -35,6 +39,9 @@ func (q *inquiry) checkOperators(ctx context.Context, all []Expr) error {
 			gather(a)
 		}
 		name := shapeOf(e)
+		if whole {
+			name = wholeShapeOf(e)
+		}
 		if _, met := fresh[name]; !met && len(e.Args) > 0 && !onMemory(e) && !q.checked[name] {
 			fresh[name] = e
 			names = append(names, name)
@@ -46,7 +53,7 @@ func (q *inquiry) checkOperators(ctx context.Context, all []Expr) error {
 	if len(names) == 0 {
 		return nil
 	}
-	if err := q.compareOperators(ctx, names, fresh); err != nil {
+	if err := q.compareOperators(ctx, names, fresh, whole); err != nil {
 		return err
 	}
 	for _, name := range names {
@@ -63,6 +70,16 @@ func shapeOf(e Expr) string {
 	return strings.Join(words, " ")
 }
 
+func wholeShapeOf(e Expr) string {
+	words := []string{"whole", shapeOf(e)}
+	for i, a := range e.Args {
+		if a.Op == OpConst {
+			words = append(words, fmt.Sprintf("%d:%s", i, a.Number))
+		}
+	}
+	return strings.Join(words, " ")
+}
+
 func typeName(t Type) string {
 	switch {
 	case t.Memory:
@@ -75,8 +92,8 @@ func typeName(t Type) string {
 	return fmt.Sprintf("uint%d", t.Bits)
 }
 
-func (q *inquiry) compareOperators(ctx context.Context, names []string, operators map[string]Expr) error {
-	var t Table
+func (q *inquiry) compareOperators(ctx context.Context, names []string, operators map[string]Expr, whole bool) error {
+	t := Table{Whole: whole}
 	var inputs [][]Case
 	most := 0
 	for _, name := range names {
@@ -86,8 +103,11 @@ func (q *inquiry) compareOperators(ctx context.Context, names []string, operator
 		for i, a := range e.Args {
 			v := Variable{Name: fmt.Sprintf("%s/%d", name, i), Type: a.Type}
 			params, reads = append(params, v), append(reads, Read(v))
+			if whole && a.Op == OpConst {
+				reads[i] = a
+			}
 		}
-		tried := operatorInputs(e, params)
+		tried := operatorInputs(e, params, whole)
 		inputs, most = append(inputs, tried), max(most, len(tried))
 		v := Variable{Name: name, Type: e.Type}
 		t.Inputs = append(t.Inputs, params...)
@@ -119,7 +139,7 @@ func (q *inquiry) compareOperators(ctx context.Context, names []string, operator
 	return nil
 }
 
-func operatorInputs(e Expr, params []Variable) []Case {
+func operatorInputs(e Expr, params []Variable, whole bool) []Case {
 	c := &chooser{params: params, taken: map[string]bool{}}
 	pools := make([][]*big.Int, len(params))
 	for i, p := range params {
@@ -127,6 +147,9 @@ func operatorInputs(e Expr, params []Variable) []Case {
 		if i == 1 && (e.Op == OpShl || e.Op == OpShr) {
 			width := big.NewInt(int64(e.Type.Bits))
 			numbers = append(numbers, width, plus(width, 1), plus(width, -1))
+		}
+		if whole && e.Args[i].Op == OpConst {
+			numbers = []*big.Int{e.Args[i].Number}
 		}
 		pools[i] = fitting(p.Type, numbers)
 	}

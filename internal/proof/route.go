@@ -17,10 +17,7 @@ const (
 	patience     = 20
 )
 
-const (
-	loopRulesUnsupported = "rules at a loop aren't supported yet"
-	noInputSeen          = "no input that meets requires was found by exact arithmetic, so PROVEN could rest on rules that contradict each other; make requires simpler, or check that some input meets it"
-)
+const noInputSeen = "no input that meets requires was found by exact arithmetic, so PROVEN could rest on rules that contradict each other; make requires simpler, or check that some input meets it"
 
 type study struct {
 	input    Case
@@ -45,23 +42,35 @@ func (q *inquiry) follow(ctx context.Context) (Verdict, error) {
 	if early := q.simplestBroken(); early != nil {
 		return q.breakEarly(ctx, early)
 	}
+	if err := q.seenFalse(); err != nil {
+		return Verdict{}, err
+	}
 	views, found, unsettled := q.complete(ctx)
 	switch {
 	case found != nil:
 		return q.confirmFollowed(ctx, *found)
 	case views != nil && unsettled == nil:
 		return q.compareFollowed(ctx, views)
+	case unsettled != nil && !q.function.loops():
+		return Verdict{}, unsettled
 	}
-	found, after, err := q.searchShort(ctx)
+	proven, failed, err := q.byRules(ctx)
+	switch {
+	case err != nil:
+		return Verdict{}, err
+	case failed == nil:
+		return q.compareByRules(ctx, proven)
+	case failed.input != nil:
+		return q.confirmFollowed(ctx, *failed.input)
+	}
+	found, err = q.searchShort(ctx)
 	switch {
 	case err != nil:
 		return Verdict{}, err
 	case found != nil:
 		return q.confirmFollowed(ctx, *found)
-	case unsettled != nil:
-		return Verdict{}, unsettled
 	}
-	return Verdict{}, q.needsRule(after)
+	return Verdict{}, failed.why
 }
 
 func (q *inquiry) supported() error {
@@ -304,6 +313,9 @@ func (q *inquiry) completeAll(ctx context.Context, shapes []shape) ([]*view, *Ca
 			c, err := q.show(ctx, v, *d)
 			return nil, c, err
 		}
+		if kept, err := v.keepsEachTurn(ctx); err != nil || !kept {
+			return nil, nil, err
+		}
 		views = append(views, v)
 	}
 	return views, nil, nil
@@ -327,7 +339,7 @@ func (q *inquiry) show(ctx context.Context, v *view, d doubt) (*Case, error) {
 func (q *inquiry) closed(ctx context.Context, s shape) (*view, error) {
 	each, ends := q.longest(s)
 	for ends {
-		v, err := q.view(s, following{each: each, fixed: q.lengths(s)}, 0)
+		v, err := q.view(s, following{each: each, fixed: q.lengths(s), rules: q.plans}, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -397,65 +409,26 @@ func overAll(e Expr) bool {
 	return e.Op == OpEvery || e.Op == OpCount || slices.ContainsFunc(e.Args, overAll)
 }
 
-type searched struct {
-	turns   int
-	length  int64
-	settled bool
-}
-
-func (q *inquiry) searchShort(ctx context.Context) (*Case, searched, error) {
-	out := searched{turns: mostTurns}
+func (q *inquiry) searchShort(ctx context.Context) (*Case, error) {
 	for level := range int64(searchLength + 1) {
-		shapes := q.shapes(level)
-		if len(shapes) == 0 {
-			break
-		}
-		turns := out.turns
-		for _, s := range shapes {
+		for _, s := range q.shapes(level) {
 			v, err := q.view(s, following{each: searchTurns, fixed: q.lengths(s)}, 0)
 			if err != nil {
-				return nil, out, err
+				return nil, err
 			}
 			d, err := v.settleAll(ctx)
-			if d != nil {
-				var c *Case
-				if c, err = q.show(ctx, v, *d); c != nil {
-					return c, out, nil
+			if d == nil {
+				if err != nil {
+					return nil, nil
 				}
+				continue
 			}
-			if err != nil {
-				return nil, out, nil
-			}
-			for _, o := range v.open {
-				turns = min(turns, o.turns)
+			if c, err := q.show(ctx, v, *d); err != nil || c != nil {
+				return c, err
 			}
 		}
-		if turns == 0 {
-			break
-		}
-		out = searched{turns, level, true}
 	}
-	return nil, out, nil
-}
-
-func (q *inquiry) needsRule(after searched) error {
-	v, err := q.view(nil, following{each: 1, fixed: q.lengths(nil)}, 0)
-	if err != nil {
-		return err
-	}
-	if len(v.open) == 0 {
-		return errors.New("Proctor followed every loop to its end, but didn't settle the rules; " + ourMistake)
-	}
-	loop := v.open[0]
-	told := fmt.Sprintf("%s: the loop %q may take more turns than Proctor follows, and %s", loop.place, loop.line, loopRulesUnsupported)
-	if after.settled {
-		within := ""
-		if len(q.function.slots()) > 0 {
-			within = fmt.Sprintf(", with at most %d items in each list,", after.length)
-		}
-		told += fmt.Sprintf("; no input that ends within %d turns%s breaks a rule or panics, which doesn't prove it for the others", after.turns, within)
-	}
-	return errors.New(told)
+	return nil, nil
 }
 
 func (q *inquiry) confirmFollowed(ctx context.Context, c Case) (Verdict, error) {

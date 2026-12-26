@@ -117,6 +117,12 @@ func bindEvery(t Term, names scope) (bound, error) {
 	}
 	wide := Type{Bits: max(address.Bits, ends[0].expr.Type.Bits, ends[1].expr.Type.Bits), Signed: true}
 	from, to := widen(ends[0].expr, wide), widen(ends[1].expr, wide)
+	least, most := limits(address)
+	if wide != address && ends[0].lo.Cmp(least) >= 0 && ends[1].lo.Cmp(least) >= 0 && ends[1].hi.Cmp(most) <= 0 {
+		isInside := Apply(OpLe, Bool, from, to)
+		to = widen(to, address)
+		from, wide = Apply(OpChoose, address, isInside, widen(from, address), to), address
+	}
 	name := t.Args[0].Name
 	v := names.fresh(name, wide)
 	lo, hi := ends[0].lo, plus(ends[1].hi, -1)

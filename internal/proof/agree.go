@@ -39,7 +39,7 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 	if err := q.addSides(ctx, views); err != nil {
 		return Verdict{}, err
 	}
-	if err := q.addMistaken(ctx, views[len(views)-1]); err != nil {
+	if err := q.addMistaken(ctx, views[len(views)-1], q.learn); err != nil {
 		return Verdict{}, err
 	}
 	if err := q.runAll(ctx); err != nil {
@@ -146,7 +146,7 @@ func (v *view) roomy() int64 {
 	return mostCells
 }
 
-func (q *inquiry) addMistaken(ctx context.Context, v *view) error {
+func (q *inquiry) addMistaken(ctx context.Context, v *view, learn func(Case) error) error {
 	if fewInputs(q.function.Params) {
 		return nil
 	}
@@ -163,12 +163,12 @@ func (q *inquiry) addMistaken(ctx context.Context, v *view) error {
 			if undecided == mostUndecided {
 				return nil
 			}
-			a := other.find(ctx, other.allowed(goal{conditions: []Expr{g}}), true)
+			a := other.find(ctx, other.allowed(goal{conditions: []Expr{g, Not(shown.opened())}}), true)
 			if a.Undecided != "" {
 				undecided++
 			}
 			if a.Found {
-				if err := q.learn(a.Case); err != nil {
+				if err := learn(a.Case); err != nil {
 					return err
 				}
 			}

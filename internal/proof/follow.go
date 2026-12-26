@@ -12,13 +12,16 @@ type following struct {
 	fold  bool
 	each  int
 	fixed map[string]Expr
+	plans map[int]*plan
+	rules map[int]*plan
 }
 
-type openLoop struct {
-	reached Expr
-	place   Place
-	line    string
-	turns   int
+type turnHead struct {
+	*plan
+	live   Expr
+	vars   map[string]Expr
+	inside Expr
+	last   *turnHead
 }
 
 type exits struct {
@@ -66,10 +69,18 @@ func (w *walker) loop(s Step, st state) (state, error) {
 	if s.Loop == nil || !w.fold {
 		return state{}, errors.New("a loop can't be followed here")
 	}
+	if w.plans != nil {
+		return w.summary(s, st)
+	}
 	outer, outerTurn, before := w.exits, w.turn, maps.Clone(st.vars)
 	defer func() { w.exits, w.turn = outer, outerTurn }()
 	var ends []state
+	var last *turnHead
 	for turn := 0; ; turn++ {
+		if rules := w.rules[s.Loop.Number]; st.live != nil && rules != nil && len(rules.rules()) > 0 {
+			last = &turnHead{plan: rules, live: *st.live, vars: maps.Clone(st.vars), last: last}
+			w.heads = append(w.heads, last)
+		}
 		w.exits, w.turn = nil, turn+1
 		var err error
 		if st, err = w.steps(s.Loop.Test, st); err != nil {
@@ -94,14 +105,16 @@ func (w *walker) loop(s Step, st state) (state, error) {
 		}
 		counted := met.Op == OpConst && s.Condition.Op != OpConst
 		if w.copies >= mostTurns || !counted && turn >= w.each {
-			w.open = append(w.open, openLoop{taken, s.Place, s.Loop.Line, st.turns})
+			w.open = append(w.open, taken)
 			break
 		}
 		w.copies++
+		if last != nil {
+			last.inside = taken
+		}
 		left := &exits{}
 		w.exits = left
 		inside := st.on(taken)
-		inside.turns++
 		body, err := w.steps(s.Body, inside)
 		if err != nil {
 			return state{}, err

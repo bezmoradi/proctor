@@ -8,7 +8,10 @@ import (
 	"slices"
 )
 
-const mostRun = 50_000
+const (
+	mostRun   = 50_000
+	mostHeads = mostTurns
+)
 
 var errTooLong = errors.New("it runs longer than Proctor follows one input")
 
@@ -72,6 +75,17 @@ type exactRun struct {
 	longest  int
 	visits   map[visit]bool
 	turn     int
+	heads    []head
+	latest   map[int]environment
+	repeated map[int]int
+	defined  map[string]Expr
+}
+
+type head struct {
+	loop, turn int
+	ran        bool
+	env, entry environment
+	latest     map[int]environment
 }
 
 type ending struct {
@@ -87,6 +101,9 @@ type followed struct {
 	at      Place
 	longest int
 	visits  map[visit]bool
+	heads   []head
+	latest  map[int]environment
+	turns   map[int]int
 }
 
 func (f Function) follow(c Case, most int) (followed, error) {
@@ -101,12 +118,12 @@ func (f Function) follow(c Case, most int) (followed, error) {
 	if f.Free.Name != "" {
 		env[f.Free.Name] = exactValue{number: big.NewInt(size)}
 	}
-	r := &exactRun{left: most, memories: f.Memories, size: size, visits: map[visit]bool{}}
+	r := &exactRun{left: most, memories: f.Memories, size: size, visits: map[visit]bool{}, latest: map[int]environment{}, repeated: map[int]int{}}
 	end, err := r.steps(f.Steps, env)
 	if err != nil {
 		return followed{}, err
 	}
-	out := followed{Turns: r.turns, longest: r.longest, visits: r.visits}
+	out := followed{Turns: r.turns, longest: r.longest, visits: r.visits, heads: r.heads, latest: r.latest, turns: r.repeated}
 	switch end.kind {
 	case StepPanic:
 		out.Panic, out.at = end.what, end.at
@@ -287,8 +304,10 @@ func (r *exactRun) loop(s Step, env environment) (ending, error) {
 	}
 	outer := r.turn
 	defer func() { r.turn = outer }()
+	entry := maps.Clone(env)
 	for turn := 0; ; turn++ {
 		r.turn = turn + 1
+		at := r.reach(s.Loop.Number, turn+1, env, entry)
 		if end, err := r.steps(s.Loop.Test, env); err != nil || end.kind != "" {
 			return end, err
 		}
@@ -296,7 +315,11 @@ func (r *exactRun) loop(s Step, env environment) (ending, error) {
 		if err != nil || !met {
 			return ending{}, err
 		}
+		if at < len(r.heads) {
+			r.heads[at].ran = true
+		}
 		r.longest = max(r.longest, turn+1)
+		r.repeated[s.Loop.Number] = max(r.repeated[s.Loop.Number], turn+1)
 		if s.Loop.Called == "" && len(r.turns) < mostTurns {
 			seen, err := env.seen(s.Loop.Variables, s.Loop.Lists, r.memories, r.size)
 			if err != nil {
@@ -315,6 +338,15 @@ func (r *exactRun) loop(s Step, env environment) (ending, error) {
 			return end, err
 		}
 	}
+}
+
+func (r *exactRun) reach(loop, turn int, env, entry environment) int {
+	now, at := maps.Clone(env), len(r.heads)
+	if len(r.heads) < mostHeads {
+		r.heads = append(r.heads, head{loop, turn, false, now, entry, maps.Clone(r.latest)})
+	}
+	r.latest[loop] = now
+	return at
 }
 
 func (r *exactRun) values(list []Expr, env environment) ([]exactValue, error) {
@@ -338,6 +370,13 @@ func (r *exactRun) value(e Expr, env environment) (exactValue, error) {
 		return exactValue{number: e.Number}, nil
 	case OpVar:
 		v, ok := env[e.Name]
+		if d, later := r.defined[e.Name]; !ok && later {
+			var err error
+			if v, err = r.value(d, env); err != nil {
+				return exactValue{}, err
+			}
+			env[e.Name], ok = v, true
+		}
 		if !ok {
 			return exactValue{}, fmt.Errorf("the translated function reads %s before it has a value", e.Name)
 		}
@@ -366,6 +405,9 @@ func (r *exactRun) value(e Expr, env environment) (exactValue, error) {
 		}
 		return exactValue{memory: args[0].memory.put(args[1].number.Int64(), args[2].number)}, nil
 	}
+	if e.Op == OpCount {
+		return r.count(args)
+	}
 	numbers := make([]*big.Int, len(args))
 	for i, a := range args {
 		if numbers[i] = a.number; a.number == nil {
@@ -377,6 +419,27 @@ func (r *exactRun) value(e Expr, env environment) (exactValue, error) {
 		err = fmt.Errorf("the translated function uses %s where it has no value; %s", e.Op, ourMistake)
 	}
 	return exactValue{number: n}, err
+}
+
+func (r *exactRun) count(args []exactValue) (exactValue, error) {
+	start, length := args[1].number, args[2].number
+	if args[0].memory.cells == nil || !start.IsInt64() || !length.IsInt64() {
+		return exactValue{}, errors.New("the translated function counts items of something that has none")
+	}
+	n := int64(0)
+	for i := range length.Int64() {
+		if r.left--; r.left < 0 {
+			return exactValue{}, errTooLong
+		}
+		item := args[0].memory.item(start.Int64() + i)
+		if item == nil {
+			return exactValue{}, fmt.Errorf("the translated function counts address %d, where nothing is; %s", start.Int64()+i, ourMistake)
+		}
+		if item.Cmp(args[3].number) == 0 {
+			n++
+		}
+	}
+	return exactValue{number: big.NewInt(n)}, nil
 }
 
 func (r *exactRun) lazily(e Expr, env environment) (v exactValue, decided bool, err error) {

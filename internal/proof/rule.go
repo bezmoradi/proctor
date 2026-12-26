@@ -52,15 +52,17 @@ type access struct {
 }
 
 func bindRule(t Term, names scope) (Expr, []access, error) {
+	return bindAs(t, names, truthKind, "a rule must be true or false")
+}
+
+func bindAs(t Term, names scope, wanted, must string) (Expr, []access, error) {
 	names.met = &met{}
 	b, err := bind(t, names)
 	switch {
 	case err != nil:
 		return Expr{}, nil, err
-	case b.kind() != truthKind && b.kind() != numberKind:
-		return Expr{}, nil, fmt.Errorf("it is %s, but a rule must be true or false", b.kind())
-	case !b.expr.Type.IsBool():
-		return Expr{}, nil, fmt.Errorf("it is a number, but a rule must be true or false")
+	case b.kind() != wanted:
+		return Expr{}, nil, fmt.Errorf("it is %s, but %s", b.kind(), must)
 	}
 	return b.expr, names.met.accesses, nil
 }

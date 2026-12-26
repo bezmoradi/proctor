@@ -155,3 +155,5 @@ func Not(e Expr) Expr { return Apply(OpNot, Bool, e) }
 func Both(a, b Expr) Expr { return Apply(OpAnd, Bool, a, b) }
 
 func Either(a, b Expr) Expr { return Apply(OpOr, Bool, a, b) }
+
+func zeroOf(t Type) Expr { return Const(t, new(big.Int)) }
