@@ -21,8 +21,9 @@ type task struct {
 }
 
 type failure struct {
-	why   error
-	input *Case
+	why      error
+	input    *Case
+	ruleless bool
 }
 
 type moment struct {
@@ -378,7 +379,11 @@ func (q *inquiry) byRules(ctx context.Context) (*view, *failure, error) {
 func (q *inquiry) failed(ctx context.Context, t task, a Answer) (*failure, error) {
 	if t.at != nil {
 		state, err := q.shownState(ctx, t)
-		return &failure{why: errors.New(t.told(state))}, err
+		why := t.told(state)
+		if state == "" && a.Undecided != "" && why != t.at.unended() {
+			why += ": " + a.Undecided
+		}
+		return &failure{why: errors.New(why), ruleless: t.real != nil && !t.at.listed}, err
 	}
 	if a.Found {
 		c, found, err := q.anywhere(ctx, 1, q.wants(*t.real))

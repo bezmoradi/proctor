@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
+	"slices"
 	"strings"
 
 	"proctor/internal/proof"
@@ -45,6 +46,9 @@ func (s *script) every(e proof.Expr, at side) (string, error) {
 	if _, taken := s.symbol(v.Name); taken {
 		return "", fmt.Errorf("the translated function has two variables named %s", v.Name)
 	}
+	if rule.Op == proof.OpEq && s.alike(rule.Args[0], rule.Args[1]) {
+		return "true", nil
+	}
 	if len(e.Args) == 2 {
 		if s.table {
 			return "", errors.New("a rule about every value of a type can't be calculated")
@@ -68,7 +72,39 @@ func (s *script) every(e proof.Expr, at side) (string, error) {
 	if s.table {
 		return s.written(e, at, 0, int64(s.cells), true)
 	}
+	if v.Type == number && s.cells > 0 && at != asked {
+		return s.shown(e, at)
+	}
 	return s.chosen(e, at)
+}
+
+func (s *script) alike(a, b proof.Expr) bool {
+	a, b = s.renamed(a), s.renamed(b)
+	if a.Op != b.Op || a.Type != b.Type || a.Name != b.Name || a.Op == proof.OpConst && (a.Number == nil || b.Number == nil || a.Number.Cmp(b.Number) != 0) {
+		return false
+	}
+	return slices.EqualFunc(a.Args, b.Args, s.alike)
+}
+
+func (s *script) renamed(memory proof.Expr) proof.Expr {
+	for memory.Op == proof.OpVar && s.memories[memory.Name].Op == proof.OpVar {
+		memory = s.memories[memory.Name]
+	}
+	return memory
+}
+
+func (s *script) shown(e proof.Expr, at side) (string, error) {
+	from, err := s.expr(e.Args[1])
+	if err != nil {
+		return "", err
+	}
+	to, err := s.expr(e.Args[2])
+	if err != nil {
+		return "", err
+	}
+	le, _ := s.order(number)
+	fmt.Fprintf(&s.text, "(assert (or (%s %s %s) (and (%s %s %s) (%s %s %s))))\n", le, to, from, le, s.sum(linear{}), from, le, to, s.sum(linear{plus: uint64(s.cells)}))
+	return s.written(e, at, 0, int64(s.cells), true)
 }
 
 func (s *script) ends(e proof.Expr) (from, to linear, err error) {
@@ -132,18 +168,75 @@ func (s *script) inside(e proof.Expr, value string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	le, lt := "bvule", "bvult"
-	switch {
-	case s.whole:
-		le, lt = "<=", "<"
-	case e.Args[0].Type.Signed:
-		le, lt = "bvsle", "bvslt"
-	}
+	le, lt := s.order(e.Args[0].Type)
 	return fmt.Sprintf("(and (%s %s %s) (%s %s %s))", le, from, value, lt, value, to), nil
 }
 
+func (s *script) order(t proof.Type) (le, lt string) {
+	switch {
+	case s.whole:
+		return "<=", "<"
+	case t.Signed:
+		return "bvsle", "bvslt"
+	}
+	return "bvule", "bvult"
+}
+
+func (s *script) sameItems(e proof.Expr) (string, bool, error) {
+	v, rule := e.Args[0], e.Args[len(e.Args)-1]
+	if len(e.Args) != 4 || v.Type != number || !isZero(e.Args[1]) || rule.Op != proof.OpEq || rule.Args[0].Op != proof.OpItem || rule.Args[1].Op != proof.OpItem {
+		return "", false, nil
+	}
+	count, err := s.expr(e.Args[2])
+	if err != nil {
+		return "", false, err
+	}
+	var runs [2]string
+	for i, item := range rule.Args {
+		start, ok, err := s.start(item.Args[1], v)
+		if err != nil || !ok {
+			return "", false, err
+		}
+		if runs[i], err = s.run(item.Args[0], start, count); err != nil {
+			return "", false, err
+		}
+	}
+	return "(= " + runs[0] + " " + runs[1] + ")", true, nil
+}
+
+func isZero(e proof.Expr) bool {
+	return e.Op == proof.OpConst && e.Number != nil && e.Number.Sign() == 0
+}
+
+func (s *script) start(address, v proof.Expr) (text string, ok bool, err error) {
+	at, err := s.probe(s.bound, v).linear(address)
+	if err != nil || at.times[unknownValue] != 1 {
+		return "", false, err
+	}
+	text = s.sum(at.add(atom(unknownValue), minus))
+	return text, !strings.Contains(text, unknownValue), nil
+}
+
+func (s *script) run(memory proof.Expr, start, count string) (string, error) {
+	in, err := s.item(s.renamed(memory), "a")
+	if err != nil {
+		return "", err
+	}
+	sort := s.function("runs of items", func(name string) string { return fmt.Sprintf("(declare-sort %s 0)", name) })
+	name := s.function("a run of "+in, func(name string) string {
+		return fmt.Sprintf("(declare-fun %s (%s %s) %s)", name, s.sort(number), s.sort(number), sort)
+	})
+	return fmt.Sprintf("(%s %s %s)", name, start, count), nil
+}
+
 func (s *script) chosen(e proof.Expr, at side) (string, error) {
-	name := s.fresh("p", proof.Bool)
+	name, known, err := s.sameItems(e)
+	if err != nil {
+		return "", err
+	}
+	if !known {
+		name = s.fresh("p", proof.Bool)
+	}
 	if at != asked {
 		s.open = append(s.open, &every{name: name, expr: e, bound: s.bound})
 	}

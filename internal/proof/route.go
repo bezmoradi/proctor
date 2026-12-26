@@ -82,6 +82,9 @@ func (q *inquiry) follow(ctx context.Context) (Verdict, error) {
 	case found != nil:
 		return q.confirmFollowed(ctx, *found)
 	}
+	if unsettled != nil && failed.ruleless {
+		return Verdict{}, fmt.Errorf("every turn of its loops was followed, but not settled: %w", unsettled)
+	}
 	return Verdict{}, failed.why
 }
 
@@ -423,7 +426,12 @@ func (q *inquiry) completeAll(ctx context.Context, shapes []shape) ([]*view, *Ca
 		if v == nil || err != nil {
 			return nil, nil, err
 		}
-		d, err := v.settleAll(ctx)
+		d, met, err := v.settleAll(ctx)
+		if len(met) > 0 && s != nil {
+			if c, err := q.showOneOf(ctx, v, met); err != nil || c != nil {
+				return nil, c, err
+			}
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -454,8 +462,22 @@ func (q *inquiry) show(ctx context.Context, v *view, d doubt) (*Case, error) {
 	return &c, nil
 }
 
+func (q *inquiry) showOneOf(ctx context.Context, v *view, met []doubt) (*Case, error) {
+	for _, d := range met {
+		c, found, err := q.example(ctx, v.shape, v.how.each, q.wants(d))
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			return &c, nil
+		}
+	}
+	return nil, nil
+}
+
 func (q *inquiry) closed(ctx context.Context, s shape) (*view, error) {
 	each, ends := q.longest(s)
+	doubted := false
 	for ends {
 		v, err := q.view(s, following{each: each, fixed: q.lengths(s), rules: q.plans}, 0)
 		if err != nil {
@@ -468,9 +490,10 @@ func (q *inquiry) closed(ctx context.Context, s shape) (*view, error) {
 		if !a.Found && a.Undecided == "" {
 			return v, nil
 		}
-		if a.Undecided != "" || each >= mostTurns {
+		if !a.metValues() || !a.Found && doubted || each >= mostTurns {
 			break
 		}
+		doubted = !a.Found
 		each = min(max(2*each, 1), mostTurns)
 	}
 	return nil, nil
@@ -534,10 +557,11 @@ func (q *inquiry) searchShort(ctx context.Context) (*Case, error) {
 			if err != nil {
 				return nil, err
 			}
-			d, err := v.settleAll(ctx)
+			d, met, undecided := v.settleAll(ctx)
 			if d == nil {
-				if err != nil {
-					return nil, nil
+				c, err := q.showOneOf(ctx, v, met)
+				if err != nil || c != nil || undecided != nil && len(met) == 0 {
+					return c, err
 				}
 				continue
 			}

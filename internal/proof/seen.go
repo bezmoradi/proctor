@@ -197,7 +197,7 @@ func (q *inquiry) coverLoops(ctx context.Context, v *view) error {
 			if s.grows {
 				advice = "; if the list always has room, show it with a rule at the loop about its length, such as len(out) == 2 * turns"
 			}
-			return fmt.Errorf("no input was found that takes %s, to compare it with the %s%s", s.what(), q.function.real(), advice)
+			return q.function.unfinished("no input was found that takes " + s.what() + advice)
 		}
 	}
 	if err := q.varySides(v.sides); err != nil {
@@ -219,7 +219,7 @@ func (q *inquiry) coverLoops(ctx context.Context, v *view) error {
 			return err
 		}
 		if !impossible {
-			return errors.New(p.line("no input was found that takes two turns, to compare them with the %s", q.function.real()))
+			return q.function.unfinished(p.line("no input was found that takes two turns"))
 		}
 	}
 	return q.addMistakenTurns(ctx)

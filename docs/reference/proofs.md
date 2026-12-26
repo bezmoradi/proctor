@@ -147,6 +147,8 @@ An entry has `keeps`, `decreases` or both.
 - `keeps isn't enough to show result == n`, with such a state: the same, for a rule of `ensures` or a panic. When `loops` has no entry for the loop, it says `it needs a rule under loops to show result == n`.
 - `it isn't shown that it ends`: give `decreases`. A loop that never ends is never PROVEN.
 - One of the last two, with `a loop in a called function takes no rules`: let `requires` limit its turns, or prove the function that holds the loop.
+- A reason in place of the state, as in `a turn may not keep "r != 7": Z3 found no answer within the work Proctor allows for one question`: Proctor doesn't know whether the rule is kept. The question was too hard, so a simpler rule or a stricter `requires` can help ([Limits](#limits)).
+- `every turn of its loops was followed, but not settled: whether result == n holds: ...`: `requires` limits the turns, so no rule at the loop is missing. The question about all the turns together was too hard. Let `requires` allow fewer turns, or give rules under `loops`.
 
 An entry whose line no loop of the function has is INVALID ([PRF-03](rules.md#proofs-prf)), and the message lists the lines the function has. So a changed loop line can't leave its rules behind unnoticed.
 
@@ -263,6 +265,8 @@ Each side of an `if` is compared on at least four inputs where Proctor can make 
 PROVEN also needs one real input that meets `requires` by exact numbers, without Z3. When none of the inputs Proctor tries does, the result is UNKNOWN: rules that contradict each other would let anything be proven. Make `requires` simpler, or check that some input meets it.
 
 **The comparison samples inputs. It doesn't make PROVEN certain:** for a function with more than 512 possible inputs, a mistake in Proctor's own translation that shows on very few inputs could go unnoticed, and PROVEN could then be wrong. In Go that takes a mistake in something not compared on the way, or one that shows only for a rare number that no `if`, `&&` or `||` leads to. In another language it is more likely, most of all in a function whose results say little about what it calculated, such as one that is true for a single number out of 2^64.
+
+When Proctor can't finish the comparison, for example because Z3 finds no input that takes a branch, the result is UNKNOWN. The reason starts with `not proven: the rules hold in Proctor's formulas, but it couldn't finish comparing the formulas with the compiled function`, and names what is missing. That is no weaker kind of PROVEN: a wrong formula would say the same.
 
 When a comparison fails, the result is UNKNOWN, with the input and both outcomes: that is a mistake in Proctor, so please report it. For a function a [language driver](language-programs.md) translates, it is one in the driver, and the message names it.
 

@@ -2,6 +2,7 @@ package proof
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 	"slices"
 )
@@ -70,6 +71,10 @@ func (s side) what() string {
 		return "the branch at " + s.place.String() + " where a list needs more room"
 	}
 	return "the branch at " + s.place.String()
+}
+
+func (s side) unknownInput(a Answer) string {
+	return fmt.Sprintf("which input takes %s: %s", s.what(), a.Undecided)
 }
 
 func (q *inquiry) varySides(sides []side) error {

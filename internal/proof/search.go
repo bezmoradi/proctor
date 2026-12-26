@@ -2,7 +2,6 @@ package proof
 
 import (
 	"context"
-	"fmt"
 	"slices"
 )
 
@@ -39,7 +38,7 @@ func (q *inquiry) inputsFor(ctx context.Context, s side, c *chooser, count int) 
 	first := q.solver.Find(ctx, ask)
 	switch {
 	case first.Undecided != "":
-		return nil, fmt.Errorf("which input takes %s, to compare it with the %s: %s", s.what(), q.function.real(), first.Undecided)
+		return nil, q.function.unfinished(s.unknownInput(first))
 	case !first.Found:
 		return nil, nil
 	}

@@ -40,6 +40,15 @@ func (l linear) add(other linear, times uint64) linear {
 	return out
 }
 
+func (l linear) holds(part linear) bool {
+	for name, n := range part.times {
+		if l.times[name] != n {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *script) sum(l linear) string {
 	names := slices.Sorted(maps.Keys(l.times))
 	if s.whole {

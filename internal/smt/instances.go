@@ -75,9 +75,14 @@ func (s *script) candidates(q *every, reads []read, witnesses []symbol) []linear
 	var out []linear
 	for _, own := range q.reads {
 		for _, met := range reads {
-			if met.item == own.item {
-				out = append(out, s.converted(met.at.add(own.at, minus), number, t))
+			if met.item != own.item {
+				continue
 			}
+			if s.near && !met.at.holds(own.at) {
+				s.dropped = true
+				continue
+			}
+			out = append(out, s.converted(met.at.add(own.at, minus), number, t))
 		}
 	}
 	if len(q.reads) == 0 {
@@ -102,11 +107,16 @@ func (s *script) converted(value linear, from, to proof.Type) linear {
 	return atom(resize(s.sum(value), from, to.Bits))
 }
 
+func (s *script) probe(bound map[string]symbol, v proof.Expr) *script {
+	out := newScript(s.ctx, s.cells, s.whole)
+	out.names, out.memories, out.functions, out.bound = s.names, s.memories, s.functions, maps.Clone(bound)
+	out.bound[v.Name] = symbol{name: unknownValue, t: v.Type}
+	return out
+}
+
 func (s *script) findReads(q *every) error {
-	probe := newScript(s.ctx, s.cells, s.whole)
-	probe.names, probe.memories, probe.functions, probe.bound = s.names, s.memories, s.functions, maps.Clone(q.bound)
 	v := q.expr.Args[0]
-	probe.bound[v.Name] = symbol{name: unknownValue, t: v.Type}
+	probe := s.probe(q.bound, v)
 	if len(q.expr.Args) == 4 && v.Type == number {
 		from, to, err := probe.ends(q.expr)
 		if err != nil {

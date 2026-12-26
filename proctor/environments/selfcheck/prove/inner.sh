@@ -22,6 +22,18 @@ func Grid(rows, cols int) (total int) {
 	}
 	return total
 }
+
+func Both(a, b []string) []string {
+	var out []string
+	for _, x := range a {
+		for _, y := range b {
+			if x == y {
+				out = append(out, x)
+			}
+		}
+	}
+	return out
+}
 G
 rules <<'Y'
   - id: REPEATS-1
@@ -45,5 +57,10 @@ rules <<'Y'
     loops:
       - { loop: "for i := 0; i < rows; i++", keeps: ["total == 7 * i"] }
       - { loop: "for range cols", keeps: ["total == 7 * i + turns"] }
+  - id: BOTH-1
+    name: a text that is twice in the second list is kept twice
+    function: calc.Both
+    requires: ["len(a) <= 2", "len(b) <= 2"]
+    ensures: ["len(result) <= len(a)"]
 Y
 prove | stateless

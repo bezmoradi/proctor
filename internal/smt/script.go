@@ -32,6 +32,8 @@ type script struct {
 	made      int
 	cells     int
 	table     bool
+	near      bool
+	dropped   bool
 	whole     bool
 	guessed   bool
 	uncounted bool
@@ -88,16 +90,12 @@ func logic(memories []proof.Variable, whole bool) string {
 	return plainLogic
 }
 
-func write(ctx context.Context, q proof.Question) (*script, error) {
+func write(ctx context.Context, q proof.Question, near bool) (*script, error) {
 	if err := check(q.Inputs, q.Memories, q.Cells); err != nil {
 		return nil, err
 	}
 	s := newScript(ctx, q.Cells, q.Whole)
-	work := workLimit
-	if q.Quick {
-		work = quickLimit
-	}
-	s.head = options(work, logic(q.Memories, q.Whole))
+	s.near = near
 	names, err := s.inputs(q.Inputs)
 	if err != nil {
 		return nil, err
@@ -132,6 +130,11 @@ func write(ctx context.Context, q proof.Question) (*script, error) {
 	if err := s.instances(); err != nil {
 		return nil, err
 	}
+	work := workLimit
+	if q.Quick || s.dropped {
+		work = quickLimit
+	}
+	s.head = options(work, logic(q.Memories, q.Whole))
 	s.text.WriteString("(check-sat)\n")
 	return s, nil
 }

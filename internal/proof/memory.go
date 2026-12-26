@@ -56,16 +56,28 @@ func (f Function) facts() []Expr {
 	return out
 }
 
+func (i Item) textAt(at Expr) (start, length Expr) {
+	read := func(memory string) Expr {
+		return Apply(OpItem, address, Read(Variable{Name: memory, Type: Type{Bits: address.Bits, Signed: true, Memory: true}}), at)
+	}
+	return read(i.Memory), read(i.Length)
+}
+
+func within(start, length Expr, free Variable) Expr {
+	atMost := func(a, b Expr) Expr { return Apply(OpLe, Bool, a, b) }
+	return Both(Both(atMost(numberOf(0), start), atMost(numberOf(0), length)), Both(atMost(length, Read(free)), atMost(start, Apply(OpSub, address, Read(free), length))))
+}
+
+func isConstantText(start, length Expr) Expr {
+	return Both(Apply(OpLt, Bool, start, numberOf(0)), Both(Apply(OpLe, Bool, numberOf(0), length), Apply(OpLe, Bool, start, Apply(OpNeg, address, length))))
+}
+
 func (f Function) textFacts(cells int64) []Expr {
 	var out []Expr
 	for _, i := range f.textItems() {
-		memory := Variable{Name: i.Memory, Type: Type{Bits: address.Bits, Signed: true, Memory: true}}
-		lengths := memory
-		lengths.Name = i.Length
 		at := number64("a text of " + i.Memory)
-		start, length := Apply(OpItem, address, Read(memory), at), Apply(OpItem, address, Read(lengths), at)
-		atMost := func(a, b Expr) Expr { return Apply(OpLe, Bool, a, b) }
-		inside := Both(Both(atMost(numberOf(0), start), atMost(numberOf(0), length)), Both(atMost(length, Read(f.Free)), atMost(start, Apply(OpSub, address, Read(f.Free), length))))
+		start, length := i.textAt(at)
+		inside := within(start, length, f.Free)
 		end := Read(f.Free)
 		if cells > 0 {
 			end = numberOf(cells)

@@ -146,9 +146,9 @@ func (q *inquiry) learnSide(ctx context.Context, v *view, s side) (bool, error) 
 		switch {
 		case a.Undecided != "" && cells > 0 && cells < v.roomy():
 		case a.Undecided != "":
-			return false, fmt.Errorf("which input takes %s, to compare it with the %s: %s", s.what(), q.function.real(), a.Undecided)
+			return false, q.function.unfinished(s.unknownInput(a))
 		case a.Found && cells == 0 && len(q.function.Memories) > 0:
-			return false, fmt.Errorf("%s is taken only with lists too long to compare it with the %s", s.what(), q.function.real())
+			return false, q.function.unfinished(s.what() + " is taken only with lists too long to run")
 		case a.Found:
 			return true, q.learn(a.Case)
 		}

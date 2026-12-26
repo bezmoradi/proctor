@@ -353,12 +353,12 @@ func alternatives(e Expr) []Expr {
 	return []Expr{e}
 }
 
-func (v *view) settleAll(ctx context.Context) (*doubt, error) {
+func (v *view) settleAll(ctx context.Context) (broken *doubt, met []doubt, undecided error) {
 	for _, d := range v.gapDoubts() {
 		if a := v.settle(ctx, d); a.Found {
-			return &d, nil
+			return &d, nil, nil
 		} else if a.Undecided != "" {
-			return nil, d.undecided(a)
+			return nil, nil, d.undecided(a)
 		}
 	}
 	panics := Truth(false)
@@ -369,20 +369,22 @@ func (v *view) settleAll(ctx context.Context) (*doubt, error) {
 	}
 	none := v.find(ctx, v.allowed(goal{conditions: []Expr{panics}}), true)
 	calm := !none.Found && none.Undecided == ""
-	var undecided error
 	for _, d := range v.doubts {
 		if d.rule == nil && calm {
 			continue
 		}
 		a := v.settle(ctx, d)
-		switch {
-		case a.Found:
-			return &d, nil
-		case a.Undecided != "" && undecided == nil:
+		if a.Found {
+			return &d, nil, nil
+		}
+		if a.Undecided != "" && undecided == nil {
 			undecided = d.undecided(a)
 		}
+		if a.metValues() {
+			met = append(met, d)
+		}
 	}
-	return nil, undecided
+	return nil, met, undecided
 }
 
 func (v *view) opened() Expr {

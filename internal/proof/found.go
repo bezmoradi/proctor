@@ -121,6 +121,16 @@ func (q *inquiry) memoryCandidates(p *point, isChanged func(string) bool) []Expr
 			out = append(out, Either(Apply(OpEq, Bool, number64(l.Capacity), numberOf(0)), atMost(given, number64(l.Start))))
 		}
 	}
+	for _, l := range p.loop.Lists {
+		for _, i := range l.Items {
+			if i.Text == "" || !isChanged(i.Memory) && !isChanged(i.Length) {
+				continue
+			}
+			k := number64("an item of " + l.Name)
+			start, length := i.textAt(Apply(OpAdd, address, number64(l.Start), k))
+			out = append(out, Apply(OpEvery, Bool, k, numberOf(0), number64(l.Capacity), Either(within(start, length, free), isConstantText(start, length))))
+		}
+	}
 	first := numberOf(q.function.firstAddress())
 	for _, m := range p.changed {
 		if !m.Type.Memory {

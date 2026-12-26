@@ -43,10 +43,22 @@ func (z Z3) Find(ctx context.Context, q proof.Question) proof.Answer {
 }
 
 func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
-	s, err := write(ctx, q)
+	s, err := write(ctx, q, true)
 	if err != nil {
 		return proof.Answer{}, err
 	}
+	if s.dropped {
+		if a, err := z.answer(ctx, q, s); err == nil && !a.Found && a.Undecided == "" {
+			return a, nil
+		}
+		if s, err = write(ctx, q, false); err != nil {
+			return proof.Answer{}, err
+		}
+	}
+	return z.answer(ctx, q, s)
+}
+
+func (z Z3) answer(ctx context.Context, q proof.Question, s *script) (proof.Answer, error) {
 	list, ask, err := s.wants(q)
 	if err != nil {
 		return proof.Answer{}, err

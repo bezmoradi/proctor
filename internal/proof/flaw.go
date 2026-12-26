@@ -60,6 +60,10 @@ func (f Function) disagree(ours, where, gets string, c Case, own, real string) e
 	return &flaw{error: fmt.Errorf("%s and the %s disagree%s: for %s %s %s, and the function gives %s", ours, f.real(), where, f.shown(c), gets, shortened(own), shortened(real)), advice: inEither}
 }
 
+func (f Function) unfinished(why string) error {
+	return fmt.Errorf("not proven: the rules hold in Proctor's formulas, but it couldn't finish comparing the formulas with the %s, and without that they show nothing: %s", f.real(), why)
+}
+
 func (f Function) uncompared() error {
 	return fmt.Errorf("no input that meets requires could be compared with the %s; let requires allow shorter lists or smaller numbers", f.real())
 }

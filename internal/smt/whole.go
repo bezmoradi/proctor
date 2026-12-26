@@ -280,11 +280,7 @@ func (s *script) count(e proof.Expr) (string, error) {
 	if len(e.Args) != 4 || !e.Args[0].Type.Memory || e.Args[1].Type != number || e.Args[2].Type != number || e.Args[3].Type != item(e.Args[0].Type) || e.Type != number {
 		return "", wrongTypes(e)
 	}
-	memory := e.Args[0]
-	for memory.Op == proof.OpVar && s.memories[memory.Name].Op == proof.OpVar {
-		memory = s.memories[memory.Name]
-	}
-	in, err := s.item(memory, "a")
+	in, err := s.item(s.renamed(e.Args[0]), "a")
 	if err != nil {
 		return "", err
 	}
