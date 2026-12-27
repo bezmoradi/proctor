@@ -186,6 +186,8 @@ A write to an item is seen by every slice that shares it, the caller's too, and 
 
 **`append(x, make([]T, n)...)` with an `n` that is too large has two panic texts:** `growslice: len out of range` in a normal build, and `makeslice: len out of range` in one with `-gcflags=-N` or `-race`. Proctor takes them as the same panic, for this form only, and names both.
 
+**`make([]T, len(s))` for a text or slice `s` of any length is UNKNOWN when an item of `T` is larger than one of `s`.** Go panics when a list needs more than 2^48 bytes, and nothing in Go says that `s` can't be long enough for that. Let `requires` limit the length, as `len(s) <= 1000` does.
+
 These give UNKNOWN:
 
 - slices of slices, slices of errors or pointers, slices of structs that hold a slice or an error, slices of `struct{}`, arrays, and pointers to an item;

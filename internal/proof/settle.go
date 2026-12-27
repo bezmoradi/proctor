@@ -114,6 +114,10 @@ func (d doubt) unshown() error {
 	return fmt.Errorf("%s: Z3 found that an input does this, but none that Proctor can show and run; let requires allow fewer inputs", d.asks)
 }
 
+func (d doubt) tooLong() error {
+	return fmt.Errorf("%s: only an input with more than %d items and bytes in its lists and texts does this, too long for Proctor to show and run; let requires limit the lengths, as len(x) <= 1000 does", d.asks, mostCells)
+}
+
 func (q *inquiry) returns() bool {
 	return q.paths.returned.Op != OpConst || q.paths.returned.Number.Sign() != 0
 }

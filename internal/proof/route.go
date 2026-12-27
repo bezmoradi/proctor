@@ -457,9 +457,28 @@ func (q *inquiry) show(ctx context.Context, v *view, d doubt) (*Case, error) {
 	case err != nil:
 		return nil, err
 	case !found:
-		return nil, d.unshown()
+		return nil, v.unshown(ctx, d)
 	}
 	return &c, nil
+}
+
+func (v *view) unshown(ctx context.Context, d doubt) error {
+	if v.shape == nil && len(v.q.function.slots()) > 0 {
+		short := v.doubtful(d)
+		short.conditions = append(short.conditions, v.q.totalAtMost(mostCells))
+		if a := v.find(ctx, short, true); a.none() {
+			return d.tooLong()
+		}
+	}
+	return d.unshown()
+}
+
+func (q *inquiry) totalAtMost(most int64) Expr {
+	total := numberOf(0)
+	for _, l := range q.function.slots() {
+		total = Apply(OpAdd, address, total, number64(l.Length))
+	}
+	return Apply(OpLe, Bool, total, numberOf(most))
 }
 
 func (q *inquiry) showOneOf(ctx context.Context, v *view, met []doubt) (*Case, error) {
@@ -614,14 +633,10 @@ func (q *inquiry) searchLonger(ctx context.Context) (*Case, error) {
 }
 
 func (v *view) shortened(ctx context.Context, g goal, c Case) Case {
-	total := numberOf(0)
-	for _, l := range v.q.function.slots() {
-		total = Apply(OpAdd, address, total, number64(l.Length))
-	}
 	least, most := int64(0), v.q.shapeOf(c).total()
 	for least < most {
 		middle := (least + most) / 2
-		shorter := goal{append(slices.Clip(g.conditions), Apply(OpLe, Bool, total, numberOf(middle))), g.bound}
+		shorter := goal{append(slices.Clip(g.conditions), v.q.totalAtMost(middle)), g.bound}
 		if a := v.find(ctx, shorter, true); a.Found {
 			c, most = a.Case, v.q.shapeOf(a.Case).total()
 		} else {

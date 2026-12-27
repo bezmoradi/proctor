@@ -695,3 +695,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   BODY-1  a long text as bytes\n  compared: the formula and the compiled function agree in N cases\nBROKEN   BODY-2  a long text as bytes and one more\n  breaks: len(result.Body) == 151\n  gives: result.Kind = \"text\", result.Body = [119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32]\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+  - id: PRV-061
+    name: "a panic only for a text too long to show and run is UNKNOWN and says so, and requires that limits the length settles it"
+    steps:
+      - id: toolong
+        do: cli.run
+        with: { command: prove, args: [toolong] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  WIDE-1  a list as long as any text\n  why: whether it panics (makeslice: len out of range, at calc/calc.go:3): only an input with more than 64 items and bytes in its lists and texts does this, too long for Proctor to show and run; let requires limit the lengths, as len(x) <= 1000 does\nPROVEN   WIDE-2  a list as long as a text of some length\n  compared: the formula and the compiled function agree in N cases\n\n2 proofs: 1 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
