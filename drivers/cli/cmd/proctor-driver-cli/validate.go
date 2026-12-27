@@ -505,7 +505,7 @@ func failsOnSilentRun(matcher string, ref any, has bool, want any) bool {
 		if !isText {
 			return true
 		}
-		re, err := pattern.Whole(s)
+		re, err := pattern.Written(s)
 		return err != nil || !re.MatchString(fmt.Sprint(ref))
 	case "length":
 		return !lengthHolds(want, refLength(ref))

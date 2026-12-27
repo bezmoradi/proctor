@@ -453,7 +453,7 @@ func trivialPattern(x any) bool {
 	if !isText || refs.Has(s) {
 		return false
 	}
-	re, err := pattern.Whole(s)
+	re, err := pattern.Written(s)
 	if err != nil {
 		return false
 	}
