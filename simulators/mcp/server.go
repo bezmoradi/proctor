@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -49,7 +48,7 @@ type Sim struct {
 	mu       sync.Mutex
 	sessions map[string]*live
 	wg       sync.WaitGroup
-	stopping atomic.Bool
+	stopped  bool
 }
 
 func New(f *File, version string, logger *log.Logger) *Sim {
@@ -88,8 +87,8 @@ func (s *Sim) liveOf(server string) []*live {
 }
 
 func (s *Sim) Stop(wait time.Duration) {
-	s.stopping.Store(true)
 	s.mu.Lock()
+	s.stopped = true
 	ls := make([]*live, 0, len(s.sessions))
 	for _, l := range s.sessions {
 		ls = append(ls, l)
@@ -120,9 +119,30 @@ func (s *Sim) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s mcp: no server at %s; %s", SimName, r.URL.Path, s.paths()), Code: "unknown_path"})
 		return
 	}
-	s.wg.Add(1)
+	if !s.enter(w) {
+		return
+	}
 	defer s.wg.Done()
 	s.endpoint(w, r, srv)
+}
+
+func (s *Sim) enter(w http.ResponseWriter) bool {
+	s.mu.Lock()
+	entered := !s.stopped
+	if entered {
+		s.wg.Add(1)
+	}
+	s.mu.Unlock()
+	if !entered {
+		writeJSON(w, http.StatusServiceUnavailable, controlError{Error: stopReason, Code: "stopping"})
+	}
+	return entered
+}
+
+func (s *Sim) stopping() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stopped
 }
 
 func (s *Sim) paths() string {
@@ -537,17 +557,15 @@ func (s *Sim) stdio(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("server %q is not in the sim's file (sha256 %s); its servers are %s", id, s.file.SHA256, s.file.ids()), Code: "unknown_server"})
 		return
 	}
-	if s.ctx.Err() != nil {
-		writeJSON(w, http.StatusServiceUnavailable, controlError{Error: stopReason, Code: "stopping"})
+	if !s.enter(w) {
 		return
 	}
+	defer s.wg.Done()
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		s.logf("stdio relay for server %s: %v", id, err)
 		return
 	}
-	s.wg.Add(1)
-	defer s.wg.Done()
 	conn.SetReadLimit(MaxMessageRead)
 	l := newLive(s.ctx, srv, TransportStdio)
 	out := &stdioOut{conn: conn}
@@ -555,7 +573,7 @@ func (s *Sim) stdio(w http.ResponseWriter, r *http.Request) {
 	_, script := s.behaviour(srv)
 	s.openSession(l, nil, nil, script)
 	stop := context.AfterFunc(l.ctx, func() {
-		if s.stopping.Load() {
+		if s.stopping() {
 			_ = conn.Close(websocket.StatusGoingAway, stopReason)
 			return
 		}
