@@ -61,3 +61,4 @@ G
 climb() {
 	printf '  - { id: %s, name: "%s", function: calc.Climb, requires: ["%s"], ensures: ["%s"], loops: [{ loop: "for at < n", %s }] }\n' "$@"
 }
+state() { sed -E '/may never reach/ { s/ = -?[0-9]+/ = N/g; s/ = (nil|\[[^]]*\])( \([^)]*\))?/ = LIST/g; }'; }
