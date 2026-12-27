@@ -25,9 +25,22 @@ const (
 
 type scrubber struct {
 	mu      sync.Mutex
-	values  []string
-	numbers []string
-	known   []knownValue
+	values  textTree
+	numbers textTree
+	known   textTree
+	whats   map[string]string
+	over    *scrubber
+}
+
+type knownValue struct {
+	value, what string
+}
+
+func (s *scrubber) layers() []*scrubber {
+	if s.over == nil {
+		return []*scrubber{s}
+	}
+	return append(s.over.layers(), s)
 }
 
 func SensitiveName(name string) bool {
@@ -54,10 +67,6 @@ func (sh *SharedScrub) CleanAlso(t string, values []string) string {
 	return t
 }
 
-type knownValue struct {
-	value, what string
-}
-
 func (s *scrubber) know(v, what string) {
 	s.add(v)
 	if len(v) < minScrubbed {
@@ -65,31 +74,59 @@ func (s *scrubber) know(v, what string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, k := range s.known {
-		if k.value == v {
-			return
-		}
+	s.knowLocked(v, what)
+}
+
+func (s *scrubber) knowLocked(v, what string) {
+	if _, before := s.whats[v]; before {
+		return
 	}
-	s.known = append(s.known, knownValue{value: v, what: what})
-	sort.SliceStable(s.known, func(i, j int) bool { return len(s.known[i].value) > len(s.known[j].value) })
+	if s.whats == nil {
+		s.whats = map[string]string{}
+	}
+	s.known.add(v)
+	s.whats[v] = what
 }
 
 func (s *scrubber) knownCount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.known)
+	count := 0
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		count += len(layer.known.all)
+		layer.mu.Unlock()
+	}
+	return count
+}
+
+func (s *scrubber) knownIn(shortest int, texts ...string) []string {
+	var found []knownValue
+	seen := map[string]bool{}
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		for _, v := range layer.known.in(texts...) {
+			if len(v) >= shortest && !seen[v] {
+				seen[v] = true
+				found = append(found, knownValue{value: v, what: layer.whats[v]})
+			}
+		}
+		layer.mu.Unlock()
+	}
+	slices.SortStableFunc(found, func(a, b knownValue) int { return len(b.value) - len(a.value) })
+	var whats []string
+	for _, k := range found {
+		if !slices.Contains(whats, k.what) {
+			whats = append(whats, k.what)
+		}
+	}
+	return whats
 }
 
 func (s *scrubber) leaked(t string) (string, bool) {
-	bytes := decoded(t)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, k := range s.known {
-		if strings.Contains(t, k.value) || strings.Contains(bytes, k.value) {
-			return k.what, true
-		}
+	found := s.knownIn(minScrubbed, t, decoded(t))
+	if len(found) == 0 {
+		return "", false
 	}
-	return "", false
+	return found[0], true
 }
 
 func decoded(t string) string {
@@ -125,28 +162,15 @@ func (s *scrubber) holds(vs ...any) []string {
 	for _, v := range vs {
 		leaves(v)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var found []string
-	for _, k := range s.known {
-		for _, t := range texts {
-			if strings.Contains(t, k.value) && !slices.Contains(found, k.what) {
-				found = append(found, k.what)
-				break
-			}
-		}
-	}
-	return found
+	return s.knownIn(minScrubbed, texts...)
 }
 
 func (s *scrubber) inLog(texts ...string) []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var found []string
 	look := func(form string) {
-		for _, k := range s.known {
-			if len(k.value) >= minInLog && strings.Contains(form, k.value) && !slices.Contains(found, k.what) {
-				found = append(found, k.what)
+		for _, what := range s.knownIn(minInLog, form) {
+			if !slices.Contains(found, what) {
+				found = append(found, what)
 			}
 		}
 	}
@@ -181,29 +205,18 @@ func (s *scrubber) add(v string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, f := range forms {
-		if !slices.Contains(s.values, f) {
-			s.values = append(s.values, f)
-		}
+		s.values.add(f)
 	}
-	sort.Slice(s.values, func(i, j int) bool { return len(s.values[i]) > len(s.values[j]) })
 }
 
 func (s *scrubber) addNumber(v string) {
 	if len(v) < minScrubbed {
 		return
 	}
-	forms := []string{v}
-	if q := regexp.QuoteMeta(v); q != v {
-		forms = append(forms, q)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, f := range forms {
-		if !slices.Contains(s.numbers, f) {
-			s.numbers = append(s.numbers, f)
-		}
-	}
-	sort.Slice(s.numbers, func(i, j int) bool { return len(s.numbers[i]) > len(s.numbers[j]) })
+	s.numbers.add(v)
+	s.numbers.add(regexp.QuoteMeta(v))
 }
 
 func (s *scrubber) addLeaves(v any) {
@@ -224,58 +237,64 @@ func (s *scrubber) addLeaves(v any) {
 }
 
 func (s *scrubber) absorb(o *scrubber) {
-	if o == nil || o == s {
+	if o == nil {
 		return
 	}
+	for _, layer := range o.layers() {
+		s.absorbLayer(layer)
+	}
+}
+
+func (s *scrubber) absorbLayer(o *scrubber) {
 	o.mu.Lock()
-	values, numbers, known := append([]string(nil), o.values...), append([]string(nil), o.numbers...), append([]knownValue(nil), o.known...)
+	values, numbers, known, whats := slices.Clone(o.values.all), slices.Clone(o.numbers.all), slices.Clone(o.known.all), maps.Clone(o.whats)
 	o.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, v := range values {
-		if !slices.Contains(s.values, v) {
-			s.values = append(s.values, v)
-		}
+		s.values.add(v)
 	}
 	for _, v := range numbers {
-		if !slices.Contains(s.numbers, v) {
-			s.numbers = append(s.numbers, v)
-		}
+		s.numbers.add(v)
 	}
-	for _, k := range known {
-		if !slices.ContainsFunc(s.known, func(e knownValue) bool { return e.value == k.value }) {
-			s.known = append(s.known, k)
-		}
+	for _, v := range known {
+		s.knowLocked(v, whats[v])
 	}
-	sort.Slice(s.values, func(i, j int) bool { return len(s.values[i]) > len(s.values[j]) })
-	sort.Slice(s.numbers, func(i, j int) bool { return len(s.numbers[i]) > len(s.numbers[j]) })
-	sort.SliceStable(s.known, func(i, j int) bool { return len(s.known[i].value) > len(s.known[j].value) })
 }
 
 func (s *scrubber) with(o *scrubber) *scrubber {
 	if o == nil {
 		return s
 	}
-	o.mu.Lock()
-	empty := len(o.values) == 0 && len(o.numbers) == 0
-	o.mu.Unlock()
-	if empty {
+	out := &scrubber{over: s}
+	out.absorb(o)
+	if len(out.values.all) == 0 && len(out.numbers.all) == 0 {
 		return s
 	}
-	out := &scrubber{}
-	out.absorb(s)
-	out.absorb(o)
 	return out
 }
 
 func (s *scrubber) clean(t string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t = hideSpans(t, s.spansLocked(t, 0, len(t)))
-	for _, v := range s.numbers {
+	spans := s.spans(t, 0, len(t))
+	if len(spans) == 0 {
+		return t
+	}
+	t = hideSpans(t, spans)
+	for _, v := range s.numbersIn(t) {
 		t = replaceWhole(t, v)
 	}
 	return t
+}
+
+func (s *scrubber) numbersIn(t string) []string {
+	var found []string
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		found = append(found, layer.numbers.in(t)...)
+		layer.mu.Unlock()
+	}
+	slices.SortStableFunc(found, func(a, b string) int { return len(b) - len(a) })
+	return found
 }
 
 func hideSpans(t string, spans [][2]int) string {
@@ -329,33 +348,45 @@ func (s *scrubber) cleanProgramName(t string) string {
 }
 
 func (s *scrubber) hideParts(t string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	longest := 0
+	for _, layer := range s.layers() {
+		longest = max(longest, layer.longest())
+	}
 	var b strings.Builder
 	last := 0
 	for _, at := range afterDriverCut.FindAllStringIndex(t, -1) {
 		if at[0] < last {
 			continue
 		}
-		part := 0
-		for _, vs := range [][]string{s.values, s.numbers} {
-			for _, v := range vs {
-				for n := min(len(v)-1, at[0]-last); n >= partShown && n > part; n-- {
-					if strings.HasSuffix(t[last:at[0]], v[:n]) {
-						part = n
-						break
-					}
-				}
+		for from := max(last, at[0]-longest+1); from <= at[0]-partShown; from++ {
+			if s.begins(t[from:at[0]]) {
+				b.WriteString(t[last:from])
+				b.WriteString(redacted)
+				last = at[0]
+				break
 			}
-		}
-		if part > 0 {
-			b.WriteString(t[last : at[0]-part])
-			b.WriteString(redacted)
-			last = at[0]
 		}
 	}
 	b.WriteString(t[last:])
 	return b.String()
+}
+
+func (s *scrubber) longest() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return max(s.values.longest, s.numbers.longest)
+}
+
+func (s *scrubber) begins(part string) bool {
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		begins := layer.values.goesOn(part) || layer.numbers.goesOn(part)
+		layer.mu.Unlock()
+		if begins {
+			return true
+		}
+	}
+	return false
 }
 
 func replaceWhole(t, v string) string {
