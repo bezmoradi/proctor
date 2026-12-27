@@ -699,6 +699,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		}
 		return se.ExitCode
 	}
+	watch := watchCheckout(o.baseDrivers, rep.Config, ar.Provenance.TestedCommit)
 	mark := len(rep.Findings)
 	info, drivers, se := describeSteps(ctx, rep, runs[0].b, opt)
 	if se != nil {
@@ -708,6 +709,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		ar.Provenance.SHA256 = map[string]string{}
 	}
 	maps.Copy(ar.Provenance.SHA256, rep.Hashes)
+	watch.mark(drivers)
 	ar.Drivers = drivers
 	for _, f := range rep.Findings[mark:] {
 		msg := f.Rule + ": " + strings.TrimPrefix(f.Path+": ", ": ") + f.Message
@@ -803,6 +805,8 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		runner.KeepSlowestStart(out.Drivers, drivers)
 		ar.Drivers = out.Drivers
 	}
+	watch.look()
+	watch.mark(ar.Drivers)
 	return out.ExitCode, out
 }
 
@@ -1087,7 +1091,7 @@ func writeAuthoritative(w io.Writer, ar *authReport, rep *integrity.Report, out 
 	for _, n := range ar.Trust.RepositoryDriversNotInBase {
 		fmt.Fprintf(w, "NOT IN BASE        driver %s: %s\n", safe(n), notInBaseNote)
 	}
-	for _, l := range append(cliGateLines(ar.Trust), suppressionGateLines(ar)...) {
+	for _, l := range gateLines(ar) {
 		fmt.Fprintf(w, "%-18s %s\n", l[0], safe(l[1]))
 	}
 	if ar.ProtectedChanges != nil && rep != nil {
@@ -1204,7 +1208,7 @@ func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config str
 	for _, n := range ar.Trust.RepositoryDriversNotInBase {
 		fmt.Fprintf(w, "- driver %s: %s\n", code(n), md(notInBaseNote))
 	}
-	gates := append(cliGateLines(ar.Trust), suppressionGateLines(ar)...)
+	gates := gateLines(ar)
 	for _, l := range gates {
 		fmt.Fprintf(w, "- %s: %s\n", strings.ToLower(l[0]), md(l[1]))
 	}

@@ -366,6 +366,10 @@ func repoRel(root, p string) (string, bool) {
 	return "", false
 }
 
+func gateLines(ar *authReport) [][2]string {
+	return slices.Concat(checkoutLines(ar), cliGateLines(ar.Trust), suppressionGateLines(ar))
+}
+
 func cliGateLines(t authTrust) [][2]string {
 	var out [][2]string
 	if t.CLICommands == cliApproved && t.ApprovedHead != nil {

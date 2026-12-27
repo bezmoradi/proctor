@@ -133,3 +133,29 @@ scenarios:
               other-case: exit 3: did you mean T-1/one?
               unknown: exit 3: T-1/three
               show: exit 0: PASS     table T-1 case one
+  - id: RPR-008
+    name: "an authoritative rehearsal whose repository driver runs on this machine says when the checkout isn't the tested commit, before or after the scenarios, and keeps its result"
+    steps:
+      - id: checkout
+        do: cli.run
+        with: { command: reported-runs, args: [checkout] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              clean-wrong: exit 1: RESULT: FAILED
+              clean-wrong report: ['same']
+              uncommitted: exit 0:   the checkout isn't the tested commit  started|NOT THE COMMIT     driver app|tested commit: app.txt isn't as the commit|RESULT: PASSED
+              uncommitted report: ["app.txt isn't"]
+              two-instances: exit 0:   the checkout isn't the tested commit  started|NOT THE COMMIT     driver app|tested commit: app.txt isn't as the commit|RESULT: PASSED
+              two-instances report: ["app.txt isn't"]
+              clean-right: exit 0: RESULT: PASSED
+              clean-right report: ['same']
+              unrelated: exit 0:   the checkout isn't the tested commit  started|NOT THE COMMIT     driver app|tested commit: notes.txt isn't in the commit|RESULT: PASSED
+              unrelated report: ["notes.txt isn't"]
+              other-commit: exit 1:   the checkout isn't the tested commit  started|NOT THE COMMIT     driver app|tested commit: HEAD is|RESULT: FAILED
+              other-commit report: ['HEAD is']
+              left-during: exit 0:   the checkout isn't the tested commit  started|NOT THE COMMIT     driver app|tested commit: left.txt isn't in the commit|RESULT: PASSED
+              left-during report: ["left.txt isn't"]
+              local: exit 0: RESULT: PASSED

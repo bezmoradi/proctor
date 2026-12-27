@@ -133,6 +133,14 @@ An authoritative run, and its [rehearsal](ci-github.md#rehearsing-a-run), never 
 
 The report gives each driver's `source_commit`, the base commit its folder came from, and either `image` and `platform`, the pinned runtime it ran in, or `host_program`, the program on this machine's `PATH` its `command` started, such as `/usr/bin/python3`; the `Drivers:` line says `in image …` or `on this machine (python3 is /usr/bin/python3)`.
 
+### What a driver on this machine may read
+
+A driver without `image` runs as Proctor's user, so it can read any file that user can, the checkout included. Proctor takes the driver's source, the specifications and the policy from Git objects, but it can't see which files the driver opens. A driver that reads the application's files from the checkout judges what is on the disk, which in a rehearsal may hold changes nobody committed. So a driver on this machine should read only its own folder and what the binding gives it, the running application above all; one that must not reach the checkout at all needs `image`.
+
+Before the first scenario and after the last, an authoritative run or rehearsal with such a driver compares the checkout with the tested commit. When `HEAD` is another commit, or a file is changed, missing or added and not ignored by a committed `.gitignore` file, the driver's line says `the checkout isn't the tested commit`, a `NOT THE COMMIT` line names the first difference, and the report gives it in the driver's `checkout_differs`. The run isn't refused, since the driver may not read the checkout: its result and exit code stay as they are. If the driver does read it, commit or remove the change and run again.
+
+### Drivers the tested commit changes
+
 When the tested commit changes the driver's `command`, `image`, `operations` or a file in its folder, the report lists it in `trust.repository_drivers_from_base`, and the change takes effect once merged, so merge it before the specifications that need it. A driver the base doesn't have isn't started: it is listed in `trust.repository_drivers_not_in_base`, and every scenario that uses it is NOT_RUN `driver_not_in_base` (exit 2), so the run can't pass. A driver with `image` needs Docker in the job, as the reference workflow's runners have.
 
 ## Protocol upgrades

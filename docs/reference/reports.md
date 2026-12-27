@@ -246,6 +246,7 @@ A placed file's scenarios appear once per instance and count once in `summary`.
 | `platform` | text | a driver that ran in its image | the image's platform |
 | `host_program` | text | a repository driver whose `command` ran on this machine | the absolute path of the program its `command` started, from `PATH` or its folder, so an authoritative report shows its runtime came from the CI machine, not a pinned image |
 | `source_commit` | text | authoritative mode, a repository driver | the base commit its folder came from |
+| `checkout_differs` | text | authoritative mode, a repository driver whose `command` ran on this machine, when the checkout wasn't the tested commit before the first scenario or after the last | the first difference found, or why the two couldn't be compared: such a driver can read the checkout, so its facts may come from files that aren't the tested commit's ([What a driver on this machine may read](../guides/repository-drivers.md#what-a-driver-on-this-machine-may-read)) |
 | `version` | text | | the version its `hello` answered |
 | `origin` | text | | `official`, `unpinned` (an official driver whose checksum `proctor` doesn't hold), `command` (run on this machine) or `image` (run in its image) |
 | `sha256` | text | an official driver | its program's SHA-256 |

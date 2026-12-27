@@ -234,6 +234,7 @@ var features = []feature{
 	{"docker.volume_socket", "0.1.0"},
 	{"drivers.args_object", "0.8.0"},
 	{"drivers.authoritative_command", "0.8.0"},
+	{"drivers.checkout_differs", "0.30.0"},
 	{"drivers.command", "0.8.0"},
 	{"drivers.compute", "0.8.0"},
 	{"drivers.crash_stderr", "0.8.0"},

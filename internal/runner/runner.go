@@ -431,6 +431,7 @@ type DriverInfo struct {
 	SourceCommit     string          `json:"source_commit,omitempty"`
 	Platform         string          `json:"platform,omitempty"`
 	HostProgram      string          `json:"host_program,omitempty"`
+	CheckoutDiffers  string          `json:"checkout_differs,omitempty"`
 	Version          string          `json:"version"`
 	Origin           string          `json:"origin"`
 	SHA256           string          `json:"sha256,omitempty"`
