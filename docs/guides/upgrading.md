@@ -21,6 +21,8 @@ A mutant that only scenarios outside its `killed_by` failed is now `error`, no l
 
 A `browser.click` whose link the server answers with 204, 205 or a download now has `navigated: false` and no `status`, also with `wait_for`: correct a claim that says otherwise ([Browser](../reference/drivers/browser.md)).
 
+`proctor validate`, `approve` and `drivers pin` stopped with SIGTERM now stop their drivers and exit 2, as with Ctrl-C; SIGTERM ended Proctor alone, and a driver that was busy went on ([Commands](../reference/cli.md)).
+
 Proctor starts an official driver up to 4 times to check the steps of a large suite: one copy for each 500 steps the driver has, at most one for each core, shared among the instances. The findings and their order stay the same. A repository driver is still started once.
 
 ## 0.29 to 0.30
