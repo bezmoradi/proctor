@@ -6,6 +6,8 @@ import (
 	"slices"
 )
 
+const mostFactors = 2
+
 type inquiry struct {
 	*Engine
 	name              string
@@ -52,7 +54,7 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 func (q *inquiry) findPlain(ctx context.Context, d doubt) (Answer, error) {
 	question := q.question(d)
 	a := q.solver.Find(ctx, question)
-	if a.Undecided == "" || ctx.Err() != nil {
+	if a.Undecided == "" || ctx.Err() != nil || question.factors() > mostFactors {
 		return a, nil
 	}
 	if err := q.checkOperatorsIn(ctx, q.expressions(), true); err != nil {
@@ -65,6 +67,37 @@ func (q *inquiry) findPlain(ctx context.Context, d doubt) (Answer, error) {
 	}
 	q.whole = true
 	return whole, nil
+}
+
+func (q Question) factors() int {
+	defined := map[string]int{}
+	var of func(e Expr) int
+	of = func(e Expr) int {
+		if e.Op == OpVar {
+			if n, ok := defined[e.Name]; ok {
+				return n
+			}
+			return 1
+		}
+		most, all := 0, 0
+		for _, a := range e.Args {
+			n := of(a)
+			most, all = max(most, n), all+n
+		}
+		if e.Op == OpMul || e.Op == OpDiv || e.Op == OpRem {
+			return min(all, mostFactors+1)
+		}
+		return most
+	}
+	out := 0
+	for _, d := range q.Definitions {
+		defined[d.Variable.Name] = of(d.Value)
+		out = max(out, defined[d.Variable.Name])
+	}
+	for _, c := range q.Conditions {
+		out = max(out, of(c))
+	}
+	return out
 }
 
 func (q *inquiry) raiseDoubts() error {
