@@ -20,8 +20,8 @@ type process struct {
 	state, elapsed, program string
 }
 
-func programsUnder(pid int) string {
-	list, err := processes()
+func (s *scrubber) programsUnder(pid int) string {
+	list, err := s.processes()
 	if err != nil {
 		return "the programs it was running can't be listed: " + err.Error()
 	}
@@ -48,7 +48,7 @@ func programsUnder(pid int) string {
 	return own + "these programs:\n" + strings.Join(lines, "\n")
 }
 
-func processes() ([]process, error) {
+func (s *scrubber) processes() ([]process, error) {
 	ps, err := toolpath.Look("ps")
 	if err != nil {
 		return nil, err
@@ -73,7 +73,7 @@ func processes() ([]process, error) {
 		if err != nil {
 			return nil, fmt.Errorf("ps gave an unreadable parent process id %q", f[1])
 		}
-		list = append(list, process{pid: pid, parent: parent, state: f[2], elapsed: f[3], program: filepath.Base(strings.Join(f[4:], " "))})
+		list = append(list, process{pid: pid, parent: parent, state: f[2], elapsed: f[3], program: filepath.Base(s.cleanProgramName(strings.Join(f[4:], " ")))})
 	}
 	return list, nil
 }

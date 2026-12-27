@@ -628,7 +628,7 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 	cctx, cancel := context.WithTimeout(ctx, callTimeout+callMargin)
 	defer cancel()
 	if !h.repo {
-		h.client.ExplainSilence(programsUnder)
+		h.client.ExplainSilence(r.scrub.programsUnder)
 	}
 	var res protocol.CallResult
 	p := protocol.CallParams{Op: op.Name, Args: args, Credential: cred, Handle: handle, Open: open, DeadlineMS: callTimeout.Milliseconds(), Files: files}
