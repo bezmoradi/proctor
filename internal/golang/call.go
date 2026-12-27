@@ -28,11 +28,18 @@ type callee struct {
 }
 
 func (t *translator) call(e *ast.CallExpr) ([]value, error) {
+	var out []value
+	if library := t.libraryCall(e.Fun); library != nil {
+		err := t.ordered(e.Pos(), func() (err error) {
+			out, err = library(t, e)
+			return err
+		})
+		return out, err
+	}
 	fn, selection := t.function(e.Fun)
 	if fn == nil {
 		return nil, t.unsupported(t.describe(e), e.Pos())
 	}
-	var out []value
 	if maker := errorMaker(fn); maker != nil {
 		err := t.ordered(e.Pos(), func() error { return maker(t, e) })
 		return []value{known(errorType, proof.Truth(true))}, err

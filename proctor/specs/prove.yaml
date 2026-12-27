@@ -759,3 +759,63 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   ODD-1  every odd item is kept\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+
+  - id: PRV-066
+    name: "strings.HasPrefix and strings.CutPrefix are followed, bytes that are not UTF-8 and empty texts included, and a wrong rule is BROKEN"
+    steps:
+      - id: prefix
+        do: cli.run
+        with: { command: prove, args: [prefix] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   PRE-1  an option starts with two dashes\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PRE-2  an option has a name\n  breaks: !result || len(s) > 2\n  with: s = \"--\"\n  gives: result = true\nPROVEN   PRE-3  a text starts with its first part\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PRE-4  no text starts with an empty one\n  breaks: !result || len(p) > 0\n  with: s = \"\", p = \"\"\n  gives: result = true\nPROVEN   PRE-5  without the prefix the text stays whole\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PRE-6  without the prefix nothing is left\n  breaks: result2 || len(result1) == 0\n  with: s = \"o\", p = \"p\"\n  gives: result1 = \"o\", result2 = false\nPROVEN   PRE-7  bytes that are not UTF-8 count as they are\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PRE-8  the text is worked out first\n  breaks: it panics: slice bounds out of range, at calc/calc.go:15\n  with: s = \"\"\n\n8 proofs: 4 proven, 4 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+
+  - id: PRV-067
+    name: "strings.Contains is followed, and a wrong rule is BROKEN"
+    steps:
+      - id: find-text
+        do: cli.run
+        with: { command: prove, args: [find-text] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   CON-1  a text holds each of its parts\n  compared: the formula and the compiled function agree in N cases\nBROKEN   CON-2  a text holds only itself\n  breaks: !result || s == part\n  with: s = \"p\", part = \"\"\n  gives: result = true\nBROKEN   CON-3  dashes at the start are not seen\n  breaks: !result || s[0] != '-'\n  with: s = \"--\"\n  gives: result = true\n\n3 proofs: 1 proven, 2 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+
+  - id: PRV-068
+    name: "strings.Cut cuts at the first match, an empty separator included, and a wrong rule is BROKEN"
+    steps:
+      - id: find-cut
+        do: cli.run
+        with: { command: prove, args: [find-cut] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   CUT-1  the first mark cuts\n  compared: the formula and the compiled function agree in N cases\nBROKEN   CUT-2  the last mark cuts\n  breaks: every(i, 0, len(result2), result2[i] != '=')\n  with: s = \"==\"\n  gives: result1 = \"\", result2 = \"=\", result3 = true\nPROVEN   CUT-3  what is cut out is the separator\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CUT-4  overlapping matches\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CUT-5  an empty separator cuts at the start\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 4 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+
+  - id: PRV-069
+    name: "slices.Contains is followed for numbers, structs and empty lists, and a wrong rule is BROKEN"
+    steps:
+      - id: find-item
+        do: cli.run
+        with: { command: prove, args: [find-item] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   HAS-1  an item is found wherever it is\n  compared: the formula and the compiled function agree in N cases\nBROKEN   HAS-2  the first item is not looked at\n  breaks: result == some(i, 1, len(x), x[i] == v)\n  with: x = [0], v = 0\n  gives: result = true, after(x) = [0]\nPROVEN   HAS-3  the item type written out\n  compared: the formula and the compiled function agree in N cases\nPROVEN   HAS-4  a list of structs\n  compared: the formula and the compiled function agree in N cases\nPROVEN   HAS-5  nothing is in an empty list\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 4 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+
+  - id: PRV-070
+    name: "a list of constants can be searched, a package named strings is not taken for the standard one, and what can't be followed is named"
+    steps:
+      - id: find-known
+        do: cli.run
+        with: { command: prove, args: [find-known] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   KEY-1  a list of constant texts\n  compared: the formula and the compiled function agree in N cases\nBROKEN   KEY-2  only the first of them\n  breaks: !result || len(v) == 1\n  with: v = \"bc\"\n  gives: result = true\nPROVEN   OWN-1  a package of the same name is read itself\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  OWN-2  the function as a value\n  why: calc/calc.go:24: the name text.HasPrefix isn't supported yet\nUNKNOWN  OWN-3  another function of the package\n  why: calc/calc.go:28: a call of text.HasSuffix isn't supported yet\nUNKNOWN  ITEM-1  a struct with a fraction\n  why: calc/calc.go:17: a comparison of values of type weighed isn't supported yet\nUNKNOWN  ITEM-2  a list of anything\n  why: calc/calc.go:19: a call of slices.Contains (a list of type []any) isn't supported yet\n\n7 proofs: 2 proven, 1 broken, 4 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"

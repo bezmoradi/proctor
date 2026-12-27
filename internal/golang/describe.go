@@ -74,18 +74,14 @@ func (t *translator) describeCall(e *ast.CallExpr) string {
 	switch f := fun.(type) {
 	case *ast.FuncLit:
 		return "a call of a function literal"
-	case *ast.IndexExpr:
-		fun = f.X
-	case *ast.IndexListExpr:
-		fun = f.X
 	case *ast.SelectorExpr:
 		if s := t.src.info.Selections[f]; s != nil && s.Kind() == types.MethodVal && types.IsInterface(s.Recv()) {
 			return "a call of " + oneLine(fun) + " through an interface"
 		}
 	}
-	fn, _ := t.function(fun)
+	fn, _ := t.function(withoutTypes(fun))
 	switch {
-	case fn != nil && fun != ast.Unparen(e.Fun):
+	case fn != nil && withoutTypes(fun) != fun:
 		return "a call of the generic function " + oneLine(e.Fun)
 	case fn != nil || t.builtin(e) != "":
 		return "a call of " + oneLine(e.Fun)
@@ -110,3 +106,14 @@ func (t *translator) describeWhole(e ast.Expr) string {
 }
 
 func oneLine(e ast.Expr) string { return strings.Join(strings.Fields(types.ExprString(e)), " ") }
+
+func withoutTypes(fun ast.Expr) ast.Expr {
+	switch f := ast.Unparen(fun).(type) {
+	case *ast.IndexExpr:
+		return f.X
+	case *ast.IndexListExpr:
+		return f.X
+	default:
+		return f
+	}
+}

@@ -156,7 +156,7 @@ func (f Function) loops() bool {
 }
 
 func (f Function) plain() bool {
-	return len(f.Memories) == 0 && !anyStep(f.Steps, func(s Step) bool { return s.Kind == StepLoop || s.Kind == StepAny })
+	return len(f.Memories) == 0 && !anyStep(f.Steps, func(s Step) bool { return s.Kind == StepLoop || s.Kind == StepAny || s.Kind == StepFirst })
 }
 
 func anyStep(steps []Step, is func(Step) bool) bool {

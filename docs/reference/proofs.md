@@ -162,6 +162,7 @@ What another language's driver translates is up to that driver.
 - the operators on whole numbers and truth values, and conversions between whole-number types;
 - structs: literals, fields, copies, embedded structs, and `==` between structs whose fields it can all compare ([Structs](#structs));
 - calls of functions and methods of the same module, whose source it reads ([Calls](#calls));
+- calls of `strings.HasPrefix`, `strings.CutPrefix`, `strings.Contains`, `strings.Cut` and `slices.Contains` ([Calls](#calls));
 - one pointer to a struct as a parameter or receiver, and the address of a local struct passed to a call ([Pointers](#pointers));
 - errors made by `errors.New` and `fmt.Errorf`, and `nil` ([Errors](#errors));
 - slices and text: `len`, `cap`, indexes, slicing, writing an item or a field of one, `append`, `copy`, `make`, `clear`, slices written out, `+` and `+=` between texts, conversions between a text and `[]byte`, and `==` of a slice with `nil` and of a text with a text ([Lists and text](#lists-and-text));
@@ -217,7 +218,15 @@ A struct may hold fields of types Proctor doesn't translate, such as fractions, 
 
 ### Calls
 
-A called function counts as if it were written where it is called, and a panic in it is shown at its own line. A call of a function of the standard library or another module, of a function that is recursive, generic or variadic, through an interface or of a function in a variable is UNKNOWN. So is a function that takes more than 2000 steps with all it calls.
+A called function counts as if it were written where it is called, and a panic in it is shown at its own line. A call of a function of another module or of the standard library, apart from those below, of a function that is recursive, generic or variadic, through an interface or of a function in a variable is UNKNOWN. So is a function that takes more than 2000 steps with all it calls.
+
+Of the standard library, Proctor knows what these five give, and what `errors.New` and `fmt.Errorf` do ([Errors](#errors)):
+
+- `strings.HasPrefix(s, prefix)` and `strings.CutPrefix(s, prefix)`;
+- `strings.Contains(s, part)` and `strings.Cut(s, separator)`, which take the first match. An empty part is found at the start of every text;
+- `slices.Contains(x, v)`, for a slice whose items Proctor can compare with `==`.
+
+It doesn't read their source: it holds its own meaning of each, which the [comparison](#the-comparison) checks against the compiled function as it does the rest. Texts are compared byte by byte, also ones that aren't valid UTF-8. The package's path decides and not its name in the file, so a package of your own called `strings` is read like any other. One of the five in a variable is UNKNOWN. A rule can't call them: `every`, `some` and a part such as `s[0:len(p)] == p` say the same ([Rules about lists and text](#rules-about-lists-and-text)).
 
 ### Pointers
 

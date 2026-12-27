@@ -3,6 +3,7 @@ package proof
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 )
@@ -135,6 +136,38 @@ func (r *exactRun) any(s Step, env environment) error {
 		from := env[free].number
 		env[start], env[free] = exactValue{number: from}, exactValue{number: new(big.Int).Add(from, n)}
 	}
+	env[target.Name] = exactValue{number: n}
+	return nil
+}
+
+func (s Step) sought() (target Variable, none Expr, err error) {
+	if len(s.Targets) != 1 || s.Targets[0].Type != address || len(s.Values) != 1 || s.Values[0].Op != OpEvery || len(s.Values[0].Args) != 4 {
+		return Variable{}, Expr{}, flawed("the translated function looks for the first of something other than places")
+	}
+	return s.Targets[0], s.Values[0], nil
+}
+
+func (r *exactRun) first(s Step, env environment) error {
+	target, none, err := s.sought()
+	if err != nil {
+		return err
+	}
+	ends, err := r.values(none.Args[1:3], env)
+	if err != nil {
+		return err
+	}
+	inner, n := maps.Clone(env), ends[0].number
+	for ; n.Cmp(ends[1].number) < 0; n = plus(n, 1) {
+		inner[none.Args[0].Name] = exactValue{number: n}
+		misses, err := r.value(none.Args[3], inner)
+		if err != nil {
+			return err
+		}
+		if misses.number.Sign() == 0 {
+			break
+		}
+	}
+	r.picks = append(r.picks, pick{target.Name, n, false})
 	env[target.Name] = exactValue{number: n}
 	return nil
 }
