@@ -3,6 +3,7 @@ package integrity
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"proctor/internal/model"
@@ -184,6 +185,20 @@ func (r *Report) addShared(k Kind, rule, p, subject, detail string) {
 
 func (r *Report) add(k Kind, rule, p, format string, args ...any) {
 	r.Findings = append(r.Findings, Finding{Kind: k, Rule: rule, Path: p, Message: fmt.Sprintf(format, args...)})
+}
+
+func (r *Report) part() *Report {
+	part := *r
+	part.Findings, part.Warnings, part.ScenarioIDs = nil, nil, nil
+	part.savedIn = map[string]map[string]string{}
+	return &part
+}
+
+func (r *Report) join(part *Report) {
+	r.Findings = append(r.Findings, part.Findings...)
+	r.Warnings = append(r.Warnings, part.Warnings...)
+	r.ScenarioIDs = append(r.ScenarioIDs, part.ScenarioIDs...)
+	maps.Copy(r.savedIn, part.savedIn)
 }
 
 func (r *Report) quietly(quiet bool, f func()) {

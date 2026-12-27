@@ -103,7 +103,7 @@ func stepsOf(p string, sc *model.Scenario) []stepAt {
 	return out
 }
 
-func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]string) {
+func (r *Report) validateSpec(sf SpecFile, c *model.Config, firstIn map[string]string) {
 	p, s := sf.Path, sf.Spec
 	if len(s.Scenarios) == 0 && len(s.Tables) == 0 && !r.incomplete[p] {
 		r.add(Violation, "INT-04", p, "the specification defines no scenarios; add at least one scenario or table")
@@ -140,25 +140,25 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 		if sc.Case != nil {
 			where = fmt.Sprintf("table %s case", sc.Case.Label())
 		}
+		firstHere, here := local[sc.ID]
 		if !idPattern.MatchString(sc.ID) {
 			r.add(Invalid, "INT-02", p, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, sc.ID)
 		} else if strings.EqualFold(sc.ID, model.FixturesPhase) {
 			r.add(Invalid, "INT-02", p, "%s: id %q is the name the fixtures run under, in any letter case, so its ${run.id} and its lines in the report could be the fixtures'; give it another id", where, sc.ID)
-		} else if other, dup := seen[sc.ID]; dup {
+		} else if other := firstIn[sc.ID]; here || other != p {
 			kind := "scenario"
 			if sc.Case != nil {
 				kind = "case"
 			}
-			if first, here := local[sc.ID]; here {
-				r.add(Invalid, "INT-02", p, "%s: %s id %q is also used by %s in this file; the drivers' descriptions of steps are keyed by file and id, so theirs can't be told apart, and the checks that use them are skipped for every scenario with this id and every table with a case of it until the id is unique", where, kind, sc.ID, first)
+			if here {
+				r.add(Invalid, "INT-02", p, "%s: %s id %q is also used by %s in this file; the drivers' descriptions of steps are keyed by file and id, so theirs can't be told apart, and the checks that use them are skipped for every scenario with this id and every table with a case of it until the id is unique", where, kind, sc.ID, firstHere)
 			} else {
 				r.add(Invalid, "INT-02", p, "%s: %s id %q is also used in %s; give each scenario and case an id of its own", where, kind, sc.ID, other)
 			}
 		} else {
-			seen[sc.ID] = p
 			r.ScenarioIDs = append(r.ScenarioIDs, sc.ID)
 		}
-		if _, here := local[sc.ID]; !here {
+		if !here {
 			local[sc.ID] = where
 			if sc.Case != nil {
 				local[sc.ID] = "table " + sc.Case.Label()
