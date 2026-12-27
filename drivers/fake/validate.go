@@ -104,7 +104,7 @@ func checkDuration(pr problems, path string, v any, lo, hi time.Duration, exampl
 	}
 }
 
-func argsObject(pr problems, p protocol.ValidateParams, schemaOf any, what string) (map[string]any, bool) {
+func argsObject(pr problems, p protocol.ValidateParams, s argsSchema, what string) (map[string]any, bool) {
 	if p.Args == nil {
 		p.Args = map[string]any{}
 	}
@@ -113,7 +113,7 @@ func argsObject(pr problems, p protocol.ValidateParams, schemaOf any, what strin
 		pr.add("EXE-01", "$.with", "with must be an object %s", what)
 		return nil, false
 	}
-	for _, msg := range schema.Check(schemaOf, m, schema.AllowRefs) {
+	for _, msg := range schema.Check(s.compiled, m, schema.AllowRefs) {
 		pr.add("EXE-01", "$.with", "%s", msg)
 	}
 	return m, true
@@ -427,32 +427,30 @@ func (d *Driver) checkFactPath(pr problems, at, path string) {
 	}
 }
 
-func modeArgs(pr problems, p protocol.ValidateParams, s map[string]any, mode, op, what string) (map[string]any, bool) {
+func modeArgs(pr problems, p protocol.ValidateParams, s argsSchema, mode, op, what string) (map[string]any, bool) {
 	m, ok := p.Args.(map[string]any)
 	if !ok {
 		pr.add("EXE-01", "$.with", "with must be an object %s", what)
 		return nil, false
 	}
-	props, _ := s["properties"].(map[string]any)
 	known := map[string]any{}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
-		if _, has := props[k]; !has {
-			pr.add(RuleArgs, "$.with."+k, "mode %s's %s has no %q; it takes %s", mode, op, k, strings.Join(slices.Sorted(maps.Keys(props)), ", "))
+		if _, has := s.properties[k]; !has {
+			pr.add(RuleArgs, "$.with."+k, "mode %s's %s has no %q; it takes %s", mode, op, k, strings.Join(slices.Sorted(maps.Keys(s.properties)), ", "))
 			continue
 		}
 		known[k] = m[k]
 	}
-	for _, msg := range schema.Check(s, known, schema.AllowRefs) {
+	for _, msg := range schema.Check(s.compiled, known, schema.AllowRefs) {
 		pr.add("EXE-01", "$.with", "%s", msg)
 	}
 	return m, true
 }
 
-func unionSchema(schemas ...map[string]any) map[string]any {
+func unionOf(schemas ...argsSchema) argsSchema {
 	props := map[string]any{}
 	for _, s := range schemas {
-		p, _ := s["properties"].(map[string]any)
-		for k, v := range p {
+		for k, v := range s.properties {
 			if old, has := props[k]; has && !same(old, v) {
 				props[k] = true
 				continue
@@ -460,5 +458,5 @@ func unionSchema(schemas ...map[string]any) map[string]any {
 			props[k] = v
 		}
 	}
-	return map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	return argsOf(props)
 }

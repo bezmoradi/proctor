@@ -35,7 +35,7 @@ func (v *validation) add(rule, path, format string, args ...any) {
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve}}
-	var argsSchema map[string]any
+	var argsSchema *schema.Schema
 	switch p.Op {
 	case OpPublish:
 		argsSchema = PublishArgsSchema

@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
@@ -114,29 +113,33 @@ func decodeJSON(b []byte) (any, error) {
 	return out, nil
 }
 
-type compiled struct {
-	n    *node
-	errs []string
+type Schema struct {
+	written any
+	n       *node
+	errs    []string
 }
 
-var compiledSchemas sync.Map
+func Compile(written any) *Schema {
+	s := &Schema{written: written}
+	v, err := normalize(written)
+	if err != nil {
+		s.errs = []string{"schema: can't be written as JSON: " + err.Error()}
+		return s
+	}
+	s.n = compile(v, "$", &s.errs)
+	return s
+}
+
+func (s *Schema) MarshalJSON() ([]byte, error) {
+	return json.Marshal(s.written)
+}
 
 func compileAny(schema any) (*node, []string) {
-	b, err := json.Marshal(schema)
-	if err != nil {
-		return nil, []string{"schema: can't be written as JSON: " + err.Error()}
+	s, ok := schema.(*Schema)
+	if !ok {
+		s = Compile(schema)
 	}
-	if c, ok := compiledSchemas.Load(string(b)); ok {
-		return c.(compiled).n, slices.Clone(c.(compiled).errs)
-	}
-	v, err := decodeJSON(b)
-	if err != nil {
-		return nil, []string{"schema: can't be written as JSON: " + err.Error()}
-	}
-	var errs []string
-	n := compile(v, "$", &errs)
-	compiledSchemas.Store(string(b), compiled{n: n, errs: slices.Clone(errs)})
-	return n, errs
+	return s.n, slices.Clone(s.errs)
 }
 
 func compile(v any, at string, errs *[]string) *node {

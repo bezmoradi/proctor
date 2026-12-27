@@ -57,7 +57,7 @@ func (v *validation) add(rule, path, format string, args ...any) {
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve, Problems: []protocol.Problem{}, Refs: []string{}}}
-	var argsSchema any
+	var argsSchema *schema.Schema
 	switch p.Op {
 	case OpConnect:
 		argsSchema = ConnectArgs

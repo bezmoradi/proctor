@@ -67,7 +67,7 @@ var errorSchema = map[string]any{
 
 var stringMap = map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}}
 
-var InvokeArgs = map[string]any{
+var InvokeArgs = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"function": map[string]any{"type": "string"},
@@ -75,7 +75,7 @@ var InvokeArgs = map[string]any{
 	},
 	"required":             []string{"function"},
 	"additionalProperties": false,
-}
+})
 
 var InvokeFact = map[string]any{
 	"type": "object",
@@ -89,7 +89,7 @@ var InvokeFact = map[string]any{
 	"additionalProperties": false,
 }
 
-var URLArgs = map[string]any{
+var URLArgs = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"function":  map[string]any{"type": "string"},
@@ -102,7 +102,7 @@ var URLArgs = map[string]any{
 	},
 	"required":             []string{"function", "path"},
 	"additionalProperties": false,
-}
+})
 
 var URLFact = map[string]any{
 	"type": "object",

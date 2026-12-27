@@ -52,7 +52,7 @@ var (
 	stringMap = map[string]any{"type": "object", "additionalProperties": text}
 )
 
-var ProduceArgsSchema = map[string]any{
+var ProduceArgsSchema = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"topic":   text,
@@ -62,7 +62,7 @@ var ProduceArgsSchema = map[string]any{
 	},
 	"required":             []string{"topic", "value"},
 	"additionalProperties": false,
-}
+})
 
 var ProduceFactSchema = map[string]any{
 	"type": "object",
@@ -74,7 +74,7 @@ var ProduceFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-var SubscribeArgsSchema = map[string]any{
+var SubscribeArgsSchema = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"topics": textList,
@@ -87,7 +87,7 @@ var SubscribeArgsSchema = map[string]any{
 	},
 	"required":             []string{"topics"},
 	"additionalProperties": false,
-}
+})
 
 var SubscribeFactSchema = map[string]any{
 	"type": "object",
@@ -100,14 +100,14 @@ var SubscribeFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-var MessagesArgsSchema = map[string]any{
+var MessagesArgsSchema = schema.Compile(map[string]any{
 	"type": []string{"object", "null"},
 	"properties": map[string]any{
 		"text_contains": text,
 		"key":           text,
 	},
 	"additionalProperties": false,
-}
+})
 
 var MessagesFactSchema = map[string]any{
 	"type": "object",
@@ -144,7 +144,7 @@ var MessagesFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-var GroupArgsSchema = map[string]any{
+var GroupArgsSchema = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"group":  text,
@@ -152,7 +152,7 @@ var GroupArgsSchema = map[string]any{
 	},
 	"required":             []string{"group", "topics"},
 	"additionalProperties": false,
-}
+})
 
 var GroupFactSchema = map[string]any{
 	"type": "object",

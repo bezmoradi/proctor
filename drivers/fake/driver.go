@@ -65,8 +65,8 @@ func New() *Driver {
 }
 
 func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.HelloResult, error) {
-	control := func(name string, args any) protocol.Operation {
-		return protocol.Operation{Name: name, Kind: protocol.KindAct, ArgsSchema: args, FactSchema: ControlFactSchema, OpensHandle: true, Credential: protocol.CredentialNone}
+	control := func(name string, args argsSchema) protocol.Operation {
+		return protocol.Operation{Name: name, Kind: protocol.KindAct, ArgsSchema: args.compiled, FactSchema: ControlFactSchema, OpensHandle: true, Credential: protocol.CredentialNone}
 	}
 	return protocol.HelloResult{
 		Name:     Name,
@@ -75,7 +75,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 		Operations: []protocol.Operation{{
 			Name:        OpReceived,
 			Kind:        protocol.KindObserve,
-			ArgsSchema:  ReceivedArgsSchema,
+			ArgsSchema:  ReceivedArgsSchema.compiled,
 			FactSchema:  ReceivedFactSchema,
 			Credential:  protocol.CredentialNone,
 			Accumulates: true,
@@ -83,7 +83,7 @@ func (d *Driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 		},
 			control(OpFail, failArgsSchema),
 			control(OpRespond, RespondArgsSchema),
-			control(OpScript, unionSchema(ScriptArgsSchema, MCPScriptArgsSchema)),
+			control(OpScript, scriptArgsSchema),
 			control(OpLogin, LoginArgsSchema),
 			control(OpSeed, SeedArgsSchema),
 		},

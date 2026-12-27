@@ -42,7 +42,7 @@ var (
 	}, "status")
 )
 
-var ScriptArgsSchema = obj(map[string]any{
+var ScriptArgsSchema = argsOf(map[string]any{
 	"route":        str,
 	"for":          str,
 	"subprotocols": map[string]any{"type": "array", "items": str, "maxItems": 20},

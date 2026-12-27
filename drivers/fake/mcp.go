@@ -49,7 +49,7 @@ var (
 	}, "match", "then")
 )
 
-var MCPScriptArgsSchema = obj(map[string]any{
+var MCPScriptArgsSchema = argsOf(map[string]any{
 	"server":         str,
 	"for":            str,
 	"tool_sets":      map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "maxItems": 200}},

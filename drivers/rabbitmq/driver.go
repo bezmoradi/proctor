@@ -74,7 +74,7 @@ var propertiesArgSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-var PublishArgsSchema = map[string]any{
+var PublishArgsSchema = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"exchange":    text,
@@ -86,7 +86,7 @@ var PublishArgsSchema = map[string]any{
 	},
 	"required":             []string{"exchange", "routing_key"},
 	"additionalProperties": false,
-}
+})
 
 var PublishFactSchema = map[string]any{
 	"type": "object",
@@ -100,7 +100,7 @@ var PublishFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-var SubscribeArgsSchema = map[string]any{
+var SubscribeArgsSchema = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"exchange":    text,
@@ -108,7 +108,7 @@ var SubscribeArgsSchema = map[string]any{
 	},
 	"required":             []string{"exchange", "routing_key"},
 	"additionalProperties": false,
-}
+})
 
 var SubscribeFactSchema = map[string]any{
 	"type": "object",
@@ -121,11 +121,11 @@ var SubscribeFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-var MessagesArgsSchema = map[string]any{
+var MessagesArgsSchema = schema.Compile(map[string]any{
 	"type":                 []string{"object", "null"},
 	"properties":           map[string]any{"text_contains": text},
 	"additionalProperties": false,
-}
+})
 
 var propertiesFactSchema = map[string]any{
 	"type": "object",
@@ -177,12 +177,12 @@ var MessagesFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-var QueueArgsSchema = map[string]any{
+var QueueArgsSchema = schema.Compile(map[string]any{
 	"type":                 "object",
 	"properties":           map[string]any{"queue": text},
 	"required":             []string{"queue"},
 	"additionalProperties": false,
-}
+})
 
 var QueueFactSchema = map[string]any{
 	"type": "object",

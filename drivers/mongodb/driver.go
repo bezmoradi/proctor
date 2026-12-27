@@ -42,7 +42,7 @@ var connectionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 var stringList = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 
-var FindArgs = map[string]any{
+var FindArgs = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"connection": map[string]any{"type": "string"},
@@ -54,9 +54,9 @@ var FindArgs = map[string]any{
 	},
 	"required":             []string{"connection", "collection", "filter"},
 	"additionalProperties": false,
-}
+})
 
-var CountArgs = map[string]any{
+var CountArgs = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"connection": map[string]any{"type": "string"},
@@ -65,7 +65,7 @@ var CountArgs = map[string]any{
 	},
 	"required":             []string{"connection", "collection", "filter"},
 	"additionalProperties": false,
-}
+})
 
 var FindFact = map[string]any{
 	"type": "object",

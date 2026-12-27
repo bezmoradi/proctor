@@ -30,7 +30,7 @@ var lifetimes = []lifetime{
 
 var claimsSchema = map[string]any{"type": "object"}
 
-var LoginArgsSchema = obj(map[string]any{
+var LoginArgsSchema = argsOf(map[string]any{
 	"client":              str,
 	"user":                str,
 	"error":               obj(map[string]any{"code": str, "description": str}, "code"),

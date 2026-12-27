@@ -27,7 +27,7 @@ const (
 	DefaultMaxCall = 60
 )
 
-var ArgsSchema = map[string]any{
+var ArgsSchema = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"seed":      map[string]any{"type": "string"},
@@ -37,7 +37,7 @@ var ArgsSchema = map[string]any{
 		"period":    map[string]any{"type": "integer", "minimum": 1, "maximum": MaxPeriod},
 	},
 	"additionalProperties": false,
-}
+})
 
 var FactSchema = map[string]any{
 	"type": "object",

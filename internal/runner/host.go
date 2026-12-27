@@ -771,11 +771,12 @@ func checkHello(h *host) []string {
 		if op.StartsSource && (op.Kind != protocol.KindAct || !op.OpensHandle) {
 			msgs = append(msgs, fmt.Sprintf("%s: starts_source is only for an operation of kind act that opens a handle", where))
 		}
-		for what, sch := range map[string]any{"args_schema": op.ArgsSchema, "fact_schema": op.FactSchema} {
-			if sch == nil {
+		for what, sch := range map[string]*any{"args_schema": &op.ArgsSchema, "fact_schema": &op.FactSchema} {
+			if *sch == nil {
 				continue
 			}
-			for _, e := range schema.CheckSchema(sch) {
+			*sch = schema.Compile(*sch)
+			for _, e := range schema.CheckSchema(*sch) {
 				msgs = append(msgs, where+": "+what+": "+e)
 			}
 		}

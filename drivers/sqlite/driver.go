@@ -36,7 +36,7 @@ var (
 	stringList = map[string]any{"type": "array", "items": text}
 )
 
-var ArgsSchema = map[string]any{
+var ArgsSchema = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"database": text,
@@ -45,7 +45,7 @@ var ArgsSchema = map[string]any{
 	},
 	"required":             []string{"database", "query"},
 	"additionalProperties": false,
-}
+})
 
 var FactSchema = map[string]any{
 	"type": "object",

@@ -23,7 +23,7 @@ func (v *validation) add(rule, path, format string, args ...any) {
 
 var operations = map[string]struct {
 	kind string
-	args map[string]any
+	args *schema.Schema
 }{
 	OpKeys:         {protocol.KindAct, KeysArgs},
 	OpType:         {protocol.KindAct, TypeArgs},

@@ -16,6 +16,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/cabundle"
+	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 )
@@ -101,29 +102,29 @@ func answerFact(extra map[string]any) map[string]any {
 
 var metaArg = map[string]any{"type": "object"}
 
-var ConnectArgs = closed(map[string]any{
+var ConnectArgs = schema.Compile(closed(map[string]any{
 	"path":             map[string]any{"type": "string"},
 	"protocol_version": map[string]any{"type": "string"},
 	"headers":          stringMap,
-}, "path")
+}, "path"))
 
-var ListArgs = closed(map[string]any{"meta": metaArg})
+var ListArgs = schema.Compile(closed(map[string]any{"meta": metaArg}))
 
-var ReadResourceArgs = closed(map[string]any{
+var ReadResourceArgs = schema.Compile(closed(map[string]any{
 	"uri":  map[string]any{"type": "string"},
 	"meta": metaArg,
-}, "uri")
+}, "uri"))
 
-var CallToolArgs = closed(map[string]any{
+var CallToolArgs = schema.Compile(closed(map[string]any{
 	"name":      map[string]any{"type": "string"},
 	"arguments": map[string]any{"type": "object"},
 	"meta":      metaArg,
-}, "name")
+}, "name"))
 
-var RequestArgs = closed(map[string]any{
+var RequestArgs = schema.Compile(closed(map[string]any{
 	"method": map[string]any{"type": "string"},
 	"params": map[string]any{"type": "object"},
-}, "method")
+}, "method"))
 
 var ConnectFact = closed(map[string]any{
 	"status":           map[string]any{"type": "integer"},
