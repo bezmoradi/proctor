@@ -121,6 +121,17 @@ func (q *inquiry) evaluate(ctx context.Context, cases []Case) ([]row, error) {
 	if err != nil {
 		return nil, err
 	}
+	if t.Whole = q.whole; t.Whole {
+		whole, err := q.table(ctx, t)
+		if err != nil {
+			return nil, err
+		}
+		for i, values := range table {
+			if !slices.EqualFunc(values, whole[i], func(a, b *big.Int) bool { return a.Cmp(b) == 0 }) {
+				return nil, fmt.Errorf("Z3 is told other values in whole numbers than in bits for %s; %s", q.function.shown(cases[i]), ourMistake)
+			}
+		}
+	}
 	rows := make([]row, len(table))
 	for i, values := range table {
 		rows[i] = q.row(values)

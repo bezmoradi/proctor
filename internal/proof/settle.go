@@ -16,6 +16,7 @@ type inquiry struct {
 	studies           []*study
 	plans             map[int]*plan
 	turned            bool
+	whole             bool
 	stopped           stopping
 }
 
@@ -29,7 +30,10 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 	var undecided error
 	for _, d := range q.doubts {
 		q.doing = "finding out " + d.asks
-		a := q.solver.Find(ctx, q.question(d))
+		a, err := q.findPlain(ctx, d)
+		if err != nil {
+			return Verdict{}, err
+		}
 		switch {
 		case a.Undecided != "":
 			if undecided == nil {
@@ -43,6 +47,24 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 		return Verdict{}, undecided
 	}
 	return q.compare(ctx)
+}
+
+func (q *inquiry) findPlain(ctx context.Context, d doubt) (Answer, error) {
+	question := q.question(d)
+	a := q.solver.Find(ctx, question)
+	if a.Undecided == "" || ctx.Err() != nil {
+		return a, nil
+	}
+	if err := q.checkOperatorsIn(ctx, q.expressions(), true); err != nil {
+		return Answer{}, err
+	}
+	question.Whole = true
+	whole := q.solver.Find(ctx, question)
+	if whole.Undecided != "" {
+		return a, nil
+	}
+	q.whole = true
+	return whole, nil
 }
 
 func (q *inquiry) raiseDoubts() error {

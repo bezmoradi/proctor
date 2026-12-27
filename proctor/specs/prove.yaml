@@ -725,3 +725,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "UNKNOWN  Returned  n\n  why: calc/calc.go:25: a call of the function value between(1, 2) isn't supported yet\nUNKNOWN  Variable  n\n  why: calc/calc.go:27: a call of the function value twice isn't supported yet\nUNKNOWN  Field  n\n  why: calc/calc.go:29: a call of the function value o.run isn't supported yet\nUNKNOWN  Interface  n\n  why: calc/calc.go:31: a call of o.from.Read through an interface isn't supported yet\nUNKNOWN  Generic  n\n  why: calc/calc.go:33: a call of the generic function same[int] isn't supported yet\nUNKNOWN  InMap  n\n  why: calc/calc.go:35: an index into a map, o.names of type map[string]int, isn't supported yet\nUNKNOWN  InArray  n\n  why: calc/calc.go:37: an index into an array, o.row of type [3]int, isn't supported yet\nUNKNOWN  OfArray  n\n  why: calc/calc.go:39: a slice of an array, o.row of type [3]int, isn't supported yet\nUNKNOWN  Behind  n\n  why: calc/calc.go:41: a read of o.inner.n through a pointer of type *inner isn't supported yet\nUNKNOWN  Method  n\n  why: calc/calc.go:44: the method value three{}.Read isn't supported yet\n\n10 proofs: 10 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+  - id: PRV-063
+    name: "a rule about a division that is too hard for Z3 in bits is settled in whole numbers, and a wrong one is BROKEN"
+    steps:
+      - id: numbers
+        do: cli.run
+        with: { command: prove, args: [numbers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   NEAR-1  a difference in millions\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DOWN-1  a number rounded down\n  breaks: result * 1000000 >= total\n  with: total = N\n  gives: result = N\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
