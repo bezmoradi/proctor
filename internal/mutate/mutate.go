@@ -378,8 +378,13 @@ func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe fu
 		}
 		return
 	}
+	elsewhere := len(res.Failed) > 0 && len(res.KilledBy) > 0 && !anyIn(res.KilledBy, res.Failed)
+	unsettled := withoutResult(run, res.KilledBy)
 	switch {
-	case len(res.Failed) > 0 && len(res.KilledBy) > 0 && !anyIn(res.KilledBy, res.Failed):
+	case elsewhere && len(unsettled) > 0:
+		res.Verdict = Errored
+		res.Message = fmt.Sprintf("only scenarios outside killed_by failed, and of killed_by %s ended without a result, so nothing shows whether they catch the mutant; the run ended %s (exit %d)", strings.Join(unsettled, ", "), run.Result, run.ExitCode)
+	case elsewhere:
 		res.Verdict = KilledElsewhere
 		res.Message = "failed only scenarios outside killed_by (" + strings.Join(res.KilledBy, ", ") + "); counted as survived"
 	case len(res.Failed) > 0:
@@ -436,6 +441,14 @@ func firstError(run *runner.Outcome) *Failure {
 		}
 	}
 	return nil
+}
+
+func withoutResult(run *runner.Outcome, ids []string) []string {
+	settled := map[string]bool{}
+	for _, sc := range run.Scenarios {
+		settled[sc.ID] = sc.Result == runner.Pass || sc.Result == runner.Fail
+	}
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return settled[id] })
 }
 
 func anyIn(want, got []string) bool {

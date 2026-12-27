@@ -17,6 +17,8 @@ A fake's `where` with an exact `$.seq`, such as `where: { $.seq: 1 }`, now finds
 
 With several instances, a log line that holds what another instance learned later is a secret now fails the run, as on one instance ([Application logs](specifications.md#application-logs)).
 
+A mutant that only scenarios outside its `killed_by` failed is now `error`, no longer `killed_elsewhere`, when a `killed_by` scenario ended ERROR or didn't run, so `proctor mutate` exits 2 instead of 1 if no other mutant survived ([Mutation testing](mutation-testing.md)).
+
 ## 0.29 to 0.30
 
 A claim or a `save` through a filter that compares a field a cut element lost, such as `json.id` of a ws message over 64 KiB, now fails, since the filter could pick that element too; it passed for the wrong reason. The same holds for a cut text the compared text could match, in any driver's result. Filter on a field that isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).

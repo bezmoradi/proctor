@@ -318,3 +318,24 @@ scenarios:
               progress: 0 lines show the secret
               shown: 0 lines show the secret
               report.json: 0 lines show the secret
+  - id: RPC-020
+    name: "mutate calls a mutant killed_elsewhere only when its killed_by scenario passed, and error when that one ended ERROR or was interrupted"
+    steps:
+      - id: elsewhere
+        do: cli.run
+        with: { command: reported-checks, args: [elsewhere] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              M-01: exit 1
+              M-01 killed_elsewhere failed only scenarios outside killed_by (A-2); counted as survived
+              Mutants: 1   killed 0   survived 0   killed_elsewhere 1   error 0   not_run 0
+              M-02: exit 2
+              M-02 error only scenarios outside killed_by failed, and of killed_by A-2 ended without a result, so nothing shows whether they catch the mutant; the run ended failed (exit 1)
+              Mutants: 1   killed 0   survived 0   killed_elsewhere 0   error 1   not_run 0
+              M-03,M-04: exit 2
+              M-03 error only scenarios outside killed_by failed, and of killed_by A-2 ended without a result, so nothing shows whether they catch the mutant; the run ended failed (exit 1)
+              M-04 not_run a mutant after the interrupt
+              Mutants: 2   killed 0   survived 0   killed_elsewhere 0   error 1   not_run 1
