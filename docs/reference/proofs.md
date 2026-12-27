@@ -333,9 +333,10 @@ Other limits only stop what went wrong or needs too much, and give UNKNOWN too:
 | Proctor's own calculations for one proof | 20 minutes, not counting the time it waits for Z3, the `go` command or the compiled function | |
 | one run of the compiled function | 10 seconds of processor time | 1 minute |
 | one `go` command | 10 minutes | |
+| one call of a language driver | `time_limits.max_call`, by the clock ([Language programs](language-programs.md)) | |
 
 The reason names the limit, and for a whole proof what Proctor was doing. The proofs after it go on.
 
-So other programs that keep the machine busy make a proof slower and don't change its verdict: work is counted, and time a program waits for a processor isn't. Three things can still differ from one machine or run to another. A function or an `init` that needs close to 10 seconds of processor time can end within it on one machine and not on another. One that waits, such as for a network, can take less than a minute once and more the next time. And a machine that gives a program almost no processor time reaches the last guards, or the minutes for Proctor's own calculations and the `go` command, which usually take under a second and a few seconds.
+So other programs that keep the machine busy make a proof slower and don't change its verdict: work is counted, and time a program waits for a processor isn't. Three things can still differ from one machine or run to another. A function or an `init` that needs close to 10 seconds of processor time can end within it on one machine and not on another. One that waits, such as for a network, can take less than a minute once and more the next time. And a machine that gives a program almost no processor time reaches the last guards, or the limits by the clock for Proctor's own calculations, the `go` command and a language driver, which are far above what those usually take.
 
 Ctrl-C and SIGTERM end the whole command soon, also in the middle of a calculation: each proof left is UNKNOWN, with what Proctor was doing.
