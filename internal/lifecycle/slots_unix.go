@@ -21,16 +21,18 @@ type Slots struct {
 
 const slotsLock = "slots.lock"
 
-func lockSlots(dir string) (func(), error) {
-	release, err := Lock(context.Background(), filepath.Join(dir, slotsLock), nil)
+var errWaitInterrupted = errors.New("another process holds it, and the wait for it was interrupted")
+
+func lockSlots(ctx context.Context, dir string) (func(), error) {
+	release, err := Lock(ctx, filepath.Join(dir, slotsLock), nil)
 	if err != nil {
 		return nil, fmt.Errorf("the lock on the instance numbers: %w", err)
 	}
 	return release, nil
 }
 
-func AcquireSlots(dir string, n, limit int, taken func(int) bool) (*Slots, error) {
-	release, err := lockSlots(dir)
+func AcquireSlots(ctx context.Context, dir string, n, limit int, taken func(int) bool) (*Slots, error) {
+	release, err := lockSlots(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -61,8 +63,8 @@ func AcquireSlots(dir string, n, limit int, taken func(int) bool) (*Slots, error
 	return s, nil
 }
 
-func AcquireSlot(dir string, i int) (*Slots, bool, error) {
-	release, err := lockSlots(dir)
+func AcquireSlot(ctx context.Context, dir string, i int) (*Slots, bool, error) {
+	release, err := lockSlots(ctx, dir)
 	if err != nil {
 		return nil, false, err
 	}
@@ -74,8 +76,8 @@ func AcquireSlot(dir string, i int) (*Slots, bool, error) {
 	return &Slots{Indexes: []int{i}, files: []*os.File{f}}, false, nil
 }
 
-func SlotHeld(dir string, i int) (bool, error) {
-	release, err := lockSlots(dir)
+func SlotHeld(ctx context.Context, dir string, i int) (bool, error) {
+	release, err := lockSlots(ctx, dir)
 	if err != nil {
 		return false, err
 	}
@@ -169,6 +171,9 @@ func Lock(ctx context.Context, path string, waiting func()) (func(), error) {
 		select {
 		case <-ctx.Done():
 			f.Close()
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, errWaitInterrupted
+			}
 			return nil, ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}

@@ -29,13 +29,13 @@ type envPlace struct {
 	base, here, shared string
 }
 
-func openEnvPlace(prefix, repoDir string) (envPlace, string, error) {
+func openEnvPlace(ctx context.Context, prefix, repoDir string) (envPlace, string, error) {
 	var p envPlace
 	var err error
 	if p.base, err = instancesFolder(prefix, repoDir); err != nil {
 		return p, "instance folders: ", err
 	}
-	if p.here, err = checkoutFolder(p.base, repoDir); err != nil {
+	if p.here, err = checkoutFolder(ctx, p.base, repoDir); err != nil {
 		return p, "instance folders: ", err
 	}
 	p.shared = filepath.Join(p.here, sharedDir)
@@ -247,17 +247,17 @@ func slotHome(base string, slot int) string {
 	return filepath.Join(base, model.InstanceNumber(slot))
 }
 
-func acquireSlot(base string, n int, notices io.Writer) (*lifecycle.Slots, bool, error) {
-	pruneCheckouts(base, notices)
-	return lifecycle.AcquireSlot(base, n)
+func acquireSlot(ctx context.Context, base string, n int, notices io.Writer) (*lifecycle.Slots, bool, error) {
+	pruneCheckouts(ctx, base, notices)
+	return lifecycle.AcquireSlot(ctx, base, n)
 }
 
 func notKept(n int) string {
 	return fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", n, n, keptRule)
 }
 
-func takeKept(base string, n int, notices io.Writer) (*lifecycle.Slots, int, string) {
-	slots, busy, err := acquireSlot(base, n, notices)
+func takeKept(ctx context.Context, base string, n int, notices io.Writer) (*lifecycle.Slots, int, string) {
+	slots, busy, err := acquireSlot(ctx, base, n, notices)
 	switch {
 	case err != nil:
 		return nil, exitError, "instance slots: " + err.Error()
@@ -271,9 +271,9 @@ func takeKept(base string, n int, notices io.Writer) (*lifecycle.Slots, int, str
 	return slots, exitOK, ""
 }
 
-func takeSlots(base string, asked, limit int, config, need string, notices io.Writer) (*lifecycle.Slots, int, string) {
-	pruneCheckouts(base, notices)
-	slots, err := lifecycle.AcquireSlots(base, asked, limit, keptAt(base))
+func takeSlots(ctx context.Context, base string, asked, limit int, config, need string, notices io.Writer) (*lifecycle.Slots, int, string) {
+	pruneCheckouts(ctx, base, notices)
+	slots, err := lifecycle.AcquireSlots(ctx, base, asked, limit, keptAt(base))
 	var short *lifecycle.Shortage
 	switch {
 	case errors.As(err, &short):

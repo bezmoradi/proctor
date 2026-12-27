@@ -127,7 +127,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		var bound *runner.SetupError
 		if o.set("reuse-instance") && r.Config.Environment != nil {
 			var in *model.Instance
-			in, opt.Env, bound = keptInstance(r, repoDir, o.instance)
+			in, opt.Env, bound = keptInstance(ctx, r, repoDir, o.instance)
 			if bound == nil {
 				b, bound = validateBinding(r, in.Text(model.InstanceBinding), opt.Env)
 				opt.Checkout, opt.Instance = repoDir, in
@@ -248,14 +248,14 @@ func checkMutation(r *integrity.Report, repo *gitrepo.Repo, src integrity.Source
 	r.CheckMutantFiles(repo.Dir(), src, integrity.WorkTreeState(repo.Dir(), listed), lines)
 }
 
-func keptInstance(r *integrity.Report, repoDir string, n int) (*model.Instance, *runner.BindingEnv, *runner.SetupError) {
+func keptInstance(ctx context.Context, r *integrity.Report, repoDir string, n int) (*model.Instance, *runner.BindingEnv, *runner.SetupError) {
 	refuse := func(code int, msg string) (*model.Instance, *runner.BindingEnv, *runner.SetupError) {
 		return nil, nil, &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
 	}
 	if err := lifecycle.Supported(); err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
-	place, what, err := openEnvPlace(r.Config.InstancePrefix(), repoDir)
+	place, what, err := openEnvPlace(ctx, r.Config.InstancePrefix(), repoDir)
 	if err != nil {
 		return refuse(pathErrorCode(err), what+err.Error())
 	}

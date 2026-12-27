@@ -8,15 +8,15 @@ type Slots struct {
 	Indexes []int
 }
 
-func AcquireSlots(dir string, n, limit int, taken func(int) bool) (*Slots, error) {
+func AcquireSlots(ctx context.Context, dir string, n, limit int, taken func(int) bool) (*Slots, error) {
 	return nil, Supported()
 }
 
-func AcquireSlot(dir string, i int) (*Slots, bool, error) {
+func AcquireSlot(ctx context.Context, dir string, i int) (*Slots, bool, error) {
 	return nil, false, Supported()
 }
 
-func SlotHeld(dir string, i int) (bool, error) {
+func SlotHeld(ctx context.Context, dir string, i int) (bool, error) {
 	return false, Supported()
 }
 

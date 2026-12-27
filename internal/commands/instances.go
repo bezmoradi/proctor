@@ -281,12 +281,12 @@ func instancesFolder(project, repoDir string) (string, error) {
 	return base, nil
 }
 
-func checkoutFolder(base, repoDir string) (string, error) {
+func checkoutFolder(ctx context.Context, base, repoDir string) (string, error) {
 	root, err := repoRoot(repoDir)
 	if err != nil {
 		return "", err
 	}
-	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock), nil)
+	release, err := lifecycle.Lock(ctx, filepath.Join(base, checkoutsLock), nil)
 	if err != nil {
 		return "", fmt.Errorf("the lock on %s: %w", checkoutsDir, err)
 	}
@@ -415,10 +415,12 @@ func setAside(base, here, path string) (string, error) {
 	return aside, os.Rename(here, aside)
 }
 
-func unneededCheckouts(base string, warn func(string, error)) []string {
-	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock), nil)
+func unneededCheckouts(ctx context.Context, base string, warn func(string, error)) []string {
+	release, err := lifecycle.Lock(ctx, filepath.Join(base, checkoutsLock), nil)
 	if err != nil {
-		warn(base, err)
+		if ctx.Err() == nil {
+			warn(base, err)
+		}
 		return nil
 	}
 	defer release()
@@ -466,11 +468,11 @@ func unneededCheckouts(base string, warn func(string, error)) []string {
 	return out
 }
 
-func pruneCheckouts(base string, notices io.Writer) {
+func pruneCheckouts(ctx context.Context, base string, notices io.Writer) {
 	warn := func(path string, err error) {
 		fmt.Fprintf(notices, "proctor: clearing away what unused checkouts left in %s: %s\n", safe(lifecycle.ShownPath(path)), safe(err.Error()))
 	}
-	for _, aside := range unneededCheckouts(base, warn) {
+	for _, aside := range unneededCheckouts(ctx, base, warn) {
 		if err := workcopy.RemoveTree(aside); err != nil {
 			warn(aside, fmt.Errorf("%w; no run uses this folder, so remove it by hand", err))
 		}
@@ -688,7 +690,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if err != nil {
 		return setup(exitInvalid, err.Error())
 	}
-	place, what, err := openEnvPlace(rep.Config.InstancePrefix(), repoDir)
+	place, what, err := openEnvPlace(ctx, rep.Config.InstancePrefix(), repoDir)
 	if err != nil {
 		return setup(pathErrorCode(err), what+err.Error())
 	}
@@ -699,13 +701,13 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if o.reuse > 0 {
 		var code int
 		var why string
-		if slots, code, why = takeKept(base, o.reuse, stderr); why != "" {
+		if slots, code, why = takeKept(ctx, base, o.reuse, stderr); why != "" {
 			return setup(code, why)
 		}
 	} else {
 		var code int
 		var msg string
-		if slots, code, msg = takeSlots(base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+plural.Count(used, "free instance number"), stderr); slots == nil {
+		if slots, code, msg = takeSlots(ctx, base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+plural.Count(used, "free instance number"), stderr); slots == nil {
 			return setup(code, msg)
 		}
 	}

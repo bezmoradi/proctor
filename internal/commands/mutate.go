@@ -81,10 +81,11 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		}
 	}()
 	defer func() { o.reportTo.noteWithheld("proctor mutate", stderr) }()
-	refuse := func(msg string) int {
+	stopped := func(code int, msg string) int {
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(msg))
-		return refusalReport("proctor mutate", o.reportTo.path, "", o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor mutate", o.reportTo.path, "", o.json, code, msg, stdout, stderr)
 	}
+	refuse := func(msg string) int { return stopped(exitInvalid, msg) }
 	var refused string
 	if o.reportTo, refused = screenReport("proctor mutate", o.report, o.repo, o.config, true, stderr); refused != "" {
 		return refuse(refused)
@@ -147,6 +148,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	ci, err := openCopyInstance(ctx, "proctor mutate", rep, repo.Dir(), "proctor-mutant", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
 	if err != nil {
+		if ctx.Err() != nil {
+			return stopped(exitError, err.Error())
+		}
 		return refuse(err.Error())
 	}
 	defer ci.release()
@@ -176,8 +180,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		if _, ok := errors.AsType[*workcopy.TreeError](err); ok {
 			return refuse(err.Error())
 		}
-		fmt.Fprintln(stderr, "proctor mutate: "+safe(err.Error()))
-		return refusalReport("proctor mutate", o.reportTo.path, "", o.json, exitError, err.Error(), stdout, stderr)
+		return stopped(exitError, err.Error())
 	}
 	fillMutateTails(out, ci.opt.Scrub)
 	out.Clean(ci.opt.Scrub.Clean)

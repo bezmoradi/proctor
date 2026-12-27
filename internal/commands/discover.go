@@ -98,10 +98,11 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		}
 	}()
 	defer func() { o.reportTo.noteWithheld("proctor discover", stderr) }()
-	refuse := func(msg string) int {
+	stopped := func(code int, msg string) int {
 		fmt.Fprintln(stderr, "proctor discover: "+safe(msg))
-		return refusalReport("proctor discover", o.reportTo.path, "", o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor discover", o.reportTo.path, "", o.json, code, msg, stdout, stderr)
 	}
+	refuse := func(msg string) int { return stopped(exitInvalid, msg) }
 	var refused string
 	if o.reportTo, refused = screenReport("proctor discover", o.report, o.repo, o.config, true, stderr); refused != "" {
 		return refuse(refused)
@@ -183,6 +184,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages, reuse: o.reuse}
 	ci, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover", times, stderr)
 	if err != nil {
+		if ctx.Err() != nil {
+			return stopped(exitError, err.Error())
+		}
 		return refuse(err.Error())
 	}
 	defer ci.release()
@@ -206,6 +210,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		times.reuse = 0
 		rc, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover-reference", times, stderr)
 		if err != nil {
+			if ctx.Err() != nil {
+				return stopped(exitError, "the reference: "+err.Error())
+			}
 			return refuse("the reference: " + err.Error())
 		}
 		defer rc.release()
@@ -236,8 +243,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		if _, ok := errors.AsType[*workcopy.TreeError](err); ok {
 			return refuse(err.Error())
 		}
-		fmt.Fprintln(stderr, "proctor discover: "+safe(err.Error()))
-		return refusalReport("proctor discover", o.reportTo.path, "", o.json, exitError, err.Error(), stdout, stderr)
+		return stopped(exitError, err.Error())
 	}
 	scripts := []*workcopy.Script{out.Prepare, out.Up, out.Down}
 	if out.Differential != nil {

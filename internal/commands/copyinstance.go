@@ -38,7 +38,7 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 	if err != nil {
 		return nil, fmt.Errorf("instance folders: %w", err)
 	}
-	here, err := checkoutFolder(base, repoDir)
+	here, err := checkoutFolder(ctx, base, repoDir)
 	if err != nil {
 		return nil, fmt.Errorf("instance folders: %w", err)
 	}
@@ -47,9 +47,9 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 		return nil, fmt.Errorf("the shared folder: %w", err)
 	}
 	if t.reuse > 0 {
-		return keptCopyInstance(base, shared, prefix, rep, repoDir, t, stderr)
+		return keptCopyInstance(ctx, base, shared, prefix, rep, repoDir, t, stderr)
 	}
-	slots, _, msg := takeSlots(base, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number", stderr)
+	slots, _, msg := takeSlots(ctx, base, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number", stderr)
 	if slots == nil {
 		return nil, errors.New(msg)
 	}
@@ -92,8 +92,8 @@ func newCopyInstance(inst model.Instance, shared, prefix string, slots *lifecycl
 	return ci
 }
 
-func keptCopyInstance(base, shared, prefix string, rep *integrity.Report, repoDir string, t copyTimes, notices io.Writer) (*copyInstance, error) {
-	slots, _, why := takeKept(base, t.reuse, notices)
+func keptCopyInstance(ctx context.Context, base, shared, prefix string, rep *integrity.Report, repoDir string, t copyTimes, notices io.Writer) (*copyInstance, error) {
+	slots, _, why := takeKept(ctx, base, t.reuse, notices)
 	if why != "" {
 		return nil, errors.New(why)
 	}

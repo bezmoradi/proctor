@@ -219,3 +219,21 @@ scenarios:
               the log: PASS 0 (truncated by down)
               report.json: 0 lines show the value
               said: 0 lines show the value
+  - id: RPR-012
+    name: "Ctrl-C and SIGTERM end a command that waits for another process's lock on the instance numbers or the checkouts, before it starts anything"
+    steps:
+      - id: held
+        do: cli.run
+        with: { command: reported-runs, args: [held] }
+        timeout: 120s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              first: exit 0: RESULT: PASSED
+              proctor run --no-progress, slots.lock, SIGINT: waited, ended, exit 2
+              proctor mutate --no-progress, slots.lock, SIGTERM: waited, ended, exit 2
+              proctor env up, slots.lock, SIGINT: waited, ended, exit 2
+              proctor env status, slots.lock, SIGINT: waited, ended, exit 2
+              proctor run --no-progress, checkouts.lock, SIGINT: waited, ended, exit 2
+              proctor mutate --no-progress, checkouts.lock, SIGTERM: waited, ended, exit 2
