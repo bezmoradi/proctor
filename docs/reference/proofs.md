@@ -254,7 +254,7 @@ An error is nil or not nil, and nothing else is known of it: its text, `errors.I
 
 ### The `go` command
 
-When a proof names a Go function, Proctor needs the `go` command on `PATH`, and without it ends with exit 2. It asks `go list` for the package's files, for the machine's own system and architecture and with your environment, `GOFLAGS` included, so the files it translates are the files your build compiles. A module written for a newer Go than the one this `proctor` was built with is UNKNOWN, and so is code that only a newer `go` command takes. `GOFLAGS` can't hold `-overlay`, which Proctor needs itself.
+When a proof names a Go function, Proctor needs the `go` command on `PATH`, and without it ends with exit 2. It asks `go list` for the package's files, for the machine's own system and architecture and with your environment, `GOFLAGS` included, so the files it translates are the files your build compiles. A module written for a newer Go than the one this `proctor` was built with is UNKNOWN, and so is code that only a newer `go` command takes. `GOFLAGS` can't hold `-overlay`, which Proctor needs itself. When something else empties Go's build cache while `go` runs, such as `go clean -cache` in another terminal, the proof is UNKNOWN and the reason says so: run it again, or give the run a `GOCACHE` of its own.
 
 ## The comparison
 

@@ -13,25 +13,49 @@ scenarios:
   - id: PRV-002
     name: "numbers in Go code wrap at their width and numbers in a rule never do, so an overflow breaks a rule and can't hide in it"
     steps:
-      - id: overflow
+      - id: overflow-1
         do: cli.run
-        with: { command: prove, args: [overflow] }
+        with: { command: prove, args: [overflow, 1/2] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "BROKEN   ADD-1  a sum is at least its part\n  breaks: result >= a\n  with: a = 9223372036854775807, b = 1\n  gives: result = -9223372036854775808\nPROVEN   ADD-2  a sum of small numbers is at least its part\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ADD-3  an overflow of the code can't hide in the rule\n  breaks: result == a + b\n  with: a = 9223372036854775807, b = 1\n  gives: result = -9223372036854775808\nPROVEN   ADD-4  a sum that fits is exact\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SUB-1  an unsigned difference is exact\n  breaks: result == a - b\n  with: a = 0, b = 1\n  gives: result = 4294967295\nPROVEN   SUB-2  an unsigned difference that isn't negative is exact\n  compared: the formula and the compiled function agree in N cases\nBROKEN   MUL-1  a product is exact\n  breaks: result == a * b\n  with: a = 16, b = 8\n  gives: result = -128\nPROVEN   MUL-2  a small product is exact\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DIV-1  a negative number divided by -1 is positive\n  breaks: result > 0\n  with: a = -9223372036854775808, b = -1\n  gives: result = -9223372036854775808\nPROVEN   DIV-2  every negative number but the least divided by -1 is positive\n  compared: the formula and the compiled function agree in N cases\nPROVEN   DIV-3  division drops the fraction towards zero\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DIV-4  division rounds down\n  breaks: result == -4\n  with: a = -7, b = 2\n  gives: result = -3\nPROVEN   REM-1  a remainder takes the sign of the dividend\n  compared: the formula and the compiled function agree in N cases\nBROKEN   REM-2  a remainder is never negative\n  breaks: result >= 0\n  with: a = -7, b = 2\n  gives: result = -1\nPROVEN   REM-3  the least number leaves no remainder with -1\n  compared: the formula and the compiled function agree in N cases\nBROKEN   NEG-1  minus a negative number is positive\n  breaks: result > 0\n  with: a = -32768\n  gives: result = -32768\nPROVEN   NEG-2  minus a negative number but the least is positive\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LOW-1  a cut number is the same\n  breaks: result == a\n  with: a = 256\n  gives: result = 0\nPROVEN   LOW-2  a number of one byte is the same\n  compared: the formula and the compiled function agree in N cases\nBROKEN   WIDE-1  a widened number is the same\n  breaks: result == a\n  with: a = -1\n  gives: result = 65535\nPROVEN   WIDE-2  a widened negative number counts from the top\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SAME-1  the top bit becomes the sign\n  breaks: result == a\n  with: a = 18446744073709551615\n  gives: result = -1\n\n22 proofs: 11 proven, 11 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "BROKEN   ADD-1  a sum is at least its part\n  breaks: result >= a\n  with: a = 9223372036854775807, b = 1\n  gives: result = -9223372036854775808\nPROVEN   ADD-2  a sum of small numbers is at least its part\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ADD-3  an overflow of the code can't hide in the rule\n  breaks: result == a + b\n  with: a = 9223372036854775807, b = 1\n  gives: result = -9223372036854775808\nPROVEN   ADD-4  a sum that fits is exact\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SUB-1  an unsigned difference is exact\n  breaks: result == a - b\n  with: a = 0, b = 1\n  gives: result = 4294967295\nPROVEN   SUB-2  an unsigned difference that isn't negative is exact\n  compared: the formula and the compiled function agree in N cases\nBROKEN   MUL-1  a product is exact\n  breaks: result == a * b\n  with: a = 16, b = 8\n  gives: result = -128\nPROVEN   MUL-2  a small product is exact\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DIV-1  a negative number divided by -1 is positive\n  breaks: result > 0\n  with: a = -9223372036854775808, b = -1\n  gives: result = -9223372036854775808\nPROVEN   DIV-2  every negative number but the least divided by -1 is positive\n  compared: the formula and the compiled function agree in N cases\nPROVEN   DIV-3  division drops the fraction towards zero\n  compared: the formula and the compiled function agree in N cases\n\n11 proofs: 6 proven, 5 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: overflow-2
+        do: cli.run
+        with: { command: prove, args: [overflow, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   DIV-4  division rounds down\n  breaks: result == -4\n  with: a = -7, b = 2\n  gives: result = -3\nPROVEN   REM-1  a remainder takes the sign of the dividend\n  compared: the formula and the compiled function agree in N cases\nBROKEN   REM-2  a remainder is never negative\n  breaks: result >= 0\n  with: a = -7, b = 2\n  gives: result = -1\nPROVEN   REM-3  the least number leaves no remainder with -1\n  compared: the formula and the compiled function agree in N cases\nBROKEN   NEG-1  minus a negative number is positive\n  breaks: result > 0\n  with: a = -32768\n  gives: result = -32768\nPROVEN   NEG-2  minus a negative number but the least is positive\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LOW-1  a cut number is the same\n  breaks: result == a\n  with: a = 256\n  gives: result = 0\nPROVEN   LOW-2  a number of one byte is the same\n  compared: the formula and the compiled function agree in N cases\nBROKEN   WIDE-1  a widened number is the same\n  breaks: result == a\n  with: a = -1\n  gives: result = 65535\nPROVEN   WIDE-2  a widened negative number counts from the top\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SAME-1  the top bit becomes the sign\n  breaks: result == a\n  with: a = 18446744073709551615\n  gives: result = -1\n\n11 proofs: 5 proven, 6 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-003
     name: "shifts at and over the width, the operators on bits, a plus before a number, unsigned division, remainder and order, and each compound assignment give what Go gives"
     steps:
-      - id: operators
+      - id: operators-1
         do: cli.run
-        with: { command: prove, args: [operators] }
+        with: { command: prove, args: [operators, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   LEFT8-1  shifted by the width nothing is left\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LEFT8-2  shifted by one less than the width nothing is left\n  breaks: result == 0\n  with: a = 1, n = 7\n  gives: result = -128\nPROVEN   LEFT64-1  shifted by the width nothing is left\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LEFT64-2  shifted by one less than the width nothing is left\n  breaks: result == 0\n  with: a = 1, n = 63\n  gives: result = 9223372036854775808\nPROVEN   RIGHT8-1  the sign fills a signed number\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RIGHT8-2  a signed number shifted out is zero\n  breaks: result == 0\n  with: a = -128, n = 256\n  gives: result = -1\nPROVEN   RIGHT64-1  the sign fills a signed number\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RIGHT64-2  a signed number shifted out is zero\n  breaks: result == 0\n  with: a = -5, n = 64\n  gives: result = -1\nPROVEN   RIGHTU8-1  an unsigned number shifted out is zero\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RIGHTU8-2  an unsigned number is filled with its top bit\n  breaks: result == 255\n  with: a = 255, n = 7\n  gives: result = 1\nPROVEN   RIGHTU64-1  an unsigned number shifted out is zero\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RIGHTU64-2  an unsigned number shifted by 63 is zero\n  breaks: result == 0\n  with: a = 9223372036854775808, n = 63\n  gives: result = 1\nPROVEN   BITS-1  the parts of a number join to its bits\n  compared: the formula and the compiled function agree in N cases\nBROKEN   BITS-2  the parts of a number don't join\n  breaks: result == 12\n  with: a = 12, b = 10\n  gives: result = 14\nPROVEN   FLIP-1  flipping a signed number is minus it less one\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FLIP-2  flipping a signed number is minus it\n  breaks: result == -a\n  with: a = 0\n  gives: result = -1\nPROVEN   FLIPU-1  flipping a byte takes it from 255\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FLIPU-2  flipping a byte is minus it less one\n  breaks: result == -a - 1\n  with: a = 1\n  gives: result = 254\nPROVEN   PLUS-1  a plus before a number changes nothing\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PLUS-2  a plus before a number takes its sign\n  breaks: result >= 0\n  with: a = 0\n  gives: result = -1\nPROVEN   DIVU-1  an unsigned number is divided without a sign\n  compared: the formula and the compiled function agree in N cases\nPROVEN   REMU-1  an unsigned remainder has no sign\n  compared: the formula and the compiled function agree in N cases\nPROVEN   BELOW-1  unsigned numbers are ordered without a sign\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ADD-TO  a += b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   SUB-TO  a -= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   MUL-TO  a *= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   DIV-TO  a /= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   REM-TO  a %= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   AND-TO  a &= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   OR-TO  a |= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   XOR-TO  a ^= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ANDNOT-TO  a &^= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LEFT-TO  a <<= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   RIGHT-TO  a >>= b changes a by b\n  compared: the formula and the compiled function agree in N cases\n\n34 proofs: 24 proven, 10 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   LEFT8-1  shifted by the width nothing is left\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LEFT8-2  shifted by one less than the width nothing is left\n  breaks: result == 0\n  with: a = 1, n = 7\n  gives: result = -128\nPROVEN   LEFT64-1  shifted by the width nothing is left\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LEFT64-2  shifted by one less than the width nothing is left\n  breaks: result == 0\n  with: a = 1, n = 63\n  gives: result = 9223372036854775808\nPROVEN   RIGHT8-1  the sign fills a signed number\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RIGHT8-2  a signed number shifted out is zero\n  breaks: result == 0\n  with: a = -128, n = 256\n  gives: result = -1\nPROVEN   RIGHT64-1  the sign fills a signed number\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RIGHT64-2  a signed number shifted out is zero\n  breaks: result == 0\n  with: a = -5, n = 64\n  gives: result = -1\nPROVEN   RIGHTU8-1  an unsigned number shifted out is zero\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RIGHTU8-2  an unsigned number is filled with its top bit\n  breaks: result == 255\n  with: a = 255, n = 7\n  gives: result = 1\nPROVEN   RIGHTU64-1  an unsigned number shifted out is zero\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RIGHTU64-2  an unsigned number shifted by 63 is zero\n  breaks: result == 0\n  with: a = 9223372036854775808, n = 63\n  gives: result = 1\n\n12 proofs: 6 proven, 6 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: operators-2
+        do: cli.run
+        with: { command: prove, args: [operators, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   BITS-1  the parts of a number join to its bits\n  compared: the formula and the compiled function agree in N cases\nBROKEN   BITS-2  the parts of a number don't join\n  breaks: result == 12\n  with: a = 12, b = 10\n  gives: result = 14\nPROVEN   FLIP-1  flipping a signed number is minus it less one\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FLIP-2  flipping a signed number is minus it\n  breaks: result == -a\n  with: a = 0\n  gives: result = -1\nPROVEN   FLIPU-1  flipping a byte takes it from 255\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FLIPU-2  flipping a byte is minus it less one\n  breaks: result == -a - 1\n  with: a = 1\n  gives: result = 254\nPROVEN   PLUS-1  a plus before a number changes nothing\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PLUS-2  a plus before a number takes its sign\n  breaks: result >= 0\n  with: a = 0\n  gives: result = -1\nPROVEN   DIVU-1  an unsigned number is divided without a sign\n  compared: the formula and the compiled function agree in N cases\nPROVEN   REMU-1  an unsigned remainder has no sign\n  compared: the formula and the compiled function agree in N cases\nPROVEN   BELOW-1  unsigned numbers are ordered without a sign\n  compared: the formula and the compiled function agree in N cases\n\n11 proofs: 7 proven, 4 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: operators-3
+        do: cli.run
+        with: { command: prove, args: [operators, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   ADD-TO  a += b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   SUB-TO  a -= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   MUL-TO  a *= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   DIV-TO  a /= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   REM-TO  a %= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   AND-TO  a &= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   OR-TO  a |= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   XOR-TO  a ^= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ANDNOT-TO  a &^= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LEFT-TO  a <<= b changes a by b\n  compared: the formula and the compiled function agree in N cases\nPROVEN   RIGHT-TO  a >>= b changes a by b\n  compared: the formula and the compiled function agree in N cases\n\n11 proofs: 11 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
   - id: PRV-004
     name: "a function that can panic for an allowed input is BROKEN with the place, and a guard by &&, || or an early return counts"
     steps:
@@ -173,14 +197,30 @@ scenarios:
   - id: PRV-046
     name: "a mistake in a value on the way, which the result almost never shows, is UNKNOWN with the expression and its line, never PROVEN: in the function, in one it calls, of a type of its own, after another condition, before a panic, and in a package that gives Go's own names another meaning; a function without one is proven or broken as before"
     steps:
-      - id: middle
+      - id: middle-1
         do: cli.run
-        with: { command: prove, args: [middle] }
+        with: { command: prove, args: [middle, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== no-difference\nBROKEN   SAME  n\n  breaks: !result\n  with: a = 123456789012345, b = 987654321098765\n  gives: result = true\nPROVEN   NEVER  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   STOPS  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PUTS  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LONG  n\n  compared: the formula and the compiled function agree in N cases\n5 proofs: 4 proven, 1 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== an-assignment\nUNKNOWN  HELD  n\n  why: Proctor's own steps and the compiled function disagree on the value of \"h\" at calc/calc.go:8: for a = 1, b = 0 Proctor gets 0, and the function gives 1; this is a mistake in Proctor, so report it with the function and its rules\nUNKNOWN  PRICED  n\n  why: Proctor's own steps and the compiled function disagree on the value of \"h\" at calc/calc.go:14: for a = 1, b = 0 Proctor gets 0, and the function gives 1; this is a mistake in Proctor, so report it with the function and its rules\nUNKNOWN  CALLED  n\n  why: Proctor's own steps and the compiled function disagree on the value of \"h\" at calc/calc.go:8: for a = 1, b = 0 Proctor gets 0, and the function gives 1; this is a mistake in Proctor, so report it with the function and its rules\nUNKNOWN  STOPS  n\n  why: Proctor's own steps and the compiled function disagree on the value of \"h\" at calc/calc.go:29: for a = 1, b = 0 Proctor gets 0, and the function gives 1; this is a mistake in Proctor, so report it with the function and its rules\n4 proofs: 4 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== after-other-conditions\nUNKNOWN  AFTER  n\n  why: Proctor's formula and the compiled function disagree: for a = 123456789012345, b = 987654321098765 the formula gives result = false, and the function gives result = true; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== an-early-end\nUNKNOWN  NEVER  n\n  why: Proctor's own steps and the compiled function disagree on what is calculated: for a = 7, b = 6364136223846793006 Proctor goes on with \"a\" at calc/calc.go:23, and the function ends there; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== own-names\nPROVEN   ODD  n\n  compared: the formula and the compiled function agree in N cases\n1 proof: 1 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== own-names-and-a-difference\nUNKNOWN  ODD  n\n  why: Proctor's formula and the compiled function disagree: for a = 123, s = 100 the formula gives result = false, and the function gives result = true; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "== no-difference\nBROKEN   SAME  n\n  breaks: !result\n  with: a = 123456789012345, b = 987654321098765\n  gives: result = true\nPROVEN   NEVER  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   STOPS  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PUTS  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LONG  n\n  compared: the formula and the compiled function agree in N cases\n5 proofs: 4 proven, 1 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== an-early-end\nUNKNOWN  NEVER  n\n  why: Proctor's own steps and the compiled function disagree on what is calculated: for a = 7, b = 6364136223846793006 Proctor goes on with \"a\" at calc/calc.go:23, and the function ends there; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: middle-2
+        do: cli.run
+        with: { command: prove, args: [middle, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== an-assignment\nUNKNOWN  HELD  n\n  why: Proctor's own steps and the compiled function disagree on the value of \"h\" at calc/calc.go:8: for a = 1, b = 0 Proctor gets 0, and the function gives 1; this is a mistake in Proctor, so report it with the function and its rules\nUNKNOWN  PRICED  n\n  why: Proctor's own steps and the compiled function disagree on the value of \"h\" at calc/calc.go:14: for a = 1, b = 0 Proctor gets 0, and the function gives 1; this is a mistake in Proctor, so report it with the function and its rules\nUNKNOWN  CALLED  n\n  why: Proctor's own steps and the compiled function disagree on the value of \"h\" at calc/calc.go:8: for a = 1, b = 0 Proctor gets 0, and the function gives 1; this is a mistake in Proctor, so report it with the function and its rules\nUNKNOWN  STOPS  n\n  why: Proctor's own steps and the compiled function disagree on the value of \"h\" at calc/calc.go:29: for a = 1, b = 0 Proctor gets 0, and the function gives 1; this is a mistake in Proctor, so report it with the function and its rules\n4 proofs: 4 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== own-names\nPROVEN   ODD  n\n  compared: the formula and the compiled function agree in N cases\n1 proof: 1 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: middle-3
+        do: cli.run
+        with: { command: prove, args: [middle, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== after-other-conditions\nUNKNOWN  AFTER  n\n  why: Proctor's formula and the compiled function disagree: for a = 123456789012345, b = 987654321098765 the formula gives result = false, and the function gives result = true; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== own-names-and-a-difference\nUNKNOWN  ODD  n\n  why: Proctor's formula and the compiled function disagree: for a = 123, s = 100 the formula gives result = false, and the function gives result = true; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
 
   - id: PRV-047
     name: "several conditions on one line are told apart: a mistake after the one inputs rarely meet is UNKNOWN, never PROVEN, and a condition only an empty list meets is reached"
@@ -340,14 +380,30 @@ scenarios:
   - id: PRV-028
     name: "items, slices, nil and length of a list are settled for a list of any length, an index or a slice outside it panics, and two lists can share memory"
     steps:
-      - id: lists
+      - id: lists-1
         do: cli.run
-        with: { command: prove, args: [lists] }
+        with: { command: prove, args: [lists, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   FIRST-1  the first item of a list of any length\n  compared: the formula and the compiled function agree in N cases\nBROKEN   BEHIND-1  an index behind the end panics\n  breaks: it panics: index out of range, at calc/calc.go:10\n  with: x = [7]\nPROVEN   AT-1  an index inside is fine\n  compared: the formula and the compiled function agree in N cases\nBROKEN   AT-2  a large index isn't a negative one\n  breaks: it panics: index out of range, at calc/calc.go:12\n  with: x = [7], i = 18446744073709551615\nPROVEN   MIDDLE-1  a slice of a list of any length\n  compared: the formula and the compiled function agree in N cases\nBROKEN   MIDDLE-2  a slice that ends before it starts panics\n  breaks: it panics: slice bounds out of range, at calc/calc.go:14\n  with: x = [7, 8], from = 2, to = 1\nBROKEN   MIDDLE-3  a slice leaves the first item out\n  breaks: result[0] == x[0]\n  with: x = [7, 8], from = 1, to = 2\n  gives: result = [8], after(x) = [7, 8]\nPROVEN   SECOND-1  an item of a slice\n  compared: the formula and the compiled function agree in N cases\nPROVEN   NIL-1  nil is told from an empty list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   EMPTY-1  an empty list isn't nil\n  breaks: result == (x == nil)\n  with: x = []\n  gives: result = true, after(x) = []\nBROKEN   EMPTY-2  nil is empty\n  breaks: !result\n  with: x = nil\n  gives: result = true, after(x) = nil\nPROVEN   NONE-1  nil as a result\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CUT-1  an empty slice of nil is nil and any other isn't\n  compared: the formula and the compiled function agree in N cases\nBROKEN   CUT-2  an empty slice is nil\n  breaks: result == nil\n  with: x = [7]\n  gives: result = [], after(x) = [7]\nBROKEN   SAME-1  two lists share an item\n  breaks: result\n  with: x = [1, 2], y = [2, 3] (y[0] is x[1])\n  gives: result = false, after(x) = [1, 2], after(y) = [2, 3]\nBROKEN   SAME-2  the second list starts first\n  breaks: result\n  with: x = [2, 3], y = [1, 2] (y[1] is x[0])\n  gives: result = false, after(x) = [2, 3], after(y) = [1, 2]\nBROKEN   SAME-3  two lists that are apart\n  breaks: result\n  with: x = [1], y = [2]\n  gives: result = false, after(x) = [1], after(y) = [2]\nPROVEN   LAST-1  a parameter set anew leaves the list of the caller\n  compared: the formula and the compiled function agree in N cases\nPROVEN   WHOLE-1  a result shares the list it came from\n  compared: the formula and the compiled function agree in N cases\nBROKEN   WHOLE-2  a result is a list of its own\n  breaks: apart(result, x)\n  with: x = [7]\n  gives: result = [7], after(x) = [7]\nBROKEN   THREE-1  a slice past the spare items panics\n  breaks: it panics: slice bounds out of range, at calc/calc.go:37\n  with: x = [7, 8]\n\n21 proofs: 9 proven, 12 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   FIRST-1  the first item of a list of any length\n  compared: the formula and the compiled function agree in N cases\nBROKEN   BEHIND-1  an index behind the end panics\n  breaks: it panics: index out of range, at calc/calc.go:10\n  with: x = [7]\nPROVEN   AT-1  an index inside is fine\n  compared: the formula and the compiled function agree in N cases\nBROKEN   AT-2  a large index isn't a negative one\n  breaks: it panics: index out of range, at calc/calc.go:12\n  with: x = [7], i = 18446744073709551615\nPROVEN   MIDDLE-1  a slice of a list of any length\n  compared: the formula and the compiled function agree in N cases\nBROKEN   MIDDLE-2  a slice that ends before it starts panics\n  breaks: it panics: slice bounds out of range, at calc/calc.go:14\n  with: x = [7, 8], from = 2, to = 1\nBROKEN   MIDDLE-3  a slice leaves the first item out\n  breaks: result[0] == x[0]\n  with: x = [7, 8], from = 1, to = 2\n  gives: result = [8], after(x) = [7, 8]\n\n7 proofs: 3 proven, 4 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: lists-2
+        do: cli.run
+        with: { command: prove, args: [lists, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   SECOND-1  an item of a slice\n  compared: the formula and the compiled function agree in N cases\nPROVEN   NIL-1  nil is told from an empty list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   EMPTY-1  an empty list isn't nil\n  breaks: result == (x == nil)\n  with: x = []\n  gives: result = true, after(x) = []\nBROKEN   EMPTY-2  nil is empty\n  breaks: !result\n  with: x = nil\n  gives: result = true, after(x) = nil\nPROVEN   NONE-1  nil as a result\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CUT-1  an empty slice of nil is nil and any other isn't\n  compared: the formula and the compiled function agree in N cases\nBROKEN   CUT-2  an empty slice is nil\n  breaks: result == nil\n  with: x = [7]\n  gives: result = [], after(x) = [7]\n\n7 proofs: 4 proven, 3 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: lists-3
+        do: cli.run
+        with: { command: prove, args: [lists, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   SAME-1  two lists share an item\n  breaks: result\n  with: x = [1, 2], y = [2, 3] (y[0] is x[1])\n  gives: result = false, after(x) = [1, 2], after(y) = [2, 3]\nBROKEN   SAME-2  the second list starts first\n  breaks: result\n  with: x = [2, 3], y = [1, 2] (y[1] is x[0])\n  gives: result = false, after(x) = [2, 3], after(y) = [1, 2]\nBROKEN   SAME-3  two lists that are apart\n  breaks: result\n  with: x = [1], y = [2]\n  gives: result = false, after(x) = [1], after(y) = [2]\nPROVEN   LAST-1  a parameter set anew leaves the list of the caller\n  compared: the formula and the compiled function agree in N cases\nPROVEN   WHOLE-1  a result shares the list it came from\n  compared: the formula and the compiled function agree in N cases\nBROKEN   WHOLE-2  a result is a list of its own\n  breaks: apart(result, x)\n  with: x = [7]\n  gives: result = [7], after(x) = [7]\nBROKEN   THREE-1  a slice past the spare items panics\n  breaks: it panics: slice bounds out of range, at calc/calc.go:37\n  with: x = [7, 8]\n\n7 proofs: 2 proven, 5 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-029
     name: "text is its bytes: constants, indexes, slices and comparisons are settled, bytes that are no characters included, and a found text is shown quoted"
     steps:
@@ -395,14 +451,30 @@ scenarios:
   - id: PRV-033
     name: "with rules at the loop, a binary search, a maximum and a sum are settled for a list of any length, a counting loop needs no decreases, and a real mistake stays BROKEN"
     steps:
-      - id: kept
+      - id: kept-1
         do: cli.run
-        with: { command: prove, args: [kept] }
+        with: { command: prove, args: [kept, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   FIND-1  a search in a sorted list of any length finds what is there\n  compared: the formula and the compiled function agree in N cases\nPROVEN   FIND-2  Proctor finds the rules about the indexes itself\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LARGEST-1  the largest item of a list of any length, by the key of the loop\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LARGEST-2  the same by turns\n  compared: the formula and the compiled function agree in N cases\nPROVEN   SUM-1  a sum of up to a thousand prices has a limit\n  compared: the formula and the compiled function agree in N cases\nPROVEN   UP-1  a counting loop needs no decreases\n  compared: the formula and the compiled function agree in N cases\nPROVEN   MIXED-1  an operator that doesn't matter for the rule\n  compared: the formula and the compiled function agree in N cases\nPROVEN   AGAIN-1  a rule at a loop that is followed to its end\n  compared: the formula and the compiled function agree in N cases\nBROKEN   POSITIVE-1  a mistake is BROKEN with rules at the loop too\n  breaks: some(k, 0, len(x), x[k] == m)\n  with: x = [-5]\n  gives: m = 0, after(x) = [-5]\n\n9 proofs: 8 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   FIND-1  a search in a sorted list of any length finds what is there\n  compared: the formula and the compiled function agree in N cases\nPROVEN   FIND-2  Proctor finds the rules about the indexes itself\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LARGEST-1  the largest item of a list of any length, by the key of the loop\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 3 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: kept-2
+        do: cli.run
+        with: { command: prove, args: [kept, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   LARGEST-2  the same by turns\n  compared: the formula and the compiled function agree in N cases\nPROVEN   SUM-1  a sum of up to a thousand prices has a limit\n  compared: the formula and the compiled function agree in N cases\nPROVEN   UP-1  a counting loop needs no decreases\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 3 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: kept-3
+        do: cli.run
+        with: { command: prove, args: [kept, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   MIXED-1  an operator that doesn't matter for the rule\n  compared: the formula and the compiled function agree in N cases\nPROVEN   AGAIN-1  a rule at a loop that is followed to its end\n  compared: the formula and the compiled function agree in N cases\nBROKEN   POSITIVE-1  a mistake is BROKEN with rules at the loop too\n  breaks: some(k, 0, len(x), x[k] == m)\n  with: x = [-5]\n  gives: m = 0, after(x) = [-5]\n\n3 proofs: 2 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-034
     name: "a rule at a loop that is false, that a turn may not keep, that says too little or that reads outside a list, and a loop not shown to end, are UNKNOWN with the rule and a state, never PROVEN or BROKEN"
     steps:
@@ -422,14 +494,22 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "UNKNOWN  FALL-1  a number that rises\n  why: calc/calc.go:5: the loop \"for at < n\": decreases \"at\" may not fall in a turn: from n = N, at = N, turns = N, which the loop may never reach\nUNKNOWN  FALL-2  a number that falls below zero\n  why: calc/calc.go:5: the loop \"for at < n\": decreases \"3 - at\" may be negative at the start of a turn: from n = N, at = N, turns = N, which the loop may never reach\nUNKNOWN  FALL-3  a number that is not given\n  why: calc/calc.go:5: the loop \"for at < n\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\nUNKNOWN  ENOUGH-1  rules that say too little\n  why: calc/calc.go:5: the loop \"for at < n\": keeps isn't enough to show result == 1000: from n = N, at = N, turns = N, which the loop may never reach, result == 1000 may be false\nUNKNOWN  READS-2  a rule that reads behind the list after the last turn\n  why: calc/calc.go:37: the loop \"for _, v := range x\": keeps \"x[turns] == 7\" may read x[turns] outside x: from x = LIST, total = N, turns = N, which the loop may never reach\nUNKNOWN  STUCK-1  a loop that never ends for some numbers\n  why: calc/calc.go:22: the loop \"for at > 0\": decreases \"at\" may not fall in a turn: from n = N, at = N, turns = N, which the loop may never reach\nUNKNOWN  FOREVER-1  a loop that never ends proves nothing\n  why: calc/calc.go:31: the loop \"for n == n\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\n\n7 proofs: 7 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
-      - id: unfound
+      - id: unfound-1
         do: cli.run
-        with: { command: prove, args: [unfound] }
+        with: { command: prove, args: [unfound, 1/2] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  FIND-1  a search without the rule about the items behind hi\n  why: calc/calc.go:45: the loop \"for lo < hi\": keeps isn't enough to show result != -1 || every(i, 0, len(x), x[i] != t): from x = LIST, t = N, lo = N, hi = N, turns = N, which the loop may never reach, result != -1 || every(i, 0, len(x), x[i] != t) may be false\nUNKNOWN  FIND-2  a search without an entry for its loop\n  why: calc/calc.go:45: the loop \"for lo < hi\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\n\n2 proofs: 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  FIND-1  a search without the rule about the items behind hi\n  why: calc/calc.go:45: the loop \"for lo < hi\": keeps isn't enough to show result != -1 || every(i, 0, len(x), x[i] != t): from x = LIST, t = N, lo = N, hi = N, turns = N, which the loop may never reach, result != -1 || every(i, 0, len(x), x[i] != t) may be false\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: unfound-2
+        do: cli.run
+        with: { command: prove, args: [unfound, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  FIND-2  a search without an entry for its loop\n  why: calc/calc.go:45: the loop \"for lo < hi\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-035
     name: "an entry under loops that names no loop of the function, or not each of several with one line, and a rule at a loop that can't be read are INVALID, and white space in the line doesn't count"
     steps:
@@ -444,47 +524,111 @@ scenarios:
   - id: PRV-036
     name: "rules at a loop in a loop are settled together, a rule may name turns, the key of a range loop and the variables of the outer loop, and a wrong rule about texts that two short lists share is BROKEN"
     steps:
-      - id: inner
+      - id: inner-1
         do: cli.run
-        with: { command: prove, args: [inner] }
+        with: { command: prove, args: [inner, 1/4] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   REPEATS-1  two equal items are found in a list of any length\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  REPEATS-2  without the rule at the inner loop the outer one isn't kept\n  why: calc/calc.go:4: the loop \"for i := range x\": a turn may not keep \"every(a, 0, i, every(b, a + 1, len(x), x[a] != x[b]))\": STATE\nPROVEN   GRID-1  rows of seven\n  compared: the formula and the compiled function agree in N cases\nBROKEN   BOTH-1  a text that is twice in the second list is kept twice\n  breaks: len(result) <= len(a)\n  with: a = [\"\"], b = [\"\", \"\"]\n  gives: result = [\"\", \"\"], after(a) = [\"\"], after(b) = [\"\", \"\"]\n\n4 proofs: 2 proven, 1 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   REPEATS-1  two equal items are found in a list of any length\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: inner-2
+        do: cli.run
+        with: { command: prove, args: [inner, 2/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  REPEATS-2  without the rule at the inner loop the outer one isn't kept\n  why: calc/calc.go:4: the loop \"for i := range x\": a turn may not keep \"every(a, 0, i, every(b, a + 1, len(x), x[a] != x[b]))\": STATE\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: inner-3
+        do: cli.run
+        with: { command: prove, args: [inner, 3/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   GRID-1  rows of seven\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: inner-4
+        do: cli.run
+        with: { command: prove, args: [inner, 4/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   BOTH-1  a text that is twice in the second list is kept twice\n  breaks: len(result) <= len(a)\n  with: a = [\"\"], b = [\"\", \"\"]\n  gives: result = [\"\", \"\"], after(a) = [\"\"], after(b) = [\"\", \"\"]\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-037
     name: "validate and prove check each entry under loops: its line, its rules and its number are there and are text"
     steps:
-      - id: loopfile
+      - id: loopfile-1
         do: cli.run
-        with: { command: prove, args: [loopfile] }
+        with: { command: prove, args: [loopfile, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== good\nRESULT: PASSED (exit 0, local, non-authoritative)\nPROVEN   UP  n\nexit 0\n== only-keeps\nRESULT: PASSED (exit 0, local, non-authoritative)\nPROVEN   UP  n\nexit 0\n== only-decreases\nRESULT: PASSED (exit 0, local, non-authoritative)\nPROVEN   UP  n\nexit 0\n== null-loops\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops has no value; give it, or leave the key out\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops has no value; give it, or leave the key out\nexit 3\n== no-loops\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops lists no loops; leave it out when no loop needs a rule\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops lists no loops; leave it out when no loop needs a rule\nexit 3\n== no-loop\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: loop is required; give the first line of the loop as the code has it, from for to before the brace, such as \"for lo < hi\"\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: loop is required; give the first line of the loop as the code has it, from for to before the brace, such as \"for lo < hi\"\nexit 3\n== blank-loop\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: loop is required; give the first line of the loop as the code has it, from for to before the brace, such as \"for lo < hi\"\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: loop is required; give the first line of the loop as the code has it, from for to before the brace, such as \"for lo < hi\"\nexit 3\n== no-rules\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: keeps or decreases is required; keeps lists the rules every turn keeps, and decreases is a whole number that falls with every turn\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: keeps or decreases is required; keeps lists the rules every turn keeps, and decreases is a whole number that falls with every turn\nexit 3\n== empty-keeps\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: keeps lists no rules; leave it out when decreases is enough\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: keeps lists no rules; leave it out when decreases is enough\nexit 3\n== blank-rule\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0].keeps[1] is empty; write a rule, or remove the entry\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0].keeps[1] is empty; write a rule, or remove the entry\nexit 3\n== null-keeps\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].keeps has no value; give it, or leave the key out\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].keeps has no value; give it, or leave the key out\nexit 3\n== empty-decreases\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases is empty text; give it a value, or leave the key out where it is optional\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases is empty text; give it a value, or leave the key out where it is optional\nexit 3\n== blank-decreases\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: decreases is empty; write a whole number that falls with every turn, or leave it out\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: decreases is empty; write a whole number that falls with every turn, or leave it out\nexit 3\n== null-decreases\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases: expected text, got null; give the value, or leave the key out\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases: expected text, got null; give the value, or leave the key out\nexit 3\n== decreases-not-text\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases: expected text, got 3 (a number); quote it, as \"3\", if you mean the text\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases: expected text, got 3 (a number); quote it, as \"3\", if you mean the text\nexit 3\n== unknown-key\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: unknown key \"keep\" in proofs[0].loops[0], did you mean \"keeps\"? (allowed: loop, keeps, decreases)\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: unknown key \"keep\" in proofs[0].loops[0], did you mean \"keeps\"? (allowed: loop, keeps, decreases)\nexit 3\n== not-a-list\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops: expected a list, got a mapping\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops: expected a list, got a mapping\nexit 3\n"
+            $.stdout_text: "== good\nRESULT: PASSED (exit 0, local, non-authoritative)\nPROVEN   UP  n\nexit 0\n== null-loops\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops has no value; give it, or leave the key out\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops has no value; give it, or leave the key out\nexit 3\n== blank-loop\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: loop is required; give the first line of the loop as the code has it, from for to before the brace, such as \"for lo < hi\"\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: loop is required; give the first line of the loop as the code has it, from for to before the brace, such as \"for lo < hi\"\nexit 3\n== blank-rule\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0].keeps[1] is empty; write a rule, or remove the entry\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0].keeps[1] is empty; write a rule, or remove the entry\nexit 3\n== blank-decreases\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: decreases is empty; write a whole number that falls with every turn, or leave it out\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: decreases is empty; write a whole number that falls with every turn, or leave it out\nexit 3\n== unknown-key\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: unknown key \"keep\" in proofs[0].loops[0], did you mean \"keeps\"? (allowed: loop, keeps, decreases)\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: unknown key \"keep\" in proofs[0].loops[0], did you mean \"keeps\"? (allowed: loop, keeps, decreases)\nexit 3\n"
+      - id: loopfile-2
+        do: cli.run
+        with: { command: prove, args: [loopfile, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== only-keeps\nRESULT: PASSED (exit 0, local, non-authoritative)\nPROVEN   UP  n\nexit 0\n== no-loops\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops lists no loops; leave it out when no loop needs a rule\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops lists no loops; leave it out when no loop needs a rule\nexit 3\n== no-rules\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: keeps or decreases is required; keeps lists the rules every turn keeps, and decreases is a whole number that falls with every turn\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: keeps or decreases is required; keeps lists the rules every turn keeps, and decreases is a whole number that falls with every turn\nexit 3\n== null-keeps\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].keeps has no value; give it, or leave the key out\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].keeps has no value; give it, or leave the key out\nexit 3\n== null-decreases\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases: expected text, got null; give the value, or leave the key out\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases: expected text, got null; give the value, or leave the key out\nexit 3\n== not-a-list\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops: expected a list, got a mapping\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops: expected a list, got a mapping\nexit 3\n"
+      - id: loopfile-3
+        do: cli.run
+        with: { command: prove, args: [loopfile, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== only-decreases\nRESULT: PASSED (exit 0, local, non-authoritative)\nPROVEN   UP  n\nexit 0\n== no-loop\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: loop is required; give the first line of the loop as the code has it, from for to before the brace, such as \"for lo < hi\"\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: loop is required; give the first line of the loop as the code has it, from for to before the brace, such as \"for lo < hi\"\nexit 3\n== empty-keeps\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: keeps lists no rules; leave it out when decreases is enough\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (UP): loops[0]: keeps lists no rules; leave it out when decreases is enough\nexit 3\n== empty-decreases\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases is empty text; give it a value, or leave the key out where it is optional\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases is empty text; give it a value, or leave the key out where it is optional\nexit 3\n== decreases-not-text\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases: expected text, got 3 (a number); quote it, as \"3\", if you mean the text\nRESULT: INVALID (exit 3, local, non-authoritative)\nINVALID   INT-15  proctor/proofs/rules.yaml: line 2: proofs[0].loops[0].decreases: expected text, got 3 (a number); quote it, as \"3\", if you mean the text\nexit 3\n"
   - id: PRV-038
     name: "a write to an item or its field, a compound assignment and a swap are proven for lists of any length and seen by the caller, also through a second list, and the wrong item, field or half a swap is BROKEN"
     steps:
-      - id: writes
+      - id: writes-1
         do: cli.run
-        with: { command: prove, args: [writes] }
+        with: { command: prove, args: [writes, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   SET-1  one item is set and the others stay\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SET-2  the next item is set\n  breaks: after(x)[i] == v\n  with: x = [1, 2, 3], i = 0, v = 9\n  gives: after(x) = [1, 9, 3]\nBROKEN   SET-3  a write behind the end panics\n  breaks: it panics: index out of range, at calc/calc.go:5\n  with: x = [7], i = 1, v = 9\nPROVEN   MOVE-1  fields of an item are changed\n  compared: the formula and the compiled function agree in N cases\nBROKEN   MOVE-2  the same field is changed twice\n  breaks: after(x)[i].Y == x[i].Y + 1\n  with: x = [{X: 1, Y: 2}], i = 0\n  gives: after(x) = [{X: 4, Y: 2}]\nBROKEN   MOVE-3  a field wraps at its width\n  breaks: after(x)[i].X == x[i].X + 2\n  with: x = [{X: 127, Y: 2}], i = 0\n  gives: after(x) = [{X: -127, Y: 3}]\nPROVEN   SWAP-1  two items of a list of any length change places\n  compared: the formula and the compiled function agree in N cases\nPROVEN   SWAP-2  a swap keeps the items\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SWAP-3  a swap in two steps loses an item\n  breaks: sameItems(after(x), x)\n  with: x = [1, 2], i = 0, j = 1\n  gives: after(x) = [2, 2]\nPROVEN   BOTH-1  two lists that are apart\n  compared: the formula and the compiled function agree in N cases\nBROKEN   BOTH-2  a write to one list is seen in the other\n  breaks: after(x)[0] == 1\n  with: x = [7], y = [7] (y[0] is x[0])\n  gives: after(x) = [2], after(y) = [2]\nPROVEN   GIVE-1  a whole struct is written\n  compared: the formula and the compiled function agree in N cases\nPROVEN   OLD-1  an item read before the write is a copy\n  compared: the formula and the compiled function agree in N cases\nBROKEN   OLD-2  an item read after the write is new\n  breaks: result.X == x[0].X\n  with: x = [{X: 1, Y: 2}]\n  gives: result.X = 9, result.Y = 2, after(x) = [{X: 9, Y: 2}]\nPROVEN   STEP-1  an index is read before the assignment sets it\n  compared: the formula and the compiled function agree in N cases\n\n15 proofs: 8 proven, 7 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   SET-1  one item is set and the others stay\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SET-2  the next item is set\n  breaks: after(x)[i] == v\n  with: x = [1, 2, 3], i = 0, v = 9\n  gives: after(x) = [1, 9, 3]\nBROKEN   SET-3  a write behind the end panics\n  breaks: it panics: index out of range, at calc/calc.go:5\n  with: x = [7], i = 1, v = 9\nPROVEN   MOVE-1  fields of an item are changed\n  compared: the formula and the compiled function agree in N cases\nBROKEN   MOVE-2  the same field is changed twice\n  breaks: after(x)[i].Y == x[i].Y + 1\n  with: x = [{X: 1, Y: 2}], i = 0\n  gives: after(x) = [{X: 4, Y: 2}]\n\n5 proofs: 2 proven, 3 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: writes-2
+        do: cli.run
+        with: { command: prove, args: [writes, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   MOVE-3  a field wraps at its width\n  breaks: after(x)[i].X == x[i].X + 2\n  with: x = [{X: 127, Y: 2}], i = 0\n  gives: after(x) = [{X: -127, Y: 3}]\nPROVEN   SWAP-1  two items of a list of any length change places\n  compared: the formula and the compiled function agree in N cases\nPROVEN   SWAP-2  a swap keeps the items\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SWAP-3  a swap in two steps loses an item\n  breaks: sameItems(after(x), x)\n  with: x = [1, 2], i = 0, j = 1\n  gives: after(x) = [2, 2]\nPROVEN   BOTH-1  two lists that are apart\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 3 proven, 2 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: writes-3
+        do: cli.run
+        with: { command: prove, args: [writes, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   BOTH-2  a write to one list is seen in the other\n  breaks: after(x)[0] == 1\n  with: x = [7], y = [7] (y[0] is x[0])\n  gives: after(x) = [2], after(y) = [2]\nPROVEN   GIVE-1  a whole struct is written\n  compared: the formula and the compiled function agree in N cases\nPROVEN   OLD-1  an item read before the write is a copy\n  compared: the formula and the compiled function agree in N cases\nBROKEN   OLD-2  an item read after the write is new\n  breaks: result.X == x[0].X\n  with: x = [{X: 1, Y: 2}]\n  gives: result.X = 9, result.Y = 2, after(x) = [{X: 9, Y: 2}]\nPROVEN   STEP-1  an index is read before the assignment sets it\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 3 proven, 2 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-039
     name: "append writes into the list of the caller while there is room and into new memory beyond it, for lists of any length, and what depends on the capacity Go picks is UNKNOWN"
     steps:
-      - id: grows
+      - id: grows-1
         do: cli.run
-        with: { command: prove, args: [grows] }
+        with: { command: prove, args: [grows, 1/2] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   APPEND-1  an item is added to a list of any length\n  compared: the formula and the compiled function agree in N cases\nBROKEN   APPEND-2  the new item is forgotten\n  breaks: len(result) == len(x) + 1\n  with: x = [1], v = 2\n  gives: result = [1], after(x) = [1]\nPROVEN   REUSE-1  within the room the item lands in the list of the caller\n  compared: the formula and the compiled function agree in N cases\nBROKEN   REUSE-2  the list of the caller stays\n  breaks: after(x)[0] == x[0]\n  with: x = [1, 2], v = 9\n  gives: result = [9], after(x) = [9, 2]\nPROVEN   RENEW-1  beyond the room the item lands in new memory\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TWICE-1  two lists that grew within the room share the item\n  breaks: first == 1\n  with: x = [5, 6]\n  gives: first = 2, second = 2, after(x) = [5, 2]\nPROVEN   TWICE-2  two lists that grew beyond the room have their own\n  compared: the formula and the compiled function agree in N cases\nPROVEN   JOIN-1  a list of any length behind another\n  compared: the formula and the compiled function agree in N cases\nBROKEN   JOIN-2  the wrong list comes first\n  breaks: result[0] == x[0]\n  with: x = [1], y = [2]\n  gives: result = [2, 1], after(x) = [1], after(y) = [2]\nPROVEN   THREE-1  a list that starts as nil\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-1  the new capacity is enough\n  compared: the formula and the compiled function agree in N cases\n\n11 proofs: 7 proven, 4 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nUNKNOWN  ROOM-2  how much more it is Go does not promise\n  why: for x = [], v = 0 it depends on the capacity Go picks for a longer list, which Go doesn't promise, so a rule may hold today and break with another Go release; let the rules hold for every capacity that is large enough\nUNKNOWN  SPOTS-1  whether two lists share memory depends on the room Go chose\n  why: for n = 0 it depends on the capacity Go picks for a longer list, which Go doesn't promise, so a rule may hold today and break with another Go release; let the rules hold for every capacity that is large enough\n\n2 proofs: 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "PROVEN   APPEND-1  an item is added to a list of any length\n  compared: the formula and the compiled function agree in N cases\nBROKEN   APPEND-2  the new item is forgotten\n  breaks: len(result) == len(x) + 1\n  with: x = [1], v = 2\n  gives: result = [1], after(x) = [1]\nPROVEN   REUSE-1  within the room the item lands in the list of the caller\n  compared: the formula and the compiled function agree in N cases\nBROKEN   REUSE-2  the list of the caller stays\n  breaks: after(x)[0] == x[0]\n  with: x = [1, 2], v = 9\n  gives: result = [9], after(x) = [9, 2]\nPROVEN   RENEW-1  beyond the room the item lands in new memory\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TWICE-1  two lists that grew within the room share the item\n  breaks: first == 1\n  with: x = [5, 6]\n  gives: first = 2, second = 2, after(x) = [5, 2]\n\n6 proofs: 3 proven, 3 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nUNKNOWN  ROOM-2  how much more it is Go does not promise\n  why: for x = [], v = 0 it depends on the capacity Go picks for a longer list, which Go doesn't promise, so a rule may hold today and break with another Go release; let the rules hold for every capacity that is large enough\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: grows-2
+        do: cli.run
+        with: { command: prove, args: [grows, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   TWICE-2  two lists that grew beyond the room have their own\n  compared: the formula and the compiled function agree in N cases\nPROVEN   JOIN-1  a list of any length behind another\n  compared: the formula and the compiled function agree in N cases\nBROKEN   JOIN-2  the wrong list comes first\n  breaks: result[0] == x[0]\n  with: x = [1], y = [2]\n  gives: result = [2, 1], after(x) = [1], after(y) = [2]\nPROVEN   THREE-1  a list that starts as nil\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-1  the new capacity is enough\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 4 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nUNKNOWN  SPOTS-1  whether two lists share memory depends on the room Go chose\n  why: for n = 0 it depends on the capacity Go picks for a longer list, which Go doesn't promise, so a rule may hold today and break with another Go release; let the rules hold for every capacity that is large enough\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-040
     name: "make, copy, clear and a list written out give what Go gives, an overlapping copy and the panics of make included, and a copy into a list that is too short, too early or behind zeros is BROKEN"
     steps:
@@ -507,14 +651,30 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   BYTES-1  the bytes of a text of any length\n  compared: the formula and the compiled function agree in N cases\nBROKEN   BYTES-2  the bytes behind the zeros\n  breaks: result[0] == s[0]\n  with: s = \"a\"\n  gives: result = [0, 97]\nPROVEN   GREET-1  a text of any length between two others\n  compared: the formula and the compiled function agree in N cases\nBROKEN   GREET-2  the text comes first\n  breaks: result == \"hi bo!\"\n  with: s = \"bo\"\n  gives: result = \"bohi !\"\nPROVEN   ADD-1  two texts of any length\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ADD-2  two texts the wrong way round\n  breaks: result == \"ab\"\n  with: s = \"a\", t = \"b\"\n  gives: result = \"ba\"\nPROVEN   LETTER-1  a text made of bytes does not change with them\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LETTER-2  a text made after the change has it\n  breaks: result[0] == b[0]\n  with: b = [97]\n  gives: result = \"x\", after(b) = [120]\n\n8 proofs: 4 proven, 4 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
-      - id: named
+      - id: named-1
         do: cli.run
-        with: { command: prove, args: [named] }
+        with: { command: prove, args: [named, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   RENAME-1  a text is written into a list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RENAME-2  a text is written into a copy of the list\n  breaks: after(x)[0] == \"bo\"\n  with: x = [\"al\"], name = \"bo\"\n  gives: after(x) = [\"al\"]\nPROVEN   PAIR-1  a list of two texts\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PAIR-2  the first text twice\n  breaks: len(result[1]) == len(b)\n  with: a = \"a\", b = \"\"\n  gives: result = [\"a\", \"a\"]\nPROVEN   MORE-1  a joined text is added to a list of texts\n  compared: the formula and the compiled function agree in N cases\nPROVEN   SHOUT-1  a text in a struct of a list grows\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SHOUT-2  a text in a copy of the struct grows\n  breaks: after(p)[0].Name == \"al!\"\n  with: p = [{Name: \"al\", Age: 3}]\n  gives: after(p) = [{Name: \"al\", Age: 3}]\n\n7 proofs: 4 proven, 3 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   RENAME-1  a text is written into a list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RENAME-2  a text is written into a copy of the list\n  breaks: after(x)[0] == \"bo\"\n  with: x = [\"al\"], name = \"bo\"\n  gives: after(x) = [\"al\"]\nPROVEN   PAIR-1  a list of two texts\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 2 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: named-2
+        do: cli.run
+        with: { command: prove, args: [named, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   PAIR-2  the first text twice\n  breaks: len(result[1]) == len(b)\n  with: a = \"a\", b = \"\"\n  gives: result = [\"a\", \"a\"]\nPROVEN   MORE-1  a joined text is added to a list of texts\n  compared: the formula and the compiled function agree in N cases\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: named-3
+        do: cli.run
+        with: { command: prove, args: [named, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   SHOUT-1  a text in a struct of a list grows\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SHOUT-2  a text in a copy of the struct grows\n  breaks: after(p)[0].Name == \"al!\"\n  with: p = [{Name: \"al\", Age: 3}]\n  gives: after(p) = [{Name: \"al\", Age: 3}]\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-042
     name: "a write of a called function reaches the list of its caller, a longer list only when it is given back or kept behind the pointer, and a function without results is judged by what it leaves"
     steps:
@@ -540,14 +700,46 @@ scenarios:
   - id: PRV-044
     name: "an insertion sort and removing duplicates in place are settled for a list of any length with rules at their loops, and a sort or a comparison that is off by one is BROKEN"
     steps:
-      - id: sorts
+      - id: sorts-1
         do: cli.run
-        with: { command: prove, args: [sorts] }
+        with: { command: prove, args: [sorts, 1/5] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   SORT-1  an insertion sort of a list of any length\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SORT-2  a sort that never moves an item to the front\n  breaks: sorted(after(x))\n  with: x = [1, 0]\n  gives: after(x) = [1, 0]\nBROKEN   SORT-3  a sort that writes one half of the swap\n  breaks: sameItems(after(x), x)\n  with: x = [1, 0]\n  gives: after(x) = [1, 1]\nPROVEN   UNIQUE-1  a sorted list of any length loses its duplicates in place\n  compared: the formula and the compiled function agree in N cases\nBROKEN   UNIQUE-2  an item is compared with the wrong one and lost\n  breaks: len(result) == 2\n  with: x = [1, 2]\n  gives: result = [1], after(x) = [1, 2]\n\n5 proofs: 2 proven, 3 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   SORT-1  an insertion sort of a list of any length\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: sorts-2
+        do: cli.run
+        with: { command: prove, args: [sorts, 2/5] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   SORT-2  a sort that never moves an item to the front\n  breaks: sorted(after(x))\n  with: x = [1, 0]\n  gives: after(x) = [1, 0]\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: sorts-3
+        do: cli.run
+        with: { command: prove, args: [sorts, 3/5] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   SORT-3  a sort that writes one half of the swap\n  breaks: sameItems(after(x), x)\n  with: x = [1, 0]\n  gives: after(x) = [1, 1]\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: sorts-4
+        do: cli.run
+        with: { command: prove, args: [sorts, 4/5] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   UNIQUE-1  a sorted list of any length loses its duplicates in place\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: sorts-5
+        do: cli.run
+        with: { command: prove, args: [sorts, 5/5] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   UNIQUE-2  an item is compared with the wrong one and lost\n  breaks: len(result) == 2\n  with: x = [1, 2]\n  gives: result = [1], after(x) = [1, 2]\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-045
     name: "a list with text in its items is settled whether or not the function reads it, and a wrong rule about one text is BROKEN"
     steps:
@@ -563,47 +755,95 @@ scenarios:
   - id: PRV-048
     name: "a rule at a loop that may read outside a list is UNKNOWN with a state, never called a mistake in Proctor, a loop Proctor can't read is named as unsupported, not as missing, and a state or an input too large to show is neither a mistake in Proctor nor an empty reason"
     steps:
-      - id: reasons
+      - id: reasons-1
         do: cli.run
-        with: { command: prove, args: [reasons] }
+        with: { command: prove, args: [reasons, 1/2] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  OUTSIDE-1  n\n  why: calc/calc.go:4: the loop \"for len(x) > 0\": keeps \"r < 0 || r >= turns || x[r] >= 0\" may read x[r] outside x: from before(x) = [0, 0], x = [0, 0], r = 0, turns = 2, which the loop may never reach\nUNKNOWN  LABEL-1  n\n  why: calc/calc.go:12: a label isn't supported yet\nUNKNOWN  LABEL-2  n\n  why: calc/calc.go:12: a label isn't supported yet\nUNKNOWN  LONG-1  n\n  why: calc/calc.go:24: the loop \"for len(q) > 0\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\nUNKNOWN  LONG-2  n\n  why: whether it panics (panic is called, at calc/calc.go:37): Z3 found that an input does this, but none that Proctor can show and run; let requires allow fewer inputs\n\n5 proofs: 5 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  OUTSIDE-1  n\n  why: calc/calc.go:4: the loop \"for len(x) > 0\": keeps \"r < 0 || r >= turns || x[r] >= 0\" may read x[r] outside x: from before(x) = [0, 0], x = [0, 0], r = 0, turns = 2, which the loop may never reach\nUNKNOWN  LABEL-1  n\n  why: calc/calc.go:12: a label isn't supported yet\nUNKNOWN  LABEL-2  n\n  why: calc/calc.go:12: a label isn't supported yet\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: reasons-2
+        do: cli.run
+        with: { command: prove, args: [reasons, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  LONG-1  n\n  why: calc/calc.go:24: the loop \"for len(q) > 0\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\nUNKNOWN  LONG-2  n\n  why: whether it panics (panic is called, at calc/calc.go:37): Z3 found that an input does this, but none that Proctor can show and run; let requires allow fewer inputs\n\n2 proofs: 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-052
     name: "what a function leaves in the lists it was given is compared on an input where it changes them, also where that takes two lists that share memory in a rare way, so a mistake there is UNKNOWN, never PROVEN: in the function, through a called one, before a loop of any length and in the texts of a list"
     steps:
-      - id: leaves
+      - id: leaves-1
         do: cli.run
-        with: { command: prove, args: [leaves] }
+        with: { command: prove, args: [leaves, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== no-difference\nPROVEN   CAT-1  a list behind another\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CAT-2  the same through a called function\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CAT-3  the same before a loop of any length\n  compared: the formula and the compiled function agree in N cases\n3 proofs: 3 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== the-second-list-stays\nUNKNOWN  CAT-1  a list behind another\n  why: Proctor's own steps and the compiled function disagree: for x = [0] (spare [0, 0, 0, 0, 115, 0, 0, 0, 0]), y = [0, 0, 0, 0, 0, 0, 115, 0, 0] (y[1] is x[0]) Proctor gets result = [0, 0, 0, 0, 0, 0, 0, 115, 0, 0], after(x) = [0], after(y) = [0, 0, 0, 0, 0, 0, 0, 0, 115], and the function gives result = [0, 0, 0, 0, 0, 115, 0, 0, 0, 0], after(x) = [0], after(y) = [0, 0, 0, 0, 0, 0, 115, 0, 0]; this is a mistake in Proctor, so report it with the function and its rules\nUNKNOWN  CAT-2  the same through a called function\n  why: Proctor's own steps and the compiled function disagree: for x = [0] (spare [0, 0, 0, 0, 115, 0, 0, 0, 0]), y = [0, 0, 0, 0, 0, 0, 115, 0, 0] (y[1] is x[0]) Proctor gets result = [0, 0, 0, 0, 0, 0, 0, 115, 0, 0], after(x) = [0], after(y) = [0, 0, 0, 0, 0, 0, 0, 0, 115], and the function gives result = [0, 0, 0, 0, 0, 115, 0, 0, 0, 0], after(x) = [0], after(y) = [0, 0, 0, 0, 0, 0, 115, 0, 0]; this is a mistake in Proctor, so report it with the function and its rules\nUNKNOWN  CAT-3  the same before a loop of any length\n  why: Proctor's own steps and the compiled function disagree: for x = [0] (spare [1, 0, 0, 0, 0, 0]), y = [0, 1] (spare [0]; y[0] is x[0]) Proctor gets result = 3, after(x) = [0], after(y) = [0, 0], and the function gives result = 3, after(x) = [0], after(y) = [0, 1]; this is a mistake in Proctor, so report it with the function and its rules\n3 proofs: 3 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== only-the-texts-stay\nUNKNOWN  ROWS-1  a list with text behind another\n  why: Proctor's own steps and the compiled function disagree: for x = [{Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\", N: 0}] (spare [{Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, … (146 more characters), y = [{Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", … (49 more characters) Proctor gets result = [{Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\", N: 0}, … (491 more characters), and the function gives result = [{Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, … (705 more characters); this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "== no-difference\nPROVEN   CAT-1  a list behind another\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CAT-2  the same through a called function\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CAT-3  the same before a loop of any length\n  compared: the formula and the compiled function agree in N cases\n3 proofs: 3 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: leaves-2
+        do: cli.run
+        with: { command: prove, args: [leaves, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== the-second-list-stays\nUNKNOWN  CAT-1  a list behind another\n  why: Proctor's own steps and the compiled function disagree: for x = [0] (spare [0, 0, 0, 0, 115, 0, 0, 0, 0]), y = [0, 0, 0, 0, 0, 0, 115, 0, 0] (y[1] is x[0]) Proctor gets result = [0, 0, 0, 0, 0, 0, 0, 115, 0, 0], after(x) = [0], after(y) = [0, 0, 0, 0, 0, 0, 0, 0, 115], and the function gives result = [0, 0, 0, 0, 0, 115, 0, 0, 0, 0], after(x) = [0], after(y) = [0, 0, 0, 0, 0, 0, 115, 0, 0]; this is a mistake in Proctor, so report it with the function and its rules\nUNKNOWN  CAT-2  the same through a called function\n  why: Proctor's own steps and the compiled function disagree: for x = [0] (spare [0, 0, 0, 0, 115, 0, 0, 0, 0]), y = [0, 0, 0, 0, 0, 0, 115, 0, 0] (y[1] is x[0]) Proctor gets result = [0, 0, 0, 0, 0, 0, 0, 115, 0, 0], after(x) = [0], after(y) = [0, 0, 0, 0, 0, 0, 0, 0, 115], and the function gives result = [0, 0, 0, 0, 0, 115, 0, 0, 0, 0], after(x) = [0], after(y) = [0, 0, 0, 0, 0, 0, 115, 0, 0]; this is a mistake in Proctor, so report it with the function and its rules\nUNKNOWN  CAT-3  the same before a loop of any length\n  why: Proctor's own steps and the compiled function disagree: for x = [0] (spare [1, 0, 0, 0, 0, 0]), y = [0, 1] (spare [0]; y[0] is x[0]) Proctor gets result = 3, after(x) = [0], after(y) = [0, 0], and the function gives result = 3, after(x) = [0], after(y) = [0, 1]; this is a mistake in Proctor, so report it with the function and its rules\n3 proofs: 3 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: leaves-3
+        do: cli.run
+        with: { command: prove, args: [leaves, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== only-the-texts-stay\nUNKNOWN  ROWS-1  a list with text behind another\n  why: Proctor's own steps and the compiled function disagree: for x = [{Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\", N: 0}] (spare [{Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, … (146 more characters), y = [{Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", … (49 more characters) Proctor gets result = [{Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\", N: 0}, … (491 more characters), and the function gives result = [{Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, {Name: \"\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\", N: 0}, … (705 more characters); this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-053
     name: "the capacity Go really picks for a longer list is compared, so a result that no such capacity gives, or only another one, is a mistake in Proctor and is named as one, never PROVEN and never blamed on the capacity, and a capacity picked in another package is said not to be seen; when only the capacity or the memory of a list differs, the message says so"
     steps:
-      - id: capacities
+      - id: capacities-1
         do: cli.run
-        with: { command: prove, args: [capacities] }
+        with: { command: prove, args: [capacities, 1/2] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== no-difference\nPROVEN   SECOND-1  the room behind a new item is zero\n  compared: the formula and the compiled function agree in N cases\nPROVEN   WIDE-1  what the room is Go does not promise\n  compared: the formula and the compiled function agree in N cases\nPROVEN   BYTES-1  the room behind the bytes of a text is zero\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  FAR-1  a room picked in another package isn't seen\n  why: what it gives depends on the capacity Go picks for a longer list, and for n = 0 Proctor can't see every capacity Go picked, and none that it tried gives what the function gives: result = true\nPROVEN   FORK-1  two lists share the second item or not\n  compared: the formula and the compiled function agree in N cases\n5 proofs: 4 proven, 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== what-no-room-gives\nUNKNOWN  FORK-1  two lists share the second item or not\n  why: Proctor's own steps and the compiled function disagree: for n = -128 Proctor gets result = 6, and the function gives result = 12; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== what-another-room-gives\nUNKNOWN  FORK-1  two lists share the second item or not\n  why: Proctor's own steps and the compiled function disagree: for n = -128 Proctor gets result = 6, and the function gives result = 5; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== only-the-room-differs\nUNKNOWN  ADD-1  a new list with the same items\n  why: Proctor's own steps and the compiled function disagree on a list's capacity or memory, which the results don't show: for x = [0] (spare [1, 1]) Proctor gets result = [0, 7], after(x) = [0], and the function gives result = [0, 7], after(x) = [0]; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "== no-difference\nPROVEN   SECOND-1  the room behind a new item is zero\n  compared: the formula and the compiled function agree in N cases\nPROVEN   WIDE-1  what the room is Go does not promise\n  compared: the formula and the compiled function agree in N cases\nPROVEN   BYTES-1  the room behind the bytes of a text is zero\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  FAR-1  a room picked in another package isn't seen\n  why: what it gives depends on the capacity Go picks for a longer list, and for n = 0 Proctor can't see every capacity Go picked, and none that it tried gives what the function gives: result = true\nPROVEN   FORK-1  two lists share the second item or not\n  compared: the formula and the compiled function agree in N cases\n5 proofs: 4 proven, 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== what-another-room-gives\nUNKNOWN  FORK-1  two lists share the second item or not\n  why: Proctor's own steps and the compiled function disagree: for n = -128 Proctor gets result = 6, and the function gives result = 5; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: capacities-2
+        do: cli.run
+        with: { command: prove, args: [capacities, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== what-no-room-gives\nUNKNOWN  FORK-1  two lists share the second item or not\n  why: Proctor's own steps and the compiled function disagree: for n = -128 Proctor gets result = 6, and the function gives result = 12; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== only-the-room-differs\nUNKNOWN  ADD-1  a new list with the same items\n  why: Proctor's own steps and the compiled function disagree on a list's capacity or memory, which the results don't show: for x = [0] (spare [1, 1]) Proctor gets result = [0, 7], after(x) = [0], and the function gives result = [0, 7], after(x) = [0]; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-054
     name: "a list extended with append and make panics as the compiled function does, whichever of its two texts the build gives, and a make of another form keeps its own text"
     steps:
-      - id: extends
+      - id: extends-1
         do: cli.run
-        with: { command: prove, args: [extends] }
+        with: { command: prove, args: [extends, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   FIT-1  a list made to fit\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FIT-2  a length that no memory holds\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:7\n  with: x = [], n = 35184372088833\nBROKEN   EXTEND-1  a count below zero\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:10\n  with: x = [], n = -1\nUNKNOWN  EXTEND-2  a count that fits only without the items before it\n  why: calc/calc.go:10: it makes a longer list than Proctor gives one input: it runs longer than Proctor follows one input\nPROVEN   EXTEND-3  a list that is nil stays nil when nothing is added\n  compared: the formula and the compiled function agree in N cases\nBROKEN   COUNTED-1  a count above the largest int\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:12\n  with: x = [], n = 9223372036854775808\nBROKEN   COUNTED-2  a large count that is an int\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:12\n  with: x = [], n = 4611686018427387904\nBROKEN   APART-1  a list made in a statement before\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:15\n  with: x = [], n = 35184372088833\nBROKEN   ROOMY-1  a list made with a capacity\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:19\n  with: x = [], n = 35184372088833\nPROVEN   ONE-1  one more item\n  compared: the formula and the compiled function agree in N cases\n\n10 proofs: 3 proven, 6 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== built without optimizations\nPROVEN   FIT-1  a list made to fit\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FIT-2  a length that no memory holds\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:7\n  with: x = [], n = 35184372088833\nBROKEN   EXTEND-1  a count below zero\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:10\n  with: x = [], n = -1\nUNKNOWN  EXTEND-2  a count that fits only without the items before it\n  why: calc/calc.go:10: it makes a longer list than Proctor gives one input: it runs longer than Proctor follows one input\nPROVEN   EXTEND-3  a list that is nil stays nil when nothing is added\n  compared: the formula and the compiled function agree in N cases\nBROKEN   COUNTED-1  a count above the largest int\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:12\n  with: x = [], n = 9223372036854775808\nBROKEN   COUNTED-2  a large count that is an int\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:12\n  with: x = [], n = 4611686018427387904\nBROKEN   APART-1  a list made in a statement before\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:15\n  with: x = [], n = 35184372088833\nBROKEN   ROOMY-1  a list made with a capacity\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:19\n  with: x = [], n = 35184372088833\nPROVEN   ONE-1  one more item\n  compared: the formula and the compiled function agree in N cases\n\n10 proofs: 3 proven, 6 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   FIT-1  a list made to fit\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FIT-2  a length that no memory holds\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:7\n  with: x = [], n = 35184372088833\nBROKEN   EXTEND-1  a count below zero\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:10\n  with: x = [], n = -1\nUNKNOWN  EXTEND-2  a count that fits only without the items before it\n  why: calc/calc.go:10: it makes a longer list than Proctor gives one input: it runs longer than Proctor follows one input\n\n4 proofs: 1 proven, 2 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== built without optimizations\nPROVEN   FIT-1  a list made to fit\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FIT-2  a length that no memory holds\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:7\n  with: x = [], n = 35184372088833\nBROKEN   EXTEND-1  a count below zero\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:10\n  with: x = [], n = -1\nUNKNOWN  EXTEND-2  a count that fits only without the items before it\n  why: calc/calc.go:10: it makes a longer list than Proctor gives one input: it runs longer than Proctor follows one input\n\n4 proofs: 1 proven, 2 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: extends-2
+        do: cli.run
+        with: { command: prove, args: [extends, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   EXTEND-3  a list that is nil stays nil when nothing is added\n  compared: the formula and the compiled function agree in N cases\nBROKEN   COUNTED-1  a count above the largest int\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:12\n  with: x = [], n = 9223372036854775808\nBROKEN   COUNTED-2  a large count that is an int\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:12\n  with: x = [], n = 4611686018427387904\n\n3 proofs: 1 proven, 2 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== built without optimizations\nPROVEN   EXTEND-3  a list that is nil stays nil when nothing is added\n  compared: the formula and the compiled function agree in N cases\nBROKEN   COUNTED-1  a count above the largest int\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:12\n  with: x = [], n = 9223372036854775808\nBROKEN   COUNTED-2  a large count that is an int\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:12\n  with: x = [], n = 4611686018427387904\n\n3 proofs: 1 proven, 2 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: extends-3
+        do: cli.run
+        with: { command: prove, args: [extends, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   APART-1  a list made in a statement before\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:15\n  with: x = [], n = 35184372088833\nBROKEN   ROOMY-1  a list made with a capacity\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:19\n  with: x = [], n = 35184372088833\nPROVEN   ONE-1  one more item\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 1 proven, 2 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== built without optimizations\nBROKEN   APART-1  a list made in a statement before\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:15\n  with: x = [], n = 35184372088833\nBROKEN   ROOMY-1  a list made with a capacity\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:19\n  with: x = [], n = 35184372088833\nPROVEN   ONE-1  one more item\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 1 proven, 2 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-049
     name: "forty writes behind forty branches are settled, though a list can come to be in as many ways as there are choices"
     steps:
@@ -629,25 +869,73 @@ scenarios:
   - id: PRV-051
     name: "a list with room for what the loop still adds needs no input that makes it grow, with or without rules at the loop; when that isn't shown to be impossible, the proof stays UNKNOWN and says so"
     steps:
-      - id: rooms
+      - id: rooms-1
         do: cli.run
-        with: { command: prove, args: [rooms] }
+        with: { command: prove, args: [rooms, 1/4] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   ROOM-1  a list with room for every item is a copy\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-2  a list with room for every item holds some of them\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-3  a list with too little room grows\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ROOM-4  a list with room for every item may be longer\n  breaks: len(result) < len(x)\n  with: x = []\n  gives: result = [], after(x) = []\nPROVEN   ROOM-5  two items for each and the rule that says so\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  ROOM-6  two items for each and no rule about how many\n  why: not proven: the rules hold in Proctor's formulas, but it couldn't finish comparing the formulas with the compiled function, and without that they show nothing: no input was found that takes the branch at calc/calc.go:32 where a list needs more room; if the list always has room, show it with a rule at the loop about its length, such as len(out) == 2 * turns\nUNKNOWN  ROOM-7  twice the length of a list too long to show is no length\n  why: whether it panics (makeslice: cap out of range, at calc/calc.go:30): Z3 found that an input does this, but none that Proctor can show and run; let requires allow fewer inputs\nPROVEN   ROOM-8  a list with room and no rule at all\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-9  a list with room and a rule about how many\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-10  a list that is filled in place and no rule at all\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-11  a list that is filled in place and a rule about how many\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-12  a list with room for a loop that counts down\n  compared: the formula and the compiled function agree in N cases\n\n12 proofs: 9 proven, 1 broken, 2 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   ROOM-1  a list with room for every item is a copy\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-2  a list with room for every item holds some of them\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-3  a list with too little room grows\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 3 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: rooms-2
+        do: cli.run
+        with: { command: prove, args: [rooms, 2/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   ROOM-4  a list with room for every item may be longer\n  breaks: len(result) < len(x)\n  with: x = []\n  gives: result = [], after(x) = []\nPROVEN   ROOM-5  two items for each and the rule that says so\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  ROOM-6  two items for each and no rule about how many\n  why: not proven: the rules hold in Proctor's formulas, but it couldn't finish comparing the formulas with the compiled function, and without that they show nothing: no input was found that takes the branch at calc/calc.go:32 where a list needs more room; if the list always has room, show it with a rule at the loop about its length, such as len(out) == 2 * turns\n\n3 proofs: 1 proven, 1 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: rooms-3
+        do: cli.run
+        with: { command: prove, args: [rooms, 3/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  ROOM-7  twice the length of a list too long to show is no length\n  why: whether it panics (makeslice: cap out of range, at calc/calc.go:30): Z3 found that an input does this, but none that Proctor can show and run; let requires allow fewer inputs\nPROVEN   ROOM-8  a list with room and no rule at all\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-9  a list with room and a rule about how many\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 2 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: rooms-4
+        do: cli.run
+        with: { command: prove, args: [rooms, 4/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   ROOM-10  a list that is filled in place and no rule at all\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-11  a list that is filled in place and a rule about how many\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-12  a list with room for a loop that counts down\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 3 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
   - id: PRV-055
     name: "lists of text are settled like lists of numbers: two lists are compared in a loop, and texts made in a loop stay as they are in later turns"
     steps:
-      - id: texts
+      - id: texts-1
         do: cli.run
-        with: { command: prove, args: [texts] }
+        with: { command: prove, args: [texts, 1/4] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   SAME-1  two lists of texts of any length are equal\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SAME-2  every text equals the first one\n  breaks: result == (len(a) == len(b) && every(i, 0, len(a), a[i] == b[0]))\n  with: a = [\"b\", \"\"], b = [\"b\", \"\"]\n  gives: result = true, after(a) = [\"b\", \"\"], after(b) = [\"b\", \"\"]\nPROVEN   KEY-1  texts made in a loop stay as they are in later turns\n  compared: the formula and the compiled function agree in N cases\nBROKEN   KEY-2  a part without a name makes a short text\n  breaks: every(i, 0, len(result), result[i] != \"=\")\n  with: parts = [{Name: \"\", Any: false}]\n  gives: result = [\"=\"], after(parts) = [{Name: \"\", Any: false}]\n\n4 proofs: 2 proven, 2 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   SAME-1  two lists of texts of any length are equal\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: texts-2
+        do: cli.run
+        with: { command: prove, args: [texts, 2/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   SAME-2  every text equals the first one\n  breaks: result == (len(a) == len(b) && every(i, 0, len(a), a[i] == b[0]))\n  with: a = [\"b\", \"\"], b = [\"b\", \"\"]\n  gives: result = true, after(a) = [\"b\", \"\"], after(b) = [\"b\", \"\"]\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: texts-3
+        do: cli.run
+        with: { command: prove, args: [texts, 3/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   KEY-1  texts made in a loop stay as they are in later turns\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: texts-4
+        do: cli.run
+        with: { command: prove, args: [texts, 4/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   KEY-2  a part without a name makes a short text\n  breaks: every(i, 0, len(result), result[i] != \"=\")\n  with: parts = [{Name: \"\", Any: false}]\n  gives: result = [\"=\"], after(parts) = [{Name: \"\", Any: false}]\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-056
     name: "a question Z3 can't settle is named with its reason after every turn of a loop was followed and at a rule a turn may not keep, and when only the comparison with the compiled function is missing, the answer says not proven"
     steps:
@@ -662,14 +950,38 @@ scenarios:
   - id: PRV-057
     name: "a rule that a function breaks only with texts longer than the shortest ones Proctor tries is BROKEN with a short case, when the rule and the function compare several texts and when a loop reads one"
     steps:
-      - id: fields
+      - id: fields-1
         do: cli.run
-        with: { command: prove, args: [fields] }
+        with: { command: prove, args: [fields, 1/4] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "BROKEN   KINDS-1  two commands are the same without a look at their text\n  breaks: !result || a.Kind != \"command\" || a.Command == b.Command\n  with: a.Kind = \"command\", a.Command = \"\", b.Kind = \"command\", b.Command = \"p\"\n  gives: result = true\nPROVEN   SAME-1  two commands are the same only with the same text\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TOOLS-1  two commands of one tool are the same without a look at their text\n  breaks: !result || a.Command == b.Command\n  with: a.Kind = \"command\", a.Tool = \"\", a.Command = \"\", b.Kind = \"command\", b.Tool = \"\", b.Command = \"p\"\n  gives: result = true\nBROKEN   SLASHED-1  no command holds a slash\n  breaks: !result\n  with: kind = \"command\", path = \"/\"\n  gives: result = true\n\n4 proofs: 1 proven, 3 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "BROKEN   KINDS-1  two commands are the same without a look at their text\n  breaks: !result || a.Kind != \"command\" || a.Command == b.Command\n  with: a.Kind = \"command\", a.Command = \"\", b.Kind = \"command\", b.Command = \"p\"\n  gives: result = true\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: fields-2
+        do: cli.run
+        with: { command: prove, args: [fields, 2/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   SAME-1  two commands are the same only with the same text\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: fields-3
+        do: cli.run
+        with: { command: prove, args: [fields, 3/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   TOOLS-1  two commands of one tool are the same without a look at their text\n  breaks: !result || a.Command == b.Command\n  with: a.Kind = \"command\", a.Tool = \"\", a.Command = \"\", b.Kind = \"command\", b.Tool = \"\", b.Command = \"p\"\n  gives: result = true\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: fields-4
+        do: cli.run
+        with: { command: prove, args: [fields, 4/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   SLASHED-1  no command holds a slash\n  breaks: !result\n  with: kind = \"command\", path = \"/\"\n  gives: result = true\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-058
     name: "a question too hard for Z3 in which only constants multiply and divide doesn't get the advice about two unknown numbers"
     steps:
@@ -684,14 +996,22 @@ scenarios:
   - id: PRV-059
     name: "a function that joins a constant text or a list longer than 100 items to its input is compared with the compiled function, and one that writes too many items for every input is UNKNOWN and says so"
     steps:
-      - id: constants
+      - id: constants-1
         do: cli.run
-        with: { command: prove, args: [constants] }
+        with: { command: prove, args: [constants, 1/2] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   NAMED-1  a name behind a long text\n  compared: the formula and the compiled function agree in N cases\nBROKEN   NAMED-2  a name behind a longer text\n  breaks: len(result) == 151 + len(name)\n  with: name = \"\"\n  gives: result = \"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \"\nPROVEN   ZEROS-1  a list behind 300 zeros\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  HUGE-1  a list too long to write for one input\n  why: no input that meets requires could be compared with the compiled function: each one that Proctor tried takes more than 50000 steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function\n\n4 proofs: 2 proven, 1 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   NAMED-1  a name behind a long text\n  compared: the formula and the compiled function agree in N cases\nBROKEN   NAMED-2  a name behind a longer text\n  breaks: len(result) == 151 + len(name)\n  with: name = \"\"\n  gives: result = \"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \"\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: constants-2
+        do: cli.run
+        with: { command: prove, args: [constants, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   ZEROS-1  a list behind 300 zeros\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  HUGE-1  a list too long to write for one input\n  why: no input that meets requires could be compared with the compiled function: each one that Proctor tried takes more than 50000 steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function\n\n2 proofs: 1 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-060
     name: "a function that gives a long constant text as bytes is settled, without a question to Z3 that grows with the square of its length"
     steps:
@@ -728,25 +1048,41 @@ scenarios:
   - id: PRV-063
     name: "a rule about a division that is too hard for Z3 in bits is settled in whole numbers, and a wrong one is BROKEN"
     steps:
-      - id: numbers
+      - id: numbers-1
         do: cli.run
-        with: { command: prove, args: [numbers] }
+        with: { command: prove, args: [numbers, 1/2] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   NEAR-1  a difference in millions\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DOWN-1  a number rounded down\n  breaks: result * 1000000 >= total\n  with: total = N\n  gives: result = N\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   NEAR-1  a difference in millions\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: numbers-2
+        do: cli.run
+        with: { command: prove, args: [numbers, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   DOWN-1  a number rounded down\n  breaks: result * 1000000 >= total\n  with: total = N\n  gives: result = N\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-064
     name: "a rule about a loop that keeps some items, too hard for all ways through the function at once, is settled for each way alone, and a wrong one is BROKEN"
     steps:
-      - id: onepath
+      - id: onepath-1
         do: cli.run
-        with: { command: prove, args: [onepath] }
+        with: { command: prove, args: [onepath, 1/2] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   ODD-1  every odd item is kept\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ODD-2  every item is kept\n  breaks: every(i, 0, len(x), some(j, 0, len(result), result[j] == x[i]))\n  with: x = [0]\n  gives: result = nil, after(x) = [0]\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   ODD-1  every odd item is kept\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: onepath-2
+        do: cli.run
+        with: { command: prove, args: [onepath, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   ODD-2  every item is kept\n  breaks: every(i, 0, len(x), some(j, 0, len(result), result[j] == x[i]))\n  with: x = [0]\n  gives: result = nil, after(x) = [0]\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
 
   - id: PRV-065
     name: "inputs with more turns than requires allows don't stand in the way when each way through the function was asked about alone"
@@ -775,38 +1111,102 @@ scenarios:
   - id: PRV-067
     name: "strings.Contains is followed, and a wrong rule is BROKEN"
     steps:
-      - id: find-text
+      - id: find-text-1
         do: cli.run
-        with: { command: prove, args: [find-text] }
+        with: { command: prove, args: [find-text, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   CON-1  a text holds each of its parts\n  compared: the formula and the compiled function agree in N cases\nBROKEN   CON-2  a text holds only itself\n  breaks: !result || s == part\n  with: s = \"p\", part = \"\"\n  gives: result = true\nBROKEN   CON-3  dashes at the start are not seen\n  breaks: !result || s[0] != '-'\n  with: s = \"--\"\n  gives: result = true\n\n3 proofs: 1 proven, 2 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   CON-1  a text holds each of its parts\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: find-text-2
+        do: cli.run
+        with: { command: prove, args: [find-text, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   CON-2  a text holds only itself\n  breaks: !result || s == part\n  with: s = \"p\", part = \"\"\n  gives: result = true\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: find-text-3
+        do: cli.run
+        with: { command: prove, args: [find-text, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   CON-3  dashes at the start are not seen\n  breaks: !result || s[0] != '-'\n  with: s = \"--\"\n  gives: result = true\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
 
   - id: PRV-068
     name: "strings.Cut cuts at the first match, an empty separator included, and a wrong rule is BROKEN"
     steps:
-      - id: find-cut
+      - id: find-cut-1
         do: cli.run
-        with: { command: prove, args: [find-cut] }
+        with: { command: prove, args: [find-cut, 1/6] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   CUT-1  the first mark cuts\n  compared: the formula and the compiled function agree in N cases\nBROKEN   CUT-2  the last mark cuts\n  breaks: every(i, 0, len(result2), result2[i] != '=')\n  with: s = \"==\"\n  gives: result1 = \"\", result2 = \"=\", result3 = true\nPROVEN   CUT-3  what is cut out is the separator\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CUT-4  overlapping matches\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CUT-5  an empty separator cuts at the start\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 4 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   CUT-1  the first mark cuts\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: find-cut-2
+        do: cli.run
+        with: { command: prove, args: [find-cut, 2/6] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   CUT-2  the last mark cuts\n  breaks: every(i, 0, len(result2), result2[i] != '=')\n  with: s = \"==\"\n  gives: result1 = \"\", result2 = \"=\", result3 = true\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: find-cut-3
+        do: cli.run
+        with: { command: prove, args: [find-cut, 3/6] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   CUT-3  the first part starts the text\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: find-cut-4
+        do: cli.run
+        with: { command: prove, args: [find-cut, 4/6] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   CUT-6  what is cut out is the separator\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: find-cut-5
+        do: cli.run
+        with: { command: prove, args: [find-cut, 5/6] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   CUT-4  overlapping matches\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: find-cut-6
+        do: cli.run
+        with: { command: prove, args: [find-cut, 6/6] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   CUT-5  an empty separator cuts at the start\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
 
   - id: PRV-069
     name: "slices.Contains is followed for numbers, structs and empty lists, and a wrong rule is BROKEN"
     steps:
-      - id: find-item
+      - id: find-item-1
         do: cli.run
-        with: { command: prove, args: [find-item] }
+        with: { command: prove, args: [find-item, 1/2] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   HAS-1  an item is found wherever it is\n  compared: the formula and the compiled function agree in N cases\nBROKEN   HAS-2  the first item is not looked at\n  breaks: result == some(i, 1, len(x), x[i] == v)\n  with: x = [0], v = 0\n  gives: result = true, after(x) = [0]\nPROVEN   HAS-3  the item type written out\n  compared: the formula and the compiled function agree in N cases\nPROVEN   HAS-4  a list of structs\n  compared: the formula and the compiled function agree in N cases\nPROVEN   HAS-5  nothing is in an empty list\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 4 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   HAS-1  an item is found wherever it is\n  compared: the formula and the compiled function agree in N cases\nBROKEN   HAS-2  the first item is not looked at\n  breaks: result == some(i, 1, len(x), x[i] == v)\n  with: x = [0], v = 0\n  gives: result = true, after(x) = [0]\nPROVEN   HAS-3  the item type written out\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 2 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: find-item-2
+        do: cli.run
+        with: { command: prove, args: [find-item, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   HAS-4  a list of structs\n  compared: the formula and the compiled function agree in N cases\nPROVEN   HAS-5  nothing is in an empty list\n  compared: the formula and the compiled function agree in N cases\n\n2 proofs: 2 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
 
   - id: PRV-070
     name: "a list of constants can be searched, a package named strings is not taken for the standard one, and what can't be followed is named"
@@ -823,14 +1223,22 @@ scenarios:
   - id: PRV-071
     name: "long constant texts, each read in many places, keep a question small enough for Z3"
     steps:
-      - id: messages
+      - id: messages-1
         do: cli.run
-        with: { command: prove, args: [messages] }
+        with: { command: prove, args: [messages, 1/2] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   WRITTEN-1  not done means the file is as it was\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TOLD-1  not done means the file is as it was\n  breaks: result.Status != \"not done\" || sum == before\n  with: sum = \"p\", before = \"\", after = \"\"\n  gives: result.Status = \"not done\", result.Text = \"Not applied: the program stopped before it wrote this change, so the file is as it was.\"\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   WRITTEN-1  not done means the file is as it was\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: messages-2
+        do: cli.run
+        with: { command: prove, args: [messages, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   TOLD-1  not done means the file is as it was\n  breaks: result.Status != \"not done\" || sum == before\n  with: sum = \"p\", before = \"\", after = \"\"\n  gives: result.Status = \"not done\", result.Text = \"Not applied: the program stopped before it wrote this change, so the file is as it was. The outcome is unknown: the program stopped while this step was running, so its result was not recorded. Look at what it changed before you run it again. The file holds neither the text from before the change nor the changed text, so something else wrote to it. Read it before you change it again. The file could not be read, so nobody can say whether the change was written to it.\"\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
 
   - id: PRV-072
     name: "min and max of whole numbers are followed, and a wrong rule is BROKEN"
@@ -847,26 +1255,74 @@ scenarios:
   - id: PRV-073
     name: "a package-level variable that nothing can change counts as its first value, and any other is UNKNOWN with the line that could change it"
     steps:
-      - id: fixed
+      - id: fixed-1
         do: cli.run
-        with: { command: prove, args: [fixed] }
+        with: { command: prove, args: [fixed, 1/5] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   DOOR-1  the closed doors come first\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DOOR-2  the network is never closed\n  breaks: every(i, 0, len(result), result[i] != \"net\")\n  with: on = false\n  gives: result = [\"net\"]\nPROVEN   DOOR-3  only closed doors are asked for\n  compared: the formula and the compiled function agree in N cases\nPROVEN   COST-1  numbers and structs\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  OPEN-1  any package can write it\n  why: calc/changed.go:31: the package-level variable Open (exported, so any package can write it) isn't supported yet\nUNKNOWN  COUNT-1  a function counts it up\n  why: calc/changed.go:33: the package-level variable counted (changed.go:19 could change it) isn't supported yet\nUNKNOWN  TOUCH-1  a function writes an item\n  why: calc/changed.go:35: the package-level variable touched (changed.go:21 could change it) isn't supported yet\nUNKNOWN  HAND-1  a function it is given to writes an item\n  why: calc/changed.go:37: the package-level variable handed (changed.go:25 could change it) isn't supported yet\nUNKNOWN  SECOND-1  a caller gets the list itself\n  why: calc/changed.go:39: the package-level variable second (changed.go:27 could change it) isn't supported yet\nUNKNOWN  STORE-1  another list keeps the list itself\n  why: calc/changed.go:41: the package-level variable stored (changed.go:29 could change it) isn't supported yet\nUNKNOWN  INNER-1  a list of lists\n  why: calc/changed.go:43: the package-level variable inner (of type [][]int) isn't supported yet\nUNKNOWN  MADE-1  a first value that is calculated\n  why: calc/changed.go:45: the package-level variable made (its first value isn't written out with constants) isn't supported yet\n\n12 proofs: 3 proven, 1 broken, 8 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   DOOR-1  the closed doors come first\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DOOR-2  the network is never closed\n  breaks: every(i, 0, len(result), result[i] != \"net\")\n  with: on = false\n  gives: result = [\"net\"]\nPROVEN   DOOR-3  only closed doors are asked for\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 2 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: fixed-2
+        do: cli.run
+        with: { command: prove, args: [fixed, 2/5] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   COST-1  numbers and structs\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  OPEN-1  any package can write it\n  why: calc/changed.go:31: the package-level variable Open (exported, so any package can write it) isn't supported yet\nUNKNOWN  COUNT-1  a function counts it up\n  why: calc/changed.go:33: the package-level variable counted (changed.go:19 could change it) isn't supported yet\n\n3 proofs: 1 proven, 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: fixed-3
+        do: cli.run
+        with: { command: prove, args: [fixed, 3/5] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  TOUCH-1  a function writes an item\n  why: calc/changed.go:35: the package-level variable touched (changed.go:21 could change it) isn't supported yet\nUNKNOWN  HAND-1  a function it is given to writes an item\n  why: calc/changed.go:37: the package-level variable handed (changed.go:25 could change it) isn't supported yet\n\n2 proofs: 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: fixed-4
+        do: cli.run
+        with: { command: prove, args: [fixed, 4/5] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  SECOND-1  a caller gets the list itself\n  why: calc/changed.go:39: the package-level variable second (changed.go:27 could change it) isn't supported yet\nUNKNOWN  STORE-1  another list keeps the list itself\n  why: calc/changed.go:41: the package-level variable stored (changed.go:29 could change it) isn't supported yet\nUNKNOWN  INNER-1  a list of lists\n  why: calc/changed.go:43: the package-level variable inner (of type [][]int) isn't supported yet\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: fixed-5
+        do: cli.run
+        with: { command: prove, args: [fixed, 5/5] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  MADE-1  a first value that is calculated\n  why: calc/changed.go:45: the package-level variable made (its first value isn't written out with constants) isn't supported yet\nPROVEN   DOOR-4  a closed door is among them\n  compared: the formula and the compiled function agree in N cases\n\n2 proofs: 1 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
 
   - id: PRV-074
     name: "strings.HasSuffix, strings.TrimSuffix and strings.TrimPrefix are followed, and a wrong rule is BROKEN"
     steps:
-      - id: suffix
+      - id: suffix-1
         do: cli.run
-        with: { command: prove, args: [suffix] }
+        with: { command: prove, args: [suffix, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   END-1  a text ends with its last part\n  compared: the formula and the compiled function agree in N cases\nBROKEN   END-2  no text ends with an empty one\n  breaks: !result || len(end) > 0\n  with: s = \"\", end = \"\"\n  gives: result = true\nPROVEN   START-1  the start goes once or the text stays\n  compared: the formula and the compiled function agree in N cases\nBROKEN   START-2  the text always gets shorter\n  breaks: len(result) < len(s) || len(s) == 0\n  with: s = \"p\", start = \"\"\n  gives: result = \"p\"\nPROVEN   SHORT-1  the end goes once or the text stays\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SHORT-2  the text stays\n  breaks: result == s\n  with: s = \"p\", end = \"p\"\n  gives: result = \"\"\nPROVEN   FIXED-1  bytes that are not UTF-8 and repeated ends\n  compared: the formula and the compiled function agree in N cases\n\n7 proofs: 4 proven, 3 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   END-1  a text ends with its last part\n  compared: the formula and the compiled function agree in N cases\nBROKEN   END-2  no text ends with an empty one\n  breaks: !result || len(end) > 0\n  with: s = \"\", end = \"\"\n  gives: result = true\nPROVEN   START-1  the start goes once or the text stays\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 2 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: suffix-2
+        do: cli.run
+        with: { command: prove, args: [suffix, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   START-2  the text always gets shorter\n  breaks: len(result) < len(s) || len(s) == 0\n  with: s = \"p\", start = \"\"\n  gives: result = \"p\"\nPROVEN   SHORT-1  the end goes once or the text stays\n  compared: the formula and the compiled function agree in N cases\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: suffix-3
+        do: cli.run
+        with: { command: prove, args: [suffix, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   SHORT-2  the text stays\n  breaks: result == s\n  with: s = \"p\", end = \"p\"\n  gives: result = \"\"\nPROVEN   FIXED-1  bytes that are not UTF-8 and repeated ends\n  compared: the formula and the compiled function agree in N cases\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
 
   - id: PRV-075
     name: "slices.Equal is followed for numbers, structs and nil, and a wrong rule is BROKEN"
@@ -879,3 +1335,15 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   SAME-1  the same length and items\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SAME-2  two empty lists are not the same\n  breaks: !result || len(x) > 0\n  with: x = [], y = []\n  gives: result = true, after(x) = [], after(y) = []\nPROVEN   EMPTY-1  an empty list equals nil\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PAIR-1  lists of structs\n  compared: the formula and the compiled function agree in N cases\n\n4 proofs: 3 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+
+  - id: PRV-076
+    name: "a build cache that something else empties while go runs is named as the reason, with what to do"
+    steps:
+      - id: emptied
+        do: cli.run
+        with: { command: prove, args: [emptied] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== go list\nUNKNOWN  SAME-1  the same number\n  why: the package in calc can't be read: go list: files of Go's build cache went missing while go used them, so something else emptied the cache; run the command again: # internal/runtime/maps; /go/src/internal/runtime/maps/group.go:8:2: could not import internal/abi (open TMP/cache/22/22b29fbdbc80ede3b38964a20f3114c4147a1c49a4266871b2402e82b954f41b-d: no such file or directory)\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== go test\nUNKNOWN  SAME-1  the same number\n  why: the formula can't be compared with the compiled function: the program that runs the function can't be built: go test: files of Go's build cache went missing while go used them, so something else emptied the cache; run the command again: # internal/runtime/maps; /go/src/internal/runtime/maps/group.go:8:2: could not import internal/abi (open TMP/cache/22/22b29fbdbc80ede3b38964a20f3114c4147a1c49a4266871b2402e82b954f41b-d: no such file or directory)\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"

@@ -11,6 +11,7 @@ if [ -z "${PROCTOR_SELF_SANDBOX:-}" ]; then
 		eval "value=\${$name:-}"
 		[ -z "$value" ] || fail "$name is set without PROCTOR_SELF_SANDBOX; the verify job passes all five, and a local run none"
 	done
+	ln -s "$PROCTOR_SHARED_DIR/go-build" "$PROCTOR_INSTANCE_DIR/go-build"
 	cat >"$binding" <<'YAML'
 environment: local
 drivers:

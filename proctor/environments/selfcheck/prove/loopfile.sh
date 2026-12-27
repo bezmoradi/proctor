@@ -11,6 +11,7 @@ func Up(n int) (done int) {
 }
 G
 loops() {
+	in_share || return 0
 	echo "== $1"
 	printf 'proofs:\n  - { id: UP, name: n, function: calc.Up, requires: ["0 <= n && n <= 3"], ensures: ["done == n"], loops: %s }\n' "$2" >proctor/proofs/rules.yaml
 	proctor validate 2>&1 | grep -E '^(INVALID|INTEGRITY|RESULT)'

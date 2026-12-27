@@ -52,6 +52,7 @@ says looplist '{"function": {"assumes": "x", "params": [{"name": "s", "type": "i
 long='{"op": "const", "type": "int64", "number": "1"}'
 start='{"name": "s", "type": "int64"}'
 size='{"name": "b", "type": "int64"}'
+free='{"name": "f", "type": "int64"}'
 stores() { printf '{"function": {%s, "memories": [{"name": "m", "type": "uint8[]"}], "free": "f", "steps": [{"kind": "%s", %s, "targets": [%s], "values": [%s]}]}}' "$head" "$1" "$(at 1)" "$2" "$3"; }
 sets() { printf '{"function": {"assumes": "x", "params": [{"name": "s", "type": "int64"}, {"name": "s2", "type": "bool"}], "memories": [{"name": "m", "type": "uint8[]"}], "free": "f", "given": [%s]}}' "$1"; }
 named() { printf '{"name": "%s", "start": "s", "length": "s", "capacity": "s", "set": "%s", "most": 9, "items": [%s]}' "$1" "$2" "$plain"; }
@@ -68,9 +69,9 @@ says roomtyped "$(stores room "$start, $size" "$a, $long")"
 says roomalone "$(stores room "$start, $size" "$long")"
 says roomplace "$(stores room "$size" "$long, $long")"
 says roomtwice "$(stores room "$size, $size" "$long, $long")"
-says roomfree "$(stores room "$start, {\"name\": \"f\", \"type\": \"int64\"}" "$long, $long")"
-says freeassigned "$(stores assign '{"name": "f", "type": "int64"}' "$long")"
-says freeany "$(stores any '{"name": "f", "type": "int64"}' "$long, $long")"
+says roomfree "$(stores room "$start, $free" "$long, $long")"
+says freeassigned "$(stores assign "$free" "$long")"
+says freeany "$(stores any "$free" "$long, $long")"
 says setagain "$(sets "$(named t s2), $(named s2 s2), $(named s2 s2)")"
 does outside '{"kind": "panic", "file": "../price.py", "line": 1, "what": "x"}'
 does noline '{"kind": "panic", "file": "shop/price.py", "what": "x"}'

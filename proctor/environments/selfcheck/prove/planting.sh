@@ -26,8 +26,9 @@ W
 }
 
 differs() {
+	in_share || return 0
 	echo "== $1"
 	printf '%s\n' "$2" >"$tmp/change"
-	rules
+	every_rule
 	prove | grep -vE '^(int and uint|$)'
 }
