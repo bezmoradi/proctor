@@ -68,7 +68,7 @@ func LoadConfig(src Source, configPath string) *Report {
 }
 
 func readConfig(src Source, configPath string) *Report {
-	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}}
+	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}, savedIn: map[string]map[string]string{}}
 	if msg := ConfigPathProblem(configPath); msg != "" {
 		r.add(Invalid, "MODE-01", configPath, "%s", msg)
 		return r

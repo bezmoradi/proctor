@@ -130,7 +130,7 @@ type Report struct {
 	limits          limits
 	incomplete      map[string]bool
 	unread          map[*model.Step]bool
-	savedIn         map[string]string
+	savedIn         map[string]map[string]string
 	manifestPartial bool
 	noEnvironment   bool
 	repeating       bool
