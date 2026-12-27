@@ -35,3 +35,19 @@ scenarios:
               usage: proctor-sim http: routes.yaml: line 3: route ai: respond.anthropic.usage.cache_creation_input_tokens must be a whole number
               mail: {"message":"Body.Text.Data is required"}
               publish: publish: properties.content_type, with the saved values inserted, holds a control character (RABBITMQ-01)
+  - id: CHK-004
+    name: validate describes the steps of a large suite with a copy of the driver per 500 steps, at most 4 and one per core, says the same as with one driver and leaves none running
+    steps:
+      - id: copies
+        do: cli.run
+        with: { command: checking, args: [copies] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              small on 8: exit 3, 1 drivers, 0 left, 1 steps refused
+              large on 1: exit 3, 1 drivers, 0 left, 2 steps refused
+              large on 2: exit 3, 2 drivers, 0 left, 2 steps refused
+              large on 8: exit 3, 4 drivers, 0 left, 2 steps refused
+              the same report each time

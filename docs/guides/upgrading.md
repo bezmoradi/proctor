@@ -21,6 +21,8 @@ A mutant that only scenarios outside its `killed_by` failed is now `error`, no l
 
 A `browser.click` whose link the server answers with 204, 205 or a download now has `navigated: false` and no `status`, also with `wait_for`: correct a claim that says otherwise ([Browser](../reference/drivers/browser.md)).
 
+Proctor starts an official driver up to 4 times to check the steps of a large suite: one copy for each 500 steps the driver has, at most one for each core, shared among the instances. The findings and their order stay the same. A repository driver is still started once.
+
 ## 0.29 to 0.30
 
 A claim or a `save` through a filter that compares a field a cut element lost, such as `json.id` of a ws message over 64 KiB, now fails, since the filter could pick that element too; it passed for the wrong reason. The same holds for a cut text the compared text could match, in any driver's result. Filter on a field that isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).

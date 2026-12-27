@@ -104,37 +104,37 @@ func (r *Runner) restart(ctx context.Context, h *host) string {
 	var probs problems
 	r.sess.start(ctx, h, h.policy, h.conn, h.secrets, &probs)
 	if len(probs.msgs) > 0 {
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return strings.Join(probs.msgs, "; ")
 	}
 	switch {
 	case !reflect.DeepEqual(hello, h.hello) || !reflect.DeepEqual(ops, h.ops):
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return "the driver started again, but its hello or operations differ from the first start's"
 	case !reflect.DeepEqual(entries, h.entries):
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return "the driver started again, but its policy entries differ from the first start's"
 	}
 	if msg := r.readyHost(ctx, h); msg != "" {
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return msg
 	}
 	proofs, violations, msg := r.proveHost(ctx, h)
 	switch {
 	case msg != "":
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return msg
 	case len(violations) > 0:
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return strings.Join(violations, "; ")
 	case !sameProofs(proofs, h.proofs):
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return "the driver started again, but its proofs differ from the first start's"
 	}
 	return ""
 }
 
-func (h *host) closeAfterFailedStart() {
+func (h *host) closeKeepingStderr() {
 	if h.client == nil {
 		return
 	}

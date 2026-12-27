@@ -946,8 +946,12 @@ type Description struct {
 }
 
 func (sess *session) describe(ctx context.Context, specs []SpecFile) (map[model.StepRef]model.StepInfo, error) {
-	out := map[model.StepRef]model.StepInfo{}
-	var probs problems
+	type placed struct {
+		*stepQuestion
+		at model.StepRef
+	}
+	var all []placed
+	byDriver := map[string][]*stepQuestion{}
 	for _, f := range specs {
 		if f.Spec == nil {
 			continue
@@ -957,20 +961,29 @@ func (sess *session) describe(ctx context.Context, specs []SpecFile) (map[model.
 				phase string
 				steps []model.Step
 			}{{"setup", sc.Setup}, {"steps", sc.Steps}, {"cleanup", sc.Cleanup}, {"teardown", sc.Teardown}} {
-				phase := part.phase
 				for i, st := range part.steps {
-					if name, _, ok := model.SplitDo(st.Do); !ok || sess.hosts[name] == nil {
+					h := sess.hostOf(st)
+					if h == nil {
 						continue
 					}
-					info, err := sess.validateStep(ctx, st, phase != "steps")
-					if err != nil {
-						probs.add(ExitError, "%s: scenario %s %s[%d]: %v", f.Path, sc.ID, phase, i, err)
-						continue
-					}
-					out[model.StepRef{Spec: f.Path, Scenario: sc.ID, Phase: phase, Index: i}] = info
+					q := &stepQuestion{step: st, setup: part.phase != "steps"}
+					all = append(all, placed{q, model.StepRef{Spec: f.Path, Scenario: sc.ID, Phase: part.phase, Index: i}})
+					byDriver[h.name] = append(byDriver[h.name], q)
 				}
 			}
 		}
+	}
+	for _, h := range sess.ordered() {
+		sess.askDriver(ctx, h, byDriver[h.name])
+	}
+	out := map[model.StepRef]model.StepInfo{}
+	var probs problems
+	for _, q := range all {
+		if q.err != nil {
+			probs.add(ExitError, "%s: scenario %s %s[%d]: %v", q.at.Spec, q.at.Scenario, q.at.Phase, q.at.Index, q.err)
+			continue
+		}
+		out[q.at] = q.info
 	}
 	if err := probs.err(sess.scrub); err != nil {
 		return nil, err
@@ -978,21 +991,17 @@ func (sess *session) describe(ctx context.Context, specs []SpecFile) (map[model.
 	return out, nil
 }
 
-func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool) (model.StepInfo, error) {
+func (sess *session) hostOf(st model.Step) *host {
+	name, _, _ := model.SplitDo(st.Do)
+	return sess.hosts[name]
+}
+
+func (sess *session) validateStep(ctx context.Context, h *host, st model.Step, setup bool) (model.StepInfo, error) {
 	info := model.StepInfo{StateCheck: true}
 	problem := func(rule, path, format string, args ...any) {
 		info.Problems = append(info.Problems, model.Problem{Rule: rule, Path: path, Message: sess.scrub.clean(fmt.Sprintf(format, args...))})
 	}
-	name, opName, ok := model.SplitDo(st.Do)
-	if !ok {
-		problem("EXE-01", "do", "do %q must be <driver>.<operation>", st.Do)
-		return info, nil
-	}
-	h := sess.hosts[name]
-	if h == nil {
-		problem("EXE-01", "do", "driver %q isn't declared in proctor.yaml; declare it under drivers, or correct the name", name)
-		return info, nil
-	}
+	name, opName, _ := model.SplitDo(st.Do)
 	op, ok := h.ops[opName]
 	if !ok {
 		problem("EXE-01", "do", "driver %s has no operation %q (it has %s)", name, opName, strings.Join(slices.Sorted(maps.Keys(h.ops)), ", "))
@@ -1064,7 +1073,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 			Variant: st.Variant, Expect: ex, Setup: setup, Save: model.SavePaths(st.Save), Files: sent}, &got))
 		cancel()
 		if err != nil {
-			return info, fmt.Errorf("driver %s: validate failed: %v", name, err)
+			return info, fmt.Errorf("driver %s: validate failed: %w", name, err)
 		}
 		at := ""
 		if len(st.ExpectOneOf) > 0 {
@@ -1345,10 +1354,11 @@ func describeValue(v any) string {
 func (sess *session) describeInvariants(ctx context.Context, cfg *model.Config, out map[model.StepRef]model.StepInfo) error {
 	var probs problems
 	for i, st := range cfg.Invariants {
-		if name, _, ok := model.SplitDo(st.Do); !ok || sess.hosts[name] == nil {
+		h := sess.hostOf(st)
+		if h == nil {
 			continue
 		}
-		info, err := sess.validateStep(ctx, st, false)
+		info, err := sess.validateStep(ctx, h, st, false)
 		if err != nil {
 			probs.add(ExitError, "proctor.yaml: invariants[%d]: %v", i, err)
 			continue
@@ -1361,10 +1371,11 @@ func (sess *session) describeInvariants(ctx context.Context, cfg *model.Config, 
 func (sess *session) describeFixtures(ctx context.Context, cfg *model.Config, out map[model.StepRef]model.StepInfo) error {
 	var probs problems
 	for i, st := range cfg.Fixtures.List() {
-		if name, _, ok := model.SplitDo(st.Do); !ok || sess.hosts[name] == nil {
+		h := sess.hostOf(st)
+		if h == nil {
 			continue
 		}
-		info, err := sess.validateStep(ctx, st, true)
+		info, err := sess.validateStep(ctx, h, st, true)
 		if err != nil {
 			probs.add(ExitError, "proctor.yaml: fixtures.steps[%d]: %v", i, err)
 			continue
