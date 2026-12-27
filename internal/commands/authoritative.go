@@ -787,6 +787,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	caught.raise()
 	runner.AddLeftOver(queue, parts)
 	out := runner.Combine(opt.RunID, parts, specFiles(rep), opt.Placed, manifestOrder(rep))
+	out.ScrubWith(opt.Scrub)
 	if rd != nil {
 		if err := rd.finish(out, rep, ar.Mode, rep.Commit); err != nil {
 			ar.failure("writing the received transcripts' manifest: " + err.Error())

@@ -159,3 +159,20 @@ scenarios:
               left-during: exit 0:   the checkout isn't the tested commit  started|NOT THE COMMIT     driver app|tested commit: left.txt isn't in the commit|RESULT: PASSED
               left-during report: ["left.txt isn't"]
               local: exit 0: RESULT: PASSED
+  - id: RPR-009
+    name: "the report and the terminal of a run on two instances show no value one instance learns is a secret after the other has ended, in a local run and in a rehearsal"
+    steps:
+      - id: together
+        do: cli.run
+        with: { command: reported-runs, args: [together] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              local: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              rehearsal: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              report.json: 0 lines show the value
+              said: 0 lines show the value
