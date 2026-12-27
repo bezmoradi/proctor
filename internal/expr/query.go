@@ -242,10 +242,6 @@ func picks(f *jsonpath.Filter, el any) bool {
 	return true
 }
 
-func PathOf(segs []Segment) Path {
-	return Path{steps: append([]jsonpath.Segment(nil), segs...)}
-}
-
 func SegmentText(s Segment) string {
 	return jsonpath.String([]jsonpath.Segment{s})[1:]
 }
