@@ -338,9 +338,12 @@ func (s *Server) check(in *SendEmailInput, region string) *awsFault {
 		if m.Body == nil || (m.Body.Text == nil && m.Body.Html == nil) {
 			return badRequest("Body is required and must contain Text, Html or both")
 		}
-		for name, part := range map[string]*Content{"Text": m.Body.Text, "Html": m.Body.Html} {
-			if part != nil && part.Data == nil {
-				return badRequest("Body.%s.Data is required", name)
+		for _, part := range []struct {
+			name    string
+			content *Content
+		}{{"Text", m.Body.Text}, {"Html", m.Body.Html}} {
+			if part.content != nil && part.content.Data == nil {
+				return badRequest("Body.%s.Data is required", part.name)
 			}
 		}
 	case c.Raw != nil:

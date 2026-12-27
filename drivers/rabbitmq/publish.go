@@ -236,12 +236,12 @@ func publishing(p *publishProperties) (amqp.Publishing, string, error) {
 	refuse := func(format string, args ...any) (amqp.Publishing, string, error) {
 		return amqp.Publishing{}, "", protocol.Lastingf(protocol.CauseInvalidRequest, "publish: properties."+format+" (%s)", append(args, ruleArgs)...)
 	}
-	for name, v := range map[string]string{"content_type": p.ContentType, "content_encoding": p.ContentEncoding, "correlation_id": p.CorrelationID, "message_id": p.MessageID, "reply_to": p.ReplyTo, "type": p.Type, "app_id": p.AppID, "expiration": p.Expiration} {
+	for _, text := range []struct{ name, value string }{{"content_type", p.ContentType}, {"content_encoding", p.ContentEncoding}, {"correlation_id", p.CorrelationID}, {"message_id", p.MessageID}, {"reply_to", p.ReplyTo}, {"type", p.Type}, {"app_id", p.AppID}, {"expiration", p.Expiration}} {
 		switch {
-		case len(v) > 255:
-			return refuse("%s, with the saved values inserted, is longer than 255 bytes", name)
-		case strings.ContainsFunc(v, unicode.IsControl):
-			return refuse("%s, with the saved values inserted, holds a control character", name)
+		case len(text.value) > 255:
+			return refuse("%s, with the saved values inserted, is longer than 255 bytes", text.name)
+		case strings.ContainsFunc(text.value, unicode.IsControl):
+			return refuse("%s, with the saved values inserted, holds a control character", text.name)
 		}
 	}
 	if p.Expiration != "" {

@@ -878,13 +878,16 @@ func specialBlock(b map[string]any, where string) (aiBlock, bool, error) {
 			}
 			blk.content = &s
 		}
-		for key, dst := range map[string]*string{"encrypted_content": &blk.encrypted, "signature": &blk.signature} {
-			if s, has := m[key]; has {
-				val, err := opaqueText(s, at+"."+key)
+		for _, opaque := range []struct {
+			key string
+			dst *string
+		}{{"encrypted_content", &blk.encrypted}, {"signature", &blk.signature}} {
+			if s, has := m[opaque.key]; has {
+				val, err := opaqueText(s, at+"."+opaque.key)
 				if err != nil {
 					return aiBlock{}, true, err
 				}
-				*dst = val
+				*opaque.dst = val
 			}
 		}
 		return blk, true, nil
@@ -999,13 +1002,16 @@ func (a *aiAnswer) modelAndUsage(m map[string]any, at string, usageKeys []string
 	if a.out, err = tokenCount(u, usageKeys[1], at+".usage"); err != nil {
 		return err
 	}
-	for key, dst := range map[string]**int64{usageCacheCreate: &a.cacheCreate, usageCacheRead: &a.cacheRead} {
-		if _, has := u[key]; has {
-			n, err := tokenCount(u, key, at+".usage")
+	for _, cache := range []struct {
+		key string
+		dst **int64
+	}{{usageCacheCreate, &a.cacheCreate}, {usageCacheRead, &a.cacheRead}} {
+		if _, has := u[cache.key]; has {
+			n, err := tokenCount(u, cache.key, at+".usage")
 			if err != nil {
 				return err
 			}
-			*dst = &n
+			*cache.dst = &n
 		}
 	}
 	for _, d := range []struct {

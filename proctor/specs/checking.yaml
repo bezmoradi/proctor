@@ -20,3 +20,18 @@ scenarios:
               INT-02 proctor/specs/f6.yaml scenarios[2]: scenario id "b2" is also used in proctor/specs/a3.yaml -
               INT-02 proctor/manifest.yaml specifications[36]: duplicate specification id "a1" -
               INT-02 proctor/manifest.yaml specifications[37]: proctor/specs/a1.yaml is listed twice -
+  - id: CHK-002
+    name: of several faults of one kind, the http and ses simulators and the rabbitmq driver always name the same one, the first
+    steps:
+      - id: first
+        do: cli.run
+        with: { command: checking, args: [first] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              compaction: proctor-sim http: routes.yaml: line 3: route ai: respond.anthropic.content[0].compaction.encrypted_content must be text that isn't empty, sent as it is
+              usage: proctor-sim http: routes.yaml: line 3: route ai: respond.anthropic.usage.cache_creation_input_tokens must be a whole number
+              mail: {"message":"Body.Text.Data is required"}
+              publish: publish: properties.content_type, with the saved values inserted, holds a control character (RABBITMQ-01)
