@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -252,7 +251,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 			return pinFail(exitIntegrity, "%s: %s (INT-21)", f.Path, f.Message)
 		}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := interruptContext()
 	defer stop()
 	docker, err := exec.LookPath("docker")
 	if err != nil {

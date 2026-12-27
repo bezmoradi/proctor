@@ -237,3 +237,20 @@ scenarios:
               proctor env status, slots.lock, SIGINT: waited, ended, exit 2
               proctor run --no-progress, checkouts.lock, SIGINT: waited, ended, exit 2
               proctor mutate --no-progress, checkouts.lock, SIGTERM: waited, ended, exit 2
+  - id: RPR-013
+    name: "SIGTERM and Ctrl-C end validate, approve and drivers pin and the drivers they started"
+    steps:
+      - id: ended
+        do: cli.run
+        with: { command: reported-runs, args: [ended] }
+        timeout: 120s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              proctor validate, SIGTERM: exit 2, its driver ended
+              proctor approve A-1, SIGTERM: exit 3, its driver ended
+              proctor drivers pin app, SIGTERM: exit 2, its driver ended
+              proctor validate, SIGINT: exit 2, its driver ended
+              proctor approve A-1, SIGINT: exit 3, its driver ended
+              proctor drivers pin app, SIGINT: exit 2, its driver ended

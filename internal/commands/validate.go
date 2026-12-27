@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
-	"os/signal"
 	"runtime"
 	"slices"
 	"strings"
@@ -120,7 +118,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	dc := &driverCheck{outsideGit: !inGit}
 	var steps map[model.StepRef]model.StepInfo
 	if r.Config != nil {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		ctx, stop := interruptContext()
 		defer stop()
 		opt := runner.Options{RepoDir: repoDir, ProtectedRoot: r.ProtectedRoot, InImages: o.inImages, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout}
 		var b *model.Binding
