@@ -474,16 +474,8 @@ func (c check) anyUnknown(fact any, list []any, op protocol.Operation) string {
 	if c.inCutRecord(fact, op) {
 		return cutRecordReason(c.kind, c.target)
 	}
-	record := c.listsRecords(fact, op)
-	item, app := shapeAt(factShape(op.FactSchema), c.path.Segments())
-	if app {
-		return ""
-	}
-	item, _ = item.DeclaredItem()
-	for i, el := range list {
-		if couldMatch(c.subs, el, item, record && isCutRecord(el)) {
-			return fmt.Sprintf("a part of element [%d] of %s the claim reads was cut", i, c.target)
-		}
+	if maybe := c.undecided(fact, list, op); len(maybe) > 0 {
+		return c.partCut(maybe)
 	}
 	return ""
 }
@@ -505,7 +497,43 @@ func (c check) matchUnknown(fact, el any, op protocol.Operation) (string, string
 	if loss, lost := subFilterLoss(c.subs, el, item, record); lost {
 		return loss.String(), loss.String()
 	}
+	if key, cut := cutTextRead(c.subs, el, item); cut {
+		why := "the text its " + key + " reads was cut"
+		return why, why
+	}
 	return "", ""
+}
+
+func cutTextRead(subs []subCheck, el any, elShape schema.Shape) (string, bool) {
+	for _, s := range subs {
+		if isCutText(s.path.Segments(), el, elShape) {
+			return s.key, true
+		}
+	}
+	return "", false
+}
+
+func isCutText(segs []expr.Segment, el any, elShape schema.Shape) bool {
+	return expr.FromSegments(segs).Lookup(el).Found && !condKnown(segs, el, elShape)
+}
+
+func (c check) undecided(fact any, list []any, op protocol.Operation) []int {
+	item, app := shapeAt(factShape(op.FactSchema), c.path.Segments())
+	if app {
+		return nil
+	}
+	item, _ = item.DeclaredItem()
+	var out []int
+	for i, el := range list {
+		if couldMatch(c.subs, el, item, c.listsRecords(fact, op) && isCutRecord(el)) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func (c check) partCut(elements []int) string {
+	return fmt.Sprintf("a part of element [%d] of %s the claim reads was cut", elements[0], c.target)
 }
 
 func couldMatch(subs []subCheck, el any, elShape schema.Shape, cutRecord bool) bool {
@@ -517,16 +545,16 @@ func couldMatch(subs []subCheck, el any, elShape schema.Shape, cutRecord bool) b
 			unknown = true
 		case losesFilter(s, el, elShape, cutRecord):
 			unknown = true
-		case ok && expr.Equal(s.want, got):
 		case !ok && cutRecord:
 			unknown = true
-		case ok && !condKnown(s.path.Segments(), el, elShape):
+		case isCutText(s.path.Segments(), el, elShape):
 			kept, _ := got.(string)
 			want, isText := s.want.(string)
 			if !isText || !strings.HasPrefix(want, kept) {
 				return false
 			}
 			unknown = true
+		case ok && expr.Equal(s.want, got):
 		default:
 			return false
 		}
@@ -846,6 +874,9 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		case held == 0:
 			a.Actual = got
 			fail(notText("excludes", got))
+		case holdsCutRecordPart(got, op.FactSchema, c.path.Segments()):
+			a.Actual, a.unjudged = got, fmt.Sprintf("%s holds a part the driver cut, which could hold the text", claimed)
+			fail(fmt.Sprintf("%s, so excludes on %s can't be judged; %s", a.unjudged, c.target, cutElementAdvice))
 		case isText || isNumber || isList && textsOnly(list):
 			a.Actual = got
 		}
@@ -998,9 +1029,10 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			fail("not a list")
 		default:
 			a.Present = true
+			maybe := c.undecided(fact, list, op)
 			var at []string
 			for i, el := range list {
-				if matchesAll(c.subs, el) {
+				if matchesAll(c.subs, el) && !slices.Contains(maybe, i) {
 					at = append(at, fmt.Sprintf("[%d]", i))
 				}
 			}
@@ -1011,6 +1043,9 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			}
 			key, vacuous := keyInNoElement(c.subs, list)
 			switch {
+			case len(at) <= c.n && c.n <= len(at)+len(maybe) && len(maybe) > 0:
+				a.unjudged = c.partCut(maybe)
+				fail(fmt.Sprintf("%s, so count on %s can't be judged; %s", a.unjudged, c.target, cutElementAdvice))
 			case c.n == 0 && vacuous:
 				a.unjudged = unheldReason(key, claimed)
 				fail(vacuousMessage(key, c.target))
@@ -1038,6 +1073,10 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		default:
 			a.Present = true
 			idx, unsure := -1, -1
+			var maybe []int
+			if c.kind == "none" {
+				maybe = c.undecided(fact, list, op)
+			}
 			why, reason := "", ""
 			for i, el := range list {
 				if !matchesAll(c.subs, el) {
@@ -1060,7 +1099,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			case c.kind == "any" && idx < 0 && unsure >= 0:
 				a.Actual, elem = list[unsure], fmt.Sprintf("%s[%d]", c.target, unsure)
 				a.unjudged = reason
-				fail(fmt.Sprintf("element [%d] %s in the part the driver kept, but %s, so any on %s can't be judged; claim on what wasn't cut, or narrow the read so that no cut record matches", unsure, has, why, c.target))
+				fail(fmt.Sprintf("element [%d] %s in the part the driver kept, but %s, so any on %s can't be judged; %s", unsure, has, why, c.target, cutElementAdvice))
 			case c.kind == "any" && idx < 0:
 				a.Actual = list
 				fail(elementsText(len(list), has))
@@ -1082,6 +1121,10 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			case idx >= 0:
 				a.Actual, elem = list[idx], fmt.Sprintf("%s[%d]", c.target, idx)
 				fail(fmt.Sprintf("element [%d] %s, expected none", idx, has))
+			case len(maybe) > 0:
+				a.Actual, elem = list[maybe[0]], fmt.Sprintf("%s[%d]", c.target, maybe[0])
+				a.unjudged = c.partCut(maybe)
+				fail(fmt.Sprintf("%s, so none on %s can't be judged; %s", a.unjudged, c.target, cutElementAdvice))
 			default:
 				if key, vacuous := keyInNoElement(c.subs, list); vacuous {
 					a.Actual, a.unjudged = list, unheldReason(key, claimed)
@@ -1388,6 +1431,8 @@ func holdsCutRecordPart(got, factSchema any, segs []expr.Segment) bool {
 	sh, app := shapeAt(factShape(factSchema), segs)
 	return !app && holdsCutPart(got, sh)
 }
+
+const cutElementAdvice = "claim on what wasn't cut, or narrow the read so that no cut record matches"
 
 const filterLossAdvice = "filter on a field the driver doesn't cut, or narrow the read so that no cut record matches"
 

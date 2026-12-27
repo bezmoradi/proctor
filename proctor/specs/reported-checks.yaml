@@ -287,3 +287,17 @@ scenarios:
               - "progress: 0 lines show the secret\n"
               - "shown: 0 lines show the secret\n"
               - "report.json: 0 lines show the secret\n"
+  - id: RPC-018
+    name: "none, count and any on a list with a cut text, and excludes on what holds one, can't be judged when the lost part could decide them, and are judged when the kept part does"
+    steps:
+      - id: cuts
+        do: cli.run
+        with: { command: reported-checks, args: [cuts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              cut: exit 1: FAIL     C-1|so none on $.items can't be judged|FAIL     C-2|so count on $.items can't be judged|FAIL     C-3|FAIL     C-4|so any on $.items can't be judged|FAIL     C-5|FAIL     C-6|so excludes on $.items can't be judged|FAIL     C-7|so excludes on $ can't be judged|FAIL     C-8|because a part of element [1] of $.items the claim reads was cut, so never|FAIL     C-9|RESULT: FAILED
+              decided: exit 1: PASS     D-1|FAIL     D-2|PASS     D-3|PASS     D-4|PASS     D-5|FAIL     D-6|FAIL     D-7|FAIL     D-8|PASS     D-9|PASS     D-10|RESULT: FAILED
+              whole: exit 0: PASS     W-1|PASS     W-2|PASS     W-3|PASS     W-4|PASS     W-5|PASS     W-6|RESULT: PASSED

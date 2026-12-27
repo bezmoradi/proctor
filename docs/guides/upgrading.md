@@ -15,6 +15,8 @@ Proctor isn't backward compatible: each release series, such as 0.29, reads only
 
 A claim or a `save` through a filter that compares a field a cut element lost, such as `json.id` of a ws message over 64 KiB, now fails, since the filter could pick that element too; it passed for the wrong reason. The same holds for a cut text the compared text could match, in any driver's result. Filter on a field that isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).
 
+`none`, `count` and `any` on a list, in any driver's result, now fail when an element whose text was cut decides them, and so does `excludes` on a list or object that holds a cut part: claim on what isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).
+
 A ws message that lost its `json` now has `json_truncated: true`, so a `keys` claim on such a message needs that name ([Sessions](../reference/drivers/fakes.md#sessions)).
 
 ## 0.28 to 0.29

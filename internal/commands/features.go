@@ -416,6 +416,7 @@ var features = []feature{
 	{"matchers.contains_each_some", "0.8.0"},
 	{"matchers.contains_lists", "0.8.0"},
 	{"matchers.contains_prose_warning", "0.24.0"},
+	{"matchers.cut_elements", "0.30.0"},
 	{"matchers.cut_filters", "0.30.0"},
 	{"matchers.cut_from_end", "0.29.0"},
 	{"matchers.cut_lists", "0.19.0"},
