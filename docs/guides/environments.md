@@ -405,7 +405,7 @@ The [mysql driver](../reference/drivers/databases.md#mysql-checks) reads with a 
 
 The [mongodb driver](../reference/drivers/databases.md#mongodb-checks) reads with a user that can only `find` in the declared collections; that page shows the role and the user, which `up` makes by giving mongosh in the container a script on standard input that first logs in as the root user, `db.getSiblingDB("admin").auth("root", "<password>")`, and gives `createUser` the made-up password as `pwd`. The URI's `authSource` is the user's database, such as `mongodb://proctor_reader:<password>@127.0.0.1:<port>/shop?authSource=shop`.
 
-The `mongo` image's first start runs a temporary server on `127.0.0.1:27017` inside the container, to make the root user, then starts the final one with access control. Give the final server a port of its own, and use that port in the health check and in `ports`:
+The `mongo` image's first start runs a temporary server on `127.0.0.1:27017` inside the container, to make the root user, then starts the final one with access control. Give the final server a port of its own, and use that port in the health check, in `ports` and, as `--port 27018`, in every `mongosh` run inside the container, which otherwise tries 27017:
 
 ```yaml
 services:

@@ -10,7 +10,7 @@ case $store in
 mysql) docker exec proctor-drivers-mysql mysql -uwriter -pdrivers-writer shop -e "$user_sql" ;;
 mariadb) docker exec proctor-drivers-mariadb mariadb -uwriter -pdrivers-writer shop -e "$user_sql" ;;
 mongo)
-  docker exec proctor-drivers-mongo mongosh --quiet -u writer -p drivers-writer --authenticationDatabase shop shop --eval \
+  docker exec proctor-drivers-mongo mongosh --quiet --port 27018 -u writer -p drivers-writer --authenticationDatabase shop shop --eval \
     "db.orders.insertOne({ number: '$id', status: 'paid', total: NumberDecimal('19.90'), items: [{ sku: 'A1', quantity: 2 }], created: ISODate('2026-12-01T09:00:00.123Z') })" ;;
 cassandra)
   docker exec proctor-drivers-cassandra cqlsh -u writer -p drivers-writer -e \
