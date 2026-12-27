@@ -33,6 +33,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `internal/protdiff` | The semantic diff of protected changes and weakenings |
 | `internal/gitrepo`, `internal/github` | Reading Git objects; GitHub's OIDC token and CODEOWNERS API |
 | `internal/toolpath` | In authoritative mode, the `PATH` Proctor searches and gives drivers and environment scripts, with the checkout's and the binding's `programs` folders taken off it, and the check that `git`, `docker`, `ps` and repository drivers come from outside them (MODE-09) |
+| `internal/parallel` | Passing on a panic of work that ran beside its caller |
 | `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, and the queue order of the files instances take |
 | `internal/workcopy` | The copy of the working tree that `mutate` and `discover` run in, and its environment scripts brought up and down |
 | `internal/mutate`, `internal/mutreport` | Mutation runs and the HTML report |

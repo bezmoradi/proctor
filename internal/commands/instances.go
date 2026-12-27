@@ -23,6 +23,7 @@ import (
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
 )
@@ -647,28 +648,6 @@ func manifestOrder(rep *integrity.Report) map[string]int {
 	return order
 }
 
-type firstPanic struct {
-	mu  sync.Mutex
-	v   any
-	set bool
-}
-
-func (f *firstPanic) catch() {
-	if v := recover(); v != nil {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if !f.set {
-			f.v, f.set = v, true
-		}
-	}
-}
-
-func (f *firstPanic) raise() {
-	if f.set {
-		panic(f.v)
-	}
-}
-
 func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repoDir string, opt runner.Options, progressOff bool, stderr io.Writer,
 	emit func(func(io.Writer, bool) int) int) int {
 	setup := func(code int, msg string) int {
@@ -757,7 +736,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	placed := iq.placed
 	progressMu := &sync.Mutex{}
 	var wg sync.WaitGroup
-	var caught firstPanic
+	var caught parallel.FirstPanic
 	var testing atomic.Int64
 	var downFailed atomic.Bool
 	testing.Store(int64(len(insts)))
@@ -814,7 +793,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	}
 	for k := range insts {
 		wg.Go(func() {
-			defer caught.catch()
+			defer caught.Catch()
 			l := lives[k]
 			in := l.in
 			run := l.run
@@ -915,7 +894,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		})
 	}
 	wg.Wait()
-	caught.raise()
+	caught.Raise()
 	if treeChange != "" {
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(treeChange))
 	}

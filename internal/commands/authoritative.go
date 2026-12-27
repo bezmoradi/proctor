@@ -23,6 +23,7 @@ import (
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
 	"proctor/internal/protdiff"
 	"proctor/internal/runner"
 	"proctor/internal/strictyaml"
@@ -774,17 +775,17 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	parts := make([]runner.Part, len(runs))
 	var wg sync.WaitGroup
-	var caught firstPanic
+	var caught parallel.FirstPanic
 	for k, rn := range rns {
 		wg.Go(func() {
-			defer caught.catch()
+			defer caught.Catch()
 			parts[k] = runner.Part{Instance: runs[k].life.in, Outcome: rn.Run(ctx)}
 			runs[k].life.run.Specifications = ranIDs(rep, rn.Ran())
 			stoppedPart(&parts[k], rn)
 		})
 	}
 	wg.Wait()
-	caught.raise()
+	caught.Raise()
 	for k, rn := range rns {
 		rn.Settle(parts[k].Outcome)
 	}

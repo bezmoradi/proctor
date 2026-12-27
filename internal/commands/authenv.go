@@ -20,6 +20,7 @@ import (
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
 	"proctor/internal/runner"
 )
 
@@ -333,10 +334,10 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	codes, whys := make([]int, used), make([]string, used)
 	var wg sync.WaitGroup
-	var upCaught firstPanic
+	var upCaught parallel.FirstPanic
 	for k, l := range lives {
 		wg.Go(func() {
-			defer upCaught.catch()
+			defer upCaught.Catch()
 			codes[k], whys[k] = l.startUp(ctx, o.upTimeout, hidden)
 		})
 	}
@@ -346,18 +347,18 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 		ar.saveUnfinished(o.reportTo.path, o.progressOut, rep, out, code, ctx.Err() != nil)
 		problems := make([]string, used)
 		var down sync.WaitGroup
-		var downCaught firstPanic
+		var downCaught parallel.FirstPanic
 		for k, l := range lives {
 			if l.run.Up == nil {
 				continue
 			}
 			down.Go(func() {
-				defer downCaught.catch()
+				defer downCaught.Catch()
 				problems[k] = l.stopDown(ctx, o.downTimeout, hidden)
 			})
 		}
 		down.Wait()
-		defer downCaught.raise()
+		defer downCaught.Raise()
 		aborted, failed := ctx.Err() != nil, false
 		if aborted {
 			code = runner.WorseExit(code, exitError)
@@ -381,7 +382,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 			code = runner.WorseExit(code, exitError)
 		}
 	}()
-	upCaught.raise()
+	upCaught.Raise()
 	for k, why := range whys {
 		if why != "" {
 			return notStarted(codes[k], k, why)
