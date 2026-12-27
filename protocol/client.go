@@ -18,6 +18,8 @@ import (
 const (
 	StderrLimit = 1 << 20
 	closeGrace  = 2 * time.Second
+	stacksWait  = 2 * time.Second
+	stacksStart = "SIGQUIT: quit"
 )
 
 var (
@@ -40,6 +42,7 @@ type Client struct {
 	broken   *Error
 	closed   bool
 	grace    time.Duration
+	running  func(pid int) string
 }
 
 func Start(ctx context.Context, path string, args []string, env []string) (*Client, error) {
@@ -198,11 +201,41 @@ func (c *Client) answer(line []byte, id int, method string, result any) error {
 	return nil
 }
 
+func (c *Client) ExplainSilence(running func(pid int) string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.running = running
+}
+
+func (c *Client) silence(method string) string {
+	if c.running == nil {
+		return ""
+	}
+	c.stderr.note(fmt.Sprintf("proctor: the driver didn't answer its %q request; %s", method, c.running(c.cmd.Process.Pid)))
+	before := bytes.Count(c.stderr.bytes(), []byte(stacksStart))
+	c.stopOnce.Do(func() { close(c.stop) })
+	printStacks(c.cmd)
+	select {
+	case <-c.exited:
+	case <-time.After(stacksWait):
+	}
+	if bytes.Count(c.stderr.bytes(), []byte(stacksStart)) == before {
+		c.stderr.note("proctor: the driver printed no goroutine stacks within " + duration.Format(stacksWait))
+		return "; drivers[].stderr in the report says what it was running"
+	}
+	return "; drivers[].stderr in the report says what it was running and has its goroutine stacks"
+}
+
 func (c *Client) expire(ctx context.Context, method string) error {
+	late := errors.Is(ctx.Err(), context.DeadlineExceeded)
+	saved := ""
+	if late {
+		saved = c.silence(method)
+	}
 	c.kill()
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if late {
 		c.broken = &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("the driver was stopped after it didn't answer its %q request before the deadline", method), Data: ErrorData{Cause: CauseDriverFailed}, local: ErrDriverFailed}
-		return &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("the driver didn't answer its %q request before the deadline and was stopped", method), Data: ErrorData{Cause: CauseTimeout}, local: ErrTimeout}
+		return &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("the driver didn't answer its %q request before the deadline and was stopped%s", method, saved), Data: ErrorData{Cause: CauseTimeout}, local: ErrTimeout}
 	}
 	c.broken = &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("the driver was stopped because its %q request was cancelled", method), Data: ErrorData{Cause: CauseDriverFailed}, local: errors.Join(ErrDriverFailed, ctx.Err())}
 	return c.broken

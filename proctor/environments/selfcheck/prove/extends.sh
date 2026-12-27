@@ -37,4 +37,4 @@ rules <<'Y'
 Y
 prove
 echo "== built without optimizations"
-GOFLAGS=-gcflags=-N prove
+(export GOFLAGS=-gcflags=-N; prove)

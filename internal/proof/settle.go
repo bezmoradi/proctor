@@ -6,6 +6,8 @@ import (
 	"slices"
 )
 
+const mostFactors = 2
+
 type inquiry struct {
 	*Engine
 	name              string
@@ -16,6 +18,7 @@ type inquiry struct {
 	studies           []*study
 	plans             map[int]*plan
 	turned            bool
+	whole             bool
 	stopped           stopping
 }
 
@@ -29,7 +32,10 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 	var undecided error
 	for _, d := range q.doubts {
 		q.doing = "finding out " + d.asks
-		a := q.solver.Find(ctx, q.question(d))
+		a, err := q.findPlain(ctx, d)
+		if err != nil {
+			return Verdict{}, err
+		}
 		switch {
 		case a.Undecided != "":
 			if undecided == nil {
@@ -43,6 +49,55 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 		return Verdict{}, undecided
 	}
 	return q.compare(ctx)
+}
+
+func (q *inquiry) findPlain(ctx context.Context, d doubt) (Answer, error) {
+	question := q.question(d)
+	a := q.solver.Find(ctx, question)
+	if a.Undecided == "" || ctx.Err() != nil || question.factors() > mostFactors {
+		return a, nil
+	}
+	if err := q.checkOperatorsIn(ctx, q.expressions(), true); err != nil {
+		return Answer{}, err
+	}
+	question.Whole = true
+	whole := q.solver.Find(ctx, question)
+	if whole.Undecided != "" {
+		return a, nil
+	}
+	q.whole = true
+	return whole, nil
+}
+
+func (q Question) factors() int {
+	defined := map[string]int{}
+	var of func(e Expr) int
+	of = func(e Expr) int {
+		if e.Op == OpVar {
+			if n, ok := defined[e.Name]; ok {
+				return n
+			}
+			return 1
+		}
+		most, all := 0, 0
+		for _, a := range e.Args {
+			n := of(a)
+			most, all = max(most, n), all+n
+		}
+		if e.Op == OpMul || e.Op == OpDiv || e.Op == OpRem {
+			return min(all, mostFactors+1)
+		}
+		return most
+	}
+	out := 0
+	for _, d := range q.Definitions {
+		defined[d.Variable.Name] = of(d.Value)
+		out = max(out, defined[d.Variable.Name])
+	}
+	for _, c := range q.Conditions {
+		out = max(out, of(c))
+	}
+	return out
 }
 
 func (q *inquiry) raiseDoubts() error {
@@ -112,6 +167,10 @@ func (d doubt) undecided(a Answer) error { return fmt.Errorf("%s: %s", d.asks, a
 
 func (d doubt) unshown() error {
 	return fmt.Errorf("%s: Z3 found that an input does this, but none that Proctor can show and run; let requires allow fewer inputs", d.asks)
+}
+
+func (d doubt) tooLong() error {
+	return fmt.Errorf("%s: only an input with more than %d items and bytes in its lists and texts does this, too long for Proctor to show and run; let requires limit the lengths, as len(x) <= 1000 does", d.asks, mostCells)
 }
 
 func (q *inquiry) returns() bool {

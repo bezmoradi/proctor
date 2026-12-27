@@ -51,6 +51,7 @@ type paths struct {
 	heads       []*turnHead
 	outs        []outcome
 	unknown     []Variable
+	forks       int
 	anys        []anyPoint
 	assumed     []Expr
 	caller      map[string]Expr
@@ -205,6 +206,8 @@ func (w *walker) step(s Step, st state) (state, error) {
 		return state{}, nil
 	case StepAny, StepRoom:
 		return w.any(s, st)
+	case StepFirst:
+		return w.first(s, st)
 	case StepCall:
 		return w.call(s, st)
 	case StepWatch, StepWatchRoom, StepWatchBranch:
@@ -247,12 +250,37 @@ func (w *walker) any(s Step, st state) (state, error) {
 		w.opened(s, target, free, ends[0], st)
 		return st, nil
 	}
-	v := anyPoint{Variable{Name: fmt.Sprintf("%s, any %d", target.Name, len(w.anys)), Type: target.Type}, target.Name, *st.live}
-	w.anys, w.unknown = append(w.anys, v), append(w.unknown, v.Variable)
-	between := Both(Apply(OpLe, Bool, ends[0], Read(v.Variable)), Apply(OpLe, Bool, Read(v.Variable), ends[1]))
+	v := w.unknownFor(target, *st.live)
+	between := Both(Apply(OpLe, Bool, ends[0], v), Apply(OpLe, Bool, v, ends[1]))
 	live := w.name("possible", Both(*st.live, between))
 	st.live = &live
-	w.opened(s, target, free, Read(v.Variable), st)
+	w.opened(s, target, free, v, st)
+	return st, nil
+}
+
+func (w *walker) unknownFor(target Variable, live Expr) Expr {
+	v := anyPoint{Variable{Name: fmt.Sprintf("%s, any %d", target.Name, len(w.anys)), Type: target.Type}, target.Name, live}
+	w.anys, w.unknown = append(w.anys, v), append(w.unknown, v.Variable)
+	return Read(v.Variable)
+}
+
+func (w *walker) first(s Step, st state) (state, error) {
+	target, none, err := s.sought()
+	if err != nil {
+		return state{}, err
+	}
+	none, err = typed(none, Bool, st.vars)
+	if err != nil {
+		return state{}, err
+	}
+	w.watch(none, st, s.Place)
+	bound, to := none.Args[0], none.Args[2]
+	at := w.unknownFor(target, *st.live)
+	within := Both(Apply(OpLe, Bool, numberOf(0), at), Apply(OpLe, Bool, at, to))
+	here := Either(Apply(OpEq, Bool, at, to), Not(replaced(none.Args[3], bound.Name, at)))
+	before := Apply(OpEvery, Bool, bound, none.Args[1], at, none.Args[3])
+	live := w.name("first", Both(*st.live, Both(within, Both(here, before))))
+	st.live, st.vars[target.Name] = &live, at
 	return st, nil
 }
 
@@ -335,6 +363,11 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	taken, skipped := w.fork(met, st, s.Place)
 	last := w.sides[len(w.sides)-2:]
 	last[0].grows, last[1].grows = growsList(s.Then), growsList(s.Else)
+	if then, one := w.onlyWay(); one && then {
+		return w.steps(s.Then, st.on(taken))
+	} else if one {
+		return w.steps(s.Else, st.on(skipped))
+	}
 	then, err := w.steps(s.Then, st.on(taken))
 	if err != nil {
 		return state{}, err
@@ -344,6 +377,13 @@ func (w *walker) branch(s Step, st state) (state, error) {
 		return state{}, err
 	}
 	return w.merge(then, other), nil
+}
+
+func (w *walker) onlyWay() (yes, one bool) {
+	if w.forks++; w.forks > len(w.taken) {
+		return false, false
+	}
+	return w.taken[w.forks-1], true
 }
 
 func growsList(steps []Step) bool {

@@ -9,6 +9,8 @@ To make Proctor a required check on GitHub:
 
 The rest of this page says what the run checks and why each setting matters.
 
+Authoritative mode needs GitHub Actions: without its OIDC token the run exits 4 (MODE-03). On another CI service, run plain `proctor run` in the job, whose exit code fails it. The result is local and never authoritative: the pull request's own `proctor/`, environment scripts included, decides it, so list the weakenings with `proctor diff --base <target branch> --head HEAD` and have that service require a code owner's review of the [protected files](../concepts.md).
+
 ```sh
 proctor run --authoritative --config proctor/proctor.yaml \
   --environment-var "APP_IMAGE=$IMAGE" --environment-var "APP_BUILT_DIGEST=$BUILT" \
@@ -324,8 +326,15 @@ It exits non-zero unless the file is byte for byte one that workflow attested on
 `proctor run --authoritative --rehearse` runs an authoritative run on your machine, so a failure only this mode finds, such as CLI-04 on the tested commit, a refused binding or subject (MODE-01, MODE-06, REP-11), a change that needs `--approved-head` (INT-23), a fake of a sim mode without its `file` (SIM-01), a repository driver the base doesn't have, or a protected change, shows before the first pull request does:
 
 ```sh
-proctor run --authoritative --rehearse --environment-var "APP_IMAGE=$IMAGE" --base main --report /tmp/report.json
+IMAGE=myapp:rehearsal
+git archive HEAD | docker build --tag "$IMAGE" -
+BUILT=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+proctor run --authoritative --rehearse --base main \
+  --environment-var "APP_IMAGE=$IMAGE" --environment-var "APP_BUILT_DIGEST=$BUILT" \
+  --report /tmp/report.json
 ```
+
+Commit first, and build the image from that commit, as `git archive` does here and the build job does in CI. Proctor reads the specifications from the tested commit and compares only the image's digests, so an image built from the working tree would test changes the commit doesn't hold.
 
 It takes the flags the workflow passes, `--environment-var` and `--instances` included, runs every check above and then the scenarios, and skips only what GitHub alone can answer: the job's OIDC identity (MODE-03), with it whether the workflow changed (MODE-04), and GitHub's CODEOWNERS check (INT-11). OD-16 still reads the base's CODEOWNERS file. A rehearsal is never authoritative:
 

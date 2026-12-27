@@ -88,7 +88,7 @@ func (t *translator) statement(s ast.Stmt) error {
 func (t *translator) effect(s *ast.ExprStmt) error {
 	call, ok := ast.Unparen(s.X).(*ast.CallExpr)
 	if !ok {
-		return t.unsupported(describeExpr(s.X), s.Pos())
+		return t.unsupported(t.describe(s.X), s.Pos())
 	}
 	switch t.builtin(call) {
 	case "panic":
@@ -283,7 +283,7 @@ func (t *translator) compound(s *ast.AssignStmt, op token.Token) error {
 		result, err = t.binary(op, s.TokPos, x.parts[0], s.Rhs[0])
 		x = known(of, result)
 	} else {
-		err = t.unsupported(describeExpr(s.Lhs[0]), s.Pos())
+		err = t.unsupported(t.describe(s.Lhs[0]), s.Pos())
 	}
 	if err != nil {
 		return err
@@ -336,7 +336,7 @@ func (t *translator) list(list []ast.Expr, targets []types.Type, apart bool) ([]
 	if len(list) == 1 && len(targets) > 1 {
 		call, ok := ast.Unparen(list[0]).(*ast.CallExpr)
 		if !ok {
-			return nil, t.unsupported(describeExpr(list[0]), list[0].Pos())
+			return nil, t.unsupported(t.describe(list[0]), list[0].Pos())
 		}
 		values, err := t.call(call)
 		if err != nil {
@@ -400,7 +400,7 @@ func (t *translator) store(e ast.Expr, v value) error {
 		return err
 	}
 	if to.to != nil || !to.stored {
-		return t.unsupported("an assignment to "+describeExpr(e), e.Pos())
+		return t.unsupported("an assignment to "+t.describe(e), e.Pos())
 	}
 	t.assign(e.Pos(), to.vars, v.parts)
 	return nil

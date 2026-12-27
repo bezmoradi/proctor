@@ -252,7 +252,7 @@ A placed file's scenarios appear once per instance and count once in `summary`.
 | `sha256` | text | an official driver | its program's SHA-256 |
 | `start_ms` | number | | the milliseconds from starting the driver to its answer to `hello`, the slowest of the run's starts, which `--start-timeout` bounds |
 | `proofs` | list of objects | when it proved anything | each proof's `name`, an identifier such as `read_only`, the same for each connection, `status` (`proven`, `unproven` or `failed`) and `detail`, which names the connection and the rule ([Messages](driver-protocol.md#messages)); `report verdict` rejects a report with one that isn't `proven` unless `--allow-unproven` names it ([The verdict](../guides/ci-github.md#the-verdict)) |
-| `stderr`, `stderr_dropped_bytes` | text, number | when it wrote any | what it wrote on stderr, and how many bytes of it weren't kept |
+| `stderr`, `stderr_dropped_bytes` | text, number | when it wrote any | what it wrote on stderr, its last 64 KiB, and how many bytes of it weren't kept; for an official driver that didn't answer in time, also the programs it was running and its goroutine stacks ([Step timeouts](../guides/specifications.md#step-timeouts)) |
 | `shutdown_problems` | list of text | when there are any | one entry each time Proctor stopped the driver and it didn't answer [`shutdown`](../guides/repository-drivers.md#writing-a-driver), didn't exit within 2 s, or 10 s for a driver in its image, and was killed, or exited with an error; the same text ends `stderr` as a `proctor:` line, but the driver writes `stderr` too, so only this field is Proctor's own word |
 | `restarts` | list of objects | when it was [started again](../guides/specifications.md#step-timeouts) | one per restart, below |
 | `stopped_at_end` | text | when it stopped and no scenario ran after it, so it wasn't started again | where it stopped, in the form of a restart's `after` (feature `drivers.stopped_at_end`) |
@@ -262,7 +262,7 @@ A restart:
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `after` | text | | where the driver stopped: `<scenario>/<step>` at a step, or `<scenario>/close <handle>` while Proctor closed a handle after the scenario's steps, `<handle>` being its `as` name or `(unnamed)` (feature `drivers.restart_at_close`) |
-| `before` | text | | the scenario, or `invariants after <scenario>`, it was started again before |
+| `before` | text | | the scenario, the table row as `<table>/<row>`, or `invariants after <scenario or row>`, it was started again before |
 | `at` | text | | when, in RFC 3339 |
 | `result` | text | | `restarted` or `failed` |
 | `message` | text | when there is one | what happened |

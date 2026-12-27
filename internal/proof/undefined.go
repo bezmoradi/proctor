@@ -138,8 +138,10 @@ func (q *inquiry) closeGaps(ctx context.Context) error {
 	for _, x := range q.paths.gaps {
 		d := x.gapDoubt()
 		q.doing = "finding out " + d.asks
-		a := q.solver.Find(ctx, q.question(d))
+		a, err := q.findPlain(ctx, d)
 		switch {
+		case err != nil:
+			return err
 		case a.Undecided != "":
 			return d.undecided(a)
 		case a.Found:

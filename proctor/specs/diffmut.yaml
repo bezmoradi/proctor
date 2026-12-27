@@ -1545,7 +1545,7 @@ scenarios:
             $.stdout_text:
               - 'PROCTOR WEAKENING: app/lib.rs: suppression_added: line 1 adds #[allow(: "#![allow(dead_code)]", which silences a lint, type or static-analysis check instead of fixing what it found. If the change wasn''t meant, restore it'
               - 'PROCTOR WEAKENING: app/lib.rs: suppression_added: line 3 adds #[allow(: "#[allow(clippy::unwrap_used)]"'
-              - 'PROCTOR: 2 weakenings, 0 additions, 0 changed actions or expectations, 0 added steps, 0 protected files changed'
+              - 'PROCTOR: 2 weakenings, 0 changed actions or expectations, 0 added steps, 0 other additions, 0 protected files changed'
 
   - id: DIF-067
     name: proctor diff without --json lists a suppression_added weakening above the line saying no protected file changed, when none did
@@ -1604,6 +1604,16 @@ scenarios:
           equal: { $.exit_code: 0 }
           contains:
             $.stdout_text: "\nAdditions that loosen nothing the base checks (approve each as new):\n  state_check_declared driver sender: "
+
+  - id: DIF-077
+    name: proctor diff --brief counts the steps of an added scenario as added steps, and what else the change adds, such as the scenario's waiver, as other additions
+    steps:
+      - id: brief
+        do: cli.run
+        with: { command: diffmut-diff-text, args: [--base-dir=proctor/environments/selfcheck/diffmut-cases/additions/base, --head-dir=proctor/environments/selfcheck/diffmut-cases/additions/head, --brief] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "(?s).*\nPROCTOR: 5 weakenings, [0-9]+ changed actions or expectations, 1 added step, 3 other additions, [0-9]+ protected files changed .*" }
 
   - id: DIF-071
     name: a folder compared with itself has no weakening, even when its campaign gives two catalogue entries one id

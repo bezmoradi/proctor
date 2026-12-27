@@ -28,10 +28,10 @@ The head's or working tree's `proctor.yaml` must be one this build runs: one tha
 
 ```text
 PROCTOR WEAKENING: USR-001 read: assertion_removed (1 assertion lost): equal $.body.role is no longer asserted. If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it.
-PROCTOR: 1 weakening, 0 additions, 0 changed actions or expectations, 0 added steps, 1 protected file changed in the working tree since main (merge base 230f6a003eb8); a code owner must approve each, and proctor diff without --brief lists every change.
+PROCTOR: 1 weakening, 0 changed actions or expectations, 0 added steps, 0 other additions, 1 protected file changed in the working tree since main (merge base 230f6a003eb8); a code owner must approve each, and proctor diff without --brief lists every change.
 ```
 
-- One `PROCTOR WEAKENING:` line for each weakening, in the full output's order: its place, kind, `assertions_lost` when there are any, and detail, cut at 160 characters. One `PROCTOR NOTE:` line for each piece of [information](#information), which is never a weakening. Then one `PROCTOR:` line counting the weakenings, the [additions](#additions), the changed actions and expectations (an edited approved file among them), the added steps and the changed protected files; a code owner must approve every protected change, weakening or not.
+- One `PROCTOR WEAKENING:` line for each weakening, in the full output's order: its place, kind, `assertions_lost` when there are any, and detail. A detail longer than 400 characters, such as one that quotes a long value, loses its middle, so what the change means stays at the end. One `PROCTOR NOTE:` line for each piece of [information](#information), which is never a weakening. Then one `PROCTOR:` line counting the weakenings, the changed actions and expectations (an edited approved file among them), the added steps, those of an added scenario or table row among them, the other [additions](#additions), such as an added scenario's `waive`, and the changed protected files; a code owner must approve every protected change, weakening or not.
 - When no protected file changed, only the `PROCTOR WEAKENING:` lines for weakenings outside the protected files, such as a [suppression added to application code](#suppressions-in-application-code), and the `PROCTOR:` line after them, and the `PROCTOR NOTE:` lines for information, such as a changed file outside the protected paths that the environment reads or that names Proctor; nothing at all when there is none of these, so a hook stays silent on a clean tree. Without `--brief`, such weakenings are listed above `Protected changes against base: none`.
 - The exit code is `proctor diff`'s: 0 whether or not there are weakenings, so a hook that prints it never fails. A script that must tell them apart reads `weakenings` from `--json`. `--brief` and `--json` don't go together (exit 3).
 
@@ -123,13 +123,13 @@ Every added scenario, table row and step is listed under `Added steps`, one line
 
 ## Additions
 
-`proctor diff` lists what a change adds without loosening anything the base checks under `Additions`, apart from the weakenings (feature `diff.additions`). A code owner must still approve each, as any change to a protected file, so read what it adds:
+`proctor diff` lists what a change adds without loosening anything the base checks under `Additions`, apart from the weakenings (feature `diff.additions`). An added scenario, table row or step isn't among them: it is listed under `Added steps`. A code owner must still approve each, as any change to a protected file, so read what it adds:
 
 - a `waive` that arrives with an added scenario or an added table row (`rule_waived`);
 - a `relations` entry between two drivers the base's configuration doesn't have, or in a configuration the base doesn't have (`state_check_declared`);
 - a file added to a folder that holds no environment script of the base, which no environment file of the base names (`environment_script_changed`). A file added beside a script the base has stays a weakening, since the script or a tool it starts may read it without naming it, as Compose reads `compose.override.yaml` and `.env`.
 
-A `waive` that arrives with a step added to an existing scenario stays a weakening. With `--json`, `additions` holds the count and `diff.additions` the entries; `--brief` only counts them.
+A `waive` that arrives with a step added to an existing scenario stays a weakening. With `--json`, `additions` holds the count and `diff.additions` the entries; `--brief` only counts them, as `other additions`.
 
 ## Proofs
 

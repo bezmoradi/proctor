@@ -221,7 +221,7 @@ func (t *translator) lists(l layout, vars []proof.Variable, name naming, at toke
 func (t *translator) indexed(e *ast.IndexExpr) (value, error) {
 	of := t.src.info.TypeOf(e.X)
 	if !isText(of) && !isList(of) {
-		return value{}, t.unsupported(describeExpr(e), e.Pos())
+		return value{}, t.unsupported(t.describe(e), e.Pos())
 	}
 	x, err := t.expr(e.X)
 	if err != nil {
@@ -266,7 +266,7 @@ func itemAt(m proof.Variable, address proof.Expr) proof.Expr {
 func (t *translator) sliced(e *ast.SliceExpr) (value, error) {
 	of := t.src.info.TypeOf(e.X)
 	if !isText(of) && !isList(of) {
-		return value{}, t.unsupported(describeExpr(e), e.Pos())
+		return value{}, t.unsupported(t.describe(e), e.Pos())
 	}
 	x, err := t.expr(e.X)
 	if err != nil {
@@ -305,7 +305,7 @@ func (t *translator) measured(e *ast.CallExpr, of types.Type, part func(list) pr
 	if isText(x.of) || isList(x.of) {
 		return known(of, part(listOf(x.parts))), nil
 	}
-	return value{}, t.unsupported(describeExpr(e), e.Pos())
+	return value{}, t.unsupported(t.describe(e), e.Pos())
 }
 
 func within(i, bound proof.Expr, compare proof.Op) proof.Expr {

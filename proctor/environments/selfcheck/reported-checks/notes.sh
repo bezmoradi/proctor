@@ -31,7 +31,9 @@ cat >>proctor/specs/a.yaml <<Y
     steps:
       - { id: memory, $hello, at_least: { \$.max_rss_kib: 1 }, absent: [\$.signal] } }
 Y
-lines=2 say steps "$note" proctor validate
+lines=2
+say steps "$note" proctor validate
+lines=1
 commit base
 mkdir .github
 printf '/proctor/specs/ @owner\n' >.github/CODEOWNERS

@@ -28,11 +28,18 @@ type callee struct {
 }
 
 func (t *translator) call(e *ast.CallExpr) ([]value, error) {
+	var out []value
+	if library := t.libraryCall(e.Fun); library != nil {
+		err := t.ordered(e.Pos(), func() (err error) {
+			out, err = library(t, e)
+			return err
+		})
+		return out, err
+	}
 	fn, selection := t.function(e.Fun)
 	if fn == nil {
-		return nil, t.unsupported(describeExpr(e), e.Pos())
+		return nil, t.unsupported(t.describe(e), e.Pos())
 	}
-	var out []value
 	if maker := errorMaker(fn); maker != nil {
 		err := t.ordered(e.Pos(), func() error { return maker(t, e) })
 		return []value{known(errorType, proof.Truth(true))}, err
@@ -42,17 +49,17 @@ func (t *translator) call(e *ast.CallExpr) ([]value, error) {
 		c.decl = c.src.declared[funcKey(fn)]
 	}
 	if c.decl == nil {
-		return nil, t.unsupported(describeExpr(e), e.Pos())
+		return nil, t.unsupported(t.describe(e), e.Pos())
 	}
 	c.of = c.src.info.Defs[c.decl.Name].Type().(*types.Signature)
 	if selection != nil {
 		c.receiver, c.path = ast.Unparen(e.Fun).(*ast.SelectorExpr).X, selection.Index()
 	}
 	if why := t.unfit(c); why != "" {
-		return nil, t.unsupported(describeExpr(e)+" ("+why+")", e.Pos())
+		return nil, t.unsupported(t.describe(e)+" ("+why+")", e.Pos())
 	}
 	if cycle := t.cycle(c); cycle != "" {
-		return nil, t.unsupported(describeExpr(e)+", which is recursive ("+cycle+"),", e.Pos())
+		return nil, t.unsupported(t.describe(e)+", which is recursive ("+cycle+"),", e.Pos())
 	}
 	err := t.ordered(e.Pos(), func() error {
 		var err error
@@ -194,7 +201,7 @@ func (t *translator) receive(c callee, e *ast.CallExpr) (value, error) {
 			v = value{of: of, to: &pointer{set: proof.Truth(true), at: v}}
 		}
 		if v.to == nil {
-			return value{}, t.unsupported(describeExpr(e), e.Pos())
+			return value{}, t.unsupported(t.describe(e)+" (a receiver of type "+c.src.typeName(of)+" that isn't followed)", e.Pos())
 		}
 		return v, nil
 	}
@@ -204,7 +211,7 @@ func (t *translator) receive(c callee, e *ast.CallExpr) (value, error) {
 		}
 	}
 	if !c.src.layoutOf(of).known || !t.src.layoutOf(v.of).known {
-		return value{}, t.unsupported(describeExpr(e)+" (a receiver of type "+c.src.typeName(of)+")", e.Pos())
+		return value{}, t.unsupported(t.describe(e)+" (a receiver of type "+c.src.typeName(of)+")", e.Pos())
 	}
 	for _, part := range v.vars {
 		t.order.reads[part.Name] = true

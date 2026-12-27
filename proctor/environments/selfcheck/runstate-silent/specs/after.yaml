@@ -1,0 +1,8 @@
+scenarios:
+  - id: S-001
+    name: the drivers the first file's tables stopped answer again after them
+    steps:
+      - id: answer
+        do: stuck.answer
+        with: { stuck: false }
+        expect: { equal: { $.answered: true } }

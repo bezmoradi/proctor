@@ -1,0 +1,23 @@
+project: selfcheck-runstate-silent-row
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        turn:
+          program: sh
+          args: [-c, 'if [ "$1" = stuck ]; then kill -STOP "$PPID"; exec "$KEPT/$NAMED" -c "sleep 30; :"; fi; echo "turn $1"', turn]
+          kind: observe
+          targets: [turn]
+          extra_args: 1
+          env: [NAMED]
+          fixed_env: { KEPT: "${instance.dir}" }
+invariants:
+  - id: answers
+    do: cli.run
+    with: { command: turn, args: [after] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "turn after\n" } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

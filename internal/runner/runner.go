@@ -1156,7 +1156,11 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			r.progress(Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel})
 			r.at, r.atStep = at, ""
 			r.implying = r.implicationsFor(sc)
-			if stopAll == "" && !sameTable(f.Spec.Scenarios, i, i-1) {
+			switch {
+			case stopAll != "":
+			case sameTable(f.Spec.Scenarios, i, i-1):
+				r.reviveInTable(ctx, r.at, table)
+			default:
 				r.revive(ctx, r.at)
 			}
 			ran := false
@@ -1209,7 +1213,9 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				r.unranTeardown(ctx, p, sc, &res, groups[p+"\x00"+sc.Case.GroupKey], stopAll == "" || stopAll == ReasonFixtureRefreshFailed)
 			}
 			if ran && ctx.Err() == nil && len(r.cfg.Invariants) > 0 {
-				if !sameTable(f.Spec.Scenarios, i, i+1) {
+				if sameTable(f.Spec.Scenarios, i, i+1) {
+					r.reviveInTable(ctx, "invariants after "+r.at, table)
+				} else {
 					r.revive(ctx, "invariants after "+r.at)
 				}
 				if table != nil && !r.invOutside {

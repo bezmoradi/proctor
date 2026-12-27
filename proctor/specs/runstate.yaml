@@ -776,3 +776,134 @@ scenarios:
               - "up-to-down: proctor run: the working tree changed while the run was going, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: state.txt isn't in the commit, and no .gitignore file ignores it. Run again, and change nothing in the working tree until the run ends; if the environment's scripts or the application wrote the file, have a committed .gitignore file ignore it, or write it outside the repository\n"
               - "two-instances: proctor run: the working tree changed while the run was going, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: app.txt isn't as the commit has it."
               - "reused: proctor run: the working tree changed while the run was going, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: app.txt isn't as the commit has it."
+
+  - id: RST-029
+    name: the cli driver a table's row stopped is started again before the table's next row, so the rows after it pass and only that row is ERROR, while a repository driver, which may remember the rows before, is started again only after the table
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.summary.passed: 4
+            $.stdout_json.summary.errors: 3
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[1].id: silent
+            $.stdout_json.scenarios[1].result: ERROR
+            $.stdout_json.scenarios[1].cause: timeout
+            $.stdout_json.scenarios[2].id: next
+            $.stdout_json.scenarios[2].result: PASS
+            $.stdout_json.scenarios[3].id: last
+            $.stdout_json.scenarios[3].result: PASS
+            $.stdout_json.scenarios[4].id: mute
+            $.stdout_json.scenarios[4].result: ERROR
+            $.stdout_json.scenarios[4].cause: timeout
+            $.stdout_json.scenarios[5].id: waits
+            $.stdout_json.scenarios[5].result: ERROR
+            $.stdout_json.scenarios[5].cause: driver_failed
+            $.stdout_json.scenarios[6].id: S-001
+            $.stdout_json.scenarios[6].result: PASS
+            $.stdout_json.drivers[0].name: cli
+            $.stdout_json.drivers[0].restarts[0].after: S-T01/silent/case
+            $.stdout_json.drivers[0].restarts[0].before: S-T01/next
+            $.stdout_json.drivers[0].restarts[0].result: restarted
+            $.stdout_json.drivers[1].name: stuck
+            $.stdout_json.drivers[1].restarts[0].after: S-T02/mute/case
+            $.stdout_json.drivers[1].restarts[0].before: S-001
+          length: { "$.stdout_json.drivers[0].restarts": 1, "$.stdout_json.drivers[1].restarts": 1 }
+      - id: features
+        do: cli.run
+        with: { command: features }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_truncated: false }
+          matches: { $.stdout_text: "(?ms).*^drivers\\.restart_in_table .*" }
+
+  - id: RST-030
+    name: before Proctor stops an official driver that didn't answer a call, the report's drivers[].stderr gets the state of the driver, the program it was running and its goroutine stacks, and the step's message says so; a repository driver is only stopped
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.drivers[0].name: cli
+            $.stdout_json.drivers[1].name: stuck
+            $.stdout_json.scenarios[1].steps[0].message: "the driver didn't answer its \"call\" request before the deadline and was stopped; drivers[].stderr in the report says what it was running and has its goroutine stacks; Proctor started driver cli again before S-T01/next"
+            $.stdout_json.scenarios[4].steps[0].message: "the driver didn't answer its \"call\" request before the deadline and was stopped; Proctor started driver stuck again before S-001"
+          matches:
+            $.stdout_json.drivers[0].stderr: "(?s)^proctor: the driver didn't answer its \"call\" request; it was pid [0-9]+ in state T[^ ]*, running these programs:\n.*  sleep \\(pid [0-9]+, started by [0-9]+, state [^ ]+, running for [0-9:-]+\\)\n.*SIGQUIT: quit\n.*goroutine 1 .*\nmain\\.main\\(\\)\n.*"
+          absent: ["$.stdout_json.drivers[1].stderr"]
+      - id: features
+        do: cli.run
+        with: { command: features }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_truncated: false }
+          matches: { $.stdout_text: "(?ms).*^drivers\\.silent_stacks .*" }
+
+  - id: RST-031
+    name: a secret in what an official driver was running when it didn't answer, here a program named by a binding's secret, longer than the 15 characters of a name Linux keeps, is redacted in the report's drivers[].stderr, its start too, and isn't in the terminal output
+    steps:
+      - id: report
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent-row/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2, "$.stdout_json.drivers[0].name": cli }
+          matches:
+            $.stdout_json.drivers[0].stderr: "(?s)^proctor: the driver didn't answer its \"call\" request; it was pid [0-9]+ in state T[^ ]*, running these programs:\n.*  \\[redacted\\] \\(pid [0-9]+, started by [0-9]+, state [^ ]+, running for [0-9:-]+\\)\n.*SIGQUIT: quit\n.*"
+          excludes: { $.stdout_text: rs-named }
+      - id: terminal
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent-row/proctor.yaml]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains: { $.stdout_text: "drivers[].stderr in the report says what it was running and has its goroutine stacks" }
+          excludes: { $.stdout_text: rs-named, $.stderr_text: rs-named }
+
+  - id: RST-032
+    name: the environment invariants after a row in the middle of a table that stopped the cli driver run on the driver started again, so they hold and the row's only error is its own
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent-row/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.summary.passed: 2
+            $.stdout_json.summary.errors: 1
+            $.stdout_json.scenarios[1].id: silent
+            $.stdout_json.scenarios[1].result: ERROR
+            $.stdout_json.scenarios[1].cause: timeout
+            $.stdout_json.scenarios[2].id: next
+            $.stdout_json.scenarios[2].result: PASS
+            $.stdout_json.drivers[0].restarts[0].after: N-T01/silent/case
+            $.stdout_json.drivers[0].restarts[0].before: invariants after N-T01/silent
+            $.stdout_json.drivers[0].restarts[0].result: restarted
+          length: { "$.stdout_json.drivers[0].restarts": 1 }
+      - id: terminal
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent-row/proctor.yaml]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains: { $.stdout_text: "Driver cli stopped at N-T01/silent/case and was started again before invariants after N-T01/silent.\n" }
+          excludes: { $.stdout_text: "invariant_error" }

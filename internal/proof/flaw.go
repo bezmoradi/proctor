@@ -65,7 +65,7 @@ func (f Function) unfinished(why string) error {
 }
 
 func (f Function) uncompared() error {
-	return fmt.Errorf("no input that meets requires could be compared with the %s; let requires allow shorter lists or smaller numbers", f.real())
+	return fmt.Errorf("no input that meets requires could be compared with the %s: each one that Proctor tried takes more than %d steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function", f.real(), mostRun)
 }
 
 func (f Function) unmatched(input, real string) error {

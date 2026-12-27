@@ -15,7 +15,7 @@ const (
 	sidedTurns    = 3
 	manyCells     = 2048
 	middleCells   = 32
-	mostCompared  = 100
+	mostAdded     = 100
 	mostUndecided = 3
 	mostTold      = 300
 )
@@ -33,6 +33,11 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 	var used []Expr
 	for _, v := range views {
 		used = append(used, v.expressions()...)
+		if v.divided {
+			for _, p := range v.alone {
+				used = append(used, p.expressions()...)
+			}
+		}
 	}
 	if err := q.checkBoth(ctx, used); err != nil {
 		return Verdict{}, err
@@ -53,28 +58,37 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 		return Verdict{}, err
 	}
 	q.doing = comparing
+	most, met := q.mostTop()
+	if !met {
+		return Verdict{}, q.function.uncompared()
+	}
 	for _, v := range views {
-		if err := v.agree(ctx); err != nil {
+		if err := v.agree(ctx, most); err != nil {
 			return Verdict{}, err
 		}
 	}
-	agreed, allowed := 0, false
+	agreed := 0
 	for _, s := range q.studies {
 		if s.compared {
 			agreed++
-			allowed = allowed || s.allowed
 		}
-		if s.allowed && s.ran && !s.compared && s.run.top <= mostCompared {
+		if s.allowed && s.ran && !s.compared && s.run.top <= most {
 			return Verdict{}, fmt.Errorf("no formula covers %s, which meets requires; %s", q.function.shown(s.input), ourMistake)
 		}
 		if s.breaks != nil {
 			return Verdict{}, fmt.Errorf("Z3 found no input that breaks %s, but %s does; %s", s.breaks.name(), q.function.shown(s.input), ourMistake)
 		}
 	}
-	if !allowed {
-		return Verdict{}, q.function.uncompared()
-	}
 	return Verdict{Result: Proven, Cases: agreed}, nil
+}
+
+func (q *inquiry) mostTop() (most int64, met bool) {
+	for _, s := range q.studies {
+		if s.allowed && s.ran && (!met || s.run.top+mostAdded < most) {
+			most, met = s.run.top+mostAdded, true
+		}
+	}
+	return most, met
 }
 
 func (v *view) expressions() []Expr {
@@ -235,7 +249,7 @@ func (q *inquiry) runAll(ctx context.Context) error {
 	return nil
 }
 
-func (v *view) agree(ctx context.Context) error {
+func (v *view) agree(ctx context.Context, most int64) error {
 	var short, middle, long []*study
 	for _, s := range v.q.studies {
 		if at := v.misplaced(s.input); at != "" && s.ran && !s.compared {
@@ -246,13 +260,19 @@ func (v *view) agree(ctx context.Context) error {
 		}
 		for _, o := range s.all() {
 			switch top := o.run.top; {
-			case top > mostCompared:
+			case top > most:
+				continue
 			case top <= fewCells+v.q.textRoom():
 				short = append(short, o)
 			case top <= middleCells:
 				middle = append(middle, o)
 			default:
 				long = append(long, o)
+			}
+			if v.divided {
+				if err := v.samePath(o); err != nil {
+					return err
+				}
 			}
 		}
 	}

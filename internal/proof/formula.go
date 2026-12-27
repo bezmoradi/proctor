@@ -191,41 +191,74 @@ func (r remembered) sameBelow(size int64, o remembered) bool {
 }
 
 func (v *view) sameEnd(s *study, wrong func(string) error) error {
-	end, err := v.evaluated(s.input, s.run.latest, s.run.picks)
+	ways, err := v.waysToEnd(s, wrong)
+	if err == nil && ways != 1 {
+		err = wrong(fmt.Sprintf("the formula ends in %d ways", ways))
+	}
+	return err
+}
+
+func (v *view) samePath(s *study) error {
+	wrong := func(what string) error {
+		return fmt.Errorf("Proctor's formulas for one path each and its own steps disagree: for %s, %s; %s", v.q.function.shown(s.input), what, ourMistake)
+	}
+	whole, err := v.evaluated(s.input, s.run.latest, s.run.picks)
 	if err != nil {
 		return err
+	}
+	if longer, err := whole.truth(v.opened()); err != nil || longer {
+		return err
+	}
+	ways := 0
+	for _, p := range v.alone {
+		more, err := p.waysToEnd(s, wrong)
+		if err != nil {
+			return err
+		}
+		ways += more
+	}
+	if ways != 1 {
+		return wrong(fmt.Sprintf("they end in %d ways", ways))
+	}
+	return nil
+}
+
+func (v *view) waysToEnd(s *study, wrong func(string) error) (int, error) {
+	end, err := v.evaluated(s.input, s.run.latest, s.run.picks)
+	if err != nil {
+		return 0, err
 	}
 	ways := 0
 	for _, x := range v.panics {
 		held, err := end.truth(x.reached)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if held {
 			ways++
 			if s.run.Panic != x.what || s.run.at != x.place {
-				return wrong("the formula panics at " + x.place.String())
+				return 0, wrong("the formula panics at " + x.place.String())
 			}
 		}
 	}
 	for _, o := range v.outs {
 		held, err := end.truth(o.reached)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if !held {
 			continue
 		}
 		if ways++; s.run.Panic != "" {
-			return wrong("the formula returns")
+			return 0, wrong("the formula returns")
 		}
 		for i, x := range o.values {
 			own, err := end.value(x)
 			if err != nil {
-				return err
+				return 0, err
 			}
 			if own.number == nil || own.number.Cmp(s.run.Values[i]) != 0 {
-				return wrong(v.q.function.Results[i].Name + " has another value at the end")
+				return 0, wrong(v.q.function.Results[i].Name + " has another value at the end")
 			}
 		}
 		memories := map[string]Expr{}
@@ -233,11 +266,8 @@ func (v *view) sameEnd(s *study, wrong func(string) error) error {
 			memories[m.Name] = o.vars[m.Name]
 		}
 		if err := end.sameState(memories, s.run.end, s.run.top); err != nil {
-			return wrong("at the end " + err.Error())
+			return 0, wrong("at the end " + err.Error())
 		}
 	}
-	if ways != 1 {
-		return wrong(fmt.Sprintf("the formula ends in %d ways", ways))
-	}
-	return nil
+	return ways, nil
 }

@@ -26,7 +26,7 @@ A database driver reads as a role or user that can only read the declared object
 |---|---|
 | PostgreSQL | `CREATE ROLE ... LOGIN NOSUPERUSER ...`, then `CONNECT`, `USAGE` on the schema and `SELECT` on each table; on PostgreSQL 14 and older revoke `CREATE` on `public` from `PUBLIC` ([PostgreSQL](../../../../docs/guides/environments.md#postgresql)) |
 | MySQL, MariaDB | The user is `'USER'@'%'`, since the driver connects through the Docker gateway; run the client with the root password in `MYSQL_PWD` (`mariadb` for MariaDB's image) ([MySQL and MariaDB](../../../../docs/guides/environments.md#mysql-and-mariadb)) |
-| MongoDB | The URI's `authSource` is the user's database; the `mongo` image's health check must ping `$(hostname -i)`, or it passes during the image's init, before the root user exists ([MongoDB](../../../../docs/guides/environments.md#mongodb)) |
+| MongoDB | The URI's `authSource` is the user's database; give the `mongo` image's server a port other than 27017 with `command`, and ping that port in the health check: the image's temporary server for the init uses 27017, so a check there passes before the root user exists, and the final server can find the port still taken ([MongoDB](../../../../docs/guides/environments.md#mongodb)) |
 | Cassandra | Turn on `PasswordAuthenticator` and `CassandraAuthorizer` first, and the application must then log in too; size the JVM's heap ([Cassandra](../../../../docs/guides/environments.md#cassandra), [Memory for JVM servers](../../../../docs/guides/environments.md#memory-for-jvm-servers)) |
 | SQLite | A file per instance under `$PROCTOR_INSTANCE_DIR`, outside the repository ([SQLite files](../../../../docs/guides/environments.md#sqlite-files)) |
 

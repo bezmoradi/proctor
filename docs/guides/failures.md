@@ -22,7 +22,7 @@ The `RESULT` line, the last, ends with the exit code ([Exit codes](../reference/
 - **2:** the check couldn't be completed: the environment didn't start or become ready, a driver failed or timed out, or a scenario errored. Nothing shows the application is wrong yet. Look where it happened:
   - a failed `prepare`, `up` or `down` script prints its log's path and last 20 lines, scrubbed; the logs stay in the instance's folder under `$TMPDIR/proctor-instances/<name>/`, which the report names as `instances.runs[].logs` ([Logs, numbers and what is left running](environments.md#logs-numbers-and-what-is-left-running));
   - `Readiness:` names the target that didn't report ready, and every scenario is NOT_RUN `environment_not_ready`;
-  - a driver's own messages are in the report's `drivers[].stderr`, and a driver that stopped and was started again is named at the end of the output and in `drivers[].restarts` ([Step timeouts](specifications.md#step-timeouts)).
+  - a driver's own messages are in the report's `drivers[].stderr`, with the programs it was running and its goroutine stacks when an official driver didn't answer in time, and a driver that stopped and was started again is named at the end of the output and in `drivers[].restarts` ([Step timeouts](specifications.md#step-timeouts)).
 - **1:** a scenario FAILed: the application didn't do what the specification says. Go on to step 2.
 
 ## 2. Find the first failing step

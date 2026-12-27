@@ -76,7 +76,9 @@ Don't propose features, flags or workarounds that would make Proctor do any of t
 5. Write the specifications so they pass integrity (below), run them, and fix the application or the environment, not the specification, until they pass.
 6. List how your machine and the pipeline differ (system, tools, host names, protocol, the length of the temporary path, CPUs), remove what you can, and give the project one command that runs the suite the way the pipeline does ([Compare your machine with the pipeline](../../../docs/guides/any-machine.md#compare-your-machine-with-the-pipeline)). A green run straight on the host says little about the pipeline.
 7. Run the suite once with the application or something it calls slowed down on purpose, and read every failure as a scenario that relied on speed or as a bug ([Run it once slowed down](../../../docs/guides/any-machine.md#run-it-once-slowed-down)).
-8. For CI, follow [Authoritative mode](../../../docs/guides/ci-github.md); local results are never authoritative. `proctor run --authoritative --rehearse` finds on your machine what only that mode refuses, such as a sim fake without its `file` (SIM-01).
+8. Check that the suite catches defects: when `up` builds the application from the copy it runs in, plant a few mutants, each a defect a user would notice, and run `proctor mutate` ([Mutation testing](../../../docs/guides/mutation-testing.md)). One that survives shows a behavior nothing checks. One that ends in ERROR showed nothing: either it stops the application from starting, so choose another, or a step's `timeout` is too short to see the wrong answer.
+9. Give the repository's other agents the rules: paste [the instructions block](../../../docs/guides/agents.md#instructions-for-agentsmd-and-claudemd) into its `AGENTS.md`, `CLAUDE.md` or the file they read.
+10. For CI on GitHub, follow [Authoritative mode](../../../docs/guides/ci-github.md), which also says what is left on another CI service; local results are never authoritative. `proctor run --authoritative --rehearse` finds on your machine what only that mode refuses, such as a sim fake without its `file` (SIM-01).
 
 The binding says where the application runs and names the environment variables that hold credentials; never put a secret in it or in a specification ([Configuration](../../../docs/reference/configuration.md)).
 
@@ -128,7 +130,7 @@ No check refuses these, and each makes a suite that passes here and fails in the
 - Use `wait` only when time itself is the behavior, such as a rate limit's window. `proctor validate` names steps that pause and then look once.
 - Size windows for a loaded machine: a long `eventually` costs nothing when the application is fast.
 - Before "this must not happen", on a screen, a file, a request or a message, wait for a sign that the moment has passed, then use `consistently`.
-- Don't claim a measured time or CPU unless a limit was agreed, and don't expect output that a background process writes after its command ended.
+- Don't claim a measured time or CPU unless a limit was agreed, and don't expect output that a background process writes after its command ended. To show that an act answers before its work ends, read that the work still runs, and give the act a `timeout` longer than the work, so an application that waits is FAIL, not ERROR.
 - When a scenario fails only in the pipeline, look for the cause in the whole suite: what ran before it on the same instance, and the same mistake elsewhere.
 
 ### cli driver checks

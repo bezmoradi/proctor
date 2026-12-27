@@ -86,6 +86,7 @@ const (
 	StepPanic       StepKind = "panic"
 	StepAny         StepKind = "any"
 	StepRoom        StepKind = "room"
+	StepFirst       StepKind = "first"
 	StepLoop        StepKind = "loop"
 	StepBreak       StepKind = "break"
 	StepContinue    StepKind = "continue"
