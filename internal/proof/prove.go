@@ -57,6 +57,7 @@ type Answer struct {
 	Undecided string
 	Work      int64
 	Hung      bool
+	Scarce    bool
 }
 
 type Table struct {
@@ -93,6 +94,7 @@ type Verdict struct {
 	Cases  int
 	Input  []Input
 	Rule   string
+	Scarce bool
 }
 
 const notNil = "not nil"
@@ -134,6 +136,12 @@ func NewEngine(reader Reader, solver Solver, runner Runner) *Engine {
 }
 
 func (e *Engine) Prove(ctx context.Context, c Claim) Verdict {
+	v := e.judge(ctx, c)
+	v.Scarce = e.meter.scarce
+	return v
+}
+
+func (e *Engine) judge(ctx context.Context, c Claim) Verdict {
 	limited := e.startMeter(ctx)
 	defer e.meter.end()
 	e.doing = "translating the function"

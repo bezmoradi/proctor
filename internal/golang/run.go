@@ -32,11 +32,7 @@ const (
 func (r *Reader) Run(ctx context.Context, name string, cases []proof.Case) ([]proof.Outcome, error) {
 	folder, function, _ := strings.CutLast(name, ".")
 	folder, function = r.owner(folder, function)
-	src, err := r.load(ctx, folder)
-	if err != nil {
-		return nil, err
-	}
-	p, err := r.build(ctx, src)
+	src, p, err := r.built(ctx, folder)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +45,21 @@ func (r *Reader) Run(ctx context.Context, name string, cases []proof.Case) ([]pr
 	if err != nil {
 		return nil, err
 	}
-	return p.run(ctx, asked, most, cases, f)
+	r.turn.Lock()
+	defer r.turn.Unlock()
+	outcomes, err := p.run(ctx, asked, most, cases, f)
+	return outcomes, proof.MarkScarcity(err)
+}
+
+func (r *Reader) built(ctx context.Context, folder string) (*source, *program, error) {
+	l := r.lock(folder)
+	defer l.Unlock()
+	src, err := r.load(ctx, folder, l)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := r.build(ctx, src)
+	return src, p, err
 }
 
 func requests(index int, f translation, cases []proof.Case) (asked string, most int64, err error) {

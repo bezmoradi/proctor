@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"proctor/internal/golang"
@@ -64,7 +65,7 @@ func (d *driver) at(root string) (language.Source, error) {
 	if err := d.end(); err != nil {
 		return nil, err
 	}
-	d.reader, err = golang.NewReader(top)
+	d.reader, err = golang.NewReader(top, &sync.Mutex{})
 	d.root = top
 	return d.reader, err
 }

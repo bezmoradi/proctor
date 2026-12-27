@@ -48,7 +48,7 @@ func (e hungError) Unwrap() error { return e.cause }
 func (z Z3) Find(ctx context.Context, q proof.Question) proof.Answer {
 	a, err := z.find(ctx, q)
 	if err != nil {
-		return proof.Answer{Undecided: err.Error(), Work: a.Work, Hung: a.Hung}
+		return proof.Answer{Undecided: err.Error(), Work: a.Work, Hung: a.Hung, Scarce: a.Scarce}
 	}
 	return a
 }
@@ -65,12 +65,13 @@ func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
 			return before, nil
 		}
 		if s, err = write(ctx, q, false); err != nil {
-			return proof.Answer{Work: before.Work, Hung: before.Hung}, err
+			return proof.Answer{Work: before.Work, Hung: before.Hung, Scarce: before.Scarce}, err
 		}
 	}
 	a, err := z.answer(ctx, q, s)
 	a.Work += before.Work
 	a.Hung = a.Hung || before.Hung
+	a.Scarce = a.Scarce || before.Scarce
 	return a, err
 }
 
@@ -93,6 +94,7 @@ func (z Z3) answer(ctx context.Context, q proof.Question, s *script) (proof.Answ
 	if errors.Is(err, errTooMuchWork) || errors.Is(err, errTooMuchMemory) {
 		err = fmt.Errorf("%w; %s", err, advice(q))
 	}
+	a.Scarce = proof.IsScarcity(err)
 	if a.Found {
 		a.Undecided = s.left()
 		a.Found = a.Undecided == ""
@@ -122,16 +124,16 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	cmd.Stderr = &complaint
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		return 0, err
+		return 0, proof.MarkScarcity(err)
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return 0, err
+		return 0, proof.MarkScarcity(err)
 	}
 	if err := cmd.Start(); err != nil && ctx.Err() != nil {
 		return 0, proof.Stopped(ctx)
 	} else if err != nil {
-		return 0, fmt.Errorf("Z3 can't be started: %w", err)
+		return 0, proof.MarkScarcity(fmt.Errorf("Z3 can't be started: %w", err))
 	}
 	reached := make(chan error, 1)
 	go func() {
@@ -143,7 +145,7 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 		reached <- err
 	}()
 	work, talkErr := talk(in, bufio.NewReader(io.LimitReader(out, most)))
-	if talkErr != nil {
+	if talkErr != nil && work == 0 {
 		cancel()
 	}
 	waitErr := cmd.Wait()
@@ -155,7 +157,7 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	case hung != nil:
 		return hungWork, hungError{hung}
 	case complaint.String() == "(error \"out of memory\")\n":
-		return workLimit, errTooMuchMemory
+		return workLimit, proof.Scarcity{Err: errTooMuchMemory}
 	}
 	switch err = talkErr; {
 	case talkErr != nil && complaint.Len() > 0:
@@ -165,7 +167,10 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	case talkErr == nil && complaint.Len() > 0:
 		err = fmt.Errorf("Z3 complained: %q", complaint.String())
 	}
-	return work, err
+	if proof.IsScarcity(proof.MarkScarcity(waitErr)) {
+		err = proof.Scarcity{Err: err}
+	}
+	return work, proof.MarkScarcity(err)
 }
 
 func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string, found bool, work int64, err error) {

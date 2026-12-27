@@ -122,7 +122,7 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 	if !documented {
 		shown = func(p proofResult) { writeProof(stdout, p) }
 	}
-	doc := settleProofs(ctx, rep.Proofs, reader, smt.Z3{Program: z3}, shown)
+	doc := settleProofs(ctx, rep.Proofs, reader, smt.Z3{Program: z3}, proofWorkers(len(rep.Proofs), stderr), shown)
 	if err := reader.Close(); err != nil {
 		msg := unremoved(err)
 		fmt.Fprintf(stderr, "%s: %s\n", proveCommand, msg)
@@ -184,26 +184,6 @@ type proofInput struct {
 }
 
 var proofResults = []proof.Result{proof.Proven, proof.Broken, proof.Unknown, proof.Invalid}
-
-func settleProofs(ctx context.Context, proofs []model.Proof, reader *proofReader, solver proof.Solver, settled func(proofResult)) *proveDoc {
-	engine := proof.NewEngine(reader, solver, reader)
-	doc := &proveDoc{ExitCode: exitOK, Mode: "local", Command: "prove", Trust: localTrust, Counts: map[proof.Result]int{}}
-	for _, r := range proofResults {
-		doc.Counts[r] = 0
-	}
-	for _, p := range proofs {
-		r := newProofResult(p, engine.Prove(ctx, claimOf(p)))
-		if r.Verdict == proof.Proven || r.Verdict == proof.Broken {
-			r.Assumes = safe(reader.assumes(p.Function))
-		}
-		settled(r)
-		doc.Proofs = append(doc.Proofs, r)
-		doc.Counts[r.Verdict]++
-		doc.ExitCode = runner.WorseExit(doc.ExitCode, proofExit(r.Verdict))
-	}
-	doc.Aborted = ctx.Err() != nil && doc.ExitCode != exitOK
-	return doc
-}
 
 func claimOf(p model.Proof) proof.Claim {
 	c := proof.Claim{Function: p.Function, Requires: p.Requires, Ensures: p.Ensures}

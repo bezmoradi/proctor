@@ -312,6 +312,15 @@ The package's own tests, `TestMain` included, are left out. Nothing is written t
 
 Proctor runs Z3 5.5.0 as a separate program, on Linux and macOS, for x64 and arm64. It takes the program named `proctor-z3` beside `proctor` when there is one, else the one in your user's cache folder, else it downloads it there once from Z3's release on GitHub. The program must match the SHA-256 this `proctor` holds: another `proctor-z3` beside `proctor` is refused (exit 2), and one in the cache is replaced. A `z3` you installed yourself is never used. On Linux it needs glibc: 2.26 or later on x64, 2.38 or later on arm64.
 
+### Several proofs at once
+
+`proctor prove` settles several proofs at once and prints them in the order of the files, each as soon as those before it are settled. It chooses how many by itself, and at least one: no more than there are processors for it and proofs, and no more than fit in the available memory with 1.25 GB for each, since Z3 may use 1 GB, and 1 GB to spare. In a Linux container the container's own limits count. Where Proctor can't tell how much memory is available, it settles one at a time and says so on stderr.
+
+The verdicts don't depend on that number:
+
+- Your code never runs for two proofs at once, so an `init` that uses a port or a file isn't disturbed. A package is built once for all its proofs.
+- When a proof meets a lack of memory, processes, open files or disk space, Proctor lets the others end and settles it again alone. Only what happens then counts. It does the same when Z3 reaches its 1 GB, since Z3 doesn't tell the two apart.
+
 ### Limits
 
 Z3 stops after a fixed amount of work for each question, 20 million units of its own count (`rlimit`), and not after a time. A slower machine takes longer and gives the same answer; the whole amount takes 7 to 16 seconds on a Raspberry Pi 5. A proof that reaches the limit is UNKNOWN: split the function, or let `requires` allow fewer inputs. Multiplying two unknown numbers, or dividing by one, is a usual cause: let `requires` keep one of them small. Looking for inputs to compare on gets a quarter of that work for each question.
@@ -339,4 +348,4 @@ The reason names the limit, and for a whole proof what Proctor was doing. The pr
 
 So other programs that keep the machine busy make a proof slower and don't change its verdict: work is counted, and time a program waits for a processor isn't. Three things can still differ from one machine or run to another. A function or an `init` that needs close to 10 seconds of processor time can end within it on one machine and not on another. One that waits, such as for a network, can take less than a minute once and more the next time. And a machine that gives a program almost no processor time reaches the last guards, or the limits by the clock for Proctor's own calculations, the `go` command and a language driver, which are far above what those usually take.
 
-Ctrl-C and SIGTERM end the whole command soon, also in the middle of a calculation: each proof left is UNKNOWN, with what Proctor was doing.
+Ctrl-C and SIGTERM end the whole command soon, also in the middle of a calculation: each proof not yet printed is UNKNOWN, with what Proctor was doing, also when a later one was already settled.

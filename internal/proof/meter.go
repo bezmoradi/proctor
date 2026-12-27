@@ -26,6 +26,7 @@ type meter struct {
 	left   time.Duration
 	since  time.Time
 	clock  *time.Timer
+	scarce bool
 }
 
 func (e *Engine) startMeter(ctx context.Context) context.Context {
@@ -59,6 +60,7 @@ func (m *meter) Find(ctx context.Context, q Question) Answer {
 	defer m.pause()()
 	a := m.solver.Find(ctx, q)
 	m.count(a.Work)
+	m.scarce = m.scarce || a.Scarce
 	return a
 }
 
@@ -66,18 +68,25 @@ func (m *meter) Evaluate(ctx context.Context, t Table) ([][]*big.Int, error) {
 	defer m.pause()()
 	rows, work, err := m.solver.Evaluate(ctx, t)
 	m.count(work)
+	m.watch(err)
 	return rows, err
 }
 
 func (m *meter) Run(ctx context.Context, function string, cases []Case) ([]Outcome, error) {
 	defer m.pause()()
-	return m.runner.Run(ctx, function, cases)
+	outcomes, err := m.runner.Run(ctx, function, cases)
+	m.watch(err)
+	return outcomes, err
 }
 
 func (m *meter) read(ctx context.Context, from Reader, function string) (Function, error) {
 	defer m.pause()()
-	return from.Function(ctx, function)
+	f, err := from.Function(ctx, function)
+	m.watch(err)
+	return f, err
 }
+
+func (m *meter) watch(err error) { m.scarce = m.scarce || IsScarcity(err) }
 
 func (e *Engine) unfinished(limited context.Context) error {
 	limit := context.Cause(limited)

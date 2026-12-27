@@ -38,7 +38,7 @@ func (r *Reader) build(ctx context.Context, s *source) (*program, error) {
 		return s.built, s.buildErr
 	}
 	p, err := r.compile(ctx, s)
-	if lasting(ctx, err) {
+	if err = proof.MarkScarcity(err); lasting(ctx, err) {
 		s.built, s.buildErr = p, err
 	}
 	return p, err

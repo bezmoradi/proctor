@@ -26,6 +26,11 @@ for signal in TERM INT; do
 	proctor prove >"$tmp/said" 2>&1 &
 	pid=$!
 	sleep 5
+	n=0
+	while [ "$(solvers "$pid")" != 0 ] && [ "$n" -lt 100 ]; do
+		n=$((n + 1))
+		sleep 0.1
+	done
 	kill -0 "$pid" && echo "it runs, with $(solvers "$pid") solvers"
 	kill -"$signal" "$pid"
 	n=0

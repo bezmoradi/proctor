@@ -1,0 +1,97 @@
+package lifecycle
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type memoryFiles struct{ top, limit, used, cache string }
+
+var (
+	unifiedGroup = memoryFiles{"/sys/fs/cgroup", "memory.max", "memory.current", "inactive_file"}
+	memoryGroup  = memoryFiles{"/sys/fs/cgroup/memory", "memory.limit_in_bytes", "memory.usage_in_bytes", "total_inactive_file"}
+)
+
+func AvailableMemory() (int64, error) {
+	kilobytes, err := entry("/proc/meminfo", "MemAvailable:")
+	if err != nil {
+		return 0, err
+	}
+	least := kilobytes * 1024
+	groups, err := os.ReadFile("/proc/self/cgroup")
+	if errors.Is(err, fs.ErrNotExist) {
+		return least, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	for line := range strings.Lines(string(groups)) {
+		_, rest, _ := strings.Cut(strings.TrimSpace(line), ":")
+		controllers, group, _ := strings.Cut(rest, ":")
+		files := memoryGroup
+		if controllers == "" {
+			files = unifiedGroup
+		} else if !slices.Contains(strings.Split(controllers, ","), "memory") {
+			continue
+		}
+		for at := path.Clean("/" + group); ; at = path.Dir(at) {
+			left, limited, err := files.left(files.top + at)
+			if err != nil {
+				return 0, err
+			}
+			if limited {
+				least = min(least, left)
+			}
+			if at == "/" {
+				break
+			}
+		}
+	}
+	return max(least, 0), nil
+}
+
+func (f memoryFiles) left(folder string) (left int64, limited bool, err error) {
+	text, err := os.ReadFile(path.Join(folder, f.limit))
+	if errors.Is(err, fs.ErrNotExist) || err == nil && strings.TrimSpace(string(text)) == "max" {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	limit, err := count(text)
+	if err != nil {
+		return 0, false, fmt.Errorf("%s/%s: %w", folder, f.limit, err)
+	}
+	if text, err = os.ReadFile(path.Join(folder, f.used)); err != nil {
+		return 0, false, err
+	}
+	used, err := count(text)
+	if err != nil {
+		return 0, false, fmt.Errorf("%s/%s: %w", folder, f.used, err)
+	}
+	cache, err := entry(path.Join(folder, "memory.stat"), f.cache)
+	return limit - used + cache, true, err
+}
+
+func entry(file, name string) (int64, error) {
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return 0, err
+	}
+	for line := range strings.Lines(string(text)) {
+		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == name {
+			return count([]byte(fields[1]))
+		}
+	}
+	return 0, fmt.Errorf("%s has no line %s", file, name)
+}
+
+func count(text []byte) (int64, error) {
+	return strconv.ParseInt(strings.TrimSpace(string(text)), 10, 64)
+}

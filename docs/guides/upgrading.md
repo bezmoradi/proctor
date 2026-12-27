@@ -27,6 +27,8 @@ Proctor starts an official driver up to 4 times to check the steps of a large su
 
 `proctor prove` no longer turns a proof UNKNOWN because the machine is busy: it counts Z3's work for a whole proof, no longer 20 minutes, and processor time for one question and one run of the compiled function. A proof that ended UNKNOWN by one of those times can now be settled, or take longer to give up, and an `init` that waits forever ends after 1 minute, no longer 10 seconds ([Limits](../reference/proofs.md#limits)).
 
+`proctor prove` settles several proofs at once, as many as the processors and the memory allow, with the same verdicts in the same order; your code still never runs for two proofs at once ([Several proofs at once](../reference/proofs.md#several-proofs-at-once)).
+
 ## 0.29 to 0.30
 
 A claim or a `save` through a filter that compares a field a cut element lost, such as `json.id` of a ws message over 64 KiB, now fails, since the filter could pick that element too; it passed for the wrong reason. The same holds for a cut text the compared text could match, in any driver's result. Filter on a field that isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).

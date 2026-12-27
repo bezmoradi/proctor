@@ -1378,3 +1378,15 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   WAITS  n\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  SPINS  n\n  why: the formula can't be compared with the compiled function: the program that runs the function didn't end within 10s of processor time, so it was stopped; look at the package's init functions and variables, which run first\n\n2 proofs: 1 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+
+  - id: PRV-079
+    name: "prove settles proofs beside each other, and still never runs the code of two at once, and it settles a proof again alone that met a lack of processes"
+    steps:
+      - id: together
+        do: cli.run
+        with: { command: prove, args: [together] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== a file only one program can hold\nPROVEN   one-1  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   one-2  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   two-1  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   two-2  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   three-1  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   three-2  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   four-1  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   four-2  n\n  compared: the formula and the compiled function agree in N cases\n\n8 proofs: 8 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== a build that fails once because there are too many processes\nPROVEN   SHORT  n\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
