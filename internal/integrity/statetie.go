@@ -50,7 +50,7 @@ func tiedToAct(ds []described, act, read int) bool {
 		if s == "" || refs.Has(s) {
 			continue
 		}
-		if assertsWhole(later.at.step, s) || asserts(later.at.step, s, true) && observedBefore(ds, act, later, s) || inInputs(inputs, s) || asLine(expectTexts(later.at.step.Expect), s) {
+		if later.expects.assertsWhole(s) || later.expects.asserts(s, true) && observedBefore(ds, act, later, s) || inInputs(inputs, s) || asLine(expectTexts(later.at.step.Expect), s) {
 			return true
 		}
 	}

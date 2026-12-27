@@ -22,6 +22,7 @@ const (
 
 type described struct {
 	at       stepAt
+	expects  *expectation
 	info     model.StepInfo
 	known    bool
 	fired    map[string]bool
@@ -339,7 +340,7 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 	}
 	opened := map[string]handle{}
 	for k, at := range ats {
-		d := described{at: at, fired: map[string]bool{}, notFired: map[string]string{}, order: k, openedAt: -1}
+		d := described{at: at, expects: &expectation{ex: at.step.Expect}, fired: map[string]bool{}, notFired: map[string]string{}, order: k, openedAt: -1}
 		d.unsure = r.unread[at.step]
 		r.quietly(at.quiet || r.unread[at.step], func() {
 			st := at.step
@@ -810,7 +811,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 					continue
 				}
 				for _, later := range ds[i+1:] {
-					if later.computes() || !asserts(later.at.step, v, false) || readsRunScoped(later) {
+					if later.computes() || !later.expects.asserts(v, false) || readsRunScoped(later) {
 						continue
 					}
 					fired["FIX-05"] = true
@@ -822,7 +823,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 						inputs += fmt.Sprintf(" (with those of step %s, which opened its handle)", later.opener.ID)
 					}
 					expects := "expects it"
-					if sites, _ := sitesOf(later.at.step.Expect, v, false); len(sites) > 0 && !slices.ContainsFunc(sites, func(s site) bool { return s.holds(v) }) {
+					if sites := later.expects.sitesOf(v); len(sites) > 0 && !slices.ContainsFunc(sites, func(s site) bool { return s.holds(v) }) {
 						expects = "expects only part of it (" + sites[0].fragment() + ")"
 					}
 					msgs = append(msgs, fmt.Sprintf("%s sends %q and %s %s, but neither the value nor %s hold ${run.id}, a ${uuid.<label>} or a saved value, so data from an earlier run could match (use ${run.id} or a ${uuid.<label>} in the value, in %s, such as the name of what it reads, or in what %s expects beside the value: another key of the same claim, a filter on its path, or an equal on a field beside it in the object that holds it, not in an object nested inside that one; or, before %s, add a step that does the same %s with the same inputs as %s and expects each path where %s expects it to hold something else: equal with another literal, absent, none, or an empty list; or waive FIX-05 on %s, which sends the value, with the reason it can't vary, which weakens the check)", name, v, stepWord(later.at), expects, inputs, inputs, stepWord(later.at), stepWord(d.at), later.at.step.Do, stepWord(later.at), stepWord(later.at), stepWord(d.at)))
@@ -1106,17 +1107,17 @@ func refersToSaved(v string) bool {
 	return slices.ContainsFunc(names, expr.VarName)
 }
 
-func pinningPattern(x any, v string) (*regexp.Regexp, bool) {
+func pinningPattern(x any) (*regexp.Regexp, *syntax.Regexp, bool) {
 	s, isText := x.(string)
 	if !isText || refs.Has(s) {
-		return nil, false
+		return nil, nil, false
 	}
 	re, err := model.MatchPattern(s)
-	if err != nil || !re.MatchString(v) {
-		return nil, false
+	if err != nil {
+		return nil, nil, false
 	}
 	parsed, err := syntax.Parse(re.String(), syntax.Perl)
-	return re, err == nil && literalIn(parsed, v)
+	return re, parsed, err == nil
 }
 
 func literalIn(re *syntax.Regexp, v string) bool {
@@ -1148,31 +1149,12 @@ func someLiteral(re *syntax.Regexp, exact, folded func(string) bool) bool {
 	return false
 }
 
-func asserts(st *model.Step, v string, negative bool) bool {
-	sites, ok := sitesOf(st.Expect, v, negative)
-	return len(sites) > 0 || !ok
-}
-
-func assertsWhole(st *model.Step, v string) bool {
-	sites, ok := sitesOf(st.Expect, v, true)
-	if !ok {
-		return true
-	}
-	for _, s := range sites {
-		if s.holds(v) {
-			return true
-		}
-	}
-	return false
-}
-
 func (s site) holds(v string) bool {
 	switch s.kind {
 	case siteText:
 		return s.text == v
 	case sitePattern:
-		parsed, err := syntax.Parse(s.pattern.String(), syntax.Perl)
-		return err == nil && literalHolds(parsed, v)
+		return literalHolds(s.parsed, v)
 	}
 	return true
 }
@@ -1190,6 +1172,7 @@ type site struct {
 	text    string
 	claim   map[string]any
 	pattern *regexp.Regexp
+	parsed  *syntax.Regexp
 }
 
 const (
@@ -1200,114 +1183,153 @@ const (
 	sitePattern = "pattern"
 )
 
-func sitesOf(ex *model.Expect, v string, negative bool) ([]site, bool) {
+type fixedSite struct {
+	site
+	values []string
+	denied bool
+}
+
+func (f fixedSite) takes(v string) bool {
+	switch f.kind {
+	case siteText:
+		return strings.Contains(v, f.text)
+	case sitePattern:
+		return f.pattern.MatchString(v) && literalIn(f.parsed, v)
+	}
+	return slices.Contains(f.values, v)
+}
+
+type expectation struct {
+	ex       *model.Expect
+	prepared bool
+	fixed    []fixedSite
+	unplaced []string
+}
+
+func (e *expectation) asserts(v string, negative bool) bool {
+	e.prepare()
+	return slices.ContainsFunc(e.fixed, func(f fixedSite) bool { return (negative || !f.denied) && f.takes(v) }) || !e.placed(v)
+}
+
+func (e *expectation) assertsWhole(v string) bool {
+	e.prepare()
+	return !e.placed(v) || slices.ContainsFunc(e.fixed, func(f fixedSite) bool { return f.takes(v) && f.holds(v) })
+}
+
+func (e *expectation) placed(v string) bool {
+	e.prepare()
+	return !slices.Contains(e.unplaced, v)
+}
+
+func (e *expectation) sitesOf(v string) []site {
+	e.prepare()
+	var out []site
+	for _, f := range e.fixed {
+		if !f.denied && f.takes(v) {
+			out = append(out, f.site)
+		}
+	}
+	return out
+}
+
+func (e *expectation) prepare() {
+	if e.prepared {
+		return
+	}
+	e.prepared = true
+	ex := e.ex
 	if ex == nil {
-		return nil, true
+		return
 	}
 	sc := scopeOf(ex)
-	var out []site
-	ok := true
 	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
-		ok = valueSites(canonicalPath(p), ex.Equal[p], v, sc, &out) && ok
+		e.addValues(canonicalPath(p), ex.Equal[p], sc)
 	}
 	for _, p := range slices.Sorted(maps.Keys(ex.Unordered)) {
-		if sc.covers(p) {
-			continue
-		}
-		for _, e := range ex.Unordered[p] {
-			if slices.Contains(stringLeaves(e), v) {
-				out = append(out, site{kind: siteMember, path: canonicalPath(p)})
-				break
-			}
+		if at := canonicalPath(p); !sc.covers(at) {
+			e.fixed = append(e.fixed, fixedSite{kind: siteMember, path: at, values: stringLeaves(ex.Unordered[p])})
 		}
 	}
-	claimed := []map[string]model.Claims[map[string]any]{ex.Any}
-	if negative {
-		claimed = append(claimed, ex.None)
+	claim := func(at string, c map[string]any, denied bool) {
+		if !hasRunRef(c) {
+			e.fixed = append(e.fixed, fixedSite{kind: siteClaim, path: at, claim: c, values: stringLeaves(c), denied: denied})
+		}
 	}
-	for _, m := range claimed {
+	claims := func(m map[string]model.Claims[map[string]any], denied bool) {
 		for _, p := range slices.Sorted(maps.Keys(m)) {
-			if sc.covers(p) {
+			at := canonicalPath(p)
+			if sc.covers(at) {
 				continue
 			}
 			for _, c := range m[p].All() {
-				if !hasRunRef(c) && slices.Contains(stringLeaves(c), v) {
-					out = append(out, site{kind: siteClaim, path: canonicalPath(p), claim: c})
-				}
+				claim(at, c, denied)
 			}
 		}
 	}
+	claims(ex.Any, false)
+	claims(ex.None, true)
 	for _, p := range slices.Sorted(maps.Keys(ex.Counts)) {
-		if sc.covers(p) {
+		at := canonicalPath(p)
+		if sc.covers(at) {
 			continue
 		}
 		for _, cm := range ex.Counts[p].All() {
-			if !hasRunRef(cm.Where) && slices.Contains(stringLeaves(cm.Where), v) {
-				out = append(out, site{kind: siteClaim, path: canonicalPath(p), claim: cm.Where})
-			}
+			claim(at, cm.Where, false)
 		}
 	}
 	for _, p := range slices.Sorted(maps.Keys(ex.Contains)) {
-		if sc.covers(p) {
+		at := canonicalPath(p)
+		if sc.covers(at) {
 			continue
 		}
 		texts, _, _, _ := model.ContainsTexts(ex.Contains[p])
 		for _, t := range texts {
-			if t != "" && strings.Contains(v, t) {
-				out = append(out, site{kind: siteText, path: canonicalPath(p), text: t})
+			if t != "" {
+				e.fixed = append(e.fixed, fixedSite{kind: siteText, path: at, text: t})
 			}
 		}
 	}
 	for _, p := range slices.Sorted(maps.Keys(ex.Matches)) {
-		if sc.covers(p) {
+		at := canonicalPath(p)
+		if sc.covers(at) {
 			continue
 		}
-		if re, ok := pinningPattern(ex.Matches[p], v); ok {
+		if re, parsed, ok := pinningPattern(ex.Matches[p]); ok {
 			src, _ := ex.Matches[p].(string)
-			out = append(out, site{kind: sitePattern, path: canonicalPath(p), pattern: re, text: src})
+			e.fixed = append(e.fixed, fixedSite{kind: sitePattern, path: at, pattern: re, parsed: parsed, text: src})
 		}
 	}
-	return out, ok
 }
 
-func valueSites(p string, x any, v string, sc runScope, out *[]site) bool {
+func (e *expectation) addValues(p string, x any, sc runScope) {
 	if sc.covers(p) {
-		return true
+		return
 	}
 	switch t := x.(type) {
 	case string:
-		if t == v {
-			*out = append(*out, site{kind: siteValue, path: p})
-		}
+		e.fixed = append(e.fixed, fixedSite{kind: siteValue, path: p, values: []string{t}})
 	case map[string]any:
-		ok := true
 		for _, k := range slices.Sorted(maps.Keys(t)) {
 			sub := expr.Child(p, k)
 			if parsed, err := expr.ParseQuery(sub); err != nil || parsed.String() != sub {
-				if slices.Contains(stringLeaves(t[k]), v) {
-					ok = false
-				}
+				e.unplaced = append(e.unplaced, stringLeaves(t[k])...)
 				continue
 			}
-			ok = valueSites(sub, t[k], v, sc, out) && ok
+			e.addValues(sub, t[k], sc)
 		}
-		return ok
 	case []any:
-		ok := true
-		for i, e := range t {
-			ok = valueSites(fmt.Sprintf("%s[%d]", p, i), e, v, sc, out) && ok
+		for i, el := range t {
+			e.addValues(fmt.Sprintf("%s[%d]", p, i), el, sc)
 		}
-		return ok
 	}
-	return true
 }
 
 func observedBefore(ds []described, act int, later described, v string) bool {
 	if refs.Has(v) || later.at.ref.Scenario != ds[act].at.ref.Scenario {
 		return false
 	}
-	sites, ok := sitesOf(later.at.step.Expect, v, false)
-	if !ok || len(sites) == 0 {
+	sites := later.expects.sitesOf(v)
+	if !later.expects.placed(v) || len(sites) == 0 {
 		return false
 	}
 	for _, s := range sites {
