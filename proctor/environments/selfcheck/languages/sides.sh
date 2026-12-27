@@ -60,8 +60,10 @@ J
 price='{"op": "item", "args": ['$(name m)', {"op": "add", "args": ['$(name start)', '$(name at)']}]}'
 many='{"op": "lt", "args": ['$(wide 1000)', '$(name length)']}'
 outside='{"op": "or", "args": [{"op": "lt", "args": ['$(name at)', '$(wide 0)']}, {"op": "le", "args": ['$(name length)', '$(name at)']}]}'
-long item "$(when 16 "$outside" "{\"kind\": \"panic\", $(at 16), \"what\": \"outside\"}"), $(when 17 "$many" "$(returned 17 "$(name other)")"), $(returned 17 "$price")"
-long chosenitem "$(when 16 "$outside" "{\"kind\": \"panic\", $(at 16), \"what\": \"outside\"}"), $(returned 17 "{\"op\": \"choose\", \"args\": [$many, $(name other), $price]}")"
+panics="{\"kind\": \"panic\", $(at 16), \"what\": \"outside\"}"
+chosen="{\"op\": \"choose\", \"args\": [$many, $(name other), $price]}"
+long item "$(when 16 "$outside" "$panics"), $(when 17 "$many" "$(returned 17 "$(name other)")"), $(returned 17 "$price")"
+long chosenitem "$(when 16 "$outside" "$panics"), $(returned 17 "$chosen")"
 shifted='{"op": "shr", "args": ['$(wide 8)', {"op": "add", "args": ['$(name one)', '$(wide 128)']}]}'
 translated lowest <<J
 {"assumes": "nothing", "results": [{"name": "result", "type": "int64"}], "steps": [$(any 21 -128 127), $(returned 21 "$shifted")]}
