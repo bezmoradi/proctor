@@ -427,7 +427,7 @@ func (q *inquiry) completeAll(ctx context.Context, shapes []shape) ([]*view, *Ca
 			return nil, nil, err
 		}
 		v.complete = true
-		d, met, err := v.settleAll(ctx)
+		d, met, err := v.settleAll(ctx, nil)
 		if len(met) > 0 && s != nil {
 			if c, err := q.showOneOf(ctx, v, met); err != nil || c != nil {
 				return nil, c, err
@@ -449,11 +449,7 @@ func (q *inquiry) completeAll(ctx context.Context, shapes []shape) ([]*view, *Ca
 }
 
 func (q *inquiry) show(ctx context.Context, v *view, d doubt) (*Case, error) {
-	find := func() (Case, bool, error) { return q.anywhere(ctx, v.how.each, q.wants(d)) }
-	if v.shape != nil {
-		find = func() (Case, bool, error) { return q.example(ctx, v.shape, v.how.each, q.wants(d)) }
-	}
-	c, found, err := find()
+	c, found, err := q.inputFor(ctx, v, d)
 	switch {
 	case err != nil:
 		return nil, err
@@ -461,6 +457,13 @@ func (q *inquiry) show(ctx context.Context, v *view, d doubt) (*Case, error) {
 		return nil, v.unshown(ctx, d)
 	}
 	return &c, nil
+}
+
+func (q *inquiry) inputFor(ctx context.Context, v *view, d doubt) (Case, bool, error) {
+	if v.shape != nil {
+		return q.example(ctx, v.shape, v.how.each, q.wants(d))
+	}
+	return q.anywhere(ctx, v.how.each, q.wants(d))
 }
 
 func (v *view) unshown(ctx context.Context, d doubt) error {
@@ -571,29 +574,46 @@ func overAll(e Expr) bool {
 }
 
 func (q *inquiry) searchShort(ctx context.Context) (*Case, error) {
+	var unshown []doubt
+	var why error
+	longer := func() (*Case, error) {
+		c, err := q.searchLonger(ctx)
+		if err == nil && c == nil {
+			err = why
+		}
+		return c, err
+	}
 	for level := range int64(searchLength + 1) {
 		for _, s := range q.shapes(level) {
 			v, err := q.view(s, following{each: searchTurns, fixed: q.lengths(s)}, 0)
 			if err != nil {
 				return nil, err
 			}
-			d, met, undecided := v.settleAll(ctx)
-			if d == nil {
-				c, err := q.showOneOf(ctx, v, met)
-				if err != nil || c != nil {
-					return c, err
+			d, met, undecided := v.settleAll(ctx, unshown)
+			for d != nil {
+				c, found, err := q.inputFor(ctx, v, *d)
+				if err != nil {
+					return nil, err
 				}
-				if undecided != nil && len(met) == 0 {
-					return q.searchLonger(ctx)
+				if found {
+					return &c, nil
 				}
-				continue
+				if why == nil {
+					why = v.unshown(ctx, *d)
+				}
+				unshown = append(unshown, *d)
+				d, met, undecided = v.settleAll(ctx, unshown)
 			}
-			if c, err := q.show(ctx, v, *d); err != nil || c != nil {
+			c, err := q.showOneOf(ctx, v, met)
+			if err != nil || c != nil {
 				return c, err
+			}
+			if undecided != nil && len(met) == 0 {
+				return longer()
 			}
 		}
 	}
-	return q.searchLonger(ctx)
+	return longer()
 }
 
 func (q *inquiry) searchLonger(ctx context.Context) (*Case, error) {

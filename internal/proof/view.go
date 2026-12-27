@@ -404,8 +404,11 @@ func alternatives(e Expr) []Expr {
 	return []Expr{e}
 }
 
-func (v *view) settleAll(ctx context.Context) (broken *doubt, met []doubt, undecided error) {
+func (v *view) settleAll(ctx context.Context, unshown []doubt) (broken *doubt, met []doubt, undecided error) {
 	for _, d := range v.gapDoubts() {
+		if slices.ContainsFunc(unshown, d.same) {
+			continue
+		}
 		if a := v.settle(ctx, d); a.Found {
 			return &d, nil, nil
 		} else if a.Undecided != "" {
@@ -414,7 +417,7 @@ func (v *view) settleAll(ctx context.Context) (broken *doubt, met []doubt, undec
 	}
 	calm := v.calm(ctx)
 	for _, d := range v.doubts {
-		if d.rule == nil && calm {
+		if d.rule == nil && calm || slices.ContainsFunc(unshown, d.same) {
 			continue
 		}
 		a := v.settle(ctx, d)
