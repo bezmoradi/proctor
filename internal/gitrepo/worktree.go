@@ -15,8 +15,16 @@ import (
 )
 
 type WorkingFile struct {
+	path string
+	link bool
+}
+
+type ChangedError struct {
 	Path string
-	Link bool
+}
+
+func (e *ChangedError) Error() string {
+	return e.Path + " changed while Proctor read the working tree; run the command again"
 }
 
 func (r *Repo) WorkingTree() (map[string]Entry, map[string]WorkingFile, error) {
@@ -75,16 +83,12 @@ func (r *Repo) WorkingTree() (map[string]Entry, map[string]WorkingFile, error) {
 			if err != nil {
 				return nil, nil, err
 			}
-			out, err := r.git(bytes.NewBufferString(filepath.ToSlash(target)), "hash-object", "-t", "blob", "--stdin")
+			oid, err := r.hashObject([]byte(filepath.ToSlash(target)))
 			if err != nil {
 				return nil, nil, err
 			}
-			oid := strings.TrimSpace(string(out))
-			if !oidPattern.MatchString(oid) {
-				return nil, nil, fmt.Errorf("git hash-object printed unexpected value %q", oid)
-			}
 			entries[p] = Entry{Mode: "120000", Type: "blob", OID: oid, Path: p}
-			files[oid] = WorkingFile{Path: full, Link: true}
+			files[oid] = WorkingFile{path: p, link: true}
 		case fi.Mode().IsRegular():
 			mode := "100644"
 			if fi.Mode().Perm()&0o111 != 0 {
@@ -123,9 +127,47 @@ func (r *Repo) WorkingTree() (map[string]Entry, map[string]WorkingFile, error) {
 		e := entries[p]
 		e.OID = oids[i]
 		entries[p] = e
-		files[oids[i]] = WorkingFile{Path: filepath.Join(r.dir, filepath.FromSlash(p))}
+		files[oids[i]] = WorkingFile{path: p}
 	}
 	return entries, files, nil
+}
+
+func (r *Repo) hashObject(content []byte, as ...string) (string, error) {
+	out, err := r.git(bytes.NewBuffer(content), append([]string{"hash-object", "-t", "blob", "--stdin"}, as...)...)
+	if err != nil {
+		return "", err
+	}
+	oid := strings.TrimSpace(string(out))
+	if !oidPattern.MatchString(oid) {
+		return "", fmt.Errorf("git hash-object printed unexpected value %q", oid)
+	}
+	return oid, nil
+}
+
+func (r *Repo) ReadWorking(f WorkingFile, oid string) ([]byte, error) {
+	content, err := f.read(filepath.Join(r.dir, filepath.FromSlash(f.path)))
+	if err != nil {
+		return nil, err
+	}
+	now, err := blobID(bytes.NewReader(content), int64(len(content)), len(oid))
+	if err == nil && now != oid && !f.link {
+		now, err = r.hashObject(content, "--path="+f.path)
+	}
+	switch {
+	case err != nil:
+		return nil, err
+	case now != oid:
+		return nil, &ChangedError{Path: f.path}
+	}
+	return content, nil
+}
+
+func (f WorkingFile) read(full string) ([]byte, error) {
+	if !f.link {
+		return os.ReadFile(full)
+	}
+	target, err := os.Readlink(full)
+	return []byte(filepath.ToSlash(target)), err
 }
 
 func (r *Repo) Blobs(oids []string) (map[string][]byte, error) {

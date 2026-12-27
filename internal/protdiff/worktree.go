@@ -2,9 +2,7 @@ package protdiff
 
 import (
 	"maps"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 
 	"proctor/internal/gitrepo"
@@ -73,13 +71,8 @@ func (w *Worktree) Blob(oid string) ([]byte, error) {
 }
 
 func (w *Worktree) read(oid string) ([]byte, error) {
-	f, ok := w.files[oid]
-	switch {
-	case !ok:
-		return w.repo.Blob(oid)
-	case f.Link:
-		target, err := os.Readlink(f.Path)
-		return []byte(filepath.ToSlash(target)), err
+	if f, ok := w.files[oid]; ok {
+		return w.repo.ReadWorking(f, oid)
 	}
-	return os.ReadFile(f.Path)
+	return w.repo.Blob(oid)
 }

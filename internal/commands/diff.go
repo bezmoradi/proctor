@@ -127,6 +127,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	res, err := protdiff.Compute(src, base, head, c.config)
 	var refused *protdiff.RequiresError
 	var missing *protdiff.MissingConfigError
+	var changed *gitrepo.ChangedError
 	switch {
 	case errors.As(err, &refused):
 		msgs := make([]string, len(refused.Findings))
@@ -136,7 +137,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		return refuse(exitInvalid, msgs...)
 	case errors.As(err, &missing):
 		return refuse(exitIntegrity, "INT-01: "+missing.Error())
-	case err != nil && folders:
+	case errors.As(err, &changed), err != nil && folders:
 		return refuse(exitIntegrity, "INT-08: "+err.Error())
 	case err != nil:
 		return refuse(exitIntegrity, "INT-08: "+err.Error()+gitReadFix)

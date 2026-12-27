@@ -358,3 +358,17 @@ scenarios:
               alike: exit 0: PASS     C-1|RESULT: PARTIAL
               failing: exit 1: PASS     M-1|FAIL     W-1|PASS     G-1|ERROR    C-1|RESULT: FAILED
               again: exit 1: FAIL     W-1|ERROR    C-1|RESULT: FAILED
+  - id: RPC-022
+    name: "diff --working-tree judges a file by the content it hashed, and says so when the file is saved in between"
+    steps:
+      - id: saved
+        do: cli.run
+        with: { command: reported-checks, args: [saved] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              still: exit 0: assertion_removed
+              crlf: exit 0: assertion_removed
+              saved in between: exit 4: proctor diff: INT-08: proctor/specs/a.yaml changed while Proctor read the working tree; run the command again
