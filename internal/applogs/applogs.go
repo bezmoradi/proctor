@@ -3,6 +3,7 @@ package applogs
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,8 +43,8 @@ func (m Mark) After(judged Mark) Mark {
 }
 
 type Source interface {
-	Mark() (Mark, error)
-	Since(m Mark) (Window, error)
+	Mark(ctx context.Context) (Mark, error)
+	Since(ctx context.Context, m Mark) (Window, error)
 }
 
 type File struct {
@@ -69,7 +70,7 @@ func (f File) open() (*os.File, os.FileInfo, error) {
 	return fh, st, nil
 }
 
-func (f File) Mark() (Mark, error) {
+func (f File) Mark(context.Context) (Mark, error) {
 	fh, st, err := f.open()
 	if err != nil {
 		return Mark{}, err
@@ -99,7 +100,7 @@ func lineStart(r io.ReaderAt, size int64) (int64, error) {
 	return 0, nil
 }
 
-func (f File) Since(m Mark) (Window, error) {
+func (f File) Since(_ context.Context, m Mark) (Window, error) {
 	fh, st, err := f.open()
 	if err != nil {
 		return Window{}, err

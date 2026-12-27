@@ -727,7 +727,7 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 			src, r.logOTel = applogs.OTel{Endpoint: b.AppLogs.OTel}, true
 			what = "the logs the application exports to " + b.AppLogs.OTel
 		}
-		if _, err := src.Mark(); err != nil {
+		if _, err := src.Mark(ctx); err != nil {
 			sess.close()
 			return nil, &SetupError{ExitCode: ExitError, Msgs: []string{r.scrub.clean(fmt.Sprintf("app_logs: cannot read %s: %v", what, err))}}
 		}
@@ -1188,12 +1188,12 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 						groups[key] = &tableGroup{}
 					}
 					if table == nil && r.logs != nil {
-						table = &tableWindow{w: r.openLogs()}
+						table = &tableWindow{w: r.openLogs(ctx)}
 					}
 					res = r.tableCase(ctx, p, sc, out.RunID, groups[key], lastOfGroup[sc.Case.GroupKey] == i)
 					ran = true
 				default:
-					w := r.openLogs()
+					w := r.openLogs(ctx)
 					res = r.scenario(ctx, p, sc, out.RunID)
 					if w != nil {
 						res.AppLogs = r.closeLogs(ctx, w, sc.ExpectLogs, res.vars, unranStep([]ScenarioResult{res}), sc.ApprovedLogWanted())

@@ -32,29 +32,29 @@ type tableWindow struct {
 	done []Progress
 }
 
-func (r *Runner) openLogs() *logWindow {
+func (r *Runner) openLogs(ctx context.Context) *logWindow {
 	if r.logs == nil {
 		return nil
 	}
-	m, err := r.markLogs()
+	m, err := r.markLogs(ctx)
 	if err != nil {
 		err = fmt.Errorf("when the scenario began: %v", err)
 	}
 	return &logWindow{mark: m, err: err}
 }
 
-func (r *Runner) markLogs() (applogs.Mark, error) {
-	m, err := r.logs.Mark()
+func (r *Runner) markLogs(ctx context.Context) (applogs.Mark, error) {
+	m, err := r.logs.Mark(ctx)
 	return m.After(r.logJudged), err
 }
 
 func (r *Runner) readLogs(ctx context.Context, m applogs.Mark) (applogs.Window, error) {
-	win, err := r.logs.Since(m)
+	win, err := r.logs.Since(ctx, m)
 	if err != nil || !r.failingTail(win) {
 		return win, err
 	}
 	r.flushLogs(ctx)
-	if win, err = r.logs.Since(m); err != nil || !r.failingTail(win) {
+	if win, err = r.logs.Since(ctx, m); err != nil || !r.failingTail(win) {
 		return win, err
 	}
 	win.Lines = append(win.Lines, applogs.Line{Text: win.Tail})
@@ -98,7 +98,7 @@ func (r *Runner) resumeLogs(ctx context.Context, w *logWindow) {
 		return
 	}
 	r.flushLogs(ctx)
-	m, err := r.markLogs()
+	m, err := r.markLogs(ctx)
 	if err != nil {
 		w.err = fmt.Errorf("after the environment invariants: %v", err)
 		return

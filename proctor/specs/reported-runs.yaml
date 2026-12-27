@@ -268,3 +268,15 @@ scenarios:
               two that never get ready: exit 2: not ready: driver database: not ready after 1s, the --ready-timeout: no database yet; driver queue: not ready after 1s, the --ready-timeout: no queue yet|RESULT: ERROR
               one that waiting will not fix: exit 2: not ready: driver database: not ready yet when another driver ended the wait: no database yet; driver queue: the queue is of the wrong kind; not retried, because waiting won't fix it|RESULT: ERROR
               all ready: exit 0: RESULT: PASSED
+  - id: RPR-015
+    name: "Ctrl-C ends a run that waits for the OpenTelemetry receiver to hand over the application's logs"
+    steps:
+      - id: received
+        do: cli.run
+        with: { command: reported-runs, args: [received] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              logs: exit 2: the receiver was asked, then SIGINT: the run ended|ERROR    A-1|cannot read the application's log after the scenario: the run was interrupted while Proctor waited for the receiver's answer|RESULT: ERROR

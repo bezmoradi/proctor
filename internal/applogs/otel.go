@@ -32,7 +32,10 @@ type OTel struct {
 	Endpoint string
 }
 
-var otelClient = newOTelClient()
+var (
+	otelClient     = newOTelClient()
+	errInterrupted = errors.New("the run was interrupted while Proctor waited for the receiver's answer")
+)
 
 func newOTelClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -89,8 +92,8 @@ func (o OTel) url(p string) string {
 	return strings.TrimSuffix(o.Endpoint, "/") + p
 }
 
-func (o OTel) do(method, p string, body []byte, out any) error {
-	ctx, cancel := context.WithTimeout(context.Background(), otelReadLimit)
+func (o OTel) do(ctx context.Context, method, p string, body []byte, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, otelReadLimit)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, o.url(p), bytes.NewReader(body))
 	if err != nil {
@@ -100,11 +103,17 @@ func (o OTel) do(method, p string, body []byte, out any) error {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := otelClient.Do(req)
+	if errors.Is(err, context.Canceled) {
+		return errInterrupted
+	}
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, otelMaxAnswer+1))
+	if errors.Is(err, context.Canceled) {
+		return errInterrupted
+	}
 	if err != nil {
 		return err
 	}
@@ -122,9 +131,9 @@ func (o OTel) do(method, p string, body []byte, out any) error {
 	return nil
 }
 
-func (o OTel) stats() (otelStats, error) {
+func (o OTel) stats(ctx context.Context) (otelStats, error) {
 	var st otelStats
-	if err := o.do(http.MethodGet, otelStatsPath, nil, &st); err != nil {
+	if err := o.do(ctx, http.MethodGet, otelStatsPath, nil, &st); err != nil {
 		return st, err
 	}
 	if st.Receiver != OTelReceiver || st.NextLogSeq == 0 {
@@ -140,21 +149,21 @@ func (r otelRefused) check(path string) error {
 	return nil
 }
 
-func (o OTel) Mark() (Mark, error) {
-	st, err := o.stats()
+func (o OTel) Mark(ctx context.Context) (Mark, error) {
+	st, err := o.stats(ctx)
 	if err != nil {
 		return Mark{}, err
 	}
 	return Mark{seq: st.NextLogSeq, refused: st.Refused}, nil
 }
 
-func (o OTel) Since(m Mark) (Window, error) {
+func (o OTel) Since(ctx context.Context, m Mark) (Window, error) {
 	if m.seq == 0 {
 		return Window{}, errors.New("the scenario has no start position in the receiver's logs")
 	}
 	body, _ := json.Marshal(map[string]any{"after": m.seq - 1, "all": true})
 	var ans otelAnswer
-	if err := o.do(http.MethodPost, otelLogsPath, body, &ans); err != nil {
+	if err := o.do(ctx, http.MethodPost, otelLogsPath, body, &ans); err != nil {
 		return Window{}, err
 	}
 	switch {
