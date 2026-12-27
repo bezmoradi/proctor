@@ -330,7 +330,7 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 	default:
 		where = fmt.Sprintf("in %s against %s", shortID(res.Head), shortID(res.Base))
 	}
-	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %s, %s, %s, %s, %s changed %s; %s, and proctor diff without --brief lists every change.", plural.Count(len(res.Weakenings), "weakening"), plural.Count(len(res.Additions), "addition"), changedActions(len(res.Expectations)), plural.Count(len(res.Added), "added step"), plural.Count(res.Count(), "protected file"), where, approveWhat(res.Count()))))
+	fmt.Fprintln(w, safe(fmt.Sprintf("PROCTOR: %s, %s, %s, %s, %s changed %s; %s, and proctor diff without --brief lists every change.", plural.Count(len(res.Weakenings), "weakening"), changedActions(len(res.Expectations)), plural.Count(len(res.Added), "added step"), plural.Count(len(res.Additions), "other addition"), plural.Count(res.Count(), "protected file"), where, approveWhat(res.Count()))))
 }
 
 func approveWhat(changed int) string {
