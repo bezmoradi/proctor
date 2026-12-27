@@ -9,12 +9,14 @@ import (
 )
 
 const (
-	solverLimit = 4_000_000_000
+	billion     = 1_000_000_000
+	HungWork    = billion
+	solverLimit = 4 * HungWork
 	ownLimit    = 20 * time.Minute
 )
 
 var (
-	errSolverLimit = fmt.Errorf("%d billion units of Z3's work, which are the same on every machine", solverLimit/1_000_000_000)
+	errSolverLimit = fmt.Errorf("%d billion units of Z3's work, where a question that hangs counts as %d billion", solverLimit/billion, HungWork/billion)
 	errOwnLimit    = fmt.Errorf("%d minutes of its own calculations", int(ownLimit.Minutes()))
 )
 

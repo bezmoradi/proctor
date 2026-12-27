@@ -21,7 +21,6 @@ import (
 const (
 	workLimit   = 20_000_000
 	quickLimit  = 5_000_000
-	hungWork    = 50 * workLimit
 	memoryLimit = 1024
 	outputLimit = 1 << 20
 	shownOutput = 200
@@ -155,7 +154,7 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	case ctx.Err() != nil:
 		return work, proof.Stopped(ctx)
 	case hung != nil:
-		return hungWork, hungError{hung}
+		return proof.HungWork, hungError{hung}
 	case complaint.String() == "(error \"out of memory\")\n":
 		return workLimit, proof.Scarcity{Err: errTooMuchMemory}
 	}
