@@ -879,3 +879,15 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   SAME-1  the same length and items\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SAME-2  two empty lists are not the same\n  breaks: !result || len(x) > 0\n  with: x = [], y = []\n  gives: result = true, after(x) = [], after(y) = []\nPROVEN   EMPTY-1  an empty list equals nil\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PAIR-1  lists of structs\n  compared: the formula and the compiled function agree in N cases\n\n4 proofs: 3 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+
+  - id: PRV-076
+    name: "a build cache that something else empties while go runs is named as the reason, with what to do"
+    steps:
+      - id: emptied
+        do: cli.run
+        with: { command: prove, args: [emptied] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== go list\nUNKNOWN  SAME-1  the same number\n  why: the package in calc can't be read: go list: files of Go's build cache went missing while go used them, so something else emptied the cache; run the command again: # internal/runtime/maps; /go/src/internal/runtime/maps/group.go:8:2: could not import internal/abi (open TMP/cache/22/22b29fbdbc80ede3b38964a20f3114c4147a1c49a4266871b2402e82b954f41b-d: no such file or directory)\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== go test\nUNKNOWN  SAME-1  the same number\n  why: the formula can't be compared with the compiled function: the program that runs the function can't be built: go test: files of Go's build cache went missing while go used them, so something else emptied the cache; run the command again: # internal/runtime/maps; /go/src/internal/runtime/maps/group.go:8:2: could not import internal/abi (open TMP/cache/22/22b29fbdbc80ede3b38964a20f3114c4147a1c49a4266871b2402e82b954f41b-d: no such file or directory)\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
