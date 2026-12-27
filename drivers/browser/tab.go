@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/log"
@@ -33,6 +34,14 @@ type request struct {
 	url, method string
 }
 
+type navigation struct {
+	number  int
+	request network.RequestID
+	loader  cdp.LoaderID
+	status  int64
+	shown   bool
+}
+
 type tab struct {
 	d      *Driver
 	ctx    context.Context
@@ -41,19 +50,18 @@ type tab struct {
 	cred   credential
 	once   sync.Once
 
-	mu        sync.Mutex
-	console   []any
-	failed    []any
-	overflow  bool
-	reasons   []string
-	requests  map[network.RequestID]request
-	blocked   map[network.RequestID]bool
-	popups    map[target.ID]bool
-	navs      int
-	loads     int
-	commits   int
-	status    int64
-	navStatus int
+	mu       sync.Mutex
+	console  []any
+	failed   []any
+	overflow bool
+	reasons  []string
+	requests map[network.RequestID]request
+	blocked  map[network.RequestID]bool
+	popups   map[target.ID]bool
+	navs     []navigation
+	begun    int
+	loads    int
+	commits  int
 
 	auth        webauthn.AuthenticatorID
 	clock       bool
@@ -184,7 +192,8 @@ func (t *tab) onEvent(ev any) {
 			t.requests[ev.RequestID] = request{url: ev.Request.URL, method: ev.Request.Method}
 		}
 		if ev.Type == network.ResourceTypeDocument && string(ev.FrameID) == string(t.target) && ev.RedirectResponse == nil {
-			t.navs++
+			t.begun++
+			t.navs = append(t.navs, navigation{number: t.begun, request: ev.RequestID, loader: ev.LoaderID})
 		}
 		t.mu.Unlock()
 	case *network.EventResponseReceived:
@@ -192,12 +201,13 @@ func (t *tab) onEvent(ev any) {
 		if r == nil {
 			return
 		}
-		if ev.Type == network.ResourceTypeDocument && string(ev.FrameID) == string(t.target) {
-			t.mu.Lock()
-			t.status = r.Status
-			t.navStatus = t.navs
-			t.mu.Unlock()
+		t.mu.Lock()
+		for i := range t.navs {
+			if t.navs[i].request == ev.RequestID {
+				t.navs[i].status = r.Status
+			}
 		}
+		t.mu.Unlock()
 		if r.Status >= 400 && !(ev.Type == network.ResourceTypeOther && iconRequest(r.URL)) {
 			t.mu.Lock()
 			req := t.requests[ev.RequestID]
@@ -214,6 +224,9 @@ func (t *tab) onEvent(ev any) {
 		req, known := t.requests[ev.RequestID]
 		ours := t.blocked[ev.RequestID]
 		delete(t.blocked, ev.RequestID)
+		if ev.Canceled {
+			t.navs = slices.DeleteFunc(t.navs, func(n navigation) bool { return n.request == ev.RequestID && !n.shown })
+		}
 		delete(t.requests, ev.RequestID)
 		t.mu.Unlock()
 		if ours || !known {
@@ -253,6 +266,9 @@ func (t *tab) onEvent(ev any) {
 		if ev.Frame != nil && ev.Frame.ParentID == "" && string(ev.Frame.ID) == string(t.target) {
 			t.mu.Lock()
 			t.commits++
+			for i := range t.navs {
+				t.navs[i].shown = t.navs[i].shown || t.navs[i].loader == ev.Frame.LoaderID
+			}
 			t.mu.Unlock()
 		}
 	case *page.EventNavigatedWithinDocument:
@@ -357,23 +373,24 @@ func (t *tab) snapshot() (console, failed []any, overflow bool, reasons []string
 	return append([]any{}, t.console...), append([]any{}, t.failed...), t.overflow, append([]string(nil), t.reasons...)
 }
 
-func (t *tab) counters() (navs, loads int) {
+func (t *tab) counters() (begun, loads int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.navs, t.loads
+	return t.begun, t.loads
+}
+
+func (t *tab) navigatedSince(begun int) (navigation, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.navs) == 0 {
+		return navigation{}, false
+	}
+	last := t.navs[len(t.navs)-1]
+	return last, last.number > begun
 }
 
 func (t *tab) committed() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.commits
-}
-
-func (t *tab) lastStatus(since int) (int64, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.navStatus > since && t.status > 0 {
-		return t.status, true
-	}
-	return 0, false
 }

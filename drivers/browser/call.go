@@ -593,7 +593,7 @@ func (d *Driver) click(ctx context.Context, p protocol.CallParams) (protocol.Cal
 		now, err := chromedp.Run(wctx, chromedp.Evaluate[string](`location.pathname`))
 		again = err == nil && now == waitPath
 	}
-	navs, loads := t.counters()
+	begun, loads := t.counters()
 	commits := t.committed()
 	if err := t.awaitStill(wctx, cctx, what, sel); err != nil {
 		return protocol.CallResult{}, err
@@ -624,7 +624,7 @@ func (d *Driver) click(ctx context.Context, p protocol.CallParams) (protocol.Cal
 			unmet = fmt.Sprintf("wait_for %s didn't appear", a.WaitFor)
 		}
 	default:
-		if err := t.settle(wctx, navs, loads); err != nil {
+		if err := t.settle(wctx, begun, loads); err != nil {
 			return protocol.CallResult{}, t.waitFailed(wctx, cctx, what, "the page it started loading didn't finish", err)
 		}
 	}
@@ -632,12 +632,12 @@ func (d *Driver) click(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	if err != nil {
 		return protocol.CallResult{}, failed(cctx, what, err)
 	}
-	after, _ := t.counters()
-	fact := map[string]any{"url": where, "title": title, "navigated": after > navs}
+	last, navigated := t.navigatedSince(begun)
+	fact := map[string]any{"url": where, "title": title, "navigated": navigated}
 	summary := fmt.Sprintf("%s -> %s", what, shownPath(where))
-	if status, ok := t.lastStatus(navs); ok {
-		fact["status"] = status
-		summary += fmt.Sprintf(" (%d)", status)
+	if navigated && last.status > 0 {
+		fact["status"] = last.status
+		summary += fmt.Sprintf(" (%d)", last.status)
 	}
 	if a.WaitFor != "" {
 		fact["wait_for_met"] = unmet == ""
@@ -678,11 +678,15 @@ func (t *tab) waitPath(ctx context.Context, want string, commits int, again bool
 	}
 }
 
-func (t *tab) settle(ctx context.Context, navs, loads int) error {
-	grace := time.After(settleWait)
+func (t *tab) settle(ctx context.Context, begun, loads int) error {
+	grace, loading := time.After(settleWait), false
 	for {
-		n, l := t.counters()
-		if n > navs && l > loads {
+		was := loading
+		_, loading = t.navigatedSince(begun)
+		if was && !loading {
+			grace = time.After(settleWait)
+		}
+		if _, l := t.counters(); loading && l > loads {
 			ready, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.readyState`))
 			if err == nil && ready == "complete" {
 				return nil
@@ -690,7 +694,7 @@ func (t *tab) settle(ctx context.Context, navs, loads int) error {
 		}
 		select {
 		case <-grace:
-			if n == navs {
+			if !loading {
 				return nil
 			}
 			grace = nil
