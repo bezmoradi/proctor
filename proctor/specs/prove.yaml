@@ -1367,3 +1367,14 @@ scenarios:
               int and uint count as 64 bits wide.
               RESULT: ERROR (exit 2, local, non-authoritative)
               exit 2
+  - id: PRV-078
+    name: "a program that waits is given longer than one that calculates: an init that sleeps for 12 seconds is no reason for UNKNOWN, and one that never ends is stopped by the processor time it used"
+    steps:
+      - id: slow
+        do: cli.run
+        with: { command: prove, args: [slow] }
+        timeout: 120s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   WAITS  n\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  SPINS  n\n  why: the formula can't be compared with the compiled function: the program that runs the function didn't end within 10s of processor time, so it was stopped; look at the package's init functions and variables, which run first\n\n2 proofs: 1 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
