@@ -1,6 +1,10 @@
 #!/bin/sh
 . proctor/environments/selfcheck/reported-runs/lib.sh
 
+also_logs() {
+	also='printf "{\"level\":\"INFO\",\"msg\":\"shown\",\"item\":\"%s\"}\n" "$part$rest" >>"$PROCTOR_LOG"'
+}
+
 turns() {
 	repo "$1"
 	first=${2:-value} rest=${3:--of-another}
@@ -59,16 +63,34 @@ show)
 learn)
 	until [ -s "$tmp/shower" ]; do again || exit 9; done
 	shower=\$(cat "$tmp/shower")
-	while [ "\$shower" != "\$PPID" ] && kill -0 "\$shower" 2>/dev/null; do again || exit 9; done
-	sleep 0.5
+	if [ "\$shower" != "\$PPID" ]; then
+		while kill -0 "\$shower" 2>/dev/null; do again || exit 9; done
+		if [ -e "$tmp/downs-last" ]; then sleep 0.5; else until [ -e "$tmp/downed" ]; do again || exit 9; done; fi
+	fi
 	echo "\$part\$rest"
 	;;
 esac
 S
+	cat >proctor/env/down.sh <<S
+#!/bin/sh
+${stops:-:}
+: >"$tmp/downed"
+S
+}
+
+logged() {
+	sed 's/extra_args: 1/env: [PROCTOR_LOG], &/' proctor/proctor.yaml >"$tmp/x" && cp "$tmp/x" proctor/proctor.yaml
+	cat >proctor/env/up.sh <<'S'
+#!/bin/sh
+d=$PROCTOR_INSTANCE_DIR
+: >"$d/app.log"
+printf 'TURNS_LOG=%s/app.log\n' "$d" >"$PROCTOR_ENV_FILE"
+printf 'environment: review\napp_logs: { file: "%s/app.log" }\ndrivers: { cli: { PROCTOR_LOG_env: TURNS_LOG } }\n' "$d" >"$d/binding.yaml"
+S
 }
 
 took() {
-	rm -f "$tmp/begun" "$tmp/shower"
+	rm -f "$tmp/begun" "$tmp/shower" "$tmp/downed"
 	[ "$1" -gt 1 ] || : >"$tmp/begun"
 }
 

@@ -642,6 +642,7 @@ type Runner struct {
 	logFile   string
 	logSeen   int
 	logMoved  bool
+	logHeld   *heldLog
 	at        string
 	atStep    string
 	runID     string
@@ -1288,6 +1289,7 @@ func (r *Runner) Settle(out *Outcome) {
 	own := ownResults(out)
 	r.applyTranscripts(out)
 	r.applyApprovedLogs(out, own)
+	r.scanLogAgain(out)
 	for i, ev := range r.shown {
 		if i < len(own) && out.Scenarios[i].Result != own[i] {
 			ev.Result, ev.Reason, ev.Scenario = out.Scenarios[i].Result, out.Scenarios[i].Reason, r.failure(out.Scenarios[i])

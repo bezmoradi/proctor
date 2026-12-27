@@ -410,26 +410,62 @@ func addFound(list, found []string) []string {
 	return list
 }
 
+const logEmptied = "the log file was truncated once this instance's scenarios had ended, so what another instance learned is a secret after that wasn't looked for in it"
+
+type heldLog struct {
+	file  *os.File
+	size  int64
+	known int
+}
+
 func (r *Runner) scanWholeLog() *LogSecrets {
 	if r.logFile == "" {
 		return nil
 	}
 	res := &LogSecrets{Result: Pass}
+	known := r.scrub.knownCount()
 	f, err := os.Open(r.logFile)
 	if err != nil {
 		res.Result, res.Message = Error, r.scrub.clean(fmt.Sprintf("cannot read the application's log after the last scenario: %v", err))
 		return res
 	}
-	defer f.Close()
 	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		f.Close()
 		res.Result, res.Message = Error, "the application's log isn't a regular file any more, so it wasn't read after the last scenario"
 		return res
 	}
+	res, size := r.scanLog(f)
+	r.logHeld = &heldLog{file: f, size: size, known: known}
+	return res
+}
+
+func (r *Runner) scanLogAgain(out *Outcome) {
+	held := r.logHeld
+	if held == nil {
+		return
+	}
+	r.logHeld = nil
+	defer held.file.Close()
+	if out.LogSecrets.errored() || r.scrub.knownCount() == held.known {
+		return
+	}
+	res, size := r.scanLog(io.NewSectionReader(held.file, 0, held.size))
+	if size < held.size && !res.errored() {
+		out.LogSecrets.Note = strings.TrimPrefix(out.LogSecrets.Note+"; "+logEmptied, "; ")
+		return
+	}
+	out.LogSecrets = res
+}
+
+func (r *Runner) scanLog(from io.Reader) (*LogSecrets, int64) {
+	res := &LogSecrets{Result: Pass}
+	var size int64
 	var lines []partKey
 	var hits [][]string
-	rd := bufio.NewReaderSize(f, 64<<10)
+	rd := bufio.NewReaderSize(from, 64<<10)
 	for {
 		line, err := rd.ReadString('\n')
+		size += int64(len(line))
 		if line != "" {
 			res.LinesRead++
 			if hit := r.scrub.inLog(line); len(hit) > 0 {
@@ -439,7 +475,7 @@ func (r *Runner) scanWholeLog() *LogSecrets {
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
 				res.Result, res.Message = Error, r.scrub.clean(fmt.Sprintf("cannot read the application's log after the last scenario: %v", err))
-				return res
+				return res, size
 			}
 			break
 		}
@@ -456,7 +492,7 @@ func (r *Runner) scanWholeLog() *LogSecrets {
 		res.Result, res.Lines, res.Secrets = Fail, outside, found
 		res.Message = fmt.Sprintf("%d %s %s outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret", outside, plural.Word(outside, "line of the application's log holds", "lines of the application's log hold"), strings.Join(found, ", "))
 	}
-	return res
+	return res, size
 }
 
 func (l *LogSecrets) failed() bool { return l != nil && l.Result == Fail }

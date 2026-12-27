@@ -10,7 +10,10 @@ lines=3
 for run in local rehearsal; do
 	took 2
 	mode=
-	[ "$run" = local ] || mode='--authoritative --rehearse --base HEAD'
+	if [ "$run" = rehearsal ]; then
+		mode='--authoritative --rehearse --base HEAD'
+		: >"$tmp/downs-last"
+	fi
 	say "$run" "$result" proctor run $mode --instances 2 --report "$tmp/report.json"
 	shown report.json said
 done

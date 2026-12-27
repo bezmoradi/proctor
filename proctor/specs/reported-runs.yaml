@@ -196,3 +196,26 @@ scenarios:
               two: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
               received: 0 lines show the value
               said: 0 lines show the value
+  - id: RPR-011
+    name: "a log line that holds a secret fails the run on one instance and on two, also when another instance learns the secret after the log's own instance has stopped, and the report says when down truncated the log before that"
+    steps:
+      - id: searched
+        do: cli.run
+        with: { command: reported-runs, args: [searched] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              one: exit 1: PASS     SHOWS|PASS     LEARNS|RESULT: FAILED
+              the log: FAIL 1 the secret saved as "value"
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              two: exit 1: PASS     SHOWS|PASS     LEARNS|RESULT: FAILED
+              the log: FAIL 1 the secret saved as "value"
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              emptied: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              the log: PASS 0 (truncated by down)
+              report.json: 0 lines show the value
+              said: 0 lines show the value

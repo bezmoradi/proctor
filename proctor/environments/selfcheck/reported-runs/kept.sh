@@ -11,16 +11,9 @@ transcripts:
     - { name: max_rss, path: $.max_rss_kib, numbered: false }'
 keeps='transcript: true
     approved_log: true'
-also='printf "{\"level\":\"INFO\",\"msg\":\"shown\",\"item\":\"%s\"}\n" "$part$rest" >>"$PROCTOR_LOG"'
+also_logs
 turns kept abc -xyz
-sed 's/extra_args: 1/env: [PROCTOR_LOG], &/' proctor/proctor.yaml >"$tmp/config" && cp "$tmp/config" proctor/proctor.yaml
-cat >proctor/env/up.sh <<'S'
-#!/bin/sh
-d=$PROCTOR_INSTANCE_DIR
-: >"$d/app.log"
-printf 'TURNS_LOG=%s/app.log\n' "$d" >"$PROCTOR_ENV_FILE"
-printf 'environment: review\napp_logs: { file: "%s/app.log" }\ndrivers: { cli: { PROCTOR_LOG_env: TURNS_LOG } }\n' "$d" >"$d/binding.yaml"
-S
+logged
 commit base
 result='^(PASS|FAIL|ERROR) +[A-Z]+|(transcript|log)_[a-z_]+|^RESULT: [A-Z]+'
 lines=5

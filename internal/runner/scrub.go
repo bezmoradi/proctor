@@ -74,6 +74,12 @@ func (s *scrubber) know(v, what string) {
 	sort.SliceStable(s.known, func(i, j int) bool { return len(s.known[i].value) > len(s.known[j].value) })
 }
 
+func (s *scrubber) knownCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.known)
+}
+
 func (s *scrubber) leaked(t string) (string, bool) {
 	bytes := decoded(t)
 	s.mu.Lock()
