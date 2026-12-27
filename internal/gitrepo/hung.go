@@ -1,0 +1,98 @@
+package gitrepo
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+const hungAfter = 10 * time.Second
+
+type interrupt struct {
+	ctx  context.Context
+	hung atomic.Pointer[hungError]
+}
+
+type hungError struct{ command string }
+
+func (e *hungError) Error() string {
+	return fmt.Sprintf("git %s hadn't ended %s after the interrupt, so Proctor stopped it", e.command, hungAfter)
+}
+
+func (r *Repo) Hung() error {
+	if r == nil {
+		return nil
+	}
+	return r.until.stopped()
+}
+
+func (i *interrupt) stopped() error {
+	if hung := i.hung.Load(); hung != nil {
+		return hung
+	}
+	return nil
+}
+
+func (i *interrupt) watch(git *os.Process, command string) (killed <-chan struct{}, ended func()) {
+	var mu sync.Mutex
+	var timer *time.Timer
+	over, dead := false, make(chan struct{})
+	stop := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if over {
+			return
+		}
+		if err := git.Kill(); err == nil || errors.Is(err, os.ErrProcessDone) {
+			i.hung.CompareAndSwap(nil, &hungError{command})
+			close(dead)
+		}
+	}
+	forget := context.AfterFunc(i.ctx, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if !over {
+			timer = time.AfterFunc(hungAfter, stop)
+		}
+	})
+	return dead, func() {
+		forget()
+		mu.Lock()
+		defer mu.Unlock()
+		over = true
+		if timer != nil {
+			timer.Stop()
+		}
+	}
+}
+
+func (i *interrupt) wait(cmd *exec.Cmd, command string) error {
+	killed, ended := i.watch(cmd.Process, command)
+	defer ended()
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	select {
+	case err := <-waited:
+		if hung := i.stopped(); err != nil && hung != nil {
+			return hung
+		}
+		return err
+	case <-killed:
+		return i.stopped()
+	}
+}
+
+func (i *interrupt) run(cmd *exec.Cmd, command string) error {
+	if err := i.stopped(); err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return i.wait(cmd, command)
+}

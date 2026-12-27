@@ -189,7 +189,7 @@ func openEnvSite(ctx context.Context, o envOptions, what string, stderr io.Write
 	if err := lifecycle.Supported(); err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
-	repo, err := gitrepo.Open(o.repo)
+	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
 		return refuse(exitInvalid, openRefusal(err))
 	}

@@ -82,10 +82,10 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 		return refusalReport(proveCommand, o.reportTo.path, "", o.json, code, msg, stdout, stderr)
 	}
 	var refused string
-	if o.reportTo, refused = screenReport(proveCommand, o.report, o.repo, o.config, true, stderr); refused != "" {
+	if o.reportTo, refused = screenReport(ctx, proveCommand, o.report, o.repo, o.config, true, stderr); refused != "" {
 		return refuse(exitInvalid, refused)
 	}
-	repo, err := gitrepo.Open(o.repo)
+	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
 		return refuse(exitInvalid, openRefusal(err))
 	}
@@ -100,6 +100,9 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 	}
 	rep := integrity.LoadWithProofsAlone(integrity.WorkTreeSource{Root: repo.Dir()}, o.config)
 	rep.CheckWorkTree(repo)
+	if err := repo.Hung(); err != nil {
+		return refuse(exitError, err.Error())
+	}
 	if code := rep.ExitCode(); code != exitOK {
 		return emit(func(w io.Writer, asJSON bool) int {
 			return write(w, stderr, asJSON, "PROVE", rep, &driverCheck{}, code, resultName(code))

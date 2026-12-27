@@ -122,7 +122,7 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	if !ev.isPR && !ev.isGroup {
 		return fail(exitInvalid, "MODE-07: a %s event has no pull request to approve; run it on pull_request, pull_request_review or merge_group", ev.name)
 	}
-	repo, err := gitrepo.Open(o.repo)
+	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
 		return fail(exitInvalid, "%s", openRefusal(err))
 	}

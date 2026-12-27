@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -52,7 +53,7 @@ func refusedBeforeStart(cmd *cobra.Command, msg string, asJSON bool, stdout, std
 		if f := cmd.Flags().Lookup("report"); f != nil && f.Changed {
 			_, err := resolveConfig(cmd, stderr)
 			var refused string
-			t, refused = screenReport(path, f.Value.String(), cmd.Flags().Lookup("repo").Value.String(), cmd.Flags().Lookup("config").Value.String(), err == nil, stderr)
+			t, refused = screenReport(context.Background(), path, f.Value.String(), cmd.Flags().Lookup("repo").Value.String(), cmd.Flags().Lookup("config").Value.String(), err == nil, stderr)
 			if refused != "" {
 				fmt.Fprintf(stderr, "%s: no report written: %s\n", path, safe(refused))
 			}

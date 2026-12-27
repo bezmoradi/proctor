@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,7 +72,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
-	repo, err := gitrepo.Open(doc.Provenance.Repository)
+	repo, err := gitrepo.Open(context.Background(), doc.Provenance.Repository)
 	if err != nil {
 		return refuse(exitInvalid, fmt.Sprintf("the report's repository %s can't be opened: %v", doc.Provenance.Repository, err))
 	}
@@ -279,7 +280,7 @@ func outsideFolder(p, root string, force bool, forceHint string) (string, bool, 
 			return "", false, fmt.Errorf("%s isn't empty (%s); give a new or empty folder%s", p, entryCount(len(entries)), hint)
 		}
 	}
-	inside, err := screenOutputFolder(p, ph, root, false)
+	inside, err := screenOutputFolder(context.Background(), p, ph, root, false)
 	return target, inside, err
 }
 

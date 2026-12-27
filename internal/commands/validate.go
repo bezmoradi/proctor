@@ -67,7 +67,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		}
 	}
 	repoDir, inGit := "", true
-	repo, err := gitrepo.Open(c.repo)
+	repo, err := gitrepo.Open(context.Background(), c.repo)
 	if err != nil {
 		var plain *gitrepo.NotRepositoryError
 		switch {

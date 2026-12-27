@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -195,7 +196,7 @@ func privateFolder(p string) error {
 	return nil
 }
 
-func checkReceivedFlag(flag, root string) (string, bool, error) {
+func checkReceivedFlag(ctx context.Context, flag, root string) (string, bool, error) {
 	ph, err := resolvePhysical(flag)
 	if err != nil {
 		return "", false, invalidPath("--received %s: %v", flag, err)
@@ -205,7 +206,7 @@ func checkReceivedFlag(flag, root string) (string, bool, error) {
 		return "", false, invalidPath("--received %s: %v", flag, err)
 	}
 	screen := func() error {
-		inside, err := screenOutputFolder(flag, ph, root, false)
+		inside, err := screenOutputFolder(ctx, flag, ph, root, false)
 		switch {
 		case err != nil:
 			return invalidPath("--received %v", err)
@@ -241,14 +242,14 @@ func defaultReceivedBase(project, root string) (string, error) {
 	return base, screenTempFolder(base, root, receivedOutside)
 }
 
-func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) (*receivedDir, error) {
+func prepareReceived(ctx context.Context, flag, repoDir string, rep *integrity.Report, runID string) (*receivedDir, error) {
 	root, err := repoRoot(repoDir)
 	if err != nil {
 		return nil, err
 	}
 	needed := wantsTranscripts(rep)
 	if flag != "" {
-		dir, isNew, err := checkReceivedFlag(flag, root)
+		dir, isNew, err := checkReceivedFlag(ctx, flag, root)
 		if err != nil {
 			return nil, err
 		}

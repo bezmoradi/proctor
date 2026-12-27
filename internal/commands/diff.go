@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -89,7 +90,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 		}
 		src, base, head = dirs, o.baseDir, o.headDir
 	} else {
-		repo, err := gitrepo.Open(c.repo)
+		repo, err := gitrepo.Open(context.Background(), c.repo)
 		if err != nil {
 			return refuse(exitInvalid, openRefusal(err)+", or compare two folders with --base-dir and --head-dir")
 		}
@@ -420,7 +421,7 @@ func diffEvent(o *diffOptions, stderr io.Writer) (int, string) {
 	if err != nil {
 		return eventExit(err), err.Error()
 	}
-	repo, err := gitrepo.Open(o.repo)
+	repo, err := gitrepo.Open(context.Background(), o.repo)
 	if err != nil {
 		return exitInvalid, openRefusal(err)
 	}

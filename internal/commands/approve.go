@@ -3,6 +3,7 @@ package commands
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -91,7 +92,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	if o.all == (len(ids) > 0) {
 		return refuse("name the scenarios or table cases to approve, or give --all, not both")
 	}
-	repo, err := gitrepo.Open(o.repo)
+	repo, err := gitrepo.Open(context.Background(), o.repo)
 	if err != nil {
 		return refuse("%s", openRefusal(err))
 	}
@@ -226,7 +227,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 
 func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 	if flag != "" {
-		dir, isNew, err := checkReceivedFlag(flag, root)
+		dir, isNew, err := checkReceivedFlag(context.Background(), flag, root)
 		switch {
 		case err != nil:
 			return "", err

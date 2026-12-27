@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -25,7 +26,7 @@ func resolveConfig(cmd *cobra.Command, stderr io.Writer) (string, error) {
 	if repoFlag == nil {
 		return "", nil
 	}
-	repo, err := gitrepo.Open(repoFlag.Value.String())
+	repo, err := gitrepo.Open(context.Background(), repoFlag.Value.String())
 	if err != nil {
 		return "", nil
 	}

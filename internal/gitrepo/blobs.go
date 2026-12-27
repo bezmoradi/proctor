@@ -15,6 +15,7 @@ import (
 
 type blobReader struct {
 	cmd    *exec.Cmd
+	until  *interrupt
 	stdin  io.WriteCloser
 	out    *bufio.Reader
 	stderr *lockedBuffer
@@ -38,7 +39,7 @@ func (b *lockedBuffer) String() string {
 	return strings.TrimSpace(b.buf.String())
 }
 
-func startBlobReader(dir string) (*blobReader, error) {
+func startBlobReader(dir string, until *interrupt) (*blobReader, error) {
 	git, err := programFor("cat-file")
 	if err != nil {
 		return nil, err
@@ -58,14 +59,20 @@ func startBlobReader(dir string) (*blobReader, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("git cat-file: %w", err)
 	}
-	return &blobReader{cmd: cmd, stdin: stdin, out: bufio.NewReader(stdout), stderr: stderr}, nil
+	return &blobReader{cmd: cmd, until: until, stdin: stdin, out: bufio.NewReader(stdout), stderr: stderr}, nil
 }
 
 func (b *blobReader) read(oid string) ([]byte, error) {
 	if b.failed != nil {
 		return nil, b.failed
 	}
+	_, ended := b.until.watch(b.cmd.Process, "cat-file")
 	data, err := b.next(oid)
+	ended()
+	if hung := b.until.stopped(); err != nil && hung != nil {
+		b.failed = hung
+		return nil, hung
+	}
 	var gone *objectError
 	if errors.As(err, &gone) && b.stderr.String() == "" {
 		return nil, fmt.Errorf("git cat-file: %w", err)
@@ -131,6 +138,9 @@ func (b *blobReader) close() error {
 		if err := b.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			return fmt.Errorf("stopping git cat-file after %w: %w", b.failed, err)
 		}
+		if b.until.stopped() != nil {
+			return nil
+		}
 		if err := b.cmd.Wait(); err != nil && b.cmd.ProcessState == nil {
 			return fmt.Errorf("waiting for git cat-file: %w", err)
 		}
@@ -139,7 +149,7 @@ func (b *blobReader) close() error {
 	if err := b.stdin.Close(); err != nil {
 		return fmt.Errorf("closing git cat-file's input: %w", err)
 	}
-	if err := b.cmd.Wait(); err != nil {
+	if err := b.until.wait(b.cmd, "cat-file"); err != nil {
 		if msg := b.stderr.String(); msg != "" {
 			return fmt.Errorf("git cat-file: %w: %s", err, msg)
 		}

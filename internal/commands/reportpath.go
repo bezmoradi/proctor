@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -277,9 +278,9 @@ type protection struct {
 	gitErr            error
 }
 
-func reportProtections(who, repoArg, config string, configKnown bool, report physicalPath, stderr io.Writer) ([]protection, error) {
+func reportProtections(ctx context.Context, who, repoArg, config string, configKnown bool, report physicalPath, stderr io.Writer) ([]protection, error) {
 	var out []protection
-	repo, err := gitrepo.Open(repoArg)
+	repo, err := gitrepo.Open(ctx, repoArg)
 	unknown := ""
 	switch _, plain := errors.AsType[*gitrepo.NotRepositoryError](err); {
 	case plain:
@@ -293,7 +294,7 @@ func reportProtections(who, repoArg, config string, configKnown bool, report phy
 		}
 		out = append(out, p)
 	}
-	holders, err := holderProtections(report.folder(reportFile), unknown)
+	holders, err := holderProtections(ctx, report.folder(reportFile), unknown)
 	for _, h := range holders {
 		if h.gitErr == nil && h.gitDir == "" && len(out) > 0 && sameFolder(out[0].top, h.top) {
 			continue
@@ -303,10 +304,10 @@ func reportProtections(who, repoArg, config string, configKnown bool, report phy
 	return out, err
 }
 
-func holderProtections(folder, unknown string) ([]protection, error) {
+func holderProtections(ctx context.Context, folder, unknown string) ([]protection, error) {
 	var out []protection
 	for {
-		judged, inside, gitErr := gitrepo.GitDirAt(folder)
+		judged, inside, gitErr := gitrepo.GitDirAt(ctx, folder)
 		switch {
 		case inside && len(out) == 0:
 			return []protection{{gitDir: judged}}, nil
@@ -318,7 +319,7 @@ func holderProtections(folder, unknown string) ([]protection, error) {
 			if !found {
 				return out, nil
 			}
-			p, err := holderProtection(folder, top, unknown, gitErr)
+			p, err := holderProtection(ctx, folder, top, unknown, gitErr)
 			if err != nil {
 				return out, err
 			}
@@ -363,10 +364,10 @@ func runProtection(who string, repo *gitrepo.Repo, config string, configKnown bo
 	return p, nil
 }
 
-func holderProtection(folder, holder, unknown string, gitErr error) (p protection, err error) {
+func holderProtection(ctx context.Context, folder, holder, unknown string, gitErr error) (p protection, err error) {
 	var repo *gitrepo.Repo
 	if gitErr == nil {
-		repo, gitErr = gitrepo.Open(folder)
+		repo, gitErr = gitrepo.Open(ctx, folder)
 	}
 	if gitErr != nil {
 		if unknown == "" {
@@ -475,7 +476,7 @@ func gitDirPart(ph physicalPath) (string, bool) {
 	return "", false
 }
 
-func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR bool, also ...protection) error {
+func screenFolder(ctx context.Context, given string, ph physicalPath, kind outputKind, fromTMPDIR bool, also ...protection) error {
 	outside := "give a folder outside "
 	if fromTMPDIR {
 		outside = "set TMPDIR to a folder outside "
@@ -483,7 +484,7 @@ func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR boo
 	if dir, ok := gitDirPart(ph); ok {
 		return invalidPath("%s", protection{gitDir: dir}.gitDirRefusal(given, outside+"it"))
 	}
-	holders, err := holderProtections(ph.folder(kind), "")
+	holders, err := holderProtections(ctx, ph.folder(kind), "")
 	if err != nil {
 		return invalidPath("%s: %v", given, err)
 	}
@@ -506,11 +507,11 @@ func screenFolder(given string, ph physicalPath, kind outputKind, fromTMPDIR boo
 	return nil
 }
 
-func screenOutputFolder(shown string, ph physicalPath, root string, fromTMPDIR bool) (bool, error) {
+func screenOutputFolder(ctx context.Context, shown string, ph physicalPath, root string, fromTMPDIR bool) (bool, error) {
 	if insideRepo(ph.existing, ph.path(), root) {
 		return true, nil
 	}
-	return false, screenFolder(shown, ph, writtenFolder, fromTMPDIR)
+	return false, screenFolder(ctx, shown, ph, writtenFolder, fromTMPDIR)
 }
 
 func screenTempFolder(base, root, kept string) error {
@@ -519,7 +520,7 @@ func screenTempFolder(base, root, kept string) error {
 	if err != nil {
 		return invalidPath("the temporary folder %s: %v", shown, err)
 	}
-	inside, err := screenOutputFolder(shown, ph, root, true)
+	inside, err := screenOutputFolder(context.Background(), shown, ph, root, true)
 	switch {
 	case err != nil:
 		return invalidPath("the temporary folder %v", err)
@@ -567,7 +568,7 @@ func screenTMPDIR(cmd *cobra.Command, top string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return screenFolder("TMPDIR "+given, ph, tempRoot, true, own...)
+	return screenFolder(context.Background(), "TMPDIR "+given, ph, tempRoot, true, own...)
 }
 
 func commandProtection(cmd *cobra.Command, top string, stderr io.Writer) ([]protection, error) {
@@ -581,7 +582,7 @@ func commandProtection(cmd *cobra.Command, top string, stderr io.Writer) ([]prot
 			return nil, nil
 		}
 	}
-	repo, err := gitrepo.Open(cmd.Flags().Lookup("repo").Value.String())
+	repo, err := gitrepo.Open(context.Background(), cmd.Flags().Lookup("repo").Value.String())
 	if err != nil {
 		return nil, fmt.Errorf("-r: %w", err)
 	}
@@ -592,7 +593,7 @@ func commandProtection(cmd *cobra.Command, top string, stderr io.Writer) ([]prot
 	return []protection{p}, nil
 }
 
-func screenReport(who, given, repoArg, config string, configKnown bool, stderr io.Writer) (reportTarget, string) {
+func screenReport(ctx context.Context, who, given, repoArg, config string, configKnown bool, stderr io.Writer) (reportTarget, string) {
 	t := reportTarget{given: given}
 	if given == "" {
 		return t, ""
@@ -610,7 +611,7 @@ func screenReport(who, given, repoArg, config string, configKnown bool, stderr i
 	if dir, ok := gitDirPart(ph); ok {
 		return t, protection{gitDir: dir}.gitDirRefusal("--report "+given, "give a path outside it")
 	}
-	ps, err := reportProtections(who, repoArg, config, configKnown, ph, stderr)
+	ps, err := reportProtections(ctx, who, repoArg, config, configKnown, ph, stderr)
 	if err != nil {
 		return t, "--report " + given + ": " + err.Error()
 	}

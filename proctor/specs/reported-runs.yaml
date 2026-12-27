@@ -280,3 +280,29 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: |
               logs: exit 2: the receiver was asked, then SIGINT: the run ended|ERROR    A-1|cannot read the application's log after the scenario: the run was interrupted while Proctor waited for the receiver's answer|RESULT: ERROR
+  - id: RPR-016
+    name: "an interrupted command stops a git that hangs and then ends itself, instead of waiting for it without end"
+    steps:
+      - id: hung
+        do: cli.run
+        with: { command: reported-runs, args: [hung] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              healthy: exit 0: RESULT: PASSED
+              run --no-progress, SIGTERM while git status hangs: waited, ended, git ended, exit 2
+                proctor run: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+              run --no-progress, SIGINT while git status hangs: waited, ended, git ended, exit 2
+                proctor run: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+              run --no-progress, SIGTERM while git ls-files hangs: waited, ended, git ended, exit 2
+                proctor run: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it
+              prove --json, SIGTERM while git status hangs: waited, ended, git ended, exit 2
+                proctor prove: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor prove: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                "git status hadn't ended 10s after the interrupt, so Proctor stopped it"
+                "result": "error",

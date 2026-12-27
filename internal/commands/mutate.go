@@ -87,7 +87,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	refuse := func(msg string) int { return stopped(exitInvalid, msg) }
 	var refused string
-	if o.reportTo, refused = screenReport("proctor mutate", o.report, o.repo, o.config, true, stderr); refused != "" {
+	if o.reportTo, refused = screenReport(ctx, "proctor mutate", o.report, o.repo, o.config, true, stderr); refused != "" {
 		return refuse(refused)
 	}
 	if o.authoritative {
@@ -100,7 +100,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		return refuse(o.badFlags)
 	}
 	chosen, picked := idList(o.mutants), idList(o.only)
-	repo, err := gitrepo.Open(o.repo)
+	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
 		return refuse(openRefusal(err))
 	}
@@ -116,6 +116,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		return refuse(o.config + " has no mutation key, so there are no mutants to run; add one that names the mutants file, as the mutation testing guide shows; see MUT-01")
 	}
 	files, err := repo.WorkingPaths()
+	if hung := repo.Hung(); hung != nil {
+		return stopped(exitError, hung.Error())
+	}
 	if err != nil {
 		return refuse(err.Error())
 	}

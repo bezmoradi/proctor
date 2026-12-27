@@ -104,7 +104,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	refuse := func(msg string) int { return stopped(exitInvalid, msg) }
 	var refused string
-	if o.reportTo, refused = screenReport("proctor discover", o.report, o.repo, o.config, true, stderr); refused != "" {
+	if o.reportTo, refused = screenReport(ctx, "proctor discover", o.report, o.repo, o.config, true, stderr); refused != "" {
 		return refuse(refused)
 	}
 	if o.authoritative {
@@ -123,7 +123,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("--replay " + err.Error())
 		}
 	}
-	repo, err := gitrepo.Open(o.repo)
+	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
 		return refuse(openRefusal(err))
 	}
@@ -157,6 +157,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return refuse(o.config + " has no discovery key, so there is no campaign to run; add one that names the discovery file, as the discovery guide shows")
 	}
 	files, err := repo.WorkingPaths()
+	if hung := repo.Hung(); hung != nil {
+		return stopped(exitError, hung.Error())
+	}
 	if err != nil {
 		return refuse(err.Error())
 	}

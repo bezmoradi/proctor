@@ -95,7 +95,7 @@ func shownChange(rec string) string {
 }
 
 func (r *Repo) unforgiving(stdin *bytes.Buffer, args ...string) ([]byte, error) {
-	return runGit(r.dir, cleanEnv(), []string{"core.ignoreCase=false", "core.excludesFile=" + os.DevNull}, stdin, args...)
+	return r.runGit(r.dir, cleanEnv(), []string{"core.ignoreCase=false", "core.excludesFile=" + os.DevNull}, stdin, args...)
 }
 
 func (r *Repo) addedIgnoreFile(tree map[string]Entry) (string, error) {
@@ -213,7 +213,7 @@ func (c *checkout) holds(e Entry) (bool, error) {
 	}
 	switch {
 	case e.Type == "commit":
-		return holdsSubmodule(path, fi, e.OID)
+		return holdsSubmodule(c.repo.until, path, fi, e.OID)
 	case e.Mode == "120000":
 		if fi.Mode()&fs.ModeSymlink == 0 {
 			return false, nil
@@ -258,7 +258,7 @@ func (c *checkout) throughLink(folder string) (bool, error) {
 	return linked, nil
 }
 
-func holdsSubmodule(path string, fi fs.FileInfo, oid string) (bool, error) {
+func holdsSubmodule(until *interrupt, path string, fi fs.FileInfo, oid string) (bool, error) {
 	if !fi.IsDir() {
 		return false, nil
 	}
@@ -268,7 +268,7 @@ func holdsSubmodule(path string, fi fs.FileInfo, oid string) (bool, error) {
 	} else if err != nil {
 		return false, err
 	}
-	sub := &Repo{dir: path}
+	sub := &Repo{dir: path, until: until}
 	top, err := sub.git(nil, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return false, err
@@ -378,7 +378,7 @@ func (c *checkout) git(stdin *bytes.Buffer, args ...string) ([]byte, error) {
 	if c.err != nil {
 		return nil, c.err
 	}
-	return runGit(c.bare, c.env, []string{"core.attributesFile=" + os.DevNull}, stdin, args...)
+	return c.repo.runGit(c.bare, c.env, []string{"core.attributesFile=" + os.DevNull}, stdin, args...)
 }
 
 func (c *checkout) makeBare() error {
@@ -393,7 +393,7 @@ func (c *checkout) makeBare() error {
 	if c.bare, err = os.MkdirTemp("", "proctor-worktree-"); err != nil {
 		return err
 	}
-	if _, err := runGit(c.bare, cleanEnv(), nil, nil, "init", "-q", "--bare", "--template=", "--object-format="+strings.TrimSpace(string(format))); err != nil {
+	if _, err := c.repo.runGit(c.bare, cleanEnv(), nil, nil, "init", "-q", "--bare", "--template=", "--object-format="+strings.TrimSpace(string(format))); err != nil {
 		return err
 	}
 	c.env = append(cleanEnv(), "GIT_DIR="+c.bare, "GIT_OBJECT_DIRECTORY="+strings.TrimSuffix(string(objects), "\n"), "GIT_ATTR_SOURCE="+c.commit, "GIT_ATTR_NOSYSTEM=1")

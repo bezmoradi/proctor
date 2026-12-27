@@ -165,12 +165,13 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}()
 	defer func() { o.reportTo.noteWithheld("proctor run", stderr) }()
 	c := o.common
-	refuse := func(msg string) int {
+	stopped := func(code int, msg string) int {
 		fmt.Fprintln(stderr, "proctor run: "+safe(msg))
-		return refusalReport("proctor run", o.reportTo.path, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor run", o.reportTo.path, o.mode(), o.json, code, msg, stdout, stderr)
 	}
+	refuse := func(msg string) int { return stopped(exitInvalid, msg) }
 	var refused string
-	if o.reportTo, refused = screenReport("proctor run", o.report, c.repo, c.config, true, stderr); refused != "" {
+	if o.reportTo, refused = screenReport(ctx, "proctor run", o.report, c.repo, c.config, true, stderr); refused != "" {
 		return refuse(refused)
 	}
 	if o.badFlags != "" {
@@ -241,14 +242,14 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("--" + name + " is only for --authoritative")
 		}
 	}
-	repo, err := gitrepo.Open(c.repo)
+	repo, err := gitrepo.Open(ctx, c.repo)
 	if err != nil {
 		return refuse(openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor run", stderr)
 	o.tree = readTreeState(repo, "proctor run", markedDirty, stderr)
 	if o.set("browser-screenshots") {
-		dir, err := screenshotsFolder(o.screenshots, repo.Dir())
+		dir, err := screenshotsFolder(ctx, o.screenshots, repo.Dir())
 		if err != nil {
 			return refuse(err.Error())
 		}
@@ -263,6 +264,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, c.config)
 	rep.CheckWorkTree(repo)
 	rep.CheckDriverFolders(repo.Dir())
+	if err := repo.Hung(); err != nil {
+		return stopped(exitError, err.Error())
+	}
 	if code := rep.ExitCode(); code != exitOK {
 		dc := &driverCheck{stopped: stoppedOutcome(rep, code, false, nil)}
 		return emit(func(w io.Writer, asJSON bool) int {
@@ -279,7 +283,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 
 const screenshotsRule = "MODE-08"
 
-func screenshotsFolder(flag, repoDir string) (string, error) {
+func screenshotsFolder(ctx context.Context, flag, repoDir string) (string, error) {
 	const what = "--browser-screenshots"
 	root, err := repoRoot(repoDir)
 	if err != nil {
@@ -293,7 +297,7 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, err, screenshotsRule)
 	}
-	inside, err := screenOutputFolder(flag, ph, root, false)
+	inside, err := screenOutputFolder(ctx, flag, ph, root, false)
 	switch {
 	case err != nil:
 		return "", fmt.Errorf("%s %v (%s)", what, err, screenshotsRule)

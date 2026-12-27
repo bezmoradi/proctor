@@ -738,7 +738,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	opt.Whole = specFiles(rep)
 	opt.Described = nil
 	opt.Scrub = runner.NewSharedScrub()
-	rd, err := prepareReceived(o.received, repoDir, rep, opt.RunID)
+	rd, err := prepareReceived(ctx, o.received, repoDir, rep, opt.RunID)
 	if err != nil {
 		return setup(pathErrorCode(err), "received transcripts: "+err.Error())
 	}

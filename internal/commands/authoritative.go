@@ -190,7 +190,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
 		}
 	}
-	repo, err := gitrepo.Open(o.c.repo)
+	repo, err := gitrepo.Open(ctx, o.c.repo)
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(openRefusal(err)))
 		return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, exitInvalid, openRefusal(err), stdout, stderr)
@@ -762,7 +762,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		}
 		rns[k] = rn
 	}
-	rd, err := prepareReceived(o.received, o.repoDir, rep, opt.RunID)
+	rd, err := prepareReceived(ctx, o.received, o.repoDir, rep, opt.RunID)
 	if err != nil {
 		return refused(&runner.SetupError{ExitCode: pathErrorCode(err), Msgs: []string{"received transcripts: " + err.Error()}}), nil
 	}
