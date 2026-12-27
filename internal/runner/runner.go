@@ -25,6 +25,7 @@ import (
 	"proctor/internal/expr"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
 	"proctor/internal/toolpath"
 )
 
@@ -1430,22 +1431,21 @@ func (r *Runner) waitReady(ctx context.Context) string {
 	waiting, stopWaiting := context.WithCancel(rctx)
 	defer stopWaiting()
 	hosts := r.sess.ordered()
-	unready, crashes := make([]string, len(hosts)), make([]any, len(hosts))
-	var asking sync.WaitGroup
+	unready := make([]string, len(hosts))
+	var (
+		asking sync.WaitGroup
+		caught parallel.FirstPanic
+	)
 	for i, h := range hosts {
 		asking.Go(func() {
-			defer func() { crashes[i] = recover() }()
+			defer caught.Catch()
 			if unready[i] = r.readyWithin(ctx, rctx, waiting, h); unready[i] != "" {
 				stopWaiting()
 			}
 		})
 	}
 	asking.Wait()
-	for _, crash := range crashes {
-		if crash != nil {
-			panic(crash)
-		}
-	}
+	caught.Raise()
 	unready = slices.DeleteFunc(unready, func(msg string) bool { return msg == "" })
 	if ctx.Err() != nil && len(unready) > 0 {
 		return unready[0]
