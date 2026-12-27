@@ -715,6 +715,14 @@ drivers:
           args: [proctor/environments/selfcheck/prove/run.sh]
           kind: observe
           extra_args: 2
+        prove-long:
+          program: sh
+          args: [proctor/environments/selfcheck/prove/run.sh]
+          kind: act
+          targets: [proof]
+          extra_args: 1
+          timeout: 4m
+          start: true
         prove-report:
           program: sh
           args: [proctor/environments/selfcheck/prove-report/run.sh]

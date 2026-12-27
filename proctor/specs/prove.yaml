@@ -249,11 +249,17 @@ scenarios:
     name: "a package whose init panics, exits, waits forever or hangs is UNKNOWN with the reason, and a time limit or an interrupt stops every process it started and leaves nothing behind"
     steps:
       - id: starts
-        do: cli.run
-        with: { command: prove, args: [starts] }
-        timeout: 120s
+        do: cli.start
+        as: starts
+        with: { command: prove-long, args: [starts] }
+        expect: { equal: { $.started: true } }
+      - id: ended
+        do: cli.output
+        on: starts
+        eventually: { within: 3m, every: 1s }
         expect:
           equal:
+            $.exited: true
             $.exit_code: 0
             $.stdout_text: "UNKNOWN  PANICS  n\n  why: the formula can't be compared with the compiled function: the program that runs the function failed (exit status 2); it said \"panic: runtime error: integer divide by zero\"\nUNKNOWN  LEAVES  n\n  why: the formula can't be compared with the compiled function: the program that runs the function gave no usable answer: it ended after 0 of 256 answers\nUNKNOWN  WAITS  n\n  why: the formula can't be compared with the compiled function: the program that runs the function failed (exit status 2); it said \"fatal error: all goroutines are asleep - deadlock!\"\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== a hang\nUNKNOWN  HANGS-1  n\n  why: the formula can't be compared with the compiled function: the program that runs the function didn't end within 1m, so it was stopped; look at the package's init functions and variables, which run first\nUNKNOWN  HANGS-2  n\n  why: the formula can't be compared with the compiled function: the program that runs the function didn't end within 1m, so it was stopped; look at the package's init functions and variables, which run first\n\n2 proofs: 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\nleft in TMPDIR: 0\n== an interrupt\nexit 2\nUNKNOWN  HANGS-1  n\n  why: it was interrupted while it was running the function to compare it with the formula\nUNKNOWN  HANGS-2  n\n  why: it was interrupted while it was looking for inputs that meet requires\n\n2 proofs: 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nleft in TMPDIR: 0\n"
   - id: PRV-017
@@ -1371,11 +1377,17 @@ scenarios:
     name: "a program that waits is given longer than one that calculates: an init that sleeps for 12 seconds is no reason for UNKNOWN, and one that never ends is stopped by the processor time it used"
     steps:
       - id: slow
-        do: cli.run
-        with: { command: prove, args: [slow] }
-        timeout: 120s
+        do: cli.start
+        as: slow
+        with: { command: prove-long, args: [slow] }
+        expect: { equal: { $.started: true } }
+      - id: ended
+        do: cli.output
+        on: slow
+        eventually: { within: 3m, every: 1s }
         expect:
           equal:
+            $.exited: true
             $.exit_code: 0
             $.stdout_text: "PROVEN   WAITS  n\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  SPINS  n\n  why: the formula can't be compared with the compiled function: the program that runs the function didn't end within 10s of processor time, so it was stopped; look at the package's init functions and variables, which run first\n\n2 proofs: 1 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
 
