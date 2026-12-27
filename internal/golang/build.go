@@ -35,10 +35,14 @@ type program struct {
 }
 
 func (r *Reader) build(ctx context.Context, s *source) (*program, error) {
-	if s.built == nil && s.buildErr == nil {
-		s.built, s.buildErr = r.compile(ctx, s)
+	if s.built != nil || s.buildErr != nil {
+		return s.built, s.buildErr
 	}
-	return s.built, s.buildErr
+	p, err := r.compile(ctx, s)
+	if lasting(ctx, err) {
+		s.built, s.buildErr = p, err
+	}
+	return p, err
 }
 
 func (r *Reader) compile(ctx context.Context, s *source) (*program, error) {

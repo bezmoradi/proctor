@@ -44,7 +44,9 @@ func (q *inquiry) searchEdges(ctx context.Context) []Case {
 			found = append(found, a.Case)
 		}
 	}
-	q.edges[q.name] = found
+	if ctx.Err() == nil {
+		q.edges[q.name] = found
+	}
 	return slices.Clip(found)
 }
 

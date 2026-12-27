@@ -52,7 +52,7 @@ func (r *Reader) Run(ctx context.Context, name string, cases []proof.Case) ([]pr
 		return nil, err
 	}
 	outcomes, err := p.run(ctx, asked, most, cases, f)
-	if err != nil {
+	if err != nil && lasting(ctx, err) {
 		p.failed[function] = err
 	}
 	return outcomes, err

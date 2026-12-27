@@ -118,9 +118,13 @@ func (r *Reader) load(ctx context.Context, folder string) (*source, error) {
 	if l.err = r.checkFolder(folder); l.err == nil {
 		l.source, l.err = r.loadPackage(ctx, folder)
 	}
-	r.packages[folder] = l
+	if lasting(ctx, l.err) {
+		r.packages[folder] = l
+	}
 	return l.source, l.err
 }
+
+func lasting(ctx context.Context, err error) bool { return err == nil || ctx.Err() == nil }
 
 func (r *Reader) checkFolder(folder string) error {
 	if folder == "" {
