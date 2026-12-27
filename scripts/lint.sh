@@ -106,7 +106,7 @@ secrets)
 	"$tmp/gitleaks" git --config .gitleaks.toml --log-opts="--full-history -m --diff-filter=tuxdb HEAD" --ignore-gitleaks-allow --redact --no-banner --verbose .
 	;;
 tests)
-	find . \( -name '*_test.go' -o -name testdata \) -not -path './.git/*' >"$tmp/found" || exit 1
+	find . \( -name '*_test.go' -o -name testdata \) -not -path './.git/*' -not -path './.worktrees/*' >"$tmp/found" || exit 1
 	if [ -s "$tmp/found" ]; then
 		cat "$tmp/found"
 		echo "lint: AGENTS.md allows no *_test.go files and no testdata"
