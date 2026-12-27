@@ -254,3 +254,17 @@ scenarios:
               proctor validate, SIGINT: exit 2, its driver ended
               proctor approve A-1, SIGINT: exit 3, its driver ended
               proctor drivers pin app, SIGINT: exit 2, its driver ended
+  - id: RPR-014
+    name: "a run whose drivers aren't ready names every one of them, and one that waiting won't fix ends the wait for all"
+    steps:
+      - id: unready
+        do: cli.run
+        with: { command: reported-runs, args: [unready] }
+        timeout: 120s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              two that never get ready: exit 2: not ready: driver database: not ready after 1s, the --ready-timeout: no database yet; driver queue: not ready after 1s, the --ready-timeout: no queue yet|RESULT: ERROR
+              one that waiting will not fix: exit 2: not ready: driver database: not ready yet when another driver ended the wait: no database yet; driver queue: the queue is of the wrong kind; not retried, because waiting won't fix it|RESULT: ERROR
+              all ready: exit 0: RESULT: PASSED

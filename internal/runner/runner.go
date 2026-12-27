@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -1426,21 +1427,39 @@ func (r *Runner) baseVars(runID string) expr.Vars {
 func (r *Runner) waitReady(ctx context.Context) string {
 	rctx, cancel := context.WithTimeout(ctx, r.opt.ReadyTimeout)
 	defer cancel()
-	for _, h := range r.sess.ordered() {
-		if msg := r.readyWithin(ctx, rctx, h); msg != "" {
-			return msg
+	waiting, stopWaiting := context.WithCancel(rctx)
+	defer stopWaiting()
+	hosts := r.sess.ordered()
+	unready, crashes := make([]string, len(hosts)), make([]any, len(hosts))
+	var asking sync.WaitGroup
+	for i, h := range hosts {
+		asking.Go(func() {
+			defer func() { crashes[i] = recover() }()
+			if unready[i] = r.readyWithin(ctx, rctx, waiting, h); unready[i] != "" {
+				stopWaiting()
+			}
+		})
+	}
+	asking.Wait()
+	for _, crash := range crashes {
+		if crash != nil {
+			panic(crash)
 		}
 	}
-	return ""
+	unready = slices.DeleteFunc(unready, func(msg string) bool { return msg == "" })
+	if ctx.Err() != nil && len(unready) > 0 {
+		return unready[0]
+	}
+	return strings.Join(unready, "; ")
 }
 
 func (r *Runner) readyHost(ctx context.Context, h *host) string {
 	rctx, cancel := context.WithTimeout(ctx, r.opt.ReadyTimeout)
 	defer cancel()
-	return r.readyWithin(ctx, rctx, h)
+	return r.readyWithin(ctx, rctx, rctx, h)
 }
 
-func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
+func (r *Runner) readyWithin(ctx, rctx, waiting context.Context, h *host) string {
 	last := "no answer"
 	for {
 		var res protocol.ReadyResult
@@ -1473,11 +1492,14 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			}
 		}
 		select {
-		case <-rctx.Done():
-			if ctx.Err() != nil {
+		case <-waiting.Done():
+			switch {
+			case ctx.Err() != nil:
 				return fmt.Sprintf("driver %s: the run was interrupted while waiting: %s", h.name, last)
+			case rctx.Err() != nil:
+				return fmt.Sprintf("driver %s: not ready after %s, the --ready-timeout: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
 			}
-			return fmt.Sprintf("driver %s: not ready after %s, the --ready-timeout: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
+			return fmt.Sprintf("driver %s: not ready yet when another driver ended the wait: %s", h.name, last)
 		case <-time.After(readyPause):
 		}
 	}
