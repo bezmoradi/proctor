@@ -193,11 +193,27 @@ scenarios:
   - id: LNG-016
     name: "a Go function proven through the form of a language program gives the same result, input and reason as one Proctor reads itself, over a method that writes through its pointer, lists, writes and appends, with rules at the loops"
     steps:
-      - id: lists
+      - id: lists-1
         do: cli.run
-        with: { command: languages, args: [golang-lists] }
+        with: { command: languages, args: [golang-lists, 1/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   CHARGE-1  n\n  compared: the formula and the compiled function agree in N cases\nBROKEN   NAMED-1  n\n  breaks: result < 1\n  with: items = [{Name: \"a\", Price: 0}, {Name: \"\", Price: 0}], name = \"\"\n  gives: result = 1, after(items) = [{Name: \"a\", Price: 0}, {Name: \"\", Price: 0}]\nPROVEN   DOUBLE-1  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   WITHOUT-1  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   MORE-1  n\n  compared: the formula and the compiled function agree in N cases\nBROKEN   MORE-2  n\n  breaks: result[len(list) + 1] > v\n  with: list = [], v = 9223372036854775807\n  gives: result = [9223372036854775807, -9223372036854775808], after(list) = []\n\n6 proofs: 4 proven, 2 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nthe same through the form\n"
+            $.stdout_text: "PROVEN   CHARGE-1  n\n  compared: the formula and the compiled function agree in N cases\nBROKEN   NAMED-1  n\n  breaks: result < 1\n  with: items = [{Name: \"a\", Price: 0}, {Name: \"\", Price: 0}], name = \"\"\n  gives: result = 1, after(items) = [{Name: \"a\", Price: 0}, {Name: \"\", Price: 0}]\n\n2 proofs: 1 proven, 1 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nthe same through the form\n"
+      - id: lists-2
+        do: cli.run
+        with: { command: languages, args: [golang-lists, 2/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   DOUBLE-1  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   WITHOUT-1  n\n  compared: the formula and the compiled function agree in N cases\n\n2 proofs: 2 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\nthe same through the form\n"
+      - id: lists-3
+        do: cli.run
+        with: { command: languages, args: [golang-lists, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   MORE-1  n\n  compared: the formula and the compiled function agree in N cases\nBROKEN   MORE-2  n\n  breaks: result[len(list) + 1] > v\n  with: list = [], v = 9223372036854775807\n  gives: result = [9223372036854775807, -9223372036854775808], after(list) = []\n\n2 proofs: 1 proven, 1 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nthe same through the form\n"
