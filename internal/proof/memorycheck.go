@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"slices"
 )
 
 const checkedItems = 4
@@ -13,8 +14,7 @@ func (q *inquiry) checkMemories(ctx context.Context, all []Expr) error {
 	var kinds []Type
 	var gather func(Expr)
 	gather = func(e Expr) {
-		if name := "writing " + typeName(e.Type); writes(e) && !q.checked[name] {
-			q.checked[name] = true
+		if writes(e) && !q.checked[writing(e.Type)] && !slices.Contains(kinds, e.Type) {
 			kinds = append(kinds, e.Type)
 		}
 		for _, a := range e.Args {
@@ -30,9 +30,12 @@ func (q *inquiry) checkMemories(ctx context.Context, all []Expr) error {
 				return err
 			}
 		}
+		q.checked[writing(t)] = true
 	}
 	return nil
 }
+
+func writing(t Type) string { return "writing " + typeName(t) }
 
 func (q *inquiry) compareWrites(ctx context.Context, of Type, whole bool) error {
 	memory, source := Variable{Name: "memory", Type: of}, Variable{Name: "source", Type: of}
