@@ -1040,7 +1040,7 @@ func scopeOf(ex *model.Expect) runScope {
 			}
 			for _, c := range seg.Filter.Conds {
 				if c.Text && runRef(c.Value.(string)) {
-					out = append(out, expr.PathOf(segs[:i+1]).String())
+					out = append(out, expr.FromSegments(segs[:i+1]).String())
 					break
 				}
 			}
@@ -1064,7 +1064,7 @@ func (sc *runScope) addRecords(p string, x any) {
 		}
 		segs := q.Segments()
 		if n := len(segs); n > 1 && !segs[n-1].IsIndex && segs[n-1].Filter == nil {
-			*sc = append(*sc, expr.PathOf(segs[:n-1]).String())
+			*sc = append(*sc, expr.FromSegments(segs[:n-1]).String())
 		}
 	case map[string]any:
 		for _, k := range slices.Sorted(maps.Keys(t)) {

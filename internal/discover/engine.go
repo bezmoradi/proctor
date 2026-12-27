@@ -1005,7 +1005,7 @@ func (e *engine) shrinkRow(ctx context.Context, fam *family, start *row, budget 
 				if !ok {
 					break
 				}
-				if vals == nil {
+				if vals == nil || slices.EqualFunc(vals, cur.vals, value.same) {
 					continue
 				}
 				cand, err := e.build(fam, cur.id, cur.seed, vals)

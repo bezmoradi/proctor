@@ -376,6 +376,9 @@ func driverLine(d runner.DriverInfo, width int) string {
 	if d.SourceCommit != "" {
 		line += "  source from base " + safe(shortCommit(d.SourceCommit))
 	}
+	if d.CheckoutDiffers != "" {
+		line += "  " + checkoutNotTested
+	}
 	return line
 }
 

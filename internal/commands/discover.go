@@ -219,13 +219,13 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return rc.run(ctx, rep, specs, dir, env, true, derived)
 		}}
 	}
-	plan.Show = func(v any) string {
-		text := expr.ToText(v)
+	clean := func(text string) string {
 		for _, sc := range scrubs {
 			text = sc.Clean(text)
 		}
 		return text
 	}
+	plan.Show = func(v any) string { return clean(expr.ToText(v)) }
 	if !o.noProgress {
 		plan.Progress = func(line string) { fmt.Fprintln(stderr, "proctor discover: "+safe(line)) }
 	}
@@ -244,6 +244,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		scripts = append(scripts, out.Differential.Up, out.Differential.Down)
 	}
 	fillScriptTails(scrubs, append(runner.SensitiveValues(os.Environ()), out.Hidden()...), scripts...)
+	out.Clean(clean)
 	aborted := ctx.Err() != nil
 	if aborted && out.ExitCode == exitOK {
 		out.ExitCode = exitError

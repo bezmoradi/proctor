@@ -251,7 +251,7 @@ func throughElement(p, list string) bool {
 	}
 	segs := q.Segments()
 	for i, seg := range segs {
-		if expr.PathOf(segs[:i]).String() == list {
+		if expr.FromSegments(segs[:i]).String() == list {
 			return seg.IsIndex || seg.Filter != nil
 		}
 	}

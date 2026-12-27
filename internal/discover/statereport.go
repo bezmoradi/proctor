@@ -30,12 +30,12 @@ type Checkpoint struct {
 	Checked       []int             `json:"checked"`
 	Discards      []PrefixDiscard   `json:"discards,omitempty"`
 	Catches       []CheckpointCatch `json:"catches,omitempty"`
-	Reason        string            `json:"reason,omitempty"`
+	Reason        string            `json:"reason,omitempty" said:"app"`
 }
 
 type PrefixDiscard struct {
 	Step   int    `json:"step"`
-	Reason string `json:"reason"`
+	Reason string `json:"reason" said:"app"`
 }
 
 type CheckpointCatch struct {
@@ -53,7 +53,7 @@ type Implication struct {
 	Applied  int      `json:"applied"`
 	Held     int      `json:"held"`
 	Failed   int      `json:"failed"`
-	Problems []string `json:"problems,omitempty"`
+	Problems []string `json:"problems,omitempty" said:"app"`
 }
 
 type ImplicationCounterexample struct {
@@ -73,7 +73,7 @@ type Sequence struct {
 	From          string `json:"from"`
 	Specification string `json:"specification"`
 	Status        string `json:"status"`
-	Reason        string `json:"reason,omitempty"`
+	Reason        string `json:"reason,omitempty" said:"app"`
 	Search
 	Counts
 	Seeds         []SeedCounts `json:"seeds"`
@@ -121,7 +121,7 @@ type SequenceCounterexample struct {
 	Seed           int64         `json:"seed,omitempty"`
 	Case           string        `json:"case"`
 	Catch          SequenceCatch `json:"catch"`
-	OriginalSaid   string        `json:"original_message,omitempty"`
+	OriginalSaid   string        `json:"original_message,omitempty" said:"app"`
 	Original       []string      `json:"original"`
 	Shrunk         []string      `json:"shrunk"`
 	Shrink         Shrink        `json:"shrink"`

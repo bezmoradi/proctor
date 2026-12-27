@@ -180,6 +180,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		return refusalReport("proctor mutate", o.reportTo.path, "", o.json, exitError, err.Error(), stdout, stderr)
 	}
 	fillMutateTails(out, ci.opt.Scrub)
+	out.Clean(ci.opt.Scrub.Clean)
 	aborted := ctx.Err() != nil
 	if aborted && out.ExitCode == exitOK {
 		out.ExitCode = exitError
@@ -461,11 +462,12 @@ func (p *mutateProgress) event(ev mutate.Event) {
 	case r.Summary != nil && r.Verdict == mutate.Passed:
 		line += fmt.Sprintf("  %s passed", plural.Count(r.Summary.Passed, "scenario"))
 	}
-	if r.Message != "" {
-		line += "  " + safe(r.Message+scriptLogs(*r))
+	message, firstError := r.Unquoted()
+	if message != "" {
+		line += "  " + safe(message+scriptLogs(*r))
 	}
-	if r.FirstError != nil && r.Verdict == mutate.Errored {
-		line += "; first error: " + safe(r.FirstError.Line())
+	if firstError != "" {
+		line += "; first error: " + safe(firstError)
 	}
 	fmt.Fprintln(p.w, line)
 }

@@ -104,7 +104,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 
 **Two lists can share memory**, as in Go: `Copy(m[1:3], m[0:2])` gives a function two lists with one item in common. A proof covers such calls too, unless `requires` says `apart(x, y)`.
 
-A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, and `y = [0, 3] (y[0] is x[1])` shares memory with `x`. Proctor looks for short lists with small items first.
+A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, and `y = [0, 3] (y[0] is x[1])` shares memory with `x`. Proctor looks for short lists with small items first: up to 3 items or bytes each, or fewer when a function has many lists and texts. When that shows no break, it lets Z3 choose the lengths, with room for 64 items and bytes in all, and then looks for a shorter case. The input shown isn't always the shortest, and a break that only longer lists show can stay UNKNOWN.
 
 ### Rules at a loop
 
@@ -162,12 +162,15 @@ What another language's driver translates is up to that driver.
 - the operators on whole numbers and truth values, and conversions between whole-number types;
 - structs: literals, fields, copies, embedded structs, and `==` between structs whose fields it can all compare ([Structs](#structs));
 - calls of functions and methods of the same module, whose source it reads ([Calls](#calls));
+- `min` and `max` of whole numbers;
+- calls of `strings.HasPrefix`, `strings.HasSuffix`, `strings.CutPrefix`, `strings.TrimPrefix`, `strings.TrimSuffix`, `strings.Contains`, `strings.Cut`, `slices.Contains` and `slices.Equal` ([Calls](#calls));
+- package-level variables that nothing writes ([Package-level variables](#package-level-variables));
 - one pointer to a struct as a parameter or receiver, and the address of a local struct passed to a call ([Pointers](#pointers));
 - errors made by `errors.New` and `fmt.Errorf`, and `nil` ([Errors](#errors));
 - slices and text: `len`, `cap`, indexes, slicing, writing an item or a field of one, `append`, `copy`, `make`, `clear`, slices written out, `+` and `+=` between texts, conversions between a text and `[]byte`, and `==` of a slice with `nil` and of a text with a text ([Lists and text](#lists-and-text));
 - `for` loops, `range` over a number or a slice, `break` and `continue` ([Loops](#loops)).
 
-A division by zero, a negative shift count, a field read or written through a nil pointer, an index or a slice outside its bounds, a length or capacity `make` can't take and a reached `panic` make the function panic. Anything else, such as a map, a label, `defer`, an interface other than `error` or a package-level variable, gives UNKNOWN, also in a branch that no input reaches.
+A division by zero, a negative shift count, a field read or written through a nil pointer, an index or a slice outside its bounds, a length or capacity `make` can't take and a reached `panic` make the function panic. Anything else, such as a map, a label, `defer`, or an interface other than `error`, gives UNKNOWN, also in a branch that no input reaches.
 
 Go leaves open whether a value is read before or after a call in the same statement that changes it, as in `a.spent + a.Charge(5)`, and which of the two comes first when a division and a later call can both panic. So does an assignment such as `a, b = a << n, a / b`, where two values can panic and one reads what the assignment changes. The same holds for an item read before a call or an `append` in the same statement that writes to such a list, as in `x[0] + set(x)`. Such a statement is UNKNOWN: give the first part a statement of its own.
 
@@ -186,13 +189,15 @@ A write to an item is seen by every slice that shares it, the caller's too, and 
 
 **`append(x, make([]T, n)...)` with an `n` that is too large has two panic texts:** `growslice: len out of range` in a normal build, and `makeslice: len out of range` in one with `-gcflags=-N` or `-race`. Proctor takes them as the same panic, for this form only, and names both.
 
+**`make([]T, len(s))` for a text or slice `s` of any length is UNKNOWN when an item of `T` is larger than one of `s`.** Go panics when a list needs more than 2^48 bytes, and nothing in Go says that `s` can't be long enough for that. Let `requires` limit the length, as `len(s) <= 1000` does.
+
 These give UNKNOWN:
 
 - slices of slices, slices of errors or pointers, slices of structs that hold a slice or an error, slices of `struct{}`, arrays, and pointers to an item;
 - a pointer beside a slice whose items hold the pointer's struct, such as `func Put(p *point, x []point)`: the pointer could point to an item;
 - `range` over a text, which gives characters and not bytes, `<` between texts, `[]rune(s)` and `string(r)` of a character;
 - a `range` loop that sets an item, such as `for _, x[0] = range y`;
-- `min` and `max`;
+- `min` and `max` of texts;
 - a slice written out with more than 256 items;
 - a constant text of more than 1,024 bytes. The texts a function uses without joining them count together.
 
@@ -205,6 +210,8 @@ Proctor follows a loop turn by turn, at most 64 turns for one function with all 
 - a loop with a fixed number of turns, such as `for i := range 8`, or `for a != 0 { a &= a - 1 }` for a `uint8`;
 - a loop over a list whose length `requires` limits, as `len(x) <= 3` does. The more turns, the harder the question, so keep the limit small.
 
+When a question about all ways through the function at once is too hard, Proctor asks about each way alone, up to 64 of them. That settles rules such as `every(i, 0, len(x), x[i] != v || some(j, 0, len(result), result[j] == x[i]))` for a loop that keeps some items of a short list.
+
 Any other loop is settled by [rules at the loop](#rules-at-a-loop), those Proctor finds itself and yours, together with a proof that the loop ends. Without enough of them the result is UNKNOWN, however many turns were followed: **a limited look is never a PROVEN**. An input that breaks a rule in the turns followed is BROKEN as always.
 
 ### Structs
@@ -213,7 +220,27 @@ A struct may hold fields of types Proctor doesn't translate, such as fractions, 
 
 ### Calls
 
-A called function counts as if it were written where it is called, and a panic in it is shown at its own line. A call of a function of the standard library or another module, of a function that is recursive, generic or variadic, through an interface or of a function in a variable is UNKNOWN. So is a function that takes more than 2000 steps with all it calls.
+A called function counts as if it were written where it is called, and a panic in it is shown at its own line. A call of a function of another module or of the standard library, apart from those below, of a function that is recursive, generic or variadic, through an interface or of a function in a variable is UNKNOWN. So is a function that takes more than 2000 steps with all it calls.
+
+Of the standard library, Proctor knows what these nine give, and what `errors.New` and `fmt.Errorf` do ([Errors](#errors)):
+
+- `strings.HasPrefix(s, prefix)`, `strings.CutPrefix(s, prefix)` and `strings.TrimPrefix(s, prefix)`;
+- `strings.HasSuffix(s, suffix)` and `strings.TrimSuffix(s, suffix)`;
+- `strings.Contains(s, part)` and `strings.Cut(s, separator)`, which take the first match. An empty part is found at the start of every text;
+- `slices.Contains(x, v)` and `slices.Equal(x, y)`, for slices whose items Proctor can compare with `==`. An empty slice equals nil.
+
+It doesn't read their source: it holds its own meaning of each, which the [comparison](#the-comparison) checks against the compiled function as it does the rest. Texts are compared byte by byte, also ones that aren't valid UTF-8. The package's path decides and not its name in the file, so a package of your own called `strings` is read like any other. One of the nine in a variable is UNKNOWN. A rule can't call them: `every`, `some` and a part such as `s[0:len(p)] == p` say the same ([Rules about lists and text](#rules-about-lists-and-text)).
+
+### Package-level variables
+
+A package-level variable counts as its first value when Proctor sees that nothing can change it:
+
+- its name is unexported, since any other package can write an exported one;
+- its first value is written out with constants: a number, a truth, a text, a struct of these, or a slice of any of them, such as `var closed = []string{"exec", "write"}`;
+- nothing in its package assigns to it or a part of it, or takes its address;
+- a slice is only read: with an index, `range`, `len` or `cap`, copied with `copy` or `append(x, closed...)`, compared with `nil`, or given to `slices.Contains`, `slices.Equal` or a function of the module that only reads it in turn. Returning it, putting it in another variable or field, or a part such as `closed[1:]` is enough to refuse it, since that memory could be written later.
+
+Any other one is UNKNOWN, and the reason names the line that could change it. An error variable has [rules of its own](#errors).
 
 ### Pointers
 
@@ -227,7 +254,7 @@ An error is nil or not nil, and nothing else is known of it: its text, `errors.I
 
 ### The `go` command
 
-When a proof names a Go function, Proctor needs the `go` command on `PATH`, and without it ends with exit 2. It asks `go list` for the package's files, for the machine's own system and architecture and with your environment, `GOFLAGS` included, so the files it translates are the files your build compiles. A module written for a newer Go than the one this `proctor` was built with is UNKNOWN, and so is code that only a newer `go` command takes. `GOFLAGS` can't hold `-overlay`, which Proctor needs itself.
+When a proof names a Go function, Proctor needs the `go` command on `PATH`, and without it ends with exit 2. It asks `go list` for the package's files, for the machine's own system and architecture and with your environment, `GOFLAGS` included, so the files it translates are the files your build compiles. A module written for a newer Go than the one this `proctor` was built with is UNKNOWN, and so is code that only a newer `go` command takes. `GOFLAGS` can't hold `-overlay`, which Proctor needs itself. When something else empties Go's build cache while `go` runs, such as `go clean -cache` in another terminal, the proof is UNKNOWN and the reason says so: run it again, or give the run a `GOCACHE` of its own.
 
 ## The comparison
 
@@ -235,6 +262,7 @@ PROVEN relies on two things: that Proctor translated the function and the rules 
 
 - It builds the package with `go test -c`, once for all its proofs, with a small program around it, and runs the compiled function on chosen inputs. Z3 calculates the outcome of the formula for the same inputs, from the same text it was given for the proof. Every result, every field of a struct a pointer points to after the call, or the kind of panic, must be the same. A method is called with a real receiver, and unexported fields are set as the input says.
 - It calculates each rule, and each part of a rule, a second time, with exact numbers and without Z3, for those inputs and for chosen results. Both must agree.
+- When it asked Z3 about each way through the function alone, it checks that each input takes exactly one of these ways and ends there as the run does.
 - It checks each rule at a loop at the start of the turns those runs take, so a wrong one is mostly found in a real call.
 - It checks what each operator the formula uses, such as a signed division of 64 bits, means to Z3, at the edges of its types.
 
@@ -268,6 +296,8 @@ PROVEN also needs one real input that meets `requires` by exact numbers, without
 
 When Proctor can't finish the comparison, for example because Z3 finds no input that takes a branch, the result is UNKNOWN. The reason starts with `not proven: the rules hold in Proctor's formulas, but it couldn't finish comparing the formulas with the compiled function`, and names what is missing. That is no weaker kind of PROVEN: a wrong formula would say the same.
 
+An input that takes more than 50,000 steps, where every item written counts as one, isn't compared. Nor is one that needs over 100 items and bytes more than the shortest that `requires` allows, unless the function was settled by rules at its loops. When every input Proctor tries takes too many steps, the result is UNKNOWN.
+
 When a comparison fails, the result is UNKNOWN, with the input and both outcomes: that is a mistake in Proctor, so please report it. For a function a [language driver](language-programs.md) translates, it is one in the driver, and the message names it.
 
 Before it says BROKEN, Proctor runs the compiled function with the input Z3 found, and checks the rule on the real result.
@@ -284,9 +314,9 @@ Proctor runs Z3 5.5.0 as a separate program, on Linux and macOS, for x64 and arm
 
 ### Limits
 
-Z3 stops after a fixed amount of work for each question, 20 million units of its own count (`rlimit`), and not after a time. A slower machine takes longer and gives the same answer; the whole amount takes 7 to 16 seconds on a Raspberry Pi 5. A proof that reaches the limit is UNKNOWN: split the function, or let `requires` allow fewer inputs. Multiplying two unknown numbers, or dividing by one, is the usual cause: let `requires` keep one of them small. Looking for inputs to compare on gets a quarter of that work for each question.
+Z3 stops after a fixed amount of work for each question, 20 million units of its own count (`rlimit`), and not after a time. A slower machine takes longer and gives the same answer; the whole amount takes 7 to 16 seconds on a Raspberry Pi 5. A proof that reaches the limit is UNKNOWN: split the function, or let `requires` allow fewer inputs. Multiplying two unknown numbers, or dividing by one, is a usual cause: let `requires` keep one of them small. Looking for inputs to compare on gets a quarter of that work for each question.
 
-**Numbers in rules at a loop** go to Z3 as whole numbers that wrap where Go's do, which means the same and is far less work. Whole numbers can't say what `^`, `|`, `&` with a number other than 0, 1, 3, 7 and so on, and a shift by a variable give. There Proctor lets the value be anything, so a rule about such a value can stay UNKNOWN although it holds.
+**Numbers** go to Z3 as bits. In rules at a loop they go as whole numbers that wrap where Go's do, which means the same. A question that reaches the limit in one form is asked once more in the other, unless more than two unknown numbers are multiplied in it. That is often far less work: dividing by a large constant is hard in bits and easy in whole numbers. Whole numbers can't say what `^`, `|`, `&` with a number other than 0, 1, 3, 7 and so on, and a shift by a variable give. There Proctor lets the value be anything, so a rule about such a value can stay UNKNOWN although it holds.
 
 **Rules about every item** go to Z3 only for the items the function and the rules name, unless the length is fixed. That can't make a wrong rule look proven, but a rule can stay UNKNOWN although it holds.
 

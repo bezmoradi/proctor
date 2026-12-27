@@ -1,0 +1,14 @@
+project: output-long
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        people:
+          program: sh
+          args: [-c, 'echo "[{\"name\":\"Ada\"}]"']
+          kind: observe
+environment:
+  up: env/up.sh
+  down: env/down.sh

@@ -45,7 +45,7 @@ type source struct {
 	types      *types.Package
 	layouts    map[types.Type]layout
 	declared   map[string]*ast.FuncDecl
-	errors     map[string]bool
+	keeps      map[types.Object]string
 	others     *others
 	translated map[string]translation
 	built      *program

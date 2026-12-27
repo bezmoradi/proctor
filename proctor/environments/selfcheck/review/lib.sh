@@ -1,4 +1,10 @@
 #!/bin/sh
+unset POSIXLY_CORRECT
+echo() (
+	POSIXLY_CORRECT=1
+	unset -f echo
+	echo "$@"
+)
 set -u
 export GIT_AUTHOR_NAME=selfcheck GIT_AUTHOR_EMAIL=selfcheck@example.invalid GIT_COMMITTER_NAME=selfcheck GIT_COMMITTER_EMAIL=selfcheck@example.invalid
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 PROCTOR_NO_UPDATE_CHECK=1
@@ -29,6 +35,13 @@ say() {
 	shift 2
 	"$@" >"$tmp/said" 2>&1
 	code=$?
-	found=$(sed "s#$tmp#TMP#g" "$tmp/said" | grep -oE "$want" | awk '!seen[$0]++' | head -n "${lines:-1}" | tr '\n' '|')
+	found=$(sed "s#$tmp#TMP#g" "$tmp/said" | grep -oE "$want" | awk '!seen[$0]++' | head -n "${lines:-1}" | tr '\n' '|' | sed 's/\\x/\\&/g')
 	echo "$label: exit $code: ${found%|}"
 }
+
+to_full_file() (
+	exec >"$tmp/full"
+	perl -e 'truncate STDOUT, 2 ** 31 and sysseek STDOUT, 0, 2 or die $!' || exit 9
+	ulimit -f 2097152 || exit 9
+	"$@"
+)

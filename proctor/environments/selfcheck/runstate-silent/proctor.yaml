@@ -1,0 +1,20 @@
+project: selfcheck-runstate-silent
+manifest: manifest.yaml
+drivers:
+  stuck:
+    command: [python3, driver.py]
+    operations: { answer: observe }
+    policy: {}
+  cli:
+    official: cli
+    policy:
+      commands:
+        turn:
+          program: sh
+          args: [-c, 'if [ "$1" = stuck ]; then kill -STOP "$PPID"; exec sleep 30; fi; echo "turn $1"', turn]
+          kind: observe
+          targets: [turn]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

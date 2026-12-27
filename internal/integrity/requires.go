@@ -443,8 +443,8 @@ var (
 			"overflow_reason": "cli.screen_overflow",
 		},
 	}
-	textCutMarks = map[string]bool{"text_truncated": true, "html_truncated": true}
-	opFeatures   = map[string]string{
+	cutMarkFeatures = map[string]string{"text_truncated": "fake.text_cut_marks", "html_truncated": "fake.text_cut_marks", "json_truncated": "fake.json_cut_mark"}
+	opFeatures      = map[string]string{
 		"cli.output":      "cli.processes",
 		"cli.messages":    "cli.rpc",
 		"cli.resize":      "cli.terminal",
@@ -1100,8 +1100,12 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 				u.note(f, where)
 			}
 		}
-		if official == "fake" && slices.ContainsFunc(p.Segments(), func(seg expr.Segment) bool { return textCutMarks[seg.Name] }) {
-			u.note("fake.text_cut_marks", where)
+		if official == "fake" {
+			for _, seg := range p.Segments() {
+				if f := cutMarkFeatures[seg.Name]; f != "" {
+					u.note(f, where)
+				}
+			}
 		}
 	}
 }

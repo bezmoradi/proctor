@@ -67,8 +67,8 @@ say modules-long 'INT-13|a submodule here|RESULT: [A-Z]+|valid' proctor validate
 lab output -fapp/tools/p.awk
 sed 's/equal: { $.exit_code: 0 }, matches: .*/equal: { $.exit_code: 0, $.stdout_text: other } } }]/' proctor/specs/a.yaml >"$tmp/x" && cp "$tmp/x" proctor/specs/a.yaml
 for flags in "--json" "--report $tmp/out.json" "--json --report $tmp/out.json"; do
-	say "unwritten $(echo "$flags" | sed "s#$tmp#TMP#")" 'writing the [A-Za-z ]*output' sh -c "proctor run --no-progress $flags >/dev/full"
-	echo "unwritten: reported $(grep -c 'no space' "$tmp/said") time by $(echo "$flags" | sed "s#$tmp#TMP#")"
+	say "unwritten $(echo "$flags" | sed "s#$tmp#TMP#")" 'writing the [A-Za-z ]*output' to_full_file sh -c "proctor run --no-progress $flags"
+	echo "unwritten: reported $(grep -c 'file too large' "$tmp/said") time by $(echo "$flags" | sed "s#$tmp#TMP#")"
 done
 
 mkfifo "$tmp/pipe"

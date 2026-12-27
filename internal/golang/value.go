@@ -72,10 +72,10 @@ func (t *translator) scalar(e ast.Expr) (proof.Expr, error) {
 
 func (t *translator) single(e ast.Expr, v value) (proof.Expr, error) {
 	if v.null || v.to != nil || len(v.parts) != 1 || isError(v.of) {
-		return proof.Expr{}, t.unsupported(describeExpr(e), e.Pos())
+		return proof.Expr{}, t.unsupported(t.describe(e), e.Pos())
 	}
 	if _, plain := typeOf(v.of); !plain {
-		return proof.Expr{}, t.unsupported(describeExpr(e), e.Pos())
+		return proof.Expr{}, t.unsupported(t.describe(e), e.Pos())
 	}
 	return v.parts[0], nil
 }
@@ -138,17 +138,21 @@ func (t *translator) look(e ast.Expr) (value, error) {
 		case "copy":
 			count, err := t.copied(e)
 			return known(tv.Type, count), err
+		case "max":
+			return t.outermost(e, tv.Type, func(x, best proof.Expr) proof.Expr { return proof.Apply(proof.OpLt, proof.Bool, best, x) })
+		case "min":
+			return t.outermost(e, tv.Type, func(x, best proof.Expr) proof.Expr { return proof.Apply(proof.OpLt, proof.Bool, x, best) })
 		}
 		values, err := t.call(e)
 		if err != nil {
 			return value{}, err
 		}
 		if len(values) != 1 {
-			return value{}, t.unsupported(describeExpr(e), e.Pos())
+			return value{}, t.unsupported(t.describe(e), e.Pos())
 		}
 		return values[0], nil
 	}
-	return value{}, t.unsupported(describeExpr(e), e.Pos())
+	return value{}, t.unsupported(t.describe(e), e.Pos())
 }
 
 func (t *translator) named(name *ast.Ident, whole ast.Expr) (value, error) {
@@ -160,10 +164,17 @@ func (t *translator) named(name *ast.Ident, whole ast.Expr) (value, error) {
 	if !ok || global.Pkg() == nil || global.Parent() != global.Pkg().Scope() {
 		return value{}, t.unsupported("the name "+types.ExprString(whole), name.Pos())
 	}
-	if global.Pkg() == t.src.types && t.src.fixedErrors()[global.Name()] {
+	first, why := t.src.fixed(global)
+	if why != "" {
+		return value{}, t.unsupported("the package-level variable "+types.ExprString(whole)+" ("+why+")", whole.Pos())
+	}
+	if isError(global.Type()) {
 		return known(errorType, proof.Truth(true)), nil
 	}
-	return value{}, t.unsupported("the package-level variable "+types.ExprString(whole), whole.Pos())
+	var v value
+	var err error
+	t.unwatched(func() { v, err = t.give(first, global.Type()) })
+	return v, err
 }
 
 func (t *translator) selected(e *ast.SelectorExpr) (value, error) {
@@ -172,7 +183,7 @@ func (t *translator) selected(e *ast.SelectorExpr) (value, error) {
 	case selection == nil:
 		return t.named(e.Sel, e)
 	case selection.Kind() != types.FieldVal:
-		return value{}, t.unsupported(describeExpr(e), e.Pos())
+		return value{}, t.unsupported(t.describe(e), e.Pos())
 	}
 	v, err := t.look(e.X)
 	if err != nil {
@@ -206,7 +217,7 @@ func (t *translator) follow(v value, path []int, e ast.Expr) (value, error) {
 
 func (t *translator) pointed(v value, e ast.Expr) (value, error) {
 	if v.to == nil {
-		return value{}, t.unsupported(describeExpr(e), e.Pos())
+		return value{}, t.unsupported("a read of "+oneLine(e)+" through a pointer of type "+t.src.typeName(v.of), e.Pos())
 	}
 	if v.to.set.Op != proof.OpConst && !t.checked[v.to.name] {
 		t.panicIf(e.Pos(), proof.Not(v.to.set), nilPointer)
@@ -217,14 +228,14 @@ func (t *translator) pointed(v value, e ast.Expr) (value, error) {
 
 func (t *translator) address(e *ast.UnaryExpr, of types.Type) (value, error) {
 	if _, ok := pointedStruct(of); !ok {
-		return value{}, t.unsupported(describeExpr(e), e.Pos())
+		return value{}, t.unsupported(t.describe(e), e.Pos())
 	}
 	v, err := t.look(e.X)
 	if err != nil {
 		return value{}, err
 	}
 	if !v.stored || !t.src.layoutOf(v.of).known {
-		return value{}, t.unsupported(describeExpr(e), e.Pos())
+		return value{}, t.unsupported(t.describe(e), e.Pos())
 	}
 	return value{of: of, to: &pointer{set: proof.Truth(true), at: v}}, nil
 }
@@ -236,7 +247,7 @@ func (t *translator) literal(e *ast.CompositeLit, of types.Type) (value, error) 
 	fields, ok := of.Underlying().(*types.Struct)
 	l := t.src.layoutOf(of)
 	if !ok || !l.known {
-		return value{}, t.unsupported(describeExpr(e), e.Pos())
+		return value{}, t.unsupported(t.describe(e), e.Pos())
 	}
 	out := value{of: of, parts: zeros(l)}
 	for i, element := range e.Elts {
@@ -244,7 +255,7 @@ func (t *translator) literal(e *ast.CompositeLit, of types.Type) (value, error) 
 			o := t.src.info.Uses[pair.Key.(*ast.Ident)]
 			for i = 0; fields.Field(i) != o; i++ {
 				if i+1 == fields.NumFields() {
-					return value{}, t.unsupported(describeExpr(e), e.Pos())
+					return value{}, t.unsupported(t.describe(e), e.Pos())
 				}
 			}
 			element = pair.Value

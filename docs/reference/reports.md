@@ -246,12 +246,13 @@ A placed file's scenarios appear once per instance and count once in `summary`.
 | `platform` | text | a driver that ran in its image | the image's platform |
 | `host_program` | text | a repository driver whose `command` ran on this machine | the absolute path of the program its `command` started, from `PATH` or its folder, so an authoritative report shows its runtime came from the CI machine, not a pinned image |
 | `source_commit` | text | authoritative mode, a repository driver | the base commit its folder came from |
+| `checkout_differs` | text | authoritative mode, a repository driver whose `command` ran on this machine, when the checkout wasn't the tested commit before the first scenario or after the last | the first difference found, or why the two couldn't be compared: such a driver can read the checkout, so its facts may come from files that aren't the tested commit's ([What a driver on this machine may read](../guides/repository-drivers.md#what-a-driver-on-this-machine-may-read)) |
 | `version` | text | | the version its `hello` answered |
 | `origin` | text | | `official`, `unpinned` (an official driver whose checksum `proctor` doesn't hold), `command` (run on this machine) or `image` (run in its image) |
 | `sha256` | text | an official driver | its program's SHA-256 |
 | `start_ms` | number | | the milliseconds from starting the driver to its answer to `hello`, the slowest of the run's starts, which `--start-timeout` bounds |
 | `proofs` | list of objects | when it proved anything | each proof's `name`, an identifier such as `read_only`, the same for each connection, `status` (`proven`, `unproven` or `failed`) and `detail`, which names the connection and the rule ([Messages](driver-protocol.md#messages)); `report verdict` rejects a report with one that isn't `proven` unless `--allow-unproven` names it ([The verdict](../guides/ci-github.md#the-verdict)) |
-| `stderr`, `stderr_dropped_bytes` | text, number | when it wrote any | what it wrote on stderr, and how many bytes of it weren't kept |
+| `stderr`, `stderr_dropped_bytes` | text, number | when it wrote any | what it wrote on stderr, its last 64 KiB, and how many bytes of it weren't kept; for an official driver that didn't answer in time, also the programs it was running and its goroutine stacks ([Step timeouts](../guides/specifications.md#step-timeouts)) |
 | `shutdown_problems` | list of text | when there are any | one entry each time Proctor stopped the driver and it didn't answer [`shutdown`](../guides/repository-drivers.md#writing-a-driver), didn't exit within 2 s, or 10 s for a driver in its image, and was killed, or exited with an error; the same text ends `stderr` as a `proctor:` line, but the driver writes `stderr` too, so only this field is Proctor's own word |
 | `restarts` | list of objects | when it was [started again](../guides/specifications.md#step-timeouts) | one per restart, below |
 | `stopped_at_end` | text | when it stopped and no scenario ran after it, so it wasn't started again | where it stopped, in the form of a restart's `after` (feature `drivers.stopped_at_end`) |
@@ -261,7 +262,7 @@ A restart:
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `after` | text | | where the driver stopped: `<scenario>/<step>` at a step, or `<scenario>/close <handle>` while Proctor closed a handle after the scenario's steps, `<handle>` being its `as` name or `(unnamed)` (feature `drivers.restart_at_close`) |
-| `before` | text | | the scenario, or `invariants after <scenario>`, it was started again before |
+| `before` | text | | the scenario, the table row as `<table>/<row>`, or `invariants after <scenario or row>`, it was started again before |
 | `at` | text | | when, in RFC 3339 |
 | `result` | text | | `restarted` or `failed` |
 | `message` | text | when there is one | what happened |
@@ -614,7 +615,7 @@ The baseline and each mutant:
 
 `failures` has one entry per scenario that FAILed, in run order: `scenario`, `table` for a table case, `reason` when the scenario or that step has one, and, from the first step that failed, `step`, `case`, `message` and `assertion` (`kind`, `target`, `claim`, and `message`, the line the terminal prints for it: what was expected and what came back, secrets and credentials shown as `[redacted]` as in a `run` report). A scenario that failed after its steps passed, such as on its application log or transcript, has only `reason` and `message`.
 
-`first_error`, on a copy whose verdict is `error` after its scenarios ran, names what kept it from a verdict: the first ERROR scenario, or else the first NOT_RUN one, with `scenario`, `table`, `result`, `reason`, `cause` and `message`, and `phase`, `step` and `case` from its first ERROR step; for `environment_not_ready`, `message` is the run's readiness message. The terminal prints it under the copy's line, and on its progress line, as `first error: <scenario> step <step>: ERROR (<reason>, cause <cause>): <message>` (feature `mutate.first_error`).
+`first_error`, on a copy whose verdict is `error` after its scenarios ran, names what kept it from a verdict: the first ERROR scenario, or else the first NOT_RUN one, with `scenario`, `table`, `result`, `reason`, `cause` and `message`, and `phase`, `step` and `case` from its first ERROR step; for `environment_not_ready`, `message` is the run's readiness message. The terminal prints it under the copy's line as `first error: <scenario> step <step>: ERROR (<reason>, cause <cause>): <message>`, and its progress line without the message (feature `mutate.first_error`). A secret any copy learned is hidden in the messages of them all.
 
 ### The discover report
 

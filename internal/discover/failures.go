@@ -20,7 +20,7 @@ var recordIndex = regexp.MustCompile(`\[[0-9]+\]`)
 
 type Also struct {
 	Case    string `json:"case"`
-	Message string `json:"message"`
+	Message string `json:"message" said:"app"`
 }
 
 type FailedWith struct {

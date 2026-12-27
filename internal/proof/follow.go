@@ -14,6 +14,7 @@ type following struct {
 	fixed   map[string]Expr
 	plans   map[int]*plan
 	rules   map[int]*plan
+	taken   []bool
 	stopped stopping
 }
 
@@ -99,7 +100,13 @@ func (w *walker) loop(s Step, st state) (state, error) {
 		if met.Op != OpConst {
 			var skipped Expr
 			taken, skipped = w.fork(met, st, s.Place)
-			ends = append(ends, st.on(skipped))
+			enters, one := w.onlyWay()
+			if !one || !enters {
+				ends = append(ends, st.on(skipped))
+			}
+			if one && !enters {
+				break
+			}
 		} else if met.Number.Sign() == 0 {
 			ends = append(ends, st)
 			break
@@ -149,7 +156,7 @@ func (f Function) loops() bool {
 }
 
 func (f Function) plain() bool {
-	return len(f.Memories) == 0 && !anyStep(f.Steps, func(s Step) bool { return s.Kind == StepLoop || s.Kind == StepAny })
+	return len(f.Memories) == 0 && !anyStep(f.Steps, func(s Step) bool { return s.Kind == StepLoop || s.Kind == StepAny || s.Kind == StepFirst })
 }
 
 func anyStep(steps []Step, is func(Step) bool) bool {

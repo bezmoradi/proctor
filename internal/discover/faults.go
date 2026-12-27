@@ -49,7 +49,7 @@ type FaultControl struct {
 	Specification string     `json:"specification"`
 	Status        string     `json:"status"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
-	Reason        string     `json:"reason,omitempty"`
+	Reason        string     `json:"reason,omitempty" said:"app"`
 	FailedWith
 }
 
@@ -65,7 +65,7 @@ type FaultRun struct {
 	Verdict       string     `json:"verdict"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
 	Invariant     string     `json:"invariant,omitempty"`
-	Reason        string     `json:"reason,omitempty"`
+	Reason        string     `json:"reason,omitempty" said:"app"`
 	FailedWith
 	unjudged []string
 }

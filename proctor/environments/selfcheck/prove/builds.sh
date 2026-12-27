@@ -84,7 +84,7 @@ rules <<'Y'
   - { id: SLOW, name: n, function: calc.Speed, requires: ["a == 1"], ensures: ["result == 1"] }
 Y
 echo "== the tag fast in GOFLAGS"
-GOFLAGS=-tags=fast prove
+(export GOFLAGS=-tags=fast; prove)
 echo "== no tag"
 rules <<'Y'
   - { id: SLOW, name: n, function: calc.Speed, ensures: ["result == 1"] }
@@ -99,7 +99,7 @@ Y
 echo "== packages"
 prove
 echo "== an overlay of your own"
-GOFLAGS="-overlay=$tmp/overlay.json" prove
+(export GOFLAGS="-overlay=$tmp/overlay.json"; prove)
 rm -r proctor/proofs/rules.yaml
 files | grep -v rules.yaml >"$tmp/after"
 grep -v rules.yaml "$tmp/before" | cmp - "$tmp/after" && echo "the checkout is as it was"

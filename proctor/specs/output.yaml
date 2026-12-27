@@ -165,15 +165,28 @@ scenarios:
           equal: { $.exit_code: 3, $.stderr_text: "proctor run: --report is required with --authoritative, a rehearsal included (MODE-05)\n" }
 
   - id: OUT-008
-    name: diff --brief cuts a long weakening at a word, without a second full stop, gives a not_analysed weakening advice that fits it, and asks for approval of each weakening when no protected file changed
+    name: diff --brief prints a weakening whole, shortens one that holds a long value in its middle, gives a not_analysed weakening advice that fits it, and asks for approval of each weakening when no protected file changed
     steps:
       - id: not-analysed
         do: cli.run
         with: { command: diffmut-diff-brief, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/unparsed/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/unparsed/head] }
         expect:
           equal: { $.exit_code: 0 }
-          contains: { $.stdout_text: "so it was compared without the… A code owner must read the file's diff and approve it.\n" }
+          contains: { $.stdout_text: "so it was compared without the keys this build doesn't know; read the file diff for those. A code owner must read the file's diff and approve it.\n" }
           excludes: { $.stdout_text: "not_analysed: the head's copy doesn't parse, so its scenarios weren't compared or listed as removed or added; fix it, as validation refuses it, or read its diff. If the change wasn't meant" }
+      - id: whole
+        do: cli.run
+        with: { command: diffmut-diff-brief, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/steps/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/steps/head] }
+        expect:
+          equal: { $.exit_code: 0 }
+          contains: { $.stdout_text: "PROCTOR WEAKENING: D-011 t7: step_timeout_longer: timeout 5s added; the step may now wait up to 5s for each call, where before it had its driver's timeout for the call, such as a cli command's timeout, or else the default call timeout. If the change wasn't meant, restore it" }
+          excludes: { $.stdout_text: "…" }
+      - id: long-value
+        do: cli.run
+        with: { command: diffmut-diff-brief, args: [--base-dir, proctor/environments/selfcheck/diffmut-cases/longvalue/base, --head-dir, proctor/environments/selfcheck/diffmut-cases/longvalue/head] }
+        expect:
+          equal: { $.exit_code: 0 }
+          matches: { $.stdout_text: "PROCTOR WEAKENING: L-001 search: observation_changed: api\\.request reads rather than acts, [^…]*word01 [^…]*…[^…]* word60\"\\}\\}; its expectations and saves may now hold on a value that doesn't show what the scenario checks\\. If the change wasn't meant, [^\n]*\nPROCTOR: 1 weakening, [^\n]*\n" }
       - id: unprotected
         do: cli.run
         with: { command: diffmut-diff-text, args: [--base-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/base, --head-dir=proctor/environments/selfcheck/diffmut-cases/suppressions/apponly/head, --brief] }
@@ -334,3 +347,14 @@ scenarios:
             $.stdout_json.proofs[0].gives: "left = 7, err = nil, after(a.Name) = \"\", after(a.spent) = 7, after(a.open) = true"
             $.stdout_json.proofs[1].with: [{ name: a, value: nil }, { name: amount, value: "2" }, { name: before, value: not nil }]
             $.stdout_json.proofs[1].gives: "left = 0, err != nil"
+
+  - id: OUT-018
+    name: run --brief shortens a failure that holds a long value in its middle, so what came back stays at the end
+    steps:
+      - id: long-value
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/output-long/proctor.yaml, --brief] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          matches: { $.stdout_text: "PROCTOR FAIL: LONG-001 step listed: none \\$\\.stdout_json: claim key town is in no element of [^…]*…[^…]* word27 wo… \\(430 bytes of JSON\\), got \\[\\{\"name\":\"Ada\"\\}\\]\nRESULT: FAILED: [^\n]*\n" }

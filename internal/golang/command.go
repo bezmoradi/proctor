@@ -23,7 +23,10 @@ const (
 	shownErrors = 1000
 )
 
-var ownOverlay = regexp.MustCompile(`(^|[\s'"])--?overlay=`)
+var (
+	ownOverlay  = regexp.MustCompile(`(^|[\s'"])--?overlay=`)
+	missedCache = regexp.MustCompile(`[/\\][0-9a-f]{64}-[ad]: no such file or directory`)
+)
 
 type toolchain struct {
 	GOVERSION, GOFLAGS string
@@ -42,6 +45,8 @@ func (r *Reader) goCommand(ctx context.Context, dir string, set []string, args .
 		return nil, errInterrupted
 	case s.TimedOut:
 		return nil, fmt.Errorf("go %s didn't end within %s", args[0], goLimit)
+	case !s.OK() && missedCache.Match(stderr.Bytes()):
+		return nil, fmt.Errorf("go %s: files of Go's build cache went missing while go used them, so something else emptied the cache; run the command again: %s", args[0], oneLineOf(stderr.String()))
 	case !s.OK() && stderr.Len() > 0:
 		return nil, fmt.Errorf("go %s: %s", args[0], oneLineOf(stderr.String()))
 	case !s.OK():

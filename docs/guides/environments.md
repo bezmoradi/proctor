@@ -405,14 +405,20 @@ The [mysql driver](../reference/drivers/databases.md#mysql-checks) reads with a 
 
 The [mongodb driver](../reference/drivers/databases.md#mongodb-checks) reads with a user that can only `find` in the declared collections; that page shows the role and the user, which `up` makes by giving mongosh in the container a script on standard input that first logs in as the root user, `db.getSiblingDB("admin").auth("root", "<password>")`, and gives `createUser` the made-up password as `pwd`. The URI's `authSource` is the user's database, such as `mongodb://proctor_reader:<password>@127.0.0.1:<port>/shop?authSource=shop`.
 
-The `mongo` image's first start runs a temporary server, listening on `127.0.0.1` inside the container, to make the root user, then restarts it with access control. A health check that pings `127.0.0.1` passes against the temporary server, before the root user exists, so `up --wait` returns while logging in still fails. Ping the container's own address, where only the final server listens:
+The `mongo` image's first start runs a temporary server on `127.0.0.1:27017` inside the container, to make the root user, then starts the final one with access control. Give the final server a port of its own, and use that port in the health check, in `ports` and, as `--port 27018`, in every `mongosh` run inside the container, which otherwise tries 27017:
 
 ```yaml
-healthcheck:
-  test: ["CMD-SHELL", "mongosh --quiet --host \"$$(hostname -i)\" --eval 'db.adminCommand(\"ping\").ok' | grep -qx 1"]
-  interval: 1s
-  retries: 120
+services:
+  mongo:
+    image: mongo:9.0
+    command: ["mongod", "--port", "27018"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--port", "27018", "--eval", "db.adminCommand('ping').ok"]
+      interval: 1s
+      retries: 120
 ```
+
+With 27017 for both, two things go wrong. The image starts the final server without waiting for the temporary one's process to end, so on a loaded machine the port can still be taken: the container stops with exit code 48 and `Address already in use`. And a health check on `127.0.0.1` passes against the temporary server, before the root user exists, so `up --wait` returns while logging in still fails.
 
 ### Cassandra
 

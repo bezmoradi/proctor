@@ -13,6 +13,8 @@ import (
 const (
 	RestartDone   = "restarted"
 	RestartFailed = "failed"
+
+	officialTOTP = "totp"
 )
 
 type DriverRestart struct {
@@ -44,11 +46,40 @@ func (r *Runner) markDeadAt(h *host, step, handle string) {
 }
 
 func (r *Runner) revive(ctx context.Context, before string) {
+	r.reviveHosts(ctx, before, r.sess.ordered())
+}
+
+func (r *Runner) reviveInTable(ctx context.Context, before string, table *tableWindow) {
+	var hosts []*host
+	for _, h := range r.sess.ordered() {
+		if h.restartable() && !h.remembersRows() {
+			hosts = append(hosts, h)
+		}
+	}
+	if len(hosts) == 0 {
+		return
+	}
+	if table != nil {
+		r.pauseLogs(ctx, table.w)
+		defer r.resumeLogs(ctx, table.w)
+	}
+	r.reviveHosts(ctx, before, hosts)
+}
+
+func (h *host) restartable() bool {
+	return h.dead && !h.closed && h.stopped == ""
+}
+
+func (h *host) remembersRows() bool {
+	return h.repo || h.official == officialTOTP
+}
+
+func (r *Runner) reviveHosts(ctx context.Context, before string, hosts []*host) {
 	if ctx.Err() != nil {
 		return
 	}
-	for _, h := range r.sess.ordered() {
-		if !h.dead || h.closed || h.stopped != "" {
+	for _, h := range hosts {
+		if !h.restartable() {
 			continue
 		}
 		rec := DriverRestart{After: h.deadBy, Before: before, At: time.Now().UTC().Format(time.RFC3339Nano), label: h.deadLabel, step: h.deadStep, handle: h.deadHandle}

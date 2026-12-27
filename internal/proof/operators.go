@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+const operatorsAtOnce = 16
+
 func (q *inquiry) expressions() []Expr {
 	all := conditions(q.requires)
 	for _, d := range q.paths.definitions {
@@ -59,14 +61,13 @@ func (q *inquiry) checkOperatorsIn(ctx context.Context, all []Expr, whole bool) 
 	for _, e := range all {
 		gather(e)
 	}
-	if len(names) == 0 {
-		return nil
-	}
-	if err := q.compareOperators(ctx, names, fresh, whole); err != nil {
-		return err
-	}
-	for _, name := range names {
-		q.checked[name] = true
+	for some := range slices.Chunk(names, operatorsAtOnce) {
+		if err := q.compareOperators(ctx, some, fresh, whole); err != nil {
+			return err
+		}
+		for _, name := range some {
+			q.checked[name] = true
+		}
 	}
 	return nil
 }

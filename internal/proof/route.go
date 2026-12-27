@@ -426,7 +426,8 @@ func (q *inquiry) completeAll(ctx context.Context, shapes []shape) ([]*view, *Ca
 		if v == nil || err != nil {
 			return nil, nil, err
 		}
-		d, met, err := v.settleAll(ctx)
+		v.complete = true
+		d, met, err := v.settleAll(ctx, nil)
 		if len(met) > 0 && s != nil {
 			if c, err := q.showOneOf(ctx, v, met); err != nil || c != nil {
 				return nil, c, err
@@ -448,18 +449,40 @@ func (q *inquiry) completeAll(ctx context.Context, shapes []shape) ([]*view, *Ca
 }
 
 func (q *inquiry) show(ctx context.Context, v *view, d doubt) (*Case, error) {
-	find := func() (Case, bool, error) { return q.anywhere(ctx, v.how.each, q.wants(d)) }
-	if v.shape != nil {
-		find = func() (Case, bool, error) { return q.example(ctx, v.shape, v.how.each, q.wants(d)) }
-	}
-	c, found, err := find()
+	c, found, err := q.inputFor(ctx, v, d)
 	switch {
 	case err != nil:
 		return nil, err
 	case !found:
-		return nil, d.unshown()
+		return nil, v.unshown(ctx, d)
 	}
 	return &c, nil
+}
+
+func (q *inquiry) inputFor(ctx context.Context, v *view, d doubt) (Case, bool, error) {
+	if v.shape != nil {
+		return q.example(ctx, v.shape, v.how.each, q.wants(d))
+	}
+	return q.anywhere(ctx, v.how.each, q.wants(d))
+}
+
+func (v *view) unshown(ctx context.Context, d doubt) error {
+	if v.shape == nil && len(v.q.function.slots()) > 0 {
+		short := v.doubtful(d)
+		short.conditions = append(short.conditions, v.q.totalAtMost(mostCells))
+		if a := v.find(ctx, short, true); a.none() {
+			return d.tooLong()
+		}
+	}
+	return d.unshown()
+}
+
+func (q *inquiry) totalAtMost(most int64) Expr {
+	total := numberOf(0)
+	for _, l := range q.function.slots() {
+		total = Apply(OpAdd, address, total, number64(l.Length))
+	}
+	return Apply(OpLe, Bool, total, numberOf(most))
 }
 
 func (q *inquiry) showOneOf(ctx context.Context, v *view, met []doubt) (*Case, error) {
@@ -551,26 +574,99 @@ func overAll(e Expr) bool {
 }
 
 func (q *inquiry) searchShort(ctx context.Context) (*Case, error) {
+	var unshown []doubt
+	var why error
+	longer := func() (*Case, error) {
+		c, tooHard, err := q.searchLonger(ctx, nil)
+		if err == nil && c == nil && len(tooHard) > 0 && !q.function.loops() {
+			c, _, err = q.searchLonger(ctx, tooHard)
+		}
+		if err == nil && c == nil {
+			err = why
+		}
+		return c, err
+	}
 	for level := range int64(searchLength + 1) {
 		for _, s := range q.shapes(level) {
 			v, err := q.view(s, following{each: searchTurns, fixed: q.lengths(s)}, 0)
 			if err != nil {
 				return nil, err
 			}
-			d, met, undecided := v.settleAll(ctx)
-			if d == nil {
-				c, err := q.showOneOf(ctx, v, met)
-				if err != nil || c != nil || undecided != nil && len(met) == 0 {
-					return c, err
+			d, met, undecided := v.settleAll(ctx, unshown)
+			for d != nil {
+				c, found, err := q.inputFor(ctx, v, *d)
+				if err != nil {
+					return nil, err
 				}
-				continue
+				if found {
+					return &c, nil
+				}
+				if why == nil {
+					why = v.unshown(ctx, *d)
+				}
+				unshown = append(unshown, *d)
+				d, met, undecided = v.settleAll(ctx, unshown)
 			}
-			if c, err := q.show(ctx, v, *d); err != nil || c != nil {
+			c, err := q.showOneOf(ctx, v, met)
+			if err != nil || c != nil {
 				return c, err
+			}
+			if undecided != nil && len(met) == 0 {
+				return longer()
 			}
 		}
 	}
-	return nil, nil
+	return longer()
+}
+
+func (q *inquiry) searchLonger(ctx context.Context, only []doubt) (found *Case, tooHard []doubt, err error) {
+	if len(q.function.slots()) == 0 {
+		return nil, nil, nil
+	}
+	for _, cells := range []int64{fewCells, middleCells, mostCells} {
+		v, err := q.view(nil, following{each: searchTurns, fixed: q.lengths(nil)}, cells+q.textRoom())
+		if err != nil {
+			return nil, nil, err
+		}
+		calm := v.calm(ctx)
+		for _, d := range v.doubts {
+			if d.rule == nil && calm || slices.ContainsFunc(tooHard, d.same) || only != nil && !slices.ContainsFunc(only, d.same) {
+				continue
+			}
+			q.doing = "finding out " + d.asks
+			a := v.find(ctx, v.doubtful(d), only == nil)
+			if !a.Found {
+				if a.Undecided != "" {
+					tooHard = append(tooHard, d)
+				}
+				continue
+			}
+			short := v.shortened(ctx, v.doubtful(d), a.Case)
+			c, found, err := q.example(ctx, q.shapeOf(short), searchTurns, q.wants(d))
+			if err != nil {
+				return nil, nil, err
+			}
+			if !found {
+				c = short
+			}
+			return &c, nil, nil
+		}
+	}
+	return nil, tooHard, nil
+}
+
+func (v *view) shortened(ctx context.Context, g goal, c Case) Case {
+	least, most := int64(0), v.q.shapeOf(c).total()
+	for least < most {
+		middle := (least + most) / 2
+		shorter := goal{append(slices.Clip(g.conditions), v.q.totalAtMost(middle)), g.bound}
+		if a := v.find(ctx, shorter, true); a.Found {
+			c, most = a.Case, v.q.shapeOf(a.Case).total()
+		} else {
+			least = middle + 1
+		}
+	}
+	return c
 }
 
 func (q *inquiry) confirmFollowed(ctx context.Context, c Case) (Verdict, error) {

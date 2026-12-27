@@ -276,7 +276,7 @@ func jsonType(v any) (string, bool) {
 
 func filterShape(item schema.Shape, f *expr.Filter, at string) string {
 	for _, c := range f.Conds {
-		operand := expr.PathOf(c.Path)
+		operand := expr.FromSegments(c.Path)
 		sh, why := walkShape(item, operand, at)
 		if why != "" {
 			return why

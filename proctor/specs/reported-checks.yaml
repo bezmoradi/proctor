@@ -249,3 +249,72 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "wrong user on instance 1, no answer on the other: exit 3: answers as another user|RESULT: INVALID\nwrong user on instance 2, no answer on the other: exit 3: answers as another user|RESULT: INVALID\n"
+  - id: RPC-016
+    name: "a claim or a save through a filter that compares what a cut element lost can't be judged, whether the element is a ws message, redacted or not, a request or one of several sessions, while a filter the kept part decides is judged as on whole messages"
+    steps:
+      - id: lost
+        do: cli.run
+        with: { command: reported-checks, args: [lost] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "whole: exit 1: FAIL     W-1|picks 2 of the 2|FAIL     W-2|PASS     W-3|FAIL     W-4|FAIL     W-5|FAIL     W-6|RESULT: FAILED\n"
+              - "cut: exit 1: FAIL     C-1|@.json.id, which the filter [?@.json.id=='x'] compares, was cut from it|so contains on $.entries[0].messages[?@.json.id=='x'].json.k, can't be judged|FAIL     C-2|PASS     C-3|FAIL     C-4|so any on $.entries can't be judged|FAIL     C-5|can't save $.entries[0].messages[?@.json.id=='x'].json.k: |FAIL     C-6|so present on $.entries[0].messages[?@.json.id=='x'], can't be judged|FAIL     C-7|because element [1] of $.entries[0].messages was cut (json_truncated: true), and @.json.id, which the filter [?@.json.id=='x'] compares, was cut from it, so never|FAIL     C-8|because element [0] of $.entries[0].messages was cut (json_truncated: true), and @.json.id, which the filter [?@.json.id=='x'] compares, was cut from it, so never|RESULT: FAILED\n"
+              - "cut-mark: exit 0: PASS     M-1\n"
+              - "hidden: exit 1: FAIL     C-1|@.json.id, which the filter [?@.json.id=='x'] compares, was cut from it|so contains on $.entries[0].messages[?@.json.id=='x'].json.k, can't be judged|FAIL     C-2|PASS     C-3|FAIL     C-4|so any on $.entries can't be judged|FAIL     C-5|can't save $.entries[0].messages[?@.json.id=='x'].json.k: |FAIL     C-6|so present on $.entries[0].messages[?@.json.id=='x'], can't be judged|FAIL     C-7|because element [1] of $.entries[0].messages was cut (json_truncated: true), and @.json.id, which the filter [?@.json.id=='x'] compares, was cut from it, so never|FAIL     C-8|because element [0] of $.entries[0].messages was cut (json_truncated: true), and @.json.id, which the filter [?@.json.id=='x'] compares, was cut from it, so never|RESULT: FAILED\n"
+              - "hidden-mark: exit 0: PASS     M-1\n"
+              - "decided: exit 1: PASS     K-1|FAIL     K-2|picks none of|PASS     K-3|PASS     K-4|FAIL     K-5|PASS     K-6|RESULT: FAILED\n"
+              - "several: exit 1: FAIL     T-1|so contains on $.entries[?@.route=='chat'].messages[?@.json.id=='x'].json.k, can't be judged|was cut from it|PASS     T-2|FAIL     T-3|is a list the driver cut short|so contains on $.entries[?@.route=='chat'].messages[?@.type=='text'].text can't be judged|PASS     T-4|FAIL     T-5|because a record the driver cut short (truncated: true) could change contains on $.entries[?@.route=='chat'].messages[?@.type=='text'].text, so never|PASS     T-6|RESULT: FAILED\n"
+              - "bodies: exit 1: FAIL     H-1|@.body.id, which the filter [?@.body.id=='x'] compares, was cut from it|so contains on $.entries[?@.body.id=='x'].method, can't be judged|FAIL     H-2|can't save $.entries[?@.body.id=='x'].method: |PASS     H-3|PASS     H-4|RESULT: FAILED\n"
+  - id: RPC-017
+    name: "mutate shows no value a later mutant's run learns is a secret, neither in an earlier mutant's progress line nor in the terminal or the report"
+    steps:
+      - id: learned
+        do: cli.run
+        with: { command: reported-checks, args: [learned] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "mutate: exit 2\n"
+              - "progress: no scenario failed, and the run ended error (exit 2), so nothing shows the mutant was caught; first error: A-1 step over: ERROR (cause invalid_request)\n"
+              - "terminal: A-1 step over: ERROR (cause invalid_request): at_least $.stdout_json.count: $${limit} holds \"[redacted]\", which is not a number\n"
+              - "progress: 0 lines show the secret\n"
+              - "shown: 0 lines show the secret\n"
+              - "report.json: 0 lines show the secret\n"
+  - id: RPC-018
+    name: "none, count and any on a list with a cut text, and excludes on what holds one, can't be judged when the lost part could decide them, and are judged when the kept part does"
+    steps:
+      - id: cuts
+        do: cli.run
+        with: { command: reported-checks, args: [cuts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              cut: exit 1: FAIL     C-1|so none on $.items can't be judged|FAIL     C-2|so count on $.items can't be judged|FAIL     C-3|FAIL     C-4|so any on $.items can't be judged|FAIL     C-5|FAIL     C-6|so excludes on $.items can't be judged|FAIL     C-7|so excludes on $ can't be judged|FAIL     C-8|because a part of element [1] of $.items the claim reads was cut, so never|FAIL     C-9|RESULT: FAILED
+              decided: exit 1: PASS     D-1|FAIL     D-2|PASS     D-3|PASS     D-4|PASS     D-5|FAIL     D-6|FAIL     D-7|FAIL     D-8|PASS     D-9|PASS     D-10|RESULT: FAILED
+              whole: exit 0: PASS     W-1|PASS     W-2|PASS     W-3|PASS     W-4|PASS     W-5|PASS     W-6|RESULT: PASSED
+  - id: RPC-019
+    name: "discover shows no value a later case learns is a secret, neither in an earlier case's messages and seen values nor in its progress lines"
+    steps:
+      - id: late
+        do: cli.run
+        with: { command: reported-checks, args: [late] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              discover: exit 1
+              RESULT: COUNTEREXAMPLE
+              broken [redacted]
+              progress: 0 lines show the secret
+              shown: 0 lines show the secret
+              report.json: 0 lines show the secret

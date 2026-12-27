@@ -423,7 +423,7 @@ scenarios:
       - id: run
         do: cli.run
         with:
-          command: commands-run
+          command: run-in-small-repo
           args: [-c, proctor/environments/selfcheck/paths-filters/proctor.yaml, --json]
         expect:
           equal:

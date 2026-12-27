@@ -294,6 +294,8 @@ func hideSpans(t string, spans [][2]int) string {
 const (
 	driverCutAtLeast = 1000
 	partShown        = 4
+	programNameCut   = 15
+	exitedProgram    = " <defunct>"
 )
 
 var afterDriverCut = regexp.MustCompile(`\x{FFFD}?(?:…|\n|"|$)`)
@@ -304,6 +306,23 @@ func (s *scrubber) cleanCut(t string) string {
 	if !long {
 		return t
 	}
+	return s.hideParts(t)
+}
+
+func (s *scrubber) cleanProgramName(t string) string {
+	name, exited := strings.CutSuffix(t, exitedProgram)
+	cut := len(name) >= programNameCut
+	name = s.clean(name)
+	if cut {
+		name = s.hideParts(name)
+	}
+	if exited {
+		name += exitedProgram
+	}
+	return name
+}
+
+func (s *scrubber) hideParts(t string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var b strings.Builder

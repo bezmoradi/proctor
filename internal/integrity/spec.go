@@ -1046,7 +1046,7 @@ func parentPath(p string) (string, bool) {
 	if len(segs) < 2 {
 		return "", false
 	}
-	return expr.PathOf(segs[:len(segs)-1]).String(), true
+	return expr.FromSegments(segs[:len(segs)-1]).String(), true
 }
 
 func (r *Report) checkWhole(p, where, what string, v any) {

@@ -49,15 +49,8 @@ func (p Path) Plain() bool {
 	return true
 }
 
-func (p Path) FromEnd() bool { return fromEnd(p.segs) }
-
-func fromEnd(segs []jsonpath.Segment) bool {
-	return slices.ContainsFunc(segs, func(seg jsonpath.Segment) bool {
-		if seg.Filter == nil {
-			return seg.IsIndex && seg.Index < 0
-		}
-		return slices.ContainsFunc(seg.Filter.Conds, func(c jsonpath.Cond) bool { return fromEnd(c.Path) })
-	})
+func (p Path) FromEnd() bool {
+	return slices.ContainsFunc(p.segs, func(seg jsonpath.Segment) bool { return seg.IsIndex && seg.Index < 0 })
 }
 
 func (p Path) Select(doc any) []any {

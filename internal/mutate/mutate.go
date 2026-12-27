@@ -59,11 +59,52 @@ type Result struct {
 	DurationMS  int64            `json:"duration_ms"`
 
 	refused   bool
+	unrun     bool
 	infraStop string
 	hide      []string
 }
 
 func (r Result) Hidden() []string { return r.hide }
+
+const couldntRun = "the scenarios couldn't run"
+
+func (r Result) Unquoted() (string, string) {
+	message := r.Message
+	if r.unrun {
+		message = couldntRun + "; the report says why"
+	}
+	if r.FirstError == nil || r.Verdict != Errored {
+		return message, ""
+	}
+	first := *r.FirstError
+	first.Message = ""
+	return message, first.Line()
+}
+
+func (o *Outcome) Clean(clean func(string) string) {
+	o.Stopped = clean(o.Stopped)
+	o.Baseline.clean(clean)
+	for i := range o.Mutants {
+		o.Mutants[i].clean(clean)
+	}
+}
+
+func (r *Result) clean(clean func(string) string) {
+	r.Message = clean(r.Message)
+	for i := range r.Failures {
+		r.Failures[i].clean(clean)
+	}
+	if r.FirstError != nil {
+		r.FirstError.clean(clean)
+	}
+}
+
+func (f *Failure) clean(clean func(string) string) {
+	f.Message = clean(f.Message)
+	if f.Assertion != nil {
+		f.Assertion.Message = clean(f.Assertion.Message)
+	}
+}
 
 type Failure struct {
 	Scenario  string           `json:"scenario"`
@@ -306,7 +347,7 @@ func upStop(up *workcopy.Script, label string, mutant, keepGoing, interrupted bo
 
 func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe func(runner.Assertion) string) {
 	if err != nil {
-		res.Verdict, res.Message = Errored, "the scenarios couldn't run: "+err.Error()
+		res.Verdict, res.Message, res.unrun = Errored, couldntRun+": "+err.Error(), true
 		se, ok := errors.AsType[*runner.SetupError](err)
 		res.refused = ok && se.ExitCode == runner.ExitInvalid
 		return

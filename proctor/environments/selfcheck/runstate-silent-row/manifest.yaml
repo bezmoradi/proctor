@@ -1,0 +1,2 @@
+specifications:
+  - { id: row, path: specs/row.yaml }

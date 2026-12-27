@@ -1,0 +1,3 @@
+specifications:
+  - id: suppressions
+    path: specs/suppressions.yaml

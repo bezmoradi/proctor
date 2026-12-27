@@ -149,14 +149,14 @@ scenarios:
           equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 1 }
 
   - id: TRP-005
-    name: ci approval counts a label added after the head's first run since the pull request opened or was last force-pushed, a team's review decision only under branch rules that make it a code owner's approval, and a changed file a cli command names as needing approval, as INT-23 does, and refuses a -c path outside a folder of its own, a configuration it can't read and a cli policy it can't read
+    name: ci approval counts a label added after the head's first run since the pull request opened or was last force-pushed, a team's review decision only under branch rules that make it a code owner's approval, and a changed file a cli command names as needing approval, as INT-23 does, and a file that gains a suppression, as INT-26 does, and refuses a -c path outside a folder of its own, a configuration it can't read and a cli policy it can't read
     steps:
       - id: approval
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/trust-approval/proctor.yaml, --json] }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 9 }
+          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 5 }
       - id: features
         do: cli.run
         with: { command: features }
@@ -372,3 +372,13 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "== two\nrun exit 0\n  \"unsettled_proof_files\": 2,\nACCEPTED: a passing local report, 1 scenario, Proctor V, commit C; unproven, let through by --allow-unproven: cli/sandbox; the manifest lists 2 proof files, whose proofs this run didn't settle: run proctor prove\n== validate\nexit 0\n== validate-commit\nNote: proctor/manifest.yaml lists 2 proof files under proofs, so an authoritative run refuses this commit, since only proctor prove, in local mode, settles proofs (PRF-05). If an authoritative run is to read this manifest, list the proofs in the manifest of a project that none reads.\nexit 0\n== as JSON\n1\n== one\nrun exit 0\n  \"unsettled_proof_files\": 1,\nACCEPTED: a passing local report, 1 scenario, Proctor V, commit C; unproven, let through by --allow-unproven: cli/sandbox; the manifest lists 1 proof file, whose proofs this run didn't settle: run proctor prove\n== none\nrun exit 0\n  \"unsettled_proof_files\": 0,\nACCEPTED: a passing local report, 1 scenario, Proctor V, commit C; unproven, let through by --allow-unproven: cli/sandbox\n== validate-commit-without\nexit 0\n== missing\nREJECTED (TMP/edited.json, REP-13): 1 unmet condition\n  the report's unsettled_proof_files is missing, not a count, so nothing shows whether the manifest lists proofs the run didn't settle; give the verdict the JSON report the run wrote with --report\n== text\nREJECTED (TMP/edited.json, REP-13): 1 unmet condition\n  the report's unsettled_proof_files is a string, not a count, so nothing shows whether the manifest lists proofs the run didn't settle; give the verdict the JSON report the run wrote with --report\n== negative\nREJECTED (TMP/edited.json, REP-13): 1 unmet condition\n  the report's unsettled_proof_files is -1, not a count, so nothing shows whether the manifest lists proofs the run didn't settle; give the verdict the JSON report the run wrote with --report\n== fraction\nREJECTED (TMP/edited.json, REP-13): 1 unmet condition\n  the report's unsettled_proof_files is 0.5, not a count, so nothing shows whether the manifest lists proofs the run didn't settle; give the verdict the JSON report the run wrote with --report\n"
+
+  - id: TRP-016
+    name: a suppression a change adds in application code is listed by proctor diff and refused INT-26 by an authoritative rehearsal unless --approved-head names the head, also in a file over 1 MiB, in one holding a NUL byte, and in one moved from documentation or copied, while a rename adds none, and a 10 MB lock file is read in seconds
+    steps:
+      - id: suppressions
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/trust-suppressions/proctor.yaml, --json] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_json.result: passed, $.stdout_json.summary.passed: 4 }

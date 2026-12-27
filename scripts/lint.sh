@@ -109,7 +109,7 @@ tests)
 	find . \( -name '*_test.go' -o -name testdata \) -not -path './.git/*' >"$tmp/found" || exit 1
 	if [ -s "$tmp/found" ]; then
 		cat "$tmp/found"
-		echo "lint: CLAUDE.md allows no *_test.go files and no testdata"
+		echo "lint: AGENTS.md allows no *_test.go files and no testdata"
 		exit 1
 	fi
 	;;

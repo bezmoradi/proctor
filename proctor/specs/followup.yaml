@@ -176,7 +176,7 @@ scenarios:
       - id: run
         do: cli.run
         with:
-          command: followup-run
+          command: run-in-small-repo
           args: [-c, proctor/environments/selfcheck/followup-cli/proctor.yaml]
         expect:
           equal: { $.exit_code: 0 }

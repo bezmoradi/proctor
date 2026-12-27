@@ -27,16 +27,31 @@ func (z Z3) Evaluate(ctx context.Context, t proof.Table) ([][]*big.Int, error) {
 	if err != nil {
 		return nil, err
 	}
-	most := int64(longestLine)
 	for i, c := range t.Cases {
 		if err := r.fits(c); err != nil {
 			return nil, fmt.Errorf("case %d: %w", i, err)
 		}
+	}
+	var rows [][]*big.Int
+	for cases := range slices.Chunk(t.Cases, max(longestScript/max(len(r.round), 1), 1)) {
+		r.table.Cases = cases
+		some, err := z.calculate(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, some...)
+	}
+	return rows, nil
+}
+
+func (z Z3) calculate(ctx context.Context, r *rounds) ([][]*big.Int, error) {
+	most := int64(longestLine)
+	for _, c := range r.table.Cases {
 		packs, _ := r.packs(c)
 		most += int64(total(r.types()) + total(packs) + longestLine*(1+len(packs)))
 	}
 	var rows [][]*big.Int
-	err = z.converse(ctx, most, func(in io.WriteCloser, out *bufio.Reader) error {
+	err := z.converse(ctx, most, func(in io.WriteCloser, out *bufio.Reader) error {
 		sent := make(chan error, 1)
 		go func() { sent <- errors.Join(r.ask(in), in.Close()) }()
 		var err error
@@ -78,6 +93,7 @@ func newRounds(ctx context.Context, t proof.Table) (*rounds, error) {
 			ranges = append(ranges, fits(name, v.Type))
 		}
 	}
+	r.head += s.functions.declared.String()
 	r.inRange = strings.Join(ranges, " ") + ")"
 	r.round = s.text.String()
 	return r, nil

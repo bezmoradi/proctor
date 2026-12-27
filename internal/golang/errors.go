@@ -55,48 +55,6 @@ func (t *translator) unused(e ast.Expr) error {
 	return err
 }
 
-func (s *source) fixedErrors() map[string]bool {
-	if s.errors != nil {
-		return s.errors
-	}
-	s.errors = map[string]bool{}
-	for _, f := range s.syntax {
-		for _, d := range f.Decls {
-			if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.VAR {
-				s.addErrors(g)
-			}
-		}
-	}
-	for _, f := range s.syntax {
-		ast.Inspect(f, func(n ast.Node) bool {
-			for _, e := range changedBy(n) {
-				if name, ok := ast.Unparen(e).(*ast.Ident); ok {
-					if o := s.info.Uses[name]; o != nil && o.Parent() == s.types.Scope() {
-						delete(s.errors, o.Name())
-					}
-				}
-			}
-			return true
-		})
-	}
-	return s.errors
-}
-
-func (s *source) addErrors(g *ast.GenDecl) {
-	for _, spec := range g.Specs {
-		v := spec.(*ast.ValueSpec)
-		if len(v.Names) != len(v.Values) {
-			continue
-		}
-		for i, name := range v.Names {
-			o := s.info.Defs[name]
-			if o != nil && !o.Exported() && isError(o.Type()) && s.makesError(v.Values[i]) {
-				s.errors[name.Name] = true
-			}
-		}
-	}
-}
-
 func (s *source) makesError(e ast.Expr) bool {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok {
@@ -119,6 +77,8 @@ func changedBy(n ast.Node) []ast.Expr {
 	switch n := n.(type) {
 	case *ast.AssignStmt:
 		return n.Lhs
+	case *ast.IncDecStmt:
+		return []ast.Expr{n.X}
 	case *ast.RangeStmt:
 		return []ast.Expr{n.Key, n.Value}
 	case *ast.UnaryExpr:

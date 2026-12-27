@@ -65,6 +65,7 @@ var wsMessageSchema = obj(map[string]any{
 	"text":           str,
 	"json":           true,
 	"text_truncated": boolSchema,
+	"json_truncated": boolSchema,
 }, "type", "bytes")
 
 var attachmentSchema = obj(map[string]any{

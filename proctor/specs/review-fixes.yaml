@@ -69,7 +69,7 @@ scenarios:
               - "First error  A-1 step s: ERROR (cause timeout): nothing answered \n"
               - "No mutant survived. 1 of 1 selected ended in error or never ran, so nothing is known about them. \n"
   - id: REV-004
-    name: "never on a list with parts left out, a restarted driver, two keys with one name, and an interrupt while drivers start"
+    name: "never on a list with parts left out or through a filter on a cut text, a restarted driver, two keys with one name, and an interrupt while drivers start"
     steps:
       - id: judged
         do: cli.run
@@ -80,7 +80,7 @@ scenarios:
             $.exit_code: 0
           contains:
             $.stdout_text:
-              - "never: exit 1: PASS     N-1|FAIL     N-2|because the text of $.items[1].value_text was cut (value_truncated: true), so never|FAIL     N-3|because the driver left records out of $.items (overflow: true), so never|PASS     N-4|FAIL     N-5|because a part of element [1] of $.items the claim reads was cut, so never|PASS     N-6|FAIL     N-7|PASS     N-8|FAIL     N-9|RESULT: FAILED\n"
+              - "never: exit 1: PASS     N-1|FAIL     N-2|because the text of $.items[1].value_text was cut (value_truncated: true), so never|FAIL     N-3|because the driver left records out of $.items (overflow: true), so never|PASS     N-4|FAIL     N-5|because a part of element [1] of $.items the claim reads was cut, so never|PASS     N-6|FAIL     N-7|PASS     N-8|FAIL     N-9|FAIL     N-10|because element [1] of $.items was cut (value_truncated: true), and @.value_text, which the filter [?@.value_text=='the start and more'] compares, was cut from it, so never|PASS     N-11|FAIL     N-12|FAIL     N-13|RESULT: FAILED\n"
               - "restart: exit 2: ERROR    C-1|its hello or operations differ from the first start's|NOT_RUN  C-2\n"
               - "same-keys: exit 2: ERROR    K-1\n"
               - "interrupted: exit 124: ABORTED\n"

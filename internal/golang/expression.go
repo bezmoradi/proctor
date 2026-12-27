@@ -44,7 +44,7 @@ func (t *translator) unary(e *ast.UnaryExpr) (proof.Expr, error) {
 	case token.XOR, token.NOT:
 		op = proof.OpNot
 	default:
-		return proof.Expr{}, t.unsupported(describeExpr(e), e.Pos())
+		return proof.Expr{}, t.unsupported(t.describe(e), e.Pos())
 	}
 	x, err := t.scalar(e.X)
 	if err != nil {

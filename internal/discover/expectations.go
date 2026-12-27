@@ -71,7 +71,7 @@ type ExpectationBaseline struct {
 	Specification string     `json:"specification"`
 	Status        string     `json:"status"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
-	Reason        string     `json:"reason,omitempty"`
+	Reason        string     `json:"reason,omitempty" said:"app"`
 	FailedWith
 }
 
@@ -83,10 +83,10 @@ type Expectation struct {
 	Path          string     `json:"path"`
 	Claim         *int       `json:"claim,omitempty"`
 	Bound         string     `json:"bound,omitempty"`
-	Original      string     `json:"original,omitempty"`
-	Mutated       string     `json:"mutated,omitempty"`
+	Original      string     `json:"original,omitempty" said:"app"`
+	Mutated       string     `json:"mutated,omitempty" said:"app"`
 	Status        string     `json:"status"`
-	Reason        string     `json:"reason,omitempty"`
+	Reason        string     `json:"reason,omitempty" said:"app"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
 	Others        []Failure  `json:"other_failures,omitempty"`
 }
