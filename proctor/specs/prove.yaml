@@ -680,7 +680,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "z3 002 20.976s\nz3 003 1.945s\nUNKNOWN  UP-1  a mixed price rounded up covers the total\n  why: whether result * 1000000 >= total - 7 holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; split the function, or let requires allow fewer inputs\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  UP-1  a mixed price rounded up covers the total\n  why: whether result * 1000000 >= total - 7 holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; split the function, or let requires allow fewer inputs\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-059
     name: "a function that joins a constant text or a list longer than 100 items to its input is compared with the compiled function, and one that writes too many items for every input is UNKNOWN and says so"
     steps:
