@@ -269,3 +269,21 @@ scenarios:
               - "decided: exit 1: PASS     K-1|FAIL     K-2|picks none of|PASS     K-3|PASS     K-4|FAIL     K-5|PASS     K-6|RESULT: FAILED\n"
               - "several: exit 1: FAIL     T-1|was cut from it|so contains on $.entries[?@.route=='chat'].messages[?@.json.id=='x'].json.k, can't be judged|PASS     T-2|FAIL     T-3|is a list the driver cut short|so contains on $.entries[?@.route=='chat'].messages[?@.type=='text'].text can't be judged|PASS     T-4|FAIL     T-5|because a record the driver cut short (truncated: true) could change contains on $.entries[?@.route=='chat'].messages[?@.type=='text'].text, so never|PASS     T-6|RESULT: FAILED\n"
               - "bodies: exit 1: FAIL     H-1|@.body.id, which the filter [?@.body.id=='x'] compares, was cut from it|so contains on $.entries[?@.body.id=='x'].method, can't be judged|FAIL     H-2|can't save $.entries[?@.body.id=='x'].method: |PASS     H-3|PASS     H-4|RESULT: FAILED\n"
+  - id: RPC-017
+    name: "mutate shows no value a later mutant's run learns is a secret, neither in an earlier mutant's progress line nor in the terminal or the report"
+    steps:
+      - id: learned
+        do: cli.run
+        with: { command: reported-checks, args: [learned] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "mutate: exit 2\n"
+              - "progress: no scenario failed, and the run ended error (exit 2), so nothing shows the mutant was caught; first error: A-1 step over: ERROR (cause invalid_request)\n"
+              - "terminal: A-1 step over: ERROR (cause invalid_request): at_least $.stdout_json.count: $${limit} holds \"[redacted]\", which is not a number\n"
+              - "progress: 0 lines show the secret\n"
+              - "shown: 0 lines show the secret\n"
+              - "report.json: 0 lines show the secret\n"
