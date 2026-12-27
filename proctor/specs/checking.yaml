@@ -1,0 +1,22 @@
+scenarios:
+  - id: CHK-001
+    name: validate reads the specification files on several cores and gives the report it gives on one, with every finding in the manifest's order and one note, on the first file it can't read whole
+    steps:
+      - id: files
+        do: cli.run
+        with: { command: checking, args: [files] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              INT-15 proctor/specs/b2.yaml line 17: unknown key "then" in scenarios[3].steps[0] (whole set)
+              INT-01 proctor/specs/b4.yaml listed in the manifest but not found -
+              INT-15 proctor/specs/c1.yaml line 10: did not find expected node content -
+              INT-02 proctor/specs/a3.yaml scenarios[4]: scenario id "a3-two" is also used by scenarios[3] in this file -
+              INT-02 proctor/specs/b2.yaml scenarios[0]: scenario id "b2" is also used in proctor/specs/a3.yaml -
+              INT-02 proctor/specs/b2.yaml scenarios[2]: scenario id "a5" is also used in proctor/specs/a5.yaml -
+              INT-02 proctor/specs/b2.yaml scenarios[3]: scenario id "a2" is also used in proctor/specs/a2.yaml -
+              INT-02 proctor/specs/f6.yaml scenarios[2]: scenario id "b2" is also used in proctor/specs/a3.yaml -
+              INT-02 proctor/manifest.yaml specifications[36]: duplicate specification id "a1" -
+              INT-02 proctor/manifest.yaml specifications[37]: proctor/specs/a1.yaml is listed twice -
