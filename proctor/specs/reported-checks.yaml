@@ -249,3 +249,23 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "wrong user on instance 1, no answer on the other: exit 3: answers as another user|RESULT: INVALID\nwrong user on instance 2, no answer on the other: exit 3: answers as another user|RESULT: INVALID\n"
+  - id: RPC-016
+    name: "a claim or a save through a filter that compares what a cut element lost can't be judged, whether the element is a ws message, redacted or not, a request or one of several sessions, while a filter the kept part decides is judged as on whole messages"
+    steps:
+      - id: lost
+        do: cli.run
+        with: { command: reported-checks, args: [lost] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "whole: exit 1: FAIL     W-1|picks 2 of the 2|FAIL     W-2|PASS     W-3|FAIL     W-4|FAIL     W-5|FAIL     W-6|RESULT: FAILED\n"
+              - "cut: exit 1: FAIL     C-1|@.json.id, which the filter [?@.json.id=='x'] compares, was cut from it|so contains on $.entries[0].messages[?@.json.id=='x'].json.k, can't be judged|FAIL     C-2|PASS     C-3|FAIL     C-4|so any on $.entries can't be judged|FAIL     C-5|can't save $.entries[0].messages[?@.json.id=='x'].json.k: |FAIL     C-6|so present on $.entries[0].messages[?@.json.id=='x'], can't be judged|FAIL     C-7|because element [1] of $.entries[0].messages was cut (json_truncated: true), and @.json.id, which the filter [?@.json.id=='x'] compares, was cut from it, so never|FAIL     C-8|because element [0] of $.entries[0].messages was cut (json_truncated: true), and @.json.id, which the filter [?@.json.id=='x'] compares, was cut from it, so never|RESULT: FAILED\n"
+              - "cut-mark: exit 0: PASS     M-1\n"
+              - "hidden: exit 1: FAIL     C-1|@.json.id, which the filter [?@.json.id=='x'] compares, was cut from it|so contains on $.entries[0].messages[?@.json.id=='x'].json.k, can't be judged|FAIL     C-2|PASS     C-3|FAIL     C-4|so any on $.entries can't be judged|FAIL     C-5|can't save $.entries[0].messages[?@.json.id=='x'].json.k: |FAIL     C-6|so present on $.entries[0].messages[?@.json.id=='x'], can't be judged|FAIL     C-7|because element [1] of $.entries[0].messages was cut (json_truncated: true), and @.json.id, which the filter [?@.json.id=='x'] compares, was cut from it, so never|FAIL     C-8|because element [0] of $.entries[0].messages was cut (json_truncated: true), and @.json.id, which the filter [?@.json.id=='x'] compares, was cut from it, so never|RESULT: FAILED\n"
+              - "hidden-mark: exit 0: PASS     M-1\n"
+              - "decided: exit 1: PASS     K-1|FAIL     K-2|picks none of|PASS     K-3|PASS     K-4|FAIL     K-5|PASS     K-6|RESULT: FAILED\n"
+              - "several: exit 1: FAIL     T-1|was cut from it|so contains on $.entries[?@.route=='chat'].messages[?@.json.id=='x'].json.k, can't be judged|PASS     T-2|FAIL     T-3|is a list the driver cut short|so contains on $.entries[?@.route=='chat'].messages[?@.type=='text'].text can't be judged|PASS     T-4|FAIL     T-5|because a record the driver cut short (truncated: true) could change contains on $.entries[?@.route=='chat'].messages[?@.type=='text'].text, so never|PASS     T-6|RESULT: FAILED\n"
+              - "bodies: exit 1: FAIL     H-1|@.body.id, which the filter [?@.body.id=='x'] compares, was cut from it|so contains on $.entries[?@.body.id=='x'].method, can't be judged|FAIL     H-2|can't save $.entries[?@.body.id=='x'].method: |PASS     H-3|PASS     H-4|RESULT: FAILED\n"

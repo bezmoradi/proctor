@@ -37,7 +37,12 @@ never N-6 cut 'any: { $.items: { $.value_text: SECRET } }'
 never N-7 partial 'any: { $.items: { $.value_text: SECRET } }'
 never N-8 whole 'present: ["$.items[4]"]'
 never N-9 partial 'present: ["$.items[4]"]'
-lines=30 say never '^(PASS|FAIL|ERROR) +N-[0-9]|because .*, so never|^RESULT: [A-Z]+' proctor run --no-progress
+more='equal: { "$.items[?@.value_text==%s].kind": note }'
+never N-10 cut "$(printf "$more" "'the start and more'")"
+never N-11 cut "$(printf "$more" "'the end'")"
+never N-12 twins "$(printf "$more" "'the start and more'")"
+never N-13 whole "$(printf "$more" "'hello'")"
+lines=30 say never '^(PASS|FAIL|ERROR) +N-[0-9]+|because .*, so never|^RESULT: [A-Z]+' proctor run --no-progress
 
 lab restart "$tmp/first" ''
 cat >proctor/specs/a.yaml <<'Y'

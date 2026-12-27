@@ -18,6 +18,7 @@ OPERATIONS = [{
 
 FACTS = {
     "cut": {"items": [{"kind": "note", "value_text": "hello"}, {"kind": "note", "value_text": "the start", "value_truncated": True}]},
+    "twins": {"items": [{"kind": "note", "value_text": "the start and more"}, {"kind": "note", "value_text": "the start", "value_truncated": True}]},
     "whole": {"items": [{"kind": "note", "value_text": "hello"}, {"kind": "note", "value_text": "the start"}]},
     "partial": {"items": [{"kind": "note", "value_text": "hello"}], "overflow": True, "overflow_reason": "it stopped at 1"},
     "names": {"first": "ALPHAVALUE", "second": "BETAVALUE"},

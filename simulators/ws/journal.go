@@ -28,8 +28,7 @@ type Message struct {
 	Text          string `json:"text,omitempty"`
 	JSON          any    `json:"json,omitempty"`
 	TextTruncated bool   `json:"text_truncated,omitempty"`
-
-	jsonDropped bool
+	JSONTruncated bool   `json:"json_truncated,omitempty"`
 }
 
 type Session struct {
@@ -163,7 +162,7 @@ func (j *Journal) query(sc fakerec.Scope) (fakerec.Answer, error) {
 		}
 		s.Truncated = s.MessagesTruncated
 		for _, m := range s.Messages {
-			s.Truncated = s.Truncated || m.TextTruncated || m.jsonDropped
+			s.Truncated = s.Truncated || m.TextTruncated || m.JSONTruncated
 		}
 		rec, err := fakerec.ToRecord(s)
 		if err != nil {
@@ -203,13 +202,13 @@ func (rs *Routes) textMessage(data []byte) (Message, any, bool) {
 			if len(data) <= MaxTextKept {
 				m.JSON = kept
 			} else {
-				m.jsonDropped = true
+				m.JSONTruncated = true
 			}
 			return m, parsed, true
 		}
 	}
 	m.Text, m.TextTruncated = cutText(data, MaxTextKept)
-	if isJSON && !m.TextTruncated {
+	if m.JSONTruncated = isJSON && m.TextTruncated; !m.JSONTruncated {
 		m.JSON = parsed
 	}
 	return m, parsed, isJSON

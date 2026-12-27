@@ -409,7 +409,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 			a.At = at
 		}
 		kept, mark, isCut := truncatedText(check{kind: "equal", target: at, path: path}, last.fact, got, op.FactSchema)
-		unsure := lastUnknown(path, last.fact, op)
+		unsure := pickedUnknown(path, last.fact, op)
 		switch {
 		case unsure != "":
 			a.Present = ok
