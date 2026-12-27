@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	runBriefDetailLimit = 400
-	runBriefHeadKept    = 160
+	briefDetailLimit = 400
+	runBriefHeadKept = 160
 )
 
 type briefDoc struct {
@@ -257,10 +257,11 @@ func firstClaim(st runner.StepResult) string {
 
 func shortLine(s string) string {
 	d := []rune(strings.TrimSpace(s))
-	if len(d) > runBriefDetailLimit {
-		d = append(d[:runBriefDetailLimit], []rune("…")...)
+	if len(d) <= briefDetailLimit {
+		return string(d)
 	}
-	return string(d)
+	kept := briefDetailLimit / 2
+	return string(d[:kept]) + "…" + string(d[len(d)-kept:])
 }
 
 func assertionLine(a runner.Assertion) string {
@@ -273,10 +274,10 @@ func assertionLine(a runner.Assertion) string {
 		return string(head)
 	}
 	tail := []rune("; " + a.Differences[0])
-	if len(tail) > runBriefDetailLimit-runBriefHeadKept {
-		tail = append(tail[:runBriefDetailLimit-runBriefHeadKept-1], '…')
+	if len(tail) > briefDetailLimit-runBriefHeadKept {
+		tail = append(tail[:briefDetailLimit-runBriefHeadKept-1], '…')
 	}
-	if room := runBriefDetailLimit - len(tail); len(head) > room {
+	if room := briefDetailLimit - len(tail); len(head) > room {
 		head = append(head[:room-1], '…')
 	}
 	return string(head) + string(tail)

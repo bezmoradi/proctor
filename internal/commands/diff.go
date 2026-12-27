@@ -249,8 +249,6 @@ func diffModeProblem(o diffOptions, folders bool) string {
 	return ""
 }
 
-const briefDetailLimit = 160
-
 func writeWeakenings(w io.Writer, ws []protdiff.Weakening, config string) {
 	writeListed(w, "Weakenings (review these first):", ws, config)
 }
@@ -315,23 +313,11 @@ func writeBrief(w io.Writer, res *protdiff.Result, config string, o diffOptions)
 		if wk.AssertionsLost > 0 {
 			line += " (" + plural.Count(wk.AssertionsLost, "assertion") + " lost)"
 		}
-		detail := []rune(strings.TrimRight(wk.Detail, ". "))
-		if len(detail) > briefDetailLimit {
-			cut := briefDetailLimit
-			if i := strings.LastIndexAny(string(detail[:cut]), " ;,"); i > 0 {
-				cut = len([]rune(string(detail[:cut])[:i]))
-			}
-			detail = append([]rune(strings.TrimRight(string(detail[:cut]), " ;,")), []rune("…")...)
-		}
 		advice := "If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it."
 		if wk.Kind == "not_analysed" {
 			advice = "A code owner must read the file's diff and approve it."
 		}
-		sep := ". "
-		if strings.HasSuffix(string(detail), "…") {
-			sep = " "
-		}
-		line += ": " + string(detail) + sep + advice
+		line += ": " + shortLine(strings.TrimRight(wk.Detail, ". ")) + ". " + advice
 		fmt.Fprintln(w, safe(line))
 	}
 	writeNotes(w, res.Information)
