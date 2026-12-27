@@ -247,7 +247,7 @@ scenarios:
       - id: one
         do: cli.run
         with:
-          command: commands-run
+          command: run-in-small-repo
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --json]
         expect:
           equal:
@@ -266,7 +266,7 @@ scenarios:
       - id: not-ready
         do: cli.run
         with:
-          command: commands-run
+          command: run-in-small-repo
           args: [-c, proctor/environments/selfcheck/commands-not-ready/proctor.yaml, --ready-timeout, 1s, --json]
         expect:
           equal:

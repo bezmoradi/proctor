@@ -297,7 +297,7 @@ scenarios:
       - id: seeded-refusals
         do: cli.run
         with:
-          command: commands-run
+          command: run-in-small-repo
           args: [-c, proctor/environments/selfcheck/drivers-totp-seeded/proctor.yaml]
           env: { SELFCHECK_BINDING: invalid }
         expect:

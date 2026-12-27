@@ -232,7 +232,7 @@ scenarios:
       - id: json
         do: cli.run
         with:
-          command: commands-run
+          command: run-in-small-repo
           args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, R-001, --json]
         expect:
           equal:
@@ -379,7 +379,7 @@ scenarios:
     steps:
       - id: run
         do: cli.run
-        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/cleanups-busy/proctor.yaml, --json] }
+        with: { command: run-in-small-repo, args: [-c, proctor/environments/selfcheck/cleanups-busy/proctor.yaml, --json] }
         expect:
           equal:
             $.exit_code: 2
@@ -618,7 +618,7 @@ scenarios:
       - id: case
         do: cli.run
         with:
-          command: commands-run
+          command: run-in-small-repo
           args: [-c, proctor/environments/selfcheck/run-only-cases/proctor.yaml, --only, oc-b, --json]
         expect:
           equal:
@@ -633,7 +633,7 @@ scenarios:
       - id: case-and-scenario
         do: cli.run
         with:
-          command: commands-run
+          command: run-in-small-repo
           args: [-c, proctor/environments/selfcheck/run-only-cases/proctor.yaml, --only, "oc-b,OC-001", --json]
         expect:
           equal:

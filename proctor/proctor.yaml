@@ -65,16 +65,16 @@ drivers:
           args: [validate, -c, proctor/environments/selfcheck/invalid/proctor.yaml]
           kind: observe
         run-fixture:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/run/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/run/proctor.yaml, --no-progress, --json]
           kind: observe
         run-only:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/run/proctor.yaml, --no-progress, --only, R-001]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/run/proctor.yaml, --no-progress, --only, R-001]
           kind: observe
         run-rerun-failed:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/run/proctor.yaml, --no-progress, --json, --rerun-failed, proctor/environments/selfcheck/run/report.json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/run/proctor.yaml, --no-progress, --json, --rerun-failed, proctor/environments/selfcheck/run/report.json]
           kind: observe
         report-show:
           program: proctor
@@ -97,20 +97,20 @@ drivers:
           args: [run, -c, proctor/environments/selfcheck/instances/proctor.yaml, --instances, "1", --no-progress, --json]
           kind: observe
         run-instances-split:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/instances-split/proctor.yaml, --instances, "2", --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/instances-split/proctor.yaml, --instances, "2", --no-progress, --json]
           kind: observe
         run-no-environment:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/final/no-environment/proctor.yaml, --instances, "2"]
           kind: observe
         run-logsecrets:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/logsecrets/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/logsecrets/proctor.yaml, --no-progress, --json]
           kind: observe
         run-logsecrets-plain:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/logsecrets/proctor.yaml, --no-progress]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/logsecrets/proctor.yaml, --no-progress]
           kind: observe
         mutate-instance:
           program: proctor
@@ -122,7 +122,7 @@ drivers:
           kind: observe
         discover-replay-promote:
           program: sh
-          args: [-c, 'd=$(mktemp -d) || exit 9; proctor discover -c "$1" --no-progress --report "$d/report.json" > /dev/null; echo "first run exit $?" >&2; proctor discover -c "$1" --no-progress --json --replay "$d/report.json" --promote "$d/promoted"; s=$?; cat "$d"/promoted/*.yaml >&2; rm -rf "$d"; exit $s', sh]
+          args: [proctor/environments/selfcheck/small-repo.sh, sh, -c, 'd=$(mktemp -d) || exit 9; proctor discover -c "$1" --no-progress --report "$d/report.json" > /dev/null; echo "first run exit $?" >&2; proctor discover -c "$1" --no-progress --json --replay "$d/report.json" --promote "$d/promoted"; s=$?; cat "$d"/promoted/*.yaml >&2; rm -rf "$d"; exit $s', sh]
           kind: observe
           extra_args: 1
         discover-replay-report:
@@ -196,8 +196,8 @@ drivers:
           kind: observe
           extra_args: 1
         discover-list-memory:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/discover-list-memory-run/proctor.yaml, --no-progress]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/discover-list-memory-run/proctor.yaml, --no-progress]
           kind: observe
         discover-config-progress:
           program: proctor
@@ -205,31 +205,31 @@ drivers:
           kind: observe
           extra_args: 1
         run-envfile:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress, --json]
           fixed_env: { SELFCHECK_ENV_FILE: vars }
           kind: observe
         run-envfile-missing:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress]
           fixed_env: { SELFCHECK_ENV_FILE: none }
           kind: observe
         run-envfile-twice:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/envfile/proctor.yaml, --no-progress]
           fixed_env: { SELFCHECK_ENV_FILE: twice }
           kind: observe
         run-cleanups:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/cleanups/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/cleanups/proctor.yaml, --no-progress, --json]
           kind: observe
         run-cleanup-guards:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/runstate-cleanup-guards/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/runstate-cleanup-guards/proctor.yaml, --no-progress, --json]
           kind: observe
         judging-matchers:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/judging-matchers/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/judging-matchers/proctor.yaml, --no-progress, --json]
           kind: observe
         judging-cut:
           program: proctor
@@ -240,16 +240,16 @@ drivers:
           args: [run, -c, proctor/environments/selfcheck/judging-timing/proctor.yaml, --no-progress, --json]
           kind: observe
         judging-errors:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/judging-errors/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/judging-errors/proctor.yaml, --no-progress, --json]
           kind: observe
         judging-flow:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/judging-flow/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/judging-flow/proctor.yaml, --no-progress, --json]
           kind: observe
         judging-invariants:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/judging-invariants/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/judging-invariants/proctor.yaml, --no-progress, --json]
           kind: observe
         runstate-secrets:
           program: proctor
@@ -260,28 +260,28 @@ drivers:
           args: [run, -c, proctor/environments/selfcheck/runstate-secrets/proctor.yaml, --no-progress]
           kind: observe
         runstate-logs:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/runstate-logs/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/runstate-logs/proctor.yaml, --no-progress, --json]
           kind: observe
         runstate-logs-plain:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/runstate-logs/proctor.yaml]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/runstate-logs/proctor.yaml]
           kind: observe
         runstate-invariants:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/runstate-invariants/proctor.yaml, --no-progress, --json]
           kind: observe
         runstate-instances-down:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "2", --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "2", --no-progress, --json]
           kind: observe
         runstate-instances-stopped:
           program: proctor
           args: [run, -c, proctor/environments/selfcheck/runstate-instances-stopped/proctor.yaml, --instances, "2", --ready-timeout, 1s, --no-progress, --json]
           kind: observe
         runstate-instances-up:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "3", --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/runstate-instances/proctor.yaml, --instances, "3", --no-progress, --json]
           kind: observe
         drivers-clean-unreadable:
           program: sh
@@ -400,6 +400,12 @@ drivers:
         commands-run:
           program: sh
           args: [proctor/environments/selfcheck/in-tmp.sh, proctor, run, --no-progress]
+          kind: observe
+          extra_args: 12
+          step_env: [SELFCHECK_BINDING]
+        run-in-small-repo:
+          program: sh
+          args: [proctor/environments/selfcheck/in-tmp.sh, sh, proctor/environments/selfcheck/small-repo.sh, proctor, run, --no-progress]
           kind: observe
           extra_args: 12
           step_env: [SELFCHECK_BINDING]
@@ -546,8 +552,8 @@ drivers:
           args: [validate, --json, -c, proctor/environments/selfcheck/validation-tables/proctor.yaml]
           kind: observe
         validation-features:
-          program: proctor
-          args: [run, -c, proctor/environments/selfcheck/validation-features/proctor.yaml, --no-progress, --json]
+          program: sh
+          args: [proctor/environments/selfcheck/small-repo.sh, proctor, run, -c, proctor/environments/selfcheck/validation-features/proctor.yaml, --no-progress, --json]
           kind: observe
         validation-features-unsafe:
           program: proctor
