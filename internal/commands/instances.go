@@ -761,11 +761,17 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	treeChange := ""
 	tested := &instancesDoc{Prepare: doc.Prepare, PrepareProblem: doc.PrepareProblem, Runs: make([]instanceRun, len(insts))}
 	testedParts := make([]runner.Part, len(insts))
+	ran := make([]*runner.Runner, len(insts))
 	var out *runner.Outcome
 	judge := func() {
 		treeChange = o.tree.readAgain()
 		for _, vars := range bound {
 			inputs.BindingVariables = append(inputs.BindingVariables, vars...)
+		}
+		for k, rn := range ran {
+			if rn != nil {
+				rn.Settle(testedParts[k].Outcome)
+			}
 		}
 		runner.AddLeftOver(queue, testedParts)
 		out = runner.Merge(opt.RunID, testedParts, files, placed, manifestOrder(rep))
@@ -900,6 +906,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				rn.SetReceived(shared.writer(in))
 			}
 			parts[k].Outcome = rn.Run(ctx)
+			ran[k] = rn
 			run.Specifications = ranIDs(rep, rn.Ran())
 			stoppedPart(&parts[k], rn)
 		})

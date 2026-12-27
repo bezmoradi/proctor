@@ -3,6 +3,7 @@
 
 turns() {
 	repo "$1"
+	first=${2:-value} rest=${3:--of-another}
 	cat >proctor/proctor.yaml <<Y
 project: reported-turns
 manifest: manifest.yaml
@@ -26,7 +27,7 @@ scenarios:
     name: the answer holds a value
     ${keeps:-}
     steps:
-      - { id: show, do: cli.run, with: { command: turn, args: [show] }, timeout: 40s, expect: { equal: { \$.exit_code: 0 }, contains: { \$.stdout_text: of-another } } }
+      - { id: show, do: cli.run, with: { command: turn, args: [show] }, timeout: 40s, expect: { equal: { \$.exit_code: 0 }, contains: { \$.stdout_text: '$rest' } } }
 Y
 	cat >proctor/specs/learns.yaml <<'Y'
 scenarios:
@@ -37,7 +38,8 @@ scenarios:
       - { id: learn, do: cli.run, with: { command: turn, args: [learn] }, timeout: 40s, expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "[^\n]+\n" } }, save: { value: { from: $.stdout_text, capture: "([^\n]+)", secret: true } } }
 Y
 	cat >turn.sh <<S
-part=value
+part=$first
+rest=$rest
 n=0
 again() {
 	n=\$((n + 1))
@@ -52,14 +54,14 @@ show)
 	until [ -e "$tmp/begun" ]; do again || exit 9; done
 	${also:-:}
 	echo \$PPID >"$tmp/shower"
-	echo "\$part-of-another"
+	echo "\$part\$rest"
 	;;
 learn)
 	until [ -s "$tmp/shower" ]; do again || exit 9; done
 	shower=\$(cat "$tmp/shower")
 	while [ "\$shower" != "\$PPID" ] && kill -0 "\$shower" 2>/dev/null; do again || exit 9; done
 	sleep 0.5
-	echo "\$part-of-another"
+	echo "\$part\$rest"
 	;;
 esac
 S
@@ -72,6 +74,6 @@ took() {
 
 shown() {
 	for file; do
-		echo "$file: $(grep -r value-of-another "$tmp/$file" | wc -l | tr -d ' ') lines show the value"
+		echo "$file: $(grep -r -e "$first$rest" "$tmp/$file" | wc -l | tr -d ' ') lines show the value"
 	done
 }

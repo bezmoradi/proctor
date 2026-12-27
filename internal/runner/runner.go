@@ -649,6 +649,7 @@ type Runner struct {
 	ran       []SpecFile
 	stopped   string
 	stopMsg   string
+	shown     []Progress
 
 	failingInv map[string]bool
 	invOutside bool
@@ -1120,7 +1121,6 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 		}
 	}
 	groups := map[string]*tableGroup{}
-	var shown []Progress
 	next := r.order(func() bool { return stopAll != "" })
 	for {
 		f, ok := next()
@@ -1240,7 +1240,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				done.Reason = res.Reason
 			}
 			if table == nil {
-				shown = append(shown, done)
+				r.shown = append(r.shown, done)
 				r.progress(done)
 				continue
 			}
@@ -1264,7 +1264,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				if ev.Result != NotRun {
 					ev.Reason = ""
 				}
-				shown = append(shown, ev)
+				r.shown = append(r.shown, ev)
 				r.progress(ev)
 			}
 			table = nil
@@ -1280,11 +1280,15 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	r.sess.close()
 	out.Drivers = r.sess.infos()
 	out.checkStarted(r.ran)
+	out.LogSecrets = r.scanWholeLog()
+	return out
+}
+
+func (r *Runner) Settle(out *Outcome) {
 	own := ownResults(out)
 	r.applyTranscripts(out)
 	r.applyApprovedLogs(out, own)
-	out.LogSecrets = r.scanWholeLog()
-	for i, ev := range shown {
+	for i, ev := range r.shown {
 		if i < len(own) && out.Scenarios[i].Result != own[i] {
 			ev.Result, ev.Reason, ev.Scenario = out.Scenarios[i].Result, out.Scenarios[i].Reason, r.failure(out.Scenarios[i])
 			r.progress(ev)
@@ -1293,7 +1297,6 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	out.finish()
 	r.scrubOutcome(out)
 	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
-	return out
 }
 
 func (r *Runner) withheld(sc model.Scenario) string {

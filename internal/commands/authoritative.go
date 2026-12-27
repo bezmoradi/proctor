@@ -785,6 +785,9 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	wg.Wait()
 	caught.raise()
+	for k, rn := range rns {
+		rn.Settle(parts[k].Outcome)
+	}
 	runner.AddLeftOver(queue, parts)
 	out := runner.Combine(opt.RunID, parts, specFiles(rep), opt.Placed, manifestOrder(rep))
 	out.ScrubWith(opt.Scrub)

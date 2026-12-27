@@ -176,3 +176,23 @@ scenarios:
               rehearsal: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
               report.json: 0 lines show the value
               said: 0 lines show the value
+  - id: RPR-010
+    name: "an approved transcript and log give the same result on one instance and on two, whichever ends first"
+    steps:
+      - id: kept
+        do: cli.run
+        with: { command: reported-runs, args: [kept] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              first: exit 1: transcript_not_approved|FAIL     SHOWS|PASS     LEARNS|RESULT: FAILED
+              received: 0 lines show the value
+              said: 0 lines show the value
+              one: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              received: 0 lines show the value
+              said: 0 lines show the value
+              two: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              received: 0 lines show the value
+              said: 0 lines show the value
