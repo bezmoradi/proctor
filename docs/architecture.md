@@ -19,7 +19,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 
 ## Packages
 
-`.go-arch-lint.yml` lists which package may import which, and `scripts/check-arch.sh` enforces it in CI, together with the rule that `internal/model`, `internal/expr`, `internal/transcript` and `internal/strictyaml`, with the packages of `protocol/` they use, touch no files, processes or network.
+`.go-arch-lint.yml` lists which package may import which, and `scripts/check-arch.sh` enforces it in CI, together with the rule that `internal/model`, `internal/expr`, `internal/transcript` and `internal/strictyaml`, with the packages of `protocol/` they use, touch no files, processes or network, and that no driver, simulator or package of `protocol/` imports another of Proctor's modules but `protocol/`.
 
 | Package | Responsibility |
 |---|---|

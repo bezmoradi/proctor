@@ -30,7 +30,7 @@ git fetch --tags
 sh scripts/verify.sh
 ```
 
-- It needs Go, Git, `curl`, `python3`, `jq` and a running Docker, about 10 GB of memory for the drivers' servers, and network access for the pinned tools and images.
+- It needs Go, Git, `curl`, `python3`, `jq` and a running Docker, about 10 GB of memory for the drivers' servers, and network access for the pinned tools and images. The architecture, Go lint and vulnerability checks fetch their tools through the Go module proxy, so they fail under `GOPROXY=off`.
 - It goes on after a failure, prints the output of each check that failed, and ends with a list of what passed (`PASS`), failed (`FAIL`) and couldn't run (`NOT RUN`, with the reason). It exits 1 unless everything passed, so a check that couldn't run is never read as a pass.
 - It checks the files as they are, new ones included, and names the commit and whether there were uncommitted changes. With uncommitted changes, Secrets, Release archives and the reference workflow's verdict can't run, since they read commits.
 - It builds into a temporary folder and fails when a check changed the checkout. It removes the containers of `examples/sample` and `examples/drivers`, whose names and ports are fixed, so stop your own stacks from those folders first.
@@ -64,6 +64,10 @@ git config core.hooksPath .githooks
 - One scanner warning, `dangerous-triggers`, is switched off for two files, in `.github/zizmor.yml`. It warns about the trigger, whatever the workflow does with it:
   - `workflow-guard.yml` needs `pull_request_target`, so that a pull request can't edit the guard that judges it. The trigger is dangerous when a workflow runs the pull request's code, and the guard runs none: it reads the list of changed files and the labels.
   - `claude-code-review.yml` needs `issue_comment`, so that a comment can start the [review](#claude-review). The trigger is dangerous when anyone's comment can start a run: here only the owner's can, a fork's code is never checked out, and the job that runs a branch's code has a token that can only read.
+
+## Instructions for coding agents
+
+The root [`AGENTS.md`](../AGENTS.md) holds what every coding agent must know here, and where each folder's own rules are. A `CLAUDE.local.md` for your own notes is ignored by Git and may stay, but Claude Code then skips every `AGENTS.md` until you set **Project instructions** to `claude-md-and-agents-md` in `/config` ([Claude Code's documentation](https://code.claude.com/docs/en/memory#agents-md)).
 
 ## Feature releases
 

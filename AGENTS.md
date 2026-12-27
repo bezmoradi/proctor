@@ -1,16 +1,22 @@
 # Working on Proctor
 
-## Requirements
+Proctor catches what coding agents get wrong, so it must meet a higher standard than the code it checks. These rules hold for every coding agent, whatever its model, and for every file here.
 
-`docs/` is the documentation for users and the source of truth for how Proctor behaves. Each topic has one page, listed in `docs/README.md`: how-to pages under `docs/guides/`, lookup pages under `docs/reference/`. Say each thing once, on the page that owns it, and link to it from elsewhere. `README.md` is the landing page: what Proctor is, how it works, installing and the quick start.
+Before you change a file, read the `AGENTS.md` of each folder above it. Your tool may load none of them by itself.
 
-Every change updates, in the same piece of work:
-
-- the `docs/` page that owns the topic, with what users need, plus `docs/reference/rules.md` for a new or changed rule ID, `docs/reference/reports.md` for a new result reason or report field, and `docs/reference/diff.md` for a new `proctor diff` kind;
-- `README.md` only when what it covers changes;
-- `internal/commands/features.go`, for a new feature, with the release it comes in, so `proctor version --features` lists it ([Feature releases](docs/development.md#feature-releases)).
-
-CI's Markdown and link checks cover every tracked `.md` file, so a moved heading must take its links with it.
+| Before you | Read |
+|---|---|
+| change `internal/`, `cmd/` or `.go-arch-lint.yml` | [internal/AGENTS.md](internal/AGENTS.md) |
+| change `protocol/`, or a message between Proctor and a driver | [protocol/AGENTS.md](protocol/AGENTS.md) |
+| change a driver, or run one by hand | [drivers/AGENTS.md](drivers/AGENTS.md) |
+| change `docs/`, `README.md` or a heading in any Markdown file | [docs/AGENTS.md](docs/AGENTS.md) |
+| change `examples/` | [examples/AGENTS.md](examples/AGENTS.md) |
+| change the root `proctor/` folder, Proctor's check of itself | [proctor/AGENTS.md](proctor/AGENTS.md) |
+| change `.github/` | [.github/AGENTS.md](.github/AGENTS.md) |
+| add an import to any package | [Packages](docs/architecture.md#packages) |
+| repeat one check, or change a script | [Every check on your machine](docs/development.md#every-check-on-your-machine) |
+| open or merge a pull request | [Development](docs/development.md) |
+| publish a release | [Releasing](docs/development.md#releasing) |
 
 ## Say no first
 
@@ -18,52 +24,40 @@ Every command, flag, configuration key and specification field is something each
 
 ## Quality bar
 
-Proctor exists to catch what coding agents get wrong, so it must meet a higher standard than the code it checks. Fix every defect you find, whatever its size: a wrong word in a message, a misleading error, a check that accepts a wrong type, a docs line that disagrees with the code, a lint warning, a run that passes only sometimes. Severity decides the order you fix things in, never whether you fix them. Don't wave a problem away as trivial, cosmetic, unlikely, pre-existing or out of scope, and don't leave a TODO or a vague follow-up in its place. If something can't be fixed in the current change, tell the owner plainly what it is, where it is and how you'd fix it, so it gets its own change; never leave it unmentioned. Every check fails closed: a missing field, a wrong type, an empty string or an unexpected value is refused, never read as a pass. Before you call work done, show it with hand runs of the built binary, including the run that failed before the fix.
+- Fix every defect you find, whatever its size: a wrong word in a message, a misleading error, a docs line that disagrees with the code, a lint warning, a run that passes only sometimes. Severity decides the order, never whether. "Trivial", "unlikely", "pre-existing" and "out of scope" are no reasons to leave one.
+- When something can't be fixed in the current change, tell the owner what it is, where it is and how you'd fix it, so it gets a change of its own. Never leave a TODO or a vague follow-up instead.
+- Every check fails closed: a missing field, a wrong type, an empty string or an unexpected value is refused, never read as a pass.
 
 ## Compatibility
 
-**Proctor is never backward compatible, and that is on purpose; don't add compatibility code, even when it looks kind to users.** A release supports only itself: older releases get no fixes or support. Users aren't stranded, though: every release stays published, a project names the release series it was written for (`requires.proctor`, such as `"0.8"`), and Proctor refuses a project written for another series with a clear message instead of misreading it, so a team keeps running its old release without issues until it chooses to move.
+**Proctor is never backward compatible, on purpose. Don't add compatibility code, even when it looks kind to users.** A release supports only itself, and older ones get no fixes. No user is stranded: every release stays published, and Proctor refuses a project whose `requires.proctor` names another series instead of misreading it.
 
-When renaming, removing or reshaping a command, flag, configuration key, specification field, rule ID, result reason, report field, exit code or driver protocol message makes Proctor better, change it outright: no aliases, deprecation warnings, fallbacks that still accept the old form, or migration code, and `docs/` describes only the new behavior. Move everything in this repository that uses the old form, such as `proctor/`, `examples/`, the drivers and the simulators, in the same change.
+When renaming, removing or reshaping a command, flag, configuration key, specification field, rule ID, result reason, report field, exit code or driver protocol message makes Proctor better, change it outright: no aliases, deprecation warnings, fallbacks that accept the old form, or migration code. Move everything here that uses the old form in the same change, except what the base commit's Proctor still has to read: [proctor/](proctor/AGENTS.md) and [`proctor.yml`](.github/AGENTS.md).
 
-One exception: on a pull request, the verifier built from the base commit reads the root `proctor/` folder (see [Self-check](docs/development.md#self-check)), so a change to what that folder may contain fails `verdict` if `proctor/` uses the new form in the same pull request. Keep `proctor/` in the form the base commit reads, and move it in a follow-up pull request. The same holds for `.github/workflows/proctor.yml`: its verify job runs the base commit's `proctor` and `proctor-sandbox`, so a change to how it calls them (a flag, a variable such as `TMPDIR`, the binding) must work with the base's programs; make it in a follow-up pull request once they are on `main`.
+## Code
 
-A change to a protocol message in `protocol/` (a field or method added, removed or renamed, or a value read differently) bumps `protocol.Version` in the same change, so a driver built on another module is refused when it starts (INT-24) instead of failing its calls, and updates [Driver protocol](docs/reference/driver-protocol.md) and the Python example driver in `examples/driver-python/`, which the sample job runs; `hello`'s `protocol` field and the refusal message `versionRefusal` in `protocol/protocol.go` never change ([Versions](docs/reference/driver-protocol.md#versions)).
+- No comments and no lint or type suppressions, in any language, docstrings and `//nolint` included. Fix a warning in the code, never in a linter's configuration. [Comments](docs/development.md#comments) lists the few lines that stay and the two false alarms that are switched off.
+- No `*_test.go` files and no `testdata`.
 
-## Code rules
+## Every change
 
-- No comments and no lint or type suppressions, in any language, docstrings and `//nolint` included. Go keeps only `//go:build` and `//go:embed` lines; elsewhere only a script's `#!` line, `// indirect` in `go.mod` and a cgo preamble stay. A warning is fixed in the code, never moved into a linter's configuration, but for the two false alarms [Comments](docs/development.md#comments) explains. `go run ./scripts/nocomments` checks it, in the Git hook and in CI ([Comments](docs/development.md#comments)).
-- No `*_test.go` files and no `testdata`. There is no test code: each change is checked by hand runs of the built binary, reported with the change.
-
-## Verify
-
-Run from the repository root:
-
-```sh
-sh scripts/verify.sh
-```
-
-It runs every check that doesn't need GitHub, goes on after a failure, and exits 0 only when all of them ran and passed ([Every check on your machine](docs/development.md#every-check-on-your-machine)). To repeat one check, run the command its `FAIL` line names; `scripts/check-examples.sh` also takes the folder of a build and a folder for reports. `scripts/lint.sh` holds the versions of the linters and scanners. The ruff image runs only the pyflakes rules (`F`: a name defined again before anything uses it, an undefined name, an unused import). `sh scripts/check-arch.sh`, `sh scripts/lint.sh go` and `sh scripts/check-go.sh vulnerabilities` fetch pinned tools with `go run` or `go install`, so they need the Go module proxy and fail under `GOPROXY=off`. `.go-arch-lint.yml` lists which internal packages and third-party modules each package of the `proctor` module may import, and `scripts/check-arch.sh` also refuses any import from `protocol`, a driver or a simulator into another `proctor/...` module, and any `os`, `os/...`, `syscall`, `net`, `net/...` or `path/filepath` import, or any other Proctor package, in `internal/model`, `internal/expr`, `internal/transcript` and `internal/strictyaml`, and any such import in the `protocol/` packages they use. A new package needs a component in `.go-arch-lint.yml`, and a new import an allowed edge. When the check fails, change the code; don't widen `mayDependOn` or `canUse` in `.go-arch-lint.yml` unless the new edge is the point of the change.
-
-`.github/workflows/ci.yml` runs these checks on every pull request, every push to main and weekly, with the same scripts: the Static checks job runs the ones that only read files, one step each, and the other jobs the rest, among them the sample job: it builds Proctor and runs `proctor validate` and `proctor run` in local mode on `examples/sample`, whose environment scripts start `examples/sample/compose.yaml`, then the Python example driver's project, `examples/driver-python/`, against the same app, on the host and with `--drivers-in-images` in its pinned `python` image, and the proofs of the Python functions in `examples/language-python/`; the environment job runs `examples/environment`, an example environment in plain shell, on one and on two instances; the drivers job runs `examples/drivers`'s three suites, which run the official drivers no example application uses against real servers, sims and a desktop session, and check the failures and refused proofs each must report; the reference jobs run `examples/github`'s workflow steps against its small application: the build job's image build, `proctor validate` and `run` in local mode with the built image, and `proctor report verdict` with `--needs`, and the Static checks job also lints its two workflow files; its step "Proctor checks itself" then runs `proctor validate` and `proctor run` on the root `proctor/` folder, whose cli driver specifications run the built `proctor` first on `PATH` ([Self-check](docs/development.md#self-check)). `.github/workflows/proctor.yml` runs the same self-check in authoritative mode on pull requests and merge groups: a verifier built from the base commit runs the pull request's `proctor` only inside a container with no network and the checkout read-only, and its `verdict` job sums up the run; it also fails on a change to the protected files until the owner adds `review-override` after the last push. To merge, a pull request needs every job that runs on it to pass, since `.github/rulesets/main.json` makes each one a required check and `go run ./scripts/checkrequired`, in the Static checks job, keeps it so ([Development](docs/development.md)); a change to `main.json` is applied to the live ruleset with the owner's OK ([Development](docs/development.md)). It also needs a linked issue and exactly one of the labels `breaking` and `not-breaking` (`pull-requests.yml`; Dependabot's need neither and count as `not-breaking`), and `release.yml` refuses a patch release that holds a pull request not labelled `not-breaking` ([Releasing](docs/development.md#releasing)). One that changes `.github/`, `.githooks/`, `actions/`, `scripts/`, `claude-plugin/`, `.claude-plugin/` or, in any folder, a lint or scanner config, `.gitattributes`, `.gitmodules` or `.lfsconfig` also needs the owner's `review-override` label, added after its last push (`workflow-guard.yml`).
-
-`examples/sample` is a Go module of its own outside `go.work`; `scripts/check-go.sh` and `scripts/lint.sh` check every module Git lists. Its `proctor/` uses only official drivers. `protocol/` is Proctor's own module, shared by `proctor` and the official drivers through `go.work` and `replace`; Proctor doesn't offer it to drivers outside this repository, which implement the [Driver protocol](docs/reference/driver-protocol.md) themselves. `examples/driver-python/proctor/proctor.yaml` pins its `python` image by digest, which `proctor drivers pin -c examples/driver-python/proctor/proctor.yaml`, run outside CI, moves to what the tag names now ([Pinning](docs/guides/repository-drivers.md#pinning)).
-
-Build into a folder under `/tmp`, not `bin/` or `~/go/bin`. `scripts/build.sh` builds the drivers' checksums into `proctor`, which refuses drivers that don't match (INT-17), so every program it builds is copied or installed together.
-
-A built `proctor` asks `api.github.com` for the latest published release on `validate`, `diff` and a local `run` (`internal/commands/update.go`); `PROCTOR_NO_UPDATE_CHECK=1`, `CI` or `GITHUB_ACTIONS` turns that off. A release follows [Releasing](docs/development.md#releasing).
+- Update, in the same piece of work, the page under `docs/` that owns the topic ([docs/AGENTS.md](docs/AGENTS.md) says which) and, for a new feature, `internal/commands/features.go` ([Feature releases](docs/development.md#feature-releases)).
+- Run `sh scripts/verify.sh`, which needs nothing from GitHub and exits 0 only when every check ran and passed.
+- Show the behavior with runs of the built binary by hand, including the run that failed before the fix, and report them with the change.
+- Build into a folder under `/tmp`, not `bin/` or `~/go/bin`, and copy its programs together: `proctor` refuses drivers from another build (INT-17).
+- Set `PROCTOR_NO_UPDATE_CHECK=1` when you run a built `proctor`, or `validate`, `diff` and a local `run` ask GitHub for the latest release.
 
 ## Safety
 
-- A coding agent may commit, push, open a pull request, fix what its checks find, add the `breaking` or `not-breaking` label and `review-override`, merge it once its checks pass, and publish a release, without asking.
-- A coding agent acts through the owner's GitHub account, so GitHub can't tell its actions from the owner's: add `review-override` only after reading every protected change since the pull request's last push, and say in the pull request why each one is meant.
+- A coding agent may commit, push, open a pull request, fix what its checks find, add the labels `breaking`, `not-breaking` and `review-override`, merge once the checks pass, and publish a release, without asking.
+- It acts through the owner's GitHub account, so GitHub can't tell the two apart. Add `review-override` only after reading every protected change since the last push, and say in the pull request why each one is meant. The label is needed for a change to the files `GUARDED` in `.github/workflows/workflow-guard.yml` names, and to `proctor/` and `examples/sample/proctor/`.
 - Never print tokens, passwords or connection strings.
-- Never touch real AWS. The dynamodb, sqs and ses drivers run against local emulators.
-- The redis driver runs only against a local `redis-server` or Sentinel you started, never a shared Redis.
-- The mysql, mongodb, cassandra, kafka and rabbitmq drivers run only against local servers or containers you started, never shared or production ones.
-- The browser driver needs an installed Chrome or Chromium, and no CI job runs it. It starts headless Chrome with a throwaway profile in `TMPDIR`; never give `chrome_path` or `remote_url` a browser that uses your own profile.
-- Check the cli driver only with throwaway repositories under `/tmp`: its commands run as you, with your files and network.
+- Never touch real AWS: whatever speaks to it runs against a local emulator.
 - Leave Docker containers and other processes this work didn't start alone.
 - Never change another repository's files unless the owner asks for that specific change.
 - Proctor's files, issues, pull requests and commit messages never name or describe the owner's other projects.
 - Put throwaway repositories under `/tmp/proctor-<task>-<random>/` and delete them afterwards.
+
+## Where a new rule goes
+
+List the files it can be broken in, and put it in the `AGENTS.md` of the deepest folder that holds them all, once. Here goes only what holds everywhere. A new `AGENTS.md` needs a row above.
