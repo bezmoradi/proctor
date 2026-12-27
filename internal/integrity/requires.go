@@ -1,6 +1,7 @@
 package integrity
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -579,7 +580,7 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 				}
 			}
 			for _, e := range sc.ExpectLogs {
-				if holdsRef(e.Message.Value(), holdsUUID) {
+				if heldBy(e.Message.Value()).any(isOrHoldsUUID) {
 					u.note("references.uuid", where+" expect_logs")
 					break
 				}
@@ -609,10 +610,11 @@ func (u *featureUses) config(cfg string) {
 			u.note("run.instances", cfg+" environment.instances")
 		}
 	}
-	if holdsInstanceRef(c.Drivers) || holdsInstanceRef(c.Invariants) {
+	drivers, invariants := heldBy(c.Drivers), heldBy(c.Invariants)
+	if drivers.any(isInstanceValue) || invariants.any(isInstanceValue) {
 		u.note("instance.values", cfg)
 	}
-	if holdsInstanceDir(c.Drivers) || holdsInstanceDir(c.Invariants) {
+	if drivers.any(isInstanceDir) || invariants.any(isInstanceDir) {
 		u.note("instance.dir", cfg)
 	}
 	if c.Fixtures != nil {
@@ -621,7 +623,7 @@ func (u *featureUses) config(cfg string) {
 	if c.Fixtures.Refreshes() {
 		u.note("fixtures.refresh", cfg+" fixtures.refresh")
 	}
-	if holdsEscape(c.Drivers) {
+	if drivers.escape {
 		u.note("references.escape", cfg)
 	}
 	if a := c.AppLogs; a != nil {
@@ -887,26 +889,28 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if st.Repeat != nil {
 		u.note("step.repeat", where)
 	}
-	if holdsInstanceRef([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry, st.Do}) {
+	sent := heldBy(st.With)
+	held := sent.and(heldBy([]any{st.Expect, st.ExpectOneOf, st.Retry}))
+	if held.any(isInstanceValue) || !held.unwritable && heldBy(st.Do).any(isInstanceValue) {
 		u.note("instance.values", where)
 	}
-	if holdsInstanceDir([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}) {
+	if held.any(isInstanceDir) {
 		u.note("instance.dir", where)
 	}
-	if holdsEscape([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}) {
+	if held.escape {
 		u.note("references.escape", where)
 	}
-	if holdsRef([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}, expr.IsTime) {
+	if held.any(expr.IsTime) {
 		u.note("references.time", where)
 	}
-	if holdsRef(st.With, expr.IsHMAC) {
+	if sent.any(expr.IsHMAC) {
 		u.note("references.hmac", where)
 	}
-	if holdsRef([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}, holdsUUID) {
+	if held.any(isOrHoldsUUID) {
 		u.note("references.uuid", where)
 	}
 	for _, ex := range st.Expects() {
-		if ex != nil && holdsRef([]any{ex.Excludes, ex.Differs}, expr.IsSecret) {
+		if ex != nil && heldBy([]any{ex.Excludes, ex.Differs}).any(expr.IsSecret) {
 			u.note("references.secret_matchers", where)
 		}
 	}
@@ -933,7 +937,7 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 			}
 		}
 	}
-	if fillMessageDrivers[official] && holdsRef(st.With, expr.IsFill) {
+	if fillMessageDrivers[official] && sent.any(expr.IsFill) {
 		u.note("references.fill_messages", where)
 	}
 	if official == "dynamodb" && holdsSetForm([]any{st.With, st.Expect, st.ExpectOneOf, st.Save}) {
@@ -1247,19 +1251,48 @@ func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model
 	r.judgeUsed(u.used)
 }
 
-func holdsInstanceRef(v any) bool {
-	data, err := json.Marshal(v)
-	return err == nil && model.HasInstanceRef(string(data))
+type heldRefs struct {
+	names      []string
+	escape     bool
+	unwritable bool
 }
 
-func holdsInstanceDir(v any) bool {
+func heldBy(v any) heldRefs {
 	data, err := json.Marshal(v)
 	if err != nil {
-		return false
+		return heldRefs{unwritable: true}
 	}
-	names, _ := refs.Names(string(data))
-	return slices.Contains(names, model.InstanceDirRef)
+	var held heldRefs
+	if !bytes.ContainsRune(data, '$') {
+		return held
+	}
+	toks, _ := refs.Scan(string(data))
+	for _, t := range toks {
+		if t.Ref {
+			held.names = append(held.names, t.Name)
+		} else if t.Raw != t.Text {
+			held.escape = true
+		}
+	}
+	return held
 }
+
+func (h heldRefs) and(o heldRefs) heldRefs {
+	if h.unwritable || o.unwritable {
+		return heldRefs{unwritable: true}
+	}
+	return heldRefs{names: slices.Concat(h.names, o.names), escape: h.escape || o.escape}
+}
+
+func (h heldRefs) any(match func(string) bool) bool { return slices.ContainsFunc(h.names, match) }
+
+func isInstanceValue(name string) bool {
+	return name == model.InstanceIndexRef || name == model.InstanceNameRef
+}
+
+func isInstanceDir(name string) bool { return name == model.InstanceDirRef }
+
+func isOrHoldsUUID(name string) bool { return len(expr.UUIDs([]string{name})) > 0 }
 
 var setForms = []string{"$ss", "$ns", "$bs"}
 
@@ -1298,22 +1331,6 @@ func holdsSetForm(v any) bool {
 	}
 	walk(decoded)
 	return found
-}
-
-func holdsRef(v any, match func(string) bool) bool {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return false
-	}
-	names, _ := refs.Names(string(data))
-	return slices.ContainsFunc(names, match)
-}
-
-func holdsUUID(name string) bool { return len(expr.UUIDs([]string{name})) > 0 }
-
-func holdsEscape(v any) bool {
-	data, err := json.Marshal(v)
-	return err == nil && refs.HasEscape(string(data))
 }
 
 func answerFeatures(v any) []string {
