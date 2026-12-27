@@ -684,3 +684,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   NAMED-1  a name behind a long text\n  compared: the formula and the compiled function agree in N cases\nBROKEN   NAMED-2  a name behind a longer text\n  breaks: len(result) == 151 + len(name)\n  with: name = \"\"\n  gives: result = \"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \"\nPROVEN   ZEROS-1  a list behind 300 zeros\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  HUGE-1  a list too long to write for one input\n  why: no input that meets requires could be compared with the compiled function: each one that Proctor tried takes more than 50000 steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function\n\n4 proofs: 2 proven, 1 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+  - id: PRV-060
+    name: "a function that gives a long constant text as bytes is settled, without a question to Z3 that grows with the square of its length"
+    steps:
+      - id: bytes
+        do: cli.run
+        with: { command: prove, args: [bytes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   BODY-1  a long text as bytes\n  compared: the formula and the compiled function agree in N cases\nBROKEN   BODY-2  a long text as bytes and one more\n  breaks: len(result.Body) == 151\n  gives: result.Kind = \"text\", result.Body = [119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32, 119, 111, 114, 100, 32]\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
