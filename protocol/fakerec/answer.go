@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -155,7 +156,7 @@ func (b *Builder) Add(seq uint64, rec map[string]any) error {
 	if r, has := rec[FieldRoute]; has && r == "" {
 		b.a.Unmatched++
 	}
-	rec[FieldSeq] = seq
+	rec[FieldSeq] = json.Number(strconv.FormatUint(seq, 10))
 	if _, has := rec[FieldTrunc]; !has {
 		rec[FieldTrunc] = false
 	}

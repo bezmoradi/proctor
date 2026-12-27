@@ -88,3 +88,22 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 0, $.stdout_text: "out of order in 0 of 40 rounds\n" }
+  - id: RPD-008
+    name: "a read of a fake's log finds an entry by its seq, in every mode of proctor-sim that keeps one and in a file, so a claim that the entry isn't there fails"
+    steps:
+      - id: seq
+        do: cli.run
+        with: { command: reported-drivers, args: [seq] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run: exit 1: PASS     S-1|FAIL     S-2|PASS     S-3|RESULT: FAILED
+              http: 1 received, the last one read by its seq: 1, the next one: 0
+              ws: 1 received, the last one read by its seq: 1, the next one: 0
+              grpc: 1 received, the last one read by its seq: 1, the next one: 0
+              oidc: 1 received, the last one read by its seq: 1, the next one: 0
+              mail: 2 received, the last one read by its seq: 1, the next one: 0
+              ses: 1 received, the last one read by its seq: 1, the next one: 0
+              mcp: 1 received, the last one read by its seq: 1, the next one: 0
