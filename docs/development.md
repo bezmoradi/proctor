@@ -38,6 +38,14 @@ sh scripts/verify.sh
 
 `scripts/lint.sh` holds the versions of the linters and scanners, and `scripts/check-go.sh` that of govulncheck. Both, and `scripts/check-examples.sh`, take the name of one check, so a failed one can be run again alone. The Python check can't run on a Linux whose memory pages are 16 KB, such as a Raspberry Pi 5: its ruff image doesn't support them, so there it fails with `Unsupported system page size`.
 
+## Data races
+
+`scripts/check-race.sh` builds `proctor`, its drivers and `proctor-sim` with Go's race detector into a temporary folder, and runs with them the self-check's scenarios that do things side by side: several instances, interrupts, simulators and `proctor prove`. It fails when a scenario fails or when any of those programs has a data race, and prints what the detector found. The scenarios are named in the script: when you add code that runs side by side, add one that reaches it.
+
+A program that a scenario starts passes on neither its exit code nor its stderr, and gets only the environment variables it needs. So the build gives each program the folder its races go to: with `--race`, `scripts/build.sh` adds a file to each program's `main` package that starts the program again with `GORACE` set, under the same process ID, and removes the variable before anything else can see it.
+
+`proctor-sandbox`, `proctor-spy`, `proctor-driver-golang` and the Linux simulators are built without the detector, since it needs cgo and they don't use it.
+
 ## On a Mac
 
 No CI job runs on macOS: GitHub cancels a job that waits 15 minutes for a Mac, which blocked pull requests at random. The Cross-builds job, on Linux, compiles and vets every module for macOS, but nothing there runs. So run the build check on a Mac before each release ([Releasing](#releasing)), and turn the repository's Git hooks on once in each clone on a Mac:

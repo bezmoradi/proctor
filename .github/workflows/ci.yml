@@ -95,6 +95,9 @@ jobs:
       - *keep-job-cache
       - name: Build and run Proctor with the release tags, check the docs against it, and see that the build leaves the tree as it was
         run: sh scripts/check-build.sh
+      - name: Run what Proctor does side by side in programs built with Go's race detector
+        if: ${{ !cancelled() }}
+        run: sh scripts/check-race.sh
 
   sample:
     name: Sample end to end
