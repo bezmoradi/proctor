@@ -107,3 +107,16 @@ scenarios:
               mail: 2 received, the last one read by its seq: 1, the next one: 0
               ses: 1 received, the last one read by its seq: 1, the next one: 0
               mcp: 1 received, the last one read by its seq: 1, the next one: 0
+  - id: RPD-009
+    name: "a program a step started ends with the cli driver also when the driver's keeper process ended first"
+    steps:
+      - id: keeper
+        do: cli.run
+        with: { command: reported-drivers, args: [keeper] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run: exit 2: ERROR    die |RESULT: ERROR
+              after its keeper ended, the driver started another; the program ended once the driver did
