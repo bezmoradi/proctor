@@ -268,6 +268,8 @@ PROVEN also needs one real input that meets `requires` by exact numbers, without
 
 When Proctor can't finish the comparison, for example because Z3 finds no input that takes a branch, the result is UNKNOWN. The reason starts with `not proven: the rules hold in Proctor's formulas, but it couldn't finish comparing the formulas with the compiled function`, and names what is missing. That is no weaker kind of PROVEN: a wrong formula would say the same.
 
+An input that takes more than 50,000 steps, where every item written counts as one, isn't compared. Nor is one that needs over 100 items and bytes more than the shortest that `requires` allows, unless the function was settled by rules at its loops. When every input Proctor tries takes too many steps, the result is UNKNOWN.
+
 When a comparison fails, the result is UNKNOWN, with the input and both outcomes: that is a mistake in Proctor, so please report it. For a function a [language driver](language-programs.md) translates, it is one in the driver, and the message names it.
 
 Before it says BROKEN, Proctor runs the compiled function with the input Z3 found, and checks the rule on the real result.

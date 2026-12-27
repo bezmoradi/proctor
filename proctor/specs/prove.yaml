@@ -673,3 +673,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "UNKNOWN  UP-1  a price rounded up covers the total\n  why: whether result * 1000000 >= total holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; split the function, or let requires allow fewer inputs\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+  - id: PRV-059
+    name: "a function that joins a constant text or a list longer than 100 items to its input is compared with the compiled function, and one that writes too many items for every input is UNKNOWN and says so"
+    steps:
+      - id: constants
+        do: cli.run
+        with: { command: prove, args: [constants] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   NAMED-1  a name behind a long text\n  compared: the formula and the compiled function agree in N cases\nBROKEN   NAMED-2  a name behind a longer text\n  breaks: len(result) == 151 + len(name)\n  with: name = \"\"\n  gives: result = \"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \"\nPROVEN   ZEROS-1  a list behind 300 zeros\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  HUGE-1  a list too long to write for one input\n  why: no input that meets requires could be compared with the compiled function: each one that Proctor tried takes more than 50000 steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function\n\n4 proofs: 2 proven, 1 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
