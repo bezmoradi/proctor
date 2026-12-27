@@ -14,7 +14,7 @@ const (
 
 type Unjudged struct {
 	Case   string   `json:"case"`
-	Reason string   `json:"reason"`
+	Reason string   `json:"reason" said:"app"`
 	Row    *Row     `json:"row,omitempty"`
 	Steps  []string `json:"steps,omitempty"`
 }

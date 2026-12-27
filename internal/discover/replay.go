@@ -76,7 +76,7 @@ type Replayed struct {
 type ReplayRun struct {
 	Input     string         `json:"input"`
 	Status    string         `json:"status"`
-	Reason    string         `json:"reason,omitempty"`
+	Reason    string         `json:"reason,omitempty" said:"app"`
 	Assertion *Assertion     `json:"assertion,omitempty"`
 	Catch     *SequenceCatch `json:"catch,omitempty"`
 	Step      string         `json:"step,omitempty"`
@@ -89,8 +89,8 @@ type Promoted struct {
 	File     string   `json:"file"`
 	Copy     []string `json:"copy,omitempty"`
 	Rerun    string   `json:"rerun"`
-	Reason   string   `json:"reason,omitempty"`
-	Findings []string `json:"findings,omitempty"`
+	Reason   string   `json:"reason,omitempty" said:"app"`
+	Findings []string `json:"findings,omitempty" said:"app"`
 }
 
 type capture struct {

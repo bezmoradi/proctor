@@ -29,7 +29,7 @@ type Outcome struct {
 	Seeds           []int64              `json:"seeds"`
 	Budget          *Budget              `json:"budget,omitempty"`
 	Complete        bool                 `json:"complete"`
-	Truncated       string               `json:"truncated,omitempty"`
+	Truncated       string               `json:"truncated,omitempty" said:"app"`
 	Families        []Family             `json:"families"`
 	Executed        int                  `json:"executed"`
 	Counterexamples []Counterexample     `json:"counterexamples"`
@@ -46,10 +46,10 @@ type Outcome struct {
 	Replayed                   []Replayed                  `json:"replayed,omitempty"`
 	Promoted                   []Promoted                  `json:"promoted,omitempty"`
 
-	Inconclusive []string `json:"inconclusive,omitempty"`
-	Stopped      string   `json:"stopped,omitempty"`
-	Leftovers    []string `json:"leftovers,omitempty"`
-	Summary      string   `json:"summary"`
+	Inconclusive []string `json:"inconclusive,omitempty" said:"app"`
+	Stopped      string   `json:"stopped,omitempty" said:"app"`
+	Leftovers    []string `json:"leftovers,omitempty" said:"app"`
+	Summary      string   `json:"summary" said:"app"`
 	ExitCode     int      `json:"exit_code"`
 
 	hidden   []string
@@ -132,15 +132,15 @@ type WrittenFailure struct {
 
 type Discard struct {
 	Case   string `json:"case"`
-	Reason string `json:"reason"`
+	Reason string `json:"reason" said:"app"`
 }
 
 type Assertion struct {
 	Step            string `json:"step"`
 	Kind            string `json:"kind"`
-	Target          string `json:"target,omitempty"`
+	Target          string `json:"target,omitempty" said:"app"`
 	Claim           *int   `json:"claim,omitempty"`
-	Message         string `json:"message,omitempty"`
+	Message         string `json:"message,omitempty" said:"app"`
 	AfterSkippedAct bool   `json:"after_skipped_act,omitempty"`
 	shapes          *logShapes
 }
@@ -160,7 +160,7 @@ type File struct {
 type Shrink struct {
 	Result   string `json:"result"`
 	Attempts int    `json:"attempts"`
-	Reason   string `json:"reason,omitempty"`
+	Reason   string `json:"reason,omitempty" said:"app"`
 }
 
 type Counterexample struct {
@@ -169,7 +169,7 @@ type Counterexample struct {
 	Seed           int64     `json:"seed,omitempty"`
 	Case           string    `json:"case"`
 	Assertion      Assertion `json:"assertion"`
-	OriginalSaid   string    `json:"original_message,omitempty"`
+	OriginalSaid   string    `json:"original_message,omitempty" said:"app"`
 	Invariant      string    `json:"invariant,omitempty"`
 	Original       Row       `json:"original"`
 	Shrunk         Row       `json:"shrunk"`

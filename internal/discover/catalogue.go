@@ -36,7 +36,7 @@ type Check struct {
 	Case          string     `json:"case,omitempty"`
 	Assertion     *Assertion `json:"assertion,omitempty"`
 	Also          []Also     `json:"also_failed,omitempty"`
-	Reason        string     `json:"reason,omitempty"`
+	Reason        string     `json:"reason,omitempty" said:"app"`
 	FailedWith
 }
 

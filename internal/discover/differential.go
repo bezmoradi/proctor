@@ -53,7 +53,7 @@ type DiffTable struct {
 
 type FactAt struct {
 	Found bool   `json:"found"`
-	Value string `json:"value,omitempty"`
+	Value string `json:"value,omitempty" said:"app"`
 }
 
 type Difference struct {
@@ -65,7 +65,7 @@ type Difference struct {
 	Path          string `json:"path"`
 	Application   FactAt `json:"application"`
 	Reference     FactAt `json:"reference"`
-	OriginalSaid  string `json:"original_message,omitempty"`
+	OriginalSaid  string `json:"original_message,omitempty" said:"app"`
 	Original      Row    `json:"original"`
 	Shrunk        Row    `json:"shrunk"`
 	Shrink        Shrink `json:"shrink"`
