@@ -595,7 +595,7 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 			for _, u := range uses {
 				relUsed[u] = true
 			}
-			if counts && !tiedToAct(ds, i, j) {
+			if counts && checker == "" && !tiedToAct(ds, i, j) {
 				counts, why = false, untiedRead(d, later)
 			}
 			switch {
