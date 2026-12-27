@@ -747,3 +747,15 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   ODD-1  every odd item is kept\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ODD-2  every item is kept\n  breaks: every(i, 0, len(x), some(j, 0, len(result), result[j] == x[i]))\n  with: x = [0]\n  gives: result = nil, after(x) = [0]\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+
+  - id: PRV-065
+    name: "inputs with more turns than requires allows don't stand in the way when each way through the function was asked about alone"
+    steps:
+      - id: beyond
+        do: cli.run
+        with: { command: prove, args: [beyond] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   ODD-1  every odd item is kept\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"

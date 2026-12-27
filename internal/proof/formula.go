@@ -202,6 +202,13 @@ func (v *view) samePath(s *study) error {
 	wrong := func(what string) error {
 		return fmt.Errorf("Proctor's formulas for one path each and its own steps disagree: for %s, %s; %s", v.q.function.shown(s.input), what, ourMistake)
 	}
+	whole, err := v.evaluated(s.input, s.run.latest, s.run.picks)
+	if err != nil {
+		return err
+	}
+	if longer, err := whole.truth(v.opened()); err != nil || longer {
+		return err
+	}
 	ways := 0
 	for _, p := range v.alone {
 		more, err := p.waysToEnd(s, wrong)
