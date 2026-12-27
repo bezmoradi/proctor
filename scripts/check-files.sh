@@ -23,12 +23,25 @@ fi
 
 while IFS= read -r f; do
 	[ -f "$f" ] || continue
-	size=$(wc -c <"$f" | tr -d ' ')
-	[ "$size" -gt "$limit" ] && printf '%s: %s bytes, over 512 KiB\n' "$f" "$size"
-	grep -Iq . "$f" 2>/dev/null || continue
-	grep -Il "$(printf '\r')" "$f" >/dev/null 2>&1 && printf '%s: CRLF line endings\n' "$f"
-	grep -InE '^(<<<<<<< |>>>>>>> |=======$)' "$f" 2>/dev/null | sed "s|^|$f:|; s|$|: a merge conflict marker|"
-done <"$tmp/list" >"$tmp/problems"
+	if [ -r "$f" ]; then
+		printf './%s\n' "$f"
+	else
+		printf "scripts/check-files.sh: can't read %s, so it isn't checked\n" "$f" >&2
+	fi
+done <"$tmp/list" >"$tmp/files"
+
+search() {
+	xargs sh -c 'grep "$@"; [ "$?" -lt 2 ]' sh "$@" <"$tmp/files" || exit 1
+}
+
+xargs wc -c <"$tmp/files" >"$tmp/sizes" || exit 1
+search -Il "$(printf '\r')" >"$tmp/crlf"
+search -InHE '^(<<<<<<< |>>>>>>> |=======$)' >"$tmp/markers"
+{
+	awk -v limit="$limit" '$1 > limit && sub(/^\.\//, "", $2) { printf "%s: %s bytes, over 512 KiB\n", $2, $1 }' "$tmp/sizes"
+	sed 's|^\./||; s|$|: CRLF line endings|' "$tmp/crlf"
+	sed 's|^\./||; s|$|: a merge conflict marker|' "$tmp/markers"
+} >"$tmp/problems"
 
 tr '[:upper:]' '[:lower:]' <"$tmp/list" | sort | uniq -d | sed 's|$|: two paths differ only by case|' >>"$tmp/problems"
 
