@@ -104,7 +104,7 @@ proctor validate
 proctor run --instances 4
 ```
 
-`specs/prove.yaml` needs the solver beside `proctor`, and the `go` command. `scripts/place-z3.sh <folder>` puts the solver there: it makes the `proctor` in that folder prove one rule in a throwaway project whose cache holds no Z3, so that `proctor` itself downloads the [Z3 it pins](reference/proofs.md#z3) and checks its SHA-256, then moves the program beside it. When a `proctor-z3` is there already, it downloads nothing, and fails if that isn't the pinned one.
+`specs/prove.yaml` needs the solver beside `proctor`, and the `go` command. A script in `selfcheck/prove/` or `selfcheck/languages/` that needs more than about 10 seconds of processor time runs in parts, a step each, so a busy machine doesn't push it past its timeout: `args: [lists, 2/3]` proves the second third of its rules, and in a script that calls `differs` or `loops` runs every third call. Give one step for every part. `scripts/place-z3.sh <folder>` puts the solver there: it makes the `proctor` in that folder prove one rule in a throwaway project whose cache holds no Z3, so that `proctor` itself downloads the [Z3 it pins](reference/proofs.md#z3) and checks its SHA-256, then moves the program beside it. When a `proctor-z3` is there already, it downloads nothing, and fails if that isn't the pinned one.
 
 CI checks the repository out without its release tags, so its build calls itself `0.0.0-<commit>` and doesn't know its release series, and a few notes read differently, such as the one naming the lowest release with every feature a fixture uses. To run the self-check as CI builds it, build from a clone without tags, then place the solver and run from the repository root as above:
 

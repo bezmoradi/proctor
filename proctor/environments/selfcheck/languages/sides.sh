@@ -68,8 +68,7 @@ shifted='{"op": "shr", "args": ['$(wide 8)', {"op": "add", "args": ['$(name one)
 translated lowest <<J
 {"assumes": "nothing", "results": [{"name": "result", "type": "int64"}], "steps": [$(any 21 -128 127), $(returned 21 "$shifted")]}
 J
-cat >proctor/proofs/rules.yaml <<'R'
-proofs:
+rules <<'Y'
   - { id: BRANCH-1, name: a rare branch gives the other number, function: "python:shop/price.py:branched", ensures: ["!(a == b && c == d && e == f && g == h) || result == other"] }
   - { id: BRANCH-2, name: a branch for a long list gives the other number, function: "python:shop/price.py:item", requires: ["at >= 0", "at < len(prices)"], ensures: ["len(prices) <= 1000 || result == other"] }
   - { id: LOOP-1, name: a rare branch after a loop gives the other number, function: "python:shop/price.py:turned", ensures: ["!(a == b && c == d && e == f && g == h) || result == other"] }
@@ -78,5 +77,5 @@ proofs:
   - { id: CHOOSE-3, name: the same in a function without a step that needs following, function: "python:shop/price.py:simple", ensures: ["!(a == b && c == d && e == f && g == h) || result == other"] }
   - { id: CHOOSE-4, name: the function chooses the same, function: "python:shop/price.py:paired", ensures: ["!(a == b && c == d && e == f && g == h) || result == other"] }
   - { id: ANY-1, name: any number from a negative one, function: "python:shop/price.py:lowest", ensures: ["result >= 0"] }
-R
+Y
 prove

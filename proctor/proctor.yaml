@@ -714,7 +714,7 @@ drivers:
           program: sh
           args: [proctor/environments/selfcheck/prove/run.sh]
           kind: observe
-          extra_args: 1
+          extra_args: 2
         prove-report:
           program: sh
           args: [proctor/environments/selfcheck/prove-report/run.sh]
@@ -724,7 +724,7 @@ drivers:
           program: sh
           args: [proctor/environments/selfcheck/languages/run.sh]
           kind: observe
-          extra_args: 1
+          extra_args: 2
         proof-guards:
           program: sh
           args: [proctor/environments/selfcheck/proof-guards/run.sh]

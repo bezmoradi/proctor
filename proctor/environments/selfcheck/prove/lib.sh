@@ -1,5 +1,6 @@
 #!/bin/sh
 . proctor/environments/selfcheck/review/lib.sh
+share=${share:-1/1}
 
 project() {
 	repo "$1"
@@ -23,11 +24,24 @@ code() {
 	} >"${1:-calc/calc.go}"
 }
 
-rules() {
+every_rule() {
 	{
 		echo 'proofs:'
 		cat
 	} >proctor/proofs/rules.yaml
+}
+
+rules() {
+	awk -v share="$share" '
+		BEGIN { split(share, of, "/") }
+		/^  - / { rules++ }
+		{ text[NR] = $0; rule[NR] = rules }
+		END { for (n = 1; n <= NR; n++) if (of[2] == 1 || int((rule[n] - 1) * of[2] / rules) + 1 == of[1]) print text[n] }' | every_rule
+}
+
+in_share() {
+	calls=$((${calls:-0} + 1))
+	[ $((calls % ${share#*/})) = $((${share%/*} % ${share#*/})) ]
 }
 
 prove() {
