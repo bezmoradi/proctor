@@ -26,9 +26,9 @@ while IFS= read -r f; do
 	if [ -r "$f" ]; then
 		printf './%s\n' "$f"
 	else
-		printf "scripts/check-files.sh: can't read %s, so it isn't checked\n" "$f" >&2
+		printf "%s: can't be read, so nothing in it was checked\n" "$f" >&3
 	fi
-done <"$tmp/list" >"$tmp/files"
+done <"$tmp/list" >"$tmp/files" 3>"$tmp/unread"
 
 search() {
 	xargs sh -c 'grep "$@"; [ "$?" -lt 2 ]' sh "$@" <"$tmp/files" || exit 1
@@ -38,6 +38,7 @@ xargs wc -c <"$tmp/files" >"$tmp/sizes" || exit 1
 search -Il "$(printf '\r')" >"$tmp/crlf"
 search -InHE '^(<<<<<<< |>>>>>>> |=======$)' >"$tmp/markers"
 {
+	cat "$tmp/unread"
 	awk -v limit="$limit" '$1 > limit && sub(/^\.\//, "", $2) { printf "%s: %s bytes, over 512 KiB\n", $2, $1 }' "$tmp/sizes"
 	sed 's|^\./||; s|$|: CRLF line endings|' "$tmp/crlf"
 	sed 's|^\./||; s|$|: a merge conflict marker|' "$tmp/markers"
