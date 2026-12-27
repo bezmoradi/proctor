@@ -368,7 +368,7 @@ func (t *tail) add(p []byte) {
 		}
 		cut := over + i + 1
 		t.dropped += int64(cut)
-		t.buf = append([]byte(nil), t.buf[cut:]...)
+		t.buf = t.buf[cut:]
 	}
 }
 
