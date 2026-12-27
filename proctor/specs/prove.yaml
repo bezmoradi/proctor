@@ -819,3 +819,15 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   KEY-1  a list of constant texts\n  compared: the formula and the compiled function agree in N cases\nBROKEN   KEY-2  only the first of them\n  breaks: !result || len(v) == 1\n  with: v = \"bc\"\n  gives: result = true\nPROVEN   OWN-1  a package of the same name is read itself\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  OWN-2  the function as a value\n  why: calc/calc.go:24: the name text.HasPrefix isn't supported yet\nUNKNOWN  OWN-3  another function of the package\n  why: calc/calc.go:28: a call of text.HasSuffix isn't supported yet\nUNKNOWN  ITEM-1  a struct with a fraction\n  why: calc/calc.go:17: a comparison of values of type weighed isn't supported yet\nUNKNOWN  ITEM-2  a list of anything\n  why: calc/calc.go:19: a call of slices.Contains (a list of type []any) isn't supported yet\n\n7 proofs: 2 proven, 1 broken, 4 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+
+  - id: PRV-071
+    name: "long constant texts, each read in many places, keep a question small enough for Z3"
+    steps:
+      - id: messages
+        do: cli.run
+        with: { command: prove, args: [messages] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   WRITTEN-1  not done means the file is as it was\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TOLD-1  not done means the file is as it was\n  breaks: result.Status != \"not done\" || sum == before\n  with: sum = \"p\", before = \"\", after = \"\"\n  gives: result.Status = \"not done\", result.Text = \"Not applied: the program stopped before it wrote this change, so the file is as it was.\"\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"

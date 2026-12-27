@@ -93,6 +93,7 @@ func newRounds(ctx context.Context, t proof.Table) (*rounds, error) {
 			ranges = append(ranges, fits(name, v.Type))
 		}
 	}
+	r.head += s.functions.declared.String()
 	r.inRange = strings.Join(ranges, " ") + ")"
 	r.round = s.text.String()
 	return r, nil

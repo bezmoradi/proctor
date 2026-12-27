@@ -76,6 +76,13 @@ func (s *script) item(memory proof.Expr, at string) (string, error) {
 		body, err := s.item(memory, "a")
 		return fmt.Sprintf("(let ((a %s)) %s)", at, body), err
 	}
+	if rest, c, long := longConstants(memory); long {
+		old, err := s.item(rest, at)
+		if err != nil {
+			return "", err
+		}
+		return s.constantItem(c, old)
+	}
 	args := make([]string, len(memory.Args))
 	for i, a := range memory.Args {
 		if a.Type.Memory {
