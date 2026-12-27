@@ -133,7 +133,7 @@ drivers:
     official: cli
     policy:
       commands:
-        start: { program: sh, args: [-c, 'printf "level=ERROR msg=first" >>"${instance.dir}/app.log"; setsid sh -c "sleep $1; echo Half >>\"${instance.dir}/app.log\"" >/dev/null 2>&1 & sleep 0.1; echo started', start], kind: observe, extra_args: 1 }
+        start: { program: sh, args: [-c, 'printf "level=ERROR msg=first" >>"${instance.dir}/app.log"; perl -MPOSIX -e "POSIX::setsid() > 0 or die; exec @ARGV or die" sh -c "sleep $1; echo Half >>\"${instance.dir}/app.log\"" >/dev/null 2>&1 & sleep 0.1; echo started', start], kind: observe, extra_args: 1 }
         idle: { program: sh, args: [-c, 'sleep 1; echo rested'], kind: observe }
 environment: { up: env/up.sh, down: env/down.sh }
 Y

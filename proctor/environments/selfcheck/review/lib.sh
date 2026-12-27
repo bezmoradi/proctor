@@ -35,6 +35,13 @@ say() {
 	shift 2
 	"$@" >"$tmp/said" 2>&1
 	code=$?
-	found=$(sed "s#$tmp#TMP#g" "$tmp/said" | grep -oE "$want" | awk '!seen[$0]++' | head -n "${lines:-1}" | tr '\n' '|')
+	found=$(sed "s#$tmp#TMP#g" "$tmp/said" | grep -oE "$want" | awk '!seen[$0]++' | head -n "${lines:-1}" | tr '\n' '|' | sed 's/\\x/\\&/g')
 	echo "$label: exit $code: ${found%|}"
 }
+
+to_full_file() (
+	exec >"$tmp/full"
+	perl -e 'truncate STDOUT, 2 ** 31 and sysseek STDOUT, 0, 2 or die $!' || exit 9
+	ulimit -f 2097152 || exit 9
+	"$@"
+)

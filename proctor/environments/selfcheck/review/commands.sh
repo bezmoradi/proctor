@@ -77,22 +77,18 @@ refuses mutate-github GITHUB_ACTIONS= proctor mutate
 say screenshots 'MODE-08' proctor run --authoritative --base HEAD --report "$tmp/r.json" --browser-screenshots "$tmp/shots"
 say screenshots-rehearsal 'MODE-08' proctor run --authoritative --rehearse --base HEAD --report "$tmp/r.json" --browser-screenshots "$tmp/shots"
 
-if [ -c /dev/full ]; then
-	full() {
-		label=$1
-		shift
-		"$@" >/dev/full 2>"$tmp/said"
-		echo "full $label: exit $?: $(grep -c 'no space left on device' "$tmp/said")"
-	}
-	full features proctor version --features
-	full completion proctor completion bash
-	sed 's/"hi\\n"/"ho\\n"/' proctor/specs/a.yaml >"$tmp/x" && cp "$tmp/x" proctor/specs/a.yaml
-	full diff proctor diff --brief --base HEAD --working-tree
-	full diff-json proctor diff --json --base HEAD --working-tree
-	full failed-run proctor run --no-progress --json
-else
-	echo 'full: this machine has no /dev/full'
-fi
+full() {
+	label=$1
+	shift
+	to_full_file "$@" 2>"$tmp/said"
+	echo "full $label: exit $?: $(grep -c 'file too large' "$tmp/said")"
+}
+full features proctor version --features
+full completion proctor completion bash
+sed 's/"hi\\n"/"ho\\n"/' proctor/specs/a.yaml >"$tmp/x" && cp "$tmp/x" proctor/specs/a.yaml
+full diff proctor diff --brief --base HEAD --working-tree
+full diff-json proctor diff --json --base HEAD --working-tree
+full failed-run proctor run --no-progress --json
 
 bin=$(dirname "$(command -v proctor)")
 mkdir "$tmp/copy" && cp -R "$bin/proctor" "$bin"/proctor-sims-linux-* "$tmp/copy/" || exit 9

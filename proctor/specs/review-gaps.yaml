@@ -364,5 +364,8 @@ scenarios:
               - "driver-no-state-change: exit 3: INT-21|no_state_change|RESULT: INVALID\n"
               - "driver-from-base: exit 0: FROM BASE|PASS     D-1|RESULT: PASSED\n"
               - "driver-not-in-base: exit 2: driver_not_in_base|PASS     D-1|NOT_RUN  D-2|RESULT: ERROR\n"
-          matches:
-            $.stdout_text: "(?s).*\\n(full features: exit 2: 1\\nfull completion: exit 2: 1\\nfull diff: exit 2: 1\\nfull diff-json: exit 2: 1\\nfull failed-run: exit 1: 1|full: this machine has no /dev/full)\\n.*"
+              - "full features: exit 2: 1\n"
+              - "full completion: exit 2: 1\n"
+              - "full diff: exit 2: 1\n"
+              - "full diff-json: exit 2: 1\n"
+              - "full failed-run: exit 1: 1\n"
