@@ -104,7 +104,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 
 **Two lists can share memory**, as in Go: `Copy(m[1:3], m[0:2])` gives a function two lists with one item in common. A proof covers such calls too, unless `requires` says `apart(x, y)`.
 
-A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, and `y = [0, 3] (y[0] is x[1])` shares memory with `x`. Proctor looks for short lists with small items first.
+A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, and `y = [0, 3] (y[0] is x[1])` shares memory with `x`. Proctor looks for short lists with small items first: up to 3 items or bytes each, or fewer when a function has many lists and texts. When that shows no break, it lets Z3 choose the lengths, with room for 64 items and bytes in all, and then looks for a shorter case. The input shown isn't always the shortest, and a break that only longer lists show can stay UNKNOWN.
 
 ### Rules at a loop
 

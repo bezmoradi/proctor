@@ -560,8 +560,11 @@ func (q *inquiry) searchShort(ctx context.Context) (*Case, error) {
 			d, met, undecided := v.settleAll(ctx)
 			if d == nil {
 				c, err := q.showOneOf(ctx, v, met)
-				if err != nil || c != nil || undecided != nil && len(met) == 0 {
+				if err != nil || c != nil {
 					return c, err
+				}
+				if undecided != nil && len(met) == 0 {
+					return q.searchLonger(ctx)
 				}
 				continue
 			}
@@ -570,7 +573,62 @@ func (q *inquiry) searchShort(ctx context.Context) (*Case, error) {
 			}
 		}
 	}
+	return q.searchLonger(ctx)
+}
+
+func (q *inquiry) searchLonger(ctx context.Context) (*Case, error) {
+	if len(q.function.slots()) == 0 {
+		return nil, nil
+	}
+	var tooHard []doubt
+	for _, cells := range []int64{fewCells, middleCells, mostCells} {
+		v, err := q.view(nil, following{each: searchTurns, fixed: q.lengths(nil)}, cells+q.textRoom())
+		if err != nil {
+			return nil, err
+		}
+		calm := v.calm(ctx)
+		for _, d := range v.doubts {
+			if d.rule == nil && calm || slices.ContainsFunc(tooHard, d.same) {
+				continue
+			}
+			q.doing = "finding out " + d.asks
+			a := v.find(ctx, v.doubtful(d), true)
+			if !a.Found {
+				if a.Undecided != "" {
+					tooHard = append(tooHard, d)
+				}
+				continue
+			}
+			short := v.shortened(ctx, v.doubtful(d), a.Case)
+			c, found, err := q.example(ctx, q.shapeOf(short), searchTurns, q.wants(d))
+			if err != nil {
+				return nil, err
+			}
+			if !found {
+				c = short
+			}
+			return &c, nil
+		}
+	}
 	return nil, nil
+}
+
+func (v *view) shortened(ctx context.Context, g goal, c Case) Case {
+	total := numberOf(0)
+	for _, l := range v.q.function.slots() {
+		total = Apply(OpAdd, address, total, number64(l.Length))
+	}
+	least, most := int64(0), v.q.shapeOf(c).total()
+	for least < most {
+		middle := (least + most) / 2
+		shorter := goal{append(slices.Clip(g.conditions), Apply(OpLe, Bool, total, numberOf(middle))), g.bound}
+		if a := v.find(ctx, shorter, true); a.Found {
+			c, most = a.Case, v.q.shapeOf(a.Case).total()
+		} else {
+			least = middle + 1
+		}
+	}
+	return c
 }
 
 func (q *inquiry) confirmFollowed(ctx context.Context, c Case) (Verdict, error) {

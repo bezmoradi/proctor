@@ -149,7 +149,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  WIDE  two large products differ\n  why: whether (a+1)*(b+3)*(a+5)*(b+7)*(a+9)*(b+11)*(a+13)*(b+15)*(a+17)*(b+19)*(a+21)*(b+23) != a*b*a*b*a*b*a*b*a*b*a*b + 7919 holds: Z3 needed more than the 1 GB of memory Proctor allows it; split the function, or use smaller numbers in the rule\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  WIDE  two large products differ\n  why: whether (a+1)*(b+3)*(a+5)*(b+7)*(a+9)*(b+11)*(a+13)*(b+15)*(a+17)*(b+19)*(a+21)*(b+23) != a*b*a*b*a*b*a*b*a*b*a*b + 7919 holds: Z3 needed more than the 1 GB of memory Proctor allows it; two unknown numbers are multiplied, so let requires keep one of them small\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-014
     name: "a formula that disagrees with the compiled function is UNKNOWN with the input and both outcomes, never PROVEN and never BROKEN: a value, a panic too many, one too few or of another kind, on one path or for one edge value"
     steps:
@@ -651,3 +651,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "UNKNOWN  FOLLOWED-1  every turn is followed, and the question needs more steps than Proctor gives it\n  why: every turn of its loops was followed, but not settled: whether words[0][0] <= words[0][9] holds: Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names\nUNKNOWN  KEPT-1  a rule that a turn alone does not keep, for lists too long to show\n  why: calc/calc.go:11: the loop \"for range x\": a turn may not keep \"at != 7\": Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names\nUNKNOWN  COMPARED-1  which input takes a branch is too hard\n  why: not proven: the rules hold in Proctor's formulas, but it couldn't finish comparing the formulas with the compiled function, and without that they show nothing: which input takes the branch at calc/calc.go:18: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; two unknown numbers are multiplied, so let requires keep one of them small\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+  - id: PRV-057
+    name: "a rule that a function breaks only with texts longer than the shortest ones Proctor tries is BROKEN with a short case, when the rule and the function compare several texts and when a loop reads one"
+    steps:
+      - id: fields
+        do: cli.run
+        with: { command: prove, args: [fields] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "BROKEN   KINDS-1  two commands are the same without a look at their text\n  breaks: !result || a.Kind != \"command\" || a.Command == b.Command\n  with: a.Kind = \"command\", a.Command = \"\", b.Kind = \"command\", b.Command = \"p\"\n  gives: result = true\nPROVEN   SAME-1  two commands are the same only with the same text\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TOOLS-1  two commands of one tool are the same without a look at their text\n  breaks: !result || a.Command == b.Command\n  with: a.Kind = \"command\", a.Tool = \"\", a.Command = \"\", b.Kind = \"command\", b.Tool = \"\", b.Command = \"p\"\n  gives: result = true\nBROKEN   SLASHED-1  no command holds a slash\n  breaks: !result\n  with: kind = \"command\", path = \"/\"\n  gives: result = true\n\n4 proofs: 1 proven, 3 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"

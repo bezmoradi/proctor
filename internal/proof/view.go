@@ -361,14 +361,7 @@ func (v *view) settleAll(ctx context.Context) (broken *doubt, met []doubt, undec
 			return nil, nil, d.undecided(a)
 		}
 	}
-	panics := Truth(false)
-	for _, d := range v.doubts {
-		if d.rule == nil {
-			panics = shorterTruth(Either(panics, d.reached), panics, d.reached)
-		}
-	}
-	none := v.find(ctx, v.allowed(goal{conditions: []Expr{panics}}), true)
-	calm := !none.Found && none.Undecided == ""
+	calm := v.calm(ctx)
 	for _, d := range v.doubts {
 		if d.rule == nil && calm {
 			continue
@@ -385,6 +378,17 @@ func (v *view) settleAll(ctx context.Context) (broken *doubt, met []doubt, undec
 		}
 	}
 	return nil, met, undecided
+}
+
+func (v *view) calm(ctx context.Context) bool {
+	panics := Truth(false)
+	for _, d := range v.doubts {
+		if d.rule == nil {
+			panics = shorterTruth(Either(panics, d.reached), panics, d.reached)
+		}
+	}
+	a := v.find(ctx, v.allowed(goal{conditions: []Expr{panics}}), true)
+	return !a.Found && a.Undecided == ""
 }
 
 func (v *view) opened() Expr {
