@@ -331,6 +331,7 @@ func (w *words) value(of proof.Variable) *big.Int {
 	w.good = w.good && ok
 	return n
 }
+
 func answeredValue(kind, text string, of proof.Variable) (*big.Int, bool) {
 	if (kind == setKind) != of.Nilable {
 		return nil, false
