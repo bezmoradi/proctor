@@ -207,6 +207,8 @@ Proctor follows a loop turn by turn, at most 64 turns for one function with all 
 - a loop with a fixed number of turns, such as `for i := range 8`, or `for a != 0 { a &= a - 1 }` for a `uint8`;
 - a loop over a list whose length `requires` limits, as `len(x) <= 3` does. The more turns, the harder the question, so keep the limit small.
 
+When a question about all ways through the function at once is too hard, Proctor asks about each way alone, up to 64 of them. That settles rules such as `every(i, 0, len(x), x[i] != v || some(j, 0, len(result), result[j] == x[i]))` for a loop that keeps some items of a short list.
+
 Any other loop is settled by [rules at the loop](#rules-at-a-loop), those Proctor finds itself and yours, together with a proof that the loop ends. Without enough of them the result is UNKNOWN, however many turns were followed: **a limited look is never a PROVEN**. An input that breaks a rule in the turns followed is BROKEN as always.
 
 ### Structs
@@ -237,6 +239,7 @@ PROVEN relies on two things: that Proctor translated the function and the rules 
 
 - It builds the package with `go test -c`, once for all its proofs, with a small program around it, and runs the compiled function on chosen inputs. Z3 calculates the outcome of the formula for the same inputs, from the same text it was given for the proof. Every result, every field of a struct a pointer points to after the call, or the kind of panic, must be the same. A method is called with a real receiver, and unexported fields are set as the input says.
 - It calculates each rule, and each part of a rule, a second time, with exact numbers and without Z3, for those inputs and for chosen results. Both must agree.
+- When it asked Z3 about each way through the function alone, it checks that each input takes exactly one of these ways and ends there as the run does.
 - It checks each rule at a loop at the start of the turns those runs take, so a wrong one is mostly found in a real call.
 - It checks what each operator the formula uses, such as a signed division of 64 bits, means to Z3, at the edges of its types.
 

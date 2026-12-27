@@ -426,6 +426,7 @@ func (q *inquiry) completeAll(ctx context.Context, shapes []shape) ([]*view, *Ca
 		if v == nil || err != nil {
 			return nil, nil, err
 		}
+		v.complete = true
 		d, met, err := v.settleAll(ctx)
 		if len(met) > 0 && s != nil {
 			if c, err := q.showOneOf(ctx, v, met); err != nil || c != nil {

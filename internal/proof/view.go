@@ -12,6 +12,8 @@ const (
 	smallMost = 9
 
 	textItemRoom = 3
+	mostPaths    = 64
+	mostForks    = 16
 )
 
 type shape []int64
@@ -25,6 +27,9 @@ type view struct {
 	facts    []Expr
 	requires []Expr
 	doubts   []doubt
+
+	complete, divided bool
+	alone             []*view
 }
 
 type goal struct {
@@ -300,6 +305,11 @@ func (v *view) settle(ctx context.Context, d doubt) Answer {
 	if a.Undecided == "" {
 		return a
 	}
+	if v.complete {
+		if each := v.eachPath(ctx, d); each.Found || each.none() {
+			return each
+		}
+	}
 	parts := v.split(d)
 	if len(parts) == 1 {
 		return v.find(ctx, v.doubtful(d), false)
@@ -315,6 +325,47 @@ func (v *view) settle(ctx context.Context, d doubt) Answer {
 		}
 	}
 	return undecided
+}
+
+func (v *view) eachPath(ctx context.Context, d doubt) Answer {
+	if v.alone == nil {
+		v.alone = append([]*view{}, v.onePathEach(nil)...)
+	}
+	if len(v.alone) < 2 {
+		return Answer{Undecided: "it has too few or too many paths to ask about each"}
+	}
+	for _, p := range v.alone {
+		if g, reached := v.q.wants(d)(p); reached {
+			if a := p.find(ctx, g, true); !a.none() {
+				return a
+			}
+		}
+	}
+	v.divided = true
+	return Answer{}
+}
+
+func (v *view) onePathEach(taken []bool) []*view {
+	how := v.how
+	how.taken = taken
+	p, err := v.q.view(v.shape, how, v.cells)
+	if err != nil {
+		return nil
+	}
+	if p.forks <= len(taken) {
+		return []*view{p}
+	}
+	if len(taken) == mostForks {
+		return nil
+	}
+	var out []*view
+	for _, way := range []bool{true, false} {
+		more := v.onePathEach(append(slices.Clip(taken), way))
+		if out = append(out, more...); len(more) == 0 || len(out) > mostPaths {
+			return nil
+		}
+	}
+	return out
 }
 
 func (v *view) split(d doubt) []doubt {

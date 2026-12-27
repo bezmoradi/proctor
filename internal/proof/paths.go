@@ -51,6 +51,7 @@ type paths struct {
 	heads       []*turnHead
 	outs        []outcome
 	unknown     []Variable
+	forks       int
 	anys        []anyPoint
 	assumed     []Expr
 	caller      map[string]Expr
@@ -335,6 +336,11 @@ func (w *walker) branch(s Step, st state) (state, error) {
 	taken, skipped := w.fork(met, st, s.Place)
 	last := w.sides[len(w.sides)-2:]
 	last[0].grows, last[1].grows = growsList(s.Then), growsList(s.Else)
+	if then, one := w.onlyWay(); one && then {
+		return w.steps(s.Then, st.on(taken))
+	} else if one {
+		return w.steps(s.Else, st.on(skipped))
+	}
 	then, err := w.steps(s.Then, st.on(taken))
 	if err != nil {
 		return state{}, err
@@ -344,6 +350,13 @@ func (w *walker) branch(s Step, st state) (state, error) {
 		return state{}, err
 	}
 	return w.merge(then, other), nil
+}
+
+func (w *walker) onlyWay() (yes, one bool) {
+	if w.forks++; w.forks > len(w.taken) {
+		return false, false
+	}
+	return w.taken[w.forks-1], true
 }
 
 func growsList(steps []Step) bool {

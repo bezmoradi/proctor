@@ -736,3 +736,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   NEAR-1  a difference in millions\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DOWN-1  a number rounded down\n  breaks: result * 1000000 >= total\n  with: total = N\n  gives: result = N\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+  - id: PRV-064
+    name: "a rule about a loop that keeps some items, too hard for all ways through the function at once, is settled for each way alone, and a wrong one is BROKEN"
+    steps:
+      - id: onepath
+        do: cli.run
+        with: { command: prove, args: [onepath] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   ODD-1  every odd item is kept\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ODD-2  every item is kept\n  breaks: every(i, 0, len(x), some(j, 0, len(result), result[j] == x[i]))\n  with: x = [0]\n  gives: result = nil, after(x) = [0]\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"

@@ -33,6 +33,11 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 	var used []Expr
 	for _, v := range views {
 		used = append(used, v.expressions()...)
+		if v.divided {
+			for _, p := range v.alone {
+				used = append(used, p.expressions()...)
+			}
+		}
 	}
 	if err := q.checkBoth(ctx, used); err != nil {
 		return Verdict{}, err
@@ -256,12 +261,18 @@ func (v *view) agree(ctx context.Context, most int64) error {
 		for _, o := range s.all() {
 			switch top := o.run.top; {
 			case top > most:
+				continue
 			case top <= fewCells+v.q.textRoom():
 				short = append(short, o)
 			case top <= middleCells:
 				middle = append(middle, o)
 			default:
 				long = append(long, o)
+			}
+			if v.divided {
+				if err := v.samePath(o); err != nil {
+					return err
+				}
 			}
 		}
 	}
