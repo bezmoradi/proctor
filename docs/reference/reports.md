@@ -261,7 +261,7 @@ A restart:
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `after` | text | | where the driver stopped: `<scenario>/<step>` at a step, or `<scenario>/close <handle>` while Proctor closed a handle after the scenario's steps, `<handle>` being its `as` name or `(unnamed)` (feature `drivers.restart_at_close`) |
-| `before` | text | | the scenario, or `invariants after <scenario>`, it was started again before |
+| `before` | text | | the scenario, the table row as `<table>/<row>`, or `invariants after <scenario or row>`, it was started again before |
 | `at` | text | | when, in RFC 3339 |
 | `result` | text | | `restarted` or `failed` |
 | `message` | text | when there is one | what happened |

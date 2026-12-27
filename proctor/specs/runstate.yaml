@@ -776,3 +776,49 @@ scenarios:
               - "up-to-down: proctor run: the working tree changed while the run was going, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: state.txt isn't in the commit, and no .gitignore file ignores it. Run again, and change nothing in the working tree until the run ends; if the environment's scripts or the application wrote the file, have a committed .gitignore file ignore it, or write it outside the repository\n"
               - "two-instances: proctor run: the working tree changed while the run was going, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: app.txt isn't as the commit has it."
               - "reused: proctor run: the working tree changed while the run was going, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: app.txt isn't as the commit has it."
+
+  - id: RST-029
+    name: the cli driver a table's row stopped is started again before the table's next row, so the rows after it pass and only that row is ERROR, while a repository driver, which may remember the rows before, is started again only after the table
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: error
+            $.stdout_json.summary.passed: 4
+            $.stdout_json.summary.errors: 3
+            $.stdout_json.scenarios[0].result: PASS
+            $.stdout_json.scenarios[1].id: silent
+            $.stdout_json.scenarios[1].result: ERROR
+            $.stdout_json.scenarios[1].cause: timeout
+            $.stdout_json.scenarios[2].id: next
+            $.stdout_json.scenarios[2].result: PASS
+            $.stdout_json.scenarios[3].id: last
+            $.stdout_json.scenarios[3].result: PASS
+            $.stdout_json.scenarios[4].id: mute
+            $.stdout_json.scenarios[4].result: ERROR
+            $.stdout_json.scenarios[4].cause: timeout
+            $.stdout_json.scenarios[5].id: waits
+            $.stdout_json.scenarios[5].result: ERROR
+            $.stdout_json.scenarios[5].cause: driver_failed
+            $.stdout_json.scenarios[6].id: S-001
+            $.stdout_json.scenarios[6].result: PASS
+            $.stdout_json.drivers[0].name: cli
+            $.stdout_json.drivers[0].restarts[0].after: S-T01/silent/case
+            $.stdout_json.drivers[0].restarts[0].before: S-T01/next
+            $.stdout_json.drivers[0].restarts[0].result: restarted
+            $.stdout_json.drivers[1].name: stuck
+            $.stdout_json.drivers[1].restarts[0].after: S-T02/mute/case
+            $.stdout_json.drivers[1].restarts[0].before: S-001
+          length: { "$.stdout_json.drivers[0].restarts": 1, "$.stdout_json.drivers[1].restarts": 1 }
+      - id: features
+        do: cli.run
+        with: { command: features }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_truncated: false }
+          matches: { $.stdout_text: "(?ms).*^drivers\\.restart_in_table .*" }

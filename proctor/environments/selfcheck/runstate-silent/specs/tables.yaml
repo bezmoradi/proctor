@@ -1,0 +1,26 @@
+tables:
+  - id: S-T01
+    name: a row whose command stops the cli driver itself, and the rows after it
+    do: cli.run
+    with: { command: turn, args: ["${row.turn}"] }
+    timeout: 2s
+    expect:
+      equal: { $.exit_code: 0, $.stdout_text: "turn ${row.turn}\n" }
+    columns: [case, turn]
+    rows:
+      - [first, one]
+      - [silent, stuck]
+      - [next, two]
+      - [last, three]
+
+  - id: S-T02
+    name: a row a repository driver never answers, and the row after it
+    do: stuck.answer
+    with: { stuck: "${row.stuck}" }
+    timeout: 1s
+    expect:
+      equal: { $.answered: true }
+    columns: [case, stuck]
+    rows:
+      - [mute, true]
+      - [waits, false]

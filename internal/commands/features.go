@@ -252,6 +252,7 @@ var features = []feature{
 	{"drivers.repository_from_base", "0.1.0"},
 	{"drivers.restart", "0.6.0"},
 	{"drivers.restart_at_close", "0.8.0"},
+	{"drivers.restart_in_table", "0.30.0"},
 	{"drivers.schema_lengths", "0.8.0"},
 	{"drivers.secret_args", "0.8.0"},
 	{"drivers.start_ms", "0.8.0"},

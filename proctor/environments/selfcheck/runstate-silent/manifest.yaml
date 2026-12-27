@@ -1,0 +1,3 @@
+specifications:
+  - { id: tables, path: specs/tables.yaml }
+  - { id: after, path: specs/after.yaml }
