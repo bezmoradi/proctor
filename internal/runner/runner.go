@@ -553,6 +553,7 @@ type Options struct {
 	Withheld      map[string]string
 	Described     map[model.StepRef]model.StepInfo
 	Subset        bool
+	Whole         []SpecFile
 	Progress      func(Progress)
 	RunID         string
 	Received      ReceivedWriter
@@ -735,9 +736,10 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 			MessageField: cfg.AppLogs.MessageKey(), Numbers: cfg.AppLogs.NumberLevels()}
 		r.logLoose = cfg.AppLogs.UnparsedAllowed()
 	}
+	judged, unrun := wholeTables(specs, opt.Whole)
 	infos := opt.Described
 	if infos == nil {
-		infos, err = sess.describe(ctx, specs)
+		infos, err = sess.describe(ctx, append(slices.Clone(specs), unrun...))
 		if err == nil {
 			err = sess.describeInvariants(ctx, cfg, infos)
 		}
@@ -749,7 +751,7 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 			return nil, startError(ctx, err)
 		}
 	}
-	guards := checkDescribed(cfg, specs, infos, sess.entries(), opt.Subset, opt.Derived, &probs)
+	guards := checkDescribed(cfg, judged, infos, sess.entries(), opt.Subset, opt.Derived, &probs)
 	if err := probs.err(r.scrub); err != nil {
 		sess.close()
 		return nil, err
@@ -770,13 +772,8 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 	return r, nil
 }
 
-func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset, derived bool, probs *problems) map[model.StepRef][]model.StepRef {
-	rep := &integrity.Report{Config: cfg, Subset: subset}
-	for _, f := range specs {
-		if f.Spec != nil {
-			rep.Specs = append(rep.Specs, integrity.SpecFile{Path: f.Path, Spec: f.Spec})
-		}
-	}
+func checkDescribed(cfg *model.Config, specs []integrity.SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset, derived bool, probs *problems) map[model.StepRef][]model.StepRef {
+	rep := &integrity.Report{Config: cfg, Subset: subset, Specs: specs}
 	rep.ApplyStepInfo(infos, entries)
 	for _, f := range rep.Findings {
 		if derived && f.Rule == integrity.StateCheckRule {

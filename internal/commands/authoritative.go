@@ -725,7 +725,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	case len(ar.Errors) > 0:
 		return exitInvalid, nil
 	}
-	opt.Described = info
+	opt.Described, opt.Whole = info, specFiles(rep)
 	opt.RunID = runner.NewRunID()
 	opt.Queue = queue
 	opt.Placed, opt.Instances = iq.placed, len(runs)

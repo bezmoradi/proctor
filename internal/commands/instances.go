@@ -733,6 +733,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	}
 	opt.RunID = runner.NewRunID()
 	opt.Subset = sel != nil || len(insts) > 1
+	opt.Whole = specFiles(rep)
 	opt.Described = nil
 	opt.Scrub = runner.NewSharedScrub()
 	rd, err := prepareReceived(o.received, repoDir, rep, opt.RunID)

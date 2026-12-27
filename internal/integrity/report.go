@@ -78,8 +78,9 @@ type Warning struct {
 }
 
 type SpecFile struct {
-	Path string
-	Spec *model.Spec
+	Path    string
+	Spec    *model.Spec
+	LeftOut map[string]bool
 }
 
 func (s SpecFile) MarshalJSON() ([]byte, error) {

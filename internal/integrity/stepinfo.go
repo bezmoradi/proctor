@@ -86,7 +86,7 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 			r.checkRepeatedPuts(sf.Path, ds, c, sc.Case != nil)
 			markCheckedSetup(ds, c, checked)
 			if sc.Case == nil {
-				r.checkRunScoped(sf.Path, where, ds, c, false, relUsed)
+				r.checkRunScoped(sf.Path, where, ds, c, false, nil, relUsed)
 				continue
 			}
 			t := sc.Case.Key
@@ -106,7 +106,7 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 				}
 			}
 			rowDs[t] = append(rowDs[t], ds)
-			if len(td) > 0 {
+			if _, known := teardowns[sc.Case.GroupKey]; len(td) > 0 && (!known || !sf.LeftOut[sc.ID]) {
 				teardowns[sc.Case.GroupKey] = tableTeardown{table: t, ds: td}
 			}
 		}
@@ -117,7 +117,7 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 		for _, t := range order {
 			r.checkCleanupUndoesSetup(sf.Path, "table "+labels[t], sf.Spec, rowDs[t], c)
 			mark := len(r.Findings)
-			r.checkRunScoped(sf.Path, "table "+labels[t], tables[t], c, true, relUsed)
+			r.checkRunScoped(sf.Path, "table "+labels[t], tables[t], c, true, sf.LeftOut, relUsed)
 			markShowsUses(tables[t], c, used, false)
 			seen := map[Finding]bool{}
 			kept := r.Findings[:mark]
@@ -773,7 +773,8 @@ type writtenWaiver struct {
 	rule  string
 }
 
-func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config, table bool, relUsed map[relationKey]bool) {
+func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config, table bool, leftOut map[string]bool, relUsed map[relationKey]bool) {
+	runs := func(d described) bool { return d.at.setup || !leftOut[d.at.ref.Scenario] }
 	accepted := make([]bool, len(ds))
 	rows := map[string]bool{}
 	for _, d := range ds {
@@ -833,6 +834,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 		if d.acts() && d.info.Destructive && d.fixedTarget() {
 			unguarded = true
 			var guardRefs []model.StepRef
+			var idle []string
 			direct := false
 			for j, earlier := range ds[:i] {
 				guards, why, uses := guardFor(d, earlier, accepted[j], c)
@@ -842,6 +844,10 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 				if guards {
 					unguarded = false
 					direct = direct || len(uses) == 0
+					if runs(d) && !runs(earlier) {
+						idle = append(idle, fmt.Sprintf("%s of row %s", stepWord(earlier.at), earlier.at.ref.Scenario))
+						continue
+					}
 					guardRefs = append(guardRefs, earlier.at.ref)
 					if direct && !d.at.cleanup {
 						break
@@ -855,7 +861,10 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 			if !unguarded && !direct {
 				r.guardUses = append(r.guardUses, name)
 			}
-			if d.at.cleanup && len(guardRefs) > 0 {
+			if len(guardRefs) == 0 && len(idle) > 0 {
+				r.add(Invalid, "EXE-09", p, "%s acts destructively on a fixed target (%s %s) that only %s guards, and that row doesn't run before it here, because it isn't selected or split: scenarios runs it apart; select the row too, or the whole table", name, st.Do, strings.Join(writtenTargets(d), ", "), strings.Join(idle, " or "))
+			}
+			if d.at.cleanup && runs(d) && len(guardRefs) > 0 {
 				if r.CleanupGuards == nil {
 					r.CleanupGuards = map[model.StepRef][]model.StepRef{}
 				}

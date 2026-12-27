@@ -339,3 +339,22 @@ scenarios:
               M-03 error only scenarios outside killed_by failed, and of killed_by A-2 ended without a result, so nothing shows whether they catch the mutant; the run ended failed (exit 1)
               M-04 not_run a mutant after the interrupt
               Mutants: 2   killed 0   survived 0   killed_elsewhere 0   error 1   not_run 1
+  - id: RPC-021
+    name: "run --only and --rerun-failed judge a table's rules on all its rows, and refuse a destructive act whose only guard is in a row they leave out"
+    steps:
+      - id: rows
+        do: cli.run
+        with: { command: reported-checks, args: [rows] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              validate: exit 0: RESULT: PASSED
+              whole: exit 0: PASS     M-1|PASS     W-1|PASS     G-1|PASS     C-1|RESULT: PASSED
+              row: exit 0: PASS     W-1|RESULT: PARTIAL
+              guarded: exit 0: PASS     G-1|RESULT: PARTIAL
+              unguarded: exit 3: select the row too|RESULT: INVALID
+              alike: exit 0: PASS     C-1|RESULT: PARTIAL
+              failing: exit 1: PASS     M-1|FAIL     W-1|PASS     G-1|ERROR    C-1|RESULT: FAILED
+              again: exit 1: FAIL     W-1|ERROR    C-1|RESULT: FAILED

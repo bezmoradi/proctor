@@ -120,7 +120,7 @@ func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []
 	opt := ci.opt
 	opt.Env = &runner.BindingEnv{Written: written}
 	opt.Checkout = copyDir
-	opt.Subset, opt.Derived = subset, derived
+	opt.Subset, opt.Derived, opt.Whole = subset, derived, specFiles(rep)
 	iq := newInstanceQueue(rep, specs, 1)
 	opt.Queue, opt.Placed = iq.queue, iq.placed
 	rn, err := runner.New(ctx, rep.Config, specs, b, opt)
