@@ -35,6 +35,10 @@ type value struct {
 	items []value
 }
 
+func (v value) same(w value) bool {
+	return v.num == w.num && v.index == w.index && v.file == w.file && slices.Equal(v.text, w.text) && slices.EqualFunc(v.items, w.items, value.same)
+}
+
 type column struct {
 	name   string
 	dom    model.Domain
