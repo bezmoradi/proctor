@@ -259,9 +259,19 @@ func (t *translator) listed(e *ast.CompositeLit, of types.Type) (value, error) {
 	if err != nil {
 		return value{}, err
 	}
-	if len(e.Elts) == 0 {
+	given, err := t.itemsOf(e, itemOf(of))
+	if err != nil {
+		return value{}, err
+	}
+	if len(given) == 0 {
 		return value{of: of, parts: []proof.Expr{zero(number), zero(number), zero(number), proof.Truth(true)}}, nil
 	}
+	count := numberOf(int64(len(given)))
+	start, _ := t.claim(e.Pos(), count, count)
+	return t.allocate(e.Pos(), of, m, start, count, count, false, piece{values: given}), nil
+}
+
+func (t *translator) itemsOf(e *ast.CompositeLit, of types.Type) ([]value, error) {
 	given := map[int64]value{}
 	next, length := int64(0), int64(0)
 	for _, element := range e.Elts {
@@ -270,25 +280,24 @@ func (t *translator) listed(e *ast.CompositeLit, of types.Type) (value, error) {
 			element = pair.Value
 		}
 		if next >= mostItems {
-			return value{}, t.unsupported(fmt.Sprintf("a list literal of more than %d items", mostItems), e.Pos())
+			return nil, t.unsupported(fmt.Sprintf("a list literal of more than %d items", mostItems), e.Pos())
 		}
-		if given[next], err = t.give(element, itemOf(of)); err != nil {
-			return value{}, err
+		var err error
+		if given[next], err = t.give(element, of); err != nil {
+			return nil, err
 		}
 		next++
 		length = max(length, next)
 	}
-	items := piece{values: make([]value, length)}
-	for i := range items.values {
+	items := make([]value, length)
+	for i := range items {
 		v, set := given[int64(i)]
 		if !set {
-			v = value{of: itemOf(of), parts: zeros(m.item)}
+			v = value{of: of, parts: zeros(t.src.layoutOf(of))}
 		}
-		items.values[i] = v
+		items[i] = v
 	}
-	count := numberOf(length)
-	start, _ := t.claim(e.Pos(), count, count)
-	return t.allocate(e.Pos(), of, m, start, count, count, false, items), nil
+	return items, nil
 }
 
 func (t *translator) made(e *ast.CallExpr, of types.Type) (value, error) {

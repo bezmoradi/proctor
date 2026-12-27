@@ -70,7 +70,7 @@ func SetGlobal(a int) int {
 	return a
 }
 
-func Builtin(a int) int { return min(a, 1) }
+func Builtin(a, b string) string { return min(a, b) }
 
 func PanicCall(a int) int {
 	if a > 0 {
