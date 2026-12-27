@@ -43,19 +43,12 @@ func (r *Reader) Run(ctx context.Context, name string, cases []proof.Case) ([]pr
 	if index < 0 {
 		return nil, fmt.Errorf("the program that runs the function doesn't hold %s", function)
 	}
-	if err := p.failed[function]; err != nil {
-		return nil, err
-	}
 	f := src.translated[function]
 	asked, most, err := requests(index, f, cases)
 	if err != nil {
 		return nil, err
 	}
-	outcomes, err := p.run(ctx, asked, most, cases, f)
-	if err != nil && lasting(ctx, err) {
-		p.failed[function] = err
-	}
-	return outcomes, err
+	return p.run(ctx, asked, most, cases, f)
 }
 
 func requests(index int, f translation, cases []proof.Case) (asked string, most int64, err error) {

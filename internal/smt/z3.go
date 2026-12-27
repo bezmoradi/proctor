@@ -37,7 +37,7 @@ type Z3 struct {
 func (z Z3) Find(ctx context.Context, q proof.Question) proof.Answer {
 	a, err := z.find(ctx, q)
 	if err != nil {
-		return proof.Answer{Undecided: err.Error()}
+		return proof.Answer{Undecided: err.Error(), Hung: a.Hung}
 	}
 	return a
 }
@@ -47,15 +47,19 @@ func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
 	if err != nil {
 		return proof.Answer{}, err
 	}
+	var before proof.Answer
 	if s.dropped {
-		if a, err := z.answer(ctx, q, s); err == nil && !a.Found && a.Undecided == "" {
-			return a, nil
+		before, err = z.answer(ctx, q, s)
+		if err == nil && !before.Found && before.Undecided == "" {
+			return before, nil
 		}
 		if s, err = write(ctx, q, false); err != nil {
-			return proof.Answer{}, err
+			return proof.Answer{Hung: before.Hung}, err
 		}
 	}
-	return z.answer(ctx, q, s)
+	a, err := z.answer(ctx, q, s)
+	a.Hung = a.Hung || before.Hung
+	return a, err
 }
 
 func (z Z3) answer(ctx context.Context, q proof.Question, s *script) (proof.Answer, error) {
@@ -73,6 +77,7 @@ func (z Z3) answer(ctx context.Context, q proof.Question, s *script) (proof.Answ
 		a.Case, err = readCase(text, list, q)
 		return err
 	})
+	a.Hung = errors.Is(err, errHung)
 	if errors.Is(err, errTooMuchWork) || errors.Is(err, errTooMuchMemory) {
 		err = fmt.Errorf("%w; %s", err, advice(q))
 	}
@@ -125,7 +130,7 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	case ctx.Err() != nil:
 		return proof.Stopped(ctx)
 	case errors.Is(limited.Err(), context.DeadlineExceeded):
-		return fmt.Errorf("Z3 hung: it reached neither an answer nor its work limit in %s, so it was stopped", hangLimit)
+		return errHung
 	case complaint.String() == "(error \"out of memory\")\n":
 		return errTooMuchMemory
 	case talkErr != nil && complaint.Len() > 0:
@@ -181,6 +186,7 @@ func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string
 
 var (
 	errTooMuchWork   = errors.New("Z3 found no answer within the work Proctor allows for one question, which is the same on every machine")
+	errHung          = fmt.Errorf("Z3 hung: it reached neither an answer nor its work limit in %s, so it was stopped", hangLimit)
 	errTooMuchMemory = fmt.Errorf("Z3 needed more than the %d GB of memory Proctor allows it", memoryLimit/1024)
 )
 

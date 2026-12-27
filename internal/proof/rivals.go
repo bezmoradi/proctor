@@ -37,14 +37,17 @@ func (q *inquiry) searchEdges(ctx context.Context) []Case {
 		return slices.Clip(found)
 	}
 	var found []Case
+	lasting := true
 	for _, e := range q.paths.edges {
 		ask := q.ask(e.taken)
 		ask.Quick = true
-		if a := q.solver.Find(ctx, ask); a.Found {
+		a := q.solver.Find(ctx, ask)
+		if a.Found {
 			found = append(found, a.Case)
 		}
+		lasting = lasting && !a.Hung
 	}
-	if ctx.Err() == nil {
+	if lasting && ctx.Err() == nil {
 		q.edges[q.name] = found
 	}
 	return slices.Clip(found)

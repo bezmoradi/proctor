@@ -55,6 +55,7 @@ type Answer struct {
 	Found bool
 	Case
 	Undecided string
+	Hung      bool
 }
 
 type Table struct {

@@ -2,6 +2,7 @@ package golang
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -124,7 +125,9 @@ func (r *Reader) load(ctx context.Context, folder string) (*source, error) {
 	return l.source, l.err
 }
 
-func lasting(ctx context.Context, err error) bool { return err == nil || ctx.Err() == nil }
+func lasting(ctx context.Context, err error) bool {
+	return err == nil || ctx.Err() == nil && !errors.Is(err, errTooLong)
+}
 
 func (r *Reader) checkFolder(folder string) error {
 	if folder == "" {

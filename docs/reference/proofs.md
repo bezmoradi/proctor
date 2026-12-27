@@ -304,7 +304,7 @@ Before it says BROKEN, Proctor runs the compiled function with the input Z3 foun
 
 ### Your code runs
 
-`proctor prove` runs code of the repository on your machine, as your user, as `go test` does. A language driver and the functions it runs are such code too, with what [a command on this machine](../guides/repository-drivers.md#a-command-on-this-machine) gets. The rest of this section is about Go: it first runs the `init` functions and package variables of the package and of everything it imports, then the functions you prove. The program gets only `PATH`, `HOME`, `TMPDIR` and `PWD`, a temporary folder as its working folder and home, and no input; what it prints is dropped. When it panics, exits or doesn't end within 10 seconds, the package's proofs are UNKNOWN with the reason.
+`proctor prove` runs code of the repository on your machine, as your user, as `go test` does. A language driver and the functions it runs are such code too, with what [a command on this machine](../guides/repository-drivers.md#a-command-on-this-machine) gets. The rest of this section is about Go: it first runs the `init` functions and package variables of the package and of everything it imports, then the functions you prove. The program gets only `PATH`, `HOME`, `TMPDIR` and `PWD`, a temporary folder as its working folder and home, and no input; what it prints is dropped. When it panics, exits or doesn't end within 10 seconds, the proof is UNKNOWN with the reason, and the next proof of the package runs the program again.
 
 The package's own tests, `TestMain` included, are left out. Nothing is written to the checkout, and the temporary folder is removed at the end, also after an interrupt. A package that declares `TestMain` outside its tests can't be compared.
 
