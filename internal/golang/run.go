@@ -19,7 +19,8 @@ import (
 )
 
 const (
-	runLimit      = 10 * time.Second
+	runProcessor  = 10 * time.Second
+	runLimit      = time.Minute
 	longestAnswer = 256
 	longestValue  = 32
 	runtimeFault  = "runtime error: "
@@ -152,7 +153,7 @@ func (p *program) run(ctx context.Context, asked string, most int64, cases []pro
 		outcomes, err := answers(io.LimitReader(answersOut, most+longestAnswer), cases, f)
 		read <- answered{outcomes, err}
 	}()
-	s := lifecycle.RunCommand(ctx, cmd, lifecycle.Limit{Time: runLimit})
+	s := lifecycle.RunCommand(ctx, cmd, lifecycle.Limit{Time: runLimit, Processor: runProcessor})
 	casesOut.Close()
 	answersIn.Close()
 	for _, pipe := range []*os.File{casesIn, answersOut} {
@@ -165,7 +166,7 @@ func (p *program) run(ctx context.Context, asked string, most int64, cases []pro
 	case s.Stopped:
 		return nil, errInterrupted
 	case s.TimedOut:
-		return nil, fmt.Errorf("the program that runs the function didn't end within %s, so it was stopped; look at %s", runLimit, f.slowest())
+		return nil, fmt.Errorf("the program that runs the function didn't end within %s, so it was stopped; look at %s", s.After, f.slowest())
 	case !s.OK() && said.String() == "" && got.err != nil:
 		return nil, fmt.Errorf("the program that runs the function failed (%s): %w", s.Error, got.err)
 	case !s.OK():

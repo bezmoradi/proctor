@@ -35,7 +35,7 @@ func (q *inquiry) inputsFor(ctx context.Context, s side, c *chooser, count int) 
 	}
 	q.doing = "looking for an input that takes " + s.what()
 	ask := q.ask(s.taken)
-	first := q.solver.Find(ctx, ask)
+	first := q.meter.Find(ctx, ask)
 	switch {
 	case first.Undecided != "":
 		return nil, q.function.unfinished(s.unknownInput(first))
@@ -61,7 +61,7 @@ func (q *inquiry) near(ctx context.Context, ask Question, input Case, c *chooser
 	for i, p := range q.function.Params {
 		closer := ask
 		closer.Conditions = append(slices.Clip(ask.Conditions), Apply(op, Bool, Const(p.Type, wish[i]), Read(p)))
-		if a := q.solver.Find(ctx, closer); a.Found {
+		if a := q.meter.Find(ctx, closer); a.Found {
 			ask, input = closer, a.Case
 		}
 	}

@@ -55,6 +55,7 @@ type Answer struct {
 	Found bool
 	Case
 	Undecided string
+	Work      int64
 	Hung      bool
 }
 
@@ -70,7 +71,7 @@ type Table struct {
 
 type Solver interface {
 	Find(ctx context.Context, q Question) Answer
-	Evaluate(ctx context.Context, t Table) ([][]*big.Int, error)
+	Evaluate(ctx context.Context, t Table) (rows [][]*big.Int, work int64, err error)
 }
 
 type Outcome struct {
@@ -122,6 +123,7 @@ type Engine struct {
 	reader  Reader
 	solver  Solver
 	runner  Runner
+	meter   *meter
 	edges   map[string][]Case
 	checked map[string]bool
 	doing   string
@@ -132,15 +134,15 @@ func NewEngine(reader Reader, solver Solver, runner Runner) *Engine {
 }
 
 func (e *Engine) Prove(ctx context.Context, c Claim) Verdict {
-	limited, cancel := context.WithTimeout(ctx, proofLimit)
-	defer cancel()
+	limited := e.startMeter(ctx)
+	defer e.meter.end()
 	e.doing = "translating the function"
 	v, err := e.prove(limited, c)
 	if r, refused := errors.AsType[*Refusal](err); refused {
 		return Verdict{Result: Invalid, Why: err.Error(), Rule: r.Rule}
 	}
 	if limited.Err() != nil && (err != nil || v.Result == Proven) {
-		err = e.unfinished(ctx)
+		err = e.unfinished(limited)
 	}
 	if err != nil {
 		return Verdict{Result: Unknown, Why: err.Error()}
@@ -164,7 +166,7 @@ func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
 	if err != nil {
 		return Verdict{}, err
 	}
-	f, err := e.reader.Function(ctx, c.Function)
+	f, err := e.meter.read(ctx, e.reader, c.Function)
 	if err != nil {
 		return Verdict{}, err
 	}
@@ -187,7 +189,7 @@ func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensu
 		return q.follow(ctx)
 	}
 	e.doing = "looking for inputs that meet requires"
-	if err := checkInputs(ctx, f, requires, e.solver); err != nil {
+	if err := checkInputs(ctx, f, requires, e.meter); err != nil {
 		return Verdict{}, err
 	}
 	if err := q.supported(); err != nil {
@@ -236,7 +238,7 @@ func conditions(rules []rule) []Expr {
 	return out
 }
 
-func checkInputs(ctx context.Context, f Function, requires []rule, solver Solver) error {
+func checkInputs(ctx context.Context, f Function, requires []rule, solver *meter) error {
 	if len(requires) == 0 {
 		return nil
 	}

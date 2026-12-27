@@ -304,7 +304,7 @@ Before it says BROKEN, Proctor runs the compiled function with the input Z3 foun
 
 ### Your code runs
 
-`proctor prove` runs code of the repository on your machine, as your user, as `go test` does. A language driver and the functions it runs are such code too, with what [a command on this machine](../guides/repository-drivers.md#a-command-on-this-machine) gets. The rest of this section is about Go: it first runs the `init` functions and package variables of the package and of everything it imports, then the functions you prove. The program gets only `PATH`, `HOME`, `TMPDIR` and `PWD`, a temporary folder as its working folder and home, and no input; what it prints is dropped. When it panics, exits or doesn't end within 10 seconds, the proof is UNKNOWN with the reason, and the next proof of the package runs the program again.
+`proctor prove` runs code of the repository on your machine, as your user, as `go test` does. A language driver and the functions it runs are such code too, with what [a command on this machine](../guides/repository-drivers.md#a-command-on-this-machine) gets. The rest of this section is about Go: it first runs the `init` functions and package variables of the package and of everything it imports, then the functions you prove. The program gets only `PATH`, `HOME`, `TMPDIR` and `PWD`, a temporary folder as its working folder and home, and no input; what it prints is dropped. When it panics, exits or runs too long, the proof is UNKNOWN with the reason, and the next proof of the package runs the program again ([Limits](#limits)).
 
 The package's own tests, `TestMain` included, are left out. Nothing is written to the checkout, and the temporary folder is removed at the end, also after an interrupt. A package that declares `TestMain` outside its tests can't be compared.
 
@@ -324,4 +324,18 @@ Z3 stops after a fixed amount of work for each question, 20 million units of its
 
 A question longer than 8 MB isn't asked, and gives UNKNOWN too.
 
-Three other limits only stop what went wrong or needs too much, and give UNKNOWN too: 1 GB of memory for Z3, 2 minutes for one question and 20 minutes for one proof. The reason for the last one says what Proctor was doing, and the proofs after it go on. Ctrl-C and SIGTERM end the whole command soon, also in the middle of a calculation: each proof left is UNKNOWN, with what Proctor was doing.
+Other limits only stop what went wrong or needs too much, and give UNKNOWN too:
+
+| What | Limit | Last guard, for one that waits and does nothing |
+|---|---|---|
+| Z3 for one question | 1 GB of memory, and 10 minutes of processor time, for a question that hangs without reaching the limit on work | 1 hour |
+| Z3 for one proof | 4 billion units of its work over all questions, at least 20 minutes on the machines measured; a question that hangs counts as 1 billion | |
+| Proctor's own calculations for one proof | 20 minutes, not counting the time it waits for Z3, the `go` command or the compiled function | |
+| one run of the compiled function | 10 seconds of processor time | 1 minute |
+| one `go` command | 10 minutes | |
+
+The reason names the limit, and for a whole proof what Proctor was doing. The proofs after it go on.
+
+So other programs that keep the machine busy make a proof slower and don't change its verdict: work is counted, and time a program waits for a processor isn't. Three things can still differ from one machine or run to another. A function or an `init` that needs close to 10 seconds of processor time can end within it on one machine and not on another. One that waits, such as for a network, can take less than a minute once and more the next time. And a machine that gives a program almost no processor time reaches the last guards, or the minutes for Proctor's own calculations and the `go` command, which usually take under a second and a few seconds.
+
+Ctrl-C and SIGTERM end the whole command soon, also in the middle of a calculation: each proof left is UNKNOWN, with what Proctor was doing.

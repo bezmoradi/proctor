@@ -8,21 +8,26 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"proctor/internal/lifecycle"
 	"proctor/internal/proof"
 )
 
 const (
 	workLimit   = 20_000_000
 	quickLimit  = 5_000_000
-	hangLimit   = 2 * time.Minute
+	hungWork    = 50 * workLimit
 	memoryLimit = 1024
 	outputLimit = 1 << 20
 	shownOutput = 200
 )
+
+var hangLimit = lifecycle.Limit{Time: time.Hour, Processor: 10 * time.Minute}
 
 const (
 	notEveryItem = "Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names"
@@ -34,10 +39,16 @@ type Z3 struct {
 	Program string
 }
 
+type hungError struct{ cause error }
+
+func (e hungError) Error() string { return e.cause.Error() }
+
+func (e hungError) Unwrap() error { return e.cause }
+
 func (z Z3) Find(ctx context.Context, q proof.Question) proof.Answer {
 	a, err := z.find(ctx, q)
 	if err != nil {
-		return proof.Answer{Undecided: err.Error(), Hung: a.Hung}
+		return proof.Answer{Undecided: err.Error(), Work: a.Work, Hung: a.Hung}
 	}
 	return a
 }
@@ -54,10 +65,11 @@ func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
 			return before, nil
 		}
 		if s, err = write(ctx, q, false); err != nil {
-			return proof.Answer{Hung: before.Hung}, err
+			return proof.Answer{Work: before.Work, Hung: before.Hung}, err
 		}
 	}
 	a, err := z.answer(ctx, q, s)
+	a.Work += before.Work
 	a.Hung = a.Hung || before.Hung
 	return a, err
 }
@@ -68,16 +80,16 @@ func (z Z3) answer(ctx context.Context, q proof.Question, s *script) (proof.Answ
 		return proof.Answer{}, err
 	}
 	var a proof.Answer
-	err = z.converse(ctx, int64(outputLimit+longestLine*len(list)), func(in io.WriteCloser, out *bufio.Reader) error {
-		text, found, err := talk(in, out, s.question(), ask)
+	a.Work, err = z.converse(ctx, int64(outputLimit+longestLine*len(list)), func(in io.WriteCloser, out *bufio.Reader) (int64, error) {
+		text, found, work, err := talk(in, out, s.question(), ask)
 		if err != nil || !found {
-			return err
+			return work, err
 		}
 		a.Found = true
 		a.Case, err = readCase(text, list, q)
-		return err
+		return work, err
 	})
-	a.Hung = errors.Is(err, errHung)
+	_, a.Hung = errors.AsType[hungError](err)
 	if errors.Is(err, errTooMuchWork) || errors.Is(err, errTooMuchMemory) {
 		err = fmt.Errorf("%w; %s", err, advice(q))
 	}
@@ -100,8 +112,8 @@ func (s *script) left() string {
 	return ""
 }
 
-func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, *bufio.Reader) error) error {
-	limited, cancel := context.WithTimeout(ctx, hangLimit)
+func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, *bufio.Reader) (int64, error)) (int64, error) {
+	limited, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(limited, z.Program, "-in", "-smt2", fmt.Sprintf("-memory:%d", memoryLimit))
 	cmd.Env = []string{}
@@ -110,48 +122,59 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	cmd.Stderr = &complaint
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if err := cmd.Start(); err != nil && ctx.Err() != nil {
-		return proof.Stopped(ctx)
+		return 0, proof.Stopped(ctx)
 	} else if err != nil {
-		return fmt.Errorf("Z3 can't be started: %w", err)
+		return 0, fmt.Errorf("Z3 can't be started: %w", err)
 	}
-	talkErr := talk(in, bufio.NewReader(io.LimitReader(out, most)))
+	reached := make(chan error, 1)
+	go func() {
+		after, err := hangLimit.Reached(limited, cmd.Process.Pid)
+		if after != "" {
+			err = fmt.Errorf("Z3 hung: it reached neither an answer nor its work limit in %s, so it was stopped", after)
+		}
+		cancel()
+		reached <- err
+	}()
+	work, talkErr := talk(in, bufio.NewReader(io.LimitReader(out, most)))
 	if talkErr != nil {
 		cancel()
 	}
 	waitErr := cmd.Wait()
+	cancel()
+	hung := <-reached
 	switch {
 	case ctx.Err() != nil:
-		return proof.Stopped(ctx)
-	case errors.Is(limited.Err(), context.DeadlineExceeded):
-		return errHung
+		return work, proof.Stopped(ctx)
+	case hung != nil:
+		return hungWork, hungError{hung}
 	case complaint.String() == "(error \"out of memory\")\n":
-		return errTooMuchMemory
-	case talkErr != nil && complaint.Len() > 0:
-		return fmt.Errorf("%w; it complained: %q", talkErr, complaint.String())
-	case talkErr != nil:
-		return talkErr
-	case waitErr != nil:
-		return fmt.Errorf("Z3 failed: %w", waitErr)
-	case complaint.Len() > 0:
-		return fmt.Errorf("Z3 complained: %q", complaint.String())
+		return workLimit, errTooMuchMemory
 	}
-	return nil
+	switch err = talkErr; {
+	case talkErr != nil && complaint.Len() > 0:
+		err = fmt.Errorf("%w; it complained: %q", talkErr, complaint.String())
+	case talkErr == nil && waitErr != nil:
+		err = fmt.Errorf("Z3 failed: %w", waitErr)
+	case talkErr == nil && complaint.Len() > 0:
+		err = fmt.Errorf("Z3 complained: %q", complaint.String())
+	}
+	return work, err
 }
 
-func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string, found bool, err error) {
+func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string, found bool, work int64, err error) {
 	if _, err := io.WriteString(in, text); err != nil {
-		return "", false, fmt.Errorf("Z3 didn't read the question: %w", err)
+		return "", false, 0, fmt.Errorf("Z3 didn't read the question: %w", err)
 	}
 	line, err := out.ReadString('\n')
 	if err != nil {
-		return "", false, fmt.Errorf("Z3 ended without an answer: %q", cut(line))
+		return "", false, 0, fmt.Errorf("Z3 ended without an answer: %q", cut(line))
 	}
 	question := ""
 	switch line {
@@ -161,32 +184,49 @@ func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string
 	case "unknown\n":
 		question = "(get-info :reason-unknown)\n"
 	default:
-		return "", false, fmt.Errorf("Z3 gave an answer that can't be read: %q", cut(line))
+		return "", false, 0, fmt.Errorf("Z3 gave an answer that can't be read: %q", cut(line))
 	}
-	if _, err := io.WriteString(in, question); err != nil {
-		return "", false, fmt.Errorf("Z3 didn't read the question: %w", err)
+	if _, err := io.WriteString(in, question+askWork); err != nil {
+		return "", false, 0, fmt.Errorf("Z3 didn't read the question: %w", err)
 	}
 	if err := in.Close(); err != nil {
-		return "", false, err
+		return "", false, 0, err
 	}
 	rest, err := io.ReadAll(out)
 	if err != nil {
-		return "", false, fmt.Errorf("reading Z3's answer: %w", err)
+		return "", false, 0, fmt.Errorf("reading Z3's answer: %w", err)
 	}
-	switch text := string(rest); {
+	said, work, err := readWork(string(rest))
+	switch {
+	case err != nil:
+		return "", false, 0, err
 	case line == "unknown\n":
-		return "", false, unknown(text)
+		return "", false, work, unknown(said)
 	case line == "sat\n":
-		return text, true, nil
-	case text != "":
-		return "", false, fmt.Errorf("Z3 said more than unsat: %q", cut(text))
+		return said, true, work, nil
+	case said != "":
+		return "", false, work, fmt.Errorf("Z3 said more than unsat: %q", cut(said))
 	}
-	return "", false, nil
+	return "", false, work, nil
+}
+
+const askWork = "(get-info :rlimit)\n"
+
+var workLine = regexp.MustCompile(`(?:^|\n)\(:rlimit ([0-9]{1,18})\)\n$`)
+
+func readWork(text string) (before string, work int64, err error) {
+	at := workLine.FindStringSubmatchIndex(text)
+	if at == nil {
+		return "", 0, fmt.Errorf("Z3 didn't say how much work it did: %q", cut(text))
+	}
+	if work, err = strconv.ParseInt(text[at[2]:at[3]], 10, 64); err != nil {
+		return "", 0, fmt.Errorf("Z3 didn't say how much work it did: %w", err)
+	}
+	return text[:strings.LastIndex(text, "(")], work, nil
 }
 
 var (
 	errTooMuchWork   = errors.New("Z3 found no answer within the work Proctor allows for one question, which is the same on every machine")
-	errHung          = fmt.Errorf("Z3 hung: it reached neither an answer nor its work limit in %s, so it was stopped", hangLimit)
 	errTooMuchMemory = fmt.Errorf("Z3 needed more than the %d GB of memory Proctor allows it", memoryLimit/1024)
 )
 

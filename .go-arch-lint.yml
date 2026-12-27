@@ -104,7 +104,7 @@ deps:
   language:
     mayDependOn: [proof]
   smt:
-    mayDependOn: [proof]
+    mayDependOn: [lifecycle, proof]
   commands:
     mayDependOn: [applogs, discover, expr, github, gitrepo, golang, integrity, language, lifecycle, model, mutate, mutreport, parallel, proof, protdiff, runner, smt, strictyaml, toolpath, transcript, workcopy]
     canUse: [cobra, pflag, protocol-clipolicy, protocol-duration, protocol-plural, protocol-urlport, yaml]

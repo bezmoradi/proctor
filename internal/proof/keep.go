@@ -274,7 +274,7 @@ func (v *view) ask(ctx context.Context, g goal, wanted []Variable, whole, quick 
 	}
 	question.Definitions = needed(v.definitions, slices.Concat(question.Conditions, reads(wanted)))
 	question.Wanted, question.Whole, question.Quick = wanted, whole, quick
-	return v.q.solver.Find(ctx, question), nil
+	return v.q.meter.Find(ctx, question), nil
 }
 
 func reads(list []Variable) []Expr {

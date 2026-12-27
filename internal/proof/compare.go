@@ -64,7 +64,7 @@ func (q *inquiry) compare(ctx context.Context) (Verdict, error) {
 
 func (q *inquiry) run(ctx context.Context, cases []Case) ([]Outcome, error) {
 	q.doing = "running the function to compare it with the formula"
-	outcomes, err := q.runner.Run(ctx, q.name, q.function.runnable(cases))
+	outcomes, err := q.meter.Run(ctx, q.name, q.function.runnable(cases))
 	if err != nil {
 		return nil, fmt.Errorf("the formula can't be compared with the %s: %w", q.function.real(), err)
 	}

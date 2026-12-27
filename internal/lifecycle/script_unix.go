@@ -16,7 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/toolpath"
 )
 
@@ -166,8 +165,18 @@ func supervise(ctx context.Context, g *Group, cmd *exec.Cmd, limit Limit) Script
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	timer := time.NewTimer(limit.Time)
-	defer timer.Stop()
+	watched, unwatch := context.WithCancel(ctx)
+	defer unwatch()
+	type reach struct {
+		after string
+		err   error
+	}
+	reached := make(chan reach, 1)
+	go func() {
+		if after, err := limit.Reached(watched, cmd.Process.Pid); after != "" || err != nil {
+			reached <- reach{after, err}
+		}
+	}()
 	stop := func() error {
 		if g == nil {
 			return killGroup(cmd.Process.Pid, done)
@@ -178,10 +187,14 @@ func supervise(ctx context.Context, g *Group, cmd *exec.Cmd, limit Limit) Script
 	var err error
 	select {
 	case err = <-done:
-	case <-timer.C:
-		s.TimedOut = true
+	case r := <-reached:
 		err = stop()
-		s.Error = "timed out after " + duration.Format(limit.Time) + "; its process group was killed"
+		if r.err != nil {
+			s.Error = r.err.Error() + "; its process group was killed"
+			break
+		}
+		s.TimedOut, s.After = true, r.after
+		s.Error = "timed out after " + r.after + "; its process group was killed"
 	case <-ctx.Done():
 		s.Stopped = true
 		err = stop()

@@ -18,7 +18,7 @@ func (q *inquiry) checkRules(ctx context.Context, choose func(Function, []rule) 
 	}
 	for _, r := range all {
 		for _, level := range borders(r.expr) {
-			a := q.solver.Find(ctx, Question{Inputs: free.Params, Conditions: []Expr{level}, Wanted: free.Params, Quick: true})
+			a := q.meter.Find(ctx, Question{Inputs: free.Params, Conditions: []Expr{level}, Wanted: free.Params, Quick: true})
 			if a.Found {
 				cases = append(cases, a.Case)
 			}
@@ -119,7 +119,7 @@ func borders(e Expr) []Expr {
 }
 
 func (q *inquiry) table(ctx context.Context, t Table) ([][]*big.Int, error) {
-	table, err := q.solver.Evaluate(ctx, t)
+	table, err := q.meter.Evaluate(ctx, t)
 	if err != nil {
 		return nil, fmt.Errorf("the formula's own values: %w", err)
 	}

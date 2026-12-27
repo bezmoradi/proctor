@@ -34,7 +34,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `internal/gitrepo`, `internal/github` | Reading Git objects; GitHub's OIDC token and CODEOWNERS API |
 | `internal/toolpath` | In authoritative mode, the `PATH` Proctor searches and gives drivers and environment scripts, with the checkout's and the binding's `programs` folders taken off it, and the check that `git`, `docker`, `ps` and repository drivers come from outside them (MODE-09) |
 | `internal/parallel` | Work on several cores, as many pieces at once as Go may use cores, and passing its first panic on to the caller |
-| `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, and the queue order of the files instances take |
+| `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, the queue order of the files instances take, and the limits on the time and the processor time of a program |
 | `internal/workcopy` | The copy of the working tree that `mutate` and `discover` run in, and its environment scripts brought up and down |
 | `internal/mutate`, `internal/mutreport` | Mutation runs and the HTML report |
 | `internal/proof` | [Proofs](reference/proofs.md): the steps a function is translated into, which know no language and no solver, the rules, the questions to ask, the inputs to compare the formulas with the real function on, and the verdicts, with the ports for a language reader, a solver and a runner of the real function |

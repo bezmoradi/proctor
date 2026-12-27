@@ -53,7 +53,7 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 
 func (q *inquiry) findPlain(ctx context.Context, d doubt) (Answer, error) {
 	question := q.question(d)
-	a := q.solver.Find(ctx, question)
+	a := q.meter.Find(ctx, question)
 	if a.Undecided == "" || ctx.Err() != nil || question.factors() > mostFactors {
 		return a, nil
 	}
@@ -61,7 +61,7 @@ func (q *inquiry) findPlain(ctx context.Context, d doubt) (Answer, error) {
 		return Answer{}, err
 	}
 	question.Whole = true
-	whole := q.solver.Find(ctx, question)
+	whole := q.meter.Find(ctx, question)
 	if whole.Undecided != "" {
 		return a, nil
 	}

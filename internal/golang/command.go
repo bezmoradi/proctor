@@ -45,7 +45,7 @@ func (r *Reader) goCommand(ctx context.Context, dir string, set []string, args .
 	case s.Stopped:
 		return nil, errInterrupted
 	case s.TimedOut:
-		return nil, fmt.Errorf("go %s %w %s", args[0], errTooLong, goLimit)
+		return nil, fmt.Errorf("go %s %w %s", args[0], errTooLong, s.After)
 	case !s.OK() && missedCache.Match(stderr.Bytes()):
 		return nil, fmt.Errorf("go %s: files of Go's build cache went missing while go used them, so something else emptied the cache; run the command again: %s", args[0], oneLineOf(stderr.String()))
 	case !s.OK() && stderr.Len() > 0:
