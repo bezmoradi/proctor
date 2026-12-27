@@ -93,7 +93,7 @@ func (t *translator) spot(e ast.Expr) (*spot, error) {
 		for _, i := range selection.Index() {
 			fields, ok := s.of.Underlying().(*types.Struct)
 			if !ok {
-				return nil, t.unsupported(describeExpr(e), e.Pos())
+				return nil, t.unsupported(t.describe(e), e.Pos())
 			}
 			part := t.src.layoutOf(s.of).fields[i]
 			s.leaves = span{s.leaves.from + part.from, s.leaves.from + part.to}

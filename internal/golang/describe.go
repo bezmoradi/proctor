@@ -27,27 +27,25 @@ func describeStatement(s ast.Stmt) string {
 	return "this statement"
 }
 
-func describeExpr(e ast.Expr) string {
+func (t *translator) describe(e ast.Expr) string {
 	switch e := e.(type) {
 	case *ast.ParenExpr:
-		return describeExpr(e.X)
+		return t.describe(e.X)
 	case *ast.CallExpr:
-		if _, ok := ast.Unparen(e.Fun).(*ast.FuncLit); ok {
-			return "a call of a function literal"
-		}
-		return "a call of " + oneLine(e.Fun)
+		return t.describeCall(e)
 	case *ast.FuncLit:
 		return "a function literal"
 	case *ast.CompositeLit:
-		return "a composite literal"
+		return "a composite literal of type " + t.src.typeName(t.src.info.TypeOf(e))
 	case *ast.SelectorExpr:
-		return "the selector " + oneLine(e)
-	case *ast.IndexExpr, *ast.IndexListExpr:
-		return "an index expression"
+		if s := t.src.info.Selections[e]; s != nil && s.Kind() != types.FieldVal {
+			return "the method value " + oneLine(e)
+		}
+		return "the field " + oneLine(e)
+	case *ast.IndexExpr:
+		return "an index into " + t.describeWhole(e.X)
 	case *ast.SliceExpr:
-		return "a slice expression"
-	case *ast.StarExpr:
-		return "a pointer read"
+		return "a slice of " + t.describeWhole(e.X)
 	case *ast.TypeAssertExpr:
 		return "a type assertion"
 	case *ast.UnaryExpr:
@@ -69,6 +67,46 @@ func describeExpr(e ast.Expr) string {
 		return "the operator " + e.Op.String() + " before a value"
 	}
 	return "the expression " + oneLine(e)
+}
+
+func (t *translator) describeCall(e *ast.CallExpr) string {
+	fun := ast.Unparen(e.Fun)
+	switch f := fun.(type) {
+	case *ast.FuncLit:
+		return "a call of a function literal"
+	case *ast.IndexExpr:
+		fun = f.X
+	case *ast.IndexListExpr:
+		fun = f.X
+	case *ast.SelectorExpr:
+		if s := t.src.info.Selections[f]; s != nil && s.Kind() == types.MethodVal && types.IsInterface(s.Recv()) {
+			return "a call of " + oneLine(fun) + " through an interface"
+		}
+	}
+	fn, _ := t.function(fun)
+	switch {
+	case fn != nil && fun != ast.Unparen(e.Fun):
+		return "a call of the generic function " + oneLine(e.Fun)
+	case fn != nil || t.builtin(e) != "":
+		return "a call of " + oneLine(e.Fun)
+	}
+	return "a call of the function value " + oneLine(e.Fun)
+}
+
+func (t *translator) describeWhole(e ast.Expr) string {
+	of := t.src.info.TypeOf(e)
+	kind := "a value"
+	switch u := of.Underlying().(type) {
+	case *types.Map:
+		kind = "a map"
+	case *types.Array:
+		kind = "an array"
+	case *types.Pointer:
+		if _, array := u.Elem().Underlying().(*types.Array); array {
+			kind = "an array"
+		}
+	}
+	return kind + ", " + oneLine(e) + " of type " + t.src.typeName(of) + ","
 }
 
 func oneLine(e ast.Expr) string { return strings.Join(strings.Fields(types.ExprString(e)), " ") }
