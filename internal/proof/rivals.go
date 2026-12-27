@@ -45,7 +45,7 @@ func (q *inquiry) searchEdges(ctx context.Context) []Case {
 		if a.Found {
 			found = append(found, a.Case)
 		}
-		lasting = lasting && !a.Hung
+		lasting = lasting && !a.Hung && !a.Scarce
 	}
 	if lasting && ctx.Err() == nil {
 		q.edges[q.name] = found
