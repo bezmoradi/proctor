@@ -13,7 +13,7 @@ func (s Scarcity) Error() string { return s.Err.Error() }
 func (s Scarcity) Unwrap() error { return s.Err }
 
 var scarcities = []string{
-	"cannot allocate memory", "out of memory", "bad_alloc", "signal: killed",
+	"fork/exec", "cannot allocate memory", "out of memory", "bad_alloc", "signal: killed",
 	"resource temporarily unavailable", "failed to create new OS thread",
 	"too many open files", "no space left on device",
 }
