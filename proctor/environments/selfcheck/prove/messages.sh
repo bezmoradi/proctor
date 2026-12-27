@@ -16,29 +16,22 @@ type result struct {
 	Text   string
 }
 
-func Written(sum, before, after string, read bool) result {
-	switch {
-	case !read:
-		return open(unread)
-	case sum == after:
-		return result{"done", applied}
-	case sum == before:
-		return result{"not done", missed}
+func Written(sum, before, after string) result {
+	if sum == after || sum != before {
+		return result{"done", applied + " " + changed + " " + unread + " " + unknown}
 	}
-	return open(changed)
+	return result{"not done", missed + " " + unknown + " " + changed + " " + unread}
 }
-
-func open(detail string) result { return result{"unknown", unknown + " " + detail} }
 
 func Told(sum, before, after string) result {
 	if sum == after {
-		return result{"done", applied}
+		return result{"done", applied + " " + changed + " " + unread + " " + unknown}
 	}
-	return result{"not done", missed}
+	return result{"not done", missed + " " + unknown + " " + changed + " " + unread}
 }
 G
 rules <<'Y'
-  - { id: WRITTEN-1, name: not done means the file is as it was, function: calc.Written, ensures: ['result.Status != "not done" || read && sum == before'] }
+  - { id: WRITTEN-1, name: not done means the file is as it was, function: calc.Written, ensures: ['result.Status != "not done" || sum == before'] }
   - { id: TOLD-1, name: not done means the file is as it was, function: calc.Told, ensures: ['result.Status != "not done" || sum == before'] }
 Y
 prove

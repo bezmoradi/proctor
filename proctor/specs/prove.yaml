@@ -1238,7 +1238,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "BROKEN   TOLD-1  not done means the file is as it was\n  breaks: result.Status != \"not done\" || sum == before\n  with: sum = \"p\", before = \"\", after = \"\"\n  gives: result.Status = \"not done\", result.Text = \"Not applied: the program stopped before it wrote this change, so the file is as it was.\"\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "BROKEN   TOLD-1  not done means the file is as it was\n  breaks: result.Status != \"not done\" || sum == before\n  with: sum = \"p\", before = \"\", after = \"\"\n  gives: result.Status = \"not done\", result.Text = \"Not applied: the program stopped before it wrote this change, so the file is as it was. The outcome is unknown: the program stopped while this step was running, so its result was not recorded. Look at what it changed before you run it again. The file holds neither the text from before the change nor the changed text, so something else wrote to it. Read it before you change it again. The file could not be read, so nobody can say whether the change was written to it.\"\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
 
   - id: PRV-072
     name: "min and max of whole numbers are followed, and a wrong rule is BROKEN"
