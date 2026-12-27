@@ -8,7 +8,6 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
-	"proctor/internal/strictyaml"
 )
 
 const (
@@ -24,8 +23,8 @@ func (r *Report) ProofsRefusal() string {
 		proofsRefuseRule, r.ProtectedRoot, r.Config.Manifest, plural.Count(len(r.Manifest.Proofs), "proof file"))
 }
 
-func (r *Report) loadProofs(src Source, manifestPath string) {
-	if r.nullProofs(src, manifestPath) {
+func (r *Report) loadProofs(src Source, manifestPath string, manifestTop *yaml.Node) {
+	if r.nullProofs(manifestPath, manifestTop) {
 		return
 	}
 	list := r.Manifest.Proofs
@@ -58,16 +57,11 @@ func (r *Report) loadProofs(src Source, manifestPath string) {
 	}
 }
 
-func (r *Report) nullProofs(src Source, p string) bool {
-	data, ok, err := src.ReadFile(p)
-	if err != nil || !ok {
+func (r *Report) nullProofs(p string, m *yaml.Node) bool {
+	if m.Kind != yaml.MappingNode {
 		return false
 	}
-	doc, err := strictyaml.Parse(data)
-	if err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return false
-	}
-	mark, m := len(r.Findings), doc.Content[0]
+	mark := len(r.Findings)
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == "proofs" {
 			r.checkNullValues(p, &yaml.Node{Kind: yaml.MappingNode, Content: m.Content[i : i+2]}, "")
@@ -78,11 +72,11 @@ func (r *Report) nullProofs(src Source, p string) bool {
 
 func (r *Report) loadProofFile(src Source, full string, seen map[string]string) {
 	var file model.ProofFile
-	read, whole := r.decode(src, full, &file, false)
-	if !read {
+	top, whole := r.decode(src, full, &file, false)
+	if top == nil {
 		return
 	}
-	if r.nullProofs(src, full) {
+	if r.nullProofs(full, top) {
 		return
 	}
 	if whole && len(file.Proofs) == 0 {

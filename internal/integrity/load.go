@@ -76,12 +76,13 @@ func readConfig(src Source, configPath string) *Report {
 	root := path.Dir(configPath)
 	r.ProtectedRoot = root
 
-	if data, ok, err := src.ReadFile(configPath); err == nil && ok && !r.checkRunningBuild(configPath, data) {
+	data, ok := r.read(src, configPath, false)
+	if !ok || !r.checkRunningBuild(configPath, data) {
 		return r
 	}
 	var cfg model.Config
-	read, whole := r.decode(src, configPath, &cfg, false)
-	if !read {
+	top, whole := r.decodeData(data, configPath, &cfg, false)
+	if top == nil {
 		return r
 	}
 	r.Config = &cfg
@@ -89,9 +90,7 @@ func readConfig(src Source, configPath string) *Report {
 		r.add(Invalid, pr.Rule, configPath, "%s; write it once", pr.Message)
 	}
 	cfg.SetFiles(protectedFiles{src: src, root: root})
-	if data, ok, err := src.ReadFile(configPath); err == nil && ok {
-		r.checkNullKeys(data)
-	}
+	r.checkNullKeys(top)
 	r.validateConfig(&cfg)
 	if cs, ok := src.(*CommitSource); ok {
 		r.checkDriverTree(&cfg, cs)
@@ -108,7 +107,7 @@ func LoadWithProofsAlone(src Source, configPath string) *Report { return load(sr
 
 func load(src Source, configPath string, proofsAlone bool) *Report {
 	r := readConfig(src, configPath)
-	man, whole := r.loadManifest(src)
+	man, manifestTop, whole := r.loadManifest(src)
 	alone := proofsAlone && man != nil && len(man.Specifications) == 0 && len(man.Proofs) > 0
 	if !alone {
 		r.requireEnvironment()
@@ -182,7 +181,7 @@ func load(src Source, configPath string, proofsAlone bool) *Report {
 		r.validateSpec(sf, cfg, seenScenario)
 	}
 	r.unreadFirst(mark)
-	r.loadProofs(src, manifestPath)
+	r.loadProofs(src, manifestPath, manifestTop)
 	r.loadMutation(src, cfg)
 	r.loadEnvironment(src, cfg)
 	r.scanScripts(src, cfg)
@@ -196,46 +195,63 @@ func load(src Source, configPath string, proofsAlone bool) *Report {
 	return r
 }
 
-func (r *Report) loadManifest(src Source) (man *model.Manifest, whole bool) {
+func (r *Report) loadManifest(src Source) (man *model.Manifest, top *yaml.Node, whole bool) {
 	if r.Config == nil || r.Config.Manifest == "" {
-		return nil, false
+		return nil, nil, false
 	}
 	if err := checkRelPath(r.Config.Manifest); err != nil {
 		r.add(Violation, "INT-01", r.ConfigPath, "manifest path: %v; give manifest a clean path relative to %s/, such as manifest.yaml", err, r.ProtectedRoot)
-		return nil, false
+		return nil, nil, false
 	}
 	man = &model.Manifest{}
-	read, whole := r.decode(src, r.ProtectedRoot+"/"+r.Config.Manifest, man, true)
-	if !read {
-		return nil, false
+	top, whole = r.decode(src, r.ProtectedRoot+"/"+r.Config.Manifest, man, true)
+	if top == nil {
+		return nil, nil, false
 	}
 	r.Manifest = man
 	r.manifestPartial = !whole
-	return man, whole
+	return man, top, whole
 }
 
-func (r *Report) decode(src Source, p string, v any, set bool) (read, whole bool) {
-	note := func() string {
-		if !set {
-			return ""
-		}
-		return r.setIncomplete(p)
+func (r *Report) decode(src Source, p string, v any, set bool) (top *yaml.Node, whole bool) {
+	data, ok := r.read(src, p, set)
+	if !ok {
+		return nil, false
 	}
+	return r.decodeData(data, p, v, set)
+}
+
+func (r *Report) read(src Source, p string, set bool) ([]byte, bool) {
 	data, ok, err := src.ReadFile(p)
 	switch {
 	case err != nil:
-		r.add(Violation, "INT-07", p, "cannot read: %v%s", err, note())
-		return false, false
+		r.add(Violation, "INT-07", p, "cannot read: %v%s", err, r.noteIncomplete(set, p))
+		return nil, false
 	case !ok:
-		r.add(Violation, "INT-01", p, "not found; check the path that names it, or add the file%s", note())
-		return false, false
+		r.add(Violation, "INT-01", p, "not found; check the path that names it, or add the file%s", r.noteIncomplete(set, p))
+		return nil, false
 	}
+	return data, true
+}
+
+func (r *Report) decodeData(data []byte, p string, v any, set bool) (top *yaml.Node, whole bool) {
 	r.Hashes[p] = sha(data)
-	if err := strictyaml.Decode(data, v); err != nil {
-		r.addYAML("INT-15", p, err, note())
-		return strictyaml.UnknownKeysOnly(err), false
+	top, err := strictyaml.DecodeDocument(data, v)
+	if err == nil {
+		return top, true
 	}
-	return true, true
+	r.addYAML("INT-15", p, err, r.noteIncomplete(set, p))
+	if !strictyaml.UnknownKeysOnly(err) {
+		return nil, false
+	}
+	return top, false
+}
+
+func (r *Report) noteIncomplete(set bool, p string) string {
+	if !set {
+		return ""
+	}
+	return r.setIncomplete(p)
 }
 
 func (r *Report) validateConfig(c *model.Config) {
@@ -739,12 +755,10 @@ func (r *Report) checkNullValues(p string, n *yaml.Node, at string) {
 	}
 }
 
-func (r *Report) checkNullKeys(data []byte) {
-	doc, err := strictyaml.Parse(data)
-	if err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+func (r *Report) checkNullKeys(m *yaml.Node) {
+	if m.Kind != yaml.MappingNode {
 		return
 	}
-	m := doc.Content[0]
 	r.checkNullValues(r.ConfigPath, m, "")
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == "app_logs" && m.Content[i+1].ShortTag() == "!!null" {
