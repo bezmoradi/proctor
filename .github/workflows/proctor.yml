@@ -256,7 +256,7 @@ jobs:
           if [ -n "$APPROVED" ]; then
             set -- "$@" --approved-head "$APPROVED"
           fi
-          PATH="$PATH:$SUBJECT_BIN" TMPDIR="$PRIVATE_TMP" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --config proctor/proctor.yaml \
+          PATH="$PATH:$SUBJECT_BIN" TMPDIR="$PRIVATE_TMP" PROCTOR_NO_UPDATE_CHECK=1 "$verifier" run --authoritative --instances 4 --config proctor/proctor.yaml \
             --environment-var "PROCTOR_SELF_SANDBOX=$RUNNER_TEMP/verifier/proctor-sandbox" \
             --environment-var "PROCTOR_SELF_IMAGE=$RUNNING" \
             --environment-var "PROCTOR_SELF_BUILT=$BUILT" \
