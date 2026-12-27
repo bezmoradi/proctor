@@ -16,6 +16,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
 )
 
 type Build struct {
@@ -521,78 +522,86 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		st := &c.Fixtures.Steps[i]
 		u.step(st, fmt.Sprintf("%s fixture %s", cfg, st.ID), false)
 	}
-	for _, sf := range specs {
-		if sf.Spec == nil {
-			continue
-		}
-		for _, t := range sf.Spec.Tables {
-			where := fmt.Sprintf("%s table %s", sf.Path, t.ID)
-			if t.Covers.Kind != 0 {
-				u.note("tables.covers", where)
-			}
-			if t.Steps != nil {
-				u.note("tables.steps", where)
-			}
-			if t.Teardown != nil {
-				u.note("tables.teardown", where)
-			}
-			for j := range t.Cleanup {
-				if model.HoldsRowRefIn(&t.Cleanup[j]) {
-					u.note("tables.cleanup_row", where)
-					break
-				}
-			}
-			if t.Eventually != nil || t.Consistently != nil || t.Never != nil {
-				u.note("table.time", where)
-			}
-		}
-		for i := range sf.Spec.Scenarios {
-			sc := &sf.Spec.Scenarios[i]
-			where := fmt.Sprintf("%s %s", sf.Path, scenarioWhere(sc))
-			if len(sc.Cleanup) > 0 {
-				u.note("cleanup", where)
-			}
-			if sc.OSListed() {
-				u.note("spec.os", where)
-			}
-			if sc.Transcript.Kind == yaml.ScalarNode && sc.Transcript.Value == "true" {
-				u.note("transcripts", where)
-			}
-			if sc.ApprovedLog.Kind == yaml.ScalarNode && sc.ApprovedLog.Value == "true" {
-				u.note("approved_logs", where)
-			}
-			for _, e := range sc.ExpectLogs {
-				if e.Message.Fields != nil {
-					u.note("app_logs.message_object", where+" expect_logs")
-					break
-				}
-			}
-			for _, e := range sc.ExpectLogs {
-				if names, _ := references(e.Message.Value()); len(names) > 0 {
-					u.note("app_logs.message_references", where+" expect_logs")
-					break
-				}
-			}
-			for _, e := range sc.ExpectLogs {
-				if c.AppLogs != nil && !slices.Contains(c.AppLogs.EffectiveLevels(), strings.ToUpper(e.Level)) {
-					u.note("app_logs.expect_any_level", where+" expect_logs")
-					break
-				}
-			}
-			for _, e := range sc.ExpectLogs {
-				if heldBy(e.Message.Value()).any(isOrHoldsUUID) {
-					u.note("references.uuid", where+" expect_logs")
-					break
-				}
-			}
-			for k, part := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
-				for j := range part {
-					u.step(&part[j], stepIn(where, part[j].ID, k == 1 && rowStep(sc)), k >= 2)
-				}
-			}
+	files := make([]*featureUses, len(specs))
+	parallel.Each(len(specs), func(i int) {
+		files[i] = newFeatureUses(c)
+		files[i].spec(specs[i])
+	})
+	for _, f := range files {
+		for feature, where := range f.used {
+			u.note(feature, where)
 		}
 	}
 	return u.used
+}
+
+func (u *featureUses) spec(sf SpecFile) {
+	for _, t := range sf.Spec.Tables {
+		where := fmt.Sprintf("%s table %s", sf.Path, t.ID)
+		if t.Covers.Kind != 0 {
+			u.note("tables.covers", where)
+		}
+		if t.Steps != nil {
+			u.note("tables.steps", where)
+		}
+		if t.Teardown != nil {
+			u.note("tables.teardown", where)
+		}
+		for j := range t.Cleanup {
+			if model.HoldsRowRefIn(&t.Cleanup[j]) {
+				u.note("tables.cleanup_row", where)
+				break
+			}
+		}
+		if t.Eventually != nil || t.Consistently != nil || t.Never != nil {
+			u.note("table.time", where)
+		}
+	}
+	for i := range sf.Spec.Scenarios {
+		sc := &sf.Spec.Scenarios[i]
+		where := fmt.Sprintf("%s %s", sf.Path, scenarioWhere(sc))
+		if len(sc.Cleanup) > 0 {
+			u.note("cleanup", where)
+		}
+		if sc.OSListed() {
+			u.note("spec.os", where)
+		}
+		if sc.Transcript.Kind == yaml.ScalarNode && sc.Transcript.Value == "true" {
+			u.note("transcripts", where)
+		}
+		if sc.ApprovedLog.Kind == yaml.ScalarNode && sc.ApprovedLog.Value == "true" {
+			u.note("approved_logs", where)
+		}
+		for _, e := range sc.ExpectLogs {
+			if e.Message.Fields != nil {
+				u.note("app_logs.message_object", where+" expect_logs")
+				break
+			}
+		}
+		for _, e := range sc.ExpectLogs {
+			if names, _ := references(e.Message.Value()); len(names) > 0 {
+				u.note("app_logs.message_references", where+" expect_logs")
+				break
+			}
+		}
+		for _, e := range sc.ExpectLogs {
+			if u.c.AppLogs != nil && !slices.Contains(u.c.AppLogs.EffectiveLevels(), strings.ToUpper(e.Level)) {
+				u.note("app_logs.expect_any_level", where+" expect_logs")
+				break
+			}
+		}
+		for _, e := range sc.ExpectLogs {
+			if heldBy(e.Message.Value()).any(isOrHoldsUUID) {
+				u.note("references.uuid", where+" expect_logs")
+				break
+			}
+		}
+		for k, part := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
+			for j := range part {
+				u.step(&part[j], stepIn(where, part[j].ID, k == 1 && rowStep(sc)), k >= 2)
+			}
+		}
+	}
 }
 
 func (u *featureUses) config(cfg string) {
