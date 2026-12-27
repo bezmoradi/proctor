@@ -19,7 +19,7 @@ func init() {
 		panic(err)
 	}
 	if err := syscall.Flock(int(held.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		panic("another program holds the file: " + err.Error())
+		panic("another program holds the file")
 	}
 	time.Sleep(time.Second / 2)
 	kept = held
