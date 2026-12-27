@@ -6,6 +6,7 @@ allow:
   deepScan: false
 
 exclude:
+  - .worktrees
   - drivers
   - examples
   - protocol

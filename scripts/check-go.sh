@@ -35,7 +35,8 @@ modules)
 	trap 'exit 1' HUP INT TERM
 	go build ./... || failed="$failed go-build"
 	go vet ./... || failed="$failed go-vet"
-	unformatted=$(gofmt -l .) || failed="$failed gofmt"
+	find . -path ./.worktrees -prune -o -type f -name '*.go' -print0 >"$tmp/written" || failed="$failed find"
+	unformatted=$(xargs -0 gofmt -l <"$tmp/written") || failed="$failed gofmt"
 	if [ -n "$unformatted" ]; then
 		printf '%s\n' "$unformatted"
 		echo "check-go: gofmt would change these files; run gofmt -w on them"
