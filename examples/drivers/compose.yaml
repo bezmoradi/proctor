@@ -43,15 +43,16 @@ services:
   mongo:
     image: mongo:9.0@sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5
     container_name: proctor-drivers-mongo
+    command: ["mongod", "--port", "27018"]
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD: drivers-root
       MONGO_INITDB_DATABASE: shop
     volumes:
       - ./init/mongo.js:/docker-entrypoint-initdb.d/init.js:ro
-    ports: ["127.0.0.1:29017:27017"]
+    ports: ["127.0.0.1:29017:27018"]
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "-u", "reader", "-p", "drivers-reader", "--authenticationDatabase", "shop", "shop", "--eval", "db.runCommand({ping: 1}).ok"]
+      test: ["CMD", "mongosh", "--quiet", "--port", "27018", "-u", "reader", "-p", "drivers-reader", "--authenticationDatabase", "shop", "shop", "--eval", "db.runCommand({ping: 1}).ok"]
       interval: 2s
       timeout: 10s
       retries: 90
