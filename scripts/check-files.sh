@@ -16,6 +16,11 @@ if LC_ALL=C grep -vE '^[A-Za-z0-9._][A-Za-z0-9._/-]*$' "$tmp/list"; then
 	exit 1
 fi
 
+if grep -iE '(^|/)claude\.md$' "$tmp/list"; then
+	echo "scripts/check-files.sh: put the rules of the files above in the AGENTS.md of the same folder, which every coding agent can read, and delete them"
+	exit 1
+fi
+
 while IFS= read -r f; do
 	[ -f "$f" ] || continue
 	size=$(wc -c <"$f" | tr -d ' ')
@@ -31,4 +36,4 @@ if [ -s "$tmp/problems" ]; then
 	cat "$tmp/problems"
 	exit 1
 fi
-echo "Files: none over 512 KiB, no CRLF, no conflict markers, no paths differing only by case and none a check could misread."
+echo "Files: none over 512 KiB, no CRLF, no conflict markers, no paths differing only by case, none a check could misread and no CLAUDE.md."

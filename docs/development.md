@@ -67,7 +67,7 @@ git config core.hooksPath .githooks
 
 ## Instructions for coding agents
 
-The root [`AGENTS.md`](../AGENTS.md) holds what every coding agent must know here, and where each folder's own rules are. A `CLAUDE.local.md` for your own notes is ignored by Git and may stay, but Claude Code then skips every `AGENTS.md` until you set **Project instructions** to `claude-md-and-agents-md` in `/config` ([Claude Code's documentation](https://code.claude.com/docs/en/memory#agents-md)).
+The root [`AGENTS.md`](../AGENTS.md) holds what every coding agent must know here, and where each folder's own rules are. `scripts/check-files.sh` refuses a `CLAUDE.md` in any folder: Claude Code would read it instead of the `AGENTS.md` files, and other agents wouldn't read it at all. A root `CLAUDE.local.md` for your own notes is ignored by Git and may stay, but Claude Code then skips every `AGENTS.md` until you set **Project instructions** to `claude-md-and-agents-md` in `/config` ([Claude Code's documentation](https://code.claude.com/docs/en/memory#agents-md)).
 
 ## Feature releases
 
