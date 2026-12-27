@@ -662,3 +662,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "BROKEN   KINDS-1  two commands are the same without a look at their text\n  breaks: !result || a.Kind != \"command\" || a.Command == b.Command\n  with: a.Kind = \"command\", a.Command = \"\", b.Kind = \"command\", b.Command = \"p\"\n  gives: result = true\nPROVEN   SAME-1  two commands are the same only with the same text\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TOOLS-1  two commands of one tool are the same without a look at their text\n  breaks: !result || a.Command == b.Command\n  with: a.Kind = \"command\", a.Tool = \"\", a.Command = \"\", b.Kind = \"command\", b.Tool = \"\", b.Command = \"p\"\n  gives: result = true\nBROKEN   SLASHED-1  no command holds a slash\n  breaks: !result\n  with: kind = \"command\", path = \"/\"\n  gives: result = true\n\n4 proofs: 1 proven, 3 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+  - id: PRV-058
+    name: "a question too hard for Z3 in which only constants multiply and divide doesn't get the advice about two unknown numbers"
+    steps:
+      - id: advice
+        do: cli.run
+        with: { command: prove, args: [advice] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  UP-1  a price rounded up covers the total\n  why: whether result * 1000000 >= total holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; split the function, or let requires allow fewer inputs\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"

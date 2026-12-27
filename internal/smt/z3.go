@@ -185,26 +185,34 @@ var (
 )
 
 func advice(q proof.Question) string {
-	all := slices.Clone(q.Conditions)
+	all, constants := slices.Clone(q.Conditions), map[string]bool{}
 	for _, d := range q.Definitions {
 		all = append(all, d.Value)
+		constants[d.Variable.Name] = isConstant(d.Value, constants)
 	}
 	switch {
-	case slices.ContainsFunc(all, onUnknowns(proof.OpMul)):
+	case slices.ContainsFunc(all, onUnknowns(constants, proof.OpMul)):
 		return "two unknown numbers are multiplied, so let requires keep one of them small"
-	case slices.ContainsFunc(all, onUnknowns(proof.OpDiv, proof.OpRem)):
+	case slices.ContainsFunc(all, onUnknowns(constants, proof.OpDiv, proof.OpRem)):
 		return "an unknown number is divided by another, so let requires keep one of them small"
 	}
 	return "split the function, or let requires allow fewer inputs"
 }
 
-func onUnknowns(ops ...proof.Op) func(proof.Expr) bool {
+func onUnknowns(constants map[string]bool, ops ...proof.Op) func(proof.Expr) bool {
 	var is func(proof.Expr) bool
 	is = func(e proof.Expr) bool {
-		known := slices.ContainsFunc(e.Args, func(a proof.Expr) bool { return a.Op == proof.OpConst })
+		known := slices.ContainsFunc(e.Args, func(a proof.Expr) bool { return isConstant(a, constants) })
 		return slices.Contains(ops, e.Op) && !known || slices.ContainsFunc(e.Args, is)
 	}
 	return is
+}
+
+func isConstant(e proof.Expr, constants map[string]bool) bool {
+	if e.Op == proof.OpVar {
+		return constants[e.Name]
+	}
+	return !slices.ContainsFunc(e.Args, func(a proof.Expr) bool { return !isConstant(a, constants) })
 }
 
 func unknown(text string) error {
