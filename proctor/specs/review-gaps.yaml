@@ -223,7 +223,7 @@ scenarios:
               - "approved-commented: exit 0: \"approved_head\":\"|\"how\":\"review\"\n"
               - "merge-group: exit 0: \"how\":\"merge_group\"\n"
   - id: GAP-007
-    name: "discover --replay discards each case the specifications can no longer judge, and reports the one that still reproduces"
+    name: "discover --replay discards each generated row the specifications can no longer judge"
     steps:
       - id: discover
         do: cli.run
@@ -242,22 +242,6 @@ scenarios:
               - "log-gone-replay: exit 2: case gen-1-2: discarded|has no app_logs|case gen-1-2, original row: discarded|RESULT: INCONCLUSIVE\n"
               - "save-moved: exit 1: RESULT: COUNTEREXAMPLE\n"
               - "save-moved-replay: exit 2: case gen-1-8: discarded|no longer claims|case gen-1-8, original row: discarded|RESULT: INCONCLUSIVE\n"
-              - "difference-unjudged: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "difference-unjudged-replay: exit 2: case gen-1-7: discarded|case gen-1-7, original row: discarded|RESULT: INCONCLUSIVE\n"
-              - "path-not-compared: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "path-not-compared-replay: exit 2: case gen-1-7: discarded|no longer compares|case gen-1-7, original row: discarded|RESULT: INCONCLUSIVE\n"
-              - "model-read: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "model-read-replay: exit 1: case seq-1-9: reproduces|RESULT: COUNTEREXAMPLE\n"
-              - "sequence-unjudged: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "sequence-unjudged-replay: exit 2: case seq-1-3: discarded|wasn't judged|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
-              - "sequence-template-fails: exit 2: didn't pass on its own|RESULT: INCONCLUSIVE\n"
-              - "sequence-forged: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "sequence-forged-entry-replay: exit 2: case seq-1-3: discarded|has no sequence entry|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
-              - "sequence-forged-operation-replay: exit 2: case seq-1-3: discarded|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
-              - "many-discarded: exit 2: more than max_discard 0.05 allows|RESULT: INCONCLUSIVE\n"
-              - "keys-vary: exit 0: RESULT: NO COUNTEREXAMPLE\n"
-              - "COUNT warned: 0\n"
-              - "UNREAD warned: 1\n"
   - id: GAP-008
     name: "the simulators: routes that match nothing, proofs that a target isn't a sim and that a sim serves its file, sign-in, and mail read by address"
     steps:
@@ -369,3 +353,43 @@ scenarios:
               - "full diff: exit 2: 1\n"
               - "full diff-json: exit 2: 1\n"
               - "full failed-run: exit 1: 1\n"
+  - id: GAP-011
+    name: "discover --replay discards each sequence the specifications can no longer judge or whose entry or operation was forged, and reports the one that still reproduces"
+    steps:
+      - id: sequences
+        do: cli.run
+        with: { command: review, args: [sequences] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "model-read: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "model-read-replay: exit 1: case seq-1-9: reproduces|RESULT: COUNTEREXAMPLE\n"
+              - "sequence-unjudged: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "sequence-unjudged-replay: exit 2: case seq-1-3: discarded|wasn't judged|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "sequence-template-fails: exit 2: didn't pass on its own|RESULT: INCONCLUSIVE\n"
+              - "sequence-forged: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "sequence-forged-entry-replay: exit 2: case seq-1-3: discarded|has no sequence entry|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "sequence-forged-operation-replay: exit 2: case seq-1-3: discarded|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+  - id: GAP-012
+    name: "discover --replay discards a difference that can no longer be judged or compared, and discover stops at too many discarded cases and warns only of a column the table never reads"
+    steps:
+      - id: differences
+        do: cli.run
+        with: { command: review, args: [differences] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+          contains:
+            $.stdout_text:
+              - "difference-unjudged: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "difference-unjudged-replay: exit 2: case gen-1-7: discarded|case gen-1-7, original row: discarded|RESULT: INCONCLUSIVE\n"
+              - "path-not-compared: exit 1: RESULT: COUNTEREXAMPLE\n"
+              - "path-not-compared-replay: exit 2: case gen-1-7: discarded|no longer compares|case gen-1-7, original row: discarded|RESULT: INCONCLUSIVE\n"
+              - "many-discarded: exit 2: more than max_discard 0.05 allows|RESULT: INCONCLUSIVE\n"
+              - "keys-vary: exit 0: RESULT: NO COUNTEREXAMPLE\n"
+              - "COUNT warned: 0\n"
+              - "UNREAD warned: 1\n"
