@@ -1,0 +1,13 @@
+tables:
+  - id: N-T01
+    name: a row whose program is named by a secret and stops the cli driver, between two rows that pass
+    do: cli.run
+    with: { command: turn, args: ["${row.turn}"] }
+    timeout: 2s
+    expect:
+      equal: { $.exit_code: 0, $.stdout_text: "turn ${row.turn}\n" }
+    columns: [case, turn]
+    rows:
+      - [first, one]
+      - [silent, stuck]
+      - [next, two]

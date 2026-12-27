@@ -848,3 +848,62 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches: { $.stdout_text: "(?ms).*^drivers\\.silent_stacks .*" }
+
+  - id: RST-031
+    name: a secret in what an official driver was running when it didn't answer, here a program named by a binding's secret, is redacted in the report's drivers[].stderr and isn't in the terminal output
+    steps:
+      - id: report
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent-row/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2, "$.stdout_json.drivers[0].name": cli }
+          matches:
+            $.stdout_json.drivers[0].stderr: "(?s)^proctor: the driver didn't answer its \"call\" request; it was pid [0-9]+ in state T[^ ]*, running these programs:\n.*  \\[redacted\\] \\(pid [0-9]+, started by [0-9]+, state [^ ]+, running for [0-9:-]+\\)\n.*SIGQUIT: quit\n.*"
+          excludes: { $.stdout_text: rs-named-4718 }
+      - id: terminal
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent-row/proctor.yaml]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains: { $.stdout_text: "drivers[].stderr in the report says what it was running and has its goroutine stacks" }
+          excludes: { $.stdout_text: rs-named-4718, $.stderr_text: rs-named-4718 }
+
+  - id: RST-032
+    name: the environment invariants after a row in the middle of a table that stopped the cli driver run on the driver started again, so they hold and the row's only error is its own
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent-row/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.summary.passed: 2
+            $.stdout_json.summary.errors: 1
+            $.stdout_json.scenarios[1].id: silent
+            $.stdout_json.scenarios[1].result: ERROR
+            $.stdout_json.scenarios[1].cause: timeout
+            $.stdout_json.scenarios[2].id: next
+            $.stdout_json.scenarios[2].result: PASS
+            $.stdout_json.drivers[0].restarts[0].after: N-T01/silent/case
+            $.stdout_json.drivers[0].restarts[0].before: invariants after N-T01/silent
+            $.stdout_json.drivers[0].restarts[0].result: restarted
+          length: { "$.stdout_json.drivers[0].restarts": 1 }
+      - id: terminal
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent-row/proctor.yaml]
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains: { $.stdout_text: "Driver cli stopped at N-T01/silent/case and was started again before invariants after N-T01/silent.\n" }
+          excludes: { $.stdout_text: "invariant_error" }
