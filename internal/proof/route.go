@@ -577,7 +577,10 @@ func (q *inquiry) searchShort(ctx context.Context) (*Case, error) {
 	var unshown []doubt
 	var why error
 	longer := func() (*Case, error) {
-		c, err := q.searchLonger(ctx)
+		c, tooHard, err := q.searchLonger(ctx, nil)
+		if err == nil && c == nil && len(tooHard) > 0 {
+			c, _, err = q.searchLonger(ctx, tooHard)
+		}
 		if err == nil && c == nil {
 			err = why
 		}
@@ -616,23 +619,22 @@ func (q *inquiry) searchShort(ctx context.Context) (*Case, error) {
 	return longer()
 }
 
-func (q *inquiry) searchLonger(ctx context.Context) (*Case, error) {
+func (q *inquiry) searchLonger(ctx context.Context, only []doubt) (found *Case, tooHard []doubt, err error) {
 	if len(q.function.slots()) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	var tooHard []doubt
 	for _, cells := range []int64{fewCells, middleCells, mostCells} {
 		v, err := q.view(nil, following{each: searchTurns, fixed: q.lengths(nil)}, cells+q.textRoom())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		calm := v.calm(ctx)
 		for _, d := range v.doubts {
-			if d.rule == nil && calm || slices.ContainsFunc(tooHard, d.same) {
+			if d.rule == nil && calm || slices.ContainsFunc(tooHard, d.same) || only != nil && !slices.ContainsFunc(only, d.same) {
 				continue
 			}
 			q.doing = "finding out " + d.asks
-			a := v.find(ctx, v.doubtful(d), true)
+			a := v.find(ctx, v.doubtful(d), only == nil)
 			if !a.Found {
 				if a.Undecided != "" {
 					tooHard = append(tooHard, d)
@@ -642,15 +644,15 @@ func (q *inquiry) searchLonger(ctx context.Context) (*Case, error) {
 			short := v.shortened(ctx, v.doubtful(d), a.Case)
 			c, found, err := q.example(ctx, q.shapeOf(short), searchTurns, q.wants(d))
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if !found {
 				c = short
 			}
-			return &c, nil
+			return &c, nil, nil
 		}
 	}
-	return nil, nil
+	return nil, tooHard, nil
 }
 
 func (v *view) shortened(ctx context.Context, g goal, c Case) Case {
