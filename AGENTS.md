@@ -45,6 +45,7 @@ When renaming, removing or reshaping a command, flag, configuration key, specifi
 - Run `sh scripts/verify.sh`, which needs nothing from GitHub and exits 0 only when every check ran and passed.
 - Show the behavior with runs of the built binary by hand, including the run that failed before the fix, and report them with the change.
 - Build into a folder under `/tmp`, not `bin/` or `~/go/bin`, and copy its programs together: `proctor` refuses drivers from another build (INT-17).
+- Put a second checkout in `.worktrees/<name>` (`git worktree add .worktrees/<name> -b <branch>`), never beside the repository, and remove it with `git worktree remove` once its work is merged.
 - Set `PROCTOR_NO_UPDATE_CHECK=1` when you run a built `proctor`, or `validate`, `diff` and a local `run` ask GitHub for the latest release.
 
 ## Safety

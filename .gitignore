@@ -3,6 +3,7 @@
 __pycache__/
 /dist/
 /.claude/
+/.worktrees/
 /drivers/*/proctor-driver-*
 /simulators/proctor-sim
 /CLAUDE.local.md
