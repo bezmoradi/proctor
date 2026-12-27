@@ -17,12 +17,20 @@ func (t *translator) libraryCall(fun ast.Expr) func(*translator, *ast.CallExpr) 
 		return (*translator).hasPrefix
 	case "strings.CutPrefix":
 		return (*translator).cutPrefix
+	case "strings.TrimPrefix":
+		return (*translator).trimPrefix
+	case "strings.HasSuffix":
+		return (*translator).hasSuffix
+	case "strings.TrimSuffix":
+		return (*translator).trimSuffix
 	case "strings.Contains":
 		return (*translator).containsText
 	case "strings.Cut":
 		return (*translator).cut
 	case "slices.Contains":
 		return (*translator).containsItem
+	case "slices.Equal":
+		return (*translator).equalLists
 	}
 	return nil
 }
@@ -44,6 +52,36 @@ func (t *translator) cutPrefix(e *ast.CallExpr) ([]value, error) {
 	}
 	cut := chosen(found, prefix.count, zero(number))
 	return []value{textFrom(from, cut, minus(from.length, cut)), found}, nil
+}
+
+func (t *translator) trimPrefix(e *ast.CallExpr) ([]value, error) {
+	out, err := t.cutPrefix(e)
+	if err != nil {
+		return nil, err
+	}
+	return out[:1], nil
+}
+
+func (t *translator) hasSuffix(e *ast.CallExpr) ([]value, error) {
+	_, _, found, err := t.suffixed(e)
+	return []value{found}, err
+}
+
+func (t *translator) trimSuffix(e *ast.CallExpr) ([]value, error) {
+	from, suffix, found, err := t.suffixed(e)
+	if err != nil {
+		return nil, err
+	}
+	return []value{textFrom(from, zero(number), chosen(found, minus(from.length, suffix.count), from.length))}, nil
+}
+
+func (t *translator) suffixed(e *ast.CallExpr) (from list, suffix sought, found value, err error) {
+	from, suffix, bytes, err := t.searched(e)
+	if err != nil {
+		return list{}, sought{}, value{}, err
+	}
+	fits := proof.Apply(proof.OpLe, proof.Bool, suffix.count, from.length)
+	return from, suffix, t.answer(e, proof.Both(fits, t.lies(bytes, from, minus(from.length, suffix.count), suffix))), nil
 }
 
 func (t *translator) prefixed(e *ast.CallExpr) (from list, prefix sought, found value, err error) {
@@ -82,12 +120,12 @@ func (t *translator) search(e *ast.CallExpr) (from list, part sought, at proof.E
 }
 
 func (t *translator) containsItem(e *ast.CallExpr) ([]value, error) {
-	params := t.src.info.TypeOf(e.Fun).(*types.Signature).Params()
-	of := params.At(0).Type()
-	if !t.src.layoutOf(of).known {
-		return nil, t.unsupported(t.describe(e)+" (a list of type "+t.src.typeName(of)+")", e.Pos())
+	if len(e.Args) == 2 {
+		if list, named := t.writtenList(e.Args[0]); list != nil {
+			return t.containsWritten(e, list, named)
+		}
 	}
-	args, err := t.bound(e, []types.Type{of, params.At(1).Type()})
+	args, of, err := t.listArguments(e)
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +144,89 @@ func (t *translator) containsItem(e *ast.CallExpr) ([]value, error) {
 		return same
 	})
 	return []value{found}, wrong
+}
+
+func (t *translator) writtenList(e ast.Expr) (list *ast.CompositeLit, named bool) {
+	e = ast.Unparen(e)
+	if name, ok := e.(*ast.Ident); ok {
+		o, _ := t.src.info.Uses[name].(*types.Var)
+		if o == nil || o.Pkg() != t.src.types || o.Parent() != t.src.types.Scope() {
+			return nil, false
+		}
+		first, why := t.src.fixed(o)
+		if why != "" {
+			return nil, false
+		}
+		e, named = ast.Unparen(first), true
+	}
+	list, _ = e.(*ast.CompositeLit)
+	if list == nil || !isList(t.src.info.TypeOf(list)) || !t.src.layoutOf(t.src.info.TypeOf(list)).known {
+		return nil, false
+	}
+	return list, named
+}
+
+func (t *translator) containsWritten(e *ast.CallExpr, list *ast.CompositeLit, named bool) ([]value, error) {
+	var items []value
+	var err error
+	of := itemOf(t.src.info.TypeOf(list))
+	give := func() { items, err = t.itemsOf(list, of) }
+	if named {
+		t.unwatched(give)
+	} else {
+		give()
+	}
+	if err != nil {
+		return nil, err
+	}
+	given, err := t.give(e.Args[1], of)
+	if err != nil {
+		return nil, err
+	}
+	v := t.fresh("argument", of)
+	t.assign(e.Pos(), v.vars, given.parts)
+	found := proof.Truth(false)
+	for _, item := range items {
+		same, err := t.equal(item, v, e.Pos())
+		if err != nil {
+			return nil, err
+		}
+		found = proof.Either(found, same)
+	}
+	return []value{t.answer(e, found)}, nil
+}
+
+func (t *translator) equalLists(e *ast.CallExpr) ([]value, error) {
+	args, of, err := t.listArguments(e)
+	if err != nil {
+		return nil, err
+	}
+	x, y := listOf(args[0].parts), listOf(args[1].parts)
+	i := proof.Read(t.variable("position", number))
+	first, err := t.item(x, itemOf(of), i, e.Pos())
+	if err != nil {
+		return nil, err
+	}
+	second, err := t.item(y, itemOf(of), i, e.Pos())
+	if err != nil {
+		return nil, err
+	}
+	same, err := t.equal(first, second, e.Pos())
+	if err != nil {
+		return nil, err
+	}
+	each := proof.Apply(proof.OpEvery, proof.Bool, i, zero(number), x.length, same)
+	return []value{t.answer(e, proof.Both(proof.Apply(proof.OpEq, proof.Bool, x.length, y.length), each))}, nil
+}
+
+func (t *translator) listArguments(e *ast.CallExpr) ([]value, types.Type, error) {
+	params := t.src.info.TypeOf(e.Fun).(*types.Signature).Params()
+	of := params.At(0).Type()
+	if !t.src.layoutOf(of).known {
+		return nil, nil, t.unsupported(t.describe(e)+" (a list of type "+t.src.typeName(of)+")", e.Pos())
+	}
+	args, err := t.bound(e, []types.Type{of, params.At(1).Type()})
+	return args, of, err
 }
 
 func (t *translator) bound(e *ast.CallExpr, wanted []types.Type) ([]value, error) {

@@ -138,6 +138,10 @@ func (t *translator) look(e ast.Expr) (value, error) {
 		case "copy":
 			count, err := t.copied(e)
 			return known(tv.Type, count), err
+		case "max":
+			return t.outermost(e, tv.Type, func(x, best proof.Expr) proof.Expr { return proof.Apply(proof.OpLt, proof.Bool, best, x) })
+		case "min":
+			return t.outermost(e, tv.Type, func(x, best proof.Expr) proof.Expr { return proof.Apply(proof.OpLt, proof.Bool, x, best) })
 		}
 		values, err := t.call(e)
 		if err != nil {
@@ -160,10 +164,17 @@ func (t *translator) named(name *ast.Ident, whole ast.Expr) (value, error) {
 	if !ok || global.Pkg() == nil || global.Parent() != global.Pkg().Scope() {
 		return value{}, t.unsupported("the name "+types.ExprString(whole), name.Pos())
 	}
-	if global.Pkg() == t.src.types && t.src.fixedErrors()[global.Name()] {
+	first, why := t.src.fixed(global)
+	if why != "" {
+		return value{}, t.unsupported("the package-level variable "+types.ExprString(whole)+" ("+why+")", whole.Pos())
+	}
+	if isError(global.Type()) {
 		return known(errorType, proof.Truth(true)), nil
 	}
-	return value{}, t.unsupported("the package-level variable "+types.ExprString(whole), whole.Pos())
+	var v value
+	var err error
+	t.unwatched(func() { v, err = t.give(first, global.Type()) })
+	return v, err
 }
 
 func (t *translator) selected(e *ast.SelectorExpr) (value, error) {

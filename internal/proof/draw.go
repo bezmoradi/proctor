@@ -67,6 +67,11 @@ func chooseLists(f Function, rules []rule) []Case {
 	for _, w := range d.words {
 		d.addWord(w)
 	}
+	for i := range slots {
+		alone := make([]int, len(slots))
+		alone[i] = 1
+		d.addLists(alone, smallItems, false)
+	}
 	return d.cases
 }
 

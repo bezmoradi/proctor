@@ -30,7 +30,7 @@ func Kept(s string) bool {
 	return starts(s, "a")
 }
 
-func Ends(s string) bool { return text.HasSuffix(s, "a") }
+func Ends(s string) bool { return text.EqualFold(s, "a") }
 G
 rules <<'Y'
   - { id: KEY-1, name: a list of constant texts, function: calc.Known, ensures: ['result == (v == "a" || v == "bc")'] }

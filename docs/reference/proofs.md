@@ -162,13 +162,15 @@ What another language's driver translates is up to that driver.
 - the operators on whole numbers and truth values, and conversions between whole-number types;
 - structs: literals, fields, copies, embedded structs, and `==` between structs whose fields it can all compare ([Structs](#structs));
 - calls of functions and methods of the same module, whose source it reads ([Calls](#calls));
-- calls of `strings.HasPrefix`, `strings.CutPrefix`, `strings.Contains`, `strings.Cut` and `slices.Contains` ([Calls](#calls));
+- `min` and `max` of whole numbers;
+- calls of `strings.HasPrefix`, `strings.HasSuffix`, `strings.CutPrefix`, `strings.TrimPrefix`, `strings.TrimSuffix`, `strings.Contains`, `strings.Cut`, `slices.Contains` and `slices.Equal` ([Calls](#calls));
+- package-level variables that nothing writes ([Package-level variables](#package-level-variables));
 - one pointer to a struct as a parameter or receiver, and the address of a local struct passed to a call ([Pointers](#pointers));
 - errors made by `errors.New` and `fmt.Errorf`, and `nil` ([Errors](#errors));
 - slices and text: `len`, `cap`, indexes, slicing, writing an item or a field of one, `append`, `copy`, `make`, `clear`, slices written out, `+` and `+=` between texts, conversions between a text and `[]byte`, and `==` of a slice with `nil` and of a text with a text ([Lists and text](#lists-and-text));
 - `for` loops, `range` over a number or a slice, `break` and `continue` ([Loops](#loops)).
 
-A division by zero, a negative shift count, a field read or written through a nil pointer, an index or a slice outside its bounds, a length or capacity `make` can't take and a reached `panic` make the function panic. Anything else, such as a map, a label, `defer`, an interface other than `error` or a package-level variable, gives UNKNOWN, also in a branch that no input reaches.
+A division by zero, a negative shift count, a field read or written through a nil pointer, an index or a slice outside its bounds, a length or capacity `make` can't take and a reached `panic` make the function panic. Anything else, such as a map, a label, `defer`, or an interface other than `error`, gives UNKNOWN, also in a branch that no input reaches.
 
 Go leaves open whether a value is read before or after a call in the same statement that changes it, as in `a.spent + a.Charge(5)`, and which of the two comes first when a division and a later call can both panic. So does an assignment such as `a, b = a << n, a / b`, where two values can panic and one reads what the assignment changes. The same holds for an item read before a call or an `append` in the same statement that writes to such a list, as in `x[0] + set(x)`. Such a statement is UNKNOWN: give the first part a statement of its own.
 
@@ -195,7 +197,7 @@ These give UNKNOWN:
 - a pointer beside a slice whose items hold the pointer's struct, such as `func Put(p *point, x []point)`: the pointer could point to an item;
 - `range` over a text, which gives characters and not bytes, `<` between texts, `[]rune(s)` and `string(r)` of a character;
 - a `range` loop that sets an item, such as `for _, x[0] = range y`;
-- `min` and `max`;
+- `min` and `max` of texts;
 - a slice written out with more than 256 items;
 - a constant text of more than 1,024 bytes. The texts a function uses without joining them count together.
 
@@ -220,13 +222,25 @@ A struct may hold fields of types Proctor doesn't translate, such as fractions, 
 
 A called function counts as if it were written where it is called, and a panic in it is shown at its own line. A call of a function of another module or of the standard library, apart from those below, of a function that is recursive, generic or variadic, through an interface or of a function in a variable is UNKNOWN. So is a function that takes more than 2000 steps with all it calls.
 
-Of the standard library, Proctor knows what these five give, and what `errors.New` and `fmt.Errorf` do ([Errors](#errors)):
+Of the standard library, Proctor knows what these nine give, and what `errors.New` and `fmt.Errorf` do ([Errors](#errors)):
 
-- `strings.HasPrefix(s, prefix)` and `strings.CutPrefix(s, prefix)`;
+- `strings.HasPrefix(s, prefix)`, `strings.CutPrefix(s, prefix)` and `strings.TrimPrefix(s, prefix)`;
+- `strings.HasSuffix(s, suffix)` and `strings.TrimSuffix(s, suffix)`;
 - `strings.Contains(s, part)` and `strings.Cut(s, separator)`, which take the first match. An empty part is found at the start of every text;
-- `slices.Contains(x, v)`, for a slice whose items Proctor can compare with `==`.
+- `slices.Contains(x, v)` and `slices.Equal(x, y)`, for slices whose items Proctor can compare with `==`. An empty slice equals nil.
 
-It doesn't read their source: it holds its own meaning of each, which the [comparison](#the-comparison) checks against the compiled function as it does the rest. Texts are compared byte by byte, also ones that aren't valid UTF-8. The package's path decides and not its name in the file, so a package of your own called `strings` is read like any other. One of the five in a variable is UNKNOWN. A rule can't call them: `every`, `some` and a part such as `s[0:len(p)] == p` say the same ([Rules about lists and text](#rules-about-lists-and-text)).
+It doesn't read their source: it holds its own meaning of each, which the [comparison](#the-comparison) checks against the compiled function as it does the rest. Texts are compared byte by byte, also ones that aren't valid UTF-8. The package's path decides and not its name in the file, so a package of your own called `strings` is read like any other. One of the nine in a variable is UNKNOWN. A rule can't call them: `every`, `some` and a part such as `s[0:len(p)] == p` say the same ([Rules about lists and text](#rules-about-lists-and-text)).
+
+### Package-level variables
+
+A package-level variable counts as its first value when Proctor sees that nothing can change it:
+
+- its name is unexported, since any other package can write an exported one;
+- its first value is written out with constants: a number, a truth, a text, a struct of these, or a slice of any of them, such as `var closed = []string{"exec", "write"}`;
+- nothing in its package assigns to it or a part of it, or takes its address;
+- a slice is only read: with an index, `range`, `len` or `cap`, copied with `copy` or `append(x, closed...)`, compared with `nil`, or given to `slices.Contains`, `slices.Equal` or a function of the module that only reads it in turn. Returning it, putting it in another variable or field, or a part such as `closed[1:]` is enough to refuse it, since that memory could be written later.
+
+Any other one is UNKNOWN, and the reason names the line that could change it. An error variable has [rules of its own](#errors).
 
 ### Pointers
 

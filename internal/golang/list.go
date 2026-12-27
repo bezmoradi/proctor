@@ -339,3 +339,19 @@ func allOf(truths []proof.Expr) proof.Expr {
 	}
 	return out
 }
+
+func (t *translator) outermost(e *ast.CallExpr, of types.Type, further func(x, best proof.Expr) proof.Expr) (value, error) {
+	if _, plain := typeOf(of); !plain {
+		return value{}, t.unsupported(t.describe(e)+" (values of type "+t.src.typeName(of)+")", e.Pos())
+	}
+	given, err := t.gives(e.Args, of)
+	if err != nil {
+		return value{}, err
+	}
+	best := t.fresh("outermost", of)
+	t.assign(e.Pos(), best.vars, given[0].parts)
+	for _, x := range given[1:] {
+		t.emit(proof.Step{Kind: proof.StepBranch, Place: t.src.place(e.Lparen), Condition: further(x.parts[0], best.parts[0]), Then: []proof.Step{t.step(proof.StepAssign, e.Lparen, best.vars, x.parts)}})
+	}
+	return best, nil
+}
