@@ -47,7 +47,8 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: |
               small on 8: exit 3, 1 drivers, 0 left, 1 steps refused
-              large on 1: exit 3, 1 drivers, 0 left, 2 steps refused
-              large on 2: exit 3, 2 drivers, 0 left, 2 steps refused
-              large on 8: exit 3, 4 drivers, 0 left, 2 steps refused
+              middle on 8: exit 3, 3 drivers, 0 left, 2 steps refused
+              large on 1: exit 3, 1 drivers, 0 left, 3 steps refused
+              large on 2: exit 3, 2 drivers, 0 left, 3 steps refused
+              large on 8: exit 3, 4 drivers, 0 left, 3 steps refused
               the same report each time
