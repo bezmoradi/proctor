@@ -1141,7 +1141,7 @@ scenarios:
     steps:
       - id: find-cut-1
         do: cli.run
-        with: { command: prove, args: [find-cut, 1/5] }
+        with: { command: prove, args: [find-cut, 1/6] }
         timeout: 60s
         expect:
           equal:
@@ -1149,7 +1149,7 @@ scenarios:
             $.stdout_text: "PROVEN   CUT-1  the first mark cuts\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
       - id: find-cut-2
         do: cli.run
-        with: { command: prove, args: [find-cut, 2/5] }
+        with: { command: prove, args: [find-cut, 2/6] }
         timeout: 60s
         expect:
           equal:
@@ -1157,23 +1157,31 @@ scenarios:
             $.stdout_text: "BROKEN   CUT-2  the last mark cuts\n  breaks: every(i, 0, len(result2), result2[i] != '=')\n  with: s = \"==\"\n  gives: result1 = \"\", result2 = \"=\", result3 = true\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
       - id: find-cut-3
         do: cli.run
-        with: { command: prove, args: [find-cut, 3/5] }
+        with: { command: prove, args: [find-cut, 3/6] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   CUT-3  what is cut out is the separator\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "PROVEN   CUT-3  the first part starts the text\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
       - id: find-cut-4
         do: cli.run
-        with: { command: prove, args: [find-cut, 4/5] }
+        with: { command: prove, args: [find-cut, 4/6] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   CUT-6  what is cut out is the separator\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+      - id: find-cut-5
+        do: cli.run
+        with: { command: prove, args: [find-cut, 5/6] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   CUT-4  overlapping matches\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
-      - id: find-cut-5
+      - id: find-cut-6
         do: cli.run
-        with: { command: prove, args: [find-cut, 5/5] }
+        with: { command: prove, args: [find-cut, 6/6] }
         timeout: 60s
         expect:
           equal:
@@ -1249,7 +1257,7 @@ scenarios:
     steps:
       - id: fixed-1
         do: cli.run
-        with: { command: prove, args: [fixed, 1/4] }
+        with: { command: prove, args: [fixed, 1/5] }
         timeout: 60s
         expect:
           equal:
@@ -1257,7 +1265,7 @@ scenarios:
             $.stdout_text: "PROVEN   DOOR-1  the closed doors come first\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DOOR-2  the network is never closed\n  breaks: every(i, 0, len(result), result[i] != \"net\")\n  with: on = false\n  gives: result = [\"net\"]\nPROVEN   DOOR-3  only closed doors are asked for\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 2 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
       - id: fixed-2
         do: cli.run
-        with: { command: prove, args: [fixed, 2/4] }
+        with: { command: prove, args: [fixed, 2/5] }
         timeout: 60s
         expect:
           equal:
@@ -1265,20 +1273,28 @@ scenarios:
             $.stdout_text: "PROVEN   COST-1  numbers and structs\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  OPEN-1  any package can write it\n  why: calc/changed.go:31: the package-level variable Open (exported, so any package can write it) isn't supported yet\nUNKNOWN  COUNT-1  a function counts it up\n  why: calc/changed.go:33: the package-level variable counted (changed.go:19 could change it) isn't supported yet\n\n3 proofs: 1 proven, 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: fixed-3
         do: cli.run
-        with: { command: prove, args: [fixed, 3/4] }
+        with: { command: prove, args: [fixed, 3/5] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  TOUCH-1  a function writes an item\n  why: calc/changed.go:35: the package-level variable touched (changed.go:21 could change it) isn't supported yet\nUNKNOWN  HAND-1  a function it is given to writes an item\n  why: calc/changed.go:37: the package-level variable handed (changed.go:25 could change it) isn't supported yet\nUNKNOWN  SECOND-1  a caller gets the list itself\n  why: calc/changed.go:39: the package-level variable second (changed.go:27 could change it) isn't supported yet\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  TOUCH-1  a function writes an item\n  why: calc/changed.go:35: the package-level variable touched (changed.go:21 could change it) isn't supported yet\nUNKNOWN  HAND-1  a function it is given to writes an item\n  why: calc/changed.go:37: the package-level variable handed (changed.go:25 could change it) isn't supported yet\n\n2 proofs: 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: fixed-4
         do: cli.run
-        with: { command: prove, args: [fixed, 4/4] }
+        with: { command: prove, args: [fixed, 4/5] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  STORE-1  another list keeps the list itself\n  why: calc/changed.go:41: the package-level variable stored (changed.go:29 could change it) isn't supported yet\nUNKNOWN  INNER-1  a list of lists\n  why: calc/changed.go:43: the package-level variable inner (of type [][]int) isn't supported yet\nUNKNOWN  MADE-1  a first value that is calculated\n  why: calc/changed.go:45: the package-level variable made (its first value isn't written out with constants) isn't supported yet\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  SECOND-1  a caller gets the list itself\n  why: calc/changed.go:39: the package-level variable second (changed.go:27 could change it) isn't supported yet\nUNKNOWN  STORE-1  another list keeps the list itself\n  why: calc/changed.go:41: the package-level variable stored (changed.go:29 could change it) isn't supported yet\nUNKNOWN  INNER-1  a list of lists\n  why: calc/changed.go:43: the package-level variable inner (of type [][]int) isn't supported yet\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: fixed-5
+        do: cli.run
+        with: { command: prove, args: [fixed, 5/5] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  MADE-1  a first value that is calculated\n  why: calc/changed.go:45: the package-level variable made (its first value isn't written out with constants) isn't supported yet\nPROVEN   DOOR-4  a closed door is among them\n  compared: the formula and the compiled function agree in N cases\n\n2 proofs: 1 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
 
   - id: PRV-074
     name: "strings.HasSuffix, strings.TrimSuffix and strings.TrimPrefix are followed, and a wrong rule is BROKEN"

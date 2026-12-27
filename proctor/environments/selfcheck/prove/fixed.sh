@@ -82,7 +82,7 @@ func Inner() int { return inner[0][0] }
 func Made() int { return made[0] }
 G
 rules <<'Y'
-  - { id: DOOR-1, name: the closed doors come first, function: calc.Doors, ensures: ['!on || len(result) == 3 && result[0] == "exec" && result[1] == "write" && result[2] == "net"', '!on || some(i, 0, len(result), result[i] == "write")'] }
+  - { id: DOOR-1, name: the closed doors come first, function: calc.Doors, ensures: ['!on || len(result) == 3 && result[0] == "exec" && result[1] == "write" && result[2] == "net"'] }
   - { id: DOOR-2, name: the network is never closed, function: calc.Doors, ensures: ['every(i, 0, len(result), result[i] != "net")'] }
   - { id: DOOR-3, name: only closed doors are asked for, function: calc.Asks, ensures: ['result == (d == "exec" || d == "write")'] }
   - { id: COST-1, name: numbers and structs, function: calc.Cost, ensures: ["result == 10"] }
@@ -94,5 +94,6 @@ rules <<'Y'
   - { id: STORE-1, name: another list keeps the list itself, function: calc.Stored, ensures: ["result == 1"] }
   - { id: INNER-1, name: a list of lists, function: calc.Inner, ensures: ["result == 1"] }
   - { id: MADE-1, name: a first value that is calculated, function: calc.Made, ensures: ["result == 0"] }
+  - { id: DOOR-4, name: a closed door is among them, function: calc.Doors, ensures: ['!on || some(i, 0, len(result), result[i] == "write")'] }
 Y
 prove
