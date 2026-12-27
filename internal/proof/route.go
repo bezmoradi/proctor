@@ -578,7 +578,7 @@ func (q *inquiry) searchShort(ctx context.Context) (*Case, error) {
 	var why error
 	longer := func() (*Case, error) {
 		c, tooHard, err := q.searchLonger(ctx, nil)
-		if err == nil && c == nil && len(tooHard) > 0 {
+		if err == nil && c == nil && len(tooHard) > 0 && !q.function.loops() {
 			c, _, err = q.searchLonger(ctx, tooHard)
 		}
 		if err == nil && c == nil {
