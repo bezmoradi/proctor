@@ -4,6 +4,7 @@ discovery: discovery.yaml
 protected_paths: [examples/sample/proctor/]
 protected_owners: ["@bezmoradi"]
 environment:
+  prepare: env/prepare.sh
   up: env/up.sh
   down: env/down.sh
   instances: { max: 4 }
@@ -13,7 +14,7 @@ drivers:
     policy:
       defaults:
         env: [PROCTOR_NO_UPDATE_CHECK]
-        fixed_env: { TMPDIR: "${instance.dir}/tmp" }
+        fixed_env: { TMPDIR: "${instance.dir}/tmp", GOCACHE: "${instance.dir}/go-build" }
       commands:
         version:
           program: proctor
