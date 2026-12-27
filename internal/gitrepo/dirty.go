@@ -138,9 +138,9 @@ func (r *Repo) addedIgnoreFile(tree map[string]Entry) (string, error) {
 	return "", nil
 }
 
-func (r *Repo) differsFrom(commit string, tree map[string]Entry) (string, error) {
+func (r *Repo) differsFrom(commit string, tree map[string]Entry) (path string, err error) {
 	c := &checkout{repo: r, commit: commit}
-	defer c.close()
+	defer func() { err = errors.Join(err, c.close()) }()
 	type item struct {
 		at    int
 		entry Entry
@@ -400,8 +400,12 @@ func (c *checkout) makeBare() error {
 	return nil
 }
 
-func (c *checkout) close() {
-	if c.bare != "" {
-		os.RemoveAll(c.bare)
+func (c *checkout) close() error {
+	if c.bare == "" {
+		return nil
 	}
+	if err := os.RemoveAll(c.bare); err != nil {
+		return fmt.Errorf("removing the temporary repository: %w", err)
+	}
+	return nil
 }
