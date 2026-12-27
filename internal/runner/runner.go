@@ -524,6 +524,12 @@ func (p *problems) add(code int, format string, args ...any) {
 	p.codes = append(p.codes, code)
 }
 
+func (p *problems) join(more problems) {
+	p.code = max(p.code, more.code)
+	p.msgs = append(p.msgs, more.msgs...)
+	p.codes = append(p.codes, more.codes...)
+}
+
 func (p *problems) err(s *scrubber) error {
 	if len(p.msgs) == 0 {
 		return nil

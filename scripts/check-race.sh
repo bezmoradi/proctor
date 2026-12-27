@@ -4,7 +4,7 @@ cd "$(dirname -- "$0")/.." || exit 2
 	echo "usage: scripts/check-race.sh" >&2
 	exit 2
 }
-instances=SELF-019,SELF-029,RPR-009,DSC-035,RPR-014
+instances=SELF-019,SELF-029,RPR-009,DSC-035,RPR-014,RPR-019
 interrupts=RST-018,RST-021,RST-022,RST-023,RPR-012,RPC-010,REV-004,RPR-015,RPR-016,RPD-009
 simulators=DRV-014,DRV-032,RPD-004,RPD-007
 checks=CHK-001,CHK-004

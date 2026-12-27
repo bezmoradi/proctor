@@ -27,6 +27,7 @@ import (
 	"proctor/internal/expr"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
 )
 
 //go:embed official.sum
@@ -258,12 +259,18 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 		sess.close()
 		return nil, err
 	}
-	for _, h := range sess.ordered() {
+	hosts := sess.ordered()
+	found := make([]problems, len(hosts))
+	parallel.Each(len(hosts), func(i int) {
+		h := hosts[i]
 		sec := sess.secrets[h.name]
 		if sec == nil {
 			sec = protocol.Secrets{}
 		}
-		sess.start(ctx, h, sess.policies[h.name], sess.conns[h.name], sec, probs)
+		sess.start(ctx, h, sess.policies[h.name], sess.conns[h.name], sec, &found[i])
+	})
+	for _, p := range found {
+		probs.join(p)
 	}
 	if err := probs.err(s); err != nil {
 		sess.close()
@@ -864,33 +871,36 @@ func (h *host) checkOperations() []string {
 }
 
 func (sess *session) close() {
-	for _, h := range sess.ordered() {
-		if h.client == nil || h.closed {
-			h.removeTemporary()
-		}
-		if h.closed || h.client == nil && len(h.restarts) == 0 {
-			continue
-		}
-		h.closed = true
-		raw, dropped := h.earlierStderr, h.earlierDropped
-		if h.client != nil {
-			h.closeClient()
-			raw += string(h.client.Stderr())
-			dropped += h.client.StderrDropped()
-		}
-		raw = sess.scrub.clean(raw)
-		h.dropped = dropped
-		if len(raw) > stderrKeep {
-			cut := len(raw) - stderrKeep
-			if i := strings.IndexByte(raw[cut:], '\n'); i >= 0 {
-				cut += i + 1
-			}
-			h.dropped += int64(cut)
-			raw = raw[cut:]
-		}
-		h.stderr = raw
+	hosts := sess.ordered()
+	parallel.Each(len(hosts), func(i int) { sess.closeHost(hosts[i]) })
+}
+
+func (sess *session) closeHost(h *host) {
+	if h.client == nil || h.closed {
 		h.removeTemporary()
 	}
+	if h.closed || h.client == nil && len(h.restarts) == 0 {
+		return
+	}
+	h.closed = true
+	raw, dropped := h.earlierStderr, h.earlierDropped
+	if h.client != nil {
+		h.closeClient()
+		raw += string(h.client.Stderr())
+		dropped += h.client.StderrDropped()
+	}
+	raw = sess.scrub.clean(raw)
+	h.dropped = dropped
+	if len(raw) > stderrKeep {
+		cut := len(raw) - stderrKeep
+		if i := strings.IndexByte(raw[cut:], '\n'); i >= 0 {
+			cut += i + 1
+		}
+		h.dropped += int64(cut)
+		raw = raw[cut:]
+	}
+	h.stderr = raw
+	h.removeTemporary()
 }
 
 func (sess *session) infos() []DriverInfo {

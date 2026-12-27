@@ -310,6 +310,23 @@ scenarios:
                 proctor run: --report ../out/report.json: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
               mutate --report ../out/report.json, SIGINT while git TMP/out hangs: waited, ended, git ended, exit 2
                 proctor mutate: --report ../out/report.json: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+  - id: RPR-019
+    name: "the drivers of an instance start and stop at the same time, as the instances of an authoritative run get ready, name their failures in order and are gone after SIGTERM"
+    steps:
+      - id: beside
+        do: cli.run
+        with: { command: reported-runs, args: [beside] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              three drivers of one instance: exit 0: RESULT: PASSED
+                they met each time
+              two that fail, the first one later: exit 2: driver first: hello failed|driver second: hello failed|RESULT: ERROR
+              stopped while two drivers start: exit 2
+              two instances of an authoritative run: exit 0: RESULT: PASSED
+                they met each time
   - id: RPR-020
     name: "mutate and discover exit as run does when the instance they start cannot be opened or has no free number"
     steps:

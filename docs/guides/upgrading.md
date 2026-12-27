@@ -31,6 +31,8 @@ A `browser.click` whose link the server answers with 204, 205 or a download now 
 
 Proctor starts an official driver up to 4 times to check the steps of a large suite: one copy for each 500 steps the driver has, at most one for each core, shared among the instances. The findings and their order stay the same. A repository driver is still started once.
 
+An instance's drivers now start, and stop, several at once, at most one for each core. Drivers that fail to start are still all named, in the same order. In an authoritative run the instances' drivers get ready for their instances at the same time too. A repository driver must not rely on another driver having started before it.
+
 `proctor prove` no longer turns a proof UNKNOWN because the machine is busy: it counts Z3's work for a whole proof, no longer 20 minutes, and processor time for one question and one run of the compiled function. A proof that ended UNKNOWN by one of those times can now be settled, or take longer to give up, and an `init` that waits forever ends after 1 minute, no longer 10 seconds ([Limits](../reference/proofs.md#limits)).
 
 `proctor prove` settles several proofs at once, as many as the processors and the memory allow, with the same verdicts in the same order; your code still never runs for two proofs at once ([Several proofs at once](../reference/proofs.md#several-proofs-at-once)).

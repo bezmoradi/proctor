@@ -747,6 +747,9 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 			}
 		}
 	}()
+	refusals := make([]error, len(runs))
+	var starting sync.WaitGroup
+	var startCaught parallel.FirstPanic
 	for k, r := range runs {
 		iopt := opt
 		iopt.Instance = &r.life.in
@@ -757,11 +760,17 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		if len(runs) > 1 {
 			iopt.Progress, stops[k] = newInstanceProgress(o.progressOut, o.progressOff, fmt.Sprintf("[instance %d] ", r.life.in.Index), progressMu)
 		}
-		rn, err := runner.New(ctx, rep.Config, queue.Files(), r.b, iopt)
+		starting.Go(func() {
+			defer startCaught.Catch()
+			rns[k], refusals[k] = runner.New(ctx, rep.Config, queue.Files(), r.b, iopt)
+		})
+	}
+	starting.Wait()
+	startCaught.Raise()
+	for _, err := range refusals {
 		if err != nil {
 			return refused(asSetupError(err)), nil
 		}
-		rns[k] = rn
 	}
 	rd, err := prepareReceived(ctx, o.received, o.repoDir, rep, opt.RunID)
 	if err != nil {
