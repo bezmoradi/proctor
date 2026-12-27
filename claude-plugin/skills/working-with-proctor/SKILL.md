@@ -128,7 +128,7 @@ No check refuses these, and each makes a suite that passes here and fails in the
 - Use `wait` only when time itself is the behavior, such as a rate limit's window. `proctor validate` names steps that pause and then look once.
 - Size windows for a loaded machine: a long `eventually` costs nothing when the application is fast.
 - Before "this must not happen", on a screen, a file, a request or a message, wait for a sign that the moment has passed, then use `consistently`.
-- Don't claim a measured time or CPU unless a limit was agreed, and don't expect output that a background process writes after its command ended.
+- Don't claim a measured time or CPU unless a limit was agreed, and don't expect output that a background process writes after its command ended. To show that an act answers before its work ends, read that the work still runs, and give the act a `timeout` longer than the work, so an application that waits is FAIL, not ERROR.
 - When a scenario fails only in the pipeline, look for the cause in the whole suite: what ran before it on the same instance, and the same mistake elsewhere.
 
 ### cli driver checks

@@ -41,7 +41,7 @@ A check that nothing was sent, written, deleted or shown passes at once when it 
 
 ## Don't let a measured number decide
 
-A time or a CPU figure, such as `$.duration_ms` or `$.cpu_user_ms`, measures the machine along with the application. Claim one only when a limit was agreed, with room for the slowest machine. To show that something didn't wait, claim an order instead: that the answer came while the job was still `running`.
+A time or a CPU figure, such as `$.duration_ms` or `$.cpu_user_ms`, measures the machine along with the application. Claim one only when a limit was agreed, with room for the slowest machine. To show that something didn't wait, claim an order instead: that the answer came while the job was still `running`. Give the step that starts the job a `timeout` longer than the job takes: an application that does wait then answers late and fails the claim, where a shorter one ends the step as ERROR `timeout`, which says nothing about the behavior ([Step timeouts](specifications.md#step-timeouts)).
 
 A command that leaves a process behind in the background, holding its output, ends when the command itself does, and what the process writes later isn't in the fact ([CLI checks](../reference/drivers/programs.md#cli-checks)). Have the process write to a file, and wait for the file.
 
@@ -57,6 +57,7 @@ While you adopt Proctor, write down how the two differ, and remove each differen
 | Temporary path | a longer or shorter `TMPDIR` wraps a line of output elsewhere, or passes the length limit of a socket's path | don't claim text that holds the path; keep sockets under a short one |
 | CPUs and other work | everything takes longer, and in another order | the rules above, and a slowed run, below |
 | File permissions on Docker Desktop for Mac | in a folder shared with the Mac, a container could still write to a folder with mode `555`, so a scenario about a read-only file fails there and passes on Linux | keep such files in a named volume or in the image, not in a shared folder |
+| SQLite on Docker Desktop for Mac | the locks an application in a container takes on its database file don't reach the driver on the Mac, so a read can end as ERROR `query_error`, and passes on Linux | see [Sharing the file](../reference/drivers/databases.md#sharing-the-file), or check the same state through the application |
 
 Then give the project one command that runs the suite on your machine the way the pipeline does, and use it before each push. With authoritative mode, that is [`proctor run --authoritative --rehearse`](ci-github.md#rehearsing-a-run) with the image the pipeline tests. Without it, use the same image and the same `--instances` as the pipeline. A green run straight on the host says little about the pipeline.
 
@@ -74,10 +75,10 @@ Undo it afterwards: a slowed copy of the environment isn't part of the suite.
 
 A scenario that depends on timing may be repaired. What matters is whether it still checks everything it did:
 
-- **A repair:** add a step that waits for the right sign, or replace a pause with `eventually` on that sign. Everything claimed before is still claimed.
+- **A repair:** add a step that waits for the right sign, or replace a pause with `eventually` on that sign. Everything claimed before is still claimed. So is it when an act that must answer before its work ends gets a `timeout` longer than the work, [so that waiting fails the claim](#dont-let-a-measured-number-decide).
 - **A weakening:** a longer window, or an `eventually` around a read that must hold at once, so the scenario passes although the application got slower than agreed or answers wrongly at first.
 
-`proctor diff` can't tell the two apart, so it lists an added or longer `eventually` as `time_check_changed` or `wait_longer` either way. Keep the change, say in the pull request which sign the step now waits for and why the old one was too early, and leave the decision to the code owner. A pause you remove is listed with the other changes, not as a weakening.
+`proctor diff` can't tell the two apart, so it lists an added or longer `eventually` as `time_check_changed` or `wait_longer`, and an added or longer `timeout` as `step_timeout_longer`, either way. Keep the change, say in the pull request which sign the step now waits for and why the old one was too early, or what the longer `timeout` lets the scenario catch, and leave the decision to the code owner. A pause you remove is listed with the other changes, not as a weakening.
 
 ## When it fails only in the pipeline
 
