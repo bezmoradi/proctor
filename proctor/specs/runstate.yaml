@@ -822,3 +822,29 @@ scenarios:
         expect:
           equal: { $.exit_code: 0, $.stdout_truncated: false }
           matches: { $.stdout_text: "(?ms).*^drivers\\.restart_in_table .*" }
+
+  - id: RST-030
+    name: before Proctor stops an official driver that didn't answer a call, the report's drivers[].stderr gets the state of the driver, the program it was running and its goroutine stacks, and the step's message says so; a repository driver is only stopped
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-silent/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.drivers[0].name: cli
+            $.stdout_json.drivers[1].name: stuck
+            $.stdout_json.scenarios[1].steps[0].message: "the driver didn't answer its \"call\" request before the deadline and was stopped; drivers[].stderr in the report says what it was running and has its goroutine stacks; Proctor started driver cli again before S-T01/next"
+            $.stdout_json.scenarios[4].steps[0].message: "the driver didn't answer its \"call\" request before the deadline and was stopped; Proctor started driver stuck again before S-001"
+          matches:
+            $.stdout_json.drivers[0].stderr: "(?s)^proctor: the driver didn't answer its \"call\" request; it was pid [0-9]+ in state T[^ ]*, running these programs:\n.*  sleep \\(pid [0-9]+, started by [0-9]+, state [^ ]+, running for [0-9:-]+\\)\n.*SIGQUIT: quit\n.*goroutine 1 .*\nmain\\.main\\(\\)\n.*"
+          absent: ["$.stdout_json.drivers[1].stderr"]
+      - id: features
+        do: cli.run
+        with: { command: features }
+        expect:
+          equal: { $.exit_code: 0, $.stdout_truncated: false }
+          matches: { $.stdout_text: "(?ms).*^drivers\\.silent_stacks .*" }

@@ -627,6 +627,9 @@ func (r *Runner) files(op protocol.Operation, with any) (map[string]protocol.Fil
 func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, args any, files map[string]protocol.File, cred *protocol.Credential, handle string, open bool, checks []check, callTimeout time.Duration, window uint64) (sampleResult, *protocol.Error) {
 	cctx, cancel := context.WithTimeout(ctx, callTimeout+callMargin)
 	defer cancel()
+	if !h.repo {
+		h.client.ExplainSilence(programsUnder)
+	}
 	var res protocol.CallResult
 	p := protocol.CallParams{Op: op.Name, Args: args, Credential: cred, Handle: handle, Open: open, DeadlineMS: callTimeout.Milliseconds(), Files: files}
 	err := r.sess.withStderr(h.client, h.client.Call(cctx, protocol.MethodCall, p, &res))

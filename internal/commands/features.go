@@ -255,6 +255,7 @@ var features = []feature{
 	{"drivers.restart_in_table", "0.30.0"},
 	{"drivers.schema_lengths", "0.8.0"},
 	{"drivers.secret_args", "0.8.0"},
+	{"drivers.silent_stacks", "0.30.0"},
 	{"drivers.start_ms", "0.8.0"},
 	{"drivers.start_timeout", "0.8.0"},
 	{"drivers.stopped_at_end", "0.8.0"},
