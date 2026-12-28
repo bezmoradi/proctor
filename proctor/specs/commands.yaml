@@ -1909,3 +1909,28 @@ scenarios:
 
               0 of 1 written; nothing changed under approved/.
               approve exit 0
+
+  - id: CMD-053
+    name: "the note about a newer proctor says when it refuses the project's requires.proctor and where the edits are listed, and stays away when the project needs a newer one still or this build came after that release"
+    steps:
+      - id: update
+        do: cli.run
+        with: { command: review, args: [update] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == newer
+              proctor 99.2.0 is available (you have VERSION). To update:
+              == newer-than-the-project
+              proctor 99.2.0 is available (you have VERSION), and it refuses proctor/proctor.yaml, which is written for 99.0: moving to 99.2 needs the edits listed under Breaking changes in https://github.com/bezmoradi/proctor/releases/tag/v99.1.0, https://github.com/bezmoradi/proctor/releases/tag/v99.2.0, and requires.proctor set to "99.2". Then update:
+              == much-newer-than-the-project
+              proctor 99.2.0 is available (you have VERSION), and it refuses proctor/proctor.yaml, which is written for 98.0: moving to 99.2 needs the edits listed under Breaking changes in the notes of each release from 98.1 to 99.2 on https://github.com/bezmoradi/proctor/releases, and requires.proctor set to "99.2". Then update:
+              == of-the-projects-series
+              proctor 99.2.0 is available (you have VERSION). To update:
+              == older-than-the-project
+              nothing
+              == project-names-no-series
+              proctor 99.2.0 is available (you have VERSION). To update:
+              == the-release-this-build-came-after: as it should
