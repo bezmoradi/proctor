@@ -497,7 +497,7 @@ func compute(source Source, base, head, configPath string, checkRequires bool) (
 	logTables := map[string]bool{}
 	transcriptTables := map[string]bool{}
 	logOptTables := map[string]bool{}
-	addedTables := map[string]bool{}
+	seenTables := tablesOf(bs)
 	seenWeakening := map[string]bool{}
 	seenChange := map[ExpectationChange]bool{}
 	for _, c := range res.Scenarios {
@@ -529,12 +529,12 @@ func compute(source Source, base, head, configPath string, checkRequires bool) (
 			res.Weakenings = append(res.Weakenings, Weakening{Scenario: c.ID, Kind: "scenario_removed", Detail: "the scenario was removed" + unlistedNote(bs[c.ID].file, ht, hSpecs.listed)})
 		case c.Change == "added" && h != nil && h.Case != nil:
 			res.Weakenings = append(res.Weakenings, additions(addedRowWaivers(c.ID, h))...)
-			res.Added = append(res.Added, addedRowSteps(c.ID, h, bs, addedTables)...)
+			res.Added = append(res.Added, addedRowSteps(c.ID, h, seenTables)...)
 		case c.Change == "added" && h != nil:
 			for _, st := range append(append(append(append([]model.Step(nil), h.Setup...), h.Steps...), h.Cleanup...), h.Teardown...) {
 				res.Weakenings = append(res.Weakenings, additions(addedStepWaivers(c.ID, st, "the scenario is added"))...)
 			}
-			res.Added = append(res.Added, addedSteps(c.ID, h, nil, addedTables)...)
+			res.Added = append(res.Added, addedSteps(c.ID, h, nil, seenTables)...)
 		case c.compared() && b != nil && h != nil:
 			w, e, m := compareSteps(c.ID, b, h, bc, hc)
 			if b.Name != h.Name {
@@ -561,7 +561,7 @@ func compute(source Source, base, head, configPath string, checkRequires bool) (
 				}
 			}
 			res.Moves = append(res.Moves, m...)
-			res.Added = append(res.Added, addedSteps(c.ID, h, b, addedTables)...)
+			res.Added = append(res.Added, addedSteps(c.ID, h, b, seenTables)...)
 		case c.compared():
 			res.Weakenings = append(res.Weakenings, Weakening{Scenario: c.ID, Kind: "not_analysed",
 				Detail: "the scenario changed but one side doesn't decode as a specification; read the file diff"})
@@ -3172,15 +3172,20 @@ func addedSteps(id string, h, b *model.Scenario, seen map[string]bool) []AddedSt
 	return out
 }
 
-func addedRowSteps(id string, h *model.Scenario, base map[string]scenarioVersion, seen map[string]bool) []AddedStep {
+func tablesOf(scenarios map[string]scenarioVersion) map[string]bool {
+	tables := map[string]bool{}
+	for _, v := range scenarios {
+		if v.typed != nil && v.typed.Case != nil {
+			tables[v.typed.Case.Key] = true
+		}
+	}
+	return tables
+}
+
+func addedRowSteps(id string, h *model.Scenario, seen map[string]bool) []AddedStep {
 	var out []AddedStep
 	key := h.Case.Key
 	tableIsNew := !seen[key]
-	for _, v := range base {
-		if v.typed != nil && v.typed.Case != nil && v.typed.Case.Key == key {
-			tableIsNew = false
-		}
-	}
 	seen[key] = true
 	if tableIsNew {
 		for _, st := range h.Setup {
