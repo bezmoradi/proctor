@@ -318,7 +318,7 @@ Proctor runs Z3 5.5.0 as a separate program, on Linux and macOS, for x64 and arm
 
 The verdicts don't depend on that number:
 
-- Your code never runs for two proofs at once, so an `init` that uses a port or a file isn't disturbed. A package is built once for all its proofs.
+- Your code never runs for two proofs at once, so an `init` that uses a port or a file isn't disturbed. Which proof's run comes first isn't fixed, so an `init` or a function whose behavior depends on what an earlier run left behind can change a verdict. A package is built once for all its proofs.
 - When a proof meets a lack of memory, processes, open files or disk space, or a program can't be started, Proctor lets the others end and settles it again alone. Only what happens then counts. It does the same when Z3 reaches its 1 GB, since Z3 doesn't tell the two apart.
 
 ### Limits
