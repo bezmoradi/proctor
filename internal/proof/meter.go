@@ -12,6 +12,7 @@ const (
 	billion     = 1_000_000_000
 	HungWork    = billion
 	solverLimit = 4 * HungWork
+	notesLimit  = 100_000_000
 	ownLimit    = 20 * time.Minute
 )
 
@@ -25,6 +26,7 @@ type meter struct {
 	runner Runner
 	stop   context.CancelCauseFunc
 	work   int64
+	limit  int64
 	left   time.Duration
 	since  time.Time
 	clock  *time.Timer
@@ -33,7 +35,7 @@ type meter struct {
 
 func (e *Engine) startMeter(ctx context.Context) context.Context {
 	limited, stop := context.WithCancelCause(ctx)
-	e.meter = &meter{solver: e.solver, runner: e.runner, stop: stop, left: ownLimit, since: time.Now()}
+	e.meter = &meter{solver: e.solver, runner: e.runner, stop: stop, limit: solverLimit, left: ownLimit, since: time.Now()}
 	e.meter.clock = time.AfterFunc(ownLimit, func() { stop(errOwnLimit) })
 	return limited
 }
@@ -53,7 +55,7 @@ func (m *meter) pause() (resume func()) {
 }
 
 func (m *meter) count(work int64) {
-	if m.work += work; m.work >= solverLimit {
+	if m.work += work; m.work >= m.limit {
 		m.stop(errSolverLimit)
 	}
 }

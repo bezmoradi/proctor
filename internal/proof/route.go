@@ -55,6 +55,7 @@ func (q *inquiry) follow(ctx context.Context) (Verdict, error) {
 	case found != nil:
 		return q.confirmFollowed(ctx, *found)
 	case views != nil && unsettled == nil:
+		q.views = views
 		return q.compareFollowed(ctx, views)
 	case unsettled != nil && !q.function.loops():
 		short, err := q.searchShort(ctx)
@@ -71,6 +72,7 @@ func (q *inquiry) follow(ctx context.Context) (Verdict, error) {
 	case err != nil:
 		return Verdict{}, err
 	case failed == nil:
+		q.ruled = true
 		return q.compareByRules(ctx, proven)
 	case failed.input != nil:
 		return q.confirmFollowed(ctx, *failed.input)

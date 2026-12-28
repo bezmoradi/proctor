@@ -95,6 +95,7 @@ type Verdict struct {
 	Input  []Input
 	Rule   string
 	Scarce bool
+	Notes  []string
 }
 
 const notNil = "not nil"
@@ -145,7 +146,7 @@ func (e *Engine) judge(ctx context.Context, c Claim) Verdict {
 	limited := e.startMeter(ctx)
 	defer e.meter.end()
 	e.doing = "translating the function"
-	v, err := e.prove(limited, c)
+	q, v, err := e.prove(limited, c)
 	if r, refused := errors.AsType[*Refusal](err); refused {
 		return Verdict{Result: Invalid, Why: err.Error(), Rule: r.Rule}
 	}
@@ -155,59 +156,68 @@ func (e *Engine) judge(ctx context.Context, c Claim) Verdict {
 	if err != nil {
 		return Verdict{Result: Unknown, Why: err.Error()}
 	}
+	if v.Result == Proven {
+		e.meter.limit = e.meter.work + notesLimit
+		notes := q.notes(limited)
+		if cause := context.Cause(limited); cause == nil || errors.Is(cause, errSolverLimit) {
+			v.Notes = notes
+		}
+	}
 	return v
 }
 
-func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
+func (e *Engine) prove(ctx context.Context, c Claim) (*inquiry, Verdict, error) {
 	requires, err := parseRules("requires", c.Requires, e.reader)
 	if err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	ensures, err := parseRules("ensures", c.Ensures, e.reader)
 	if err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	if len(ensures) == 0 {
-		return Verdict{}, &Refusal{RuleText, "ensures holds no rule"}
+		return nil, Verdict{}, &Refusal{RuleText, "ensures holds no rule"}
 	}
 	loops, err := parseLoops(c.Loops, e.reader)
 	if err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	f, err := e.meter.read(ctx, e.reader, c.Function)
 	if err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
-	v, err := e.settle(ctx, c, f, requires, ensures, loops)
-	return v, f.blamed(err)
+	q, v, err := e.settle(ctx, c, f, requires, ensures, loops)
+	return q, v, f.blamed(err)
 }
 
-func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensures []rule, loops []plan) (Verdict, error) {
+func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensures []rule, loops []plan) (*inquiry, Verdict, error) {
 	if err := bindRules(requires, f.before()); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	if err := bindRules(ensures, f.afterwards()); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures, stopped: func() error { return Stopped(ctx) }}
 	if err := q.matchLoops(c.Loops, loops); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	if !f.plain() {
-		return q.follow(ctx)
+		v, err := q.follow(ctx)
+		return q, v, err
 	}
 	e.doing = "looking for inputs that meet requires"
 	if err := checkInputs(ctx, f, requires, e.meter); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	if err := q.supported(); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	var err error
 	if q.paths, err = walk(f, following{stopped: q.stopped}); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
-	return q.settle(ctx)
+	v, err := q.settle(ctx)
+	return q, v, err
 }
 
 func parseRules(where string, texts []string, reader Reader) ([]rule, error) {

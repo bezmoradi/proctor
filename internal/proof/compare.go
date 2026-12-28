@@ -59,6 +59,7 @@ func (q *inquiry) compare(ctx context.Context) (Verdict, error) {
 			return Verdict{}, fmt.Errorf("Z3 found no input that breaks %s, but %s does; %s", broken[0], q.function.shown(c), ourMistake)
 		}
 	}
+	q.cases, q.outcomes = cases, outcomes
 	return Verdict{Result: Proven, Cases: len(cases)}, nil
 }
 

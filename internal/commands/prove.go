@@ -176,6 +176,7 @@ type proofResult struct {
 	Rule     string       `json:"rule,omitempty"`
 	Why      string       `json:"why,omitempty"`
 	Assumes  string       `json:"assumes,omitempty"`
+	Notes    []string     `json:"notes,omitempty"`
 }
 
 type proofInput struct {
@@ -198,6 +199,9 @@ func newProofResult(p model.Proof, v proof.Verdict) proofResult {
 		Cases: v.Cases, Breaks: safe(v.Breaks), Gives: safe(v.Gives), Rule: v.Rule, Why: safe(v.Why)}
 	for _, in := range v.Input {
 		r.With = append(r.With, proofInput{Name: safe(in.Name), Value: in.Value})
+	}
+	for _, n := range v.Notes {
+		r.Notes = append(r.Notes, safe(n))
 	}
 	return r
 }
@@ -275,5 +279,8 @@ func writeProof(w io.Writer, p proofResult) {
 	}
 	if p.Assumes != "" {
 		fmt.Fprintf(w, "  assumes: %s\n", p.Assumes)
+	}
+	for _, n := range p.Notes {
+		fmt.Fprintf(w, "  note: %s\n", n)
 	}
 }

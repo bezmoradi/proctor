@@ -46,6 +46,17 @@ The manifest may list proofs beside specifications, or proofs alone, as above. O
 
 With several results, the exit code is 3 when one is INVALID, else 1 when one is BROKEN, else 2 when one is UNKNOWN. A mistake in the files themselves ends the command before any proof, with the exit code of its rule ([Rules](rules.md#proofs-prf)). `--json` prints the result as one JSON document, and `--report FILE` writes it ([The prove report](reports.md#the-prove-report)).
 
+### Notes
+
+A line `note:` under PROVEN names something in `ensures` that checks nothing. It never changes a result or the exit code. Proctor asks whether any result at all could break the rule, so how the rule is written makes no difference:
+
+| Note | Meaning |
+|---|---|
+| `"result == result" holds for any result, …` | whatever the function returned, the rule would hold for every input `requires` allows. So does `true`, which is a fair way to say only that the function never panics |
+| `"result <= limit \|\| result == 7" holds without "result == 7"; …` | a part of an `\|\|` lets a result pass that the rest refuses, and the function never gives such a result. Without that part the rule asks for more, and still holds. A part that speaks of another result than the rest, such as `err != nil` in `err != nil \|\| result > 0`, gets no note |
+
+Proctor looks for them with a small, fixed amount of work for each proof, and gives a note only when Z3 is sure. So a rule without a note may still check little.
+
 ## Rules
 
 A rule is an expression in Go's syntax that is true or false. It takes:

@@ -499,6 +499,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `proofs.lists_and_loops` | `proctor prove` also translates reading slices and text, and follows loops for up to 64 turns, and a rule names items, parts and `len` of a list, with `every`, `some`, `sorted`, `count`, `sameItems` and `apart` ([Rules about lists and text](proofs.md#rules-about-lists-and-text)) | No |
 | `proofs.loop_rules` | `loops` in a proof gives the rules every turn of a loop keeps and a number that falls, so `proctor prove` settles loops over lists of any length ([Rules at a loop](proofs.md#rules-at-a-loop)) | No |
 | `proofs.min_max` | `proctor prove` also translates `min` and `max` of whole numbers ([Go it translates](proofs.md#go-it-translates)) | No |
+| `proofs.notes` | `proctor prove` notes a rule of `ensures`, or a part of an `\|\|` in it, that checks nothing ([Notes](proofs.md#notes)) | No |
 | `proofs.report` | `proctor prove --json` and `--report` give the result as one JSON document ([The prove report](reports.md#the-prove-report)) | No |
 | `rabbitmq` | The rabbitmq driver | Yes: `official: rabbitmq` |
 | `rabbitmq.deliver_trace_queue` | A firehose subscription to `amq.rabbitmq.trace` with routing key `deliver.<queue>` also reads `queue/<queue>`, so it checks a `rabbitmq.publish` to that queue on the same driver ([The default exchange and the firehose](drivers/brokers.md#the-default-exchange-and-the-firehose)) | No |

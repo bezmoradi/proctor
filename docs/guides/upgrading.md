@@ -61,6 +61,8 @@ With `redact.json_paths`, the HTTP, WebSocket and MCP sims keep `[redacted]` in 
 
 The folder `claude-plugin/` of Proctor's repository is now `agent-plugin/`. An installed Claude Code plugin updates as before; copy the Git pre-push hook from `agent-plugin/hooks/git-pre-push.sh` ([A Git pre-push hook](agents.md#a-git-pre-push-hook)).
 
+`proctor prove` can now print `note:` lines under a PROVEN proof, for a rule that checks nothing, and gives them as `notes` with `--json`. Results and exit codes stay as they are ([Notes](../reference/proofs.md#notes)).
+
 ## 0.29 to 0.30
 
 A claim or a `save` through a filter that compares a field a cut element lost, such as `json.id` of a ws message over 64 KiB, now fails, since the filter could pick that element too; it passed for the wrong reason. The same holds for a cut text the compared text could match, in any driver's result. Filter on a field that isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).

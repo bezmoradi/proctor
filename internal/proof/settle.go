@@ -20,6 +20,12 @@ type inquiry struct {
 	turned            bool
 	whole             bool
 	stopped           stopping
+	views             []*view
+	ruled             bool
+	cases             []Case
+	outcomes          []Outcome
+	samples           []sample
+	free              *anyResult
 }
 
 func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
