@@ -149,7 +149,7 @@ func (r *Repo) ReadWorking(f WorkingFile, oid string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	now, err := blobID(bytes.NewReader(content), int64(len(content)), len(oid))
+	now, err := BlobID(bytes.NewReader(content), int64(len(content)), len(oid))
 	if err == nil && now != oid && !f.link {
 		now, err = r.hashObject(content, "--path="+f.path)
 	}

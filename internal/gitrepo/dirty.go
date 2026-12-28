@@ -222,7 +222,7 @@ func (c *checkout) holds(e Entry) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		oid, err := blobID(strings.NewReader(target), int64(len(target)), len(e.OID))
+		oid, err := BlobID(strings.NewReader(target), int64(len(target)), len(e.OID))
 		return oid == e.OID, err
 	case e.Regular():
 		if !fi.Mode().IsRegular() || (fi.Mode()&ownerExecutable != 0) != (e.Mode == "100755") {
@@ -295,7 +295,7 @@ func (c *checkout) holdsFile(path string, e Entry) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	oid, err := blobID(f, fi.Size(), len(e.OID))
+	oid, err := BlobID(f, fi.Size(), len(e.OID))
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", e.Path, err)
 	}
@@ -331,7 +331,7 @@ func sameBytes(f io.ReaderAt, want []byte) (bool, error) {
 	return bytes.Equal(got, want), err
 }
 
-func blobID(content io.Reader, size int64, idLength int) (string, error) {
+func BlobID(content io.Reader, size int64, idLength int) (string, error) {
 	var h hash.Hash
 	switch idLength {
 	case hex.EncodedLen(sha1.Size):
