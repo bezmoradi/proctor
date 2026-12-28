@@ -1495,3 +1495,179 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "proctor drivers pin: driver repo: the manifest docker buildx imagetools inspect --raw read for python:3.13-slim doesn't decode: it isn't JSON at byte 2: invalid character 'o' in literal null (expecting 'u'); nothing was written\nexit 2\n"
+
+  - id: CMD-045
+    name: "proctor skill install writes this release's skill with a record of its files, names its version, links only to files that exist, and changes nothing when run again"
+    steps:
+      - id: fresh
+        do: cli.run
+        with: { command: skill, args: [fresh] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              install: exit 0
+                Wrote the skill of Proctor VERSION to TMP/home/.agents/skills/working-with-proctor.
+                ./skills/working-with-proctor/.proctor-skill.json
+                ./skills/working-with-proctor/SKILL.md
+                ./skills/working-with-proctor/references/drivers.md
+                ./skills/working-with-proctor/references/environment.md
+                ./skills/working-with-proctor/references/fakes.md
+              This is the skill of Proctor VERSION, written by `proctor skill install`. Before anything else, run `proctor version`.
+              every link leads to a file
+              install: exit 0
+                Nothing changed: TMP/home/.agents/skills/working-with-proctor already holds the skill of Proctor VERSION.
+                nothing changed on disk
+              install --replace: exit 0
+                Nothing changed: TMP/home/.agents/skills/working-with-proctor already holds the skill of Proctor VERSION.
+                nothing changed on disk
+
+  - id: CMD-046
+    name: "proctor skill install replaces the copy another release wrote, names every file edited, added or removed since and changes nothing until --replace, and never replaces a file in place of the folder"
+    steps:
+      - id: changed
+        do: cli.run
+        with: { command: skill, args: [changed] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              install: exit 0
+                Replaced the skill of Proctor 0.30.0 in TMP/home/.agents/skills/working-with-proctor with that of Proctor VERSION.
+                ./.proctor-skill.json
+                ./SKILL.md
+                ./references/drivers.md
+                ./references/environment.md
+                ./references/fakes.md
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: SKILL.md (edited), notes.md (not written by Proctor), references/retired.md (removed). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
+                nothing changed on disk
+              install --replace: exit 0
+                Replaced TMP/home/.agents/skills/working-with-proctor, which wasn't as Proctor wrote it (SKILL.md (edited), notes.md (not written by Proctor), references/retired.md (removed)), with the skill of Proctor VERSION.
+                ./.proctor-skill.json
+                ./SKILL.md
+                ./references/drivers.md
+                ./references/environment.md
+                ./references/fakes.md
+              install: exit 0
+                Nothing changed: TMP/home/.agents/skills/working-with-proctor already holds the skill of Proctor VERSION.
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: references/mine.md (not written by Proctor). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
+                nothing changed on disk
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: SKILL.md (not written by Proctor), references/drivers.md (not written by Proctor), references/environment.md (not written by Proctor), references/fakes.md (not written by Proctor). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
+                nothing changed on disk
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: .proctor-skill.json (not a record Proctor wrote), SKILL.md (not written by Proctor). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
+                nothing changed on disk
+              install: exit 0
+                Wrote the skill of Proctor VERSION to TMP/home/.agents/skills/working-with-proctor.
+              install --replace: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor is a file, not a folder; move it away first
+                nothing changed on disk
+
+  - id: CMD-047
+    name: "proctor skill install refuses a symbolic link in place of the skill's folder or in it, even with --replace, and follows your own link at ~/.agents/skills"
+    steps:
+      - id: links
+        do: cli.run
+        with: { command: skill, args: [links] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              install: exit 0
+                Wrote the skill of Proctor VERSION to TMP/home/.agents/skills/working-with-proctor.
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor is a symbolic link, and Proctor never writes through one, even with --replace; remove the link first
+              install --replace: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor is a symbolic link, and Proctor never writes through one, even with --replace; remove the link first
+                nothing changed on disk
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor/SKILL.md: a symbolic link in the skill's folder, which Proctor never replaces, even with --replace; remove it first
+              install --replace: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor/SKILL.md: a symbolic link in the skill's folder, which Proctor never replaces, even with --replace; remove it first
+                nothing changed on disk
+              install: exit 0
+                Wrote the skill of Proctor VERSION to TMP/home/.agents/skills/working-with-proctor.
+                ./skills/working-with-proctor/.proctor-skill.json
+                ./skills/working-with-proctor/SKILL.md
+                ./skills/working-with-proctor/references/drivers.md
+                ./skills/working-with-proctor/references/environment.md
+                ./skills/working-with-proctor/references/fakes.md
+
+  - id: CMD-048
+    name: "proctor skill install --project writes to the repository's top level from any folder in it, refuses outside a repository and never writes through a link in the repository"
+    steps:
+      - id: project
+        do: cli.run
+        with: { command: skill, args: [project] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              install --project: exit 3
+                proctor skill install: --project needs a Git repository, and this folder isn't in one; run it in the repository, or without --project to write to ~/.agents/skills
+              install --project: exit 0
+                Wrote the skill of Proctor VERSION to TMP/repo/.agents/skills/working-with-proctor.
+                ./skills/working-with-proctor/.proctor-skill.json
+                ./skills/working-with-proctor/SKILL.md
+                ./skills/working-with-proctor/references/drivers.md
+                ./skills/working-with-proctor/references/environment.md
+                ./skills/working-with-proctor/references/fakes.md
+              written by `proctor skill install --project`
+              install --project: exit 3
+                proctor skill install: TMP/repo/.agents/skills/working-with-proctor isn't as Proctor wrote it: SKILL.md (edited). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --project --replace
+              install --project --replace: exit 0
+                Replaced TMP/repo/.agents/skills/working-with-proctor, which wasn't as Proctor wrote it (SKILL.md (edited)), with the skill of Proctor VERSION.
+              install --project: exit 3
+                proctor skill install: TMP/repo/.agents/skills is a symbolic link, which can lead out of the repository, and Proctor doesn't write through it; replace it with a folder
+              install --project --replace: exit 3
+                proctor skill install: TMP/repo/.agents is a symbolic link, which can lead out of the repository, and Proctor doesn't write through it; replace it with a folder
+
+  - id: CMD-049
+    name: "proctor skill install that can't write names the folder or file, exits 2 and leaves the skill that was there, or none, but never half of one"
+    steps:
+      - id: broken
+        do: cli.run
+        with: { command: skill, args: [broken] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              install: exit 2
+                proctor skill install: the skill wasn't installed: mkdir TMP/home/.agents/skills: permission denied
+              install: exit 2
+                proctor skill install: the skill wasn't installed: TMP/home/.agents/skills/working-with-proctor can't be written: permission denied
+              install: exit 2
+                proctor skill install: the skill wasn't installed: writing TMP/home/.agents/skills/working-with-proctor/SKILL.md: file too large
+              TMP/home/.agents/skills
+              install: exit 2
+                proctor skill install: the skill wasn't installed: TMP/home/.agents/skills/working-with-proctor can't be written: permission denied
+                nothing changed on disk
+              install: exit 2
+                proctor skill install: the skill wasn't installed: TMP/home/.agents can't be written: permission denied
+                nothing changed on disk
+              install: exit 2
+                proctor skill install: the skill wasn't installed: writing TMP/home/.agents/skills/working-with-proctor/SKILL.md: file too large
+                nothing changed on disk
+              install: exit 2
+                proctor skill install: nothing was changed: open TMP/home/.agents/skills/working-with-proctor/SKILL.md: permission denied
+
+  - id: CMD-050
+    name: "an interrupted or killed proctor skill install leaves the skill that was there, the new one or none, but never half of one, and an interrupted one no temporary folder"
+    steps:
+      - id: interrupted
+        do: cli.run
+        with: { command: skill, args: [interrupted] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              0 half skills, 0 temporary folders left behind

@@ -30,6 +30,7 @@ vendors:
   protocol-urlport: { in: github.com/bezmoradi/proctor/protocol/urlport }
 
 components:
+  agent-plugin: { in: agent-plugin }
   expr: { in: internal/expr }
   strictyaml: { in: internal/strictyaml }
   gitrepo: { in: internal/gitrepo }
@@ -106,7 +107,7 @@ deps:
   smt:
     mayDependOn: [lifecycle, proof]
   commands:
-    mayDependOn: [applogs, discover, expr, github, gitrepo, golang, integrity, language, lifecycle, model, mutate, mutreport, parallel, proof, protdiff, runner, smt, strictyaml, toolpath, transcript, workcopy]
+    mayDependOn: [agent-plugin, applogs, discover, expr, github, gitrepo, golang, integrity, language, lifecycle, model, mutate, mutreport, parallel, proof, protdiff, runner, smt, strictyaml, toolpath, transcript, workcopy]
     canUse: [cobra, pflag, protocol-clipolicy, protocol-duration, protocol-plural, protocol-urlport, yaml]
   cmd:
     mayDependOn: [commands]

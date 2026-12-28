@@ -652,6 +652,7 @@ var features = []feature{
 	{"sims.cache", "0.9.0"},
 	{"sims.download", "0.8.0"},
 	{"sims.json_values", "0.28.0"},
+	{"skill.install", "0.31.0"},
 	{"spec.os", "0.21.0"},
 	{"spy", "0.8.0"},
 	{"spy.jsonl", "0.8.0"},

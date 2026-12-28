@@ -67,4 +67,4 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `examples/driver-python/` | A repository driver in one Python file with no dependencies, and a project that runs it on the host and in its pinned `python` image; CI runs it against the sample |
 | `examples/language-python/` | A [language program](reference/language-programs.md) for Python in one file with no dependencies, with its specifications and proofs, which CI runs |
 | `proctor/` | Proctor's check of itself with the cli driver, run in CI (see [Self-check](development.md#self-check)) |
-| `.claude-plugin/marketplace.json`, `agent-plugin/` | The Claude Code plugin marketplace and its `proctor` plugin: the skill, the weakening hook (on `Stop`, and on `SessionStart` after a compaction) and the Git `pre-push` hook of [Coding agents](guides/agents.md) |
+| `.claude-plugin/marketplace.json`, `agent-plugin/` | The Claude Code plugin marketplace and its `proctor` plugin: the skill, which is also built into `proctor` for `proctor skill install`, the weakening hook (on `Stop`, and on `SessionStart` after a compaction) and the Git `pre-push` hook of [Coding agents](guides/agents.md) |

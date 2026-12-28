@@ -29,7 +29,7 @@ curl -fsSL https://github.com/bezmoradi/proctor/releases/latest/download/install
 
 ## Update
 
-Run the same command again: it replaces `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy`, and leaves other files in the folder alone. `validate`, `diff` and a local `run` say when a newer release exists, and print the command that updates the programs in the folder `proctor` runs from.
+Run the same command again: it replaces `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy`, and leaves other files in the folder alone. If you installed [the skill for coding agents](agents.md#the-skill), run `proctor skill install` again, so it matches the new release. `validate`, `diff` and a local `run` say when a newer release exists, and print the command that updates the programs in the folder `proctor` runs from.
 
 When the newer release is of a later series than the `requires.proctor` of the `proctor.yaml` the command read (`-c`, in the folder `-r` names), it refuses those specifications until they are moved ([Requirements](#requirements)), so the notice says so instead: it names the series they are written for and the notes of each release in between, whose "Breaking changes" section lists the edits they need, as [Upgrading](upgrading.md) does for every series, and says to set `requires.proctor` to the new series before running the command. A newer release of the series the specifications name is announced as a plain update, and one of an earlier series than theirs, which a development build can see, isn't announced.
 

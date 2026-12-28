@@ -21,7 +21,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 - [Mutation testing](guides/mutation-testing.md): check that the specifications catch defects you declare, draft mutants with an agent, and read the HTML report.
 - [Discovering cases](guides/discovery.md): run a discovery campaign with `proctor discover`: generate table rows from a domain for each column, check invariants after each step, implications on every fact and sequences of a template's steps, add a fake's fault to scenarios, compare the application with a reference build, run a catalogue's checks to see which requirements nothing checked, read counterexamples and inconclusive runs, and replay and promote what it finds.
 - [Repository drivers](guides/repository-drivers.md): keep your own driver, in any language, in the repository, and run it from the base commit, in a runtime image pinned by digest or on the CI machine.
-- [Coding agents](guides/agents.md): instructions to paste into `AGENTS.md` or `CLAUDE.md`, warn an agent or a developer of a weakening before it is pushed, with the Claude Code plugin, a Git hook or any agent's hook, and teach agents Proctor with the plugin's skill.
+- [Coding agents](guides/agents.md): instructions to paste into `AGENTS.md` or `CLAUDE.md`, warn an agent or a developer of a weakening before it is pushed, with the Claude Code plugin, a Git hook or any agent's hook, and teach agents Proctor with its skill.
 
 ## Run it in CI
 

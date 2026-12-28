@@ -743,6 +743,11 @@ drivers:
           args: [proctor/environments/selfcheck/reported-runs/run.sh]
           kind: observe
           extra_args: 1
+        skill:
+          program: sh
+          args: [proctor/environments/selfcheck/skill/run.sh]
+          kind: observe
+          extra_args: 1
         checking:
           program: sh
           args: [proctor/environments/selfcheck/checking/run.sh]

@@ -8,11 +8,12 @@ In short:
 
 1. Paste [the instructions below](#instructions-for-agentsmd-and-claudemd) into the repository's `AGENTS.md`, `CLAUDE.md` or the file your agent reads; `proctor init` ends by pointing here.
 2. Give the agent the warning: the [Claude Code plugin](#the-claude-code-plugin), a [Git pre-push hook](#a-git-pre-push-hook), or [your agent's own hook](#other-agents).
-3. Read the `PROCTOR WEAKENING:` lines before you push, and say in the pull request why each one that stays is meant ([When a weakening is meant](#when-a-weakening-is-meant)).
+3. Teach the agent Proctor with [the skill](#the-skill), which the Claude Code plugin holds and `proctor skill install` writes for other agents.
+4. Read the `PROCTOR WEAKENING:` lines before you push, and say in the pull request why each one that stays is meant ([When a weakening is meant](#when-a-weakening-is-meant)).
 
 ## Instructions for AGENTS.md and CLAUDE.md
 
-Paste this block into the file your coding agent reads at the start of a task, such as `AGENTS.md` or `CLAUDE.md`, and change `origin/main` to the branch pull requests merge into. It holds what any agent needs to work in a repository Proctor checks; the [skill](#the-skill) teaches Claude Code more.
+Paste this block into the file your coding agent reads at the start of a task, such as `AGENTS.md` or `CLAUDE.md`, and change `origin/main` to the branch pull requests merge into. It holds what any agent needs to work in a repository Proctor checks; the [skill](#the-skill) teaches it more.
 
 ````markdown
 ## End-to-end checks: Proctor
@@ -148,7 +149,26 @@ Skip this for a change nothing outside the application can see, such as a refact
 
 ## The skill
 
-`agent-plugin/skills/working-with-proctor/SKILL.md` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, [write the scenario before the code](#write-the-scenario-first), run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside it, pick the driver for each technology and the fake for each upstream service and set up the environment. They hold no reference of their own: they point to these pages, with links relative to the repository, and tell an agent working from an installed copy, which holds only `agent-plugin/`, to read the pages at the release tag of the `proctor` it runs. Claude Code loads it when a task matches it, or with `/proctor:working-with-proctor`; another agent can read the file as instructions.
+The skill `working-with-proctor` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, [write the scenario before the code](#write-the-scenario-first), run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside its `SKILL.md`, pick the driver for each technology and the fake for each upstream service and set up the environment. They hold no reference of their own: they point to these pages.
+
+Claude Code gets it with [the plugin](#the-claude-code-plugin). For any other agent that reads [Agent Skills](https://agentskills.io/specification), install it for yourself, or for everyone who works in a repository:
+
+```sh
+proctor skill install
+proctor skill install --project
+```
+
+The first writes to `~/.agents/skills/working-with-proctor/`, the second to `.agents/skills/working-with-proctor/` at the repository's top level, for you to commit. Many agents look for skills in these folders; your agent's documentation says whether it does. Claude Code's documentation names only its own folders, `.claude/skills/`. An agent that reads no skills can be told to read `SKILL.md` as instructions.
+
+The skill is built into `proctor`, so installing it downloads nothing, and the copy matches the `proctor` that wrote it: it names its version, and its links lead to these pages at that release's tag on GitHub. A development build has no tag, so its copy links to `main` and says so.
+
+**After you update Proctor**, run the same command again. It says which version it replaced. Until you do, the copy tells the agent to compare its version with `proctor version` and to tell you when they differ.
+
+**Your edits are safe.** Beside the skill, the command writes `.proctor-skill.json`, with the version and each file's SHA-256. When a file was edited, removed or added since, or the folder has no such record, it names the files, changes nothing and exits 3. Copy what you want to keep to another folder, then run it with `--replace`. When the skill's folder or anything in it is a symbolic link, it always refuses.
+
+**To remove the skill**, delete the folder `working-with-proctor`.
+
+The source is `agent-plugin/skills/working-with-proctor/` in Proctor's repository, which the plugin and the command share. Only the section on where the copy comes from, and the addresses of the links, differ.
 
 ## Read-only specifications and a way to stop
 
