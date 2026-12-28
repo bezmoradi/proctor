@@ -176,3 +176,28 @@ scenarios:
               mcp: the printed messages hold the secret 0 times
               grpc: {"message_invalid": "the message doesn't render as JSON"}
               grpc: the printed messages hold the secret 0 times
+  - id: RPD-012
+    name: "a fake of an OpenID Connect provider keeps the fields of a form it can read, and nothing of a body that isn't written as one, whatever its type says"
+    steps:
+      - id: bodies
+        do: cli.run
+        with: { command: reported-drivers, args: [bodies] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              JSON: "[redacted]", invalid_request
+              JSON, as a form: "[redacted]", invalid_client
+              JSON, escaped, as a form: "[redacted]", invalid_client
+              JSON, escaped, as text: "[redacted]", invalid_request
+              a list: "[redacted]", invalid_request
+              parts: "[redacted]", invalid_request
+              XML: "[redacted]", invalid_request
+              lines: "[redacted]", invalid_request
+              lines, as a form: "[redacted]", invalid_client
+              semicolons: "[redacted]", invalid_request
+              a form: {"client_secret": ["[redacted]"], "grant_type": ["none"], "resource[]": ["a"], "scope": ["open id"]}, invalid_client
+              a form, as text: "grant_type=none&client_secret=[redacted]", invalid_request
+              nothing: null, invalid_client
+              the log and the printed messages hold the secret 0 times

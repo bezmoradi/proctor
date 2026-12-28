@@ -21,6 +21,9 @@ const (
 	MaxBodyKept  = 64 << 10
 	MaxBodyRead  = 1 << 20
 	Redacted     = "[redacted]"
+
+	betweenFields = ";\r\n"
+	neverInNames  = betweenFields + " \t\"'{}<>"
 )
 
 type Entry struct {
@@ -191,13 +194,13 @@ func (c *Config) entry(r *http.Request, endpoint string, b body) *Entry {
 		lower := strings.ToLower(name)
 		keep(e.Headers, lower, values, c.redactHeaders[lower])
 	}
-	switch {
-	case b.form != nil:
+	switch text, readable := c.formText(b.raw); {
+	case b.form != nil && readable:
 		for name, values := range b.form {
 			keep(e.Form, name, values, c.redactForm[name])
 		}
 	case len(b.raw) > 0:
-		s := cutText(c.redactFormText(b.raw), MaxBodyKept)
+		s := cutText(text, MaxBodyKept)
 		e.BodyText = &s
 		e.BodyTruncated = len(b.raw) > MaxBodyKept || b.tooLarge
 		e.size += int64(len(s))
@@ -205,16 +208,22 @@ func (c *Config) entry(r *http.Request, endpoint string, b body) *Entry {
 	return e
 }
 
-func (c *Config) redactFormText(b []byte) []byte {
+func (c *Config) formText(b []byte) (text []byte, readable bool) {
 	pairs := bytes.Split(b, []byte("&"))
 	for i, p := range pairs {
-		key, _, hasValue := bytes.Cut(p, []byte("="))
+		key, value, hasValue := bytes.Cut(p, []byte("="))
 		name, err := url.QueryUnescape(string(key))
-		if err == nil && c.redactForm[name] && hasValue {
+		if err != nil {
+			name = string(key)
+		}
+		if strings.ContainsAny(name, neverInNames) || bytes.ContainsAny(bytes.TrimSpace(value), betweenFields) {
+			return []byte(Redacted), false
+		}
+		if c.redactForm[name] && hasValue {
 			pairs[i] = append(append(append([]byte(nil), key...), '='), Redacted...)
 		}
 	}
-	return bytes.Join(pairs, []byte("&"))
+	return bytes.Join(pairs, []byte("&")), true
 }
 
 func cutText(b []byte, limit int) string {
