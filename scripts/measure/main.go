@@ -13,20 +13,20 @@ import (
 	"time"
 )
 
-const usage = `usage: go run ./scripts/measure TOOL [FLAGS] ...
+const usage = `usage: go run -C scripts/measure . TOOL [FLAGS] ...
 
-  compare [-rounds N] [-suite DIR] OLD NEW COMMAND...
-          run proctor COMMAND in turn with the builds of two commits: time, processor time, memory, allocations
-  profile [-suite DIR] [-keep DIR] COMMIT COMMAND...
-          where proctor COMMAND spends its processor time, its allocations and its waiting
+  compare [-rounds N] OLD NEW WORK...
+          do WORK in turn with the builds of two commits: time, processor time, memory, allocations
+  profile [-keep DIR] COMMIT WORK...
+          where the program spends its processor time, its allocations and its waiting during WORK
   coverage -keep DIR [-- RUN-FLAGS...]
-          run the self-check, or the part proctor run's flags choose, and list the functions nothing reached
+          run the scenarios proctor run's flags choose, or all, and list the functions nothing reached
   fuzz    [-kind KIND] [-seed N] [-count N | -for TIME] [-lanes N] -keep DIR
           give the program broken input, of each kind project.go names
   repeat  [-times N | -for TIME] [-lanes N] [-limit TIME] [-record] -keep DIR COMMAND...
-          run a command many times, and keep everything the runs that fail or take far longer left
+          run a command many times in the checkout, and keep everything the runs that fail or take far longer left
 
-docs/development.md describes each one.
+DIR is an absolute path. docs/development.md describes each one.
 `
 
 const (
@@ -48,6 +48,10 @@ var tools = map[string]tool{
 }
 
 type details struct {
+	programs []string
+	start    func(ctx context.Context, c *copied) error
+	work     func(ctx context.Context, c *copied, args []string) (ended, error)
+	stop     func(ctx context.Context, c *copied) error
 	broken   *breaking
 	recorded string
 }

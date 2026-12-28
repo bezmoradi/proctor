@@ -447,7 +447,7 @@ func (l *lane) save(ctx context.Context, folder string, in, small input, seed ui
 	if !repeats {
 		again = "it did NOT happen again when it was tried again, so smallest is the whole input"
 	}
-	text := fmt.Sprintf("%s: %s\n%s\nthe input is %s of %s, and the command %s %s\nrepeat: go run ./scripts/measure fuzz -kind %s -seed %d -count 1 -keep DIR\n",
+	text := fmt.Sprintf("%s: %s\n%s\nthe input is %s of %s, and the command %s %s\nrepeat: go run -C scripts/measure . fuzz -kind %s -seed %d -count 1 -keep DIR\n",
 		found.class, found.says, again, in.file, in.folder, project.broken.program, strings.Join(in.args, " "), in.kind, seed)
 	files["finding"] = []byte(text)
 	for name, content := range files {

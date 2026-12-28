@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"math"
@@ -11,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 const (
@@ -49,17 +47,15 @@ var fewestRounds = func() int {
 }()
 
 type side struct {
-	name, commit, bin string
-	exit              string
-	seen              [][]float64
+	*copied
+	name, commit string
+	exit         string
+	seen         [][]float64
 }
 
 func compare(ctx context.Context, args []string) (int, error) {
-	rounds, suite := defaultRounds, ""
-	args, err := parse("compare", args, func(f *flag.FlagSet) {
-		f.IntVar(&rounds, "rounds", rounds, "")
-		f.StringVar(&suite, "suite", suite, "")
-	})
+	rounds := defaultRounds
+	args, err := parse("compare", args, func(f *flag.FlagSet) { f.IntVar(&rounds, "rounds", rounds, "") })
 	if err != nil {
 		return 0, err
 	}
@@ -75,26 +71,37 @@ func compare(ctx context.Context, args []string) (int, error) {
 	}
 	defer remove()
 	sides := []*side{{name: "old", commit: args[0]}, {name: "new", commit: args[1]}}
+	code, err := compareSides(ctx, tmp, sides, rounds, args[2:])
 	for _, s := range sides {
-		if s.bin, err = measuredBuild(ctx, s.commit, filepath.Join(tmp, s.name)); err != nil {
+		if s.copied != nil {
+			code, err = s.finish(ctx, code, err)
+		}
+	}
+	return code, err
+}
+
+func compareSides(ctx context.Context, tmp string, sides []*side, rounds int, work []string) (int, error) {
+	for _, s := range sides {
+		folder := filepath.Join(tmp, s.name)
+		c, err := newCopy(ctx, "compare", s.commit, folder, filepath.Join(folder, "data"), project.programs[:1])
+		if err != nil {
+			return 0, err
+		}
+		s.copied = c
+		if err := c.begin(ctx); err != nil {
 			return 0, err
 		}
 	}
-	dir, err := suiteFolder(ctx, suite, tmp)
-	if err != nil {
-		return 0, err
-	}
-	command := args[2:]
-	fmt.Printf("proctor %s, %d rounds, old %s, new %s; %s\n", strings.Join(command, " "), rounds, args[0], args[1], load(ctx))
+	fmt.Printf("%s, %d rounds, old %s, new %s; %s\n", strings.Join(work, " "), rounds, sides[0].commit, sides[1].commit, load(ctx))
 	for _, s := range sides {
-		if _, err := s.measure(ctx, tmp, dir, command); err != nil {
+		if _, err := s.measure(ctx, work); err != nil {
 			return 0, err
 		}
 	}
 	rest := watchOthers()
 	for round := range rounds {
 		for _, s := range sides {
-			seen, err := s.measure(ctx, tmp, dir, command)
+			seen, err := s.measure(ctx, work)
 			if err != nil {
 				return 0, err
 			}
@@ -112,7 +119,9 @@ func compare(ctx context.Context, args []string) (int, error) {
 		fmt.Printf("%-24s %-26s %-26s %+7.2f%%  %s\n", f.name+", "+f.unit, spread(a), spread(b), 100*(median(b)/median(a)-1), verdict(a, b))
 	}
 	fmt.Printf("MORE and LESS: were the two builds alike, chance alone would give any such line in fewer than %.0f of 100 comparisons.\n", 100*noiseChance)
-	fmt.Println("Memory is the largest single process; allocations are those of proctor itself, not of its drivers.")
+	fmt.Printf("Memory is the largest single process; allocations are those of %s itself, not of what it starts.\n", strings.Join(before.programs, " and "))
+	before.sayKilled()
+	after.sayKilled()
 	fmt.Println(rest.report())
 	if before.exit != after.exit {
 		fmt.Printf("The two builds don't do the same: old %s, new %s. Don't read the figures as a comparison.\n", before.exit, after.exit)
@@ -168,8 +177,8 @@ func scaled(values []float64, percent int) []float64 {
 	return more
 }
 
-func (s *side) measure(ctx context.Context, tmp, dir string, command []string) ([]float64, error) {
-	e, counts, err := measuredRun(ctx, s.bin, filepath.Join(tmp, s.name), dir, "counts", command)
+func (s *side) measure(ctx context.Context, work []string) ([]float64, error) {
+	e, counts, err := s.counted(ctx, work)
 	if err != nil {
 		return nil, err
 	}
@@ -182,40 +191,4 @@ func (s *side) measure(ctx context.Context, tmp, dir string, command []string) (
 		values[i] = f.of(e, counts)
 	}
 	return values, nil
-}
-
-func measuredRun(ctx context.Context, bin, folder, dir, what string, command []string) (ended, map[string]float64, error) {
-	p := program{
-		args: append([]string{filepath.Join(bin, "proctor")}, command...),
-		dir:  dir,
-		env:  append(programsFirst(bin), "PROCTOR_MEASURE_WHAT="+what, "PROCTOR_MEASURE_FOLDER="+folder),
-		out:  filepath.Join(folder, "out"),
-		err:  filepath.Join(folder, "err"),
-	}
-	counted := filepath.Join(folder, "counts.json")
-	if err := os.RemoveAll(counted); err != nil {
-		return ended{}, nil, err
-	}
-	e, err := p.run(ctx)
-	if err != nil || what == "trace" {
-		return e, nil, err
-	}
-	said, err := os.ReadFile(p.err)
-	if err != nil {
-		return e, nil, err
-	}
-	text, err := os.ReadFile(counted)
-	if err != nil {
-		return e, nil, fmt.Errorf("proctor %s ended with %s after %s and wrote no counts: %w\n%s", strings.Join(command, " "), e, e.wall.Round(time.Millisecond), err, tail(said))
-	}
-	if e.code == 3 || e.signal != 0 {
-		return e, nil, fmt.Errorf("proctor %s did no work to measure: %s\n%s", strings.Join(command, " "), e, tail(said))
-	}
-	counts := map[string]float64{}
-	return e, counts, json.Unmarshal(text, &counts)
-}
-
-func tail(text []byte) string {
-	const most = 2000
-	return string(text[max(0, len(text)-most):])
 }

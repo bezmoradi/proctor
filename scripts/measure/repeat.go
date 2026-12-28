@@ -65,13 +65,17 @@ func repeat(ctx context.Context, args []string) (int, error) {
 	if keep, err = newFolder(keep); err != nil {
 		return 0, err
 	}
+	root, err := repository(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if strings.Contains(args[0], "/") && !filepath.IsAbs(args[0]) {
+		args[0] = filepath.Join(root, args[0])
+	}
 	if args[0], err = exec.LookPath(args[0]); err != nil {
 		return 0, err
 	}
-	if args[0], err = filepath.Abs(args[0]); err != nil {
-		return 0, err
-	}
-	r := &repeater{p: program{args: args, limit: limit}, keep: keep}
+	r := &repeater{p: program{args: args, dir: root, limit: limit}, keep: keep}
 	if recording {
 		if r.record, err = exec.LookPath(project.recorded); err != nil {
 			return 0, err
@@ -113,7 +117,7 @@ func repeat(ctx context.Context, args []string) (int, error) {
 }
 
 func newFolder(path string) (string, error) {
-	path, err := filepath.Abs(path)
+	path, err := absolute(path)
 	if err != nil {
 		return "", err
 	}
@@ -169,7 +173,7 @@ func (r *repeater) one(ctx context.Context, n int) error {
 		if err := placeRecorder(first, r.record); err != nil {
 			return err
 		}
-		p.env = append(p.env, programsFirst(first)...)
+		p.env = append(p.env, "PATH="+first+string(os.PathListSeparator)+os.Getenv("PATH"))
 		if p.args[0] == project.recorded {
 			p.args[0] = filepath.Join(first, project.recorded)
 		}

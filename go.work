@@ -27,5 +27,6 @@ use (
 	./drivers/totp
 	./drivers/ws
 	./protocol
+	./scripts/measure
 	./simulators
 )

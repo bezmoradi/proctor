@@ -30,7 +30,7 @@ if [ -s "$tmp/unmapped" ]; then
 	failed=1
 fi
 
-for dir in protocol drivers/*/ simulators; do
+for dir in protocol drivers/*/ simulators scripts/measure; do
 	dir=${dir%/}
 	[ -d "$dir" ] || continue
 	if [ ! -f "$dir/go.mod" ]; then
@@ -102,4 +102,4 @@ done
 if [ "$failed" = 1 ]; then
 	exit 1
 fi
-echo "Architecture: the proctor module's packages import only what .go-arch-lint.yml allows, protocol, each driver and each simulator import no package of another proctor module, and internal/model, internal/expr, internal/transcript and internal/strictyaml, with the protocol packages they use, import no file, process or network package and depend on no other Proctor package."
+echo "Architecture: the proctor module's packages import only what .go-arch-lint.yml allows, protocol, each driver, each simulator and scripts/measure import no package of another proctor module, and internal/model, internal/expr, internal/transcript and internal/strictyaml, with the protocol packages they use, import no file, process or network package and depend on no other Proctor package."

@@ -13,167 +13,146 @@ import (
 	"strings"
 )
 
-const (
-	ownModule    = "proctor/"
-	publicModule = "github.com/bezmoradi/proctor/"
-)
+const coverTool = "coverage"
 
 func coverage(ctx context.Context, args []string) (int, error) {
 	keep := ""
-	args, err := parse("coverage", args, func(f *flag.FlagSet) { f.StringVar(&keep, "keep", keep, "") })
+	args, err := parse(coverTool, args, func(f *flag.FlagSet) { f.StringVar(&keep, "keep", keep, "") })
 	if err != nil {
 		return 0, err
 	}
 	if keep == "" {
 		return 0, errUsage
 	}
-	if keep, err = filepath.Abs(keep); err != nil {
-		return 0, err
-	}
-	root, err := repository(ctx)
-	if err != nil {
-		return 0, err
-	}
-	data, covered, plain := filepath.Join(keep, "data"), filepath.Join(keep, "covered"), filepath.Join(keep, "plain")
-	if err := os.MkdirAll(data, 0o755); err != nil {
+	if keep, err = absolute(keep); err != nil {
 		return 0, err
 	}
 	if err := changedSince(ctx); err != nil {
 		return 0, err
 	}
-	if err := buildOnce(ctx, root, keep, plain, covered, data); err != nil {
+	commit, err := output(ctx, ".", "git", "rev-parse", "HEAD")
+	if err != nil {
+		return 0, err
+	}
+	finished := filepath.Join(keep, "commit")
+	built, err := os.ReadFile(finished)
+	if err == nil && string(built) != commit {
+		return 0, fmt.Errorf("%s holds the coverage of %s, not of %s; give -keep a new folder", keep, built, commit)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, err
+	}
+	tmp, remove, err := temporary()
+	if err != nil {
+		return 0, err
+	}
+	defer remove()
+	c, err := newCopy(ctx, coverTool, commit, tmp, filepath.Join(keep, "data"), project.programs)
+	if err != nil {
 		return 0, err
 	}
 	runs, err := filepath.Glob(filepath.Join(keep, "run-*.out"))
 	if err != nil {
 		return 0, err
 	}
-	name := filepath.Join(keep, fmt.Sprintf("run-%03d", len(runs)+1))
-	self := program{
-		args: append([]string{filepath.Join(plain, "proctor"), "run", "--no-progress", "--report", name + ".json"}, args...),
-		dir:  root, env: programsFirst(covered), out: name + ".out", err: name + ".err",
-	}
-	e, err := self.run(ctx)
+	modules, err := modulesOf(ctx, c.source)
 	if err != nil {
 		return 0, err
 	}
-	said, err := os.ReadFile(self.out)
+	c.bin, c.built, c.said = filepath.Join(keep, "programs"), len(built) > 0, filepath.Join(keep, fmt.Sprintf("run-%03d", len(runs)+1))
+	c.flags = "-cover -covermode=atomic -coverpkg=" + strings.Join(slices.Sorted(maps.Keys(modules)), "/...,") + "/..."
+	e, workErr := c.cover(ctx, args)
+	if workErr == nil {
+		workErr = os.WriteFile(finished, []byte(commit), 0o644)
+	}
+	code, err := c.finish(ctx, exitClean, workErr)
 	if err != nil {
 		return 0, err
 	}
-	fmt.Printf("%sThe run took %.0f s and ended with %s; %s holds all it wrote.\n\n", tail(said), e.wall.Seconds(), e, name+".*")
-	if err := reportCoverage(ctx, root, data); err != nil {
+	all, err := c.examine()
+	if err != nil {
 		return 0, err
 	}
-	if e.code != 0 || e.signal != 0 {
-		return exitFindings, nil
+	if err := c.reportCoverage(ctx, all, modules); err != nil {
+		return 0, err
 	}
-	return exitClean, nil
+	if failed(e) {
+		return 0, fmt.Errorf("the run ended with %s, so what its scenarios would reach when they pass may be missing above", e)
+	}
+	return code, nil
 }
 
-func buildOnce(ctx context.Context, root, keep, plain, covered, data string) error {
-	commit, err := output(ctx, root, "git", "rev-parse", "HEAD")
+func (c *copied) cover(ctx context.Context, args []string) (ended, error) {
+	if err := c.begin(ctx); err != nil {
+		return ended{}, err
+	}
+	e, _, err := c.during(ctx, idle, args)
 	if err != nil {
-		return err
+		return e, err
 	}
-	finished := filepath.Join(keep, "commit")
-	built, err := os.ReadFile(finished)
-	if err == nil && string(built) == commit {
-		return nil
-	}
-	if err == nil {
-		return fmt.Errorf("%s holds the coverage of %s, not of %s; give -keep a new folder", keep, built, commit)
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	tmp, remove, err := temporary()
-	if err != nil {
-		return err
-	}
-	defer remove()
-	if err := buildCopy(ctx, root, plain, ""); err != nil {
-		return err
-	}
-	if _, err := output(ctx, root, "sh", "scripts/place-z3.sh", plain); err != nil {
-		return err
-	}
-	if err := coveredBuild(ctx, filepath.Join(tmp, "src"), covered, data); err != nil {
-		return err
-	}
-	if err := copyProgram(filepath.Join(plain, solverName), filepath.Join(covered, solverName)); err != nil {
-		return err
-	}
-	return os.WriteFile(finished, []byte(commit), 0o644)
+	said, err := os.ReadFile(c.said + ".out")
+	fmt.Printf("%sThe run took %.0f s and ended with %s; %s holds all it wrote.\n", tail(said), e.wall.Seconds(), e, c.said+".*")
+	return e, err
 }
 
-func reportCoverage(ctx context.Context, root, data string) error {
-	programs, err := os.ReadDir(data)
+func modulesOf(ctx context.Context, root string) (map[string]string, error) {
+	files, err := output(ctx, root, "git", "ls-files", "go.mod", "*/go.mod")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	modules := map[string]string{}
+	for line := range strings.Lines(files) {
+		file := strings.TrimSpace(line)
+		name, err := output(ctx, root, "go", "mod", "edit", "-print", file)
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.Lines(name) {
+			if name, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+				modules[strings.Trim(name, `"`)] = strings.TrimPrefix(filepath.Dir(file)+"/", "./")
+			}
+		}
+	}
+	return modules, nil
+}
+
+func (c *copied) reportCoverage(ctx context.Context, all []tally, modules map[string]string) error {
+	printTallies(all)
 	var folders []string
-	fmt.Printf("%-28s %8s %8s %s\n", "program", "started", "ended", "killed, or replaced by another program")
-	for _, p := range programs {
-		folder := filepath.Join(data, p.Name())
-		counts := map[string]int{}
-		for _, kind := range []string{"started/", "exits/covcounters.", "exits/covmeta.", "snapshots/covcounters."} {
-			found, err := filepath.Glob(folder + "/" + kind + "*")
+	for _, t := range all {
+		for _, name := range []string{"exits", "snapshots"} {
+			folder := filepath.Join(c.data, t.program, name)
+			counters, err := filepath.Glob(filepath.Join(folder, "covcounters.*"))
 			if err != nil {
 				return err
 			}
-			counts[kind] = len(found)
-		}
-		if counts["exits/covmeta."] > 1 {
-			return fmt.Errorf("%s holds what %d different builds of %s wrote; give -keep a new folder", data, counts["exits/covmeta."], p.Name())
-		}
-		if counts["exits/covmeta."] == 0 {
-			return fmt.Errorf("%s started and wrote no coverage in %s", p.Name(), folder)
-		}
-		lost := counts["started/"] - counts["exits/covcounters."]
-		fmt.Printf("%-28s %8d %8d %d\n", p.Name(), counts["started/"], counts["exits/covcounters."], lost)
-		folders = append(folders, filepath.Join(folder, "exits"))
-		if counts["snapshots/covcounters."] > 0 {
-			folders = append(folders, filepath.Join(folder, "snapshots"))
+			if len(counters) > 0 || t.started > 0 && name == "exits" {
+				folders = append(folders, folder)
+			}
 		}
 	}
-	if err := namePassedOver(filepath.Join(filepath.Dir(data), "covered"), data); err != nil {
-		return err
-	}
-	if len(folders) == 0 {
-		return errors.New("no program of this build was started, so nothing was covered")
-	}
-	fmt.Printf("A program that was killed counts up to its last snapshot, at most a quarter of a second before its end: a function it reached after that is listed below although it ran.\n\n")
-	text, err := output(ctx, root, "go", "tool", "covdata", "func", "-i="+strings.Join(folders, ","))
+	fmt.Printf("A program that was killed counts up to its last report, at most a quarter of a second before its end: a function it reached after that is listed below although it ran.\n\n")
+	text, err := output(ctx, c.data, "go", "tool", "covdata", "func", "-i="+strings.Join(folders, ","))
 	if err != nil {
 		return err
 	}
-	return printUnreached(text)
+	return printUnreached(text, modules)
 }
 
-func namePassedOver(covered, data string) error {
-	built, err := filepath.Glob(filepath.Join(covered, "proctor*"))
-	if err != nil {
-		return err
-	}
-	var never []string
-	for _, path := range built {
-		info, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		_, notStarted := os.Stat(filepath.Join(data, filepath.Base(path)))
-		if !info.IsDir() && filepath.Base(path) != solverName && errors.Is(notStarted, fs.ErrNotExist) {
-			never = append(never, filepath.Base(path))
+func inRepository(file string, modules map[string]string) string {
+	best := ""
+	for module := range modules {
+		if strings.HasPrefix(file, module+"/") && len(module) > len(best) {
+			best = module
 		}
 	}
-	if len(never) > 0 {
-		fmt.Printf("Never started, so none of their own functions are counted or listed below: %s\n", strings.Join(never, ", "))
+	if best == "" {
+		return file
 	}
-	return nil
+	return modules[best] + strings.TrimPrefix(file, best+"/")
 }
 
-func printUnreached(text string) error {
+func printUnreached(text string, modules map[string]string) error {
 	unreached := map[string][]string{}
 	functions := map[string]int{}
 	for line := range strings.Lines(text) {
@@ -185,11 +164,14 @@ func printUnreached(text string) error {
 		if len(fields) != 3 {
 			return fmt.Errorf("go tool covdata func printed a line that can't be read: %q", line)
 		}
-		file := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(fields[0], publicModule), ownModule), ":")
+		if strings.Contains(fields[0], "/"+agentFile+":") {
+			continue
+		}
+		file := strings.TrimSuffix(inRepository(fields[0], modules), ":")
 		folder := filepath.Dir(file)
 		functions[folder]++
 		if fields[2] == "0.0%" {
-			unreached[folder] = append(unreached[folder], file+" "+fields[1])
+			unreached[folder] = append(unreached[folder], file+" "+strings.Replace(fields[1], originalMain, "main", 1))
 		}
 	}
 	missing, all := 0, 0

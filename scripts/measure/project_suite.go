@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -15,35 +13,6 @@ const (
 	suiteProofs    = 4
 	suiteBase      = "base"
 )
-
-func write(dir string, files map[string]string) error {
-	for name, text := range files {
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		mode := os.FileMode(0o644)
-		if strings.HasSuffix(name, ".sh") {
-			mode = 0o755
-		}
-		if err := os.WriteFile(path, []byte(text), mode); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func commitAll(ctx context.Context, dir, message string) error {
-	for _, args := range [][]string{
-		{"add", "--all"},
-		{"-c", "user.name=measure", "-c", "user.email=measure@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--message", message},
-	} {
-		if _, err := output(ctx, dir, "git", args...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 func newRepository(ctx context.Context, dir string, files map[string]string) error {
 	if err := write(dir, files); err != nil {
@@ -113,12 +82,4 @@ environment:
 	files["proctor/proofs/rules.yaml"] = proofs.String()
 	files["calc/calc.go"] = code.String()
 	return files
-}
-
-func suiteFolder(ctx context.Context, given, tmp string) (string, error) {
-	if given != "" {
-		return filepath.Abs(given)
-	}
-	dir := filepath.Join(tmp, "suite")
-	return dir, generatedSuite(ctx, dir)
 }
