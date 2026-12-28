@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "proctor",
-      "source": "./claude-plugin",
+      "source": "./agent-plugin",
       "description": "Teaches coding agents Proctor and, after each turn, tells Claude about any weakening of the protected specifications in the working tree"
     }
   ]

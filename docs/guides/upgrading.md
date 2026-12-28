@@ -45,6 +45,8 @@ An instance's drivers now start, and stop, several at once, at most one for each
 
 When Ctrl-C or SIGTERM comes, every command that reads a repository now waits for the `git` it is running, stops one that hangs after 10 seconds, and exits 2. In a command's very first lookup, and in all of `validate`, `diff`, `approve` and `drivers pin`, the signal ended Proctor alone, and a `git` that hung went on.
 
+The folder `claude-plugin/` of Proctor's repository is now `agent-plugin/`. An installed Claude Code plugin updates as before; copy the Git pre-push hook from `agent-plugin/hooks/git-pre-push.sh` ([A Git pre-push hook](agents.md#a-git-pre-push-hook)).
+
 ## 0.29 to 0.30
 
 A claim or a `save` through a filter that compares a field a cut element lost, such as `json.id` of a ws message over 64 KiB, now fails, since the filter could pick that element too; it passed for the wrong reason. The same holds for a cut text the compared text could match, in any driver's result. Filter on a field that isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).

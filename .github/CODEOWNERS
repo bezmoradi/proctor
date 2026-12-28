@@ -7,7 +7,7 @@
 /.gitmodules @bezmoradi
 /.lfsconfig @bezmoradi
 /scripts/ @bezmoradi
-/claude-plugin/ @bezmoradi
+/agent-plugin/ @bezmoradi
 /.claude-plugin/ @bezmoradi
 /.golangci.yml @bezmoradi
 /.go-arch-lint.yml @bezmoradi
