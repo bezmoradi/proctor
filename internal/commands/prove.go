@@ -59,8 +59,8 @@ Then it also exits 3 with a mutant that doesn't compile, else 1 with one that su
 with one it can't tell about.
 
 With --another-result it settles only the proof with that id and, when it is PROVEN, looks for a
-result the function doesn't give that its rules accept too, for you to judge. That changes neither
-the verdict nor the exit code.
+result the function doesn't give that its rules accept too, for you to judge. That changes
+neither the verdict nor the exit code.
 
 It runs the Z3 program proctor-z3 beside proctor, else the one in this user's cache folder,
 which it downloads when it isn't there; either must match the SHA-256 this proctor holds.
