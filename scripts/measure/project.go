@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"time"
 )
 
 var project = details{
-	programs: []string{"cmd/*", "drivers/*/cmd/*", "simulators/cmd/*"},
+	programs: []string{"cmd/proctor", "cmd/proctor-*", "drivers/*/cmd/*", "simulators/cmd/*"},
 	start:    buildProctor,
 	work:     proctorCommand,
 	race: slices.Concat(
@@ -18,6 +21,10 @@ var project = details{
 		[]string{"CHK-001", "CHK-004", "DIF-001"},
 		[]string{"PRV-014", "PRV-050", "PRV-079"},
 	),
+	longer: longerRun,
+	keeps: map[string]string{
+		"proctor": "the report, which holds every scenario", "proctor-sim": "a journal of the requests it got",
+	},
 	withoutRace: []string{"proctor-sandbox", "proctor-spy", "proctor-driver-golang"},
 	broken:      &proctorInputs,
 	recorded:    "proctor",
@@ -46,7 +53,37 @@ func buildProctor(ctx context.Context, c *copied) error {
 	if err := build(ctx, c.source, c.flags, c.bin); err != nil {
 		return err
 	}
+	if c.tool == leakTool {
+		return growingSuite(ctx, ownSuiteFolder(c), holdFolder(c))
+	}
 	return generatedSuite(ctx, ownSuiteFolder(c))
+}
+
+func longerRun(ctx context.Context, c *copied, units int, look func() error) (ended, error) {
+	only := []string{holdScenario}
+	for n := range units * unitScenarios {
+		only = append(only, scenarioName(n))
+	}
+	type result struct {
+		e   ended
+		err error
+	}
+	over := make(chan result, 1)
+	go func() {
+		e, err := proctorCommand(ctx, c, []string{"run", "--no-progress", "--instances", "1", "--report", c.said + ".json", "--only", strings.Join(only, ",")})
+		over <- result{e, err}
+	}()
+	held := filepath.Join(holdFolder(c), "held")
+	for !exists(held) {
+		select {
+		case early := <-over:
+			return early.e, early.err
+		case <-time.After(betweenLooks):
+		}
+	}
+	err := errors.Join(look(), os.Remove(held))
+	last := <-over
+	return last.e, errors.Join(err, last.err)
 }
 
 func buildForCoverage(ctx context.Context, c *copied) error {
@@ -71,6 +108,8 @@ func buildForCoverage(ctx context.Context, c *copied) error {
 }
 
 func ownSuiteFolder(c *copied) string { return c.bin + "-suite" }
+
+func holdFolder(c *copied) string { return c.bin + "-hold" }
 
 func plainBuild(c *copied) string { return c.bin + "-plain" }
 

@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,4 +103,86 @@ environment:
 	files["proctor/proofs/rules.yaml"] = proofs.String()
 	files["calc/calc.go"] = code.String()
 	return files
+}
+
+const (
+	unitScenarios = 100
+	holdScenario  = "S-HOLD"
+	hold          = `#!/bin/sh
+set -eu
+touch "$1/held"
+while [ -e "$1/held" ]; do sleep 0.05; done
+echo looked at
+`
+	simUp = `#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../environments"
+proctor-sim http --file sim.yaml --addr 127.0.0.1:PORT </dev/null >"$PROCTOR_INSTANCE_DIR/sim.log" 2>&1 &
+echo $! >"$PROCTOR_INSTANCE_DIR/sim.pid"
+curl -fsS --noproxy '*' --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:PORT/state || {
+	cat "$PROCTOR_INSTANCE_DIR/sim.log" >&2
+	exit 1
+}
+printf 'environment: local\ndrivers:\n  cli: {}\n  sim: { base_url: "http://127.0.0.1:PORT", user_agent: measured/1 }\n' >"$PROCTOR_INSTANCE_DIR/binding.yaml"
+`
+	simDown = `#!/bin/sh
+set -eu
+[ -f "$PROCTOR_INSTANCE_DIR/sim.pid" ] || exit 0
+pid=$(cat "$PROCTOR_INSTANCE_DIR/sim.pid")
+kill "$pid"
+while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+`
+)
+
+func scenarioName(n int) string { return fmt.Sprintf("S-%04d", n) }
+
+func growingSuite(ctx context.Context, dir, holdDir string) error {
+	if err := os.Mkdir(holdDir, 0o750); err != nil {
+		return err
+	}
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	_, port, err := net.SplitHostPort(free.Addr().String())
+	if err := errors.Join(err, free.Close()); err != nil {
+		return err
+	}
+	var specification strings.Builder
+	specification.WriteString("scenarios:\n")
+	for n := range manyUnits * unitScenarios {
+		fmt.Fprintf(&specification, `  - id: %s
+    name: command and simulator %d answer
+    steps:
+      - { id: say, do: cli.run, with: { command: say }, expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } } }
+      - { id: ask, do: sim.request, identity: anonymous, with: { method: GET, path: /state }, expect: { equal: { $.status: 200, $.body.state: ok } } }
+`, scenarioName(n), n)
+	}
+	fmt.Fprintf(&specification, `  - id: %s
+    name: everything stays as it is while it is looked at
+    steps:
+      - { id: hold, do: cli.run, with: { command: hold }, expect: { equal: { $.exit_code: 0, $.stdout_text: "looked at\n" } } }
+`, holdScenario)
+	return newRepository(ctx, dir, map[string]string{
+		"proctor/env/up.sh":             strings.ReplaceAll(simUp, "PORT", port),
+		"proctor/checks/hold.sh":        hold,
+		"proctor/env/down.sh":           simDown,
+		"proctor/environments/sim.yaml": "version: 1\nroutes:\n  - id: state\n    match: { method: GET, path: /state }\n    respond: { json: { state: ok } }\n",
+		"proctor/proctor.yaml": `project: growing
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        say: { program: echo, args: [ok], kind: observe }
+        hold: { program: sh, args: [proctor/checks/hold.sh, "` + holdDir + `"], kind: observe, timeout: 1m }
+  sim: { official: http, policy: { sim_target: true } }
+identities:
+  anonymous: { type: none }
+environment: { up: env/up.sh, down: env/down.sh }
+`,
+		"proctor/manifest.yaml":      "specifications:\n  - { id: growing, path: specs/growing.yaml }\n",
+		"proctor/specs/growing.yaml": specification.String(),
+	})
 }

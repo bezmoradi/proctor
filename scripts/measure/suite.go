@@ -34,6 +34,7 @@ func startSuite(ctx context.Context, c *copied) error {
 		return err
 	}
 	var report struct {
+		Errors    []string `json:"errors"`
 		Instances struct {
 			Runs []struct {
 				Index int  `json:"index"`
@@ -42,8 +43,8 @@ func startSuite(ctx context.Context, c *copied) error {
 		} `json:"instances"`
 	}
 	if err := json.Unmarshal(text, &report); err != nil || failed(e) || len(report.Instances.Runs) != 1 || !report.Instances.Runs[0].Kept {
-		said, readErr := c.saidLast()
-		return errors.Join(fmt.Errorf("proctor env up ended with %s\n%s", e, said), err, readErr)
+		said, readErr := os.ReadFile(up.err)
+		return errors.Join(fmt.Errorf("proctor env up ended with %s\n%s\n%s", e, strings.Join(report.Errors, "\n"), tail(said)), err, readErr)
 	}
 	c.instance = strconv.Itoa(report.Instances.Runs[0].Index)
 	return nil

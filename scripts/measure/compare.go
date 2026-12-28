@@ -119,7 +119,7 @@ func compareSides(ctx context.Context, tmp string, sides []*side, rounds int, wo
 		fmt.Printf("%-24s %-26s %-26s %+7.2f%%  %s\n", f.name+", "+f.unit, spread(a), spread(b), 100*(median(b)/median(a)-1), verdict(a, b))
 	}
 	fmt.Printf("MORE and LESS: were the two builds alike, chance alone would give any such line in fewer than %.0f of 100 comparisons.\n", 100*noiseChance)
-	fmt.Printf("Memory is the largest single process; allocations are those of %s itself, not of what it starts.\n", strings.Join(before.programs, " and "))
+	fmt.Printf("Memory is the largest single process; allocations are those of %s, not of what it starts.\n", strings.Join(before.programs, " and "))
 	if before.instance != "" {
 		fmt.Println("So are the processor time and the memory; the wall time is mostly that of Proctor and its drivers.")
 	}

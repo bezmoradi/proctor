@@ -23,6 +23,8 @@ const usage = `usage: go run -C scripts/measure . TOOL [FLAGS] ...
           run the scenarios proctor run's flags choose, or all, and list the functions nothing reached
   race    [-only IDS]
           run scenarios with programs built with Go's race detector; project.go names the ones it runs without -only
+  leak    [-only IDS] -keep DIR
+          do more and more work, and say what goroutines, open files and memory stay behind
   fuzz    [-kind KIND] [-seed N] [-count N | -for TIME] [-lanes N] -keep DIR
           give the program broken input, of each kind project.go names
   repeat  [-times N | -for TIME] [-lanes N] [-limit TIME] [-record] -keep DIR COMMAND...
@@ -46,6 +48,7 @@ var tools = map[string]tool{
 	"profile":  profile,
 	"coverage": coverage,
 	"race":     race,
+	"leak":     leak,
 	"fuzz":     fuzz,
 	"repeat":   repeat,
 }
@@ -56,6 +59,9 @@ type details struct {
 	work        func(ctx context.Context, c *copied, args []string) (ended, error)
 	config      string
 	race        []string
+	leak        []string
+	longer      func(ctx context.Context, c *copied, units int, look func() error) (ended, error)
+	keeps       map[string]string
 	withoutRace []string
 	broken      *breaking
 	recorded    string

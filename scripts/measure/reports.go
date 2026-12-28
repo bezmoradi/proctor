@@ -28,11 +28,12 @@ type report struct {
 }
 
 type started struct {
-	PID    int    `json:"pid"`
-	Host   string `json:"host"`
-	Number int    `json:"number"`
-	Race   bool   `json:"race"`
-	Cover  bool   `json:"cover"`
+	PID     int    `json:"pid"`
+	Command string `json:"command"`
+	Host    string `json:"host"`
+	Number  int    `json:"number"`
+	Race    bool   `json:"race"`
+	Cover   bool   `json:"cover"`
 }
 
 type tally struct {
@@ -128,11 +129,15 @@ func (c *copied) found(program, kind string) ([]string, error) {
 }
 
 func (c *copied) during(ctx context.Context, what string, args []string) (ended, []report, error) {
+	return c.measuring(ctx, what, func() (ended, error) { return project.workOrRun(ctx, c, args) })
+}
+
+func (c *copied) measuring(ctx context.Context, what string, work func() (ended, error)) (ended, []report, error) {
 	if err := c.ask(ctx, what); err != nil {
 		return ended{}, nil, err
 	}
 	number := c.number
-	e, err := project.workOrRun(ctx, c, args)
+	e, err := work()
 	if err != nil {
 		return e, nil, err
 	}
@@ -144,6 +149,11 @@ func (c *copied) during(ctx context.Context, what string, args []string) (ended,
 }
 
 func (c *copied) begin(ctx context.Context) error {
+	if c.tool == leakTool {
+		if err := c.nextAsk(leaking); err != nil {
+			return err
+		}
+	}
 	fmt.Fprintf(os.Stderr, "building and starting %s\n", c.source)
 	c.begun = true
 	return project.startOrUp(ctx, c)
@@ -187,7 +197,7 @@ func (c *copied) didWork(e ended, reports []report) error {
 	switch {
 	case e.code == 3 || e.signal != 0:
 		why = "did no work to measure"
-	case c.instance != "" && e.code != 0:
+	case (c.instance != "" || c.tool == leakTool) && e.code != 0:
 		why = "isn't one to measure, since a scenario didn't pass"
 	case len(reports) == 0:
 		why = "was done, but no program built to be measured reported from it"
@@ -315,7 +325,7 @@ func (c *copied) examine() ([]tally, error) {
 		all = append(all, t)
 	}
 	if !any {
-		return nil, fmt.Errorf("the work was done, but none of the programs built to be measured was started (%s); what starts them must use the ones it builds in the folder it runs in, and a container must also mount $MEASURE_DIR at the same path", strings.Join(c.programs, ", "))
+		return nil, fmt.Errorf("none of the programs built to be measured was started (%s); what starts them must use the ones it builds in the folder it runs in, and a container must also mount $MEASURE_DIR at the same path", strings.Join(c.programs, ", "))
 	}
 	return all, nil
 }

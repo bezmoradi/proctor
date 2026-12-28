@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/coverage"
 	"runtime/debug"
@@ -29,10 +31,28 @@ const (
 	coverMeta        = "covmeta."
 	betweenLooks     = 50 * time.Millisecond
 	betweenSnapshots = 250 * time.Millisecond
+	agentCode        = "main.(*measureAgent)."
 	exitUnmeasured   = 70
 	cleanupTime      = "/cpu/classes/gc/total:cpu-seconds"
 	processorTime    = "/cpu/classes/total:cpu-seconds"
+	leaking          = "leak"
+	steadyFor        = 300 * time.Millisecond
+	mostSettling     = 5 * time.Second
 )
+
+var (
+	plainWord      = regexp.MustCompile(`^[a-z][a-z-]*$`)
+	goroutineState = regexp.MustCompile(`^goroutine [0-9]+ .*?\[([^],]*)`)
+)
+
+var notTheProgram = map[string]bool{
+	"main.startMeasuring":               true,
+	"runtime.acquireSudog":              true,
+	"runtime.newdefer":                  true,
+	"runtime.buildTypeAssertCache":      true,
+	"runtime.buildInterfaceSwitchCache": true,
+	"runtime.(*timers).addHeap":         true,
+}
 
 type measureAgent struct {
 	mu          sync.Mutex
@@ -47,6 +67,7 @@ type measureAgent struct {
 	coverLock   *os.File
 	counters    string
 	snapshot    time.Time
+	project     []string
 	ended       bool
 }
 
@@ -97,15 +118,22 @@ func startMeasuring() *measureAgent {
 	if built["-cover"] == "true" {
 		a.startCoverage()
 	}
+	a.number, a.mode = a.asked()
+	a.answered = a.number
+	if a.mode == leaking {
+		runtime.MemProfileRate = 1
+	}
+	a.project = []string{"main.", info.Main.Path}
+	for _, dependency := range info.Deps {
+		a.project = append(a.project, dependency.Path)
+	}
 	crash := a.create("crash")
 	a.check(debug.SetCrashOutput(crash, debug.CrashOptions{}))
 	a.check(crash.Close())
-	a.number, a.mode = a.asked()
-	a.answered = a.number
 	host, err := os.Hostname()
 	a.check(err)
 	a.write("started", map[string]any{
-		"pid": os.Getpid(), "host": host, "number": a.number, "race": built["-race"] == "true", "cover": built["-cover"] == "true",
+		"pid": os.Getpid(), "command": commandOf(os.Args), "host": host, "number": a.number, "race": built["-race"] == "true", "cover": built["-cover"] == "true",
 	})
 	a.begin(true)
 	return a
@@ -184,6 +212,8 @@ func (a *measureAgent) begin(atStart bool) {
 func (a *measureAgent) finish() {
 	switch a.mode {
 	case "idle":
+	case leaking:
+		a.write(a.part(leaking), a.leftBehind())
 	case "counts":
 		a.writeCounts()
 	case "profile":
@@ -279,6 +309,175 @@ func (a *measureAgent) saveCounters() {
 	a.check(coverage.WriteCounters(&counters))
 	a.place(filepath.Join("snapshots", a.counters), counters.Bytes())
 	a.snapshot = time.Now()
+}
+
+type leftBehind struct {
+	Seconds    float64            `json:"seconds"`
+	Goroutines map[string]float64 `json:"goroutines"`
+	Stuck      map[string]float64 `json:"stuck"`
+	Files      map[string]float64 `json:"files"`
+	Memory     map[string]float64 `json:"memory"`
+}
+
+func commandOf(args []string) string {
+	if len(args) > 1 && plainWord.MatchString(args[1]) {
+		return args[1]
+	}
+	return ""
+}
+
+func (a *measureAgent) leftBehind() leftBehind {
+	a.settle()
+	runtime.GC()
+	runtime.GC()
+	stuck := pprof.Lookup("goroutineleak")
+	if stuck == nil {
+		a.check(errors.New("this version of Go has no goroutineleak profile"))
+	}
+	a.check(stuck.WriteTo(io.Discard, 0))
+	left := leftBehind{Seconds: time.Since(a.began).Seconds(), Files: a.openFiles(), Memory: a.memory()}
+	left.Goroutines, left.Stuck = a.goroutines()
+	return left
+}
+
+func (a *measureAgent) settle() {
+	count, since := runtime.NumGoroutine(), time.Now()
+	for until := time.Now().Add(mostSettling); time.Now().Before(until) && time.Since(since) < steadyFor; time.Sleep(betweenLooks) {
+		if now := runtime.NumGoroutine(); now != count {
+			count, since = now, time.Now()
+		}
+	}
+}
+
+func (a *measureAgent) goroutines() (all, stuck map[string]float64) {
+	text := make([]byte, 1<<20)
+	for {
+		if n := runtime.Stack(text, true); n < len(text) {
+			text = text[:n]
+			break
+		}
+		text = make([]byte, 2*len(text))
+	}
+	all, stuck = map[string]float64{}, map[string]float64{}
+	for block := range strings.SplitSeq(string(text), "\n\n") {
+		header, rest, _ := strings.Cut(block, "\n")
+		state := goroutineState.FindStringSubmatch(header)
+		if state == nil {
+			a.check(fmt.Errorf("a goroutine's first line can't be read: %q", header))
+		}
+		if strings.Contains(rest, agentCode) {
+			continue
+		}
+		where := a.whereWaits(rest, state[1])
+		all[where]++
+		if strings.Contains(state[1], "(leaked)") {
+			stuck[where]++
+		}
+	}
+	return all, stuck
+}
+
+func (a *measureAgent) whereWaits(stack, state string) string {
+	first, own, startedBy := "", "", "at its start"
+	lines := strings.Split(stack, "\n")
+	for i := 0; i+1 < len(lines); i += 2 {
+		place := " (" + filepath.Base(strings.Fields(lines[i+1] + " ?")[0]) + ")"
+		if creator, ok := strings.CutPrefix(lines[i], "created by "); ok {
+			creator, _, _ = strings.Cut(creator, " in goroutine")
+			startedBy = "by " + creator + place
+			break
+		}
+		function := lines[i][:max(0, strings.LastIndex(lines[i], "("))]
+		if first == "" {
+			first = function + place
+		}
+		if own == "" && a.ofProject(function) {
+			own = function + place
+		}
+	}
+	if own == "" {
+		own = first
+	}
+	return "started " + startedBy + ", in " + own + " [" + strings.TrimSuffix(state, " (leaked)") + "]"
+}
+
+func (a *measureAgent) ofProject(function string) bool {
+	for _, path := range a.project {
+		if strings.HasPrefix(function, path) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *measureAgent) openFiles() map[string]float64 {
+	entries, err := os.ReadDir("/dev/fd")
+	a.check(err)
+	kinds := map[int]string{
+		syscall.S_IFREG: "file", syscall.S_IFDIR: "folder", syscall.S_IFSOCK: "socket", syscall.S_IFIFO: "pipe", syscall.S_IFCHR: "device",
+	}
+	open := map[string]float64{}
+	for _, entry := range entries {
+		number, err := strconv.Atoi(entry.Name())
+		a.check(err)
+		var about syscall.Stat_t
+		if err := syscall.Fstat(number, &about); errors.Is(err, syscall.EBADF) {
+			continue
+		} else if err != nil {
+			a.check(err)
+		}
+		kind, ok := kinds[int(about.Mode)&syscall.S_IFMT]
+		if !ok {
+			kind = "other"
+		}
+		open[kind]++
+	}
+	return open
+}
+
+func (a *measureAgent) memory() map[string]float64 {
+	records := make([]runtime.MemProfileRecord, 1024)
+	for {
+		n, ok := runtime.MemProfile(records, false)
+		if ok {
+			records = records[:n]
+			break
+		}
+		records = make([]runtime.MemProfileRecord, 2*n)
+	}
+	held := map[string]float64{}
+	for _, record := range records {
+		if holder := a.holder(record.Stack()); holder != "" {
+			held[holder] += float64(record.InUseBytes())
+		}
+	}
+	return held
+}
+
+func (a *measureAgent) holder(stack []uintptr) string {
+	allocated, own := "", ""
+	frames := runtime.CallersFrames(stack)
+	for more := true; more; {
+		var frame runtime.Frame
+		frame, more = frames.Next()
+		if strings.Contains(frame.Function, agentCode) || notTheProgram[frame.Function] {
+			return ""
+		}
+		if frame.Function == "" || strings.HasPrefix(frame.Function, "runtime.") || strings.HasPrefix(frame.Function, "internal/runtime/") {
+			continue
+		}
+		place := frame.Function + " (" + filepath.Base(frame.File) + ":" + strconv.Itoa(frame.Line) + ")"
+		if allocated == "" {
+			allocated = place
+		}
+		if own == "" && a.ofProject(frame.Function) {
+			own = place
+		}
+	}
+	if own == "" || own == allocated {
+		return allocated
+	}
+	return allocated + ", called from " + own
 }
 
 func (a *measureAgent) part(name string) string { return strconv.Itoa(a.number) + "." + name }
