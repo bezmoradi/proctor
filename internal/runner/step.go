@@ -330,7 +330,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		}
 	}
 	if len(last.leaks) > 0 {
-		r.keepFact(&sr, last.fact, op.Redact, t)
+		r.keepFact(&sr, last.fact, op, t)
 		return leakFailure(sr, last.leaks, n, t, h, readScope{fact: last.fact, act: hs.firstActs[name], acted: hs.firstActs[name].step != ""})
 	}
 	if sr.Phase == PhaseVerification && len(r.implying) > 0 {
@@ -341,7 +341,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	if t.mode == modeNever && last.vacuous {
 		vacuity = unjudgedReasons(last.asserts)
 	}
-	r.keepFact(&sr, last.fact, op.Redact, t)
+	r.keepFact(&sr, last.fact, op, t)
 	sr.Result = Pass
 	if t.mode == modeNever {
 		judgeNever(last)
@@ -650,6 +650,7 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 	local := r.scrubFact(res.Fact, op.Redact)
 	r.scrubHeaders(res.Fact)
 	s := sampleResult{handle: res.Handle, fact: res.Fact, ev: res.Evidence, pass: true, leaks: r.scanFact(h, window, op.Scan, res.Fact), local: local}
+	r.scrub.with(local).trimCuts(res.Fact, factShape(op.FactSchema))
 	for _, c := range checks {
 		a := r.judge(c, res.Fact, op)
 		if a.Result != Pass {
@@ -952,7 +953,7 @@ func judgeNever(last sampleResult) {
 }
 
 func (r *Runner) showLastSample(sr *StepResult, last sampleResult, op protocol.Operation, t timing) {
-	r.keepFact(sr, last.fact, op.Redact, t)
+	r.keepFact(sr, last.fact, op, t)
 	if t.mode == modeNever {
 		judgeNever(last)
 	}

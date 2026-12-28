@@ -13,6 +13,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/secretcut"
 	"github.com/bezmoradi/proctor/protocol/secretname"
 	"proctor/internal/expr"
 )
@@ -348,33 +350,76 @@ func (s *scrubber) cleanProgramName(t string) string {
 }
 
 func (s *scrubber) hideParts(t string) string {
-	longest := 0
-	for _, layer := range s.layers() {
-		longest = max(longest, layer.longest())
-	}
 	var b strings.Builder
 	last := 0
 	for _, at := range afterDriverCut.FindAllStringIndex(t, -1) {
 		if at[0] < last {
 			continue
 		}
-		for from := max(last, at[0]-longest+1); from <= at[0]-partShown; from++ {
-			if s.begins(t[from:at[0]]) {
-				b.WriteString(t[last:from])
-				b.WriteString(redacted)
-				last = at[0]
-				break
-			}
+		if n := s.begun(t[last:at[0]]); n > 0 {
+			b.WriteString(t[last : at[0]-n])
+			b.WriteString(redacted)
+			last = at[0]
 		}
 	}
 	b.WriteString(t[last:])
 	return b.String()
 }
 
+func (s *scrubber) trimCuts(v any, sh schema.Shape) {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if text, isText := e.(string); isText {
+				if mark, ok := cutMarkOf(k); ok && x[mark] == true {
+					x[k] = s.trimCut(text)
+				}
+				continue
+			}
+			s.trimPart(e, sh, expr.Segment{Name: k})
+		}
+	case []any:
+		for i, e := range x {
+			s.trimPart(e, sh, expr.Segment{IsIndex: true, Index: i})
+		}
+	}
+}
+
+func (s *scrubber) trimPart(part any, whole schema.Shape, at expr.Segment) {
+	if sh, app := shapeAt(whole, []expr.Segment{at}); !app {
+		s.trimCuts(part, sh)
+	}
+}
+
+func (s *scrubber) trimCut(text string) string {
+	kept := strings.TrimSuffix(text, string(utf8.RuneError))
+	n := s.begun(kept)
+	if n == 0 {
+		return text
+	}
+	from := len(kept) - n
+	for _, span := range s.spans(kept, from, len(kept)) {
+		from = max(from, span[1])
+	}
+	return kept[:from]
+}
+
+func (s *scrubber) begun(cutText string) int {
+	n := secretcut.Begun(cutText, s.longest(), s.begins)
+	if n < partShown {
+		return 0
+	}
+	return n
+}
+
 func (s *scrubber) longest() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return max(s.values.longest, s.numbers.longest)
+	longest := 0
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		longest = max(longest, layer.values.longest, layer.numbers.longest)
+		layer.mu.Unlock()
+	}
+	return longest
 }
 
 func (s *scrubber) begins(part string) bool {

@@ -53,6 +53,8 @@ An instance's drivers now start, and stop, several at once, at most one for each
 
 When Ctrl-C or SIGTERM comes, every command that reads a repository now waits for the `git` it is running, stops one that hangs after 10 seconds, and exits 2. In a command's very first lookup, and in all of `validate`, `diff`, `approve` and `drivers pin`, the signal ended Proctor alone, and a `git` that hung went on.
 
+A text a driver marks as cut, such as `$.body_text` beside `body_truncated: true`, now ends before a value Proctor hides when the cut falls inside that value, so an approved transcript that holds such a text can change: read the received one and approve it again. Texts without the mark, and what is judged on them, stay as they were ([Cut text](../reference/specifications.md#cut-text)).
+
 `proctor skill install` writes the skill that teaches an agent to work with Proctor to `~/.agents/skills/`, or with `--project` to the repository's `.agents/skills/`, for coding agents other than Claude Code, whose plugin holds the same skill ([The skill](agents.md#the-skill)). Remove a copy you made by hand there first, or give `--replace`.
 
 The folder `claude-plugin/` of Proctor's repository is now `agent-plugin/`. An installed Claude Code plugin updates as before; copy the Git pre-push hook from `agent-plugin/hooks/git-pre-push.sh` ([A Git pre-push hook](agents.md#a-git-pre-push-hook)).

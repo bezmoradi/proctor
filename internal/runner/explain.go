@@ -582,10 +582,7 @@ func (s *scrubber) after(text string, at int) string {
 }
 
 func (s *scrubber) spans(text string, from, to int) [][2]int {
-	longest := 0
-	for _, layer := range s.layers() {
-		longest = max(longest, layer.longest())
-	}
+	longest := s.longest()
 	lo, hi := max(from-longest, 0), min(to+longest, len(text))
 	var out [][2]int
 	for _, layer := range s.layers() {

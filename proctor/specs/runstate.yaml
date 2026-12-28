@@ -1021,3 +1021,27 @@ scenarios:
               INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[8]: give a pattern, a path, or both
               INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[9]: path "$" names the whole fact, which would hide every value of every step; name the field to scrub, such as $.headers.date
               INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[10]: path: JSONPath "$.a[": unclosed '['
+
+  - id: RST-037
+    name: a report and a transcript show a text the driver cut without the hidden value it ends in the middle of, and a whole text to its end
+    steps:
+      - id: cuts
+        do: cli.run
+        with: { command: hiding, args: [cuts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              CUT-1 cut: PASS, the report shows nothing
+              CUT-1 many: PASS, the report shows nothing
+              CUT-1 whole: PASS, the report shows ['invented-', 'invented']
+              CUT-1 own: PASS, the report shows ['invented-', 'invented-', 'invented-']
+              CUT-1 invite: PASS, the report shows nothing
+              CUT-2 cut: FAIL, the report shows nothing
+              cut: the transcript shows nothing, cut 1 times
+              many: the transcript shows nothing, cut 2 times
+              whole: the transcript shows ['invented-'], cut 0 times
+              own: the transcript shows ['invented-'], cut 0 times
+              invite: the transcript shows nothing, cut 1 times
