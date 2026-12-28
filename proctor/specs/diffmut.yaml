@@ -2163,3 +2163,123 @@ scenarios:
                sim_route_match_widened orders.yaml route early: added route early (POST /v1/messages with anthropic tools_include [search]) comes before route chat and may answer requests it answered
               == another-api
                sim_route_match_widened orders.yaml route early: added route early (POST /v1/messages with openai turn followup) comes before route chat and may answer requests it answered
+  - id: DIF-085
+    name: proctor diff lists a dynamodb table or sqs queue alias added or naming another one as driver_scope_widened, and a connection added with what steps may read there, and one gone as narrowed
+    steps:
+      - id: scopes
+        do: cli.run
+        with: { command: diff-guards, args: [scopes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == alias-added
+               driver_scope_widened driver table: tables gained alias cards for table shop-cards: steps may now read and write it
+              == alias-names-another
+               driver_scope_widened driver table: tables alias orders names table shop-cards instead of shop-orders: steps that name it now read and write another table
+              == alias-gone
+              no weakenings
+              Drivers:
+               driver_scope_narrowed driver table: tables lost alias users (table shop-users)
+              == first-queue
+               driver_scope_widened driver queue: queues gained alias jobs for queue shop-jobs: steps may now send to and read it
+              == names-swapped
+               driver_scope_widened driver table: tables alias orders names table shop-users instead of shop-orders: steps that name it now read and write another table
+               driver_scope_widened driver table: tables alias users names table shop-orders instead of shop-users: steps that name it now read and write another table
+              == connection-added
+               driver_scope_widened driver db: connection bank was added, so steps may now read tables or views cards, limits: {"objects":["cards","limits"],"schemas":["public"]}
+              == connection-gone
+              no weakenings
+              Drivers:
+               driver_scope_narrowed driver docs: connection old was removed, so steps no longer read collections users, carts
+  - id: DIF-086
+    name: proctor diff lists what a binding newly gives or takes from a driver or identity the configuration declared already, and not what came or went together with the driver or identity
+    steps:
+      - id: bindings
+        do: cli.run
+        with: { command: diff-guards, args: [bindings] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == known-driver-gets-a-target
+               binding_target_changed local.yaml: the binding changed 1 path
+               drivers.api: + {"base_url":"http://127.0.0.1:9090"}
+              == known-driver-loses-its-target
+               binding_target_changed local.yaml: the binding changed 1 path
+               drivers.web: - {"base_url":"http://127.0.0.1:8080","user_agent":"shop/1"}
+              == known-identity-gets-a-credential
+               binding_identity_changed local.yaml: the binding changed 1 path of the credentials of identity bob
+               identities.bob: + {"token_env":"ALICE"}
+              == known-identity-loses-its-credential
+               binding_identity_changed local.yaml: the binding changed 1 path of the credentials of identity alice
+               identities.alice: - {"token_env":"ALICE"}
+              == new-driver-and-identity
+              no weakenings
+              Drivers:
+               driver_added driver extra: official http with policy null; its steps may touch what this policy allows
+              == driver-and-identity-removed
+              no weakenings
+  - id: DIF-087
+    name: proctor diff lists changed, emptied, removed and unreadable protected_owners as protection_narrowed, and not their order
+    steps:
+      - id: owners
+        do: cli.run
+        with: { command: diff-guards, args: [owners] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == another-owner
+               protection_narrowed proctor/proctor.yaml: protected_owners [@lead, @security] became [@lead, @intern]
+              == owners-gone
+               protection_narrowed proctor/proctor.yaml: protected_owners [@lead, @security] became (none)
+              == owners-empty
+               protection_narrowed proctor/proctor.yaml: protected_owners [@lead, @security] became []
+              == owners-not-a-list
+               not_analysed proctor/proctor.yaml: proctor/proctor.yaml changed but one side doesn't decode as a configuration, so its drivers, mutants, coverage, discovery campaign, scrub rules, approved logs, invariants, fixtures, conditions and specification placement weren't compared; read the file diff
+               protection_narrowed proctor/proctor.yaml: protected_owners [@lead, @security] became (not a list of names)
+              == owners-in-another-order
+              no weakenings
+  - id: DIF-088
+    name: proctor diff lists a sim route that could answer the MCP call a step sends to the application, and not one for another tool or method
+    steps:
+      - id: rpc
+        do: cli.run
+        with: { command: diff-guards, args: [rpc] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == the-tool-a-step-calls
+               sim_route_answers_app sims/vendor.yaml route added: added route added (POST /rpc with body {"method":"tools/call","params":{"name":"search"}}) could answer what a step sends to the application: mcp tools/call search (sent in A-1 call)
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"method":"tools/call","params":{"name":"search"}}
+              == any-tool
+               sim_route_answers_app sims/vendor.yaml route added: added route added (POST /rpc with body {"method":"tools/call"}) could answer what a step sends to the application: mcp tools/call search (sent in A-1 call)
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"method":"tools/call"}
+              == another-tool
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"method":"tools/call","params":{"name":"remove"}}
+              no weakenings
+              == the-first-request
+               sim_route_answers_app sims/vendor.yaml route added: added route added (POST /rpc with body {"method":"initialize"}) could answer what a step sends to the application: mcp initialize (sent in A-1 open)
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"method":"initialize"}
+              == another-method-of-the-protocol
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"method":"ping"}
+              no weakenings
+              == not-posted
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> PUT /rpc with body {"method":"initialize"}
+              no weakenings
+              == a-body-without-a-method
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"name":"search"}
+              no weakenings
