@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"proctor/internal/runlog"
 )
 
 type Slots struct {
@@ -99,14 +101,61 @@ func tryLock(path string) (*os.File, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	busy, err := lockOpen(f)
+	if err != nil || busy {
 		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, true, nil
-		}
-		return nil, false, err
+		return nil, busy, err
 	}
 	return f, false, nil
+}
+
+func lockOpen(f *os.File) (busy bool, err error) {
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return true, nil
+	}
+	return false, err
+}
+
+func CreateHeld(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	busy, err := lockOpen(f)
+	if err == nil && (busy || !isStill(path, f)) {
+		err = errors.New("another process took the new file")
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func isStill(path string, f *os.File) bool {
+	named, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
+	opened, err := f.Stat()
+	return err == nil && os.SameFile(named, opened)
+}
+
+func RemoveUnheld(path string) (removed bool, err error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	busy, err := lockOpen(f)
+	if err != nil || busy || !isStill(path, f) {
+		return false, err
+	}
+	if err := os.Remove(path); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *Slots) Release() {
@@ -155,14 +204,22 @@ func Lock(ctx context.Context, path string, waiting func()) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
+	began, waited := time.Now(), false
 	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return func() { f.Close() }, nil
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
+		busy, err := lockOpen(f)
+		if err != nil {
 			f.Close()
 			return nil, err
+		}
+		if !busy {
+			if waited {
+				runlog.From(ctx).Info("lock taken after a wait", "path", ShownPath(path), "waited_ms", time.Since(began).Milliseconds())
+			}
+			return func() { f.Close() }, nil
+		}
+		if !waited {
+			waited = true
+			runlog.From(ctx).Info("waiting for a lock", "path", ShownPath(path))
 		}
 		if waiting != nil {
 			waiting()

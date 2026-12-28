@@ -28,6 +28,7 @@ import (
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 	"proctor/internal/parallel"
+	"proctor/internal/runlog"
 )
 
 //go:embed official.sum
@@ -535,6 +536,19 @@ func (sess *session) callCtx(ctx context.Context) (context.Context, context.Canc
 }
 
 func (sess *session) start(ctx context.Context, h *host, policy, conn any, secrets protocol.Secrets, probs *problems) {
+	log := runlog.From(ctx).With("driver", h.name)
+	log.Info("driver starting", "program", h.path)
+	began, before := time.Now(), len(probs.msgs)
+	sess.launch(ctx, h, policy, conn, secrets, probs)
+	log = log.With("duration_ms", time.Since(began).Milliseconds())
+	if len(probs.msgs) == before {
+		log.Info("driver started", "version", h.hello.Version)
+		return
+	}
+	log.Warn("driver didn't start", "problems", sess.scrub.walk(slices.Clone(probs.msgs[before:])))
+}
+
+func (sess *session) launch(ctx context.Context, h *host, policy, conn any, secrets protocol.Secrets, probs *problems) {
 	h.policy, h.conn, h.secrets = policy, conn, secrets
 	var c *protocol.Client
 	var err error

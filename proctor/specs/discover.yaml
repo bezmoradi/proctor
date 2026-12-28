@@ -830,7 +830,7 @@ scenarios:
             $.stdout_json.replayed[2].status: discarded
             $.stdout_json.replayed[2].runs[0].reason: "the report's specification proctor/environments/selfcheck/discover-bug/specs/names.yaml doesn't hold table FILE-T05; proctor/environments/selfcheck/discover-replay-files/specs/settings.yaml does"
             $.stdout_json.summary: "replayed 3 of 3 counterexamples of cases from proctor/environments/selfcheck/discover-replay-reports/files-forged.json: 0 reproduce, 3 discarded"
-            $.stderr_text: ""
+          matches: { $.stderr_text: "\\Aproctor discover: the log of this run is /\\S+/\\.proctor/logs/\\S+-discover-[0-9a-f]{12}\\.jsonl\n\\z" }
           absent: [$.stdout_json.promoted, $.stdout_json.stopped]
 
   - id: DSC-082
@@ -884,7 +884,7 @@ scenarios:
             $.stdout_json.replayed[1].runs[0].reason: "the report says fault error-body expects pass, but the campaign's fault expects fail"
             $.stdout_json.replayed[2].runs[0].reason: "fault reset now adds another step to scenario FLT-002 than the one the report captured: {id: discover-fault, do: upstream.fail, as: discover_fault, with: {route: greeting, reset: true}, expect: {equal: {$.active: true}}, save: {discover_fault_mark: $.last_seq, discover_fault_id: $.id}}"
             $.stdout_json.summary: "replayed 3 of 3 fault counterexamples from proctor/environments/selfcheck/discover-replay-reports/faults-forged.json: 0 reproduce, 3 discarded"
-            $.stderr_text: ""
+          matches: { $.stderr_text: "\\Aproctor discover: the log of this run is /\\S+/\\.proctor/logs/\\S+-discover-[0-9a-f]{12}\\.jsonl\n\\z" }
           absent: [$.stdout_json.promoted, $.stdout_json.faults]
 
   - id: DSC-084

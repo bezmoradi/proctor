@@ -47,7 +47,7 @@ report-link)
 	written proctor
 	mkdir "$tmp/away" || exit 9
 	ln -s "$tmp/away" in || exit 9
-	run proctor run --no-progress --browser-screenshots in/../shots --only nosuch
+	run proctor run --no-progress --log off --browser-screenshots in/../shots --only nosuch
 	ls -d "$tmp/shots" 2>/dev/null | sed "s|$tmp|@TMP@|"
 	;;
 report-protected-paths)

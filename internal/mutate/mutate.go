@@ -16,6 +16,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
+	"proctor/internal/runlog"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
 )
@@ -331,6 +332,9 @@ func (r *Result) follow(earlier Result) {
 
 func (p Plan) one(ctx context.Context, src string, m *model.Mutant, name string, out *Outcome) (res Result) {
 	began := time.Now()
+	ctx = runlog.With(ctx, "copy", name)
+	runlog.From(ctx).Info("copy started")
+	defer func() { logCopy(ctx, res) }()
 	label := BaselineID
 	res = Result{ID: BaselineID, Failed: []string{}}
 	if m != nil {
@@ -376,6 +380,16 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, name string,
 		res.infraStop = "the down script " + c.Down.Problem() + " for " + name + "; it may have left containers, processes or images behind, so no further copy was started"
 	}
 	return res
+}
+
+func logCopy(ctx context.Context, res Result) {
+	log := runlog.From(ctx).With("verdict", res.Verdict, "duration_ms", res.DurationMS)
+	switch res.Verdict {
+	case Passed, Killed, Harmless:
+		log.Info("copy ended", "failed", res.Failed)
+	default:
+		log.Warn("copy ended", "failed", res.Failed, "message", res.Message)
+	}
 }
 
 func upStop(up *workcopy.Script, label string, mutant, keepGoing, interrupted bool) string {

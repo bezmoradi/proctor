@@ -45,7 +45,7 @@ in_share() {
 }
 
 prove() {
-	proctor prove "$@" >"$tmp/said" 2>&1
+	proctor prove --log off "$@" >"$tmp/said" 2>&1
 	code=$?
 	sed -E "/^  trusts: /d; s#$tmp#TMP#g; s#(linux|darwin)/(amd64|arm64)#SYSTEM#g; s#agree in [0-9]+ cases?#agree in N cases#; s#within [0-9]+ turns?#within N turns#; s#at most [0-9]+ items? in#at most N items in#" "$tmp/said"
 	echo "exit $code"

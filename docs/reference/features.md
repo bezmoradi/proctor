@@ -617,6 +617,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.instances_driver_list` | On several instances, the terminal lists drivers the same on every instance once, marked `(all instances)`, before each instance's own drivers ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.instances_queue` | The instances of a run take files from one shared queue, largest first by step count, instead of a plan made before the run from saved durations ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |
+| `run.log` | A local `run`, `mutate`, `discover` or `prove` that doesn't pass keeps a log of its work in `~/.proctor/logs/`, whole answers of failed steps included, and names it on stderr; `--log always` keeps it after a pass too and `--log off` writes none ([The log of a run](cli.md#the-log-of-a-run)) | No: a file beside the report |
 | `run.only` | `proctor run --only` | No: a flag |
 | `run.only_order` | `run --only` runs the files in the order it names them, so what one instance ran can be run again ([Repeat what one instance ran](../guides/parallel-instances.md#repeat-what-one-instance-ran)) | No |
 | `run.only_table_case` | `run --only`, `mutate --only` and `report show` also take a table case as `<table>/<case>`, as a run prints it ([Commands](cli.md#commands)) | No |

@@ -1441,7 +1441,7 @@ scenarios:
             $.stdout_json.mode: local
           matches:
             $.stdout_json.errors[0]: "^writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory$"
-            $.stderr_text: "proctor run: writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n$"
+            $.stderr_text: "proctor run: writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\nproctor run: the log of this run is /\\S+/\\.proctor/logs/\\S+-run-[0-9a-f]{12}\\.jsonl\n$"
           length: { $.stdout_json.errors: 1 }
 
   - id: CMD-042

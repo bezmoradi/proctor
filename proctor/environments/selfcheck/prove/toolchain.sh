@@ -15,7 +15,7 @@ Y
 echo "== no go command"
 mkdir "$tmp/few" || exit 9
 for program in proctor git; do ln -s "$(command -v $program)" "$tmp/few/$program" || exit 9; done
-PATH=$tmp/few proctor prove 2>&1
+PATH=$tmp/few proctor prove --log off 2>&1
 echo "exit $?"
 go_wrapper <<'W'
 echo "$1" >>"$tmp/asked"

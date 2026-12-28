@@ -1,7 +1,11 @@
 #!/bin/sh
 set -eu
 binding=$PROCTOR_INSTANCE_DIR/binding.yaml
-mkdir "$PROCTOR_INSTANCE_DIR/tmp"
+mkdir "$PROCTOR_INSTANCE_DIR/tmp" "$PROCTOR_INSTANCE_DIR/home"
+for entry in "$HOME"/* "$HOME"/.[!.]* "$HOME"/..?*; do
+	[ -e "$entry" ] && [ "${entry##*/}" != .proctor ] || continue
+	ln -s "$entry" "$PROCTOR_INSTANCE_DIR/home/"
+done
 fail() {
 	echo "up: $*" >&2
 	exit 1

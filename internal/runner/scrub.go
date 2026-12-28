@@ -32,6 +32,7 @@ type scrubber struct {
 	known   textTree
 	whats   map[string]string
 	over    *scrubber
+	tell    func(values, numbers []string)
 }
 
 type knownValue struct {
@@ -54,6 +55,16 @@ func bareName(name string) string { return strings.Trim(name, `'"]`) }
 type SharedScrub struct{ s *scrubber }
 
 func NewSharedScrub() *SharedScrub { return &SharedScrub{s: &scrubber{}} }
+
+func (sh *SharedScrub) Tell(tell func(values, numbers []string)) { sh.s.tell = tell }
+
+func (sh *SharedScrub) Learn(values, numbers []string) { sh.s.learn(values, numbers) }
+
+func (sh *SharedScrub) LearnTexts(texts []string) {
+	for _, t := range texts {
+		sh.s.add(t)
+	}
+}
 
 func (sh *SharedScrub) Clean(t string) string { return sh.s.clean(t) }
 
@@ -204,10 +215,22 @@ func (s *scrubber) add(v string) {
 			}
 		}
 	}
+	s.learn(forms, nil)
+}
+
+func (s *scrubber) learn(values, numbers []string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, f := range forms {
-		s.values.add(f)
+	knownValues, knownNumbers := len(s.values.all), len(s.numbers.all)
+	for _, v := range values {
+		s.values.add(v)
+	}
+	for _, n := range numbers {
+		s.numbers.add(n)
+	}
+	newValues, newNumbers := slices.Clone(s.values.all[knownValues:]), slices.Clone(s.numbers.all[knownNumbers:])
+	s.mu.Unlock()
+	if s.tell != nil && len(newValues)+len(newNumbers) > 0 {
+		s.tell(newValues, newNumbers)
 	}
 }
 
@@ -215,10 +238,7 @@ func (s *scrubber) addNumber(v string) {
 	if len(v) < minScrubbed {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.numbers.add(v)
-	s.numbers.add(regexp.QuoteMeta(v))
+	s.learn(nil, []string{v, regexp.QuoteMeta(v)})
 }
 
 func (s *scrubber) addLeaves(v any) {

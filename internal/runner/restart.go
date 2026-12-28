@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"proctor/internal/model"
+	"proctor/internal/runlog"
 )
 
 const (
@@ -83,8 +84,11 @@ func (r *Runner) reviveHosts(ctx context.Context, before string, hosts []*host) 
 			continue
 		}
 		rec := DriverRestart{After: h.deadBy, Before: before, At: time.Now().UTC().Format(time.RFC3339Nano), label: h.deadLabel, step: h.deadStep, handle: h.deadHandle}
+		log := runlog.From(ctx).With("driver", h.name, "after", h.deadBy)
+		log.Warn("driver stopped, so it is started again")
 		if msg := r.restart(ctx, h); msg != "" {
 			rec.Result, rec.Message = RestartFailed, r.scrub.clean(msg)
+			log.Warn("driver couldn't be started again", "problem", rec.Message)
 			h.stopped = h.deadBy
 		} else {
 			rec.Result = RestartDone

@@ -395,6 +395,7 @@ func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops [
 			return stateRun{status: runDiscarded, refused: true, reason: err.Error()}, nil
 		}
 		r, cs := en.judged(e.runScenario(ctx, en.ref, sc, true), ops[:k])
+		e.logSequence(en, id, ops[:k], r)
 		if r.status != runHeld {
 			return r, cs
 		}
@@ -427,8 +428,13 @@ func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seq
 	for j, r := range e.runScenarios(ctx, en.ref, scs, true) {
 		i := at[j]
 		rs[i], cs[i] = en.judged(r, batch[i].ops)
+		e.logSequence(en, batch[i].id, batch[i].ops, rs[i])
 	}
 	return rs, cs
+}
+
+func (e *engine) logSequence(en *seqEntry, id string, ops []string, r stateRun) {
+	e.logJudged(r.status == runHeld, r.status, r.reason, r.fails, "case", id, "sequence", en.cfg.ID, "steps", ops)
 }
 
 func (en *seqEntry) judged(r stateRun, ops []string) (stateRun, []SequenceCatch) {

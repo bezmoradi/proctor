@@ -29,6 +29,7 @@ type proveOptions struct {
 	another  string
 	report   string
 	reportTo reportTarget
+	log      logChoice
 }
 
 func newProveCmd(stdout, stderr io.Writer) *cobra.Command {
@@ -79,13 +80,17 @@ See docs/reference/proofs.md.`,
 	cmd.Flags().BoolVar(&o.mutate, "mutate", false, "plant each mutant the proofs list in a copy of the working tree, and check that its proof notices it")
 	cmd.Flags().StringVar(&o.another, "another-result", "", "settle only the proof with this id, and show another result that its rules accept for the same input")
 	cmd.Flags().StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
+	addLogFlag(cmd, &o.log)
 	return cmd
 }
 
 func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code int) {
 	var reader *proofReader
+	log := newRunLog("prove", o.log, stderr)
+	defer func() { log.end(code) }()
 	defer func() {
 		if v := recover(); v != nil {
+			log.panicked(v)
 			if reader != nil {
 				if err := reader.Close(); err != nil {
 					fmt.Fprintf(stderr, "%s: %s\n", proveCommand, unremoved(err))
@@ -96,12 +101,16 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 	}()
 	defer func() { o.reportTo.noteWithheld(proveCommand, stderr) }()
 	refuse := func(code int, msg string) int {
+		log.refused(msg)
 		fmt.Fprintf(stderr, "%s: %s\n", proveCommand, safe(msg))
 		return refusalReport(proveCommand, o.reportTo.path, "", o.json, code, msg, stdout, stderr)
 	}
 	var err error
 	if o.reportTo, err = screenReport(ctx, proveCommand, o.report, o.repo, o.config, true, stderr); err != nil {
 		return refuse(openCode(err), err.Error())
+	}
+	if msg := o.log.problem(); msg != "" {
+		return refuse(exitInvalid, msg)
 	}
 	if o.mutate && o.another != "" {
 		return refuse(exitInvalid, "--another-result asks about one proof, and --mutate settles every proof that lists mutants; give one of the two")
@@ -146,6 +155,7 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 			return refuse(exitInvalid, fmt.Sprintf("--another-result names %q, which isn't the id of a proof in the files the manifest lists", o.another))
 		}
 	}
+	ctx = log.start(ctx, repo.Dir(), rep.ConfigPath)
 	z3, err := findZ3(ctx, proveCommand, stderr)
 	if err != nil {
 		return refuse(exitError, err.Error())

@@ -25,6 +25,12 @@ type Repetition struct {
 }
 
 func (r *Runner) step(ctx context.Context, ref model.StepRef, st model.Step, sr StepResult, vars expr.Vars, hs *handleSet) StepResult {
+	out := r.take(ctx, ref, st, sr, vars, hs)
+	r.logStep(ctx, st, out)
+	return out
+}
+
+func (r *Runner) take(ctx context.Context, ref model.StepRef, st model.Step, sr StepResult, vars expr.Vars, hs *handleSet) StepResult {
 	name, _, _ := model.SplitDo(st.Do)
 	if h := r.sess.hosts[name]; st.Wait != "" && h != nil && h.stopped == "" {
 		d, err := duration.Parse(st.Wait)

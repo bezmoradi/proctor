@@ -24,6 +24,7 @@ import (
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/parallel"
+	"proctor/internal/runlog"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
 )
@@ -616,15 +617,17 @@ func manifestOrder(rep *integrity.Report) map[string]int {
 	return order
 }
 
-func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repoDir string, opt runner.Options, progressOff bool, stderr io.Writer,
+func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity.Report, repoDir string, opt runner.Options, progressOff bool, stderr io.Writer,
 	emit func(func(io.Writer, bool) int) int) int {
 	setup := func(code int, msg string) int {
+		log.refused(msg)
 		se := &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })
 	}
 	opt.Withheld = withOSHeld(opt.Withheld, rep)
 	_, drivers, se := describeSteps(ctx, rep, nil, opt)
 	if se != nil {
+		log.refused(se.Msgs...)
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })
 	}
 	if code := rep.ExitCode(); code != exitOK {
@@ -681,10 +684,11 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	}
 	share.say(stderr, o.brief, count, o.instances, used)
 	opt.RunID = runner.NewRunID()
+	runlog.From(ctx).Info("instances chosen", "instances", slots.Indexes, "why", count.why, "most", count.most, "least", count.least, "run_id", opt.RunID)
 	opt.Subset = sel != nil || len(insts) > 1
 	opt.Whole = specFiles(rep)
 	opt.Described = nil
-	opt.Scrub = runner.NewSharedScrub()
+	opt.Scrub = log.runScrub()
 	rd, err := prepareReceived(ctx, o.received, repoDir, rep, opt.RunID)
 	if err != nil {
 		return setup(pathErrorCode(err), "received transcripts: "+err.Error())
@@ -751,6 +755,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				out.Result = resultName(out.ExitCode)
 			}
 		}
+		logJudged(ctx, out, treeChange)
 		if o.reportTo.path != "" {
 			unfinished := *out
 			unfinished.Aborted = ctx.Err() != nil
@@ -763,6 +768,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			defer caught.Catch()
 			l := lives[k]
 			in := l.in
+			ctx := runlog.With(ctx, "instance", in.Index)
 			run := l.run
 			ended := sync.OnceFunc(func() {
 				tested.Runs[k], testedParts[k] = *run, parts[k]
@@ -773,6 +779,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			defer ended()
 			parts[k] = runner.Part{Instance: in}
 			fail := func(code int, why string) {
+				runlog.From(ctx).Warn("instance didn't run", "problem", why)
 				run.Problem, run.code = why, code
 				parts[k].Code, parts[k].Problem = code, why
 				parts[k].Outcome = runner.InstanceNotStarted(placedFiles, in)
@@ -881,6 +888,25 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	return emit(func(w io.Writer, asJSON bool) int {
 		return writeInstancesRun(w, stderr, asJSON, rep, out, doc, o.tree, inputs)
 	})
+}
+
+func logJudged(ctx context.Context, out *runner.Outcome, treeChange string) {
+	log := runlog.From(ctx)
+	if out.ExitCode == exitOK {
+		log.Info("run judged", "result", out.Result)
+		return
+	}
+	for _, sc := range out.Scenarios {
+		if sc.Result == runner.Pass {
+			continue
+		}
+		message := sc.Message
+		if sc.AppLogs != nil && sc.AppLogs.Message != "" {
+			message = strings.TrimPrefix(message+"; the application's log: "+sc.AppLogs.Message, "; ")
+		}
+		log.Warn("scenario judged", "scenario", sc.ID, "table", sc.Table, "result", sc.Result, "reason", sc.Reason, "message", message)
+	}
+	log.Warn("run judged", "result", out.Result, "reason", out.Reason, "readiness", out.Readiness, "violations", out.Violations, "tree_change", treeChange)
 }
 
 func planQueue(units []runner.SpecFile, plan lifecycle.Plan, instances int) *runner.Queue {

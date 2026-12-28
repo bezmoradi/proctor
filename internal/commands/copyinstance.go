@@ -31,7 +31,7 @@ type copyInstance struct {
 	slots       *lifecycle.Slots
 }
 
-func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, int, string) {
+func openCopyInstance(ctx context.Context, log *runLog, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, int, string) {
 	envPrepare, envUp, envDown := rep.EnvironmentScripts()
 	place, what, err := openEnvPlace(ctx, rep.Config.InstancePrefix(), repoDir)
 	if err != nil {
@@ -39,7 +39,7 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 	}
 	base, shared := place.base, place.shared
 	if t.reuse > 0 {
-		return keptCopyInstance(ctx, base, shared, prefix, rep, repoDir, t, stderr)
+		return keptCopyInstance(ctx, log, base, shared, prefix, rep, repoDir, t, stderr)
 	}
 	slots, code, msg := takeSlots(ctx, base, 1, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number", stderr)
 	if slots == nil {
@@ -63,28 +63,28 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 		return nil, pathErrorCode(err), "instance folder: " + err.Error()
 	}
 	if recovered != "" {
-		fmt.Fprintf(stderr, "%s: %s; see %s\n", who, recovered, lifecycle.ShownPath(filepath.Join(home, recoverLog)))
+		fmt.Fprintf(stderr, "%s: %s; see %s\n", log.who, recovered, lifecycle.ShownPath(filepath.Join(home, recoverLog)))
 	}
-	ci := newCopyInstance(inst, shared, prefix, slots, rep, repoDir, t)
+	ci := newCopyInstance(log, inst, shared, prefix, slots, rep, repoDir, t)
 	ci.env.Up, ci.env.Down, ci.env.LogDir, ci.env.Marker, ci.env.Checkout = envUp, envDown, home, filepath.Join(home, upMarker), repoDir
 	if envPrepare != "" {
-		ci.env.Waiting = waitingForPrepare(who, stderr)
+		ci.env.Waiting = waitingForPrepare(log.who, stderr)
 		ci.prepare, ci.prepareLock = filepath.Join(repoDir, filepath.FromSlash(envPrepare)), filepath.Join(base, "prepare.lock")
 	}
 	return ci, exitOK, ""
 }
 
-func newCopyInstance(inst model.Instance, shared, prefix string, slots *lifecycle.Slots, rep *integrity.Report, repoDir string, t copyTimes) *copyInstance {
+func newCopyInstance(log *runLog, inst model.Instance, shared, prefix string, slots *lifecycle.Slots, rep *integrity.Report, repoDir string, t copyTimes) *copyInstance {
 	ci := &copyInstance{inst: inst, shared: shared, slots: slots,
 		env: workcopy.Env{Prefix: prefix, InstanceDir: inst.Dir, Env: instanceVars(inst, shared), UpLimit: upLimit(t.up), DownLimit: downLimit(t.down)},
 		opt: runner.Options{ReadyTimeout: t.ready, StartTimeout: t.start, InImages: t.inImages, Homes: runner.NewDriverHomes(true), RepoDir: repoDir,
-			ProtectedRoot: rep.ProtectedRoot, Scrub: runner.NewSharedScrub()},
+			ProtectedRoot: rep.ProtectedRoot, Scrub: log.runScrub()},
 	}
 	ci.opt.Instance = &ci.inst
 	return ci
 }
 
-func keptCopyInstance(ctx context.Context, base, shared, prefix string, rep *integrity.Report, repoDir string, t copyTimes, notices io.Writer) (*copyInstance, int, string) {
+func keptCopyInstance(ctx context.Context, log *runLog, base, shared, prefix string, rep *integrity.Report, repoDir string, t copyTimes, notices io.Writer) (*copyInstance, int, string) {
 	slots, code, why := takeKept(ctx, base, t.reuse, notices)
 	if why != "" {
 		return nil, code, why
@@ -92,7 +92,7 @@ func keptCopyInstance(ctx context.Context, base, shared, prefix string, rep *int
 	home := slotHome(base, t.reuse)
 	inst := model.NewInstance(rep.Config.InstancePrefix(), t.reuse)
 	inst.Dir = filepath.Join(home, "state")
-	ci := newCopyInstance(inst, shared, prefix, slots, rep, repoDir, t)
+	ci := newCopyInstance(log, inst, shared, prefix, slots, rep, repoDir, t)
 	ci.env.LogDir, ci.env.KeptEnv = home, filepath.Join(home, "env")
 	return ci, exitOK, ""
 }

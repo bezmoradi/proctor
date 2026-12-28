@@ -614,6 +614,7 @@ var features = []feature{
 	{"run.instances_driver_list", "0.8.0"},
 	{"run.instances_queue", "0.13.0"},
 	{"run.json_refusals", "0.7.0"},
+	{"run.log", "0.31.0"},
 	{"run.only", "0.5.0"},
 	{"run.only_order", "0.29.0"},
 	{"run.only_table_case", "0.28.0"},

@@ -6,7 +6,7 @@ export TMPDIR="$tmp"
 
 reuse() {
 	c=proctor/environments/selfcheck/discover-observed/proctor.yaml
-	proctor discover --reuse-instance 1 -c "$c" --no-progress 2>&1
+	proctor discover --reuse-instance 1 -c "$c" --no-progress --log off 2>&1
 	echo "not kept: exit $?"
 	proctor discover --reuse-instance 1 --down-timeout 3s -c "$c" --no-progress 2>&1
 	echo "with a time limit: exit $?"

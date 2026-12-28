@@ -2,7 +2,7 @@
 . proctor/environments/selfcheck/prove/lib.sh
 
 document() {
-	proctor prove --json "$@" >"$tmp/document" 2>"$tmp/notes"
+	proctor prove --json --log off "$@" >"$tmp/document" 2>"$tmp/notes"
 	code=$?
 	sed "s#$tmp#TMP#g" "$tmp/document"
 	sed "s#$tmp#TMP#g" "$tmp/notes" >&2

@@ -14,6 +14,7 @@ import (
 	"proctor/internal/model"
 	"proctor/internal/mutate"
 	"proctor/internal/proof"
+	"proctor/internal/runlog"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
 )
@@ -154,6 +155,7 @@ func (p *planter) plant(ctx context.Context, of model.Proof, m model.ProofMutant
 		r.Why = fmt.Sprintf("the proof is %s without this edit, and only a PROVEN one can show whether it notices", unchanged)
 		return r, nil
 	}
+	ctx = runlog.With(ctx, "proof", of.ID, "function", of.Function, "mutant", m.ID)
 	err := p.within([]model.Proof{of}, m.Edits, func(reader *proofReader) {
 		s := &settler{reader: reader, solver: p.solver}
 		claim := claimOf(of)
@@ -175,9 +177,10 @@ func (p *planter) plant(ctx context.Context, of model.Proof, m model.ProofMutant
 }
 
 func (s *settler) alone(ctx context.Context, c proof.Claim) proof.Verdict {
-	v := s.engine().Prove(ctx, c)
+	v := proveLogged(ctx, s.engine(), c)
 	if v.Scarce && ctx.Err() == nil {
-		v = s.engine().Prove(ctx, c)
+		runlog.From(ctx).Warn("proof ran short of time or memory, so it is settled again", "why", v.Why)
+		v = proveLogged(ctx, s.engine(), c)
 	}
 	return v
 }

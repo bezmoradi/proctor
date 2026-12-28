@@ -2,7 +2,10 @@
 
 package lifecycle
 
-import "context"
+import (
+	"context"
+	"os"
+)
 
 type Slots struct {
 	Indexes []int
@@ -32,4 +35,12 @@ func HoldShared(path string) error {
 
 func TryLock(path string) (func(), bool, error) {
 	return nil, false, Supported()
+}
+
+func CreateHeld(path string) (*os.File, error) {
+	return nil, Supported()
+}
+
+func RemoveUnheld(path string) (removed bool, err error) {
+	return false, Supported()
 }

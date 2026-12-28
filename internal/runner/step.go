@@ -126,7 +126,8 @@ const leaksShown = 20
 
 func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr StepResult, vars expr.Vars, hs *handleSet, saves bool) (out StepResult) {
 	var captured map[string][]string
-	var lastFact any
+	var lastFact, sent any
+	var asked protocol.Operation
 	sampled, saving := false, false
 	defer func() {
 		for _, name := range slices.Sorted(maps.Keys(captured)) {
@@ -136,6 +137,9 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		}
 		if sampled && !saving {
 			out.Assertions = append(out.Assertions, unsavedSecrets(r.heldSecrets(st, lastFact, vars))...)
+		}
+		if sampled && out.Result != Pass {
+			r.logAnswer(ctx, out, sent, lastFact, asked)
 		}
 	}()
 	errorf := func(format string, args ...any) StepResult {
@@ -182,6 +186,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	args = textWhereText(op.ArgsSchema, st.With, args)
 	r.scrubHeaders(args)
 	r.keepWith(&sr, args)
+	sent, asked = args, op
 	files, err := r.files(op, st.With)
 	if err != nil {
 		return errorf("%v", err)

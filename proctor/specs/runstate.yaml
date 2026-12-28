@@ -10,7 +10,6 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.result: failed
-            $.stderr_text: ""
             $.stdout_json.scenarios[0].steps[0].assertions[1].actual: "[redacted]\n"
             $.stdout_json.scenarios[0].steps[0].assertions[1].secrets: ["the credential of identity \"alice\""]
             $.stdout_json.scenarios[1].steps[0].assertions[1].actual: "[redacted]\n"
@@ -46,6 +45,7 @@ scenarios:
             $.stdout_json.scenarios[7].steps[0].assertions[1].actual: ["[redacted]"]
             $.stdout_json.scenarios[7].steps[0].assertions[1].redacted: ["$.stdout_json.headers.Authorization[0] is hidden because its name holds the credential header \"authorization\""]
           matches:
+            $.stderr_text: "\\Aproctor run: the log of this run is /\\S+/\\.proctor/logs/\\S+-run-[0-9a-f]{12}\\.jsonl\n\\z"
             $.stdout_text: "[^~]+"
             $.stdout_json.scenarios[4].steps[1].message: "the value of binding drivers\\.cli\\.PW_env is in the telemetry at \\$\\.spans\\[0\\]\\.attributes\\['db\\.password'\\] \\(shown as \\[redacted\\]\\): whoever can read the telemetry can read it; the step failed at sample 1 without sampling again, since a value already sent can't be taken back"
 
@@ -57,8 +57,9 @@ scenarios:
         with: { command: runstate-secrets-plain }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 1, $.stderr_text: "" }
+          equal: { $.exit_code: 1 }
           matches:
+            $.stderr_text: "\\Aproctor run: the log of this run is /\\S+/\\.proctor/logs/\\S+-run-[0-9a-f]{12}\\.jsonl\n\\z"
             $.stdout_text: "[^~]*equal \\$\\.stdout_json\\.headers\\.Authorization: value differs: expected \\[\"\\[redacted\\]\"\\], got \\[\"\\[redacted\\]\"\\]; \\$\\.stdout_json\\.headers\\.Authorization\\[0\\] is hidden because its name holds the credential header \"authorization\"\n[^~]*"
           contains: { $.stdout_text: "equal $.stdout_text: value differs: expected \"nope\\n\", got \"[redacted]\\n\"; it holds the credential of identity \"alice\", shown as [redacted]\n" }
 
@@ -132,7 +133,7 @@ scenarios:
         with: { command: runstate-logs-plain }
         expect:
           equal: { $.exit_code: 1 }
-          matches: { $.stderr_text: "(?s).*\\[6/8\\] PASS     L-006 .*\\[8/8\\] PASS     T-002 .*\\[6/8\\] FAIL     L-006      \\(log_changed\\)\n\\[8/8\\] FAIL     T-002      \\(transcript_changed\\)\n" }
+          matches: { $.stderr_text: "(?s).*\\[6/8\\] PASS     L-006 .*\\[8/8\\] PASS     T-002 .*\\[6/8\\] FAIL     L-006      \\(log_changed\\)\n\\[8/8\\] FAIL     T-002      \\(transcript_changed\\)\nproctor run: the log of this run is /\\S+/\\.proctor/logs/\\S+-run-[0-9a-f]{12}\\.jsonl\n" }
 
   - id: RST-006
     name: invariants mark the start dirty, blame a leak, sample a failing invariant once, make a scenario after which one can't be checked an error, and keep the run dirty when one fails as another errors; a scenario that ran has a duration

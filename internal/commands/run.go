@@ -49,6 +49,7 @@ type runOptions struct {
 	badFlags                            string
 	tree                                *treeState
 	reportTo                            reportTarget
+	log                                 logChoice
 }
 
 type treeState struct {
@@ -133,6 +134,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f := cmd.Flags()
 	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
+	addLogFlag(cmd, &o.log)
 	f.BoolVar(&o.authoritative, "authoritative", false, "check a commit for the trusted CI job")
 	f.BoolVar(&o.rehearse, "rehearse", false, "with --authoritative: rehearse the authoritative run on this machine, with every check but the GitHub-only ones (the job's OIDC identity and GitHub's CODEOWNERS check); the report's mode is rehearsal, which no verdict accepts, and it is refused when CI or GITHUB_ACTIONS is set")
 	f.StringVar(&o.commit, "commit", "HEAD", "with --authoritative: the tested commit")
@@ -158,8 +160,11 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	ctx, stop := interruptContext()
 	defer stop()
+	log := newRunLog("run", o.log, stderr)
+	defer func() { log.end(code) }()
 	defer func() {
 		if v := recover(); v != nil {
+			log.panicked(v)
 			code = internalReport("proctor run", v, o.reportTo.path, o.mode(), o.json, stdout, stderr)
 		}
 	}()
@@ -176,6 +181,12 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	if o.badFlags != "" {
 		return refuse(o.badFlags)
+	}
+	if msg := o.log.problem(); msg != "" {
+		return refuse(msg)
+	}
+	if o.authoritative && o.log.flag.Changed {
+		return refuse("--log is for local runs: an authoritative run and its rehearsal write no log, since the report is their evidence and a log holds whole answers")
 	}
 	if o.authoritative && o.inImages {
 		return refuse("--drivers-in-images is for local runs: an authoritative run always starts each repository driver in the image the base commit pins")
@@ -279,7 +290,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), Env: &runner.BindingEnv{}, RepoDir: repo.Dir(),
 		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Screenshots: o.screenshots}
-	return runInstances(ctx, o, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
+	return runInstances(log.start(ctx, repo.Dir(), rep.ConfigPath), o, log, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
 }
 
 const screenshotsRule = "MODE-08"

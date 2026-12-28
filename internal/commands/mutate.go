@@ -34,6 +34,7 @@ type mutateOptions struct {
 	startTimeout                         time.Duration
 	inImages                             bool
 	badFlags                             string
+	log                                  logChoice
 	reportTo                             reportTarget
 }
 
@@ -65,6 +66,7 @@ checks that the specifications fail it.`,
 	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for each run of the down script")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
+	addLogFlag(cmd, &o.log)
 	f.BoolVar(&o.killedByOnly, "killed-by-only", false, "run each mutant that has killed_by against only those scenarios, so a scenario that kills a mutant it doesn't name goes unseen")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each copy finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor mutate runs in local mode only")
@@ -75,13 +77,17 @@ checks that the specifications fail it.`,
 func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	ctx, stop := interruptContext()
 	defer stop()
+	log := newRunLog("mutate", o.log, stderr)
+	defer func() { log.end(code) }()
 	defer func() {
 		if v := recover(); v != nil {
+			log.panicked(v)
 			code = reportInternal("proctor mutate", v, o.reportTo.path, false, o.json, stdout, stderr)
 		}
 	}()
 	defer func() { o.reportTo.noteWithheld("proctor mutate", stderr) }()
 	stopped := func(code int, msg string) int {
+		log.refused(msg)
 		fmt.Fprintln(stderr, "proctor mutate: "+safe(msg))
 		return refusalReport("proctor mutate", o.reportTo.path, "", o.json, code, msg, stdout, stderr)
 	}
@@ -98,6 +104,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	if o.badFlags != "" {
 		return refuse(o.badFlags)
+	}
+	if msg := o.log.problem(); msg != "" {
+		return refuse(msg)
 	}
 	chosen, picked := idList(o.mutants), idList(o.only)
 	repo, err := gitrepo.Open(ctx, o.repo)
@@ -127,6 +136,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	}
 	dc := &driverCheck{}
 	if rep.Config != nil {
+		if rep.ExitCode() == exitOK {
+			ctx = log.start(ctx, repo.Dir(), rep.ConfigPath)
+		}
 		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)})
 	}
 	code = rep.ExitCode()
@@ -134,6 +146,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		code = dc.setup.ExitCode
 	}
 	if code != exitOK {
+		if dc.setup != nil {
+			log.refused(dc.setup.Msgs...)
+		}
 		return emit(func(w io.Writer, asJSON bool) int {
 			return write(w, stderr, asJSON, "MUTATE", rep, dc, code, resultName(code))
 		})
@@ -149,7 +164,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			baseline = onlyScenarios(specs, baselineIDs)
 		}
 	}
-	ci, taken, why := openCopyInstance(ctx, "proctor mutate", rep, repo.Dir(), "proctor-mutant", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
+	ci, taken, why := openCopyInstance(ctx, log, rep, repo.Dir(), "proctor-mutant", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
 	if ci == nil {
 		return stopped(taken, why)
 	}

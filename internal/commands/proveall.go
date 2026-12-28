@@ -4,13 +4,16 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/proof"
+	"proctor/internal/runlog"
 	"proctor/internal/runner"
 )
 
@@ -54,6 +57,7 @@ func settleProofs(ctx context.Context, proofs []model.Proof, reader *proofReader
 	for _, r := range proofResults {
 		doc.Counts[r] = 0
 	}
+	runlog.From(ctx).Info("proofs started", "proofs", len(proofs), "workers", workers)
 	s := &settler{proofs: proofs, reader: reader, solver: solver, another: another, settled: make([]chan settled, len(proofs))}
 	for i := range s.settled {
 		s.settled[i] = make(chan settled, 1)
@@ -103,12 +107,14 @@ func (s *settler) settle(ctx context.Context, engine **proof.Engine, p model.Pro
 			out.panicked = v
 		}
 	}()
+	ctx = runlog.With(ctx, "proof", p.ID, "function", p.Function)
 	v := s.beside(ctx, *engine, p)
 	if v.Scarce && ctx.Err() == nil {
+		runlog.From(ctx).Warn("proof ran short of time or memory, so it is settled again on its own", "why", v.Why)
 		s.together.Lock()
 		defer s.together.Unlock()
 		*engine = s.engine()
-		v = (*engine).Prove(ctx, s.claim(p))
+		v = proveLogged(ctx, *engine, s.claim(p))
 	}
 	return settled{result: s.result(p, v)}
 }
@@ -116,7 +122,24 @@ func (s *settler) settle(ctx context.Context, engine **proof.Engine, p model.Pro
 func (s *settler) beside(ctx context.Context, engine *proof.Engine, p model.Proof) proof.Verdict {
 	s.together.RLock()
 	defer s.together.RUnlock()
-	return engine.Prove(ctx, s.claim(p))
+	return proveLogged(ctx, engine, s.claim(p))
+}
+
+func proveLogged(ctx context.Context, engine *proof.Engine, c proof.Claim) proof.Verdict {
+	log := runlog.From(ctx)
+	log.Info("proof started")
+	began := time.Now()
+	v := engine.Prove(ctx, c)
+	log.Log(ctx, proofLevel(v.Result), "proof settled", "verdict", v.Result, "why", v.Why, "breaks", v.Breaks, "input", v.Input, "gives", v.Gives, "short_of_time_or_memory", v.Scarce,
+		"duration_ms", time.Since(began).Milliseconds())
+	return v
+}
+
+func proofLevel(r proof.Result) slog.Level {
+	if r == proof.Proven {
+		return slog.LevelInfo
+	}
+	return slog.LevelWarn
 }
 
 func (s *settler) take(ctx context.Context, i int, ended <-chan struct{}) proofResult {

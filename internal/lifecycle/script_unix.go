@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"proctor/internal/runlog"
 	"proctor/internal/toolpath"
 )
 
@@ -138,6 +139,7 @@ func RunScript(ctx context.Context, path, workDir string, args, env []string, li
 
 func RunCommand(ctx context.Context, cmd *exec.Cmd, limit Limit) Script {
 	s := supervise(ctx, nil, cmd, limit)
+	logCommand(ctx, cmd, s)
 	if cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
@@ -148,7 +150,10 @@ func run(ctx context.Context, g *Group, path, workDir string, args, env []string
 	cmd := exec.Command(path, args...)
 	cmd.Dir, cmd.Env = workDir, env
 	cmd.Stdout, cmd.Stderr = out, out
-	return supervise(ctx, g, cmd, limit)
+	runlog.From(ctx).Info("script started", "script", path)
+	s := supervise(ctx, g, cmd, limit)
+	logScript(ctx, s, env, out.Name())
+	return s
 }
 
 func supervise(ctx context.Context, g *Group, cmd *exec.Cmd, limit Limit) Script {

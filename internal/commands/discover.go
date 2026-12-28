@@ -37,6 +37,7 @@ type discoverOptions struct {
 	inImages                  bool
 	reuse                     int
 	badFlags                  string
+	log                       logChoice
 	reportTo                  reportTarget
 }
 
@@ -70,6 +71,7 @@ application from a copy of the working tree, and reports each counterexample.`,
 	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for the down script")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
+	addLogFlag(cmd, &o.log)
 	f.IntVar(&o.reuse, "reuse-instance", 0, "run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each batch of cases finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor discover runs in local mode only")
@@ -92,13 +94,17 @@ func reuseRefusal(cmd *cobra.Command, n int) string {
 func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	ctx, stop := interruptContext()
 	defer stop()
+	log := newRunLog("discover", o.log, stderr)
+	defer func() { log.end(code) }()
 	defer func() {
 		if v := recover(); v != nil {
+			log.panicked(v)
 			code = reportInternal("proctor discover", v, o.reportTo.path, false, o.json, stdout, stderr)
 		}
 	}()
 	defer func() { o.reportTo.noteWithheld("proctor discover", stderr) }()
 	stopped := func(code int, msg string) int {
+		log.refused(msg)
 		fmt.Fprintln(stderr, "proctor discover: "+safe(msg))
 		return refusalReport("proctor discover", o.reportTo.path, "", o.json, code, msg, stdout, stderr)
 	}
@@ -115,6 +121,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	if o.badFlags != "" {
 		return refuse(o.badFlags)
+	}
+	if msg := o.log.problem(); msg != "" {
+		return refuse(msg)
 	}
 	var replay discover.Saved
 	if o.replay != "" {
@@ -165,6 +174,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	dc := &driverCheck{}
 	if rep.Config != nil {
+		if rep.ExitCode() == exitOK {
+			ctx = log.start(ctx, repo.Dir(), rep.ConfigPath)
+		}
 		opt := runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)}
 		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, opt)
 		if dc.setup == nil && o.replay == "" {
@@ -176,6 +188,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		code = dc.setup.ExitCode
 	}
 	if code != exitOK {
+		if dc.setup != nil {
+			log.refused(dc.setup.Msgs...)
+		}
 		return emit(func(w io.Writer, asJSON bool) int {
 			return write(w, stderr, asJSON, "DISCOVER", rep, dc, code, resultName(code))
 		})
@@ -185,7 +200,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("--replay " + o.replay + " holds differences from a reference, but " + rep.DiscoveryPath + " has no differential, so there is no reference to start")
 	}
 	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages, reuse: o.reuse}
-	ci, taken, why := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover", times, stderr)
+	ci, taken, why := openCopyInstance(ctx, log, rep, repo.Dir(), "proctor-discover", times, stderr)
 	if ci == nil {
 		return stopped(taken, why)
 	}
@@ -208,7 +223,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	scrubs := []*runner.SharedScrub{ci.opt.Scrub}
 	if diff != nil && (o.replay == "" || len(replay.Differences) > 0) {
 		times.reuse = 0
-		rc, taken, why := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover-reference", times, stderr)
+		rc, taken, why := openCopyInstance(ctx, log, rep, repo.Dir(), "proctor-discover-reference", times, stderr)
 		if rc == nil {
 			return stopped(taken, "the reference: "+why)
 		}

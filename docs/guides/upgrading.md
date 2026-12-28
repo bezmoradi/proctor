@@ -83,6 +83,8 @@ A sequence entry can name under `must_see` the outcomes its sequences must reach
 
 A sequence entry's `model` can list `states`, the moves between them and the answer to a move that must be refused, in place of `writes` and `deletes`. Proctor then tries the forbidden moves too. A run that didn't search every state and move is inconclusive (exit 2). A `model` with `writes` works as it did ([States and forbidden moves](discovery.md#states-and-forbidden-moves)).
 
+A local `proctor run`, `mutate`, `discover` or `prove` that doesn't pass now keeps a log of its work in `~/.proctor/logs/` and names it in a last line on stderr. A script that compares stderr with a fixed text needs `--log off` ([The log of a run](../reference/cli.md#the-log-of-a-run)).
+
 ## 0.29 to 0.30
 
 A claim or a `save` through a filter that compares a field a cut element lost, such as `json.id` of a ws message over 64 KiB, now fails, since the filter could pick that element too; it passed for the wrong reason. The same holds for a cut text the compared text could match, in any driver's result. Filter on a field that isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).

@@ -14,7 +14,7 @@ drivers:
     policy:
       defaults:
         env: [PROCTOR_NO_UPDATE_CHECK]
-        fixed_env: { TMPDIR: "${instance.dir}/tmp", GOCACHE: "${instance.dir}/go-build" }
+        fixed_env: { HOME: "${instance.dir}/home", TMPDIR: "${instance.dir}/tmp", GOCACHE: "${instance.dir}/go-build" }
       commands:
         version:
           program: proctor
@@ -309,7 +309,7 @@ drivers:
           terminal: true
         instances-cap:
           program: sh
-          args: [-c, 't=$(mktemp -d) || exit 9; export TMPDIR="$t"; c=proctor/environments/selfcheck/instances-cap/proctor.yaml; proctor env up -c $c > /dev/null 2>&1; echo "first up exit $?"; proctor env up -c $c; echo "second up exit $?"; proctor env up -c $c --instance 2; echo "up 2 exit $?"; proctor run -c $c --no-progress | grep -E "^(INVALID|RESULT)"; proctor run -c $c --no-progress --reuse-instance 1 | grep -E "^RESULT"; proctor env down -c $c > /dev/null 2>&1; echo "down exit $?"; proctor run -c $c --no-progress | grep -E "^RESULT"; rm -rf "$t"']
+          args: [-c, 't=$(mktemp -d) || exit 9; export TMPDIR="$t"; c=proctor/environments/selfcheck/instances-cap/proctor.yaml; proctor env up -c $c > /dev/null 2>&1; echo "first up exit $?"; proctor env up -c $c; echo "second up exit $?"; proctor env up -c $c --instance 2; echo "up 2 exit $?"; proctor run -c $c --no-progress --log off | grep -E "^(INVALID|RESULT)"; proctor run -c $c --no-progress --reuse-instance 1 | grep -E "^RESULT"; proctor env down -c $c > /dev/null 2>&1; echo "down exit $?"; proctor run -c $c --no-progress | grep -E "^RESULT"; rm -rf "$t"']
           kind: observe
         verdict-local-dirty:
           program: sh
@@ -781,5 +781,10 @@ drivers:
         checking:
           program: sh
           args: [proctor/environments/selfcheck/checking/run.sh]
+          kind: observe
+          extra_args: 1
+        logs:
+          program: python3
+          args: [-I, -B, proctor/environments/selfcheck/logs/check.py]
           kind: observe
           extra_args: 1

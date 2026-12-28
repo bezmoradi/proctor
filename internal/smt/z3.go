@@ -16,6 +16,7 @@ import (
 
 	"proctor/internal/lifecycle"
 	"proctor/internal/proof"
+	"proctor/internal/runlog"
 )
 
 const (
@@ -26,6 +27,8 @@ const (
 	outputLimit = 1 << 20
 	shownOutput = 200
 	lastWords   = 200 * time.Millisecond
+
+	slowQuestion = time.Second
 )
 
 var hangLimit = lifecycle.Limit{Time: time.Hour, Processor: 10 * time.Minute}
@@ -47,11 +50,23 @@ func (e hungError) Error() string { return e.cause.Error() }
 func (e hungError) Unwrap() error { return e.cause }
 
 func (z Z3) Find(ctx context.Context, q proof.Question) proof.Answer {
+	began := time.Now()
 	a, err := z.find(ctx, q)
+	logQuestion(ctx, a, err, time.Since(began))
 	if err != nil {
 		return proof.Answer{Undecided: err.Error(), Work: a.Work, Hung: a.Hung, Scarce: a.Scarce}
 	}
 	return a
+}
+
+func logQuestion(ctx context.Context, a proof.Answer, err error, took time.Duration) {
+	log := runlog.From(ctx).With("duration_ms", took.Milliseconds(), "work", a.Work)
+	switch {
+	case err != nil:
+		log.Info("the solver didn't answer", "error", err.Error(), "hung", a.Hung, "short_of_time_or_memory", a.Scarce)
+	case took >= slowQuestion:
+		log.Info("the solver was slow", "found", a.Found, "undecided", a.Undecided)
+	}
 }
 
 func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {

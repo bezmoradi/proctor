@@ -24,6 +24,7 @@ import (
 	"proctor/internal/integrity"
 	"proctor/internal/model"
 	"proctor/internal/parallel"
+	"proctor/internal/runlog"
 	"proctor/internal/toolpath"
 )
 
@@ -1003,10 +1004,14 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 		}
 		return ReasonEnvironmentNotReady
 	}
+	log := runlog.From(ctx)
+	log.Info("waiting for the drivers to be ready", "limit_ms", r.opt.ReadyTimeout.Milliseconds())
 	if msg := r.waitReady(ctx); msg != "" {
 		stopAll = notReady()
 		out.Readiness = "not ready: " + msg
+		log.Warn("drivers aren't ready", "problem", r.scrub.clean(msg))
 	} else {
+		log.Info("drivers are ready")
 		out.Readiness = "ready"
 		v, msg := r.prove(ctx)
 		switch {
@@ -1076,6 +1081,8 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			began := time.Now()
 			r.progress(Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel})
 			r.at, r.atStep = at, ""
+			ctx := runlog.With(ctx, "scenario", at)
+			runlog.From(ctx).Info("scenario started", "specification", p)
 			r.implying = r.implicationsFor(sc)
 			switch {
 			case stopAll != "":
@@ -1155,6 +1162,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			if ran {
 				res.DurationMS = millis(elapsed)
 			}
+			logScenario(ctx, res)
 			out.add(p, sc, res)
 			done := Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel, Done: true, Result: res.Result, Cleanup: res.Cleanup, Elapsed: elapsed, Scenario: r.failure(res)}
 			if res.Result == NotRun {

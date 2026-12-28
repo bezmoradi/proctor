@@ -58,7 +58,7 @@ prove
 stopped
 rm "$tmp/pids"
 echo "== an interrupt"
-proctor prove >"$tmp/said" 2>&1 &
+proctor prove --log off >"$tmp/said" 2>&1 &
 pid=$!
 n=0
 while [ ! -f "$tmp/pids" ] && [ "$n" -lt 300 ]; do
