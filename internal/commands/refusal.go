@@ -52,10 +52,9 @@ func refusedBeforeStart(cmd *cobra.Command, msg string, asJSON bool, stdout, std
 		var t reportTarget
 		if f := cmd.Flags().Lookup("report"); f != nil && f.Changed {
 			_, err := resolveConfig(cmd, stderr)
-			var refused string
-			t, refused = screenReport(context.Background(), path, f.Value.String(), cmd.Flags().Lookup("repo").Value.String(), cmd.Flags().Lookup("config").Value.String(), err == nil, stderr)
-			if refused != "" {
-				fmt.Fprintf(stderr, "%s: no report written: %s\n", path, safe(refused))
+			t, err = screenReport(context.Background(), path, f.Value.String(), cmd.Flags().Lookup("repo").Value.String(), cmd.Flags().Lookup("config").Value.String(), err == nil, stderr)
+			if err != nil {
+				fmt.Fprintf(stderr, "%s: no report written: %s\n", path, safe(err.Error()))
 			}
 		}
 		defer t.noteWithheld(path, stderr)

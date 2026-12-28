@@ -191,7 +191,7 @@ func openEnvSite(ctx context.Context, o envOptions, what string, stderr io.Write
 	}
 	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
-		return refuse(exitInvalid, openRefusal(err))
+		return refuse(openCode(err), openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor env "+what, stderr)
 	rep := integrity.LoadConfig(integrity.WorkTreeSource{Root: repo.Dir()}, o.config)

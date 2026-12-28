@@ -103,9 +103,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return refusalReport("proctor discover", o.reportTo.path, "", o.json, code, msg, stdout, stderr)
 	}
 	refuse := func(msg string) int { return stopped(exitInvalid, msg) }
-	var refused string
-	if o.reportTo, refused = screenReport(ctx, "proctor discover", o.report, o.repo, o.config, true, stderr); refused != "" {
-		return refuse(refused)
+	var err error
+	if o.reportTo, err = screenReport(ctx, "proctor discover", o.report, o.repo, o.config, true, stderr); err != nil {
+		return stopped(openCode(err), err.Error())
 	}
 	if o.authoritative {
 		return refuse("--authoritative isn't available: discover runs in local mode only, and what it finds never changes a verdict (OD-15)")
@@ -125,7 +125,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	}
 	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
-		return refuse(openRefusal(err))
+		return stopped(openCode(err), openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor discover", stderr)
 	promote := ""
@@ -185,12 +185,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("--replay " + o.replay + " holds differences from a reference, but " + rep.DiscoveryPath + " has no differential, so there is no reference to start")
 	}
 	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages, reuse: o.reuse}
-	ci, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover", times, stderr)
-	if err != nil {
-		if ctx.Err() != nil {
-			return stopped(exitError, err.Error())
-		}
-		return refuse(err.Error())
+	ci, taken, why := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover", times, stderr)
+	if ci == nil {
+		return stopped(taken, why)
 	}
 	defer ci.release()
 	ci.opt.Scans = runner.NewSharedScans()
@@ -211,12 +208,9 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	scrubs := []*runner.SharedScrub{ci.opt.Scrub}
 	if diff != nil && (o.replay == "" || len(replay.Differences) > 0) {
 		times.reuse = 0
-		rc, err := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover-reference", times, stderr)
-		if err != nil {
-			if ctx.Err() != nil {
-				return stopped(exitError, "the reference: "+err.Error())
-			}
-			return refuse("the reference: " + err.Error())
+		rc, taken, why := openCopyInstance(ctx, "proctor discover", rep, repo.Dir(), "proctor-discover-reference", times, stderr)
+		if rc == nil {
+			return stopped(taken, "the reference: "+why)
 		}
 		defer rc.release()
 		rc.opt.Scans = runner.NewSharedScans()

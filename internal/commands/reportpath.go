@@ -285,6 +285,8 @@ func reportProtections(ctx context.Context, who, repoArg, config string, configK
 	switch _, plain := errors.AsType[*gitrepo.NotRepositoryError](err); {
 	case plain:
 		unknown = "-r " + repoArg + " isn't a folder in a Git repository"
+	case gitrepo.Stopped(err):
+		return nil, err
 	case err != nil:
 		unknown = "-r " + repoArg + ": " + err.Error()
 	default:
@@ -309,6 +311,8 @@ func holderProtections(ctx context.Context, folder, unknown string) ([]protectio
 	for {
 		judged, inside, gitErr := gitrepo.GitDirAt(ctx, folder)
 		switch {
+		case gitrepo.Stopped(gitErr):
+			return nil, gitErr
 		case inside && len(out) == 0:
 			return []protection{{gitDir: judged}}, nil
 		case !inside:
@@ -368,6 +372,9 @@ func holderProtection(ctx context.Context, folder, holder, unknown string, gitEr
 	var repo *gitrepo.Repo
 	if gitErr == nil {
 		repo, gitErr = gitrepo.Open(ctx, folder)
+	}
+	if gitrepo.Stopped(gitErr) {
+		return protection{}, gitErr
 	}
 	if gitErr != nil {
 		if unknown == "" {
@@ -485,6 +492,9 @@ func screenFolder(ctx context.Context, given string, ph physicalPath, kind outpu
 		return invalidPath("%s", protection{gitDir: dir}.gitDirRefusal(given, outside+"it"))
 	}
 	holders, err := holderProtections(ctx, ph.folder(kind), "")
+	if gitrepo.Stopped(err) {
+		return fmt.Errorf("%s: %w", given, err)
+	}
 	if err != nil {
 		return invalidPath("%s: %v", given, err)
 	}
@@ -593,42 +603,42 @@ func commandProtection(cmd *cobra.Command, top string, stderr io.Writer) ([]prot
 	return []protection{p}, nil
 }
 
-func screenReport(ctx context.Context, who, given, repoArg, config string, configKnown bool, stderr io.Writer) (reportTarget, string) {
+func screenReport(ctx context.Context, who, given, repoArg, config string, configKnown bool, stderr io.Writer) (reportTarget, error) {
 	t := reportTarget{given: given}
 	if given == "" {
-		return t, ""
+		return t, nil
 	}
 	if last, _ := utf8.DecodeLastRuneInString(given); isSeparator(last) {
-		return t, "--report " + given + " ends in a separator, so it names a folder; give the path of the report file"
+		return t, fmt.Errorf("--report %s ends in a separator, so it names a folder; give the path of the report file", given)
 	}
 	if base := given[strings.LastIndexFunc(given, isSeparator)+1:]; base == "." || base == ".." {
-		return t, "--report " + given + " ends in \"" + base + "\", so it names a folder; give the path of the report file"
+		return t, fmt.Errorf("--report %s ends in %q, so it names a folder; give the path of the report file", given, base)
 	}
 	ph, err := resolvePhysical(given)
 	if err != nil {
-		return t, "--report " + given + ": " + err.Error()
+		return t, fmt.Errorf("--report %s: %w", given, err)
 	}
 	if dir, ok := gitDirPart(ph); ok {
-		return t, protection{gitDir: dir}.gitDirRefusal("--report "+given, "give a path outside it")
+		return t, errors.New(protection{gitDir: dir}.gitDirRefusal("--report "+given, "give a path outside it"))
 	}
 	ps, err := reportProtections(ctx, who, repoArg, config, configKnown, ph, stderr)
 	if err != nil {
-		return t, "--report " + given + ": " + err.Error()
+		return t, fmt.Errorf("--report %s: %w", given, err)
 	}
 	for _, p := range ps {
 		if msg := p.judge(&t, ph); msg != "" {
-			return t, msg
+			return t, errors.New(msg)
 		}
 	}
 	target, err := checkReportPath(given, ph)
 	if err != nil {
 		t.withheld = ""
-		return t, "--report " + err.Error()
+		return t, fmt.Errorf("--report %w", err)
 	}
 	if t.withheld == "" {
 		t.path = target
 	}
-	return t, ""
+	return t, nil
 }
 
 func commitReportRefusal(t *reportTarget, repoDir string, rep *integrity.Report) string {

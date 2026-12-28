@@ -194,7 +194,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	repo, err := gitrepo.Open(ctx, o.c.repo)
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(openRefusal(err)))
-		return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, exitInvalid, openRefusal(err), stdout, stderr)
+		return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, openCode(err), openRefusal(err), stdout, stderr)
 	}
 	defer closeRepo(repo, "proctor run", stderr)
 	o.repoDir = repo.Dir()

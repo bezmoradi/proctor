@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -32,26 +31,19 @@ type copyInstance struct {
 	slots       *lifecycle.Slots
 }
 
-func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, error) {
+func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, int, string) {
 	envPrepare, envUp, envDown := rep.EnvironmentScripts()
-	base, err := instancesFolder(rep.Config.InstancePrefix(), repoDir)
+	place, what, err := openEnvPlace(ctx, rep.Config.InstancePrefix(), repoDir)
 	if err != nil {
-		return nil, fmt.Errorf("instance folders: %w", err)
+		return nil, pathErrorCode(err), what + err.Error()
 	}
-	here, err := checkoutFolder(ctx, base, repoDir)
-	if err != nil {
-		return nil, fmt.Errorf("instance folders: %w", err)
-	}
-	shared := filepath.Join(here, sharedDir)
-	if err := privateFolder(shared); err != nil {
-		return nil, fmt.Errorf("the shared folder: %w", err)
-	}
+	base, shared := place.base, place.shared
 	if t.reuse > 0 {
 		return keptCopyInstance(ctx, base, shared, prefix, rep, repoDir, t, stderr)
 	}
-	slots, _, msg := takeSlots(ctx, base, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number", stderr)
+	slots, code, msg := takeSlots(ctx, base, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number", stderr)
 	if slots == nil {
-		return nil, errors.New(msg)
+		return nil, code, msg
 	}
 	inst := model.NewInstance(rep.Config.InstancePrefix(), slots.Indexes[0])
 	home := slotHome(base, inst.Index)
@@ -66,9 +58,9 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 	if err := homeFolder(home, inst.Dir, kept); err != nil {
 		slots.Release()
 		if recovered != "" {
-			return nil, fmt.Errorf("instance folder: %w; %s, and its log is %s", err, recovered, lifecycle.ShownPath(kept))
+			return nil, pathErrorCode(err), fmt.Sprintf("instance folder: %v; %s, and its log is %s", err, recovered, lifecycle.ShownPath(kept))
 		}
-		return nil, fmt.Errorf("instance folder: %w", err)
+		return nil, pathErrorCode(err), "instance folder: " + err.Error()
 	}
 	if recovered != "" {
 		fmt.Fprintf(stderr, "%s: %s; see %s\n", who, recovered, lifecycle.ShownPath(filepath.Join(home, recoverLog)))
@@ -79,7 +71,7 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 		ci.env.Waiting = waitingForPrepare(who, stderr)
 		ci.prepare, ci.prepareLock = filepath.Join(repoDir, filepath.FromSlash(envPrepare)), filepath.Join(base, "prepare.lock")
 	}
-	return ci, nil
+	return ci, exitOK, ""
 }
 
 func newCopyInstance(inst model.Instance, shared, prefix string, slots *lifecycle.Slots, rep *integrity.Report, repoDir string, t copyTimes) *copyInstance {
@@ -92,17 +84,17 @@ func newCopyInstance(inst model.Instance, shared, prefix string, slots *lifecycl
 	return ci
 }
 
-func keptCopyInstance(ctx context.Context, base, shared, prefix string, rep *integrity.Report, repoDir string, t copyTimes, notices io.Writer) (*copyInstance, error) {
-	slots, _, why := takeKept(ctx, base, t.reuse, notices)
+func keptCopyInstance(ctx context.Context, base, shared, prefix string, rep *integrity.Report, repoDir string, t copyTimes, notices io.Writer) (*copyInstance, int, string) {
+	slots, code, why := takeKept(ctx, base, t.reuse, notices)
 	if why != "" {
-		return nil, errors.New(why)
+		return nil, code, why
 	}
 	home := slotHome(base, t.reuse)
 	inst := model.NewInstance(rep.Config.InstancePrefix(), t.reuse)
 	inst.Dir = filepath.Join(home, "state")
 	ci := newCopyInstance(inst, shared, prefix, slots, rep, repoDir, t)
 	ci.env.LogDir, ci.env.KeptEnv = home, filepath.Join(home, "env")
-	return ci, nil
+	return ci, exitOK, ""
 }
 
 func instanceVars(inst model.Instance, shared string) []string {

@@ -124,7 +124,7 @@ func ciApproval(ctx context.Context, o approvalOptions, stdout, stderr io.Writer
 	}
 	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
-		return fail(exitInvalid, "%s", openRefusal(err))
+		return fail(openCode(err), "%s", openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor ci approval", stderr)
 	head, err := repo.ResolveCommit("HEAD")

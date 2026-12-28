@@ -86,9 +86,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 		return refusalReport("proctor mutate", o.reportTo.path, "", o.json, code, msg, stdout, stderr)
 	}
 	refuse := func(msg string) int { return stopped(exitInvalid, msg) }
-	var refused string
-	if o.reportTo, refused = screenReport(ctx, "proctor mutate", o.report, o.repo, o.config, true, stderr); refused != "" {
-		return refuse(refused)
+	var err error
+	if o.reportTo, err = screenReport(ctx, "proctor mutate", o.report, o.repo, o.config, true, stderr); err != nil {
+		return stopped(openCode(err), err.Error())
 	}
 	if o.authoritative {
 		return refuse("--authoritative isn't available: mutate runs in local mode only, and an authoritative run doesn't run mutants (OD-15)")
@@ -102,7 +102,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	chosen, picked := idList(o.mutants), idList(o.only)
 	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
-		return refuse(openRefusal(err))
+		return stopped(openCode(err), openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor mutate", stderr)
 	emit := func(render func(w io.Writer, asJSON bool) int) int {
@@ -149,12 +149,9 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			baseline = onlyScenarios(specs, baselineIDs)
 		}
 	}
-	ci, err := openCopyInstance(ctx, "proctor mutate", rep, repo.Dir(), "proctor-mutant", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
-	if err != nil {
-		if ctx.Err() != nil {
-			return stopped(exitError, err.Error())
-		}
-		return refuse(err.Error())
+	ci, taken, why := openCopyInstance(ctx, "proctor mutate", rep, repo.Dir(), "proctor-mutant", copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages}, stderr)
+	if ci == nil {
+		return stopped(taken, why)
 	}
 	defer ci.release()
 	plan := mutate.Plan{

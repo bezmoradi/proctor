@@ -17,7 +17,7 @@ scenarios:
 Y
 commit base
 git=$(command -v git)
-mkdir "$tmp/hangs"
+mkdir "$tmp/hangs" "$tmp/out"
 cat >"$tmp/hangs/git" <<S
 #!/bin/sh
 for arg; do
@@ -40,9 +40,11 @@ hung status SIGTERM proctor run --no-progress
 hung status SIGINT proctor run --no-progress
 hung ls-files SIGTERM proctor run --no-progress
 hung status SIGTERM proctor prove --json
+hung "$tmp/out" SIGTERM proctor run --no-progress --report ../out/report.json
+hung "$tmp/out" SIGINT proctor mutate --report ../out/report.json
 wait
 n=0
 while [ "$n" -lt "$cases" ]; do
 	n=$((n + 1))
-	cat "$tmp/case-$n.out"
+	sed "s#$tmp#TMP#g" "$tmp/case-$n.out"
 done

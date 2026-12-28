@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
@@ -208,6 +209,8 @@ func checkReceivedFlag(ctx context.Context, flag, root string) (string, bool, er
 	screen := func() error {
 		inside, err := screenOutputFolder(ctx, flag, ph, root, false)
 		switch {
+		case gitrepo.Stopped(err):
+			return fmt.Errorf("--received %w", err)
 		case err != nil:
 			return invalidPath("--received %v", err)
 		case inside:

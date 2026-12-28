@@ -14,8 +14,15 @@ func closeRepo(repo *gitrepo.Repo, who string, stderr io.Writer) {
 	}
 }
 
+func openCode(err error) int {
+	if gitrepo.Stopped(err) {
+		return exitError
+	}
+	return exitInvalid
+}
+
 func openRefusal(err error) string {
-	if _, ok := errors.AsType[*gitrepo.VersionError](err); ok {
+	if _, ok := errors.AsType[*gitrepo.VersionError](err); ok || gitrepo.Stopped(err) {
 		return err.Error()
 	}
 	_, plain := errors.AsType[*gitrepo.NotRepositoryError](err)

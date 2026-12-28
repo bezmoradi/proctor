@@ -170,9 +170,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return refusalReport("proctor run", o.reportTo.path, o.mode(), o.json, code, msg, stdout, stderr)
 	}
 	refuse := func(msg string) int { return stopped(exitInvalid, msg) }
-	var refused string
-	if o.reportTo, refused = screenReport(ctx, "proctor run", o.report, c.repo, c.config, true, stderr); refused != "" {
-		return refuse(refused)
+	var err error
+	if o.reportTo, err = screenReport(ctx, "proctor run", o.report, c.repo, c.config, true, stderr); err != nil {
+		return stopped(openCode(err), err.Error())
 	}
 	if o.badFlags != "" {
 		return refuse(o.badFlags)
@@ -244,14 +244,14 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	repo, err := gitrepo.Open(ctx, c.repo)
 	if err != nil {
-		return refuse(openRefusal(err))
+		return stopped(openCode(err), openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor run", stderr)
 	o.tree = readTreeState(repo, "proctor run", markedDirty, stderr)
 	if o.set("browser-screenshots") {
 		dir, err := screenshotsFolder(ctx, o.screenshots, repo.Dir())
 		if err != nil {
-			return refuse(err.Error())
+			return stopped(openCode(err), err.Error())
 		}
 		o.screenshots = dir
 	}
@@ -300,7 +300,7 @@ func screenshotsFolder(ctx context.Context, flag, repoDir string) (string, error
 	inside, err := screenOutputFolder(ctx, flag, ph, root, false)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("%s %v (%s)", what, err, screenshotsRule)
+		return "", fmt.Errorf("%s %w (%s)", what, err, screenshotsRule)
 	case inside:
 		return "", fmt.Errorf("%s %s is inside the repository; screenshots aren't redacted, so they are written outside it, where they can't be committed by mistake: give a folder outside it (%s)", what, flag, screenshotsRule)
 	}

@@ -15,6 +15,8 @@ Proctor isn't backward compatible: each release series, such as 0.30, reads only
 
 A fake's `where` with an exact `$.seq`, such as `where: { $.seq: 1 }`, now finds the entry; it never did, so a claim that no such entry exists passed for the wrong reason and now fails when there is one ([Reading what a fake received](../reference/drivers/fakes.md#reading-what-a-fake-received)).
 
+`proctor mutate` and `proctor discover` exit 2, no longer 3, when Proctor can't open the folders or locks of the instance they start, as `proctor run` does. Every command exits 2, no longer 3, when Proctor stopped a `git` that hung after Ctrl-C or SIGTERM while it looked for the repository.
+
 With several instances, a log line that holds what another instance learned later is a secret now fails the run, as on one instance ([Application logs](specifications.md#application-logs)).
 
 A mutant that only scenarios outside its `killed_by` failed is now `error`, no longer `killed_elsewhere`, when a `killed_by` scenario ended ERROR or didn't run, so `proctor mutate` exits 2 instead of 1 if no other mutant survived ([Mutation testing](mutation-testing.md)).

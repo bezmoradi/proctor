@@ -24,6 +24,11 @@ func (e *hungError) Error() string {
 	return fmt.Sprintf("git %s hadn't ended %s after the interrupt, so Proctor stopped it", e.command, hungAfter)
 }
 
+func Stopped(err error) bool {
+	_, hung := errors.AsType[*hungError](err)
+	return hung
+}
+
 func (r *Repo) Hung() error {
 	if r == nil {
 		return nil

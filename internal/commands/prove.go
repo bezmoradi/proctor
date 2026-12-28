@@ -81,13 +81,13 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 		fmt.Fprintf(stderr, "%s: %s\n", proveCommand, safe(msg))
 		return refusalReport(proveCommand, o.reportTo.path, "", o.json, code, msg, stdout, stderr)
 	}
-	var refused string
-	if o.reportTo, refused = screenReport(ctx, proveCommand, o.report, o.repo, o.config, true, stderr); refused != "" {
-		return refuse(exitInvalid, refused)
+	var err error
+	if o.reportTo, err = screenReport(ctx, proveCommand, o.report, o.repo, o.config, true, stderr); err != nil {
+		return refuse(openCode(err), err.Error())
 	}
 	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
-		return refuse(exitInvalid, openRefusal(err))
+		return refuse(openCode(err), openRefusal(err))
 	}
 	defer closeRepo(repo, proveCommand, stderr)
 	documented := o.json || o.report != ""
