@@ -138,7 +138,7 @@ func (b *binding) mgmtClassify(ctx context.Context, err error, what string) *pro
 	var verify *tls.CertificateVerificationError
 	switch {
 	case errors.As(err, &me) && me.status == http.StatusUnauthorized:
-		return protocol.Lastingf(protocol.CauseUnreachable, "%s: the management API at %s refused the user name and password in management_url_env (401 %s)", what, b.mgmt.where(), me.reason)
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s: the management API at %s refused the user name and password in management_url_env (401 %s)", what, b.mgmt.where(), b.scrub(me.reason))
 	case errors.As(err, &me):
 		return protocol.Errorf(protocol.CauseQueryError, "%s: %s", what, b.scrub(me.Error()))
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()):

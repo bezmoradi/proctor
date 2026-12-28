@@ -41,6 +41,7 @@ forms = [*urls.values()]
 for password in (broker, watcher):
     forms += [password, urllib.parse.quote(password, safe=""), urllib.parse.quote_plus(password, safe="")]
 told = [(500, "a note on " + form) for form in forms]
+told += [(401, watcher)]
 for status, reason in told:
     reasons.append((status, reason))
     show("rabbitmq", driver.call("queue", {"queue": "jobs"}))

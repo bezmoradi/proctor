@@ -1225,6 +1225,7 @@ scenarios:
               rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
               rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
               rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
+              rabbitmq: read queue jobs in vhost /: the management API at http://127.0.0.1:PORT refused the user name and password in management_url_env (401 [redacted])
 
   - id: DRV-036
     name: "the ws driver takes a credential out of an address and a refused handshake's headers and body, and the mcp driver says once which server didn't answer"
