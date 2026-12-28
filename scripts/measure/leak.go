@@ -25,6 +25,7 @@ const (
 	shownPlaces  = 5
 	steadyRise   = 4
 	memoryFigure = "memory"
+	leastMemory  = 4096
 	calledFrom   = ", called from "
 	needNot      = "; when that is as it should be, name it in comeAndGo in project.go)"
 )
@@ -61,7 +62,7 @@ var leakFigures = []struct {
 }{
 	{"goroutines", 0.5, func(l leftBehind) map[string]float64 { return l.Goroutines }},
 	{"open files", 0.5, func(l leftBehind) map[string]float64 { return l.Files }},
-	{memoryFigure, 4096, func(l leftBehind) map[string]float64 { return l.Memory }},
+	{memoryFigure, leastMemory, func(l leftBehind) map[string]float64 { return l.Memory }},
 }
 
 func leak(ctx context.Context, args []string) (int, error) {
@@ -353,7 +354,8 @@ func (g *grown) judge(ctx context.Context, programs []tally) (int, error) {
 	}
 	var says []string
 	if len(judged) > 0 {
-		says = append(says, "No leak found in "+strings.Join(slices.Sorted(maps.Keys(judged)), ", ")+".")
+		says = append(says, "No leak found in "+strings.Join(slices.Sorted(maps.Keys(judged)), ", ")+".",
+			fmt.Sprintf("Memory that grows by under %d bytes with each unit of work can go unseen: the more requests a unit makes, the smaller the leak it shows.", leastMemory))
 	}
 	if len(stuckOnly) > 0 {
 		says = append(says, "No goroutine waits for good in "+strings.Join(stuckOnly, ", ")+", which didn't stay up, so nothing else of it was judged.")
