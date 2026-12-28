@@ -102,11 +102,17 @@ func readConfig(src Source, configPath string) *Report {
 	return r
 }
 
-func Load(src Source, configPath string) *Report { return load(src, configPath, false) }
+func Load(src Source, configPath string) *Report { return load(src, configPath, nil, false) }
 
-func LoadWithProofsAlone(src Source, configPath string) *Report { return load(src, configPath, true) }
+func LoadWithProofsAlone(src Source, configPath string) *Report {
+	return load(src, configPath, nil, true)
+}
 
-func load(src Source, configPath string, proofsAlone bool) *Report {
+func LoadChanged(src Source, passed *Report) *Report {
+	return load(src, passed.ConfigPath, passed, false)
+}
+
+func load(src Source, configPath string, passed *Report, proofsAlone bool) *Report {
 	r := readConfig(src, configPath)
 	man, manifestTop, whole := r.loadManifest(src)
 	alone := proofsAlone && man != nil && len(man.Specifications) == 0 && len(man.Proofs) > 0
@@ -123,7 +129,7 @@ func load(src Source, configPath string, proofsAlone bool) *Report {
 	}
 	r.validatePlacement(man, manifestPath)
 
-	r.loadSpecs(src, man, manifestPath, whole)
+	r.loadSpecs(src, man, manifestPath, whole, passed.specs())
 	r.loadProofs(src, manifestPath, manifestTop)
 	r.loadMutation(src, cfg)
 	r.loadEnvironment(src, cfg)
@@ -152,10 +158,26 @@ type listedSpec struct {
 	part         *Report
 }
 
-func (r *Report) loadSpecs(src Source, man *model.Manifest, manifestPath string, whole bool) {
+type knownSpec struct {
+	sum  string
+	spec *model.Spec
+}
+
+func (r *Report) specs() map[string]knownSpec {
+	if r == nil || len(r.Findings) > 0 {
+		return nil
+	}
+	known := map[string]knownSpec{}
+	for _, sf := range r.Specs {
+		known[sf.Path] = knownSpec{sum: r.Hashes[sf.Path], spec: sf.Spec}
+	}
+	return known
+}
+
+func (r *Report) loadSpecs(src Source, man *model.Manifest, manifestPath string, whole bool, known map[string]knownSpec) {
 	mark := len(r.Findings)
 	listed := r.readListed(src, man, manifestPath, whole)
-	parallel.Each(len(listed), func(i int) { listed[i].decode() })
+	parallel.Each(len(listed), func(i int) { listed[i].decode(known) })
 	firstIn := map[string]string{}
 	for _, l := range listed {
 		r.keepDecoded(l, firstIn)
@@ -205,11 +227,15 @@ func (r *Report) readListed(src Source, man *model.Manifest, manifestPath string
 	return listed
 }
 
-func (l *listedSpec) decode() {
+func (l *listedSpec) decode(known map[string]knownSpec) {
 	if !l.found || l.unreadable != nil {
 		return
 	}
 	l.sum = sha(l.data)
+	if k, ok := known[l.path]; ok && k.sum == l.sum {
+		l.spec, l.data = k.spec, nil
+		return
+	}
 	var spec model.Spec
 	l.misread = strictyaml.Decode(l.data, &spec)
 	l.data = nil

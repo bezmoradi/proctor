@@ -396,6 +396,9 @@ func (e *engine) load(files map[string][]byte) *integrity.Report {
 		rep.AddInvalid("INT-15", e.p.ConfigPath, err.Error())
 		return rep
 	}
+	if e.base != nil {
+		return integrity.LoadChanged(src, e.base)
+	}
 	return integrity.Load(src, e.p.ConfigPath)
 }
 
