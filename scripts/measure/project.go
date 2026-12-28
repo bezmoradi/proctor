@@ -119,16 +119,19 @@ func proctorCommand(ctx context.Context, c *copied, args []string) (ended, error
 		return ended{}, err
 	}
 	proctor, folder, selfCheck := filepath.Join(c.bin, "proctor"), root, []string{"run", "--no-progress", "--report", c.said + ".json"}
+	found := false
 	switch c.tool {
 	case raceTool:
 		args = slices.Concat(selfCheck, []string{"--instances", "2"}, args)
 	case coverTool:
 		proctor, args = filepath.Join(plainBuild(c), "proctor"), append(selfCheck, args...)
 	default:
-		folder = ownSuiteFolder(c)
+		folder, found = ownSuiteFolder(c), len(args) > 0 && slices.Contains([]string{"prove", "mutate", "discover"}, args[0])
 	}
 	p := program{args: append([]string{proctor}, args...), dir: folder, env: programsFirst(c.bin), out: c.said + ".out", err: c.said + ".err", patient: true}
-	return p.run(ctx)
+	e, err := p.run(ctx)
+	e.found = found && e.code == 1
+	return e, err
 }
 
 func programsFirst(bin string) []string {

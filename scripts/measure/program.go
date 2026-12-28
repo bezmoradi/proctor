@@ -34,6 +34,7 @@ type program struct {
 
 type ended struct {
 	code      int
+	found     bool
 	signal    syscall.Signal
 	overLimit bool
 	wall      time.Duration

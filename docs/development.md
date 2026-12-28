@@ -52,7 +52,7 @@ This repository has no Go tests, so `go test -race`, `-bench`, `-benchmem`, `-co
 
 | Tool | What it answers | Exit 1 when |
 |---|---|---|
-| `compare [-rounds N] OLD NEW COMMAND...` | Is one commit faster than another, or lighter on memory? | the two builds don't end the same way |
+| `compare [-rounds N] OLD NEW COMMAND...` | Is one commit faster than another, or lighter on memory? | `prove`, `mutate` or `discover` finds something with one of the builds only |
 | `profile [-keep DIR] COMMIT COMMAND...` | Where does a command spend its time, its allocations and its waiting? | |
 | `coverage -keep DIR [-- RUN-FLAGS...]` | Which functions does no scenario reach? | |
 | `race [-only IDS]` | Do two goroutines use the same memory without agreeing on it ([Data races](#data-races))? | it finds a race |

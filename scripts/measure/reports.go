@@ -197,10 +197,8 @@ func (c *copied) counted(ctx context.Context, args []string) (ended, map[string]
 func (c *copied) didWork(e ended, reports []report) error {
 	why := ""
 	switch {
-	case e.code == 3 || e.signal != 0:
-		why = "did no work to measure"
-	case (c.instance != "" || c.tool == leakTool) && e.code != 0:
-		why = "isn't one to measure, since a scenario didn't pass"
+	case failed(e) && !e.found:
+		why = "isn't one to measure, since it wasn't done or a scenario didn't pass"
 	case len(reports) == 0:
 		why = "was done, but no program built to be measured reported from it"
 	default:

@@ -183,7 +183,7 @@ func scaled(values []float64, percent int) []float64 {
 func (s *side) measure(ctx context.Context, work []string) ([]float64, error) {
 	e, counts, err := s.counted(ctx, work)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the %s build: %w", s.name, err)
 	}
 	if s.exit != "" && s.exit != e.String() {
 		return nil, fmt.Errorf("the %s build ended with %s, and before with %s, so its runs can't be compared", s.name, e, s.exit)
