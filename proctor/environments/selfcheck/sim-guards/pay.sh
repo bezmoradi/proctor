@@ -13,7 +13,7 @@ routes:
     match: { service: pay.v1.Payments, method: Charge }
     respond: { message: { id: ch_1, total: { currency: EUR, units: 15 } }, delay: 50ms }
   - id: watch
-    match: { service: pay.v1.Payments, method: WatchCharge, message: { after: 5, since: "2026-01-01T00:00:00Z", wait: 1.5s, key: a-b_, states: [1, 2], live: true } }
+    match: { service: pay.v1.Payments, method: WatchCharge, message: { after: 5, since: "2026-01-01T00:00:00Z", wait: 1.5s, key: a-b_, states: [1, 2], live: true, rate: 0.1 } }
     respond: { messages: [{ state: PENDING }, { state: CAPTURED }] }
 Y
 echo 'syntax = "proto3"; package pay.v1;' >"$folder/pay.proto"

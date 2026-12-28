@@ -1836,3 +1836,99 @@ scenarios:
               == proto-edited
                sim_response_changed pay.yaml: the .proto files the sim compiles changed
                file money.proto: holds other bytes
+
+  - id: DIF-080
+    name: proctor diff lists a gRPC route added or moved before another as sim_route_match_widened when one call could match both, also when they spell one value in two ways, and as added when their metadata or message rules that out
+    steps:
+      - id: grpc-order
+        do: cli.run
+        with: { command: sim-guards, args: [grpc-order] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == catches-all
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge) comes before route declined, charged and may answer calls it answered
+              == last
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/Charge
+              no weakenings
+              == another-text
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with metadata.x-region "us") comes before route charged and may answer calls it answered
+              == region-that-rules-it-out
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with metadata.x-region "us", metadata.x-trace "a", message {"amount_cents":1}) comes before route charged and may answer calls it answered
+              == pattern-that-may-match
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with metadata.x-region matches "e.", message {"currency":"EUR"}) comes before route declined, charged and may answer calls it answered
+              == pattern-that-cannot-match
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with metadata.x-region matches "u.") comes before route charged and may answer calls it answered
+              == both-patterns
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with metadata.authorization matches "Basic .+") comes before route declined, charged and may answer calls it answered
+              == another-number
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"amount_cents":1000}) comes before route charged and may answer calls it answered
+              == another-number-as-text
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"amount_cents":"1000"}) comes before route charged and may answer calls it answered
+              == same-number-as-text
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"amount_cents":"999"}) comes before route declined, charged and may answer calls it answered
+              == same-number-with-a-fraction
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"amount_cents":999}) comes before route declined, charged and may answer calls it answered
+              == enum-by-its-number
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"card":{"brand":1}}) comes before route declined, charged and may answer calls it answered
+              == unset-field
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"card":{"brand":null}}) comes before route declined, charged and may answer calls it answered
+              == another-name
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"amountCents":999}) comes before route declined, charged and may answer calls it answered
+              == inner-field-that-rules-it-out
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"card":{"brand":"amex"}}) comes before route charged and may answer calls it answered
+              == object-for-a-value
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"card":"visa"}) comes before route charged and may answer calls it answered
+              == no-later-route-and-the-same-number-as-text
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"after":"5"}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == same-time-in-another-zone
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"since":"2026-01-01T01:00:00+01:00"}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == another-time
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"since":"2026-01-01T01:00:00Z"}
+              no weakenings
+              == same-duration-with-more-digits
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"wait":"1.500s"}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == another-duration
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"wait":"2s"}
+              no weakenings
+              == same-bytes-in-the-other-alphabet
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"key":"a+b/"}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == other-bytes
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"key":"a+c/"}
+              no weakenings
+              == same-list-with-text
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"states":["1",2]}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == another-list
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"states":[1,3]}
+              no weakenings
+              == shorter-list
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"states":[1]}
+              no weakenings
+              == text-for-a-list
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"states":"1"}
+              no weakenings
+              == same-float-with-more-digits
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"rate":0.10000000149011612}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == another-float
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"rate":0.1001}
+              no weakenings
+              == truth-as-text
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"live":"true"}
+              no weakenings
+              == another-truth
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"live":false}
+              no weakenings
+              == moved
+               sim_route_match_widened pay.yaml route charged: route charged moved before route declined and may answer calls it answered

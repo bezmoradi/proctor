@@ -19,6 +19,8 @@ With `app_logs: { otel: … }`, Proctor reads the receiver's log records once mo
 
 `proctor diff` now lists a field of a sim's answer that changed from `null` to `{}` or back ([Simulator route files](../reference/diff.md#simulator-route-files)).
 
+`proctor diff` now lists a gRPC route added or moved ahead of another as `sim_route_match_widened`, no longer as added, when their messages hold one value in two spellings, such as `5` and `"5"` ([Simulator route files](../reference/diff.md#simulator-route-files)).
+
 `proctor mutate` and `proctor discover` exit 2, no longer 3, when Proctor can't open the folders or locks of the instance they start, as `proctor run` does. Every command exits 2, no longer 3, when Proctor stopped a `git` that hung after Ctrl-C or SIGTERM while it looked for the repository.
 
 A run whose `PROCTOR_ENV_FILE` can't be deleted after `down` now exits 2 and names the file, and a temporary folder that can't be removed is named on stderr ([What the scripts get](environments.md#what-the-scripts-get)).
