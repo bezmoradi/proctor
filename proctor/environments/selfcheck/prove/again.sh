@@ -15,7 +15,7 @@ func init() {
 func Same(a int8) int8 { return a }
 G
 rules <<'Y'
-  - { id: FIRST, name: n, function: calc.Same, ensures: ["result == a"] }
-  - { id: SECOND, name: n, function: calc.Same, ensures: ["result == a"] }
+  - { id: ONE, name: n, function: calc.Same, ensures: ["result == a"] }
+  - { id: TWO, name: n, function: calc.Same, ensures: ["result == a"] }
 Y
-prove | sed 's/end within [^,]*,/end within N,/'
+prove | sed -E 's/(ONE|TWO)  n$/EITHER  n/; s/end within [^,]*,/end within N,/' | LC_ALL=C sort

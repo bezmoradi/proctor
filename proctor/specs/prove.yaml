@@ -1366,25 +1366,22 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: "== go list\nUNKNOWN  SAME-1  the same number\n  why: the package in calc can't be read: go list: files of Go's build cache went missing while go used them, so something else emptied the cache; run the command again: # internal/runtime/maps; /go/src/internal/runtime/maps/group.go:8:2: could not import internal/abi (open TMP/cache/22/22b29fbdbc80ede3b38964a20f3114c4147a1c49a4266871b2402e82b954f41b-d: no such file or directory)\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n== go test\nUNKNOWN  SAME-1  the same number\n  why: the formula can't be compared with the compiled function: the program that runs the function can't be built: go test: files of Go's build cache went missing while go used them, so something else emptied the cache; run the command again: # internal/runtime/maps; /go/src/internal/runtime/maps/group.go:8:2: could not import internal/abi (open TMP/cache/22/22b29fbdbc80ede3b38964a20f3114c4147a1c49a4266871b2402e82b954f41b-d: no such file or directory)\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-077
-    name: "a program that doesn't end in time for one proof runs again for the next"
+    name: "a program that doesn't end in time for one proof runs again for the next, whichever of the two runs first"
     steps:
       - id: again
-        do: cli.run
-        with: { command: prove, args: [again] }
-        timeout: 60s
+        do: cli.start
+        as: again
+        with: { command: prove-long, args: [again] }
+        expect: { equal: { $.started: true } }
+      - id: ended
+        do: cli.output
+        on: again
+        eventually: { within: 3m, every: 1s }
         expect:
           equal:
+            $.exited: true
             $.exit_code: 0
-            $.stdout_text: |
-              UNKNOWN  FIRST  n
-                why: the formula can't be compared with the compiled function: the program that runs the function didn't end within N, so it was stopped; look at the package's init functions and variables, which run first
-              PROVEN   SECOND  n
-                compared: the formula and the compiled function agree in N cases
-
-              2 proofs: 1 proven, 1 unknown
-              int and uint count as 64 bits wide.
-              RESULT: ERROR (exit 2, local, non-authoritative)
-              exit 2
+            $.stdout_text: "\n  compared: the formula and the compiled function agree in N cases\n  why: the formula can't be compared with the compiled function: the program that runs the function didn't end within N, so it was stopped; look at the package's init functions and variables, which run first\n2 proofs: 1 proven, 1 unknown\nPROVEN   EITHER  n\nRESULT: ERROR (exit 2, local, non-authoritative)\nUNKNOWN  EITHER  n\nexit 2\nint and uint count as 64 bits wide.\n"
   - id: PRV-078
     name: "a program that waits is given longer than one that calculates: an init that sleeps for 12 seconds is no reason for UNKNOWN, and one that never ends is stopped by the processor time it used"
     steps:
