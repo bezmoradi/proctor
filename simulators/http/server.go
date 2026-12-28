@@ -80,7 +80,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	}
 	e := s.routes.entry(r, routeID, route, body)
 	if refused != nil {
-		e.Refused = refused.Error()
+		e.refuse(refused)
 	}
 	fault, seq := s.arrive(e, routeID, refused == nil)
 	target := escaped
@@ -96,7 +96,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	}
 	if refused != nil {
 		s.journal.answered(e, http.StatusBadRequest, nil)
-		s.logf("%s 400 (refused: %s)", line, refused.Error())
+		s.logf("%s 400 (refused: %s)", line, e.Refused)
 		s.routes.base(w.Header(), r)
 		w.Header().Set("X-Proctor-Sim", "refused")
 		writeJSON(w, http.StatusBadRequest, refusalBody(route.validate, refused, seq))

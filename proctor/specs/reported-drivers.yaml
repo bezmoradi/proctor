@@ -201,3 +201,32 @@ scenarios:
               a form, as text: "grant_type=none&client_secret=[redacted]", invalid_request
               nothing: null, invalid_client
               the log and the printed messages hold the secret 0 times
+  - id: RPD-013
+    name: "a fake of an AI model's API that refuses a request says why, without quoting a body its redact changed"
+    steps:
+      - id: refused
+        do: cli.run
+        with: { command: reported-drivers, args: [refused] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              http: messages.0.content.0.tool_use_id: tool_use_id [redacted] names no tool_use block of an earlier assistant turn
+              http: messages.0.content.0.tool_use_id: tool_use_id [redacted] names no tool_use block of an earlier assistant turn
+              http: messages.3: tool_use ids were found without tool_result blocks immediately after: [redacted]; the next message must be a user message that starts with them
+              http: messages.2.content: tool_use ids were found without tool_result blocks immediately after: [redacted]
+              http: messages.2.content: tool_use ids were found without tool_result blocks immediately after: [redacted]
+              http: input.0.content.0.type: a [redacted] message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got [redacted]
+              http: input.0.content.0.type: a [redacted] message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got [redacted]
+              http: input.0.content.0.type: a [redacted] message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got [redacted]; the route's prompt_matches, first_prompt_matches or system_matches can't read the prompt from a part the API doesn't document
+              http: the log and the printed messages hold the secret 0 times
+              http, nothing hidden: messages.0.content.0.tool_use_id: tool_use_id invented-key-1 names no tool_use block of an earlier assistant turn
+              http, nothing hidden: messages.0.content.0.tool_use_id: tool_use_id map[id:invented-key-1] names no tool_use block of an earlier assistant turn
+              http, nothing hidden: messages.3: tool_use ids were found without tool_result blocks immediately after: invented-key-1, b; the next message must be a user message that starts with them
+              http, nothing hidden: messages.2.content: tool_use ids were found without tool_result blocks immediately after: invented-key-1
+              http, nothing hidden: messages.2.content: tool_use ids were found without tool_result blocks immediately after: b
+              http, nothing hidden: input.0.content.0.type: a user message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got "invented-key-1"
+              http, nothing hidden: input.0.content.0.type: a user message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got a type that isn't text ([invented-key-1])
+              http, nothing hidden: input.0.content.0.type: a user message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got "invented-key-1"; the route's prompt_matches, first_prompt_matches or system_matches can't read the prompt from a part the API doesn't document
+              http, nothing hidden: the log and the printed messages hold the secret 22 times

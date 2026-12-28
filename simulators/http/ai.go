@@ -245,8 +245,7 @@ func (m *aiMatch) unreadable(body any) *refusal {
 			continue
 		}
 		if why := responsesContent(role, item, fmt.Sprintf("input.%d", i)); why != nil {
-			why.text += "; the route's prompt_matches, first_prompt_matches or system_matches can't read the prompt from a part the API doesn't document"
-			return why
+			return why.because("; the route's prompt_matches, first_prompt_matches or system_matches can't read the prompt from a part the API doesn't document")
 		}
 	}
 	return nil

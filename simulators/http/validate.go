@@ -105,19 +105,38 @@ func (m *Memory) lookup(id string) *servedAnswer {
 }
 
 type refusal struct {
-	place string
-	text  string
+	place    string
+	text     string
+	unquoted string
 }
 
-func (r *refusal) Error() string {
+type sent struct{ value any }
+
+func (s sent) String() string { return fmt.Sprint(s.value) }
+
+func (r *refusal) Error() string { return r.at(r.text) }
+
+func (r *refusal) at(text string) string {
 	if r.place == "" {
-		return r.text
+		return text
 	}
-	return r.place + ": " + r.text
+	return r.place + ": " + text
+}
+
+func (r *refusal) because(more string) *refusal {
+	return &refusal{place: r.place, text: r.text + more, unquoted: r.unquoted + more}
 }
 
 func refuse(place, format string, args ...any) *refusal {
-	return &refusal{place: place, text: fmt.Sprintf(format, args...)}
+	r := &refusal{place: place, text: fmt.Sprintf(format, args...)}
+	unquoted := slices.Clone(args)
+	for i, a := range unquoted {
+		if _, quoted := a.(sent); quoted {
+			unquoted[i] = Redacted
+		}
+	}
+	r.unquoted = fmt.Sprintf(format, unquoted...)
+	return r
 }
 
 type block struct {
@@ -225,11 +244,11 @@ func checkToolResults(turns []turn) *refusal {
 					continue
 				}
 				if other != "" {
-					return refuse(b.place, "tool_result blocks must come first in a user turn, before any other block, and this one comes after a %s block", other)
+					return refuse(b.place, "tool_result blocks must come first in a user turn, before any other block, and this one comes after a %s block", sent{other})
 				}
 				id, isText := b.value["tool_use_id"].(string)
 				if !isText || !used[id] {
-					return refuse(b.place+".tool_use_id", "tool_use_id %v names no tool_use block of an earlier assistant turn", b.value["tool_use_id"])
+					return refuse(b.place+".tool_use_id", "tool_use_id %v names no tool_use block of an earlier assistant turn", sent{b.value["tool_use_id"]})
 				}
 			}
 		}
@@ -252,7 +271,7 @@ func checkToolResults(turns []turn) *refusal {
 		next := turns[ti+1]
 		at := fmt.Sprintf("messages.%d", next.first)
 		if next.role != roleUser {
-			return refuse(at, "%s: %s; the next message must be a user message that starts with them", missingToolResult, strings.Join(ids, ", "))
+			return refuse(at, "%s: %s; the next message must be a user message that starts with them", missingToolResult, sent{strings.Join(ids, ", ")})
 		}
 		answered := map[string]bool{}
 		for _, b := range next.blocks {
@@ -270,7 +289,7 @@ func checkToolResults(turns []turn) *refusal {
 			}
 		}
 		if len(missing) > 0 {
-			return refuse(at+".content", "%s: %s", missingToolResult, strings.Join(missing, ", "))
+			return refuse(at+".content", "%s: %s", missingToolResult, sent{strings.Join(missing, ", ")})
 		}
 	}
 	return nil
@@ -478,12 +497,12 @@ func responsesContent(role string, item map[string]any, at string) *refusal {
 		}
 		typ, _ := part["type"].(string)
 		if !slices.Contains(allowed, typ) {
-			return refuse(where, "a %s message's content part is one of %s, got %s", role, strings.Join(allowed, ", "), describeType(part["type"]))
+			return refuse(where, "a %s message's content part is one of %s, got %s", sent{role}, strings.Join(allowed, ", "), sent{describeType(part["type"])})
 		}
 		if j == 0 {
 			first = typ
 		} else if role == roleAssistant && slices.Contains(responsesOutputParts, first) != slices.Contains(responsesOutputParts, typ) {
-			return refuse(where, "an assistant message's content parts are all %s, or all %s, got %s after %s", strings.Join(responsesOutputParts, " and "), strings.Join(responsesInputParts, ", "), typ, first)
+			return refuse(where, "an assistant message's content parts are all %s, or all %s, got %s after %s", strings.Join(responsesOutputParts, " and "), strings.Join(responsesInputParts, ", "), sent{typ}, sent{first})
 		}
 	}
 	return nil

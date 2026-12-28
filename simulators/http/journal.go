@@ -48,7 +48,15 @@ type Entry struct {
 	FaultID       string              `json:"fault_id"`
 	Refused       string              `json:"refused,omitempty"`
 
-	size int64
+	bodyHides bool
+	size      int64
+}
+
+func (e *Entry) refuse(why *refusal) {
+	e.Refused = why.Error()
+	if e.bodyHides {
+		e.Refused = why.at(why.unquoted)
+	}
 }
 
 type Journal struct {
@@ -183,6 +191,7 @@ func (rs *Routes) entry(r *http.Request, route string, rt *Route, body capture) 
 		}
 	}
 	kept := rs.redactBody(r.Header.Get("Content-Type"), body)
+	e.bodyHides = kept.changed
 	limit := MaxBodyKept
 	if rt != nil && rt.record != nil {
 		limit = rt.record.kept
