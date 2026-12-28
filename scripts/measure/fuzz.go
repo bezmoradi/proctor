@@ -114,7 +114,7 @@ func fuzz(ctx context.Context, args []string) (int, error) {
 	if err := changedSince(ctx); err != nil {
 		return 0, err
 	}
-	if keep, err = newFolder(keep); err != nil {
+	if keep, err = unusedFolder(keep); err != nil {
 		return 0, err
 	}
 	tmp, remove, err := temporary()
@@ -158,6 +158,9 @@ func fuzz(ctx context.Context, args []string) (int, error) {
 		if err := all[0].checkUnchanged(ctx, name); err != nil {
 			return 0, err
 		}
+	}
+	if err := os.MkdirAll(keep, 0o750); err != nil {
+		return 0, err
 	}
 	f.left, f.until = count, time.Now().Add(during)
 	caught := make(chan error, lanes)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -77,7 +78,7 @@ func repeat(ctx context.Context, args []string) (int, error) {
 	if recording && project.recorded == "" {
 		return 0, errors.New("-record: this project has no program whose calls are kept")
 	}
-	if keep, err = newFolder(keep); err != nil {
+	if keep, err = unusedFolder(keep); err != nil {
 		return 0, err
 	}
 	root, err := repository(ctx)
@@ -98,6 +99,9 @@ func repeat(ctx context.Context, args []string) (int, error) {
 		if filepath.Base(args[0]) == project.recorded {
 			args[0] = project.recorded
 		}
+	}
+	if err := os.MkdirAll(keep, 0o750); err != nil {
+		return 0, err
 	}
 	began, loadBefore := time.Now(), load(ctx)
 	var (
@@ -132,15 +136,15 @@ func repeat(ctx context.Context, args []string) (int, error) {
 	return code, errors.Join(err, finishErr)
 }
 
-func newFolder(path string) (string, error) {
+func unusedFolder(path string) (string, error) {
 	path, err := absolute(path)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(path, 0o750); err != nil {
-		return "", err
-	}
 	found, err := os.ReadDir(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, nil
+	}
 	if err == nil && len(found) > 0 {
 		err = fmt.Errorf("-keep %s isn't empty, and what this keeps must not mix with what is there", path)
 	}

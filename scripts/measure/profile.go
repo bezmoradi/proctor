@@ -36,11 +36,11 @@ func profile(ctx context.Context, args []string) (int, error) {
 			return 0, err
 		}
 	}
-	if err := os.MkdirAll(results, 0o750); err != nil {
-		return 0, err
-	}
 	c, err := newCopy(ctx, "profile", args[0], args[0], tmp, filepath.Join(tmp, "data"), project.programs[:1])
 	if err != nil {
+		return 0, err
+	}
+	if err := os.MkdirAll(results, 0o750); err != nil {
 		return 0, err
 	}
 	code, err := c.finish(ctx, exitClean, c.profile(ctx, results, args[0], args[1:]))

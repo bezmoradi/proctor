@@ -78,7 +78,7 @@ func leak(ctx context.Context, args []string) (int, error) {
 	if only != "" && project.longer != nil {
 		return 0, errors.New("-only: this project runs a suite of its own for it")
 	}
-	if keep, err = newFolder(keep); err != nil {
+	if keep, err = unusedFolder(keep); err != nil {
 		return 0, err
 	}
 	if err := changedSince(ctx); err != nil {
@@ -91,6 +91,9 @@ func leak(ctx context.Context, args []string) (int, error) {
 	defer remove()
 	c, err := newCopy(ctx, leakTool, "HEAD", "HEAD", tmp, filepath.Join(tmp, "data"), project.programs)
 	if err != nil {
+		return 0, err
+	}
+	if err := os.MkdirAll(keep, 0o750); err != nil {
 		return 0, err
 	}
 	g, err := c.grow(ctx, keep, []string{"--only", only})
