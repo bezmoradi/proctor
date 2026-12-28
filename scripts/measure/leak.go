@@ -94,14 +94,12 @@ func leak(ctx context.Context, args []string) (int, error) {
 		return 0, err
 	}
 	g, err := c.grow(ctx, keep, []string{"--only", only})
-	code := exitClean
-	if err == nil {
-		code = g.judge(c.programs)
-		c.sayKilled()
+	code, finishErr := c.finish(ctx, exitClean, err)
+	if err != nil || finishErr != nil {
+		return code, finishErr
 	}
-	if code, err = c.finish(ctx, code, err); err != nil {
-		return code, err
-	}
+	code = max(code, g.judge(ctx, c.programs))
+	c.sayKilled()
 	fmt.Printf("%s holds what each look saw.\n", keep)
 	return code, nil
 }
@@ -216,7 +214,7 @@ func total(amounts map[string]float64) float64 {
 	return sum
 }
 
-func (g *grown) judge(programs []string) int {
+func (g *grown) judge(ctx context.Context, programs []string) int {
 	code := exitClean
 	var lasting []*series
 	judged := map[string]bool{}
@@ -271,7 +269,7 @@ func (g *grown) judge(programs []string) int {
 		code = exitFindings
 	}
 	if code == exitClean {
-		fmt.Println("\nNo leak found.")
+		return clean(ctx, "\nNo leak found.")
 	}
 	return code
 }

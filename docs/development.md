@@ -60,7 +60,7 @@ This repository has no Go tests, so `go test -race`, `-bench`, `-benchmem`, `-co
 | `fuzz [-kind KIND,...] [-seed N] (-count N \| -for TIME) [-lanes N] -keep DIR` | What does broken input do? | it finds something |
 | `repeat [-times N \| -for TIME] [-lanes N] [-limit TIME] [-record] -keep DIR COMMAND...` | What did the one run in a hundred that failed say? | a run failed or took far longer than the others |
 
-Every tool but `repeat` and `fuzz` also exits 1 when a measured program crashes, and prints what Go wrote, even where nothing reads that program's stderr; `fuzz` counts a crash as a finding. Exit 2 means that the tool couldn't do its work, or that a scenario it ran failed. `go run` itself exits 1 for both and prints `exit status 2`. Times are reports, never a reason to fail.
+Every tool but `repeat` and `fuzz` also exits 1 when a measured program crashes, and prints what Go wrote, even where nothing reads that program's stderr; `fuzz` counts a crash as a finding. Exit 2 means that the tool couldn't do its work, that a scenario it ran failed, or that it was stopped before it was done and had found nothing. `go run` itself exits 1 for both and prints `exit status 2`. Times are reports, never a reason to fail.
 
 Each tool that builds needs about a minute for it, on a Mac with 8 cores. After that, `compare` takes 15 to 30 seconds for `validate` and `diff`, and about 3 minutes for `prove` and `run`; `profile` takes under a minute; `coverage` of the whole self-check takes about 17 minutes, which several runs with the same `-keep` can share; `leak` takes about 4 minutes, `race` 3; `fuzz` and `repeat` take the time you give them. Of that time, `fuzz` gives about 15 inputs a second to `validate` and one to seven a second to the other kinds.
 

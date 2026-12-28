@@ -123,11 +123,24 @@ func run(args []string) int {
 		fmt.Fprint(os.Stderr, usage)
 		return exitCantRun
 	}
+	stopped := ctx.Err() != nil
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "measure %s: %v\n", args[0], err)
+	}
+	if stopped {
+		fmt.Fprintf(os.Stderr, "measure %s: stopped before it was done, so it says nothing about what it hadn't looked at yet\n", args[0])
+	}
+	if err != nil || stopped && code == exitClean {
 		return exitCantRun
 	}
 	return code
+}
+
+func clean(ctx context.Context, says string) int {
+	if ctx.Err() == nil {
+		fmt.Println(says)
+	}
+	return exitClean
 }
 
 func forgetCallersRepository(ctx context.Context) error {

@@ -183,7 +183,7 @@ func fuzz(ctx context.Context, args []string) (int, error) {
 			return 0, err
 		}
 	}
-	return f.report(seed), nil
+	return f.report(ctx, seed, wanted)
 }
 
 func (f *fuzzer) take(timed bool) (uint64, bool) {
@@ -459,20 +459,32 @@ func (l *lane) save(ctx context.Context, folder string, in, small input, seed ui
 	return nil
 }
 
-func (f *fuzzer) report(seed uint64) int {
-	fmt.Printf("seeds %d to %d\n", seed, f.next-1)
-	for _, name := range slices.Sorted(maps.Keys(f.exits)) {
+func (f *fuzzer) report(ctx context.Context, seed uint64, wanted []string) (int, error) {
+	fmt.Printf("from seed %d on\n", seed)
+	judged := 0
+	var untried []string
+	for _, name := range wanted {
+		if len(f.exits[name]) == 0 {
+			untried = append(untried, name)
+			continue
+		}
 		total := 0
 		var ends []string
 		for _, end := range slices.Sorted(maps.Keys(f.exits[name])) {
 			total += f.exits[name][end]
 			ends = append(ends, fmt.Sprintf("%s %d", end, f.exits[name][end]))
 		}
+		judged += total
 		fmt.Printf("  %-9s %6d inputs, each with 1 and with %d processors: %s\n", name, total, manyProcessors, strings.Join(ends, ", "))
 	}
+	if judged == 0 {
+		return 0, errors.New("it ended before any input was judged")
+	}
+	if len(untried) > 0 {
+		fmt.Printf("No input of these kinds was tried: %s\n", strings.Join(untried, ", "))
+	}
 	if len(f.findings) == 0 {
-		fmt.Println("No finding.")
-		return exitClean
+		return clean(ctx, fmt.Sprintf("No finding in %d inputs.", judged)), nil
 	}
 	all := slices.SortedFunc(maps.Keys(f.findings), func(a, b string) int {
 		return cmp.Or(cmp.Compare(f.findings[b].times, f.findings[a].times), cmp.Compare(a, b))
@@ -481,5 +493,5 @@ func (f *fuzzer) report(seed uint64) int {
 	for _, key := range all {
 		fmt.Printf("  %d in all, first with %s: %s\n", f.findings[key].times, f.findings[key].first, key)
 	}
-	return exitFindings
+	return exitFindings, nil
 }

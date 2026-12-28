@@ -38,9 +38,6 @@ func race(ctx context.Context, args []string) (int, error) {
 	}
 	c.flags = "-race"
 	code, err := c.finish(ctx, exitClean, c.runWhole(ctx, []string{"--only", only}))
-	if ctx.Err() != nil {
-		return 0, err
-	}
 	raced, readErr := c.printRaces()
 	switch err = errors.Join(err, readErr); {
 	case raced:
@@ -60,8 +57,7 @@ func race(ctx context.Context, args []string) (int, error) {
 	if len(project.withoutRace) > 0 {
 		fmt.Printf("Built without the race detector, so not checked: %s\n", strings.Join(project.withoutRace, ", "))
 	}
-	fmt.Println("No data race.")
-	return exitClean, nil
+	return clean(ctx, "No data race."), nil
 }
 
 func (c *copied) runWhole(ctx context.Context, args []string) error {

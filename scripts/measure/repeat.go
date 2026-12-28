@@ -108,12 +108,16 @@ func repeat(ctx context.Context, args []string) (int, error) {
 	}
 	wg.Wait()
 	close(caught)
-	for err := range caught {
-		if !errors.Is(err, context.Canceled) {
-			return 0, err
+	for lost := range caught {
+		if !errors.Is(lost, context.Canceled) {
+			err = errors.Join(err, lost)
 		}
 	}
-	return r.finish(ctx, loadBefore)
+	if len(r.walls) == 0 {
+		return 0, errors.Join(err, errors.New("it ended before any run did"))
+	}
+	code, finishErr := r.finish(ctx, loadBefore)
+	return code, errors.Join(err, finishErr)
 }
 
 func newFolder(path string) (string, error) {
@@ -230,9 +234,6 @@ func appendTo(path, text string) error {
 }
 
 func (r *repeater) finish(ctx context.Context, loadBefore string) (int, error) {
-	if len(r.walls) == 0 {
-		return 0, errors.New("it was stopped before a run ended")
-	}
 	far := farFrom(r.walls)
 	for _, one := range r.open {
 		long := one.ended.wall > far && len(r.walls) >= enoughForFar

@@ -164,9 +164,6 @@ func (c *copied) finish(ctx context.Context, code int, err error) (int, error) {
 		return code, err
 	}
 	stopErr := stopSuite(context.WithoutCancel(ctx), c)
-	if ctx.Err() != nil {
-		return code, errors.Join(err, stopErr)
-	}
 	all, examined := c.examine()
 	if printCrashes(all) {
 		if problem := errors.Join(err, stopErr); problem != nil {
@@ -174,7 +171,7 @@ func (c *copied) finish(ctx context.Context, code int, err error) (int, error) {
 		}
 		return exitFindings, nil
 	}
-	if err != nil && project.start != nil {
+	if ctx.Err() != nil || err != nil && project.start != nil {
 		examined = nil
 	}
 	return code, errors.Join(err, stopErr, examined)
