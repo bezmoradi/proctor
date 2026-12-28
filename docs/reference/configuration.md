@@ -64,4 +64,4 @@
 | `GITHUB_API_URL` | GitHub's API, default `https://api.github.com` |
 | `ACTIONS_ID_TOKEN_REQUEST_URL`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN` | the job's OIDC token (`permissions: id-token: write`); without them authoritative mode exits 4 (MODE-03), with `trust.workflow_identity` `unverified` and `trust.workflow_changed` `unknown`; a rehearsal doesn't read them |
 | `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` | recorded in the report; they must match the OIDC token |
-| `GITHUB_STEP_SUMMARY` | the file the job summary is appended to |
+| `GITHUB_STEP_SUMMARY` | the file the job summary is appended to; when that fails, a line on stderr says why, and the exit code stays |

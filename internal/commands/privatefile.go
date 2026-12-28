@@ -60,6 +60,15 @@ func refuseNonRegular(shown, path string) error {
 	return fmt.Errorf("%s isn't a regular file (%s); Proctor writes only to a new path or over a regular file", shown, fi.Mode().Type())
 }
 
+func appendTo(path string, data []byte) error {
+	f, err := openAppend(path)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
+}
+
 func openAppend(path string) (*os.File, error) {
 	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is a %s; Proctor appends the job summary only to a new path or a regular file", path, describeMode(fi.Mode()))

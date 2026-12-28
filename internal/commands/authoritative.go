@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -469,10 +470,9 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	noteUnproven(stderr, o.reportTo.path, code, false, ar.Drivers)
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" && !o.rehearse {
-		if f, err := openAppend(path); err == nil {
-			writeSummary(f, ar, rep, o.c.config)
-			f.Close()
-		} else {
+		var summary bytes.Buffer
+		writeSummary(&summary, ar, rep, o.c.config)
+		if err := appendTo(path, summary.Bytes()); err != nil {
 			fmt.Fprintf(stderr, "proctor run: not writing the job summary: %s\n", safe(err.Error()))
 		}
 	}
