@@ -46,6 +46,9 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 			for _, ms := range sq.MustSee {
 				fmt.Fprintf(w, "    must_see %s %s: %s; %s, if matched %d\n", safe(ms.On), safe(ms.If), ms.Status, plural.Count(ms.Facts, "fact"), ms.Applied)
 			}
+			if sq.Model != nil {
+				fmt.Fprintf(w, "    %s\n", sq.Model.Text())
+			}
 		}
 		if sq.Reason != "" {
 			fmt.Fprintf(w, "    %s\n", safe(cutLine(sq.Reason)))

@@ -175,10 +175,20 @@ const (
 	ModelValue = "value"
 )
 
+const MoveRefused = "refused"
+
 type SequenceModel struct {
-	Writes  []string             `yaml:"writes"`
-	Deletes []string             `yaml:"deletes"`
-	Reads   map[string]ModelRead `yaml:"reads"`
+	Writes  []string                     `yaml:"writes"`
+	Deletes []string                     `yaml:"deletes"`
+	States  []string                     `yaml:"states"`
+	Start   string                       `yaml:"start"`
+	Moves   map[string]map[string]string `yaml:"moves"`
+	Refused *Expect                      `yaml:"refused"`
+	Reads   map[string]ModelRead         `yaml:"reads"`
+}
+
+func (m *SequenceModel) HasStates() bool {
+	return m != nil && (m.States != nil || m.Start != "" || m.Moves != nil || m.Refused != nil)
 }
 
 type ModelRead struct {

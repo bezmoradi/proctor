@@ -41,6 +41,7 @@ type stateRun struct {
 
 	unjudged []string
 	implied  []runner.Implied
+	moves    []traced
 }
 
 func (r stateRun) failedText() string {

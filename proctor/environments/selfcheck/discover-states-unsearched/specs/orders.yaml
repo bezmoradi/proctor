@@ -1,0 +1,29 @@
+scenarios:
+  - id: ORDER-001
+    name: a cancelled order is opened again, paid and shipped
+    steps:
+      - id: cancel
+        do: cli.run
+        with: { command: cancel, args: ["1"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+      - id: reopen
+        do: cli.run
+        with: { command: reopen, args: ["1"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+      - id: pay
+        do: cli.run
+        with: { command: pay, args: ["1"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+      - id: ship
+        do: cli.run
+        with: { command: ship, args: ["1"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+      - id: status
+        do: cli.run
+        with: { command: status, args: ["1"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.state: shipped } }
+    cleanup:
+      - id: reset
+        do: cli.run
+        with: { command: reset, args: [all] }
+        expect: { equal: { $.exit_code: 0 } }

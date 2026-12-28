@@ -32,3 +32,14 @@ sequences:
     domains:
       key: { enum: { values: [a, b] } }
       value: { int: { min: 0, max: 3 } }
+  - id: KV-STATES
+    from: KV-001
+    operations: [put, del, get]
+    length: { min: 1, max: 6 }
+    model:
+      states: [off, on, high]
+      start: on
+      moves:
+        put: { off: on, on: refused, high: refused }
+      refused: { equal: { $.exit_code: 1 } }
+      reads: { get: { fact: $.stdout_json.value } }

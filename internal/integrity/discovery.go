@@ -140,6 +140,9 @@ func (r *Report) loadDiscovery(src Source, c *model.Config) {
 		return
 	}
 	r.Discovery = &d
+	for _, pr := range d.CanonicalPaths() {
+		r.add(Invalid, dscSequences, full, "%s", pr.Message)
+	}
 	f := &discoveryFile{r: r, src: src, p: full, c: c, d: &d, keys: keys, resolve: !r.Incomplete()}
 	f.index()
 	f.check()
@@ -928,28 +931,33 @@ func (f *discoveryFile) checkSequenceModel(where string, sq model.Sequence, step
 		return
 	}
 	mw := where + ": model"
-	if len(sq.Arguments) == 0 {
-		f.add(dscSequences, "%s needs arguments: a model keeps the value each write gives a key, so its operations need their key and value from arguments", mw)
-	}
-	if len(m.Writes) == 0 || len(m.Reads) == 0 {
-		f.add(dscSequences, "%s needs writes and reads: a model without a read checks nothing, and one without a write has nothing to check", mw)
-	}
 	roles := map[string]string{}
-	need := func(role, op string, args ...string) {
+	need := func(role, op string, args ...string) bool {
 		if prev, dup := roles[op]; dup {
 			f.add(dscSequences, "%s: %s is in both %s and %s; give an operation one role", mw, op, prev, role)
-			return
+			return false
 		}
 		roles[op] = role
 		if !slices.Contains(sq.Operations, op) {
 			f.add(dscSequences, "%s.%s: %s isn't one of operations (%s)", mw, role, op, nameList(sq.Operations))
-			return
+			return false
 		}
 		for _, a := range args {
 			if _, ok := sq.Arguments[op][a]; !ok {
 				f.add(dscSequences, "%s.%s: %s has no argument %s, which the model reads; give it one under arguments.%s", mw, role, op, a, op)
 			}
 		}
+		return true
+	}
+	if m.HasStates() {
+		f.checkSequenceStates(mw, sq, steps, need)
+		return
+	}
+	if len(sq.Arguments) == 0 {
+		f.add(dscSequences, "%s needs arguments: a model keeps the value each write gives a key, so its operations need their key and value from arguments", mw)
+	}
+	if len(m.Writes) == 0 || len(m.Reads) == 0 {
+		f.add(dscSequences, "%s needs writes and reads: a model without a read checks nothing, and one without a write has nothing to check", mw)
 	}
 	for _, op := range m.Writes {
 		need("writes", op, model.ModelKey, model.ModelValue)
@@ -961,15 +969,19 @@ func (f *discoveryFile) checkSequenceModel(where string, sq model.Sequence, step
 		rd := m.Reads[op]
 		need("reads", op, model.ModelKey)
 		rw := mw + ".reads." + op
-		if _, err := expr.ParsePath(rd.Fact); err != nil || !strings.HasPrefix(rd.Fact, "$.") {
-			f.add(dscSequences, "%s: fact %q isn't a path into the step's fact, such as $.stdout_json.value; give the path that holds the value read", rw, rd.Fact)
-		}
+		f.checkModelRead(rw, op, rd, steps[op])
 		if rd.Absent.Kind == 0 {
 			f.add(dscSequences, "%s: absent is required: the value at fact when no write gave the key one, such as null", rw)
 		}
-		if st := steps[op]; st != nil && len(st.ExpectOneOf) > 0 {
-			f.add(dscSequences, "%s: step %s uses expect_one_of; a read the model checks needs expect, which the model's claim on fact joins", rw, op)
-		}
+	}
+}
+
+func (f *discoveryFile) checkModelRead(rw, op string, rd model.ModelRead, st *model.Step) {
+	if _, err := expr.ParsePath(rd.Fact); err != nil || !strings.HasPrefix(rd.Fact, "$.") {
+		f.add(dscSequences, "%s: fact %q isn't a path into the step's fact, such as $.stdout_json.value; give the path that holds the value read", rw, rd.Fact)
+	}
+	if st != nil && len(st.ExpectOneOf) > 0 {
+		f.add(dscSequences, "%s: step %s uses expect_one_of; a read the model checks needs expect, which the model's claim on fact joins", rw, op)
 	}
 }
 
@@ -1176,6 +1188,7 @@ func (r *Report) discoveryFeatures(used map[string]string) {
 		{"sequence_arguments", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Arguments != nil })},
 		{"sequence_must_see", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.MustSee != nil })},
 		{"sequence_model", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Model != nil })},
+		{"sequence_states", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Model.HasStates() })},
 	} {
 		if _, ok := used["discover."+u.key]; !ok && u.used {
 			used["discover."+u.key] = r.DiscoveryPath + " " + u.key

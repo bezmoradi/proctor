@@ -161,6 +161,7 @@ func (e *engine) seqEntry(cfg model.Sequence) (*seqEntry, string) {
 		}
 		en.rep.MustSee = append(en.rep.MustSee, MustSee{On: cfg.MustSee[i].On, If: text, Status: ImplicationUnexercised})
 	}
+	en.rep.Model = unsearchedModel(cfg)
 	switch {
 	case !ok:
 		return en, "no listed specification has a scenario " + cfg.From
@@ -264,7 +265,7 @@ func (en *seqEntry) enough(ids []string) bool {
 			given, needed = append(given, op.saves...), append(needed, op.uses...)
 		}
 	}
-	if en.cfg.Model != nil && !(roles[roleWrite] && roles[roleRead]) {
+	if en.cfg.Model != nil && !((roles[roleWrite] || roles[roleMove]) && roles[roleRead]) {
 		return false
 	}
 	return len(ids) > 0 && !slices.ContainsFunc(needed, func(n string) bool { return !slices.Contains(given, n) })
@@ -431,7 +432,14 @@ func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seq
 }
 
 func (en *seqEntry) judged(r stateRun, ops []string) (stateRun, []SequenceCatch) {
-	if r.status != runFailed && r.status != runCaught {
+	if r.status == runDiscarded || r.status == runNotRun {
+		return r, nil
+	}
+	var err error
+	if r.moves, err = en.trace(ops); err != nil {
+		return stateRun{status: runDiscarded, reason: err.Error()}, nil
+	}
+	if r.status == runHeld {
 		return r, nil
 	}
 	values, err := en.argumentTexts(ops)
@@ -456,6 +464,9 @@ func (en *seqEntry) judged(r stateRun, ops []string) (stateRun, []SequenceCatch)
 				return stateRun{status: runDiscarded, reason: "step " + f.Step + " failed, but it isn't one of the sequence's steps"}, nil
 			}
 			c.Kind, c.Step, c.Operation = CatchStep, pos+1, opOf(ops[pos])
+			if t := r.moves[pos]; t.to != "" {
+				c.State, c.Move = t.state, t.to
+			}
 		}
 		if !slices.ContainsFunc(out, func(d SequenceCatch) bool { return d.key() == c.key() }) {
 			out = append(out, c)
@@ -561,10 +572,12 @@ func (e *engine) runDrawn(ctx context.Context, ss *seqSearch, en *seqEntry, seed
 			case len(cs[i]) > 0:
 				failed++
 				en.see(r.implied)
+				en.search(r.moves, cs[i])
 				ss.note(seqFail{en: en, seed: seed, id: b.id, ops: b.ops, catches: cs[i], skipped: r.skipped}, "")
 			case r.status == runHeld:
 				passed++
 				en.see(r.implied)
+				en.search(r.moves, cs[i])
 			case r.status == runNotRun:
 				notRun++
 				if en.rep.Reason == "" {

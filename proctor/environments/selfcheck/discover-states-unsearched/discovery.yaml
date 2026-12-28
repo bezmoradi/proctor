@@ -1,0 +1,39 @@
+version: 1
+seeds: [1]
+budget: { cases: 60, wall: 5m, shrink: 0 }
+sequences:
+  - id: ONE-SEQ
+    from: ORDER-001
+    operations: [pay, ship, cancel, reopen, status]
+    length: { min: 2, max: 10 }
+    model:
+      states: [open, paid, shipped, cancelled]
+      start: open
+      moves:
+        pay: { open: paid, paid: refused, shipped: refused, cancelled: refused }
+        ship: { open: refused, paid: shipped, shipped: refused, cancelled: refused }
+        cancel: { open: cancelled, paid: cancelled, shipped: refused, cancelled: refused }
+        reopen: { open: refused, paid: refused, shipped: refused, cancelled: open }
+      refused: { equal: { $.exit_code: 1, $.stdout_json.error: wrong_state } }
+      reads: { status: { fact: $.stdout_json.state } }
+  - id: MANY-SEQ
+    from: ORDER-001
+    operations: [pay, ship, cancel, reopen, status]
+    length: { min: 2, max: 4 }
+    arguments:
+      pay: { key: "$.args[0]" }
+      ship: { key: "$.args[0]" }
+      cancel: { key: "$.args[0]" }
+      reopen: { key: "$.args[0]" }
+      status: { key: "$.args[0]" }
+    domains: { key: { int: { min: 1, max: 500 } } }
+    model:
+      states: [open, paid, shipped, cancelled]
+      start: open
+      moves:
+        pay: { open: paid, paid: refused, shipped: refused, cancelled: refused }
+        ship: { open: refused, paid: shipped, shipped: refused, cancelled: refused }
+        cancel: { open: cancelled, paid: cancelled, shipped: refused, cancelled: refused }
+        reopen: { open: refused, paid: refused, shipped: refused, cancelled: open }
+      refused: { equal: { $.exit_code: 1, $.stdout_json.error: wrong_state } }
+      reads: { status: { fact: $.stdout_json.state } }

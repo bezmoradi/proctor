@@ -1207,7 +1207,7 @@ scenarios:
           length: { $.stdout_json.diff.weakenings: 29, $.stdout_json.diff.expectation_changes: 0 }
 
   - id: DIF-069
-    name: proctor diff lists a list domain that holds fewer items or narrower items, a sequence's must_see outcomes changed or removed, its argument removed or moved to another path, a narrowed argument domain, an operation the model no longer deletes with, a read checked at another path, and a removed model as weakenings naming the entry
+    name: proctor diff lists a list domain that holds fewer items or narrower items, a sequence's must_see outcomes changed or removed, its argument removed or moved to another path, a narrowed argument domain, an operation the model no longer deletes with, a read checked at another path, a removed model, and a model's state, move, start, refused answer or what a move does in a state removed or changed as weakenings naming the entry
     steps:
       - id: weakened
         do: cli.run
@@ -1216,7 +1216,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: compared
-            $.stdout_json.weakenings: 9
+            $.stdout_json.weakenings: 15
             $.stdout_json.diff.weakenings[0]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases COUNT-T01: domains.items.list.max 20 became 10; longer lists are no longer generated", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[1]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases COUNT-T01: domains.items.list.of.int.min -50 became -10; smaller values are no longer generated", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[2]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: must_see no longer lists get {\"$.stdout_json.value\":3}, del {\"$.exit_code\":0}; a run no longer has to reach those outcomes", assertions_lost: 0 }
@@ -1226,7 +1226,13 @@ scenarios:
             $.stdout_json.diff.weakenings[6]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: model.deletes no longer lists del; the model no longer removes what that step deletes", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[7]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: model.reads.get.fact $.stdout_json.value became $.stdout_json.other; the read is checked at another path, and the one checked before no longer is", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[8]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-LIST: model was removed; no read is checked against the writes and deletes before it", assertions_lost: 0 }
-          length: { $.stdout_json.diff.weakenings: 9 }
+            $.stdout_json.diff.weakenings[9]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.states no longer lists up; no move is tried in that state any more", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[10]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.start off became on; each move is judged from another state", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[11]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.moves.del {\"off\":\"refused\",\"on\":\"off\",\"up\":\"on\"} became (none); that move is no longer tried in any state", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[12]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.moves.put.on up became refused; the move is judged by another outcome in that state", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[13]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.refused equal $.exit_code 1; equal $.stdout_json.error \"wrong_state\" became equal $.exit_code 1; a move that must be refused is judged by another answer", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[14]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.reads.get.fact $.stdout_json.state became $.stdout_json.value; the read is checked at another path, and the one checked before no longer is", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 15 }
 
   - id: DIF-032
     name: proctor diff lists nothing as a weakening when the discovery campaign only adds checks, or writes a claim or fault another way that reads the same, and lists seeds replaced without the list getting shorter as discovery_seed_replaced among the other changes

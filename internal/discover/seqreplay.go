@@ -240,7 +240,7 @@ func (e *engine) promotedSequence(ce SequenceCounterexample) ([]byte, error) {
 		if err := en.bindNode(st, op, bound.Steps[i]); err != nil {
 			return nil, err
 		}
-		if en.role(op) == roleRead {
+		if bound.Steps[i].Expect != en.ops[op].step.Expect {
 			if err := setNode(st, "expect", bound.Steps[i].Expect); err != nil {
 				return nil, err
 			}

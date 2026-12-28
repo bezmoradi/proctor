@@ -38,3 +38,15 @@ sequences:
     model:
       writes: [put]
       reads: { get: { fact: $.stdout_json.value, absent: null } }
+  - id: KV-STATES
+    from: KV-001
+    operations: [put, del, get]
+    length: { min: 1, max: 6 }
+    model:
+      states: [off, on, up]
+      start: off
+      moves:
+        put: { off: on, on: up, up: refused }
+        del: { off: refused, on: off, up: on }
+      refused: { equal: { $.exit_code: 1, $.stdout_json.error: wrong_state } }
+      reads: { get: { fact: $.stdout_json.state } }

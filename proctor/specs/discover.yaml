@@ -2874,3 +2874,71 @@ scenarios:
             $.stdout_text:
               - "    must_see withdraw {$.stdout_json.outcome: refused}: exercised; 13 facts, if matched 5\n"
               - "    must_see withdraw {$.stdout_json.outcome: refused}: unexercised; 10 facts, if matched 0\n"
+
+  - id: DSC-192
+    name: a sequence entry whose model has states tries the moves that must be refused, so one the application accepts and one it refuses but makes all the same are counterexamples that name the state, one for each state a move was wrongly accepted in, and shrink to the fewest steps
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-states/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.sequence_counterexamples[0].catch: { kind: step, step: 6, operation: ship, state: shipped, move: refused, assertion: { step: ship.3, kind: equal, target: $.exit_code, message: "value differs: expected 1, got 0" } }
+            $.stdout_json.sequence_counterexamples[0].shrunk: ["pay {key: 1}", "ship {key: 1}", "cancel {key: 1}", "ship {key: 1}"]
+            $.stdout_json.sequence_counterexamples[1].catch: { kind: step, step: 2, operation: ship, state: cancelled, move: refused, assertion: { step: ship, kind: equal, target: $.exit_code, message: "value differs: expected 1, got 0" } }
+            $.stdout_json.sequence_counterexamples[1].shrunk: ["cancel {key: 1}", "ship {key: 1}"]
+            $.stdout_json.sequence_counterexamples[2].catch.operation: status
+            $.stdout_json.sequence_counterexamples[2].catch.assertion.message: 'value differs: expected "shipped", got "cancelled"'
+            $.stdout_json.sequence_counterexamples[2].shrunk: ["pay {key: 1}", "ship {key: 1}", "cancel {key: 1}", "status {key: 1}"]
+            $.stdout_json.summary: sequences found 3 counterexamples in 40 generated sequences that ran, from seed 1, searched 4 of 4 states and 12 of 12 moves
+          length: { $.stdout_json.sequence_counterexamples: 3 }
+
+  - id: DSC-193
+    name: a counterexample of a model with states replays from its report, and its promoted scenario holds the refused answer in the steps that must be refused, and fails again from the file
+    steps:
+      - id: promote
+        do: cli.run
+        with: { command: discover-replay-promote, args: [proctor/environments/selfcheck/discover-states/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.replayed[0].status: reproduces
+            $.stdout_json.replayed[1].status: reproduces
+            $.stdout_json.replayed[2].status: reproduces
+            $.stdout_json.promoted[0].rerun: reproduces
+            $.stdout_json.promoted[1].rerun: reproduces
+            $.stdout_json.promoted[2].rerun: reproduces
+          contains:
+            $.stderr_text:
+              - "with: {command: ship, args: [\"1\"]}\n        expect: {equal: {$.exit_code: 1, $.stdout_json.error: wrong_state}}"
+              - "with: {command: status, args: [\"1\"]}\n        expect: {equal: {$.exit_code: 0, $.stdout_json.state: shipped}}"
+
+  - id: DSC-194
+    name: a run whose sequences didn't search every state and move of a model is inconclusive, exit 2, and names them, and an entry that searched them all, with one thing and no key, says so
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-states-unsearched/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.sequences[0].id: ONE-SEQ
+            $.stdout_json.sequences[1].model.states: [{ state: open, status: searched }, { state: paid, status: searched }, { state: shipped, status: not_searched }, { state: cancelled, status: searched }]
+            $.stdout_json.sequences[1].model.moves[0]: { operation: pay, state: open, to: paid, status: searched }
+            $.stdout_json.sequences[1].model.moves[1]: { operation: pay, state: paid, to: refused, status: not_searched }
+            $.stdout_json.inconclusive: ["sequence MANY-SEQ: not searched: state shipped, pay in state paid, pay in state shipped, pay in state cancelled, ship in state paid, ship in state shipped, ship in state cancelled, cancel in state paid, cancel in state shipped, cancel in state cancelled and 3 more, which --json lists; a move counts once a read follows it before the state changes again; give the sequences more steps or more cases"]
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-states-unsearched/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains:
+            $.stdout_text:
+              - "    searched 4 of 4 states and 16 of 16 moves\n"
+              - "    searched 3 of 4 states and 4 of 16 moves\n"

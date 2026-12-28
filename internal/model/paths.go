@@ -64,6 +64,19 @@ func (c *Config) CanonicalPaths() []Problem {
 	return probs
 }
 
+func (d *Discovery) CanonicalPaths() []Problem {
+	var probs []Problem
+	for i, sq := range d.Sequences {
+		if sq.Model == nil {
+			continue
+		}
+		canonicalExpect(sq.Model.Refused, "", func(format string, args ...any) {
+			probs = append(probs, Problem{Rule: pathSpellingRule, Message: fmt.Sprintf("sequences[%d] (%s): model.refused: ", i, sq.ID) + fmt.Sprintf(format, args...)})
+		})
+	}
+	return probs
+}
+
 func canonicalStep(st *Step, where string) []Problem {
 	var probs []Problem
 	add := func(format string, args ...any) {
