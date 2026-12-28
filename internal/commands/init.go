@@ -103,9 +103,9 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 		return refuse(exitInvalid, err.Error())
 	}
 	if fresh {
-		err = writeInitFresh(files)
+		err = writeInitFresh(files, stderr)
 	} else {
-		err = writeInitInto(files)
+		err = writeInitInto(files, stderr)
 	}
 	if err != nil {
 		return refuse(exitError, "nothing was written: "+err.Error())
@@ -374,12 +374,12 @@ func notFolder(m fs.FileMode) string {
 	return "a " + describeMode(m)
 }
 
-func writeInitFresh(files []initFile) error {
+func writeInitFresh(files []initFile, stderr io.Writer) error {
 	tmp, err := os.MkdirTemp(".", ".proctor-init-")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { sayIfLeft(stderr, "proctor init", tmp, os.RemoveAll(tmp)) }()
 	stage := filepath.Join(tmp, initFolder)
 	if err := os.Mkdir(stage, 0o755); err != nil {
 		return err
@@ -396,14 +396,14 @@ func writeInitFresh(files []initFile) error {
 	return os.Rename(stage, initFolder)
 }
 
-func writeInitInto(files []initFile) (err error) {
+func writeInitInto(files []initFile, stderr io.Writer) (err error) {
 	var made []string
 	defer func() {
 		if err == nil {
 			return
 		}
 		for _, m := range slices.Backward(made) {
-			os.Remove(m)
+			sayIfLeft(stderr, "proctor init", m, os.Remove(m))
 		}
 	}()
 	for _, f := range files {
@@ -441,7 +441,7 @@ func createInitFile(p string, file initFile) (err error) {
 			err = cerr
 		}
 		if err != nil {
-			os.Remove(p)
+			err = withLeft(err, os.Remove(p))
 		}
 	}()
 	if _, err = f.WriteString(file.data); err != nil {

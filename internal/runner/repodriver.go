@@ -240,7 +240,7 @@ func (h *host) makeState(opt Options, probs *problems) bool {
 	h.tmp = state
 	if err := os.Mkdir(filepath.Join(state, "tmp"), 0o700); err != nil {
 		probs.add(ExitError, "driver %s: cannot make its temporary folder under %s: %v", h.name, state, err)
-		_ = os.RemoveAll(state)
+		sayIfLeft(state, os.RemoveAll(state))
 		h.tmp = ""
 		return false
 	}
@@ -253,7 +253,7 @@ func (h *host) makeState(opt Options, probs *problems) bool {
 	if err != nil {
 		probs.add(ExitError, "driver %s: cannot make its home folder: %v", h.name, err)
 		h.ownHomes.Close()
-		_ = os.RemoveAll(state)
+		sayIfLeft(state, os.RemoveAll(state))
 		h.tmp, h.ownHomes = "", nil
 		return false
 	}
@@ -436,7 +436,13 @@ func removeState(dir string) {
 		}
 		return nil
 	})
-	_ = os.RemoveAll(dir)
+	sayIfLeft(dir, os.RemoveAll(dir))
+}
+
+func sayIfLeft(dir string, err error) {
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "proctor: the temporary folder %s couldn't be removed (%v); remove it by hand\n", dir, err)
+	}
 }
 
 func CheckDriver(ctx context.Context, cfg *model.Config, name string, opt Options) (DriverInfo, error) {

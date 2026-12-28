@@ -25,7 +25,7 @@ func writePrivate(path string, data []byte) (err error) {
 		if !closed {
 			f.Close()
 		}
-		os.Remove(tmp)
+		err = withLeft(err, os.Remove(tmp))
 	}()
 	if err = f.Chmod(0o600); err != nil {
 		return err

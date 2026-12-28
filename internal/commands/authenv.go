@@ -252,7 +252,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	if err != nil {
 		return stopped(exitError, "taking the environment from "+be.origin.what+": "+err.Error())
 	}
-	defer os.RemoveAll(dir)
+	defer func() { sayIfLeft(o.progressOut, "proctor run", dir, os.RemoveAll(dir)) }()
 	sizes, err := exportEntries(repo, be.files, dir)
 	if err != nil {
 		return stopped(exitError, "taking the environment from "+be.origin.what+": "+err.Error())

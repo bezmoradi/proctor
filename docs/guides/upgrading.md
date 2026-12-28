@@ -17,6 +17,8 @@ A fake's `where` with an exact `$.seq`, such as `where: { $.seq: 1 }`, now finds
 
 `proctor mutate` and `proctor discover` exit 2, no longer 3, when Proctor can't open the folders or locks of the instance they start, as `proctor run` does. Every command exits 2, no longer 3, when Proctor stopped a `git` that hung after Ctrl-C or SIGTERM while it looked for the repository.
 
+A run whose `PROCTOR_ENV_FILE` can't be deleted after `down` now exits 2 and names the file, and a temporary folder that can't be removed is named on stderr ([What the scripts get](environments.md#what-the-scripts-get)).
+
 With several instances, a log line that holds what another instance learned later is a secret now fails the run, as on one instance ([Application logs](specifications.md#application-logs)).
 
 A mutant that only scenarios outside its `killed_by` failed is now `error`, no longer `killed_elsewhere`, when a `killed_by` scenario ended ERROR or didn't run, so `proctor mutate` exits 2 instead of 1 if no other mutant survived ([Mutation testing](mutation-testing.md)).

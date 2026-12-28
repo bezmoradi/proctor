@@ -126,13 +126,11 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 		return exitError, "cannot create PROCTOR_ENV_FILE: " + err.Error()
 	}
 	if err := os.WriteFile(filepath.Join(l.home, upMarker), []byte(l.s.checkout+"\n"), 0o600); err != nil {
-		os.Remove(l.envFile)
-		return exitError, "cannot mark the instance as started: " + err.Error()
+		return exitError, withLeft(fmt.Errorf("cannot mark the instance as started: %w", err), l.dropEnvFile()).Error()
 	}
 	group, err := lifecycle.HoldGroup()
 	if err != nil {
-		os.Remove(l.envFile)
-		return exitError, err.Error()
+		return exitError, withLeft(err, l.dropEnvFile()).Error()
 	}
 	l.group = group
 	l.run.Up = runScript(ctx, group, l.s.up, l.s.workDir, filepath.Join(l.home, "up.log"), upLimit(timeout), l.vars)
@@ -142,8 +140,12 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 	return exitOK, ""
 }
 
-func (l *instanceLife) stopDown(ctx context.Context, timeout time.Duration, hidden []string) string {
-	defer os.Remove(l.envFile)
+func (l *instanceLife) stopDown(ctx context.Context, timeout time.Duration, hidden []string) (problem string) {
+	defer func() {
+		if err := l.dropEnvFile(); err != nil {
+			problem = strings.TrimPrefix(problem+"; "+err.Error(), "; ")
+		}
+	}()
 	l.run.Down = runScript(context.WithoutCancel(ctx), l.group, l.s.down, l.s.workDir, filepath.Join(l.home, "down.log"), downLimit(timeout), l.vars)
 	left, err := l.group.Stop()
 	l.run.LeftRunning = left
@@ -158,6 +160,13 @@ func (l *instanceLife) stopDown(ctx context.Context, timeout time.Duration, hidd
 		return "down passed, but the record that the instance is up couldn't be removed (" + err.Error() + "), so the next run on this instance runs down again first; remove " + marker
 	}
 	return ""
+}
+
+func (l *instanceLife) dropEnvFile() error {
+	if err := os.Remove(l.envFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("PROCTOR_ENV_FILE, which can hold secrets, couldn't be removed (%w); remove %s", err, l.envFile)
+	}
+	return nil
 }
 
 type keptRecord struct {
@@ -210,8 +219,12 @@ func keptAt(base string) func(int) bool {
 	}
 }
 
-func dropKept(home string) {
-	_ = os.Remove(filepath.Join(home, keptFile))
+func dropKept(home string) error {
+	record := filepath.Join(home, keptFile)
+	if err := os.Remove(record); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("the record that the instance is kept up couldn't be removed (%w), so later runs still pass it over; remove %s", err, record)
+	}
+	return nil
 }
 
 func upLimit(d time.Duration) lifecycle.Limit {

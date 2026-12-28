@@ -286,4 +286,7 @@ scenarios:
       - id: RPR-020
     name: "mutate and discover exit as run does when the instance they start cannot be opened or has no free number"
     steps:
+      - id: RPR-022
+    name: "a run names a temporary folder it can't remove without changing its verdict, and ends with an error when it can't remove the environment file"
+    steps:
     

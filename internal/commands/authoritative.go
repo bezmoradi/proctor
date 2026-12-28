@@ -663,7 +663,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 			ar.failure("taking the repository drivers from the base commit: " + err.Error())
 			return exitError, nil
 		}
-		defer os.RemoveAll(dir)
+		defer func() { sayIfLeft(o.progressOut, "proctor run", dir, os.RemoveAll(dir)) }()
 		sizes, err := exportEntries(bd.repo, bd.files, dir)
 		if err != nil {
 			ar.failure("taking the repository drivers from the base commit: " + err.Error())

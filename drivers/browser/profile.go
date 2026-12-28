@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -40,8 +42,7 @@ func newProfile() (*profile, error) {
 	}
 	keep, err := startKeeper(dir)
 	if err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, fmt.Errorf("the browser driver can't start the keeper that removes the browser's profile folder if the driver ends: %v", err)
+		return nil, fmt.Errorf("the browser driver can't start the keeper that removes the browser's profile folder if the driver ends: %v", errors.Join(err, os.RemoveAll(dir)))
 	}
 	return &profile{dir: dir, keep: keep}, nil
 }
@@ -70,7 +71,11 @@ func startKeeper(dir string) (*os.File, error) {
 func (p *profile) remove(by time.Time) {
 	for {
 		err := os.RemoveAll(p.dir)
-		if err == nil || !time.Now().Before(by) {
+		if err == nil {
+			break
+		}
+		if !time.Now().Before(by) {
+			fmt.Fprintf(os.Stderr, "browser: the profile folder %s couldn't be removed: %v; its keeper goes on trying for %s\n", p.dir, err, duration.Format(keeperLimit))
 			break
 		}
 		time.Sleep(removePause)

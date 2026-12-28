@@ -266,7 +266,7 @@ func (p *proc) close(grace time.Duration) error {
 	if err := quick(p.d.docker, "rm", "--force", "--volumes", p.name); err != nil {
 		problems = append(problems, fmt.Sprintf("its container %s couldn't be removed: %v; the driver's watcher removes it when the driver ends", p.name, err))
 	}
-	_ = os.RemoveAll(p.dir)
+	p.sayIfLeft("folder "+p.dir, os.RemoveAll(p.dir))
 	if len(problems) > 0 {
 		return protocol.Errorf(protocol.CauseDriverFailed, "job %s: %s (%s)", p.j.Name, strings.Join(problems, "; "), processRule)
 	}

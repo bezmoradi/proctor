@@ -415,8 +415,12 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 			continue
 		}
 		l.group = group
-		dropKept(home)
-		if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
+		dropped := dropKept(home)
+		why := l.stopDown(ctx, o.downTimeout, hidden)
+		if dropped != nil {
+			why = strings.TrimPrefix(why+"; "+dropped.Error(), "; ")
+		}
+		if why != "" {
 			l.run.Problem = why
 			worst = runner.WorseExit(worst, exitError)
 		}

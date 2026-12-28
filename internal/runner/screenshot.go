@@ -102,8 +102,7 @@ func (r *Runner) takeScreenshot(ctx context.Context, h *host, handle string, ref
 			werr = cerr
 		}
 		if werr != nil {
-			_ = os.Remove(path)
-			return "", fmt.Errorf("writing the screenshot: %v", werr)
+			return "", fmt.Errorf("writing the screenshot: %w", errors.Join(werr, os.Remove(path)))
 		}
 		return path, nil
 	}

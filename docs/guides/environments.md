@@ -38,7 +38,7 @@ Each script runs from the repository root, or in an [authoritative run](ci-githu
 | `PROCTOR_INSTANCES` | how many instances this run starts |
 | `PROCTOR_INSTANCE_NAME` | `<name>-<number>`, such as `shop-01`, where `<name>` is `project` in lower case with every other character run as one `-`, at most 40 characters, and `<number>` is the instance's number in two digits, so every instance's name has the same length (feature `instance.fixed_width`) |
 | `PROCTOR_INSTANCE_DIR` | the instance's own folder, mode 0700, emptied when the instance starts, for its binding, logs and state; the script may empty it itself, since Proctor keeps nothing in it |
-| `PROCTOR_ENV_FILE` | an empty file, mode 0600, outside `PROCTOR_INSTANCE_DIR`, for `NAME=value` lines such as credentials, which Proctor looks up before the environment when it loads the binding, as `mutate` does; it is deleted after `down` |
+| `PROCTOR_ENV_FILE` | an empty file, mode 0600, outside `PROCTOR_INSTANCE_DIR`, for `NAME=value` lines such as credentials, which Proctor looks up before the environment when it loads the binding, as `mutate` does; it is deleted after `down`, and when it can't be, the run exits 2 and names it, so you can delete it by hand |
 | `PROCTOR_SHARED_DIR` | the checkout's shared folder, mode 0700, which stays from run to run, for what every instance and every later run can reuse, such as a download cache (below) |
 | `PROCTOR_CHECKOUT` | the checkout under test, the repository root: the folder the script runs in, except in an authoritative run, whose scripts run in the base commit's copy and reach the tested files only through this variable (feature `environment.checkout`) |
 
