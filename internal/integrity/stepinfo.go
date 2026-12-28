@@ -1,7 +1,9 @@
 package integrity
 
 import (
+	"context"
 	"fmt"
+	"iter"
 	"maps"
 	"reflect"
 	"regexp"
@@ -47,10 +49,10 @@ func (d described) observes() bool {
 	return d.known && d.info.Kind == kindObserve && d.at.step.Expect.Count() > 0
 }
 
-func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry) {
+func (r *Report) ApplyStepInfo(ctx context.Context, info map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry) error {
 	c := r.Config
 	if c == nil {
-		return
+		return nil
 	}
 	for _, in := range info {
 		for _, f := range in.Files {
@@ -71,6 +73,9 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 		var order []string
 		shared := sharedRefs(sf.Spec)
 		for i := range sf.Spec.Scenarios {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			markDirectUses(sf.Path, &sf.Spec.Scenarios[i], info, c, used)
 			if shared[i] {
 				continue
@@ -116,7 +121,10 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 			tables[td.table] = append(tables[td.table], td.ds...)
 		}
 		for _, t := range order {
-			r.checkCleanupUndoesSetup(sf.Path, "table "+labels[t], sf.Spec, rowDs[t], c)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			r.checkCleanupUndoesSetup(ctx, sf.Path, "table "+labels[t], sf.Spec, rowDs[t], c)
 			mark := len(r.Findings)
 			r.checkRunScoped(sf.Path, "table "+labels[t], tables[t], c, true, sf.LeftOut, relUsed)
 			markShowsUses(tables[t], c, used, false)
@@ -135,12 +143,13 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 	r.applyFixtureInfo(c, info, used)
 	r.checkFactFeatures(c, info)
 	if r.Subset || r.Incomplete() {
-		return
+		return ctx.Err()
 	}
 	r.checkSetupExercised(checked)
 	r.checkFixturesExercised(c, info)
 	r.checkEntriesUsed(entries, used, c)
 	r.checkRelationsUsed(c, seen, relUsed)
+	return ctx.Err()
 }
 
 type tableTeardown struct {
@@ -148,7 +157,7 @@ type tableTeardown struct {
 	ds    []described
 }
 
-func (r *Report) checkCleanupUndoesSetup(p, where string, spec *model.Spec, rows [][]described, c *model.Config) {
+func (r *Report) checkCleanupUndoesSetup(ctx context.Context, p, where string, spec *model.Spec, rows [][]described, c *model.Config) {
 	if len(rows) == 0 || len(rows[0]) == 0 {
 		return
 	}
@@ -197,8 +206,11 @@ func (r *Report) checkCleanupUndoesSetup(p, where string, spec *model.Spec, rows
 		driver, _, _ := model.SplitDo(d.at.step.Do)
 		why := ""
 		for _, s := range first {
+			if ctx.Err() != nil {
+				return
+			}
 			sDriver, _, _ := model.SplitDo(s.at.step.Do)
-			if s.at.setup && s.acts() && c.PolicyGroup(sDriver) == c.PolicyGroup(driver) && targetOf(d, s) {
+			if s.at.setup && s.acts() && c.PolicyGroup(sDriver) == c.PolicyGroup(driver) && (shareTarget(d.info.ExactTargets, s.info.ExactTargets) || shareTarget(d.info.ExactTargets, s.info.Targets)) {
 				why = fmt.Sprintf("setup step %s acts on it too", s.at.step.ID)
 				break
 			}
@@ -217,17 +229,19 @@ func (r *Report) checkCleanupUndoesSetup(p, where string, spec *model.Spec, rows
 			continue
 		}
 		r.add(Invalid, "TBL-09", p, "%s cleanup[%d] (%s): runs after every row and acts destructively on %s, the same target in each row, and %s; a table's setup runs once, before its first row, so the first row's cleanup would undo what the later rows rely on. Undo the setup in teardown, which runs once, after the table's last row; or, if the step undoes only what each row made, build its target from ${row.<column>} or a value the row saves",
-			where, d.at.ref.Index, d.at.step.ID, strings.Join(writtenTargets(d), ", "), why)
+			where, d.at.ref.Index, d.at.step.ID, writtenTargets(d), why)
 	}
 }
 
-func targetOf(cleanup, setup described) bool {
-	for _, t := range cleanup.info.ExactTargets {
-		if slices.Contains(setup.info.ExactTargets, t) || slices.Contains(setup.info.Targets, t) {
-			return true
-		}
+func shareTarget(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
 	}
-	return false
+	named := make(map[string]bool, len(b))
+	for _, t := range b {
+		named[t] = true
+	}
+	return slices.ContainsFunc(a, func(t string) bool { return named[t] })
 }
 
 func use(used map[string]map[string]bool, group, key string) {
@@ -523,27 +537,20 @@ func stateCheckFor(act, later described, c *model.Config) (bool, string, []relat
 		if uses := relationsFor(act, later, c); len(uses) > 0 {
 			return true, "", uses
 		}
-		return false, fmt.Sprintf("%s; it reads %s, and counts only through a relation in proctor.yaml saying that the act changes what it reads, such as relations: [%s] (declare it only if the code shows it)", other, strings.Join(writtenTargets(later), ", "), suggestedRelation(act, later, c)), nil
+		return false, fmt.Sprintf("%s; it reads %s, and counts only through a relation in proctor.yaml saying that the act changes what it reads, such as relations: [%s] (declare it only if the code shows it)", other, writtenTargets(later), suggestedRelation(act, later, c)), nil
 	}
 	switch {
 	case len(act.info.Targets) == 0 && len(later.info.Targets) == 0:
 		return true, "", nil
 	case len(act.info.Targets) == 0:
-		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with step %s's %s", actDriver, act.at.step.ID, st.ID, strings.Join(writtenTargets(later), ", ")), nil
+		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with step %s's %s", actDriver, act.at.step.ID, st.ID, writtenTargets(later)), nil
 	case len(later.info.Targets) == 0:
-		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(writtenTargets(act), ", ")), nil
+		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, writtenTargets(act)), nil
 	}
-	for _, a := range act.info.Targets {
-		if slices.Contains(later.info.Shows, a) {
-			return true, "", nil
-		}
-		for _, o := range later.info.Targets {
-			if a == o || segmentPrefix(a, o) || segmentPrefix(o, a) {
-				return true, "", nil
-			}
-		}
+	if shareTarget(act.info.Targets, later.info.Shows) || nestedTargets(act.info.Targets, later.info.Targets) {
+		return true, "", nil
 	}
-	return false, fmt.Sprintf("step %s reads %s, which isn't %s%s", st.ID, strings.Join(writtenTargets(later), ", "), strings.Join(writtenTargets(act), ", "), pathKin(act, "it")), nil
+	return false, fmt.Sprintf("step %s reads %s, which isn't %s%s", st.ID, writtenTargets(later), writtenTargets(act), pathKin(act, "it")), nil
 }
 
 func pathKin(d described, read string) string {
@@ -555,9 +562,35 @@ func pathKin(d described, read string) string {
 	return fmt.Sprintf(", a path above or below it, or a path its driver's policy says %s shows (shows)", read)
 }
 
-func segmentPrefix(prefix, p string) bool {
-	prefix = strings.TrimSuffix(prefix, "/")
-	return prefix != "" && strings.HasPrefix(p, prefix+"/")
+func nestedTargets(a, b []string) bool {
+	paths, above := make(map[string]bool, len(b)), map[string]bool{}
+	for _, t := range b {
+		paths[strings.TrimSuffix(t, "/")] = true
+		for folder := range foldersOf(t) {
+			above[folder] = true
+		}
+	}
+	return shareTarget(a, b) || slices.ContainsFunc(a, func(t string) bool {
+		if above[strings.TrimSuffix(t, "/")] {
+			return true
+		}
+		for folder := range foldersOf(t) {
+			if paths[folder] {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func foldersOf(target string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for i := 1; i < len(target); i++ {
+			if target[i] == '/' && !yield(target[:i]) {
+				return
+			}
+		}
+	}
 }
 
 func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Config, relUsed map[relationKey]bool) {
@@ -619,7 +652,7 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 		}
 		reads := ""
 		if len(d.info.Targets) > 0 {
-			reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", strings.Join(writtenTargets(d), ", "), pathKin(d, "the read"))
+			reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", writtenTargets(d), pathKin(d, "the read"))
 		}
 		if d.at.row {
 			r.add(Invalid, StateCheckRule, p, "%s acts, but its row is one step, built from the table's do, so no later step can check the state it changed: give the table steps, with a later step in each row that observes it (see Rows of several steps in the specifications guide)%s%s. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
@@ -639,7 +672,7 @@ func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, str
 	sameGroup := c.PolicyGroup(actDriver) == c.PolicyGroup(earlierDriver)
 	switch {
 	case earlier.acts():
-		related := sameGroup && earlier.info.Destructive && sameExactTarget(act, earlier)
+		related := sameGroup && earlier.info.Destructive && shareTarget(act.info.ExactTargets, earlier.info.ExactTargets)
 		if related && !accepted && waived(earlier.at, "EXE-09") {
 			name := st.ID
 			if earlier.at.ref.Scenario != act.at.ref.Scenario {
@@ -659,27 +692,21 @@ func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, str
 	case len(act.info.Targets) == 0:
 		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with", actDriver, act.at.step.ID), nil
 	case len(earlier.info.Targets) == 0:
-		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(writtenTargets(act), ", ")), nil
+		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, writtenTargets(act)), nil
 	}
-	for _, a := range act.info.Targets {
-		if slices.Contains(earlier.info.Shows, a) {
-			return true, "", nil
-		}
+	if shareTarget(act.info.Targets, earlier.info.Shows) {
+		return true, "", nil
 	}
 	switch {
 	case len(act.info.ExactTargets) == 0:
 		return false, "", nil
 	case len(earlier.info.ExactTargets) == 0:
-		return false, fmt.Sprintf("step %s reads %s, but driver %s reports no exact_targets for it, so it doesn't show that it reads %s as written", st.ID, strings.Join(writtenTargets(earlier), ", "), earlierDriver, strings.Join(writtenTargets(act), ", ")), nil
+		return false, fmt.Sprintf("step %s reads %s, but driver %s reports no exact_targets for it, so it doesn't show that it reads %s as written", st.ID, writtenTargets(earlier), earlierDriver, writtenTargets(act)), nil
 	}
-	for _, a := range act.info.ExactTargets {
-		for _, o := range earlier.info.ExactTargets {
-			if a == o || segmentPrefix(a, o) || segmentPrefix(o, a) {
-				return true, "", nil
-			}
-		}
+	if nestedTargets(act.info.ExactTargets, earlier.info.ExactTargets) {
+		return true, "", nil
 	}
-	return false, fmt.Sprintf("step %s reads %s, which isn't %s as written, a path above or below it, or a path its driver's policy says it shows (shows)", st.ID, strings.Join(writtenTargets(earlier), ", "), strings.Join(writtenTargets(act), ", ")), nil
+	return false, fmt.Sprintf("step %s reads %s, which isn't %s as written, a path above or below it, or a path its driver's policy says it shows (shows)", st.ID, writtenTargets(earlier), writtenTargets(act)), nil
 }
 
 func guardAcross(act, earlier described, c *model.Config) (bool, string, []relationKey) {
@@ -696,15 +723,15 @@ func guardAcross(act, earlier described, c *model.Config) (bool, string, []relat
 	if uses := guardRelations(act, earlier, c); len(uses) > 0 {
 		return true, "", uses
 	}
-	rel := model.Relation{Act: model.RelationEnd{Driver: c.PolicyGroup(actDriver), Target: guardTargets(act)[0]}}
+	rel := model.Relation{Act: model.RelationEnd{Driver: c.PolicyGroup(actDriver), Target: brief(guardTargets(act)[0], briefTarget)}}
 	suggested := rel.Entry(model.RelationEnd{Driver: c.PolicyGroup(earlierDriver), Target: earlier.info.Targets[0]})
-	return false, fmt.Sprintf("%s; it reads %s, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, %s, and whose shows names what the read reports, such as relations: [%s] (declare it only if both reach the same thing)", other, strings.Join(writtenTargets(earlier), ", "), strings.Join(guardTargets(act), ", "), suggested), nil
+	return false, fmt.Sprintf("%s; it reads %s, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, %s, and whose shows names what the read reports, such as relations: [%s] (declare it only if both reach the same thing)", other, writtenTargets(earlier), listed(guardTargets(act)), suggested), nil
 }
 
 func guardTargets(act described) []string {
 	out := make([]string, 0, len(act.info.ExactTargets))
 	for _, t := range act.info.ExactTargets {
-		out = append(out, brief(refs.Template(t, "{}"), briefTarget))
+		out = append(out, refs.Template(t, "{}"))
 	}
 	return out
 }
@@ -713,10 +740,7 @@ func guardRelations(act, earlier described, c *model.Config) []relationKey {
 	actDriver, _, _ := model.SplitDo(act.at.step.Do)
 	earlierDriver, _, _ := model.SplitDo(earlier.at.step.Do)
 	actGroup, earlierGroup := c.PolicyGroup(actDriver), c.PolicyGroup(earlierDriver)
-	exact := make([]string, 0, len(act.info.ExactTargets))
-	for _, t := range act.info.ExactTargets {
-		exact = append(exact, refs.Template(t, "{}"))
-	}
+	exact := guardTargets(act)
 	var out []relationKey
 	for i, rel := range c.Relations {
 		if c.PolicyGroup(rel.Act.Driver) != actGroup || !anyTarget(exact, refs.Literal(rel.Act.Target), false) {
@@ -731,28 +755,29 @@ func guardRelations(act, earlier described, c *model.Config) []relationKey {
 	return out
 }
 
-func sameExactTarget(a, b described) bool {
-	for _, x := range a.info.ExactTargets {
-		if slices.Contains(b.info.ExactTargets, x) {
-			return true
-		}
+func writtenTargets(d described) string {
+	if len(d.info.ExactTargets) == 0 {
+		return listed(d.info.Targets)
 	}
-	return false
+	return listed(d.info.ExactTargets)
 }
 
-func writtenTargets(d described) []string {
-	targets := d.info.ExactTargets
-	if len(targets) == 0 {
-		targets = d.info.Targets
+const (
+	briefTarget  = 160
+	targetsShown = 10
+)
+
+func listed(targets []string) string {
+	shown := make([]string, 0, targetsShown)
+	for _, t := range targets[:min(len(targets), targetsShown)] {
+		shown = append(shown, brief(t, briefTarget))
 	}
-	out := make([]string, 0, len(targets))
-	for _, t := range targets {
-		out = append(out, brief(t, briefTarget))
+	out := strings.Join(shown, ", ")
+	if more := len(targets) - len(shown); more > 0 {
+		out += fmt.Sprintf(" and %d more", more)
 	}
 	return out
 }
-
-const briefTarget = 160
 
 func brief(s string, n int) string {
 	if len(s) <= n {
@@ -863,7 +888,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 				r.guardUses = append(r.guardUses, name)
 			}
 			if len(guardRefs) == 0 && len(idle) > 0 {
-				r.add(Invalid, "EXE-09", p, "%s acts destructively on a fixed target (%s %s) that only %s guards, and that row doesn't run before it here, because it isn't selected or split: scenarios runs it apart; select the row too, or the whole table", name, st.Do, strings.Join(writtenTargets(d), ", "), strings.Join(idle, " or "))
+				r.add(Invalid, "EXE-09", p, "%s acts destructively on a fixed target (%s %s) that only %s guards, and that row doesn't run before it here, because it isn't selected or split: scenarios runs it apart; select the row too, or the whole table", name, st.Do, writtenTargets(d), strings.Join(idle, " or "))
 			}
 			if d.at.cleanup && runs(d) && len(guardRefs) > 0 {
 				if r.CleanupGuards == nil {
@@ -905,7 +930,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 				notCounted = "; not counted: " + strings.Join(notGuarding, "; ")
 			}
 			r.add(Invalid, "EXE-09", p, "%s acts destructively on a fixed target (%s %s), which the scenario didn't create and may hold data that isn't the test's: the target refers to neither ${run.id}, a ${uuid.<label>} nor a value saved earlier in the scenario, and an identity value, a secret or a literal is the same in every scenario and run. Check it first with an earlier step that reads it, with at least one expectation and an outcome its driver counts as reading state (for example that it doesn't exist): on the same driver, or one sharing its policy (policy_from), the same target as written, a path above or below it, or a read whose policy entry shows it (shows); on another driver, a read of a target that a relation in proctor.yaml shows for this target as written (relations); or act on it only after an earlier destructive step on the same target that EXE-09 accepted without a waiver; or use a target with a saved value, ${run.id} or a ${uuid.<label>}; or waive EXE-09 with the reason it's safe, which weakens the check%s",
-				name, st.Do, strings.Join(writtenTargets(d), ", "), notCounted)
+				name, st.Do, writtenTargets(d), notCounted)
 		}
 	}
 	for _, w := range plain {

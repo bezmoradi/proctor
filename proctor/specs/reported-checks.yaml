@@ -372,3 +372,16 @@ scenarios:
               still: exit 0: assertion_removed
               crlf: exit 0: assertion_removed
               saved in between: exit 4: proctor diff: INT-08: proctor/specs/a.yaml changed while Proctor read the working tree; run the command again
+  - id: RPC-023
+    name: "a setup, a read and a cleanup that name very many targets are compared within seconds, and a finding names the first ten"
+    steps:
+      - id: targets
+        do: cli.run
+        with: { command: reported-checks, args: [targets] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              10 targets: exit 3: FIX-05  proctor/specs/a.yaml: table A-1 step undone|EXE-09  proctor/specs/a.yaml: table A-1 step undone|RESULT: INVALID
+              400000 targets: exit 3: FIX-05  proctor/specs/a.yaml: table A-1 step undone|EXE-09  proctor/specs/a.yaml: table A-1 step undone|undone-0000009 and 399990 more|RESULT: INVALID

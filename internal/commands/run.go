@@ -636,7 +636,9 @@ func describeSteps(ctx context.Context, rep *integrity.Report, b *model.Binding,
 	if err != nil {
 		return nil, nil, withHeld(asSetupError(err), held, rep)
 	}
-	rep.ApplyStepInfo(d.Steps, d.Entries)
+	if rep.ApplyStepInfo(ctx, d.Steps, d.Entries) != nil {
+		return nil, nil, runner.InterruptedChecking()
+	}
 	if drivers == nil {
 		drivers = []runner.DriverInfo{}
 	}

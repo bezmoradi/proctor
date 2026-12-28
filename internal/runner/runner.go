@@ -506,6 +506,10 @@ func startError(ctx context.Context, err error) error {
 	}
 	return se
 }
+func InterruptedChecking() *SetupError {
+	return &SetupError{ExitCode: ExitError, Msgs: []string{"interrupted while the steps were checked"}, Interrupted: true}
+}
+
 
 type problems struct {
 	code  int
@@ -753,7 +757,11 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 			return nil, startError(ctx, err)
 		}
 	}
-	guards := checkDescribed(cfg, judged, infos, sess.entries(), opt.Subset, opt.Derived, &probs)
+	guards, err := checkDescribed(ctx, cfg, judged, infos, sess.entries(), opt.Subset, opt.Derived, &probs)
+	if err != nil {
+		sess.close()
+		return nil, err
+	}
 	if err := probs.err(r.scrub); err != nil {
 		sess.close()
 		return nil, err
@@ -774,9 +782,11 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 	return r, nil
 }
 
-func checkDescribed(cfg *model.Config, specs []integrity.SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset, derived bool, probs *problems) map[model.StepRef][]model.StepRef {
+func checkDescribed(ctx context.Context, cfg *model.Config, specs []integrity.SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset, derived bool, probs *problems) (map[model.StepRef][]model.StepRef, error) {
 	rep := &integrity.Report{Config: cfg, Subset: subset, Specs: specs}
-	rep.ApplyStepInfo(infos, entries)
+	if rep.ApplyStepInfo(ctx, infos, entries) != nil {
+		return nil, InterruptedChecking()
+	}
 	for _, f := range rep.Findings {
 		if derived && f.Rule == integrity.StateCheckRule {
 			continue
@@ -787,7 +797,7 @@ func checkDescribed(cfg *model.Config, specs []integrity.SpecFile, infos map[mod
 		}
 		probs.add(code, "%s: %s", f.Rule, strings.TrimPrefix(f.Path+": ", ": ")+f.Message)
 	}
-	return rep.CleanupGuards
+	return rep.CleanupGuards, nil
 }
 
 func CheckCredentials(cfg *model.Config, b *model.Binding, env *BindingEnv) *SetupError {
