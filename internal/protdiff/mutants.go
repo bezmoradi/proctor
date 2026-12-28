@@ -108,6 +108,10 @@ func compareMutation(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 	}
 	for _, was := range bs.list {
 		now, ok := head[was.ID]
+		if !ok && was.Harmless {
+			weaken(was.ID, "mutant_removed", "the harmless edit (%s) was removed; proctor mutate no longer checks that the specifications accept it", was.Title)
+			continue
+		}
 		if !ok {
 			weaken(was.ID, "mutant_removed", "the mutant (%s) was removed; proctor mutate no longer checks that the specifications catch it", was.Title)
 			continue
@@ -120,17 +124,31 @@ func compareMutation(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 }
 
 func mutantChanges(b, h model.Mutant) []string {
-	out := editChanges(b.Edits, h.Edits)
+	out := editChanges(b.Edits, h.Edits, b.Harmless && h.Harmless)
+	if b.Harmless != h.Harmless {
+		return append(out, harmlessChange(h.Harmless))
+	}
 	if !slices.Equal(b.KilledBy, h.KilledBy) {
 		out = append(out, fmt.Sprintf("killed_by %s became %s; what must catch it changed", killedText(b.KilledBy), killedText(h.KilledBy)))
 	}
 	return out
 }
 
-func editChanges(b, h []model.Edit) []string {
+func harmlessChange(now bool) string {
+	if now {
+		return "it became harmless; something had to catch it, and now nothing may"
+	}
+	return "it is no longer harmless; nothing was allowed to catch it, and now something must"
+}
+
+func editChanges(b, h []model.Edit, harmless bool) []string {
 	var out []string
+	changed := "the defect it plants changed"
+	if harmless {
+		changed = "the harmless edit changed"
+	}
 	if len(b) != len(h) {
-		out = append(out, fmt.Sprintf("its edits went from %d to %d; the defect it plants changed", len(b), len(h)))
+		out = append(out, fmt.Sprintf("its edits went from %d to %d; %s", len(b), len(h), changed))
 	}
 	for i := 0; i < len(b) && i < len(h); i++ {
 		be, he := b[i], h[i]
@@ -151,7 +169,7 @@ func editChanges(b, h []model.Edit) []string {
 			what = append(what, fmt.Sprintf("line %s became %s", lineText(be.Line), lineText(he.Line)))
 		}
 		if len(what) > 0 {
-			out = append(out, fmt.Sprintf("edits[%d]: %s; the defect it plants changed", i, strings.Join(what, ", ")))
+			out = append(out, fmt.Sprintf("edits[%d]: %s; %s", i, strings.Join(what, ", "), changed))
 		}
 	}
 	return out

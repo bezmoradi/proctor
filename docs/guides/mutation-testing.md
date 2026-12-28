@@ -85,6 +85,29 @@ When something failed and no entry of `killed_by` did:
 
 Proctor goes on with a scenario's reads after a step fails, so a named step can still fail after an earlier one, and that kills the mutant. The report then shows the named step's failure, not the first one. Feature `mutants.killed_by_step`.
 
+## Harmless edits
+
+An edit users can't notice, such as two lines a caller may get in either order, shows whether your specifications ask for too much. Declare it with `harmless: true`; it isn't needed, and most suites do without:
+
+```yaml
+- id: M-03
+  title: The groups of a user come in another order
+  harmless: true
+  edits:
+    - { file: internal/users/groups.go, find: "sort.Strings(names)", replace: "sort.Sort(sort.Reverse(sort.StringSlice(names)))" }
+```
+
+It turns the verdict round. `killed_by` can't stand beside it (MUT-01).
+
+| Seen | Verdict |
+|---|---|
+| every scenario passed | `harmless` (exit 0) |
+| the same scenario failed in two copies with the edit, and an unchanged copy then passed | `false_alarm` (exit 1), with what failed: loosen the check if it asks for more than users need, or, if users would notice the edit, remove `harmless` |
+| a scenario failed with the edit, but not in the second copy, or the unchanged copy no longer passes | `error` (exit 2): the edit isn't shown to be the reason, so look for a scenario that fails now and then, or for something the copies share |
+| no scenario failed, but one ended ERROR or didn't run | `error` (exit 2) |
+
+So an edit that something catches takes up to three copies; one that passes takes one. The scripts' logs of the other two are `<id>+again.up.log` and `<id>+unchanged.up.log`, and the same with `down`. The report has one entry for the edit, with the time of all its copies. A harmless edit isn't in the mutation score, and under `--killed-by-only` it runs every selected scenario, and so does the baseline. Feature `mutants.harmless`.
+
 ## How mutate runs the environment's scripts
 
 Mutate runs the scripts `proctor run` runs ([Start the environment from Proctor](environments.md#start-the-environment-from-proctor)), so one `up` builds and starts both the application and each mutant:
@@ -108,7 +131,7 @@ The verdicts mean the same: a mutant is killed only when something its `killed_b
 - It can't show that a scenario outside `killed_by` also catches the mutant.
 - Each named scenario runs without the scenarios before it in the file, as `run --only` runs it. The baseline runs the scenarios of all the lists together, in order, so a scenario that passes only after others have run, which [environment invariants](specifications.md#environment-invariants) help find, can fail alone on a mutant and count as a kill.
 
-`proctor diff` lists a removed mutant (`mutant_removed`), a changed edit or `killed_by` (`mutant_changed`) and a changed `mutation.mutants` or a removed `mutation` key (`mutation_changed`, `mutation_removed`) as weakenings, and a mutants file that one side can't decode as a list of mutants as `not_analysed`; an added mutant isn't a weakening. It also lists, as information and never as a weakening, each scenario or table case the change adds that no mutant names in `killed_by` (`scenario_kills_no_mutant`, [Information](../reference/diff.md#information)): a new scenario is shown to catch something only by a mutant it kills, so add one, with `killed_by` naming the scenario.
+`proctor diff` lists a removed mutant or harmless edit (`mutant_removed`), a changed edit, `killed_by` or `harmless` (`mutant_changed`) and a changed `mutation.mutants` or a removed `mutation` key (`mutation_changed`, `mutation_removed`) as weakenings, and a mutants file that one side can't decode as a list of mutants as `not_analysed`; an added mutant isn't a weakening. It also lists, as information and never as a weakening, each scenario or table case the change adds that no mutant names in `killed_by` (`scenario_kills_no_mutant`, [Information](../reference/diff.md#information)): a new scenario is shown to catch something only by a mutant it kills, so add one, with `killed_by` naming the scenario.
 
 ## The HTML report
 
@@ -120,7 +143,7 @@ proctor mutants html /tmp/mutate.json --out /tmp/mutate-html --coverage /tmp/cov
 open /tmp/mutate-html/index.html
 ```
 
-- `index.html` has the counts per verdict, the mutation score, the run time, Proctor's version, the scenarios `--only` named and whether `--killed-by-only` was given, the survivors (`survived` and `killed_elsewhere`) with links to them, and a table of the mutated files, those with survivors first. The score is the mutants a scenario caught (`killed` and `killed_elsewhere`) out of those and the `survived` ones; `error` and `not_run` mutants aren't in it.
+- `index.html` has the counts per verdict, the mutation score, the run time, Proctor's version, the scenarios `--only` named and whether `--killed-by-only` was given, the survivors (`survived` and `killed_elsewhere`) with links to them, and a table of the mutated files, those with survivors first. The score is the mutants a scenario caught (`killed` and `killed_elsewhere`) out of those and the `survived` ones; `error` and `not_run` mutants and [harmless edits](#harmless-edits) aren't in it. When the run had a harmless edit, the counts have two more columns, and each `false_alarm` is listed under a heading of its own.
 - Each mutated file gets a page with its whole source and line numbers. A mutated line carries each mutant's verdict as a word, not only a colour, and under it the mutant's id, title, verdict and message, the scenarios that failed ("no scenario failed" otherwise) with the first failing check of each, its `killed_by`, the first error of a scenario that ended in one, links to the other files it changes, and a diff between the file's lines and what the mutant ran, where edits that touch the same lines are drawn as one. A control or bidirectional character shows as its code, such as `\u202e`. A mutant whose edit didn't apply in the run is listed at the top of its file's page. With `--coverage`, a Go text profile (`go tool covdata textfmt -i DIR -o FILE`, or `-coverprofile`), lines in blocks that never ran are greyed and marked "never ran". Profile paths are import paths, mapped to files through each `go.mod`'s module path. To get a profile from your scenarios, build the application with `go build -cover`, run it with `GOCOVERDIR` set, run the scenarios, and stop it with a normal exit (counters are written at `os.Exit` or when `main` returns, not on a kill).
 - The pages are drawn from the repository the report names, as it is now. When a file a mutant changed is gone, or its sha256 isn't the one the run recorded, no page is written (exit 2), naming the mutant and the file: an edit elsewhere in the file can put the mutant's text in another function. Run `proctor mutate` again after a change.
 - Each page is plain HTML that stands alone, with the stylesheet inline in one `<style>` element: no script, no other file, nothing loaded from the network, so it renders the same opened from disk. Its Content-Security-Policy is `default-src 'none'; style-src 'sha256-…'; img-src 'none'`, the hash computed from the same embedded stylesheet bytes the page holds, so only that `<style>` element applies and no `style=` attribute is used. All text, source code, titles, scenario ids and file names included, is escaped by `html/template`, and file pages are named `file-0001.html` and so on, never after their paths.
@@ -148,6 +171,6 @@ A good mutant changes what the application does, in a way a user or a caller cou
 
 1. Read each mutant and drop those that don't fit; the agent can't tell a defect from a change that's equally correct.
 2. Add the rest to the mutants file and run `proctor validate`, which refuses any edit that doesn't apply (MUT-01).
-3. Run them with `proctor mutate --mutants <id>,<id>`, or all of them, and read each survivor: either a scenario is missing, or the mutant doesn't change behavior and should go.
+3. Run them with `proctor mutate --mutants <id>,<id>`, or all of them, and read each survivor: either a scenario is missing, or the mutant doesn't change behavior and should go, or stay as a [harmless edit](#harmless-edits).
 
 The mutants file is under `proctor/`, so adding the draft needs a code owner's approval like any other protected change.

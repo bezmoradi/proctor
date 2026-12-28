@@ -187,7 +187,7 @@ It is a question for you, and no fault by itself: a rule may leave a choice open
 
 ### Mutants
 
-Would this proof notice if the function were wrong? Declare a wrong version of the code under `mutants`, and `proctor prove --mutate` tries it. The entries have the form of a [mutants file](../guides/mutation-testing.md): an `id`, unique in the proof, a `title`, `edits`, and, when you want, `killed_by`, which here lists rules of `ensures`.
+Would this proof notice if the function were wrong? Declare a wrong version of the code under `mutants`, and `proctor prove --mutate` tries it. The entries have the form of a [mutants file](../guides/mutation-testing.md): an `id`, unique in the proof, a `title`, `edits`, and, when you want, `killed_by`, which here lists rules of `ensures`, or `harmless`.
 
 ```yaml
   - id: PAY-001
@@ -226,11 +226,15 @@ With `--mutate`, Proctor settles only the proofs that list mutants, first unchan
 | `killed_by_panic` | with the edit, the function panics, and Proctor finds no input that breaks a rule. Any proof notices a panic, even one with the rule `true`, so this doesn't show that a rule checks anything. Where Proctor can't tell whether a rule breaks too, `why` says so | 0 |
 | `survived` | with the edit, the proof is PROVEN too, or at least every rule `killed_by` names holds | 1 |
 | `killed_elsewhere` | with the edit, every rule `killed_by` names holds, and another rule breaks or the function panics, which is shown | 1 |
+| `harmless` | the edit says `harmless: true`, and with it the proof is PROVEN too | 0 |
+| `false_alarm` | the edit says `harmless: true`, and with it a rule breaks or the function panics, which is shown | 1 |
 | `unknown` | Proctor can't tell, and says why: with the edit the proof is UNKNOWN, for example since a loop no longer ends, or INVALID, since the function or the line of a loop is gone. Plant a smaller defect | 2 |
 | `invalid` | the edited code doesn't compile: correct the edit | 3 |
 | `not_run` | the proof isn't PROVEN without the edit, or the command was interrupted | 2 |
 
 `killed_by` lists the rules that must catch the mutant, each written as `ensures` has it; one that breaks is enough. Name the rule you wrote for the defect: without `killed_by`, any rule that breaks counts, also when the one you meant asks for nothing. Proctor then asks about the named rules alone first, so another rule or a panic can't hide them.
+
+`harmless: true`, never beside `killed_by`, declares an edit callers can't notice, such as two checks in another order, and turns the verdict round: the proof must accept it. A `false_alarm` means that a rule asks for more than the function must do, so loosen it, or that callers would notice the edit, so remove `harmless`. It isn't needed; use it where a rule could follow the code too closely.
 
 The exit code is the worst of the proofs and the mutants: 3, else 1, else 2. A line number in a mutant's result counts the lines of the edited file. An edit that doesn't apply, because its text isn't there or is there more often than `count` says, is refused before anything runs ([PRF-01](rules.md#proofs-prf)). `refuses` isn't looked at with a mutant: it is about the rules, not about the code.
 

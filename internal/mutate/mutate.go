@@ -28,6 +28,8 @@ const (
 	KilledElsewhere Verdict = "killed_elsewhere"
 	Errored         Verdict = "error"
 	NotRun          Verdict = "not_run"
+	Harmless        Verdict = "harmless"
+	FalseAlarm      Verdict = "false_alarm"
 	Passed          Verdict = "passed"
 	Failed          Verdict = "failed"
 )
@@ -46,6 +48,7 @@ type Result struct {
 	Verdict     Verdict          `json:"verdict"`
 	Message     string           `json:"message,omitempty"`
 	KilledBy    []model.Killer   `json:"killed_by,omitempty"`
+	Harmless    bool             `json:"harmless,omitempty"`
 	Edits       []model.Edit     `json:"edits,omitempty"`
 	Failed      []string         `json:"failed_scenarios"`
 	Failures    []Failure        `json:"failures,omitempty"`
@@ -186,7 +189,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		p.event(Event{Label: BaselineID, Total: total, Done: true, Result: &out.Baseline})
 	} else {
 		p.event(Event{Label: BaselineID, Total: total})
-		out.Baseline = p.one(ctx, src, nil, out)
+		out.Baseline = p.one(ctx, src, nil, BaselineID, out)
 		p.event(Event{Label: BaselineID, Total: total, Done: true, Result: &out.Baseline})
 	}
 	switch {
@@ -205,11 +208,11 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 			if reason == "" {
 				reason = "the run was interrupted"
 			}
-			out.Mutants = append(out.Mutants, Result{ID: m.ID, Title: m.Title, Verdict: NotRun, KilledBy: m.KilledBy, Edits: m.Edits, Failed: []string{}, Message: reason})
+			out.Mutants = append(out.Mutants, Result{ID: m.ID, Title: m.Title, Verdict: NotRun, KilledBy: m.KilledBy, Harmless: m.Harmless, Edits: m.Edits, Failed: []string{}, Message: reason})
 			continue
 		}
 		p.event(Event{Label: m.ID, Index: i + 1, Total: total})
-		res := p.one(ctx, src, m, out)
+		res := p.plant(ctx, src, m, out)
 		p.event(Event{Label: m.ID, Index: i + 1, Total: total, Done: true, Result: &res})
 		out.Mutants = append(out.Mutants, res)
 		if res.infraStop != "" {
@@ -224,7 +227,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		out.ExitCode = runner.ExitInvalid
 	case out.Baseline.Verdict != Passed:
 		out.ExitCode = 2
-	case out.Counts[Survived]+out.Counts[KilledElsewhere] > 0:
+	case out.Counts[Survived]+out.Counts[KilledElsewhere]+out.Counts[FalseAlarm] > 0:
 		out.ExitCode = 1
 	case out.Stopped != "", out.Counts[Errored]+out.Counts[NotRun] > 0:
 		out.ExitCode = 2
@@ -286,13 +289,53 @@ func (f Failure) Line() string {
 	return s
 }
 
-func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome) (res Result) {
+func (p Plan) plant(ctx context.Context, src string, m *model.Mutant, out *Outcome) Result {
+	first := p.one(ctx, src, m, m.ID, out)
+	if first.Verdict != FalseAlarm {
+		return first
+	}
+	seen := strings.Join(first.Failed, ", ") + " failed with this harmless edit"
+	again := p.one(ctx, src, m, m.ID+"+again", out)
+	again.follow(first)
+	if again.Verdict == Errored {
+		again.Message = seen + ", and a second copy with the edit couldn't confirm it: " + again.Message
+		return again
+	}
+	both := slices.DeleteFunc(slices.Clone(first.Failed), func(id string) bool { return !slices.Contains(again.Failed, id) })
+	if len(both) == 0 {
+		first.DurationMS, first.LeftRunning, first.hide = again.DurationMS, again.LeftRunning, again.hide
+		first.Verdict = Errored
+		first.Message = seen + ", but not in a second copy with the same edit, so nothing shows that the edit did it: make the scenario pass every time, then run this again"
+		return first
+	}
+	unchanged := p.one(ctx, src, nil, m.ID+"+unchanged", out)
+	unchanged.follow(again)
+	again.DurationMS, again.LeftRunning, again.hide = unchanged.DurationMS, unchanged.LeftRunning, unchanged.hide
+	if unchanged.Verdict != Passed {
+		again.Verdict, again.FirstError, again.unrun, again.infraStop = Errored, unchanged.FirstError, unchanged.unrun, unchanged.infraStop
+		again.Up, again.Down = unchanged.Up, unchanged.Down
+		again.Message = seen + ", but the unchanged copy doesn't pass any more either, so nothing shows that the edit did it; the unchanged copy: " + string(unchanged.Verdict) + ", " + unchanged.Message
+		return again
+	}
+	again.Failed = both
+	again.Failures = slices.DeleteFunc(again.Failures, func(f Failure) bool { return !slices.Contains(both, f.Scenario) })
+	again.Message = "failed in two copies with this harmless edit, while the unchanged copy passes: loosen the check if it asks for more than users need, or, if users would notice the edit, remove harmless"
+	return again
+}
+
+func (r *Result) follow(earlier Result) {
+	r.DurationMS += earlier.DurationMS
+	r.LeftRunning = append(slices.Clone(earlier.LeftRunning), r.LeftRunning...)
+	r.hide = append(slices.Clone(earlier.hide), r.hide...)
+}
+
+func (p Plan) one(ctx context.Context, src string, m *model.Mutant, name string, out *Outcome) (res Result) {
 	began := time.Now()
 	label := BaselineID
 	res = Result{ID: BaselineID, Failed: []string{}}
 	if m != nil {
 		label = m.ID
-		res = Result{ID: m.ID, Title: m.Title, KilledBy: m.KilledBy, Edits: m.Edits, Failed: []string{}}
+		res = Result{ID: m.ID, Title: m.Title, KilledBy: m.KilledBy, Harmless: m.Harmless, Edits: m.Edits, Failed: []string{}}
 	}
 	defer func() { res.DurationMS = time.Since(began).Milliseconds() }()
 	var edit func(dir string) error
@@ -304,7 +347,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 		}
 	}
 	vars := func(dir string) []string { return []string{"PROCTOR_MUTANT=" + label, "PROCTOR_MUTANT_DIR=" + dir} }
-	c := p.Copy.Start(ctx, src, label, vars, edit, func(ctx context.Context, dir string, env map[string]string) {
+	c := p.Copy.Start(ctx, src, name, vars, edit, func(ctx context.Context, dir string, env map[string]string) {
 		run, err := p.Scenarios(ctx, dir, env, m)
 		judge(&res, run, err, m != nil, p.Describe)
 	})
@@ -313,7 +356,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 	if c.Problem != "" {
 		res.Verdict, res.Message, res.infraStop = Errored, c.Problem, c.Stop
 		if c.Up != nil && !c.Up.OK() {
-			res.infraStop = upStop(c.Up, label, m != nil, p.KeepGoing, c.Interrupted)
+			res.infraStop = upStop(c.Up, name, m != nil, p.KeepGoing, c.Interrupted)
 		}
 	}
 	if c.Down != nil && !c.Down.OK() {
@@ -322,11 +365,15 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 			msg = res.Message + "; " + msg
 		}
 		res.Message = msg
-		if res.Verdict != Errored {
+		switch res.Verdict {
+		case Errored:
+		case FalseAlarm:
+			res.Message += " (scenarios had failed: " + strings.Join(res.Failed, ", ") + ")"
+		default:
 			res.Message += " (the run had been " + string(res.Verdict) + ")"
 		}
 		res.Verdict = Errored
-		res.infraStop = "the down script " + c.Down.Problem() + " for " + label + "; it may have left containers, processes or images behind, so no further copy was started"
+		res.infraStop = "the down script " + c.Down.Problem() + " for " + name + "; it may have left containers, processes or images behind, so no further copy was started"
 	}
 	return res
 }
@@ -376,6 +423,18 @@ func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe fu
 			res.Verdict, res.Message = Failed, plural.Count(len(res.Failed), "scenario")+" failed on the unchanged copy"
 		default:
 			res.Verdict, res.Message = Errored, fmt.Sprintf("the run ended %s (exit %d)", run.Result, run.ExitCode)
+		}
+		return
+	}
+	if res.Harmless {
+		switch {
+		case len(res.Failed) > 0:
+			res.Verdict = FalseAlarm
+		case run.ExitCode == 0:
+			res.Verdict = Harmless
+		default:
+			res.Verdict = Errored
+			res.Message = fmt.Sprintf("no scenario failed, but the run ended %s (exit %d), so nothing shows that the scenarios accept the edit", run.Result, run.ExitCode)
 		}
 		return
 	}

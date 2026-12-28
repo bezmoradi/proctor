@@ -336,6 +336,9 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 		if _, ok := used["mutants.id_form"]; !ok && model.ID.MatchString(mu.ID) && !capitalMutantID.MatchString(mu.ID) {
 			used["mutants.id_form"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
 		}
+		if _, ok := used["mutants.harmless"]; !ok && mu.Harmless {
+			used["mutants.harmless"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
+		}
 		if _, ok := used["mutants.killed_by_step"]; !ok && slices.ContainsFunc(mu.KilledBy, func(k model.Killer) bool { return k.Step != "" }) {
 			used["mutants.killed_by_step"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
 		}

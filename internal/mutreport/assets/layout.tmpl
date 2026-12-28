@@ -16,3 +16,5 @@
 {{define "foot"}}</body>
 </html>
 {{end}}
+{{define "link"}}<li>{{template "verdict" .}} {{if .Href}}<a href="{{.Href}}">{{shown .ID}}</a>{{else}}{{shown .ID}}{{end}} {{shown .Title}}{{if .File}} <span class="where">{{shown .File}}{{if .Line}}:{{.Line}}{{end}}</span>{{end}}</li>
+{{end}}

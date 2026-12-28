@@ -281,8 +281,12 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 		fmt.Fprintf(w, "Not removed: %s\n", safe(l))
 	}
 	c := doc.Counts
-	fmt.Fprintf(w, "\nMutants: %d   killed %d   survived %d   killed_elsewhere %d   error %d   not_run %d   (%s)\n",
-		len(doc.Mutants), c[mutate.Killed], c[mutate.Survived], c[mutate.KilledElsewhere], c[mutate.Errored], c[mutate.NotRun],
+	harmless := ""
+	if slices.ContainsFunc(doc.Mutants, func(r mutate.Result) bool { return r.Harmless }) {
+		harmless = fmt.Sprintf("   harmless %d   false_alarm %d", c[mutate.Harmless], c[mutate.FalseAlarm])
+	}
+	fmt.Fprintf(w, "\nMutants: %d   killed %d   survived %d   killed_elsewhere %d   error %d   not_run %d%s   (%s)\n",
+		len(doc.Mutants), c[mutate.Killed], c[mutate.Survived], c[mutate.KilledElsewhere], c[mutate.Errored], c[mutate.NotRun], harmless,
 		campaignTime(doc.Provenance.DurationMS))
 	fmt.Fprintf(w, "RESULT: %s (exit %d, local, non-authoritative)\n", strings.ToUpper(doc.Result), doc.ExitCode)
 	return doc.ExitCode
@@ -368,7 +372,7 @@ func scriptLogs(r mutate.Result) string {
 }
 
 func killer(r mutate.Result) (mutate.Failure, bool) {
-	if r.Verdict != mutate.Killed && r.Verdict != mutate.KilledElsewhere || len(r.Failures) == 0 {
+	if r.Verdict != mutate.Killed && r.Verdict != mutate.KilledElsewhere && r.Verdict != mutate.FalseAlarm || len(r.Failures) == 0 {
 		return mutate.Failure{}, false
 	}
 	for _, f := range r.Failures {

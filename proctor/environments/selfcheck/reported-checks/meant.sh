@@ -48,3 +48,22 @@ listed
 edited a-new-scenario-no-mutant-names
 scenario A-2 >>proctor/specs/a.yaml
 listed
+edited now-harmless
+mutants <<'Y'
+- { id: M-01, title: another word, harmless: true
+Y
+listed
+rm -rf "$tmp/base" && mv "$tmp/head" "$tmp/base"
+edited no-longer-harmless
+mutants <<'Y'
+- { id: M-01, title: another word, killed_by: [A-1]
+Y
+listed
+edited another-harmless-edit
+sed 's/replace: bye/replace: "hello "/' "$tmp/base/proctor/mutants.yaml" >proctor/mutants.yaml
+listed
+edited the-harmless-edit-removed
+mutants <<'Y'
+- { id: M-02, title: another word
+Y
+listed

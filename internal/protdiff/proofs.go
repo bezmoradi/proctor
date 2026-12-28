@@ -255,7 +255,11 @@ func compareProof(id string, b, h proofVersion) ([]Weakening, []ExpectationChang
 	for _, was := range b.proof.Mutants {
 		i := slices.IndexFunc(h.proof.Mutants, func(m model.ProofMutant) bool { return m.ID == was.ID })
 		if i < 0 {
-			ws = append(ws, Weakening{Proof: id, Mutant: was.ID, Kind: "proof_mutant_removed", Detail: fmt.Sprintf("the mutant (%s) was removed; proctor prove --mutate no longer shows whether the proof notices it", was.Title)})
+			gone := "the mutant (%s) was removed; proctor prove --mutate no longer shows whether the proof notices it"
+			if was.Harmless {
+				gone = "the harmless edit (%s) was removed; proctor prove --mutate no longer shows whether the proof accepts it"
+			}
+			ws = append(ws, Weakening{Proof: id, Mutant: was.ID, Kind: "proof_mutant_removed", Detail: fmt.Sprintf(gone, was.Title)})
 			continue
 		}
 		for _, d := range proofMutantChanges(was, h.proof.Mutants[i]) {
@@ -277,7 +281,10 @@ func compareProof(id string, b, h proofVersion) ([]Weakening, []ExpectationChang
 }
 
 func proofMutantChanges(b, h model.ProofMutant) []string {
-	out := editChanges(b.Edits, h.Edits)
+	out := editChanges(b.Edits, h.Edits, b.Harmless && h.Harmless)
+	if b.Harmless != h.Harmless {
+		return append(out, harmlessChange(h.Harmless))
+	}
 	if !slices.Equal(b.KilledBy, h.KilledBy) {
 		out = append(out, fmt.Sprintf("killed_by %s became %s; what must catch it changed", rulesText(b.KilledBy), rulesText(h.KilledBy)))
 	}
@@ -334,7 +341,12 @@ func proofText(p model.Proof) string {
 	return text
 }
 
-func mutantText(m model.ProofMutant) string { return fmt.Sprintf("%s (%s)", m.ID, m.Title) }
+func mutantText(m model.ProofMutant) string {
+	if m.Harmless {
+		return fmt.Sprintf("%s (%s, harmless)", m.ID, m.Title)
+	}
+	return fmt.Sprintf("%s (%s)", m.ID, m.Title)
+}
 
 func unlistedProofNote(p string, tree map[string]gitrepo.Entry, listed map[string]bool) string {
 	if e, ok := tree[p]; !ok || !e.Regular() || listed[p] {

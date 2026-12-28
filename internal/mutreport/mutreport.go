@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html/template"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -79,22 +80,26 @@ func (e *StaleError) Error() string {
 	return fmt.Sprintf("mutant %s: %s %s; the source changed since the run, so the page would show the wrong lines; rerun proctor mutate, or draw the pages with the source as it was", e.Mutant, e.File, e.Reason)
 }
 
-var Verdicts = []mutate.Verdict{mutate.Survived, mutate.KilledElsewhere, mutate.Errored, mutate.NotRun, mutate.Killed}
+var verdicts = []mutate.Verdict{mutate.Survived, mutate.KilledElsewhere, mutate.FalseAlarm, mutate.Errored, mutate.NotRun, mutate.Killed, mutate.Harmless}
+
+func shownVerdicts(ms []mutate.Result) []mutate.Verdict {
+	if slices.ContainsFunc(ms, func(m mutate.Result) bool {
+		return m.Harmless || m.Verdict == mutate.Harmless || m.Verdict == mutate.FalseAlarm
+	}) {
+		return verdicts
+	}
+	return slices.DeleteFunc(slices.Clone(verdicts), func(v mutate.Verdict) bool { return v == mutate.FalseAlarm || v == mutate.Harmless })
+}
 
 func Label(v mutate.Verdict) string {
 	return strings.ReplaceAll(string(v), "_", " ")
 }
 
 func severity(v mutate.Verdict) int {
-	for i, w := range Verdicts {
-		if w == v {
-			return i
-		}
-	}
-	return len(Verdicts)
+	return slices.Index(verdicts, v)
 }
 
-func Known(v mutate.Verdict) bool { return severity(v) < len(Verdicts) }
+func Known(v mutate.Verdict) bool { return slices.Contains(verdicts, v) }
 
 type verdictView struct {
 	Verdict string
@@ -196,6 +201,7 @@ type indexView struct {
 	Score     string
 	Duration  string
 	Survivors []linkView
+	Alarms    []linkView
 	Unjudged  int
 	Files     []fileRow
 	Unplaced  []linkView
@@ -286,13 +292,14 @@ func Render(in Input) ([]Page, error) {
 	}
 	style := inlineStyle()
 	head := func(title string) headView { return headView{Title: title, Run: in.Run, Style: style} }
+	columns := shownVerdicts(in.Mutants)
 	var out []Page
-	idx := indexView{headView: head("Summary"), Columns: columns(), Total: len(in.Mutants), Duration: elapsedText(in.Run.DurationMS)}
+	idx := indexView{headView: head("Summary"), Columns: verdictViews(columns), Total: len(in.Mutants), Duration: elapsedText(in.Run.DurationMS)}
 	counts := map[mutate.Verdict]int{}
 	for _, m := range in.Mutants {
 		counts[m.Verdict]++
 	}
-	for _, v := range Verdicts {
+	for _, v := range columns {
 		idx.Counts = append(idx.Counts, countView{verdictView: verdict(v), N: counts[v]})
 	}
 	idx.Score = score(counts)
@@ -302,22 +309,24 @@ func Render(in Input) ([]Page, error) {
 		if first.Href == "" {
 			idx.Unplaced = append(idx.Unplaced, first)
 		}
-		if m.Verdict != mutate.Survived && m.Verdict != mutate.KilledElsewhere {
-			continue
+		switch m.Verdict {
+		case mutate.Survived, mutate.KilledElsewhere:
+			idx.Survivors = append(idx.Survivors, first)
+		case mutate.FalseAlarm:
+			idx.Alarms = append(idx.Alarms, first)
 		}
-		idx.Survivors = append(idx.Survivors, first)
 	}
 	sort.SliceStable(idx.Survivors, func(a, b int) bool {
 		return severity(mutate.Verdict(idx.Survivors[a].Verdict)) < severity(mutate.Verdict(idx.Survivors[b].Verdict))
 	})
 	for _, f := range order {
 		st := files[f]
-		row := fileRow{Path: f, Href: st.page, Counts: make([]int, len(Verdicts))}
+		row := fileRow{Path: f, Href: st.page, Counts: st.counts(in.Mutants, columns), Total: len(st.mutants)}
 		for i := range st.mutants {
-			row.Counts[severity(in.Mutants[i].Verdict)]++
-			row.Total++
+			if v := in.Mutants[i].Verdict; v == mutate.Survived || v == mutate.KilledElsewhere || v == mutate.FalseAlarm {
+				row.sort++
+			}
 		}
-		row.sort = row.Counts[0] + row.Counts[1]
 		idx.Files = append(idx.Files, row)
 		page, err := renderFile(in, st, head(f), places)
 		if err != nil {
@@ -345,10 +354,8 @@ func placeRank(p placeView) int {
 }
 
 func renderFile(in Input, st *fileState, head headView, places map[int][]placeView) ([]byte, error) {
-	v := fileView{headView: head, Path: st.path, Columns: columns(), Counts: make([]int, len(Verdicts)), HasCoverage: in.Coverage != nil}
-	for i := range st.mutants {
-		v.Counts[severity(in.Mutants[i].Verdict)]++
-	}
+	columns := shownVerdicts(in.Mutants)
+	v := fileView{headView: head, Path: st.path, Columns: verdictViews(columns), Counts: st.counts(in.Mutants, columns), HasCoverage: in.Coverage != nil}
 	if in.Coverage != nil {
 		v.Profiled = in.Coverage.Profiled(st.path)
 	}
@@ -479,9 +486,17 @@ func verdict(v mutate.Verdict) verdictView {
 	return verdictView{Verdict: string(v), Label: Label(v)}
 }
 
-func columns() []verdictView {
-	out := make([]verdictView, len(Verdicts))
-	for i, v := range Verdicts {
+func (st *fileState) counts(ms []mutate.Result, columns []mutate.Verdict) []int {
+	out := make([]int, len(columns))
+	for i := range st.mutants {
+		out[slices.Index(columns, ms[i].Verdict)]++
+	}
+	return out
+}
+
+func verdictViews(vs []mutate.Verdict) []verdictView {
+	out := make([]verdictView, len(vs))
+	for i, v := range vs {
 		out[i] = verdict(v)
 	}
 	return out

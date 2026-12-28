@@ -156,6 +156,10 @@ func (r *Report) checkProofMutants(full, where string, p model.Proof) {
 			who = mutantRef{where + ": mutant " + mu.ID, mu.ID}
 		}
 		r.checkPlanted(&g, who, mu.Title, mu.Edits)
+		if mu.Harmless && mu.KilledBy != nil {
+			g.add(who, harmlessOrKilled)
+			continue
+		}
 		if mu.KilledBy != nil && len(mu.KilledBy) == 0 {
 			g.add(who, "killed_by lists no rules; leave it out if any rule of ensures may kill the mutant")
 		}

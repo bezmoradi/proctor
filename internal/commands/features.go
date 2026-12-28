@@ -449,6 +449,7 @@ var features = []feature{
 	{"mode09.tool_path", "0.8.0"},
 	{"mongodb", "0.8.0"},
 	{"mutants.grouped_findings", "0.8.0"},
+	{"mutants.harmless", "0.31.0"},
 	{"mutants.html", "0.8.0"},
 	{"mutants.id_form", "0.8.0"},
 	{"mutants.killed_by_step", "0.31.0"},

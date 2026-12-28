@@ -31,3 +31,18 @@ listed
 edited another-killed-by
 change dates.yaml 's/title: a month/killed_by: ["result <= 31"], &/'
 listed
+edited now-harmless
+change dates.yaml 's/id: LONG/&, harmless: true/'
+listed
+rm -rf "$base" && cp -R "$head" "$base"
+edited no-longer-harmless
+change dates.yaml 's/, harmless: true//'
+listed
+edited the-harmless-edit-removed
+change dates.yaml '/id: LONG/d'
+listed
+rm -rf "$base" && cp -R "$head" "$base"
+edited a-harmless-edit-added
+change dates.yaml 's/\(.*\)id: LEAP\(.*\)/&\
+      - { id: SAME, harmless: true, title: a comment, edits: [{ file: internal\/dates\/days.go, find: "29", replace: "30 - 1" }] }/'
+listed

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"proctor/internal/integrity"
@@ -25,7 +26,9 @@ const (
 
 const interrupted = "the run was interrupted"
 
-var mutantVerdicts = []mutate.Verdict{mutate.Killed, killedByPanic, mutate.Survived, mutate.KilledElsewhere, undecided, mistaken, mutate.NotRun}
+var mutantVerdicts = []mutate.Verdict{mutate.Killed, killedByPanic, mutate.Survived, mutate.KilledElsewhere, mutate.Harmless, mutate.FalseAlarm, undecided, mistaken, mutate.NotRun}
+
+var shownWhenStopped = []mutate.Verdict{mutate.Killed, mutate.Survived, mutate.KilledElsewhere, mutate.Harmless, mutate.FalseAlarm}
 
 type proofMutant struct {
 	ID      string         `json:"id"`
@@ -155,13 +158,16 @@ func (p *planter) plant(ctx context.Context, of model.Proof, m model.ProofMutant
 		s := &settler{reader: reader, solver: p.solver}
 		claim := claimOf(of)
 		claim.Refuses = nil
-		if m.KilledBy == nil {
-			r.settle(ctx, s, claim)
-		} else {
+		switch {
+		case m.Harmless:
+			r.settleHarmless(s.alone(ctx, claim))
+		case m.KilledBy != nil:
 			r.settleNamed(ctx, s, claim, m.KilledBy)
+		default:
+			r.settle(ctx, s, claim)
 		}
 	})
-	if ctx.Err() != nil && r.Verdict != mutate.Killed && r.Verdict != mutate.Survived && r.Verdict != mutate.KilledElsewhere {
+	if ctx.Err() != nil && !slices.Contains(shownWhenStopped, r.Verdict) {
 		return proofMutant{ID: r.ID, Title: r.Title, Verdict: mutate.NotRun, Why: interrupted}, err
 	}
 	r.Why = safe(strings.ReplaceAll(r.Why, p.copy+string(filepath.Separator), ""))
@@ -214,6 +220,17 @@ func (m *proofMutant) settleNamed(ctx context.Context, s *settler, claim proof.C
 	m.Why = rules + ". What breaks is something else, so this counts as survived: make them ask for more, or correct killed_by"
 }
 
+func (m *proofMutant) settleHarmless(v proof.Verdict) {
+	m.judged(v)
+	switch m.Verdict {
+	case mutate.Survived:
+		m.Verdict, m.Why = mutate.Harmless, ""
+	case mutate.Killed:
+		m.Verdict = mutate.FalseAlarm
+		m.Why = "the edit should be harmless, but the proof breaks: loosen the rule if it asks for more than the function must do, or, if callers would notice the edit, remove harmless"
+	}
+}
+
 func (m *proofMutant) judged(v proof.Verdict) {
 	switch {
 	case v.Result == proof.Broken:
@@ -250,9 +267,9 @@ func (m *proofMutant) shows(v proof.Verdict) {
 
 func mutantExit(v mutate.Verdict) int {
 	switch v {
-	case mutate.Killed, killedByPanic:
+	case mutate.Killed, killedByPanic, mutate.Harmless:
 		return exitOK
-	case mutate.Survived, mutate.KilledElsewhere:
+	case mutate.Survived, mutate.KilledElsewhere, mutate.FalseAlarm:
 		return exitFailed
 	case mistaken:
 		return exitInvalid

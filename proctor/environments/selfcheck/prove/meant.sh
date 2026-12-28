@@ -30,10 +30,19 @@ clip <<'Y'
       - { id: ANY, title: any rule will do, edits: [{ file: calc/calc.go, find: "return -1", replace: "return 0" }] }
 Y
 prove --mutate
+echo "== harmless"
+clip <<'Y'
+      - { id: SAME, title: the checks change places, harmless: true, edits: [{ file: calc/calc.go, find: "n < 0 || n >= int64(len(x))", replace: "n >= int64(len(x)) || n < 0" }] }
+      - { id: BREAKS, title: another number for no item, harmless: true, edits: [{ file: calc/calc.go, find: "return -1", replace: "return 0" }] }
+      - { id: PANICS, title: a check is gone, harmless: true, edits: [{ file: calc/calc.go, find: "n < 0 || " }] }
+      - { id: GONE, title: the function has another name, harmless: true, edits: [{ file: calc/calc.go, find: "func Clip", replace: "func Pick" }] }
+Y
+prove --mutate
 echo "== named wrongly"
 clip <<'Y'
       - { id: NONE, title: no rule is named, killed_by: [], edits: [{ file: calc/calc.go, find: "return -1" }] }
       - { id: WRONG, title: another text, killed_by: ["result>=-1"], edits: [{ file: calc/calc.go, find: "return -1" }] }
       - { id: TWICE, title: one rule twice, killed_by: ["result >= -1", "result >= -1"], edits: [{ file: calc/calc.go, find: "return -1" }] }
+      - { id: BOTH, title: harmless and killed, harmless: true, killed_by: ["result >= -1"], edits: [{ file: calc/calc.go, find: "return -1" }] }
 Y
 proctor validate | grep PRF-01

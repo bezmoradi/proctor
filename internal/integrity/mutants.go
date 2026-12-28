@@ -16,7 +16,10 @@ import (
 	"proctor/internal/strictyaml"
 )
 
-const mutantRule = "MUT-01"
+const (
+	mutantRule       = "MUT-01"
+	harmlessOrKilled = "harmless and killed_by contradict each other, since nothing may catch a harmless edit; keep one of them"
+)
 
 type FileState struct {
 	Listed  bool
@@ -138,6 +141,10 @@ func (r *Report) checkMutants(p string, mutants []model.Mutant) {
 			who = mutantRef{"mutant " + mu.ID, mu.ID}
 		}
 		r.checkPlanted(&g, who, mu.Title, mu.Edits)
+		if mu.Harmless && mu.KilledBy != nil {
+			g.add(who, harmlessOrKilled)
+			continue
+		}
 		if mu.KilledBy != nil && len(mu.KilledBy) == 0 {
 			g.add(who, "killed_by lists no scenarios; leave it out if any scenario may kill the mutant")
 		}

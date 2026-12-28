@@ -21,6 +21,7 @@ type ProofMutant struct {
 	Title    string   `yaml:"title"`
 	Edits    []Edit   `yaml:"edits"`
 	KilledBy []string `yaml:"killed_by"`
+	Harmless bool     `yaml:"harmless"`
 }
 
 type ProofLoop struct {

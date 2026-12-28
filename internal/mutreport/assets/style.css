@@ -124,8 +124,8 @@ th, td {
   white-space: nowrap;
 }
 
-.verdict.v-killed { color: var(--killed); background: var(--killed-bg); }
-.verdict.v-survived { color: var(--survived); background: var(--survived-bg); }
+.verdict.v-killed, .verdict.v-harmless { color: var(--killed); background: var(--killed-bg); }
+.verdict.v-survived, .verdict.v-false_alarm { color: var(--survived); background: var(--survived-bg); }
 .verdict.v-killed_elsewhere { color: var(--elsewhere); background: var(--elsewhere-bg); }
 .verdict.v-error { color: var(--error); background: var(--error-bg); }
 .verdict.v-not_run { color: var(--notrun); background: var(--notrun-bg); }
@@ -170,8 +170,8 @@ th, td {
   color: var(--muted);
 }
 
-.source tr.mutated.v-killed { background: var(--killed-bg); }
-.source tr.mutated.v-survived { background: var(--survived-bg); }
+.source tr.mutated.v-killed, .source tr.mutated.v-harmless { background: var(--killed-bg); }
+.source tr.mutated.v-survived, .source tr.mutated.v-false_alarm { background: var(--survived-bg); }
 .source tr.mutated.v-killed_elsewhere { background: var(--elsewhere-bg); }
 .source tr.mutated.v-error { background: var(--error-bg); }
 .source tr.mutated.v-not_run { background: var(--notrun-bg); }
@@ -188,8 +188,8 @@ th, td {
   background: var(--bg);
 }
 
-.mutant.v-killed { border-left-color: var(--killed); }
-.mutant.v-survived { border-left-color: var(--survived); }
+.mutant.v-killed, .mutant.v-harmless { border-left-color: var(--killed); }
+.mutant.v-survived, .mutant.v-false_alarm { border-left-color: var(--survived); }
 .mutant.v-killed_elsewhere { border-left-color: var(--elsewhere); }
 .mutant.v-error { border-left-color: var(--error); }
 .mutant.v-not_run { border-left-color: var(--notrun); }
