@@ -2304,6 +2304,10 @@ func sameAssertion(a, b assertion) bool {
 	return a.matcher == b.matcher && a.path == b.path && a.valued == b.valued && canonical(a.value) == canonical(b.value)
 }
 
+func assertionKey(a assertion) string {
+	return strings.Join([]string{a.matcher, strconv.FormatBool(a.valued), strconv.Quote(a.path), canonical(a.value)}, " ")
+}
+
 func sameAssertionSet(a, b []assertion) bool {
 	if len(a) != len(b) {
 		return false
