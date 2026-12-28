@@ -130,23 +130,13 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 	for i, s := range steps {
 		fmt.Fprintf(stdout, "  %d. %s\n", i+1, s)
 	}
-	fmt.Fprintln(stdout, "\nFor CI, see "+ciGuide()+".")
-	fmt.Fprintln(stdout, "For coding agents, paste the instructions in "+agentsGuide()+" into AGENTS.md or CLAUDE.md.")
+	fmt.Fprintln(stdout, "\nFor CI, see "+docsAddress("examples/github/README.md")+".")
+	fmt.Fprintln(stdout, "For coding agents, paste the instructions in "+docsAddress("docs/guides/agents.md#instructions-for-agentsmd-and-claudemd")+" into AGENTS.md or CLAUDE.md.")
 	return exitOK
 }
 
-func agentsGuide() string {
-	if UpdateRepo == "" {
-		return "docs/guides/agents.md in Proctor's repository"
-	}
-	return "https://github.com/" + UpdateRepo + "/blob/" + docsRef() + "/docs/guides/agents.md#instructions-for-agentsmd-and-claudemd"
-}
-
-func ciGuide() string {
-	if UpdateRepo == "" {
-		return "examples/github/README.md in Proctor's repository"
-	}
-	return "https://github.com/" + UpdateRepo + "/blob/" + docsRef() + "/examples/github/README.md"
+func docsAddress(path string) string {
+	return "https://github.com/" + proctorRepo + "/blob/" + docsRef() + "/" + path
 }
 
 func docsRef() string {

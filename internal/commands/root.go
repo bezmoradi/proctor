@@ -92,7 +92,7 @@ func execute(args []string, stdout *output, stderr io.Writer) int {
 		return runner.Watch(args[1:])
 	}
 	runner.CoreVersion = Version
-	integrity.Running = integrity.Build{Version: Version, Features: featureReleases(), Repo: UpdateRepo}
+	integrity.Running = integrity.Build{Version: Version, Features: featureReleases(), Repo: proctorRepo}
 	u := &updateCheck{}
 	root := newRootCmd(stdout, stderr, u)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
