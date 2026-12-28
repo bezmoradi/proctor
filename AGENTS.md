@@ -15,7 +15,7 @@ Before you change a file, read the `AGENTS.md` of each folder above it. Your too
 | change `.github/` | [.github/AGENTS.md](.github/AGENTS.md) |
 | add an import to any package | [Packages](docs/architecture.md#packages) |
 | repeat one check, or change a script | [Every check on your machine](docs/development.md#every-check-on-your-machine) |
-| compare the speed of two commits, look for unreached code, or look for crashes and runs that fail only sometimes | [Measuring and fuzzing](docs/development.md#measuring-and-fuzzing) |
+| compare the speed of two commits, or look for unreached code, data races, leaks, crashes and runs that fail only sometimes | [Measuring and fuzzing](docs/development.md#measuring-and-fuzzing) |
 | open or merge a pull request | [Development](docs/development.md) |
 | publish a release | [Releasing](docs/development.md#releasing) |
 
