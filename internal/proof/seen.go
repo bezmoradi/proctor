@@ -72,7 +72,7 @@ func (q *inquiry) compareByRules(ctx context.Context, v *view) (Verdict, error) 
 	if !slices.ContainsFunc(q.studies, func(s *study) bool { return s.allowed }) {
 		return Verdict{}, errors.New(noInputSeen)
 	}
-	q.doing = comparing
+	q.doing, q.settled = comparing, q.meter.asked
 	tasks, err := v.tasks()
 	if err != nil {
 		return Verdict{}, err

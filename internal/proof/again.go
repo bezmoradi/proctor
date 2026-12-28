@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 )
 
 type sample struct {
@@ -36,6 +37,25 @@ func (q *inquiry) sample() error {
 	return nil
 }
 
+func (q *inquiry) spares(ctx context.Context, r rule) (bool, error) {
+	if held, err := q.stillHolds(ctx, true); err != nil || !held {
+		return false, err
+	}
+	free, err := q.freely()
+	if err != nil {
+		return false, err
+	}
+	kept, err := free.expr(r.expr, free.how.given(q.function))
+	if err != nil {
+		return false, err
+	}
+	return free.find(ctx, free.allowed(goal{conditions: []Expr{simplify(Not(kept), free.stores)}}), true).Found, nil
+}
+
+func (q *inquiry) freely() (*view, error) {
+	return q.view(nil, following{each: -1, fixed: q.lengths(nil)}, 0)
+}
+
 func (q *inquiry) seenToFail() bool {
 	for _, s := range q.samples {
 		if allowed, err := allHold(q.requires, s.given); err != nil || !allowed {
@@ -66,25 +86,33 @@ func (q *inquiry) with(requires, ensures []rule) *inquiry {
 	return &out
 }
 
-func (q *inquiry) stillHolds(ctx context.Context) (bool, error) {
+func (q *inquiry) stillHolds(ctx context.Context, wider bool) (bool, error) {
 	if q.seenToFail() {
 		return false, nil
 	}
 	switch {
 	case q.function.plain():
-		return q.plainHolds(ctx)
+		return q.plainHolds(ctx, wider)
 	case q.ruled:
-		return q.ruledHolds(ctx)
+		return q.ruledHolds(ctx, wider)
 	}
-	return q.followedHolds(ctx)
+	held, err := q.followedHolds(ctx, wider)
+	if err != nil || held || !wider || !q.function.loops() {
+		return held, err
+	}
+	return q.ruledHolds(ctx, wider)
 }
 
-func (q *inquiry) plainHolds(ctx context.Context) (bool, error) {
+func (q *inquiry) plainHolds(ctx context.Context, wider bool) (bool, error) {
 	if err := q.raiseDoubts(); err != nil {
 		return false, err
 	}
-	for _, d := range q.doubts {
-		if d.rule == nil {
+	doubts := q.doubts
+	for _, x := range q.paths.gaps {
+		doubts = append(doubts, x.gapDoubt())
+	}
+	for _, d := range doubts {
+		if d.rule == nil && !wider {
 			continue
 		}
 		question := q.question(d)
@@ -96,15 +124,69 @@ func (q *inquiry) plainHolds(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-func (q *inquiry) followedHolds(ctx context.Context) (bool, error) {
+func (q *inquiry) followedHolds(ctx context.Context, wider bool) (bool, error) {
+	if wider {
+		if held, err := q.coversWider(ctx); err != nil || !held {
+			return false, err
+		}
+	}
 	for _, shown := range q.views {
 		v, err := q.view(shown.shape, shown.how, shown.cells)
 		if err != nil {
 			return false, err
 		}
 		v.complete = true
-		for _, d := range v.doubts {
-			if d.rule != nil && !v.settle(ctx, d).none() {
+		doubts := v.doubts
+		if wider {
+			if !v.find(ctx, v.allowed(goal{conditions: []Expr{v.opened()}}), true).none() {
+				return false, nil
+			}
+			doubts = append(v.gapDoubts(), doubts...)
+		}
+		for _, d := range doubts {
+			if (wider || d.rule != nil) && !v.settle(ctx, d).none() {
+				return false, nil
+			}
+		}
+		if wider {
+			if kept, err := v.keepsEachTurn(ctx); err != nil || !kept {
+				return false, err
+			}
+		}
+	}
+	return true, nil
+}
+
+func (q *inquiry) coversWider(ctx context.Context) (bool, error) {
+	free, err := q.freely()
+	if err != nil {
+		return false, err
+	}
+	if held, err := q.readsInside(ctx, free); err != nil || !held || q.views[0].shape == nil {
+		return held, err
+	}
+	for i, l := range q.function.slots() {
+		most := int64(0)
+		for _, v := range q.views {
+			most = max(most, v.shape[i])
+		}
+		longer := Apply(OpLt, Bool, numberOf(most), number64(l.Length))
+		if !free.find(ctx, free.allowed(goal{conditions: []Expr{longer}}), true).none() {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func (q *inquiry) readsInside(ctx context.Context, free *view) (bool, error) {
+	for i, r := range q.requires {
+		for k := range r.accesses {
+			g, err := free.outside(&r.accesses[k], free.how.given(q.function))
+			if err != nil {
+				return false, err
+			}
+			g.conditions = slices.Concat(free.requires[:i], g.conditions)
+			if !free.find(ctx, g, true).none() {
 				return false, nil
 			}
 		}
@@ -112,17 +194,28 @@ func (q *inquiry) followedHolds(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-func (q *inquiry) ruledHolds(ctx context.Context) (bool, error) {
-	v, err := q.byPlans()
+func (q *inquiry) ruledHolds(ctx context.Context, wider bool) (bool, error) {
+	find, tasks := q.byPlans, (*view).enoughFor
+	if wider {
+		free, err := q.freely()
+		if err != nil {
+			return false, err
+		}
+		if held, err := q.readsInside(ctx, free); err != nil || !held {
+			return false, err
+		}
+		find, tasks = func() (*view, error) { return q.ownRules(ctx) }, (*view).tasks
+	}
+	v, err := find()
 	if err != nil {
 		return false, err
 	}
-	tasks, err := v.enoughFor()
+	all, err := tasks(v)
 	if err != nil {
 		return false, err
 	}
-	for _, t := range tasks {
-		if t.real.rule == nil {
+	for _, t := range all {
+		if !wider && t.real.rule == nil {
 			continue
 		}
 		a, err := v.decide(ctx, v.assuming(t.goal, t.facts), t.splits, 0)

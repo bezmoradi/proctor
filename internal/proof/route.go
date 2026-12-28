@@ -103,7 +103,7 @@ func (q *inquiry) checkRequires(ctx context.Context) error {
 			return err
 		}
 	}
-	free, err := q.view(nil, following{each: -1, fixed: q.lengths(nil)}, 0)
+	free, err := q.freely()
 	if err != nil {
 		return err
 	}
@@ -537,7 +537,7 @@ func (q *inquiry) bounded(ctx context.Context) []shape {
 			}
 		}
 	}
-	free, err := q.view(nil, following{each: -1, fixed: q.lengths(nil)}, 0)
+	free, err := q.freely()
 	if err != nil {
 		return nil
 	}

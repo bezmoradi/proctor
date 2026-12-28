@@ -12,40 +12,54 @@ type anyResult struct {
 }
 
 func (q *inquiry) notes(ctx context.Context) []string {
-	q.doing = "looking for rules that check nothing"
+	q.doing = "looking for rules of ensures that check nothing"
 	if q.sample() != nil {
 		return nil
 	}
 	var out []string
+	empty := 0
 	for _, r := range q.ensures {
-		note, err := q.ruleNote(ctx, r)
+		anything, needless, err := q.checksLittle(ctx, r)
+		switch {
+		case err != nil:
+			return out
+		case anything:
+			empty++
+			out = append(out, fmt.Sprintf("%q holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be", r.text))
+		case needless != "":
+			out = append(out, fmt.Sprintf("%q holds without %q; leave that part out, since it only lets wrong results pass", r.text, needless))
+		}
+	}
+	if empty == len(q.ensures) {
+		return out
+	}
+	q.doing = "looking for rules of requires that the proof doesn't need"
+	kept := q.requires
+	for _, r := range q.requires {
+		fewer := slices.DeleteFunc(slices.Clone(kept), func(k rule) bool { return k.where == r.where })
+		spare, err := q.with(fewer, q.ensures).spares(ctx, r)
 		if err != nil {
 			return out
 		}
-		if note != "" {
-			out = append(out, note)
+		if spare {
+			kept = fewer
+			out = append(out, fmt.Sprintf("the proof holds without requires %q; leave it out, so callers needn't keep to it", r.text))
 		}
 	}
 	return out
 }
 
-func (q *inquiry) ruleNote(ctx context.Context, r rule) (string, error) {
+func (q *inquiry) checksLittle(ctx context.Context, r rule) (anything bool, needless string, err error) {
 	free, err := q.withAnyResult()
 	if err != nil {
-		return "", err
+		return false, "", err
 	}
-	met, err := free.breaks(ctx, r, nil)
-	if err != nil {
-		return "", err
+	broken, err := free.breaks(ctx, r, nil)
+	if err != nil || broken.none() {
+		return err == nil, "", err
 	}
-	if met.none() {
-		return fmt.Sprintf("%q holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be", r.text), nil
-	}
-	needless, err := q.needlessPart(ctx, free, r)
-	if err != nil || needless == "" {
-		return "", err
-	}
-	return fmt.Sprintf("%q holds without %q; leave that part out, since it only lets wrong results pass", r.text, needless), nil
+	needless, err = q.needlessPart(ctx, free, r)
+	return false, needless, err
 }
 
 func (q *inquiry) withAnyResult() (*anyResult, error) {
@@ -54,7 +68,7 @@ func (q *inquiry) withAnyResult() (*anyResult, error) {
 	}
 	f := q.function.free()
 	of := &inquiry{Engine: q.Engine, name: q.name, function: f, requires: q.requires, stopped: q.stopped}
-	v, err := of.view(nil, following{each: -1, fixed: of.lengths(nil)}, 0)
+	v, err := of.freely()
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +180,7 @@ func (q *inquiry) needlessPart(ctx context.Context, free *anyResult, r rule) (st
 		if !lets.Found {
 			continue
 		}
-		if holds, err := q.with(q.requires, []rule{less}).stillHolds(ctx); err != nil || holds {
+		if holds, err := q.with(q.requires, []rule{less}).stillHolds(ctx, false); err != nil || holds {
 			return s.part.Text, err
 		}
 	}

@@ -61,7 +61,7 @@ With `redact.json_paths`, the HTTP, WebSocket and MCP sims keep `[redacted]` in 
 
 The folder `claude-plugin/` of Proctor's repository is now `agent-plugin/`. An installed Claude Code plugin updates as before; copy the Git pre-push hook from `agent-plugin/hooks/git-pre-push.sh` ([A Git pre-push hook](agents.md#a-git-pre-push-hook)).
 
-`proctor prove` can now print `note:` lines under a PROVEN proof, for a rule that checks nothing, and gives them as `notes` with `--json`. Results and exit codes stay as they are ([Notes](../reference/proofs.md#notes)).
+`proctor prove` can now print `note:` lines under a PROVEN proof, for a rule that checks nothing or that the proof doesn't need, and gives them as `notes` with `--json`. Results and exit codes stay as they are ([Notes](../reference/proofs.md#notes)).
 
 ## 0.29 to 0.30
 

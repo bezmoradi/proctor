@@ -21,6 +21,7 @@ import (
 const (
 	workLimit   = 20_000_000
 	quickLimit  = 5_000_000
+	briefLimit  = 1_000_000
 	memoryLimit = 1024
 	outputLimit = 1 << 20
 	shownOutput = 200

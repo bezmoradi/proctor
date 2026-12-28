@@ -49,6 +49,7 @@ type Question struct {
 	Cells       int
 	Whole       bool
 	Quick       bool
+	Brief       bool
 }
 
 type Answer struct {
@@ -157,7 +158,7 @@ func (e *Engine) judge(ctx context.Context, c Claim) Verdict {
 		return Verdict{Result: Unknown, Why: err.Error()}
 	}
 	if v.Result == Proven {
-		e.meter.limit = e.meter.work + notesLimit
+		e.meter.allowNotes(q.settled)
 		notes := q.notes(limited)
 		if cause := context.Cause(limited); cause == nil || errors.Is(cause, errSolverLimit) {
 			v.Notes = notes

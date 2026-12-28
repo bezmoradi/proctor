@@ -22,7 +22,7 @@ type row struct {
 }
 
 func (q *inquiry) compare(ctx context.Context) (Verdict, error) {
-	q.doing = comparing
+	q.doing, q.settled = comparing, q.meter.asked
 	if err := q.checkOperators(ctx, q.expressions()); err != nil {
 		return Verdict{}, err
 	}

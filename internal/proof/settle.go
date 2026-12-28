@@ -22,6 +22,7 @@ type inquiry struct {
 	stopped           stopping
 	views             []*view
 	ruled             bool
+	settled           int64
 	cases             []Case
 	outcomes          []Outcome
 	samples           []sample

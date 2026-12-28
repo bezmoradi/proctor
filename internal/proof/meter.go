@@ -12,7 +12,8 @@ const (
 	billion     = 1_000_000_000
 	HungWork    = billion
 	solverLimit = 4 * HungWork
-	notesLimit  = 100_000_000
+	notesLimit  = 1_000_000
+	notesShare  = 10
 	ownLimit    = 20 * time.Minute
 )
 
@@ -27,10 +28,12 @@ type meter struct {
 	stop   context.CancelCauseFunc
 	work   int64
 	limit  int64
+	asked  int64
 	left   time.Duration
 	since  time.Time
 	clock  *time.Timer
 	scarce bool
+	noting bool
 }
 
 func (e *Engine) startMeter(ctx context.Context) context.Context {
@@ -60,9 +63,18 @@ func (m *meter) count(work int64) {
 	}
 }
 
+func (m *meter) allowNotes(settled int64) {
+	m.noting, m.limit = true, m.work+notesLimit+settled/notesShare
+}
+
 func (m *meter) Find(ctx context.Context, q Question) Answer {
+	if m.noting && !q.Quick {
+		return Answer{Undecided: "a note isn't worth a long question"}
+	}
 	defer m.pause()()
+	q.Brief = m.noting
 	a := m.solver.Find(ctx, q)
+	m.asked += a.Work
 	m.count(a.Work)
 	m.scarce = m.scarce || a.Scarce
 	return a

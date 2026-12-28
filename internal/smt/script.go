@@ -134,6 +134,9 @@ func write(ctx context.Context, q proof.Question, near bool) (*script, error) {
 	if q.Quick || s.dropped {
 		work = quickLimit
 	}
+	if q.Brief {
+		work = briefLimit
+	}
 	s.head = options(work, logic(q.Memories, q.Whole))
 	s.text.WriteString("(check-sat)\n")
 	return s, nil
