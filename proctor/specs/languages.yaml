@@ -217,3 +217,14 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   MORE-1  n\n  compared: the formula and the compiled function agree in N cases\nBROKEN   MORE-2  n\n  breaks: result[len(list) + 1] > v\n  with: list = [], v = 9223372036854775807\n  gives: result = [9223372036854775807, -9223372036854775808], after(list) = []\n\n2 proofs: 1 proven, 1 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nthe same through the form\n"
+  - id: LNG-017
+    name: "refuses holds for a function a language program reads too: the proof is PROVEN when ensures rejects the wrong result it names, and BROKEN when ensures accepts it"
+    steps:
+      - id: refuses
+        do: cli.run
+        with: { command: languages, args: [refuses] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   KEPT-1  the rules refuse a wrong discount\n  compared: the formula and the running function agree in N cases\n  assumes: the arguments lie between -128 and 127\nBROKEN   LOOSE-1  the rules let a wrong discount pass\n  breaks: refuses \"price == 9 && off == 2 && result == 9\": the rules of ensures accept result = 9; make them ask for more\n  with: price = 9, off = 2\n  gives: result = 7\n  assumes: the arguments lie between -128 and 127\n\n2 proofs: 1 proven, 1 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"

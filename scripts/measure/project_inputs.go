@@ -500,8 +500,8 @@ environment: { up: env/up.sh, down: env/down.sh }
         expect: { equal: { $.found: true, $.value: "two ${run.id}" } }
 `,
 		ruleFile: `proofs:
-  - { id: SUM-1, name: a sum stays in its range, function: calc.Sum, requires: ["a >= 0", "a <= 1000", "b >= 0", "b <= 1000"], ensures: ["result >= a", "result == a + b"] }
-  - { id: MOST-1, name: the largest item is no smaller than any, function: calc.Most, requires: ["len(items) <= 3"], ensures: ["every(i, 0, len(items), items[i] <= result)"] }
+  - { id: SUM-1, name: a sum stays in its range, function: calc.Sum, requires: ["a >= 0", "a <= 1000", "b >= 0", "b <= 1000"], ensures: ["result >= a", "result == a + b"], refuses: ["a == 1 && b == 2 && result == 4"] }
+  - { id: MOST-1, name: the largest item is no smaller than any, function: calc.Most, requires: ["len(items) <= 3"], ensures: ["every(i, 0, len(items), items[i] <= result)"], refuses: ["len(items) == 2 && items[0] == 1 && items[1] == 2 && result == 7"] }
   - { id: BAD-1, name: a wrong rule, function: calc.Sum, requires: ["a >= 0", "b >= 0", "a < 9", "b < 9"], ensures: ["result < 12"] }
 `,
 		"calc/calc.go": `package calc
