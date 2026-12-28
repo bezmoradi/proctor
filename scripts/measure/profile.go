@@ -78,8 +78,16 @@ func profile(ctx context.Context, args []string) (int, error) {
 		if v.trace != "" {
 			convert := program{args: []string{"go", "tool", "trace", "-pprof=" + v.trace, "trace"}, dir: results,
 				out: filepath.Join(results, v.file), err: filepath.Join(tmp, "converted")}
-			if e, err := convert.run(ctx); err != nil || e.code != 0 {
-				return 0, fmt.Errorf("go tool trace -pprof=%s: %s: %w", v.trace, e, err)
+			e, err := convert.run(ctx)
+			if err != nil {
+				return 0, fmt.Errorf("go tool trace -pprof=%s: %w", v.trace, err)
+			}
+			if failed(e) {
+				said, err := os.ReadFile(convert.err)
+				if err != nil {
+					return 0, err
+				}
+				return 0, fmt.Errorf("go tool trace -pprof=%s: %s\n%s", v.trace, e, tail(said))
 			}
 		}
 		for _, order := range []struct{ title, flag string }{{"in the function itself", "-flat"}, {"with what it calls", "-cum"}} {
