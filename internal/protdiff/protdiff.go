@@ -2125,27 +2125,34 @@ func stepsReordered(id string, h *model.Scenario, bm map[string]located, border 
 }
 
 func longestCommon(a, b []string) []string {
-	n, m := len(a), len(b)
-	l := make([][]int, n+1)
-	for i := range l {
-		l[i] = make([]int, m+1)
+	same := 0
+	for same < len(a) && same < len(b) && a[same] == b[same] {
+		same++
 	}
-	for i := n - 1; i >= 0; i-- {
-		for j := m - 1; j >= 0; j-- {
-			if a[i] == b[j] {
-				l[i][j] = l[i+1][j+1] + 1
-			} else {
-				l[i][j] = max(l[i+1][j], l[i][j+1])
+	out := slices.Clone(a[:same])
+	a, b = a[same:], b[same:]
+	const wordBits = 64
+	width := (len(b) + wordBits - 1) / wordBits
+	dropFromA := make([]uint64, len(a)*width)
+	below, row := make([]int, len(b)+1), make([]int, len(b)+1)
+	for i, id := range slices.Backward(a) {
+		for j := len(b) - 1; j >= 0; j-- {
+			if below[j] >= row[j+1] {
+				dropFromA[i*width+j/wordBits] |= 1 << (j % wordBits)
+			}
+			row[j] = max(below[j], row[j+1])
+			if id == b[j] {
+				row[j] = below[j+1] + 1
 			}
 		}
+		below, row = row, below
 	}
-	var out []string
-	for i, j := 0, 0; i < n && j < m; {
+	for i, j := 0, 0; i < len(a) && j < len(b); {
 		switch {
 		case a[i] == b[j]:
 			out = append(out, a[i])
 			i, j = i+1, j+1
-		case l[i+1][j] >= l[i][j+1]:
+		case dropFromA[i*width+j/wordBits]>>(j%wordBits)&1 == 1:
 			i++
 		default:
 			j++
