@@ -1,0 +1,53 @@
+import contextlib, json, socket, subprocess, time, urllib.error, urllib.parse, urllib.request
+
+
+def port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def ask(url, body=None, kind="application/json"):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, body, {"Content-Type": kind} if body else {})) as answer:
+            return answer.read()
+    except urllib.error.HTTPError:
+        return b""
+
+
+def call(at, method, message):
+    def frame(kind, flags, stream, payload):
+        return len(payload).to_bytes(3, "big") + bytes([kind, flags]) + stream.to_bytes(4, "big") + payload
+
+    names = {":method": "POST", ":scheme": "http", ":path": method, ":authority": "127.0.0.1", "content-type": "application/grpc", "te": "trailers"}
+    block = b"".join(b"\0" + bytes([len(k)]) + k.encode() + bytes([len(v)]) + v.encode() for k, v in names.items())
+    with socket.create_connection(("127.0.0.1", at)) as s:
+        s.sendall(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + frame(4, 0, 0, b"") + frame(1, 4, 1, block) + frame(0, 1, 1, b"\0" + len(message).to_bytes(4, "big") + message))
+        s.settimeout(5)
+        got = b""
+        while b"\x01\x05\0\0\0\x01" not in got:
+            got += s.recv(4096)
+
+
+@contextlib.contextmanager
+def running(command, folder, mode, reads):
+    with open(f"{folder}/{mode}.log", "w") as log:
+        program = subprocess.Popen(command, stdout=log, stderr=log, env={"SEQ_PASSWORD": "invented-1"})
+    try:
+        for tries in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", reads)).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        yield
+    except Exception as e:
+        with open(f"{folder}/{mode}.log") as log:
+            print(f"{mode}: {type(e).__name__}: {e}: {log.read()}")
+    finally:
+        program.kill()
+        program.wait()
+
+
+def received(at, **scope):
+    return json.loads(ask(f"http://127.0.0.1:{at}/__proctor/received?" + urllib.parse.urlencode(scope)))

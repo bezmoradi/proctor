@@ -21,4 +21,4 @@ Y
 commit base
 lines=9
 say run '^(PASS|FAIL|ERROR|INVALID) +[A-Z]-[0-9]+|^RESULT: [A-Z]+' proctor run --no-progress
-python3 -I "$script" "$bin/proctor-sim" "$tmp"
+python3 -B -E -s "$script" "$bin/proctor-sim" "$tmp"

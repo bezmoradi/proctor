@@ -1,20 +1,8 @@
-import base64, json, smtplib, socket, ssl, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import base64, json, smtplib, socket, ssl, sys, tempfile
+
+from sims import ask, call, port, received, running
 
 sim, folder = sys.argv[1], tempfile.mkdtemp(dir=sys.argv[2])
-
-
-def port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def ask(url, body=None, kind="application/json"):
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, body, {"Content-Type": kind} if body else {})) as answer:
-            return answer.read()
-    except urllib.error.HTTPError:
-        return b""
 
 
 def http(at):
@@ -41,17 +29,7 @@ def ws(at):
 
 
 def grpc(at):
-    def frame(kind, flags, stream, payload):
-        return len(payload).to_bytes(3, "big") + bytes([kind, flags]) + stream.to_bytes(4, "big") + payload
-
-    names = {":method": "POST", ":scheme": "http", ":path": "/seq.v1.Seq/Next", ":authority": "127.0.0.1", "content-type": "application/grpc", "te": "trailers"}
-    block = b"".join(b"\0" + bytes([len(k)]) + k.encode() + bytes([len(v)]) + v.encode() for k, v in names.items())
-    with socket.create_connection(("127.0.0.1", at)) as s:
-        s.sendall(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + frame(4, 0, 0, b"") + frame(1, 4, 1, block) + frame(0, 1, 1, bytes(5)))
-        s.settimeout(5)
-        got = b""
-        while b"\x01\x05\0\0\0\x01" not in got:
-            got += s.recv(4096)
+    call(at, "/seq.v1.Seq/Next", b"")
 
 
 def mail(at):
@@ -88,28 +66,8 @@ for mode, (send, config) in modes.items():
         with open(f"{folder}/{mode}.yaml", "w") as f:
             f.write(config)
         command += ["--file", f"{folder}/{mode}.yaml"]
-    with open(f"{folder}/{mode}.log", "w") as log:
-        running = subprocess.Popen(command, stdout=log, stderr=log, env={"SEQ_PASSWORD": "invented-1"})
-    try:
-        for tries in range(100):
-            try:
-                socket.create_connection(("127.0.0.1", reads)).close()
-                break
-            except OSError:
-                time.sleep(0.1)
+    with running(command, folder, mode, reads):
         send(at)
-        counts = []
-
-        def count(**scope):
-            return json.loads(ask(f"http://127.0.0.1:{reads}/__proctor/received?" + urllib.parse.urlencode(scope)))
-
-        last = count()["last_seq"]
-        for seq in (last, last + 1):
-            counts.append(count(where=json.dumps({"$.seq": seq}))["count"])
+        last = received(reads)["last_seq"]
+        counts = [received(reads, where=json.dumps({"$.seq": seq}))["count"] for seq in (last, last + 1)]
         print(f"{mode}: {last} received, the last one read by its seq: {counts[0]}, the next one: {counts[1]}")
-    except Exception as e:
-        with open(f"{folder}/{mode}.log") as log:
-            print(f"{mode}: {type(e).__name__}: {e}: {log.read()}")
-    finally:
-        running.kill()
-        running.wait()
