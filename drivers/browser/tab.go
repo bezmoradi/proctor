@@ -21,6 +21,8 @@ import (
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/cdproto/webauthn"
 	"github.com/chromedp/chromedp"
+
+	"github.com/bezmoradi/proctor/protocol/secretcut"
 )
 
 type credential struct {
@@ -140,6 +142,13 @@ func (t *tab) scrub(s string) string {
 	return strings.ReplaceAll(s, t.cred.secret, hidden)
 }
 
+func (t *tab) start(s string, limit int) string {
+	if len(s) <= limit {
+		return t.scrub(s)
+	}
+	return secretcut.Trim(t.scrub(cut(s, limit)), t.cred.secret)
+}
+
 func (t *tab) popupSeen(id target.ID) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -175,9 +184,9 @@ func (t *tab) addConsole(source, text, at string) {
 		t.note(fmt.Sprintf("console_errors keeps the first %d", maxEntries))
 		return
 	}
-	e := map[string]any{"source": source, "text": t.scrub(cut(text, entryBytes))}
+	e := map[string]any{"source": source, "text": cut(t.scrub(text), entryBytes)}
 	if at != "" {
-		e["url"] = t.scrub(cut(at, urlBytes))
+		e["url"] = cut(t.scrub(at), urlBytes)
 	}
 	t.console = append(t.console, e)
 }
@@ -216,7 +225,7 @@ func (t *tab) onEvent(ev any) {
 			if method == "" {
 				method = "GET"
 			}
-			t.addFailed(map[string]any{"url": t.scrub(cut(r.URL, urlBytes)), "method": method, "type": string(ev.Type),
+			t.addFailed(map[string]any{"url": cut(t.scrub(r.URL), urlBytes), "method": method, "type": string(ev.Type),
 				"status": r.Status, "error": "", "blocked": false})
 		}
 	case *network.EventLoadingFailed:
@@ -239,7 +248,7 @@ func (t *tab) onEvent(ev any) {
 		if ev.Canceled {
 			return
 		}
-		t.addFailed(map[string]any{"url": t.scrub(cut(req.url, urlBytes)), "method": req.method, "type": string(ev.Type),
+		t.addFailed(map[string]any{"url": cut(t.scrub(req.url), urlBytes), "method": req.method, "type": string(ev.Type),
 			"status": 0, "error": ev.ErrorText, "blocked": false})
 	case *network.EventWebSocketCreated:
 		if ok, origin := t.d.allowedURL(ev.URL); !ok {

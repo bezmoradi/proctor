@@ -147,7 +147,7 @@ func (d *Driver) publish(ctx context.Context, p protocol.CallParams, start time.
 		}
 	default:
 	}
-	request := propsShown + shown
+	request := d.conn.scrub(propsShown) + cut(d.conn.scrub(shown), excerptBytes)
 	summary := fmt.Sprintf("publish to %s -> confirmed", where)
 	if mandatory {
 		summary += " and routed to at least one queue"
@@ -157,7 +157,7 @@ func (d *Driver) publish(ctx context.Context, p protocol.CallParams, start time.
 	fact := map[string]any{"confirmed": true, "mandatory": mandatory, "exchange": a.Exchange, "routing_key": a.RoutingKey}
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{
 		Summary:        summary,
-		RequestExcerpt: d.conn.scrub(request),
+		RequestExcerpt: request,
 		DurationMS:     time.Since(start).Milliseconds(),
 	}}, nil
 }
@@ -207,7 +207,7 @@ func messageBody(raw any, a publishArgs) ([]byte, string, error) {
 			return nil, "", protocol.Lastingf(protocol.CauseInvalidRequest, "publish: body: %v (%s)", err, ruleArgs)
 		}
 		body = []byte(text)
-		shown = cut(text, excerptBytes)
+		shown = text
 	}
 	if len(body) > MaxBody {
 		return nil, "", protocol.Lastingf(protocol.CauseInvalidRequest, "publish: the body is %d bytes; the driver publishes at most %d (%s)", len(body), MaxBody, ruleArgs)

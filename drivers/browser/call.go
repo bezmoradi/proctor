@@ -532,7 +532,7 @@ func (d *Driver) fill(ctx context.Context, p protocol.CallParams) (protocol.Call
 }
 
 func (t *tab) ambiguous(what string, s selector, count int, sample []string) error {
-	return protocol.Errorf(protocol.CauseQueryError, "%s: %s", what, t.scrub(ambiguity(s, count, sample)))
+	return protocol.Errorf(protocol.CauseQueryError, "%s: %s", what, t.scrub(t.ambiguity(s, count, sample)))
 }
 
 func (t *tab) awaitOne(wctx, ctx context.Context, what string, s selector) error {
@@ -830,7 +830,7 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 	var unsure []string
 	for _, name := range slices.Sorted(maps.Keys(sels)) {
 		if el := read.Selectors[name]; el.Ambiguous {
-			unsure = append(unsure, fmt.Sprintf("selectors %s: %s", name, ambiguity(bySel[name], el.Count, el.Sample)))
+			unsure = append(unsure, fmt.Sprintf("selectors %s: %s", name, t.ambiguity(bySel[name], el.Count, el.Sample)))
 		}
 	}
 	if len(unsure) > 0 {
@@ -846,10 +846,9 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 		if el.Invalid != "" {
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "page on %s: selector %s (%q) isn't valid CSS: %s", p.Handle, name, sels[name], el.Invalid)
 		}
-		text := t.scrub(el.Text)
+		text := t.start(el.Text, textBytes)
 		truncated := len(el.Text) > textBytes
 		if truncated {
-			text = cut(text, textBytes)
 			overflow = true
 			reasons = append(reasons, fmt.Sprintf("selector %s: text cut at %d bytes", name, textBytes))
 		}
@@ -857,11 +856,10 @@ func (d *Driver) page(ctx context.Context, p protocol.CallParams) (protocol.Call
 		for _, k := range slices.Sorted(maps.Keys(el.Attributes)) {
 			v := el.Attributes[k]
 			if len(v) > attrBytes {
-				v = cut(v, attrBytes)
 				overflow = true
 				reasons = append(reasons, fmt.Sprintf("selector %s: attribute %s cut at %d bytes", name, k, attrBytes))
 			}
-			attrs[k] = t.scrub(v)
+			attrs[k] = t.start(v, attrBytes)
 		}
 		selectors[name] = map[string]any{"count": el.Count, "text": text, "text_truncated": truncated, "visible": el.Visible, "attributes": attrs}
 		fmt.Fprintf(&sb, "%s (%s): count %d, visible %t, text %q\n", name, sels[name], el.Count, el.Visible, cut(text, 200))
@@ -904,6 +902,7 @@ type pageState struct {
 	Title   string `json:"title"`
 	Text    string `json:"text"`
 	read    bool
+	cut     bool
 	console []any
 	failed  []any
 }
@@ -913,7 +912,8 @@ func (t *tab) state(ctx context.Context) pageState {
 	if expr, err := jsCall(stateScript, stateBytes); err == nil {
 		if got, err := chromedp.Run(ctx, chromedp.Evaluate[pageState](expr)); err == nil {
 			st = got
-			st.URL, st.Title, st.Text, st.read = t.scrub(st.URL), t.scrub(st.Title), t.scrub(st.Text), true
+			st.cut = len(st.Text) > stateBytes
+			st.URL, st.Title, st.Text, st.read = t.scrub(st.URL), t.scrub(st.Title), t.start(st.Text, stateBytes), true
 		}
 	}
 	st.console, st.failed, _, _ = t.snapshot()
@@ -921,7 +921,7 @@ func (t *tab) state(ctx context.Context) pageState {
 }
 
 func (s pageState) shownText(limit int) string {
-	if len(s.Text) > limit {
+	if s.cut || len(s.Text) > limit {
 		return strconv.Quote(cut(s.Text, limit)) + " (cut)"
 	}
 	return strconv.Quote(s.Text)

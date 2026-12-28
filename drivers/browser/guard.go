@@ -88,11 +88,11 @@ func (t *tab) blockedEntry(raw, method, kind, origin string) map[string]any {
 	if method == "" {
 		method = "GET"
 	}
-	return map[string]any{"url": t.scrub(cut(raw, urlBytes)), "method": method, "type": kind, "status": 0, "error": why, "blocked": true}
+	return map[string]any{"url": cut(t.scrub(raw), urlBytes), "method": method, "type": kind, "status": 0, "error": why, "blocked": true}
 }
 
 func (t *tab) windowEntry(raw string) map[string]any {
-	return map[string]any{"url": t.scrub(cut(raw, urlBytes)), "method": "GET", "type": "Window", "status": 0,
+	return map[string]any{"url": cut(t.scrub(raw), urlBytes), "method": "GET", "type": "Window", "status": 0,
 		"error": "blocked: the page tried to open a new window; a handle has one page", "blocked": true}
 }
 

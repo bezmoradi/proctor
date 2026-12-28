@@ -17,6 +17,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/secretcut"
 )
 
 const hidden = "[hidden]"
@@ -86,7 +87,7 @@ func (d *Driver) connect(ctx context.Context, p protocol.CallParams) (protocol.C
 		}
 		body, _ := io.ReadAll(resp.Body)
 		truncated := len(body) == refusalBytes && resp.ContentLength != refusalBytes
-		shownBody := hs.scrub(string(body))
+		shownBody := hs.scrubStart(string(body), truncated)
 		f := hs.fact(false, resp, "")
 		if len(body) > 0 {
 			f["body_text"] = shownBody
@@ -224,6 +225,14 @@ func (hs handshake) scrub(s string) string {
 		s = strings.ReplaceAll(s, esc, hidden)
 	}
 	return s
+}
+
+func (hs handshake) scrubStart(body string, truncated bool) string {
+	body = hs.scrub(body)
+	if truncated {
+		return secretcut.Trim(body, hs.secret, url.QueryEscape(hs.secret))
+	}
+	return body
 }
 
 func (hs handshake) shownTarget() string {

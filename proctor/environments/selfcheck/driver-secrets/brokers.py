@@ -1,7 +1,7 @@
 import struct
 import urllib.parse
 
-from talk import Driver, closed_port, serve, serve_http, show
+from talk import Driver, closed_port, message, serve, serve_http, show
 
 SECRET = "invented-key-1"
 
@@ -41,8 +41,8 @@ forms = [*urls.values()]
 for password in (broker, watcher):
     forms += [password, urllib.parse.quote(password, safe=""), urllib.parse.quote_plus(password, safe="")]
 told = [(500, "a note on " + form) for form in forms]
-told += [(401, watcher)]
+told += [(401, watcher), (500, "a" * 190 + " " + broker)]
 for status, reason in told:
     reasons.append((status, reason))
-    show("rabbitmq", driver.call("queue", {"queue": "jobs"}))
+    show("rabbitmq", message(driver.call("queue", {"queue": "jobs"})).replace("a" * 190, "190 a and"))
 driver.end()

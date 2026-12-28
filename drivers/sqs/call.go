@@ -156,7 +156,7 @@ func (d *Driver) send(ctx context.Context, raw any) (protocol.CallResult, error)
 		Fact: map[string]any{"message_id": id},
 		Evidence: protocol.Evidence{
 			Summary:        fmt.Sprintf("send to %s -> message %s", q.label(), id),
-			RequestExcerpt: d.scrub(cut(text, excerptBytes)),
+			RequestExcerpt: cut(d.scrub(text), excerptBytes),
 		},
 	}, nil
 }
