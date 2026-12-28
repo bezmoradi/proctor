@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -633,6 +632,7 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 type Runner struct {
 	cfg       *model.Config
 	specs     []SpecFile
+	used      *usage
 	b         *model.Binding
 	opt       Options
 	sess      *session
@@ -695,7 +695,7 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 		}
 		q = NewQueue(nil, units, nil, 1)
 	}
-	r := &Runner{cfg: cfg, specs: specs, queue: q, b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
+	r := &Runner{cfg: cfg, specs: specs, queue: q, used: q.usage(cfg), b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
 		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials()}
 	if opt.Scrub != nil {
 		r.scrub = opt.Scrub.s
@@ -791,7 +791,7 @@ func checkDescribed(ctx context.Context, cfg *model.Config, specs []integrity.Sp
 }
 
 func CheckCredentials(cfg *model.Config, b *model.Binding, env *BindingEnv) *SetupError {
-	r := &Runner{cfg: cfg, b: b, opt: Options{Env: env}, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
+	r := &Runner{cfg: cfg, used: usageOf(cfg, nil), b: b, opt: Options{Env: env}, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
 		values: map[string]string{}, scrub: &scrubber{}}
 	var probs problems
 	r.loadCredentials(&probs)
@@ -838,7 +838,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 			holder[k+"\x00"+v] = name
 		}
 	}
-	for _, ref := range r.usedValues() {
+	for _, ref := range r.used.values {
 		v, ok := b.Identities[ref[0]].Values[ref[1]]
 		switch {
 		case !ok:
@@ -863,8 +863,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 			r.scrub.know(tok, "the credential of "+who)
 		}
 	}
-	idents, variants := r.usedIdentities()
-	for _, name := range idents {
+	for _, name := range r.used.identities {
 		it, ok := cfg.Identities[name]
 		if !ok {
 			bad("identity %q is used by a step but not declared in proctor.yaml", name)
@@ -893,7 +892,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 			load(fmt.Sprintf("identity %q", name), credKey(name, ""), model.TokenEnvRef(name, bi.TokenEnv), protocol.SchemeBearer, "Bearer ", name, "")
 		}
 	}
-	for _, iv := range variants {
+	for _, iv := range r.used.variants {
 		if _, ok := cfg.Identities[iv[0]]; !ok {
 			continue
 		}
@@ -913,7 +912,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 			bad("binding: secret %q is not declared in proctor.yaml", name)
 		}
 	}
-	for _, name := range r.usedSecrets() {
+	for _, name := range r.used.secrets {
 		if !slices.Contains(cfg.Secrets, name) {
 			bad("secret %q is used by a step but not declared in proctor.yaml", name)
 			continue
@@ -974,80 +973,6 @@ func (r *Runner) knowBound() {
 
 func allSteps(sc model.Scenario) []model.Step {
 	return append(append(append(append([]model.Step{}, sc.Setup...), sc.Steps...), sc.Cleanup...), sc.Teardown...)
-}
-
-func (r *Runner) usedSteps() []model.Step {
-	var steps []model.Step
-	for _, f := range r.specs {
-		if f.Spec == nil {
-			continue
-		}
-		for _, sc := range f.Spec.Scenarios {
-			steps = append(steps, allSteps(sc)...)
-		}
-	}
-	return append(append(steps, r.cfg.Invariants...), r.cfg.Fixtures.List()...)
-}
-
-func (r *Runner) usedIdentities() (idents []string, variants [][2]string) {
-	seenI, seenV := map[string]bool{}, map[[2]string]bool{}
-	for _, st := range r.usedSteps() {
-		if st.Identity == "" {
-			continue
-		}
-		seenI[st.Identity] = true
-		if st.Variant != "" {
-			seenV[[2]string{st.Identity, st.Variant}] = true
-		}
-	}
-	idents = slices.Sorted(maps.Keys(seenI))
-	for v := range seenV {
-		variants = append(variants, v)
-	}
-	sort.Slice(variants, func(i, j int) bool {
-		return variants[i][0]+"\x00"+variants[i][1] < variants[j][0]+"\x00"+variants[j][1]
-	})
-	return idents, variants
-}
-
-func (r *Runner) usedValues() [][2]string {
-	seen := map[[2]string]bool{}
-	for _, st := range r.usedSteps() {
-		for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
-			for _, n := range refsIn(v) {
-				i := strings.LastIndexByte(n, '.')
-				if i <= 0 || i == len(n)-1 || n == expr.RunID || expr.IsSecret(n) {
-					continue
-				}
-				if _, declared := r.cfg.Identities[n[:i]]; declared {
-					seen[[2]string{n[:i], n[i+1:]}] = true
-				}
-			}
-		}
-	}
-	out := make([][2]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i][0]+"\x00"+out[i][1] < out[j][0]+"\x00"+out[j][1] })
-	return out
-}
-
-func (r *Runner) usedSecrets() []string {
-	seen := map[string]bool{}
-	for _, st := range r.usedSteps() {
-		for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
-			for _, n := range refsIn(v) {
-				if expr.IsSecret(n) {
-					seen[expr.SecretName(n)] = true
-				}
-				if h, err := expr.ParseHMAC(n); err == nil && expr.IsHMAC(n) {
-					seen[h.Secret] = true
-				}
-			}
-		}
-	}
-	return slices.Sorted(maps.Keys(seen))
 }
 
 func NewRunID() string {

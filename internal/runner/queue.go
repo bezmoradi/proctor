@@ -1,6 +1,10 @@
 package runner
 
-import "sync"
+import (
+	"sync"
+
+	"proctor/internal/model"
+)
 
 type Queue struct {
 	mu          sync.Mutex
@@ -9,6 +13,8 @@ type Queue struct {
 	next        int
 	started     int
 	total       int
+	gather      sync.Once
+	used        *usage
 }
 
 func NewQueue(first []SpecFile, units [][]SpecFile, last []SpecFile, instances int) *Queue {
@@ -40,6 +46,11 @@ func (q *Queue) Files() []SpecFile {
 		out = append(out, u...)
 	}
 	return append(out, q.Last...)
+}
+
+func (q *Queue) usage(cfg *model.Config) *usage {
+	q.gather.Do(func() { q.used = usageOf(cfg, q.Files()) })
+	return q.used
 }
 
 func (q *Queue) take() ([]SpecFile, bool) {
