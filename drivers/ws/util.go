@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net"
 	"net/url"
@@ -26,66 +25,6 @@ var (
 	fillRE   = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
 	secretRE = regexp.MustCompile(`^secret\.[A-Za-z_][A-Za-z0-9_]*$`)
 )
-
-func parseJSON(b []byte) (any, bool) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, false
-	}
-	if duplicateKey(b) {
-		return nil, false
-	}
-	return v, true
-}
-
-func duplicateKey(b []byte) bool {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	dup, err := scanValue(dec)
-	return err != nil || dup
-}
-
-func scanValue(dec *json.Decoder) (bool, error) {
-	tok, err := dec.Token()
-	if err != nil {
-		return false, err
-	}
-	d, ok := tok.(json.Delim)
-	if !ok {
-		return false, nil
-	}
-	switch d {
-	case '{':
-		seen := map[string]bool{}
-		for dec.More() {
-			kt, err := dec.Token()
-			if err != nil {
-				return false, err
-			}
-			k, _ := kt.(string)
-			if seen[k] {
-				return true, nil
-			}
-			seen[k] = true
-			if dup, err := scanValue(dec); dup || err != nil {
-				return dup, err
-			}
-		}
-	case '[':
-		for dec.More() {
-			if dup, err := scanValue(dec); dup || err != nil {
-				return dup, err
-			}
-		}
-	}
-	_, err = dec.Token()
-	return false, err
-}
 
 func compactJSON(v any) ([]byte, error) {
 	var buf bytes.Buffer

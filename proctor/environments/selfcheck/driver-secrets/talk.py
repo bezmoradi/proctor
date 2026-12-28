@@ -21,8 +21,8 @@ class Driver:
     def ready(self):
         return self.ask("ready", {})
 
-    def call(self, op, args, credential=None):
-        return self.ask("call", {"op": op, "args": args, "credential": credential, "deadline_ms": 5000})
+    def call(self, op, args, credential=None, **more):
+        return self.ask("call", {"op": op, "args": args, "credential": credential, "deadline_ms": 5000, **more})
 
     def end(self):
         self.program.stdin.close()

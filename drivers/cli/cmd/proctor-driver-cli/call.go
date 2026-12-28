@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"runtime"
@@ -20,6 +18,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/jsonl"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
@@ -418,7 +417,8 @@ func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, e
 	var stdoutJSON any
 	hasJSON := false
 	if whole && !stdoutCut {
-		stdoutJSON, hasJSON = oneJSON(out)
+		v, err := onejson.Decode(out)
+		stdoutJSON, hasJSON = v, err == nil
 	}
 	room := answerBudget - jsonSize(stdout)
 	if hasJSON {
@@ -477,8 +477,8 @@ func addStreams(fact map[string]any, out []byte, outTotal int64, outDone bool, e
 }
 
 func jsonLine(b []byte) (any, error) {
-	v, ok := oneJSON(b)
-	if !ok {
+	v, err := onejson.Decode(b)
+	if err != nil {
 		return nil, errNotOneValue
 	}
 	return v, nil
@@ -529,22 +529,6 @@ func keep(b []byte, total int64, done bool) (string, bool) {
 		}
 	}
 	return string(b), cut
-}
-
-func oneJSON(b []byte) (any, bool) {
-	if len(bytes.TrimSpace(b)) == 0 {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, false
-	}
-	return v, true
 }
 
 func summary(c *command, o outcome, deadline time.Duration) string {

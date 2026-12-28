@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -275,7 +276,7 @@ func (f *File) keepUnread(m *Message, raw []byte, meantAsJSON bool) {
 func (f *File) keep(m *Message, msg map[string]any, raw []byte) {
 	kept, changed := f.hide(msg)
 	if len(raw) > MaxTextKept && len(f.redactPaths) > 0 && !changed {
-		_, changed = fakerec.DuplicateKey(raw)
+		_, changed = onejson.DuplicateKey(raw)
 	}
 	switch {
 	case len(raw) > MaxTextKept && changed:

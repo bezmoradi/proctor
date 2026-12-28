@@ -14,6 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const shutWait = 2 * time.Second
@@ -54,7 +55,7 @@ func (s *subscription) keep(m *redis.Message) {
 	}
 	if utf8.ValidString(m.Payload) {
 		entry["text"] = m.Payload
-		if j, ok := parseJSON(m.Payload); ok {
+		if j, err := onejson.Decode([]byte(m.Payload)); err == nil {
 			entry["json"] = j
 		}
 	} else {

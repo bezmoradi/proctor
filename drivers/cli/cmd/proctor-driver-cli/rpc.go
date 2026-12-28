@@ -20,6 +20,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"github.com/bezmoradi/proctor/protocol/number"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -758,7 +759,7 @@ func classify(line []byte) map[string]any {
 	if len(bytes.TrimSpace(line)) == 0 {
 		return invalidEntry(line, "an empty line, where a message was expected")
 	}
-	v, err := fakerec.DecodeJSON(line)
+	v, err := onejson.Decode(line)
 	if err != nil {
 		return invalidEntry(line, "the line isn't one JSON value: "+err.Error())
 	}

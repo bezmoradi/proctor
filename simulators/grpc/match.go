@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 type incoming struct {
@@ -72,7 +73,7 @@ func (rs *Routes) render(m proto.Message) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return fakerec.DecodeJSON(b)
+	return onejson.Decode(b)
 }
 
 func (rs *Routes) canonicalSubset(md protoreflect.MessageDescriptor, v any) (any, error) {

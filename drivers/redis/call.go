@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"math"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
@@ -212,7 +212,7 @@ func (r *reader) read(ctx context.Context) (map[string]any, error) {
 		fact["overflow_reason"] = r.cutReason(kind)
 	}
 	if s, ok := value.(string); ok && !r.cut {
-		if j, ok := parseJSON(s); ok {
+		if j, err := onejson.Decode([]byte(s)); err == nil {
 			fact["value_json"] = j
 		}
 	}
@@ -434,19 +434,6 @@ func score(f float64) any {
 		return "-inf"
 	}
 	return json.Number(strconv.FormatFloat(f, 'g', -1, 64))
-}
-
-func parseJSON(s string) (any, bool) {
-	dec := json.NewDecoder(strings.NewReader(s))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, false
-	}
-	return v, true
 }
 
 func (d *Driver) scanKeys(ctx context.Context, match string) (map[string]any, int, error) {

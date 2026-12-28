@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -240,15 +241,15 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 	}
 	if len(raw) > MaxMessageRead {
 		rec := &Message{Type: "invalid", Rule: -1}
-		s.file.keepUnread(rec, raw, fakerec.MeantAsJSON(r.Header.Get("Content-Type"), raw))
+		s.file.keepUnread(rec, raw, onejson.Meant(r.Header.Get("Content-Type"), raw))
 		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusRequestEntityTooLarge, -32600, fmt.Sprintf("the message is over %d bytes", MaxMessageRead))
 		return
 	}
-	parsed, err := fakerec.DecodeJSON(raw)
+	parsed, err := onejson.Decode(raw)
 	msg, isObject := parsed.(map[string]any)
 	if err != nil || !isObject {
 		rec := &Message{Type: "invalid", Rule: -1}
-		s.file.keepUnread(rec, raw, fakerec.LooksJSON(raw) || err != nil && fakerec.ClaimsJSON(r.Header.Get("Content-Type")))
+		s.file.keepUnread(rec, raw, onejson.Looks(raw) || err != nil && onejson.Claimed(r.Header.Get("Content-Type")))
 		code, why := -32700, "the body isn't one JSON value"
 		if _, batch := parsed.([]any); batch {
 			code, why = -32600, "a POST holds one JSON-RPC message; batches aren't part of MCP since 2025-06-18"
@@ -597,11 +598,11 @@ func (s *Sim) stdio(w http.ResponseWriter, r *http.Request) {
 
 func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 	rec := &Message{Server: l.srv.ID, Session: l.id, Transport: TransportStdio, Rule: -1}
-	parsed, err := fakerec.DecodeJSON(raw)
+	parsed, err := onejson.Decode(raw)
 	msg, isObject := parsed.(map[string]any)
 	if err != nil || !isObject {
 		rec.Type = "invalid"
-		s.file.keepUnread(rec, raw, fakerec.LooksJSON(raw))
+		s.file.keepUnread(rec, raw, onejson.Looks(raw))
 		rec.Refused = "the line isn't a JSON-RPC message, a JSON object on one line"
 		s.journal.addMessage(rec, len(raw))
 		s.refuseLater(l, nil, rpcError(-32700, rec.Refused), out)

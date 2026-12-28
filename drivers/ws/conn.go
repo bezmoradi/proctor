@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 type frame struct {
@@ -99,7 +101,8 @@ func (s *socket) read(ctx context.Context) {
 			f = frame{binary: typ == websocket.MessageBinary}
 			if !f.binary {
 				f.text = string(b)
-				f.json, f.hasJSON = parseJSON(b)
+				v, reason, _ := onejson.DecodeStrict(b)
+				f.json, f.hasJSON = v, reason == ""
 			}
 			size = max(len(b), f.size())
 			full = size > room

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -52,7 +54,7 @@ func (a Answer) Fact() map[string]any {
 }
 
 func DecodeAnswer(b []byte) (Answer, error) {
-	v, err := DecodeJSON(b)
+	v, err := onejson.Decode(b)
 	if err != nil {
 		return Answer{}, err
 	}

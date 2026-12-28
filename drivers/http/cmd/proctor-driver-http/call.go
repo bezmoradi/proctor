@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/control"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 	"github.com/bezmoradi/proctor/protocol/secretname"
 )
 
@@ -384,25 +384,17 @@ func fact(resp *http.Response, body []byte) map[string]any {
 	if len(body) == 0 {
 		return f
 	}
-	v, reason, syntaxOK := parseJSON(body)
+	v, reason, syntaxOK := onejson.DecodeStrict(body)
 	if reason == "" {
 		f["body"] = v
 		return f
 	}
 	f["body_text"] = cut(body, bodyTextBytes)
 	f["body_truncated"] = len(body) > bodyTextBytes
-	if syntaxOK || claimsJSON(resp.Header.Get("Content-Type")) {
+	if syntaxOK || onejson.Claimed(resp.Header.Get("Content-Type")) {
 		f["body_invalid"] = reason
 	}
 	return f
-}
-
-func claimsJSON(contentType string) bool {
-	mt, _, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		return false
-	}
-	return mt == "application/json" || strings.HasSuffix(mt, "+json")
 }
 
 func cut(b []byte, limit int) string {
@@ -457,7 +449,7 @@ func (d *driver) responseExcerpt(resp *http.Response, body []byte) string {
 }
 
 func redactedBody(body []byte) []byte {
-	v, reason, _ := parseJSON(body)
+	v, reason, _ := onejson.DecodeStrict(body)
 	if reason != "" {
 		return body
 	}

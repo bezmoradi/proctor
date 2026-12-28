@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -147,7 +148,7 @@ func readBody(r io.Reader) capture {
 	c.raw, c.total = buf.Bytes(), n+rest
 	h.Sum(c.sum[:0])
 	if len(c.raw) > 0 && c.total <= MaxBodyRead {
-		if v, reason, _ := parseJSON(c.raw); reason == "" {
+		if v, reason, _ := onejson.DecodeStrict(c.raw); reason == "" {
 			c.value, c.json = v, true
 		}
 	}
@@ -233,7 +234,7 @@ func (rs *Routes) redactBody(contentType string, body capture) keptBody {
 	var k keptBody
 	k.text = rs.redactFormText(body.raw)
 	if !body.json {
-		k.hidden = len(rs.redactPaths) > 0 && fakerec.MeantAsJSON(contentType, body.raw)
+		k.hidden = len(rs.redactPaths) > 0 && onejson.Meant(contentType, body.raw)
 		k.changed = k.hidden || !bytes.Equal(k.text, body.raw)
 		return k
 	}
@@ -295,8 +296,8 @@ func (rs *Routes) keepBody(e *Entry, contentType string, body capture, k keptBod
 	if body.total > MaxBodyRead {
 		return
 	}
-	_, reason, syntaxOK := parseJSON(body.raw)
-	if !syntaxOK && !fakerec.ClaimsJSON(contentType) {
+	_, reason, syntaxOK := onejson.DecodeStrict(body.raw)
+	if !syntaxOK && !onejson.Claimed(contentType) {
 		return
 	}
 	switch {
@@ -373,15 +374,4 @@ func cutEncoded(b []byte, limit int) string {
 		i += size
 	}
 	return string(b)
-}
-
-func parseJSON(b []byte) (value any, reason string, syntaxOK bool) {
-	v, err := fakerec.DecodeJSON(b)
-	if err != nil {
-		return nil, err.Error(), false
-	}
-	if k, dup := fakerec.DuplicateKey(b); dup {
-		return nil, fmt.Sprintf("duplicate object key %q", k), true
-	}
-	return v, "", true
 }

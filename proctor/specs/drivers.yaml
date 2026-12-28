@@ -1272,3 +1272,47 @@ scenarios:
               mongodb mongodb://shop:a@KEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: unescaped @ sign in user info; correct the URI in the variable (MONGO-04)
               mongodb mongodb://shop:a:KEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: unescaped colon in password; correct the URI in the variable (MONGO-04)
               mongodb mongodb://shop:%zzKEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid percent-encoding in password; correct the URI in the variable (MONGO-04)
+
+  - id: DRV-038
+    name: "the http, ws and sqs drivers read a text as JSON only when it is one JSON value that gives no key twice, and the http driver says what is wrong with a body that claims to be JSON"
+    steps:
+      - id: values
+        do: cli.run
+        with: { command: driver-secrets, args: [values] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              http, an object as text/plain: body {"a": [{"b": 1}, {"b": 2}], "c": {"b": 1.5}}
+              http, an object as application/problem+json; charset=utf-8: body {"a": [{"b": 1}, {"b": 2}], "c": {"b": 1.5}}
+              http, a key twice as text/plain: text "{\"a\": {\"b\": 1, \"b\": 2}}" (duplicate object key "b")
+              http, a key twice as application/problem+json; charset=utf-8: text "{\"a\": {\"b\": 1, \"b\": 2}}" (duplicate object key "b")
+              http, a key twice after a list as text/plain: text "{\"a\": [1], \"a\": 2}" (duplicate object key "a")
+              http, a key twice after a list as application/problem+json; charset=utf-8: text "{\"a\": [1], \"a\": 2}" (duplicate object key "a")
+              http, two values as text/plain: text "{} {}" (no reason)
+              http, two values as application/problem+json; charset=utf-8: text "{} {}" (trailing data after the JSON value)
+              http, a stray end as text/plain: text "{\"a\": 1}}" (no reason)
+              http, a stray end as application/problem+json; charset=utf-8: text "{\"a\": 1}}" (trailing data after the JSON value)
+              http, nothing as text/plain: text null (no reason)
+              http, nothing as application/problem+json; charset=utf-8: text null (no reason)
+              http, a number as text/plain: body 42
+              http, a number as application/problem+json; charset=utf-8: body 42
+              http, words as text/plain: text "forty-two" (no reason)
+              http, words as application/problem+json; charset=utf-8: text "forty-two" (invalid character 'o' in literal false (expecting 'a'))
+              ws, an object: {"a": [{"b": 1}, {"b": 2}], "c": {"b": 1.5}}
+              ws, a key twice: "no JSON"
+              ws, a key twice after a list: "no JSON"
+              ws, two values: "no JSON"
+              ws, a stray end: "no JSON"
+              ws, nothing: "no JSON"
+              ws, a number: 42
+              ws, words: "no JSON"
+              sqs, an object: {"a": [{"b": 1}, {"b": 2}], "c": {"b": 1.5}}
+              sqs, a key twice: "no JSON"
+              sqs, a key twice after a list: "no JSON"
+              sqs, two values: "no JSON"
+              sqs, a stray end: "no JSON"
+              sqs, nothing: "no JSON"
+              sqs, a number: 42
+              sqs, words: "no JSON"

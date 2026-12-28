@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -311,7 +313,7 @@ func (p *ndjsonParser) line(b []byte, tooLong bool) {
 		return
 	}
 	f := map[string]any{"text": validText(b)}
-	v, reason, _ := parseJSON(b)
+	v, reason, _ := onejson.DecodeStrict(b)
 	if reason == "" {
 		f["json"] = v
 	} else {
@@ -408,7 +410,7 @@ func (p *sseParser) dispatch() {
 		event = defaultEvent
 	}
 	f := map[string]any{"event": validText([]byte(event)), "data": validText(data), "id": validText([]byte(p.lastID))}
-	if v, reason, _ := parseJSON(data); reason == "" {
+	if v, reason, _ := onejson.DecodeStrict(data); reason == "" {
 		f["json"] = v
 	}
 	p.s.add(f, p.size)
