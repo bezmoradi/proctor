@@ -1,6 +1,6 @@
 # Environment
 
-The environment scripts start and stop what a suite runs against. Write them in plain POSIX `sh`, with no library: they are usually a few lines ([Environments](../../../../docs/guides/environments.md)). Links to `docs/` resolve in a checkout of Proctor; elsewhere, read them as [Reading the docs](../SKILL.md#reading-the-docs) says.
+The environment scripts start and stop what a suite runs against. Write them in plain POSIX `sh`, with no library: they are usually a few lines ([Environments](../../../../docs/guides/environments.md)). [The skill of your release](../SKILL.md#the-skill-of-your-release) says where the links to `docs/` lead.
 
 ## The scripts
 

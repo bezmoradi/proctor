@@ -1,6 +1,6 @@
 # Drivers for each technology
 
-Pick drivers from what the application's code does, then read the driver's section in the [Driver reference](../../../../docs/reference/drivers.md) before writing its steps; every official driver is listed there with its operations, policy and binding. Links to `docs/` resolve in a checkout of Proctor; elsewhere, read them as [Reading the docs](../SKILL.md#reading-the-docs) says.
+Pick drivers from what the application's code does, then read the driver's section in the [Driver reference](../../../../docs/reference/drivers.md) before writing its steps; every official driver is listed there with its operations, policy and binding. [The skill of your release](../SKILL.md#the-skill-of-your-release) says where the links to `docs/` lead.
 
 Each driver is declared under `drivers` in `proctor.yaml` with `official: <name>` and a `policy`, and reached through the binding. A step's operation is `<driver name>.<operation>`, such as `api.request` for a driver named `api` with `official: http`.
 

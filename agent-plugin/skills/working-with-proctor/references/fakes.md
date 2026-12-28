@@ -1,6 +1,6 @@
 # Fakes
 
-A suite never reaches a real third-party service, a real identity provider or a real cloud account. Each upstream service the application calls is faked by `proctor-sim MODE` (in every release), a fake you write yourself, or a local emulator, and one `fake` driver per fake, with the fake's `mode` in its policy, reads what the application sent it with `received` ([The fake driver](../../../../docs/reference/drivers/fakes.md#the-fake-driver)). Links to `docs/` resolve in a checkout of Proctor; elsewhere, read them as [Reading the docs](../SKILL.md#reading-the-docs) says.
+A suite never reaches a real third-party service, a real identity provider or a real cloud account. Each upstream service the application calls is faked by `proctor-sim MODE` (in every release), a fake you write yourself, or a local emulator, and one `fake` driver per fake, with the fake's `mode` in its policy, reads what the application sent it with `received` ([The fake driver](../../../../docs/reference/drivers/fakes.md#the-fake-driver)). [The skill of your release](../SKILL.md#the-skill-of-your-release) says where the links to `docs/` lead.
 
 | The application calls | Fake | `mode` | Change its answers with |
 |---|---|---|---|
