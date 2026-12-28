@@ -175,12 +175,26 @@ func acceptsAll(h http.Header, types ...string) bool {
 }
 
 func (s *Sim) refuse(w http.ResponseWriter, srv *Server, sess string, rec *Message, status int, code int, reason string) {
+	s.refuseLogged(w, srv, sess, rec, status, code, reason, reason)
+}
+
+func (s *Sim) refuseHeader(w http.ResponseWriter, r *http.Request, srv *Server, sess string, rec *Message, status int, name, format string, more ...any) {
+	value := r.Header.Get(name)
+	kept := value
+	if value != "" && s.file.redactHeaders[strings.ToLower(name)] {
+		kept = Redacted
+	}
+	say := func(value string) string { return fmt.Sprintf(format, append([]any{value}, more...)...) }
+	s.refuseLogged(w, srv, sess, rec, status, -32600, say(value), say(kept))
+}
+
+func (s *Sim) refuseLogged(w http.ResponseWriter, srv *Server, sess string, rec *Message, status int, code int, reason, logged string) {
 	if rec == nil {
 		rec = &Message{Type: "invalid", Rule: -1}
 	}
-	rec.Server, rec.Session, rec.Transport, rec.Status, rec.Refused = srv.ID, sess, TransportHTTP, status, reason
+	rec.Server, rec.Session, rec.Transport, rec.Status, rec.Refused = srv.ID, sess, TransportHTTP, status, logged
 	s.journal.addMessage(rec, len(rec.Text))
-	s.logf("server %s: refused with %d: %s", srv.ID, status, reason)
+	s.logf("server %s: refused with %d: %s", srv.ID, status, logged)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	b, _ := encode(map[string]any{"jsonrpc": "2.0", "error": rpcError(code, reason)})
@@ -198,7 +212,7 @@ func originOK(r *http.Request) bool {
 
 func (s *Sim) endpoint(w http.ResponseWriter, r *http.Request, srv *Server) {
 	if !originOK(r) {
-		s.refuse(w, srv, "", nil, http.StatusForbidden, -32600, fmt.Sprintf("Origin %q isn't this server's own (%s), so the sim refuses it, as an MCP server must to stop DNS rebinding", r.Header.Get("Origin"), r.Host))
+		s.refuseHeader(w, r, srv, "", nil, http.StatusForbidden, "Origin", "Origin %q isn't this server's own (%s), so the sim refuses it, as an MCP server must to stop DNS rebinding", r.Host)
 		return
 	}
 	switch r.Method {
@@ -214,13 +228,20 @@ func (s *Sim) endpoint(w http.ResponseWriter, r *http.Request, srv *Server) {
 	}
 }
 
+func (s *Sim) sessionNamed(r *http.Request, srv *Server) string {
+	if l := s.lookup(r.Header.Get(sessionHeader)); l != nil && l.srv == srv && l.transport == TransportHTTP {
+		return l.id
+	}
+	return ""
+}
+
 func (s *Sim) sessionOf(w http.ResponseWriter, r *http.Request, srv *Server, rec *Message) *live {
 	sid := r.Header.Get(sessionHeader)
-	l := s.lookup(sid)
+	l := s.lookup(s.sessionNamed(r, srv))
 	switch {
 	case sid == "":
 		s.refuse(w, srv, "", rec, http.StatusBadRequest, -32600, "the request has no Mcp-Session-Id; send the one the answer to initialize gave, or initialize first")
-	case l == nil || l.srv != srv || l.transport != TransportHTTP:
+	case l == nil:
 		s.refuse(w, srv, "", rec, http.StatusNotFound, -32600, "no session of this server has that Mcp-Session-Id; initialize a new session")
 	case l.isEnded():
 		s.refuse(w, srv, sid, rec, http.StatusNotFound, -32600, "the session has ended; initialize a new session")
@@ -232,7 +253,7 @@ func (s *Sim) sessionOf(w http.ResponseWriter, r *http.Request, srv *Server, rec
 
 func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 	if !acceptsAll(r.Header, "application/json", "text/event-stream") {
-		s.refuse(w, srv, r.Header.Get(sessionHeader), nil, http.StatusNotAcceptable, -32600, fmt.Sprintf("Accept is %q, and a POST to an MCP endpoint must accept both application/json and text/event-stream", r.Header.Get("Accept")))
+		s.refuseHeader(w, r, srv, s.sessionNamed(r, srv), nil, http.StatusNotAcceptable, "Accept", "Accept is %q, and a POST to an MCP endpoint must accept both application/json and text/event-stream")
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxMessageRead+1))
@@ -242,7 +263,7 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 	if len(raw) > MaxMessageRead {
 		rec := &Message{Type: "invalid", Rule: -1}
 		s.file.keepUnread(rec, raw, onejson.Meant(r.Header.Get("Content-Type"), raw))
-		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusRequestEntityTooLarge, -32600, fmt.Sprintf("the message is over %d bytes", MaxMessageRead))
+		s.refuse(w, srv, s.sessionNamed(r, srv), rec, http.StatusRequestEntityTooLarge, -32600, fmt.Sprintf("the message is over %d bytes", MaxMessageRead))
 		return
 	}
 	parsed, err := onejson.Decode(raw)
@@ -256,7 +277,7 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 		} else if err == nil {
 			code, why = -32600, "the body isn't a JSON-RPC message, which is an object"
 		}
-		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusBadRequest, code, why)
+		s.refuse(w, srv, s.sessionNamed(r, srv), rec, http.StatusBadRequest, code, why)
 		return
 	}
 	typ := classify(msg)
@@ -265,7 +286,7 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 	rec.Method, _ = msg["method"].(string)
 	s.file.keep(rec, msg, raw)
 	if typ == "invalid" {
-		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusBadRequest, -32600, whyInvalid(msg))
+		s.refuse(w, srv, s.sessionNamed(r, srv), rec, http.StatusBadRequest, -32600, whyInvalid(msg))
 		return
 	}
 	if typ == "request" && rec.Method == "initialize" {
@@ -285,7 +306,7 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 		s.refuse(w, srv, l.id, rec, http.StatusBadRequest, -32600, fmt.Sprintf("the request has no MCP-Protocol-Version, and the session negotiated %s, which needs it on every request after initialize", negotiated))
 		return
 	case hv != "" && hv != negotiated:
-		s.refuse(w, srv, l.id, rec, http.StatusBadRequest, -32600, fmt.Sprintf("MCP-Protocol-Version is %q, and the session negotiated %q", hv, negotiated))
+		s.refuseHeader(w, r, srv, l.id, rec, http.StatusBadRequest, versionHeader, "MCP-Protocol-Version is %q, and the session negotiated %q", negotiated)
 		return
 	}
 	rec.Server, rec.Session, rec.Transport = srv.ID, l.id, TransportHTTP
@@ -481,7 +502,7 @@ func (q *listenStream) take() (rendered, bool) {
 
 func (s *Sim) listen(w http.ResponseWriter, r *http.Request, srv *Server) {
 	if !acceptsAll(r.Header, "text/event-stream") {
-		s.refuse(w, srv, r.Header.Get(sessionHeader), nil, http.StatusNotAcceptable, -32600, fmt.Sprintf("Accept is %q, and a GET to an MCP endpoint must accept text/event-stream", r.Header.Get("Accept")))
+		s.refuseHeader(w, r, srv, s.sessionNamed(r, srv), nil, http.StatusNotAcceptable, "Accept", "Accept is %q, and a GET to an MCP endpoint must accept text/event-stream")
 		return
 	}
 	l := s.sessionOf(w, r, srv, nil)

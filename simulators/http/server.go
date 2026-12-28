@@ -93,7 +93,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	}
 	line := fmt.Sprintf("%s %s -> %s", r.Method, target, name)
 	if isUpgrade(r) {
-		line += " (upgrade to " + r.Header.Get("Upgrade") + " not served: the sim never switches protocols)"
+		line += " (upgrade to " + strings.Join(e.Headers["upgrade"], ", ") + " not served: the sim never switches protocols)"
 	}
 	if refused != nil {
 		s.journal.answered(e, http.StatusBadRequest, nil)
@@ -344,12 +344,12 @@ func (s *Server) answerPreflight(w http.ResponseWriter, r *http.Request, in *inc
 	status, why := s.routes.preflight(hdr, r, in.segs)
 	s.journal.answered(e, status, nil)
 	line := fmt.Sprintf("%s %s -> %s %d", r.Method, r.URL.EscapedPath(), CORSRoute, status)
-	if why != "" {
-		s.logf("%s: %s", line, why)
+	if why != nil {
+		s.logf("%s: %s", line, why.unquoted)
 		hdr.Set("Content-Type", "application/json")
 		hdr.Set("X-Proctor-Sim", "cors")
 		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%s: CORS preflight refused: %s", SimName, why)})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%s: CORS preflight refused: %s", SimName, why.text)})
 		return
 	}
 	s.logf("%s", line)

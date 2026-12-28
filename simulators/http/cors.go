@@ -1,7 +1,6 @@
 package simhttp
 
 import (
-	"fmt"
 	"net/http"
 	"regexp"
 	"sort"
@@ -149,28 +148,28 @@ func (rs *Routes) base(hdr http.Header, r *http.Request) {
 	}
 }
 
-func (rs *Routes) preflight(hdr http.Header, r *http.Request, segs []string) (int, string) {
+func (rs *Routes) preflight(hdr http.Header, r *http.Request, segs []string) (int, *refusal) {
 	hdr.Add("Vary", "Access-Control-Request-Method")
 	hdr.Add("Vary", "Access-Control-Request-Headers")
 	hdr.Del("Access-Control-Expose-Headers")
 	why := rs.preflightRefusal(hdr, r, segs)
-	if why != "" {
+	if why != nil {
 		hdr.Del("Access-Control-Allow-Origin")
 		hdr.Del("Access-Control-Allow-Credentials")
 		return http.StatusForbidden, why
 	}
-	return http.StatusNoContent, ""
+	return http.StatusNoContent, nil
 }
 
-func (rs *Routes) preflightRefusal(hdr http.Header, r *http.Request, segs []string) string {
+func (rs *Routes) preflightRefusal(hdr http.Header, r *http.Request, segs []string) *refusal {
 	c := rs.cors
 	o := r.Header.Get("Origin")
 	if !c.allows(o) {
-		return fmt.Sprintf("origin %s isn't in cors.origins", o)
+		return refuse("", "origin %s isn't in cors.origins", rs.quoted("origin", o))
 	}
 	method := r.Header.Get("Access-Control-Request-Method")
 	if !rs.hasPath(method, HostName(r.Host), segs) {
-		return fmt.Sprintf("no route answers %s %s", method, r.URL.EscapedPath())
+		return refuse("", "no route answers %s %s", rs.quoted("access-control-request-method", method), r.URL.EscapedPath())
 	}
 	var asked []string
 	for h := range strings.SplitSeq(r.Header.Get("Access-Control-Request-Headers"), ",") {
@@ -179,7 +178,7 @@ func (rs *Routes) preflightRefusal(hdr http.Header, r *http.Request, segs []stri
 			continue
 		}
 		if !c.headers[h] {
-			return fmt.Sprintf("request header %s isn't in cors.headers", h)
+			return refuse("", "request header %s isn't in cors.headers", rs.quoted("access-control-request-headers", h))
 		}
 		asked = append(asked, h)
 	}
@@ -188,7 +187,14 @@ func (rs *Routes) preflightRefusal(hdr http.Header, r *http.Request, segs []stri
 	if len(asked) > 0 {
 		hdr.Set("Access-Control-Allow-Headers", strings.Join(asked, ", "))
 	}
-	return ""
+	return nil
+}
+
+func (rs *Routes) quoted(header, value string) any {
+	if rs.redactHeaders[header] {
+		return sent{value}
+	}
+	return value
 }
 
 func (rs *Routes) hasPath(method, host string, segs []string) bool {

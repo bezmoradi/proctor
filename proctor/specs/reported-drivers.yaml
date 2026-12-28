@@ -230,3 +230,38 @@ scenarios:
               http, nothing hidden: input.0.content.0.type: a user message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got a type that isn't text ([invented-key-1])
               http, nothing hidden: input.0.content.0.type: a user message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got "invented-key-1"; the route's prompt_matches, first_prompt_matches or system_matches can't read the prompt from a part the API doesn't document
               http, nothing hidden: the log and the printed messages hold the secret 22 times
+  - id: RPD-014
+    name: "a fake whose redact lists a header says why it refused a request without quoting that header in its log or its printed messages, and keeps an email's addresses, subject, ID and date hidden with their headers"
+    steps:
+      - id: quoted
+        do: cli.run
+        with: { command: reported-drivers, args: [quoted] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              mcp: Origin "[redacted]" isn't this server's own, in no session
+              mcp: Accept is "[redacted]", and a POST to an MCP endpoint must accept both application/json and text/event-stream, in no session
+              mcp: Accept is "[redacted]", and a GET to an MCP endpoint must accept text/event-stream, in no session
+              mcp: MCP-Protocol-Version is "[redacted]", and the session negotiated "2025-06-18", in a session
+              mcp: a POST holds one JSON-RPC message; batches aren't part of MCP since 2025-06-18, in no session
+              mcp: the log holds the secret 0 times, the printed messages 0 times, the answers 4 times
+              http: OPTIONS /a -> (cors) 403: origin [redacted] isn't in cors.origins
+              http: OPTIONS /a -> (cors) 403: no route answers [redacted] /a
+              http: OPTIONS /a -> (cors) 403: request header [redacted] isn't in cors.headers
+              http: GET /a -> (unmatched) (upgrade to [redacted] not served: the sim never switches protocols) 404
+              http: the log holds the secret 0 times, the printed messages 0 times, the answers 3 times
+              oidc: #1 OPTIONS /token token -> 403: origin [redacted] is not the origin of any client's redirect URI
+              oidc: #2 OPTIONS /token token -> 403: token takes POST, not [redacted]
+              oidc: #3 OPTIONS /token token -> 403: request header [redacted] is not one of accept, authorization, content-type
+              oidc: the log holds the secret 0 times, the printed messages 0 times, the answers 3 times
+              ws: session 1: GET /a -> a 400 (failed to accept WebSocket connection: WebSocket protocol violation: invalid Sec-WebSocket-Key [redacted], must be a 16 byte base64 encoded string)
+              ws: session 2: GET /a -> a 400 (failed to accept WebSocket connection: unsupported WebSocket protocol version (only 13 is supported): [redacted])
+              ws: the log holds the secret 0 times, the printed messages 0 times, the answers 2 times
+              mail: the log holds the secret 0 times, the printed messages 0 times, the answers 0 times
+              mcp, nothing hidden: the log holds the secret 4 times, the printed messages 4 times, the answers 4 times
+              http, nothing hidden: the log holds the secret 4 times, the printed messages 4 times, the answers 3 times
+              oidc, nothing hidden: the log holds the secret 4 times, the printed messages 3 times, the answers 3 times
+              ws, nothing hidden: the log holds the secret 2 times, the printed messages 2 times, the answers 2 times
+              mail, nothing hidden: the log holds the secret 14 times, the printed messages 0 times, the answers 0 times

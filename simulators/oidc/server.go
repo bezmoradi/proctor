@@ -270,25 +270,29 @@ func (s *Server) preflight(x *exchange, ep *endpoint) {
 	method := x.r.Header.Get("Access-Control-Request-Method")
 	h := x.header()
 	h.Add("Vary", "Origin")
-	refuse := func(why string) {
+	refuse := func(name, before, value, after string) {
+		why := before + value + after
 		h.Set("X-Proctor-Sim", "cors")
 		x.note = why
+		if s.config.redactHeaders[name] {
+			x.note = before + Redacted + after
+		}
 		x.status = http.StatusForbidden
 		x.w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(x.w, why+"\n")
 	}
 	if !s.allowedOrigin(origin) {
-		refuse(fmt.Sprintf("origin %s is not the origin of any client's redirect URI", origin))
+		refuse("origin", "origin ", origin, " is not the origin of any client's redirect URI")
 		return
 	}
 	if !slices.Contains(ep.Methods, method) {
-		refuse(fmt.Sprintf("%s takes %s, not %s", ep.ID, strings.Join(ep.Methods, " or "), method))
+		refuse("access-control-request-method", ep.ID+" takes "+strings.Join(ep.Methods, " or ")+", not ", method, "")
 		return
 	}
 	for name := range strings.SplitSeq(x.r.Header.Get("Access-Control-Request-Headers"), ",") {
 		name = strings.ToLower(strings.TrimSpace(name))
 		if name != "" && !slices.Contains(preflightHeaders, name) {
-			refuse(fmt.Sprintf("request header %s is not one of %s", name, strings.Join(preflightHeaders, ", ")))
+			refuse("access-control-request-headers", "request header ", name, " is not one of "+strings.Join(preflightHeaders, ", "))
 			return
 		}
 	}

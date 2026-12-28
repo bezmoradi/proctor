@@ -9,6 +9,7 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -118,6 +119,18 @@ func (w *statusWriter) WriteHeader(code int) {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+func (rs *Routes) unquoted(text string, header map[string][]string) string {
+	for name, values := range header {
+		if !rs.redactHeaders[name] {
+			continue
+		}
+		for _, v := range values {
+			text = strings.ReplaceAll(text, strconv.Quote(v), Redacted)
+		}
+	}
+	return text
+}
+
 func headerHas(h http.Header, name, token string) bool {
 	for _, v := range h.Values(name) {
 		for part := range strings.SplitSeq(v, ",") {
@@ -213,7 +226,7 @@ func (s *Server) handshake(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusBadRequest
 		}
 		s.journal.update(func() { sess.Status = status })
-		s.logf("%s %d (%v)", line, status, err)
+		s.logf("%s %d (%s)", line, status, s.routes.unquoted(err.Error(), header))
 		return
 	}
 	conn.SetReadLimit(MaxMessageRead)
