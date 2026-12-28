@@ -1417,8 +1417,8 @@ scenarios:
             $.stdout_json.report.findings[15]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[3] (twice): then: matches: the pattern for $.stdout_text must be text" }
             $.stdout_json.report.findings[16]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[4] (paths): if: $.a[: JSONPath \"$.a[\": unclosed '['" }
             $.stdout_json.report.findings[17]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[4] (paths): then: equal: JSONPath \"$.b[\": unclosed '['" }
-            $.stdout_json.report.findings[18]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[5] (refs): if: $${run.id} can't be used here: an implication is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
-            $.stdout_json.report.findings[19]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[5] (refs): then: $${said} can't be used here: an implication is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
+            $.stdout_json.report.findings[18]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[5] (refs): if: $${run.id} can't be used here: it is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
+            $.stdout_json.report.findings[19]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[5] (refs): then: $${said} can't be used here: it is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
           length:
             $.stdout_json.report.findings: 20
       - id: then_keys
@@ -1932,3 +1932,23 @@ scenarios:
               names-the-wrong-row: EXE-09: case names-the-wrong-row-one step wipe: EXE-09 applies to the step in this row, but the waiver's rows don't name it, so it isn't waived here; add the row to rows if the reason holds for it, or change the row; EXE-09: case names-the-wrong-row-one step wipe acts destructively on a fixed target (app.run config/a); EXE-09: case names-the-wrong-row-two step wipe: the EXE-09 waiver names row names-the-wrong-row-two, but the rule doesn't apply to the step in that row; remove it from rows
               names-both-rows: EXE-09: case names-both-rows-two step wipe: the EXE-09 waiver names row names-both-rows-two, but the rule doesn't apply to the step in that row; remove it from rows
               names-no-such-row: EXE-09: step wipe: the EXE-09 waiver names row "another", which the table doesn't have; name a case id of the table
+
+  - id: VAL-078
+    name: validation refuses an outcome under must_see on something other than an operation, without on or if, with an if that isn't a mapping of paths to single values or holds a reference, one given twice, and an empty list (DSC-05)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-must-see/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[1]: on gone isn't one of operations (put, get); name one of them" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[2]: on is required: the operation whose fact shows the outcome" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[3]: if is required: a mapping of paths to values, such as if: { $.body.error: too_little }" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[4]: if: \"exit_code\" isn't a path into a step's fact; start it with $., such as $.body.status" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[5]: if: the value for $.stdout_json must be a single value, such as refunded or 1" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[6]: if: $${run.id} can't be used here: it is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[7] says the same as must_see[0]; give it once" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[1] (KV-NONE): must_see is an empty list; give an outcome its sequences must reach, such as { on: withdraw, if: { $.body.error: too_little } }, or leave the key out" }
+          length: { $.stdout_json.report.findings: 8 }

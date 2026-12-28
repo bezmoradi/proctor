@@ -333,8 +333,8 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		r.keepFact(&sr, last.fact, op, t)
 		return leakFailure(sr, last.leaks, n, t, h, readScope{fact: last.fact, act: hs.firstActs[name], acted: hs.firstActs[name].step != ""})
 	}
-	if sr.Phase == PhaseVerification && len(r.implying) > 0 {
-		sr.Implied = r.imply(last.fact, op, vars)
+	if ims := slices.Concat(r.implying, st.Implications); sr.Phase == PhaseVerification && len(ims) > 0 {
+		sr.Implied = r.imply(ims, last.fact, op, vars)
 	}
 	elapsed := time.Since(start).Round(time.Millisecond)
 	vacuity := ""

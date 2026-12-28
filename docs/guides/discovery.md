@@ -265,6 +265,29 @@ An operation stays when the others need it: when it gives a value or handle that
 
 This helps with bugs that need few operations and costs a little with bugs that need them all. An entry whose [possible sequences](#every-possible-case) all run doesn't need it and isn't changed by it.
 
+### Outcomes that must come up
+
+A campaign whose sequences never reach what it is about finds nothing and looks like a pass. `must_see` names the outcomes that have to come up at least once in an entry's sequences (feature `discover.sequence_must_see`):
+
+```yaml
+sequences:
+  - id: ACCOUNT-SEQ
+    from: ACCOUNT-001
+    operations: [deposit, withdraw, total]
+    length: { min: 2, max: 8 }
+    must_see:
+      - { on: withdraw, if: { $.stdout_json.outcome: refused } }
+```
+
+- `on` names one of the entry's `operations`, and `if` gives paths into its fact and the values they must equal, as an [implication's](#implications) `if` does.
+- An outcome that no sequence reached is `unexercised`, and the run is inconclusive (exit 2). Give the sequences what reaches it: more steps, more `budget.cases`, or `domains` with other values.
+- Proctor looks at each generated sequence that ran to a pass or a catch, and counts a step once, however many prefixes ran it. The template's own run, shrinking and an unjudged or discarded sequence don't count.
+- The operation's own `expect` has to allow the outcome, such as `matches: { $.stdout_json.outcome: "^(done|refused)$" }`. When it doesn't, the step that reaches the outcome is a counterexample.
+
+A useful outcome is one that only the right steps lead to: a refusal, an empty list, a second page, a retry. One that always happens, such as status 200, is met by any sequence and says nothing.
+
+For a table or a scenario, an [implication](#implications) says the same: one whose `if` matched nothing is `unexercised` too.
+
 ### Arguments and a model
 
 A sequence of the template's steps as written repeats the template's values, so a bug that needs other keys, other values or a read after the right writes stays out of reach. `arguments` gives an operation values generated for it, and `model` says what the reads among the operations must return after the writes and deletes before them:
@@ -462,7 +485,7 @@ An agent proposes entries and a code owner approves them, as for any change to `
 |---|---|---|
 | 0 | `no_counterexample` | every part of the campaign ran, found nothing, and was conclusive |
 | 1 | `counterexample` | at least one counterexample of `cases` or `sequences`, a checkpoint's catch, an implication's counterexample, a fault's counterexample, an expectation that checks nothing, a difference from the reference, or a catalogue entry with a failed check, whatever else happened |
-| 2 | `inconclusive` | no counterexample, and the run can't say the campaign was searched: `budget.wall` ran out; a run read a credential or secret in the application's log outside every scenario's window; a run left state behind; a generated row or sequence was `unjudged`, whatever `max_discard` says; the checks refused more of a table's distinct generated rows than its `max_discard` allows; a table and seed, or a table whose every possible row was to run, ran no generated row to a pass or a failure, whatever `max_discard` says; a `required` class wasn't exercised; a checkpoint wasn't checked after every step; an implication was `unexercised`, or a scenario or case it is on gave neither a pass nor a failure, or failed only on the application's log; a sequence entry wasn't run, or it or a seed of it ran no sequence to a pass or a catch; a fault's run was discarded, `unexercised` or not run because its scenario didn't pass without the fault, or none passed or failed; a scenario of `expectations` didn't pass unchanged, has no expectation in its steps, or a run with an expectation changed was inconclusive; a `differential` table is inconclusive; or a catalogue entry is partly checked or drift |
+| 2 | `inconclusive` | no counterexample, and the run can't say the campaign was searched: `budget.wall` ran out; a run read a credential or secret in the application's log outside every scenario's window; a run left state behind; a generated row or sequence was `unjudged`, whatever `max_discard` says; the checks refused more of a table's distinct generated rows than its `max_discard` allows; a table and seed, or a table whose every possible row was to run, ran no generated row to a pass or a failure, whatever `max_discard` says; a `required` class wasn't exercised; a checkpoint wasn't checked after every step; an implication was `unexercised`, or a scenario or case it is on gave neither a pass nor a failure, or failed only on the application's log; a sequence entry wasn't run, or it or a seed of it ran no sequence to a pass or a catch, or an outcome of its `must_see` was `unexercised`; a fault's run was discarded, `unexercised` or not run because its scenario didn't pass without the fault, or none passed or failed; a scenario of `expectations` didn't pass unchanged, has no expectation in its steps, or a run with an expectation changed was inconclusive; a `differential` table is inconclusive; or a catalogue entry is partly checked or drift |
 | 2 | `error` | `prepare`, `up` or `down` failed, the reference's included, or what the campaign runs couldn't run |
 | 3, 4 | `invalid`, `integrity_violation` | as `validate`, a refused flag or configuration, or a configuration the drivers refuse when they start; and 4 when a later run is refused for an integrity violation, whatever else happened ([How a run goes](#how-a-run-goes)) |
 

@@ -445,9 +445,18 @@ func (d *discoveryDiff) sequences(was, now []model.Sequence) {
 				d.narrowed(entry, "length.max", strconv.Itoa(b.Length.Max), strconv.Itoa(h.Length.Max), "longer sequences are no longer generated")
 			}
 		}
+		d.dropped(entry, "must_see", missing(mustSeeTexts(b.MustSee), mustSeeTexts(h.MustSee)), "a run no longer has to reach that outcome", "a run no longer has to reach those outcomes")
 		d.sequenceArguments(entry, b, h)
 		d.sequenceModel(entry, b.Model, h.Model)
 	}
+}
+
+func mustSeeTexts(list []model.MustSee) []string {
+	out := make([]string, len(list))
+	for i := range list {
+		out[i] = list[i].On + " " + nodeText(&list[i].If)
+	}
+	return out
 }
 
 func (d *discoveryDiff) sequenceArguments(entry string, b, h *model.Sequence) {

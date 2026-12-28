@@ -40,6 +40,7 @@ type stateRun struct {
 	onLog   bool
 
 	unjudged []string
+	implied  []runner.Implied
 }
 
 func (r stateRun) failedText() string {
@@ -202,8 +203,22 @@ func (e *engine) runScenarios(ctx context.Context, ref scenarioRef, scs []model.
 	}
 	for i, sc := range scs {
 		res[i] = e.judgeState(out, sc.ID)
+		res[i].implied = impliedBy(out, sc.ID)
 	}
 	return res
+}
+
+func impliedBy(out *runner.Outcome, id string) []runner.Implied {
+	var implied []runner.Implied
+	for _, sc := range out.Scenarios {
+		if sc.ID != id {
+			continue
+		}
+		for _, st := range sc.Steps {
+			implied = append(implied, st.Implied...)
+		}
+	}
+	return implied
 }
 
 func (e *engine) judgeState(out *runner.Outcome, id string) stateRun {

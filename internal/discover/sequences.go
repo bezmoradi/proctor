@@ -13,6 +13,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/model"
+	"proctor/internal/runner"
 )
 
 const handlePrefix = "handle "
@@ -152,6 +153,13 @@ func (e *engine) seqEntry(cfg model.Sequence) (*seqEntry, string) {
 		rep: &Sequence{ID: cfg.ID, From: cfg.From, Seeds: []SeedCounts{}}}
 	for name, dom := range cfg.Domains {
 		en.cols[name] = &column{name: name, dom: dom}
+	}
+	for i := range cfg.MustSee {
+		text, err := flow(&cfg.MustSee[i].If)
+		if err != nil {
+			return en, err.Error()
+		}
+		en.rep.MustSee = append(en.rep.MustSee, MustSee{On: cfg.MustSee[i].On, If: text, Status: ImplicationUnexercised})
 	}
 	switch {
 	case !ok:
@@ -317,6 +325,7 @@ func (en *seqEntry) compose(id string, ops []string) (model.Scenario, error) {
 	for i, sid := range composedIDs(ops) {
 		sc.Steps[i] = en.ops[steps[i].op].step
 		sc.Steps[i].ID = sid
+		sc.Steps[i].Implications = en.sought(steps[i].op)
 		if err := en.bind(&sc.Steps[i], steps[i], state); err != nil {
 			return sc, err
 		}
@@ -338,6 +347,36 @@ func composedIDs(ops []string) []string {
 	return out
 }
 
+func mustSeeID(i int) string { return fmt.Sprintf("must_see[%d]", i) }
+
+func (en *seqEntry) sought(op string) []model.Implication {
+	var out []model.Implication
+	for i, ms := range en.cfg.MustSee {
+		if ms.On == op {
+			out = append(out, model.Implication{ID: mustSeeID(i), On: ms.On, If: ms.If})
+		}
+	}
+	return out
+}
+
+func (en *seqEntry) see(implied []runner.Implied) {
+	for i := range en.rep.MustSee {
+		ms := &en.rep.MustSee[i]
+		for _, got := range implied {
+			switch {
+			case got.ID != mustSeeID(i):
+				continue
+			case got.Problem != "":
+				noteProblem(&ms.Problems, got.Problem)
+			case got.Applies:
+				ms.Applied++
+				ms.Status = ImplicationExercised
+			}
+			ms.Facts++
+		}
+	}
+}
+
 type seqRun struct {
 	id  string
 	ops []string
@@ -348,6 +387,7 @@ func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops [
 	if prefixes && len(e.base.Config.Invariants) > 0 {
 		first = 1
 	}
+	var last stateRun
 	for k := first; k <= len(ops); k++ {
 		sc, err := en.compose(id, ops[:k])
 		if err != nil {
@@ -357,8 +397,9 @@ func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops [
 		if r.status != runHeld {
 			return r, cs
 		}
+		last = r
 	}
-	return stateRun{status: runHeld}, nil
+	return last, nil
 }
 
 func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seqRun) ([]stateRun, [][]SequenceCatch) {
@@ -519,9 +560,11 @@ func (e *engine) runDrawn(ctx context.Context, ss *seqSearch, en *seqEntry, seed
 				}
 			case len(cs[i]) > 0:
 				failed++
+				en.see(r.implied)
 				ss.note(seqFail{en: en, seed: seed, id: b.id, ops: b.ops, catches: cs[i], skipped: r.skipped}, "")
 			case r.status == runHeld:
 				passed++
+				en.see(r.implied)
 			case r.status == runNotRun:
 				notRun++
 				if en.rep.Reason == "" {

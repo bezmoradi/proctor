@@ -16,6 +16,9 @@ sequences:
     domains:
       key: { enum: { values: [a, b] } }
       value: { int: { min: 0, max: 3 } }
+    must_see:
+      - { on: get, if: { $.exit_code: 0, $.stdout_json.value: null } }
+      - { on: get, if: { $.exit_code: 0 } }
     model:
       writes: [put]
       reads: { get: { fact: $.stdout_json.other, absent: null } }

@@ -57,7 +57,7 @@ var discoveryGenerators = []string{"cases", "sequences", "differential"}
 var discoveryOpaque = map[string]map[string]bool{
 	"implications": {"if": true, "then": true},
 	"faults":       {"fail": true, "respond": true},
-	"sequences":    {"absent": true},
+	"sequences":    {"absent": true, "if": true},
 }
 
 var environmentVarName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
@@ -750,7 +750,7 @@ func (f *discoveryFile) noReferences(rule, where string, v any) {
 	case err != nil:
 		f.add(rule, "%s: %v", where, err)
 	case len(names) > 0:
-		f.add(rule, "%s: ${%s} can't be used here: an implication is checked on each step's fact outside the scenario's saved values and references; write the value itself", where, names[0])
+		f.add(rule, "%s: ${%s} can't be used here: it is checked on each step's fact outside the scenario's saved values and references; write the value itself", where, names[0])
 	}
 }
 
@@ -807,7 +807,35 @@ func (f *discoveryFile) checkSequences() {
 		case l.Min < 1 || l.Max > model.MaxSequenceLength || l.Min > l.Max:
 			f.add(dscSequences, "%s: length is { min: %d, max: %d }; give 1 <= min <= max <= %d", where, l.Min, l.Max, model.MaxSequenceLength)
 		}
+		f.checkMustSee(where, sq)
 		f.checkSequenceArguments(where, sq, sc)
+	}
+}
+
+func (f *discoveryFile) checkMustSee(where string, sq model.Sequence) {
+	if sq.MustSee != nil && len(sq.MustSee) == 0 {
+		f.add(dscSequences, "%s: must_see is an empty list; give an outcome its sequences must reach, such as { on: withdraw, if: { $.body.error: too_little } }, or leave the key out", where)
+	}
+	seen := map[string]int{}
+	for i, ms := range sq.MustSee {
+		mw := fmt.Sprintf("%s: must_see[%d]", where, i)
+		switch {
+		case ms.On == "":
+			f.add(dscSequences, "%s: on is required: the operation whose fact shows the outcome", mw)
+		case !slices.Contains(sq.Operations, ms.On):
+			f.add(dscSequences, "%s: on %s isn't one of operations (%s); name one of them", mw, ms.On, nameList(sq.Operations))
+		}
+		f.checkPathMap(dscSequences, mw+": if", &ms.If, "such as if: { $.body.error: too_little }")
+		var cond map[string]any
+		if ms.If.Decode(&cond) != nil {
+			continue
+		}
+		key := ms.On + " " + canonicalJSON(cond)
+		if first, dup := seen[key]; dup {
+			f.add(dscSequences, "%s says the same as must_see[%d]; give it once", mw, first)
+			continue
+		}
+		seen[key] = i
 	}
 }
 
@@ -1146,6 +1174,7 @@ func (r *Report) discoveryFeatures(used map[string]string) {
 			return slices.ContainsFunc(slices.Collect(maps.Values(cf.Domains)), func(dm model.Domain) bool { return dm.List != nil })
 		})},
 		{"sequence_arguments", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Arguments != nil })},
+		{"sequence_must_see", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.MustSee != nil })},
 		{"sequence_model", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Model != nil })},
 	} {
 		if _, ok := used["discover."+u.key]; !ok && u.used {

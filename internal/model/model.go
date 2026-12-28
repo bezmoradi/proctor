@@ -495,6 +495,8 @@ type Step struct {
 	ExpectOneOf  []Expect            `yaml:"expect_one_of,omitempty"`
 	Wait         string              `yaml:"wait,omitempty" strictyaml:"duration"`
 	Repeat       *Repeat             `yaml:"repeat,omitempty"`
+
+	Implications []Implication `yaml:"-"`
 }
 
 type Repeat struct {

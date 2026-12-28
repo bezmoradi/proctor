@@ -79,6 +79,8 @@ A mutant, also one of a proof, can say `harmless: true`: an edit users can't not
 
 `proctor discover` now builds about half of a campaign's generated sequences from only some of the entry's operations, so each seed gives other sequences than before. A run can find what earlier ones missed, or miss with a small `budget.cases` what a seed used to find: raise `budget.cases`, or change the seed. Keep a counterexample you rely on as a scenario ([Replaying and promoting](discovery.md#replaying-and-promoting)). An entry whose possible sequences all run, once each, stays the same ([Operations left out](discovery.md#operations-left-out)).
 
+A sequence entry can name under `must_see` the outcomes its sequences must reach; a run that never reached one is inconclusive (exit 2). `proctor diff` lists a removed or changed one as a weakening. A campaign without `must_see` gets the results it did ([Outcomes that must come up](discovery.md#outcomes-that-must-come-up)).
+
 ## 0.29 to 0.30
 
 A claim or a `save` through a filter that compares a field a cut element lost, such as `json.id` of a ws message over 64 KiB, now fails, since the filter could pick that element too; it passed for the wrong reason. The same holds for a cut text the compared text could match, in any driver's result. Filter on a field that isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).

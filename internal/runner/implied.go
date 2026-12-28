@@ -25,9 +25,9 @@ func (r *Runner) implicationsFor(sc model.Scenario) []model.Implication {
 	return out
 }
 
-func (r *Runner) imply(fact any, op protocol.Operation, vars expr.Vars) []Implied {
-	out := make([]Implied, 0, len(r.implying))
-	for _, im := range r.implying {
+func (r *Runner) imply(ims []model.Implication, fact any, op protocol.Operation, vars expr.Vars) []Implied {
+	out := make([]Implied, 0, len(ims))
+	for _, im := range ims {
 		res := Implied{ID: im.ID}
 		var cond map[string]any
 		if err := im.If.Decode(&cond); err != nil {

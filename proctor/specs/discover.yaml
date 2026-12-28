@@ -2848,3 +2848,29 @@ scenarios:
             $.stdout_json.sequence_counterexamples[0].shrunk: [push, push, push, push, push, push, push, look]
             $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
           length: { $.stdout_json.sequence_counterexamples: 1 }
+
+  - id: DSC-191
+    name: an outcome under must_see that no generated sequence reached makes the run inconclusive, exit 2, naming the entry, the operation and the if, and one that came up doesn't, each step counted once however many prefixes ran it
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-must-see/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.result: inconclusive
+            $.stdout_json.sequences[0].must_see: [{ on: withdraw, if: "{$.stdout_json.outcome: refused}", status: exercised, facts: 13, applied: 5 }]
+            $.stdout_json.sequences[1].must_see: [{ on: withdraw, if: "{$.stdout_json.outcome: refused}", status: unexercised, facts: 10, applied: 0 }]
+            $.stdout_json.inconclusive: ["sequence SMALL-SEQ: must_see withdraw {$.stdout_json.outcome: refused}: unexercised: its if matched none of the 10 facts of withdraw that ran; give the sequences what reaches it, such as more steps, more cases or other values, or correct the if"]
+            $.stdout_json.summary: sequences found 0 counterexamples in 12 generated sequences that ran, from seed 1, 1 of 2 must_see exercised
+      - id: terminal
+        do: cli.run
+        with: { command: discover-config-terminal, args: [proctor/environments/selfcheck/discover-must-see/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 2 }
+          contains:
+            $.stdout_text:
+              - "    must_see withdraw {$.stdout_json.outcome: refused}: exercised; 13 facts, if matched 5\n"
+              - "    must_see withdraw {$.stdout_json.outcome: refused}: unexercised; 10 facts, if matched 0\n"

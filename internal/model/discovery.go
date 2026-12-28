@@ -161,7 +161,13 @@ type Sequence struct {
 	Length     *SequenceLength              `yaml:"length"`
 	Arguments  map[string]map[string]string `yaml:"arguments"`
 	Domains    map[string]Domain            `yaml:"domains"`
+	MustSee    []MustSee                    `yaml:"must_see"`
 	Model      *SequenceModel               `yaml:"model"`
+}
+
+type MustSee struct {
+	On string    `yaml:"on"`
+	If yaml.Node `yaml:"if"`
 }
 
 const (

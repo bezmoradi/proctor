@@ -77,8 +77,18 @@ type Sequence struct {
 	Search
 	Counts
 	Seeds         []SeedCounts `json:"seeds"`
+	MustSee       []MustSee    `json:"must_see,omitempty"`
 	Discards      []Discard    `json:"discards,omitempty"`
 	UnjudgedCases []Unjudged   `json:"unjudged_cases,omitempty"`
+}
+
+type MustSee struct {
+	On       string   `json:"on"`
+	If       string   `json:"if"`
+	Status   string   `json:"status"`
+	Facts    int      `json:"facts"`
+	Applied  int      `json:"applied"`
+	Problems []string `json:"problems,omitempty" said:"app"`
 }
 
 type SequenceCatch struct {
