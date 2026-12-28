@@ -16,12 +16,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 )
 
 const (
 	agentFile    = "aa_measure.go"
 	originalMain = "originalMain"
 	reportsTo    = "MEASURE_DIR"
+	buildEnd     = 30 * time.Second
 )
 
 //go:embed agent/agent.go
@@ -45,6 +48,12 @@ type copied struct {
 func output(ctx context.Context, dir, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		signalGroup(cmd.Process.Pid, syscall.SIGTERM)
+		return nil
+	}
+	cmd.WaitDelay = buildEnd
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
