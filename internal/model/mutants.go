@@ -1,7 +1,6 @@
 package model
 
 import (
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -53,13 +52,6 @@ func (e *EditError) Error() string {
 		return e.Problem + "; " + e.Fix
 	}
 	return e.Where + ": " + e.Problem + "; " + e.Fix
-}
-
-func WithoutFix(err error) string {
-	if e, ok := errors.AsType[*EditError](err); ok {
-		return strings.TrimSuffix(err.Error(), "; "+e.Fix)
-	}
-	return err.Error()
 }
 
 func LocateAtLine(text, find string, line int) (int, error) {
