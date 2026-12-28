@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -113,6 +114,10 @@ func run(args []string) int {
 	ctx, cancel := context.WithCancel(signaled)
 	defer cancel()
 	go cancelWhenOrphaned(ctx, cancel)
+	if err := forgetCallersRepository(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "measure %s: %v\n", args[0], err)
+		return exitCantRun
+	}
 	code, err := tools[args[0]](ctx, args[1:])
 	if errors.Is(err, errUsage) || errors.Is(err, flag.ErrHelp) {
 		fmt.Fprint(os.Stderr, usage)
@@ -123,6 +128,14 @@ func run(args []string) int {
 		return exitCantRun
 	}
 	return code
+}
+
+func forgetCallersRepository(ctx context.Context) error {
+	names, err := output(ctx, ".", "git", "rev-parse", "--local-env-vars")
+	for name := range strings.FieldsSeq(names) {
+		err = errors.Join(err, os.Unsetenv(name))
+	}
+	return err
 }
 
 func cancelWhenOrphaned(ctx context.Context, cancel context.CancelFunc) {
