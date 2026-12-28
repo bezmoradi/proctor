@@ -46,6 +46,37 @@ A program that a scenario starts passes on neither its exit code nor its stderr,
 
 `proctor-sandbox`, `proctor-spy`, `proctor-driver-golang` and the Linux simulators are built without the detector, since it needs cgo and they don't use it.
 
+## Measuring and fuzzing
+
+This repository has no Go tests, so `go test -bench`, `-benchmem`, `-cover`, `-fuzz` and `-cpuprofile` have nothing to run. `go run ./scripts/measure` does their work with the real `proctor`. Each tool builds what it needs in a temporary copy of a commit, so the released program holds none of it, and commit what you want measured first. Ctrl+C stops every program a tool started.
+
+| Tool | What it answers | Exit 1 when |
+|---|---|---|
+| `compare [-rounds N] [-suite DIR] OLD NEW COMMAND...` | Is one commit faster than another, or lighter on memory? | the two builds don't end the same way |
+| `profile [-suite DIR] [-keep DIR] COMMIT COMMAND...` | Where does a command spend its time, its allocations and its waiting? | |
+| `coverage -keep DIR [-- RUN-FLAGS...]` | Which functions does no scenario reach? | a scenario fails |
+| `fuzz [-kind KIND,...] [-seed N] (-count N \| -for TIME) [-lanes N] -keep DIR` | What does broken input do? | it finds something |
+| `repeat [-times N \| -for TIME] [-lanes N] [-limit TIME] [-record] -keep DIR COMMAND...` | What did the one run in a hundred that failed say? | a run failed or took far longer than the others |
+
+Exit 2 means that the tool couldn't do its work. Times are reports, never a reason to fail.
+
+Each tool that builds needs about a minute for it, on a Mac with 8 cores. After that, `compare` takes 15 to 30 seconds for `validate` and `diff`, and about 3 minutes for `prove` and `run`; `profile` takes under a minute; `coverage` of the whole self-check takes about 17 minutes, which several runs with the same `-keep` can share; `fuzz` and `repeat` take the time you give them. Of that time, `fuzz` gives about 15 inputs a second to `validate` and one to seven a second to the other kinds.
+
+```sh
+go run ./scripts/measure compare v0.30.0 HEAD validate
+go run ./scripts/measure compare v0.30.0 HEAD diff --base base
+go run ./scripts/measure profile HEAD prove
+go run ./scripts/measure coverage -keep /tmp/coverage -- --instances 4 --only SELF-001,SELF-002
+go run ./scripts/measure fuzz -kind spec,driver -for 3m -keep /tmp/fuzz
+go run ./scripts/measure repeat -times 200 -lanes 4 -record -keep /tmp/repeat proctor run --only DSC-125 --report '{}/report.json'
+```
+
+- **`compare`** runs both builds in turn, the first one alternating, on a generated suite of 600 scenarios and 4 proofs in a Git repository whose first commit is tagged `base`, or on the suite `-suite` names. It prints the median and range of the wall time, the processor time with the drivers', the peak memory of the largest process, and the bytes and number of allocations of `proctor` itself. `MORE` and `LESS` come from an exact rank test: were the two builds alike, fewer than 1 in 100 comparisons would print any such line. Otherwise it says how small a difference these runs could have shown; more `-rounds` show a smaller one. It warns when other programs kept more than half a core busy, since a difference in time may then be theirs.
+- **`profile`** measures one run with the processor and allocation profiles and another with the execution trace, and prints the top functions of each, by their own share and with what they call. `-keep` keeps the files for `go tool pprof` and `go tool trace`.
+- **`coverage`** runs the self-check with a normal build, while the `proctor` that the scenarios start, its drivers and `proctor-sim` count what they reach. So a function that only the run of the self-check itself uses is listed as not reached. Run it again with the same `-keep` to add another part. A program that is killed writes no counts at its end, so each one also saves them every quarter of a second, and the report says how many ended without their last counts and which programs were never started. A program inside a container isn't counted. Don't change the checkout while it runs, since the self-check reads it. CMD-049 fails here and nowhere else: it lets `proctor` write files of at most 4 KB, and the counts are larger.
+- **`fuzz`** changes a configuration (`config`), manifest (`manifest`) or specification (`spec`) of the self-check's projects for `validate`, a specification for `run` (`run`), rules for `prove` (`proof`), and the answers of a driver (`driver`) or of Z3 (`solver`). Each input is judged with 1 and with 8 processors (`GOMAXPROCS`). A finding is a panic, a crash, no end after 60 seconds, an exit code the [command reference](reference/cli.md) doesn't list, `--json` output that isn't JSON, or a result that differs between the two. Times, the run's ID and the processor count don't count as a difference. The same commit and `-seed` give the same input. The first input of each finding is made smaller and kept in `DIR/<kind>-<seed>/`, with what `proctor` printed and the command that repeats it. An input that changes which programs a driver starts is never used. The table at the end shows how `proctor` ended: a kind whose inputs are nearly all refused says little about what comes after validation.
+- **`repeat`** gives each run a folder, which `{}` in the command names, with its complete stdout and stderr and its `TMPDIR`, and keeps those of runs that fail, reach `-limit`, or take over twice the median and at least a second more. While a run takes far longer, it writes each second which programs are running, to `processes`. A report keeps only the start of a command's output, so `-record` also keeps the complete output, arguments, time and exit of every `proctor` that a scenario starts, in `bin/calls/`. It passes a signal on to that `proctor`, so don't use it for scenarios that send one to a whole process group or that check which file `proctor` is.
+
 ## On a Mac
 
 No CI job runs on macOS: GitHub cancels a job that waits 15 minutes for a Mac, which blocked pull requests at random. The Cross-builds job, on Linux, compiles and vets every module for macOS, but nothing there runs. So run the build check on a Mac before each release ([Releasing](#releasing)), and turn the repository's Git hooks on once in each clone on a Mac:

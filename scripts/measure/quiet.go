@@ -1,0 +1,83 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	quietCores = 0.5
+	named      = 3
+)
+
+type others struct {
+	began time.Time
+	busy  time.Duration
+	last  map[int]process
+	used  map[string]time.Duration
+}
+
+func watchOthers() *others {
+	o := &others{began: time.Now(), used: map[string]time.Duration{}}
+	o.last = o.now()
+	return o
+}
+
+func (o *others) now() map[int]process {
+	seen := map[int]process{}
+	for _, p := range processes() {
+		if p.pid != os.Getpid() && p.parent != os.Getpid() {
+			seen[p.pid] = p
+		}
+	}
+	return seen
+}
+
+func (o *others) look() {
+	now := o.now()
+	for pid, p := range now {
+		used := p.processor
+		if before, ok := o.last[pid]; ok && before.command == p.command {
+			used -= before.processor
+		}
+		if used > 0 {
+			o.busy += used
+			program, _, _ := strings.Cut(p.command, " ")
+			o.used[filepath.Base(program)] += used
+		}
+	}
+	o.last = now
+}
+
+func (o *others) report() string {
+	took := time.Since(o.began)
+	cores := o.busy.Seconds() / took.Seconds()
+	names := make([]string, 0, len(o.used))
+	for name := range o.used {
+		names = append(names, name)
+	}
+	slices.SortFunc(names, func(a, b string) int { return cmp.Or(cmp.Compare(o.used[b], o.used[a]), cmp.Compare(a, b)) })
+	var most []string
+	for _, name := range names[:min(named, len(names))] {
+		most = append(most, fmt.Sprintf("%s %.2f", name, o.used[name].Seconds()/took.Seconds()))
+	}
+	text := fmt.Sprintf("other programs kept %.2f cores busy meanwhile (%s)", cores, strings.Join(most, ", "))
+	if cores > quietCores {
+		return "WARNING: this machine wasn't quiet: " + text + "; a difference in time may be theirs, so repeat it on a quiet machine"
+	}
+	return "This machine was quiet: " + text
+}
+
+func load(ctx context.Context) string {
+	text, err := output(ctx, ".", "uptime")
+	if err != nil {
+		return err.Error()
+	}
+	return text[strings.LastIndex(text, "load"):]
+}

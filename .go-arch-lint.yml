@@ -58,6 +58,9 @@ components:
   spy: { in: cmd/proctor-spy }
   driver-golang: { in: cmd/proctor-driver-golang }
   checkrequired: { in: scripts/checkrequired }
+  measure: { in: scripts/measure }
+  measured: { in: scripts/measure/measured }
+  covered: { in: scripts/measure/covered }
   nocomments: { in: scripts/nocomments }
 
 deps:
@@ -116,5 +119,9 @@ deps:
     canUse: [protocol]
   checkrequired:
     canUse: [yaml]
+  measure:
+    canUse: [protocol, yaml]
+  measured:
+    mayDependOn: [commands]
   nocomments:
     canUse: [yaml]
