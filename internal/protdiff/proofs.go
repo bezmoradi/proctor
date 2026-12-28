@@ -258,7 +258,7 @@ func compareProof(id string, b, h proofVersion) ([]Weakening, []ExpectationChang
 			ws = append(ws, Weakening{Proof: id, Mutant: was.ID, Kind: "proof_mutant_removed", Detail: fmt.Sprintf("the mutant (%s) was removed; proctor prove --mutate no longer shows whether the proof notices it", was.Title)})
 			continue
 		}
-		for _, d := range editChanges(was.Edits, h.proof.Mutants[i].Edits) {
+		for _, d := range proofMutantChanges(was, h.proof.Mutants[i]) {
 			ws = append(ws, Weakening{Proof: id, Mutant: was.ID, Kind: "proof_mutant_changed", Detail: d})
 		}
 	}
@@ -274,6 +274,21 @@ func compareProof(id string, b, h proofVersion) ([]Weakening, []ExpectationChang
 		es = append(es, proofChange(id, "file", b.file, h.file))
 	}
 	return ws, es
+}
+
+func proofMutantChanges(b, h model.ProofMutant) []string {
+	out := editChanges(b.Edits, h.Edits)
+	if !slices.Equal(b.KilledBy, h.KilledBy) {
+		out = append(out, fmt.Sprintf("killed_by %s became %s; what must catch it changed", rulesText(b.KilledBy), rulesText(h.KilledBy)))
+	}
+	return out
+}
+
+func rulesText(rules []string) string {
+	if rules == nil {
+		return "(any rule)"
+	}
+	return `["` + strings.Join(rules, `", "`) + `"]`
 }
 
 func ruleChanges(base, head []string) (lost, gained []string) {

@@ -105,9 +105,12 @@ func (r *Report) checkMutants(p string, mutants []model.Mutant) {
 	if len(mutants) == 0 {
 		r.add(Invalid, mutantRule, p, "the mutants file lists no mutants; list at least one")
 	}
-	scenarios := map[string]bool{}
-	for _, id := range r.ScenarioIDs {
-		scenarios[id] = true
+	scenarios := map[string]*model.Scenario{}
+	for _, f := range r.Specs {
+		for i := range f.Spec.Scenarios {
+			sc := &f.Spec.Scenarios[i]
+			scenarios[sc.ID] = sc
+		}
 	}
 	var g mutantFindings
 	defer g.report(r, mutantRule, p)
@@ -138,15 +141,50 @@ func (r *Report) checkMutants(p string, mutants []model.Mutant) {
 		if mu.KilledBy != nil && len(mu.KilledBy) == 0 {
 			g.add(who, "killed_by lists no scenarios; leave it out if any scenario may kill the mutant")
 		}
-		named := map[string]bool{}
-		for _, id := range mu.KilledBy {
-			switch {
-			case named[id]:
-				g.add(who, "killed_by names %s twice; name it once", id)
-			case !scenarios[id] && !r.Incomplete():
-				g.add(who, "killed_by names %q, which isn't a scenario or table case of the listed specifications; correct the id, or remove it", id)
+		r.checkKillers(&g, who, mu.KilledBy, scenarios)
+	}
+}
+
+func (r *Report) checkKillers(g *mutantFindings, who mutantRef, killers []model.Killer, scenarios map[string]*model.Scenario) {
+	for i, k := range killers {
+		if slices.Index(killers, k) < i {
+			g.add(who, "killed_by names %s twice; name it once", k)
+			continue
+		}
+		if j := slices.IndexFunc(killers, func(other model.Killer) bool { return other != k && other.Covers(k) }); j >= 0 {
+			g.add(who, "killed_by names %s beside %s, which covers it, so that any failure there counts; keep one of them", k, killers[j])
+			continue
+		}
+		sc := scenarios[k.Scenario]
+		if sc == nil {
+			if !r.Incomplete() {
+				g.add(who, "killed_by names %q, which isn't a scenario or table case of the listed specifications; correct the id, or remove it", k.Scenario)
 			}
-			named[id] = true
+			continue
+		}
+		if k.Step == "" || r.Incomplete() {
+			continue
+		}
+		at := slices.IndexFunc(sc.Steps, func(st model.Step) bool { return st.ID == k.Step })
+		if at < 0 {
+			ids := make([]string, len(sc.Steps))
+			for i, st := range sc.Steps {
+				ids[i] = st.ID
+			}
+			g.add(who, "killed_by names step %q, which isn't one of %s's steps (%s); correct it, or name the scenario alone", k.Step, k.Scenario, strings.Join(ids, ", "))
+			continue
+		}
+		st := sc.Steps[at]
+		var checks []string
+		for _, c := range st.Expect.Checks() {
+			checks = append(checks, c.String())
+		}
+		switch {
+		case k.Check == "":
+		case st.Never != nil:
+			g.add(who, "killed_by names check %q of %s step %s, a never step, whose checks fail only all together; name the step without a check", k.Check, k.Scenario, k.Step)
+		case !slices.Contains(checks, k.Check):
+			g.add(who, "killed_by names check %q, which isn't one of %s step %s's checks (%s); correct it, or name the step without a check", k.Check, k.Scenario, k.Step, strings.Join(checks, ", "))
 		}
 	}
 }

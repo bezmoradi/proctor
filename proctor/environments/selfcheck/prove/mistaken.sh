@@ -36,11 +36,6 @@ half <<'Y'
     mutants: []
 Y
 prove
-echo "== key"
-half <<'Y'
-    mutants: [{ id: M-1, title: names a rule, killed_by: [result <= n], edits: [{ file: calc/calc.go, find: n / 2, replace: n }] }]
-Y
-prove
 echo "== text"
 half <<'Y'
     mutants:

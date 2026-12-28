@@ -17,9 +17,10 @@ type Proof struct {
 }
 
 type ProofMutant struct {
-	ID    string `yaml:"id"`
-	Title string `yaml:"title"`
-	Edits []Edit `yaml:"edits"`
+	ID       string   `yaml:"id"`
+	Title    string   `yaml:"title"`
+	Edits    []Edit   `yaml:"edits"`
+	KilledBy []string `yaml:"killed_by"`
 }
 
 type ProofLoop struct {

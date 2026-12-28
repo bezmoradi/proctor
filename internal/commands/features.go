@@ -451,6 +451,7 @@ var features = []feature{
 	{"mutants.grouped_findings", "0.8.0"},
 	{"mutants.html", "0.8.0"},
 	{"mutants.id_form", "0.8.0"},
+	{"mutants.killed_by_step", "0.31.0"},
 	{"mutants.protected_paths", "0.9.0"},
 	{"mutants.validate_edits", "0.6.0"},
 	{"mutate", "0.1.0"},

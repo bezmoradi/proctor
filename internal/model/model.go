@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -578,6 +579,42 @@ type Expect struct {
 	Differs   map[string]any                    `yaml:"differs" json:"differs,omitempty"`
 	AtLeast   map[string]any                    `yaml:"at_least" json:"at_least,omitempty"`
 	AtMost    map[string]any                    `yaml:"at_most" json:"at_most,omitempty"`
+}
+
+type Check struct{ Kind, Path string }
+
+func (c Check) String() string { return c.Kind + " " + c.Path }
+
+func (e *Expect) Checks() []Check {
+	if e == nil {
+		return nil
+	}
+	var out []Check
+	for _, g := range []struct {
+		kind  string
+		paths []string
+	}{
+		{"equal", slices.Sorted(maps.Keys(e.Equal))},
+		{"present", e.Present},
+		{"absent", e.Absent},
+		{"keys", slices.Sorted(maps.Keys(e.Keys))},
+		{"length", slices.Sorted(maps.Keys(e.Length))},
+		{"unordered", slices.Sorted(maps.Keys(e.Unordered))},
+		{"any", slices.Sorted(maps.Keys(e.Any))},
+		{"none", slices.Sorted(maps.Keys(e.None))},
+		{"contains", slices.Sorted(maps.Keys(e.Contains))},
+		{"count", slices.Sorted(maps.Keys(e.Counts))},
+		{"matches", slices.Sorted(maps.Keys(e.Matches))},
+		{"excludes", slices.Sorted(maps.Keys(e.Excludes))},
+		{"differs", slices.Sorted(maps.Keys(e.Differs))},
+		{"at_least", slices.Sorted(maps.Keys(e.AtLeast))},
+		{"at_most", slices.Sorted(maps.Keys(e.AtMost))},
+	} {
+		for _, p := range g.paths {
+			out = append(out, Check{Kind: g.kind, Path: p})
+		}
+	}
+	return out
 }
 
 const MaxPatternBytes = 1 << 10

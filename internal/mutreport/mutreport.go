@@ -112,7 +112,7 @@ type mutantView struct {
 	ID       string
 	Title    string
 	Message  string
-	KilledBy []string
+	KilledBy []model.Killer
 	Failed   []string
 	Failures []failureView
 	Errors   []string

@@ -25,7 +25,7 @@ const (
 
 const interrupted = "the run was interrupted"
 
-var mutantVerdicts = []mutate.Verdict{mutate.Killed, killedByPanic, mutate.Survived, undecided, mistaken, mutate.NotRun}
+var mutantVerdicts = []mutate.Verdict{mutate.Killed, killedByPanic, mutate.Survived, mutate.KilledElsewhere, undecided, mistaken, mutate.NotRun}
 
 type proofMutant struct {
 	ID      string         `json:"id"`
@@ -155,15 +155,13 @@ func (p *planter) plant(ctx context.Context, of model.Proof, m model.ProofMutant
 		s := &settler{reader: reader, solver: p.solver}
 		claim := claimOf(of)
 		claim.Refuses = nil
-		v := s.alone(ctx, claim)
-		if v.Panics {
-			claim.PastPanics = true
-			r.panicked(v, s.alone(ctx, claim))
+		if m.KilledBy == nil {
+			r.settle(ctx, s, claim)
 		} else {
-			r.judged(v)
+			r.settleNamed(ctx, s, claim, m.KilledBy)
 		}
 	})
-	if ctx.Err() != nil && r.Verdict != mutate.Killed && r.Verdict != mutate.Survived {
+	if ctx.Err() != nil && r.Verdict != mutate.Killed && r.Verdict != mutate.Survived && r.Verdict != mutate.KilledElsewhere {
 		return proofMutant{ID: r.ID, Title: r.Title, Verdict: mutate.NotRun, Why: interrupted}, err
 	}
 	r.Why = safe(strings.ReplaceAll(r.Why, p.copy+string(filepath.Separator), ""))
@@ -176,6 +174,44 @@ func (s *settler) alone(ctx context.Context, c proof.Claim) proof.Verdict {
 		v = s.engine().Prove(ctx, c)
 	}
 	return v
+}
+
+func (m *proofMutant) settle(ctx context.Context, s *settler, claim proof.Claim) {
+	v := s.alone(ctx, claim)
+	if !v.Panics {
+		m.judged(v)
+		return
+	}
+	claim.PastPanics = true
+	m.panicked(v, s.alone(ctx, claim))
+}
+
+func (m *proofMutant) settleNamed(ctx context.Context, s *settler, claim proof.Claim, named []string) {
+	every := claim.Ensures
+	claim.Ensures = named
+	first := s.alone(ctx, claim)
+	v := first
+	if first.Panics {
+		claim.PastPanics = true
+		v = s.alone(ctx, claim)
+	}
+	if v.Result != proof.Proven {
+		m.judged(v)
+		return
+	}
+	if !first.Panics {
+		claim.Ensures = every
+		first = s.alone(ctx, claim)
+	}
+	rules := "the rules killed_by names hold with this edit: " + `"` + strings.Join(named, `", "`) + `"`
+	if first.Result != proof.Broken {
+		m.Verdict = mutate.Survived
+		m.Why = rules + ". Make them ask for more, or correct killed_by"
+		return
+	}
+	m.Verdict = mutate.KilledElsewhere
+	m.shows(first)
+	m.Why = rules + ". What breaks is something else, so this counts as survived: make them ask for more, or correct killed_by"
 }
 
 func (m *proofMutant) judged(v proof.Verdict) {
@@ -216,7 +252,7 @@ func mutantExit(v mutate.Verdict) int {
 	switch v {
 	case mutate.Killed, killedByPanic:
 		return exitOK
-	case mutate.Survived:
+	case mutate.Survived, mutate.KilledElsewhere:
 		return exitFailed
 	case mistaken:
 		return exitInvalid
@@ -225,7 +261,7 @@ func mutantExit(v mutate.Verdict) int {
 }
 
 func writeProofMutant(w io.Writer, m proofMutant) {
-	fmt.Fprintf(w, "  %-15s  %s  %s\n", m.Verdict, m.ID, m.Title)
+	fmt.Fprintf(w, "  %-16s  %s  %s\n", m.Verdict, m.ID, m.Title)
 	writeBreak(w, "    ", m.Breaks, m.With, m.Gives)
 	if m.Why != "" {
 		fmt.Fprintf(w, "    why: %s\n", m.Why)

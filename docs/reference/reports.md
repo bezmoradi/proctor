@@ -603,7 +603,7 @@ The baseline and each mutant:
 |---|---|---|---|
 | `id`, `title` | text | `title` when the mutant has one | the mutant's `id` and `title`, or `baseline` |
 | `verdict`, `message` | text | `message` when there is one | its verdict, and why |
-| `killed_by`, `edits` | list | a mutant that declares them | its `killed_by` and its edits |
+| `killed_by`, `edits` | list | a mutant that declares them | its `killed_by`, each entry the id of a scenario or an object with `scenario`, `step` and, when it names one, `check`, and its edits |
 | `files` | list of objects | a mutant whose edits were applied | each file edited, with `file`, `sha256_before` and `sha256_after` |
 | `failed_scenarios`, `error_scenarios` | list of text | `error_scenarios` when there are any | the scenarios that failed, and those that errored |
 | `failures` | list of objects | when a scenario failed | below |
@@ -613,7 +613,7 @@ The baseline and each mutant:
 | `left_running` | list of text | when there are any | as an instance's |
 | `duration_ms` | number | | how long the copy took |
 
-`failures` has one entry per scenario that FAILed, in run order: `scenario`, `table` for a table case, `reason` when the scenario or that step has one, and, from the first step that failed, `step`, `case`, `message` and `assertion` (`kind`, `target`, `claim`, and `message`, the line the terminal prints for it: what was expected and what came back, secrets and credentials shown as `[redacted]` as in a `run` report). A scenario that failed after its steps passed, such as on its application log or transcript, has only `reason` and `message`.
+`failures` has one entry per scenario that FAILed, in run order: `scenario`, `table` for a table case, `reason` when the scenario or that step has one, and, from the first step that failed, or, for a `killed` mutant whose `killed_by` names a step, from that step and check, `step`, `case`, `message` and `assertion` (`kind`, `target`, `claim`, and `message`, the line the terminal prints for it: what was expected and what came back, secrets and credentials shown as `[redacted]` as in a `run` report). A scenario that failed after its steps passed, such as on its application log or transcript, has only `reason` and `message`.
 
 `first_error`, on a copy whose verdict is `error` after its scenarios ran, names what kept it from a verdict: the first ERROR scenario, or else the first NOT_RUN one, with `scenario`, `table`, `result`, `reason`, `cause` and `message`, and `phase`, `step` and `case` from its first ERROR step; for `environment_not_ready`, `message` is the run's readiness message. The terminal prints it under the copy's line as `first error: <scenario> step <step>: ERROR (<reason>, cause <cause>): <message>`, and its progress line without the message (feature `mutate.first_error`). A secret any copy learned is hidden in the messages of them all.
 
@@ -692,7 +692,7 @@ Each catalogue entry: `id`, `requirement`, `result` (`checked` when every check 
 | `trust` | object | | as in the local run report |
 | `provenance` | object | | as in the local run report, without `inputs`; `worktree_dirty` compares the tree with the commit before the first proof and after the last ([Provenance](#provenance)) |
 | `counts` | object | | how many proofs had each verdict: `PROVEN`, `BROKEN`, `UNKNOWN` and `INVALID`, 0 included |
-| `mutants` | object | with `--mutate` | how many mutants had each verdict: `killed`, `killed_by_panic`, `survived`, `unknown`, `invalid` and `not_run`, 0 included |
+| `mutants` | object | with `--mutate` | how many mutants had each verdict: `killed`, `killed_by_panic`, `survived`, `killed_elsewhere`, `unknown`, `invalid` and `not_run`, 0 included |
 | `proofs` | list of objects | | each proof, in the order of the manifest and its files, below; with `--mutate`, only those that list mutants, and with `--another-result`, only the one it names |
 
 Each proof:
@@ -712,7 +712,7 @@ Each proof:
 | `rule` | text | INVALID | the ID of the rule that refuses the proof, such as `PRF-04` |
 | `why` | text | UNKNOWN and INVALID | the reason, which for INVALID starts with `rule` |
 | `another_result` | object | PROVEN, with `--another-result` | the answer to [`--another-result`](proofs.md#another-result): `found`; when it is true, `with`, `gives` and `accepts`, a list of objects with `name` and `value` like `with`, for what the other result has different; `only_this` and `undecided`, for how many inputs the rules accept only what the function gives and for how many Proctor can't tell, with `why`; and `unnamed`, what the function gives that no rule of `ensures` names |
-| `mutants` | list of objects | with `--mutate` | each mutant of the proof, in the order of its file: `id`, `title`, `verdict` ([Mutants](proofs.md#mutants)), for `killed` and `killed_by_panic` the `breaks`, `with` and `gives` of the proof with the edit, and for every verdict but `killed` the `why` |
+| `mutants` | list of objects | with `--mutate` | each mutant of the proof, in the order of its file: `id`, `title`, `verdict` ([Mutants](proofs.md#mutants)), for `killed`, `killed_by_panic` and `killed_elsewhere` the `breaks`, `with` and `gives` of the proof with the edit, and for every verdict but `killed` the `why` |
 
 A `value` is always text: `nil` or `not nil` for an error or a pointer, `true`, `false` or a whole number's digits such as `"18446744073709551615"`: many JSON readers round a number beyond 2^53, and text keeps every digit. A list is written as the terminal shows it, such as `[1, 0]`, `[{X: 1, Y: 2}]`, `[]` or `nil`, with its spare items and the memory it shares behind it, and a text in quotes, such as `"a\xff"` ([Rules about lists and text](proofs.md#rules-about-lists-and-text)). A control or direction character in a text, such as in a proof's name, is written as the terminal shows it, such as `\x1b`.
 

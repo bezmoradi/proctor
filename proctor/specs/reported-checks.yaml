@@ -385,3 +385,76 @@ scenarios:
             $.stdout_text: |
               10 targets: exit 3: FIX-05  proctor/specs/a.yaml: table A-1 step undone|EXE-09  proctor/specs/a.yaml: table A-1 step undone|RESULT: INVALID
               400000 targets: exit 3: FIX-05  proctor/specs/a.yaml: table A-1 step undone|EXE-09  proctor/specs/a.yaml: table A-1 step undone|undone-0000009 and 399990 more|RESULT: INVALID
+  - id: RPC-024
+    name: "a mutant's killed_by can name a step and a check of it: only their failure kills the mutant, another one is killed_elsewhere, and a step that never ran is an error that names what failed first; validate refuses names that don't exist and lists those that do"
+    steps:
+      - id: named
+        do: cli.run
+        with: { command: reported-checks, args: [named] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+                M-01         killed           the named check fails  (failed: A-1)
+                                              by A-1 step numbers: equal $.stdout_json.limit: value differs: expected 3, got 4
+                M-02         killed           an earlier step fails and so does the named check  (failed: A-1, A-2)
+                                              by A-1 step numbers: equal $.stdout_json.limit: value differs: expected 3, got 4
+                M-03         killed_elsewhere another step fails  (failed: A-1, A-2)  what killed_by names passed (A-1 step numbers: equal $.stdout_json.limit), and something else failed; counted as survived: tighten what it names, or correct killed_by
+                                              by A-1 step word: equal $.stdout_json.word: value differs: expected "hello", got "bye"
+                M-04         killed_elsewhere another check of the named step fails  (failed: A-1)  what killed_by names passed (A-1 step numbers: equal $.stdout_json.limit), and something else failed; counted as survived: tighten what it names, or correct killed_by
+                                              by A-1 step numbers: at_least $.stdout_json.count: below the bound: expected at least 5, got 4
+                M-05         killed           any check of the named step will do  (failed: A-1)
+                                              by A-1 step numbers: at_least $.stdout_json.count: below the bound: expected at least 5, got 4
+                M-06         killed           the scenario alone  (failed: A-1, A-2)
+                                              by A-1 step word: equal $.stdout_json.word: value differs: expected "hello", got "bye"
+                M-07         error            the named step never runs  (failed: A-1, A-2)  something failed, but nothing shows whether what killed_by names catches the mutant: A-1 step saved didn't run, since step word failed first. Plant a smaller defect, or name in killed_by what fails first
+                M-08         error            the act before the named step is skipped  (failed: A-1, A-2)  something failed, but nothing shows whether what killed_by names catches the mutant: A-2 step after ran, but an act before it was skipped, since step before failed first. Plant a smaller defect, or name in killed_by what fails first
+                M-09         killed           one of two is enough  (failed: A-1, A-2)
+                                              by A-1 step numbers: equal $.stdout_json.limit: value differs: expected 3, got 4
+
+              Mutants: 9   killed 5   survived 0   killed_elsewhere 2   error 2   not_run 0
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              == report
+              "killed_by":[{"scenario":"A-1","step":"numbers","check":"equal$.stdout_json.limit"}]
+              "killed_by":[{"scenario":"A-1","step":"numbers"}]
+              "killed_by":["A-1"]
+              "killed_by":[{"scenario":"A-1","step":"saved"}]
+              "killed_by":[{"scenario":"A-2","step":"after"}]
+              "killed_by":[{"scenario":"A-2","step":"after"},{"scenario":"A-1","step":"numbers","check":"equal$.stdout_json.limit"}]
+              <dd><code>A-1 step numbers: equal $.stdout_json.limit</code></dd>
+              <dd><code>A-1 step saved</code></dd>
+              <dd><code>A-2 step after</code></dd>
+              <dd><code>A-1</code></dd>
+              <dd><code>A-2 step after</code>, <code>A-1 step numbers: equal $.stdout_json.limit</code></dd>
+              <dd><code>A-1 step numbers</code></dd>
+              == named wrongly
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-01: killed_by names step "number", which isn't one of A-1's steps (word, numbers, saved, wrong); correct it, or name the scenario alone
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-02: killed_by names check "$.stdout_json.limit", which isn't one of A-1 step numbers's checks (equal $.exit_code, equal $.stdout_json.limit, at_least $.stdout_json.count); correct it, or name the step without a check
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-03: killed_by names check "equal $.stdout_json.limit" of A-1 step wrong, a never step, whose checks fail only all together; name the step without a check
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-04: killed_by names A-1 step numbers: equal $.stdout_json.limit beside A-1, which covers it, so that any failure there counts; keep one of them
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-05: killed_by names A-1 step numbers: equal $.stdout_json.limit twice; name it once
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-06: killed_by names "A-9", which isn't a scenario or table case of the listed specifications; correct the id, or remove it
+              INVALID   MUT-01  proctor/mutants.yaml: line 1: scenario and step are required in { scenario: <id>, step: <id>, check: <key of expect> <path> }; write the scenario's id alone when any of its steps may catch the mutant
+              INVALID   MUT-01  proctor/mutants.yaml: line 2: unknown key "claim"; an entry of killed_by has only scenario, step and check
+              INVALID   MUT-01  proctor/mutants.yaml: line 3: an entry of killed_by is a scenario's id, or { scenario: <id>, step: <id>, check: <key of expect> <path> }, not a list
+  - id: RPC-025
+    name: "proctor diff shows a killed_by that names less than before as mutant_changed, and a mutant that names a step of a new scenario counts as one that names the scenario"
+    steps:
+      - id: meant
+        do: cli.run
+        with: { command: reported-checks, args: [meant] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == the-step-alone
+                mutant_changed       mutant M-01: killed_by [A-1 step ok: equal $.stdout_text] became [A-1 step ok]; what must catch it changed
+              == the-scenario-alone
+                mutant_changed       mutant M-01: killed_by [A-1 step ok: equal $.stdout_text] became [A-1]; what must catch it changed
+              == a-new-scenario-with-a-mutant-that-names-its-step
+              nothing about the mutants
+              == a-new-scenario-no-mutant-names
+                scenario_kills_no_mutant A-2: added scenario A-2 isn't shown to catch any declared defect: no mutant in proctor/mutants.yaml names it in killed_by; add a mutant it kills, with killed_by: [A-2]

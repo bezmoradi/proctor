@@ -5,7 +5,7 @@
 In short:
 
 1. Make `up` build and start the copy it runs in, not an application already running ([How mutate runs the environment's scripts](#how-mutate-runs-the-environments-scripts)).
-2. Write mutants in `proctor/mutants.yaml`, each an exact edit of the application, with the scenarios meant to catch it in `killed_by`, and name the file under `mutation` in `proctor.yaml`.
+2. Write mutants in `proctor/mutants.yaml`, each an exact edit of the application, with the scenario, step and check meant to catch it in `killed_by`, and name the file under `mutation` in `proctor.yaml`.
 3. Run `proctor validate`, which checks that every edit applies, then `proctor mutate`.
 4. For each mutant that survives, add or tighten a scenario until it is killed ([The HTML report](#the-html-report)).
 
@@ -31,7 +31,8 @@ mutation:
       replace: "w.WriteHeader(http.StatusOK)"
 - id: M-02
   title: Only the second greeting changes
-  killed_by: [GRT-002]
+  killed_by:
+    - { scenario: GRT-002, step: read, check: equal $.body_text }
   edits:
     - file: labels.go
       line: 8
@@ -46,15 +47,43 @@ Writing mutants:
 - To change one of several identical blocks, give `line`, the 1-based line where that block's `find` starts (it may span lines). If `find` doesn't start on that line, the mutant is an ERROR, "find not at line N", never a silent change somewhere else. `line` can't be combined with a `count` other than 1.
 - An edit without `replace` deletes `find`; `replace: ""`, which says the same, is refused (MUT-01) with that advice.
 - Several edits of one file apply in the order written, and each is located in the original file, before any edit; edits that overlap are an ERROR.
-- `proctor validate` applies each mutant's edits to the files as they are, without running anything, and refuses (exit 3, MUT-01) a `find` found another number of times than `count`, one that doesn't start at its `line`, and edits that overlap, so a code change that breaks a mutant shows before `proctor mutate` runs. A finding several mutants share, such as a `killed_by` naming a scenario that was renamed, is one line that ends with their count and ids.
+- `proctor validate` applies each mutant's edits to the files as they are, without running anything, and refuses (exit 3, MUT-01) a `find` found another number of times than `count`, one that doesn't start at its `line`, and edits that overlap, so a code change that breaks a mutant shows before `proctor mutate` runs. A finding several mutants share, such as a `killed_by` naming a scenario, step or check that was renamed, is one line that ends with their count and ids.
 - An edit's `file` is repository-relative, a regular file tracked by Git or untracked and not ignored, and never under the `proctor/` folder: a mutant can't edit the specifications, Proctor's configuration or the environment scripts, nor `.github/`, CODEOWNERS, `.gitattributes`, `.gitmodules` or `.lfsconfig` (MUT-01). It may edit a file `protected_paths` lists outside `proctor/`, such as a `compose.yaml` that sets a security option the specifications check: the edit lands only in the mutant's copy, never in your file, and shows whether the suite catches the setting going wrong.
-- `killed_by` names the scenarios meant to catch the mutant. If only other scenarios fail, the verdict is `killed_elsewhere`, which counts as survived, or `error` when a `killed_by` scenario ended ERROR or didn't run, since it might have caught the mutant.
+- `killed_by` names what is meant to catch the mutant: a scenario, or a step of it, or one check of that step ([Name what must catch a mutant](#name-what-must-catch-a-mutant)). Without it, any scenario that fails kills the mutant.
 - Proctor copies the files `git ls-files -co --exclude-standard` lists into a fresh 0700 folder under `$TMPDIR` for the baseline and each mutant, without `.git` and without ignored files; a listed symbolic link refuses the run. A mutate run takes one [instance](environments.md#logs-numbers-and-what-is-left-running) number for its length, as `proctor run` does, so it never shares a copy with a run started meanwhile: `up` and `down` get `PROCTOR_INSTANCE`, `PROCTOR_INSTANCES` (1), `PROCTOR_INSTANCE_NAME`, `PROCTOR_INSTANCE_DIR`, the instance's own 0700 folder, which Proctor empties before each copy's `up`, and `PROCTOR_SHARED_DIR`, the checkout's [shared folder](environments.md#what-the-scripts-get), and the [instance references](environments.md#instance-names-and-folders) take that instance's values. As in a [run](environments.md#logs-numbers-and-what-is-left-running), `up` and `down` run in a process group Proctor holds, and whatever they left in it is stopped after `down` and listed under the copy's `left_running`. When the instance's number was last used by a run that never ran its `down`, Proctor runs the environment's `down` first.
 - An application that issues a credential each time it starts, and refuses the one before, needs the new one for each mutant. `up` and `down` also get `PROCTOR_ENV_FILE`, an empty file (mode 0600, in its own 0700 folder under `$TMPDIR`) where `up` can write `NAME=value` lines, one per line, such as `MY_APP_TOKEN=…` for an identity whose `token_env` is `MY_APP_TOKEN`. Once `up` succeeds, Proctor reads it and looks up every variable the binding names (`token_env`, a variant's `token_env` or `header_env`, a secret's `env`, a driver's `*_env`) there first, then in its own environment, and scrubs those values like any credential. A line that isn't `NAME=value`, a name set twice, a value with a carriage return or NUL, a file over 1 MiB or one replaced by a link makes the mutant an ERROR. The file is removed after `down`. Since the binding is read again for each mutant, `up` can also rewrite it for values that aren't credentials.
 - The baseline (the unchanged copy) must pass, or no mutant runs (exit 2, or 3 when the configuration or the binding `up` wrote is refused, as `proctor run` would refuse it). The first `up` or `down` that fails or times out (`--up-timeout`, default 45m; `--down-timeout`, default 10m) stops the run, and the rest are `not_run`; a script past its timeout is killed with its whole process group. `--keep-going` goes on after a mutant's `up` that exits non-zero, never after one that times out or is interrupted, or after a failed `down`, which may have left containers or images behind. When a mutant's `up` that exits non-zero stops the run, the `Stopped:` line says to make the mutant build and start, or to run again with `--keep-going`; when one times out, it says to give `up` more time with `--up-timeout` or to leave the mutant out with `--mutants`. A run that found a survivor before it stopped still exits 1.
 - Each script's output goes to a log file, never to the terminal: `prepare.log`, and `<id>.up.log` and `<id>.down.log` for the baseline (`baseline`) and each mutant, in the instance's folder, `$TMPDIR/proctor-instances/<name>/<number>/`, which the report names as `logs` and keeps until the number is used again; a script that fails names its log in the terminal, with its last 20 lines under its line, `prepare`'s included, and as `log_tail` in the report, secrets hidden as in a `run` ([Logs](environments.md#logs-numbers-and-what-is-left-running)). As each copy finishes, mutate writes one line on stderr, with its verdict, time and the scenarios that failed or the step of its first error, without values, since a later copy can still learn that one is a secret, and one every 15 seconds while a copy runs; `--no-progress` writes none.
 - The report and the terminal show, for each scenario that failed, its first failing step and check: what was expected and what came back, with secrets and credentials hidden as in a `run` report (see [The mutate report](../reference/reports.md#the-mutate-report)). For a copy whose verdict is `error` after its scenarios ran, they show its first ERROR step, or the first scenario that didn't run, with its reason and message (`first_error`), so you needn't run the mutant again to find it.
 - Write some mutants without reading the specifications, or have someone else write them, so the score measures the specifications rather than their fit to known defects. Each full image build takes time, so use `--mutants` to run a few while writing them, `--only` to run them against a few scenarios, as `run --only` picks them, and `--killed-by-only` to run fewer scenarios per mutant.
+
+## Name what must catch a mutant
+
+An entry of `killed_by` is one of these; one entry that fails is enough:
+
+```yaml
+killed_by:
+  - USR-001                                                          # any failure of the scenario
+  - { scenario: USR-002, step: read }                                # any failure of this step
+  - { scenario: USR-003, step: read, check: equal $.json.email }     # a failure of this check
+```
+
+Name the check, or at least the step, where you can. A scenario that fails for any reason at all counts for `USR-001`, so its mutant can look killed while the check written for it checks nothing.
+
+- `scenario` is a scenario's or a table case's id, and `step` the id of a step under its `steps`; in a table without `steps`, the row's one step is called `case`. Setup and cleanup steps can't be named, since their failure doesn't kill a mutant.
+- `check` is the key of `expect` and the path below it, as the specification has them, with one space between them: the words a report starts a failed check with. A check you add above it changes nothing. A path with several claims under `any`, `none` or `count` has one name, and one of them that fails is enough. The checks of a `never` step fail only all together, so name the step.
+- For a failed save, name the step. For an application log or a transcript, name the scenario.
+- `proctor validate` refuses a step or check that isn't there and lists those that are, and an entry beside a wider one that covers it, such as a step beside its scenario (MUT-01).
+
+When something failed and no entry of `killed_by` did:
+
+| Seen | Verdict |
+|---|---|
+| everything `killed_by` names passed | `killed_elsewhere`, which counts as survived (exit 1): tighten the check it names, or correct `killed_by` |
+| a scenario it names ended ERROR or didn't run | `error` (exit 2), since it might have caught the mutant |
+| a step it names didn't run, for example since an earlier step failed first, ended ERROR, ran after an act that was skipped, or failed before the check was judged | `error` (exit 2), and the message names the step that failed first: plant a smaller defect that gets as far as the step, or name what fails first |
+
+Proctor goes on with a scenario's reads after a step fails, so a named step can still fail after an earlier one, and that kills the mutant. The report then shows the named step's failure, not the first one. Feature `mutants.killed_by_step`.
 
 ## How mutate runs the environment's scripts
 
@@ -73,9 +102,9 @@ Mutate runs the scripts `proctor run` runs ([Start the environment from Proctor]
 
 The baseline runs the scenarios the mutants will: when every selected mutant has `killed_by`, only the scenarios their `killed_by` lists name, in file order, so a scenario outside them, such as one that fails on a known bug, doesn't stop the run; when one has none, every selected scenario. The `Baseline:` line says which, and the report lists them as `selected.baseline_scenarios`. A mutant is still killed only by a scenario that passed on the baseline.
 
-The verdicts mean the same: a mutant is killed only when a scenario its `killed_by` names fails, and otherwise survives, which counts as it does without the flag. What the faster run gives up:
+The verdicts mean the same: a mutant is killed only when something its `killed_by` names fails, and otherwise survives, which counts as it does without the flag. What the faster run gives up:
 
-- It never reports `killed_elsewhere`: a mutant only another scenario catches is `survived`, so a `killed_by` that names the wrong scenarios isn't pointed out. Run without the flag now and then to find those.
+- It reports `killed_elsewhere` only for another step or check of a scenario `killed_by` names: a mutant only another scenario catches is `survived`, so a `killed_by` that names the wrong scenarios isn't pointed out. Run without the flag now and then to find those.
 - It can't show that a scenario outside `killed_by` also catches the mutant.
 - Each named scenario runs without the scenarios before it in the file, as `run --only` runs it. The baseline runs the scenarios of all the lists together, in order, so a scenario that passes only after others have run, which [environment invariants](specifications.md#environment-invariants) help find, can fail alone on a mutant and count as a kill.
 

@@ -28,3 +28,6 @@ listed
 edited another-proof-id-and-mutant
 change dates.yaml -e 's/DAY-001/DAYS-1/' -e '/id: LEAP/d'
 listed
+edited another-killed-by
+change dates.yaml 's/title: a month/killed_by: ["result <= 31"], &/'
+listed

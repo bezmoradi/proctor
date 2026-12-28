@@ -67,11 +67,13 @@ The folder `claude-plugin/` of Proctor's repository is now `agent-plugin/`. An i
 
 A proof can name wrong results under `refuses`, and is PROVEN only when its `ensures` reject them. `proctor diff` lists a removed or changed one as a weakening ([Wrong results](../reference/proofs.md#wrong-results)).
 
-A proof can declare defects of the code under `mutants`, and `proctor prove --mutate` says which of them the proof notices. Plain `proctor prove` plants none. `proctor diff` lists a removed or changed one as a weakening ([Mutants](../reference/proofs.md#mutants)).
+A proof can declare defects of the code under `mutants`, and `proctor prove --mutate` says which of them the proof notices, or, with `killed_by`, whether the rules you name do. Plain `proctor prove` plants none. `proctor diff` lists a removed or changed one as a weakening ([Mutants](../reference/proofs.md#mutants)).
 
 A text in a rule may hold `//` and `/*`, such as `s != "//"`. Proctor took them for a comment and refused the rule.
 
 `proctor prove --another-result ID` shows, for one PROVEN proof, a result the function doesn't give that its rules accept too ([Another result](../reference/proofs.md#another-result)).
+
+A mutant's `killed_by` can name a step of a scenario and a check of that step, `{ scenario: USR-003, step: read, check: equal $.json.email }`, so that a failure for another reason no longer counts as a kill. A scenario's id alone means what it did ([Name what must catch a mutant](mutation-testing.md#name-what-must-catch-a-mutant)).
 
 ## 0.29 to 0.30
 

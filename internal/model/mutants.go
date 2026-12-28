@@ -16,7 +16,7 @@ type Mutant struct {
 	ID       string   `yaml:"id" json:"id"`
 	Title    string   `yaml:"title" json:"title"`
 	Edits    []Edit   `yaml:"edits" json:"edits"`
-	KilledBy []string `yaml:"killed_by" json:"killed_by,omitempty"`
+	KilledBy []Killer `yaml:"killed_by" json:"killed_by,omitempty"`
 }
 
 type Edit struct {

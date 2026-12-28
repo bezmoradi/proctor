@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"proctor/internal/gitrepo"
@@ -120,8 +121,8 @@ func compareMutation(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 
 func mutantChanges(b, h model.Mutant) []string {
 	out := editChanges(b.Edits, h.Edits)
-	if !equalStrings(b.KilledBy, h.KilledBy) {
-		out = append(out, fmt.Sprintf("killed_by %s became %s; which scenarios must catch it changed", killedText(b.KilledBy), killedText(h.KilledBy)))
+	if !slices.Equal(b.KilledBy, h.KilledBy) {
+		out = append(out, fmt.Sprintf("killed_by %s became %s; what must catch it changed", killedText(b.KilledBy), killedText(h.KilledBy)))
 	}
 	return out
 }
@@ -163,11 +164,11 @@ func lineText(l *int) string {
 	return fmt.Sprint(*l)
 }
 
-func killedText(ids []string) string {
-	if ids == nil {
+func killedText(ks []model.Killer) string {
+	if ks == nil {
 		return "(any scenario)"
 	}
-	return "[" + strings.Join(ids, ", ") + "]"
+	return "[" + model.KillerList(ks) + "]"
 }
 
 const ScenarioKillsNoMutant = "scenario_kills_no_mutant"
@@ -196,8 +197,8 @@ func uncaughtScenarios(repo Source, ht map[string]gitrepo.Entry, hc *model.Confi
 	}
 	named := map[string]bool{}
 	for _, m := range ms.list {
-		for _, id := range m.KilledBy {
-			named[id] = true
+		for _, k := range m.KilledBy {
+			named[k.Scenario] = true
 		}
 	}
 	var out []Information

@@ -336,6 +336,9 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 		if _, ok := used["mutants.id_form"]; !ok && model.ID.MatchString(mu.ID) && !capitalMutantID.MatchString(mu.ID) {
 			used["mutants.id_form"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
 		}
+		if _, ok := used["mutants.killed_by_step"]; !ok && slices.ContainsFunc(mu.KilledBy, func(k model.Killer) bool { return k.Step != "" }) {
+			used["mutants.killed_by_step"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
+		}
 		for _, e := range mu.Edits {
 			if _, ok := used["mutants.protected_paths"]; !ok && checkRelPath(e.File) == nil && Protected(e.File, r.ProtectedRoot, c.ProtectedPaths) && !Protected(e.File, r.ProtectedRoot, nil) {
 				used["mutants.protected_paths"] = fmt.Sprintf("%s mutant %s's edit of %s", r.MutantsPath, mu.ID, e.File)
@@ -1163,21 +1166,9 @@ func StepPaths(st *model.Step) []string {
 
 func expectPaths(ex *model.Expect) []string {
 	var out []string
-	out = append(out, slices.Sorted(maps.Keys(ex.Equal))...)
-	out = append(out, ex.Present...)
-	out = append(out, ex.Absent...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Keys))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Length))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Unordered))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Any))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.None))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Contains))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Counts))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Matches))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Excludes))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Differs))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.AtLeast))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.AtMost))...)
+	for _, c := range ex.Checks() {
+		out = append(out, c.Path)
+	}
 	return out
 }
 

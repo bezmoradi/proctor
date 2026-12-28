@@ -187,7 +187,7 @@ It is a question for you, and no fault by itself: a rule may leave a choice open
 
 ### Mutants
 
-Would this proof notice if the function were wrong? Declare a wrong version of the code under `mutants`, and `proctor prove --mutate` tries it. The entries have the form of a [mutants file](../guides/mutation-testing.md), without `killed_by`: an `id`, unique in the proof, a `title`, and `edits`.
+Would this proof notice if the function were wrong? Declare a wrong version of the code under `mutants`, and `proctor prove --mutate` tries it. The entries have the form of a [mutants file](../guides/mutation-testing.md): an `id`, unique in the proof, a `title`, `edits`, and, when you want, `killed_by`, which here lists rules of `ensures`.
 
 ```yaml
   - id: PAY-001
@@ -198,6 +198,7 @@ Would this proof notice if the function were wrong? Declare a wrong version of t
     mutants:
       - id: NO-LIMIT
         title: the limit isn't checked
+        killed_by: ["after(a.spent) <= a.limit"]
         edits:
           - { file: internal/billing/account.go, find: " || amount > a.limit-a.spent" }
       - id: NO-RESET
@@ -209,11 +210,11 @@ Would this proof notice if the function were wrong? Declare a wrong version of t
 ```text
 PROVEN   PAY-001  a payment stays under the limit
   compared: the formula and the compiled function agree in 265 cases
-  killed           NO-LIMIT  the limit isn't checked
+  killed            NO-LIMIT  the limit isn't checked
     breaks: after(a.spent) <= a.limit
     with: a != nil, a.spent = 15, a.limit = 16, a.seen = 0, amount = 6
     gives: result = true, after(a.spent) = 21, after(a.limit) = 16, after(a.seen) = 0
-  survived         NO-RESET  seen isn't reset
+  survived          NO-RESET  seen isn't reset
     why: the proof is PROVEN with this edit too: make ensures ask for more, or, if the edit changes nothing the function does, remove the mutant
 ```
 
@@ -223,10 +224,13 @@ With `--mutate`, Proctor settles only the proofs that list mutants, first unchan
 |---|---|---|
 | `killed` | with the edit, the input shown breaks the rule of `ensures` shown | 0 |
 | `killed_by_panic` | with the edit, the function panics, and Proctor finds no input that breaks a rule. Any proof notices a panic, even one with the rule `true`, so this doesn't show that a rule checks anything. Where Proctor can't tell whether a rule breaks too, `why` says so | 0 |
-| `survived` | with the edit, the proof is PROVEN too | 1 |
+| `survived` | with the edit, the proof is PROVEN too, or at least every rule `killed_by` names holds | 1 |
+| `killed_elsewhere` | with the edit, every rule `killed_by` names holds, and another rule breaks or the function panics, which is shown | 1 |
 | `unknown` | Proctor can't tell, and says why: with the edit the proof is UNKNOWN, for example since a loop no longer ends, or INVALID, since the function or the line of a loop is gone. Plant a smaller defect | 2 |
 | `invalid` | the edited code doesn't compile: correct the edit | 3 |
 | `not_run` | the proof isn't PROVEN without the edit, or the command was interrupted | 2 |
+
+`killed_by` lists the rules that must catch the mutant, each written as `ensures` has it; one that breaks is enough. Name the rule you wrote for the defect: without `killed_by`, any rule that breaks counts, also when the one you meant asks for nothing. Proctor then asks about the named rules alone first, so another rule or a panic can't hide them.
 
 The exit code is the worst of the proofs and the mutants: 3, else 1, else 2. A line number in a mutant's result counts the lines of the edited file. An edit that doesn't apply, because its text isn't there or is there more often than `count` says, is refused before anything runs ([PRF-01](rules.md#proofs-prf)). `refuses` isn't looked at with a mutant: it is about the rules, not about the code.
 

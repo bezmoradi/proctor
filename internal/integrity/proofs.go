@@ -2,6 +2,8 @@ package integrity
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -133,14 +135,14 @@ func (r *Report) checkProof(full, where string, p model.Proof, seen map[string]s
 	if p.Mutants != nil && len(p.Mutants) == 0 {
 		r.add(Invalid, proofRule, full, "%s: mutants lists no mutants; leave it out when there is none to plant", where)
 	}
-	r.checkProofMutants(full, where, p.Mutants)
+	r.checkProofMutants(full, where, p)
 }
 
-func (r *Report) checkProofMutants(full, where string, mutants []model.ProofMutant) {
+func (r *Report) checkProofMutants(full, where string, p model.Proof) {
 	var g mutantFindings
 	defer g.report(r, proofRule, full)
 	seen := map[string]int{}
-	for i, mu := range mutants {
+	for i, mu := range p.Mutants {
 		at := fmt.Sprintf("%s: mutants[%d]", where, i)
 		who := mutantRef{at, fmt.Sprintf("mutants[%d]", i)}
 		first, dup := seen[mu.ID]
@@ -154,7 +156,26 @@ func (r *Report) checkProofMutants(full, where string, mutants []model.ProofMuta
 			who = mutantRef{where + ": mutant " + mu.ID, mu.ID}
 		}
 		r.checkPlanted(&g, who, mu.Title, mu.Edits)
+		if mu.KilledBy != nil && len(mu.KilledBy) == 0 {
+			g.add(who, "killed_by lists no rules; leave it out if any rule of ensures may kill the mutant")
+		}
+		for j, rule := range mu.KilledBy {
+			switch {
+			case slices.Index(mu.KilledBy, rule) < j:
+				g.add(who, "killed_by names the rule %q twice; name it once", rule)
+			case !slices.Contains(p.Ensures, rule):
+				g.add(who, "killed_by names %q, which isn't a rule of the proof's ensures (%s); write the rule as ensures has it, or remove it", rule, quotedList(p.Ensures))
+			}
+		}
 	}
+}
+
+func quotedList(texts []string) string {
+	out := make([]string, len(texts))
+	for i, t := range texts {
+		out[i] = strconv.Quote(t)
+	}
+	return strings.Join(out, ", ")
 }
 
 func (r *Report) checkProofLoop(full, where, key string, l model.ProofLoop) {

@@ -65,7 +65,7 @@ checks that the specifications fail it.`,
 	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for each run of the down script")
 	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
-	f.BoolVar(&o.killedByOnly, "killed-by-only", false, "run each mutant that has killed_by against only those scenarios, so a scenario that kills a mutant it doesn't name goes unseen (no killed_elsewhere)")
+	f.BoolVar(&o.killedByOnly, "killed-by-only", false, "run each mutant that has killed_by against only those scenarios, so a scenario that kills a mutant it doesn't name goes unseen")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each copy finishes")
 	f.BoolVar(&o.authoritative, "authoritative", false, "refused: proctor mutate runs in local mode only")
 	_ = f.MarkHidden("authoritative")
@@ -161,7 +161,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			run, subset := specs, len(picked) > 0
 			switch {
 			case o.killedByOnly && mu != nil && len(mu.KilledBy) > 0:
-				run, subset = onlyScenarios(specs, mu.KilledBy), true
+				run, subset = onlyScenarios(specs, model.KillerScenarios(mu.KilledBy)), true
 			case mu == nil && baselineIDs != nil:
 				run, subset = baseline, true
 			}
@@ -372,7 +372,7 @@ func killer(r mutate.Result) (mutate.Failure, bool) {
 		return mutate.Failure{}, false
 	}
 	for _, f := range r.Failures {
-		if slices.Contains(r.KilledBy, f.Scenario) {
+		if slices.ContainsFunc(r.KilledBy, func(k model.Killer) bool { return k.Scenario == f.Scenario }) {
 			return f, true
 		}
 	}
@@ -419,7 +419,7 @@ func killedByUnion(mutants []model.Mutant) ([]string, string) {
 		if len(m.KilledBy) == 0 {
 			return nil, m.ID
 		}
-		for _, id := range m.KilledBy {
+		for _, id := range model.KillerScenarios(m.KilledBy) {
 			if !seen[id] {
 				seen[id] = true
 				ids = append(ids, id)
@@ -559,7 +559,7 @@ func selectMutation(rep *integrity.Report, chosen, picked []string) ([]model.Mut
 		}
 	}
 	for _, m := range mutants {
-		for _, id := range m.KilledBy {
+		for _, id := range model.KillerScenarios(m.KilledBy) {
 			if !want[id] {
 				return nil, nil, fmt.Errorf("mutant %s has killed_by %s, which --only leaves out; select it too, or leave the mutant out with --mutants", m.ID, id)
 			}

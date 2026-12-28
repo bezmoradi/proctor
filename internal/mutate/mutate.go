@@ -1,6 +1,7 @@
 package mutate
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -44,7 +45,7 @@ type Result struct {
 	Title       string           `json:"title,omitempty"`
 	Verdict     Verdict          `json:"verdict"`
 	Message     string           `json:"message,omitempty"`
-	KilledBy    []string         `json:"killed_by,omitempty"`
+	KilledBy    []model.Killer   `json:"killed_by,omitempty"`
 	Edits       []model.Edit     `json:"edits,omitempty"`
 	Failed      []string         `json:"failed_scenarios"`
 	Failures    []Failure        `json:"failures,omitempty"`
@@ -378,17 +379,24 @@ func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe fu
 		}
 		return
 	}
-	elsewhere := len(res.Failed) > 0 && len(res.KilledBy) > 0 && !anyIn(res.KilledBy, res.Failed)
-	unsettled := withoutResult(run, res.KilledBy)
+	hit, open := caught(res.KilledBy, run)
 	switch {
-	case elsewhere && len(unsettled) > 0:
-		res.Verdict = Errored
-		res.Message = fmt.Sprintf("only scenarios outside killed_by failed, and of killed_by %s ended without a result, so nothing shows whether they catch the mutant; the run ended %s (exit %d)", strings.Join(unsettled, ", "), run.Result, run.ExitCode)
-	case elsewhere:
-		res.Verdict = KilledElsewhere
-		res.Message = "failed only scenarios outside killed_by (" + strings.Join(res.KilledBy, ", ") + "); counted as survived"
-	case len(res.Failed) > 0:
+	case len(res.Failed) > 0 && (len(res.KilledBy) == 0 || len(hit) > 0):
 		res.Verdict = Killed
+		for i, sc := range failed(run) {
+			if k := slices.IndexFunc(hit, func(k model.Killer) bool { return k.Scenario == sc.ID }); k >= 0 {
+				res.Failures[i] = failureAt(sc, hit[k], describe)
+			}
+		}
+	case len(res.Failed) > 0 && len(open) > 0:
+		res.Verdict = Errored
+		res.Message = undecided(res.KilledBy, open, run)
+	case len(res.Failed) > 0:
+		res.Verdict = KilledElsewhere
+		res.Message = "failed only scenarios outside killed_by (" + model.KillerList(res.KilledBy) + "); counted as survived"
+		if namesSteps(res.KilledBy) {
+			res.Message = "what killed_by names passed (" + model.KillerList(res.KilledBy) + "), and something else failed; counted as survived: tighten what it names, or correct killed_by"
+		}
 	case run.ExitCode == 0:
 		res.Verdict = Survived
 	default:
@@ -397,27 +405,122 @@ func judge(res *Result, run *runner.Outcome, err error, mutant bool, describe fu
 	}
 }
 
-func firstFailure(sc runner.ScenarioResult, describe func(runner.Assertion) string) Failure {
-	f := Failure{Scenario: sc.ID, Table: sc.Table, Reason: sc.Reason, Message: sc.Message}
-	for _, st := range sc.Steps {
-		if st.Phase != runner.PhaseVerification || st.Result != runner.Fail || st.ID != sc.FirstFailure {
+func failed(run *runner.Outcome) []runner.ScenarioResult {
+	var out []runner.ScenarioResult
+	for _, sc := range run.Scenarios {
+		if sc.Result == runner.Fail {
+			out = append(out, sc)
+		}
+	}
+	return out
+}
+
+func namesSteps(ks []model.Killer) bool {
+	return slices.ContainsFunc(ks, func(k model.Killer) bool { return k.Step != "" })
+}
+
+type unsettled struct {
+	killer model.Killer
+	why    string
+}
+
+func caught(ks []model.Killer, run *runner.Outcome) (hit []model.Killer, open []unsettled) {
+	for _, k := range ks {
+		i := slices.IndexFunc(run.Scenarios, func(sc runner.ScenarioResult) bool { return sc.ID == k.Scenario })
+		if i < 0 || run.Scenarios[i].Result != runner.Pass && run.Scenarios[i].Result != runner.Fail {
+			open = append(open, unsettled{k, "ended without a result"})
 			continue
 		}
-		f.Step, f.Case = st.ID, st.Case
-		if st.Reason != "" {
-			f.Reason = st.Reason
+		sc := run.Scenarios[i]
+		if sc.Result == runner.Pass {
+			continue
 		}
-		if st.Message != "" {
-			f.Message = st.Message
+		if k.Step == "" {
+			hit = append(hit, k)
+			continue
 		}
-		for _, a := range st.Assertions {
-			if a.Result != runner.Fail {
-				continue
-			}
+		switch did, why := stepCaught(sc, k); {
+		case did:
+			hit = append(hit, k)
+		case why != "":
+			open = append(open, unsettled{k, why})
+		}
+	}
+	return hit, open
+}
+
+func stepCaught(sc runner.ScenarioResult, k model.Killer) (bool, string) {
+	i := verificationStep(sc, k.Step)
+	if i < 0 {
+		return false, "didn't run"
+	}
+	st := sc.Steps[i]
+	first := ""
+	if sc.FirstFailure != "" && sc.FirstFailure != k.Step {
+		first = ", since step " + sc.FirstFailure + " failed first"
+	}
+	switch {
+	case st.Result == runner.NotRun:
+		return false, "didn't run" + first
+	case st.Result == runner.Error:
+		return false, "ended ERROR"
+	case st.AfterSkippedAct:
+		return false, "ran, but an act before it was skipped" + first
+	case k.Check == "" || st.Result == runner.Pass:
+		return st.Result == runner.Fail, ""
+	}
+	judged := false
+	for _, a := range st.Assertions {
+		if a.Kind+" "+a.Target != k.Check {
+			continue
+		}
+		if a.Result == runner.Fail {
+			return true, ""
+		}
+		judged = judged || a.Result == runner.Pass
+	}
+	if !judged {
+		return false, "failed before this check was judged"
+	}
+	return false, ""
+}
+
+func verificationStep(sc runner.ScenarioResult, id string) int {
+	return slices.IndexFunc(sc.Steps, func(st runner.StepResult) bool { return st.Phase == runner.PhaseVerification && st.ID == id })
+}
+
+func undecided(ks []model.Killer, open []unsettled, run *runner.Outcome) string {
+	if !namesSteps(ks) {
+		ids := make([]string, len(open))
+		for i, u := range open {
+			ids[i] = u.killer.Scenario
+		}
+		return fmt.Sprintf("only scenarios outside killed_by failed, and of killed_by %s ended without a result, so nothing shows whether they catch the mutant; the run ended %s (exit %d)", strings.Join(ids, ", "), run.Result, run.ExitCode)
+	}
+	parts := make([]string, len(open))
+	for i, u := range open {
+		parts[i] = u.killer.String() + " " + u.why
+	}
+	return "something failed, but nothing shows whether what killed_by names catches the mutant: " + strings.Join(parts, "; ") + ". Plant a smaller defect, or name in killed_by what fails first"
+}
+
+func firstFailure(sc runner.ScenarioResult, describe func(runner.Assertion) string) Failure {
+	return failureAt(sc, model.Killer{Step: sc.FirstFailure}, describe)
+}
+
+func failureAt(sc runner.ScenarioResult, k model.Killer, describe func(runner.Assertion) string) Failure {
+	f := Failure{Scenario: sc.ID, Table: sc.Table, Reason: sc.Reason, Message: sc.Message}
+	i := verificationStep(sc, cmp.Or(k.Step, sc.FirstFailure))
+	if i < 0 || sc.Steps[i].Result != runner.Fail {
+		return f
+	}
+	st := sc.Steps[i]
+	f.Step, f.Case, f.Reason, f.Message = st.ID, st.Case, cmp.Or(st.Reason, f.Reason), cmp.Or(st.Message, f.Message)
+	for _, a := range st.Assertions {
+		if a.Result == runner.Fail && (k.Check == "" || a.Kind+" "+a.Target == k.Check) {
 			f.Assertion = &FailedAssertion{Kind: a.Kind, Target: a.Target, Claim: a.Claim, Message: describe(a)}
 			break
 		}
-		break
 	}
 	return f
 }
@@ -441,23 +544,6 @@ func firstError(run *runner.Outcome) *Failure {
 		}
 	}
 	return nil
-}
-
-func withoutResult(run *runner.Outcome, ids []string) []string {
-	settled := map[string]bool{}
-	for _, sc := range run.Scenarios {
-		settled[sc.ID] = sc.Result == runner.Pass || sc.Result == runner.Fail
-	}
-	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return settled[id] })
-}
-
-func anyIn(want, got []string) bool {
-	for _, w := range want {
-		if slices.Contains(got, w) {
-			return true
-		}
-	}
-	return false
 }
 
 func ApplyEdits(dir string, edits []model.Edit) ([]FileHash, error) {
