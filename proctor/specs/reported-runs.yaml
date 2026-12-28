@@ -451,3 +451,39 @@ scenarios:
                 proctor validate: git version hadn't ended 10s after the interrupt, so Proctor stopped it
               validate, SIGTERM while git rev-parse is slow: waited, ended, git ended, exit 2
                 proctor validate: interrupted (SIGINT or SIGTERM) while it looked for the repository
+
+  - id: RPR-024
+    name: "an interrupt while validate, diff, approve, drivers pin or mutants html runs git stops a git that hangs, or waits for one that ends, and then ends the command with exit 2"
+    steps:
+      - id: later
+        do: cli.run
+        with: { command: reported-runs, args: [later] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              validate --json, SIGTERM while git ls-files hangs: waited, ended, git ended, exit 2
+                proctor validate: git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it
+                "git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it"
+                "result": "error"
+              validate, SIGINT while git ls-files is slow: waited, ended, git ended, exit 2
+                proctor validate: interrupted (SIGINT or SIGTERM)
+              validate --commit HEAD, SIGINT while git ls-tree hangs: waited, ended, git ended, exit 2
+                proctor validate: git ls-tree hadn't ended 10s after the interrupt, so Proctor stopped it
+              diff --base HEAD~1, SIGTERM while git merge-base hangs: waited, ended, git ended, exit 2
+                proctor diff: git merge-base hadn't ended 10s after the interrupt, so Proctor stopped it
+              diff --base HEAD~1 --json, SIGINT while git cat-file hangs: waited, ended, git ended, exit 2
+                proctor diff: git cat-file hadn't ended 10s after the interrupt, so Proctor stopped it
+                "git cat-file hadn't ended 10s after the interrupt, so Proctor stopped it"
+                "result": "error"
+              diff --base HEAD~1 --brief, SIGTERM while git ls-tree is slow: waited, ended, git ended, exit 2
+                proctor diff: interrupted (SIGINT or SIGTERM)
+              diff --github-event, SIGTERM while git --verify hangs: waited, ended, git ended, exit 2
+                proctor diff: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              approve --all --received ../received, SIGTERM while git TMP/received hangs: waited, ended, git ended, exit 2
+                proctor approve: --received ../received: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              drivers pin -r ../plain, SIGINT while git TMP/plain hangs: waited, ended, git ended, exit 2
+                proctor drivers pin: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              mutants html ../out/mutants.json --out ../pages, SIGTERM while git TMP/pages hangs: waited, ended, git ended, exit 2
+                proctor mutants html: --out ../pages: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it

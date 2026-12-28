@@ -197,7 +197,13 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 		return pinFail(exitInvalid, "%s", o.badFlags)
 	}
 	repoDir := ""
-	r, err := gitrepo.Open(context.Background(), o.repo)
+	opening, opened := interruptContext()
+	defer opened()
+	r, err := gitrepo.Open(opening, o.repo)
+	if opening.Err() != nil {
+		return pinFail(exitError, "%v", interruptError(err))
+	}
+	opened()
 	if err != nil {
 		var plain *gitrepo.NotRepositoryError
 		if !errors.As(err, &plain) {

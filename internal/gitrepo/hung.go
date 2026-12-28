@@ -14,9 +14,14 @@ import (
 const hungAfter = 10 * time.Second
 
 type interrupt struct {
-	ctx  context.Context
-	hung atomic.Pointer[hungError]
+	ctx     context.Context
+	hung    atomic.Pointer[hungError]
+	mu      sync.Mutex
+	settled bool
+	running sync.WaitGroup
 }
+
+var errSettled = errors.New("no git is started after the interrupt")
 
 type hungError struct{ command string }
 
@@ -34,6 +39,27 @@ func (r *Repo) Hung() error {
 		return nil
 	}
 	return r.until.stopped()
+}
+
+func (r *Repo) Settle() error {
+	if r == nil {
+		return nil
+	}
+	r.until.mu.Lock()
+	r.until.settled = true
+	r.until.mu.Unlock()
+	r.until.running.Wait()
+	return r.until.stopped()
+}
+
+func (i *interrupt) begin() error {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.settled {
+		return errSettled
+	}
+	i.running.Add(1)
+	return nil
 }
 
 func (i *interrupt) stopped() error {
@@ -96,6 +122,10 @@ func (i *interrupt) run(cmd *exec.Cmd, command string) error {
 	if err := i.stopped(); err != nil {
 		return err
 	}
+	if err := i.begin(); err != nil {
+		return err
+	}
+	defer i.running.Done()
 	if err := cmd.Start(); err != nil {
 		return err
 	}

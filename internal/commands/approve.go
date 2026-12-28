@@ -92,7 +92,16 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	if o.all == (len(ids) > 0) {
 		return refuse("name the scenarios or table cases to approve, or give --all, not both")
 	}
-	repo, err := gitrepo.Open(context.Background(), o.repo)
+	interrupted := func(err error) int {
+		fmt.Fprintln(stderr, "proctor approve: "+safe(interruptError(err).Error()))
+		return exitError
+	}
+	reading, read := interruptContext()
+	defer read()
+	repo, err := gitrepo.Open(reading, o.repo)
+	if reading.Err() != nil {
+		return interrupted(err)
+	}
 	if err != nil {
 		return refuse("%s", openRefusal(err))
 	}
@@ -103,10 +112,15 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	}
 	dir := ""
 	if o.received != "" {
-		if dir, err = receivedFolder(o.received, root, nil); err != nil {
+		dir, err = receivedFolder(reading, o.received, root, nil)
+		if reading.Err() != nil {
+			return interrupted(err)
+		}
+		if err != nil {
 			return refuse("%v", err)
 		}
 	}
+	read()
 	if f, ok := stdin.(*os.File); !ok || !isTerminal(f) {
 		return refuse("stdin isn't a terminal, so no one can answer; an approval is a person's decision: run proctor approve yourself, in a terminal")
 	}
@@ -132,7 +146,11 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		return refuse("the drivers don't accept the specifications; fix them, run again, then approve")
 	}
 	if dir == "" {
-		if dir, err = receivedFolder("", root, rep); err != nil {
+		dir, err = receivedFolder(ctx, "", root, rep)
+		if ctx.Err() != nil {
+			return interrupted(err)
+		}
+		if err != nil {
 			return refuse("%v", err)
 		}
 	}
@@ -225,9 +243,9 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	return exitOK
 }
 
-func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
+func receivedFolder(ctx context.Context, flag, root string, rep *integrity.Report) (string, error) {
 	if flag != "" {
-		dir, isNew, err := checkReceivedFlag(context.Background(), flag, root)
+		dir, isNew, err := checkReceivedFlag(ctx, flag, root)
 		switch {
 		case err != nil:
 			return "", err
@@ -236,7 +254,7 @@ func receivedFolder(flag, root string, rep *integrity.Report) (string, error) {
 		}
 		return dir, nil
 	}
-	base, err := defaultReceivedBase(rep.Config.Project, root)
+	base, err := defaultReceivedBase(ctx, rep.Config.Project, root)
 	if err != nil {
 		return "", err
 	}

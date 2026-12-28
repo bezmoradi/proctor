@@ -257,7 +257,7 @@ func planFiles(rep *integrity.Report, files []runner.SpecFile) []lifecycle.PlanF
 	return out
 }
 
-func instancesFolder(project, repoDir string) (string, error) {
+func instancesFolder(ctx context.Context, project, repoDir string) (string, error) {
 	_, real, err := lifecycle.TempFolder()
 	if err != nil {
 		return "", err
@@ -267,7 +267,7 @@ func instancesFolder(project, repoDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := screenTempFolder(base, root, "instance folders are kept outside it"); err != nil {
+	if err := screenTempFolder(ctx, base, root, "instance folders are kept outside it"); err != nil {
 		return "", err
 	}
 	for _, p := range []string{filepath.Dir(base), base} {

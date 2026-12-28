@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,29 @@ func openCode(err error) int {
 		return exitError
 	}
 	return exitInvalid
+}
+
+func interruptError(err error) error {
+	if gitrepo.Stopped(err) {
+		return err
+	}
+	return errors.New(interruptedMsg)
+}
+
+func untilInterrupted(ctx context.Context, repo *gitrepo.Repo, work func()) error {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		work()
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+	if ctx.Err() == nil {
+		return nil
+	}
+	return interruptError(repo.Settle())
 }
 
 func openRefusal(err error) string {

@@ -43,7 +43,7 @@ An instance's drivers now start, and stop, several at once, at most one for each
 
 `proctor prove` settles several proofs at once, as many as the processors and the memory allow, with the same verdicts in the same order; your code still never runs for two proofs at once ([Several proofs at once](../reference/proofs.md#several-proofs-at-once)).
 
-Every command that reads a repository now also stops, and doesn't leave behind, a `git` that hangs in its very first lookup when Ctrl-C or SIGTERM comes, and exits 2; the signal ended Proctor alone.
+When Ctrl-C or SIGTERM comes, every command that reads a repository now waits for the `git` it is running, stops one that hangs after 10 seconds, and exits 2. In a command's very first lookup, and in all of `validate`, `diff`, `approve` and `drivers pin`, the signal ended Proctor alone, and a `git` that hung went on.
 
 ## 0.29 to 0.30
 

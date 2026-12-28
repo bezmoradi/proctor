@@ -236,13 +236,13 @@ func entryCount(n int) string {
 	return fmt.Sprintf("%d %s", n, plural.Word(n, "entry", "entries"))
 }
 
-func defaultReceivedBase(project, root string) (string, error) {
+func defaultReceivedBase(ctx context.Context, project, root string) (string, error) {
 	_, real, err := lifecycle.TempFolder()
 	if err != nil {
 		return "", err
 	}
 	base := filepath.Join(real, receivedBase, projectSegment(project))
-	return base, screenTempFolder(base, root, receivedOutside)
+	return base, screenTempFolder(ctx, base, root, receivedOutside)
 }
 
 func prepareReceived(ctx context.Context, flag, repoDir string, rep *integrity.Report, runID string) (*receivedDir, error) {
@@ -281,7 +281,7 @@ func prepareReceived(ctx context.Context, flag, repoDir string, rep *integrity.R
 	if !needed {
 		return nil, nil
 	}
-	base, err := defaultReceivedBase(rep.Config.Project, root)
+	base, err := defaultReceivedBase(ctx, rep.Config.Project, root)
 	if err != nil {
 		return nil, err
 	}

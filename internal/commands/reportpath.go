@@ -524,14 +524,16 @@ func screenOutputFolder(ctx context.Context, shown string, ph physicalPath, root
 	return false, screenFolder(ctx, shown, ph, writtenFolder, fromTMPDIR)
 }
 
-func screenTempFolder(base, root, kept string) error {
+func screenTempFolder(ctx context.Context, base, root, kept string) error {
 	shown := lifecycle.ShownPath(base)
 	ph, err := resolvePhysical(base)
 	if err != nil {
 		return invalidPath("the temporary folder %s: %v", shown, err)
 	}
-	inside, err := screenOutputFolder(context.Background(), shown, ph, root, true)
+	inside, err := screenOutputFolder(ctx, shown, ph, root, true)
 	switch {
+	case gitrepo.Stopped(err):
+		return fmt.Errorf("the temporary folder %w", err)
 	case err != nil:
 		return invalidPath("the temporary folder %v", err)
 	case inside:

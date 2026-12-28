@@ -32,7 +32,7 @@ type envPlace struct {
 func openEnvPlace(ctx context.Context, prefix, repoDir string) (envPlace, string, error) {
 	var p envPlace
 	var err error
-	if p.base, err = instancesFolder(prefix, repoDir); err != nil {
+	if p.base, err = instancesFolder(ctx, prefix, repoDir); err != nil {
 		return p, "instance folders: ", err
 	}
 	if p.here, err = checkoutFolder(ctx, p.base, repoDir); err != nil {

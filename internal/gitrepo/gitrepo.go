@@ -285,6 +285,10 @@ func (r *Repo) Blob(oid string) ([]byte, error) {
 	if err := r.until.stopped(); err != nil {
 		return nil, err
 	}
+	if err := r.until.begin(); err != nil {
+		return nil, err
+	}
+	defer r.until.running.Done()
 	if r.blobs == nil {
 		b, err := startBlobReader(r.dir, r.until)
 		if err != nil {

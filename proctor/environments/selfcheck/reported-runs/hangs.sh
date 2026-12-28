@@ -34,7 +34,9 @@ repo_whose_git_hangs() {
 	cat >"$tmp/hangs/git" <<-S
 	#!/bin/sh
 	for arg; do
-		if [ "\$arg" = "\$HANGS" ]; then
+		if [ "\$arg" = "\$HANGS" ] && [ -n "\${SECOND:-}" ] && [ ! -e "\$HUNG.first" ]; then
+			: >"\$HUNG.first"
+		elif [ "\$arg" = "\$HANGS" ]; then
 			echo \$\$ >"\$HUNG"
 			if [ -n "\${SLOW:-}" ]; then
 				sleep "\$SLOW"
