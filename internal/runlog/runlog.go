@@ -55,6 +55,9 @@ func (l *Log) Write(line []byte) (int, error) {
 	if l.err != nil {
 		return 0, l.err
 	}
+	if l.level.Level() == nothingMore {
+		return len(line), nil
+	}
 	kept, err := cleanLine(line, l.clean)
 	if err != nil {
 		l.stop(fmt.Errorf("a line can't be read back: %w", err))
