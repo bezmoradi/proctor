@@ -140,3 +140,39 @@ scenarios:
               oidc: "grant_type=none&client_secret=[redacted]&note=%zz"
               oidc: "grant_type=none&client_secret=[redacted]"
               oidc: "grant_type=none&client_secret=[redacted]&note=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  - id: RPD-011
+    name: "a fake whose redact lists fields keeps nothing of a body or message that is meant as JSON but can't be read as one JSON value, or that gives a key twice, says what is wrong without quoting it, and keeps a plain text and a form whole"
+    steps:
+      - id: unread
+        do: cli.run
+        with: { command: reported-drivers, args: [unread] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              http: broken: {"body_invalid": "the body doesn't parse as one JSON value", "body_text": "[redacted]"}
+              http: broken, as text: {"body_text": "[redacted]"}
+              http: two values: {"body_invalid": "the body doesn't parse as one JSON value", "body_text": "[redacted]"}
+              http: a key twice: {"body_invalid": "an object holds a key twice", "body_text": "[redacted]"}
+              http: too deep: {"body_invalid": "the body doesn't parse as one JSON value", "body_text": "[redacted]"}
+              http: 17 MiB: {"body_text": "[redacted]", "body_truncated": true}
+              http: text, as JSON: {"body_invalid": "the body doesn't parse as one JSON value", "body_text": "[redacted]"}
+              http: text: {"body_sha256": {"$": "3c6b0758080a851dee13dee6be2d61c0dbc12c80ae945935d79256ee352a681b"}, "body_text": "card invented-key-1"}
+              http: form: {"body_sha256": {"$": "7424c840009a029d8fc7659f57a70a1a2e13b8c4fdf811b1328e5e28492aef4c"}, "body_text": "card=invented-key-1"}
+              http: the printed messages hold the secret 0 times
+              ws: {"text": "[redacted]"}
+              ws: {"json": {"card": {}}, "text": "[redacted]"}
+              ws: {"text": "[redacted]", "text_truncated": true}
+              ws: {"text": "card invented-key-1"}
+              ws: the printed messages hold the secret 0 times
+              mcp: {"refused": "the body isn't one JSON value", "text": "[redacted]"}
+              mcp: {"refused": "a POST holds one JSON-RPC message; batches aren't part of MCP since 2025-06-18", "text": "[redacted]"}
+              mcp: {"refused": "the request has no Mcp-Session-Id; send the one the answer to initialize gave, or initialize first", "text": "[redacted]"}
+              mcp: {"refused": "the message is over 16777216 bytes", "text": "[redacted]", "text_truncated": true}
+              mcp: {"refused": "the body isn't one JSON value", "text": "card invented-key-1"}
+              mcp: {"client_info": {"name": "shop", "version": "[redacted]"}}
+              mcp: {"params": {"capabilities": {}, "clientInfo": {"name": "shop", "version": "[redacted]"}, "protocolVersion": "2025-06-18"}}
+              mcp: the printed messages hold the secret 0 times
+              grpc: {"message_invalid": "the message doesn't render as JSON"}
+              grpc: the printed messages hold the secret 0 times

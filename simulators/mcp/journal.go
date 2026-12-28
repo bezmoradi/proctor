@@ -242,14 +242,40 @@ func cutText(b []byte) (string, bool) {
 	return strings.ToValidUTF8(string(cut), "�"), true
 }
 
+func (f *File) hide(msg map[string]any) (map[string]any, bool) {
+	if len(f.redactPaths) == 0 {
+		return msg, false
+	}
+	kept, changed := deepCopy(msg).(map[string]any), false
+	for _, p := range f.redactPaths {
+		_, hit := redactPath(kept, p)
+		changed = changed || hit
+	}
+	return kept, changed
+}
+
+func (f *File) keepClient(s *Session, initialize map[string]any) {
+	kept, _ := f.hide(initialize)
+	params, isObject := kept["params"].(map[string]any)
+	if !isObject {
+		return
+	}
+	s.ClientInfo, s.Capabilities = params["clientInfo"], params["capabilities"]
+	s.ProtocolVersion, _ = params["protocolVersion"].(string)
+}
+
+func (f *File) keepUnread(m *Message, raw []byte, meantAsJSON bool) {
+	m.Text, m.TextTruncated = cutText(raw)
+	m.Truncated = m.TextTruncated
+	if meantAsJSON && len(f.redactPaths) > 0 {
+		m.Text = Redacted
+	}
+}
+
 func (f *File) keep(m *Message, msg map[string]any, raw []byte) {
-	kept, changed := msg, false
-	if len(f.redactPaths) > 0 {
-		kept = deepCopy(msg).(map[string]any)
-		for _, p := range f.redactPaths {
-			_, hit := redactPath(kept, p)
-			changed = changed || hit
-		}
+	kept, changed := f.hide(msg)
+	if len(raw) > MaxTextKept && len(f.redactPaths) > 0 && !changed {
+		_, changed = fakerec.DuplicateKey(raw)
 	}
 	switch {
 	case len(raw) > MaxTextKept && changed:

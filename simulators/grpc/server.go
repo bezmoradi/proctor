@@ -233,7 +233,10 @@ func (s *Server) decode(e *Entry, in *incoming, md protoreflect.MessageDescripto
 	e.UnknownFields = hasUnknown(msg)
 	matched, err := s.routes.render(msg)
 	if err != nil {
-		e.MessageInvalid = fmt.Sprintf("the message doesn't render as JSON: %v", cleanProtoErr(err))
+		e.MessageInvalid = "the message doesn't render as JSON"
+		if len(s.routes.redactFields) == 0 {
+			e.MessageInvalid += fmt.Sprintf(": %v", cleanProtoErr(err))
+		}
 		return
 	}
 	kept, _ := s.routes.render(msg)

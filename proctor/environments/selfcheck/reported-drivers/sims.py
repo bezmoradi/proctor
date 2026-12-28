@@ -1,4 +1,4 @@
-import base64, contextlib, json, socket, subprocess, time, urllib.error, urllib.parse, urllib.request
+import base64, contextlib, json, shutil, socket, subprocess, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 
 def port():
@@ -18,6 +18,18 @@ def ask(url, body=None, kind="application/json"):
 def upgrade(s, at):
     s.sendall(f"GET /a HTTP/1.1\r\nHost: 127.0.0.1:{at}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {base64.b64encode(bytes(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
     s.recv(4096)
+
+
+def frames(at, *texts):
+    with socket.create_connection(("127.0.0.1", at)) as s:
+        upgrade(s, at)
+        for text in texts:
+            size = len(text)
+            length = bytes([0x80 | size]) if size < 126 else b"\xfe" + size.to_bytes(2, "big") if size < 1 << 16 else b"\xff" + size.to_bytes(8, "big")
+            s.sendall(b"\x81" + length + bytes(4) + text.encode())
+        s.sendall(b"\x88\x80" + bytes(4))
+        while s.recv(4096):
+            pass
 
 
 def call(at, method, message):
@@ -56,3 +68,17 @@ def running(command, folder, mode, reads):
 
 def received(at, **scope):
     return json.loads(ask(f"http://127.0.0.1:{at}/__proctor/received?" + urllib.parse.urlencode(scope)))
+
+
+def logged(tmp, proto, modes):
+    folder = tempfile.mkdtemp(dir=tmp)
+    with open(f"{folder}/pay.proto", "w") as f:
+        f.write(proto)
+    for mode, (send, config) in modes.items():
+        with open(f"{folder}/{mode}.yaml", "w") as f:
+            f.write(config)
+        at = port()
+        with running([shutil.which("proctor-sim"), mode, "--addr", f"127.0.0.1:{at}", "--file", f"{folder}/{mode}.yaml"], folder, mode, at):
+            send(at)
+            with open(f"{folder}/{mode}.log") as log:
+                yield mode, received(at)["entries"], log.read()

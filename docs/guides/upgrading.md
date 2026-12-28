@@ -55,6 +55,8 @@ When Ctrl-C or SIGTERM comes, every command that reads a repository now waits fo
 
 A text a driver marks as cut, such as `$.body_text` beside `body_truncated: true`, now ends before a value Proctor hides when the cut falls inside that value, so an approved transcript that holds such a text can change: read the received one and approve it again. Texts without the mark, and what is judged on them, stay as they were ([Cut text](../reference/specifications.md#cut-text)).
 
+With `redact.json_paths`, the HTTP, WebSocket and MCP sims keep `[redacted]` in place of a whole body or message that is meant as JSON but that they can't read as one JSON value, or whose object holds a key twice, and `body_invalid` then says in general words what is wrong. A claim on the `body_text` or `text` of such an entry has to change: claim `body_invalid`, the count or the status instead. In the MCP sim, `client_info`, `protocol_version` and `capabilities` follow `json_paths` as well, and in the gRPC sim `redact.fields` keeps `message_invalid` to general words ([Hiding what a fake records](../reference/drivers/fakes.md#hiding-what-a-fake-records)).
+
 `proctor skill install` writes the skill that teaches an agent to work with Proctor to `~/.agents/skills/`, or with `--project` to the repository's `.agents/skills/`, for coding agents other than Claude Code, whose plugin holds the same skill ([The skill](agents.md#the-skill)). Remove a copy you made by hand there first, or give `--replace`.
 
 The folder `claude-plugin/` of Proctor's repository is now `agent-plugin/`. An installed Claude Code plugin updates as before; copy the Git pre-push hook from `agent-plugin/hooks/git-pre-push.sh` ([A Git pre-push hook](agents.md#a-git-pre-push-hook)).

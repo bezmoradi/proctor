@@ -189,9 +189,13 @@ func (rs *Routes) textMessage(data []byte) (Message, any, bool) {
 	m := Message{Type: "text", Bytes: len(data)}
 	parsed, err := fakerec.DecodeJSON(data)
 	isJSON := err == nil
+	if !isJSON && len(rs.redactPaths) > 0 && fakerec.LooksJSON(data) {
+		m.Text, m.TextTruncated = Redacted, len(data) > MaxTextKept
+		return m, nil, false
+	}
 	if isJSON && len(rs.redactPaths) > 0 {
 		kept := deepCopy(parsed)
-		changed := false
+		_, changed := fakerec.DuplicateKey(data)
 		for _, p := range rs.redactPaths {
 			var hit bool
 			kept, hit = redactPath(kept, p)

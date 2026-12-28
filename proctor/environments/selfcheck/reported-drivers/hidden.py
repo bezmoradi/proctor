@@ -1,6 +1,6 @@
-import json, shutil, socket, sys, tempfile
+import json, sys
 
-from sims import ask, call, port, received, running, upgrade
+from sims import ask, call, frames, logged
 
 SECRET = "invented-key-1"
 FORM = "application/x-www-form-urlencoded"
@@ -15,11 +15,7 @@ def http(at):
 
 
 def ws(at):
-    with socket.create_connection(("127.0.0.1", at)) as s:
-        upgrade(s, at)
-        s.sendall(b"\x81\xfe" + len(ORDER).to_bytes(2, "big") + bytes(4) + ORDER + b"\x88\x80" + bytes(4))
-        while s.recv(4096):
-            pass
+    frames(at, ORDER.decode())
 
 
 def mcp(at):
@@ -54,15 +50,7 @@ modes = {
     "grpc": (grpc, "version: 1\nprotos: [pay.proto]\nredact: { fields: [card.number, others.number, pin] }\nroutes: [{ id: a, match: { service: pay.v1.Payments, method: Charge }, respond: { message: {} } }]\n"),
     "oidc": (oidc, 'version: 1\nclients: [{ id: web, redirect_uris: ["http://127.0.0.1/cb"], scopes: [openid] }]\nusers: [{ id: bob }]\n'),
 }
-folder = tempfile.mkdtemp(dir=sys.argv[1])
-with open(f"{folder}/pay.proto", "w") as f:
-    f.write(proto)
-for mode, (send, config) in modes.items():
-    with open(f"{folder}/{mode}.yaml", "w") as f:
-        f.write(config)
-    at = port()
-    with running([shutil.which("proctor-sim"), mode, "--addr", f"127.0.0.1:{at}", "--file", f"{folder}/{mode}.yaml"], folder, mode, at):
-        send(at)
-        for entry in received(at)["entries"]:
-            kept = entry.get("messages") or entry.get("params") or entry.get("message") or entry.get("form") or entry.get("body") or entry["body_text"][:80]
-            print(f"{mode}: {json.dumps(kept, sort_keys=True)}")
+for mode, entries, _ in logged(sys.argv[1], proto, modes):
+    for entry in entries:
+        kept = entry.get("messages") or entry.get("params") or entry.get("message") or entry.get("form") or entry.get("body") or entry["body_text"][:80]
+        print(f"{mode}: {json.dumps(kept, sort_keys=True)}")
