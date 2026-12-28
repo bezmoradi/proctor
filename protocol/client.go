@@ -242,27 +242,42 @@ func (c *Client) expire(ctx context.Context, method string) error {
 }
 
 func (c *Client) fail(format string, args ...any) error {
+	c.hangUp()
+	c.awaitExit()
 	c.kill()
 	c.broken = &Error{Code: CodeOperationFailed, Message: fmt.Sprintf(format, args...), Data: ErrorData{Cause: CauseDriverFailed}, local: ErrDriverFailed}
 	return c.broken
 }
 
-func (c *Client) kill() {
+func (c *Client) hangUp() {
 	c.stopOnce.Do(func() { close(c.stop) })
 	_ = c.stdin.Close()
+}
+
+func (c *Client) kill() {
+	c.hangUp()
 	killGroup(c.cmd)
 }
 
-func (c *Client) exitDetail() string {
+const lastWords = 200 * time.Millisecond
+
+func (c *Client) awaitExit() (exited bool) {
 	select {
 	case <-c.exited:
-		if c.waitErr != nil {
-			return " (" + c.waitErr.Error() + ")"
-		}
-		return " (it exited)"
-	case <-time.After(200 * time.Millisecond):
-		return ""
+		return true
+	case <-time.After(lastWords):
+		return false
 	}
+}
+
+func (c *Client) exitDetail() string {
+	switch {
+	case !c.awaitExit():
+		return ""
+	case c.waitErr != nil:
+		return " (" + c.waitErr.Error() + ")"
+	}
+	return " (it exited)"
 }
 
 func (c *Client) SetCloseGrace(d time.Duration) {

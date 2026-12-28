@@ -907,3 +907,20 @@ scenarios:
           equal: { $.exit_code: 2 }
           contains: { $.stdout_text: "Driver cli stopped at N-T01/silent/case and was started again before invariants after N-T01/silent.\n" }
           excludes: { $.stdout_text: "invariant_error" }
+
+  - id: RST-033
+    name: a driver that breaks the protocol gets a moment to say why and end before Proctor stops it, so its message has one line of the driver's stderr whether the driver ends or stays
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-garbled/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.scenarios[0].steps[0].cause: driver_failed
+            $.stdout_json.scenarios[0].steps[0].message: "unreadable answer to the \"call\" request: not a JSON object; its stderr: the store is gone; Proctor started driver garbled again before G-002"
+            $.stdout_json.scenarios[1].steps[0].cause: driver_failed
+            $.stdout_json.scenarios[1].steps[0].message: "unreadable answer to the \"call\" request: not a JSON object; its stderr: the store is full"
