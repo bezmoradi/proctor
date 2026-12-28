@@ -23,13 +23,7 @@ cat >proctor/env/look.sh <<'S'
 cat proctor/env/fact.json
 printf '{"level":"INFO","msg":"ord-2 from ord-1 to ord-2","item":"abab ab cab at :81 and :82"}\n' >>"$PROCTOR_LOG"
 S
-cat >proctor/env/up.sh <<'S'
-#!/bin/sh
-d=$PROCTOR_INSTANCE_DIR
-: >"$d/app.log"
-printf 'HIDING_LOG=%s/app.log\n' "$d" >"$PROCTOR_ENV_FILE"
-printf 'environment: review\napp_logs: { file: "%s/app.log" }\ndrivers: { cli: { PROCTOR_LOG_env: HIDING_LOG } }\n' "$d" >"$d/binding.yaml"
-S
+with_log
 cat >proctor/env/fact.json <<'J'
 {
   "short": "ab",

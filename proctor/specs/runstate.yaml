@@ -957,3 +957,67 @@ scenarios:
                       three-in-a-row: "ababab $${brief}"
                       twice-in-a-row: "abab"
                     stdout_text: "{\n  \"short\": \"$${brief}\",\n  \"long\": \"$${whole}\",\n  \"alone\": \"$${brief}\",\n  \"between-marks\": \"($${brief}), $${brief}-$${brief}_$${brief}\",\n  \"in-a-word\": \"abc cab 1ab ab2\",\n  \"twice-in-a-row\": \"abab\",\n  \"three-in-a-row\": \"ababab $${brief}\",\n  \"beside-an-accent\": \"éab abé\",\n  \"long-in-a-word\": \"a$${whole}$${whole}b\",\n  \"orders\": [\"<order-1>\", \"<order-2> then <order-1>\"],\n  \"address\": \"host<port> and host<port>\",\n  \"note\": \"12 and 7 and 12\",\n  \"other\": \"12\"\n}\n"
+
+  - id: RST-035
+    name: a number at a sensitive field name is hidden wherever it stands as a whole number, also beside a hidden text, in a log line and in what the down script says, and not inside a longer number or a word
+    steps:
+      - id: numbers
+        do: cli.run
+        with: { command: hiding, args: [numbers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              $.stdout_json.after-text "[redacted][redacted]"
+              $.stdout_json.alone "[redacted]"
+              $.stdout_json.before-text "[redacted][redacted]"
+              $.stdout_json.between-texts "[redacted][redacted][redacted]"
+              $.stdout_json.both "[redacted] beside 95551234"
+              $.stdout_json.decimal "5551234.5 and 1.5551234"
+              $.stdout_json.decimal-after-text "[redacted]5551234.5"
+              $.stdout_json.listed "([redacted],[redacted])"
+              $.stdout_json.longer "95551234 and 55512340"
+              $.stdout_json.longer-after-text "[redacted]55512340 and [redacted]"
+              $.stdout_json.sentence "call [redacted]."
+              $.stdout_json.signed "x=-[redacted];"
+              $.stdout_json.word "v5551234 and 5551234ms"
+              {"level":"ERROR","msg":"no [redacted][redacted] or 955512340"}
+              format: "proctor-log/1"
+              INFO "[redacted] and 95551234" item=[redacted][redacted]
+              unparsed lines: 0
+                                 no answer to [redacted][redacted] or 955512340
+                                 no answer to [redacted][redacted] or 955512340
+
+  - id: RST-036
+    name: proctor validate names each scrub rule of the transcripts and the approved logs whose pattern doesn't compile, matches empty text or is too long, and each whose name, path or field doesn't fit
+    steps:
+      - id: patterns
+        do: cli.run
+        with: { command: hiding, args: [patterns] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 3
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[1]: pattern "[0-9]*" matches empty text, so it would match everywhere; require at least one character
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[2]: pattern "ord|" matches empty text, so it would match everywhere; require at least one character
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[3]: pattern "(ord" isn't a valid RE2 regular expression: error parsing regexp: missing closing ): `(ord`; correct it, without lookarounds or backreferences, which RE2 doesn't have
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[4]: pattern "ord(?=-)" isn't a valid RE2 regular expression: error parsing regexp: invalid or unsupported Perl syntax: `(?=`; correct it, without lookarounds or backreferences, which RE2 doesn't have
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[5]: the pattern is 1025 bytes, longer than 1024; shorten it
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[6]: name "fine" is used by an earlier rule; each rule needs its own name, since its placeholders are <name-N>
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[7]: name "Upper" must be lower-case letters and _
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[8]: give a pattern, a field, or both
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[9]: field "other" is neither in app_logs.approved.fields nor the message field "msg", so the rule would scrub nothing
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[1]: pattern "[0-9]*" matches empty text, so it would match everywhere; require at least one character
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[2]: pattern "ord|" matches empty text, so it would match everywhere; require at least one character
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[3]: pattern "(ord" isn't a valid RE2 regular expression: error parsing regexp: missing closing ): `(ord`; correct it, without lookarounds or backreferences, which RE2 doesn't have
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[4]: pattern "ord(?=-)" isn't a valid RE2 regular expression: error parsing regexp: invalid or unsupported Perl syntax: `(?=`; correct it, without lookarounds or backreferences, which RE2 doesn't have
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[5]: the pattern is 1025 bytes, longer than 1024; shorten it
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[6]: name "fine" is used by an earlier rule; each rule needs its own name, since its placeholders are <name-N>
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[7]: name "Upper" must be lower-case letters and _
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[8]: give a pattern, a path, or both
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[9]: path "$" names the whole fact, which would hide every value of every step; name the field to scrub, such as $.headers.date
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[10]: path: JSONPath "$.a[": unclosed '['
