@@ -22,7 +22,7 @@ import (
 
 const (
 	agentFile    = "aa_measure.go"
-	originalMain = "originalMain"
+	originalMain = "measureOriginalMain"
 	reportsTo    = "MEASURE_DIR"
 	buildEnd     = 30 * time.Second
 )

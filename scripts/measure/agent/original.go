@@ -1,7 +1,7 @@
 package main
 
-func originalMain() {
-	if measured.began.IsZero() {
+func measureOriginalMain() {
+	if measureRunning.began.IsZero() {
 		measureFatal("not started")
 		measureFatalf("%s\n", "not started")
 		measureFatalln("not started")
