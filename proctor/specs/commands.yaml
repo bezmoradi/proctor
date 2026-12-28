@@ -212,7 +212,7 @@ scenarios:
           contains: { $.stdout_text: "INVALID   --rerun-failed: every scenario in proctor/environments/selfcheck/commands-paths/passed.json passed, so there is nothing to run again\n\nNothing was sent to the application.\nRESULT: INVALID (exit 3, local, non-authoritative)\n" }
 
   - id: CMD-006
-    name: run on instances refuses more than environment.instances.max, fewer than 1 and more than 1 without instances.max, has no --timings, and runs one instance without --instances, printing no plan
+    name: run on instances refuses more than environment.instances.max, fewer than 1 and more than 1 without instances.max, has no --timings, and runs one instance without --instances and instances.max, printing no plan
     steps:
       - id: max
         do: cli.run

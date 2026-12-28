@@ -284,9 +284,9 @@ func takeKept(ctx context.Context, base string, n int, notices io.Writer) (*life
 	return slots, exitOK, ""
 }
 
-func takeSlots(ctx context.Context, base string, asked, limit int, config, need string, notices io.Writer) (*lifecycle.Slots, int, string) {
+func takeSlots(ctx context.Context, base string, most, least, limit int, config, need string, notices io.Writer) (*lifecycle.Slots, int, string) {
 	pruneCheckouts(ctx, base, notices)
-	slots, err := lifecycle.AcquireSlots(ctx, base, asked, limit, keptAt(base))
+	slots, err := lifecycle.AcquireSlots(ctx, base, most, least, limit, keptAt(base))
 	var short *lifecycle.Shortage
 	switch {
 	case errors.As(err, &short):

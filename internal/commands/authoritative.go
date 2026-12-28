@@ -655,8 +655,8 @@ func newAuthReport(mode string) *authReport {
 	return ar
 }
 
-func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, runs []authInstance, iq instanceQueue) (int, *runner.Outcome) {
-	queue := iq.queue
+func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, runs []authInstance, share sharing) (int, *runner.Outcome) {
+	queue, placed := share.queue(len(runs))
 	if bd := o.baseDrivers; bd != nil && len(bd.names) > 0 && o.driverFolders == nil {
 		dir, err := os.MkdirTemp("", "proctor-base-drivers-")
 		if err != nil {
@@ -729,7 +729,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	opt.Described, opt.Whole = info, specFiles(rep)
 	opt.RunID = runner.NewRunID()
 	opt.Queue = queue
-	opt.Placed, opt.Instances = iq.placed, len(runs)
+	opt.Placed, opt.Instances = placed, len(runs)
 	rns := make([]*runner.Runner, len(runs))
 	defer func() {
 		for _, rn := range rns {

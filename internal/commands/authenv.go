@@ -273,16 +273,15 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	s := envScripts{prepare: abs(e.Prepare), up: abs(e.Up), down: abs(e.Down), workDir: dir, checkout: o.repoDir, binding: model.InstanceBinding, prefix: be.cfg.InstancePrefix(),
 		env: func(set ...string) []string { return lifecycle.MinimalScriptEnv(o.envVars, set...) }}
 	files := specFiles(rep)
-	iq := newInstanceQueue(rep, files, o.instances)
-	used := iq.used
-	if !o.brief && iq.fewer != "" {
-		fmt.Fprintf(o.progressOut, "proctor run: %s\n", iq.fewer)
-	}
-	slots, code, msg := takeSlots(ctx, place.base, used, e.MaxInstances(), be.origin.what+"'s proctor.yaml", "this run needs "+plural.Count(used, "free instance number"), o.progressOut)
+	share := shareOut(rep, files, e, be.origin.what+"'s proctor.yaml")
+	count := share.count(o.instances)
+	slots, code, msg := takeSlots(ctx, place.base, count.most, count.least, share.allowed, share.config, "this run needs "+plural.Count(count.least, "free instance number"), o.progressOut)
 	if slots == nil {
 		return stopped(code, msg)
 	}
 	defer slots.Release()
+	used := len(slots.Indexes)
+	share.say(o.progressOut, o.brief, count, o.instances, used)
 	doc := &instancesDoc{Runs: make([]instanceRun, used)}
 	ar.Instances = doc
 	lives := make([]*instanceLife, used)
@@ -429,5 +428,9 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	ar.Provenance.Environment = firstEnv
 	o.scrub = scrub
-	return authRun(ctx, o, ar, rep, runs, iq)
+	code, out = authRun(ctx, o, ar, rep, runs, share)
+	if out != nil {
+		share.sayHowToShare(o.progressOut, o.brief, o.instances, out)
+	}
+	return code, out
 }

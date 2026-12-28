@@ -26,7 +26,7 @@ You need Git, Go, Docker with Compose v2 and curl. Run every command from the ro
 
    ```sh
    proctor validate -c examples/environment/proctor/proctor.yaml
-   proctor run -c examples/environment/proctor/proctor.yaml
+   proctor run -c examples/environment/proctor/proctor.yaml --instances 1
    ```
 
    `run` starts instance 1, `env-example-01`: the emulator as the Compose project `env-example-01` on `127.0.0.1:20000` and the status service on `127.0.0.1:20001`. When another program on the machine holds those ports, `export ENV_EXAMPLE_PORT_BASE=30000` moves every instance's ports up, `up`'s and `down`'s alike. Both scenarios pass, and `down` stops the service and takes the project down. `up.log` and `down.log` in `$TMPDIR/proctor-instances/env-example/01/` hold what the scripts printed.
@@ -37,7 +37,7 @@ You need Git, Go, Docker with Compose v2 and curl. Run every command from the ro
    proctor run -c examples/environment/proctor/proctor.yaml --instances 2
    ```
 
-   Instance 2 takes ports 20100 and 20101 and the project `env-example-02`, so the two never share the emulator or the service.
+   Without `--instances`, Proctor chooses how many to start, here two when the computer has the cores and the memory ([How many instances](../../docs/guides/parallel-instances.md#how-many-instances)). Instance 2 takes ports 20100 and 20101 and the project `env-example-02`, so the two never share the emulator or the service.
 
 4. Keep an instance up, and run against it as often as needed:
 

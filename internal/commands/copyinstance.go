@@ -41,7 +41,7 @@ func openCopyInstance(ctx context.Context, who string, rep *integrity.Report, re
 	if t.reuse > 0 {
 		return keptCopyInstance(ctx, base, shared, prefix, rep, repoDir, t, stderr)
 	}
-	slots, code, msg := takeSlots(ctx, base, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number", stderr)
+	slots, code, msg := takeSlots(ctx, base, 1, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number", stderr)
 	if slots == nil {
 		return nil, code, msg
 	}
@@ -113,8 +113,7 @@ func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []
 	opt.Env = &runner.BindingEnv{Written: written}
 	opt.Checkout = copyDir
 	opt.Subset, opt.Derived, opt.Whole = subset, derived, specFiles(rep)
-	iq := newInstanceQueue(rep, specs, 1)
-	opt.Queue, opt.Placed = iq.queue, iq.placed
+	opt.Queue, opt.Placed = shareOut(rep, specs, rep.Config.Environment, rep.ConfigPath).queue(1)
 	rn, err := runner.New(ctx, rep.Config, specs, b, opt)
 	if err != nil {
 		return nil, err
@@ -123,6 +122,6 @@ func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []
 	part := runner.Part{Instance: ci.inst, Outcome: rn.Run(ctx)}
 	rn.Settle(part.Outcome)
 	stoppedPart(&part, rn)
-	runner.AddLeftOver(iq.queue, []runner.Part{part})
-	return runner.Combine(part.Outcome.RunID, []runner.Part{part}, specs, iq.placed, manifestOrder(rep)), nil
+	runner.AddLeftOver(opt.Queue, []runner.Part{part})
+	return runner.Combine(part.Outcome.RunID, []runner.Part{part}, specs, opt.Placed, manifestOrder(rep)), nil
 }

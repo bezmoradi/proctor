@@ -145,7 +145,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23), and the run take the environment from the tested commit")
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
-	f.IntVar(&o.instances, "instances", 1, "start this many instances of the environment, each taking the next specification from one shared queue, largest first, when it finishes one, and report them as one run; at most environment.instances.max, in an authoritative run the base commit's")
+	f.IntVar(&o.instances, "instances", 0, "start this many instances of the environment, each taking the next specification from one shared queue, largest first, when it finishes one, and report them as one run; at most environment.instances.max, in an authoritative run the base commit's (default: chosen from that maximum, what the selection has to share out, the free instance numbers, and this computer's cores and available memory; 1 without a maximum)")
 	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode: run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --authoritative: NAME=VALUE, or NAME to pass on Proctor's own value, given to the environment scripts the run starts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG, LC_ALL and Docker's variables, such as DOCKER_HOST; repeat it for each variable")
 	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for each run of the prepare and up scripts")
@@ -197,7 +197,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(name + " is set: --rehearse is for a machine outside CI, and its result is never authoritative; a CI job runs proctor run --authoritative without it")
 		}
 	}
-	if o.authoritative && o.instances < 1 {
+	if o.set("instances") && o.instances < 1 {
 		return refuse("--instances must be at least 1 (" + instancesRule + ")")
 	}
 	if o.set("reuse-instance") {
@@ -212,6 +212,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		if msg := instanceFlagRefusal("reuse-instance", o.reuse); msg != "" {
 			return refuse(msg)
 		}
+		o.instances = 1
 	}
 	if o.authoritative && o.githubEvent {
 		for _, name := range []string{"base", "pr-head"} {

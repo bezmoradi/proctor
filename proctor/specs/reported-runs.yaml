@@ -310,6 +310,49 @@ scenarios:
                 proctor run: --report ../out/report.json: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
               mutate --report ../out/report.json, SIGINT while git TMP/out hangs: waited, ended, git ended, exit 2
                 proctor mutate: --report ../out/report.json: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+  - id: RPR-017
+    name: "without --instances a run chooses how many to start, from the queue, the maximum, the cores, the memory and the free numbers, says why, and starts as many"
+    steps:
+      - id: chosen
+        do: cli.run
+        with: { command: reported-runs, args: [chosen] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              on 1: 1, since Proctor may use 1 core and chooses at most one instance for every 2, in the order a b c d
+              on 2: 1, since Proctor may use 2 cores and chooses at most one instance for every 2, in the order a b c d
+              on 5: 2, since Proctor may use 5 cores and chooses at most one instance for every 2
+              on 8: 3, the most proctor/proctor.yaml allows (environment.instances.max)
+              on 8: 2, since the selection holds 2 files to share out, and a file runs whole on one instance
+              on 8: 3, the most the base commit's proctor.yaml allows (environment.instances.max)
+              nothing is said:
+              on 8: 1, in the order a
+              on 8: 2
+              on 8: 3
+              two of three numbers are kept up:
+              on 8: 1, since no more of the instance numbers 1 to 3 are free, in the order a b c d
+              on 8: 1, in the order a b c d
+              all are kept up: exit 3: this run needs 1 free instance number, and none of 1 to 3 is free
+              without a maximum:
+              on 8: 1, in the order a b c d
+  - id: RPR-018
+    name: "a passing run without instances.max whose scenarios take 20 seconds or more says how to allow several instances, unless the maximum is set, --instances is given or --brief"
+    steps:
+      - id: longer
+        do: cli.run
+        with: { command: reported-runs, args: [longer] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              unset: proctor run: the scenarios took TIME on 1 instance, since proctor/proctor.yaml has no environment.instances.max; several instances can share them and end sooner: once each instance's up script gives it its own state, such as its own host ports, container names and database, raise instances.max, and Proctor chooses how many this computer can take (docs/guides/parallel-instances.md)
+              one:
+              explicit:
+              brief:
+              report: passed
   - id: RPR-019
     name: "the drivers of an instance start and stop at the same time, as the instances of an authoritative run get ready, name their failures in order and are gone after SIGTERM"
     steps:

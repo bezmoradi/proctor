@@ -31,6 +31,12 @@ A `browser.click` whose link the server answers with 204, 205 or a download now 
 
 Proctor starts an official driver up to 4 times to check the steps of a large suite: one copy for each 500 steps the driver has, at most one for each core, shared among the instances. The findings and their order stay the same. A repository driver is still started once.
 
+`proctor run` without `--instances`, local, rehearsed or authoritative, now chooses how many instances it starts, up to `environment.instances.max`; it started one. The verdicts are the same, and a line on stderr names the number and what decided it. Without `instances.max` it still starts one, and says at the end of a longer run that passes how to allow more ([How many instances](parallel-instances.md#how-many-instances)). Give `--instances 1`:
+
+- to replay with `--only` what one instance ran, in the same order
+- to a run that uses something only one instance can have, such as a committed fake `file` that holds instance 1's ports; or set `instances.max` to 1
+- to a run, or several, that must leave instance numbers free for others of the project at the same time, since a run that chooses can take every free number, and the next one is then refused (ENV-02)
+
 An instance's drivers now start, and stop, several at once, at most one for each core. Drivers that fail to start are still all named, in the same order. In an authoritative run the instances' drivers get ready for their instances at the same time too. A repository driver must not rely on another driver having started before it.
 
 `proctor prove` no longer turns a proof UNKNOWN because the machine is busy: it counts Z3's work for a whole proof, no longer 20 minutes, and processor time for one question and one run of the compiled function. A proof that ended UNKNOWN by one of those times can now be settled, or take longer to give up, and an `init` that waits forever ends after 1 minute, no longer 10 seconds ([Limits](../reference/proofs.md#limits)).

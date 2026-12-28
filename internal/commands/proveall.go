@@ -20,14 +20,18 @@ const (
 	memoryOfOneWorker = gigabyte + gigabyte/4
 )
 
+func roomFor(each int64) (fit int, available int64, err error) {
+	available, err = lifecycle.AvailableMemory()
+	return int(max(available-memoryLeftOver, 0) / each), available, err
+}
+
 func proofWorkers(proofs int, stderr io.Writer) int {
-	available, err := lifecycle.AvailableMemory()
+	fit, _, err := roomFor(memoryOfOneWorker)
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: it settles one proof at a time, since it can't tell how much memory is available: %s\n", proveCommand, safe(err.Error()))
 		return 1
 	}
-	fit := (available - memoryLeftOver) / memoryOfOneWorker
-	return max(1, min(proofs, runtime.GOMAXPROCS(0), int(fit)))
+	return max(1, min(proofs, runtime.GOMAXPROCS(0), fit))
 }
 
 type settler struct {

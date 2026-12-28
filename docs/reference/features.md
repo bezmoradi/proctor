@@ -603,6 +603,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.id_placed_instance` | A placed scenario's `${run.id}` holds the instance's number, so it differs on each instance | No: the form of a value Proctor makes |
 | `run.id_placed_letters` | A placed scenario's `${run.id}` adds `i` and the instance's number, so the run id keeps to lower-case letters, digits and `-` on any number of instances | No: the form of a value Proctor makes |
 | `run.instances` | Parallel instances: `environment.instances` and `proctor run --instances` | Yes: `instances` |
+| `run.instances_chosen` | Without `--instances`, `proctor run` chooses the number of instances, at most `environment.instances.max`, and says on stderr what decided it; without that maximum, a longer run that passes says how to allow more ([How many instances](../guides/parallel-instances.md#how-many-instances)) | No |
 | `run.instances_driver_list` | On several instances, the terminal lists drivers the same on every instance once, marked `(all instances)`, before each instance's own drivers ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.instances_queue` | The instances of a run take files from one shared queue, largest first by step count, instead of a plan made before the run from saved durations ([Parallel instances](../guides/parallel-instances.md#run)) | No |
 | `run.json_refusals` | A `run` refused before it reads the configuration reports on stdout with `--json` | No |

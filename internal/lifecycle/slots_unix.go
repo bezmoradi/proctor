@@ -31,15 +31,15 @@ func lockSlots(ctx context.Context, dir string) (func(), error) {
 	return release, nil
 }
 
-func AcquireSlots(ctx context.Context, dir string, n, limit int, taken func(int) bool) (*Slots, error) {
+func AcquireSlots(ctx context.Context, dir string, most, least, limit int, taken func(int) bool) (*Slots, error) {
 	release, err := lockSlots(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 	s := &Slots{}
-	short := &Shortage{Asked: n, Limit: limit}
-	for i := 1; i <= limit && len(s.Indexes) < n; i++ {
+	short := &Shortage{Asked: least, Limit: limit}
+	for i := 1; i <= limit && len(s.Indexes) < most; i++ {
 		f, busy, err := lockSlot(dir, i)
 		if err != nil {
 			s.Release()
@@ -56,7 +56,7 @@ func AcquireSlots(ctx context.Context, dir string, n, limit int, taken func(int)
 			s.files = append(s.files, f)
 		}
 	}
-	if len(s.Indexes) < n {
+	if len(s.Indexes) < least {
 		s.Release()
 		return nil, short
 	}

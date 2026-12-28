@@ -271,7 +271,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 	} else {
 		var code int
 		var msg string
-		if slots, code, msg = takeSlots(ctx, base, 1, limit, site.rep.ConfigPath, "an instance kept up needs a free instance number", o.notices); slots == nil {
+		if slots, code, msg = takeSlots(ctx, base, 1, 1, limit, site.rep.ConfigPath, "an instance kept up needs a free instance number", o.notices); slots == nil {
 			fmt.Fprintln(stderr, "proctor env up: "+safe(msg))
 			return code
 		}

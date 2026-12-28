@@ -600,6 +600,7 @@ var features = []feature{
 	{"run.id_placed_instance", "0.8.0"},
 	{"run.id_placed_letters", "0.8.0"},
 	{"run.instances", "0.7.0"},
+	{"run.instances_chosen", "0.31.0"},
 	{"run.instances_driver_list", "0.8.0"},
 	{"run.instances_queue", "0.13.0"},
 	{"run.json_refusals", "0.7.0"},

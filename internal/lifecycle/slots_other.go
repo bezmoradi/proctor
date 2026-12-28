@@ -8,7 +8,7 @@ type Slots struct {
 	Indexes []int
 }
 
-func AcquireSlots(ctx context.Context, dir string, n, limit int, taken func(int) bool) (*Slots, error) {
+func AcquireSlots(ctx context.Context, dir string, most, least, limit int, taken func(int) bool) (*Slots, error) {
 	return nil, Supported()
 }
 

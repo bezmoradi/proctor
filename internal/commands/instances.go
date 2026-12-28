@@ -162,11 +162,7 @@ func tooManyInstances(n int, config string, limit int) string {
 
 func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	env := rep.Config.Environment
-	n := o.instances
-	switch {
-	case n < 1:
-		return "--instances must be at least 1 (" + instancesRule + ")"
-	case n > env.MaxInstances():
+	if n := o.instances; n > env.MaxInstances() {
 		return tooManyInstances(n, rep.ConfigPath, env.MaxInstances())
 	}
 	if err := lifecycle.Supported(); err != nil {
@@ -545,34 +541,31 @@ func heldCounts(files []runner.SpecFile, pieces []planPiece, weighed []lifecycle
 	return held
 }
 
-func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) string {
-	why := ""
+func sharedWhy(plan lifecycle.Plan, held shareCounts) string {
 	switch {
 	case len(plan.Units) == 0 && len(plan.First)+len(plan.Last) > 0:
-		why = "every selected file is placed on every instance, so there is nothing to share out"
+		return "every selected file is placed on every instance, so there is nothing to share out"
 	case len(plan.Units) == 0:
-		why = "the selection holds no scenario"
-	default:
-		var parts, rules []string
-		if held.files > 0 {
-			parts = append(parts, plural.Count(held.files, "file"))
-			rule := "a file runs whole on one instance"
-			if held.couldSplit {
-				rule += ", unless its manifest entry has split: " + model.SplitScenarios
-			}
-			rules = append(rules, rule)
-		}
-		if held.groups > 0 {
-			parts = append(parts, plural.Count(held.groups, "group"))
-			rules = append(rules, "a group's files run together on one instance")
-		}
-		if held.split > 0 {
-			parts = append(parts, splitCount(held.split))
-			rules = append(rules, "a split file's scenario runs on one instance, and its table with the tables that share its setup")
-		}
-		why = fmt.Sprintf("the selection holds %s to share out, and %s", andList(parts), strings.Join(rules, "; "))
+		return "the selection holds no scenario"
 	}
-	return fmt.Sprintf("%s, not the %d asked for: %s", plural.Count(used, "instance"), asked, why)
+	var parts, rules []string
+	if held.files > 0 {
+		parts = append(parts, plural.Count(held.files, "file"))
+		rule := "a file runs whole on one instance"
+		if held.couldSplit {
+			rule += ", unless its manifest entry has split: " + model.SplitScenarios
+		}
+		rules = append(rules, rule)
+	}
+	if held.groups > 0 {
+		parts = append(parts, plural.Count(held.groups, "group"))
+		rules = append(rules, "a group's files run together on one instance")
+	}
+	if held.split > 0 {
+		parts = append(parts, splitCount(held.split))
+		rules = append(rules, "a split file's scenario runs on one instance, and its table with the tables that share its setup")
+	}
+	return fmt.Sprintf("the selection holds %s to share out, and %s", andList(parts), strings.Join(rules, "; "))
 }
 
 func splitCount(n int) string {
@@ -615,31 +608,6 @@ func (s *sharedReceived) writer(in model.Instance) runner.ReceivedWriter {
 	}
 }
 
-type instanceQueue struct {
-	used   int
-	queue  *runner.Queue
-	placed map[string]bool
-	fewer  string
-}
-
-func newInstanceQueue(rep *integrity.Report, files []runner.SpecFile, asked int) instanceQueue {
-	units, pieces := splitPieces(rep, files)
-	weighed := planFiles(rep, units)
-	plan := lifecycle.MakePlan(weighed)
-	used := min(asked, max(len(plan.Units), 1))
-	if used == 1 {
-		slices.SortStableFunc(plan.Units, func(a, b []int) int { return a[0] - b[0] })
-	}
-	iq := instanceQueue{used: used, queue: planQueue(units, plan, used), placed: map[string]bool{}}
-	for _, f := range append(append([]runner.SpecFile{}, iq.queue.First...), iq.queue.Last...) {
-		iq.placed[f.Path] = true
-	}
-	if used < asked {
-		iq.fewer = instancesLine(used, asked, plan, heldCounts(files, pieces, weighed))
-	}
-	return iq
-}
-
 func manifestOrder(rep *integrity.Report) map[string]int {
 	order := map[string]int{}
 	for i, f := range specFiles(rep) {
@@ -674,8 +642,8 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 		return setup(pathErrorCode(err), what+err.Error())
 	}
 	base := place.base
-	iq := newInstanceQueue(rep, files, o.instances)
-	used, queue := iq.used, iq.queue
+	share := shareOut(rep, files, rep.Config.Environment, rep.ConfigPath)
+	count := share.count(o.instances)
 	var slots *lifecycle.Slots
 	if o.reuse > 0 {
 		var code int
@@ -686,11 +654,13 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	} else {
 		var code int
 		var msg string
-		if slots, code, msg = takeSlots(ctx, base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+plural.Count(used, "free instance number"), stderr); slots == nil {
+		if slots, code, msg = takeSlots(ctx, base, count.most, count.least, share.allowed, rep.ConfigPath, "this run needs "+plural.Count(count.least, "free instance number"), stderr); slots == nil {
 			return setup(code, msg)
 		}
 	}
 	defer slots.Release()
+	used := len(slots.Indexes)
+	queue, placed := share.queue(used)
 	scripts := localScripts(rep, repoDir)
 	doc := &instancesDoc{Runs: make([]instanceRun, used)}
 	lives := make([]*instanceLife, used)
@@ -709,9 +679,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			return setup(pathErrorCode(err), "instance folder: "+err.Error())
 		}
 	}
-	if !o.brief && iq.fewer != "" {
-		fmt.Fprintf(stderr, "proctor run: %s\n", iq.fewer)
-	}
+	share.say(stderr, o.brief, count, o.instances, used)
 	opt.RunID = runner.NewRunID()
 	opt.Subset = sel != nil || len(insts) > 1
 	opt.Whole = specFiles(rep)
@@ -733,7 +701,6 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if o.reuse == 0 {
 		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden, waitingForPrepare("proctor run", stderr))
 	}
-	placed := iq.placed
 	progressMu := &sync.Mutex{}
 	var wg sync.WaitGroup
 	var caught parallel.FirstPanic
@@ -908,6 +875,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if downFailed.Load() {
 		out.DownFailed()
 	}
+	share.sayHowToShare(stderr, o.brief, o.instances, out)
 	noteUnproven(stderr, o.reportTo.path, out.ExitCode, out.Selection != nil, out.Drivers)
 	noteProofs(stderr, out.ExitCode, len(rep.Manifest.Proofs))
 	return emit(func(w io.Writer, asJSON bool) int {
