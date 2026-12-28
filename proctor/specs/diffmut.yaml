@@ -1693,3 +1693,146 @@ scenarios:
             $.stdout_json.weakenings: 1
             $.stdout_json.diff.weakenings: [{ proof: DAY-001, kind: proof_ensures_changed, detail: "ensures \"result <= 31\" became \"result <= 32\"; Proctor compares rules as text and can't tell whether the new one asks for as much, so judge it", assertions_lost: 0 }]
             $.stdout_json.diff.expectation_changes: [{ scenario: proof, step: DAY-001, what: name, from: "\"a month has no more than 31 days\"", to: "\"a month is short\"" }]
+
+  - id: DIF-078
+    name: proctor diff lists each way an HTTP route's body, body_paths and AI conditions may match more as sim_route_match_widened, and one that only matches less as narrowed, and an answer whose null became an empty object as changed
+    steps:
+      - id: http-match
+        do: cli.run
+        with: { command: sim-guards, args: [http-match] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == body-field-gone
+               sim_route_match_widened orders.yaml route refund: route refund's match may now accept requests it refused
+               body: {"method":"refund","params":{"amount":5,"tags":["a","b"]}} -> {"method":"refund","params":{"tags":["a","b"]}}
+              == body-list-shorter
+               sim_route_match_widened orders.yaml route refund: route refund's match may now accept requests it refused
+               body: {"method":"refund","params":{"amount":5,"tags":["a","b"]}} -> {"method":"refund","params":{"amount":5,"tags":["a"]}}
+              == body-number-as-text
+               sim_route_match_widened orders.yaml route refund: route refund's match may now accept requests it refused
+               body: {"method":"refund","params":{"amount":5,"tags":["a","b"]}} -> {"method":"refund","params":{"amount":"5","tags":["a","b"]}}
+              == body-object-became-text
+               sim_route_match_widened orders.yaml route refund: route refund's match may now accept requests it refused
+               body: {"method":"refund","params":{"amount":5,"tags":["a","b"]}} -> {"method":"refund","params":"any"}
+              == body-field-added
+              Other changes:
+               orders.yaml route refund sim_route_match_narrowed: POST /rpc with body {"method":"refund","params":{"amount":5,"tags":["a","b"]}} -> POST /rpc with body {"method":"refund","params":{"amount":5,"currency":"EUR","tags":["a","b"]}}
+              no weakenings
+              == path-pattern-looser
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.email: matches "[^@]+@example\\.test" -> matches ".*@example\\.test"
+              == path-pattern-became-text-it-matches
+              Other changes:
+               orders.yaml route order sim_route_match_narrowed: POST /orders with body_paths.$.email matches "[^@]+@example\\.test", body_paths.$.items[*].sku "SKU-1", body_paths.$.paid true, body_paths.$.tags contains "rush" -> POST /orders with body_paths.$.email "a@example.test", body_paths.$.items[*].sku "SKU-1", body_paths.$.paid true, body_paths.$.tags contains "rush"
+              no weakenings
+              == path-pattern-became-text-it-refuses
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.email: matches "[^@]+@example\\.test" -> "a@example.com"
+              == path-pattern-became-number
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.email: matches "[^@]+@example\\.test" -> 7
+              == path-contains-less
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.tags: contains "rush" -> contains "r"
+              == path-text-became-pattern
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.items[*].sku: "SKU-1" -> matches "SKU-."
+              == path-gone
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.paid: - true
+              == path-of-another-item
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.items[*].sku: - "SKU-1"
+              == path-added
+              Other changes:
+               orders.yaml route order sim_route_match_narrowed: POST /orders with body_paths.$.email matches "[^@]+@example\\.test", body_paths.$.items[*].sku "SKU-1", body_paths.$.paid true, body_paths.$.tags contains "rush" -> POST /orders with body_paths.$.email matches "[^@]+@example\\.test", body_paths.$.items[*].sku "SKU-1", body_paths.$.paid true, body_paths.$.tags contains "rush", body_paths.$.vip true
+              no weakenings
+              == tools-exactly-became-include
+               sim_route_match_widened orders.yaml route chat: route chat's match may now accept requests it refused
+               anthropic.tools_exactly: - [add, search]
+              == tools-exactly-fewer
+               sim_route_match_widened orders.yaml route chat: route chat's match may now accept requests it refused
+               anthropic.tools_exactly: [add, search] -> [search]
+              == tools-in-another-order
+              no weakenings
+              == prompt-looser
+               sim_route_match_widened orders.yaml route chat: route chat's match may now accept requests it refused
+               anthropic.prompt_matches: matches "(?s).*refund.*" -> matches "(?s).*"
+              == system-and-turn-gone
+               sim_route_match_widened orders.yaml route chat: route chat's match may now accept requests it refused
+               anthropic.system_matches: - matches "be brief"
+               anthropic.turn: - first
+              == another-turn
+               sim_route_match_widened orders.yaml route chat: route chat's match may now accept requests it refused
+               anthropic.turn: first -> followup
+              == tools-include-gone
+               sim_route_match_widened orders.yaml route ask: route ask's match may now accept requests it refused
+               openai.tools_include: - search
+              == tools-include-became-exactly
+              Other changes:
+               orders.yaml route ask sim_route_match_narrowed: POST /v1/chat with openai tools_include [search], first_prompt_matches "hello" -> POST /v1/chat with openai tools_exactly [add, search], first_prompt_matches "hello"
+              no weakenings
+              == another-api
+               sim_route_match_widened orders.yaml route ask: route ask's match may now accept requests it refused
+               openai: - openai tools_include [search], first_prompt_matches "hello"
+              == answer-null-became-empty
+               sim_response_changed orders.yaml route refund: route refund answers differently
+               json.note: null -> {}
+              == answer-another-kind
+               sim_response_changed orders.yaml route order: route order answers differently
+               answer: text "ordered" -> json {"state":"ordered"}
+               delay: (none) -> 1s
+              == answer-gone
+               sim_response_changed orders.yaml route order: route order answers differently
+               answer: text "ordered" -> no body
+
+  - id: DIF-079
+    name: proctor diff lists each change to a gRPC route's answer, to what the sim hides and to the .proto files it compiles, also a field whose null became an empty message
+    steps:
+      - id: grpc-answers
+        do: cli.run
+        with: { command: sim-guards, args: [grpc-answers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == another-code
+               sim_response_changed pay.yaml route declined: route declined answers differently
+               status.code: "FAILED_PRECONDITION" -> "UNAVAILABLE"
+              == message-instead-of-status
+               sim_response_changed pay.yaml route declined: route declined answers differently
+               message: null -> {}
+               status.code: - "FAILED_PRECONDITION"
+               status.message: - "declined"
+              == another-field
+               sim_response_changed pay.yaml route charged: route charged answers differently
+               message.total.units: 15 -> 0
+               delay: "50ms" -> null
+              == fewer-messages
+               sim_response_changed pay.yaml route watch: route watch answers differently
+               messages: - {"state":"PENDING"}
+              == null-became-empty
+               sim_response_changed pay.yaml route charged: route charged answers differently
+               message.total.note: null -> {}
+              == hides-more
+               sim_redact_widened pay.yaml: the sim now hides more of what the application sends
+               redact.metadata: + "authorization"
+               redact.fields: + "card"
+              Other changes:
+               pay.yaml sim_redact_removed: redact.fields card.cvc -> (none)
+              == hides-less
+              Other changes:
+               pay.yaml sim_redact_removed: redact.metadata x-key -> (none)
+               pay.yaml sim_redact_removed: redact.fields card.cvc -> (none)
+              no weakenings
+              == another-proto
+               sim_response_changed pay.yaml: the .proto files the sim compiles changed
+               protos: + "coins.proto"
+               protos: - "money.proto"
+              == proto-edited
+               sim_response_changed pay.yaml: the .proto files the sim compiles changed
+               file money.proto: holds other bytes

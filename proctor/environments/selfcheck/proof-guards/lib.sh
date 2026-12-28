@@ -1,5 +1,6 @@
 #!/bin/sh
 . proctor/environments/selfcheck/review/lib.sh
+folder=proctor/proofs
 
 base() {
 	base=$tmp/base
@@ -45,7 +46,7 @@ edited() {
 }
 
 change() {
-	file=proctor/proofs/$1
+	file=$folder/$1
 	shift
 	sed "$@" "$file" >"$tmp/changed" || exit 9
 	if cmp -s "$tmp/changed" "$file"; then

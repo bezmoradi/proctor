@@ -26,10 +26,10 @@ func diffJSON(at string, was, now any, out *[]string) {
 	}
 	wm, wasObject := was.(map[string]any)
 	nm, nowObject := now.(map[string]any)
-	if was == nil && nowObject {
+	if was == nil && len(nm) > 0 {
 		wm, wasObject = map[string]any{}, true
 	}
-	if now == nil && wasObject {
+	if now == nil && len(wm) > 0 {
 		nm, nowObject = map[string]any{}, true
 	}
 	if wasObject && nowObject {
@@ -86,6 +86,13 @@ func joinKey(at, k string) string {
 	return at + "." + k
 }
 
+func unlessEmpty(v any) any {
+	if m, isObject := v.(map[string]any); isObject && len(m) == 0 {
+		return nil
+	}
+	return v
+}
+
 func orRootPath(at string) string {
 	if at == "" {
 		return rootPath
@@ -136,7 +143,7 @@ func listDelta(was, now []any) ([]string, []string) {
 }
 
 func policyChanged(name, why string, was, now any) Weakening {
-	paths := jsonPaths("", was, now)
+	paths := jsonPaths("", unlessEmpty(was), unlessEmpty(now))
 	detail := fmt.Sprintf("its policy changed at %s", plural.Count(len(paths), "path"))
 	if len(paths) == 0 {
 		detail = "its policy is unchanged"

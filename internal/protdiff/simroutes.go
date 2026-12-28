@@ -841,7 +841,7 @@ func compareSimFile(b, h *simFile, bt, ht map[string]gitrepo.Entry, named namedR
 	if len(b.routes) == 0 || len(h.routes) == 0 {
 		return ws, es
 	}
-	if shared := jsonPaths("headers", anyMap(b.shared), anyMap(h.shared)); len(shared) > 0 {
+	if shared := jsonPaths("headers", unlessEmpty(b.shared), unlessEmpty(h.shared)); len(shared) > 0 {
 		ws = append(ws, Weakening{File: file, Kind: "sim_response_changed", Detail: "the headers every answer carries changed", Changes: shared})
 	}
 	if canonical(b.cors) != canonical(h.cors) {
@@ -870,13 +870,6 @@ func compareSimFile(b, h *simFile, bt, ht map[string]gitrepo.Entry, named namedR
 		ws = append(ws, Weakening{File: file, Kind: "sim_redact_widened", Detail: "the sim now hides more of what the application sends, so a claim on " + named.label + " such as none, excludes or differs may pass only because it sees [redacted]", Changes: hidden})
 	}
 	return ws, es
-}
-
-func anyMap(m map[string]any) any {
-	if m == nil {
-		return nil
-	}
-	return m
 }
 
 func setDelta(was, now []string) ([]string, []string) {
@@ -1087,7 +1080,7 @@ func answerChanges(bFile, hFile string, b, h *simRoute, bt, ht map[string]gitrep
 	if b.status != h.status {
 		out = append(out, fmt.Sprintf("status: %d -> %d", b.status, h.status))
 	}
-	out = append(out, jsonPaths("headers", anyMap(b.headers), anyMap(h.headers))...)
+	out = append(out, jsonPaths("headers", unlessEmpty(b.headers), unlessEmpty(h.headers))...)
 	switch {
 	case b.answer != h.answer:
 		out = append(out, "answer: "+answerText(b)+" -> "+answerText(h))

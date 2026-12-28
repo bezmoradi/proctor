@@ -124,12 +124,12 @@ func bindingChanges(was, now map[string]any, bc, hc *model.Config) ([]string, []
 				return declaredIdentity(bc, hc, name, inBase)
 			}, &who)...)
 		case bindingSecrets:
-			if paths := jsonPaths(k, was[k], now[k]); len(paths) > 0 {
+			if paths := jsonPaths(k, unlessEmpty(was[k]), unlessEmpty(now[k])); len(paths) > 0 {
 				credentials = append(credentials, paths...)
 				who = append(who, "its secrets")
 			}
 		default:
-			targets = append(targets, jsonPaths(k, was[k], now[k])...)
+			targets = append(targets, jsonPaths(k, unlessEmpty(was[k]), unlessEmpty(now[k]))...)
 		}
 	}
 	return targets, credentials, who
@@ -156,7 +156,7 @@ func entryChanges(key string, was, now any, declared func(name string, inBase bo
 		var paths []string
 		switch {
 		case inWas && inNow:
-			paths = jsonPaths(at, w, n)
+			paths = jsonPaths(at, unlessEmpty(w), unlessEmpty(n))
 		case inWas && declared(name, false):
 			paths = []string{at + ": - " + canonical(w)}
 		case inNow && declared(name, true):

@@ -270,7 +270,7 @@ func compareOIDC(b, h *oidcFile) ([]Weakening, []ExpectationChange) {
 		if bu.sub != hu.sub {
 			changes = append(changes, "sub: "+strconv.Quote(bu.sub)+" -> "+strconv.Quote(hu.sub))
 		}
-		changes = append(changes, jsonPaths("claims", anyMap(bu.claims), anyMap(hu.claims))...)
+		changes = append(changes, jsonPaths("claims", unlessEmpty(bu.claims), unlessEmpty(hu.claims))...)
 		if len(changes) > 0 {
 			weaken("sim_user_changed", fmt.Sprintf("user %s logs in with other claims, so what the application grants that user is checked against another identity", bu.id), changes)
 		}
