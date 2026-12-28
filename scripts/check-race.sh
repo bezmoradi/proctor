@@ -7,7 +7,7 @@ cd "$(dirname -- "$0")/.." || exit 2
 instances=SELF-019,SELF-029,RPR-009,DSC-035,RPR-014,RPR-017,RPR-019
 interrupts=RST-018,RST-021,RST-022,RST-023,RPR-012,RPC-010,REV-004,RPR-015,RPR-016,RPD-009
 simulators=DRV-014,DRV-032,RPD-004,RPD-007
-checks=CHK-001,CHK-004
+checks=CHK-001,CHK-004,DIF-001
 prove=PRV-014,PRV-050,PRV-079
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-race.XXXXXX") || exit 1
 tmp=$(cd "$tmp" && pwd -P) || exit 1

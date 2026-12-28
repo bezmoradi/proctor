@@ -1,7 +1,6 @@
 package protdiff
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -255,7 +254,8 @@ func ComputeCheckedHead(repo Source, base, head, configPath string) (*Result, er
 	return compute(repo, base, head, configPath, false)
 }
 
-func compute(repo Source, base, head, configPath string, checkRequires bool) (*Result, error) {
+func compute(source Source, base, head, configPath string, checkRequires bool) (*Result, error) {
+	repo := &records{Source: source, byOID: map[string]*record{}}
 	b, err := repo.ResolveCommit(base)
 	if err != nil {
 		return nil, err
@@ -380,6 +380,9 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 				Detail: "the " + side.name + " " + configPath + ": " + pr.Message + " (" + pr.Rule + "), so only the first spelling was compared, and a change to the second isn't reported; read the file diff for it"})
 		}
 	}
+	bSpecs := specSide{tree: bt, root: root, configPath: configPath, mutants: mutantsPath(bc, configPath), listed: listedSpecs(bm, root)}
+	hSpecs := specSide{tree: ht, root: root, configPath: configPath, mutants: mutantsPath(hc, configPath), listed: listedSpecs(hm, root)}
+	repo.readAhead(protected, bSpecs, hSpecs)
 	switch {
 	case bc != nil && hc != nil:
 		ws, ds := compareDrivers(bc, hc, bt, ht, root)
@@ -395,7 +398,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 			return nil, err
 		}
 		res.Weakenings = append(res.Weakenings, mw...)
-		cw, err := compareCoverage(repo, bt, ht, bc, hc, configPath, listedSpecs(bm, root), listedSpecs(hm, root))
+		cw, err := compareCoverage(repo, bSpecs, hSpecs, bc, hc)
 		if err != nil {
 			return nil, err
 		}
@@ -439,12 +442,11 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 	res.Weakenings = append(res.Weakenings, proofWs...)
 	res.Expectations = append(res.Expectations, proofEs...)
 
-	bSet, err := scenarios(repo, bt, root, configPath, mutantsPath(bc, configPath), listedSpecs(bm, root))
+	bSet, err := scenarios(repo, bSpecs)
 	if err != nil {
 		return nil, err
 	}
-	hListed := listedSpecs(hm, root)
-	hSet, err := scenarios(repo, ht, root, configPath, mutantsPath(hc, configPath), hListed)
+	hSet, err := scenarios(repo, hSpecs)
 	if err != nil {
 		return nil, err
 	}
@@ -480,8 +482,12 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 		}
 	}
 	renames := pairRenames(bs, hs)
+	changes, err := compareScenarios(bs, hs, renames)
+	if err != nil {
+		return nil, err
+	}
 	var compared []ScenarioChange
-	for _, c := range append(compareScenarios(bs, hs, renames), compareOrder(renamedOrder(bSet.order, renames), hSet.order)...) {
+	for _, c := range append(changes, compareOrder(renamedOrder(bSet.order, renames), hSet.order)...) {
 		if (c.Change == "removed" || c.Change == "added") && unparsed[c.File] {
 			continue
 		}
@@ -515,12 +521,12 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 		switch {
 		case c.Change == "removed" && b != nil && b.Case != nil:
 			res.Weakenings = append(res.Weakenings, Weakening{Scenario: c.ID, Kind: "table_row_removed",
-				Detail: "row " + c.ID + " of table " + b.Case.Label() + " and its assertions were removed" + unlistedNote(bs[c.ID].file, ht, hListed), AssertionsLost: scenarioAssertions(b)})
+				Detail: "row " + c.ID + " of table " + b.Case.Label() + " and its assertions were removed" + unlistedNote(bs[c.ID].file, ht, hSpecs.listed), AssertionsLost: scenarioAssertions(b)})
 		case c.Change == "removed" && b != nil:
 			res.Weakenings = append(res.Weakenings, Weakening{Scenario: c.ID, Kind: "scenario_removed",
-				Detail: "the scenario and all its assertions were removed" + unlistedNote(bs[c.ID].file, ht, hListed), AssertionsLost: scenarioAssertions(b)})
+				Detail: "the scenario and all its assertions were removed" + unlistedNote(bs[c.ID].file, ht, hSpecs.listed), AssertionsLost: scenarioAssertions(b)})
 		case c.Change == "removed":
-			res.Weakenings = append(res.Weakenings, Weakening{Scenario: c.ID, Kind: "scenario_removed", Detail: "the scenario was removed" + unlistedNote(bs[c.ID].file, ht, hListed)})
+			res.Weakenings = append(res.Weakenings, Weakening{Scenario: c.ID, Kind: "scenario_removed", Detail: "the scenario was removed" + unlistedNote(bs[c.ID].file, ht, hSpecs.listed)})
 		case c.Change == "added" && h != nil && h.Case != nil:
 			res.Weakenings = append(res.Weakenings, additions(addedRowWaivers(c.ID, h))...)
 			res.Added = append(res.Added, addedRowSteps(c.ID, h, bs, addedTables)...)
@@ -592,7 +598,7 @@ func compute(repo Source, base, head, configPath string, checkRequires bool) (*R
 
 type scenarioVersion struct {
 	file  string
-	canon []byte
+	text  *scenarioText
 	typed *model.Scenario
 }
 
@@ -631,68 +637,59 @@ type scenarioSet struct {
 	spellings []spelling
 }
 
-func scenarios(repo Source, tree map[string]gitrepo.Entry, root, configPath, mutants string, listed map[string]bool) (scenarioSet, error) {
+func scenarios(repo *records, side specSide) (scenarioSet, error) {
 	out := map[string]scenarioVersion{}
 	order := map[string][]string{}
 	var unparsed []string
 	var dups []duplicate
 	var spellings []spelling
-	for _, p := range slices.Sorted(maps.Keys(tree)) {
-		e := tree[p]
-		if !scenarioFile(p, e, root, configPath, mutants, listed) {
+	for _, p := range slices.Sorted(maps.Keys(side.tree)) {
+		if !side.holds(p) {
 			continue
 		}
-		data, err := repo.Blob(e.OID)
+		rec, err := repo.of(side.tree[p].OID)
 		if err != nil {
 			return scenarioSet{}, err
 		}
-		doc, err := strictyaml.Parse(data)
-		if err != nil {
+		spec := rec.specification()
+		if spec.unparsed {
 			unparsed = append(unparsed, p)
 			continue
 		}
-		seq := mappingValue(doc, "scenarios")
-		if seq == nil || seq.Kind != yaml.SequenceNode {
-			seq = &yaml.Node{}
-		}
-		for _, sc := range seq.Content {
-			idNode := mappingValue(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{sc}}, "id")
-			if idNode == nil || idNode.Kind != yaml.ScalarNode {
+		for _, sc := range spec.entries {
+			if !sc.named {
 				unparsed = append(unparsed, p)
 				continue
 			}
-			canon, err := yaml.Marshal(stripPositions(sc))
-			if err != nil {
-				return scenarioSet{}, err
+			if prev, dup := out[sc.id]; dup {
+				dups = append(dups, duplicate{id: sc.id, first: prev.file, again: p})
 			}
-			if prev, dup := out[idNode.Value]; dup {
-				dups = append(dups, duplicate{id: idNode.Value, first: prev.file, again: p})
-			}
-			out[idNode.Value] = scenarioVersion{file: p, canon: canon}
-			order[p] = append(order[p], idNode.Value)
+			out[sc.id] = scenarioVersion{file: p, text: sc.text}
+			order[p] = append(order[p], sc.id)
 		}
-		var spec model.Spec
-		if strictyaml.Decode(data, &spec) == nil {
-			if len(spec.ExpandTables(strictyaml.DecodeNode)) > 0 {
-				unparsed = append(unparsed, p)
-			}
-			for _, pr := range spec.CanonicalPaths() {
-				spellings = append(spellings, spelling{file: p, problem: pr})
-			}
-			for i := range spec.Scenarios {
-				if c := spec.Scenarios[i].Case; c != nil {
-					if prev, dup := out[spec.Scenarios[i].ID]; dup {
-						dups = append(dups, duplicate{id: spec.Scenarios[i].ID, first: prev.file, again: p + " (table " + c.Label() + ")"})
-					} else {
-						out[spec.Scenarios[i].ID] = scenarioVersion{file: p, canon: c.Canon, typed: &spec.Scenarios[i]}
-						order[p] = append(order[p], spec.Scenarios[i].ID)
-					}
-					continue
+		if spec.typed == nil {
+			continue
+		}
+		if spec.badTables {
+			unparsed = append(unparsed, p)
+		}
+		for _, pr := range spec.spellings {
+			spellings = append(spellings, spelling{file: p, problem: pr})
+		}
+		for i := range spec.typed.Scenarios {
+			sc := &spec.typed.Scenarios[i]
+			if c := sc.Case; c != nil {
+				if prev, dup := out[sc.ID]; dup {
+					dups = append(dups, duplicate{id: sc.ID, first: prev.file, again: p + " (table " + c.Label() + ")"})
+				} else {
+					out[sc.ID] = scenarioVersion{file: p, text: &scenarioText{canon: c.Canon}, typed: sc}
+					order[p] = append(order[p], sc.ID)
 				}
-				if v, ok := out[spec.Scenarios[i].ID]; ok && v.file == p {
-					v.typed = &spec.Scenarios[i]
-					out[spec.Scenarios[i].ID] = v
-				}
+				continue
+			}
+			if v, ok := out[sc.ID]; ok && v.file == p {
+				v.typed = sc
+				out[sc.ID] = v
 			}
 		}
 	}
@@ -735,11 +732,21 @@ func commonOrder(ids, other []string) []string {
 	return out
 }
 
+type specSide struct {
+	tree                      map[string]gitrepo.Entry
+	root, configPath, mutants string
+	listed                    map[string]bool
+}
+
+func (s specSide) holds(p string) bool {
+	return scenarioFile(p, s.tree[p], s.root, s.configPath, s.mutants, s.listed)
+}
+
 func scenarioFile(p string, e gitrepo.Entry, root, configPath, mutants string, listed map[string]bool) bool {
 	if listed != nil {
 		return listed[p] && p != configPath && p != mutants && e.Regular()
 	}
-	return strings.HasPrefix(p, root+"/") && (strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml")) &&
+	return strings.HasPrefix(p, root+"/") && yamlFile(p) &&
 		p != configPath && p != mutants && !strings.HasPrefix(p, root+"/environments/") && !strings.HasPrefix(p, approvedRoot(configPath)) && e.Regular()
 }
 
@@ -754,7 +761,7 @@ func (c ScenarioChange) compared() bool {
 	return c.Change == "modified" || c.Change == "renamed" || c.Modified
 }
 
-func compareScenarios(base, head map[string]scenarioVersion, renames map[string]renameMatch) []ScenarioChange {
+func compareScenarios(base, head map[string]scenarioVersion, renames map[string]renameMatch) ([]ScenarioChange, error) {
 	var out []ScenarioChange
 	renamed := map[string]bool{}
 	for _, m := range renames {
@@ -763,13 +770,21 @@ func compareScenarios(base, head map[string]scenarioVersion, renames map[string]
 	for _, id := range slices.Sorted(maps.Keys(base)) {
 		b := base[id]
 		h, ok := head[id]
-		switch {
-		case renamed[id]:
-		case !ok:
+		if renamed[id] {
+			continue
+		}
+		if !ok {
 			out = append(out, ScenarioChange{Change: "removed", ID: id, File: b.file})
+			continue
+		}
+		same, err := b.text.same(h.text)
+		if err != nil {
+			return nil, err
+		}
+		switch {
 		case b.file != h.file:
-			out = append(out, ScenarioChange{Change: "moved", ID: id, File: h.file, FromFile: b.file, Modified: !bytes.Equal(b.canon, h.canon)})
-		case !bytes.Equal(b.canon, h.canon):
+			out = append(out, ScenarioChange{Change: "moved", ID: id, File: h.file, FromFile: b.file, Modified: !same})
+		case !same:
 			out = append(out, ScenarioChange{Change: "modified", ID: id, File: h.file})
 		}
 	}
@@ -783,19 +798,19 @@ func compareScenarios(base, head map[string]scenarioVersion, renames map[string]
 		}
 		out = append(out, ScenarioChange{Change: "added", ID: id, File: head[id].file})
 	}
-	return out
+	return out, nil
 }
 
-func protectedPaths(repo Source, tree map[string]gitrepo.Entry, configPath string) []string {
+func protectedPaths(repo *records, tree map[string]gitrepo.Entry, configPath string) []string {
 	e, ok := tree[configPath]
 	if !ok || !e.Regular() {
 		return nil
 	}
-	data, err := repo.Blob(e.OID)
+	rec, err := repo.of(e.OID)
 	if err != nil {
 		return nil
 	}
-	doc, err := strictyaml.Parse(data)
+	doc, err := rec.document().Node()
 	if err != nil {
 		return nil
 	}
@@ -810,7 +825,7 @@ func protectedPaths(repo Source, tree map[string]gitrepo.Entry, configPath strin
 	return paths
 }
 
-func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (cfg *model.Config, found, loose bool, err error) {
+func readConfig(repo *records, tree map[string]gitrepo.Entry, configPath string) (cfg *model.Config, found, loose bool, err error) {
 	e, ok := tree[configPath]
 	if !ok {
 		return nil, false, false, nil
@@ -818,13 +833,17 @@ func readConfig(repo Source, tree map[string]gitrepo.Entry, configPath string) (
 	if !e.Regular() {
 		return nil, true, false, nil
 	}
-	data, err := repo.Blob(e.OID)
+	rec, err := repo.of(e.OID)
 	if err != nil {
 		return nil, true, false, err
 	}
 	var strict model.Config
-	if strictyaml.Decode(data, &strict) == nil {
+	if rec.document().Decode(&strict) == nil {
 		return &strict, true, false, nil
+	}
+	data, err := repo.Blob(e.OID)
+	if err != nil {
+		return nil, true, false, err
 	}
 	var lenient model.Config
 	if yaml.Unmarshal(data, &lenient) != nil {

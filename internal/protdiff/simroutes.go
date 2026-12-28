@@ -17,7 +17,6 @@ import (
 	"github.com/bezmoradi/proctor/protocol/pattern"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
-	"proctor/internal/strictyaml"
 )
 
 const (
@@ -107,7 +106,7 @@ func (l simLoad) parsed() bool {
 	return l.file != nil || l.oidc != nil || l.mail != nil || l.grpc != nil || l.mcp != nil
 }
 
-func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry, protected []string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) ([]Weakening, []ExpectationChange, map[string]bool, error) {
+func compareSimRoutes(repo *records, root string, bt, ht map[string]gitrepo.Entry, protected []string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) ([]Weakening, []ExpectationChange, map[string]bool, error) {
 	named := map[string]namedRoutes{
 		simKindHTTP: fakeReadRoutes(model.FakeHTTP, "$.route", bs, hs, bc, hc),
 		simKindWS:   fakeReadRoutes(model.FakeWS, "$.route", bs, hs, bc, hc),
@@ -122,7 +121,7 @@ func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry,
 	var es []ExpectationChange
 	shaped := map[string]bool{}
 	for _, p := range protected {
-		if !strings.HasSuffix(p, ".yaml") && !strings.HasSuffix(p, ".yml") && kinds[p] == "" {
+		if !yamlFile(p) && kinds[p] == "" {
 			continue
 		}
 		if renamedFrom[p] {
@@ -240,7 +239,25 @@ func movedAway(e gitrepo.Entry, from, to map[string]gitrepo.Entry) bool {
 	return false
 }
 
-func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (simLoad, error) {
+func simShape(doc *yaml.Node) string {
+	switch {
+	case simShaped(doc):
+		return simKindHTTP
+	case wsShaped(doc):
+		return simKindWS
+	case mailShaped(doc):
+		return simKindMail
+	case oidcShaped(doc):
+		return simKindOIDC
+	case grpcShaped(doc):
+		return simKindGRPC
+	case mcpShaped(doc):
+		return simKindMCP
+	}
+	return ""
+}
+
+func loadSimFile(repo *records, tree map[string]gitrepo.Entry, p, kind string) (simLoad, error) {
 	e, ok := tree[p]
 	if !ok {
 		return simLoad{}, nil
@@ -250,31 +267,18 @@ func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (si
 		l.shaped, l.kind = kind != "", kind
 		return l, nil
 	}
-	data, err := repo.Blob(e.OID)
+	rec, err := repo.of(e.OID)
 	if err != nil {
 		return l, err
 	}
-	doc, err := strictyaml.Parse(data)
-	if kind == "" && err == nil {
-		switch {
-		case simShaped(doc):
-			kind = simKindHTTP
-		case wsShaped(doc):
-			kind = simKindWS
-		case mailShaped(doc):
-			kind = simKindMail
-		case oidcShaped(doc):
-			kind = simKindOIDC
-		case grpcShaped(doc):
-			kind = simKindGRPC
-		case mcpShaped(doc):
-			kind = simKindMCP
-		}
+	if kind == "" {
+		kind = rec.simShape()
 	}
 	if kind == "" {
 		return l, nil
 	}
 	l.shaped, l.kind = true, kind
+	doc, err := rec.document().Node()
 	if err != nil {
 		return l, nil
 	}

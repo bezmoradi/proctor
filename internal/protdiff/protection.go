@@ -10,7 +10,6 @@ import (
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
-	"proctor/internal/strictyaml"
 )
 
 func redactionAdded(b, h *model.Config) []Weakening {
@@ -51,16 +50,16 @@ func redactionAdded(b, h *model.Config) []Weakening {
 	return out
 }
 
-func rawConfigList(repo Source, tree map[string]gitrepo.Entry, configPath, key string) (list []string, parsed, decoded bool) {
+func rawConfigList(repo *records, tree map[string]gitrepo.Entry, configPath, key string) (list []string, parsed, decoded bool) {
 	e, ok := tree[configPath]
 	if !ok || !e.Regular() {
 		return nil, false, false
 	}
-	data, err := repo.Blob(e.OID)
+	rec, err := repo.of(e.OID)
 	if err != nil {
 		return nil, false, false
 	}
-	doc, err := strictyaml.Parse(data)
+	doc, err := rec.document().Node()
 	if err != nil {
 		return nil, false, false
 	}
@@ -74,7 +73,7 @@ func rawConfigList(repo Source, tree map[string]gitrepo.Entry, configPath, key s
 	return list, true, true
 }
 
-func protectionNarrowed(repo Source, configPath string, was, now []string, bt, ht map[string]gitrepo.Entry) []Weakening {
+func protectionNarrowed(repo *records, configPath string, was, now []string, bt, ht map[string]gitrepo.Entry) []Weakening {
 	root := path.Dir(configPath)
 	var out []Weakening
 	bo, bParsed, bOK := rawConfigList(repo, bt, configPath, "protected_owners")

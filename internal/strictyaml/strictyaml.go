@@ -62,11 +62,36 @@ func Decode(data []byte, v any) error {
 }
 
 func DecodeRoot(data []byte, root string, v any) error {
+	return Read(data).decode(v, root)
+}
+
+type Document struct {
+	doc  *document
+	errs Errors
+}
+
+func Read(data []byte) *Document {
 	doc, errs := parse(data)
-	if doc == nil {
-		return errs
+	return &Document{doc: doc, errs: errs}
+}
+
+func (d *Document) Node() (*yaml.Node, error) {
+	if len(d.errs) > 0 {
+		return nil, d.errs
 	}
-	return doc.into(v, root, errs)
+	root := d.doc.root
+	return &yaml.Node{Kind: yaml.DocumentNode, Line: root.Line, Column: root.Column, Content: []*yaml.Node{root}}, nil
+}
+
+func (d *Document) Decode(v any) error {
+	return d.decode(v, "")
+}
+
+func (d *Document) decode(v any, root string) error {
+	if d.doc == nil {
+		return d.errs
+	}
+	return d.doc.into(v, root, slices.Clone(d.errs))
 }
 
 func DecodeDocument(data []byte, v any) (*yaml.Node, error) {
@@ -669,11 +694,7 @@ func kindName(t reflect.Type) string {
 }
 
 func Parse(data []byte) (*yaml.Node, error) {
-	doc, errs := parse(data)
-	if len(errs) > 0 {
-		return nil, errs
-	}
-	return &yaml.Node{Kind: yaml.DocumentNode, Line: doc.root.Line, Column: doc.root.Column, Content: []*yaml.Node{doc.root}}, nil
+	return Read(data).Node()
 }
 
 func parse(data []byte) (*document, Errors) {

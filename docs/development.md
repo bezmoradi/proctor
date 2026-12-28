@@ -40,7 +40,7 @@ sh scripts/verify.sh
 
 ## Data races
 
-`scripts/check-race.sh` builds `proctor`, its drivers and `proctor-sim` with Go's race detector into a temporary folder, and runs with them the self-check's scenarios that do things side by side: several instances, interrupts, simulators, `proctor validate` and `proctor prove`. It fails when a scenario fails or when any of those programs has a data race, and prints what the detector found. The scenarios are named in the script: when you add code that runs side by side, add one that reaches it, and that leaves room for this build, in which a step can take several times as long: a step has at most 60 seconds.
+`scripts/check-race.sh` builds `proctor`, its drivers and `proctor-sim` with Go's race detector into a temporary folder, and runs with them the self-check's scenarios that do things side by side: several instances, interrupts, simulators, `proctor validate`, `proctor diff` and `proctor prove`. It fails when a scenario fails or when any of those programs has a data race, and prints what the detector found. The scenarios are named in the script: when you add code that runs side by side, add one that reaches it, and that leaves room for this build, in which a step can take several times as long: a step has at most 60 seconds.
 
 A program that a scenario starts passes on neither its exit code nor its stderr, and gets only the environment variables it needs. So the build gives each program the folder its races go to: with `--race`, `scripts/build.sh` adds a file to each program's `main` package that starts the program again with `GORACE` set, under the same process ID, and removes the variable before anything else can see it.
 

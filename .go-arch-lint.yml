@@ -83,7 +83,7 @@ deps:
     mayDependOn: [applogs, expr, integrity, lifecycle, model, parallel, toolpath, transcript]
     canUse: [protocol, protocol-duration, protocol-plural, protocol-refs, protocol-schema, protocol-secretname]
   protdiff:
-    mayDependOn: [expr, gitrepo, integrity, model, strictyaml, transcript]
+    mayDependOn: [expr, gitrepo, integrity, model, parallel, strictyaml, transcript]
     canUse: [protocol-clipolicy, protocol-duration, protocol-pattern, protocol-plural, yaml]
   lifecycle:
     mayDependOn: [model, toolpath]

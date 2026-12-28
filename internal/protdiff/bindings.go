@@ -8,12 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
-	"proctor/internal/strictyaml"
 )
 
 type bindingDoc struct {
@@ -28,32 +25,22 @@ const (
 )
 
 type bindingReader struct {
-	repo       Source
+	repo       *records
 	configPath string
-	decoded    map[string]map[string]any
 }
 
 func (r *bindingReader) read(tree map[string]gitrepo.Entry, paths []string) (map[string]bindingDoc, error) {
 	out := map[string]bindingDoc{}
 	for _, p := range paths {
 		e, ok := tree[p]
-		if !ok || !e.Regular() || p == r.configPath || strings.HasPrefix(p, approvedRoot(r.configPath)) ||
-			!strings.HasSuffix(p, ".yaml") && !strings.HasSuffix(p, ".yml") {
+		if !ok || !e.Regular() || p == r.configPath || strings.HasPrefix(p, approvedRoot(r.configPath)) || !yamlFile(p) {
 			continue
 		}
-		raw, seen := r.decoded[e.OID]
-		if !seen {
-			data, err := r.repo.Blob(e.OID)
-			if err != nil {
-				return nil, err
-			}
-			var typed model.Binding
-			if strictyaml.Decode(data, &typed) != nil || yaml.Unmarshal(data, &raw) != nil || len(raw) == 0 {
-				raw = nil
-			}
-			r.decoded[e.OID] = raw
+		rec, err := r.repo.of(e.OID)
+		if err != nil {
+			return nil, err
 		}
-		if raw != nil {
+		if raw := rec.asBinding(); raw != nil {
 			out[p] = bindingDoc{entry: e, raw: raw}
 		}
 	}
