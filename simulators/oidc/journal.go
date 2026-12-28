@@ -197,10 +197,7 @@ func (c *Config) entry(r *http.Request, endpoint string, b body) *Entry {
 			keep(e.Form, name, values, c.redactForm[name])
 		}
 	case len(b.raw) > 0:
-		s := cutText(b.raw, MaxBodyKept)
-		if b.isForm {
-			s = cutText(c.redactFormText(b.raw), MaxBodyKept)
-		}
+		s := cutText(c.redactFormText(b.raw), MaxBodyKept)
 		e.BodyText = &s
 		e.BodyTruncated = len(b.raw) > MaxBodyKept || b.tooLarge
 		e.size += int64(len(s))

@@ -17,7 +17,7 @@ def grpc(at):
 
 def oidc(at):
     secret = f"grant_type=none&client_secret={SECRET}"
-    for body, kind in (secret, FORM), (secret + "&note=%zz", FORM):
+    for body, kind in (secret, FORM), (secret + "&note=%zz", FORM), (secret, "text/plain"), (secret + "&note=" + "x" * (1 << 20), FORM):
         ask(f"http://127.0.0.1:{at}/token", body.encode(), kind)
 
 

@@ -121,7 +121,7 @@ scenarios:
               run: exit 2: ERROR    die |RESULT: ERROR
               after its keeper ended, the driver started another; the program ended once the driver did
   - id: RPD-010
-    name: "a fake of a gRPC service hides the fields its redact lists, also inside other messages and lists, and a fake of an OpenID Connect provider hides a secret in a form it can't read"
+    name: "a fake of a gRPC service hides the fields its redact lists, also inside other messages and lists, and a fake of an OpenID Connect provider hides a secret in a form it can't read or doesn't accept"
     steps:
       - id: hidden
         do: cli.run
@@ -134,3 +134,5 @@ scenarios:
               grpc: {"card": {"brand": "visa", "number": "[redacted]"}, "name": "ada", "others": [{"brand": "visa", "number": "[redacted]"}, {"brand": "visa", "number": "[redacted]"}], "pin": "[redacted]"}
               oidc: {"client_secret": ["[redacted]"], "grant_type": ["none"]}
               oidc: "grant_type=none&client_secret=[redacted]&note=%zz"
+              oidc: "grant_type=none&client_secret=[redacted]"
+              oidc: "grant_type=none&client_secret=[redacted]&note=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
