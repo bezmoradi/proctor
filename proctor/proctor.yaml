@@ -763,6 +763,11 @@ drivers:
           args: [proctor/environments/selfcheck/diff-guards/run.sh]
           kind: observe
           extra_args: 1
+        driver-secrets:
+          program: sh
+          args: [proctor/environments/selfcheck/driver-secrets/run.sh]
+          kind: observe
+          extra_args: 1
         reported-runs:
           program: sh
           args: [proctor/environments/selfcheck/reported-runs/run.sh]
