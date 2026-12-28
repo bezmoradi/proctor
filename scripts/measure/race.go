@@ -57,7 +57,7 @@ func race(ctx context.Context, args []string) (int, error) {
 	if len(project.withoutRace) > 0 {
 		fmt.Printf("Built without the race detector, so not checked: %s\n", strings.Join(project.withoutRace, ", "))
 	}
-	return clean(ctx, "No data race."), nil
+	return clean(ctx, "No data race in what these scenarios ran."), nil
 }
 
 func (c *copied) runWhole(ctx context.Context, args []string) error {

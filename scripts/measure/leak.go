@@ -25,6 +25,7 @@ const (
 	judgedMemory = 4096
 	memoryFigure = "memory"
 	calledFrom   = ", called from "
+	needNot      = "; when that is as it should be, name it in comeAndGo in project.go)"
 )
 
 type leftBehind struct {
@@ -94,6 +95,9 @@ func leak(ctx context.Context, args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := knownPrograms(c.programs); err != nil {
+		return 0, err
+	}
 	if err := os.MkdirAll(keep, 0o750); err != nil {
 		return 0, err
 	}
@@ -102,8 +106,15 @@ func leak(ctx context.Context, args []string) (int, error) {
 	if err != nil || finishErr != nil {
 		return code, finishErr
 	}
-	code = max(code, g.judge(ctx, c.programs))
+	all, err := c.examine()
+	if err != nil {
+		return 0, err
+	}
 	c.sayKilled()
+	leaks, err := g.judge(ctx, all)
+	if code = max(code, leaks); code == exitClean && err != nil {
+		return 0, err
+	}
 	fmt.Printf("%s holds what each look saw.\n", keep)
 	return code, nil
 }
@@ -230,49 +241,76 @@ func (s *series) total(figure string, amounts map[string]float64) float64 {
 	return sum
 }
 
-func (g *grown) judge(ctx context.Context, programs []string) int {
-	code := exitClean
+func (g *grown) judge(ctx context.Context, programs []tally) (int, error) {
 	var lasting []*series
-	judged := map[string]bool{}
+	judged, passing := map[string]bool{}, map[string]bool{}
 	for _, key := range slices.Sorted(maps.Keys(g.all)) {
 		if s := g.all[key]; len(s.looks) == g.whole {
 			lasting = append(lasting, s)
 			judged[s.program] = true
+		} else {
+			passing[s.program] = true
 		}
 	}
-	fmt.Printf("Left behind after %d and after %d units of work, medians of %d looks each; %d more to warm up.\n\n", fewUnits, manyUnits, pairs, g.warm)
-	fmt.Printf("%-40s %-12s %14s %14s %16s\n", "program", "", fmt.Sprintf("after %d", fewUnits), fmt.Sprintf("after %d", manyUnits), "chance of noise")
+	code, unknown := exitClean, []string{}
+	if len(lasting) > 0 {
+		fmt.Printf("Left behind after %d and after %d units of work, medians of %d looks each; %d more to warm up.\n\n", fewUnits, manyUnits, pairs, g.warm)
+		fmt.Printf("%-40s %-12s %14s %14s %16s\n", "program", "", fmt.Sprintf("after %d", fewUnits), fmt.Sprintf("after %d", manyUnits), "chance of noise")
+	}
 	for _, s := range lasting {
 		for _, f := range leakFigures {
 			amount := func(l leftBehind) float64 { return s.total(f.name, f.of(l)) }
 			few, many := s.leftAfter(fewUnits, g.warm, amount), s.leftAfter(manyUnits, g.warm, amount)
 			chance := chanceOfNoise(few, many)
-			grows := chance < leakChance/float64(len(leakFigures)*len(lasting)) && median(many) > max(0, median(few))
+			more := chance < leakChance/float64(len(leakFigures)*len(lasting)) && median(many) > max(0, median(few))
+			each := (median(many) - median(few)) / (manyUnits - fewUnits)
 			verdict := ""
 			switch {
-			case !grows:
-			case f.name == memoryFigure && (median(many)-median(few))/(manyUnits-fewUnits) < judgedMemory:
-				verdict = fmt.Sprintf("GROWS, not judged: under %d bytes with each unit, as a library's buffers do", judgedMemory)
-			default:
+			case more && (f.name != memoryFigure || each >= judgedMemory):
 				verdict = "GROWS"
 				code = exitFindings
+			case more:
+				verdict = fmt.Sprintf("GROWS, too little to judge: under %d bytes with each unit, as a library's buffers do", judgedMemory)
+				unknown = append(unknown, f.name+" of "+s.name+" (it grows, but too little to judge; give each unit more work)")
 			}
 			fmt.Printf("%-40s %-12s %14s %14s %16.4f  %s\n", s.name, f.name, signed(median(few)), signed(median(many)), chance, verdict)
 			if f.name == memoryFigure {
 				s.printKept(g.warm)
 			}
-			if grows {
+			if verdict != "" {
 				s.printPlaces(g.warm, f.name, f.of)
 			}
-			if grows && f.name == memoryFigure {
+			if verdict != "" && f.name == memoryFigure {
 				fmt.Println("    Data kept on purpose, such as a cache that expires later, looks the same from outside.")
 			}
 		}
 	}
-	for _, program := range programs {
-		if g.reported(program) && !judged[program] {
-			fmt.Printf("%s: no process of it lived through all the work, so only goroutines that can never go on are looked for.\n", program)
+	fmt.Println()
+	var stuckOnly, never []string
+	for _, t := range programs {
+		mayEnd := slices.Contains(project.comeAndGo, t.program)
+		switch {
+		case judged[t.program]:
+			if passing[t.program] {
+				fmt.Printf("%s: processes of it that didn't live through all the work weren't judged.\n", t.program)
+			}
+		case passing[t.program] && mayEnd:
+			stuckOnly = append(stuckOnly, t.program)
+		case passing[t.program]:
+			unknown = append(unknown, t.program+" (no process of it lived through all the work"+needNot)
+		case t.started > 0:
+			unknown = append(unknown, t.program+" (it was started, and ended without a report)")
+		case mayEnd:
+			never = append(never, t.program)
+		default:
+			unknown = append(unknown, t.program+" (nothing this built of it was started"+needNot)
 		}
+	}
+	if len(never) > 0 {
+		fmt.Printf("Never started, so nothing is known about them: %s\n", strings.Join(never, ", "))
+	}
+	if len(unknown) > 0 {
+		fmt.Printf("Not judged: %s\n", strings.Join(unknown, ", "))
 	}
 	stuck := map[string]float64{}
 	for key, places := range g.stuck {
@@ -285,19 +323,29 @@ func (g *grown) judge(ctx context.Context, programs []string) int {
 		fmt.Printf("STUCK for good, %.0f goroutines of %s\n", stuck[place], place)
 		code = exitFindings
 	}
-	if code == exitClean {
-		return clean(ctx, "\nNo leak found.")
+	switch {
+	case code == exitFindings:
+		return code, nil
+	case len(unknown) > 0:
+		return 0, errors.New("it can't say that nothing leaks, since it didn't judge all it should")
 	}
-	return code
+	var says []string
+	if len(judged) > 0 {
+		says = append(says, "No leak found in "+strings.Join(slices.Sorted(maps.Keys(judged)), ", ")+".")
+	}
+	if len(stuckOnly) > 0 {
+		says = append(says, "No goroutine waits for good in "+strings.Join(stuckOnly, ", ")+", which didn't stay up, so nothing else of it was judged.")
+	}
+	return clean(ctx, strings.Join(says, "\n")), nil
 }
 
-func (g *grown) reported(program string) bool {
-	for _, s := range g.all {
-		if s.program == program {
-			return true
+func knownPrograms(programs []string) error {
+	for _, name := range slices.Concat(project.comeAndGo, slices.Sorted(maps.Keys(project.keeps))) {
+		if !slices.Contains(programs, name) {
+			return fmt.Errorf("project.go names %s in comeAndGo or keeps, and no program to measure is called that", name)
 		}
 	}
-	return false
+	return nil
 }
 
 func (s *series) printKept(warm int) {

@@ -63,6 +63,7 @@ type details struct {
 	leak        []string
 	longer      func(ctx context.Context, c *copied, units int, look func() error) (ended, error)
 	keeps       map[string][]string
+	comeAndGo   []string
 	withoutRace []string
 	broken      *breaking
 	recorded    string
