@@ -1932,3 +1932,234 @@ scenarios:
               no weakenings
               == moved
                sim_route_match_widened pay.yaml route charged: route charged moved before route declined and may answer calls it answered
+
+  - id: DIF-081
+    name: proctor diff lists each way a gRPC route's match may accept more calls as sim_route_match_widened, one that accepts fewer as narrowed, a new id alone as renamed, and nothing when only the spelling changed
+    steps:
+      - id: grpc-match
+        do: cli.run
+        with: { command: sim-guards, args: [grpc-match] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == another-method
+              Weakenings (review these first):
+                sim_route_match_widened proctor/environments/sims/pay.yaml route declined: route declined's match may now accept calls it refused, so a call the application gets wrong may still be answered
+                    method: pay.v1.Payments/Charge -> pay.v1.Payments/Refund
+              == another-service
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               method: pay.v1.Payments/Charge -> pay.v1.Refunds/Charge
+              == metadata-gone
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.x-region: - "eu"
+              == metadata-another-text
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.x-region: "eu" -> "us"
+              == metadata-another-pattern
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.authorization: matches "Bearer .+" -> matches ".*"
+              == metadata-text-the-pattern-refuses
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.authorization: matches "Bearer .+" -> "Basic abc"
+              == message-gone
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               message: - {"amount_cents":999,"card":{"brand":"visa"}}
+              == message-field-gone
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               message: {"amount_cents":999,"card":{"brand":"visa"}} -> {"amount_cents":999}
+              == message-inner-field-gone
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               message: {"amount_cents":999,"card":{"brand":"visa"}} -> {"amount_cents":999,"card":{}}
+              == message-another-value
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               message: {"amount_cents":999,"card":{"brand":"visa"}} -> {"amount_cents":0,"card":{"brand":"visa"}}
+              == narrower
+              Other changes:
+               pay.yaml route declined sim_route_match_narrowed: pay.v1.Payments/Charge with metadata.authorization matches "Bearer .+", metadata.x-region "eu", message {"amount_cents":999,"card":{"brand":"visa"}} -> pay.v1.Payments/Charge with metadata.authorization "Bearer sim", metadata.x-region "eu", message {"amount_cents":999,"card":{"brand":"visa","last4":"4242"}}
+               pay.yaml route charged sim_route_match_narrowed: pay.v1.Payments/Charge -> pay.v1.Payments/Charge with metadata.x-region "us"
+              no weakenings
+              == same-in-other-words
+              no weakenings
+              == another-id
+              Other changes:
+               pay.yaml route refused sim_route_renamed: declined -> refused
+              no weakenings
+              == another-id-and-match
+               sim_route_removed pay.yaml route declined: route declined (pay.v1.Payments/Charge) was removed
+               sim_route_match_widened pay.yaml route refused: added route refused (pay.v1.Payments/Charge with metadata.authorization matches "Bearer .+", message {"amount_cents":999,"card":{"brand":"visa"}}) comes before route charged and may answer calls it answered
+              == ids-swapped
+               sim_response_changed pay.yaml route charged: route charged answers differently
+               message.id: - "ch_1"
+               message.total: - {"currency":"EUR","units":15}
+               status.code: + "FAILED_PRECONDITION"
+               status.message: + "declined"
+               delay: "50ms" -> null
+               sim_route_match_widened pay.yaml route charged: route charged moved before route declined and may answer calls it answered
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.authorization: - matches "Bearer .+"
+               metadata.x-region: - "eu"
+               message: - {"amount_cents":999,"card":{"brand":"visa"}}
+               sim_response_changed pay.yaml route declined: route declined answers differently
+               message.id: + "ch_1"
+               message.total: + {"currency":"EUR","units":15}
+               status.code: - "FAILED_PRECONDITION"
+               status.message: - "declined"
+               delay: null -> "50ms"
+              Other changes:
+               pay.yaml route charged sim_route_match_narrowed: pay.v1.Payments/Charge -> pay.v1.Payments/Charge with metadata.authorization matches "Bearer .+", metadata.x-region "eu", message {"amount_cents":999,"card":{"brand":"visa"}}
+
+  - id: DIF-082
+    name: proctor diff compares a gRPC route file that was moved, edited or no longer named, lists every route of a removed one, first those a step reads, and says so when one side doesn't decode
+    steps:
+      - id: grpc-files
+        do: cli.run
+        with: { command: sim-guards, args: [grpc-files] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == removed
+              Weakenings (review these first):
+                sim_route_removed    proctor/environments/sims/pay.yaml route watch: the route file was removed with route watch (pay.v1.Payments/WatchCharge), so a sim that served it no longer answers that call; fake.received reads it in A-1 asked
+                sim_route_removed    proctor/environments/sims/pay.yaml route declined: the route file was removed with route declined (pay.v1.Payments/Charge), so a sim that served it no longer answers that call
+                sim_route_removed    proctor/environments/sims/pay.yaml route charged: the route file was removed with route charged (pay.v1.Payments/Charge), so a sim that served it no longer answers that call
+              == moved
+              no weakenings
+              == moved-and-looser
+               sim_route_match_widened paid.yaml route declined: route declined's match may now accept calls it refused
+               metadata.x-region: - "eu"
+              == not-named
+               sim_file_unbound driver vendor: policy file no longer names environments/sims/pay.yaml
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.x-region: - "eu"
+              == unknown-key
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == unknown-key-in-route
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == unknown-key-in-match
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == another-version
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == id-twice
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == no-id
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == no-method
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == bad-pattern
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == no-routes
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+
+  - id: DIF-083
+    name: proctor diff lists what changed in a mail user's mailbox as sim_user_changed and a header the sim now hides as sim_redact_widened, with a user added or removed among the other changes, and says so when one side doesn't decode
+    steps:
+      - id: mail
+        do: cli.run
+        with: { command: sim-guards, args: [mail] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == another-password
+              Weakenings (review these first):
+                sim_user_changed     proctor/environments/sims/mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env, so what the application reads or where its mail lands is checked against another mailbox
+                    user billing@example.test.password_env: "BILLING_PASSWORD" -> "SUPPORT_PASSWORD"
+              == another-address
+               sim_user_changed mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.addresses[0]: "billing@example.test" -> "accounts@example.test"
+              == sent-mail-not-kept
+               sim_user_changed mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.save_sent: - true
+              == folder-gone
+               sim_user_changed mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.folders: - {"name":"Archive"}
+              == one-of-two-equal-messages-gone
+               sim_user_changed mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.messages: - {"folder":"INBOX","from":"a@example.test","subject":"Invoice","text":"pay"}
+              == another-message
+               sim_user_changed mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.messages[0].text: "pay" -> "paid"
+               user billing@example.test.messages[1].text: "pay" -> "paid"
+              == hides-more
+              Weakenings (review these first):
+                sim_redact_widened   proctor/environments/sims/mail.yaml: the sim now hides more of the mail the application sends, so a claim on a mail fake's received such as none, excludes or differs may pass only because it sees [redacted], and a secret there is no longer found
+                    redact.headers: + "subject"
+              == hides-less
+              Other changes:
+               mail.yaml sim_redact_removed: redact.headers x-signature -> (none)
+              no weakenings
+              == another-user
+              Other changes:
+               mail.yaml sim_user_removed: support -> (none)
+               mail.yaml sim_user_added: (none) -> sales
+              no weakenings
+              == same-in-other-words
+              no weakenings
+              == unknown-key
+               not_analysed mail.yaml: the proctor-sim mail configuration changed but one side doesn't decode as one
+              == no-name
+               not_analysed mail.yaml: the proctor-sim mail configuration changed but one side doesn't decode as one
+              == headers-not-a-list
+               not_analysed mail.yaml: the proctor-sim mail configuration changed but one side doesn't decode as one
+              == another-version
+               not_analysed mail.yaml: the proctor-sim mail configuration changed but one side doesn't decode as one
+              == became-routes
+               not_analysed mail.yaml: the proctor-sim mail configuration changed but one side doesn't decode as one
+              == moved-and-changed
+               sim_user_changed post.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.save_sent: - true
+
+  - id: DIF-084
+    name: proctor diff lists an HTTP route added before another as sim_route_match_widened when one request could match both by its body, and as added when a body field, a body path or an AI condition rules that out
+    steps:
+      - id: http-order
+        do: cli.run
+        with: { command: sim-guards, args: [http-order] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == body-that-rules-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /rpc with body {"method":"cancel"}
+              no weakenings
+              == inner-body-that-rules-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /rpc with body {"method":"refund","params":{"amount":6}}
+              no weakenings
+              == object-that-rules-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /rpc with body {"method":{"name":"refund"}}
+              no weakenings
+              == body-of-other-fields
+               sim_route_match_widened orders.yaml route early: added route early (POST /rpc with body {"id":1}) comes before route refund and may answer requests it answered
+              == same-number-with-fraction
+               sim_route_match_widened orders.yaml route early: added route early (POST /rpc with body {"params":{"amount":5}}) comes before route refund and may answer requests it answered
+              == body-paths
+               sim_route_match_widened orders.yaml route early: added route early (POST /rpc with body_paths.$.method "cancel") comes before route refund and may answer requests it answered
+              == path-that-rules-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /orders with body_paths.$.paid false
+              no weakenings
+              == path-through-a-list
+               sim_route_match_widened orders.yaml route early: added route early (POST /orders with body_paths.$.items[*].sku "SKU-2") comes before route order and may answer requests it answered
+              == path-with-a-pattern
+               sim_route_match_widened orders.yaml route early: added route early (POST /orders with body_paths.$.paid matches "no") comes before route order and may answer requests it answered
+              == turn-that-rules-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /v1/messages with anthropic turn followup
+              no weakenings
+              == tools-that-rule-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /v1/messages with anthropic tools_exactly [search]
+              no weakenings
+              == tools-that-may-match
+               sim_route_match_widened orders.yaml route early: added route early (POST /v1/messages with anthropic tools_include [search]) comes before route chat and may answer requests it answered
+              == another-api
+               sim_route_match_widened orders.yaml route early: added route early (POST /v1/messages with openai turn followup) comes before route chat and may answer requests it answered
