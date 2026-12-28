@@ -21,6 +21,8 @@ const (
 	dsnSuffix = "_dsn"
 	caSuffix  = "_ca_bundle"
 	dsnForm   = "user:password@tcp(host:3306)/database"
+
+	unparsedDSN = "the DSN doesn't parse; give it in the form " + dsnForm
 )
 
 func ruleError(msgs []string) error {
@@ -109,13 +111,12 @@ func parseDSN(dsn string) (cfg *gomysql.Config, why string) {
 	}
 	defer func() {
 		if recover() != nil {
-			cfg, why = nil, "the DSN doesn't parse; give it in the form "+dsnForm
+			cfg, why = nil, unparsedDSN
 		}
 	}()
 	cfg, err := gomysql.ParseDSN(dsn)
 	if err != nil {
-		msg := strings.ReplaceAll(err.Error(), dsn, "[redacted]")
-		return nil, "the DSN doesn't parse (" + msg + "); give it in the form " + dsnForm
+		return nil, unparsedDSN
 	}
 	switch {
 	case cfg.MultiStatements:
@@ -123,7 +124,7 @@ func parseDSN(dsn string) (cfg *gomysql.Config, why string) {
 	case cfg.AllowAllFiles:
 		return nil, "the DSN sets allowAllFiles, which would let the server read any file the driver can; remove it"
 	case cfg.Net != "tcp" && cfg.Net != "tcp4" && cfg.Net != "tcp6" && cfg.Net != "unix":
-		return nil, fmt.Sprintf("the DSN's network %q isn't tcp or unix", cfg.Net)
+		return nil, "the DSN's network, the text between its @ and its (, isn't tcp or unix; give the DSN in the form " + dsnForm
 	}
 	cfg.ParseTime = false
 	cfg.InterpolateParams = false
@@ -133,7 +134,7 @@ func parseDSN(dsn string) (cfg *gomysql.Config, why string) {
 	cfg.Timeout = ConnectTimeout
 	cfg.Logger = log.New(io.Discard, "", 0)
 	if err := cfg.Apply(gomysql.TinyInt1IsBool(false)); err != nil {
-		return nil, "the DSN doesn't parse; give it in the form " + dsnForm
+		return nil, unparsedDSN
 	}
 	return cfg, ""
 }

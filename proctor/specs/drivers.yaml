@@ -1247,3 +1247,28 @@ scenarios:
               ws cut: seen None, cut True: "1015 x and "
               mcp no server: GET http://127.0.0.1:PORT: dial tcp 127.0.0.1:PORT: connect: connection refused
               sqs cut: 4090 x and [redac...
+
+  - id: DRV-037
+    name: "the mysql, postgres and mongodb drivers say how to write a connection string that doesn't parse without repeating a part of it"
+    steps:
+      - id: bindings
+        do: cli.run
+        with: { command: driver-secrets, args: [bindings] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              mysql shop:KEY(127.0.0.1:3306)/shop: binding: connection shop: the DSN's network, the text between its @ and its (, isn't tcp or unix; give the DSN in the form user:password@tcp(host:3306)/database (MYSQL-01)
+              mysql shop:KEY/shop: binding: connection shop: the DSN doesn't parse; give it in the form user:password@tcp(host:3306)/database (MYSQL-01)
+              mysql shop:a/KEY%zz@tcp(127.0.0.1:3306): binding: connection shop: the DSN doesn't parse; give it in the form user:password@tcp(host:3306)/database (MYSQL-01)
+              mysql shop:a/b?tls=KEY@tcp(127.0.0.1:3306): binding: connection shop: the DSN doesn't parse; give it in the form user:password@tcp(host:3306)/database (MYSQL-01)
+              mysql shop:a/b?parseTime=KEY@tcp(127.0.0.1:3306): binding: connection shop: the DSN doesn't parse; give it in the form user:password@tcp(host:3306)/database (MYSQL-01)
+              postgres postgres://shop:KEY: connection shop: the connection string doesn't parse
+              postgres postgres://shop:a/KEY@127.0.0.1:5432/shop: connection shop: the connection string doesn't parse
+              mongodb mongodb://shop:KEY: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: port must be an integer; correct the URI in the variable (MONGO-04)
+              mongodb mongodb://shop:KEY/?tls=true: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: port must be an integer; correct the URI in the variable (MONGO-04)
+              mongodb mongodb://shop:a/KEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: unescaped slash in password; correct the URI in the variable (MONGO-04)
+              mongodb mongodb://shop:a@KEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: unescaped @ sign in user info; correct the URI in the variable (MONGO-04)
+              mongodb mongodb://shop:a:KEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: unescaped colon in password; correct the URI in the variable (MONGO-04)
+              mongodb mongodb://shop:%zzKEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid percent-encoding in password; correct the URI in the variable (MONGO-04)
