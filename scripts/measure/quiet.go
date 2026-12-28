@@ -21,6 +21,7 @@ type others struct {
 	busy  time.Duration
 	last  map[int]process
 	used  map[string]time.Duration
+	err   error
 }
 
 func watchOthers() *others {
@@ -31,7 +32,11 @@ func watchOthers() *others {
 
 func (o *others) now() map[int]process {
 	seen := map[int]process{}
-	for _, p := range processes() {
+	all, err := processes()
+	if err != nil {
+		o.err = err
+	}
+	for _, p := range all {
 		if p.pid != os.Getpid() && p.parent != os.Getpid() {
 			seen[p.pid] = p
 		}
@@ -56,6 +61,9 @@ func (o *others) look() {
 }
 
 func (o *others) report() string {
+	if o.err != nil {
+		return fmt.Sprintf("WARNING: whether this machine was quiet isn't known, so a difference in time may be that of other programs: %v", o.err)
+	}
 	took := time.Since(o.began)
 	cores := o.busy.Seconds() / took.Seconds()
 	names := make([]string, 0, len(o.used))
@@ -79,5 +87,5 @@ func load(ctx context.Context) string {
 	if err != nil {
 		return err.Error()
 	}
-	return text[strings.LastIndex(text, "load"):]
+	return text[max(0, strings.LastIndex(text, "load")):]
 }

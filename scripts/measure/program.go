@@ -155,7 +155,7 @@ func end(pid int, waited <-chan error, longest time.Duration) error {
 		}
 	}
 	running := map[int]string{}
-	for _, p := range processes() {
+	for _, p := range listed(processes()) {
 		running[p.pid] = p.command
 	}
 	for _, p := range below {
@@ -203,14 +203,21 @@ type process struct {
 	command     string
 }
 
-func processes() []process {
-	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,time=,stat=,command=").Output()
+func listed(all []process, err error) []process {
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "measure: ps: %v\n", err)
-		return nil
+		fmt.Fprintf(os.Stderr, "measure: %v\n", err)
+	}
+	return all
+}
+
+func processes() ([]process, error) {
+	out, err := output(context.Background(), ".", "ps", "-A", "-o", "pid=,ppid=,time=,stat=,command=")
+	if err != nil {
+		return nil, err
 	}
 	var all []process
-	for line := range strings.Lines(string(out)) {
+	var unread error
+	for line := range strings.Lines(out) {
 		fields := strings.Fields(line)
 		if len(fields) < 5 {
 			continue
@@ -219,12 +226,12 @@ func processes() []process {
 		parent, parentErr := strconv.Atoi(fields[1])
 		used, timeErr := processorTime(fields[2])
 		if errors.Join(pidErr, parentErr, timeErr) != nil {
-			fmt.Fprintf(os.Stderr, "measure: ps printed a line that can't be read: %s", line)
+			unread = fmt.Errorf("ps printed a line that can't be read: %q", line)
 			continue
 		}
 		all = append(all, process{pid: pid, parent: parent, processor: used, line: strings.TrimSpace(line), command: strings.Join(fields[4:], " ")})
 	}
-	return all
+	return all, unread
 }
 
 func processorTime(text string) (time.Duration, error) {
@@ -252,7 +259,7 @@ func processorTime(text string) (time.Duration, error) {
 
 func descendants(pid int) []process {
 	children := map[int][]process{}
-	for _, p := range processes() {
+	for _, p := range listed(processes()) {
 		children[p.parent] = append(children[p.parent], p)
 	}
 	found := append([]process{}, children[pid]...)
