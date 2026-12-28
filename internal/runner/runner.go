@@ -505,10 +505,10 @@ func startError(ctx context.Context, err error) error {
 	}
 	return se
 }
+
 func InterruptedChecking() *SetupError {
 	return &SetupError{ExitCode: ExitError, Msgs: []string{"interrupted while the steps were checked"}, Interrupted: true}
 }
-
 
 type problems struct {
 	code  int
@@ -642,12 +642,13 @@ type Runner struct {
 	logs      applogs.Source
 	logRules  applogs.Rules
 	logLoose  bool
-	logOTel   bool
+	logOTel   *applogs.OTel
+	logStart  applogs.Mark
 	logJudged applogs.Mark
 	logWait   time.Duration
 	logFile   string
 	logSeen   int
-	logMoved  bool
+	logGap    string
 	logHeld   *heldLog
 	at        string
 	atStep    string
@@ -710,15 +711,17 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 		what := "the application's log"
 		r.logFile = b.AppLogs.File
 		if b.AppLogs.OTel != "" {
-			src, r.logOTel = applogs.OTel{Endpoint: b.AppLogs.OTel}, true
+			r.logOTel = &applogs.OTel{Endpoint: b.AppLogs.OTel}
+			src = r.logOTel
 			what = "the logs the application exports to " + b.AppLogs.OTel
 		}
-		if _, err := src.Mark(ctx); err != nil {
+		start, err := src.Mark(ctx)
+		if err != nil {
 			sess.close()
 			return nil, &SetupError{ExitCode: ExitError, Msgs: []string{r.scrub.clean(fmt.Sprintf("app_logs: cannot read %s: %v", what, err))}}
 		}
-		r.logs = src
-		r.logWait = cfg.AppLogs.FlushWaitFor(r.logOTel)
+		r.logs, r.logStart = src, start
+		r.logWait = cfg.AppLogs.FlushWaitFor(r.logOTel != nil)
 		r.logRules = applogs.Rules{Format: cfg.AppLogs.FormatName(), Levels: cfg.AppLogs.EffectiveLevels(), LevelField: cfg.AppLogs.LevelKey(),
 			MessageField: cfg.AppLogs.MessageKey(), Numbers: cfg.AppLogs.NumberLevels()}
 		r.logLoose = cfg.AppLogs.UnparsedAllowed()
@@ -1267,7 +1270,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	r.sess.close()
 	out.Drivers = r.sess.infos()
 	out.checkStarted(r.ran)
-	out.LogSecrets = r.scanWholeLog()
+	out.LogSecrets = r.scanWholeLog(ctx)
 	return out
 }
 

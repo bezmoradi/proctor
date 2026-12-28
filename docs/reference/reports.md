@@ -163,7 +163,7 @@ Every local report, one that stops early included, has `trust` and `summary`.
 | `selection` | object | with `--only` or `--rerun-failed` | `only` (the IDs given), `rerun_failed` (the report given), `selected` and `total` (how many scenarios were selected, of how many) |
 | `dirty_at_start` | list of [steps](#steps) | with [invariants](../guides/specifications.md#environment-invariants), when one didn't hold | the invariant steps that didn't pass before the first scenario, in a local or an authoritative report |
 | `fixtures` | list of objects | with [fixtures](../guides/specifications.md#fixtures) | [Fixtures](#fixtures) |
-| `app_log_secrets` | object | with `app_logs.file` in the binding | [Application logs](#application-logs) |
+| `app_log_secrets` | object | with `app_logs` in the binding | [Application logs](#application-logs) |
 | `instances` | object | on [instances](../guides/parallel-instances.md) | [Instances](#instances) |
 | `unsettled_proof_files` | number | in local mode, with `provenance` | how many [proof](proofs.md) files the manifest lists, none of whose proofs a run settles; `report verdict --mode local` names it in `ACCEPTED` when it isn't 0, and refuses a report without it (feature `report.unsettled_proofs`) |
 
@@ -385,12 +385,12 @@ A scenario's or table's `app_logs` is the [application-log check](../guides/spec
 | `expected` | list of objects | with `expect_logs` | each entry, with `level`, its `message` as compared, text or a mapping with its references replaced (as the specification gives it when a saved value is missing, which `problem` names), `count` when it gives one, `seen`, `result` and `problem`; `NOT_RUN` for one not seen when a step of the scenario or table didn't run |
 | `secret_lines`, `secrets` | number, list of text | when its window holds a known credential or secret | how many lines hold one, and what they hold, never the value |
 
-A run with `app_logs.file` has `app_log_secrets`, the whole log checked for known credentials and secrets:
+A run with `app_logs` has `app_log_secrets`, the whole log checked for known credentials and secrets:
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `result` | text | | its result |
-| `lines_read` | number | | the lines read |
+| `lines_read` | number | | the lines or log records read |
 | `lines` | number | | those holding one outside every scenario's window |
 | `secrets` | list of text | when there are any | what they hold, never the value |
 | `message`, `note` | text | when there are any | why it didn't pass, and what else to know |

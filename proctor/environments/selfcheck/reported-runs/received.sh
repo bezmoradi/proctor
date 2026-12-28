@@ -18,4 +18,4 @@ scenarios:
 Y
 printf '#!/bin/sh\ncp "%s" "$PROCTOR_INSTANCE_DIR/binding.yaml"\n' "$tmp/binding.yaml" >proctor/env/up.sh
 commit base
-lines=4 say logs '^the receiver .*|^[A-Z_]+ +A-1|cannot read the application.*|^RESULT: [A-Z]+' python3 -I "$script" "$tmp/binding.yaml" proctor run --no-progress
+lines=5 say logs '^the receiver .*|^[A-Z_]+ +A-1|cannot read the application.*|^RESULT: [A-Z]+' python3 -I "$script" "$tmp/binding.yaml" proctor run --no-progress

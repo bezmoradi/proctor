@@ -15,6 +15,8 @@ Proctor isn't backward compatible: each release series, such as 0.30, reads only
 
 A fake's `where` with an exact `$.seq`, such as `where: { $.seq: 1 }`, now finds the entry; it never did, so a claim that no such entry exists passed for the wrong reason and now fails when there is one ([Reading what a fake received](../reference/drivers/fakes.md#reading-what-a-fake-received)).
 
+With `app_logs: { otel: … }`, Proctor reads the receiver's log records once more after the last scenario, as it reads a log file, so a run can now fail, or end as an ERROR, under the report's `app_log_secrets` ([Application logs](specifications.md#application-logs)).
+
 `proctor mutate` and `proctor discover` exit 2, no longer 3, when Proctor can't open the folders or locks of the instance they start, as `proctor run` does. Every command exits 2, no longer 3, when Proctor stopped a `git` that hung after Ctrl-C or SIGTERM while it looked for the repository.
 
 A run whose `PROCTOR_ENV_FILE` can't be deleted after `down` now exits 2 and names the file, and a temporary folder that can't be removed is named on stderr ([What the scripts get](environments.md#what-the-scripts-get)).

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -264,7 +265,7 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	}
 	r.logSeen += res.SecretLines
 	if len(w.notes) > 0 {
-		r.logMoved = true
+		r.logGap = "the log file was replaced or truncated during the run, so what was written to it before then wasn't read again"
 	}
 	if len(parts) > 0 {
 		res.Result, res.Message = Fail, strings.Join(parts, "; ")
@@ -274,16 +275,16 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	var errs []string
 	cause := ""
 	switch {
-	case r.logOTel && res.UnparsedCount > 0 && !r.logLoose:
+	case r.logOTel != nil && res.UnparsedCount > 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
 		errs = append(errs, fmt.Sprintf("%d of the %s received during the scenario %s no severity (no severity_number and no severity_text), so %s judged; %s under first_unparsed. Give every record a severity, or set app_logs.unparsed: allow", res.UnparsedCount, plural.Count(len(win.Lines), "log record"), plural.Word(res.UnparsedCount, "has", "have"), plural.Word(res.UnparsedCount, "it wasn't", "they weren't"), plural.Word(res.UnparsedCount, "it is", "the first is")))
-	case r.logOTel && res.UnparsedCount > 0 && res.LinesParsed == 0:
+	case r.logOTel != nil && res.UnparsedCount > 0 && res.LinesParsed == 0:
 		if unseen > 0 {
 			res.Message += "; " + plural.Word(res.UnparsedCount,
 				"the 1 log record received during the scenario has no severity, and app_logs.unparsed: allow skipped it; it is under first_unparsed",
 				fmt.Sprintf("none of the %d log records received during the scenario has a severity, and app_logs.unparsed: allow skipped them all; the first is under first_unparsed", res.UnparsedCount))
 		}
-	case r.logOTel:
+	case r.logOTel != nil:
 		res.FirstUnparsed = ""
 	case nonEmpty > 0 && res.LinesParsed == 0 && !r.logLoose:
 		cause = CauseAppLogsUnparsed
@@ -412,31 +413,57 @@ func addFound(list, found []string) []string {
 
 const logEmptied = "the log file was truncated once this instance's scenarios had ended, so what another instance learned is a secret after that wasn't looked for in it"
 
+const logUnread = "cannot read the application's log after the last scenario: %v"
+
 type heldLog struct {
-	file  *os.File
-	size  int64
-	known int
+	file    *os.File
+	size    int64
+	records []json.RawMessage
+	known   int
 }
 
-func (r *Runner) scanWholeLog() *LogSecrets {
-	if r.logFile == "" {
+type logScan struct {
+	read int
+	keys []partKey
+	hits [][]string
+}
+
+func (r *Runner) scanWholeLog(ctx context.Context) *LogSecrets {
+	switch {
+	case r.logs == nil:
 		return nil
+	case r.logOTel != nil:
+		return r.scanReceiver(ctx)
 	}
-	res := &LogSecrets{Result: Pass}
 	known := r.scrub.knownCount()
 	f, err := os.Open(r.logFile)
 	if err != nil {
-		res.Result, res.Message = Error, r.scrub.clean(fmt.Sprintf("cannot read the application's log after the last scenario: %v", err))
-		return res
+		return r.logUnreadable(err)
 	}
 	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
 		f.Close()
-		res.Result, res.Message = Error, "the application's log isn't a regular file any more, so it wasn't read after the last scenario"
-		return res
+		return &LogSecrets{Result: Error, Message: "the application's log isn't a regular file any more, so it wasn't read after the last scenario"}
 	}
 	res, size := r.scanLog(f)
 	r.logHeld = &heldLog{file: f, size: size, known: known}
 	return res
+}
+
+func (r *Runner) scanReceiver(ctx context.Context) *LogSecrets {
+	known := r.scrub.knownCount()
+	records, missing, err := r.logOTel.All(ctx, r.logStart)
+	if err != nil {
+		return r.logUnreadable(err)
+	}
+	if missing {
+		r.logGap = "the receiver was restarted or refused log records during the run, so those it no longer holds weren't read again"
+	}
+	r.logHeld = &heldLog{records: records, known: known}
+	return r.scanRecords(records)
+}
+
+func (r *Runner) logUnreadable(err error) *LogSecrets {
+	return &LogSecrets{Result: Error, Message: r.scrub.clean(fmt.Sprintf(logUnread, err))}
 }
 
 func (r *Runner) scanLogAgain(out *Outcome) {
@@ -445,8 +472,14 @@ func (r *Runner) scanLogAgain(out *Outcome) {
 		return
 	}
 	r.logHeld = nil
-	defer held.file.Close()
+	if held.file != nil {
+		defer held.file.Close()
+	}
 	if out.LogSecrets.errored() || r.scrub.knownCount() == held.known {
+		return
+	}
+	if held.file == nil {
+		out.LogSecrets = r.scanRecords(held.records)
 		return
 	}
 	res, size := r.scanLog(io.NewSectionReader(held.file, 0, held.size))
@@ -457,42 +490,58 @@ func (r *Runner) scanLogAgain(out *Outcome) {
 	out.LogSecrets = res
 }
 
+func (r *Runner) scanRecords(records []json.RawMessage) *LogSecrets {
+	var seen logScan
+	for _, raw := range records {
+		rec, err := applogs.ReadRecord(raw)
+		if err != nil {
+			return r.logUnreadable(err)
+		}
+		r.scanLine(&seen, raw, append([]string{rec.Text}, rec.Hidden...)...)
+	}
+	return r.judgeScan(seen)
+}
+
 func (r *Runner) scanLog(from io.Reader) (*LogSecrets, int64) {
-	res := &LogSecrets{Result: Pass}
 	var size int64
-	var lines []partKey
-	var hits [][]string
+	var seen logScan
 	rd := bufio.NewReaderSize(from, 64<<10)
 	for {
 		line, err := rd.ReadString('\n')
 		size += int64(len(line))
 		if line != "" {
-			res.LinesRead++
-			if hit := r.scrub.inLog(line); len(hit) > 0 {
-				lines, hits = append(lines, sha256.Sum256([]byte(line))), append(hits, hit)
-			}
+			r.scanLine(&seen, []byte(line), line)
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
-				res.Result, res.Message = Error, r.scrub.clean(fmt.Sprintf("cannot read the application's log after the last scenario: %v", err))
+				res := r.logUnreadable(err)
+				res.LinesRead = seen.read
 				return res, size
 			}
-			break
+			return r.judgeScan(seen), size
 		}
 	}
-	if r.logMoved {
-		res.Note = "the log file was replaced or truncated during the run, so what was written to it before then wasn't read again"
+}
+
+func (r *Runner) scanLine(seen *logScan, written []byte, texts ...string) {
+	seen.read++
+	if hit := r.scrub.inLog(texts...); len(hit) > 0 {
+		seen.keys, seen.hits = append(seen.keys, sha256.Sum256(written)), append(seen.hits, hit)
 	}
-	earlier := r.opt.Scans.readEarlier(lines)
-	if outside := len(lines) - earlier - r.logSeen; outside > 0 {
+}
+
+func (r *Runner) judgeScan(seen logScan) *LogSecrets {
+	res := &LogSecrets{Result: Pass, LinesRead: seen.read, Note: r.logGap}
+	earlier := r.opt.Scans.readEarlier(seen.keys)
+	if outside := len(seen.keys) - earlier - r.logSeen; outside > 0 {
 		var found []string
-		for _, hit := range hits[earlier:] {
+		for _, hit := range seen.hits[earlier:] {
 			found = addFound(found, hit)
 		}
 		res.Result, res.Lines, res.Secrets = Fail, outside, found
 		res.Message = fmt.Sprintf("%d %s %s outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret", outside, plural.Word(outside, "line of the application's log holds", "lines of the application's log hold"), strings.Join(found, ", "))
 	}
-	return res, size
+	return res
 }
 
 func (l *LogSecrets) failed() bool { return l != nil && l.Result == Fail }

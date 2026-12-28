@@ -279,14 +279,89 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: |
-              logs: exit 2: the receiver was asked, then SIGINT: the run ended|ERROR    A-1|cannot read the application's log after the scenario: the run was interrupted while Proctor waited for the receiver's answer|RESULT: ERROR
+              logs: exit 2: the receiver was asked, then SIGINT: the run ended|ERROR    A-1|cannot read the application's log after the scenario: the run was interrupted while Proctor waited for the receiver's answer|cannot read the application's log after the last scenario: the run was interrupted while Proctor waited for the receiver's answer|RESULT: ERROR
   - id: RPR-016
     name: "an interrupted command stops a git that hangs and then ends itself, instead of waiting for it without end, also while it still looks for the repository a report goes into"
     steps:
-      - id: RPR-020
+      - id: hung
+        do: cli.run
+        with: { command: reported-runs, args: [hung] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              healthy: exit 0: RESULT: PASSED
+              run --no-progress, SIGTERM while git status hangs: waited, ended, git ended, exit 2
+                proctor run: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+              run --no-progress, SIGINT while git status hangs: waited, ended, git ended, exit 2
+                proctor run: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+              run --no-progress, SIGTERM while git ls-files hangs: waited, ended, git ended, exit 2
+                proctor run: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it
+              prove --json, SIGTERM while git status hangs: waited, ended, git ended, exit 2
+                proctor prove: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor prove: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                "git status hadn't ended 10s after the interrupt, so Proctor stopped it"
+                "result": "error",
+              run --no-progress --report ../out/report.json, SIGTERM while git TMP/out hangs: waited, ended, git ended, exit 2
+                proctor run: --report ../out/report.json: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              mutate --report ../out/report.json, SIGINT while git TMP/out hangs: waited, ended, git ended, exit 2
+                proctor mutate: --report ../out/report.json: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+  - id: RPR-020
     name: "mutate and discover exit as run does when the instance they start cannot be opened or has no free number"
     steps:
-      - id: RPR-022
+      - id: taken
+        do: cli.run
+        with: { command: reported-runs, args: [taken] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              first: exit 0: RESULT: PASSED
+              a lock that can't be opened, run: exit 2: instance folders
+              a lock that can't be opened, mutate: exit 2: instance folders
+              a lock that can't be opened, discover: exit 2: instance folders
+              every instance number taken, run: exit 3: instance 1 is kept up
+              every instance number taken, mutate: exit 3: instance 1 is kept up
+              every instance number taken, discover: exit 3: instance 1 is kept up
+  - id: RPR-021
+    name: "a run reads the log records an application exported once more after the last scenario, on one instance and on two and in a rehearsal, also after the receiver has stopped"
+    steps:
+      - id: collected
+        do: cli.run
+        with: { command: reported-runs, args: [collected] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              one: exit 1: PASS     SHOWS|PASS     LEARNS|RESULT: FAILED
+              the log: FAIL 1 the secret saved as "value"
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              two: exit 1: PASS     SHOWS|PASS     LEARNS|RESULT: FAILED
+              the log: FAIL 1 the secret saved as "value"
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              rehearsal: exit 1: PASS     SHOWS|PASS     LEARNS|RESULT: FAILED
+              the log: FAIL 1 the secret saved as "value"
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+  - id: RPR-022
     name: "a run names a temporary folder it can't remove without changing its verdict, and ends with an error when it can't remove the environment file"
     steps:
-    
+      - id: left
+        do: cli.run
+        with: { command: reported-runs, args: [left] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              the base commit's environment: exit 0: proctor run: TMP|couldn't be removed|remove it by hand|RESULT: PASSED
+              nothing left: exit 0: RESULT: PASSED
+              the environment file: exit 2: PROCTOR_ENV_FILE, which can hold secrets|couldn't be removed|RESULT: ERROR
