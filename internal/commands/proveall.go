@@ -35,6 +35,7 @@ func proofWorkers(proofs int, stderr io.Writer) int {
 }
 
 type settler struct {
+	another  bool
 	proofs   []model.Proof
 	reader   *proofReader
 	solver   proof.Solver
@@ -48,12 +49,12 @@ type settled struct {
 	panicked any
 }
 
-func settleProofs(ctx context.Context, proofs []model.Proof, reader *proofReader, solver proof.Solver, workers int, shown func(proofResult)) *proveDoc {
+func settleProofs(ctx context.Context, proofs []model.Proof, reader *proofReader, solver proof.Solver, workers int, another bool, shown func(proofResult)) *proveDoc {
 	doc := &proveDoc{ExitCode: exitOK, Mode: "local", Command: "prove", Trust: localTrust, Counts: map[proof.Result]int{}}
 	for _, r := range proofResults {
 		doc.Counts[r] = 0
 	}
-	s := &settler{proofs: proofs, reader: reader, solver: solver, settled: make([]chan settled, len(proofs))}
+	s := &settler{proofs: proofs, reader: reader, solver: solver, another: another, settled: make([]chan settled, len(proofs))}
 	for i := range s.settled {
 		s.settled[i] = make(chan settled, 1)
 	}
@@ -88,6 +89,12 @@ func (s *settler) work(ctx context.Context) {
 	}
 }
 
+func (s *settler) claim(p model.Proof) proof.Claim {
+	c := claimOf(p)
+	c.Another = s.another
+	return c
+}
+
 func (s *settler) engine() *proof.Engine { return proof.NewEngine(s.reader, s.solver, s.reader) }
 
 func (s *settler) settle(ctx context.Context, engine **proof.Engine, p model.Proof) (out settled) {
@@ -101,7 +108,7 @@ func (s *settler) settle(ctx context.Context, engine **proof.Engine, p model.Pro
 		s.together.Lock()
 		defer s.together.Unlock()
 		*engine = s.engine()
-		v = (*engine).Prove(ctx, claimOf(p))
+		v = (*engine).Prove(ctx, s.claim(p))
 	}
 	return settled{result: s.result(p, v)}
 }
@@ -109,7 +116,7 @@ func (s *settler) settle(ctx context.Context, engine **proof.Engine, p model.Pro
 func (s *settler) beside(ctx context.Context, engine *proof.Engine, p model.Proof) proof.Verdict {
 	s.together.RLock()
 	defer s.together.RUnlock()
-	return engine.Prove(ctx, claimOf(p))
+	return engine.Prove(ctx, s.claim(p))
 }
 
 func (s *settler) take(ctx context.Context, i int, ended <-chan struct{}) proofResult {
@@ -126,7 +133,7 @@ func (s *settler) take(ctx context.Context, i int, ended <-chan struct{}) proofR
 		}
 	}
 	<-ended
-	return s.result(s.proofs[i], s.engine().Prove(ctx, claimOf(s.proofs[i])))
+	return s.result(s.proofs[i], s.engine().Prove(ctx, s.claim(s.proofs[i])))
 }
 
 func (o settled) unlessPanicked() proofResult {

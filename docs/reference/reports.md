@@ -693,7 +693,7 @@ Each catalogue entry: `id`, `requirement`, `result` (`checked` when every check 
 | `provenance` | object | | as in the local run report, without `inputs`; `worktree_dirty` compares the tree with the commit before the first proof and after the last ([Provenance](#provenance)) |
 | `counts` | object | | how many proofs had each verdict: `PROVEN`, `BROKEN`, `UNKNOWN` and `INVALID`, 0 included |
 | `mutants` | object | with `--mutate` | how many mutants had each verdict: `killed`, `killed_by_panic`, `survived`, `unknown`, `invalid` and `not_run`, 0 included |
-| `proofs` | list of objects | | each proof, in the order of the manifest and its files, below; with `--mutate`, only those that list mutants |
+| `proofs` | list of objects | | each proof, in the order of the manifest and its files, below; with `--mutate`, only those that list mutants, and with `--another-result`, only the one it names |
 
 Each proof:
 
@@ -711,6 +711,7 @@ Each proof:
 | `gives` | text | BROKEN, unless it panics | what the compiled function returned, such as `result = 42`, or `left = 7, err = nil, after(account.spent) = 7`, or `result = -1, after(x) = [0, 9]` for a function that takes a list |
 | `rule` | text | INVALID | the ID of the rule that refuses the proof, such as `PRF-04` |
 | `why` | text | UNKNOWN and INVALID | the reason, which for INVALID starts with `rule` |
+| `another_result` | object | PROVEN, with `--another-result` | the answer to [`--another-result`](proofs.md#another-result): `found`; when it is true, `with`, `gives` and `accepts`, a list of objects with `name` and `value` like `with`, for what the other result has different; `only_this` and `undecided`, for how many inputs the rules accept only what the function gives and for how many Proctor can't tell, with `why`; and `unnamed`, what the function gives that no rule of `ensures` names |
 | `mutants` | list of objects | with `--mutate` | each mutant of the proof, in the order of its file: `id`, `title`, `verdict` ([Mutants](proofs.md#mutants)), for `killed` and `killed_by_panic` the `breaks`, `with` and `gives` of the proof with the edit, and for every verdict but `killed` the `why` |
 
 A `value` is always text: `nil` or `not nil` for an error or a pointer, `true`, `false` or a whole number's digits such as `"18446744073709551615"`: many JSON readers round a number beyond 2^53, and text keeps every digit. A list is written as the terminal shows it, such as `[1, 0]`, `[{X: 1, Y: 2}]`, `[]` or `nil`, with its spare items and the memory it shares behind it, and a text in quotes, such as `"a\xff"` ([Rules about lists and text](proofs.md#rules-about-lists-and-text)). A control or direction character in a text, such as in a proof's name, is written as the terminal shows it, such as `\x1b`.

@@ -163,6 +163,28 @@ An entry is one rule in the form of `ensures`, and describes an input together w
 - An entry is a mistake, and INVALID ([PRF-03](rules.md#proofs-prf)), when `requires` allows no input it describes, or when the function gives the result it describes for an input Proctor ran.
 - When Z3 can't tell whether the rules reject an entry, the proof is UNKNOWN. Name exact numbers to make the question easier.
 
+### Another result
+
+What else would the rules let pass? For one proof you name, `proctor prove --another-result PAY-001` settles only that proof and, when it is PROVEN, looks for a result the function doesn't give that the rules of `ensures` accept too:
+
+```text
+PROVEN   PAY-001  a payment stays under the limit
+  compared: the formula and the compiled function agree in 265 cases
+  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more
+    with: a != nil, a.spent = 0, a.limit = 2, a.seen = 0, amount = 1
+    gives: result = nil, after(a.spent) = 1, after(a.limit) = 2, after(a.seen) = 0
+    accepted too: after(a.spent) = 0
+    no rule of ensures names result or after(a.limit) or after(a.seen), so any value passes there
+```
+
+It is a question for you, and no fault by itself: a rule may leave a choice open on purpose. So it changes neither the verdict nor the exit code. When the result is wrong, make `ensures` ask for more, or name it under [`refuses`](#wrong-results).
+
+- `with` is the input, `gives` what the function really returns for it, and `accepted too` only what the other result has different.
+- What no rule of `ensures` names is listed instead of shown, since any value passes there.
+- Proctor asks about at most 32 of the inputs it ran the function with, from the shortest to the longest, and stops at the first that has another result. `none` speaks of those inputs only.
+- An empty list and a nil one count as the same result.
+- `Proctor can't tell` gives the reason. It stops after three inputs it can't tell about.
+
 ### Mutants
 
 Would this proof notice if the function were wrong? Declare a wrong version of the code under `mutants`, and `proctor prove --mutate` tries it. The entries have the form of a [mutants file](../guides/mutation-testing.md), without `killed_by`: an `id`, unique in the proof, a `title`, and `edits`.

@@ -33,7 +33,7 @@ type Claim struct {
 	Function                   string
 	Requires, Ensures, Refuses []string
 	Loops                      []LoopRules
-	PastPanics                 bool
+	PastPanics, Another        bool
 }
 
 type Reader interface {
@@ -101,6 +101,7 @@ type Verdict struct {
 	Scarce  bool
 	Trusts  []string
 	Notes   []string
+	Another *Another
 }
 
 type Unbuilt struct{ Err error }
@@ -170,6 +171,9 @@ func (e *Engine) judge(ctx context.Context, c Claim) Verdict {
 	}
 	if v.Result == Proven && !c.PastPanics {
 		v.Trusts = q.trusts()
+		if c.Another {
+			v.Another = q.another(limited)
+		}
 		e.meter.allowNotes(q.settled)
 		notes := q.notes(limited)
 		if cause := context.Cause(limited); cause == nil || errors.Is(cause, errSolverLimit) {

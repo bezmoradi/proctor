@@ -490,6 +490,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `progress.revised_results` | A progress line is printed again when a late comparison changes a scenario's result | No |
 | `progress.table_rows` | Progress lines name a table's row as `<table>/<case>` | No |
 | `proofs` | `proctor prove` settles the rules in the files the manifest lists under `proofs` for every input of a Go function ([Proofs](proofs.md)) | Yes: `proofs` in the manifest |
+| `proofs.another_result` | `proctor prove --another-result ID` shows, for one PROVEN proof, a result the function doesn't give that its rules accept too ([Another result](proofs.md#another-result)) | No |
 | `proofs.authoritative_refused` | An authoritative run, a rehearsal included, refuses a tested commit whose manifest lists proof files instead of leaving them out (PRF-05) | No |
 | `proofs.calls_and_structs` | `proctor prove` also translates `switch`, several results, calls within the module, structs, methods and errors, and a rule names a field, `nil` and, with `after(account.spent)`, what a pointer's struct holds after the call ([Go it translates](proofs.md#go-it-translates)) | No |
 | `proofs.fixed_variables` | `proctor prove` reads an unexported package-level variable that is written out with constants and that nothing in its package can change ([Package-level variables](proofs.md#package-level-variables)) | No |

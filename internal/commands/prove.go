@@ -26,6 +26,7 @@ const proveCommand = "proctor prove"
 type proveOptions struct {
 	common
 	mutate   bool
+	another  string
 	report   string
 	reportTo reportTarget
 }
@@ -56,11 +57,16 @@ proof must notice, and settles each again in a copy of the working tree that hol
 Then it also exits 3 with a mutant that doesn't compile, else 1 with one that survived, else 2
 with one it can't tell about.
 
+With --another-result it settles only the proof with that id and, when it is PROVEN, looks for a
+result the function doesn't give that its rules accept too, for you to judge. That changes neither
+the verdict nor the exit code.
+
 It runs the Z3 program proctor-z3 beside proctor, else the one in this user's cache folder,
 which it downloads when it isn't there; either must match the SHA-256 this proctor holds.
 See docs/reference/proofs.md.`,
 		Example: `  proctor prove
   proctor prove --mutate
+  proctor prove --another-result PAY-001
   proctor prove --report /tmp/prove.json`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -71,6 +77,7 @@ See docs/reference/proofs.md.`,
 	}
 	addCommon(cmd, &o.common)
 	cmd.Flags().BoolVar(&o.mutate, "mutate", false, "plant each mutant the proofs list in a copy of the working tree, and check that its proof notices it")
+	cmd.Flags().StringVar(&o.another, "another-result", "", "settle only the proof with this id, and show another result that its rules accept for the same input")
 	cmd.Flags().StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
 	return cmd
 }
@@ -95,6 +102,9 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 	var err error
 	if o.reportTo, err = screenReport(ctx, proveCommand, o.report, o.repo, o.config, true, stderr); err != nil {
 		return refuse(openCode(err), err.Error())
+	}
+	if o.mutate && o.another != "" {
+		return refuse(exitInvalid, "--another-result asks about one proof, and --mutate settles every proof that lists mutants; give one of the two")
 	}
 	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
@@ -130,6 +140,12 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 	if o.mutate && len(mutated) == 0 {
 		return refuse(exitInvalid, "no proof lists mutants, so there is nothing to plant; list some under mutants in a proof, as docs/reference/proofs.md shows, or leave --mutate out")
 	}
+	proofs := rep.Proofs
+	if o.another != "" {
+		if proofs = slices.DeleteFunc(slices.Clone(proofs), func(p model.Proof) bool { return p.ID != o.another }); len(proofs) == 0 {
+			return refuse(exitInvalid, fmt.Sprintf("--another-result names %q, which isn't the id of a proof in the files the manifest lists", o.another))
+		}
+	}
 	z3, err := findZ3(ctx, proveCommand, stderr)
 	if err != nil {
 		return refuse(exitError, err.Error())
@@ -153,10 +169,10 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 			return refuse(code, err.Error())
 		}
 	} else {
-		if reader, err = newProofReader(rep, rep.Proofs, repo.Dir()); err != nil {
+		if reader, err = newProofReader(rep, proofs, repo.Dir()); err != nil {
 			return refuse(exitError, err.Error())
 		}
-		doc = settleProofs(ctx, rep.Proofs, reader, solver, proofWorkers(len(rep.Proofs), stderr), shown)
+		doc = settleProofs(ctx, proofs, reader, solver, proofWorkers(len(proofs), stderr), o.another != "", shown)
 		if err := reader.Close(); err != nil {
 			doc.leaves(err, stderr)
 		}
@@ -197,21 +213,22 @@ type proveDoc struct {
 }
 
 type proofResult struct {
-	ID       string        `json:"id"`
-	Name     string        `json:"name"`
-	Function string        `json:"function"`
-	File     string        `json:"file"`
-	Verdict  proof.Result  `json:"verdict"`
-	Cases    int           `json:"cases,omitempty"`
-	Breaks   string        `json:"breaks,omitempty"`
-	With     []proofInput  `json:"with,omitempty"`
-	Gives    string        `json:"gives,omitempty"`
-	Rule     string        `json:"rule,omitempty"`
-	Why      string        `json:"why,omitempty"`
-	Assumes  string        `json:"assumes,omitempty"`
-	Trusts   []string      `json:"trusts,omitempty"`
-	Notes    []string      `json:"notes,omitempty"`
-	Mutants  []proofMutant `json:"mutants,omitempty"`
+	ID       string         `json:"id"`
+	Name     string         `json:"name"`
+	Function string         `json:"function"`
+	File     string         `json:"file"`
+	Verdict  proof.Result   `json:"verdict"`
+	Cases    int            `json:"cases,omitempty"`
+	Breaks   string         `json:"breaks,omitempty"`
+	With     []proofInput   `json:"with,omitempty"`
+	Gives    string         `json:"gives,omitempty"`
+	Rule     string         `json:"rule,omitempty"`
+	Why      string         `json:"why,omitempty"`
+	Assumes  string         `json:"assumes,omitempty"`
+	Trusts   []string       `json:"trusts,omitempty"`
+	Notes    []string       `json:"notes,omitempty"`
+	Mutants  []proofMutant  `json:"mutants,omitempty"`
+	Another  *anotherResult `json:"another_result,omitempty"`
 }
 
 type proofInput struct {
@@ -238,6 +255,7 @@ func newProofResult(p model.Proof, v proof.Verdict) proofResult {
 	for _, n := range v.Notes {
 		r.Notes = append(r.Notes, safe(n))
 	}
+	r.Another = newAnotherResult(v.Another)
 	return r
 }
 
@@ -336,9 +354,20 @@ func writeProof(w io.Writer, p proofResult) {
 	for _, n := range p.Notes {
 		fmt.Fprintf(w, "  note: %s\n", n)
 	}
+	if p.Another != nil {
+		writeAnotherResult(w, *p.Another)
+	}
 	for _, m := range p.Mutants {
 		writeProofMutant(w, m)
 	}
+}
+
+func listInputs(input []proofInput) string {
+	out := make([]string, len(input))
+	for i, in := range input {
+		out[i] = proof.Input(in).String()
+	}
+	return strings.Join(out, ", ")
 }
 
 func writeBreak(w io.Writer, indent, breaks string, input []proofInput, gives string) {
@@ -346,11 +375,7 @@ func writeBreak(w io.Writer, indent, breaks string, input []proofInput, gives st
 		fmt.Fprintf(w, "%sbreaks: %s\n", indent, breaks)
 	}
 	if len(input) > 0 {
-		with := make([]string, len(input))
-		for i, in := range input {
-			with[i] = proof.Input(in).String()
-		}
-		fmt.Fprintf(w, "%swith: %s\n", indent, strings.Join(with, ", "))
+		fmt.Fprintf(w, "%swith: %s\n", indent, listInputs(input))
 	}
 	if gives != "" {
 		fmt.Fprintf(w, "%sgives: %s\n", indent, gives)

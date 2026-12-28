@@ -30,7 +30,7 @@ func (q *inquiry) refuse(ctx context.Context, entry rule) (*Verdict, error) {
 			return nil, err
 		}
 	}
-	of := &inquiry{Engine: q.Engine, name: q.name, function: q.function.free(), requires: append(slices.Clip(q.requires), entry), stopped: q.stopped}
+	of := q.freed(entry)
 	err := of.checkRequires(ctx)
 	if refused, ok := errors.AsType[*Refusal](err); ok && refused.Rule == RuleNoInput {
 		return nil, entry.refusal(errors.New("no result of an input that requires allows is like this; correct the entry"))
@@ -47,33 +47,42 @@ func (q *inquiry) refuse(ctx context.Context, entry rule) (*Verdict, error) {
 	if !found {
 		return nil, nil
 	}
-	input := Case{Values: c.Values[:len(q.function.Params)], Memories: c.Memories[:len(q.function.Memories)]}
-	outcomes, err := q.run(ctx, []Case{input})
+	s, err := q.runAt(ctx, c)
 	if err != nil {
-		return nil, err
-	}
-	s := sample{input: input, outcome: outcomes[0]}
-	if s.given, err = q.function.givenAmounts(input); err != nil {
-		return nil, err
-	}
-	if s.outcome.Panic != "" {
-		return nil, fmt.Errorf("Z3 found no input that makes the function panic, but %s does; %s", q.function.shown(input), ourMistake)
-	}
-	if s.after, err = q.function.allAmounts(input, s.outcome.Seen); err != nil {
 		return nil, err
 	}
 	if err := q.notReal(entry, s); err != nil {
 		return nil, err
 	}
-	given := q.function.shownGiven(input)
 	wrong, err := q.function.shownWrong(of.function, c)
 	if err != nil {
 		return nil, err
 	}
 	return &Verdict{
-		Result: Broken, Input: given, Gives: q.function.toldResults(input, s.outcome),
+		Result: Broken, Input: q.function.shownGiven(s.input), Gives: q.function.toldResults(s.input, s.outcome),
 		Breaks: fmt.Sprintf("refuses %q: the rules of ensures accept %s; make them ask for more", entry.text, toldInputs(wrong)),
 	}, nil
+}
+
+func (q *inquiry) freed(entry rule) *inquiry {
+	return &inquiry{Engine: q.Engine, name: q.name, function: q.function.free(), requires: append(slices.Clip(q.requires), entry), stopped: q.stopped}
+}
+
+func (q *inquiry) runAt(ctx context.Context, c Case) (sample, error) {
+	s := sample{input: Case{Values: c.Values[:len(q.function.Params)], Memories: c.Memories[:len(q.function.Memories)]}}
+	outcomes, err := q.run(ctx, []Case{s.input})
+	if err != nil {
+		return sample{}, err
+	}
+	s.outcome = outcomes[0]
+	if s.given, err = q.function.givenAmounts(s.input); err != nil {
+		return sample{}, err
+	}
+	if s.outcome.Panic != "" {
+		return sample{}, fmt.Errorf("Z3 found no input that makes the function panic, but %s does; %s", q.function.shown(s.input), ourMistake)
+	}
+	s.after, err = q.function.allAmounts(s.input, s.outcome.Seen)
+	return s, err
 }
 
 func (f Function) shownWrong(free Function, c Case) ([]Input, error) {
@@ -124,17 +133,30 @@ func (q *inquiry) accepted(ctx context.Context, ensures []rule) (Case, bool, err
 	if a.none() {
 		return Case{}, false, nil
 	}
-	c, found, err := q.anywhere(ctx, -1, func(v *view) (goal, bool) {
+	c, found, err := q.anywhere(ctx, -1, wanting(ensures, nil))
+	return q.shownAccepted(ensures, a, c, found, err)
+}
+
+func wanting(ensures []rule, more *Expr) func(*view) (goal, bool) {
+	return func(v *view) (goal, bool) {
 		g, err := v.meeting(ensures)
+		if err == nil && more != nil {
+			var e Expr
+			e, err = v.expr(*more, v.how.given(v.q.function))
+			g.conditions = append(g.conditions, e)
+		}
 		return g, err == nil
-	})
+	}
+}
+
+func (q *inquiry) shownAccepted(ensures []rule, a Answer, c Case, found bool, err error) (Case, bool, error) {
 	switch {
 	case err != nil:
 		return Case{}, false, err
 	case !found && a.Undecided != "":
 		return Case{}, false, errors.New(a.Undecided)
 	case !found:
-		return Case{}, false, errors.New("Z3 found a result they accept, but none that Proctor can show; let the entry describe one with shorter lists")
+		return Case{}, false, errors.New("Z3 found a result they accept, but none that Proctor can show; let the lists be shorter")
 	}
 	met, err := q.function.meets(slices.Concat(q.requires, ensures), c)
 	if err == nil && !met {
