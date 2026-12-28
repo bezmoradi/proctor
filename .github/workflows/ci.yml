@@ -97,7 +97,7 @@ jobs:
         run: sh scripts/check-build.sh
       - name: Run what Proctor does side by side in programs built with Go's race detector
         if: ${{ !cancelled() }}
-        run: sh scripts/check-race.sh
+        run: go run -C scripts/measure . race
 
   sample:
     name: Sample end to end

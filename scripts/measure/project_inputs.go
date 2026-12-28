@@ -96,10 +96,10 @@ func prepareProjects(ctx context.Context, source, folder string) error {
 }
 
 func buildWithStandIns(ctx context.Context, source, bin string) error {
-	if err := buildCopy(ctx, source, bin, ""); err != nil {
+	if err := build(ctx, source, "", bin); err != nil {
 		return err
 	}
-	if _, err := output(ctx, source, "sh", "scripts/place-z3.sh", bin); err != nil {
+	if err := placeSolver(ctx, source, bin); err != nil {
 		return err
 	}
 	self, err := os.Executable()
@@ -130,7 +130,7 @@ func buildWithStandIns(ctx context.Context, source, bin string) error {
 	if err := os.WriteFile(pins, pinned, 0o644); err != nil {
 		return err
 	}
-	return buildCopy(ctx, source, bin, "")
+	return build(ctx, source, "", bin)
 }
 
 func steadyReport(out, stderr []byte) (any, error) {

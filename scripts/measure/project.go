@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 var project = details{
@@ -11,39 +12,62 @@ var project = details{
 	start:    buildProctor,
 	work:     proctorCommand,
 	stop:     nothingToStop,
-	broken:   &proctorInputs,
-	recorded: "proctor",
+	race: slices.Concat(
+		[]string{"SELF-019", "SELF-029", "RPR-009", "DSC-035", "RPR-014", "RPR-017", "RPR-019"},
+		[]string{"RST-018", "RST-021", "RST-022", "RST-023", "RPR-012", "RPC-010", "REV-004", "RPR-015", "RPR-016", "RPR-023", "RPR-024", "RPD-009"},
+		[]string{"DRV-014", "DRV-032", "RPD-004", "RPD-007"},
+		[]string{"CHK-001", "CHK-004", "DIF-001"},
+		[]string{"PRV-014", "PRV-050", "PRV-079"},
+	),
+	withoutRace: []string{"proctor-sandbox", "proctor-spy", "proctor-driver-golang"},
+	broken:      &proctorInputs,
+	recorded:    "proctor",
 }
 
-func buildCopy(ctx context.Context, dir, bin, flags string) error {
-	_, err := output(ctx, dir, "sh", "-c", `GOFLAGS="${GOFLAGS:-} $2" exec scripts/build.sh "$1"`, "build", bin, flags)
+func build(ctx context.Context, dir, flags string, args ...string) error {
+	_, err := output(ctx, dir, "sh", append([]string{"-c", `GOFLAGS="${GOFLAGS:-} $0" exec scripts/build.sh "$@"`, flags}, args...)...)
+	return err
+}
+
+func placeSolver(ctx context.Context, dir, bin string) error {
+	_, err := output(ctx, dir, "sh", "scripts/place-z3.sh", bin)
 	return err
 }
 
 func buildProctor(ctx context.Context, c *copied) error {
-	if c.tool != coverTool {
-		if err := buildCopy(ctx, c.source, c.bin, c.flags); err != nil {
-			return err
-		}
-		c.suite = c.bin + "-suite"
-		return generatedSuite(ctx, c.suite)
-	}
 	root, err := repository(ctx)
 	if err != nil {
 		return err
 	}
 	c.suite = root
+	switch c.tool {
+	case raceTool:
+		if err := build(ctx, c.source, "", "--race", c.bin); err != nil {
+			return err
+		}
+		return placeSolver(ctx, c.source, c.bin)
+	case coverTool:
+		return buildForCoverage(ctx, c)
+	}
+	c.suite = c.bin + "-suite"
+	if err := build(ctx, c.source, c.flags, c.bin); err != nil {
+		return err
+	}
+	return generatedSuite(ctx, c.suite)
+}
+
+func buildForCoverage(ctx context.Context, c *copied) error {
 	if c.built {
 		return nil
 	}
 	plain := plainBuild(c)
-	if err := buildCopy(ctx, root, plain, ""); err != nil {
+	if err := build(ctx, c.suite, "", plain); err != nil {
 		return err
 	}
-	if _, err := output(ctx, root, "sh", "scripts/place-z3.sh", plain); err != nil {
+	if err := placeSolver(ctx, c.suite, plain); err != nil {
 		return err
 	}
-	if err := buildCopy(ctx, c.source, c.bin, c.flags); err != nil {
+	if err := build(ctx, c.source, c.flags, c.bin); err != nil {
 		return err
 	}
 	return copyProgram(filepath.Join(plain, solverName), filepath.Join(c.bin, solverName))
@@ -52,11 +76,14 @@ func buildProctor(ctx context.Context, c *copied) error {
 func plainBuild(c *copied) string { return c.bin + "-plain" }
 
 func proctorCommand(ctx context.Context, c *copied, args []string) (ended, error) {
-	command := append([]string{filepath.Join(c.bin, "proctor")}, args...)
-	if c.tool == coverTool {
-		command = append([]string{filepath.Join(plainBuild(c), "proctor"), "run", "--no-progress", "--report", c.said + ".json"}, args...)
+	proctor, selfCheck := filepath.Join(c.bin, "proctor"), []string{"run", "--no-progress", "--report", c.said + ".json"}
+	switch c.tool {
+	case raceTool:
+		args = slices.Concat(selfCheck, []string{"--instances", "2"}, args)
+	case coverTool:
+		proctor, args = filepath.Join(plainBuild(c), "proctor"), append(selfCheck, args...)
 	}
-	p := program{args: command, dir: c.suite, env: programsFirst(c.bin), out: c.said + ".out", err: c.said + ".err"}
+	p := program{args: append([]string{proctor}, args...), dir: c.suite, env: programsFirst(c.bin), out: c.said + ".out", err: c.said + ".err"}
 	return p.run(ctx)
 }
 

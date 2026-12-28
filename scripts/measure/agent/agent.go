@@ -24,6 +24,7 @@ import (
 const (
 	measureFolder    = "MEASURE-FOLDER"
 	measureProgram   = "MEASURE-PROGRAM"
+	raceVariable     = "GORACE"
 	coverVariable    = "GOCOVERDIR"
 	coverMeta        = "covmeta."
 	betweenLooks     = 50 * time.Millisecond
@@ -89,6 +90,9 @@ func startMeasuring() *measureAgent {
 	built := map[string]string{}
 	for _, setting := range info.Settings {
 		built[setting.Key] = setting.Value
+	}
+	if built["-race"] == "true" {
+		a.startAgainForRaces()
 	}
 	if built["-cover"] == "true" {
 		a.startCoverage()
@@ -232,6 +236,18 @@ func (a *measureAgent) allocations(name string) {
 	file := a.create(a.part(name))
 	a.check(pprof.Lookup("allocs").WriteTo(file, 0))
 	a.check(file.Close())
+}
+
+func (a *measureAgent) startAgainForRaces() {
+	if strings.Contains(os.Getenv(raceVariable), a.folder) {
+		a.check(os.Unsetenv(raceVariable))
+		return
+	}
+	a.check(os.Unsetenv(raceVariable))
+	self, err := os.Executable()
+	a.check(err)
+	options := raceVariable + "=atexit_sleep_ms=0 log_path='" + filepath.Join(a.folder, a.id+".races") + "'"
+	a.check(syscall.Exec(self, os.Args, append(os.Environ(), options)))
 }
 
 func (a *measureAgent) startCoverage() {

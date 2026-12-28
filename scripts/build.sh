@@ -3,9 +3,9 @@
 set -euo pipefail
 
 usage() {
-	echo "usage: scripts/build.sh [--install] [--race LOG] [OUTDIR]" >&2
+	echo "usage: scripts/build.sh [--install] [--race] [OUTDIR]" >&2
 	echo "  OUTDIR defaults to bin in the repository; --install also copies the programs into \$(go env GOPATH)/bin" >&2
-	echo "  --race builds proctor, its drivers and proctor-sim with Go's race detector, each writing what it finds to LOG.<pid>" >&2
+	echo "  --race builds proctor, its drivers and proctor-sim with Go's race detector" >&2
 	exit 2
 }
 
@@ -17,14 +17,7 @@ while [ $# -gt 0 ]; do
 	shift
 	case $arg in
 	--install) install=1 ;;
-	--race)
-		race=${1:-}
-		[[ $race == /* ]] && [[ $race != *[[:space:]]* ]] || {
-			echo "build: --race needs an absolute path without spaces" >&2
-			exit 2
-		}
-		shift
-		;;
+	--race) race=1 ;;
 	-*) usage ;;
 	*)
 		[ -z "$out" ] || usage
@@ -116,46 +109,12 @@ json() {
 	local text=${1//\\/\\\\}
 	printf '"%s"' "${text//\"/\\\"}"
 }
-racelog=""
-if [ -n "$race" ]; then
-	racelog="-X main.raceLog=$race"
-	cat >"$pins/race.go" <<'GO'
-package main
-
-import (
-	"os"
-	"syscall"
-)
-
-const raceOptions = "GORACE"
-
-var raceLog string
-
-func init() {
-	if _, set := os.LookupEnv(raceOptions); set {
-		if err := os.Unsetenv(raceOptions); err != nil {
-			panic(err)
-		}
-		return
-	}
-	self, err := os.Executable()
-	if err != nil {
-		panic(err)
-	}
-	panic(syscall.Exec(self, os.Args, append(os.Environ(), raceOptions+"=atexit_sleep_ms=0 log_path="+raceLog)))
-}
-GO
-fi
-race_file() {
-	printf '%s:%s' "$(json "$1/aa_race.go")" "$(json "$pins/race.go")"
-}
 
 build_module() {
 	local dir=$1 prog=$2 extra=${3:-}
-	[ -z "$race" ] || printf '{"Replace":{%s}}\n' "$(race_file "$root/$dir/cmd/$prog")" >"$pins/module.json"
 	(
 		cd "$root/$dir"
-		GOWORK=off go build ${race:+-race -overlay "$pins/module.json"} -trimpath -buildvcs=false -ldflags "$(xflags) $extra $racelog" -o "$out/$prog" "./cmd/$prog"
+		GOWORK=off go build ${race:+-race} -trimpath -buildvcs=false -ldflags "$(xflags) $extra" -o "$out/$prog" "./cmd/$prog"
 	)
 	echo "built $out/$prog"
 }
@@ -202,10 +161,8 @@ done > "$linuxsum"
 		sum "proctor-driver-$d"
 	done
 ) > "$sumfile"
-core_race=""
-[ -z "$race" ] || core_race="$(race_file "$root/cmd/proctor"),"
-printf '{"Replace":{%s%s:%s,%s:%s}}\n' "$core_race" "$(json "$root/internal/runner/official.sum")" "$(json "$sumfile")" "$(json "$root/internal/commands/linux.sum")" "$(json "$linuxsum")" > "$pins/overlay.json"
-GOWORK=off go build -overlay "$pins/overlay.json" ${race:+-race} -trimpath -buildvcs=false -ldflags "$coreflags $racelog" -o "$out/proctor" ./cmd/proctor
+printf '{"Replace":{%s:%s,%s:%s}}\n' "$(json "$root/internal/runner/official.sum")" "$(json "$sumfile")" "$(json "$root/internal/commands/linux.sum")" "$(json "$linuxsum")" > "$pins/overlay.json"
+GOWORK=off go build -overlay "$pins/overlay.json" ${race:+-race} -trimpath -buildvcs=false -ldflags "$coreflags" -o "$out/proctor" ./cmd/proctor
 echo "built $out/proctor ${version:-(no version from git)} with these pinned drivers:"
 (cd "$out" && for d in $drivers; do sum "proctor-driver-$d"; done)
 

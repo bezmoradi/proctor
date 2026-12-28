@@ -313,8 +313,11 @@ func (c *copied) examine() ([]tally, error) {
 }
 
 func (c *copied) missing(s started) string {
-	if c.tool == coverTool && !s.Cover {
+	switch {
+	case c.tool == coverTool && !s.Cover:
 		return "-cover"
+	case c.tool == raceTool && !s.Race:
+		return "-race"
 	}
 	return ""
 }

@@ -21,6 +21,8 @@ const usage = `usage: go run -C scripts/measure . TOOL [FLAGS] ...
           where the program spends its processor time, its allocations and its waiting during WORK
   coverage -keep DIR [-- RUN-FLAGS...]
           run the scenarios proctor run's flags choose, or all, and list the functions nothing reached
+  race    [-only IDS]
+          run scenarios with programs built with Go's race detector; project.go names the ones it runs without -only
   fuzz    [-kind KIND] [-seed N] [-count N | -for TIME] [-lanes N] -keep DIR
           give the program broken input, of each kind project.go names
   repeat  [-times N | -for TIME] [-lanes N] [-limit TIME] [-record] -keep DIR COMMAND...
@@ -43,17 +45,20 @@ var tools = map[string]tool{
 	"compare":  compare,
 	"profile":  profile,
 	"coverage": coverage,
+	"race":     race,
 	"fuzz":     fuzz,
 	"repeat":   repeat,
 }
 
 type details struct {
-	programs []string
-	start    func(ctx context.Context, c *copied) error
-	work     func(ctx context.Context, c *copied, args []string) (ended, error)
-	stop     func(ctx context.Context, c *copied) error
-	broken   *breaking
-	recorded string
+	programs    []string
+	start       func(ctx context.Context, c *copied) error
+	work        func(ctx context.Context, c *copied, args []string) (ended, error)
+	stop        func(ctx context.Context, c *copied) error
+	race        []string
+	withoutRace []string
+	broken      *breaking
+	recorded    string
 }
 
 func standInFor(name string) (func() error, bool) {

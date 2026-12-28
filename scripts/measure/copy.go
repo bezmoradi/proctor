@@ -173,6 +173,10 @@ func (c *copied) addAgent(ctx context.Context, programs []string) error {
 }
 
 func (c *copied) addAgentTo(folder string) error {
+	name := filepath.Base(folder)
+	if c.tool == raceTool && slices.Contains(project.withoutRace, name) {
+		return nil
+	}
 	files, err := filepath.Glob(filepath.Join(folder, "*.go"))
 	if err != nil {
 		return err
@@ -195,7 +199,6 @@ func (c *copied) addAgentTo(folder string) error {
 	if !isProgram {
 		return nil
 	}
-	name := filepath.Base(folder)
 	if slices.Contains(c.programs, name) {
 		return fmt.Errorf("two of the programs to measure are called %s, so their results would mix", name)
 	}
