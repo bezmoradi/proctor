@@ -40,3 +40,7 @@
   killed_by: [V-001, V-001]
   edits:
     - { file: proctor/environments/selfcheck/diffmut-app/labels.txt, find: alpha, replace: alpha, count: 0 }
+- id: M-09
+  title: edits the file that isn't there too
+  edits:
+    - { file: proctor/environments/selfcheck/diffmut-app/missing.txt, find: c, replace: d }

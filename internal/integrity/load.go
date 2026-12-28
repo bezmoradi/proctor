@@ -870,7 +870,7 @@ func (r *Report) checkNullKeys(m *yaml.Node) {
 			r.add(Invalid, "AUTH-04", r.ConfigPath, "line %d: identity_check has no value; give path and user_id, or remove the key", m.Content[i].Line)
 		}
 		if m.Content[i].Value == "mutation" && m.Content[i+1].ShortTag() == "!!null" {
-			r.add(Invalid, "MUT-01", r.ConfigPath, "line %d: mutation has no value; give mutants, the mutants file's path, or remove the key", m.Content[i].Line)
+			r.add(Invalid, mutantRule, r.ConfigPath, "line %d: mutation has no value; give mutants, the mutants file's path, or remove the key", m.Content[i].Line)
 		}
 	}
 }

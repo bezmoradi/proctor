@@ -171,7 +171,7 @@ func loadChecked(repo *gitrepo.Repo, repoDir, config, commit string) (*integrity
 		if repo != nil {
 			checkMutation(r, repo, src, true)
 		} else {
-			r.CheckMutantFiles(repoDir, src, untrackable, true)
+			r.CheckMutantFiles(src, untrackable, true)
 		}
 	}
 	if len(r.CLIProgramPaths()) > 0 {
@@ -252,19 +252,19 @@ func untrackable(string) (integrity.FileState, error) {
 
 func checkMutation(r *integrity.Report, repo *gitrepo.Repo, src integrity.Source, lines bool) {
 	if cs, ok := src.(*integrity.CommitSource); ok {
-		r.CheckMutantFiles(repo.Dir(), src, cs.FileState, lines)
+		r.CheckMutantFiles(src, cs.FileState, lines)
 		return
 	}
 	files, err := repo.WorkingPaths()
 	if err != nil {
-		r.CheckMutantFiles(repo.Dir(), src, func(string) (integrity.FileState, error) { return integrity.FileState{}, err }, lines)
+		r.CheckMutantFiles(src, func(string) (integrity.FileState, error) { return integrity.FileState{}, err }, lines)
 		return
 	}
 	listed := map[string]bool{}
 	for _, f := range files {
 		listed[f] = true
 	}
-	r.CheckMutantFiles(repo.Dir(), src, integrity.WorkTreeState(repo.Dir(), listed), lines)
+	r.CheckMutantFiles(src, integrity.WorkTreeState(repo.Dir(), listed), lines)
 }
 
 func keptInstance(ctx context.Context, r *integrity.Report, repoDir string, n int) (*model.Instance, *runner.BindingEnv, *runner.SetupError) {

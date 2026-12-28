@@ -742,7 +742,7 @@ scenarios:
         with: { command: diffmut-validate-mutants }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-07: proctor/environments/selfcheck/diffmut-app/missing.txt isn't tracked by Git, nor an untracked file Git doesn't ignore" }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: proctor/environments/selfcheck/diffmut-app/missing.txt isn't tracked by Git, nor an untracked file Git doesn't ignore, so it isn't in the copy a mutant is built from; add it to Git, or stop ignoring it (2 mutants: M-07, M-09)" }
       - id: duplicate
         do: cli.run
         with: { command: diffmut-validate-mutants }
