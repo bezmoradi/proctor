@@ -261,7 +261,7 @@ Shrinking first drops the steps after the failing one, then deletes one step at 
 
 When every sequence mixes all operations, a bug that needs one of them missing, or another many times in a row, is hardly ever met: a buffer that breaks at its seventh item stays below that while `pop` and `clear` keep coming. So for about half of an entry's generated sequences, discover first leaves each operation out with a chance of one half, and builds the sequence from the others (feature `discover.leave_out`).
 
-An operation stays when the others need it: when it gives a value or handle that a remaining operation or the cleanup uses, or when the `model` would be left without a write or without a read. A sequence that can't be built from what remains, such as one that would be shorter than `min`, is built from all operations. The seed decides all of this, so it gives the same sequences every time.
+An operation stays when the others need it: when it gives a value or handle that a remaining operation or the cleanup uses, or when the `model` would be left without a write or move, or without a read. A sequence that can't be built from what remains, such as one that would be shorter than `min`, is built from all operations. The seed decides all of this, so it gives the same sequences every time.
 
 This helps with bugs that need few operations and costs a little with bugs that need them all. An entry whose [possible sequences](#every-possible-case) all run doesn't need it and isn't changed by it.
 
