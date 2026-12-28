@@ -105,6 +105,33 @@ func (c *copied) unanswered() ([]string, error) {
 	return waiting, nil
 }
 
+func (c *copied) stayingUp() ([]int, error) {
+	if c.instance == "" {
+		return nil, nil
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		return nil, err
+	}
+	var pids []int
+	for _, program := range c.programs {
+		paths, err := c.found(program, "started")
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range paths {
+			var s started
+			if err := readJSON(path, &s); err != nil {
+				return nil, err
+			}
+			if s.Host == host && !exists(strings.TrimSuffix(path, ".started")+".ended") {
+				pids = append(pids, s.PID)
+			}
+		}
+	}
+	return pids, nil
+}
+
 func (c *copied) passOverEarlier() error {
 	asks, err := os.ReadDir(filepath.Join(c.data, "asks"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

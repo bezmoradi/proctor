@@ -98,7 +98,7 @@ func compareSides(ctx context.Context, tmp string, sides []*side, rounds int, wo
 			return 0, err
 		}
 	}
-	rest := watchOthers()
+	rest := watchOthers([]*copied{sides[0].copied, sides[1].copied})
 	for round := range rounds {
 		for _, s := range sides {
 			seen, err := s.measure(ctx, work)

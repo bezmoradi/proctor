@@ -17,15 +17,16 @@ const (
 )
 
 type others struct {
-	began time.Time
-	busy  time.Duration
-	last  map[int]process
-	used  map[string]time.Duration
-	err   error
+	measured []*copied
+	began    time.Time
+	busy     time.Duration
+	last     map[int]process
+	used     map[string]time.Duration
+	err      error
 }
 
-func watchOthers() *others {
-	o := &others{began: time.Now(), used: map[string]time.Duration{}}
+func watchOthers(measured []*copied) *others {
+	o := &others{measured: measured, began: time.Now(), used: map[string]time.Duration{}}
 	o.last = o.now()
 	return o
 }
@@ -36,8 +37,18 @@ func (o *others) now() map[int]process {
 	if err != nil {
 		o.err = err
 	}
+	own := map[int]bool{os.Getpid(): true}
+	for _, c := range o.measured {
+		pids, err := c.stayingUp()
+		if err != nil {
+			o.err = err
+		}
+		for _, pid := range pids {
+			own[pid] = true
+		}
+	}
 	for _, p := range all {
-		if p.pid != os.Getpid() && p.parent != os.Getpid() {
+		if !own[p.pid] && p.parent != os.Getpid() {
 			seen[p.pid] = p
 		}
 	}
