@@ -156,7 +156,9 @@ func (c *copied) begin(ctx context.Context) error {
 	}
 	fmt.Fprintf(os.Stderr, "building and starting %s\n", c.source)
 	c.begun = true
-	return project.startOrUp(ctx, c)
+	err := project.startOrUp(ctx, c)
+	c.up = err == nil
+	return err
 }
 
 func (c *copied) finish(ctx context.Context, code int, err error) (int, error) {
@@ -171,8 +173,11 @@ func (c *copied) finish(ctx context.Context, code int, err error) (int, error) {
 		}
 		return exitFindings, nil
 	}
-	if ctx.Err() != nil || err != nil && project.start != nil {
+	switch {
+	case ctx.Err() != nil || err != nil && project.start != nil:
 		examined = nil
+	case !c.up && examined != nil:
+		examined = fmt.Errorf("if nothing above says why: %w", examined)
 	}
 	return code, errors.Join(err, stopErr, examined)
 }

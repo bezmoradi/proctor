@@ -39,6 +39,7 @@ type copied struct {
 	said     string
 	built    bool
 	begun    bool
+	up       bool
 	instance string
 	programs []string
 	number   int

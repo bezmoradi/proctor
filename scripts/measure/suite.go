@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -33,18 +34,31 @@ func startSuite(ctx context.Context, c *copied) error {
 	if err != nil {
 		return err
 	}
+	type script struct {
+		LogTail []string `json:"log_tail"`
+	}
 	var report struct {
 		Errors    []string `json:"errors"`
 		Instances struct {
-			Runs []struct {
-				Index int  `json:"index"`
-				Kept  bool `json:"kept"`
+			Prepare        script `json:"prepare"`
+			PrepareProblem string `json:"prepare_problem"`
+			Runs           []struct {
+				Index   int    `json:"index"`
+				Kept    bool   `json:"kept"`
+				Problem string `json:"problem"`
+				Up      script `json:"up"`
 			} `json:"runs"`
 		} `json:"instances"`
 	}
 	if err := json.Unmarshal(text, &report); err != nil || failed(e) || len(report.Instances.Runs) != 1 || !report.Instances.Runs[0].Kept {
+		why := append(report.Errors, report.Instances.PrepareProblem)
+		why = append(why, report.Instances.Prepare.LogTail...)
+		for _, run := range report.Instances.Runs {
+			why = append(append(why, run.Problem), run.Up.LogTail...)
+		}
 		said, readErr := os.ReadFile(up.err)
-		return errors.Join(fmt.Errorf("proctor env up ended with %s\n%s\n%s", e, strings.Join(report.Errors, "\n"), tail(said)), err, readErr)
+		why = slices.DeleteFunc(append(why, tail(said)), func(line string) bool { return line == "" })
+		return errors.Join(fmt.Errorf("proctor env up ended with %s\n%s", e, strings.Join(why, "\n")), err, readErr)
 	}
 	c.instance = strconv.Itoa(report.Instances.Runs[0].Index)
 	return nil
