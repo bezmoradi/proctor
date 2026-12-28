@@ -76,6 +76,10 @@ order() {
 
 : >"$tmp/problems"
 
+program=$(command -v -- "$proctor") || program="$proctor, which isn't there"
+version=$("$proctor" version 2>"$tmp/version.err") || version="none: $(cat "$tmp/version.err")"
+printf 'scripts/check-docs.sh asks %s, version %s\n' "$program" "$version"
+
 if ! "$proctor" version --features >"$tmp/built" 2>"$tmp/built.err"; then
 	printf '%s version --features failed: %s\n' "$proctor" "$(cat "$tmp/built.err")" >>"$tmp/problems"
 fi
