@@ -738,6 +738,11 @@ drivers:
           args: [proctor/environments/selfcheck/proof-guards/run.sh]
           kind: observe
           extra_args: 1
+        approving:
+          program: sh
+          args: [proctor/environments/selfcheck/approving/run.sh]
+          kind: observe
+          extra_args: 1
         hiding:
           program: sh
           args: [proctor/environments/selfcheck/hiding/run.sh]

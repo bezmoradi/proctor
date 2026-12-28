@@ -296,7 +296,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --report, /dev/stdout]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: --report /dev/stdout is a symbolic link; Proctor writes a report only to a new path or over a regular file" }
+          contains: { $.stderr_text: "proctor run: --report /dev/stdout is a symbolic link; Proctor writes only to a new path or over a regular file" }
 
   - id: CMD-008
     name: run and approve refuse a received folder inside the repository, one whose parent is missing and a file that isn't a folder
@@ -1671,3 +1671,73 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: |
               0 half skills, 0 temporary folders left behind
+
+  - id: CMD-051
+    name: proctor approve refuses an approved or received transcript or log that changed since the run and a received manifest that names another file, and writes nothing through a folder that became a link or a file while it asked
+    steps:
+      - id: refused
+        do: cli.run
+        with: { command: approving, args: [refused] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == nothing-approved
+              run exit 1
+              proctor/approved/a/ONE.transcript.yaml: no approved transcript yet
+              proctor/approved/a/ONE.log: no approved log yet
+              proctor/approved/a/MANY.log: no approved log yet
+              == approved-log-made-since-the-run
+              proctor approve: proctor/approved/a/ONE.log changed since the run (sha256 SHA, the run compared with none); run again, then approve
+              approve exit 3
+              == approved-transcript-made-since-the-run
+              proctor approve: proctor/approved/a/ONE.transcript.yaml changed since the run (sha256 SHA, the run compared with none); run again, then approve
+              approve exit 3
+              == all-changed
+              run exit 1
+              proctor/approved/a/ONE.transcript.yaml: differs from the approved transcript
+              proctor/approved/a/ONE.log: differs from the approved log
+              proctor/approved/a/MANY.log: differs from the approved log
+              == approved-log-gone-since-the-run
+              proctor approve: proctor/approved/a/ONE.log changed since the run (sha256 none, the run compared with SHA); run again, then approve
+              approve exit 3
+              == received-transcript-changed
+              proctor approve: a/ONE.transcript.yaml changed after the run wrote it (sha256 SHA, the run recorded SHA)
+              approve exit 3
+              == received-log-changed
+              proctor approve: a/ONE.log changed after the run wrote it (sha256 SHA, the run recorded SHA)
+              approve exit 3
+              == received-log-is-a-link
+              proctor approve: TMP/received/a/ONE.log is a symbolic link, not a regular file
+              approve exit 3
+              == log-meant-for-another-file
+              proctor approve: ONE's approved log is proctor/approved/a/ONE.log, but the run recorded proctor/env/up.sh
+              approve exit 3
+              == log-read-from-another-file
+              proctor approve: the manifest names "a/MANY.log" for the log of ONE, not the file a run writes
+              approve exit 3
+              == transcript-meant-for-another-file
+              proctor approve: ONE's approved transcript is proctor/approved/a/ONE.transcript.yaml, but the run recorded proctor/env/up.sh
+              approve exit 3
+              == folder-became-a-link
+              proctor approve: writing proctor/approved/a/MANY.log: TMP/approving/proctor/approved/a is a symbolic link, not a folder; approved files are written only through real folders of the repository
+              approve exit 2
+              == upper-folder-became-a-link
+              proctor approve: writing proctor/approved/a/MANY.log: TMP/approving/proctor/approved is a symbolic link, not a folder; approved files are written only through real folders of the repository
+              approve exit 2
+              == folder-became-a-file
+              proctor approve: writing proctor/approved/a/MANY.log: TMP/approving/proctor/approved/a is a file, not a folder; approved files are written only through real folders of the repository
+              approve exit 2
+              proctor/approved/a
+              == file-became-a-link
+              proctor approve: writing proctor/approved/a/MANY.log: TMP/approving/proctor/approved/a/MANY.log is a symbolic link; Proctor writes only to a new path or over a regular file, so remove the link or choose another path
+              approve exit 2
+              TMP/elsewhere/f
+              proctor/approved/a/ONE.log
+              proctor/approved/a/ONE.transcript.yaml
+              kept
+              == folder-went-away
+              approved  proctor/approved/a/MANY.log
+              approve exit 0
+              proctor/approved/a/MANY.log

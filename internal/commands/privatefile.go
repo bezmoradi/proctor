@@ -53,11 +53,11 @@ func refuseNonRegular(shown, path string) error {
 	case fi.Mode().IsRegular():
 		return nil
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return fmt.Errorf("%s is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path", shown)
+		return fmt.Errorf("%s is a symbolic link; Proctor writes only to a new path or over a regular file, so remove the link or choose another path", shown)
 	case fi.IsDir():
 		return fmt.Errorf("%s is a folder; give the path of the report file", shown)
 	}
-	return fmt.Errorf("%s isn't a regular file (%s); Proctor writes a report only to a new path or over a regular file", shown, fi.Mode().Type())
+	return fmt.Errorf("%s isn't a regular file (%s); Proctor writes only to a new path or over a regular file", shown, fi.Mode().Type())
 }
 
 func openAppend(path string) (*os.File, error) {
@@ -85,6 +85,8 @@ func describeMode(m fs.FileMode) string {
 		return "symbolic link"
 	case m.IsDir():
 		return "folder"
+	case m.IsRegular():
+		return "file"
 	}
 	return "special file (" + m.Type().String() + ")"
 }
