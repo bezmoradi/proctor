@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -661,7 +660,6 @@ type Runner struct {
 
 	failingInv map[string]bool
 	invOutside bool
-	ownDir     string
 	fix        *fixtureState
 	fixCreds   map[string]model.CredentialSource
 	implying   []model.Implication
@@ -677,24 +675,7 @@ func New(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model.Bind
 	if b == nil {
 		return nil, &SetupError{ExitCode: ExitInvalid, Msgs: []string{"a binding is required to run specifications"}}
 	}
-	own := ""
-	if opt.Instance.Dir == "" && usesInstanceDir(cfg, specs) {
-		if own, err = makeInstanceDir(opt.Checkout); err != nil {
-			return nil, &SetupError{ExitCode: ExitError, Msgs: []string{fmt.Sprintf("${%s}: this run starts no instance, so Proctor makes a folder for it, and couldn't: %v", expr.InstanceDir, err)}}
-		}
-		in := *opt.Instance
-		in.Dir = own
-		opt.Instance = &in
-	}
-	r, err := newRunner(ctx, cfg, specs, b, opt)
-	if err != nil {
-		if own != "" {
-			_ = os.RemoveAll(own)
-		}
-		return nil, err
-	}
-	r.ownDir = own
-	return r, nil
+	return newRunner(ctx, cfg, specs, b, opt)
 }
 
 func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
@@ -1071,10 +1052,6 @@ func NewRunID() string {
 func (r *Runner) Close() {
 	if r.sess != nil {
 		r.sess.close()
-	}
-	if r.ownDir != "" {
-		_ = os.RemoveAll(r.ownDir)
-		r.ownDir = ""
 	}
 }
 
