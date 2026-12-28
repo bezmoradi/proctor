@@ -19,10 +19,11 @@ const (
 	fewUnits     = 1
 	manyUnits    = 3
 	pairs        = 8
+	quarter      = 2 * pairs / 4
 	warmUps      = 4
 	leakChance   = 0.01
 	shownPlaces  = 5
-	judgedMemory = 4096
+	steadyRise   = 4
 	memoryFigure = "memory"
 	calledFrom   = ", called from "
 	needNot      = "; when that is as it should be, name it in comeAndGo in project.go)"
@@ -54,12 +55,13 @@ type grown struct {
 }
 
 var leakFigures = []struct {
-	name string
-	of   func(leftBehind) map[string]float64
+	name  string
+	least float64
+	of    func(leftBehind) map[string]float64
 }{
-	{"goroutines", func(l leftBehind) map[string]float64 { return l.Goroutines }},
-	{"open files", func(l leftBehind) map[string]float64 { return l.Files }},
-	{memoryFigure, func(l leftBehind) map[string]float64 { return l.Memory }},
+	{"goroutines", 0.5, func(l leftBehind) map[string]float64 { return l.Goroutines }},
+	{"open files", 0.5, func(l leftBehind) map[string]float64 { return l.Files }},
+	{memoryFigure, 4096, func(l leftBehind) map[string]float64 { return l.Memory }},
 }
 
 func leak(ctx context.Context, args []string) (int, error) {
@@ -221,6 +223,19 @@ func (s *series) leftAfter(units, warm int, amount func(leftBehind) float64) []f
 	return values
 }
 
+func (s *series) quarters(warm int, amount func(leftBehind) float64) (first, second, last []float64) {
+	var levels []float64
+	for _, l := range s.looks[warm:] {
+		levels = append(levels, amount(l.left))
+	}
+	return levels[:quarter], levels[quarter : 2*quarter], levels[3*quarter:]
+}
+
+func (s *series) rise(warm int, amount func(leftBehind) float64) (whole, lately float64) {
+	first, second, last := s.quarters(warm, amount)
+	return slices.Min(last) - slices.Max(first), slices.Min(last) - slices.Max(second)
+}
+
 func (s *series) keptOnPurpose(place string) string {
 	for part := range strings.SplitSeq(place, calledFrom) {
 		function, _, _ := strings.Cut(part, " (")
@@ -264,13 +279,20 @@ func (g *grown) judge(ctx context.Context, programs []tally) (int, error) {
 			chance := chanceOfNoise(few, many)
 			more := chance < leakChance/float64(len(leakFigures)*len(lasting)) && median(many) > max(0, median(few))
 			each := (median(many) - median(few)) / (manyUnits - fewUnits)
+			whole, lately := 0.0, 0.0
+			if project.longer == nil {
+				whole, lately = s.rise(g.warm, amount)
+			}
 			verdict := ""
 			switch {
-			case more && (f.name != memoryFigure || each >= judgedMemory):
+			case more && each >= f.least:
 				verdict = "GROWS"
 				code = exitFindings
-			case more:
-				verdict = fmt.Sprintf("GROWS, too little to judge: under %d bytes with each unit, as a library's buffers do", judgedMemory)
+			case whole >= steadyRise*f.least && lately >= f.least:
+				verdict = fmt.Sprintf("GROWS, by %s from the first quarter of the looks to the last", signed(whole))
+				code = exitFindings
+			case more && (whole > 0 || project.longer != nil):
+				verdict = fmt.Sprintf("GROWS, too little to judge: under %s with each unit, as a library's buffers do", signed(f.least))
 				unknown = append(unknown, f.name+" of "+s.name+" (it grows, but too little to judge; give each unit more work)")
 			}
 			fmt.Printf("%-40s %-12s %14s %14s %16.4f  %s\n", s.name, f.name, signed(median(few)), signed(median(many)), chance, verdict)
@@ -366,6 +388,10 @@ func total(amounts map[string]float64) float64 {
 }
 
 func (s *series) eachUnitAdds(warm int, amount func(leftBehind) float64) float64 {
+	if project.longer == nil {
+		first, _, last := s.quarters(warm, amount)
+		return (mean(last) - mean(first)) / (3 * quarter * (fewUnits + manyUnits) / 2)
+	}
 	return (mean(s.leftAfter(manyUnits, warm, amount)) - mean(s.leftAfter(fewUnits, warm, amount))) / (manyUnits - fewUnits)
 }
 
