@@ -121,7 +121,7 @@ scenarios:
               run: exit 2: ERROR    die |RESULT: ERROR
               after its keeper ended, the driver started another; the program ended once the driver did
   - id: RPD-010
-    name: "a fake of a gRPC service hides the fields its redact lists, also inside other messages and lists, and a fake of an OpenID Connect provider hides a secret in a form it can't read or doesn't accept"
+    name: "a fake of an HTTP API, a WebSocket, an MCP server or a gRPC service hides the fields its redact lists, also inside other messages and lists, and a fake of an OpenID Connect provider hides a secret in a form it can't read or doesn't accept"
     steps:
       - id: hidden
         do: cli.run
@@ -131,6 +131,10 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: |
+              http: {"params": {"card": {"brand": "visa", "number": "[redacted]"}, "others": [{"brand": "visa", "number": "[redacted]"}, {"brand": "visa", "number": "[redacted]"}]}}
+              http: "name=ada&pin=[redacted]&p%69n=[redacted]"
+              ws: [{"bytes": 173, "json": {"params": {"card": {"brand": "visa", "number": "[redacted]"}, "others": [{"brand": "visa", "number": "[redacted]"}, {"brand": "visa", "number": "[redacted]"}]}}, "text": "[redacted]", "type": "text"}]
+              mcp: {"card": {"brand": "visa", "number": "[redacted]"}, "others": [{"brand": "visa", "number": "[redacted]"}, {"brand": "visa", "number": "[redacted]"}]}
               grpc: {"card": {"brand": "visa", "number": "[redacted]"}, "name": "ada", "others": [{"brand": "visa", "number": "[redacted]"}, {"brand": "visa", "number": "[redacted]"}], "pin": "[redacted]"}
               oidc: {"client_secret": ["[redacted]"], "grant_type": ["none"]}
               oidc: "grant_type=none&client_secret=[redacted]&note=%zz"

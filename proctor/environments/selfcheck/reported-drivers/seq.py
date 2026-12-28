@@ -1,6 +1,6 @@
-import base64, json, smtplib, socket, ssl, sys, tempfile
+import json, smtplib, socket, ssl, sys, tempfile
 
-from sims import ask, call, port, received, running
+from sims import ask, call, port, received, running, upgrade
 
 sim, folder = sys.argv[1], tempfile.mkdtemp(dir=sys.argv[2])
 
@@ -24,8 +24,7 @@ def ses(at):
 
 def ws(at):
     with socket.create_connection(("127.0.0.1", at)) as s:
-        s.sendall(f"GET /a HTTP/1.1\r\nHost: 127.0.0.1:{at}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {base64.b64encode(bytes(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
-        s.recv(4096)
+        upgrade(s, at)
 
 
 def grpc(at):

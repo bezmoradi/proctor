@@ -1,4 +1,4 @@
-import contextlib, json, socket, subprocess, time, urllib.error, urllib.parse, urllib.request
+import base64, contextlib, json, socket, subprocess, time, urllib.error, urllib.parse, urllib.request
 
 
 def port():
@@ -9,10 +9,15 @@ def port():
 
 def ask(url, body=None, kind="application/json"):
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, body, {"Content-Type": kind} if body else {})) as answer:
+        with urllib.request.urlopen(urllib.request.Request(url, body, {"Content-Type": kind, "Accept": "application/json, text/event-stream"} if body else {})) as answer:
             return answer.read()
     except urllib.error.HTTPError:
         return b""
+
+
+def upgrade(s, at):
+    s.sendall(f"GET /a HTTP/1.1\r\nHost: 127.0.0.1:{at}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {base64.b64encode(bytes(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+    s.recv(4096)
 
 
 def call(at, method, message):
