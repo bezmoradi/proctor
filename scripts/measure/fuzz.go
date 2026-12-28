@@ -1,15 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -29,18 +25,38 @@ const (
 	shrinkLimit    = 10 * time.Second
 	shrinkTime     = 2 * time.Minute
 	manyProcessors = 8
-	z3Source       = "internal/commands/z3.go"
 )
 
 var (
-	panicText = regexp.MustCompile(`(?m)^panic: .*|^fatal error: .*|panic: runtime error.*|failed internally.*|goroutine [0-9]+ \[.*`)
+	panicText = regexp.MustCompile(`(?m)^panic: .*|^fatal error: .*|panic: runtime error.*|goroutine [0-9]+ \[.*`)
 	noise     = regexp.MustCompile(`0x[0-9a-f]+|[0-9]+`)
-	unsteady  = map[string]bool{
-		"started_at": true, "finished_at": true, "at": true, "started_ms": true, "start_ms": true, "duration_ms": true, "cpus": true,
-	}
-	runID = regexp.MustCompile(`"run_id": "([0-9a-f]+)"`)
-	took  = regexp.MustCompile(`[0-9.]+ ?(ms|µs|s)\b`)
 )
+
+type breaking struct {
+	program  string
+	build    func(ctx context.Context, source, bin string) error
+	prepare  func(ctx context.Context, source, folder string) error
+	kinds    func(originals string) (map[string]kind, error)
+	result   func(out, err []byte) (any, error)
+	standIns map[string]func() error
+}
+
+type kind struct {
+	unchanged input
+	exit      int
+	generate  func(r *rand.Rand) input
+	exits     []int
+	safe      func(in input) bool
+	byLine    bool
+}
+
+type input struct {
+	kind   string
+	args   []string
+	folder string
+	file   string
+	text   string
+}
 
 type finding struct {
 	class, says string
@@ -49,6 +65,7 @@ type finding struct {
 type outcome struct {
 	ended    ended
 	out, err []byte
+	result   any
 }
 
 type seen struct {
@@ -58,7 +75,7 @@ type seen struct {
 
 type fuzzer struct {
 	keep, bin, real string
-	corpus          corpus
+	kinds           map[string]kind
 	goSettings      []string
 
 	mu       sync.Mutex
@@ -88,17 +105,11 @@ func fuzz(ctx context.Context, args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	wanted := slices.Sorted(maps.Keys(kinds))
-	if chosen != "" {
-		wanted = strings.Split(chosen, ",")
-	}
-	for _, name := range wanted {
-		if _, ok := kinds[name]; !ok {
-			return 0, fmt.Errorf("-kind %s: the kinds are %s", name, strings.Join(slices.Sorted(maps.Keys(kinds)), ", "))
-		}
-	}
 	if keep == "" || len(args) > 0 || lanes < 1 || (count > 0) == (during > 0) {
 		return 0, errUsage
+	}
+	if project.broken == nil {
+		return 0, errors.New("this project has no input to break")
 	}
 	if err := changedSince(ctx); err != nil {
 		return 0, err
@@ -113,6 +124,25 @@ func fuzz(ctx context.Context, args []string) (int, error) {
 	defer remove()
 	f := &fuzzer{keep: keep, bin: filepath.Join(tmp, "bin"), next: seed, exits: map[string]map[string]int{}, findings: map[string]*seen{}}
 	source := filepath.Join(tmp, "src")
+	if err := copyOf(ctx, "HEAD", source); err != nil {
+		return 0, err
+	}
+	originals := filepath.Join(tmp, "originals")
+	if err := project.broken.prepare(ctx, source, originals); err != nil {
+		return 0, err
+	}
+	if f.kinds, err = project.broken.kinds(originals); err != nil {
+		return 0, err
+	}
+	wanted := slices.Sorted(maps.Keys(f.kinds))
+	if chosen != "" {
+		wanted = strings.Split(chosen, ",")
+	}
+	for _, name := range wanted {
+		if _, ok := f.kinds[name]; !ok {
+			return 0, fmt.Errorf("-kind %s: the kinds are %s", name, strings.Join(slices.Sorted(maps.Keys(f.kinds)), ", "))
+		}
+	}
 	if err := f.build(ctx, source); err != nil {
 		return 0, err
 	}
@@ -124,21 +154,11 @@ func fuzz(ctx context.Context, args []string) (int, error) {
 		}
 		all = append(all, l)
 	}
-	if f.corpus, err = readCorpus(all[0].folder); err != nil {
-		return 0, err
-	}
 	for _, name := range wanted {
 		if err := all[0].checkUnchanged(ctx, name); err != nil {
 			return 0, err
 		}
 	}
-	originals := filepath.Join(tmp, "originals")
-	for _, folder := range []string{fixtureRoot, fuzzedSuite} {
-		if err := os.CopyFS(filepath.Join(originals, folder), os.DirFS(filepath.Join(all[0].folder, folder))); err != nil {
-			return 0, err
-		}
-	}
-	f.corpus.root = originals
 	f.left, f.until = count, time.Now().Add(during)
 	caught := make(chan error, lanes)
 	var wg sync.WaitGroup
@@ -178,44 +198,7 @@ func (f *fuzzer) take(timed bool) (uint64, bool) {
 }
 
 func (f *fuzzer) build(ctx context.Context, source string) error {
-	if err := copyOf(ctx, "HEAD", source); err != nil {
-		return err
-	}
-	if err := buildCopy(ctx, source, f.bin, ""); err != nil {
-		return err
-	}
-	if _, err := output(ctx, source, "sh", "scripts/place-z3.sh", f.bin); err != nil {
-		return err
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	solver := filepath.Join(f.bin, solverName)
-	sums := map[string]string{}
-	for _, path := range []string{solver, self} {
-		text, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		sums[path] = fmt.Sprintf("%x", sha256.Sum256(text))
-	}
-	if err := errors.Join(os.Rename(solver, filepath.Join(f.bin, realSolver)), copyProgram(self, solver), copyProgram(self, filepath.Join(f.bin, driverName))); err != nil {
-		return err
-	}
-	pins := filepath.Join(source, z3Source)
-	text, err := os.ReadFile(pins)
-	if err != nil {
-		return err
-	}
-	pinned := bytes.ReplaceAll(text, []byte(sums[solver]), []byte(sums[self]))
-	if bytes.Equal(pinned, text) {
-		return fmt.Errorf("%s doesn't pin the solver scripts/place-z3.sh placed", z3Source)
-	}
-	if err := os.WriteFile(pins, pinned, 0o644); err != nil {
-		return err
-	}
-	if err := buildCopy(ctx, source, f.bin, ""); err != nil {
+	if err := project.broken.build(ctx, source, f.bin); err != nil {
 		return err
 	}
 	for _, name := range []string{"GOCACHE", "GOMODCACHE", "GOENV"} {
@@ -231,33 +214,27 @@ func (f *fuzzer) build(ctx context.Context, source string) error {
 }
 
 func (l *lane) prepare(ctx context.Context, source string) error {
-	if err := os.CopyFS(filepath.Join(l.folder, fixtureRoot, fixtures), os.DirFS(filepath.Join(source, fixtures))); err != nil {
-		return err
-	}
-	if err := newRepository(ctx, filepath.Join(l.folder, fuzzedSuite), fuzzedFiles()); err != nil {
+	if err := project.broken.prepare(ctx, source, l.folder); err != nil {
 		return err
 	}
 	return errors.Join(os.Mkdir(filepath.Join(l.folder, "home"), 0o755), os.Mkdir(filepath.Join(l.folder, "tmp"), 0o755))
 }
 
 func (l *lane) checkUnchanged(ctx context.Context, name string) error {
-	in := input{kind: name, folder: fuzzedSuite, config: configName, file: "home/unused"}
+	in := l.kinds[name].unchanged
+	in.kind, in.file = name, "home/unused"
 	found, run, err := l.compared(ctx, in)
 	if err != nil {
 		return err
 	}
-	expected := 0
-	if kinds[name].command[0] == "prove" {
-		expected = 1
-	}
-	if found != nil || run.ended.code != expected {
-		return fmt.Errorf("the unchanged input of %s ended with %s, not exit %d, so nothing can be learned from changing it (%+v):\n%s%s", name, run.ended, expected, found, tail(run.out), tail(run.err))
+	if found != nil || run.ended.code != l.kinds[name].exit {
+		return fmt.Errorf("the unchanged input of %s ended with %s, not exit %d, so nothing can be learned from changing it (%+v):\n%s%s", name, run.ended, l.kinds[name].exit, found, tail(run.out), tail(run.err))
 	}
 	return nil
 }
 
 func (l *lane) try(ctx context.Context, name string, seed uint64) error {
-	in := kinds[name].generate(rand.New(rand.NewPCG(seed, 0)), l.corpus)
+	in := l.kinds[name].generate(rand.New(rand.NewPCG(seed, 0)))
 	in.kind = name
 	found, run, err := l.compared(ctx, in)
 	if err != nil {
@@ -311,9 +288,7 @@ func (l *lane) compared(ctx context.Context, in input) (*finding, outcome, error
 	if many.ended.code != one.ended.code {
 		return &finding{"differs", fmt.Sprintf("%s with 1 processor, %s with %d", one.ended, many.ended, manyProcessors)}, many, nil
 	}
-	a, _ := steady(one.out)
-	b, _ := steady(many.out)
-	if where, same := difference("$", a, b); !same {
+	if where, same := difference("$", one.result, many.result); !same {
 		return &finding{"differs", fmt.Sprintf("the result with 1 and with %d processors differs at %s", manyProcessors, where)}, many, nil
 	}
 	return nil, many, nil
@@ -335,26 +310,27 @@ func (l *lane) judge(ctx context.Context, in input, processors int) (*finding, o
 		return nil, run, err
 	}
 	said := panicText.Find(slices.Concat(run.err, []byte("\n"), run.out))
-	switch _, readable := steady(run.out); {
+	result, unreadable := project.broken.result(run.out, run.err)
+	run.result = result
+	switch {
 	case run.ended.overLimit:
 		return &finding{"hang", fmt.Sprintf("no end after %s", l.limit)}, run, nil
 	case said != nil:
 		return &finding{"panic", string(said[:min(len(said), 300)])}, run, nil
 	case run.ended.signal != 0:
 		return &finding{"crash", run.ended.String()}, run, nil
-	case !slices.Contains(kinds[in.kind].exits, run.ended.code):
-		return &finding{"exit code", run.ended.String() + ", which docs/reference/cli.md doesn't list"}, run, nil
-	case readable != nil:
-		return &finding{"report", "--json printed what isn't one JSON value: " + readable.Error()}, run, nil
+	case !slices.Contains(l.kinds[in.kind].exits, run.ended.code):
+		return &finding{"exit code", run.ended.String() + ", which isn't one it may end with"}, run, nil
+	case unreadable != nil:
+		return &finding{"result", unreadable.Error()}, run, nil
 	}
 	return nil, run, nil
 }
 
 func (l *lane) start(ctx context.Context, in input, processors int) (outcome, error) {
 	scratch := filepath.Join(l.folder, "tmp")
-	command := append(slices.Clone(kinds[in.kind].command), "--json", "-c", in.config)
 	p := program{
-		args:  append([]string{filepath.Join(l.bin, "proctor")}, command...),
+		args:  append([]string{filepath.Join(l.bin, project.broken.program)}, in.args...),
 		dir:   filepath.Join(l.folder, in.folder),
 		limit: l.limit,
 		out:   filepath.Join(l.folder, "out"),
@@ -379,22 +355,6 @@ func (l *lane) start(ctx context.Context, in input, processors int) (outcome, er
 	return run, errors.Join(err, outErr, errErr)
 }
 
-func steady(text []byte) (any, error) {
-	if id := runID.FindSubmatch(text); id != nil {
-		text = bytes.ReplaceAll(text, id[1], []byte("RUN"))
-	}
-	in := json.NewDecoder(bytes.NewReader(text))
-	in.UseNumber()
-	var v any
-	if err := in.Decode(&v); err != nil {
-		return nil, err
-	}
-	if _, err := in.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("something follows the value")
-	}
-	return v, nil
-}
-
 func difference(at string, a, b any) (string, bool) {
 	switch x := a.(type) {
 	case map[string]any:
@@ -405,9 +365,6 @@ func difference(at string, a, b any) (string, bool) {
 		names := maps.Clone(x)
 		maps.Copy(names, y)
 		for _, name := range slices.Sorted(maps.Keys(names)) {
-			if unsteady[name] {
-				continue
-			}
 			if where, same := difference(at+"."+name, x[name], y[name]); !same {
 				return where, false
 			}
@@ -425,11 +382,6 @@ func difference(at string, a, b any) (string, bool) {
 		}
 		return "", true
 	}
-	if x, ok := a.(string); ok {
-		if y, ok := b.(string); ok && took.ReplaceAllString(x, "TIME") == took.ReplaceAllString(y, "TIME") {
-			return "", true
-		}
-	}
 	if a == b {
 		return "", true
 	}
@@ -441,16 +393,16 @@ func (l *lane) shrink(ctx context.Context, in input, class string) (input, error
 	l.limit = shrinkLimit
 	defer func() { l.limit = hangLimit }()
 	still := func(text string) (bool, error) {
-		if in.kind == "config" && !onlyStarts(l.corpus.read(in.file), text) {
-			return false, nil
-		}
 		smaller := in
 		smaller.text = text
+		if !l.kinds[in.kind].safe(smaller) {
+			return false, nil
+		}
 		found, _, err := l.compared(ctx, smaller)
 		return found != nil && found.class == class, err
 	}
 	units := []string{"\n", ""}
-	if filepath.Base(in.file) == editsName {
+	if l.kinds[in.kind].byLine {
 		units = units[:1]
 	}
 	for _, unit := range units {
@@ -495,8 +447,8 @@ func (l *lane) save(ctx context.Context, folder string, in, small input, seed ui
 	if !repeats {
 		again = "it did NOT happen again when it was tried again, so smallest is the whole input"
 	}
-	text := fmt.Sprintf("%s: %s\n%s\nthe input is %s of %s, and the command proctor %s --json -c %s\nrepeat: go run ./scripts/measure fuzz -kind %s -seed %d -count 1 -keep DIR\n",
-		found.class, found.says, again, in.file, in.folder, strings.Join(kinds[in.kind].command, " "), in.config, in.kind, seed)
+	text := fmt.Sprintf("%s: %s\n%s\nthe input is %s of %s, and the command %s %s\nrepeat: go run ./scripts/measure fuzz -kind %s -seed %d -count 1 -keep DIR\n",
+		found.class, found.says, again, in.file, in.folder, project.broken.program, strings.Join(in.args, " "), in.kind, seed)
 	files["finding"] = []byte(text)
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(folder, name), content, 0o644); err != nil {

@@ -1,10 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -25,6 +32,7 @@ const (
 	ownShare    = 3
 	redraws     = 50
 	textChanges = 3
+	z3Source    = "internal/commands/z3.go"
 )
 
 var nasty = []string{
@@ -34,28 +42,135 @@ var nasty = []string{
 	"(?:a*)*$", "(", "[", "a{1000}{1000}", "!!binary x", "!!int x", "&a [*a]", "*a", "<<: *a", "---", "{", "}", "[]", "{}", "\t", "|", "- - -",
 }
 
-type input struct {
-	kind   string
-	folder string
-	config string
-	file   string
-	text   string
+var (
+	proctorInputs = breaking{
+		program:  "proctor",
+		build:    buildWithStandIns,
+		prepare:  prepareProjects,
+		kinds:    proctorKinds,
+		result:   steadyReport,
+		standIns: map[string]func() error{driverName: serveDriver, solverName: serveSolver},
+	}
+	unsteady = map[string]bool{
+		"started_at": true, "finished_at": true, "at": true, "started_ms": true, "start_ms": true, "duration_ms": true, "cpus": true,
+	}
+	runID         = regexp.MustCompile(`"run_id": "([0-9a-f]+)"`)
+	took          = regexp.MustCompile(`[0-9.]+ ?(ms|µs|s)\b`)
+	internalError = regexp.MustCompile(`failed internally.*`)
+)
+
+func proctorKinds(originals string) (map[string]kind, error) {
+	c, err := readCorpus(originals)
+	if err != nil {
+		return nil, err
+	}
+	validated, ran := []int{0, 2, 3, 4}, []int{0, 1, 2, 3, 4}
+	validate, prove := []string{"validate"}, []string{"prove"}
+	anyChange := func(input) bool { return true }
+	sameStarts := func(in input) bool { return onlyStarts(c.read(in.file), in.text) }
+	validateOwn, runOwn, proveOwn := ownSuite(validate), ownSuite(runCommand), ownSuite(prove)
+	return map[string]kind{
+		"config":   {unchanged: validateOwn, generate: c.fromFixture(validate, func(f fixture) []string { return []string{f.config} }), exits: validated, safe: sameStarts},
+		"manifest": {unchanged: validateOwn, generate: c.fromFixture(validate, func(f fixture) []string { return []string{f.manifest} }), exits: validated, safe: anyChange},
+		"spec":     {unchanged: validateOwn, generate: c.fromFixture(validate, func(f fixture) []string { return f.others }), exits: validated, safe: anyChange},
+		"run":      {unchanged: runOwn, generate: c.fromSuite(runCommand, specFile), exits: ran, safe: anyChange},
+		"proof":    {unchanged: proveOwn, exit: 1, generate: c.fromSuite(prove, ruleFile), exits: ran, safe: anyChange},
+		"driver":   {unchanged: runOwn, generate: editsOf(runCommand, driverAnswers, driverEdits, "home"), exits: ran, safe: anyChange, byLine: true},
+		"solver":   {unchanged: proveOwn, exit: 1, generate: editsOf(prove, solverAnswers, solverEdits, fuzzedSuite), exits: ran, safe: anyChange, byLine: true},
+	}, nil
 }
 
-type kind struct {
-	generate func(r *rand.Rand, c corpus) input
-	command  []string
-	exits    []int
+func ownSuite(command []string) input {
+	return input{args: proctorArguments(command, configName), folder: fuzzedSuite}
 }
 
-var kinds = map[string]kind{
-	"config":   {fromFixture(func(f fixture) []string { return []string{f.config} }), []string{"validate"}, []int{0, 2, 3, 4}},
-	"manifest": {fromFixture(func(f fixture) []string { return []string{f.manifest} }), []string{"validate"}, []int{0, 2, 3, 4}},
-	"spec":     {fromFixture(func(f fixture) []string { return f.others }), []string{"validate"}, []int{0, 2, 3, 4}},
-	"run":      {fromSuite(specFile), runCommand, []int{0, 1, 2, 3, 4}},
-	"proof":    {fromSuite(ruleFile), []string{"prove"}, []int{0, 1, 2, 3, 4}},
-	"driver":   {editsOf(driverAnswers, driverEdits, "home"), runCommand, []int{0, 1, 2, 3, 4}},
-	"solver":   {editsOf(solverAnswers, solverEdits, fuzzedSuite), []string{"prove"}, []int{0, 1, 2, 3, 4}},
+func proctorArguments(command []string, config string) []string {
+	return slices.Concat(command, []string{"--json", "-c", config})
+}
+
+func prepareProjects(ctx context.Context, source, folder string) error {
+	if err := os.CopyFS(filepath.Join(folder, fixtureRoot, fixtures), os.DirFS(filepath.Join(source, fixtures))); err != nil {
+		return err
+	}
+	return newRepository(ctx, filepath.Join(folder, fuzzedSuite), fuzzedFiles())
+}
+
+func buildWithStandIns(ctx context.Context, source, bin string) error {
+	if err := buildCopy(ctx, source, bin, ""); err != nil {
+		return err
+	}
+	if _, err := output(ctx, source, "sh", "scripts/place-z3.sh", bin); err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	solver := filepath.Join(bin, solverName)
+	sums := map[string]string{}
+	for _, path := range []string{solver, self} {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		sums[path] = fmt.Sprintf("%x", sha256.Sum256(text))
+	}
+	if err := errors.Join(os.Rename(solver, filepath.Join(bin, realSolver)), copyProgram(self, solver), copyProgram(self, filepath.Join(bin, driverName))); err != nil {
+		return err
+	}
+	pins := filepath.Join(source, z3Source)
+	text, err := os.ReadFile(pins)
+	if err != nil {
+		return err
+	}
+	pinned := bytes.ReplaceAll(text, []byte(sums[solver]), []byte(sums[self]))
+	if bytes.Equal(pinned, text) {
+		return fmt.Errorf("%s doesn't pin the solver scripts/place-z3.sh placed", z3Source)
+	}
+	if err := os.WriteFile(pins, pinned, 0o644); err != nil {
+		return err
+	}
+	return buildCopy(ctx, source, bin, "")
+}
+
+func steadyReport(out, stderr []byte) (any, error) {
+	if said := internalError.Find(slices.Concat(stderr, []byte("\n"), out)); said != nil {
+		return nil, errors.New(string(said))
+	}
+	if id := runID.FindSubmatch(out); id != nil {
+		out = bytes.ReplaceAll(out, id[1], []byte("RUN"))
+	}
+	in := json.NewDecoder(bytes.NewReader(out))
+	in.UseNumber()
+	var v any
+	err := in.Decode(&v)
+	if err == nil {
+		if _, err = in.Token(); errors.Is(err, io.EOF) {
+			return steadied(v), nil
+		}
+		err = errors.New("something follows the value")
+	}
+	return nil, fmt.Errorf("--json printed what isn't one JSON value: %w", err)
+}
+
+func steadied(v any) any {
+	switch in := v.(type) {
+	case map[string]any:
+		for name, value := range in {
+			if unsteady[name] {
+				delete(in, name)
+			} else {
+				in[name] = steadied(value)
+			}
+		}
+	case []any:
+		for i, value := range in {
+			in[i] = steadied(value)
+		}
+	case string:
+		return took.ReplaceAllString(in, "TIME")
+	}
+	return v
 }
 
 var runCommand = []string{"run", "--no-progress", "--instances", "1", "--start-timeout", "10s"}
@@ -148,8 +263,8 @@ func onlyStarts(before, after string) bool {
 	return true
 }
 
-func fromFixture(files func(fixture) []string) func(*rand.Rand, corpus) input {
-	return func(r *rand.Rand, c corpus) input {
+func (c corpus) fromFixture(command []string, files func(fixture) []string) func(*rand.Rand) input {
+	return func(r *rand.Rand) input {
 		f := pick(r, c.fixtures)
 		if r.IntN(ownShare) == 0 {
 			f = c.fixtures[len(c.fixtures)-1]
@@ -157,30 +272,36 @@ func fromFixture(files func(fixture) []string) func(*rand.Rand, corpus) input {
 		file := pick(r, files(f))
 		before := c.read(file)
 		other := pick(r, c.fixtures)
+		in := input{args: proctorArguments(command, relative(f.folder, f.config)), folder: f.folder, file: file, text: before}
 		for range redraws {
 			text := change(r, before, c.read(pick(r, files(other))))
 			if file != f.config || onlyStarts(before, text) {
-				return input{folder: f.folder, config: relative(f.folder, f.config), file: file, text: text}
+				in.text = text
+				break
 			}
 		}
-		return input{folder: f.folder, config: relative(f.folder, f.config), file: file, text: before}
+		return in
 	}
 }
 
-func fromSuite(file string) func(*rand.Rand, corpus) input {
-	return func(r *rand.Rand, c corpus) input {
+func (c corpus) fromSuite(command []string, file string) func(*rand.Rand) input {
+	return func(r *rand.Rand) input {
 		before := c.read(fuzzedSuite + "/" + file)
-		return input{folder: fuzzedSuite, config: configName, file: fuzzedSuite + "/" + file, text: change(r, before, before)}
+		in := ownSuite(command)
+		in.file, in.text = fuzzedSuite+"/"+file, change(r, before, before)
+		return in
 	}
 }
 
-func editsOf(on, do []string, folder string) func(*rand.Rand, corpus) input {
-	return func(r *rand.Rand, _ corpus) input {
+func editsOf(command, on, do []string, folder string) func(*rand.Rand) input {
+	return func(r *rand.Rand) input {
 		var text strings.Builder
 		for range 1 + r.IntN(mostChanges) {
 			fmt.Fprintln(&text, edit{pick(r, on), pick(r, do), r.IntN(mostWhere), r.IntN(256)})
 		}
-		return input{folder: fuzzedSuite, config: configName, file: folder + "/" + editsName, text: text.String()}
+		in := ownSuite(command)
+		in.file, in.text = folder+"/"+editsName, text.String()
+		return in
 	}
 }
 

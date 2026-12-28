@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	recordName     = "proctor"
 	runFolder      = "{}"
 	farTimes       = 2
 	farAtLeast     = time.Second
@@ -60,6 +59,9 @@ func repeat(ctx context.Context, args []string) (int, error) {
 	if keep == "" || len(args) == 0 || times < 1 || lanes < 1 {
 		return 0, errUsage
 	}
+	if recording && project.recorded == "" {
+		return 0, errors.New("-record: this project has no program whose calls are kept")
+	}
 	if keep, err = newFolder(keep); err != nil {
 		return 0, err
 	}
@@ -71,11 +73,11 @@ func repeat(ctx context.Context, args []string) (int, error) {
 	}
 	r := &repeater{p: program{args: args, limit: limit}, keep: keep}
 	if recording {
-		if r.record, err = exec.LookPath(recordName); err != nil {
+		if r.record, err = exec.LookPath(project.recorded); err != nil {
 			return 0, err
 		}
-		if filepath.Base(args[0]) == recordName {
-			args[0] = recordName
+		if filepath.Base(args[0]) == project.recorded {
+			args[0] = project.recorded
 		}
 	}
 	if during > 0 {
@@ -168,8 +170,8 @@ func (r *repeater) one(ctx context.Context, n int) error {
 			return err
 		}
 		p.env = append(p.env, programsFirst(first)...)
-		if p.args[0] == recordName {
-			p.args[0] = filepath.Join(first, recordName)
+		if p.args[0] == project.recorded {
+			p.args[0] = filepath.Join(first, project.recorded)
 		}
 	}
 	p.watch = func(ctx context.Context, pid int) { r.watch(ctx, pid, filepath.Join(folder, "processes")) }
@@ -261,7 +263,7 @@ func placeRecorder(folder, real string) error {
 	if err := os.MkdirAll(filepath.Join(folder, "calls"), 0o755); err != nil {
 		return err
 	}
-	if err := copyProgram(self, filepath.Join(folder, recordName)); err != nil {
+	if err := copyProgram(self, filepath.Join(folder, project.recorded)); err != nil {
 		return err
 	}
 	if real, err = filepath.Abs(real); err != nil {

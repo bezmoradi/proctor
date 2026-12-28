@@ -22,7 +22,7 @@ const usage = `usage: go run ./scripts/measure TOOL [FLAGS] ...
   coverage -keep DIR [-- RUN-FLAGS...]
           run the self-check, or the part proctor run's flags choose, and list the functions nothing reached
   fuzz    [-kind KIND] [-seed N] [-count N | -for TIME] [-lanes N] -keep DIR
-          give proctor broken input: config, spec, manifest, run, proof, driver, solver
+          give the program broken input, of each kind project.go names
   repeat  [-times N | -for TIME] [-lanes N] [-limit TIME] [-record] -keep DIR COMMAND...
           run a command many times, and keep everything the runs that fail or take far longer left
 
@@ -47,14 +47,24 @@ var tools = map[string]tool{
 	"repeat":   repeat,
 }
 
-var standIns = map[string]func() error{
-	driverName: serveDriver,
-	solverName: serveSolver,
-	recordName: record,
+type details struct {
+	broken   *breaking
+	recorded string
+}
+
+func standInFor(name string) (func() error, bool) {
+	if project.recorded != "" && name == project.recorded {
+		return record, true
+	}
+	if project.broken == nil {
+		return nil, false
+	}
+	standIn, ok := project.broken.standIns[name]
+	return standIn, ok
 }
 
 func main() {
-	if standIn, ok := standIns[filepath.Base(os.Args[0])]; ok {
+	if standIn, ok := standInFor(filepath.Base(os.Args[0])); ok {
 		if err := standIn(); err != nil {
 			fmt.Fprintf(os.Stderr, "measure, as %s: %v\n", os.Args[0], err)
 			os.Exit(exitCantRun)
