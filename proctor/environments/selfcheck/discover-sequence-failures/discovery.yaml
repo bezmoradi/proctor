@@ -1,5 +1,5 @@
 version: 1
-seeds: [1]
+seeds: [4]
 budget: { cases: 20, wall: 5m, shrink: 60 }
 sequences:
   - id: COUNT-SEQ

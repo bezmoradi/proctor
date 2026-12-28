@@ -214,6 +214,7 @@ var features = []feature{
 	{"discover.found_while_shrinking", "0.24.0"},
 	{"discover.implications", "0.23.0"},
 	{"discover.int_text", "0.24.0"},
+	{"discover.leave_out", "0.31.0"},
 	{"discover.list_domain", "0.24.0"},
 	{"discover.observed", "0.26.0"},
 	{"discover.ran_cases", "0.27.0"},

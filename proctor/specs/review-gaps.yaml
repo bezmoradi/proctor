@@ -366,13 +366,13 @@ scenarios:
           contains:
             $.stdout_text:
               - "model-read: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "model-read-replay: exit 1: case seq-1-9: reproduces|RESULT: COUNTEREXAMPLE\n"
+              - "model-read-replay: exit 1: case seq-1-13: reproduces|RESULT: COUNTEREXAMPLE\n"
               - "sequence-unjudged: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "sequence-unjudged-replay: exit 2: case seq-1-3: discarded|wasn't judged|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "sequence-unjudged-replay: exit 2: case seq-1-4: discarded|wasn't judged|case seq-1-4, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
               - "sequence-template-fails: exit 2: didn't pass on its own|RESULT: INCONCLUSIVE\n"
               - "sequence-forged: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "sequence-forged-entry-replay: exit 2: case seq-1-3: discarded|has no sequence entry|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
-              - "sequence-forged-operation-replay: exit 2: case seq-1-3: discarded|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "sequence-forged-entry-replay: exit 2: case seq-1-4: discarded|has no sequence entry|case seq-1-4, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "sequence-forged-operation-replay: exit 2: case seq-1-4: discarded|case seq-1-4, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
   - id: GAP-012
     name: "discover --replay discards a difference that can no longer be judged or compared, and discover stops at too many discarded cases and warns only of a column the table never reads"
     steps:

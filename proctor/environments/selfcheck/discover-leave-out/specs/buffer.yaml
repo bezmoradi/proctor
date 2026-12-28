@@ -1,0 +1,25 @@
+scenarios:
+  - id: BUFFER-001
+    name: a buffer that took an item, gave one back and was cleared holds nothing and lost nothing
+    steps:
+      - id: push
+        do: cli.run
+        with: { command: push, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: pop
+        do: cli.run
+        with: { command: pop, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: clear
+        do: cli.run
+        with: { command: clear, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: look
+        do: cli.run
+        with: { command: look, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.whole: true } }
+    cleanup:
+      - id: reset
+        do: cli.run
+        with: { command: reset, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }

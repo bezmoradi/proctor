@@ -294,10 +294,10 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.sequences[0].status: ran
-            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 0, discarded: 0, unjudged: 0, executed: 6, passed: 4, failed: 2, not_run: 0 }]
-            $.stdout_json.sequence_counterexamples[0].case: seq-1-3
+            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 6, generated: 6, duplicate: 0, discarded: 0, unjudged: 0, executed: 6, passed: 5, failed: 1, not_run: 0 }]
+            $.stdout_json.sequence_counterexamples[0].case: seq-1-4
             $.stdout_json.sequence_counterexamples[0].catch: { kind: step, step: 5, operation: read, assertion: { step: read.2, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } }
-            $.stdout_json.sequence_counterexamples[0].original: [create, read, rename, rename, read, rename]
+            $.stdout_json.sequence_counterexamples[0].original: [create, rename, read, rename, read, read]
             $.stdout_json.sequence_counterexamples[0].shrunk: [create, rename, rename, read]
             $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
             $.stdout_json.summary: sequences found 1 counterexample in 6 generated sequences that ran, from seed 1
@@ -310,8 +310,8 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains:
             $.stdout_text:
-              - "SEQUENCE  user-lifecycle case seq-1-3 (seed 1): step 5 (read): matches $.stdout_json.name: doesn't match the pattern"
-              - "  original: create, read, rename, rename, read, rename\n  shrunk:   create, rename, rename, read  (minimal after "
+              - "SEQUENCE  user-lifecycle case seq-1-4 (seed 1): step 5 (read): matches $.stdout_json.name: doesn't match the pattern"
+              - "  original: create, rename, read, rename, read, read\n  shrunk:   create, rename, rename, read  (minimal after "
 
   - id: DSC-017
     name: sequences whose every composed order passes, with the invariants checked after each step, find nothing and exit 0
@@ -357,12 +357,12 @@ scenarios:
             $.stdout_json.result: counterexample
             $.stdout_json.replayed[0].key: sequences
             $.stdout_json.replayed[0].sequence: user-lifecycle
-            $.stdout_json.replayed[0].case: seq-1-3
+            $.stdout_json.replayed[0].case: seq-1-4
             $.stdout_json.replayed[0].status: reproduces
             $.stdout_json.replayed[0].runs[0]: { input: shrunk, status: reproduces, catch: { kind: step, step: 4, operation: read, assertion: { step: read, kind: matches, target: $.stdout_json.name, message: "doesn't match the pattern, which must match the whole text: expected \"^user( renamed)?$\", got \"\"" } } }
             $.stdout_json.replayed[0].runs[1].input: original
             $.stdout_json.replayed[0].runs[1].status: reproduces
-            $.stdout_json.promoted[0].case: seq-1-3
+            $.stdout_json.promoted[0].case: seq-1-4
             $.stdout_json.promoted[0].input: shrunk
             $.stdout_json.promoted[0].rerun: reproduces
           matches: { $.stdout_json.summary: "replayed 1 of 1 sequence counterexample from .*/report\\.json: 1 reproduces" }
@@ -1358,10 +1358,10 @@ scenarios:
         expect:
           equal:
             $.exit_code: 1
-            $.stdout_json.sequence_counterexamples[0].case: seq-1-5
-            $.stdout_json.sequence_counterexamples[0].original: ["get {key: a}", "put {key: b, value: 0}", "put {key: b, value: 3}", "del {key: b}", "get {key: b}", "get {key: b}", "put {key: b, value: 2}", "get {key: b}", "del {key: b}", "del {key: b}"]
+            $.stdout_json.sequence_counterexamples[0].case: seq-4-37
+            $.stdout_json.sequence_counterexamples[0].original: ["put {key: b, value: 1}", "put {key: b, value: 1}", "del {key: b}", "del {key: b}", "get {key: a}", "put {key: b, value: 1}", "del {key: a}", "get {key: b}", "del {key: b}", "put {key: a, value: 1}"]
             $.stdout_json.sequence_counterexamples[0].shrunk: ["put {key: a, value: 0}", "put {key: a, value: 0}", "del {key: a}", "put {key: a, value: 1}", "get {key: a}"]
-            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 41 }
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 50 }
           length: { $.stdout_json.sequence_counterexamples: 1 }
 
   - id: DSC-119
@@ -1375,7 +1375,7 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.sequence_counterexamples[0].shrunk: ["put {key: a, value: 0}", "put {key: a, value: 3}", "get {key: a}"]
-            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 16 }
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 15 }
           length: { $.stdout_json.sequence_counterexamples: 1 }
 
   - id: DSC-120
@@ -1388,9 +1388,9 @@ scenarios:
         expect:
           equal:
             $.exit_code: 1
-            $.stdout_json.sequence_counterexamples[0].case: seq-3-7
+            $.stdout_json.sequence_counterexamples[0].case: seq-3-15
             $.stdout_json.sequence_counterexamples[0].shrunk: ["transfer {amount: 1, from: A, to: A}", total]
-            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 23 }
+            $.stdout_json.sequence_counterexamples[0].shrink: { result: minimal, attempts: 21 }
           length: { $.stdout_json.sequence_counterexamples: 1 }
 
   - id: DSC-121
@@ -1499,9 +1499,9 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: no_counterexample
-            $.stdout_json.sequences[0].executed: 38
+            $.stdout_json.sequences[0].executed: 35
           matches:
-            $.stderr_text: "^proctor discover: sequences TICK-SEQ: template TICK-001: ran\nproctor discover: seed 1 sequence TICK-SEQ: 25 sequences: 25 passed, 0 failed, 0 discarded, 0 not run \\([0-9]+\\.[0-9]s\\)\nproctor discover: seed 1 sequence TICK-SEQ: 13 sequences: 13 passed, 0 failed, 0 discarded, 0 not run \\([0-9]+\\.[0-9]s\\)\n$"
+            $.stderr_text: "^proctor discover: sequences TICK-SEQ: template TICK-001: ran\nproctor discover: seed 1 sequence TICK-SEQ: 25 sequences: 25 passed, 0 failed, 0 discarded, 0 not run \\([0-9]+\\.[0-9]s\\)\nproctor discover: seed 1 sequence TICK-SEQ: 10 sequences: 10 passed, 0 failed, 0 discarded, 0 not run \\([0-9]+\\.[0-9]s\\)\n$"
 
   - id: DSC-128
     name: a generated text holding ${ is written into its cell as $${, the literal form, so the row passes the checks and the command gets ${ as drawn, instead of the campaign being refused (DSC-10) and such rows never tested
@@ -1533,7 +1533,7 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.result: counterexample
             $.stdout_json.sequences[0].discarded: 0
-            $.stdout_json.sequence_counterexamples[0].case: seq-2-7
+            $.stdout_json.sequence_counterexamples[0].case: seq-5-30
             $.stdout_json.sequence_counterexamples[0].catch.assertion: { step: say, kind: equal, target: $.exit_code, message: "value differs: expected 0, got 1" }
             $.stdout_json.sequence_counterexamples[0].shrunk: ["say {text: '$${'}"]
             $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
@@ -1813,17 +1813,17 @@ scenarios:
             $.exit_code: 1
             $.stdout_json.sequence_counterexamples[0].catch.assertion.target: $.stdout_json.a
             $.stdout_json.sequence_counterexamples[0].shrunk: [bump, bump, read]
-            $.stdout_json.sequence_counterexamples[1].case: seq-1-15
+            $.stdout_json.sequence_counterexamples[1].case: seq-4-14
             $.stdout_json.sequence_counterexamples[1].catch.assertion.target: $.stdout_json.a
             $.stdout_json.sequence_counterexamples[1].shrunk: [bump, bump, peek]
             $.stdout_json.sequence_counterexamples[1].other_failures: [{ kind: step, step: 3, operation: peek, assertion: { step: peek, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" } }]
-            $.stdout_json.sequence_counterexamples[2].case: seq-1-13
+            $.stdout_json.sequence_counterexamples[2].case: seq-4-13
             $.stdout_json.sequence_counterexamples[2].catch.assertion.target: $.stdout_json.b
             $.stdout_json.sequence_counterexamples[2].shrunk: [bump, bump, bump, bump, peek]
-            $.stdout_json.sequence_counterexamples[3].case: seq-1-8
-            $.stdout_json.sequence_counterexamples[3].catch: { kind: step, step: 5, operation: read, assertion: { step: read, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" } }
+            $.stdout_json.sequence_counterexamples[3].case: seq-4-9
+            $.stdout_json.sequence_counterexamples[3].catch: { kind: step, step: 6, operation: read, assertion: { step: read.2, kind: equal, target: $.stdout_json.b, message: "value differs: expected \"ok\", got \"bad\"" } }
             $.stdout_json.sequence_counterexamples[3].shrunk: [bump, bump, bump, bump, read]
-            $.stdout_json.sequence_counterexamples[3].also_failed: [{ case: seq-1-2, message: "value differs: expected \"ok\", got \"bad\"" }, { case: seq-1-10, message: "value differs: expected \"ok\", got \"bad\"" }]
+            $.stdout_json.sequence_counterexamples[3].also_failed: [{ case: seq-4-1, message: "value differs: expected \"ok\", got \"bad\"" }, { case: seq-4-3, message: "value differs: expected \"ok\", got \"bad\"" }]
             $.stdout_json.sequence_counterexamples[3].other_failures: [{ kind: step, step: 5, operation: read, assertion: { step: read, kind: equal, target: $.stdout_json.a, message: "value differs: expected \"ok\", got \"bad\"" } }]
           length: { $.stdout_json.sequence_counterexamples: 4 }
           absent: ["$.stdout_json.sequence_counterexamples[0].other_failures", "$.stdout_json.sequence_counterexamples[2].other_failures"]
@@ -2107,10 +2107,10 @@ scenarios:
           equal:
             $.exit_code: 2
             $.stdout_json.result: inconclusive
-            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 12, generated: 12, duplicate: 0, discarded: 0, unjudged: 4, executed: 8, passed: 8, failed: 0, not_run: 0 }]
-            $.stdout_json.sequences[0].unjudged_cases[0]: { case: seq-1-1, reason: "its cleanup step untick didn't pass: equal $.exit_code: value differs: expected 0, got 1", steps: [read, tick, tick, tick] }
-            $.stdout_json.inconclusive: ["sequence tick-reads: 4 of the 12 distinct generated sequences gave neither a pass nor a failure, so the run says nothing about them; the first, seq-1-1: its cleanup step untick didn't pass: equal $.exit_code: value differs: expected 0, got 1; run its steps as a scenario with proctor run to see whether the application or the environment is at fault"]
-          length: { "$.stdout_json.sequences[0].unjudged_cases": 4 }
+            $.stdout_json.sequences[0].seeds: [{ seed: 1, requested: 12, generated: 12, duplicate: 0, discarded: 0, unjudged: 3, executed: 9, passed: 9, failed: 0, not_run: 0 }]
+            $.stdout_json.sequences[0].unjudged_cases[0]: { case: seq-1-1, reason: "its cleanup step untick didn't pass: equal $.exit_code: value differs: expected 0, got 1", steps: [tick, tick, tick, read] }
+            $.stdout_json.inconclusive: ["sequence tick-reads: 3 of the 12 distinct generated sequences gave neither a pass nor a failure, so the run says nothing about them; the first, seq-1-1: its cleanup step untick didn't pass: equal $.exit_code: value differs: expected 0, got 1; run its steps as a scenario with proctor run to see whether the application or the environment is at fault"]
+          length: { "$.stdout_json.sequences[0].unjudged_cases": 3 }
           absent: [$.stdout_json.sequence_counterexamples, "$.stdout_json.sequences[0].discards"]
 
   - id: DSC-154
@@ -2832,3 +2832,19 @@ scenarios:
             $.stdout_json.counterexamples[1].table: CODE-T01
             $.stdout_json.counterexamples[1].shrunk.row: "[gen-1-27, aaaaaaaaaaaaaaaaaaa]"
           length: { $.stdout_json.counterexamples: 2 }
+
+  - id: DSC-190
+    name: part of the generated sequences leave some operations out, so a buffer that loses items only past six, which needs many pushes and hardly a pop or a clear, is found in 60 sequences of up to 12 steps
+    steps:
+      - id: json
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-leave-out/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.sequences[0].discarded: 0
+            $.stdout_json.sequence_counterexamples[0].shrunk: [push, push, push, push, push, push, push, look]
+            $.stdout_json.sequence_counterexamples[0].shrink.result: minimal
+          length: { $.stdout_json.sequence_counterexamples: 1 }

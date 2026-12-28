@@ -228,6 +228,41 @@ func needName(n string) string {
 }
 
 func (en *seqEntry) generate(g *gen, longest bool) ([]string, string) {
+	if g.intn(2) == 0 {
+		if ops, bad := en.generateFrom(g, en.leaveOut(g), longest); bad == "" {
+			return ops, ""
+		}
+	}
+	return en.generateFrom(g, en.cfg.Operations, longest)
+}
+
+func (en *seqEntry) leaveOut(g *gen) []string {
+	left := en.cfg.Operations
+	for _, id := range slices.Backward(en.cfg.Operations) {
+		rest := slices.DeleteFunc(slices.Clone(left), func(op string) bool { return op == id })
+		if g.intn(2) == 0 && en.enough(rest) {
+			left = rest
+		}
+	}
+	return left
+}
+
+func (en *seqEntry) enough(ids []string) bool {
+	given, needed := slices.Clone(en.setup), slices.Clone(en.cleanupUses)
+	roles := map[string]bool{}
+	for _, id := range ids {
+		roles[en.role(id)] = true
+		if op := en.ops[id]; op != nil {
+			given, needed = append(given, op.saves...), append(needed, op.uses...)
+		}
+	}
+	if en.cfg.Model != nil && !(roles[roleWrite] && roles[roleRead]) {
+		return false
+	}
+	return len(ids) > 0 && !slices.ContainsFunc(needed, func(n string) bool { return !slices.Contains(given, n) })
+}
+
+func (en *seqEntry) generateFrom(g *gen, operations []string, longest bool) ([]string, string) {
 	l := en.cfg.Length
 	want := l.Max
 	if !longest || g.intn(4) == 0 {
@@ -238,7 +273,7 @@ func (en *seqEntry) generate(g *gen, longest bool) ([]string, string) {
 	var ops []string
 	for len(ops) < want {
 		var cands []*seqOp
-		for _, id := range en.cfg.Operations {
+		for _, id := range operations {
 			if op := en.ops[id]; op != nil && en.fits(op, have) {
 				cands = append(cands, op)
 			}

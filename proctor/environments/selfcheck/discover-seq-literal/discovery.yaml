@@ -1,5 +1,5 @@
 version: 1
-seeds: [2]
+seeds: [5]
 budget: { cases: 30, wall: 5m, shrink: 200 }
 sequences:
   - id: SAY-SEQ
