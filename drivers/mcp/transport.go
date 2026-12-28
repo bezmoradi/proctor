@@ -148,7 +148,7 @@ func (d *Driver) post(ctx context.Context, s *session, method string, body []byt
 		if ctx.Err() != nil {
 			return nil, protocol.Errorf(protocol.CauseTimeout, "%s: no answer from %s before the step's deadline", method, s.endpoint)
 		}
-		return nil, protocol.Errorf(protocol.CauseUnreachable, "%s: %s: %v%s", method, s.endpoint, scrubErr(err), tlsHint(err))
+		return nil, protocol.Errorf(protocol.CauseUnreachable, "%s: %s: %v%s", method, s.endpoint, withoutURL(err), tlsHint(err))
 	}
 	return resp, nil
 }
@@ -329,7 +329,7 @@ func readCause(ctx context.Context, err error) string {
 	return protocol.CauseUnreadableResponse
 }
 
-func scrubErr(err error) string {
+func withoutURL(err error) string {
 	var ue interface{ Unwrap() error }
 	if errors.As(err, &ue) {
 		if inner := ue.Unwrap(); inner != nil {

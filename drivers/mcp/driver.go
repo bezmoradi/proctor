@@ -400,7 +400,7 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	req.Header.Set("User-Agent", d.userAgent)
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return protocol.ReadyResult{Ready: false, Detail: fmt.Sprintf("GET %s: %s%s", d.base, scrubErr(err), tlsHint(err))}, nil
+		return protocol.ReadyResult{Ready: false, Detail: fmt.Sprintf("GET %s: %s%s", d.base, withoutURL(err), tlsHint(err))}, nil
 	}
 	_ = resp.Body.Close()
 	return protocol.ReadyResult{Ready: true, Detail: fmt.Sprintf("GET %s answered %d", d.base, resp.StatusCode)}, nil
