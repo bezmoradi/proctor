@@ -16,4 +16,4 @@ sequences:
     model:
       writes: [put]
       deletes: [del]
-      reads: { get: { fact: $.stdout_json.value, absent: null } }
+      reads: { get: { fact: "$.stdout_json['value']", absent: null } }

@@ -359,7 +359,7 @@ func expectOn(e *model.Expect, fact string, want any) (*model.Expect, error) {
 	if out.Equal == nil {
 		out.Equal = map[string]any{}
 	}
-	out.Equal[fact] = want
+	out.Equal[path] = want
 	return &out, nil
 }
 
