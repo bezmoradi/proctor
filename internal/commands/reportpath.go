@@ -540,12 +540,12 @@ func screenTempFolder(base, root, kept string) error {
 	return nil
 }
 
-func screenTMPDIR(cmd *cobra.Command, top string, stderr io.Writer) error {
+func screenTMPDIR(ctx context.Context, cmd *cobra.Command, top string, stderr io.Writer) error {
 	if comparesFolders(cmd) {
 		return nil
 	}
-	if _, err := gitrepo.Program(); err != nil {
-		if _, ok := errors.AsType[*gitrepo.VersionError](err); ok {
+	if _, err := gitrepo.Program(ctx); err != nil {
+		if _, ok := errors.AsType[*gitrepo.VersionError](err); ok || gitrepo.Stopped(err) {
 			return err
 		}
 		return fmt.Errorf("git can't be run: %w; this command reads Git, so install it in a folder on PATH", err)
@@ -574,14 +574,14 @@ func screenTMPDIR(cmd *cobra.Command, top string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("TMPDIR %s: %w", given, err)
 	}
-	own, err := commandProtection(cmd, top, stderr)
+	own, err := commandProtection(ctx, cmd, top, stderr)
 	if err != nil {
 		return err
 	}
-	return screenFolder(context.Background(), "TMPDIR "+given, ph, tempRoot, true, own...)
+	return screenFolder(ctx, "TMPDIR "+given, ph, tempRoot, true, own...)
 }
 
-func commandProtection(cmd *cobra.Command, top string, stderr io.Writer) ([]protection, error) {
+func commandProtection(ctx context.Context, cmd *cobra.Command, top string, stderr io.Writer) ([]protection, error) {
 	config := cmd.Flags().Lookup("config")
 	if top == "" || config == nil {
 		return nil, nil
@@ -592,7 +592,7 @@ func commandProtection(cmd *cobra.Command, top string, stderr io.Writer) ([]prot
 			return nil, nil
 		}
 	}
-	repo, err := gitrepo.Open(context.Background(), cmd.Flags().Lookup("repo").Value.String())
+	repo, err := gitrepo.Open(ctx, cmd.Flags().Lookup("repo").Value.String())
 	if err != nil {
 		return nil, fmt.Errorf("-r: %w", err)
 	}

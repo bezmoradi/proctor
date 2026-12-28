@@ -21,13 +21,16 @@ func addConfigFlag(f *pflag.FlagSet, p *string, what string) {
 	f.Lookup("config").DefValue = ""
 }
 
-func resolveConfig(cmd *cobra.Command, stderr io.Writer) (string, error) {
+func resolveConfig(ctx context.Context, cmd *cobra.Command, stderr io.Writer) (string, error) {
 	repoFlag := cmd.Flags().Lookup("repo")
 	if repoFlag == nil {
 		return "", nil
 	}
-	repo, err := gitrepo.Open(context.Background(), repoFlag.Value.String())
+	repo, err := gitrepo.Open(ctx, repoFlag.Value.String())
 	if err != nil {
+		if gitrepo.Stopped(err) {
+			return "", err
+		}
 		return "", nil
 	}
 	closeRepo(repo, cmd.CommandPath(), stderr)

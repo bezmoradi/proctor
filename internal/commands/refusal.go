@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"context"
 	"fmt"
 	"io"
 
@@ -9,9 +8,22 @@ import (
 	"github.com/spf13/pflag"
 )
 
-type startRefusal struct{ msg string }
+type startRefusal struct {
+	msg         string
+	interrupted bool
+}
 
 func (e *startRefusal) Error() string { return e.msg }
+
+const interruptedMsg = "interrupted (SIGINT or SIGTERM)"
+
+func interruptedStart(err error) *startRefusal {
+	msg := interruptedMsg + " while it looked for the repository"
+	if err != nil {
+		msg = err.Error()
+	}
+	return &startRefusal{msg: msg, interrupted: true}
+}
 
 func errorDoc(code int, msgs []string) map[string]any {
 	return map[string]any{"result": resultName(code), "exit_code": code, "errors": safeAll(msgs)}
@@ -45,29 +57,36 @@ func wantsJSON(cmd *cobra.Command, args []string) bool {
 	return *asJSON
 }
 
-func refusedBeforeStart(cmd *cobra.Command, msg string, asJSON bool, stdout, stderr io.Writer) int {
+func refusedBeforeStart(cmd *cobra.Command, code int, msg string, asJSON bool, stdout, stderr io.Writer) int {
 	path := cmd.CommandPath()
 	switch {
 	case path == "proctor run" || path == "proctor mutate" || path == "proctor discover" || path == proveCommand:
 		var t reportTarget
-		if f := cmd.Flags().Lookup("report"); f != nil && f.Changed {
-			_, err := resolveConfig(cmd, stderr)
-			t, err = screenReport(context.Background(), path, f.Value.String(), cmd.Flags().Lookup("repo").Value.String(), cmd.Flags().Lookup("config").Value.String(), err == nil, stderr)
+		f := cmd.Flags().Lookup("report")
+		switch {
+		case f == nil || !f.Changed:
+		case code == exitError:
+			fmt.Fprintf(stderr, "%s: no report written: the interrupt came before the path was checked\n", path)
+		default:
+			ctx, stop := interruptContext()
+			defer stop()
+			_, err := resolveConfig(ctx, cmd, stderr)
+			t, err = screenReport(ctx, path, f.Value.String(), cmd.Flags().Lookup("repo").Value.String(), cmd.Flags().Lookup("config").Value.String(), err == nil, stderr)
 			if err != nil {
 				fmt.Fprintf(stderr, "%s: no report written: %s\n", path, safe(err.Error()))
 			}
 		}
 		defer t.noteWithheld(path, stderr)
-		return refusalReport(path, t.path, refusedRunMode(cmd), asJSON, exitInvalid, msg, stdout, stderr)
+		return refusalReport(path, t.path, refusedRunMode(cmd), asJSON, code, msg, stdout, stderr)
 	case !asJSON:
-		return exitInvalid
+		return code
 	case path == "proctor drivers pin":
-		return writeJSON(stdout, stderr, path, pinResult{Config: cmd.Flags().Lookup("config").Value.String(), Drivers: []pinDriver{}, Result: resultName(exitInvalid), ExitCode: exitInvalid, Errors: []string{safe(msg)}}, exitInvalid)
+		return writeJSON(stdout, stderr, path, pinResult{Config: cmd.Flags().Lookup("config").Value.String(), Drivers: []pinDriver{}, Result: resultName(code), ExitCode: code, Errors: []string{safe(msg)}}, code)
 	case cmd.HasParent() && cmd.Parent().CommandPath() == "proctor env":
 		command := "env " + cmd.Name()
-		return writeJSON(stdout, stderr, path, &envReport{Command: command, Result: resultName(exitInvalid), ExitCode: exitInvalid, Errors: []string{safe(msg)}}, exitInvalid)
+		return writeJSON(stdout, stderr, path, &envReport{Command: command, Result: resultName(code), ExitCode: code, Errors: []string{safe(msg)}}, code)
 	}
-	return writeJSON(stdout, stderr, path, errorDoc(exitInvalid, []string{msg}), exitInvalid)
+	return writeJSON(stdout, stderr, path, errorDoc(code, []string{msg}), code)
 }
 
 func refusedRunMode(cmd *cobra.Command) string {

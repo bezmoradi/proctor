@@ -2,6 +2,7 @@ package gitrepo
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -31,7 +32,11 @@ func (e *VersionError) Error() string {
 	return fmt.Sprintf("%s, and Proctor needs Git %d.%d or newer; install it in a folder on PATH, before any other git", e.Problem, oldestMajor, oldestMinor)
 }
 
-func Program() (string, error) {
+func Program(ctx context.Context) (string, error) {
+	return program(&interrupt{ctx: ctx})
+}
+
+func program(until *interrupt) (string, error) {
 	git, err := toolpath.Look("git")
 	if err != nil {
 		return "", err
@@ -43,7 +48,11 @@ func Program() (string, error) {
 	cmd.Env = cleanEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	err = until.run(cmd, "version")
+	if Stopped(err) {
+		return "", err
+	}
+	if err != nil {
 		return "", fmt.Errorf("%s version: %w: %s", git, err, strings.TrimSpace(stderr.String()))
 	}
 	printed := strings.TrimSpace(stdout.String())
@@ -68,9 +77,9 @@ func releaseOf(printed string) (major, minor int, ok bool) {
 	return major, minor, majorErr == nil && minorErr == nil
 }
 
-func programFor(command string) (string, error) {
-	git, err := Program()
-	if _, old := errors.AsType[*VersionError](err); err == nil || old {
+func programFor(until *interrupt, command string) (string, error) {
+	git, err := program(until)
+	if _, old := errors.AsType[*VersionError](err); err == nil || old || Stopped(err) {
 		return git, err
 	}
 	return "", fmt.Errorf("git %s: %w", command, err)

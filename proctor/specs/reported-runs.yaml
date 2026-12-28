@@ -425,3 +425,29 @@ scenarios:
               the base commit's environment: exit 0: proctor run: TMP|couldn't be removed|remove it by hand|RESULT: PASSED
               nothing left: exit 0: RESULT: PASSED
               the environment file: exit 2: PROCTOR_ENV_FILE, which can hold secrets|couldn't be removed|RESULT: ERROR
+  - id: RPR-023
+    name: "an interrupt during a command's very first look for the repository stops a git that hangs, or waits for one that ends, and then ends the command"
+    steps:
+      - id: sought
+        do: cli.run
+        with: { command: reported-runs, args: [sought] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run --no-progress --report ../out/report.json, SIGTERM while git rev-parse hangs: waited, ended, git ended, exit 2
+                proctor run: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: no report written: the interrupt came before the path was checked
+              validate --json, SIGINT while git rev-parse hangs: waited, ended, git ended, exit 2
+                proctor validate: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+                "git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it"
+                "result": "error"
+              diff --base HEAD, SIGTERM while git rev-parse hangs: waited, ended, git ended, exit 2
+                proctor diff: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              approve --all, SIGINT while git rev-parse hangs: waited, ended, git ended, exit 2
+                proctor approve: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              validate, SIGTERM while git version hangs: waited, ended, git ended, exit 2
+                proctor validate: git version hadn't ended 10s after the interrupt, so Proctor stopped it
+              validate, SIGTERM while git rev-parse is slow: waited, ended, git ended, exit 2
+                proctor validate: interrupted (SIGINT or SIGTERM) while it looked for the repository

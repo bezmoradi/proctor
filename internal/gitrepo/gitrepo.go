@@ -197,7 +197,7 @@ func (r *Repo) MergeBases(a, b string) ([]string, error) {
 	if !oidPattern.MatchString(a) || !oidPattern.MatchString(b) {
 		return nil, fmt.Errorf("merge base of %q and %q: both must be full commit IDs", a, b)
 	}
-	git, err := programFor("merge-base")
+	git, err := programFor(r.until, "merge-base")
 	if err != nil {
 		return nil, err
 	}
@@ -345,7 +345,7 @@ func (r *Repo) git(stdin *bytes.Buffer, args ...string) ([]byte, error) {
 }
 
 func (r *Repo) runGit(dir string, env, config []string, stdin *bytes.Buffer, args ...string) ([]byte, error) {
-	git, err := programFor(args[0])
+	git, err := programFor(r.until, args[0])
 	if err != nil {
 		return nil, err
 	}

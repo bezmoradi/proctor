@@ -40,7 +40,7 @@ func (b *lockedBuffer) String() string {
 }
 
 func startBlobReader(dir string, until *interrupt) (*blobReader, error) {
-	git, err := programFor("cat-file")
+	git, err := programFor(until, "cat-file")
 	if err != nil {
 		return nil, err
 	}

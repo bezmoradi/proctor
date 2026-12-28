@@ -72,9 +72,11 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
-	repo, err := gitrepo.Open(context.Background(), doc.Provenance.Repository)
+	ctx, stop := interruptContext()
+	defer stop()
+	repo, err := gitrepo.Open(ctx, doc.Provenance.Repository)
 	if err != nil {
-		return refuse(exitInvalid, fmt.Sprintf("the report's repository %s can't be opened: %v", doc.Provenance.Repository, err))
+		return refuse(openCode(err), fmt.Sprintf("the report's repository %s can't be opened: %v", doc.Provenance.Repository, err))
 	}
 	defer closeRepo(repo, "proctor mutants html", stderr)
 	root, err := filepath.EvalSymlinks(repo.Dir())
@@ -89,6 +91,10 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	if err != nil {
 		return refuse(exitError, err.Error())
 	}
+	if ctx.Err() != nil {
+		return refuse(exitError, interruptedMsg)
+	}
+	stop()
 	sources, err := readMutatedSources(root, files, doc.Mutants)
 	if err != nil {
 		return refuse(exitInvalid, err.Error())

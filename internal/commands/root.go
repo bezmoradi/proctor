@@ -114,12 +114,16 @@ func execute(args []string, stdout *output, stderr io.Writer) int {
 		return exitError
 	default:
 		path := cmd.CommandPath()
-		if _, refused := errors.AsType[*startRefusal](err); refused {
+		code := exitInvalid
+		if refused, ok := errors.AsType[*startRefusal](err); ok {
+			if refused.interrupted {
+				code = exitError
+			}
 			fmt.Fprintf(stderr, "%s: %s\n", path, safe(err.Error()))
 		} else {
 			fmt.Fprintf(stderr, "%s: %s\nRun '%s --help' for usage.\n", path, safe(err.Error()), path)
 		}
-		return refusedBeforeStart(cmd, err.Error(), wantsJSON(cmd, args), stdout, stderr)
+		return refusedBeforeStart(cmd, code, err.Error(), wantsJSON(cmd, args), stdout, stderr)
 	}
 }
 
@@ -134,29 +138,36 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE:          parentHelp(stderr),
-		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) (err error) {
+			ctx, stop := interruptContext()
+			defer stop()
+			defer func() {
+				if ctx.Err() != nil {
+					err = interruptedStart(err)
+				}
+			}()
 			if cmd.Annotations[refusesFlagValuesItself] == "" {
 				msg := badFlagValues(cmd)
 				if msg == "" {
 					msg = blankArg(args)
 				}
 				if msg != "" {
-					return &startRefusal{msg}
+					return &startRefusal{msg: msg}
 				}
 			}
-			top, err := resolveConfig(cmd, stderr)
+			top, err := resolveConfig(ctx, cmd, stderr)
 			if err != nil {
-				return &startRefusal{err.Error()}
+				return &startRefusal{msg: err.Error()}
 			}
 			if msg := configFileRefusal(cmd, top); msg != "" {
-				return &startRefusal{msg}
+				return &startRefusal{msg: msg}
 			}
 			if cmd.Flags().Lookup("repo") != nil {
-				if err := screenTMPDIR(cmd, top, stderr); err != nil {
-					return &startRefusal{err.Error()}
+				if err := screenTMPDIR(ctx, cmd, top, stderr); err != nil {
+					return &startRefusal{msg: err.Error()}
 				}
 			}
-			if wantsUpdateCheck(cmd) {
+			if ctx.Err() == nil && wantsUpdateCheck(cmd) {
 				u.start(cmd, top)
 			}
 			return nil
