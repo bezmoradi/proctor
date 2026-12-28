@@ -127,28 +127,29 @@ func replaceText(s string, sub Sub) string {
 		return strings.ReplaceAll(s, sub.Text, sub.Placeholder)
 	}
 	var b strings.Builder
-	rest := s
+	done := 0
 	for {
-		at := strings.Index(rest, sub.Text)
+		at := strings.Index(s[done:], sub.Text)
 		if at < 0 {
-			b.WriteString(rest)
+			b.WriteString(s[done:])
 			return b.String()
 		}
-		before, after := rune(' '), rune(' ')
-		if at > 0 {
-			before, _ = utf8.DecodeLastRuneInString(rest[:at])
-		}
-		if end := at + len(sub.Text); end < len(rest) {
-			after, _ = utf8.DecodeRuneInString(rest[end:])
-		}
-		b.WriteString(rest[:at])
-		if boundary(before) && boundary(after) {
+		from := done + at
+		to := from + len(sub.Text)
+		b.WriteString(s[done:from])
+		if standsAlone(s, from, to) {
 			b.WriteString(sub.Placeholder)
 		} else {
 			b.WriteString(sub.Text)
 		}
-		rest = rest[at+len(sub.Text):]
+		done = to
 	}
+}
+
+func standsAlone(s string, from, to int) bool {
+	before, _ := utf8.DecodeLastRuneInString(s[:from])
+	after, _ := utf8.DecodeRuneInString(s[to:])
+	return boundary(before) && boundary(after)
 }
 
 func walk(v any, text func(string) string, num func(json.Number) any) (any, error) {

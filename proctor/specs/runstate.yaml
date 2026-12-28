@@ -924,3 +924,36 @@ scenarios:
             $.stdout_json.scenarios[0].steps[0].message: "unreadable answer to the \"call\" request: not a JSON object; its stderr: the store is gone; Proctor started driver garbled again before G-002"
             $.stdout_json.scenarios[1].steps[0].cause: driver_failed
             $.stdout_json.scenarios[1].steps[0].message: "unreadable answer to the \"call\" request: not a JSON object; its stderr: the store is full"
+
+  - id: RST-034
+    name: a transcript and an approved log show a saved value by its name, a short one only where no letter or digit stands beside it, and what a scrub rule's pattern matches by the rule's name, numbered by first appearance or not
+    steps:
+      - id: transcripts
+        do: cli.run
+        with: { command: hiding, args: [transcripts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              format: "proctor-log/1"
+              INFO "<order-1> from <order-2> to <order-1>" item="abab $${brief} cab at <port> and <port>"
+              unparsed lines: 0
+                    stdout_json:
+                      address: "host<port> and host<port>"
+                      alone: "$${brief}"
+                      beside-an-accent: "éab abé"
+                      between-marks: "($${brief}), $${brief}-$${brief}_$${brief}"
+                      in-a-word: "abc cab 1ab ab2"
+                      long: "$${whole}"
+                      long-in-a-word: "a$${whole}$${whole}b"
+                      note: "<note-1> and <note-2> and <note-1>"
+                      orders:
+                        - "<order-1>"
+                        - "<order-2> then <order-1>"
+                      other: "12"
+                      short: "$${brief}"
+                      three-in-a-row: "ababab $${brief}"
+                      twice-in-a-row: "abab"
+                    stdout_text: "{\n  \"short\": \"$${brief}\",\n  \"long\": \"$${whole}\",\n  \"alone\": \"$${brief}\",\n  \"between-marks\": \"($${brief}), $${brief}-$${brief}_$${brief}\",\n  \"in-a-word\": \"abc cab 1ab ab2\",\n  \"twice-in-a-row\": \"abab\",\n  \"three-in-a-row\": \"ababab $${brief}\",\n  \"beside-an-accent\": \"éab abé\",\n  \"long-in-a-word\": \"a$${whole}$${whole}b\",\n  \"orders\": [\"<order-1>\", \"<order-2> then <order-1>\"],\n  \"address\": \"host<port> and host<port>\",\n  \"note\": \"12 and 7 and 12\",\n  \"other\": \"12\"\n}\n"
