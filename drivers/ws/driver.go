@@ -33,7 +33,7 @@ const (
 	maxFrames      = 10000
 	maxFill        = 16 << 20
 	maxKept        = 12 << 20
-	bodyTextBytes  = 1024
+	refusalBytes   = 1024
 	excerptBytes   = 4 << 10
 	doubleSlash    = "/" + "/"
 )

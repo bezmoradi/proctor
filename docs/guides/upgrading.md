@@ -31,6 +31,8 @@ With several instances, a log line that holds what another instance learned late
 
 A mutant that only scenarios outside its `killed_by` failed is now `error`, no longer `killed_elsewhere`, when a `killed_by` scenario ended ERROR or didn't run, so `proctor mutate` exits 2 instead of 1 if no other mutant survived ([Mutation testing](mutation-testing.md)).
 
+`ws.connect` now sets `body_truncated` when a refused handshake's body is longer than the 1,024 bytes in `body_text`; it was always false. A claim on such a `body_text` that the missing part could decide now fails ([ws](../reference/drivers/apis.md#ws)).
+
 A `browser.click` whose link the server answers with 204, 205 or a download now has `navigated: false` and no `status`, also with `wait_for`: correct a claim that says otherwise ([Browser](../reference/drivers/browser.md)).
 
 `proctor validate`, `approve` and `drivers pin` stopped with SIGTERM now stop their drivers and exit 2, as with Ctrl-C; SIGTERM ended Proctor alone, and a driver that was busy went on ([Commands](../reference/cli.md)).

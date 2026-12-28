@@ -1240,4 +1240,6 @@ scenarios:
               ws no server: connect /live?key=[hidden]: failed to WebSocket dial: failed to send handshake request: Get "http://127.0.0.1:PORT/live?key=[hidden]": dial tcp 127.0.0.1:PORT: connect: connection refused
               ws query: seen ['nothing'], cut False: "nobody signs in with [hidden] at /live?key=[hidden]"
               ws header: seen ['[hidden]'], cut False: "nobody signs in with [hidden] at /live"
+              ws long: seen None, cut True: "1024 y"
+              ws whole: seen None, cut False: "1024 y"
               mcp no server: GET http://127.0.0.1:PORT: dial tcp 127.0.0.1:PORT: connect: connection refused

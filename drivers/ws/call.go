@@ -84,21 +84,20 @@ func (d *Driver) connect(ctx context.Context, p protocol.CallParams) (protocol.C
 		if resp.StatusCode == http.StatusSwitchingProtocols {
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "connect %s: the server switched protocols but broke the WebSocket handshake: %s", shown, hs.scrub(err.Error()))
 		}
-		var body []byte
-		if resp.Body != nil {
-			body, _ = io.ReadAll(io.LimitReader(resp.Body, bodyTextBytes+1))
-		}
+		body, _ := io.ReadAll(resp.Body)
+		truncated := len(body) == refusalBytes && resp.ContentLength != refusalBytes
+		shownBody := hs.scrub(string(body))
 		f := hs.fact(false, resp, "")
 		if len(body) > 0 {
-			f["body_text"] = hs.scrub(cut(string(body), bodyTextBytes))
-			f["body_truncated"] = len(body) > bodyTextBytes
+			f["body_text"] = shownBody
+			f["body_truncated"] = truncated
 		}
 		return protocol.CallResult{
 			Fact: f,
 			Evidence: protocol.Evidence{
 				Summary:         fmt.Sprintf("connect %s -> %d, refused", shown, resp.StatusCode),
 				RequestExcerpt:  hs.requestExcerpt(),
-				ResponseExcerpt: hs.responseExcerpt(resp, string(body)),
+				ResponseExcerpt: hs.responseExcerpt(resp, shownBody),
 				DurationMS:      elapsed,
 			},
 		}, nil
@@ -292,8 +291,7 @@ func (hs handshake) responseExcerpt(resp *http.Response, body string) string {
 		}
 	}
 	if body != "" {
-		sb.WriteString("\n")
-		sb.WriteString(excerpt(hs.scrub(body)))
+		sb.WriteString("\n" + body)
 	}
 	return sb.String()
 }
