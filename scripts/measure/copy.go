@@ -156,8 +156,14 @@ func (c *copied) useScenarios(ctx context.Context, commit, from string) error {
 	if err != nil {
 		return err
 	}
-	const suites = "proctor/"
-	folder := project.config[:strings.LastIndex(project.config, suites)+len(suites)]
+	const suites = "proctor"
+	folder := filepath.Dir(project.config)
+	for filepath.Base(folder) != suites {
+		if folder == filepath.Dir(folder) {
+			return fmt.Errorf("config in project.go is %s, which is in no folder called %s, so the other commit can't be given the same scenarios; move the suite into one", project.config, suites)
+		}
+		folder = filepath.Dir(folder)
+	}
 	_, err = output(ctx, c.source, "git", "checkout", "--quiet", "--no-overlay", id, "--", folder)
 	return err
 }
