@@ -75,7 +75,7 @@ func repeat(ctx context.Context, args []string) (int, error) {
 	if args[0], err = exec.LookPath(args[0]); err != nil {
 		return 0, err
 	}
-	r := &repeater{p: program{args: args, dir: root, limit: limit}, keep: keep}
+	r := &repeater{p: program{args: args, dir: root, limit: limit, patient: true}, keep: keep}
 	if recording {
 		if r.record, err = exec.LookPath(project.recorded); err != nil {
 			return 0, err

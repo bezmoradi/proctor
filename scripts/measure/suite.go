@@ -17,14 +17,14 @@ func (c *copied) released(args ...string) program {
 		env: []string{
 			"PROCTOR_NO_UPDATE_CHECK=1", reportsTo + "=" + c.data, "GOFLAGS=" + strings.TrimSpace(os.Getenv("GOFLAGS")+" "+c.flags),
 		},
-		out: c.said + ".out",
-		err: c.said + ".err",
+		out:     c.said + ".out",
+		err:     c.said + ".err",
+		patient: true,
 	}
 }
 
 func startSuite(ctx context.Context, c *copied) error {
 	up := c.released("env", "up", "--json", "-c", project.config)
-	up.patient = true
 	e, err := up.run(ctx)
 	if err != nil {
 		return err

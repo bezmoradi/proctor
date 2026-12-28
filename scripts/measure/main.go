@@ -113,6 +113,10 @@ func run(args []string) int {
 	defer stop()
 	ctx, cancel := context.WithCancel(signaled)
 	defer cancel()
+	quietly := context.AfterFunc(ctx, func() {
+		fmt.Fprintln(os.Stderr, "measure: stopping, once what it started has cleaned up; Ctrl+\\ ends the tool at once and leaves the rest running")
+	})
+	defer quietly()
 	go cancelWhenOrphaned(ctx, cancel)
 	if err := forgetCallersRepository(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "measure %s: %v\n", args[0], err)

@@ -127,7 +127,7 @@ func proctorCommand(ctx context.Context, c *copied, args []string) (ended, error
 	default:
 		folder = ownSuiteFolder(c)
 	}
-	p := program{args: append([]string{proctor}, args...), dir: folder, env: programsFirst(c.bin), out: c.said + ".out", err: c.said + ".err"}
+	p := program{args: append([]string{proctor}, args...), dir: folder, env: programsFirst(c.bin), out: c.said + ".out", err: c.said + ".err", patient: true}
 	return p.run(ctx)
 }
 

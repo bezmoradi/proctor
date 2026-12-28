@@ -17,6 +17,7 @@ import (
 const (
 	stackEnd     = time.Second
 	politeEnd    = 5 * time.Second
+	cleaningUp   = 15 * time.Minute
 	secondsInDay = 24 * 60 * 60
 )
 
@@ -90,22 +91,20 @@ func (p program) run(ctx context.Context) (e ended, err error) {
 		limit = timer.C
 	}
 	var over bool
+	var wall time.Duration
 	select {
 	case err = <-waited:
+		wall = time.Since(began)
 	case <-ctx.Done():
-		if p.patient {
-			signalGroup(cmd.Process.Pid, syscall.SIGTERM)
-			err = <-waited
-		} else {
-			err = endGroup(cmd.Process.Pid, waited)
-		}
+		err = end(cmd.Process.Pid, waited, p.longestEnd(0))
 	case <-limit:
-		over = true
-		signalOne(cmd.Process.Pid, syscall.SIGQUIT)
-		pause(ctx, stackEnd)
-		err = endGroup(cmd.Process.Pid, waited)
+		over, wall = true, time.Since(began)
+		if !p.patient {
+			signalOne(cmd.Process.Pid, syscall.SIGQUIT)
+			pause(ctx, stackEnd)
+		}
+		err = end(cmd.Process.Pid, waited, p.longestEnd(cleaningUp))
 	}
-	wall := time.Since(began)
 	stopWatching()
 	<-watched
 	if stopped := ctx.Err(); stopped != nil {
@@ -130,17 +129,30 @@ func (p program) run(ctx context.Context) (e ended, err error) {
 	return e, nil
 }
 
-func endGroup(pid int, waited <-chan error) error {
+func (p program) longestEnd(patient time.Duration) time.Duration {
+	if p.patient {
+		return patient
+	}
+	return politeEnd
+}
+
+func end(pid int, waited <-chan error, longest time.Duration) error {
 	below := descendants(pid)
 	signalGroup(pid, syscall.SIGTERM)
 	var err error
-	select {
-	case err = <-waited:
-	case <-time.After(politeEnd):
-		signalGroup(pid, syscall.SIGKILL)
-		err = <-waited
+	for began := time.Now(); waited != nil || groupRuns(pid); {
+		if longest > 0 && time.Since(began) > longest {
+			signalGroup(pid, syscall.SIGQUIT)
+			time.Sleep(stackEnd)
+			signalGroup(pid, syscall.SIGKILL)
+			longest = 0
+		}
+		select {
+		case err = <-waited:
+			waited = nil
+		case <-time.After(betweenLooks):
+		}
 	}
-	signalGroup(pid, syscall.SIGKILL)
 	running := map[int]string{}
 	for _, p := range processes() {
 		running[p.pid] = p.command
@@ -152,6 +164,8 @@ func endGroup(pid int, waited <-chan error) error {
 	}
 	return err
 }
+
+func groupRuns(pid int) bool { return syscall.Kill(-pid, 0) == nil }
 
 func signalGroup(pid int, s syscall.Signal) { signalOne(-pid, s) }
 
