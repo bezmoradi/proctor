@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -44,9 +45,15 @@ type repeater struct {
 }
 
 func repeat(ctx context.Context, args []string) (int, error) {
-	times, during, lanes, limit, recording, keep := defaultRepeats, time.Duration(0), 1, 10*time.Minute, false, ""
+	times, during, lanes, limit, recording, keep := 0, time.Duration(0), 1, 10*time.Minute, false, ""
 	args, err := parse("repeat", args, func(f *flag.FlagSet) {
-		f.IntVar(&times, "times", times, "")
+		f.Func("times", "", func(text string) error {
+			var err error
+			if times, err = strconv.Atoi(text); err == nil && times < 1 {
+				err = errors.New("it is at least 1")
+			}
+			return err
+		})
 		f.DurationVar(&during, "for", during, "")
 		f.IntVar(&lanes, "lanes", lanes, "")
 		f.DurationVar(&limit, "limit", limit, "")
@@ -56,8 +63,16 @@ func repeat(ctx context.Context, args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if keep == "" || len(args) == 0 || times < 1 || lanes < 1 {
+	if keep == "" || len(args) == 0 || lanes < 1 || during < 0 {
 		return 0, errUsage
+	}
+	switch {
+	case times > 0 && during > 0:
+		return 0, errors.New("-times and -for: give only one of them")
+	case during > 0:
+		times = forever
+	case times == 0:
+		times = defaultRepeats
 	}
 	if recording && project.recorded == "" {
 		return 0, errors.New("-record: this project has no program whose calls are kept")
@@ -83,9 +98,6 @@ func repeat(ctx context.Context, args []string) (int, error) {
 		if filepath.Base(args[0]) == project.recorded {
 			args[0] = project.recorded
 		}
-	}
-	if during > 0 {
-		times = forever
 	}
 	began, loadBefore := time.Now(), load(ctx)
 	var (
