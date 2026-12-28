@@ -67,6 +67,8 @@ The folder `claude-plugin/` of Proctor's repository is now `agent-plugin/`. An i
 
 A proof can name wrong results under `refuses`, and is PROVEN only when its `ensures` reject them. `proctor diff` lists a removed or changed one as a weakening ([Wrong results](../reference/proofs.md#wrong-results)).
 
+A proof can declare defects of the code under `mutants`, and `proctor prove --mutate` says which of them the proof notices. Plain `proctor prove` plants none. `proctor diff` lists a removed or changed one as a weakening ([Mutants](../reference/proofs.md#mutants)).
+
 ## 0.29 to 0.30
 
 A claim or a `save` through a filter that compares a field a cut element lost, such as `json.id` of a ws message over 64 KiB, now fails, since the filter could pick that element too; it passed for the wrong reason. The same holds for a cut text the compared text could match, in any driver's result. Filter on a field that isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).

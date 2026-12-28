@@ -196,9 +196,11 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 		allowed = allowed && held
 	}
 	var broken []string
-	if real.Panic != "" {
+	switch {
+	case real.Panic != "" && q.pastPanics:
+	case real.Panic != "":
 		broken = append(broken, panicName(real.Panic))
-	} else {
+	default:
 		if values, err = q.function.allAmounts(input, real.Seen); err != nil {
 			return nil, err
 		}

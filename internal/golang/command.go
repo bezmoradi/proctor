@@ -49,12 +49,16 @@ func (r *Reader) goCommand(ctx context.Context, dir string, set []string, args .
 	case !s.OK() && missedCache.Match(stderr.Bytes()):
 		return nil, fmt.Errorf("go %s: files of Go's build cache went missing while go used them, so something else emptied the cache; run the command again: %s", args[0], oneLineOf(stderr.String()))
 	case !s.OK() && stderr.Len() > 0:
-		return nil, fmt.Errorf("go %s: %s", args[0], oneLineOf(stderr.String()))
+		return nil, goRefusal("go " + args[0] + ": " + oneLineOf(stderr.String()))
 	case !s.OK():
 		return nil, fmt.Errorf("go %s: %s", args[0], s.Error)
 	}
 	return stdout.Bytes(), nil
 }
+
+type goRefusal string
+
+func (g goRefusal) Error() string { return string(g) }
 
 func oneLineOf(text string) string {
 	line := strings.Join(strings.FieldsFunc(text, func(c rune) bool { return c == '\n' || c == '\r' }), "; ")

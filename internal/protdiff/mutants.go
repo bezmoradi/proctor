@@ -119,12 +119,20 @@ func compareMutation(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 }
 
 func mutantChanges(b, h model.Mutant) []string {
-	var out []string
-	if len(b.Edits) != len(h.Edits) {
-		out = append(out, fmt.Sprintf("its edits went from %d to %d; the defect it plants changed", len(b.Edits), len(h.Edits)))
+	out := editChanges(b.Edits, h.Edits)
+	if !equalStrings(b.KilledBy, h.KilledBy) {
+		out = append(out, fmt.Sprintf("killed_by %s became %s; which scenarios must catch it changed", killedText(b.KilledBy), killedText(h.KilledBy)))
 	}
-	for i := 0; i < len(b.Edits) && i < len(h.Edits); i++ {
-		be, he := b.Edits[i], h.Edits[i]
+	return out
+}
+
+func editChanges(b, h []model.Edit) []string {
+	var out []string
+	if len(b) != len(h) {
+		out = append(out, fmt.Sprintf("its edits went from %d to %d; the defect it plants changed", len(b), len(h)))
+	}
+	for i := 0; i < len(b) && i < len(h); i++ {
+		be, he := b[i], h[i]
 		var what []string
 		if be.File != he.File {
 			what = append(what, fmt.Sprintf("file %s became %s", be.File, he.File))
@@ -144,9 +152,6 @@ func mutantChanges(b, h model.Mutant) []string {
 		if len(what) > 0 {
 			out = append(out, fmt.Sprintf("edits[%d]: %s; the defect it plants changed", i, strings.Join(what, ", ")))
 		}
-	}
-	if !equalStrings(b.KilledBy, h.KilledBy) {
-		out = append(out, fmt.Sprintf("killed_by %s became %s; which scenarios must catch it changed", killedText(b.KilledBy), killedText(h.KilledBy)))
 	}
 	return out
 }

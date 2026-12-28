@@ -167,7 +167,7 @@ func loadChecked(repo *gitrepo.Repo, repoDir, config, commit string) (*integrity
 	if repo != nil {
 		r.CheckDriverFolders(repoDir)
 	}
-	if r.Config != nil && r.Config.Mutation != nil {
+	if r.ListsMutants() {
 		if repo != nil {
 			checkMutation(r, repo, src, true)
 		} else {

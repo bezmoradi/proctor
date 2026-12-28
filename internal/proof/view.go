@@ -435,6 +435,9 @@ func (v *view) settleAll(ctx context.Context, unshown []doubt) (broken *doubt, m
 }
 
 func (v *view) calm(ctx context.Context) bool {
+	if v.q.pastPanics {
+		return true
+	}
 	panics := Truth(false)
 	for _, d := range v.doubts {
 		if d.rule == nil {

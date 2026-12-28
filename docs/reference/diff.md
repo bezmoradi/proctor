@@ -89,6 +89,7 @@ Each kind is a weakening unless its row says otherwise. Where a row links a page
 | `proof_removed` | a [proof](proofs.md) was removed: from its file, with its file, or because the manifest no longer lists the file (see [Proofs](#proofs)) |
 | `proof_ensures_removed`, `proof_ensures_changed` | a rule of a proof's `ensures` was removed, or another took its place |
 | `proof_refuses_removed`, `proof_refuses_changed` | a wrong result under a proof's `refuses` was removed, or another took its place |
+| `proof_mutant_removed`, `proof_mutant_changed` | a [mutant](proofs.md#mutants) of a proof was removed, or its edits changed, so it plants another defect |
 | `proof_requires_added`, `proof_requires_changed` | a proof's `requires` gained a rule, so fewer inputs are proven, or another rule took one's place |
 | `proof_function_changed` | a proof names another `function` |
 | `discovery_removed` | the `discovery` key or the file it names was removed, or a `cases` family, checkpoint, `expectations` scenario, implication, sequence, fault, the `differential` or a catalogue entry was removed from the [discovery campaign](discovery.md), naming the entry |
@@ -137,8 +138,8 @@ A `waive` that arrives with a step added to an existing scenario stays a weakeni
 `proctor diff` compares the proofs in the files the manifest lists under `proofs`, by their ids over all files (feature `diff.proofs`). It never settles a proof: `proctor prove` does ([Proofs](proofs.md)).
 
 - **Rules are compared as text**, since Proctor can't tell whether a changed rule asks for as much. So any other text counts, `result<=31` for `result <= 31` too, and the detail gives both. When a list lost as many rules as it gained, the lost and the new ones are paired in order as changed; otherwise each is listed as removed or added.
-- A proof whose id changed while its function and rules didn't is the same proof renamed. One whose rules or function changed too is a removed proof and an added one.
-- These aren't weakenings, and are listed with the other changes as `proof <id>` (`expectation_changes` with `--json`, `proof` as `scenario` and the id as `step`): an added proof, or rule of `ensures` or `refuses`, a removed `requires` rule, and a proof's new `name`, `id` or `file`. Rules, proofs or files in another order, and another `id` for a file in the manifest, aren't listed.
+- A proof whose id changed while its function and rules didn't is the same proof renamed, and its mutants are compared. One whose rules or function changed too is a removed proof and an added one.
+- These aren't weakenings, and are listed with the other changes as `proof <id>` (`expectation_changes` with `--json`, `proof` as `scenario` and the id as `step`): an added proof, rule of `ensures` or `refuses`, or mutant, a removed `requires` rule, and a proof's new `name`, `id` or `file`. Rules, proofs or files in another order, and another `id` for a file in the manifest, aren't listed.
 - A change under `loops` isn't listed at all. Every [rule at a loop](proofs.md#rules-at-a-loop) is itself proven, so a wrong, changed or missing one can turn PROVEN into UNKNOWN, which `proctor prove` shows, and never lets a proof show less: what it claims is in `requires`, `ensures` and `refuses`.
 - `not_analysed` names a proof file that doesn't decode on one side, unless it is the same on both, a proof id one side uses twice, and a side whose manifest or configuration can't be read, when either side may hold proofs, so that no proof was compared.
 

@@ -252,6 +252,21 @@ func compareProof(id string, b, h proofVersion) ([]Weakening, []ExpectationChang
 			es = append(es, proofChange(id, "refuses", "(none)", strconv.Quote(rule)))
 		}
 	}
+	for _, was := range b.proof.Mutants {
+		i := slices.IndexFunc(h.proof.Mutants, func(m model.ProofMutant) bool { return m.ID == was.ID })
+		if i < 0 {
+			ws = append(ws, Weakening{Proof: id, Mutant: was.ID, Kind: "proof_mutant_removed", Detail: fmt.Sprintf("the mutant (%s) was removed; proctor prove --mutate no longer shows whether the proof notices it", was.Title)})
+			continue
+		}
+		for _, d := range editChanges(was.Edits, h.proof.Mutants[i].Edits) {
+			ws = append(ws, Weakening{Proof: id, Mutant: was.ID, Kind: "proof_mutant_changed", Detail: d})
+		}
+	}
+	for _, now := range h.proof.Mutants {
+		if !slices.ContainsFunc(b.proof.Mutants, func(m model.ProofMutant) bool { return m.ID == now.ID }) {
+			es = append(es, proofChange(id, "mutants", "(none)", mutantText(now)))
+		}
+	}
 	if b.proof.Name != h.proof.Name {
 		es = append(es, proofChange(id, "name", strconv.Quote(b.proof.Name), strconv.Quote(h.proof.Name)))
 	}
@@ -294,8 +309,17 @@ func proofText(p model.Proof) string {
 	if len(p.Refuses) > 0 {
 		text += ", refuses " + quoted(p.Refuses)
 	}
+	if len(p.Mutants) > 0 {
+		planted := make([]string, len(p.Mutants))
+		for i, m := range p.Mutants {
+			planted[i] = mutantText(m)
+		}
+		text += ", mutants " + strings.Join(planted, " and ")
+	}
 	return text
 }
+
+func mutantText(m model.ProofMutant) string { return fmt.Sprintf("%s (%s)", m.ID, m.Title) }
 
 func unlistedProofNote(p string, tree map[string]gitrepo.Entry, listed map[string]bool) string {
 	if e, ok := tree[p]; !ok || !e.Regular() || listed[p] {

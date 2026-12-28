@@ -130,6 +130,31 @@ func (r *Report) checkProof(full, where string, p model.Proof, seen map[string]s
 	for i, l := range p.Loops {
 		r.checkProofLoop(full, where, fmt.Sprintf("loops[%d]", i), l)
 	}
+	if p.Mutants != nil && len(p.Mutants) == 0 {
+		r.add(Invalid, proofRule, full, "%s: mutants lists no mutants; leave it out when there is none to plant", where)
+	}
+	r.checkProofMutants(full, where, p.Mutants)
+}
+
+func (r *Report) checkProofMutants(full, where string, mutants []model.ProofMutant) {
+	var g mutantFindings
+	defer g.report(r, proofRule, full)
+	seen := map[string]int{}
+	for i, mu := range mutants {
+		at := fmt.Sprintf("%s: mutants[%d]", where, i)
+		who := mutantRef{at, fmt.Sprintf("mutants[%d]", i)}
+		first, dup := seen[mu.ID]
+		switch {
+		case !idPattern.MatchString(mu.ID):
+			g.add(who, "invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", mu.ID)
+		case dup:
+			g.add(who, "id %s is also used by mutants[%d]; give one of them another id", mu.ID, first)
+		default:
+			seen[mu.ID] = i
+			who = mutantRef{where + ": mutant " + mu.ID, mu.ID}
+		}
+		r.checkPlanted(&g, who, mu.Title, mu.Edits)
+	}
 }
 
 func (r *Report) checkProofLoop(full, where, key string, l model.ProofLoop) {

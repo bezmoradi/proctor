@@ -205,6 +205,9 @@ func (v *view) enoughFor() ([]task, error) {
 		out = append(out, t)
 	}
 	for _, x := range v.panics {
+		if v.q.pastPanics {
+			break
+		}
 		add(x.loop, x.doubt(), x.facts, goal{conditions: []Expr{x.reached}}, fmt.Sprintf("that it doesn't panic (%s, at %s)", panicText(x.what, x.or), x.place), "it may panic")
 	}
 	for _, x := range v.gaps {

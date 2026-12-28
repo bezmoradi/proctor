@@ -1,6 +1,6 @@
 # Mutation testing
 
-`proctor mutate` checks that your specifications catch defects you declare. Each mutant is an exact text edit of the application; the [environment scripts](environments.md) `proctor run` uses build and start the changed copy, and Proctor runs the scenarios against it. A mutant is killed when at least one scenario FAILs.
+`proctor mutate` checks that your specifications catch defects you declare. Each mutant is an exact text edit of the application; the [environment scripts](environments.md) `proctor run` uses build and start the changed copy, and Proctor runs the scenarios against it. A mutant is killed when at least one scenario FAILs. The mutants of a [proof](../reference/proofs.md#mutants) stand in the proof itself, and `proctor prove --mutate` runs them.
 
 In short:
 

@@ -69,7 +69,7 @@ func (e Env) Start(ctx context.Context, src, label string, vars func(dir string)
 		c.Stop = "the copy for " + label + " couldn't be created: " + err.Error()
 		return c
 	}
-	if err := clone(src, dir); err != nil {
+	if err := Clone(src, dir); err != nil {
 		c.Problem = "cannot copy the working tree: " + err.Error()
 		c.Stop = "the copy for " + label + " couldn't be made: " + err.Error()
 		if err := RemoveTree(dir); err != nil {

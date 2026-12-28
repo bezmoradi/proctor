@@ -31,8 +31,9 @@ proofs:
 | `ensures` | required: rules that must hold for every input `requires` allows |
 | `refuses` | wrong results that the rules of `ensures` must reject ([Wrong results](#wrong-results)) |
 | `loops` | rules at the function's loops, for a loop Proctor can't settle without them ([Rules at a loop](#rules-at-a-loop)). They say how the proof is found, never what is proven |
+| `mutants` | defects of the code that the proof must notice, which `proctor prove --mutate` plants in a copy ([Mutants](#mutants)) |
 
-Proofs are settled only by `proctor prove`, in local mode. A local `proctor run` that passes notes on stderr that it settled none, and an authoritative run refuses a manifest that lists proofs ([PRF-05](rules.md#proofs-prf)). `proctor diff` lists each removed proof, removed or changed rule of `ensures` or `refuses`, added or changed `requires` rule and changed `function` as a weakening ([Proofs in a diff](diff.md#proofs)).
+Proofs are settled only by `proctor prove`, in local mode. A local `proctor run` that passes notes on stderr that it settled none, and an authoritative run refuses a manifest that lists proofs ([PRF-05](rules.md#proofs-prf)). `proctor diff` lists each removed proof, removed or changed rule of `ensures` or `refuses`, added or changed `requires` rule, removed or changed mutant and changed `function` as a weakening ([Proofs in a diff](diff.md#proofs)).
 
 The manifest may list proofs beside specifications, or proofs alone, as above. Only `validate` and `prove` take one with proofs alone; `run` and `discover` refuse it ([INT-04](rules.md)). A repository with authoritative runs keeps its proofs in such a project of their own, whose `proctor.yaml` needs only `project` and `manifest`, and no `environment`, since nothing is started. Add `requires.proctor` to say which release series it was written for.
 
@@ -161,6 +162,51 @@ An entry is one rule in the form of `ensures`, and describes an input together w
 - Proctor looks at `refuses` only when everything in `ensures` is proven, and stops at the first entry the rules accept. `with` is an input the entry describes, and `gives` what the function really returns for it.
 - An entry is a mistake, and INVALID ([PRF-03](rules.md#proofs-prf)), when `requires` allows no input it describes, or when the function gives the result it describes for an input Proctor ran.
 - When Z3 can't tell whether the rules reject an entry, the proof is UNKNOWN. Name exact numbers to make the question easier.
+
+### Mutants
+
+Would this proof notice if the function were wrong? Declare a wrong version of the code under `mutants`, and `proctor prove --mutate` tries it. The entries have the form of a [mutants file](../guides/mutation-testing.md), without `killed_by`: an `id`, unique in the proof, a `title`, and `edits`.
+
+```yaml
+  - id: PAY-001
+    name: a payment stays under the limit
+    function: internal/billing.Account.Pay
+    requires: ["a != nil", "a.limit >= a.spent"]
+    ensures: ["after(a.spent) <= a.limit"]
+    mutants:
+      - id: NO-LIMIT
+        title: the limit isn't checked
+        edits:
+          - { file: internal/billing/account.go, find: " || amount > a.limit-a.spent" }
+      - id: NO-RESET
+        title: seen isn't reset
+        edits:
+          - { file: internal/billing/account.go, find: "a.seen = 0" }
+```
+
+```text
+PROVEN   PAY-001  a payment stays under the limit
+  compared: the formula and the compiled function agree in 265 cases
+  killed           NO-LIMIT  the limit isn't checked
+    breaks: after(a.spent) <= a.limit
+    with: a != nil, a.spent = 15, a.limit = 16, a.seen = 0, amount = 6
+    gives: result = true, after(a.spent) = 21, after(a.limit) = 16, after(a.seen) = 0
+  survived         NO-RESET  seen isn't reset
+    why: the proof is PROVEN with this edit too: make ensures ask for more, or, if the edit changes nothing the function does, remove the mutant
+```
+
+With `--mutate`, Proctor settles only the proofs that list mutants, first unchanged and then once with each mutant, each time in a new copy of the working tree with the files Git tracks and those it doesn't ignore, as `proctor mutate` [copies it](../guides/mutation-testing.md). Your own files are only read. The mutants run one after another. Without `--mutate`, `prove` checks only the form of the entries, and `validate` also that the edits apply.
+
+| Verdict | Meaning | Exit |
+|---|---|---|
+| `killed` | with the edit, the input shown breaks the rule of `ensures` shown | 0 |
+| `killed_by_panic` | with the edit, the function panics, and Proctor finds no input that breaks a rule. Any proof notices a panic, even one with the rule `true`, so this doesn't show that a rule checks anything. Where Proctor can't tell whether a rule breaks too, `why` says so | 0 |
+| `survived` | with the edit, the proof is PROVEN too | 1 |
+| `unknown` | Proctor can't tell, and says why: with the edit the proof is UNKNOWN, for example since a loop no longer ends, or INVALID, since the function or the line of a loop is gone. Plant a smaller defect | 2 |
+| `invalid` | the edited code doesn't compile: correct the edit | 3 |
+| `not_run` | the proof isn't PROVEN without the edit, or the command was interrupted | 2 |
+
+The exit code is the worst of the proofs and the mutants: 3, else 1, else 2. A line number in a mutant's result counts the lines of the edited file. An edit that doesn't apply, because its text isn't there or is there more often than `count` says, is refused before anything runs ([PRF-01](rules.md#proofs-prf)). `refuses` isn't looked at with a mutant: it is about the rules, not about the code.
 
 ### Rules at a loop
 

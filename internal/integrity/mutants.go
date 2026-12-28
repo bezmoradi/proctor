@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -85,18 +86,18 @@ func (f *mutantFindings) add(who mutantRef, format string, args ...any) {
 	f.who[text] = append(f.who[text], who)
 }
 
-func (f *mutantFindings) report(r *Report, p string) {
+func (f *mutantFindings) report(r *Report, rule, p string) {
 	for _, text := range f.order {
 		who := f.who[text]
 		if len(who) == 1 {
-			r.add(Invalid, mutantRule, p, "%s: %s", who[0].where, text)
+			r.add(Invalid, rule, p, "%s: %s", who[0].where, text)
 			continue
 		}
 		names := make([]string, len(who))
 		for i, w := range who {
 			names[i] = w.short
 		}
-		r.add(Invalid, mutantRule, p, "%s (%d mutants: %s)", text, len(who), strings.Join(names, ", "))
+		r.add(Invalid, rule, p, "%s (%d mutants: %s)", text, len(who), strings.Join(names, ", "))
 	}
 }
 
@@ -109,7 +110,7 @@ func (r *Report) checkMutants(p string, mutants []model.Mutant) {
 		scenarios[id] = true
 	}
 	var g mutantFindings
-	defer g.report(r, p)
+	defer g.report(r, mutantRule, p)
 	seen := map[string]int{}
 	folded := map[string]int{}
 	for i, mu := range mutants {
@@ -195,13 +196,24 @@ type editedFiles struct {
 	checked map[string]error
 }
 
+func (r *Report) ListsMutants() bool {
+	return r.Config != nil && r.Config.Mutation != nil || slices.ContainsFunc(r.Proofs, func(p model.Proof) bool { return len(p.Mutants) > 0 })
+}
+
 func (r *Report) CheckMutantFiles(src Source, state func(p string) (FileState, error), lines bool) {
 	files := editedFiles{Report: r, src: src, state: state, lines: lines, checked: map[string]error{}}
 	var g mutantFindings
 	for _, mu := range r.Mutants {
 		files.check(&g, mutantRef{"mutant " + mu.ID, mu.ID}, mu.Edits)
 	}
-	g.report(r, r.MutantsPath)
+	g.report(r, mutantRule, r.MutantsPath)
+	for _, p := range r.Proofs {
+		var g mutantFindings
+		for _, mu := range p.Mutants {
+			files.check(&g, mutantRef{fmt.Sprintf("proof %s mutant %s", p.ID, mu.ID), mu.ID}, mu.Edits)
+		}
+		g.report(r, proofRule, p.File)
+	}
 }
 
 func (f *editedFiles) usable(p string) error {

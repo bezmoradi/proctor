@@ -26,10 +26,10 @@ func isGo(function string) bool {
 	return !other
 }
 
-func newProofReader(rep *integrity.Report, root string) (*proofReader, error) {
+func newProofReader(rep *integrity.Report, proofs []model.Proof, root string) (*proofReader, error) {
 	r := &proofReader{Reader: &golang.Reader{}, started: map[string]*runner.Program{}, languages: map[string]*language.Program{}, assumed: map[string]string{}}
 	goes := false
-	for _, p := range rep.Proofs {
+	for _, p := range proofs {
 		name, _, other := integrity.LanguageOf(p.Function)
 		if !other {
 			goes = true

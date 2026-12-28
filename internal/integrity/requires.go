@@ -518,6 +518,9 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		if p.Refuses != nil {
 			u.note("proofs.refuses", p.File+" "+p.ID)
 		}
+		if p.Mutants != nil {
+			u.note("proofs.mutants", p.File+" "+p.ID)
+		}
 	}
 	for i := range c.Invariants {
 		st := &c.Invariants[i]

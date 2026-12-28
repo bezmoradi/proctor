@@ -328,9 +328,9 @@ scenarios:
             $.stderr_text: ""
             $.stdout_json.result: invalid
             $.stdout_json.report.findings:
-              - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 2: unknown key "file" in proofs[0] (allowed: id, name, function, requires, ensures, refuses, loops)' }
-              - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 3: unknown key "File" in proofs[1] (allowed: id, name, function, requires, ensures, refuses, loops)' }
-              - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 4: unknown key "-" in proofs[2] (allowed: id, name, function, requires, ensures, refuses, loops)' }
+              - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 2: unknown key "file" in proofs[0] (allowed: id, name, function, requires, ensures, refuses, loops, mutants)' }
+              - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 3: unknown key "File" in proofs[1] (allowed: id, name, function, requires, ensures, refuses, loops, mutants)' }
+              - { kind: 3, rule: INT-15, path: proctor/proofs/rules.yaml, message: 'line 4: unknown key "-" in proofs[2] (allowed: id, name, function, requires, ensures, refuses, loops, mutants)' }
 
   - id: OUT-017
     name: prove --json names each field of a struct, says whether an error or a pointer is nil, leaves out the fields of a nil pointer, and gives every result with what the function left in the struct

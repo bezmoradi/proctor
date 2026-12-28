@@ -33,6 +33,7 @@ type Claim struct {
 	Function                   string
 	Requires, Ensures, Refuses []string
 	Loops                      []LoopRules
+	PastPanics                 bool
 }
 
 type Reader interface {
@@ -88,17 +89,25 @@ type Runner interface {
 }
 
 type Verdict struct {
-	Result Result
-	Why    string
-	Breaks string
-	Gives  string
-	Cases  int
-	Input  []Input
-	Rule   string
-	Scarce bool
-	Trusts []string
-	Notes  []string
+	Result  Result
+	Why     string
+	Breaks  string
+	Gives   string
+	Cases   int
+	Input   []Input
+	Rule    string
+	Panics  bool
+	Unbuilt bool
+	Scarce  bool
+	Trusts  []string
+	Notes   []string
 }
+
+type Unbuilt struct{ Err error }
+
+func (u Unbuilt) Error() string { return u.Err.Error() }
+
+func (u Unbuilt) Unwrap() error { return u.Err }
 
 const notNil = "not nil"
 
@@ -156,9 +165,10 @@ func (e *Engine) judge(ctx context.Context, c Claim) Verdict {
 		err = e.unfinished(limited)
 	}
 	if err != nil {
-		return Verdict{Result: Unknown, Why: err.Error()}
+		_, unbuilt := errors.AsType[Unbuilt](err)
+		return Verdict{Result: Unknown, Why: err.Error(), Unbuilt: unbuilt && !IsScarcity(err)}
 	}
-	if v.Result == Proven {
+	if v.Result == Proven && !c.PastPanics {
 		v.Trusts = q.trusts()
 		e.meter.allowNotes(q.settled)
 		notes := q.notes(limited)
@@ -210,7 +220,7 @@ func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensu
 	if err := bindRules(ensures, f.afterwards()); err != nil {
 		return nil, Verdict{}, err
 	}
-	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures, stopped: func() error { return Stopped(ctx) }}
+	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures, pastPanics: c.PastPanics, stopped: func() error { return Stopped(ctx) }}
 	if err := q.matchLoops(c.Loops, loops); err != nil {
 		return nil, Verdict{}, err
 	}

@@ -156,6 +156,8 @@ func (w Weakening) Place(configPath string) string {
 		return strings.TrimSpace(w.Scenario + " " + w.Step)
 	case w.Driver != "":
 		return "driver " + w.Driver
+	case w.Proof != "" && w.Mutant != "":
+		return proofPlace + " " + w.Proof + " mutant " + w.Mutant
 	case w.Mutant != "":
 		return "mutant " + w.Mutant
 	case w.Proof != "":

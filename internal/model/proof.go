@@ -5,14 +5,21 @@ type ProofFile struct {
 }
 
 type Proof struct {
-	ID       string      `yaml:"id"`
-	Name     string      `yaml:"name"`
-	Function string      `yaml:"function"`
-	Requires []string    `yaml:"requires"`
-	Ensures  []string    `yaml:"ensures"`
-	Refuses  []string    `yaml:"refuses"`
-	Loops    []ProofLoop `yaml:"loops"`
-	File     string      `yaml:"-"`
+	ID       string        `yaml:"id"`
+	Name     string        `yaml:"name"`
+	Function string        `yaml:"function"`
+	Requires []string      `yaml:"requires"`
+	Ensures  []string      `yaml:"ensures"`
+	Refuses  []string      `yaml:"refuses"`
+	Loops    []ProofLoop   `yaml:"loops"`
+	Mutants  []ProofMutant `yaml:"mutants"`
+	File     string        `yaml:"-"`
+}
+
+type ProofMutant struct {
+	ID    string `yaml:"id"`
+	Title string `yaml:"title"`
+	Edits []Edit `yaml:"edits"`
 }
 
 type ProofLoop struct {

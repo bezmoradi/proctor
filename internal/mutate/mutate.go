@@ -297,7 +297,7 @@ func (p Plan) one(ctx context.Context, src string, m *model.Mutant, out *Outcome
 	var edit func(dir string) error
 	if m != nil {
 		edit = func(dir string) error {
-			files, err := applyEdits(dir, m.Edits)
+			files, err := ApplyEdits(dir, m.Edits)
 			res.Files = files
 			return err
 		}
@@ -460,7 +460,7 @@ func anyIn(want, got []string) bool {
 	return false
 }
 
-func applyEdits(dir string, edits []model.Edit) ([]FileHash, error) {
+func ApplyEdits(dir string, edits []model.Edit) ([]FileHash, error) {
 	var order []string
 	byFile := map[string][]int{}
 	for i, e := range edits {
