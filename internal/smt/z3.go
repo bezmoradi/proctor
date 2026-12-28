@@ -24,6 +24,7 @@ const (
 	memoryLimit = 1024
 	outputLimit = 1 << 20
 	shownOutput = 200
+	lastWords   = 200 * time.Millisecond
 )
 
 var hangLimit = lifecycle.Limit{Time: time.Hour, Processor: 10 * time.Minute}
@@ -145,7 +146,7 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	}()
 	work, talkErr := talk(in, bufio.NewReader(io.LimitReader(out, most)))
 	if talkErr != nil && work == 0 {
-		cancel()
+		defer time.AfterFunc(lastWords, cancel).Stop()
 	}
 	waitErr := cmd.Wait()
 	cancel()
