@@ -24,6 +24,7 @@ const (
 	shownPlaces  = 5
 	judgedMemory = 4096
 	memoryFigure = "memory"
+	calledFrom   = ", called from "
 )
 
 type leftBehind struct {
@@ -209,10 +210,22 @@ func (s *series) leftAfter(units, warm int, amount func(leftBehind) float64) []f
 	return values
 }
 
-func total(amounts map[string]float64) float64 {
+func (s *series) keptOnPurpose(place string) string {
+	for part := range strings.SplitSeq(place, calledFrom) {
+		function, _, _ := strings.Cut(part, " (")
+		if slices.Contains(project.keeps[s.program], function) {
+			return function
+		}
+	}
+	return ""
+}
+
+func (s *series) total(figure string, amounts map[string]float64) float64 {
 	sum := 0.0
-	for _, amount := range amounts {
-		sum += amount
+	for place, amount := range amounts {
+		if figure != memoryFigure || s.keptOnPurpose(place) == "" {
+			sum += amount
+		}
 	}
 	return sum
 }
@@ -231,15 +244,13 @@ func (g *grown) judge(ctx context.Context, programs []string) int {
 	fmt.Printf("%-40s %-12s %14s %14s %16s\n", "program", "", fmt.Sprintf("after %d", fewUnits), fmt.Sprintf("after %d", manyUnits), "chance of noise")
 	for _, s := range lasting {
 		for _, f := range leakFigures {
-			amount := func(l leftBehind) float64 { return total(f.of(l)) }
+			amount := func(l leftBehind) float64 { return s.total(f.name, f.of(l)) }
 			few, many := s.leftAfter(fewUnits, g.warm, amount), s.leftAfter(manyUnits, g.warm, amount)
 			chance := chanceOfNoise(few, many)
 			grows := chance < leakChance/float64(len(leakFigures)*len(lasting)) && median(many) > max(0, median(few))
 			verdict := ""
-			switch reason, onPurpose := project.keeps[s.program]; {
+			switch {
 			case !grows:
-			case f.name == memoryFigure && onPurpose:
-				verdict = "GROWS, not judged: it keeps " + reason
 			case f.name == memoryFigure && (median(many)-median(few))/(manyUnits-fewUnits) < judgedMemory:
 				verdict = fmt.Sprintf("GROWS, not judged: under %d bytes with each unit, as a library's buffers do", judgedMemory)
 			default:
@@ -247,8 +258,11 @@ func (g *grown) judge(ctx context.Context, programs []string) int {
 				code = exitFindings
 			}
 			fmt.Printf("%-40s %-12s %14s %14s %16.4f  %s\n", s.name, f.name, signed(median(few)), signed(median(many)), chance, verdict)
+			if f.name == memoryFigure {
+				s.printKept(g.warm)
+			}
 			if grows {
-				s.printPlaces(g.warm, f.of)
+				s.printPlaces(g.warm, f.name, f.of)
 			}
 			if grows && f.name == memoryFigure {
 				fmt.Println("    Data kept on purpose, such as a cache that expires later, looks the same from outside.")
@@ -286,18 +300,41 @@ func (g *grown) reported(program string) bool {
 	return false
 }
 
-func (s *series) printPlaces(warm int, of func(leftBehind) map[string]float64) {
+func (s *series) printKept(warm int) {
+	kept := func(l leftBehind) float64 {
+		return total(l.Memory) - s.total(memoryFigure, l.Memory)
+	}
+	if by := s.eachUnitAdds(warm, kept); by > 0 {
+		fmt.Printf("    %s with each unit isn't counted: %s keep it on purpose\n", signed(by), strings.Join(project.keeps[s.program], ", "))
+	}
+}
+
+func total(amounts map[string]float64) float64 {
+	sum := 0.0
+	for _, amount := range amounts {
+		sum += amount
+	}
+	return sum
+}
+
+func (s *series) eachUnitAdds(warm int, amount func(leftBehind) float64) float64 {
+	return (mean(s.leftAfter(manyUnits, warm, amount)) - mean(s.leftAfter(fewUnits, warm, amount))) / (manyUnits - fewUnits)
+}
+
+func (s *series) printPlaces(warm int, figure string, of func(leftBehind) map[string]float64) {
 	places := map[string]bool{}
 	for _, l := range s.looks {
 		for place := range of(l.left) {
-			places[place] = true
+			if figure != memoryFigure || s.keptOnPurpose(place) == "" {
+				places[place] = true
+			}
 		}
 	}
 	more := map[string]float64{}
 	for place := range places {
 		amount := func(l leftBehind) float64 { return of(l)[place] }
-		if by := mean(s.leftAfter(manyUnits, warm, amount)) - mean(s.leftAfter(fewUnits, warm, amount)); by > 0 {
-			more[place] = by / (manyUnits - fewUnits)
+		if by := s.eachUnitAdds(warm, amount); by > 0 {
+			more[place] = by
 		}
 	}
 	for _, place := range byAmount(more)[:min(shownPlaces, len(more))] {

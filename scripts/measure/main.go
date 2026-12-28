@@ -62,7 +62,7 @@ type details struct {
 	race        []string
 	leak        []string
 	longer      func(ctx context.Context, c *copied, units int, look func() error) (ended, error)
-	keeps       map[string]string
+	keeps       map[string][]string
 	withoutRace []string
 	broken      *breaking
 	recorded    string

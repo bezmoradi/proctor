@@ -21,10 +21,8 @@ var project = details{
 		[]string{"CHK-001", "CHK-004", "DIF-001"},
 		[]string{"PRV-014", "PRV-050", "PRV-079"},
 	),
-	longer: longerRun,
-	keeps: map[string]string{
-		"proctor": "the report, which holds every scenario", "proctor-sim": "a journal of the requests it got",
-	},
+	longer:      longerRun,
+	keeps:       map[string][]string{"proctor": keptInReport, "proctor-sim": keptInJournal},
 	withoutRace: []string{"proctor-sandbox", "proctor-spy", "proctor-driver-golang"},
 	broken:      &proctorInputs,
 	recorded:    "proctor",
@@ -60,10 +58,11 @@ func buildProctor(ctx context.Context, c *copied) error {
 }
 
 func longerRun(ctx context.Context, c *copied, units int, look func() error) (ended, error) {
-	only := []string{holdScenario}
-	for n := range units * unitScenarios {
-		only = append(only, scenarioName(n))
+	var only []string
+	for unit := range units {
+		only = append(only, unitName(unit))
 	}
+	only = append(only, holdScenario)
 	type result struct {
 		e   ended
 		err error

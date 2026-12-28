@@ -134,7 +134,22 @@ while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
 `
 )
 
-func scenarioName(n int) string { return fmt.Sprintf("S-%04d", n) }
+func unitName(unit int) string { return fmt.Sprintf("unit-%d", unit) }
+
+var (
+	keptInReport = []string{
+		"proctor/internal/commands.selectScenarios",
+		"proctor/internal/runner.(*session).describe", "proctor/internal/runner.(*session).validateStep",
+		"proctor/internal/runner.(*Runner).Run", "proctor/internal/runner.(*Runner).scenario.func1", "proctor/internal/runner.(*Runner).once",
+		"proctor/internal/runner.(*Runner).record", "proctor/internal/runner.(*Outcome).add", "proctor/internal/runner.normalizeJSON",
+		"proctor/internal/expr.Vars.Value", "github.com/bezmoradi/proctor/protocol/refs.Resolve", "github.com/bezmoradi/proctor/protocol/refs.Scan",
+		"github.com/bezmoradi/proctor/protocol.decodeStrict",
+	}
+	keptInJournal = []string{
+		"proctor/simulators/http.(*Routes).entry", "proctor/simulators/http.(*Journal).add",
+		"net/textproto.readMIMEHeader", "net/textproto.(*Reader).ReadLine",
+	}
+)
 
 func growingSuite(ctx context.Context, dir, holdDir string) error {
 	if err := os.Mkdir(holdDir, 0o750); err != nil {
@@ -148,22 +163,7 @@ func growingSuite(ctx context.Context, dir, holdDir string) error {
 	if err := errors.Join(err, free.Close()); err != nil {
 		return err
 	}
-	var specification strings.Builder
-	specification.WriteString("scenarios:\n")
-	for n := range manyUnits * unitScenarios {
-		fmt.Fprintf(&specification, `  - id: %s
-    name: command and simulator %d answer
-    steps:
-      - { id: say, do: cli.run, with: { command: say }, expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } } }
-      - { id: ask, do: sim.request, identity: anonymous, with: { method: GET, path: /state }, expect: { equal: { $.status: 200, $.body.state: ok } } }
-`, scenarioName(n), n)
-	}
-	fmt.Fprintf(&specification, `  - id: %s
-    name: everything stays as it is while it is looked at
-    steps:
-      - { id: hold, do: cli.run, with: { command: hold }, expect: { equal: { $.exit_code: 0, $.stdout_text: "looked at\n" } } }
-`, holdScenario)
-	return newRepository(ctx, dir, map[string]string{
+	files := map[string]string{
 		"proctor/env/up.sh":             strings.ReplaceAll(simUp, "PORT", port),
 		"proctor/checks/hold.sh":        hold,
 		"proctor/env/down.sh":           simDown,
@@ -182,7 +182,30 @@ identities:
   anonymous: { type: none }
 environment: { up: env/up.sh, down: env/down.sh }
 `,
-		"proctor/manifest.yaml":      "specifications:\n  - { id: growing, path: specs/growing.yaml }\n",
-		"proctor/specs/growing.yaml": specification.String(),
-	})
+		"proctor/specs/hold.yaml": `scenarios:
+  - id: ` + holdScenario + `
+    name: everything stays as it is while it is looked at
+    steps:
+      - { id: hold, do: cli.run, with: { command: hold }, expect: { equal: { $.exit_code: 0, $.stdout_text: "looked at\n" } } }
+`,
+	}
+	var manifest strings.Builder
+	manifest.WriteString("specifications:\n")
+	for unit := range manyUnits {
+		var specification strings.Builder
+		specification.WriteString("scenarios:\n")
+		for n := unit * unitScenarios; n < (unit+1)*unitScenarios; n++ {
+			fmt.Fprintf(&specification, `  - id: S-%04d
+    name: command and simulator %d answer
+    steps:
+      - { id: say, do: cli.run, with: { command: say }, expect: { equal: { $.exit_code: 0, $.stdout_text: "ok\n" } } }
+      - { id: ask, do: sim.request, identity: anonymous, with: { method: GET, path: /state }, expect: { equal: { $.status: 200, $.body.state: ok } } }
+`, n, n)
+		}
+		files["proctor/specs/"+unitName(unit)+".yaml"] = specification.String()
+		fmt.Fprintf(&manifest, "  - { id: %[1]s, path: specs/%[1]s.yaml }\n", unitName(unit))
+	}
+	manifest.WriteString("  - { id: hold, path: specs/hold.yaml }\n")
+	files["proctor/manifest.yaml"] = manifest.String()
+	return newRepository(ctx, dir, files)
 }
