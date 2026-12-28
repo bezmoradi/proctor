@@ -1,0 +1,16 @@
+version: 1
+seeds: [1]
+budget: { cases: 36, wall: 5m, shrink: 30 }
+cases:
+  - table: NAME-T01
+    domains:
+      name: { text: { min: 1, max: 20, classes: [ascii] } }
+    required: [name.max]
+  - table: TITLE-T01
+    domains:
+      title: { text: { min: 1, max: 20, classes: [ascii] } }
+    required: [title.max]
+  - table: CODE-T01
+    domains:
+      code: { text: { min: 1, max: 20, classes: [ascii] } }
+    required: [code.max]

@@ -1,0 +1,9 @@
+specifications:
+  - id: names
+    path: specs/names.yaml
+  - id: titles
+    path: specs/titles.yaml
+  - id: codes
+    path: specs/codes.yaml
+  - id: fixed
+    path: specs/fixed.yaml

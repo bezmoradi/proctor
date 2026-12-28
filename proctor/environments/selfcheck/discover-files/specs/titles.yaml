@@ -1,0 +1,10 @@
+tables:
+  - id: TITLE-T01
+    name: a title of 1 to 20 characters is accepted
+    do: cli.run
+    with: { command: title, args: ["${row.title}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
+    columns: [case, title]
+    rows:
+      - [T-001, a]
+      - [T-002, abcdefghij]

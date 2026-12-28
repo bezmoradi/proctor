@@ -1,0 +1,10 @@
+tables:
+  - id: CODE-T01
+    name: a code of 1 to 20 characters is accepted
+    do: cli.run
+    with: { command: code, args: ["${row.code}"] }
+    expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }
+    columns: [case, code]
+    rows:
+      - [C-001, a]
+      - [C-002, abcdefghij]

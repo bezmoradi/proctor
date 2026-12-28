@@ -2806,3 +2806,29 @@ scenarios:
             $.stdout_json.result: counterexample
             $.stdout_json.inconclusive: ["table ORD-T01: its own row O-001 gave neither a pass nor a failure: NOT_RUN environment_not_ready: not ready: driver tiring: the tiring driver has had enough; not retried, because waiting won't fix it"]
           absent: ["$.stdout_json.families[0].written_failed"]
+
+  - id: DSC-189
+    name: discover runs every generated case of tables in several specification files, and finds each file's own boundary, though a batch changes only one file
+    steps:
+      - id: files
+        do: cli.run
+        with: { command: discover-config, args: [proctor/environments/selfcheck/discover-files/proctor.yaml] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.result: counterexample
+            $.stdout_json.complete: true
+            $.stdout_json.families[0].table: NAME-T01
+            $.stdout_json.families[0].executed: 12
+            $.stdout_json.families[0].required[0]: { class: name.max, exercised: true, rows: 2, passed: 0, observed: [{ step: case, path: $.exit_code, rows: 2, distinct: 1, values: [{ value: "1", rows: 2 }] }, { step: case, path: $.stdout_text, rows: 2, distinct: 1, values: [{ value: '""', rows: 2 }] }] }
+            $.stdout_json.families[1].table: TITLE-T01
+            $.stdout_json.families[1].executed: 12
+            $.stdout_json.families[1].required[0]: { class: title.max, exercised: true, rows: 2, passed: 2 }
+            $.stdout_json.families[2].table: CODE-T01
+            $.stdout_json.families[2].executed: 12
+            $.stdout_json.counterexamples[0].table: NAME-T01
+            $.stdout_json.counterexamples[0].shrunk.row: "[gen-1-5, aaaaaaaaaaaaaaaaaaaa]"
+            $.stdout_json.counterexamples[1].table: CODE-T01
+            $.stdout_json.counterexamples[1].shrunk.row: "[gen-1-27, aaaaaaaaaaaaaaaaaaa]"
+          length: { $.stdout_json.counterexamples: 2 }
