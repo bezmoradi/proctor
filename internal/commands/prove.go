@@ -188,7 +188,7 @@ type proofInput struct {
 var proofResults = []proof.Result{proof.Proven, proof.Broken, proof.Unknown, proof.Invalid}
 
 func claimOf(p model.Proof) proof.Claim {
-	c := proof.Claim{Function: p.Function, Requires: p.Requires, Ensures: p.Ensures}
+	c := proof.Claim{Function: p.Function, Requires: p.Requires, Ensures: p.Ensures, Refuses: p.Refuses}
 	for _, l := range p.Loops {
 		c.Loops = append(c.Loops, proof.LoopRules(l))
 	}

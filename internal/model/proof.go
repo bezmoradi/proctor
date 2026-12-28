@@ -10,6 +10,7 @@ type Proof struct {
 	Function string      `yaml:"function"`
 	Requires []string    `yaml:"requires"`
 	Ensures  []string    `yaml:"ensures"`
+	Refuses  []string    `yaml:"refuses"`
 	Loops    []ProofLoop `yaml:"loops"`
 	File     string      `yaml:"-"`
 }

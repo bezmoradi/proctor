@@ -497,6 +497,7 @@ var features = []feature{
 	{"proofs.loop_rules", "0.29.0"},
 	{"proofs.min_max", "0.30.0"},
 	{"proofs.notes", "0.31.0"},
+	{"proofs.refuses", "0.31.0"},
 	{"proofs.report", "0.29.0"},
 	{"proofs.trusts", "0.31.0"},
 	{"rabbitmq", "0.8.0"},

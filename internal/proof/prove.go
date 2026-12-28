@@ -30,9 +30,9 @@ type Refusal struct {
 func (r *Refusal) Error() string { return r.Rule + ": " + r.Message }
 
 type Claim struct {
-	Function          string
-	Requires, Ensures []string
-	Loops             []LoopRules
+	Function                   string
+	Requires, Ensures, Refuses []string
+	Loops                      []LoopRules
 }
 
 type Reader interface {
@@ -181,6 +181,10 @@ func (e *Engine) prove(ctx context.Context, c Claim) (*inquiry, Verdict, error) 
 	if len(ensures) == 0 {
 		return nil, Verdict{}, &Refusal{RuleText, "ensures holds no rule"}
 	}
+	refuses, err := parseRules("refuses", c.Refuses, e.reader)
+	if err != nil {
+		return nil, Verdict{}, err
+	}
 	loops, err := parseLoops(c.Loops, e.reader)
 	if err != nil {
 		return nil, Verdict{}, err
@@ -189,7 +193,13 @@ func (e *Engine) prove(ctx context.Context, c Claim) (*inquiry, Verdict, error) 
 	if err != nil {
 		return nil, Verdict{}, err
 	}
+	if err := bindRules(refuses, f.afterwards()); err != nil {
+		return nil, Verdict{}, err
+	}
 	q, v, err := e.settle(ctx, c, f, requires, ensures, loops)
+	if err == nil && v.Result == Proven && len(refuses) > 0 {
+		v, err = q.refuseAll(ctx, refuses, v)
+	}
 	return q, v, f.blamed(err)
 }
 

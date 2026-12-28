@@ -29,9 +29,10 @@ proofs:
 | `function` | required: the folder from the repository's top level, a dot, and the function's name, exported or not; `.Charge` for a function at the top level. A method has its type's name before its own, as in `internal/billing.Account.Charge`, whether its receiver is a value or a pointer; a promoted method is named with the type that declares it. For another language, the name of its driver, a colon, and what that driver finds the function by, such as `python:shop/price.py:discount` ([Language programs](language-programs.md)) |
 | `requires` | rules an input meets; every other input is left out of the proof. Leave it out when every input is allowed |
 | `ensures` | required: rules that must hold for every input `requires` allows |
+| `refuses` | wrong results that the rules of `ensures` must reject ([Wrong results](#wrong-results)) |
 | `loops` | rules at the function's loops, for a loop Proctor can't settle without them ([Rules at a loop](#rules-at-a-loop)). They say how the proof is found, never what is proven |
 
-Proofs are settled only by `proctor prove`, in local mode. A local `proctor run` that passes notes on stderr that it settled none, and an authoritative run refuses a manifest that lists proofs ([PRF-05](rules.md#proofs-prf)). `proctor diff` lists each removed proof, removed or changed `ensures` rule, added or changed `requires` rule and changed `function` as a weakening ([Proofs in a diff](diff.md#proofs)).
+Proofs are settled only by `proctor prove`, in local mode. A local `proctor run` that passes notes on stderr that it settled none, and an authoritative run refuses a manifest that lists proofs ([PRF-05](rules.md#proofs-prf)). `proctor diff` lists each removed proof, removed or changed rule of `ensures` or `refuses`, added or changed `requires` rule and changed `function` as a weakening ([Proofs in a diff](diff.md#proofs)).
 
 The manifest may list proofs beside specifications, or proofs alone, as above. Only `validate` and `prove` take one with proofs alone; `run` and `discover` refuse it ([INT-04](rules.md)). A repository with authoritative runs keeps its proofs in such a project of their own, whose `proctor.yaml` needs only `project` and `manifest`, and no `environment`, since nothing is started. Add `requires.proctor` to say which release series it was written for.
 
@@ -40,9 +41,9 @@ The manifest may list proofs beside specifications, or proofs alone, as above. O
 | Result | Meaning | Exit |
 |---|---|---|
 | PROVEN | no allowed input breaks a rule or makes the function panic, and the formula and the compiled function agreed in the number of cases shown. For another language, it is worth as much as the review of its driver, and `assumes` shows what the translation takes for granted, also under BROKEN | 0 |
-| BROKEN | the input shown breaks the rule shown, or makes the function panic at the line shown; the compiled function did so when Proctor ran it with that input | 1 |
+| BROKEN | the input shown breaks the rule shown, or makes the function panic at the line shown; the compiled function did so when Proctor ran it with that input. Or the rules of `ensures` accept a wrong result that `refuses` names | 1 |
 | UNKNOWN | Proctor can't tell, and says why: the first thing in the function it doesn't translate with its file and line, a loop that needs a rule or whose rule doesn't hold ([Rules at a loop](#rules-at-a-loop)), a package that doesn't compile or can't be run, a question too hard for Z3 ([Limits](#limits)), `requires` that none of the inputs Proctor tries meets ([The comparison](#the-comparison)), or a formula that disagrees with the compiled function ([The comparison](#the-comparison)) | 2 |
-| INVALID | a rule can't be read or reads outside a list, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
+| INVALID | a rule can't be read or reads outside a list, an entry of `refuses` describes no wrong result, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
 
 With several results, the exit code is 3 when one is INVALID, else 1 when one is BROKEN, else 2 when one is UNKNOWN. A mistake in the files themselves ends the command before any proof, with the exit code of its rule ([Rules](rules.md#proofs-prf)). `--json` prints the result as one JSON document, and `--report FILE` writes it ([The prove report](reports.md#the-prove-report)).
 
@@ -80,9 +81,9 @@ Proctor looks for them with a small amount of work for each proof, the same on e
 A rule is an expression in Go's syntax that is true or false. It takes:
 
 - the function's parameters by name, and a method's receiver by its own name, with the values the caller gave, even when the code changes them later;
-- in `ensures`, the result: its name when the function names it, else `result`. When the function has several, one without a name is `result1`, `result2` and so on, by its place;
+- in `ensures` and `refuses`, the result: its name when the function names it, else `result`. When the function has several, one without a name is `result1`, `result2` and so on, by its place;
 - a field of a struct, as `account.limit` or `result.spent`, unexported ones too. A field of an embedded struct has its short name and its full one, as in Go: `shop.limit` and `shop.Account.limit`;
-- in `ensures`, `after(account.spent)`: a field of the struct a pointer parameter or receiver points to, as the function leaves it. `account.spent` stays the value before the call;
+- in `ensures` and `refuses`, `after(account.spent)`: a field of the struct a pointer parameter or receiver points to, as the function leaves it. `account.spent` stays the value before the call;
 - `nil`, which an error, a pointer or a list is compared with: `err == nil`, `account != nil`, `x == nil`. A rule can't read an error's text, or compare two errors;
 - items of a list and bytes of a text, and the words for them ([Rules about lists and text](#rules-about-lists-and-text));
 - whole numbers, `true` and `false`;
@@ -115,7 +116,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 | `count(x, v)` | how many items equal `v` |
 | `sameItems(x, y)` | both hold the same items, each as often, in any order |
 | `apart(x, y)` | the two lists share no memory |
-| `after(x)` | in `ensures`: the items of the parameter `x` when the function ends. `x` stays the list the caller gave |
+| `after(x)` | in `ensures` and `refuses`: the items of the parameter `x` when the function ends. `x` stays the list the caller gave |
 | `before(x)` | only in a [rule at a loop](#rules-at-a-loop): the parameter `x` as the caller gave it. There `x` is the list at that moment |
 | `'a'`, `"abc"` | a character is its number, and a text is compared with a constant by `==` and `!=` |
 
@@ -134,6 +135,32 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 **Two lists can share memory**, as in Go: `Copy(m[1:3], m[0:2])` gives a function two lists with one item in common. A proof covers such calls too, unless `requires` says `apart(x, y)`.
 
 A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, and `y = [0, 3] (y[0] is x[1])` shares memory with `x`. Proctor looks for short lists with small items first: up to 3 items or bytes each, or fewer when a function has many lists and texts. When that shows no break, it lets Z3 choose the lengths, with room for 64 items and bytes in all, and then looks for a shorter case. The input shown isn't always the shortest, and a break that only longer lists show can stay UNKNOWN.
+
+### Wrong results
+
+Rules can be true and still say too little: `result <= limit` also holds for a charge that sets spending to 3. Under `refuses` you name wrong results, and the proof is PROVEN only when the rules of `ensures` reject each of them:
+
+```yaml
+  - id: LIMIT-002
+    name: a charge that fits is added in full
+    function: internal/billing.Charge
+    requires: ["limit >= spent"]
+    ensures: ["result <= limit"]
+    refuses: ["limit == 9 && spent == 4 && amount == 5 && result == 3"]
+```
+
+```text
+BROKEN   LIMIT-002  a charge that fits is added in full
+  breaks: refuses "limit == 9 && spent == 4 && amount == 5 && result == 3": the rules of ensures accept result = 3; make them ask for more
+  with: spent = 4, limit = 9, amount = 5
+  gives: result = 9
+```
+
+An entry is one rule in the form of `ensures`, and describes an input together with a result the function must not give for it. It may describe many, as `amount <= 0 && result != spent` does: then `ensures` must reject all of them. A result for which a rule of `ensures` would read outside a list is rejected.
+
+- Proctor looks at `refuses` only when everything in `ensures` is proven, and stops at the first entry the rules accept. `with` is an input the entry describes, and `gives` what the function really returns for it.
+- An entry is a mistake, and INVALID ([PRF-03](rules.md#proofs-prf)), when `requires` allows no input it describes, or when the function gives the result it describes for an input Proctor ran.
+- When Z3 can't tell whether the rules reject an entry, the proof is UNKNOWN. Name exact numbers to make the question easier.
 
 ### Rules at a loop
 

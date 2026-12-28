@@ -201,7 +201,7 @@ func pairProofIDs(base, head map[string]proofVersion) map[string]string {
 
 func proofClaim(p model.Proof) string {
 	rules := func(list []string) []string { return slices.Compact(slices.Sorted(slices.Values(list))) }
-	return canonical([]any{p.Function, rules(p.Requires), rules(p.Ensures)})
+	return canonical([]any{p.Function, rules(p.Requires), rules(p.Ensures), rules(p.Refuses)})
 }
 
 func compareProof(id string, b, h proofVersion) ([]Weakening, []ExpectationChange) {
@@ -237,6 +237,19 @@ func compareProof(id string, b, h proofVersion) ([]Weakening, []ExpectationChang
 		}
 		for _, rule := range gained {
 			es = append(es, proofChange(id, "ensures", "(none)", strconv.Quote(rule)))
+		}
+	}
+	lost, gained = ruleChanges(b.proof.Refuses, h.proof.Refuses)
+	if len(lost) == len(gained) {
+		for i := range lost {
+			weaken("proof_refuses_changed", "refuses %q became %q; %s the new one describes the same wrong results, so judge it", lost[i], gained[i], rulesAreCompared)
+		}
+	} else {
+		for _, rule := range lost {
+			weaken("proof_refuses_removed", "refuses lost %q, so nothing checks any longer that ensures refuses this wrong result", rule)
+		}
+		for _, rule := range gained {
+			es = append(es, proofChange(id, "refuses", "(none)", strconv.Quote(rule)))
 		}
 	}
 	if b.proof.Name != h.proof.Name {
@@ -277,7 +290,11 @@ func proofText(p model.Proof) string {
 	if len(p.Requires) > 0 {
 		text += " requires " + quoted(p.Requires) + ","
 	}
-	return text + " ensures " + quoted(p.Ensures)
+	text += " ensures " + quoted(p.Ensures)
+	if len(p.Refuses) > 0 {
+		text += ", refuses " + quoted(p.Refuses)
+	}
+	return text
 }
 
 func unlistedProofNote(p string, tree map[string]gitrepo.Entry, listed map[string]bool) string {

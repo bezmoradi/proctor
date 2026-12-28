@@ -500,6 +500,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `proofs.loop_rules` | `loops` in a proof gives the rules every turn of a loop keeps and a number that falls, so `proctor prove` settles loops over lists of any length ([Rules at a loop](proofs.md#rules-at-a-loop)) | No |
 | `proofs.min_max` | `proctor prove` also translates `min` and `max` of whole numbers ([Go it translates](proofs.md#go-it-translates)) | No |
 | `proofs.notes` | `proctor prove` notes a rule of `ensures`, or a part of an `\|\|` in it, that checks nothing, and a rule of `requires` the proof doesn't need ([Notes](proofs.md#notes)) | No |
+| `proofs.refuses` | `refuses` in a proof names wrong results that `ensures` must reject, and `proctor diff` lists a removed or changed one as `proof_refuses_removed` or `proof_refuses_changed` ([Wrong results](proofs.md#wrong-results)) | Yes: `refuses` in a proof |
 | `proofs.report` | `proctor prove --json` and `--report` give the result as one JSON document ([The prove report](reports.md#the-prove-report)) | No |
 | `proofs.trusts` | `proctor prove` says under each PROVEN proof what it rests on that Proctor doesn't check: its `requires`, and the functions of Go's standard library the code calls ([What a proof trusts](proofs.md#what-a-proof-trusts)) | No |
 | `rabbitmq` | The rabbitmq driver | Yes: `official: rabbitmq` |

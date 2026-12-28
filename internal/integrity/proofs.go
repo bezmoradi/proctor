@@ -120,6 +120,10 @@ func (r *Report) checkProof(full, where string, p model.Proof, seen map[string]s
 	}
 	r.checkRules(full, where, "requires", p.Requires)
 	r.checkRules(full, where, "ensures", p.Ensures)
+	if p.Refuses != nil && len(p.Refuses) == 0 {
+		r.add(Invalid, proofRule, full, "%s: refuses lists no wrong results; leave it out when there is none to name", where)
+	}
+	r.checkRules(full, where, "refuses", p.Refuses)
 	if p.Loops != nil && len(p.Loops) == 0 {
 		r.add(Invalid, proofRule, full, "%s: loops lists no loops; leave it out when no loop needs a rule", where)
 	}

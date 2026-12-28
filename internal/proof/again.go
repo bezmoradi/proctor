@@ -8,32 +8,38 @@ import (
 )
 
 type sample struct {
+	input        Case
+	outcome      Outcome
 	given, after map[string]amount
-	panics       bool
 }
 
 func (q *inquiry) sample() error {
+	if q.samples != nil {
+		return nil
+	}
+	var out []sample
 	for i, c := range q.cases {
-		s := sample{panics: q.outcomes[i].Panic != ""}
+		s := sample{input: c, outcome: q.outcomes[i]}
 		var err error
 		if s.given, err = q.function.givenAmounts(c); err != nil {
 			return err
 		}
-		if !s.panics {
+		if s.outcome.Panic == "" {
 			if s.after, err = q.function.allAmounts(c, q.outcomes[i].Seen); err != nil {
 				return err
 			}
 		}
-		q.samples = append(q.samples, s)
+		out = append(out, s)
 	}
 	for _, x := range q.studies {
 		if !x.ran {
 			continue
 		}
 		for _, s := range x.all() {
-			q.samples = append(q.samples, sample{s.names, s.after, s.run.Panic != ""})
+			out = append(out, sample{s.input, s.run.Outcome, s.names, s.after})
 		}
 	}
+	q.samples = out
 	return nil
 }
 
@@ -64,7 +70,7 @@ func (q *inquiry) seenToFail() bool {
 			}
 			continue
 		}
-		if s.panics {
+		if s.outcome.Panic != "" {
 			return true
 		}
 		held, err := allHold(q.ensures, s.after)

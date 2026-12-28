@@ -318,7 +318,7 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 	if c == nil {
 		return
 	}
-	used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest)
+	used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest, r.Proofs)
 	for _, f := range slices.Sorted(maps.Keys(r.fileUses)) {
 		if _, ok := used[f]; !ok {
 			used[f] = r.fileUses[f]
@@ -495,7 +495,7 @@ var (
 
 var fillMessageDrivers = map[string]bool{"grpc": true, "kafka": true, "lambda": true, "rabbitmq": true, "sqs": true}
 
-func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Manifest) map[string]string {
+func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Manifest, proofs []model.Proof) map[string]string {
 	u := newFeatureUses(c)
 	u.config(cfg)
 	if man != nil {
@@ -512,6 +512,11 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 			if e.Split != "" {
 				u.note("manifest.split", "the manifest's "+e.ID)
 			}
+		}
+	}
+	for _, p := range proofs {
+		if p.Refuses != nil {
+			u.note("proofs.refuses", p.File+" "+p.ID)
 		}
 	}
 	for i := range c.Invariants {

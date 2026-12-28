@@ -2283,3 +2283,14 @@ scenarios:
               Other changes:
                sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"name":"search"}
               no weakenings
+  - id: DIF-089
+    name: proctor diff lists a wrong result removed from a proof's refuses as proof_refuses_removed and one replaced by another as proof_refuses_changed, and an added one with the other changes
+    steps:
+      - id: refuses
+        do: cli.run
+        with: { command: proof-guards, args: [refuses] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== added\nOther changes:\n  proof DAY-001 refuses: (none) -> \"result == 45\"\n  proof DAY-001 refuses: (none) -> \"result == 99\"\nno weakenings\n== in-another-order\nno weakenings\n== one-removed\nWeakenings (review these first):\n  proof_refuses_removed proof DAY-001: refuses lost \"result == 45\", so nothing checks any longer that ensures refuses this wrong result\n== one-changed\nWeakenings (review these first):\n  proof_refuses_changed proof DAY-001: refuses \"result == 45\" became \"result == 46\"; Proctor compares rules as text and can't tell whether the new one describes the same wrong results, so judge it\n== all-removed\nWeakenings (review these first):\n  proof_refuses_removed proof DAY-001: refuses lost \"result == 45\", so nothing checks any longer that ensures refuses this wrong result\n  proof_refuses_removed proof DAY-001: refuses lost \"result == 99\", so nothing checks any longer that ensures refuses this wrong result\n== another-id\nOther changes:\n  proof DAYS-1 id: DAY-001 -> DAYS-1\nno weakenings\n== another-id-and-entry\nWeakenings (review these first):\n  proof_removed        proof DAY-001: the proof of internal/dates.Days and its 1 rule were removed\nOther changes:\n  proof DAYS-1 proof: (none) -> internal/dates.Days ensures \"result <= 31\", refuses \"result == 46\" and \"result == 99\"\n"
