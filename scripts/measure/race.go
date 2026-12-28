@@ -83,19 +83,28 @@ func (c *copied) runWhole(ctx context.Context, args []string) error {
 
 func (c *copied) printRaces() (bool, error) {
 	raced := false
+	var unread error
 	for _, program := range c.programs {
 		paths, err := c.found(program, "races.*")
 		if err != nil {
 			return raced, err
 		}
 		for _, path := range paths {
-			text, err := os.ReadFile(path)
+			about, err := os.Stat(path)
 			if err != nil {
 				return raced, err
 			}
+			if about.Size() == 0 {
+				continue
+			}
 			raced = true
+			text, err := os.ReadFile(path)
+			if err != nil {
+				unread = errors.Join(unread, fmt.Errorf("%s has a data race, and what the detector wrote about it can't be read: %w", program, err))
+				continue
+			}
 			fmt.Printf("\n%s:\n%s", program, text)
 		}
 	}
-	return raced, nil
+	return raced, unread
 }

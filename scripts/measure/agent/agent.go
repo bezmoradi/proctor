@@ -276,7 +276,9 @@ func (a *measureAgent) startAgainForRaces() {
 	a.check(os.Unsetenv(raceVariable))
 	self, err := os.Executable()
 	a.check(err)
-	options := raceVariable + "=atexit_sleep_ms=0 log_path='" + filepath.Join(a.folder, a.id+".races") + "'"
+	races := a.create("races." + strconv.Itoa(os.Getpid()))
+	a.check(races.Close())
+	options := raceVariable + "=atexit_sleep_ms=0 log_path='" + strings.TrimSuffix(races.Name(), filepath.Ext(races.Name())) + "'"
 	a.check(syscall.Exec(self, os.Args, append(os.Environ(), options)))
 }
 
