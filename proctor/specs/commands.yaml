@@ -1741,3 +1741,171 @@ scenarios:
               approved  proctor/approved/a/MANY.log
               approve exit 0
               proctor/approved/a/MANY.log
+
+  - id: CMD-052
+    name: proctor approve on a terminal shows each received transcript and log, a table's too, that differs from its approved one, writes those answered with y or yes and leaves the others, and the next run compares with them
+    steps:
+      - id: answers
+        do: cli.run
+        with: { command: approving, args: [answers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == nothing-approved
+              run exit 1
+              proctor/approved/a/ONE.transcript.yaml: no approved transcript yet
+              proctor/approved/a/ONE.log: no approved log yet
+              proctor/approved/a/MANY.log: no approved log yet
+
+              ONE  (a)  proctor/approved/a/ONE.transcript.yaml
+              no approved transcript yet; the whole received transcript:
+              @@ -1,0 +1,25 @@
+              +format: "proctor-transcript/1"
+              +scenario: "ONE"
+              +specification: "a"
+              +steps:
+              +  - do: "cli.run"
+              +    fact:
+              +      command: "order"
+              +      cpu_system_ms: "<cpu_system>"
+              +      cpu_user_ms: "<cpu_user>"
+              +      duration_ms: "<duration>"
+              +      exit_code: 0
+              +      killed: false
+              +      max_rss_kib: "<max_rss>"
+              +      overflow: false
+              +      stderr_text: ""
+              +      stderr_truncated: false
+              +      stdout_text: "ordered\n"
+              +      stdout_truncated: false
+              +      timed_out: false
+              +    id: "order"
+              +    phase: "verification"
+              +    with:
+              +      args:
+              +        - "tea"
+              +      command: "order"
+              25 lines added
+              Approve proctor/approved/a/ONE.transcript.yaml? [y/N] y
+              approved  proctor/approved/a/ONE.transcript.yaml
+
+              ONE  (a)  proctor/approved/a/ONE.log
+              no approved log yet; the whole received log:
+              @@ -1,0 +1,3 @@
+              +format: "proctor-log/1"
+              +INFO took item=tea
+              +unparsed lines: 0
+              3 lines added
+              Approve proctor/approved/a/ONE.log? [y/N] YES
+              approved  proctor/approved/a/ONE.log
+
+              MANY  (a)  proctor/approved/a/MANY.log
+              no approved log yet; the whole received log:
+              @@ -1,0 +1,4 @@
+              +format: "proctor-log/1"
+              +INFO took item=milk
+              +INFO took item=salt
+              +unparsed lines: 0
+              4 lines added
+              Approve proctor/approved/a/MANY.log? [y/N] y
+              approved  proctor/approved/a/MANY.log
+
+              3 of 3 written. Review them in the pull request like any protected change.
+              approve exit 0
+              proctor/approved/a/MANY.log: INFO took item=milk|INFO took item=salt|
+              proctor/approved/a/ONE.log: INFO took item=tea|
+              proctor/approved/a/ONE.transcript.yaml:  stdout_text: "ordered
+              "|
+              == all-approved
+              run exit 0
+
+              Nothing to approve: every received transcript and log picked matches its approved one.
+              approve exit 0
+              == transcript-changed
+              run exit 1
+              proctor/approved/a/ONE.transcript.yaml: differs from the approved transcript
+              skipped   ONE: proctor/approved/a/ONE.log already holds the received log
+
+              ONE  (a)  proctor/approved/a/ONE.transcript.yaml
+              @@ -15,5 +15,5 @@
+                     stderr_text: ""
+                     stderr_truncated: false
+              -      stdout_text: "ordered\n"
+              +      stdout_text: "ordered,twice\n"
+                     stdout_truncated: false
+                     timed_out: false
+              1 line removed and 1 added
+              Approve proctor/approved/a/ONE.transcript.yaml? [y/N] 
+              not approved  proctor/approved/a/ONE.transcript.yaml
+
+              0 of 1 written; nothing changed under approved/.
+              approve exit 0
+              skipped   ONE: proctor/approved/a/ONE.log already holds the received log
+
+              ONE  (a)  proctor/approved/a/ONE.transcript.yaml
+              @@ -15,5 +15,5 @@
+                     stderr_text: ""
+                     stderr_truncated: false
+              -      stdout_text: "ordered\n"
+              +      stdout_text: "ordered,twice\n"
+                     stdout_truncated: false
+                     timed_out: false
+              1 line removed and 1 added
+              Approve proctor/approved/a/ONE.transcript.yaml? [y/N] y
+              approved  proctor/approved/a/ONE.transcript.yaml
+
+              1 of 1 written. Review them in the pull request like any protected change.
+              approve exit 0
+              == logs-changed
+              run exit 1
+              proctor/approved/a/ONE.log: differs from the approved log
+              proctor/approved/a/MANY.log: differs from the approved log
+
+              ONE  (a)  proctor/approved/a/ONE.log
+              @@ -1,3 +1,3 @@
+               format: "proctor-log/1"
+              -INFO took item=tea
+              +INFO gave item=tea
+               unparsed lines: 0
+              1 line removed and 1 added
+              Approve proctor/approved/a/ONE.log? [y/N] yes
+              approved  proctor/approved/a/ONE.log
+
+              MANY  (a)  proctor/approved/a/MANY.log
+              @@ -1,4 +1,4 @@
+               format: "proctor-log/1"
+              -INFO took item=milk
+              -INFO took item=salt
+              +INFO gave item=milk
+              +INFO gave item=salt
+               unparsed lines: 0
+              2 lines removed and 2 added
+              Approve proctor/approved/a/MANY.log? [y/N] no
+              not approved  proctor/approved/a/MANY.log
+
+              1 of 2 written. Review them in the pull request like any protected change.
+              approve exit 0
+              proctor/approved/a/MANY.log: INFO took item=milk|INFO took item=salt|
+              proctor/approved/a/ONE.log: INFO gave item=tea|
+              proctor/approved/a/ONE.transcript.yaml:  stdout_text: "ordered,twice
+              "|
+              == one-log-left
+              run exit 1
+              proctor/approved/a/MANY.log: differs from the approved log
+
+              MANY  (a)  proctor/approved/a/MANY.log
+              @@ -1,4 +1,4 @@
+               format: "proctor-log/1"
+              -INFO took item=milk
+              -INFO took item=salt
+              +INFO gave item=milk
+              +INFO gave item=salt
+               unparsed lines: 0
+              2 lines removed and 2 added
+              Approve proctor/approved/a/MANY.log? [y/N] n
+              not approved  proctor/approved/a/MANY.log
+
+              0 of 1 written; nothing changed under approved/.
+              approve exit 0
