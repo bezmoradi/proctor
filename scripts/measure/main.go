@@ -54,11 +54,25 @@ type details struct {
 	programs    []string
 	start       func(ctx context.Context, c *copied) error
 	work        func(ctx context.Context, c *copied, args []string) (ended, error)
-	stop        func(ctx context.Context, c *copied) error
+	config      string
 	race        []string
 	withoutRace []string
 	broken      *breaking
 	recorded    string
+}
+
+func (d details) startOrUp(ctx context.Context, c *copied) error {
+	if d.start == nil {
+		return startSuite(ctx, c)
+	}
+	return d.start(ctx, c)
+}
+
+func (d details) workOrRun(ctx context.Context, c *copied, args []string) (ended, error) {
+	if d.work == nil {
+		return suiteWork(ctx, c, args)
+	}
+	return d.work(ctx, c, args)
 }
 
 func standInFor(name string) (func() error, bool) {

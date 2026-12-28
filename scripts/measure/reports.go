@@ -132,7 +132,7 @@ func (c *copied) during(ctx context.Context, what string, args []string) (ended,
 		return ended{}, nil, err
 	}
 	number := c.number
-	e, err := project.work(ctx, c, args)
+	e, err := project.workOrRun(ctx, c, args)
 	if err != nil {
 		return e, nil, err
 	}
@@ -146,14 +146,14 @@ func (c *copied) during(ctx context.Context, what string, args []string) (ended,
 func (c *copied) begin(ctx context.Context) error {
 	fmt.Fprintf(os.Stderr, "building and starting %s\n", c.source)
 	c.begun = true
-	return project.start(ctx, c)
+	return project.startOrUp(ctx, c)
 }
 
 func (c *copied) finish(ctx context.Context, code int, err error) (int, error) {
 	if !c.begun {
 		return code, err
 	}
-	stopErr := project.stop(context.WithoutCancel(ctx), c)
+	stopErr := stopSuite(context.WithoutCancel(ctx), c)
 	if ctx.Err() != nil {
 		return code, errors.Join(err, stopErr)
 	}
@@ -163,6 +163,9 @@ func (c *copied) finish(ctx context.Context, code int, err error) (int, error) {
 			fmt.Fprintf(os.Stderr, "measure: %v\n", problem)
 		}
 		return exitFindings, nil
+	}
+	if err != nil && project.start != nil {
+		examined = nil
 	}
 	return code, errors.Join(err, stopErr, examined)
 }
@@ -175,7 +178,7 @@ func (c *copied) counted(ctx context.Context, args []string) (ended, map[string]
 	if err := c.didWork(e, reports); err != nil {
 		return e, nil, err
 	}
-	counts, err := countsOf(reports)
+	counts, err := c.countsOf(&e, reports)
 	return e, counts, errors.Join(err, c.forget(reports))
 }
 
@@ -184,6 +187,8 @@ func (c *copied) didWork(e ended, reports []report) error {
 	switch {
 	case e.code == 3 || e.signal != 0:
 		why = "did no work to measure"
+	case c.instance != "" && e.code != 0:
+		why = "isn't one to measure, since a scenario didn't pass"
 	case len(reports) == 0:
 		why = "was done, but no program built to be measured reported from it"
 	default:
@@ -201,7 +206,7 @@ func (c *copied) saidLast() (string, error) {
 
 func (c *copied) sayKilled() {
 	if len(c.gone) > 0 {
-		fmt.Printf("%d processes of %s were killed, or replaced by another program, before they could report, so what they did isn't in the figures.\n", len(c.gone), strings.Join(c.programs, " and "))
+		fmt.Printf("Without a last report, so not in the figures: %d processes of %s, which were killed, became another program or called os.Exit outside their main package.\n", len(c.gone), strings.Join(c.programs, " and "))
 	}
 }
 
@@ -242,7 +247,7 @@ func (c *copied) forget(reports []report) error {
 	return nil
 }
 
-func countsOf(reports []report) (map[string]float64, error) {
+func (c *copied) countsOf(e *ended, reports []report) (map[string]float64, error) {
 	sum := map[string]float64{}
 	for _, one := range reports {
 		counts := map[string]float64{}
@@ -256,6 +261,9 @@ func countsOf(reports []report) (map[string]float64, error) {
 				sum[name] += value
 			}
 		}
+	}
+	if c.instance != "" {
+		e.processor, e.peak = time.Duration(sum["processor"]*float64(time.Second)), sum["peak"]
 	}
 	return sum, nil
 }
@@ -323,7 +331,7 @@ func (c *copied) missing(s started) string {
 }
 
 func printTallies(all []tally) {
-	fmt.Printf("\n%-28s %8s %8s %s\n", "program", "started", "ended", "killed, or replaced by another program")
+	fmt.Printf("\n%-28s %8s %8s %s\n", "program", "started", "ended", "without a last report")
 	var never []string
 	for _, t := range all {
 		if t.started == 0 {

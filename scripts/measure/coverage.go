@@ -47,7 +47,7 @@ func coverage(ctx context.Context, args []string) (int, error) {
 		return 0, err
 	}
 	defer remove()
-	c, err := newCopy(ctx, coverTool, commit, tmp, filepath.Join(keep, "data"), project.programs)
+	c, err := newCopy(ctx, coverTool, commit, commit, tmp, filepath.Join(keep, "data"), project.programs)
 	if err != nil {
 		return 0, err
 	}
@@ -63,7 +63,7 @@ func coverage(ctx context.Context, args []string) (int, error) {
 	c.flags = "-cover -covermode=atomic -coverpkg=" + strings.Join(slices.Sorted(maps.Keys(modules)), "/...,") + "/..."
 	e, workErr := c.cover(ctx, args)
 	if workErr == nil {
-		workErr = os.WriteFile(finished, []byte(commit), 0o644)
+		workErr = os.WriteFile(finished, []byte(commit), 0o600)
 	}
 	code, err := c.finish(ctx, exitClean, workErr)
 	if err != nil {
@@ -131,7 +131,7 @@ func (c *copied) reportCoverage(ctx context.Context, all []tally, modules map[st
 			}
 		}
 	}
-	fmt.Printf("A program that was killed counts up to its last report, at most a quarter of a second before its end: a function it reached after that is listed below although it ran.\n\n")
+	fmt.Printf("A program without a last report was killed, became another program or called os.Exit outside its main package. It counts up to a quarter of a second before its end: a function it reached after that is listed below although it ran.\n\n")
 	text, err := output(ctx, c.data, "go", "tool", "covdata", "func", "-i="+strings.Join(folders, ","))
 	if err != nil {
 		return err
@@ -185,6 +185,6 @@ func printUnreached(text string, modules map[string]string) error {
 			fmt.Println("  " + f)
 		}
 	}
-	fmt.Printf("\nNothing reached %d of %d functions.\n", missing, all)
+	fmt.Printf("\nFunctions nothing reached: %d of %d.\n", missing, all)
 	return nil
 }

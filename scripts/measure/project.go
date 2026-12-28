@@ -11,7 +11,6 @@ var project = details{
 	programs: []string{"cmd/*", "drivers/*/cmd/*", "simulators/cmd/*"},
 	start:    buildProctor,
 	work:     proctorCommand,
-	stop:     nothingToStop,
 	race: slices.Concat(
 		[]string{"SELF-019", "SELF-029", "RPR-009", "DSC-035", "RPR-014", "RPR-017", "RPR-019"},
 		[]string{"RST-018", "RST-021", "RST-022", "RST-023", "RPR-012", "RPC-010", "REV-004", "RPR-015", "RPR-016", "RPR-023", "RPR-024", "RPD-009"},
@@ -35,11 +34,6 @@ func placeSolver(ctx context.Context, dir, bin string) error {
 }
 
 func buildProctor(ctx context.Context, c *copied) error {
-	root, err := repository(ctx)
-	if err != nil {
-		return err
-	}
-	c.suite = root
 	switch c.tool {
 	case raceTool:
 		if err := build(ctx, c.source, "", "--race", c.bin); err != nil {
@@ -49,22 +43,25 @@ func buildProctor(ctx context.Context, c *copied) error {
 	case coverTool:
 		return buildForCoverage(ctx, c)
 	}
-	c.suite = c.bin + "-suite"
 	if err := build(ctx, c.source, c.flags, c.bin); err != nil {
 		return err
 	}
-	return generatedSuite(ctx, c.suite)
+	return generatedSuite(ctx, ownSuiteFolder(c))
 }
 
 func buildForCoverage(ctx context.Context, c *copied) error {
 	if c.built {
 		return nil
 	}
-	plain := plainBuild(c)
-	if err := build(ctx, c.suite, "", plain); err != nil {
+	root, err := repository(ctx)
+	if err != nil {
 		return err
 	}
-	if err := placeSolver(ctx, c.suite, plain); err != nil {
+	plain := plainBuild(c)
+	if err := build(ctx, root, "", plain); err != nil {
+		return err
+	}
+	if err := placeSolver(ctx, root, plain); err != nil {
 		return err
 	}
 	if err := build(ctx, c.source, c.flags, c.bin); err != nil {
@@ -73,21 +70,27 @@ func buildForCoverage(ctx context.Context, c *copied) error {
 	return copyProgram(filepath.Join(plain, solverName), filepath.Join(c.bin, solverName))
 }
 
+func ownSuiteFolder(c *copied) string { return c.bin + "-suite" }
+
 func plainBuild(c *copied) string { return c.bin + "-plain" }
 
 func proctorCommand(ctx context.Context, c *copied, args []string) (ended, error) {
-	proctor, selfCheck := filepath.Join(c.bin, "proctor"), []string{"run", "--no-progress", "--report", c.said + ".json"}
+	root, err := repository(ctx)
+	if err != nil {
+		return ended{}, err
+	}
+	proctor, folder, selfCheck := filepath.Join(c.bin, "proctor"), root, []string{"run", "--no-progress", "--report", c.said + ".json"}
 	switch c.tool {
 	case raceTool:
 		args = slices.Concat(selfCheck, []string{"--instances", "2"}, args)
 	case coverTool:
 		proctor, args = filepath.Join(plainBuild(c), "proctor"), append(selfCheck, args...)
+	default:
+		folder = ownSuiteFolder(c)
 	}
-	p := program{args: append([]string{proctor}, args...), dir: c.suite, env: programsFirst(c.bin), out: c.said + ".out", err: c.said + ".err"}
+	p := program{args: append([]string{proctor}, args...), dir: folder, env: programsFirst(c.bin), out: c.said + ".out", err: c.said + ".err"}
 	return p.run(ctx)
 }
-
-func nothingToStop(context.Context, *copied) error { return nil }
 
 func programsFirst(bin string) []string {
 	return []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "PROCTOR_NO_UPDATE_CHECK=1"}

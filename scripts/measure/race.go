@@ -32,7 +32,7 @@ func race(ctx context.Context, args []string) (int, error) {
 		return 0, err
 	}
 	defer remove()
-	c, err := newCopy(ctx, raceTool, "HEAD", tmp, filepath.Join(tmp, "data"), project.programs)
+	c, err := newCopy(ctx, raceTool, "HEAD", "HEAD", tmp, filepath.Join(tmp, "data"), project.programs)
 	if err != nil {
 		return 0, err
 	}

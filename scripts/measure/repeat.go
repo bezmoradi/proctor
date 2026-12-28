@@ -121,7 +121,7 @@ func newFolder(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(path, 0o755); err != nil {
+	if err := os.MkdirAll(path, 0o750); err != nil {
 		return "", err
 	}
 	found, err := os.ReadDir(path)
@@ -158,7 +158,7 @@ func farFrom(walls []float64) time.Duration {
 func (r *repeater) one(ctx context.Context, n int) error {
 	folder := filepath.Join(r.keep, fmt.Sprintf("run-%05d", n))
 	scratch := filepath.Join(folder, "tmp")
-	if err := os.MkdirAll(scratch, 0o755); err != nil {
+	if err := os.MkdirAll(scratch, 0o750); err != nil {
 		return err
 	}
 	p := r.p
@@ -221,7 +221,7 @@ func (r *repeater) watch(ctx context.Context, pid int, path string) {
 }
 
 func appendTo(path, text string) error {
-	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -264,7 +264,7 @@ func placeRecorder(folder, real string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(folder, "calls"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(folder, "calls"), 0o750); err != nil {
 		return err
 	}
 	if err := copyProgram(self, filepath.Join(folder, project.recorded)); err != nil {
@@ -273,7 +273,7 @@ func placeRecorder(folder, real string) error {
 	if real, err = filepath.Abs(real); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(folder, "real"), []byte(real), 0o644)
+	return os.WriteFile(filepath.Join(folder, "real"), []byte(real), 0o600)
 }
 
 func copyProgram(from, to string) error {
@@ -317,18 +317,23 @@ func record() error {
 	}
 	go func() {
 		for s := range signals {
-			signalOne(cmd.Process.Pid, s.(syscall.Signal))
+			if number, ok := s.(syscall.Signal); ok {
+				signalOne(cmd.Process.Pid, number)
+			}
 		}
 	}()
 	waitErr := cmd.Wait()
-	status := cmd.ProcessState.Sys().(syscall.WaitStatus)
+	status, err := statusOf(cmd.ProcessState)
+	if err != nil {
+		return err
+	}
 	text, err := json.MarshalIndent(map[string]any{
 		"args": cmd.Args, "folder": where, "began": began, "seconds": time.Since(began).Seconds(), "ended": cmd.ProcessState.String(),
 	}, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(os.WriteFile(filepath.Join(folder, "call.json"), text, 0o644), stdout.Close(), stderr.Close()); err != nil {
+	if err := errors.Join(os.WriteFile(filepath.Join(folder, "call.json"), text, 0o600), stdout.Close(), stderr.Close()); err != nil {
 		return err
 	}
 	if _, isExit := errors.AsType[*exec.ExitError](waitErr); waitErr != nil && !isExit {

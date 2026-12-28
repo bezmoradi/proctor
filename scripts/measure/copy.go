@@ -36,7 +36,7 @@ type copied struct {
 	said     string
 	built    bool
 	begun    bool
-	suite    string
+	instance string
 	programs []string
 	number   int
 	gone     map[string]int
@@ -80,23 +80,6 @@ func temporary() (string, func(), error) {
 	}, nil
 }
 
-func write(dir string, files map[string]string) error {
-	for name, text := range files {
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		mode := os.FileMode(0o644)
-		if strings.HasSuffix(name, ".sh") {
-			mode = 0o755
-		}
-		if err := os.WriteFile(path, []byte(text), mode); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func commitAll(ctx context.Context, dir, message string) error {
 	for _, args := range [][]string{
 		{"add", "--all"},
@@ -126,7 +109,7 @@ func copyOf(ctx context.Context, commit, dir string) error {
 	if err != nil {
 		return err
 	}
-	id, err := output(ctx, root, "git", "rev-parse", "--verify", "--end-of-options", commit+"^{commit}")
+	id, err := idOf(ctx, commit)
 	if err != nil {
 		return err
 	}
@@ -137,7 +120,11 @@ func copyOf(ctx context.Context, commit, dir string) error {
 	return err
 }
 
-func newCopy(ctx context.Context, tool, commit, folder, data string, programs []string) (*copied, error) {
+func idOf(ctx context.Context, commit string) (string, error) {
+	return output(ctx, ".", "git", "rev-parse", "--verify", "--end-of-options", commit+"^{commit}")
+}
+
+func newCopy(ctx context.Context, tool, commit, scenarios, folder, data string, programs []string) (*copied, error) {
 	c := &copied{
 		tool: tool, source: filepath.Join(folder, "src"), data: data, bin: filepath.Join(folder, "bin"),
 		said: filepath.Join(folder, "said"), gone: map[string]int{},
@@ -145,7 +132,24 @@ func newCopy(ctx context.Context, tool, commit, folder, data string, programs []
 	if err := copyOf(ctx, commit, c.source); err != nil {
 		return nil, err
 	}
+	if err := c.useScenarios(ctx, commit, scenarios); err != nil {
+		return nil, err
+	}
 	return c, c.addAgent(ctx, programs)
+}
+
+func (c *copied) useScenarios(ctx context.Context, commit, from string) error {
+	if project.config == "" || commit == from {
+		return nil
+	}
+	id, err := idOf(ctx, from)
+	if err != nil {
+		return err
+	}
+	const suites = "proctor/"
+	folder := project.config[:strings.LastIndex(project.config, suites)+len(suites)]
+	_, err = output(ctx, c.source, "git", "checkout", "--quiet", "--no-overlay", id, "--", folder)
+	return err
 }
 
 func (c *copied) addAgent(ctx context.Context, programs []string) error {

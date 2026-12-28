@@ -37,7 +37,7 @@ type breaking struct {
 	build    func(ctx context.Context, source, bin string) error
 	prepare  func(ctx context.Context, source, folder string) error
 	kinds    func(originals string) (map[string]kind, error)
-	result   func(out, err []byte) (any, error)
+	result   func(out, err []byte) (value any, problem string)
 	standIns map[string]func() error
 }
 
@@ -217,7 +217,7 @@ func (l *lane) prepare(ctx context.Context, source string) error {
 	if err := project.broken.prepare(ctx, source, l.folder); err != nil {
 		return err
 	}
-	return errors.Join(os.Mkdir(filepath.Join(l.folder, "home"), 0o755), os.Mkdir(filepath.Join(l.folder, "tmp"), 0o755))
+	return errors.Join(os.Mkdir(filepath.Join(l.folder, "home"), 0o750), os.Mkdir(filepath.Join(l.folder, "tmp"), 0o750))
 }
 
 func (l *lane) checkUnchanged(ctx context.Context, name string) error {
@@ -297,12 +297,12 @@ func (l *lane) compared(ctx context.Context, in input) (*finding, outcome, error
 func (l *lane) judge(ctx context.Context, in input, processors int) (*finding, outcome, error) {
 	path := filepath.Join(l.folder, in.file)
 	before, readErr := os.ReadFile(path)
-	if err := os.WriteFile(path, []byte(in.text), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(in.text), 0o600); err != nil {
 		return nil, outcome{}, err
 	}
 	run, err := l.start(ctx, in, processors)
 	if readErr == nil {
-		err = errors.Join(err, os.WriteFile(path, before, 0o644))
+		err = errors.Join(err, os.WriteFile(path, before, 0o600))
 	} else {
 		err = errors.Join(err, os.Remove(path))
 	}
@@ -310,7 +310,7 @@ func (l *lane) judge(ctx context.Context, in input, processors int) (*finding, o
 		return nil, run, err
 	}
 	said := panicText.Find(slices.Concat(run.err, []byte("\n"), run.out))
-	result, unreadable := project.broken.result(run.out, run.err)
+	result, problem := project.broken.result(run.out, run.err)
 	run.result = result
 	switch {
 	case run.ended.overLimit:
@@ -321,8 +321,8 @@ func (l *lane) judge(ctx context.Context, in input, processors int) (*finding, o
 		return &finding{"crash", run.ended.String()}, run, nil
 	case !slices.Contains(l.kinds[in.kind].exits, run.ended.code):
 		return &finding{"exit code", run.ended.String() + ", which isn't one it may end with"}, run, nil
-	case unreadable != nil:
-		return &finding{"result", unreadable.Error()}, run, nil
+	case problem != "":
+		return &finding{"result", problem}, run, nil
 	}
 	return nil, run, nil
 }
@@ -432,7 +432,7 @@ func (l *lane) shrink(ctx context.Context, in input, class string) (input, error
 }
 
 func (l *lane) save(ctx context.Context, folder string, in, small input, seed uint64, found finding, repeats bool) error {
-	if err := os.MkdirAll(folder, 0o755); err != nil {
+	if err := os.MkdirAll(folder, 0o750); err != nil {
 		return err
 	}
 	files := map[string][]byte{"input": []byte(in.text), "smallest": []byte(small.text)}
@@ -451,7 +451,7 @@ func (l *lane) save(ctx context.Context, folder string, in, small input, seed ui
 		found.class, found.says, again, in.file, in.folder, project.broken.program, strings.Join(in.args, " "), in.kind, seed)
 	files["finding"] = []byte(text)
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(folder, name), content, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(folder, name), content, 0o600); err != nil {
 			return err
 		}
 	}
@@ -477,9 +477,9 @@ func (f *fuzzer) report(seed uint64) int {
 	all := slices.SortedFunc(maps.Keys(f.findings), func(a, b string) int {
 		return cmp.Or(cmp.Compare(f.findings[b].times, f.findings[a].times), cmp.Compare(a, b))
 	})
-	fmt.Printf("%d findings, the first of each kept in %s:\n", len(all), f.keep)
+	fmt.Printf("Findings: %d, the first of each kept in %s:\n", len(all), f.keep)
 	for _, key := range all {
-		fmt.Printf("  %d times, first with %s: %s\n", f.findings[key].times, f.findings[key].first, key)
+		fmt.Printf("  %d in all, first with %s: %s\n", f.findings[key].times, f.findings[key].first, key)
 	}
 	return exitFindings
 }

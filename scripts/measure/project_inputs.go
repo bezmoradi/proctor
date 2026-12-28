@@ -133,9 +133,9 @@ func buildWithStandIns(ctx context.Context, source, bin string) error {
 	return build(ctx, source, "", bin)
 }
 
-func steadyReport(out, stderr []byte) (any, error) {
+func steadyReport(out, stderr []byte) (value any, problem string) {
 	if said := internalError.Find(slices.Concat(stderr, []byte("\n"), out)); said != nil {
-		return nil, errors.New(string(said))
+		return nil, string(said)
 	}
 	if id := runID.FindSubmatch(out); id != nil {
 		out = bytes.ReplaceAll(out, id[1], []byte("RUN"))
@@ -146,11 +146,11 @@ func steadyReport(out, stderr []byte) (any, error) {
 	err := in.Decode(&v)
 	if err == nil {
 		if _, err = in.Token(); errors.Is(err, io.EOF) {
-			return steadied(v), nil
+			return steadied(v), ""
 		}
 		err = errors.New("something follows the value")
 	}
-	return nil, fmt.Errorf("--json printed what isn't one JSON value: %w", err)
+	return nil, "--json printed what isn't one JSON value: " + err.Error()
 }
 
 func steadied(v any) any {

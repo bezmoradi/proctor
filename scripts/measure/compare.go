@@ -83,7 +83,7 @@ func compare(ctx context.Context, args []string) (int, error) {
 func compareSides(ctx context.Context, tmp string, sides []*side, rounds int, work []string) (int, error) {
 	for _, s := range sides {
 		folder := filepath.Join(tmp, s.name)
-		c, err := newCopy(ctx, "compare", s.commit, folder, filepath.Join(folder, "data"), project.programs[:1])
+		c, err := newCopy(ctx, "compare", s.commit, sides[1].commit, folder, filepath.Join(folder, "data"), project.programs[:1])
 		if err != nil {
 			return 0, err
 		}
@@ -120,6 +120,9 @@ func compareSides(ctx context.Context, tmp string, sides []*side, rounds int, wo
 	}
 	fmt.Printf("MORE and LESS: were the two builds alike, chance alone would give any such line in fewer than %.0f of 100 comparisons.\n", 100*noiseChance)
 	fmt.Printf("Memory is the largest single process; allocations are those of %s itself, not of what it starts.\n", strings.Join(before.programs, " and "))
+	if before.instance != "" {
+		fmt.Println("So are the processor time and the memory; the wall time is mostly that of Proctor and its drivers.")
+	}
 	before.sayKilled()
 	after.sayKilled()
 	fmt.Println(rest.report())
@@ -164,7 +167,7 @@ func verdict(a, b []float64) string {
 
 func smallestShown(a, b []float64) int {
 	percent := 1
-	for ; percent < 100 && !(shown(a, scaled(a, percent)) && shown(b, scaled(b, percent))); percent++ {
+	for ; percent < 100 && (!shown(a, scaled(a, percent)) || !shown(b, scaled(b, percent))); percent++ {
 	}
 	return percent
 }

@@ -36,10 +36,10 @@ func profile(ctx context.Context, args []string) (int, error) {
 			return 0, err
 		}
 	}
-	if err := os.MkdirAll(results, 0o755); err != nil {
+	if err := os.MkdirAll(results, 0o750); err != nil {
 		return 0, err
 	}
-	c, err := newCopy(ctx, "profile", args[0], tmp, filepath.Join(tmp, "data"), project.programs[:1])
+	c, err := newCopy(ctx, "profile", args[0], args[0], tmp, filepath.Join(tmp, "data"), project.programs[:1])
 	if err != nil {
 		return 0, err
 	}
@@ -64,11 +64,11 @@ func (c *copied) profile(ctx context.Context, results, commit string, work []str
 	if err := c.didWork(e, reports); err != nil {
 		return err
 	}
-	counts, err := countsOf(reports)
+	counts, err := c.countsOf(&e, reports)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s at %s: %s, %.2f s, %.2f s of processor time with what it starts, %.0f MB at most in one process, %.0f MB in %.0f thousand allocations, %.0f memory cleanups with %.1f%% of the processor; %s\n",
+	fmt.Printf("%s at %s: %s, %.2f s, %.2f s of processor time, %.0f MB at most in one process, %.0f MB in %.0f thousand allocations, %.0f memory cleanups with %.1f%% of the processor; %s\n",
 		strings.Join(work, " "), commit, e, e.wall.Seconds(), e.processor.Seconds(), e.peak/megabyte, counts["bytes"]/megabyte, counts["allocations"]/1000, counts["cleanups"], cleanupShare(counts), load(ctx))
 	if err := errors.Join(
 		merged(ctx, results, "cpu.pprof", filesOf(reports, "cpu"), nil),

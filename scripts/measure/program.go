@@ -21,13 +21,14 @@ const (
 )
 
 type program struct {
-	args  []string
-	dir   string
-	env   []string
-	out   string
-	err   string
-	limit time.Duration
-	watch func(ctx context.Context, pid int)
+	args    []string
+	dir     string
+	env     []string
+	out     string
+	err     string
+	limit   time.Duration
+	patient bool
+	watch   func(ctx context.Context, pid int)
 }
 
 type ended struct {
@@ -49,7 +50,7 @@ func (e ended) String() string {
 	return "exit " + strconv.Itoa(e.code)
 }
 
-func (p program) run(ctx context.Context) (ended, error) {
+func (p program) run(ctx context.Context) (e ended, err error) {
 	if err := ctx.Err(); err != nil {
 		return ended{}, err
 	}
@@ -61,12 +62,12 @@ func (p program) run(ctx context.Context) (ended, error) {
 	if err != nil {
 		return ended{}, err
 	}
-	defer stdout.Close()
+	defer func() { err = errors.Join(err, stdout.Close()) }()
 	stderr, err := os.Create(p.err)
 	if err != nil {
 		return ended{}, err
 	}
-	defer stderr.Close()
+	defer func() { err = errors.Join(err, stderr.Close()) }()
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	began := time.Now()
 	if err := cmd.Start(); err != nil {
@@ -92,7 +93,12 @@ func (p program) run(ctx context.Context) (ended, error) {
 	select {
 	case err = <-waited:
 	case <-ctx.Done():
-		err = endGroup(cmd.Process.Pid, waited)
+		if p.patient {
+			signalGroup(cmd.Process.Pid, syscall.SIGTERM)
+			err = <-waited
+		} else {
+			err = endGroup(cmd.Process.Pid, waited)
+		}
 	case <-limit:
 		over = true
 		signalOne(cmd.Process.Pid, syscall.SIGQUIT)
@@ -109,8 +115,15 @@ func (p program) run(ctx context.Context) (ended, error) {
 		return ended{}, err
 	}
 	state := cmd.ProcessState
-	status := state.Sys().(syscall.WaitStatus)
-	e := ended{code: status.ExitStatus(), overLimit: over, wall: wall, processor: state.UserTime() + state.SystemTime(), peak: peakBytes(state)}
+	status, err := statusOf(state)
+	if err != nil {
+		return ended{}, err
+	}
+	peak, err := peakBytes(state)
+	if err != nil {
+		return ended{}, err
+	}
+	e = ended{code: status.ExitStatus(), overLimit: over, wall: wall, processor: state.UserTime() + state.SystemTime(), peak: peak}
 	if status.Signaled() {
 		e.signal = status.Signal()
 	}
@@ -148,12 +161,24 @@ func signalOne(pid int, s syscall.Signal) {
 	}
 }
 
-func peakBytes(state *os.ProcessState) float64 {
-	peak := float64(state.SysUsage().(*syscall.Rusage).Maxrss)
+func statusOf(state *os.ProcessState) (syscall.WaitStatus, error) {
+	status, ok := state.Sys().(syscall.WaitStatus)
+	if !ok {
+		return status, fmt.Errorf("this system doesn't say how a program ended: %v", state)
+	}
+	return status, nil
+}
+
+func peakBytes(state *os.ProcessState) (float64, error) {
+	used, ok := state.SysUsage().(*syscall.Rusage)
+	if !ok {
+		return 0, fmt.Errorf("this system doesn't say what a program used: %v", state)
+	}
+	peak := float64(used.Maxrss)
 	if runtime.GOOS != "darwin" {
 		peak *= 1024
 	}
-	return peak
+	return peak, nil
 }
 
 type process struct {
