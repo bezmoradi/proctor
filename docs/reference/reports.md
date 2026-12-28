@@ -703,6 +703,7 @@ Each proof:
 | `verdict` | text | | `PROVEN`, `BROKEN`, `UNKNOWN` or `INVALID` ([Results](proofs.md#results)) |
 | `cases` | number | PROVEN | in how many cases the formula and the compiled function were compared, and agreed |
 | `assumes` | text | PROVEN and BROKEN, for a function a [language program](language-programs.md) translates | what the translation takes for granted, in the program's words |
+| `trusts` | list of text | PROVEN, when there is something | what the proof rests on that Proctor doesn't check, as the terminal shows it behind `trusts:` ([What a proof trusts](proofs.md#what-a-proof-trusts)) |
 | `notes` | list of text | PROVEN, when there is one | which rules check nothing or aren't needed, each as the terminal shows it behind `note:` ([Notes](proofs.md#notes)) |
 | `breaks` | text | BROKEN | the rule the input breaks, or `it panics:` with the panic and its place |
 | `with` | list of objects | BROKEN, when the function has parameters | the input: the `name` and `value` of each parameter, and of each field of a struct, such as `account.spent`, but for the fields of a nil pointer. A list or a text is one entry with all its items |

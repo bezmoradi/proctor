@@ -63,6 +63,8 @@ The folder `claude-plugin/` of Proctor's repository is now `agent-plugin/`. An i
 
 `proctor prove` can now print `note:` lines under a PROVEN proof, for a rule that checks nothing or that the proof doesn't need, and gives them as `notes` with `--json`. Results and exit codes stay as they are ([Notes](../reference/proofs.md#notes)).
 
+`proctor prove` now prints a line `trusts:` under a PROVEN proof that has a `requires` or whose code calls a function of Go's standard library, and gives it as `trusts` with `--json` ([What a proof trusts](../reference/proofs.md#what-a-proof-trusts)).
+
 ## 0.29 to 0.30
 
 A claim or a `save` through a filter that compares a field a cut element lost, such as `json.id` of a ws message over 64 KiB, now fails, since the filter could pick that element too; it passed for the wrong reason. The same holds for a cut text the compared text could match, in any driver's result. Filter on a field that isn't cut, or narrow the read ([Cut text](../reference/specifications.md#cut-text)).

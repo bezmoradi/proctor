@@ -55,22 +55,25 @@ func (t *translator) unused(e ast.Expr) error {
 	return err
 }
 
-func (s *source) makesError(e ast.Expr) bool {
+func (s *source) madeBy(e ast.Expr) *types.Func {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok {
-		return false
+		return nil
 	}
 	t := &translator{src: s, order: newOrder()}
 	fn, _ := t.function(call.Fun)
 	if fn == nil || errorMaker(fn) == nil {
-		return false
+		return nil
 	}
 	for _, a := range call.Args {
 		if s.info.Types[a].Value == nil {
-			return false
+			return nil
 		}
 	}
-	return errorMaker(fn)(t, call) == nil
+	if errorMaker(fn)(t, call) != nil {
+		return nil
+	}
+	return fn
 }
 
 func changedBy(n ast.Node) []ast.Expr {

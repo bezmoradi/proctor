@@ -96,6 +96,7 @@ type Verdict struct {
 	Input  []Input
 	Rule   string
 	Scarce bool
+	Trusts []string
 	Notes  []string
 }
 
@@ -158,6 +159,7 @@ func (e *Engine) judge(ctx context.Context, c Claim) Verdict {
 		return Verdict{Result: Unknown, Why: err.Error()}
 	}
 	if v.Result == Proven {
+		v.Trusts = q.trusts()
 		e.meter.allowNotes(q.settled)
 		notes := q.notes(limited)
 		if cause := context.Cause(limited); cause == nil || errors.Is(cause, errSolverLimit) {

@@ -176,6 +176,7 @@ type proofResult struct {
 	Rule     string       `json:"rule,omitempty"`
 	Why      string       `json:"why,omitempty"`
 	Assumes  string       `json:"assumes,omitempty"`
+	Trusts   []string     `json:"trusts,omitempty"`
 	Notes    []string     `json:"notes,omitempty"`
 }
 
@@ -199,6 +200,9 @@ func newProofResult(p model.Proof, v proof.Verdict) proofResult {
 		Cases: v.Cases, Breaks: safe(v.Breaks), Gives: safe(v.Gives), Rule: v.Rule, Why: safe(v.Why)}
 	for _, in := range v.Input {
 		r.With = append(r.With, proofInput{Name: safe(in.Name), Value: in.Value})
+	}
+	for _, t := range v.Trusts {
+		r.Trusts = append(r.Trusts, safe(t))
 	}
 	for _, n := range v.Notes {
 		r.Notes = append(r.Notes, safe(n))
@@ -260,6 +264,9 @@ func writeProof(w io.Writer, p proofResult) {
 			ran = "compiled"
 		}
 		fmt.Fprintf(w, "  compared: the formula and the %s function agree in %s\n", ran, plural.Count(p.Cases, "case"))
+		if len(p.Trusts) > 0 {
+			fmt.Fprintf(w, "  trusts: %s\n", strings.Join(p.Trusts, "; "))
+		}
 	case proof.Broken:
 		fmt.Fprintf(w, "  breaks: %s\n", p.Breaks)
 		if len(p.With) > 0 {

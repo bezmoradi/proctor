@@ -18,7 +18,7 @@ func (s *source) fixed(o *types.Var) (first ast.Expr, why string) {
 	first = s.firstValue(o)
 	list, listed := o.Type().Underlying().(*types.Slice)
 	switch {
-	case isError(o.Type()) && (first == nil || !s.makesError(first)):
+	case isError(o.Type()) && (first == nil || s.madeBy(first) == nil):
 		return nil, "its first value isn't an error made of constants"
 	case isError(o.Type()):
 	case !s.layoutOf(o.Type()).known || shares(o.Type()) && (!listed || shares(list.Elem())):
@@ -158,7 +158,7 @@ func (s *source) takes(call *ast.CallExpr, i int) bool {
 	default:
 		return false
 	}
-	if t.libraryCall(call.Fun) != nil {
+	if _, library := t.libraryCall(call.Fun); library != nil {
 		return true
 	}
 	fn, _ := t.function(call.Fun)

@@ -501,6 +501,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `proofs.min_max` | `proctor prove` also translates `min` and `max` of whole numbers ([Go it translates](proofs.md#go-it-translates)) | No |
 | `proofs.notes` | `proctor prove` notes a rule of `ensures`, or a part of an `\|\|` in it, that checks nothing, and a rule of `requires` the proof doesn't need ([Notes](proofs.md#notes)) | No |
 | `proofs.report` | `proctor prove --json` and `--report` give the result as one JSON document ([The prove report](reports.md#the-prove-report)) | No |
+| `proofs.trusts` | `proctor prove` says under each PROVEN proof what it rests on that Proctor doesn't check: its `requires`, and the functions of Go's standard library the code calls ([What a proof trusts](proofs.md#what-a-proof-trusts)) | No |
 | `rabbitmq` | The rabbitmq driver | Yes: `official: rabbitmq` |
 | `rabbitmq.deliver_trace_queue` | A firehose subscription to `amq.rabbitmq.trace` with routing key `deliver.<queue>` also reads `queue/<queue>`, so it checks a `rabbitmq.publish` to that queue on the same driver ([The default exchange and the firehose](drivers/brokers.md#the-default-exchange-and-the-firehose)) | No |
 | `rabbitmq.permission_probes` | The rabbitmq driver's `scoped_permissions` proof (RABBITMQ-04) probes its user's configure, write and read permissions on names outside the policy and fails when RabbitMQ allows one, and the `monitoring_user` proof checks the management API's user ([The binding and permissions](drivers/brokers.md#the-binding-and-permissions)) | No |

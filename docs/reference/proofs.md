@@ -46,6 +46,23 @@ The manifest may list proofs beside specifications, or proofs alone, as above. O
 
 With several results, the exit code is 3 when one is INVALID, else 1 when one is BROKEN, else 2 when one is UNKNOWN. A mistake in the files themselves ends the command before any proof, with the exit code of its rule ([Rules](rules.md#proofs-prf)). `--json` prints the result as one JSON document, and `--report FILE` writes it ([The prove report](reports.md#the-prove-report)).
 
+### What a proof trusts
+
+A line `trusts:` under PROVEN says what the result rests on that Proctor doesn't check in this proof. A proof that rests on nothing of the kind has no such line:
+
+```text
+PROVEN   ROUTE-1  a route is never longer than its line
+  compared: the formula and the compiled function agree in 231 cases
+  trusts: callers keep to "len(line) > 0"; strings.Cut works as Go documents it
+```
+
+| Text | Meaning |
+|---|---|
+| `callers keep to "len(line) > 0"` | the rules of `requires`: the proof says nothing about a call that breaks one, and Proctor doesn't look at the callers |
+| `strings.Cut works as Go documents it` | the function, or one it calls, uses this function of Go's standard library. Proctor doesn't read its code, but uses its own description of what it does. [The comparison](#the-comparison) runs the real one |
+
+What holds for every proof isn't repeated there. That `int` and `uint` count as 64 bits wide stands once, below the totals.
+
 ### Notes
 
 A line `note:` under PROVEN names a rule that checks nothing or that the proof doesn't need. It never changes a result or the exit code. How the rule is written makes no difference: Proctor asks whether any result at all could break it, and whether the proof still holds without it.
