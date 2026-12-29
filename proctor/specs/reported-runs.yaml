@@ -995,7 +995,7 @@ scenarios:
               env up    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
               env down  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
   - id: RPR-042
-    name: JSON with a byte that isn't UTF-8 text fails every claim on the body, and an absent that passes beside a field written almost the same prints a note
+    name: JSON with a byte that isn't UTF-8 text or with half a character fails every claim on the body, and an absent that passes beside a field written almost the same prints a note
     steps:
       - id: bytes
         do: cli.run
@@ -1009,6 +1009,13 @@ scenarios:
                          cause: s failed first: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: invalid UTF-8 at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
                                   equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: invalid UTF-8 at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
               PASS     WHOLE      WHOLE
+              FAIL     HALF       HALF
+                         cause: s failed first: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: half a character (\ud800) at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+                                  equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: half a character (\ud800) at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              FAIL     HALF-KEY   HALF-KEY
+                         cause: s failed first: equal $.body.name: expected "a", but the response body isn't valid JSON (body_invalid: half a character (\udc00) at byte 15), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+                                  equal $.body.name: expected "a", but the response body isn't valid JSON (body_invalid: half a character (\udc00) at byte 15), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              PASS     PAIR       PAIR
               PASS     MISTYPED   MISTYPED
               PASS     OTHER-CASE OTHER-CASE
               PASS     UNLIKE     UNLIKE
@@ -1017,9 +1024,11 @@ scenarios:
               RESULT: FAILED (exit 1, local, non-authoritative)
               == --brief
               PROCTOR FAIL: BROKEN step s: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: invalid UTF-8 at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              PROCTOR FAIL: HALF step s: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: half a character (\ud800) at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              PROCTOR FAIL: HALF-KEY step s: equal $.body.name: expected "a", but the response body isn't valid JSON (body_invalid: half a character (\udc00) at byte 15), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
               PROCTOR NOTE: MISTYPED step s, absent $.body.erorr: $.body has error, which is written almost like erorr, and absent passes for a mistyped path; if you meant that field, correct the path
               PROCTOR NOTE: OTHER-CASE step s, absent $.body.error_code: $.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path
-              RESULT: FAILED: 1 failed, 0 errors, 0 not run, 4 passed of 5 scenarios (exit 1, local, non-authoritative)
+              RESULT: FAILED: 3 failed, 0 errors, 0 not run, 5 passed of 8 scenarios (exit 1, local, non-authoritative)
               exit 1
               == the JSON report
                             "target": "$.body.erorr",

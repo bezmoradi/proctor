@@ -12,10 +12,10 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -268,9 +268,6 @@ func strictJSON(b []byte) (any, string) {
 	if len(bytes.TrimSpace(b)) == 0 {
 		return nil, "the text is empty"
 	}
-	if !utf8.Valid(b) {
-		return nil, "the text holds bytes that aren't UTF-8"
-	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	v, err := readValue(dec)
@@ -279,6 +276,9 @@ func strictJSON(b []byte) (any, string) {
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, "trailing data after the JSON value"
+	}
+	if at, why := onejson.NotText(b); why != "" {
+		return nil, fmt.Sprintf("%s at byte %d", why, at)
 	}
 	return v, ""
 }

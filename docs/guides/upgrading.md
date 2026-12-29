@@ -19,7 +19,7 @@ A proof of a Go function that reads a package-level variable is now UNKNOWN when
 
 The line for a driver that stopped while its steps were checked now counts invariants and fixture steps too, which had a line each, and no longer counts steps that another copy of the driver had checked.
 
-A JSON answer with bytes that aren't UTF-8 text is no longer read as JSON: its text is `$.body_text`, `$.body_invalid` says at which byte, and every assertion on `$.body` fails (HTTP-10). Before, such a byte became `\uFFFD` and the answer could pass. Correct how the application encodes its text. The same holds for JSON that the other drivers and the simulators read, such as a program's output or a message.
+A JSON answer with bytes that aren't UTF-8 text, or with an escape for half a character, such as `\ud800` without its other half, is no longer read as JSON: its text is `$.body_text`, `$.body_invalid` says at which byte, and every assertion on `$.body` fails (HTTP-10). Before, each became `\uFFFD` and the answer could pass. Correct how the application encodes its text. The same holds for JSON that the other drivers and the simulators read, such as a program's output or a message.
 
 ## 0.30 to 0.31
 

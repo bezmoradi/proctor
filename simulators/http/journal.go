@@ -277,13 +277,18 @@ func (rs *Routes) keepBody(e *Entry, contentType string, body capture, k keptBod
 	switch {
 	case !k.hidden:
 		e.BodyInvalid = reason
-	case !utf8.Valid(body.raw):
-		e.BodyInvalid = "the body holds bytes that aren't UTF-8 text"
+	case syntaxOK && holdsNoText(body.raw):
+		e.BodyInvalid = "the body holds a broken or half character"
 	case syntaxOK:
 		e.BodyInvalid = "an object holds a key twice"
 	default:
 		e.BodyInvalid = "the body doesn't parse as one JSON value"
 	}
+}
+
+func holdsNoText(validJSON []byte) bool {
+	_, why := onejson.NotText(validJSON)
+	return why != ""
 }
 
 func (rs *Routes) redactFormText(b []byte) []byte {

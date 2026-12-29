@@ -8,6 +8,9 @@ import http.server, sys
 ANSWERS = {
     "/broken": b'{"name": "a\xffb"}',
     "/whole": '{"name": "a\\ufffdb \ufffd"}'.encode(),
+    "/half": rb'{"name": "a\ud800b"}',
+    "/half-key": rb'{"name": "a", "\udc00": 1}',
+    "/pair": rb'{"name": "\ud83d\ude00 \\ud800"}',
     "/refused": b'{"error": "no such order", "errorCode": 7, "id": 1}',
 }
 
@@ -50,11 +53,14 @@ environment: { up: env/up.sh, down: env/down.sh }
 drivers: { http: { official: http } }
 identities: { anonymous: { type: none } }
 Y
-get() { echo "  - { id: $1, name: $1, steps: [{ id: s, do: http.request, identity: anonymous, with: { method: GET, path: /$2 }, expect: { equal: { \$.status: 200, $3 }${4:+, absent: [$4]} } }] }"; }
+get() { printf "%s\n" "  - { id: $1, name: $1, steps: [{ id: s, do: http.request, identity: anonymous, with: { method: GET, path: /$2 }, expect: { equal: { \$.status: 200, $3 }${4:+, absent: [$4]} } }] }"; }
 {
 	echo 'scenarios:'
 	get BROKEN broken '$.body.name: "a\uFFFDb"'
 	get WHOLE whole '$.body.name: "a\uFFFDb \uFFFD"'
+	get HALF half '$.body.name: "a\uFFFDb"'
+	get HALF-KEY half-key '$.body.name: a'
+	get PAIR pair '$.body.name: "\U0001F600 \\ud800"'
 	get MISTYPED refused '$.body.id: 1' '$.body.erorr'
 	get OTHER-CASE refused '$.body.id: 1' '$.body.error_code'
 	get UNLIKE refused '$.body.id: 1' '$.body.password, $.body.ids'
