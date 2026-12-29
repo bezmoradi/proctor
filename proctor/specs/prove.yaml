@@ -1827,7 +1827,7 @@ scenarios:
                 gives: result = 9, after(x) = [9]
               BROKEN   ROOM  an append leaves another list alone
                 breaks: result == y[0]
-                with: x = [] (spare [6]), y = [6] (y[0] is x[0])
+                with: x = [] (spare [6]), y = [6] (y[0] is the spare x[0])
                 gives: result = 5, after(x) = [], after(y) = [5]
               BROKEN   MOVED  a copy item by item leaves its source alone
                 breaks: result == src[len(src)-1]
