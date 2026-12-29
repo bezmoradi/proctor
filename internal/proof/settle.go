@@ -19,6 +19,7 @@ type inquiry struct {
 	studies           []*study
 	plans             map[int]*plan
 	pastPanics        bool
+	followed          bool
 	turned            bool
 	whole             bool
 	stopped           stopping

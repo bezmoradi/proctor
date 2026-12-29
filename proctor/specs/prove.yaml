@@ -99,7 +99,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "INVALID  NONE-1  no number is both\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  NONE-2  no int is so large\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  TEXT-1  n\n  PRF-03: ensures[0] \"result =\": it isn't one expression in Go's syntax: expected '==', found '='\nINVALID  TEXT-2  n\n  PRF-03: ensures[0] \"result == a / 2\": character 13: / isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - *, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses\nINVALID  TEXT-3  n\n  PRF-03: ensures[0] \"result == b\": character 11: b names nothing here; the names are a, ok, result\nINVALID  TEXT-4  n\n  PRF-03: ensures[0] \"result\": it is a number, but a rule must be true or false\nINVALID  TEXT-5  n\n  PRF-03: ensures[0] \"ok < true\": character 1: < takes numbers, but ok is true or false\nINVALID  TEXT-6  n\n  PRF-03: ensures[0] \"0 <= a <= 5\": character 1: <= takes numbers, but 0 <= a is true or false\nINVALID  TEXT-7  n\n  PRF-03: ensures[0] \"ok == a\": character 1: == takes two numbers or two values that are true or false, not one of each\nINVALID  TEXT-8  n\n  PRF-03: ensures[0] \"result == 1.5\": character 11: 1.5 isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - *, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses\nINVALID  TEXT-9  n\n  PRF-03: ensures[0] \"result == int(a)\": character 11: int(a) isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - *, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses\nINVALID  TEXT-10  n\n  PRF-03: requires[0] \"result == a\": character 1: result names nothing here; the names are a, ok\nINVALID  TEXT-11  n\n  PRF-03: ensures[0] \"result == a // || true\": character 13: a rule can't hold a comment\nINVALID  TEXT-12  n\n  PRF-03: ensures[0] \"!a\": character 2: ! takes a value that is true or false, but a is a number\nINVALID  TEXT-13  n\n  PRF-03: ensures[0] \"a && ok\": character 1: && takes values that are true or false, but a is a number\nINVALID  TEXT-14  n\n  PRF-03: ensures[0] \"result == a\": character 1: result names nothing here; the names are a, total\nINVALID  TEXT-15  n\n  PRF-03: ensures[0] \"ok + 1 == 2\": character 1: + takes numbers, but ok is true or false\nINVALID  GONE-1  n\n  PRF-02: the package in calc has no function Missing on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-2  n\n  PRF-02: there is no folder calculator; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-3  n\n  PRF-02: Close in calc is a method; name it with its type, as calc.account.Close\nINVALID  GONE-4  n\n  PRF-02: the type account in calc has no method Open of its own on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-5  n\n  PRF-02: Held in calc is a variable, not a function; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-6  n\n  PRF-02: the folder proctor holds no Go package for SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\n\n23 proofs: 23 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
+            $.stdout_text: "INVALID  NONE-1  no number is both\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  NONE-2  no int is so large\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  TEXT-1  n\n  PRF-03: ensures[0] \"result =\": it isn't one expression in Go's syntax: expected '==', found '='\nINVALID  TEXT-2  n\n  PRF-03: ensures[0] \"result == a & 2\": character 13: & isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - * / %, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses\nINVALID  TEXT-3  n\n  PRF-03: ensures[0] \"result == b\": character 11: b names nothing here; the names are a, ok, result\nINVALID  TEXT-4  n\n  PRF-03: ensures[0] \"result\": it is a number, but a rule must be true or false\nINVALID  TEXT-5  n\n  PRF-03: ensures[0] \"ok < true\": character 1: < takes numbers, but ok is true or false\nINVALID  TEXT-6  n\n  PRF-03: ensures[0] \"0 <= a <= 5\": character 1: <= takes numbers, but 0 <= a is true or false\nINVALID  TEXT-7  n\n  PRF-03: ensures[0] \"ok == a\": character 1: == takes two numbers or two values that are true or false, not one of each\nINVALID  TEXT-8  n\n  PRF-03: ensures[0] \"result == 1.5\": character 11: 1.5 isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - * / %, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses\nINVALID  TEXT-9  n\n  PRF-03: ensures[0] \"result == int(a)\": character 11: int(a) isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - * / %, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses\nINVALID  TEXT-10  n\n  PRF-03: requires[0] \"result == a\": character 1: result names nothing here; the names are a, ok\nINVALID  TEXT-11  n\n  PRF-03: ensures[0] \"result == a // || true\": character 13: a rule can't hold a comment\nINVALID  TEXT-12  n\n  PRF-03: ensures[0] \"!a\": character 2: ! takes a value that is true or false, but a is a number\nINVALID  TEXT-13  n\n  PRF-03: ensures[0] \"a && ok\": character 1: && takes values that are true or false, but a is a number\nINVALID  TEXT-14  n\n  PRF-03: ensures[0] \"result == a\": character 1: result names nothing here; the names are a, total\nINVALID  TEXT-15  n\n  PRF-03: ensures[0] \"ok + 1 == 2\": character 1: + takes numbers, but ok is true or false\nINVALID  GONE-1  n\n  PRF-02: the package in calc has no function Missing on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-2  n\n  PRF-02: there is no folder calculator; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-3  n\n  PRF-02: Close in calc is a method; name it with its type, as calc.account.Close\nINVALID  GONE-4  n\n  PRF-02: the type account in calc has no method Open of its own on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-5  n\n  PRF-02: Held in calc is a variable, not a function; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-6  n\n  PRF-02: the folder proctor holds no Go package for SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\n\n23 proofs: 23 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
   - id: PRV-008
     name: "validate and prove check the manifest's proofs and each proof file, a repository without proofs is as before, and a manifest that lists only proofs is for them and needs no environment, while run and discover refuse it"
     steps:
@@ -2057,3 +2057,91 @@ scenarios:
               int and uint count as 64 bits wide.
               RESULT: PASSED (exit 0, local, non-authoritative)
               exit 0
+  - id: PRV-097
+    name: a rule takes / and %, which cut toward zero as Go's do and are exact, so the smallest number divided by -1 does not wrap
+    steps:
+      - id: first
+        do: cli.run
+        with: { command: prove, args: [divide, 1/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              BROKEN   QUO  the smallest number by -1 does not wrap in a rule
+                breaks: result == a / b
+                with: a = -9223372036854775808, b = -1
+                gives: result = -9223372036854775808
+              PROVEN   QUO-KEPT  without that input it holds
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   QUO-8  the wrapped value beside the exact one
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   REM  a rest never wraps
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   TENTH  a rule cuts toward zero
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   TENTH-DOWN  a rule that expects rounding down
+                breaks: result * 10 <= n
+                with: n = -14
+                gives: result = -1
+
+              6 proofs: 4 proven, 2 broken
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+      - id: second
+        do: cli.run
+        with: { command: prove, args: [divide, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   EVEN  a rest in a rule about bits
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   PAGES  enough pages
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   MIDDLE  an item in the middle
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   FLOOR  rounding down
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   MIXED  numbers of two types
+                compared: the formula and the compiled function agree in N cases
+
+              5 proofs: 5 proven
+              int and uint count as 64 bits wide.
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              exit 0
+  - id: PRV-098
+    name: a rule that can divide by zero is refused with an input for which it does, unless a condition or an earlier promise keeps zero out
+    steps:
+      - id: zero
+        do: cli.run
+        with: { command: prove, args: [divide-zero] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   SHARE  a condition before the division
+                compared: the formula and the compiled function agree in N cases
+              INVALID  SHARE-ZERO  a rule that divides by zero
+                PRF-03: ensures[0] "each <= total / people": total / people divides by zero for total = 0, people = 0; put a condition before it, such as people != 0 &&
+              INVALID  ASKED-ZERO  a promise that divides by zero
+                PRF-03: requires[0] "100 / n > 1": 100 / n divides by zero for n = 0; put a condition before it, such as n != 0 &&
+              PROVEN   ASKED-LATER  an earlier promise keeps zero out
+                compared: the formula and the compiled function agree in N cases
+              INVALID  SUM-ZERO  a divisor in parentheses
+                PRF-03: requires[1] "a % (b - 1) == 0": a % (b - 1) divides by zero for a = 0, b = 1; put a condition before it, such as (b - 1) != 0 &&
+              INVALID  NEVER  a zero written out
+                PRF-03: ensures[0] "result == n / 0": character 11: it divides by zero
+              INVALID  NO-NUMBER  a list divided
+                PRF-03: ensures[0] "result == x / 2": character 11: / takes numbers, but x is a list
+              UNKNOWN  LOOP-ZERO  a rule at a loop that divides by zero
+                why: calc/calc.go:20: the loop "for at := 0; at < n; at += step": keeps "at % step == 0" may divide by zero in at % step: with n = 0, step = 0, c = 0, at = 0, turns = 0
+
+              8 proofs: 2 proven, 1 unknown, 5 invalid
+              int and uint count as 64 bits wide.
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              proofs.division

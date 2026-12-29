@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"maps"
 	"regexp"
 	"slices"
@@ -527,6 +529,9 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		if p.Mutants != nil {
 			u.note("proofs.mutants", p.File+" "+p.ID)
 		}
+		if slices.ContainsFunc(p.Rules(), divides) {
+			u.note("proofs.division", p.File+" "+p.ID)
+		}
 	}
 	for i := range c.Invariants {
 		st := &c.Invariants[i]
@@ -547,6 +552,19 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		}
 	}
 	return u.used
+}
+
+func divides(rule string) bool {
+	var s scanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(rule)), []byte(rule), nil, 0)
+	for {
+		switch _, tok, _ := s.Scan(); tok {
+		case token.QUO, token.REM:
+			return true
+		case token.EOF:
+			return false
+		}
+	}
 }
 
 func (u *featureUses) spec(sf SpecFile) {

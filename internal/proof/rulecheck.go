@@ -88,7 +88,7 @@ func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function,
 		for i, part := range asked {
 			vs := known(names)
 			exact, err := vs.calculate(part)
-			if _, outside := errors.AsType[*outsideError](err); outside || errors.Is(err, errTooMuch) || *vs.reach > int64(t.Cells) && len(free.Memories) > 0 {
+			if _, misused := errors.AsType[*misuseError](err); misused || errors.Is(err, errTooMuch) || *vs.reach > int64(t.Cells) && len(free.Memories) > 0 {
 				continue
 			}
 			if err != nil {

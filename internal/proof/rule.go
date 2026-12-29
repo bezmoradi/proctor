@@ -45,10 +45,43 @@ type met struct {
 }
 
 type access struct {
-	text, list string
-	guards     []Expr
-	bound      []Variable
-	outside    Expr
+	text    string
+	wrong   misuse
+	guards  []Expr
+	bound   []Variable
+	outside Expr
+}
+
+type misuse struct {
+	list, divisor string
+}
+
+func (m misuse) is() string {
+	if m.divisor != "" {
+		return "divides by zero"
+	}
+	return "reads outside " + m.list
+}
+
+func (m misuse) isNot() string {
+	if m.divisor != "" {
+		return "doesn't divide by zero"
+	}
+	return "doesn't read outside " + m.list
+}
+
+func (m misuse) in(text, reads, divides string) string {
+	if m.divisor != "" {
+		return divides + " by zero in " + text
+	}
+	return reads + " " + text + " outside " + m.list
+}
+
+func (m misuse) guard() string {
+	if m.divisor != "" {
+		return m.divisor + " != 0 &&"
+	}
+	return "len(" + m.list + ") > 0 &&"
 }
 
 func bindRule(t Term, names scope) (Expr, []access, error) {
@@ -111,6 +144,11 @@ func bind(t Term, names scope) (bound, error) {
 			return bound{}, err
 		}
 		return arithmetic(t, args)
+	case "/", "%":
+		if err := want(t, args, false, "numbers"); err != nil {
+			return bound{}, err
+		}
+		return divide(t, args, names)
 	}
 	return bound{}, at(t, "%s isn't an operator of a rule", t.Op)
 }
@@ -182,19 +220,25 @@ func compare(t Term, args []bound, names scope) (bound, error) {
 		w := Type{Bits: max(x.Type.Bits, y.Type.Bits), Signed: true}
 		x, y = widen(x, w), widen(y, w)
 	}
-	switch t.Op {
+	return bound{expr: eachWay(x, func(x Expr) Expr {
+		return eachWay(y, func(y Expr) Expr { return related(t.Op, x, y) })
+	})}, nil
+}
+
+func related(op string, x, y Expr) Expr {
+	switch op {
 	case "==":
-		return bound{expr: Apply(OpEq, Bool, x, y)}, nil
+		return Apply(OpEq, Bool, x, y)
 	case "!=":
-		return bound{expr: Not(Apply(OpEq, Bool, x, y))}, nil
+		return Not(Apply(OpEq, Bool, x, y))
 	case "<":
-		return bound{expr: Apply(OpLt, Bool, x, y)}, nil
+		return Apply(OpLt, Bool, x, y)
 	case "<=":
-		return bound{expr: Apply(OpLe, Bool, x, y)}, nil
+		return Apply(OpLe, Bool, x, y)
 	case ">":
-		return bound{expr: Apply(OpLt, Bool, y, x)}, nil
+		return Apply(OpLt, Bool, y, x)
 	}
-	return bound{expr: Apply(OpLe, Bool, y, x)}, nil
+	return Apply(OpLe, Bool, y, x)
 }
 
 func arithmetic(t Term, args []bound) (bound, error) {

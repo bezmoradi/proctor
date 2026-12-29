@@ -76,4 +76,5 @@ With `result <= limit` alone, a function that never charges anything is PROVEN. 
 | `breaks: it panics: invalid memory address or nil pointer dereference, at …` | nil is an allowed input | a check in the code, or `a != nil` under `requires` when no caller may pass nil |
 | `it needs a rule under loops to show result == 2 * n: …` | Proctor can't follow the loop to its end | what stays true after each turn, as `keeps` under [`loops`](../../../../docs/reference/proofs.md#rules-at-a-loop) |
 | `PRF-03: ensures[0] "…": prices[0] reads outside prices for prices = []; put a condition before it, such as len(prices) > 0 &&` | the rule itself reads outside the list | the condition, before the read |
+| `PRF-03: ensures[0] "…": total / people divides by zero for total = 0, people = 0; put a condition before it, such as people != 0 &&` | the rule itself divides by zero | the condition, before the division, or `people != 0` in `requires` if the function may take it for granted |
 | `PRF-04: no input meets requires, so any rule would hold; correct requires` | the rules of `requires` contradict each other | `requires` that a real call meets |

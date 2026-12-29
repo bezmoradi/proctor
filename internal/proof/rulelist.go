@@ -77,7 +77,7 @@ func (s scope) view(l List) (bound, error) {
 }
 
 func (s scope) read(t Term, inside Expr) {
-	s.met.accesses = append(s.met.accesses, access{t.Text, t.Args[0].Text, s.guards, s.bound, Not(inside)})
+	s.met.accesses = append(s.met.accesses, access{t.Text, misuse{list: t.Args[0].Text}, s.guards, s.bound, Not(inside)})
 }
 
 func (s scope) fresh(name string, t Type) Variable {

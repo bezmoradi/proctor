@@ -44,7 +44,7 @@ The manifest may list proofs beside specifications, or proofs alone, as above. O
 | PROVEN | no allowed input breaks a rule or makes the function panic, and the formula and the compiled function agreed in the number of cases shown. For another language, it is worth as much as the review of its driver, and `assumes` shows what the translation takes for granted, also under BROKEN | 0 |
 | BROKEN | the input shown breaks the rule shown, or makes the function panic at the line shown; the compiled function did so when Proctor ran it with that input. Or the rules of `ensures` accept a wrong result that `refuses` names | 1 |
 | UNKNOWN | Proctor can't tell, and says why: the first thing in the function it doesn't translate with its file and line, a loop that needs a rule or whose rule doesn't hold ([Rules at a loop](#rules-at-a-loop)), a package that doesn't compile or can't be run, a question too hard for Z3 ([Limits](#limits)), `requires` that none of the inputs Proctor tries meets ([The comparison](#the-comparison)), or a formula that disagrees with the compiled function ([The comparison](#the-comparison)) | 2 |
-| INVALID | a rule can't be read or reads outside a list, an entry of `refuses` describes no wrong result, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
+| INVALID | a rule can't be read, reads outside a list or divides by zero, an entry of `refuses` describes no wrong result, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
 
 With several results, the exit code is 3 when one is INVALID, else 1 when one is BROKEN, else 2 when one is UNKNOWN. A mistake in the files themselves ends the command before any proof, with the exit code of its rule ([Rules](rules.md#proofs-prf)). `--json` prints the result as one JSON document, and `--report FILE` writes it ([The prove report](reports.md#the-prove-report)).
 
@@ -93,9 +93,11 @@ A rule is an expression in Go's syntax that is true or false. It takes:
 - `nil`, which an error, a pointer or a list is compared with: `err == nil`, `account != nil`, `x == nil`. A rule can't read an error's text, or compare two errors;
 - items of a list and bytes of a text, and the words for them ([Rules about lists and text](#rules-about-lists-and-text));
 - whole numbers, `true` and `false`;
-- `+`, `-`, `*`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!` and parentheses.
+- `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!` and parentheses.
 
 **Numbers in a rule are exact and never overflow**, and numbers of different types can be compared. Numbers in the Go code wrap at their width, as Go's do. So `result == a + b` is BROKEN for `return a + b` until `requires` keeps the sum in range. A value in a rule that can need more than 1024 bits is refused.
+
+**`/` and `%` cut toward zero, as Go's do**, in a rule about a function of any language: `-7 / 2` is `-3` and `-7 % 2` is `-1`. Since a rule is exact, the smallest `int64` divided by -1 is 2^63 there, while Go wraps it back to the smallest `int64`. So `result == a / b` is BROKEN for `return a / b` until `requires` keeps that input out, as `b != -1 || a > -9223372036854775808` does. A rule that can divide by zero is INVALID ([PRF-03](rules.md#proofs-prf)), and the message shows an input for which it does. Put a condition before it: `b == 0 || result == a / b`. An earlier rule of `requires`, such as `b != 0`, does as well.
 
 **A field read through a nil pointer is 0, `false`, a nil list or an empty text in a rule.** A function that reads such a field panics, so a method with a pointer receiver mostly needs `account != nil` under `requires`:
 

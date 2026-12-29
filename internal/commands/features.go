@@ -500,6 +500,7 @@ var features = []feature{
 	{"proofs.call_notes", "0.32.0"},
 	{"proofs.calls_and_structs", "0.29.0"},
 	{"proofs.change_notes", "0.32.0"},
+	{"proofs.division", "0.32.0"},
 	{"proofs.fixed_variables", "0.30.0"},
 	{"proofs.languages", "0.29.0"},
 	{"proofs.library_calls", "0.30.0"},

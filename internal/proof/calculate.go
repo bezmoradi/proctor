@@ -46,9 +46,12 @@ type values struct {
 	reach *int64
 }
 
-type outsideError struct{ text, list string }
+type misuseError struct {
+	text  string
+	wrong misuse
+}
 
-func (e *outsideError) Error() string { return e.text + " reads outside " + e.list }
+func (e *misuseError) Error() string { return e.text + " " + e.wrong.is() }
 
 func amountOf(v Variable, n *big.Int) amount {
 	if v.Type.IsBool() {
@@ -186,6 +189,8 @@ func onPlain(t Term, args []amount) (amount, error) {
 		return amount{number: new(big.Int).Neg(args[0].number)}, nil
 	case len(args) == 2 && numbers == 0:
 		return onTruths(t.Op, args[0].truth, args[1].truth)
+	case len(args) == 2 && numbers == 2 && (t.Op == "/" || t.Op == "%"):
+		return onDivision(t, args[0].number, args[1].number)
 	case len(args) == 2 && numbers == 2:
 		return onNumbers(t.Op, args[0].number, args[1].number)
 	}
@@ -213,6 +218,16 @@ func onTruths(op string, a, b bool) (amount, error) {
 		return amount{truth: a != b}, nil
 	}
 	return amount{}, fmt.Errorf("%s doesn't take truth values", op)
+}
+
+func onDivision(t Term, a, b *big.Int) (amount, error) {
+	switch {
+	case b.Sign() == 0:
+		return amount{}, &misuseError{t.Text, misuse{divisor: t.Args[1].Text}}
+	case t.Op == "/":
+		return amount{number: new(big.Int).Quo(a, b)}, nil
+	}
+	return amount{number: new(big.Int).Rem(a, b)}, nil
 }
 
 func onNumbers(op string, a, b *big.Int) (amount, error) {
@@ -345,7 +360,7 @@ func (vs values) onLists(t Term, args []amount) (amount, error) {
 			return amount{}, unfit(t)
 		}
 		if i.Sign() < 0 || i.Cmp(big.NewInt(x.length)) >= 0 {
-			return amount{}, &outsideError{t.Text, t.Args[0].Text}
+			return amount{}, &misuseError{t.Text, misuse{list: t.Args[0].Text}}
 		}
 		return x.pick(t, i.Int64(), "")
 	case "slice":
@@ -385,7 +400,7 @@ func (l *listed) slice(t Term, from, to *big.Int) (amount, error) {
 	case from == nil || to == nil:
 		return amount{}, unfit(t)
 	case from.Sign() < 0 || from.Cmp(to) > 0 || to.Cmp(big.NewInt(l.length)) > 0:
-		return amount{}, &outsideError{t.Text, t.Args[0].Text}
+		return amount{}, &misuseError{t.Text, misuse{list: t.Args[0].Text}}
 	}
 	out := *l
 	out.start, out.room = new(big.Int).Add(l.start, from), new(big.Int).Sub(to, from)

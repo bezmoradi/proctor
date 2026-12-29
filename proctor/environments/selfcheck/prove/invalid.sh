@@ -17,7 +17,7 @@ rules <<'Y'
   - { id: NONE-1, name: no number is both, function: calc.Same, requires: ["a > 1", "a < 1"], ensures: ["result == 5"] }
   - { id: NONE-2, name: no int is so large, function: calc.Same, requires: ["a > 9223372036854775807"], ensures: ["result == 5"] }
   - { id: TEXT-1, name: n, function: calc.Same, ensures: ["result ="] }
-  - { id: TEXT-2, name: n, function: calc.Same, ensures: ["result == a / 2"] }
+  - { id: TEXT-2, name: n, function: calc.Same, ensures: ["result == a & 2"] }
   - { id: TEXT-3, name: n, function: calc.Same, ensures: ["result == b"] }
   - { id: TEXT-4, name: n, function: calc.Same, ensures: ["result"] }
   - { id: TEXT-5, name: n, function: calc.Same, ensures: ["ok < true"] }

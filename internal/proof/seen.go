@@ -46,8 +46,8 @@ func (q *inquiry) falseAt(s *study, h head) error {
 			return nil
 		}
 		what := fmt.Sprintf("is false before turn %d", h.turn)
-		if outside, ok := errors.AsType[*outsideError](err); ok {
-			what = fmt.Sprintf("reads %s outside %s before turn %d", outside.text, outside.list, h.turn)
+		if misused, ok := errors.AsType[*misuseError](err); ok {
+			what = fmt.Sprintf("%s before turn %d", misused.wrong.in(misused.text, "reads", "divides"), h.turn)
 		} else if err != nil {
 			return err
 		}

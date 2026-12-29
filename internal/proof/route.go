@@ -156,12 +156,12 @@ func (q *inquiry) checkAccess(ctx context.Context, free *view, i, k int) error {
 		if _, err := q.examine(c); err != nil {
 			return err
 		}
-		return fmt.Errorf("Z3 found that %s in %s reads outside %s for %s, but by exact arithmetic it doesn't; %s", a.text, q.requires[i].text, a.list, q.function.shown(c), ourMistake)
+		return fmt.Errorf("Z3 found that %s in %s %s for %s, but by exact arithmetic it doesn't; %s", a.text, q.requires[i].text, a.wrong.is(), q.function.shown(c), ourMistake)
 	}
 	if answer.Undecided != "" {
-		return fmt.Errorf("whether %s in %s reads outside %s: %s", a.text, q.requires[i].text, a.list, answer.Undecided)
+		return fmt.Errorf("whether %s in %s %s: %s", a.text, q.requires[i].text, a.wrong.is(), answer.Undecided)
 	}
-	return fmt.Errorf("%s in %s reads outside %s, but only for lists too long to show; put a condition before it", a.text, q.requires[i].text, a.list)
+	return fmt.Errorf("%s in %s %s, but only for an input Proctor can't show; put a condition before it", a.text, q.requires[i].text, a.wrong.is())
 }
 
 func (q *inquiry) examine(c Case) (*study, error) {
@@ -190,11 +190,11 @@ func (q *inquiry) examine(c Case) (*study, error) {
 }
 
 func (r rule) misread(err error, input string) error {
-	outside, ok := errors.AsType[*outsideError](err)
+	misused, ok := errors.AsType[*misuseError](err)
 	if !ok {
 		return err
 	}
-	return r.refusal(fmt.Errorf("%w for %s; put a condition before it, such as len(%s) > 0 &&", outside, input, outside.list))
+	return r.refusal(fmt.Errorf("%w for %s; put a condition before it, such as %s", misused, input, misused.wrong.guard()))
 }
 
 func (q *inquiry) studyAll() error {

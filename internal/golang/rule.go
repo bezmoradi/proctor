@@ -15,10 +15,10 @@ import (
 	"proctor/internal/proof"
 )
 
-const allowedInRules = "a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - *, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses"
+const allowedInRules = "a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - * / %, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses"
 
 var ruleOperators = map[token.Token]bool{
-	token.ADD: true, token.SUB: true, token.MUL: true,
+	token.ADD: true, token.SUB: true, token.MUL: true, token.QUO: true, token.REM: true,
 	token.EQL: true, token.NEQ: true, token.LSS: true, token.LEQ: true, token.GTR: true, token.GEQ: true,
 	token.LAND: true, token.LOR: true,
 }

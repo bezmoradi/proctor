@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"strconv"
 )
 
@@ -233,7 +234,8 @@ func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensu
 	if err := q.matchLoops(c.Loops, loops); err != nil {
 		return nil, Verdict{}, err
 	}
-	if !f.plain() {
+	q.followed = !f.plain() || slices.ContainsFunc(slices.Concat(requires, ensures), func(r rule) bool { return len(r.accesses) > 0 })
+	if q.followed {
 		v, err := q.follow(ctx)
 		return q, v, err
 	}

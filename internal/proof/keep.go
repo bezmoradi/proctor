@@ -110,7 +110,7 @@ func (v *view) outsideOf(m moment, key string, r *rule, values map[string]Expr, 
 		}
 		g.conditions = slices.Concat(earlier, g.conditions)
 		out = append(out, m.task(g, func(state string) string {
-			return m.at.line("%s %q may read %s outside %s%s", key, r.text, a.text, a.list, m.told(state))
+			return m.at.line("%s %q %s%s", key, r.text, a.wrong.in(a.text, "may read", "may divide"), m.told(state))
 		}))
 	}
 	return out, nil
@@ -230,8 +230,8 @@ func (v *view) enoughFor() ([]task, error) {
 					return nil, err
 				}
 				g.conditions = append([]Expr{o.reached}, g.conditions...)
-				d := doubt{asks: "whether " + a.text + " in " + r.text + " reads outside " + a.list, rule: r, access: a}
-				add(o.loop, d, len(v.assumed), g, fmt.Sprintf("that %s doesn't read outside %s in %s", a.text, a.list, r.text), "it may")
+				d := doubt{asks: "whether " + a.text + " in " + r.text + " " + a.wrong.is(), rule: r, access: a}
+				add(o.loop, d, len(v.assumed), g, fmt.Sprintf("that %s %s in %s", a.text, a.wrong.isNot(), r.text), "it may")
 			}
 			held, err := v.expr(r.expr, values)
 			if err != nil {
