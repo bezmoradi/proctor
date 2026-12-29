@@ -212,11 +212,13 @@ func (q *inquiry) unlike(s sample, said []string) (rule, error) {
 		same[i] = told{name, s.after[name]}.same()
 	}
 	text := strings.Join(parts, " && ") + " && !(" + strings.Join(same, " && ") + ")"
-	rules, err := parseRules("another", []string{text}, q.reader)
+	t, err := q.reader.Rule(text)
 	if err != nil {
 		return rule{}, err
 	}
-	return rules[0], bindRules(rules, q.function.afterwards())
+	rules := []rule{{where: "another", text: text, term: t}}
+	err = bindRules(rules, q.function.afterwards())
+	return rules[0], err
 }
 
 func (t told) is() string {

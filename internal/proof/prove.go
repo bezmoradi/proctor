@@ -260,12 +260,36 @@ func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensu
 	return q, v, err
 }
 
+const (
+	mostInRule = 1000
+	mostQuoted = 120
+)
+
+func (t Term) size() int {
+	n := 1
+	for _, a := range t.Args {
+		n += a.size()
+	}
+	return n
+}
+
+func readTerm(text string, reader Reader) (Term, error) {
+	t, err := reader.Rule(text)
+	if err != nil {
+		return Term{}, err
+	}
+	if n := t.size(); n > mostInRule {
+		return Term{}, fmt.Errorf("it holds %d names, numbers and operators, and a rule can hold %d; split it into several rules, which all have to hold", n, mostInRule)
+	}
+	return t, nil
+}
+
 func parseRules(where string, texts []string, reader Reader) ([]rule, error) {
 	out := make([]rule, len(texts))
 	for i, text := range texts {
 		r := rule{where: fmt.Sprintf("%s[%d]", where, i), text: text}
 		var err error
-		if r.term, err = reader.Rule(text); err != nil {
+		if r.term, err = readTerm(text, reader); err != nil {
 			return nil, r.refusal(err)
 		}
 		out[i] = r
@@ -285,7 +309,11 @@ func bindRules(rules []rule, names scope) error {
 }
 
 func (r rule) refusal(err error) error {
-	return &Refusal{RuleText, fmt.Sprintf("%s %q: %v", r.where, r.text, err)}
+	text := []rune(r.text)
+	if len(text) > mostQuoted {
+		text = append(slices.Clip(text[:mostQuoted]), []rune(" …")...)
+	}
+	return &Refusal{RuleText, fmt.Sprintf("%s %q: %v", r.where, string(text), err)}
 }
 
 func conditions(rules []rule) []Expr {

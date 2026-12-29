@@ -44,7 +44,7 @@ The manifest may list proofs beside specifications, or proofs alone, as above. O
 | PROVEN | no allowed input breaks a rule or makes the function panic, and the formula and the compiled function agreed in the number of cases shown. For another language, it is worth as much as the review of its driver, and `assumes` shows what the translation takes for granted, also under BROKEN | 0 |
 | BROKEN | the input shown breaks the rule shown, or makes the function panic at the line shown; the compiled function did so when Proctor ran it with that input. Or the rules of `ensures` accept a wrong result that `refuses` names | 1 |
 | UNKNOWN | Proctor can't tell, and says why: the first thing in the function it doesn't translate with its file and line, a loop that needs a rule or whose rule doesn't hold ([Rules at a loop](#rules-at-a-loop)), a package that doesn't compile or can't be run, a question too hard for Z3 ([Limits](#limits)), `requires` that none of the inputs Proctor tries meets ([The comparison](#the-comparison)), or a formula that disagrees with the compiled function ([The comparison](#the-comparison)) | 2 |
-| INVALID | a rule can't be read, reads outside a list or divides by zero, an entry of `refuses` describes no wrong result, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
+| INVALID | a rule can't be read, is [too long](#limits), reads outside a list or divides by zero, an entry of `refuses` describes no wrong result, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
 
 With several results, the exit code is 3 when one is INVALID, else 1 when one is BROKEN, else 2 when one is UNKNOWN. A mistake in the files themselves ends the command before any proof, with the exit code of its rule ([Rules](rules.md#proofs-prf)). `--json` prints the result as one JSON document, and `--report FILE` writes it ([The prove report](reports.md#the-prove-report)).
 
@@ -149,7 +149,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 | `sorted(x)` | no item is larger than a later one |
 | `count(x, v)` | how many items equal `v` |
 | `sameItems(x, y)` | both hold the same items, each as often, in any order |
-| `apart(x, y)` | the two lists share no memory |
+| `apart(x, y)` | the two lists share no memory. The room a slice has to spare counts too: `m[:1]` and `m[1:2]` have no item in common, but aren't apart, since `append` to the first writes the second. `m[:1:1]` has no room to spare |
 | `after(x)` | in `ensures` and `refuses`: the items of the parameter `x` when the function ends. `x` stays the list the caller gave |
 | `before(x)` | only in a [rule at a loop](#rules-at-a-loop): the parameter `x` as the caller gave it. There `x` is the list at that moment |
 | `'a'`, `"abc"` | a character is its number, and a text is compared with a constant by `==` and `!=` |
@@ -168,7 +168,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 
 **Two lists can share memory**, as in Go: `Copy(m[1:3], m[0:2])` gives a function two lists with one item in common. A proof covers such calls too, unless `requires` says `apart(x, y)`.
 
-A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, and `y = [0, 3] (y[0] is x[1])` shares memory with `x`. Proctor looks for short lists with small items first: up to 3 items or bytes each, or fewer when a function has many lists and texts. When that shows no break, it lets Z3 choose the lengths, with room for 64 items and bytes in all, and then looks for a shorter case. The input shown isn't always the shortest, and a break that only longer lists show can stay UNKNOWN.
+A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, `y = [0, 3] (y[0] is x[1])` shares memory with `x`, and `y = [6] (y[0] is the spare x[0])` with the room `x` has to spare. Proctor looks for short lists with small items first: up to 3 items or bytes each, or fewer when a function has many lists and texts. When that shows no break, it lets Z3 choose the lengths, with room for 64 items and bytes in all, and then looks for a shorter case. The input shown isn't always the shortest, and a break that only longer lists show can stay UNKNOWN.
 
 ### Wrong results
 
@@ -495,6 +495,10 @@ The verdicts don't depend on that number:
 Z3 stops after a fixed amount of work for each question, 20 million units of its own count (`rlimit`), and not after a time. A slower machine takes longer and gives the same answer; the whole amount takes 7 to 16 seconds on a Raspberry Pi 5. A proof that reaches the limit is UNKNOWN: split the function, or let `requires` allow fewer inputs. Multiplying two unknown numbers, or dividing by one, is a usual cause: let `requires` keep one of them small. Looking for inputs to compare on gets a quarter of that work for each question.
 
 **Numbers** go to Z3 as bits. In rules at a loop they go as whole numbers that wrap where Go's do, which means the same. A question that reaches the limit in one form is asked once more in the other, unless more than two unknown numbers are multiplied in it. That is often far less work: dividing by a large constant is hard in bits and easy in whole numbers. Whole numbers can't say what `^`, `|`, `&` with a number other than 0, 1, 3, 7 and so on, and a shift by a variable give. There Proctor lets the value be anything, so a rule about such a value can stay UNKNOWN although it holds.
+
+**Long rules:** a rule can hold 1,000 names, numbers and operators, and is INVALID above that ([PRF-03](rules.md#proofs-prf)). Split it: all rules of `ensures` have to hold, as the parts of an `&&` do.
+
+**Goroutines:** a proof takes for granted that nothing else writes the memory the function reads while it runs. Another goroutine that does so can make the function give what no rule allows; Go's race detector finds that, and Proctor doesn't look for it.
 
 **Rules about every item** go to Z3 only for the items the function and the rules name, unless the length is fixed. That can't make a wrong rule look proven, but a rule can stay UNKNOWN although it holds.
 

@@ -2336,3 +2336,33 @@ scenarios:
               int and uint count as 64 bits wide.
               RESULT: PASSED (exit 0, local, non-authoritative)
               exit 0
+  - id: PRV-103
+    name: a rule can hold 1,000 names, numbers and operators, one of sixty parts is settled in seconds, and a list that shares only the room another has to spare is shown so
+    steps:
+      - id: long
+        do: cli.run
+        with: { command: prove, args: [long] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   SIXTY  sixty parts
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   CHOICES  a table of inputs
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   DEEP  a hundred times not
+                compared: the formula and the compiled function agree in N cases
+              INVALID  TOO-LONG  one part too many
+                PRF-03: ensures[0] "result == a && result == a && result == a && result == a && result == a && result == a && result == a && result == a &&  …": it holds 1003 names, numbers and operators, and a rule can hold 1000; split it into several rules, which all have to hold
+              INVALID  TOO-DEEP  twenty thousand times not
+                PRF-03: ensures[0] "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! …": it holds 20003 names, numbers and operators, and a rule can hold 1000; split it into several rules, which all have to hold
+              BROKEN   SPARE  the room to spare is told apart from the items
+                breaks: result == 0
+                with: x = [] (spare [0]), y = [0] (y[0] is the spare x[0])
+                gives: result = 1, after(x) = [], after(y) = [0]
+
+              6 proofs: 3 proven, 1 broken, 2 invalid
+              int and uint count as 64 bits wide.
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
