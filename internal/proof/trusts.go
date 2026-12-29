@@ -21,5 +21,5 @@ func (q *inquiry) trusts() []string {
 	default:
 		out = append(out, strings.Join(called, ", ")+" work as Go documents them")
 	}
-	return out
+	return append(out, q.function.Trusts...)
 }

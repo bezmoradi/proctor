@@ -54,7 +54,7 @@ func (o *others) load(importPath string) *source {
 		folder = ""
 	}
 	s := newSource(folder)
-	s.listed, s.version, s.others = l, o.from.version, o
+	s.listed, s.version, s.goFlags, s.others = l, o.from.version, o.from.goFlags, o
 	if s.parse() != nil || s.check() != nil {
 		return nil
 	}

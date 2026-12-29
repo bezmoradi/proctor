@@ -62,6 +62,7 @@ PROVEN   ROUTE-1  a route is never longer than its line
 |---|---|
 | `callers keep to "len(line) > 0"` | the rules of `requires`: the proof says nothing about a call that breaks one, and Proctor doesn't look at the callers |
 | `strings.Cut works as Go documents it` | the function, or one it calls, uses this function of Go's standard library. Proctor doesn't read its code, but uses its own description of what it does. [The comparison](#the-comparison) runs the real one |
+| `limit keeps its first value in your build, not changed by big.go, which this build leaves out` | the function reads the package-level variable `limit`. Nothing in this build writes it, but a file that a build tag or a platform leaves out names it. For a variable of type `string`, the line names `-ldflags -X`, with which the linker can set it. When `GOFLAGS` sets it that way, the result is UNKNOWN |
 
 What holds for every proof isn't repeated there. That `int` and `uint` count as 64 bits wide stands once, below the totals.
 
@@ -375,7 +376,7 @@ A package-level variable counts as its first value when Proctor sees that nothin
 - nothing in its package assigns to it or a part of it, or takes its address;
 - a slice is only read: with an index, `range`, `len` or `cap`, copied with `copy` or `append(x, closed...)`, compared with `nil`, or given to `slices.Contains`, `slices.Equal` or a function of the module that only reads it in turn. Returning it, putting it in another variable or field, or a part such as `closed[1:]` is enough to refuse it, since that memory could be written later.
 
-Any other one is UNKNOWN, and the reason names the line that could change it. An error variable has [rules of its own](#errors).
+Any other one is UNKNOWN, and the reason names the line that could change it. "Nothing" means nothing in the build that `go build` makes here: `-tags`, another platform and `-ldflags -X` can change the variable without a trace in it, so PROVEN then has a line `trusts:` that says by what ([What a proof trusts](#what-a-proof-trusts)). To prove another build, set its flags in `GOFLAGS`, which Proctor passes on. An error variable has [rules of its own](#errors).
 
 ### Pointers
 

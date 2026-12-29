@@ -121,6 +121,7 @@ type Function struct {
 	Returned []List
 	Steps    []Step
 	Library  []string
+	Trusts   []string
 }
 
 func (v Variable) answersTo(name string) bool {

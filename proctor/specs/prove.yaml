@@ -1844,3 +1844,53 @@ scenarios:
               int and uint count as 64 bits wide.
               RESULT: FAILED (exit 1, local, non-authoritative)
               exit 1
+  - id: PRV-093
+    name: a proof that reads a package-level variable says which other build could change it, and one whose linker flags set it is never PROVEN
+    steps:
+      - id: otherbuilds
+        do: cli.run
+        with: { command: prove, args: [otherbuilds] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   CAP  a number that a file behind a build tag changes
+                trusts: limit keeps its first value in your build, not changed by big.go, which this build leaves out
+              PROVEN   SAFE  a text that the linker can set
+                trusts: mode keeps its first value in your build, not changed by -ldflags -X
+              PROVEN   FIRST  texts in a list are out of the linker's reach
+              PROVEN   LATE  a file of tests is in no build
+                trusts: errors.New works as Go documents it
+              4 proofs: 4 proven
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              == the tag is set
+              UNKNOWN  CAP  a number that a file behind a build tag changes
+                why: calc/calc.go:15: the package-level variable limit (big.go:5 could change it) isn't supported yet
+              PROVEN   SAFE  a text that the linker can set
+                trusts: mode keeps its first value in your build, not changed by -ldflags -X
+              PROVEN   FIRST  texts in a list are out of the linker's reach
+              PROVEN   LATE  a file of tests is in no build
+                trusts: errors.New works as Go documents it
+              4 proofs: 3 proven, 1 unknown
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              == the linker sets it
+              PROVEN   CAP  a number that a file behind a build tag changes
+                trusts: limit keeps its first value in your build, not changed by big.go, which this build leaves out
+              UNKNOWN  SAFE  a text that the linker can set
+                why: calc/calc.go:17: the package-level variable mode (GOFLAGS sets it with -ldflags -X) isn't supported yet
+              PROVEN   FIRST  texts in a list are out of the linker's reach
+              PROVEN   LATE  a file of tests is in no build
+                trusts: errors.New works as Go documents it
+              4 proofs: 3 proven, 1 unknown
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              == the linker sets another one
+              PROVEN   CAP  a number that a file behind a build tag changes
+                trusts: limit keeps its first value in your build, not changed by big.go, which this build leaves out
+              PROVEN   SAFE  a text that the linker can set
+                trusts: mode keeps its first value in your build, not changed by -ldflags -X
+              PROVEN   FIRST  texts in a list are out of the linker's reach
+              PROVEN   LATE  a file of tests is in no build
+                trusts: errors.New works as Go documents it
+              4 proofs: 4 proven
+              RESULT: PASSED (exit 0, local, non-authoritative)

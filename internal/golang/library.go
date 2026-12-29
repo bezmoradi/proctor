@@ -154,7 +154,7 @@ func (t *translator) writtenList(e ast.Expr) (list *ast.CompositeLit, named bool
 		if o == nil || o.Pkg() != t.src.types || o.Parent() != t.src.types.Scope() {
 			return nil, false
 		}
-		first, why := t.src.fixed(o)
+		first, why := t.firstValue(o)
 		if why != "" {
 			return nil, false
 		}

@@ -42,6 +42,7 @@ type loaded struct {
 type source struct {
 	folder     string
 	version    string
+	goFlags    string
 	listed     listing
 	files      *token.FileSet
 	syntax     []*ast.File

@@ -165,7 +165,7 @@ func (t *translator) named(name *ast.Ident, whole ast.Expr) (value, error) {
 	if !ok || global.Pkg() == nil || global.Parent() != global.Pkg().Scope() {
 		return value{}, t.unsupported("the name "+types.ExprString(whole), name.Pos())
 	}
-	first, why := t.src.fixed(global)
+	first, why := t.firstValue(global)
 	if why != "" {
 		return value{}, t.unsupported("the package-level variable "+types.ExprString(whole)+" ("+why+")", whole.Pos())
 	}

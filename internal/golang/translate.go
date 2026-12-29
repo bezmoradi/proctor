@@ -58,6 +58,7 @@ type translator struct {
 	checked     map[string]bool
 	calls       []string
 	library     map[string]bool
+	trusts      map[string]bool
 	frame       frame
 	order       order
 	given       *givenPointer
@@ -95,7 +96,7 @@ func (s *source) translate(decl *ast.FuncDecl) (translation, error) {
 	c := callee{src: s, decl: decl}
 	t := &translator{
 		src: s, watching: newWatching(s), start: at, vars: map[types.Object]value{}, taken: map[string]bool{}, checked: map[string]bool{},
-		calls: []string{c.id()}, library: map[string]bool{}, order: newOrder(), frame: frame{decl: decl, loops: map[ast.Stmt]bool{}},
+		calls: []string{c.id()}, library: map[string]bool{}, trusts: map[string]bool{}, order: newOrder(), frame: frame{decl: decl, loops: map[ast.Stmt]bool{}},
 		memories: map[string]*memory{}, texts: constants{at: map[string]int64{}},
 	}
 	f, err := t.signature(decl)
@@ -112,7 +113,7 @@ func (s *source) translate(decl *ast.FuncDecl) (translation, error) {
 	f.Steps, f.loops, f.decl = append(t.placeTexts(at), t.steps...), t.loops, decl
 	f.loopCount = numberLoops(f.Steps, 0)
 	f.watching = t.watching
-	f.Library = slices.Sorted(maps.Keys(t.library))
+	f.Library, f.Trusts = slices.Sorted(maps.Keys(t.library)), slices.Sorted(maps.Keys(t.trusts))
 	t.addMemories(&f)
 	return f, nil
 }

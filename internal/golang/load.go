@@ -25,7 +25,7 @@ import (
 
 const (
 	listedFields = "Dir,ImportPath,GoFiles,CgoFiles,IgnoredGoFiles,TestGoFiles,XTestGoFiles,Module,Error"
-	otherFields  = "Dir,ImportPath,GoFiles,CgoFiles,Module,Export"
+	otherFields  = "Dir,ImportPath,GoFiles,CgoFiles,IgnoredGoFiles,Module,Export"
 )
 
 var sizes = types.SizesFor("gc", runtime.GOARCH)
@@ -47,6 +47,7 @@ func (r *Reader) loadPackage(ctx context.Context, folder string) (*source, error
 	if err != nil {
 		return nil, s.unread(err)
 	}
+	s.goFlags = tools.GOFLAGS
 	if err := s.list(ctx, r, dir); err != nil {
 		return nil, err
 	}
