@@ -141,7 +141,7 @@ var (
 		"proctor/internal/commands.selectScenarios",
 		"proctor/internal/runner.(*session).describe", "proctor/internal/runner.(*session).validateStep",
 		"proctor/internal/runner.(*Runner).Run", "proctor/internal/runner.(*Runner).scenario.func1", "proctor/internal/runner.(*Runner).once",
-		"proctor/internal/runner.(*Runner).record", "proctor/internal/runner.(*Outcome).add", "proctor/internal/runner.normalizeJSON",
+		"proctor/internal/runner.(*Runner).record", "proctor/internal/runner.(*Outcome).add", "proctor/internal/transcript.Normalize",
 		"proctor/internal/expr.Vars.Value", "github.com/bezmoradi/proctor/protocol/refs.Resolve", "github.com/bezmoradi/proctor/protocol/refs.Scan",
 		"github.com/bezmoradi/proctor/protocol.decodeStrict",
 	}

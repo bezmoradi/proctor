@@ -29,6 +29,7 @@ import (
 	"proctor/internal/model"
 	"proctor/internal/parallel"
 	"proctor/internal/runlog"
+	"proctor/internal/transcript"
 )
 
 //go:embed official.sum
@@ -1301,7 +1302,7 @@ func instanceRefProblems(policy any, cli bool) []string {
 }
 
 func refsIn(v any) []string {
-	n, err := normalizeJSON(v)
+	n, err := transcript.Normalize(v)
 	if err != nil {
 		return nil
 	}

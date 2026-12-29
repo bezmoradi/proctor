@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -877,20 +876,6 @@ func (r *Runner) scrubAppLogs(al *AppLogResult) {
 		e := &al.Expected[i]
 		e.Message = s.walk(e.Message)
 	}
-}
-
-func normalizeJSON(v any) (any, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var out any
-	if err := dec.Decode(&out); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 func (r *Runner) signed(with any, vars expr.Vars) (expr.Vars, error) {

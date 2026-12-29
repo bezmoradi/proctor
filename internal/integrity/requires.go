@@ -737,39 +737,25 @@ func (u *featureUses) config(cfg string) {
 	}
 }
 
-func browserRoleOrText(with map[string]any) bool {
+func browserSelects(with map[string]any, how func(selector string) bool) bool {
 	texts := []any{with["selector"], with["wait_for"]}
 	if sels, ok := with["selectors"].(map[string]any); ok {
-		for _, k := range slices.Sorted(maps.Keys(sels)) {
-			texts = append(texts, sels[k])
-		}
+		texts = slices.AppendSeq(texts, maps.Values(sels))
 	}
-	for _, t := range texts {
-		if s, ok := t.(string); ok && (strings.HasPrefix(s, "role=") || strings.HasPrefix(s, "text=")) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(texts, func(t any) bool {
+		s, ok := t.(string)
+		return ok && how(s)
+	})
+}
+
+func browserRoleOrText(with map[string]any) bool {
+	return browserSelects(with, func(s string) bool { return strings.HasPrefix(s, "role=") || strings.HasPrefix(s, "text=") })
 }
 
 var browserNth = regexp.MustCompile(`>>\s*nth=-?[0-9]+$`)
 
 func browserPicksOrCounts(with map[string]any) bool {
-	if with["counts"] != nil {
-		return true
-	}
-	texts := []any{with["selector"], with["wait_for"]}
-	if sels, ok := with["selectors"].(map[string]any); ok {
-		for _, k := range slices.Sorted(maps.Keys(sels)) {
-			texts = append(texts, sels[k])
-		}
-	}
-	for _, t := range texts {
-		if s, ok := t.(string); ok && browserNth.MatchString(s) {
-			return true
-		}
-	}
-	return false
+	return with["counts"] != nil || browserSelects(with, browserNth.MatchString)
 }
 
 func (u *featureUses) policy(official string, policy any, where string) {
