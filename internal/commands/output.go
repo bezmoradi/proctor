@@ -711,7 +711,7 @@ func anyStarted(out *runner.Outcome) bool {
 }
 
 const (
-	abortedWhy  = "the run was interrupted (SIGINT or SIGTERM); no scenario started after it"
+	abortedWhy  = "the run was interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE); no scenario started after it"
 	abortedNote = "ABORTED  " + abortedWhy
 )
 

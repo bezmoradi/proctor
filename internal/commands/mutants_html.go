@@ -72,7 +72,7 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
 	repo, err := gitrepo.Open(ctx, doc.Provenance.Repository)
 	if err != nil {

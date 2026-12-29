@@ -96,7 +96,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintln(stderr, "proctor approve: "+safe(interruptError(err).Error()))
 		return exitError
 	}
-	reading, read := interruptContext()
+	reading, read := interruptContext(stdout, stderr)
 	defer read()
 	repo, err := gitrepo.Open(reading, o.repo)
 	if reading.Err() != nil {
@@ -132,7 +132,7 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		}
 		return refuse("the specifications don't validate; fix them, run again, then approve")
 	}
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
 	if _, _, se := describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, InImages: o.inImages, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout}); se != nil || rep.ExitCode() != exitOK {
 		if se != nil {

@@ -44,7 +44,7 @@ A response, an excerpt or a log line that a report cuts at 4096 bytes now says h
 
 A command whose output can't be written, such as to a full disk, now keeps its log, as every command that doesn't pass does.
 
-`proctor prove` now ends its programs, removes its temporary files and exits 2 when the terminal closes or the program that reads its output leaves; it left a `proctor-prove-` folder in the temporary folder, which you can delete ([Proofs](../reference/proofs.md)).
+Closing the terminal, or leaving the program that reads the output, such as `head`, now interrupts a command as Ctrl-C does: it runs `down`, stops its drivers, removes its temporary files, keeps its log and exits 2. It ended Proctor alone, so `run`, `mutate`, `discover` and `env up` could leave an environment up, and `prove` left a `proctor-prove-` folder in the temporary folder, which you can delete. `proctor env up` whose output can't be written now stops its instance again. The messages of an interrupted command name all four signals: `interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)` ([How an interrupt ends a command](../reference/cli.md#how-an-interrupt-ends-a-command)).
 
 With several instances, a log line that holds what another instance learned later is a secret now fails the run, as on one instance ([Application logs](specifications.md#application-logs)).
 

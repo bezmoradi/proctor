@@ -15,7 +15,7 @@ type startRefusal struct {
 
 func (e *startRefusal) Error() string { return e.msg }
 
-const interruptedMsg = "interrupted (SIGINT or SIGTERM)"
+const interruptedMsg = "interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)"
 
 func interruptedStart(err error) *startRefusal {
 	msg := interruptedMsg + " while it looked for the repository"
@@ -82,7 +82,7 @@ func refusedBeforeStart(cmd *cobra.Command, code int, msg, early string, asJSON 
 		case code == exitError:
 			fmt.Fprintf(stderr, "%s: no report written: %s before the path was checked\n", path, early)
 		default:
-			ctx, stop := interruptContext()
+			ctx, stop := interruptContext(stdout, stderr)
 			defer stop()
 			_, err := resolveConfig(ctx, cmd, stderr)
 			t, err = screenReport(ctx, path, f.Value.String(), cmd.Flags().Lookup("repo").Value.String(), cmd.Flags().Lookup("config").Value.String(), err == nil, stderr)

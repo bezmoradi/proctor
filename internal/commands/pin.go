@@ -195,7 +195,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 		return pinFail(exitInvalid, "%s", o.badFlags)
 	}
 	repoDir := ""
-	opening, opened := interruptContext()
+	opening, opened := interruptContext(stderr)
 	defer opened()
 	r, err := gitrepo.Open(opening, o.repo)
 	if opening.Err() != nil {
@@ -255,7 +255,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 			return pinFail(exitIntegrity, "%s: %s (INT-21)", f.Path, f.Message)
 		}
 	}
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stderr)
 	defer stop()
 	docker, err := exec.LookPath("docker")
 	if err != nil {

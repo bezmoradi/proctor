@@ -58,7 +58,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	refuse := func(code int, msgs ...string) int {
 		return refuseCommand(stdout, stderr, "proctor diff", o.json, code, msgs...)
 	}
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
 	if o.githubEvent {
 		if code, msg := diffEvent(ctx, &o, stderr); code != exitOK {

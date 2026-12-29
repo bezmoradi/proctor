@@ -1183,7 +1183,7 @@ func errorLabel(code int) string {
 func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config string) {
 	fmt.Fprintf(w, "## Proctor: %s (exit %d)\n\n", strings.ToUpper(ar.Result), ar.ExitCode)
 	if ar.Aborted {
-		fmt.Fprintln(w, "**The run was interrupted** (SIGINT or SIGTERM): no scenario started after it, so this result is incomplete.")
+		fmt.Fprintln(w, "**The run was interrupted** (SIGINT, SIGTERM, SIGHUP or SIGPIPE): no scenario started after it, so this result is incomplete.")
 		fmt.Fprintln(w)
 	}
 	if ar.Reason == runner.ReasonDownFailed {

@@ -92,7 +92,7 @@ func reuseRefusal(cmd *cobra.Command, n int) string {
 }
 
 func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
 	log := newRunLog("discover", o.log, stdout, stderr)
 	defer func() { log.end(code) }()
@@ -454,7 +454,7 @@ func writeDiscover(w, stderr io.Writer, asJSON bool, doc discoverDoc) int {
 		fmt.Fprintf(w, "\nStopped: %s\n", safe(out.Stopped))
 	}
 	if doc.Aborted {
-		fmt.Fprintln(w, "\nABORTED  the run was interrupted (SIGINT or SIGTERM)")
+		fmt.Fprintln(w, "\nABORTED  the run was interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)")
 	}
 	for _, l := range out.LeftRunning {
 		fmt.Fprintf(w, "Left running: %s\n", safe(l))

@@ -315,7 +315,7 @@ func (e *engine) work(ctx context.Context) {
 	}
 }
 
-const InterruptedStop = "the run was interrupted (SIGINT or SIGTERM)"
+const InterruptedStop = "the run was interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)"
 
 func (e *engine) probe(ctx context.Context) bool {
 	out, err := e.run(ctx, e.base, nil, false, nil)

@@ -124,7 +124,7 @@ func newEnvUpCmd(stdout, stderr io.Writer) *cobra.Command {
 		Annotations: map[string]string{refusesFlagValuesItself: "env up"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set, o.badFlags, o.notices = cmd.Flags().Changed, badFlagValues(cmd), stderr
-			return exitWith(envEmit("env up", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int { return envUp(o, rep, out, errw) }))
+			return exitWith(envUp(o, stdout, stderr))
 		},
 	}
 	envFlags(cmd, &o)
@@ -217,16 +217,29 @@ func openEnvSite(ctx context.Context, o envOptions, what string, stderr io.Write
 	return &envSite{rep: rep, repoDir: repo.Dir(), place: place, scripts: localScripts(rep, repo.Dir())}, exitOK
 }
 
-func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
-	ctx, stop := interruptContext()
+func envUp(o envOptions, stdout, stderr io.Writer) int {
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
-	code := envUpIn(ctx, o, rep, stdout, stderr)
-	if ctx.Err() == nil || rep.Instances != nil && rep.Instances.Runs[0].Kept {
+	kept := 0
+	code := envEmit("env up", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int {
+		code := envUpIn(ctx, o, rep, out, errw)
+		if rep.Instances != nil && rep.Instances.Runs[0].Kept {
+			kept = rep.Instances.Runs[0].Index
+			return code
+		}
+		if ctx.Err() == nil {
+			return code
+		}
+		rep.Aborted = true
+		fmt.Fprint(out, "ABORTED          proctor env up was interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE), so the instance isn't kept up\n")
+		return runner.WorseExit(code, exitError)
+	})
+	if kept == 0 || !unwritten(stdout, stderr) {
 		return code
 	}
-	rep.Aborted = true
-	fmt.Fprintln(stdout, "ABORTED          proctor env up was interrupted (SIGINT or SIGTERM), so the instance isn't kept up")
-	return runner.WorseExit(code, exitError)
+	fmt.Fprintf(stderr, "proctor env up: its output can't be written, so instance %d isn't kept up\n", kept)
+	down := envOptions{repo: o.repo, config: o.config, instance: kept, downTimeout: o.downTimeout, set: func(name string) bool { return name == "instance" }}
+	return runner.WorseExit(exitError, envDownIn(context.WithoutCancel(ctx), down, &envReport{}, io.Discard, stderr))
 }
 
 func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr io.Writer) int {
@@ -343,6 +356,10 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	ctx, stop := interruptContext()
 	defer stop()
+	return envDownIn(ctx, o, rep, stdout, stderr)
+}
+
+func envDownIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	if o.badFlags != "" {
 		fmt.Fprintln(stderr, "proctor env down: "+safe(o.badFlags))
 		return exitInvalid
@@ -433,7 +450,7 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 }
 
 func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
 	if o.badFlags != "" {
 		fmt.Fprintln(stderr, "proctor env status: "+safe(o.badFlags))

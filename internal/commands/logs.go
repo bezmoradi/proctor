@@ -117,7 +117,7 @@ func (r *runLog) watch(ctx context.Context) {
 			case <-ended:
 				return
 			case <-interrupted:
-				r.logger.Warn("command interrupted")
+				r.logger.Warn("command interrupted", "why", context.Cause(ctx).Error())
 				interrupted = nil
 			case <-tick.C:
 				r.noteLoad()
@@ -150,12 +150,13 @@ func (r *runLog) noteLoad() {
 }
 
 func (r *runLog) end(code int) {
-	if unwritten(r.stdout) {
+	notWritten := unwritten(r.stdout, r.stderr)
+	if notWritten {
 		code = runner.WorseExit(code, exitError)
 	}
 	if r.log != nil {
 		r.stopLoad()
-		r.logger.Log(context.Background(), endLevel(code), "command ended", "exit_code", code, "duration_ms", time.Since(r.began).Milliseconds())
+		r.logger.Log(context.Background(), endLevel(code), "command ended", "exit_code", code, "output_not_written", notWritten, "duration_ms", time.Since(r.began).Milliseconds())
 	}
 	wanted, kept := r.keep == logAlways || r.keep == logFailed && code != exitOK, false
 	if r.log != nil {

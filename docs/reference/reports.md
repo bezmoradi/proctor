@@ -4,7 +4,7 @@
 
 Exit codes: 0 passed, 1 a scenario failed, 2 an infrastructure error, 3 invalid input, 4 integrity violation. When several apply, 4 wins over 3, 3 over 1, and 1 over 2. Every local `RESULT:` line, from `validate`, `run`, `mutate` and `discover`, ends `(exit <n>, local, non-authoritative)`, a run that stops before it sends anything included; a partial run's ends `(exit <n>, local, non-authoritative; <k> of <m> scenarios selected)` instead, `of 1 scenario` when the suite has one; a run with scenarios NOT_RUN `os_not_listed` adds `; <n> scenarios not run on <system> (os_not_listed)`, or `1 scenario` for one, before the closing parenthesis; and a [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s `(exit <n>, rehearsal, non-authoritative)`.
 
-On SIGINT or SIGTERM, `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed), whether the interrupt comes during `prepare`, `up`, the wait for readiness, a scenario or `down`; `mutate` likewise starts no new mutant, and `discover` no new batch of rows or shrinking run, and both still run `down`. A `git` that hasn't ended 10 seconds after the interrupt is stopped, so one that hangs can't keep a command from ending. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
+On [an interrupt](cli.md#how-an-interrupt-ends-a-command), `run` starts no new scenario, marks the rest NOT_RUN `aborted`, writes its report with `aborted: true` and exits 2 (1 if a scenario already failed), whether the interrupt comes during `prepare`, `up`, the wait for readiness, a scenario or `down`; `mutate` likewise starts no new mutant, and `discover` no new batch of rows or shrinking run, and both still run `down`. A `git` that hasn't ended 10 seconds after the interrupt is stopped, so one that hangs can't keep a command from ending. A panic inside a scenario makes it ERROR `internal` and the run goes on; a panic anywhere else exits 2 with `reason: internal`, and the report is still written.
 
 ## Terminal output
 
@@ -20,7 +20,7 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 
 | Reason | Means |
 |---|---|
-| `aborted` | An interrupt (Ctrl-C or SIGTERM) stopped the run: what hadn't started is NOT_RUN, and a step it cut short is ERROR with cause `interrupted`, its `duration_ms`, and a `message` that says how long the step had run, such as `the run was interrupted 1.2s into the step, after 6 whole samples; the last whole sample is shown`. A step that samples (`eventually`, `consistently`, `never`, `retry`) counts only its whole samples, in the message and in `samples` alike, so a sample whose call the interrupt cut short isn't one; that call's driver error follows as its own clause, such as `; the driver was stopped because call was cancelled`, and a step interrupted before its first sample finished says `after 0 whole samples` and shows none. A step that samples (`eventually`, `consistently`, `never`, `retry`) keeps the `assertions` of its last whole sample, as a failure does, so it shows what it was still waiting for |
+| `aborted` | An interrupt stopped the run: what hadn't started is NOT_RUN, and a step it cut short is ERROR with cause `interrupted`, its `duration_ms`, and a `message` that says how long the step had run, such as `the run was interrupted 1.2s into the step, after 6 whole samples; the last whole sample is shown`. A step that samples (`eventually`, `consistently`, `never`, `retry`) counts only its whole samples, in the message and in `samples` alike, so a sample whose call the interrupt cut short isn't one; that call's driver error follows as its own clause, such as `; the driver was stopped because call was cancelled`, and a step interrupted before its first sample finished says `after 0 whole samples` and shows none. A step that samples (`eventually`, `consistently`, `never`, `retry`) keeps the `assertions` of its last whole sample, as a failure does, so it shows what it was still waiting for |
 | `app_logs` | The [app-log check](../guides/specifications.md#application-logs): FAIL for a line at a failing level that `expect_logs` doesn't list, ERROR when the log can't be read (cause `app_logs_unparsed`, `app_logs_unmapped_level` or `app_logs_unreadable`) |
 | `cleanup_failed` | A cleanup step didn't pass, so a passing scenario became ERROR; a failing scenario stays FAIL |
 | `cleanup_not_needed` | A cleanup step with `unless_passed` didn't run because the step it names passed; it doesn't count against the scenario |
@@ -58,7 +58,7 @@ Each scenario, table case and step is PASS, FAIL, ERROR or NOT_RUN. FAIL means t
 A run killed in the middle leaves no report of its own, or this one:
 
 - `run --report FILE` writes `FILE` once the last scenario has ended, before the `down` scripts have, with `result` `error`, exit code 2, `reason` `unfinished` and an entry in `errors`, and replaces it when the run ends. If the run is killed in between, that report stays: its scenarios' results are real, so `report show` and `run --rerun-failed` read it, and `report verdict` rejects it.
-- A kill while a scenario runs, or of `mutate` or `discover` before the end, loses the results so far, and a report an earlier run wrote to `FILE` stays. Give each run its own `FILE`, or delete the old one first. An interrupt (Ctrl-C or SIGTERM) isn't a kill: the run then stops, runs `down` and writes its report.
+- A kill while a scenario runs, or of `mutate` or `discover` before the end, loses the results so far, and a report an earlier run wrote to `FILE` stays. Give each run its own `FILE`, or delete the old one first. An interrupt isn't a kill: the run then stops, runs `down` and writes its report.
 
 ## Causes
 
@@ -76,7 +76,7 @@ A step's, a scenario's or the app-log check's `cause` says what kept a check fro
 | `driver_failed` | The driver failed: it crashed, broke the protocol, didn't answer within a second after the deadline, failed in a way it couldn't name, or gave a cause not in this table |
 | `not_configured` | The driver got a call it can't serve as configured: before `configure`, or configured for validation only |
 | `unexpected_response` | FAIL: the step's expectations didn't hold, or a fixture's saved credential expired before it could be sent; its assertions or message say which |
-| `interrupted` | An interrupt (Ctrl-C or SIGTERM) cut the step or scenario short; its reason is `aborted`, or `setup_failed` for a setup step |
+| `interrupted` | An interrupt cut the step or scenario short; its reason is `aborted`, or `setup_failed` for a setup step |
 | `internal` | A panic inside Proctor stopped the scenario; its reason is `internal` |
 | `app_logs_unparsed` | The app-log check: a log line doesn't read under the declared format, or none of the scenario's lines does ([Application logs](../guides/specifications.md#application-logs)) |
 | `app_logs_unmapped_level` | The app-log check: a line's numeric level isn't in `level_numbers` |
@@ -138,7 +138,7 @@ Every local report, one that stops early included, has `trust` and `summary`.
 
 - A `run` refused before it reads the configuration, for a flag or a `--report` path it can't use (exit 3), reports `result`, `exit_code`, `mode`, `errors`, `trust` and `summary`, with the authoritative report's fields in authoritative mode: on stdout with `--json`, and in `--report` by the rules of [`--report`](cli.md#commands-and-flags).
 - A run stopped by an invalid configuration or specification (exit 3) reports every scenario and table case as NOT_RUN `configuration_error`, beside the validate report's `report`. A scenario or case left without a result is NOT_RUN `not_started` and an integrity violation (exit 4, INT-03).
-- An ERROR the interrupt (Ctrl-C or SIGTERM) caused has cause `interrupted`; its reason is `aborted`, or `setup_failed` for a setup step.
+- An ERROR the interrupt caused has cause `interrupted`; its reason is `aborted`, or `setup_failed` for a setup step.
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
@@ -725,7 +725,7 @@ A `value` is always text: `nil` or `not nil` for an error or a pointer, `true`, 
 |---|---|---|---|
 | `command` | text | | `env up`, `env down` or `env status` |
 | `result`, `exit_code` | text, number | | as in the run report: `passed` and 0 when the command did what it was asked |
-| `aborted` | boolean | `env up`, when an interrupt (Ctrl-C or SIGTERM) stopped it before the instance was kept up | `true`; the instance isn't kept up (feature `env.aborted`) |
+| `aborted` | boolean | `env up`, when an interrupt stopped it before the instance was kept up | `true`; the instance isn't kept up (feature `env.aborted`) |
 | `errors` | list of text | when there are any | each message the command wrote on stderr, such as a refusal or a script that failed ([Errors](#errors)) |
 | `instances` | object | `env up` once it took a number; `env down` once it read the configuration | [Instances](#instances): `env up`'s one instance, with `kept: true` once it is kept up, and each instance `env down` ran `down` for, none when nothing was kept up; `specifications` is empty |
 | `status` | list of objects | `env status`, when it read the configuration | each of the project's instances that is up, below; empty when none is |

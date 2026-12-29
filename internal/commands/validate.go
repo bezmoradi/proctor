@@ -70,7 +70,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	interrupted := func(err error) int {
 		return refuseCommand(stdout, stderr, "proctor validate", c.json, exitError, interruptError(err).Error())
 	}
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
 	repo, err := gitrepo.Open(ctx, c.repo)
 	if ctx.Err() != nil {

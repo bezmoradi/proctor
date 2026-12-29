@@ -75,7 +75,7 @@ checks that the specifications fail it.`,
 }
 
 func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
 	log := newRunLog("mutate", o.log, stdout, stderr)
 	defer func() { log.end(code) }()
@@ -290,7 +290,7 @@ func writeMutate(w, stderr io.Writer, asJSON bool, doc mutateDoc) int {
 		fmt.Fprintf(w, "\nStopped: %s\n", safe(doc.Stopped))
 	}
 	if doc.Aborted {
-		fmt.Fprintln(w, "\nABORTED  the run was interrupted (SIGINT or SIGTERM); no mutant started after it")
+		fmt.Fprintln(w, "\nABORTED  the run was interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE); no mutant started after it")
 	}
 	for _, l := range doc.Leftovers {
 		fmt.Fprintf(w, "Not removed: %s\n", safe(l))

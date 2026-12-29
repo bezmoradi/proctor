@@ -67,7 +67,7 @@ func installSkill(o skillOptions, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "%s: %s\n", skillCommand, safe(msg))
 		return code
 	}
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
 	dir, refusal, err := skillDestination(o.project)
 	switch {

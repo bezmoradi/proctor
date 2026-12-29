@@ -1601,7 +1601,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "(?s).*\nUp:              was interrupted\nDown:            ok [0-9][0-9hm.]*s\n.*\n\nStopped: the up script was interrupted; see [^\n]*/discover\\.up\\.log\n\nABORTED  the run was interrupted \\(SIGINT or SIGTERM\\)\n\nNo part ran: the up script was interrupted; see [^\n]*/discover\\.up\\.log \\([1-9][0-9hm.]*s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "(?s).*\nUp:              was interrupted\nDown:            ok [0-9][0-9hm.]*s\n.*\n\nStopped: the up script was interrupted; see [^\n]*/discover\\.up\\.log\n\nABORTED  the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\)\n\nNo part ran: the up script was interrupted; see [^\n]*/discover\\.up\\.log \\([1-9][0-9hm.]*s\\)\nRESULT: ERROR \\(exit 2, local, non-authoritative\\)\n$"
       - id: json
         do: cli.run
         with: { command: discover-config, args: [proctor/environments/selfcheck/discover-up-interrupted/proctor.yaml] }
@@ -2702,7 +2702,7 @@ scenarios:
           equal: { $.exit_code: 1 }
           contains:
             $.stdout_text:
-              - "\nABORTED  the run was interrupted (SIGINT or SIGTERM)\n"
+              - "\nABORTED  the run was interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)\n"
               - "RESULT: COUNTEREXAMPLE (exit 1, local, non-authoritative; interrupted, so the campaign didn't finish)\n"
           excludes: { $.stdout_text: "Stopped: " }
 

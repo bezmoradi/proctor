@@ -60,7 +60,7 @@ When a run without `instances.max` passes, could have shared its files or split 
 
 Other runs of the project and kept-up instances can hold so many numbers that too few are left. Then:
 
-- A `proctor run` without `--instances`, also a rehearsal or an authoritative one, `proctor mutate` and `proctor discover` wait until other runs end and enough numbers are free, and say so once on stderr. A run chooses its number again when it gets one. Ctrl-C and SIGTERM end the wait at once (exit 2).
+- A `proctor run` without `--instances`, also a rehearsal or an authoritative one, `proctor mutate` and `proctor discover` wait until other runs end and enough numbers are free, and say so once on stderr. A run chooses its number again when it gets one. [An interrupt](../reference/cli.md#how-an-interrupt-ends-a-command) ends the wait at once (exit 2).
 - They are refused (exit 3, ENV-02) when kept-up instances hold so many numbers that waiting can't help, since those don't end by themselves, also when the last run ends and leaves only them.
 - `proctor run --instances N` is refused at once (exit 3, ENV-02): it asks for that many now. So is `proctor env up`, since the instance it starts takes its number from every later run until someone stops it, which shouldn't happen unseen after a long wait.
 

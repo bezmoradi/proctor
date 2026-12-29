@@ -450,7 +450,7 @@ scenarios:
               validate, SIGTERM while git version hangs: waited, ended, git ended, exit 2
                 proctor validate: git version hadn't ended 10s after the interrupt, so Proctor stopped it
               validate, SIGTERM while git rev-parse is slow: waited, ended, git ended, exit 2
-                proctor validate: interrupted (SIGINT or SIGTERM) while it looked for the repository
+                proctor validate: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE) while it looked for the repository
 
   - id: RPR-024
     name: "an interrupt while validate, diff, approve, drivers pin or mutants html runs git stops a git that hangs, or waits for one that ends, and then ends the command with exit 2"
@@ -468,7 +468,7 @@ scenarios:
                 "git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it"
                 "result": "error"
               validate, SIGINT while git ls-files is slow: waited, ended, git ended, exit 2
-                proctor validate: interrupted (SIGINT or SIGTERM)
+                proctor validate: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
               validate --commit HEAD, SIGINT while git ls-tree hangs: waited, ended, git ended, exit 2
                 proctor validate: git ls-tree hadn't ended 10s after the interrupt, so Proctor stopped it
               diff --base HEAD~1, SIGTERM while git merge-base hangs: waited, ended, git ended, exit 2
@@ -478,7 +478,7 @@ scenarios:
                 "git cat-file hadn't ended 10s after the interrupt, so Proctor stopped it"
                 "result": "error"
               diff --base HEAD~1 --brief, SIGTERM while git ls-tree is slow: waited, ended, git ended, exit 2
-                proctor diff: interrupted (SIGINT or SIGTERM)
+                proctor diff: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
               diff --github-event, SIGTERM while git --verify hangs: waited, ended, git ended, exit 2
                 proctor diff: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
               approve --all --received ../received, SIGTERM while git TMP/received hangs: waited, ended, git ended, exit 2
@@ -690,3 +690,78 @@ scenarios:
                 B-1 FAIL transcript_not_approved 0 lines:
                 the whole log: PASS 0
                 lines of the secret in the output, the report and 3 received files: 0
+  - id: RPR-032
+    name: "a run whose terminal closes or whose reader leaves runs down, stops its drivers, keeps its log and exits 2, and nohup lets it go on"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [gone-run] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run in a scenario, and the terminal closes: exit 2
+                interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+                scripts: up down
+                its log: "why":"hangup signal received"
+              run in up, and the terminal closes: exit 2
+                interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+                scripts: up down
+                its log: "why":"hangup signal received"
+              the reader of run leaves after one line of progress: exit 2
+                scripts: up down
+                its log: "output_not_written":true
+              the reader of a run that passes leaves before its result: exit 2
+                scripts: up down
+                its log: "output_not_written":true
+              run under nohup: exit 1
+                scripts: up down
+                RESULT: FAILED (exit 1, local, non-authoritative)
+              two signals more during down: exit 2
+                scripts: up down
+  - id: RPR-033
+    name: "mutate and discover whose terminal closes or whose reader leaves run down, stop their drivers, keep their log and exit 2"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [gone-copies] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              mutate, and the terminal closes: exit 2
+                interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+                scripts: up down
+                its log: "why":"hangup signal received"
+              discover, and the terminal closes: exit 2
+                interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+                scripts: up down
+                its log: "why":"hangup signal received"
+              the reader of mutate leaves: exit 2
+                scripts: up down up down
+                its log: "output_not_written":true
+              the reader of discover leaves: exit 2
+                scripts: up down
+                its log: "output_not_written":true
+  - id: RPR-034
+    name: "env up whose terminal closes or whose reader leaves keeps no instance up"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [gone-env] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              env up, and the terminal closes: exit 2
+                interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+                scripts: up down
+              the reader of env up leaves: exit 2
+                scripts: up down
+                No instance of gone is up.
+              the reader of env up --json leaves: exit 2
+                scripts: up down
+                No instance of gone is up.

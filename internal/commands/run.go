@@ -10,10 +10,8 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -158,7 +156,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 }
 
 func run(o runOptions, stdout, stderr io.Writer) (code int) {
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
 	log := newRunLog("run", o.log, stdout, stderr)
 	defer func() { log.end(code) }()
@@ -512,10 +510,6 @@ func unwrittenReport(who string, data []byte, code int, msg string, stdout, stde
 	errs, _ := doc["errors"].([]any)
 	doc["errors"] = append(errs, msg)
 	return writeJSON(stdout, stderr, who, doc, code)
-}
-
-func interruptContext() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
 func (o runOptions) mode() string {

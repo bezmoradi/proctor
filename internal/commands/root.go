@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -64,30 +65,15 @@ func parentHelp(stderr io.Writer) func(*cobra.Command, []string) error {
 	}
 }
 
-type output struct {
-	w   io.Writer
-	err error
-}
-
-func (o *output) Write(p []byte) (int, error) {
-	n, err := o.w.Write(p)
-	if err != nil && o.err == nil {
-		o.err = err
-	}
-	return n, err
-}
-
-func unwritten(w io.Writer) bool {
-	out, ok := w.(*output)
-	return ok && out.err != nil
-}
-
 func Execute(args []string, stdout, stderr io.Writer) int {
-	out := &output{w: stdout}
-	code := execute(args, out, stderr)
-	if out.err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the output: %s\n", safe(out.err.Error()))
-		return runner.WorseExit(code, exitError)
+	out := &output{w: stdout, counts: func(error) bool { return true }}
+	errOut := &output{w: stderr, counts: func(err error) bool { return errors.Is(err, syscall.EPIPE) }}
+	code := execute(args, out, errOut)
+	for _, o := range []*output{out, errOut} {
+		if err := o.failure(); err != nil {
+			fmt.Fprintf(errOut, "proctor: writing the output: %s\n", safe(err.Error()))
+			code = runner.WorseExit(code, exitError)
+		}
 	}
 	return code
 }
@@ -120,7 +106,7 @@ func execute(args []string, stdout *output, stderr io.Writer) (code int) {
 		return exitOK
 	case errors.As(err, &exit):
 		return int(exit)
-	case stdout.err != nil && errors.Is(err, stdout.err):
+	case unwritten(stdout) && errors.Is(err, stdout.failure()):
 		return exitError
 	default:
 		path := cmd.CommandPath()
@@ -149,7 +135,7 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		SilenceErrors: true,
 		RunE:          parentHelp(stderr),
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) (err error) {
-			ctx, stop := interruptContext()
+			ctx, stop := interruptContext(stderr)
 			defer stop()
 			defer func() {
 				if ctx.Err() != nil {
