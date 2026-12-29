@@ -16,8 +16,8 @@ type keyedValue struct {
 	value any
 }
 
-func tiedToAct(ds []described, act, read int) bool {
-	a, later := ds[act], ds[read]
+func tiedToAct(ds []described, act int, a described, read int) bool {
+	later := ds[read]
 	if later.opener == a.at.step || arrivedSince(a, later) {
 		return true
 	}
@@ -367,14 +367,12 @@ func dataValues(with any, data []string) []keyedValue {
 		return out
 	}
 	for _, p := range data {
-		path, err := expr.ParsePath(p)
+		path, err := expr.ParsePattern(p)
 		if err != nil {
 			scalarsIn("", with, &out)
 			return out
 		}
-		if v, ok := path.Select(with); ok {
-			scalarsIn("", v, &out)
-		}
+		path.Each(with, func(_ string, v any) { scalarsIn("", v, &out) })
 	}
 	return out
 }

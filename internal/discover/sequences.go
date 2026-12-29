@@ -116,7 +116,7 @@ func otherCatches(catches []SequenceCatch, shown SequenceCatch, steps int) []Seq
 	return out
 }
 
-func stepNeeds(st model.Step) (saves, uses []string, err error) {
+func stepNeeds(c *model.Config, st model.Step) (saves, uses []string, err error) {
 	data, err := yaml.Marshal(struct {
 		With        any            `yaml:"with,omitempty"`
 		Expect      *model.Expect  `yaml:"expect,omitempty"`
@@ -134,8 +134,10 @@ func stepNeeds(st model.Step) (saves, uses []string, err error) {
 			uses = append(uses, n)
 		}
 	}
-	if st.On != "" {
-		uses = append(uses, handlePrefix+st.On)
+	for _, on := range c.HandlesOf(&st) {
+		if need := handlePrefix + on.Name; !slices.Contains(uses, need) {
+			uses = append(uses, need)
+		}
 	}
 	for name := range st.Save {
 		saves = append(saves, name)
@@ -171,21 +173,21 @@ func (e *engine) seqEntry(cfg model.Sequence) (*seqEntry, string) {
 	}
 	en.rep.Specification = ref.path
 	for _, st := range ref.sc.Setup {
-		saves, _, err := stepNeeds(st)
+		saves, _, err := stepNeeds(e.base.Config, st)
 		if err != nil {
 			return en, err.Error()
 		}
 		en.setup = append(en.setup, saves...)
 	}
 	for _, st := range ref.sc.Cleanup {
-		_, uses, err := stepNeeds(st)
+		_, uses, err := stepNeeds(e.base.Config, st)
 		if err != nil {
 			return en, err.Error()
 		}
 		en.cleanupUses = append(en.cleanupUses, uses...)
 	}
 	for _, st := range ref.sc.Steps {
-		saves, uses, err := stepNeeds(st)
+		saves, uses, err := stepNeeds(e.base.Config, st)
 		if err != nil {
 			return en, err.Error()
 		}

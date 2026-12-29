@@ -17,7 +17,7 @@ OPERATIONS = [{
 HELLO = {
     "name": "python",
     "version": "0.1.0",
-    "protocol": 2,
+    "protocol": 3,
     "operations": OPERATIONS,
     "policy_schema": None,
     "connection_schema": None,

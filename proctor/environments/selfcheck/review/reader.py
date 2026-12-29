@@ -2,7 +2,7 @@ import json
 import os
 import sys
 
-PROTOCOL = 2
+PROTOCOL = 3
 CRASH = ""
 DOWN = ""
 

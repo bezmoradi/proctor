@@ -43,11 +43,13 @@ func (r *Report) validateFixtures(c *model.Config) {
 		st := at.step
 		r.validateStep(p, at, sc, c, ids, saved, false)
 		where := fmt.Sprintf("%s (%s)", at.label, st.ID)
-		if st.As != "" || st.On != "" {
+		if st.As != "" || len(c.HandlesOf(st)) > 0 {
 			r.add(Invalid, fixtureRule, p, "%s: a fixture can't open or use a handle (as, on); fixtures run once per instance, outside every scenario, and each scenario's handles are its own; open the handle in the scenarios that use it", where)
 		}
-		if id, ok := c.Identities[st.Identity]; ok && id.Minted && minted[st.Identity] == "" {
-			r.add(Invalid, mintedRule, p, "%s: identity %q is minted, but no earlier fixture step saves its credential; save it with secret: true and credential_for: %s in an earlier fixture step", where, st.Identity, st.Identity)
+		for _, id := range c.IdentitiesOf(st) {
+			if c.Identities[id.Name].Minted && minted[id.Name] == "" {
+				r.add(Invalid, mintedRule, p, "%s: identity %q is minted, but no earlier fixture step saves its credential; save it with secret: true and credential_for: %s in an earlier fixture step", id.In(where), id.Name, id.Name)
+			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(st.Save)) {
 			sv := st.Save[name]

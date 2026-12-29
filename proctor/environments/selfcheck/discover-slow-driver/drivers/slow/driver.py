@@ -19,7 +19,7 @@ OPERATIONS = [{
 }]
 
 RESULTS = {
-    "hello": {"name": "slow", "version": "0.1.0", "protocol": 2, "operations": OPERATIONS,
+    "hello": {"name": "slow", "version": "0.1.0", "protocol": 3, "operations": OPERATIONS,
               "policy_schema": {"type": "object", "additionalProperties": False},
               "connection_schema": {"type": ["object", "null"], "properties": {"started": {"type": "string"}}, "additionalProperties": False}},
     "configure": {"entries": []},

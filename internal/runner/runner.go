@@ -644,7 +644,7 @@ type Runner struct {
 	headers   map[string]bool
 	scrub     *scrubber
 	info      map[model.StepRef]model.StepInfo
-	guards    map[model.StepRef][]model.StepRef
+	guards    map[model.StepRef][][]model.StepRef
 	checked   map[string]string
 	logs      applogs.Source
 	logRules  applogs.Rules
@@ -773,7 +773,7 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 	return r, nil
 }
 
-func checkDescribed(ctx context.Context, cfg *model.Config, specs []integrity.SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset, derived bool, probs *problems) (map[model.StepRef][]model.StepRef, error) {
+func checkDescribed(ctx context.Context, cfg *model.Config, specs []integrity.SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset, derived bool, probs *problems) (map[model.StepRef][][]model.StepRef, error) {
 	rep := &integrity.Report{Config: cfg, Subset: subset, Specs: specs}
 	if rep.ApplyStepInfo(ctx, infos, entries) != nil {
 		return nil, InterruptedChecking()
@@ -1743,13 +1743,22 @@ func (r *Runner) afterFailure(p, scenario string, i int, st model.Step, vars exp
 	if !r.observes(p, scenario, i) {
 		return ReasonEarlierStepFailed, ""
 	}
-	if st.On != "" && hs.open[st.On] == nil {
-		return ReasonEarlierStepFailed, fmt.Sprintf("on %q: the handle isn't open, because an earlier step failed or didn't run", st.On)
+	if name := r.closedHandle(st, hs); name != "" {
+		return ReasonEarlierStepFailed, fmt.Sprintf("on %q: the handle isn't open, because an earlier step failed or didn't run", name)
 	}
-	return missingSaved(st, vars, r.credentialSource(p, scenario, st))
+	return r.missingSaved(p, scenario, st, vars)
 }
 
-func missingSaved(st model.Step, vars expr.Vars, cred string) (string, string) {
+func (r *Runner) closedHandle(st model.Step, hs *handleSet) string {
+	for _, on := range r.cfg.HandlesOf(&st) {
+		if hs.open[on.Name] == nil {
+			return on.Name
+		}
+	}
+	return ""
+}
+
+func (r *Runner) missingSaved(p, scenario string, st model.Step, vars expr.Vars) (string, string) {
 	var missing []string
 	for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
 		for _, name := range refsIn(v) {
@@ -1759,11 +1768,15 @@ func missingSaved(st model.Step, vars expr.Vars, cred string) (string, string) {
 			}
 		}
 	}
-	if _, set := vars[cred]; cred != "" && !set {
-		if len(missing) > 0 {
-			return ReasonMissingSavedValue, fmt.Sprintf("%s and the credential of identity %q (${%s}) weren't saved, because an earlier step failed or didn't run", strings.Join(missing, ", "), st.Identity, cred)
+	for _, id := range r.cfg.IdentitiesOf(&st) {
+		cred := r.credentialSource(p, scenario, id.Name)
+		if _, set := vars[cred]; cred == "" || set {
+			continue
 		}
-		return ReasonMissingSavedValue, fmt.Sprintf("the credential of identity %q, saved as ${%s}, wasn't saved, because an earlier step failed or didn't run", st.Identity, cred)
+		if len(missing) > 0 {
+			return ReasonMissingSavedValue, fmt.Sprintf("%s and the credential of identity %q (${%s}) weren't saved, because an earlier step failed or didn't run", strings.Join(missing, ", "), id.Name, cred)
+		}
+		return ReasonMissingSavedValue, fmt.Sprintf("the credential of identity %q, saved as ${%s}, wasn't saved, because an earlier step failed or didn't run", id.Name, cred)
 	}
 	switch len(missing) {
 	case 0:
@@ -1892,10 +1905,10 @@ func (r *Runner) cleanupSteps(ctx context.Context, p string, sc model.Scenario, 
 }
 
 func (r *Runner) cleanupBlocked(p string, sc model.Scenario, phase string, i int, st model.Step, vars expr.Vars, hs *handleSet, clean bool, ran ranSteps) (string, string) {
-	if st.On != "" && hs.open[st.On] == nil {
-		return ReasonHandleNotOpen, fmt.Sprintf("on %q: the handle isn't open, because the step that opens it failed or didn't run, so nothing was sent", st.On)
+	if name := r.closedHandle(st, hs); name != "" {
+		return ReasonHandleNotOpen, fmt.Sprintf("on %q: the handle isn't open, because the step that opens it failed or didn't run, so nothing was sent", name)
 	}
-	if reason, msg := missingSaved(st, vars, r.credentialSource(p, sc.ID, st)); reason != "" {
+	if reason, msg := r.missingSaved(p, sc.ID, st, vars); reason != "" {
 		return reason, msg + "; nothing was sent"
 	}
 	ref := model.StepRef{Spec: p, Scenario: sc.ID, Phase: phase, Index: i}
@@ -1903,11 +1916,22 @@ func (r *Runner) cleanupBlocked(p string, sc model.Scenario, phase string, i int
 	if clean || !integrity.CleanupNeedsGuard(&sc, phase, i, in, known) {
 		return "", ""
 	}
-	const head = "this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it"
-	guards := r.guards[ref]
-	if len(guards) == 0 {
-		return ReasonCleanupUnguarded, head + "; an earlier step (in a table, also one of an earlier row) didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent; to send it whatever happens, target ${run.id} or a value saved earlier in the scenario"
+	groups := r.guards[ref]
+	if len(groups) == 0 {
+		return ReasonCleanupUnguarded, unguardedHead + "; an earlier step (in a table, also one of an earlier row) didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent; to send it whatever happens, target ${run.id} or a value saved earlier in the scenario"
 	}
+	for _, guards := range groups {
+		if reason, msg := unproven(sc, guards, ran); reason != "" {
+			return reason, msg
+		}
+	}
+	return "", ""
+}
+
+const unguardedHead = "this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it"
+
+func unproven(sc model.Scenario, guards []model.StepRef, ran ranSteps) (string, string) {
+	const head = unguardedHead
 	var names, failed, notRun []string
 	held := false
 	for _, g := range guards {

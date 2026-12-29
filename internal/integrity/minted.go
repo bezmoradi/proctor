@@ -29,14 +29,18 @@ func (r *Report) checkMinted(p string, sc *model.Scenario, c *model.Config) {
 		where := fmt.Sprintf("%s (%s)", at.label, st.ID)
 		shared := sc.Case != nil && (at.setup || at.teardown)
 		r.quietly(at.quiet, func() {
-			if id, ok := c.Identities[st.Identity]; ok && id.Minted && !c.FixtureFed(st.Identity) {
+			for _, id := range c.IdentitiesOf(st) {
+				if !c.Identities[id.Name].Minted || c.FixtureFed(id.Name) {
+					continue
+				}
+				where := id.In(where)
 				switch {
 				case shared && at.setup:
-					r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and a table's setup runs once for all its rows, so its credential would cross rows; use it in each row's steps, after the step that saves it", where, st.Identity)
+					r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and a table's setup runs once for all its rows, so its credential would cross rows; use it in each row's steps, after the step that saves it", where, id.Name)
 				case shared:
-					r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and a table's teardown runs once after the last row, outside every row whose step saved its credential; use an identity whose credential comes from the binding, or one a fixture step saves", where, st.Identity)
-				case minted[st.Identity] == "":
-					r.add(Invalid, mintedRule, p, "%s: identity %q is minted, but no earlier step of this %s saves its credential; give the step that obtains it a save with secret: true and credential_for: %s, since a minted credential lasts only for the scenario or table row whose step saved it", where, st.Identity, scopeName(sc), st.Identity)
+					r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and a table's teardown runs once after the last row, outside every row whose step saved its credential; use an identity whose credential comes from the binding, or one a fixture step saves", where, id.Name)
+				case minted[id.Name] == "":
+					r.add(Invalid, mintedRule, p, "%s: identity %q is minted, but no earlier step of this %s saves its credential; give the step that obtains it a save with secret: true and credential_for: %s, since a minted credential lasts only for the scenario or table row whose step saved it", where, id.Name, scopeName(sc), id.Name)
 				}
 			}
 			for _, name := range slices.Sorted(maps.Keys(st.Save)) {

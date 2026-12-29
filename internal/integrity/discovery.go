@@ -942,6 +942,10 @@ func (f *discoveryFile) checkSequenceModel(where string, sq model.Sequence, step
 			f.add(dscSequences, "%s.%s: %s isn't one of operations (%s)", mw, role, op, nameList(sq.Operations))
 			return false
 		}
+		if role != "reads" && f.c.SendsDifferentRequests(steps[op]) {
+			f.add(dscSequences, "%s.%s: %s sends different requests at once (its step's copies), and a model gives an operation one effect, so it can't say what they leave behind together; leave the operation out of the model, or let every copy send the same method, path, query and body", mw, role, op)
+			return false
+		}
 		for _, a := range args {
 			if _, ok := sq.Arguments[op][a]; !ok {
 				f.add(dscSequences, "%s.%s: %s has no argument %s, which the model reads; give it one under arguments.%s", mw, role, op, a, op)

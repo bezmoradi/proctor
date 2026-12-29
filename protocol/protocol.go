@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	Version    = 2
+	Version    = 3
 	JSONRPC    = "2.0"
 	MaxMessage = 16 << 20
 )
@@ -229,6 +229,7 @@ type ValidateResult struct {
 	Problems      []Problem         `json:"problems"`
 	Refs          []string          `json:"refs"`
 	StateCheck    *bool             `json:"state_check,omitempty"`
+	Changes       []Change          `json:"changes,omitempty"`
 	NoStateChange bool              `json:"no_state_change,omitempty"`
 	OutsideApp    bool              `json:"outside_application,omitempty"`
 	Targets       []string          `json:"targets,omitempty"`
@@ -238,6 +239,13 @@ type ValidateResult struct {
 	ShowsEntries  map[string]string `json:"shows_entries,omitempty"`
 	TimeoutMS     int64             `json:"timeout_ms,omitempty"`
 	TimeoutFrom   string            `json:"timeout_from,omitempty"`
+}
+
+type Change struct {
+	Destructive  bool     `json:"destructive"`
+	FixedTarget  bool     `json:"fixed_target"`
+	Targets      []string `json:"targets"`
+	ExactTargets []string `json:"exact_targets"`
 }
 
 type Problem struct {
@@ -278,13 +286,15 @@ func (c Credential) GoString() string {
 }
 
 type CallParams struct {
-	Op         string          `json:"op"`
-	Args       any             `json:"args"`
-	Credential *Credential     `json:"credential"`
-	Handle     string          `json:"handle,omitempty"`
-	Open       bool            `json:"open,omitempty"`
-	DeadlineMS int64           `json:"deadline_ms"`
-	Files      map[string]File `json:"files,omitempty"`
+	Op         string                 `json:"op"`
+	Args       any                    `json:"args"`
+	Credential *Credential            `json:"credential"`
+	Handle     string                 `json:"handle,omitempty"`
+	Identities map[string]*Credential `json:"identities,omitempty"`
+	Handles    map[string]string      `json:"handles,omitempty"`
+	Open       bool                   `json:"open,omitempty"`
+	DeadlineMS int64                  `json:"deadline_ms"`
+	Files      map[string]File        `json:"files,omitempty"`
 }
 
 type CallResult struct {

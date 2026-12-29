@@ -356,6 +356,7 @@ sequences:
 - `reads` gives each operation that shows the state the path to it, `fact`, which must equal the state's name as text. A read before any move expects `start`.
 - With the argument `key`, each key has a state of its own. Without it there is one thing, and every move and read has to act on the same one.
 - The template still runs once as written, so each move must be accepted there. When no single thing can go through them all, such as an order that is either shipped or cancelled, use `key` and give the template's steps different ones.
+- A move, a write or a delete can be an `http.burst` whose copies all send the same request. A burst of different requests has no single effect a model could give it, so `validate` refuses it there (DSC-05); leave it among the `operations` of a sequence without a `model`.
 - A move is one plain call: its step has no `save`, `as`, `repeat`, `retry`, `eventually`, `consistently` or `never`.
 
 The entry's line `searched 4 of 4 states and 12 of 12 moves` says how much of the table the sequences tried. A state is searched when a read ran in it. A move in a state is searched when it was the catch, or when a read of the same thing follows it before the state changes again. Only generated sequences that ran to a pass or a catch count, up to the catch. Whatever wasn't searched is listed as `not searched`, and the run is inconclusive (exit 2): give the sequences more steps or more `budget.cases`, or fewer keys.

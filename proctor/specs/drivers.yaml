@@ -1166,7 +1166,7 @@ scenarios:
               - { $.id: HOP-002, $.result: PASS }
 
   - id: DRV-033
-    name: header_lines refuses a header headers sets too, a name known only once the step runs, and a header a specification can't set, chunked needs a body, and http.burst refuses one copy, a copy that changes the path or sets Host, an incomplete header line and a claim on no status
+    name: header_lines refuses a header headers sets too, a name known only once the step runs, and a header a specification can't set, chunked needs a body, and http.burst refuses one copy, a copy that sets chunked or Host, an incomplete header line and a claim on no status
     steps:
       - id: refused
         do: cli.run
@@ -1181,7 +1181,7 @@ scenarios:
               - "INVALID   AUTH-02 "
               - "steps[4] (no-body): $.with.chunked: chunked says how a body is sent, but the request has none"
               - "steps[5] (one-copy): $.with.copies: copies must be a whole number from 2 to 50, or a list of that many changes, not 1\n"
-              - "steps[6] (odd-copy): $.with.copies: copies[1] has \"path\"; a copy changes only query, headers, header_lines, body, body_text\n"
+              - "steps[6] (odd-copy): $.with.copies: copies[1] has \"chunked\"; a copy changes only method, path, identity, on, query, headers, header_lines, body, body_text\n"
               - "steps[7] (bad-copy): $.with.copies[1].headers: header \"Host\" can't be set by a specification"
               - "steps[8] (listed): $.with.copies: copies[1].header_lines[0] must be { name, value }, not "
               - "steps[9] (no-status): $.expect: a burst must say what its answers' statuses are"

@@ -207,7 +207,7 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, firstIn map[string]s
 		for _, at := range stepsOf(p, sc) {
 			r.quietly(at.quiet, func() {
 				r.validateStep(p, at, sc, c, ids, saved, laterRow && !at.setup && !at.teardown || at.teardown && !sc.Case.Last)
-				r.checkHandles(p, at, sc, hs)
+				r.checkHandles(p, at, sc, c, hs)
 			})
 			for name := range at.step.Save {
 				saved[name] = true
@@ -467,19 +467,26 @@ type handleScope struct {
 	later  map[string]string
 }
 
-func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, hs handleScope) {
+func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, c *model.Config, hs handleScope) {
 	st := at.step
-	if st.As == "" && st.On == "" {
+	used := c.HandlesOf(st)
+	if st.As == "" && len(used) == 0 {
 		return
 	}
 	where := fmt.Sprintf("%s (%s)", at.label, st.ID)
 	driver, _, _ := model.SplitDo(st.Do)
-	for _, f := range []struct{ key, name string }{{"as", st.As}, {"on", st.On}} {
-		if f.name != "" && !model.HandleName.MatchString(f.name) {
-			r.add(Invalid, "HND-01", p, "%s: %s %q isn't a valid handle name (a lower-case letter, then lower-case letters, digits or _)", where, f.key, f.name)
+	badName := func(where, key, name string) {
+		if !model.HandleName.MatchString(name) {
+			r.add(Invalid, "HND-01", p, "%s: %s %q isn't a valid handle name (a lower-case letter, then lower-case letters, digits or _)", where, key, name)
 		}
 	}
-	if st.As != "" && st.On != "" {
+	if st.As != "" {
+		badName(where, "as", st.As)
+	}
+	for _, on := range used {
+		badName(on.In(where), "on", on.Name)
+	}
+	if st.As != "" && len(used) > 0 {
 		r.add(Invalid, "HND-04", p, "%s: a step can't have both as and on; it either opens a handle or uses one", where)
 	}
 	switch {
@@ -490,16 +497,17 @@ func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, hs handle
 	case sc.Case != nil && !sc.Case.Multi:
 		r.add(Invalid, "HND-08", p, "%s: a table's setup and cleanup can't open or use handles, because the table's cases can't use them", where)
 	}
-	if st.On != "" {
-		d, ok := hs.opened[st.On]
+	for _, on := range used {
+		where := on.In(where)
+		d, ok := hs.opened[on.Name]
 		switch {
 		case ok && d != "" && driver != "" && d != driver:
-			r.add(Invalid, "HND-07", p, "%s: on %q names a handle of driver %s, but this step's driver is %s; a handle can only be used by the driver that opened it", where, st.On, d, driver)
+			r.add(Invalid, "HND-07", p, "%s: on %q names a handle of driver %s, but this step's driver is %s; a handle can only be used by the driver that opened it", where, on.Name, d, driver)
 		case ok:
-		case hs.later[st.On] != "" && hs.later[st.On] != st.ID:
-			r.add(Invalid, "HND-03", p, "%s: on %q names a handle that is opened only later, by step %s; open it with as in an earlier step", where, st.On, hs.later[st.On])
+		case hs.later[on.Name] != "" && hs.later[on.Name] != st.ID:
+			r.add(Invalid, "HND-03", p, "%s: on %q names a handle that is opened only later, by step %s; open it with as in an earlier step", where, on.Name, hs.later[on.Name])
 		default:
-			r.add(Invalid, "HND-03", p, "%s: on %q doesn't name a handle opened with as by an earlier step of this scenario; open it with as in an earlier step, or correct the name", where, st.On)
+			r.add(Invalid, "HND-03", p, "%s: on %q doesn't name a handle opened with as by an earlier step of this scenario; open it with as in an earlier step, or correct the name", where, on.Name)
 		}
 	}
 	if st.As != "" {
@@ -514,12 +522,18 @@ func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, hs handle
 	}
 }
 
+func (r *Report) checkIdentitiesDeclared(p, where string, st *model.Step, c *model.Config) {
+	for _, id := range c.IdentitiesOf(st) {
+		if _, declared := c.Identities[id.Name]; !declared {
+			r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml; declare it under identities, or name a declared one", id.In(where), id.Name)
+		}
+	}
+}
+
 func (r *Report) checkIdentity(p, where string, at stepAt, c *model.Config) {
 	st := at.step
+	r.checkIdentitiesDeclared(p, where, st, c)
 	id, declared := c.Identities[st.Identity]
-	if st.Identity != "" && !declared {
-		r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml; declare it under identities, or name a declared one", where, st.Identity)
-	}
 	if st.Variant == "" {
 		return
 	}
@@ -621,7 +635,9 @@ func CleanupNeedsGuard(sc *model.Scenario, phase string, i int, in model.StepInf
 			saved[name] = true
 		}
 	}
-	return described{info: in, runScope: targetsRunScoped(in.ExactTargets, saved)}.fixedTarget()
+	return slices.ContainsFunc(eachChange(in), func(ch model.StepInfo) bool {
+		return ch.Destructive && described{info: ch, runScope: targetsRunScoped(ch.ExactTargets, saved)}.fixedTarget()
+	})
 }
 
 func hasTime(st *model.Step) bool {

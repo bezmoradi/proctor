@@ -54,7 +54,7 @@ func stepIdentitiesChanged(es []ExpectationChange, ws []Weakening, bc, hc *model
 		if identityRenamed(e.From, e.To, from, to, bc, hc, bb, hb) {
 			continue
 		}
-		if covered[e.Scenario+"\x00"+e.Step] {
+		if covered[e.Scenario+"\x00"+e.Step] && (bc.Identities[e.From].Minted || hc.Identities[e.To].Minted) {
 			continue
 		}
 		out = append(out, Weakening{Scenario: e.Scenario, Step: e.Step, Kind: "step_identity_changed",

@@ -36,11 +36,32 @@ func compareCredentialSources(id string, b, h *model.Scenario, bc, hc *model.Con
 		if !ok {
 			continue
 		}
-		bt, bMinted := credentialSource(bm[sid].step.Identity, bs, bc)
-		ht, hMinted := credentialSource(hl.step.Identity, hs, hc)
-		if (bMinted || hMinted) && bt != ht {
+		for _, s := range sentCredentials(bm[sid].step, hl.step, bc, hc) {
+			bt, bMinted := credentialSource(s.was, bs, bc)
+			ht, hMinted := credentialSource(s.now, hs, hc)
+			if !bMinted && !hMinted || bt == ht {
+				continue
+			}
 			out = append(out, Weakening{Scenario: id, Step: sid, Kind: credentialSourceChanged,
-				Detail: fmt.Sprintf("the step's credential came from %s; it now comes from %s, so the step may act as another user: judge whether its expectations still prove what they did (AUTH-08)", bt, ht)})
+				Detail: fmt.Sprintf("%s's credential came from %s; it now comes from %s, so the step may act as another user: judge whether its expectations still prove what they did (AUTH-08)", s.whose, bt, ht)})
+		}
+	}
+	return out
+}
+
+type sentCredential struct {
+	whose, was, now string
+}
+
+func sentCredentials(b, h model.Step, bc, hc *model.Config) []sentCredential {
+	out := []sentCredential{{"the step", b.Identity, h.Identity}}
+	now := map[string]string{}
+	for _, id := range hc.IdentitiesOf(&h) {
+		now[id.Copy] = id.Name
+	}
+	for _, id := range bc.IdentitiesOf(&b) {
+		if name, kept := now[id.Copy]; kept && id.Copy != "" {
+			out = append(out, sentCredential{id.Copy, id.Name, name})
 		}
 	}
 	return out

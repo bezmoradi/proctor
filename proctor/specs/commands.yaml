@@ -438,7 +438,7 @@ scenarios:
         do: cli.run
         with: { command: commands-proctor, args: [version, --json] }
         expect:
-          equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_truncated: false, $.stdout_json.protocol: 2 }
+          equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_truncated: false, $.stdout_json.protocol: 3 }
           matches:
             $.stdout_json.version: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?"
             $.stdout_text: "(?s)\\{\n  \"result\": \"passed\",\n  \"exit_code\": 0,\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\{\n.*\n    \"run\\.instances\": \"0\\.7\\.0\",\n.*\n    \"validate\\.no_git\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\n.*\\}\n\\}\n"

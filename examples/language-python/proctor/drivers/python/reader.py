@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-PROTOCOL = 2
+PROTOCOL = 3
 NUMBER = 64
 WIDEST = 128
 PANIC = "division by zero"

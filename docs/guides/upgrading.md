@@ -9,9 +9,16 @@ Proctor isn't backward compatible: each release series, such as 0.30, reads only
 - In CI, move the series the job installs, `setup-proctor`'s `version` or the variable the workflow gives it, such as `PROCTOR_SERIES`, in the same change ([In CI](install.md#in-ci)). `proctor diff` lists that edit as the weakening `workflow_changed`, since it decides which release judges the pull request: expect it, and say in the pull request that the move needs it. `report verdict --proctor-version` takes the release `setup-proctor` installed, its `version` output, not the series.
 - The pull request that moves the series can't pass with the base commit's environment, whose `proctor.yaml` names the old series (ENV-07): it always needs a code owner's approval and `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken)).
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
-- The [driver protocol](../reference/driver-protocol.md) has been version 2 since 0.8.0, so a repository driver needs no edit after 0.8 unless its series says so.
+- The [driver protocol](../reference/driver-protocol.md) is version 3 since 0.31.0 and was version 2 from 0.8.0, so a repository driver needs no edit in a series that doesn't say so.
 
 ## 0.30 to 0.31
+
+The [driver protocol](../reference/driver-protocol.md) is now version 3, and Proctor refuses a driver of version 2 (INT-24). In each repository driver, answer `hello` with `protocol` 3 and refuse another number; nothing else needs to change. A driver may now also answer `validate` with `changes`, when one act changes several things ([What `validate` answers](../reference/driver-protocol.md#what-validate-answers)).
+
+A copy of an `http.burst` can now have a `method`, `path`, `identity` and `on` of its own, so different requests and different people race ([Requests at once](../reference/drivers/apis.md#requests-at-once)). Bursts you have keep their meaning, with two exceptions, both about copies that differ:
+
+- Each copy's target needs its own guard (EXE-09) and state check (EXE-07). Before, one was enough for all, so a copy whose `query` or body named another target could go unguarded or unread. Add the missing read.
+- In a `sequences` entry with a `model`, a write, delete or move can't be a burst whose copies have a `query`, `body` or `body_text` of their own (DSC-05), since the model can't say which of them counts. Leave it out of the model.
 
 An `http.burst` now opens a connection for every copy before it sends the first, so the copies arrive closer together; one copy could take a connection an earlier request had left open, and arrived before the others. An application that takes fewer connections at a time than the burst has copies can now refuse one: raise that limit, or send fewer copies.
 

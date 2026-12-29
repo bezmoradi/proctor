@@ -1050,6 +1050,13 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if official == "http" && op == "burst" && st.On != "" {
 		u.note("http.burst_jar", where)
 	}
+	for _, cp := range u.c.BurstCopies(st) {
+		for _, key := range []string{"method", "path", "identity", "on"} {
+			if cp[key] != nil {
+				u.note("http.burst_requests", where)
+			}
+		}
+	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "http" && op == "open" {
 		for _, key := range []string{"method", "body", "body_text", "body_base64", "body_fill", "body_file"} {
 			if with[key] != nil {

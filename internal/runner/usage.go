@@ -36,11 +36,11 @@ func usageOf(cfg *model.Config, specs []SpecFile) *usage {
 	look := func(steps []model.Step) {
 		for i := range steps {
 			st := &steps[i]
-			if st.Identity != "" {
-				identities[st.Identity] = true
-				if st.Variant != "" {
-					variants[[2]string{st.Identity, st.Variant}] = true
-				}
+			for _, id := range cfg.IdentitiesOf(st) {
+				identities[id.Name] = true
+			}
+			if st.Identity != "" && st.Variant != "" {
+				variants[[2]string{st.Identity, st.Variant}] = true
 			}
 			for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
 				for _, name := range refsIn(v) {

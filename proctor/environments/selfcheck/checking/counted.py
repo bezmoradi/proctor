@@ -26,7 +26,7 @@ def count_from_now_on(params):
 
 METHODS = {
     "hello": lambda params: {
-        "name": "a_count", "version": "0.1.0", "protocol": 2,
+        "name": "a_count", "version": "0.1.0", "protocol": 3,
         "operations": [{"name": "read", "kind": "observe", "fact_schema": {"type": "object"}, "opens_handle": False, "uses_handle": False, "credential": "none"}],
         "policy_schema": {"type": "object", "additionalProperties": False},
         "connection_schema": {"type": ["object", "null"], "additionalProperties": False}},

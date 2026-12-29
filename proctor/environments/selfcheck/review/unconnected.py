@@ -10,7 +10,7 @@ def ask(method, params):
     return json.loads(driver.stdout.readline())
 
 
-ask("hello", {"protocol": 2, "core_version": "0"})
+ask("hello", {"protocol": 3, "core_version": "0"})
 configured = ask("configure", {"policy": None, "connection": None, "secrets": {}})
 print("configure:", "refused" if "error" in configured else "accepted")
 for method, params in [("ready", {}), ("prove", {}), ("call", {"op": "code", "args": {}})]:

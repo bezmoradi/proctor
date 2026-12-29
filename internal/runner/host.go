@@ -803,9 +803,9 @@ func checkHello(h *host) []string {
 		}
 		escape := map[string]string{}
 		for _, p := range slices.Sorted(maps.Keys(op.Escape)) {
-			c, ok := expr.Canonical(p)
+			c, ok := expr.CanonicalPattern(p)
 			if !ok {
-				_, err := expr.ParsePath(p)
+				_, err := expr.ParsePattern(p)
 				msgs = append(msgs, fmt.Sprintf("%s: escape: %v", where, err))
 				c = p
 			}
@@ -821,7 +821,7 @@ func checkHello(h *host) []string {
 			op.Escape = escape
 		}
 		for what, list := range map[string][]string{"redact": op.Redact, "data": op.Data, "files": op.Files, "scan": op.Scan, "secret_args": op.SecretArgs} {
-			pattern := what == "redact" || what == "scan"
+			pattern := what == "redact" || what == "scan" || what == "data"
 			for i, p := range list {
 				c, ok := expr.Canonical(p)
 				if pattern {
@@ -1133,7 +1133,7 @@ func (sess *session) validateStep(ctx context.Context, h *host, st model.Step, s
 		}{
 			{"destructive", res.Destructive}, {"fixed_target", res.FixedTarget}, {"targets", len(res.Targets) > 0},
 			{"exact_targets", len(res.ExactTargets) > 0}, {"shows", len(res.Shows) > 0}, {"shows_entries", len(res.ShowsEntries) > 0},
-			{"state_check", res.StateCheck != nil && *res.StateCheck}, {"no_state_change", res.NoStateChange},
+			{"state_check", res.StateCheck != nil && *res.StateCheck}, {"no_state_change", res.NoStateChange}, {"changes", len(res.Changes) > 0},
 		} {
 			if f.set {
 				extra = append(extra, f.name)
@@ -1146,10 +1146,18 @@ func (sess *session) validateStep(ctx context.Context, h *host, st model.Step, s
 			}
 			problem(rule, "do", "driver %s answered %s for %s, which computes; a compute step reaches no system, so it has no target, changes nothing and checks no state: leave these out of the answer", name, strings.Join(extra, ", "), st.Do)
 		}
-		res.Destructive, res.FixedTarget, res.Targets, res.ExactTargets, res.Shows, res.ShowsEntries, res.StateCheck, res.NoStateChange = false, false, nil, nil, nil, nil, nil, false
+		res.Destructive, res.FixedTarget, res.Targets, res.ExactTargets, res.Shows, res.ShowsEntries, res.StateCheck, res.NoStateChange, res.Changes = false, false, nil, nil, nil, nil, nil, false, nil
 	}
 	for _, p := range secretArgProblems(st.Do, st.With, op.SecretArgs, h.repo, info.Problems) {
 		problem(p.Rule, p.Path, "%s", p.Message)
+	}
+	if len(res.Changes) > 0 {
+		if err := joinChanges(&res, info.Kind); err != nil {
+			return info, fmt.Errorf("driver %s: validate: %v", name, err)
+		}
+		for _, ch := range res.Changes {
+			info.Changes = append(info.Changes, model.Change{Destructive: ch.Destructive, FixedTarget: ch.FixedTarget, Targets: ch.Targets, ExactTargets: ch.ExactTargets})
+		}
 	}
 	info.Destructive, info.FixedTarget = res.Destructive, res.FixedTarget
 	info.Data = append([]string(nil), op.Data...)
@@ -1187,6 +1195,25 @@ func (sess *session) validateStep(ctx context.Context, h *host, st model.Step, s
 	}
 	info.Refs = refsIn(st.With)
 	return info, nil
+}
+
+func joinChanges(res *protocol.ValidateResult, kind string) error {
+	if kind != protocol.KindAct {
+		return fmt.Errorf("the answer gives changes for a step of kind %s, which changes nothing; leave changes out", kind)
+	}
+	if res.Destructive || res.FixedTarget || len(res.Targets) > 0 || len(res.ExactTargets) > 0 {
+		return errors.New("the answer gives both changes and destructive, fixed_target, targets or exact_targets of its own; say these in each entry of changes, and leave them out beside it")
+	}
+	for _, ch := range res.Changes {
+		res.Destructive = res.Destructive || ch.Destructive
+		res.FixedTarget = res.FixedTarget || ch.FixedTarget
+		res.Targets = append(res.Targets, ch.Targets...)
+		res.ExactTargets = append(res.ExactTargets, ch.ExactTargets...)
+	}
+	slices.Sort(res.Targets)
+	slices.Sort(res.ExactTargets)
+	res.Targets, res.ExactTargets = slices.Compact(res.Targets), slices.Compact(res.ExactTargets)
+	return nil
 }
 
 func (h *host) checkUses(res protocol.ValidateResult) error {

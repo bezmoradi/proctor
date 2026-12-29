@@ -42,8 +42,14 @@ func (t *reportedTargets) note(group string, d described) {
 	for _, x := range d.info.Targets {
 		(*m)[group][x] = true
 	}
-	if d.acts() && d.info.Destructive {
-		for _, x := range d.info.ExactTargets {
+	if !d.acts() {
+		return
+	}
+	for _, ch := range d.eachChange() {
+		if !ch.info.Destructive {
+			continue
+		}
+		for _, x := range ch.info.ExactTargets {
 			(*m)[group][refs.Template(x, "{}")] = true
 		}
 	}

@@ -36,10 +36,12 @@ func (r *Report) validateInvariants(c *model.Config) {
 				r.add(Invalid, "INT-12", p, "%s: do names driver %q, which proctor.yaml doesn't configure; add it under drivers, or name a configured one", where, driver)
 			}
 		}
-		if id, declared := c.Identities[st.Identity]; st.Identity != "" && !declared {
-			r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml; declare it under identities, or name a declared one", where, st.Identity)
-		} else if id.Minted && !c.FixtureFed(st.Identity) {
-			r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and an invariant runs outside every scenario, where no step has saved its credential; save it in a fixture step, which every invariant can use, or use an identity whose credential comes from the binding", where, st.Identity)
+		r.checkIdentitiesDeclared(p, where, st, c)
+		for _, id := range c.IdentitiesOf(st) {
+			if !c.Identities[id.Name].Minted || c.FixtureFed(id.Name) {
+				continue
+			}
+			r.add(Invalid, mintedRule, p, "%s: identity %q is minted, and an invariant runs outside every scenario, where no step has saved its credential; save it in a fixture step, which every invariant can use, or use an identity whose credential comes from the binding", id.In(where), id.Name)
 		}
 		if st.Expect.Count() == 0 {
 			r.add(Invalid, invariantRule, p, "%s: an invariant must state at least one expectation, the state that must hold after every scenario", where)
@@ -48,7 +50,7 @@ func (r *Report) validateInvariants(c *model.Config) {
 			set  bool
 			name string
 		}{
-			{len(st.Save) > 0, "save"}, {st.As != "", "as"}, {st.On != "", "on"}, {st.Variant != "", "variant"},
+			{len(st.Save) > 0, "save"}, {st.As != "", "as"}, {len(c.HandlesOf(st)) > 0, "on"}, {st.Variant != "", "variant"},
 			{st.Consistently != nil, "consistently"}, {st.Never != nil, "never"},
 			{len(st.Waive) > 0, "waive"}, {st.HasUnlessPassed(), "unless_passed"}, {st.Wait != "", "wait"}, {st.Repeat != nil, "repeat"},
 			{st.Retry != nil, "retry"}, {st.ExpectOneOf != nil, "expect_one_of"},

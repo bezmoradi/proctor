@@ -63,7 +63,7 @@ func stepKind(c *model.Config, st model.Step) string {
 	policy := resolvedPolicy(c, name)
 	switch d.Official + "." + op {
 	case "http.burst":
-		return httpRequestKind(text("method"), with["path"], nil)
+		return burstKind(c, st, text("method"))
 	case "http.request":
 		return httpRequestKind(text("method"), with["path"], policy)
 	case "lambda.url":
@@ -103,6 +103,37 @@ func stepKind(c *model.Config, st model.Step) string {
 		return stepComputes
 	}
 	return stepObserves
+}
+
+func burstKind(c *model.Config, st model.Step, method string) string {
+	copies := c.BurstCopies(&st)
+	if len(copies) == 0 {
+		return methodKind(method)
+	}
+	kind := stepObserves
+	for _, cp := range copies {
+		own := method
+		if m, given := cp["method"]; given {
+			own, _ = m.(string)
+		}
+		switch methodKind(own) {
+		case stepActs:
+			return stepActs
+		case "":
+			kind = ""
+		}
+	}
+	return kind
+}
+
+func methodKind(method string) string {
+	switch {
+	case method == "" || len(expr.NamesIn(method)) > 0:
+		return ""
+	case readMethod(method):
+		return stepObserves
+	}
+	return stepActs
 }
 
 func httpRequestKind(method string, path, policy any) string {

@@ -902,6 +902,7 @@ type StepInfo struct {
 	Accumulates              bool
 	Targets, Shows           []string
 	ExactTargets             []string
+	Changes                  []Change
 	Refs                     []string
 	Data                     []string
 	Problems                 []Problem
@@ -911,6 +912,11 @@ type StepInfo struct {
 	Files                    map[string]FileRef
 	Timeout                  time.Duration
 	TimeoutFrom              string
+}
+
+type Change struct {
+	Destructive, FixedTarget bool
+	Targets, ExactTargets    []string
 }
 
 type PolicyEntry struct {

@@ -121,7 +121,7 @@ type Report struct {
 
 	Subset bool `json:"-"`
 
-	CleanupGuards map[model.StepRef][]model.StepRef `json:"-"`
+	CleanupGuards map[model.StepRef][][]model.StepRef `json:"-"`
 
 	listed          map[string]bool
 	featuresUsed    map[string]string

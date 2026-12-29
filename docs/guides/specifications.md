@@ -89,6 +89,39 @@ steps:
     expect: { equal: { $.status: 200 }, any: { $.body.items: { name: widget, kind: tool } } }
 ```
 
+## Two people at once
+
+Some faults show only when two people act in the same moment: an admin removes a member while that member still writes. `http.burst` sends both requests at once, and each copy says what it does differently and who sends it ([Requests at once](../reference/drivers/apis.md#requests-at-once)):
+
+```yaml
+- id: team
+  do: api.request
+  identity: admin
+  with: { method: POST, path: /api/teams, body: { id: "t-${run.id}", members: [ben] } }
+  expect: { equal: { $.status: 201, $.body.id: "t-${run.id}" } }
+- id: race
+  do: api.burst
+  identity: admin
+  with:
+    method: DELETE
+    path: "/api/teams/t-${run.id}/members/ben"
+    copies:
+      - {}
+      - { method: POST, path: "/api/teams/t-${run.id}/notes", identity: ben, body: { text: hello } }
+  expect:
+    equal: { "$.answers[0].status": 204 }
+    matches: { "$.answers[1].status": "201|403" }
+- id: after
+  do: api.request
+  identity: admin
+  with: { method: GET, path: "/api/teams/t-${run.id}" }
+  expect: { equal: { $.status: 200, $.body.id: "t-${run.id}", $.body.members: [], $.body.notes: [] } }
+```
+
+Both answers to the note are right, since either request may come first. What must hold in both cases is what the last step reads: the member is gone, and so is what they wrote.
+
+One pass doesn't prove that the race can't happen: it shows that it didn't happen this time.
+
 ## Scenarios for one system
 
 A scenario that can only pass on some systems, such as one that reads what `systemctl` says about the application's service, lists them in `os`, from the systems Proctor is released for, `linux` and `darwin` (feature `spec.os`):
