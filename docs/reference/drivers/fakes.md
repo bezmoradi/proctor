@@ -75,6 +75,72 @@ A scenario whose entry holds `${run.id}` needs no mark: `with: { text_contains: 
 - Validation refuses an operation, a `with` key or a `where` path the mode doesn't have, and an `expect` or `save` path into `$.entries` naming a field the mode's entry doesn't have, `any`, `none` and `count` claims and `expect_one_of` included, so a claim on a mistyped field can't pass (exit 3, FAKE-01). It also refuses `received` in setup (FIX-03), and `${fill(...)}` and `${secret...}` anywhere. TIME-14 applies (see [Streams](apis.md#streams)).
 - A name in `where` the sim's settings file doesn't have, such as a `$.route`, `$.method`, `$.client`, `$.user` or `$.server`, is ERROR FAKE-02 at run time, never a count of 0.
 
+### The order of calls
+
+"The payment is asked for before the receipt is sent" can be read from one fake's log, since it numbers what it receives by `seq`, in the order of arrival. Two HTTP services can share one sim: put the routes of both in its file. As above, a relation says that each fake shows the act, here `checkout`.
+
+```yaml
+steps:
+  - id: mark
+    do: partners.received
+    expect: { present: [$.last_seq] }
+    save: { mark: $.last_seq }
+  - id: checkout
+    do: app.run
+    with: { command: checkout, args: ["o-${run.id}"] }
+    expect: { equal: { $.exit_code: 0 } }
+  - id: calls
+    do: partners.received
+    with: { after: "${mark}" }
+    expect: { equal: { $.count: 2, "$.entries[0].route": charge, "$.entries[1].route": receipt } }
+```
+
+When other calls may come in between, replace `calls` by two reads: save the `seq` of the first call, and claim that the second one's is larger:
+
+```yaml
+  - id: charged
+    do: partners.received
+    with: { after: "${mark}", where: { $.route: charge } }
+    expect: { equal: { $.count: 1 } }
+    save: { charged: "$.entries[0].seq" }
+  - id: receipt
+    do: partners.received
+    with: { after: "${mark}", where: { $.route: receipt } }
+    expect: { equal: { $.count: 1 }, at_least: { "$.entries[0].seq": "${charged}" } }
+```
+
+Read both after `mark`. A read after `${charged}` wouldn't see a second receipt that was sent too early.
+
+**The order of calls to two fakes can't be checked.** Each fake counts for itself, so the `seq` of one says nothing about the other's, and no matcher compares `at`, which is text, as a time. Check what the order is for instead: when the payment fails, no receipt is sent.
+
+```yaml
+steps:
+  - id: before
+    do: mail.received
+    expect: { present: [$.last_seq] }
+    save: { mails: $.last_seq }
+  - id: decline
+    do: payments.fail
+    as: declined
+    with: { route: charge, status: 402, json: { error: declined } }
+    expect: { equal: { $.active: true } }
+    save: { payments: $.last_seq }
+  - id: checkout
+    do: app.run
+    with: { command: checkout, args: ["o-${run.id}"] }
+    expect: { equal: { $.exit_code: 1, $.stdout_json.error: payment_declined } }
+  - id: asked
+    do: payments.received
+    with: { after: "${payments}", where: { $.route: charge } }
+    expect: { equal: { $.count: 1 } }
+  - id: no-receipt
+    do: mail.received
+    with: { after: "${mails}", where: { $.kind: email } }
+    expect: { equal: { $.count: 0 } }
+```
+
+This says more than the order of arrival, which doesn't show that the application waited for the payment's answer, so it is worth having with one fake too. Keep a scenario in which the payment succeeds and the receipt arrives, or an application that never sends one passes. When the application sends mail after its command or request has ended, [wait for a sign that the moment has passed](../../guides/any-machine.md#before-this-must-not-happen-wait-until-it-could-have) before `no-receipt`.
+
 ### Faults and answers
 
 The operations besides `received` change how a sim answers for one scenario: `fail` (modes `http`, `grpc` and `mail`) injects a fault, `respond` (`http`) gives a route a list of answers, `script` (`ws` and `mcp`) changes how a route or a server answers, `login` (`oidc`) says who logs in, and `seed` (`mail`) puts messages into a mailbox. Each mode's section gives its arguments. Each opens a handle that lasts until the end of the scenario, passed, failed or errored: the driver deletes it then, and any still open when it stops, and `for` (1s to 1h, default 10m) bounds it, so one a stopped run left behind ends by itself. With a `for` you wrote, the sim goes back to its usual answers when it ends, so a step can check that the application recovers. Without one, a scenario that outlasts the 10 minutes is ERROR FAKE-07, since its later steps may have met the usual answers unnoticed (feature `fake.answer_expired`).
