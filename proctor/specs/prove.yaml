@@ -152,24 +152,24 @@ scenarios:
         as: first
         with: { command: prove-long, args: [limit] }
         expect: { equal: { $.started: true } }
-      - id: first-ended
-        do: cli.output
-        on: first
-        eventually: { within: 3m, every: 1s }
-        expect:
-          equal:
-            $.exited: true
-            $.exit_code: 0
-            $.stdout_text: "UNKNOWN  FACTORS  no two numbers have this product\n  why: whether result != 4611686018427387847 holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; two unknown numbers are multiplied, so let requires keep one of them small\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: again
         do: cli.start
         as: again
         with: { command: prove-long, args: [limit] }
         expect: { equal: { $.started: true } }
+      - id: first-ended
+        do: cli.output
+        on: first
+        eventually: { within: 3m, every: 200ms }
+        expect:
+          equal:
+            $.exited: true
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  FACTORS  no two numbers have this product\n  why: whether result != 4611686018427387847 holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; two unknown numbers are multiplied, so let requires keep one of them small\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: again-ended
         do: cli.output
         on: again
-        eventually: { within: 3m, every: 1s }
+        eventually: { within: 3m, every: 200ms }
         expect:
           equal:
             $.exited: true
@@ -268,7 +268,7 @@ scenarios:
       - id: ended
         do: cli.output
         on: starts
-        eventually: { within: 3m, every: 1s }
+        eventually: { within: 3m, every: 200ms }
         expect:
           equal:
             $.exited: true
@@ -1376,7 +1376,7 @@ scenarios:
       - id: ended
         do: cli.output
         on: again
-        eventually: { within: 3m, every: 1s }
+        eventually: { within: 3m, every: 200ms }
         expect:
           equal:
             $.exited: true
@@ -1393,7 +1393,7 @@ scenarios:
       - id: ended
         do: cli.output
         on: slow
-        eventually: { within: 3m, every: 1s }
+        eventually: { within: 3m, every: 200ms }
         expect:
           equal:
             $.exited: true

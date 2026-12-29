@@ -57,14 +57,13 @@ proctor-sim http --file "$envdir/status.yaml" --addr "127.0.0.1:$status_port" \
 	</dev/null >>"$PROCTOR_INSTANCE_DIR/status.log" 2>&1 &
 echo $! >"$PROCTOR_INSTANCE_DIR/status.pid"
 
-tries=0
+deadline=$(($(date +%s) + 30))
 until curl -fs --noproxy '*' -o /dev/null --max-time 2 "http://127.0.0.1:$status_port/v1/status"; do
-	tries=$((tries + 1))
-	if [ "$tries" -ge 30 ]; then
+	if [ "$(date +%s)" -ge "$deadline" ]; then
 		tail -n 20 "$PROCTOR_INSTANCE_DIR/status.log" >&2
 		fail "the status service didn't answer on 127.0.0.1:$status_port within 30 s; its log's last lines are above"
 	fi
-	sleep 1
+	sleep 0.1
 done
 echo "up.sh: the status service answers on 127.0.0.1:$status_port"
 

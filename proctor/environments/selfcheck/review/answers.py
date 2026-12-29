@@ -75,8 +75,12 @@ for path in ["/readyz", "/readyz/../admin", "/readyz/%2e%2e/admin", "/readyz/a b
     said = "status %d" % called["result"]["fact"]["status"] if "result" in called else called["error"]["data"]["cause"]
     print("driver %s: %s, %s" % (path, checked[0]["rule"] if checked else "valid", said))
 print("driver reached /admin:", "/admin" in Provider.seen)
+before = Provider.seen.count("/readyz/slow")
 send("call", {"op": "get", "args": {"path": "/readyz/slow"}, "deadline_ms": 5000})
-time.sleep(0.3)
+for _ in range(100):
+    if Provider.seen.count("/readyz/slow") > before:
+        break
+    time.sleep(0.05)
 driver.stdin.close()
 started = time.monotonic()
 driver.wait()

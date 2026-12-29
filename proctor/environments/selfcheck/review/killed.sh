@@ -11,7 +11,7 @@ drivers:
     official: cli
     policy:
       commands:
-        work: { program: sh, args: [-c, 'i=0; while [ \$i -lt 60 ]; do i=\$((i + 1)); echo \$i >>"$tmp/work"; sleep 0.1; done; echo done'], kind: observe }
+        work: { program: sh, args: [-c, 'echo \$\$ >"$tmp/working"; i=0; while [ \$i -lt 60 ]; do i=\$((i + 1)); echo \$i >>"$tmp/work"; sleep 0.1; done; echo done'], kind: observe }
 environment: { up: env/up.sh, down: env/down.sh }
 Y
 cat >proctor/specs/a.yaml <<'Y'
@@ -31,10 +31,13 @@ if ! kill -9 "$run"; then
 	cat "$tmp/said"
 	exit 1
 fi
-sleep 0.5
 at_the_kill=$(lines)
-sleep 1.5
-if [ "$at_the_kill" -gt 0 ] && [ "$(lines)" = "$at_the_kill" ]; then
+n=0
+while kill -0 "$(cat "$tmp/working")" 2>/dev/null && [ "$n" -lt 20 ]; do
+	n=$((n + 1))
+	sleep 0.1
+done
+if [ "$at_the_kill" -gt 0 ] && [ "$n" -lt 20 ]; then
 	echo "killed: the command stopped with proctor"
 else
 	echo "killed: the command went on, from $at_the_kill lines to $(lines)"
