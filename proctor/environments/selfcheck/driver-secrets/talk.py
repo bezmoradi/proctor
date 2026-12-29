@@ -8,7 +8,6 @@ import threading
 
 class Driver:
     def __init__(self, name, policy, connection, secrets):
-        self.name = name
         self.program = subprocess.Popen(["proctor-driver-" + name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.ask("hello", {"protocol": 3, "core_version": "0"})
         self.configured = self.ask("configure", {"policy": policy, "connection": connection, "secrets": secrets})
@@ -83,3 +82,12 @@ def serve_http(answer):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server.server_port
+
+
+def serve_sqs(answer):
+    def queue(request, asked):
+        if request.headers["X-Amz-Target"].endswith("GetQueueUrl"):
+            return 200, {}, json.dumps({"QueueUrl": f"http://{request.headers['Host']}/1/shop-jobs"}).encode()
+        return 200, {}, json.dumps(answer(request, asked)).encode()
+
+    return serve_http(queue)

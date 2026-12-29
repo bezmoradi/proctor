@@ -1,7 +1,7 @@
 import hashlib
 import json
 
-from talk import Driver, closed_port, serve_http, show
+from talk import Driver, closed_port, serve_http, serve_sqs, show
 
 SECRET = "invented/key 1"
 ALICE = {"identity": "alice", "variant": "", "scheme": "header", "value": SECRET}
@@ -39,13 +39,11 @@ mcp.end()
 
 
 def queue(request, asked):
-    if request.headers["X-Amz-Target"].endswith("GetQueueUrl"):
-        return 200, {}, json.dumps({"QueueUrl": f"http://{request.headers['Host']}/1/shop-jobs"}).encode()
     text = json.loads(asked)["MessageBody"]
-    return 200, {}, json.dumps({"MessageId": "one", "MD5OfMessageBody": hashlib.md5(text.encode()).hexdigest()}).encode()
+    return {"MessageId": "one", "MD5OfMessageBody": hashlib.md5(text.encode()).hexdigest()}
 
 
-sqs = Driver("sqs", {"queues": {"jobs": "shop-jobs"}}, {"endpoint": f"http://127.0.0.1:{serve_http(queue)}", "region": "us-east-1"}, {"access_key": "invented-id-1", "secret_key": SECRET})
+sqs = Driver("sqs", {"queues": {"jobs": "shop-jobs"}}, {"endpoint": f"http://127.0.0.1:{serve_sqs(queue)}", "region": "us-east-1"}, {"access_key": "invented-id-1", "secret_key": SECRET})
 sent = sqs.call("send", {"queue": "jobs", "body": "x" * 4090 + SECRET})
 show("sqs cut", sent if "error" in sent else sent["result"]["evidence"]["request_excerpt"].replace("x" * 4090, "4090 x and "))
 sqs.end()

@@ -4,7 +4,7 @@ import json
 import sys
 import time
 
-from talk import Driver, message, serve, serve_http
+from talk import Driver, message, serve, serve_http, serve_sqs
 
 TEXTS = {
     "an object": '{"a": [{"b": 1}, {"b": 2}], "c": {"b": 1.50}} ',
@@ -64,14 +64,12 @@ ws.end()
 
 
 def queue(request, asked):
-    if request.headers["X-Amz-Target"].endswith("GetQueueUrl"):
-        return 200, {}, json.dumps({"QueueUrl": f"http://{request.headers['Host']}/1/shop-jobs"}).encode()
     if request.headers["X-Amz-Target"].endswith("GetQueueAttributes"):
-        return 200, {}, json.dumps({"Attributes": dict.fromkeys(["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible", "ApproximateNumberOfMessagesDelayed"], "0")}).encode()
-    return 200, {}, json.dumps({"Messages": [{"MessageId": name, "ReceiptHandle": name, "Body": text, "MD5OfBody": hashlib.md5(text.encode()).hexdigest()} for name, text in TEXTS.items()]}).encode()
+        return {"Attributes": dict.fromkeys(["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible", "ApproximateNumberOfMessagesDelayed"], "0")}
+    return {"Messages": [{"MessageId": name, "ReceiptHandle": name, "Body": text, "MD5OfBody": hashlib.md5(text.encode()).hexdigest()} for name, text in TEXTS.items()]}
 
 
-sqs = Driver("sqs", {"queues": {"jobs": "shop-jobs"}}, {"endpoint": f"http://127.0.0.1:{serve_http(queue)}", "region": "us-east-1"}, {"access_key": "invented-id-1", "secret_key": "invented-key-1"})
+sqs = Driver("sqs", {"queues": {"jobs": "shop-jobs"}}, {"endpoint": f"http://127.0.0.1:{serve_sqs(queue)}", "region": "us-east-1"}, {"access_key": "invented-id-1", "secret_key": "invented-key-1"})
 peeked = sqs.call("peek", {"queue": "jobs"})
 for kept in peeked["result"]["fact"]["messages"] if "result" in peeked else [{"message_id": message(peeked)}]:
     print(f"sqs, {kept['message_id']}: {told(kept.get('body', 'no JSON'))}")
