@@ -6,7 +6,7 @@
 - `checkpoints` checks the environment invariants after each prefix of a scenario's steps, run with the scenario's cleanup, not only after the whole of it ([Checkpoints](#checkpoints)).
 - `implications` checks a claim on every fact a scenario's or table's steps produce ([Implications](#implications)).
 - `sequences` runs scenarios made of a template's steps in generated orders ([Sequences](#sequences)).
-- `faults` runs scenarios with a fake's fault added first ([Faults](#faults)).
+- `faults` runs scenarios with a [fake](../concepts.md#drivers-fakes-and-simulators)'s fault added first ([Faults](#faults)).
 - `expectations` changes each expectation of a scenario's steps slightly, one at a time, and reports each under which the scenario still passes as an expectation that checks nothing ([Expectations](#expectations)).
 - `differential` runs the generated rows against the application and a reference build, and reports where their facts differ ([Comparing with a reference](#comparing-with-a-reference)).
 - `catalogue` runs the checks each requirement names, and reports a requirement they checked only in part, or not at all, in the run ([Catalogue checks](#catalogue-checks)).

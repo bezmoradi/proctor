@@ -163,7 +163,7 @@ proctor env down                    # down for each instance this checkout keeps
 
 ## Processes on the host
 
-A program `up` starts on the host, such as the application itself or a sim, runs in the background, with standard input from `/dev/null` and its output in a log of the instance's folder; `up` records its process ID there for `down`:
+A program `up` starts on the host, such as the application itself or a [simulator](../concepts.md#drivers-fakes-and-simulators), runs in the background, with standard input from `/dev/null` and its output in a log of the instance's folder; `up` records its process ID there for `down`:
 
 ```sh
 proctor-sim http --file proctor/environments/sims/payments.yaml --addr "127.0.0.1:$(port 1)" \
@@ -452,4 +452,4 @@ services:
 
 ## Watching a subprocess
 
-To see how the application starts another program, such as a command-line tool it bundles or an agent it runs, put `proctor-spy` in front of that program in the environment. It records each run's arguments, the names of its environment variables and whether a secret reached it, and a fake of mode `spy` reads the records. `up` copies the real program out of the image and makes the record file empty, and a Compose overlay for local runs mounts the spy in the program's place. In front of a long-running service, use it in local runs only; in a one-shot job it works in an authoritative run too. [Programs the application starts](../reference/drivers/fakes.md#programs-the-application-starts) has the scripts, the overlay, the job's service and the record's fields.
+To see how the application starts another program, such as a command-line tool it bundles or an agent it runs, put `proctor-spy` in front of that program in the environment. It records each run's arguments, the names of its environment variables and whether a secret reached it, and a fake driver of mode `spy` reads the records. `up` copies the real program out of the image and makes the record file empty, and a Compose overlay for local runs mounts the spy in the program's place. In front of a long-running service, use it in local runs only; in a one-shot job it works in an authoritative run too. [Programs the application starts](../reference/drivers/fakes.md#programs-the-application-starts) has the scripts, the overlay, the job's service and the record's fields.

@@ -8,7 +8,7 @@ The script:
 
 - runs on linux and darwin, amd64 and arm64, and stops with one line on anything else, or when `curl`, `tar`, `git`, or `sha256sum` or `shasum` is missing; it needs no Go;
 - downloads the release's archive for your platform, checks it against the SHA-256 written into the script and against the archive's own `SHA256SUMS`, and checks that its `proctor version` prints the release's version;
-- installs `proctor`, its drivers, the simulators, [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox) and [`proctor-spy`](../reference/drivers/fakes.md#programs-the-application-starts) together into one folder, `~/.local/bin` by default, without sudo, since `proctor` refuses a driver whose checksum it doesn't hold (INT-17);
+- installs `proctor`, its drivers, the [simulators](../concepts.md#drivers-fakes-and-simulators), [`proctor-sandbox`](../reference/drivers/programs.md#proctor-sandbox) and [`proctor-spy`](../reference/drivers/fakes.md#programs-the-application-starts) together into one folder, `~/.local/bin` by default, without sudo, since `proctor` refuses a driver whose checksum it doesn't hold (INT-17);
 - changes nothing in the folder when a download or check fails.
 
 `latest` is the newest published release that isn't a prerelease; `releases/download/v<version>/install.sh` installs that version.
@@ -123,8 +123,8 @@ To move a suite to a newer series, make the edits [Upgrading](upgrading.md) list
 
 Each feature records the release that brought it, which `proctor version --features` prints beside its name. Validation finds only the uses the specification set shows, and [Features](../reference/features.md) says for each feature whether it does; for one it doesn't find, such as a check Proctor makes, a flag or a binding key, name a release that has it by hand. Besides `proctor.yaml`, the manifest and the specifications, it reads:
 
-- the `environment` scripts, and every `.sh` or `.bash` file under `proctor/` they name, again and again up to 64 files, for `PROCTOR_SHARED_DIR`, `PROCTOR_CHECKOUT` and the programs `proctor-spy` and `proctor-sim` and the variable `PROCTOR_SPY_FILE`. A name in a comment counts too. It doesn't see a script reached any other way, such as through a variable or from a Compose file, or a sim's flags, such as `proctor-sim http --proxy`;
-- a fake's `mode`: a sim mode counts as using `sim.modes`, and modes `custom` and `spy` as using `fake.file`, mode `spy` also `spy.jsonl`.
+- the `environment` scripts, and every `.sh` or `.bash` file under `proctor/` they name, again and again up to 64 files, for `PROCTOR_SHARED_DIR`, `PROCTOR_CHECKOUT` and the programs `proctor-spy` and `proctor-sim` and the variable `PROCTOR_SPY_FILE`. A name in a comment counts too. It doesn't see a script reached any other way, such as through a variable or from a Compose file, or a simulator's flags, such as `proctor-sim http --proxy`;
+- a fake's `mode`: a simulator mode counts as using `sim.modes`, and modes `custom` and `spy` as using `fake.file`, mode `spy` also `spy.jsonl`.
 
 `validate --json` gives the lowest release with every feature the specifications use as `report.lowest_release`. Without `requires`, nothing is refused, and a `validate` that finds nothing else wrong ends with a note, the block to add, and that lowest release with the feature that sets it. The block names the lowest release with every feature used, or this build's series when that release is of an earlier series, since a project names the series it is written for; `"0.30"` when the newest feature used came in 0.30.0, `"0.30.2"` when one came in 0.30.2. `report.requires_proctor` gives the value with `--json`. `proctor init` writes `requires` the same way.
 

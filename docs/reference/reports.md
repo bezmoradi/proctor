@@ -218,7 +218,7 @@ A binding can hold a value by mistake where a variable's name belongs. So the re
 - in a local run, the same names. The scripts get every other variable of Proctor's environment too, which the report doesn't list, since it would describe the machine of whoever ran it: a result that depends on one needs `--environment-var` in an authoritative run or a rehearsal, whose report names it;
 - with `--reuse-instance`, only those the drivers can get, since no script ran. The report doesn't show what `proctor env up` was given.
 
-The report has no hash of `proctor-sim`, `proctor-spy` or another program the environment's scripts start: Proctor doesn't start them and can't see which file ran, so it records the scripts' hashes and the names of the variables passed to them. To pin a sim, start it from an image by digest in a protected file, or have `up` check its SHA-256.
+The report has no hash of `proctor-sim`, `proctor-spy` or another program the environment's scripts start: Proctor doesn't start them and can't see which file ran, so it records the scripts' hashes and the names of the variables passed to them. To pin a simulator, start it from an image by digest in a protected file, or have `up` check its SHA-256.
 
 #### Summary
 

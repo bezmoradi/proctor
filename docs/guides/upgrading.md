@@ -28,7 +28,7 @@ With `app_logs: { otel: … }`, Proctor reads the receiver's log records once mo
 
 An authoritative run whose job is in a reusable workflow of another repository now compares the workflow that calls it with the base's: `trust.workflow_changed` is `true` when a pull request adds or changes the calling workflow, and the job summary says that the result isn't authoritative until the change is approved. It was always `not_applicable`, which now means that a workflow lives in another repository and nothing Proctor could compare differs. A verdict of your own that accepts only `not_applicable` now stops such a pull request. The checkout can stay as it is: the calling workflow's commit is the one the run tests. If that commit can't be read all the same, the run exits 4 (MODE-04). A run whose calling workflow lives in another repository but whose job's lives in yours no longer exits 4 for that: it reports `true` when the job's workflow is new or differs from the base's, and `not_applicable` when it doesn't. A local reusable workflow between the calling workflow and the job's still isn't compared; `proctor diff` lists it ([The authoritative report](../reference/reports.md#the-authoritative-report)).
 
-`proctor diff` now lists a field of a sim's answer that changed from `null` to `{}` or back ([Simulator route files](../reference/diff.md#simulator-route-files)).
+`proctor diff` now lists a field of a simulator's answer that changed from `null` to `{}` or back ([Simulator route files](../reference/diff.md#simulator-route-files)).
 
 `proctor diff` now lists a gRPC route added or moved ahead of another as `sim_route_match_widened`, no longer as added, when their messages hold one value in two spellings, such as `5` and `"5"` ([Simulator route files](../reference/diff.md#simulator-route-files)).
 
@@ -70,7 +70,7 @@ When Ctrl-C or SIGTERM comes, every command that reads a repository now waits fo
 
 A text a driver marks as cut, such as `$.body_text` beside `body_truncated: true`, now ends before a value Proctor hides when the cut falls inside that value, so an approved transcript that holds such a text can change: read the received one and approve it again. Texts without the mark, and what is judged on them, stay as they were ([Cut text](../reference/specifications.md#cut-text)).
 
-With `redact.json_paths`, the HTTP, WebSocket and MCP sims keep `[redacted]` in place of a whole body or message that is meant as JSON but that they can't read as one JSON value, or whose object holds a key twice, and `body_invalid` then says in general words what is wrong. A claim on the `body_text` or `text` of such an entry has to change: claim `body_invalid`, the count or the status instead. In the MCP sim, `client_info`, `protocol_version` and `capabilities` follow `json_paths` as well, and in the gRPC sim `redact.fields` keeps `message_invalid` to general words ([Hiding what a fake records](../reference/drivers/fakes.md#hiding-what-a-fake-records)).
+With `redact.json_paths`, the HTTP, WebSocket and MCP simulators keep `[redacted]` in place of a whole body or message that is meant as JSON but that they can't read as one JSON value, or whose object holds a key twice, and `body_invalid` then says in general words what is wrong. A claim on the `body_text` or `text` of such an entry has to change: claim `body_invalid`, the count or the status instead. In the MCP simulator, `client_info`, `protocol_version` and `capabilities` follow `json_paths` as well, and in the gRPC simulator `redact.fields` keeps `message_invalid` to general words ([Hiding what a fake records](../reference/drivers/fakes.md#hiding-what-a-fake-records)).
 
 `proctor skill install` writes the skill that teaches an agent to work with Proctor to `~/.agents/skills/`, or with `--project` to the repository's `.agents/skills/`, for coding agents other than Claude Code, whose plugin holds the same skill ([The skill](agents.md#the-skill)). Remove a copy you made by hand there first, or give `--replace`.
 
@@ -148,8 +148,8 @@ The mail simulator now also records an IMAP command it refused: a claim that cou
 - An authoritative run counts a changed file joined to a cli command's one-letter option, such as `-fscripts/build.awk`, so the change needs a code owner's approval (exit 4, INT-23) ([A cli suite](ci-github.md#a-cli-suite)).
 - An authoritative run refuses a cli `container` that joins another container's namespace, has a device cgroup rule or request (`--gpus`), was started with `systempaths=unconfined`, or mounts a `.docker` folder (exit 4, MODE-06): start it without them. One with an ordinary volume, refused before, passes ([Commands in a container](../reference/drivers/programs.md#commands-in-a-container)).
 - `proctor-sandbox` refuses an image that declares a `VOLUME`, such as a database's (exit 125): give the path a `--tmpfs PATH:SIZE`, or use another image.
-- `proctor-sim http` and `grpc` exit 2 on an unquoted date, and `http`, `grpc`, `ws` and `mcp` on a number that can't be held exactly: quote it ([The file a sim serves](../reference/drivers/fakes.md#the-file-a-sim-serves)).
-- A `matches` pattern with an unbalanced parenthesis, such as `x)|(?:order`, is refused in a sim's file, a fake's `where` and a cli or http policy, where it matched part of a text: correct it.
+- `proctor-sim http` and `grpc` exit 2 on an unquoted date, and `http`, `grpc`, `ws` and `mcp` on a number that can't be held exactly: quote it ([The file a simulator serves](../reference/drivers/fakes.md#the-file-a-simulator-serves)).
+- A `matches` pattern with an unbalanced parenthesis, such as `x)|(?:order`, is refused in a simulator's file, a fake's `where` and a cli or http policy, where it matched part of a text: correct it.
 - `validate` refuses an http header value that holds a control character (exit 3, EXE-01), where only the run did.
 - Every driver refuses a `ca_bundle` that isn't a regular file, or isn't an absolute path, with one wording, and a certificate file over 1 MiB (exit 3): kafka, rabbitmq, redis, mongodb and cassandra waited forever for a named pipe, and `fake`, dynamodb and sqs took a relative path.
 
@@ -159,7 +159,7 @@ The mail simulator now also records an IMAP command it refused: a claim that cou
 - A step whose `with` has two keys that are the same once their references are filled in is an ERROR, where one of the two values was sent at random.
 - A driver that comes back after a crash with another `redact` list stops, where the values its first list hid could be printed.
 - `report show`, `discover --replay` and `mutants html` refuse a named pipe, where they waited for it forever.
-- `proctor diff` compares every specification the manifest lists, also one under `environments/` or without a `.yaml` name, compares a sim's `.json` file, and lists a removed `proctor.yaml` as `not_analysed` and a check that became `never` as `time_check_changed`: expect weakenings it missed ([proctor diff](../reference/diff.md)).
+- `proctor diff` compares every specification the manifest lists, also one under `environments/` or without a `.yaml` name, compares a simulator's `.json` file, and lists a removed `proctor.yaml` as `not_analysed` and a check that became `never` as `time_check_changed`: expect weakenings it missed ([proctor diff](../reference/diff.md)).
 - A last log line at a failing level counts before its line break is written, after one more `flush_wait` for its rest, and a run whose log can't be read after the last scenario exits 2, where it could exit 0 ([Application logs](specifications.md#application-logs)).
 - A log export the receiver refuses while a scenario runs is an error of the log check, and a secret the log holds with escapes is found, where both passed ([Application logs](specifications.md#application-logs)).
 - A secret in telemetry is also found in bytes, a scope's attributes or version, a `tracestate`, and an attribute another one with the same name hid; with `app_logs.otel`, also in a record's resource, scope and event name. Each passed.
@@ -181,7 +181,7 @@ The mail simulator now also records an IMAP command it refused: a claim that cou
 - `discover` answers `unexercised` for a fault that never fired in a scenario that sets a fault or answers of its own, where it counted those as the fault ([Faults](discovery.md#faults)).
 - A `--report` file exists before the run ends, marked `unfinished`, so a script that waits for the file must wait for the run instead ([Results and reasons](../reference/reports.md#results-and-reasons)).
 - A run removes the folder of a checkout, its `shared/` included, that nothing used for 14 days, and one it can't remove is a line on stderr, where a deleted checkout's stopped the run ([Logs, numbers and what is left running](environments.md#logs-numbers-and-what-is-left-running)).
-- With the `fake` driver, a `where` whose path is written with brackets, such as `$['route']`, and names a route the sim doesn't have is ERROR FAKE-02, where it counted 0. `where: { $.command: STORE }` also reads `UID STORE`, as `FETCH` did `UID FETCH`, so a claim that the application changed no flags can fail now. Mail refused for its declared size leaves a `refusal` entry ([Fakes](../reference/drivers/fakes.md)).
+- With the `fake` driver, a `where` whose path is written with brackets, such as `$['route']`, and names a route the simulator doesn't have is ERROR FAKE-02, where it counted 0. `where: { $.command: STORE }` also reads `UID STORE`, as `FETCH` did `UID FETCH`, so a claim that the application changed no flags can fail now. Mail refused for its declared size leaves a `refusal` entry ([Fakes](../reference/drivers/fakes.md)).
 - A driver stops what a call is doing when Proctor itself is killed, where a cli command or a query went on by itself.
 - An excerpt of an http or grpc body shows a count of tokens, such as `max_tokens`, and a list of hits, such as `secret_hits`, as reports do, where some were `[redacted]`.
 
@@ -323,7 +323,7 @@ The first list is what a suite, its scripts or its machine may need changed; the
 
 ## 0.17 to 0.18
 
-- A fake read no longer sets `overflow` for a cut entry; claims that a cut part could change fail. Fields renamed: the mail sim's `body_truncated` is `text_truncated` and `html_truncated`, an attachment's and a ws message's `truncated` is `text_truncated`, and `sqs.peek`'s and `desktop.text`'s `truncated` is `overflow`, with `overflow_reason`.
+- A fake read no longer sets `overflow` for a cut entry; claims that a cut part could change fail. Fields renamed: the mail simulator's `body_truncated` is `text_truncated` and `html_truncated`, an attachment's and a ws message's `truncated` is `text_truncated`, and `sqs.peek`'s and `desktop.text`'s `truncated` is `overflow`, with `overflow_reason`.
 - A fake `where` path with a negative index is refused (FAKE-01).
 
 ## 0.16 to 0.17

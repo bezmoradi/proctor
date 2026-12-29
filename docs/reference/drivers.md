@@ -1,6 +1,6 @@
 # Driver reference
 
-Each official driver's operations, facts, policy, binding and limits, and the simulators, are on the page of its family below. A driver of your own is a [repository driver](../guides/repository-drivers.md), and every driver speaks the [driver protocol](driver-protocol.md). An official driver refuses a URL in its binding, such as a `base_url` or an `endpoint`, whose port isn't a number from 1 to 65535 when it reads the binding (exit 3), so a run stops at once instead of waiting out `--ready-timeout`, and `proctor validate --reuse-instance` finds it too. Every duration an official driver or sim reads, in its policy, a step's `with` or a settings file, is written as in [Durations](specifications.md#durations), such as `500ms` or `1h30m`.
+Each official driver's operations, facts, policy, binding and limits, and the simulators, are on the page of its family below. A driver of your own is a [repository driver](../guides/repository-drivers.md), and every driver speaks the [driver protocol](driver-protocol.md). An official driver refuses a URL in its binding, such as a `base_url` or an `endpoint`, whose port isn't a number from 1 to 65535 when it reads the binding (exit 3), so a run stops at once instead of waiting out `--ready-timeout`, and `proctor validate --reuse-instance` finds it too. Every duration an official driver or simulator reads, in its policy, a step's `with` or a settings file, is written as in [Durations](specifications.md#durations), such as `500ms` or `1h30m`.
 
 ## APIs
 
@@ -59,15 +59,16 @@ Each official driver's operations, facts, policy, binding and limits, and the si
 
 ## Fakes
 
-[Fakes](drivers/fakes.md): each fake stands in for a service the application calls, and the [`fake`](drivers/fakes.md#the-fake-driver) driver, in the fake's mode, reads what it received and changes how it answers for one scenario. `proctor-sim MODE` is the fake for:
+[Fakes](drivers/fakes.md) stand in for the services the application calls ([how drivers, fakes and simulators differ](../concepts.md#drivers-fakes-and-simulators)). The [`fake`](drivers/fakes.md#the-fake-driver) driver, in the fake's mode, reads what a fake received and changes how it answers for one scenario. Proctor's own fakes are its simulators, one for each of these modes of `proctor-sim`:
 
-- [`http`](drivers/fakes.md#http-fakes): an HTTP service, a fixed HTTPS host or an AI model's API.
-- [`ws`](drivers/fakes.md#websocket-fakes): a WebSocket service the application connects to as a client.
-- [`oidc`](drivers/fakes.md#openid-connect-fakes): the OpenID Connect provider the application logs its users in through.
-- [`mail`](drivers/fakes.md#mail-fakes): a mail provider over SMTP and IMAP.
-- [`ses`](drivers/fakes.md#ses-fakes): Amazon SES, for the email the application sends through its API.
-- [`grpc`](drivers/fakes.md#grpc-fakes): a gRPC service the application calls.
-- [`mcp`](drivers/fakes.md#mcp-fakes): an MCP server the application connects to as a client.
-- [`otel`](drivers/telemetry.md): an OpenTelemetry receiver, which the `otel` driver reads the spans and log records the application exported to.
+- [`http`](drivers/fakes.md#http-simulator): an HTTP service, a fixed HTTPS host or an AI model's API.
+- [`ws`](drivers/fakes.md#websocket-simulator): a WebSocket service the application connects to as a client.
+- [`oidc`](drivers/fakes.md#openid-connect-simulator): the OpenID Connect provider the application logs its users in through.
+- [`mail`](drivers/fakes.md#mail-simulator): a mail provider over SMTP and IMAP.
+- [`ses`](drivers/fakes.md#ses-simulator): Amazon SES, for the email the application sends through its API.
+- [`grpc`](drivers/fakes.md#grpc-simulator): a gRPC service the application calls.
+- [`mcp`](drivers/fakes.md#mcp-simulator): an MCP server the application connects to as a client.
 
-The same driver reads a [fake you write yourself](drivers/fakes.md#fakes-you-write), in any language (mode `custom`), and the runs [`proctor-spy`](drivers/fakes.md#programs-the-application-starts) records of a program the application starts (mode `spy`). [Simulators in containers](drivers/fakes.md#simulators-in-containers) says how to run a simulator in a container, and how to reach one from a client that refuses private addresses or ignores the proxy.
+`proctor-sim otel` isn't a fake but a [receiver](drivers/telemetry.md): the application exports its spans and log records to it, and the `otel` driver reads them.
+
+The `fake` driver also reads a [fake you write yourself](drivers/fakes.md#fakes-you-write), in any language (mode `custom`), and the runs [`proctor-spy`](drivers/fakes.md#programs-the-application-starts) records of a program the application starts (mode `spy`). [Simulators in containers](drivers/fakes.md#simulators-in-containers) says how to run a simulator in a container, and how to reach one from a client that refuses private addresses or ignores the proxy.

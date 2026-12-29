@@ -8,6 +8,19 @@ Proctor's words, and the model behind its checks. Each term links to the page th
 - **Protected inputs:** the files whose change changes what Proctor checks: everything under the folder holding `proctor.yaml` (`proctor/` by default), `.github/`, `.gitattributes`, `.gitmodules`, `.lfsconfig`, CODEOWNERS, and any `protected_paths`. CODEOWNERS makes a person approve each change to them; Proctor finds and lists the changes, and approves nothing.
 - **Weakening:** a protected change after which the checks catch less, such as a removed assertion, an added waiver, a longer wait or a step moved into setup. `proctor diff` lists weakenings first, and lists every added step with what it asserts. See [`proctor diff`](reference/diff.md).
 
+## Drivers, fakes and simulators
+
+```text
+Proctor -> driver -> your application -> simulator
+```
+
+Each arrow points from the one that calls to the one that answers. Proctor's driver calls your application, and your application calls a simulator as if it were the real service.
+
+- **Driver:** a program on Proctor's side that runs one kind of step, such as `http`, `postgres` or `browser`: it acts on the application or looks at something. **Official drivers** ship with Proctor, and `proctor` refuses one whose checksum it doesn't hold (INT-17). A **repository driver** lives in your repository, in any language that speaks the [driver protocol](reference/driver-protocol.md); an authoritative run starts the base commit's source, in a runtime image `proctor.yaml` pins by digest or on the CI machine (see [Repository drivers](guides/repository-drivers.md)).
+- **Fake:** anything that stands in for a service the application calls, such as a payment provider, so no test reaches the real one. The application starts the conversation; the fake answers and records what it got. There are three kinds: a simulator, a [fake you write yourself](reference/drivers/fakes.md#fakes-you-write), and [`proctor-spy`](reference/drivers/fakes.md#programs-the-application-starts), which stands in front of a program the application starts and records each run. A local emulator, such as one for DynamoDB, stands in for a service too, but the driver of that service reads it.
+- **Simulator:** a fake that comes with Proctor, one for each kind of service, such as `proctor-sim http` or `proctor-sim mail`. Names and the programs' messages shorten the word to `sim`, as in `sim_target`. `proctor-sim otel` is a receiver, not a fake: the application only exports its telemetry to it.
+- **`fake` driver:** how Proctor looks into a fake. Like every driver it is on Proctor's side: it reads what the fake recorded, and can change how a simulator answers for one scenario (see [Fakes](reference/drivers/fakes.md)).
+
 ## Scenarios and steps
 
 - **Scenario:** one behavior, as a list of steps that run in order. A **table** is many scenarios from one step, or a list of steps, and a list of rows.
@@ -26,9 +39,8 @@ Proctor's words, and the model behind its checks. Each term links to the page th
 - **Destructive act and guard:** a DELETE, PUT, PATCH or declared destructive POST on a **fixed target**, one whose path or body holds neither `${run.id}`, a [`${uuid.<label>}`](reference/specifications.md#uuids) nor a saved value, could destroy data that isn't the run's. It needs an earlier read of that target, its **guard**, or a written waiver (EXE-09).
 - **Waiver:** a written reason that turns one rule off for one step, such as `waive: { EXE-07: <reason> }`. Only EXE-07, EXE-09, FIX-05 and HTTP-09 can be waived, and `proctor diff` lists each added waiver as a weakening.
 
-## Drivers, bindings and identities
+## Policies, bindings and identities
 
-- **Driver:** a program that runs a kind of step, such as `http`, `postgres` or `browser`. **Official drivers** ship with Proctor, and `proctor` refuses one whose checksum it doesn't hold (INT-17). A **repository driver** lives in your repository, in any language that speaks the [driver protocol](reference/driver-protocol.md); an authoritative run starts the base commit's source, in a runtime image `proctor.yaml` pins by digest or on the CI machine (see [Repository drivers](guides/repository-drivers.md)).
 - **Policy:** a driver's settings in `proctor.yaml`, such as the http driver's declared reads or the docker driver's scope. It is a protected input, so widening it shows in `proctor diff`.
 - **Binding:** where the application runs and which credentials to use, kept apart from the specifications: base URLs, socket paths, and the names of environment variables that hold tokens. One agreement can run against several environments, each with its own binding. In local mode the environment's `up` script writes it; in authoritative mode the trusted workflow does, or the base commit's `up`.
 - **Identity:** a user or client a step acts as. `proctor.yaml` declares identities; the binding says which environment variable holds each one's token. A **minted** identity's token is instead one a step of the scenario, or a [fixture](guides/specifications.md#fixtures) step for every scenario, obtains, such as from a sign-in ([Credentials a step obtains](reference/specifications.md#credentials-a-step-obtains)). A **variant** is another credential for the same identity, such as an expired token, sent with `variant: <name>`; one listed under `variants` must be refused with 401 or 403 (AUTH-06), and one under `accepted_variants` needn't be.
