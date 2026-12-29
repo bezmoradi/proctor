@@ -15,6 +15,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 const (
@@ -152,7 +153,10 @@ func (d *driver) validateBurst(p protocol.ValidateParams) protocol.ValidateResul
 		v.add("EXE-01", "$.with.method", "unsupported method %s; use one of %s", show(args["method"]), strings.Join(methods, ", "))
 	}
 	path, _ := args["path"].(string)
-	declared := readRequest{method: method, path: path}
+	declared := readRequest{method: method}
+	if !refs.Has(path) {
+		declared.path = refs.Literal(path)
+	}
 	declaredDestructive := d.policy.destructive[declared]
 	v.r.Destructive = destructive(method) || declaredDestructive
 	if declaredDestructive {
