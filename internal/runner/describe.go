@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 
 	"github.com/bezmoradi/proctor/protocol"
-
 	"proctor/internal/model"
 	"proctor/internal/parallel"
 	"proctor/internal/runlog"

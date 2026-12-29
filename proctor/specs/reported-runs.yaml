@@ -1019,20 +1019,20 @@ scenarios:
               PASS     MISTYPED   MISTYPED
               PASS     OTHER-CASE OTHER-CASE
               PASS     UNLIKE     UNLIKE
-              NOTE     MISTYPED step s, absent $.body.erorr: $.body has error, which is written almost like erorr, and absent passes for a mistyped path; if you meant that field, correct the path
+              NOTE     MISTYPED step s, absent $.body.errors: $.body has error, which is written almost like errors, and absent passes for a mistyped path; if you meant that field, correct the path
               NOTE     OTHER-CASE step s, absent $.body.error_code: $.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path
               RESULT: FAILED (exit 1, local, non-authoritative)
               == --brief
               PROCTOR FAIL: BROKEN step s: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: invalid UTF-8 at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
               PROCTOR FAIL: HALF step s: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: half a character (\ud800) at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
               PROCTOR FAIL: HALF-KEY step s: equal $.body.name: expected "a", but the response body isn't valid JSON (body_invalid: half a character (\udc00) at byte 15), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
-              PROCTOR NOTE: MISTYPED step s, absent $.body.erorr: $.body has error, which is written almost like erorr, and absent passes for a mistyped path; if you meant that field, correct the path
+              PROCTOR NOTE: MISTYPED step s, absent $.body.errors: $.body has error, which is written almost like errors, and absent passes for a mistyped path; if you meant that field, correct the path
               PROCTOR NOTE: OTHER-CASE step s, absent $.body.error_code: $.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path
               RESULT: FAILED: 3 failed, 0 errors, 0 not run, 5 passed of 8 scenarios (exit 1, local, non-authoritative)
               exit 1
               == the JSON report
-                            "target": "$.body.erorr",
-                            "note": "$.body has error, which is written almost like erorr, and absent passes for a mistyped path; if you meant that field, correct the path"
+                            "target": "$.body.errors",
+                            "note": "$.body has error, which is written almost like errors, and absent passes for a mistyped path; if you meant that field, correct the path"
                             "target": "$.body.error_code",
                             "note": "$.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path"
                             "target": "$.body.password",

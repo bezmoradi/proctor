@@ -61,7 +61,7 @@ get() { printf "%s\n" "  - { id: $1, name: $1, steps: [{ id: s, do: http.request
 	get HALF half '$.body.name: "a\uFFFDb"'
 	get HALF-KEY half-key '$.body.name: a'
 	get PAIR pair '$.body.name: "\U0001F600 \\ud800"'
-	get MISTYPED refused '$.body.id: 1' '$.body.erorr'
+	get MISTYPED refused '$.body.id: 1' '$.body.errors'
 	get OTHER-CASE refused '$.body.id: 1' '$.body.error_code'
 	get UNLIKE refused '$.body.id: 1' '$.body.password, $.body.ids'
 } >proctor/specs/a.yaml
