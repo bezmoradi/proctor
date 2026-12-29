@@ -4,7 +4,7 @@ tmp=$(mktemp -d) || exit 9
 . proctor/environments/selfcheck/skill/lib.sh
 install
 files "$agents"
-for f in SKILL.md references/drivers.md references/environment.md references/fakes.md; do
+for f in SKILL.md references/drivers.md references/environment.md references/fakes.md references/proofs.md; do
 	grep -q "\"$f\": \"$(sum "$skill/$f")\"" "$skill/.proctor-skill.json" || echo "$f: the record has another SHA-256"
 done
 grep -q "\"version\": \"$version\"" "$skill/.proctor-skill.json" || echo "the record has another version"

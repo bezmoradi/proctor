@@ -149,7 +149,7 @@ Skip this for a change nothing outside the application can see, such as a refact
 
 ## The skill
 
-The skill `working-with-proctor` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, [write the scenario before the code](#write-the-scenario-first), run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside its `SKILL.md`, pick the driver for each technology and the fake for each upstream service and set up the environment. They hold no reference of their own: they point to these pages.
+The skill `working-with-proctor` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, [write the scenario before the code](#write-the-scenario-first), run `validate`, `run`, `diff` and `mutate`, write [proofs](../reference/proofs.md) whose rules say enough, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside its `SKILL.md`, pick the driver for each technology and the fake for each upstream service, set up the environment, and say how to write and read a proof. They hold no reference of their own: they point to these pages.
 
 Claude Code gets it with [the plugin](#the-claude-code-plugin). For any other agent that reads [Agent Skills](https://agentskills.io/specification), install it for yourself, or for everyone who works in a repository:
 

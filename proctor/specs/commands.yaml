@@ -1514,6 +1514,7 @@ scenarios:
                 ./skills/working-with-proctor/references/drivers.md
                 ./skills/working-with-proctor/references/environment.md
                 ./skills/working-with-proctor/references/fakes.md
+                ./skills/working-with-proctor/references/proofs.md
               This is the skill of Proctor VERSION, written by `proctor skill install`. Before anything else, run `proctor version`.
               every link leads to a file
               install: exit 0
@@ -1541,6 +1542,7 @@ scenarios:
                 ./references/drivers.md
                 ./references/environment.md
                 ./references/fakes.md
+                ./references/proofs.md
               install: exit 3
                 proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: SKILL.md (edited), notes.md (not written by Proctor), references/retired.md (removed). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
                 nothing changed on disk
@@ -1551,13 +1553,14 @@ scenarios:
                 ./references/drivers.md
                 ./references/environment.md
                 ./references/fakes.md
+                ./references/proofs.md
               install: exit 0
                 Nothing changed: TMP/home/.agents/skills/working-with-proctor already holds the skill of Proctor VERSION.
               install: exit 3
                 proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: references/mine.md (not written by Proctor). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
                 nothing changed on disk
               install: exit 3
-                proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: SKILL.md (not written by Proctor), references/drivers.md (not written by Proctor), references/environment.md (not written by Proctor), references/fakes.md (not written by Proctor). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: SKILL.md (not written by Proctor), references/drivers.md (not written by Proctor), references/environment.md (not written by Proctor), references/fakes.md (not written by Proctor), references/proofs.md (not written by Proctor). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
                 nothing changed on disk
               install: exit 3
                 proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: .proctor-skill.json (not a record Proctor wrote), SKILL.md (not written by Proctor). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
@@ -1598,6 +1601,7 @@ scenarios:
                 ./skills/working-with-proctor/references/drivers.md
                 ./skills/working-with-proctor/references/environment.md
                 ./skills/working-with-proctor/references/fakes.md
+                ./skills/working-with-proctor/references/proofs.md
 
   - id: CMD-048
     name: "proctor skill install --project writes to the repository's top level from any folder in it, refuses outside a repository and never writes through a link in the repository"
@@ -1619,6 +1623,7 @@ scenarios:
                 ./skills/working-with-proctor/references/drivers.md
                 ./skills/working-with-proctor/references/environment.md
                 ./skills/working-with-proctor/references/fakes.md
+                ./skills/working-with-proctor/references/proofs.md
               written by `proctor skill install --project`
               install --project: exit 3
                 proctor skill install: TMP/repo/.agents/skills/working-with-proctor isn't as Proctor wrote it: SKILL.md (edited). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --project --replace
