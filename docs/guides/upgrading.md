@@ -13,6 +13,8 @@ Proctor isn't backward compatible: each release series, such as 0.30, reads only
 
 ## 0.30 to 0.31
 
+An `http.burst` now opens a connection for every copy before it sends the first, so the copies arrive closer together; one copy could take a connection an earlier request had left open, and arrived before the others. An application that takes fewer connections at a time than the burst has copies can now refuse one: raise that limit, or send fewer copies.
+
 A fake's `where` with an exact `$.seq`, such as `where: { $.seq: 1 }`, now finds the entry; it never did, so a claim that no such entry exists passed for the wrong reason and now fails when there is one ([Reading what a fake received](../reference/drivers/fakes.md#reading-what-a-fake-received)).
 
 With `app_logs: { otel: … }`, Proctor reads the receiver's log records once more after the last scenario, as it reads a log file, so a run can now fail, or end as an ERROR, under the report's `app_log_secrets` ([Application logs](specifications.md#application-logs)).

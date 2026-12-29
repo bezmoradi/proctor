@@ -269,6 +269,8 @@ func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.Cal
 		body []byte
 		err  *protocol.Error
 	}
+	client, done := d.clientAtOnce(ctx, outs[0].req.URL, len(outs))
+	defer done()
 	answers := make([]answer, len(outs))
 	limit := maxBodyBytes / len(outs)
 	gate := make(chan struct{})
@@ -276,7 +278,7 @@ func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	for i := range outs {
 		wg.Go(func() {
 			<-gate
-			resp, err := d.client.Do(outs[i].req)
+			resp, err := client.Do(outs[i].req)
 			if err != nil {
 				answers[i].err = protocol.Errorf(requestCause(err), "request failed: %v%s", err, tlsHint(err))
 				return

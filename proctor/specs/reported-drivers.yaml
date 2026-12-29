@@ -265,3 +265,15 @@ scenarios:
               oidc, nothing hidden: the log holds the secret 4 times, the printed messages 3 times, the answers 3 times
               ws, nothing hidden: the log holds the secret 2 times, the printed messages 2 times, the answers 2 times
               mail, nothing hidden: the log holds the secret 14 times, the printed messages 0 times, the answers 0 times
+  - id: RPD-015
+    name: "no copy of an http.burst takes the connection an earlier request left open, which would arrive before the others"
+    steps:
+      - id: burst
+        do: cli.run
+        with: { command: reported-drivers, args: [own-lines] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              own-lines: exit 0: PASS     L-1|RESULT: PASSED
