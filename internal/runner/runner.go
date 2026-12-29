@@ -939,10 +939,7 @@ func (r *Runner) knowBound() {
 		if env == "" {
 			return ""
 		}
-		v, ok := r.opt.Env.Lookup(env)
-		if !ok || strings.ContainsAny(v, "\r\n") {
-			return ""
-		}
+		v, _ := r.opt.Env.Lookup(env)
 		return v
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.b.Identities)) {

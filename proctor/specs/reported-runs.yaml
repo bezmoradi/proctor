@@ -559,3 +559,16 @@ scenarios:
               the output can't be written: exit 2
               the log of this run
               writing the output: write /dev/stdout: file too large
+  - id: RPR-028
+    name: "a secret of several lines that the binding names and no step uses is hidden in what a driver writes to stderr"
+    steps:
+      - id: said
+        do: cli.run
+        with: { command: reported-runs, args: [driver-said] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 2
+              the driver's stderr: the key is [redacted]
