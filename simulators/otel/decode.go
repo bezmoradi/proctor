@@ -36,8 +36,6 @@ type fault struct {
 	msg    string
 }
 
-func (f *fault) Error() string { return f.msg }
-
 func badData(format string, args ...any) *fault {
 	return &fault{http.StatusBadRequest, codeInvalidArgument, fmt.Sprintf(format, args...)}
 }
