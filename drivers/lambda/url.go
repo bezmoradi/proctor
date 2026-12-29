@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -259,7 +260,7 @@ func urlResponse(inv invocation, method string) (map[string]any, error) {
 	if body == "" {
 		return fact, nil
 	}
-	v, reason := strictJSON([]byte(body))
+	v, reason, _ := onejson.DecodeStrict([]byte(body))
 	ct, _ := headers[contentType].(string)
 	switch {
 	case reason == "":
