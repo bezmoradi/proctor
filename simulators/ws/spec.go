@@ -147,7 +147,7 @@ func ParseBehaviour(m map[string]any, at simyaml.Path) (Behaviour, *simyaml.Spec
 		}
 	}
 	if v, ok := m["close"]; ok {
-		c, err := parseClose(v, at.Key("close"), true)
+		c, err := parseClose(v, at.Key("close"))
 		if err != nil {
 			return b, err
 		}
@@ -339,12 +339,8 @@ func ValidCloseCode(code int) bool {
 	return false
 }
 
-func parseClose(v any, at simyaml.Path, delay bool) (*CloseSpec, *simyaml.SpecError) {
-	keys := []string{"code", "reason"}
-	if delay {
-		keys = append(keys, "delay")
-	}
-	m, err := simyaml.Object(v, at, "close", keys...)
+func parseClose(v any, at simyaml.Path) (*CloseSpec, *simyaml.SpecError) {
+	m, err := simyaml.Object(v, at, "close", "code", "reason", "delay")
 	if err != nil {
 		return nil, err
 	}
@@ -424,7 +420,7 @@ func parseRule(v any, at simyaml.Path) (Rule, *simyaml.SpecError) {
 		r.Reply = fs
 	}
 	if cv, ok := m["close"]; ok {
-		c, err := parseClose(cv, at.Key("close"), true)
+		c, err := parseClose(cv, at.Key("close"))
 		if err != nil {
 			return r, err
 		}

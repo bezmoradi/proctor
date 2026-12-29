@@ -528,14 +528,6 @@ func (o runOptions) mode() string {
 	return ""
 }
 
-func reportInternal(who string, v any, report string, authoritative, asJSON bool, stdout, stderr io.Writer) int {
-	mode := ""
-	if authoritative {
-		mode = authoritativeMode
-	}
-	return internalReport(who, v, report, mode, asJSON, stdout, stderr)
-}
-
 func internalReport(who string, v any, report, authMode string, asJSON bool, stdout, stderr io.Writer) int {
 	msg := safe("Proctor failed internally (a panic, recovered): " + fmt.Sprint(v))
 	fmt.Fprintln(stderr, who+": "+msg)

@@ -73,7 +73,7 @@ func Restrict(add ...Fence) []string {
 	for _, name := range slices.Sorted(maps.Keys(used)) {
 		p := used[name]
 		for _, d := range variants(p) {
-			if fencedBy(d, true, fresh) {
+			if fencedBy(d, fresh) {
 				ran = append(ran, fmt.Sprintf("%s already ran from %s, which is %s; an authoritative run runs its own tools only from folders outside the checkout and the binding's program folders, so keep the tested program's folder off PATH: give the program to the cli driver through the binding's programs, and to the environment scripts with --environment-var", name, p, why(d, true)))
 				break
 			}
@@ -134,9 +134,9 @@ func why(p string, file bool) string {
 	return ""
 }
 
-func fencedBy(p string, file bool, list []Fence) bool {
+func fencedBy(file string, list []Fence) bool {
 	for _, f := range list {
-		if covers(f, p, file) {
+		if covers(f, file, true) {
 			return true
 		}
 	}

@@ -96,7 +96,7 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 					fmt.Fprintf(stderr, "%s: %s\n", proveCommand, unremoved(err))
 				}
 			}
-			code = reportInternal(proveCommand, v, o.reportTo.path, false, o.json, stdout, stderr)
+			code = internalReport(proveCommand, v, o.reportTo.path, "", o.json, stdout, stderr)
 		}
 	}()
 	defer func() { o.reportTo.noteWithheld(proveCommand, stderr) }()

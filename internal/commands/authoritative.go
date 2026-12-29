@@ -421,7 +421,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	stopped := len(ar.Violations)+len(ar.Errors) > 0
 	if stopped && ctx.Err() == nil && rep != nil && rep.Config != nil {
-		v, e := runner.Precheck(rep.Config, nil, runner.Options{Authoritative: true, Env: &runner.BindingEnv{}, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
+		v, e := runner.Precheck(rep.Config, runner.Options{Authoritative: true, Env: &runner.BindingEnv{}, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
 		ar.Violations = append(ar.Violations, v...)
 		ar.Errors = append(ar.Errors, e...)
 	}

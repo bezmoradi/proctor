@@ -280,13 +280,13 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 	return sess, nil
 }
 
-func Precheck(cfg *model.Config, b *model.Binding, opt Options) (violations, errs []string) {
+func Precheck(cfg *model.Config, opt Options) (violations, errs []string) {
 	opt, err := opt.withDefaults(cfg)
 	if err != nil {
 		return nil, nil
 	}
 	s := &scrubber{}
-	_, probs := planSession(context.Background(), cfg, b, opt, s, true)
+	_, probs := planSession(context.Background(), cfg, nil, opt, s, true)
 	for i, m := range probs.msgs {
 		if probs.codes[i] == ExitIntegrity {
 			violations = append(violations, s.clean(m))

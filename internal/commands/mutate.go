@@ -82,7 +82,7 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	defer func() {
 		if v := recover(); v != nil {
 			log.panicked(v)
-			code = reportInternal("proctor mutate", v, o.reportTo.path, false, o.json, stdout, stderr)
+			code = internalReport("proctor mutate", v, o.reportTo.path, "", o.json, stdout, stderr)
 		}
 	}()
 	defer func() { o.reportTo.noteWithheld("proctor mutate", stderr) }()
