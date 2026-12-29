@@ -795,12 +795,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	wg.Wait()
 	caught.Raise()
-	for k, rn := range rns {
-		rn.Settle(parts[k].Outcome)
-	}
-	runner.AddLeftOver(queue, parts)
-	out := runner.Combine(opt.RunID, parts, specFiles(rep), opt.Placed, manifestOrder(rep))
-	out.ScrubWith(opt.Scrub)
+	out := runner.Judging{RunID: opt.RunID, Queue: queue, Want: specFiles(rep), Placed: opt.Placed, Order: manifestOrder(rep), Scrub: opt.Scrub}.Combine(rns, parts)
 	if rd != nil {
 		if err := rd.finish(out, rep, ar.Mode, rep.Commit); err != nil {
 			ar.failure("writing the received transcripts' manifest: " + err.Error())

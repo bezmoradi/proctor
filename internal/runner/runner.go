@@ -1211,7 +1211,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	return out
 }
 
-func (r *Runner) Settle(out *Outcome) {
+func (r *Runner) settle(out *Outcome) {
 	own := ownResults(out)
 	r.applyTranscripts(out)
 	r.applyApprovedLogs(out, own)

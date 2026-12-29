@@ -742,23 +742,7 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 		for _, vars := range bound {
 			inputs.BindingVariables = append(inputs.BindingVariables, vars...)
 		}
-		for k, rn := range ran {
-			if rn != nil {
-				rn.Settle(testedParts[k].Outcome)
-			}
-		}
-		runner.AddLeftOver(queue, testedParts)
-		out = runner.Merge(opt.RunID, testedParts, files, placed, manifestOrder(rep))
-		if out.Target == "" {
-			var targets []string
-			for _, run := range tested.Runs {
-				if run.Target != "" && !slices.Contains(targets, run.Target) {
-					targets = append(targets, run.Target)
-				}
-			}
-			out.Target = strings.Join(targets, ", ")
-		}
-		out.ScrubWith(opt.Scrub)
+		out = runner.Judging{RunID: opt.RunID, Queue: queue, Want: files, Placed: placed, Order: manifestOrder(rep), Scrub: opt.Scrub}.Merge(ran, testedParts)
 		tested.finish(opt.Scrub)
 		if out.OnlyOSNotListed(testedParts) {
 			out.ExitCode, out.Result = exitOK, partialResult
@@ -859,6 +843,7 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 				return
 			}
 			run.Target, run.bound = b.Environment, true
+			parts[k].Target = b.Environment
 			env := &runner.BindingEnv{Written: written}
 			bound[k] = bindingVariables(in.Index, b, env)
 			iopt := opt

@@ -140,8 +140,7 @@ func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []
 	}
 	defer rn.Close()
 	part := runner.Part{Instance: ci.inst, Outcome: rn.Run(ctx)}
-	rn.Settle(part.Outcome)
 	stoppedPart(&part, rn)
-	runner.AddLeftOver(opt.Queue, []runner.Part{part})
-	return runner.Combine(part.Outcome.RunID, []runner.Part{part}, specs, opt.Placed, manifestOrder(rep)), nil
+	judging := runner.Judging{RunID: part.Outcome.RunID, Queue: opt.Queue, Want: specs, Placed: opt.Placed, Order: manifestOrder(rep), Scrub: opt.Scrub}
+	return judging.Combine([]*runner.Runner{rn}, []runner.Part{part}), nil
 }
