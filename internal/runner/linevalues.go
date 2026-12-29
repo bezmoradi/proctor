@@ -31,15 +31,11 @@ type wholeValue struct {
 	what  string
 }
 
-func oneLineBreak(v string) string {
-	return strings.ReplaceAll(strings.Trim(v, "\r\n"), "\r\n", "\n")
-}
-
 func (l *lineValues) add(v string) (first int, ok bool) {
 	if !strings.Contains(v, "\n") {
 		return 0, false
 	}
-	v = oneLineBreak(v)
+	v = unbroken(v)
 	if first, before := l.added[v]; before {
 		return first, true
 	}

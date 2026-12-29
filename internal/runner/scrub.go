@@ -29,15 +29,21 @@ const (
 type scrubber struct {
 	mu      sync.Mutex
 	values  textTree
-	numbers textTree
-	known   textTree
-	whats   map[string]string
-	inLogs  textTree
-	logged  map[string]string
 	lines   lineValues
+	numbers textTree
+	whats   map[string]knownForm
 	parts   map[string]bool
 	over    *scrubber
-	tell    func(values, numbers []string)
+	tell    func(Learned)
+}
+
+type Learned struct {
+	Values, Numbers []string
+}
+
+type knownForm struct {
+	what  string
+	inLog bool
 }
 
 type knownValue struct {
@@ -61,9 +67,9 @@ type SharedScrub struct{ s *scrubber }
 
 func NewSharedScrub() *SharedScrub { return &SharedScrub{s: &scrubber{}} }
 
-func (sh *SharedScrub) Tell(tell func(values, numbers []string)) { sh.s.tell = tell }
+func (sh *SharedScrub) Tell(tell func(Learned)) { sh.s.tell = tell }
 
-func (sh *SharedScrub) Learn(values, numbers []string) { sh.s.learn(values, numbers) }
+func (sh *SharedScrub) Learn(l Learned) { sh.s.learn(l) }
 
 func (sh *SharedScrub) LearnTexts(texts []string) {
 	for _, t := range texts {
@@ -96,36 +102,23 @@ func (s *scrubber) cleanOutput(t string, startCut bool) string {
 
 func (s *scrubber) know(v, what string) {
 	s.add(v)
-	if len(v) < minScrubbed {
-		return
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.knowLocked(v, what)
+	s.nameLocked(forms(v), knownForm{what: what, inLog: len(unbroken(v)) >= minInLog})
 }
 
-func (s *scrubber) knowLocked(v, what string) {
-	if _, before := s.whats[v]; before {
-		return
-	}
-	if s.whats == nil {
-		s.whats = map[string]string{}
-	}
-	s.known.add(v)
-	s.whats[v] = what
-	in := oneLineBreak(v)
-	if len(in) < minInLog {
-		return
-	}
-	if s.logged[in] == "" {
-		if s.logged == nil {
-			s.logged = map[string]string{}
+func (s *scrubber) nameLocked(values []string, known knownForm) {
+	for _, v := range values {
+		if first, ok := s.lines.add(v); ok && known.inLog && s.lines.whats[first] == "" {
+			s.lines.whats[first] = known.what
 		}
-		s.logged[in] = what
-		s.inLogs.add(in)
-	}
-	if first, ok := s.lines.add(v); ok && s.lines.whats[first] == "" {
-		s.lines.whats[first] = what
+		if _, before := s.whats[v]; before {
+			continue
+		}
+		if s.whats == nil {
+			s.whats = map[string]knownForm{}
+		}
+		s.whats[v] = known
 	}
 }
 
@@ -133,33 +126,35 @@ func (s *scrubber) knownCount() int {
 	count := 0
 	for _, layer := range s.layers() {
 		layer.mu.Lock()
-		count += len(layer.known.all)
+		count += len(layer.whats)
 		layer.mu.Unlock()
 	}
 	return count
 }
 
-func (s *scrubber) knownIn(texts ...string) []string {
-	return s.whatsIn(func(layer *scrubber) (*textTree, map[string]string) { return &layer.known, layer.whats }, texts...)
-}
-
-func (s *scrubber) loggedIn(text string) []string {
-	return s.whatsIn(func(layer *scrubber) (*textTree, map[string]string) { return &layer.inLogs, layer.logged }, oneLineBreak(text))
-}
-
-func (s *scrubber) whatsIn(of func(*scrubber) (*textTree, map[string]string), texts ...string) []string {
-	var found []knownValue
-	seen := map[string]bool{}
+func (s *scrubber) eachKnown(text string, visit func(at int, value string, known knownForm)) {
 	for _, layer := range s.layers() {
 		layer.mu.Lock()
-		tree, whats := of(layer)
-		for _, v := range tree.in(texts...) {
-			if !seen[v] {
-				seen[v] = true
-				found = append(found, knownValue{value: v, what: whats[v]})
-			}
+		if len(layer.whats) > 0 {
+			layer.values.find(text, func(at, id int) {
+				v := layer.values.all[id]
+				if known, named := layer.whats[v]; named {
+					visit(at, v, known)
+				}
+			})
 		}
 		layer.mu.Unlock()
+	}
+}
+
+func (s *scrubber) knownIn(counts func(knownForm) bool, texts ...string) []string {
+	var found []knownValue
+	for _, text := range texts {
+		s.eachKnown(text, func(_ int, value string, known knownForm) {
+			if counts(known) {
+				found = append(found, knownValue{value: value, what: known.what})
+			}
+		})
 	}
 	slices.SortStableFunc(found, func(a, b knownValue) int { return len(b.value) - len(a.value) })
 	var whats []string
@@ -171,8 +166,12 @@ func (s *scrubber) whatsIn(of func(*scrubber) (*textTree, map[string]string), te
 	return whats
 }
 
+func anywhere(knownForm) bool { return true }
+
+func inAppLog(known knownForm) bool { return known.inLog }
+
 func (s *scrubber) leaked(t string) (string, bool) {
-	found := s.knownIn(t, decoded(t))
+	found := s.knownIn(anywhere, t, decoded(t))
 	if len(found) == 0 {
 		return "", false
 	}
@@ -212,13 +211,13 @@ func (s *scrubber) holds(vs ...any) []string {
 	for _, v := range vs {
 		leaves(v)
 	}
-	return s.knownIn(texts...)
+	return s.knownIn(anywhere, texts...)
 }
 
 func (s *scrubber) inLog(texts ...string) []string {
 	var found []string
 	look := func(form string) {
-		for _, what := range s.loggedIn(form) {
+		for _, what := range s.knownIn(inAppLog, form) {
 			if !slices.Contains(found, what) {
 				found = append(found, what)
 			}
@@ -232,51 +231,32 @@ func (s *scrubber) inLog(texts ...string) []string {
 }
 
 func (s *scrubber) add(v string) {
-	if len(v) < minScrubbed {
-		return
+	if values := forms(v); values != nil {
+		s.learn(Learned{Values: values})
 	}
-	forms := []string{v}
-	if q := regexp.QuoteMeta(v); q != v {
-		forms = append(forms, q)
-	}
-	for _, raw := range append([]string(nil), forms...) {
-		for _, html := range []bool{true, false} {
-			var b strings.Builder
-			enc := json.NewEncoder(&b)
-			enc.SetEscapeHTML(html)
-			if enc.Encode(raw) == nil {
-				q := strings.TrimSuffix(b.String(), "\n")
-				if q = q[1 : len(q)-1]; !slices.Contains(forms, q) {
-					forms = append(forms, q)
-				}
-			}
-		}
-	}
-	s.learn(forms, nil)
 }
 
-func (s *scrubber) learn(values, numbers []string) {
+func (s *scrubber) learn(l Learned) {
 	s.mu.Lock()
-	knownValues, knownNumbers := len(s.values.all), len(s.numbers.all)
-	for _, v := range values {
-		s.values.add(v)
+	added := s.addLocked(l)
+	s.mu.Unlock()
+	if s.tell != nil && len(added.Values)+len(added.Numbers) > 0 {
+		s.tell(added)
+	}
+}
+
+func (s *scrubber) addLocked(l Learned) Learned {
+	for _, v := range l.Values {
 		s.lines.add(v)
 	}
-	for _, n := range numbers {
-		s.numbers.add(n)
-	}
-	newValues, newNumbers := slices.Clone(s.values.all[knownValues:]), slices.Clone(s.numbers.all[knownNumbers:])
-	s.mu.Unlock()
-	if s.tell != nil && len(newValues)+len(newNumbers) > 0 {
-		s.tell(newValues, newNumbers)
-	}
+	return Learned{Values: s.values.addAll(l.Values), Numbers: s.numbers.addAll(l.Numbers)}
 }
 
 func (s *scrubber) addNumber(v string) {
 	if len(v) < minScrubbed {
 		return
 	}
-	s.learn(nil, []string{v, regexp.QuoteMeta(v)})
+	s.learn(Learned{Numbers: []string{v, regexp.QuoteMeta(v)}})
 }
 
 func (s *scrubber) addLeaves(v any) {
@@ -307,19 +287,14 @@ func (s *scrubber) absorb(o *scrubber) {
 
 func (s *scrubber) absorbLayer(o *scrubber) {
 	o.mu.Lock()
-	values, numbers, known, whats := slices.Clone(o.values.all), slices.Clone(o.numbers.all), slices.Clone(o.known.all), maps.Clone(o.whats)
+	l := Learned{Values: slices.Clone(o.values.all), Numbers: slices.Clone(o.numbers.all)}
+	whats := maps.Clone(o.whats)
 	o.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, v := range values {
-		s.values.add(v)
-		s.lines.add(v)
-	}
-	for _, v := range numbers {
-		s.numbers.add(v)
-	}
-	for _, v := range known {
-		s.knowLocked(v, whats[v])
+	s.addLocked(l)
+	for v, known := range whats {
+		s.nameLocked([]string{v}, known)
 	}
 }
 

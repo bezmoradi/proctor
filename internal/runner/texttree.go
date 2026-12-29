@@ -53,6 +53,14 @@ func (t *textTree) add(v string) {
 	t.longest = max(t.longest, len(v))
 }
 
+func (t *textTree) addAll(texts []string) (added []string) {
+	before := len(t.all)
+	for _, v := range texts {
+		t.add(v)
+	}
+	return slices.Clone(t.all[before:])
+}
+
 func (t *textTree) find(text string, visit func(at, id int)) {
 	for at := range len(text) {
 		if !t.starts[text[at]] {
