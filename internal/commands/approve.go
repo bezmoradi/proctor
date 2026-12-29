@@ -213,6 +213,10 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 		}
 		fmt.Fprintln(stdout, d.Changed())
 		fmt.Fprintf(stdout, "Approve %s? [y/N] ", safe(a.entry.Approved))
+		if unwritten(stdout) {
+			fmt.Fprintf(stderr, "proctor approve: the question couldn't be shown, so no answer was read; %d of %d written\n", written, len(todo))
+			return exitError
+		}
 		answer, err := in.ReadString('\n')
 		if err != nil && answer == "" {
 			fmt.Fprintln(stdout)
