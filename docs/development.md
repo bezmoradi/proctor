@@ -8,7 +8,7 @@ sh scripts/check-arch.sh
 sh scripts/check-build.sh
 ```
 
-`scripts/check-build.sh` builds Proctor into a temporary folder, runs `proctor version` and `proctor version --features`, runs `scripts/check-docs.sh` against that build, and fails when the build changed a file in the checkout.
+`scripts/check-build.sh` builds Proctor into a temporary folder, or the one it is given, runs `proctor version` and `proctor version --features`, runs `scripts/check-docs.sh` against that build, and fails when the build changed a file in the checkout.
 
 `scripts/check-docs.sh` checks that the reference pages list what the code defines, and prints every difference with where to fix it. It asks the `proctor` you give it, or the one on `PATH`:
 
