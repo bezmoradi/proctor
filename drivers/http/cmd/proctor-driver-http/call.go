@@ -23,7 +23,6 @@ import (
 	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/onejson"
 	"github.com/bezmoradi/proctor/protocol/redact"
-	"github.com/bezmoradi/proctor/protocol/secretname"
 )
 
 const (
@@ -456,32 +455,10 @@ func redactedBody(body []byte) []byte {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(redactSecrets(v, false)); err != nil {
+	if err := enc.Encode(redact.SensitiveFields(v)); err != nil {
 		return body
 	}
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
-}
-
-func redactSecrets(v any, secret bool) any {
-	switch x := v.(type) {
-	case string:
-		if secret {
-			return redact.Mark
-		}
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = redactSecrets(e, secret || secretname.Sensitive(k))
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = redactSecrets(e, secret)
-		}
-		return out
-	}
-	return v
 }
 
 func excerpt(b []byte) string {
@@ -490,12 +467,4 @@ func excerpt(b []byte) string {
 		s += fmt.Sprintf("\n[%d more bytes]", len(b)-len(s))
 	}
 	return s
-}
-
-func sensitiveHeader(name string) bool {
-	switch strings.ToLower(name) {
-	case "authorization", "proxy-authorization", "cookie", "set-cookie":
-		return true
-	}
-	return false
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/refs"
+	"github.com/bezmoradi/proctor/protocol/requestpath"
 )
 
 const (
@@ -51,7 +52,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		}
 		if s, ok := args["value"].(string); ok {
 			for _, m := range refs.NamesIn(s) {
-				if n, ok := fillSize(m); ok && n > maxValue {
+				if n, ok := refs.FillSize(m); ok && n > maxValue {
 					v.add("BROWSER-05", "$.with.value", "${%s} is longer than the %d bytes fill types; fill a shorter value", m, maxValue)
 				}
 			}
@@ -62,7 +63,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		if w, ok := args["wait_for"].(string); ok {
 			switch {
 			case strings.HasPrefix(w, "/"):
-				if err := checkPath(w, false); err != nil {
+				if err := requestpath.Check(w, false); err != nil {
 					v.add("BROWSER-04", "$.with.wait_for", "wait_for: %v", err)
 				}
 			case strings.TrimSpace(w) == "":
@@ -115,7 +116,7 @@ func (v *validation) open(args map[string]any, p protocol.ValidateParams) {
 	if path, ok := args["path"].(string); ok {
 		v.r.FixedTarget = !refs.Has(path)
 		v.r.Targets = []string{"page" + refs.Template(path, "{}")}
-		if err := checkPath(path, false); err != nil {
+		if err := requestpath.Check(path, false); err != nil {
 			v.add("BROWSER-01", "$.with.path", "%v", err)
 		}
 	}
@@ -153,7 +154,7 @@ func (v *validation) navigate(args map[string]any) {
 		v.add("BROWSER-01", "$.with", "give path (with query) to go to a page under base_url, or reload: true to load the page again")
 	}
 	if s, ok := path.(string); ok {
-		if err := checkPath(s, false); err != nil {
+		if err := requestpath.Check(s, false); err != nil {
 			v.add("BROWSER-01", "$.with.path", "%v", err)
 		}
 	}
@@ -228,7 +229,7 @@ func (v *validation) page(args map[string]any) {
 func (v *validation) onlyInData(at string, value any) {
 	reported := map[string]bool{}
 	for _, n := range refNames(value) {
-		if (isFill(n) || isSecret(n)) && !reported[n] {
+		if (refs.IsFill(n) || refs.IsSecret(n)) && !reported[n] {
 			reported[n] = true
 			v.add("HTTP-02", at, "${%s} may be used only in the value of %s.%s", n, Name, OpFill)
 		}

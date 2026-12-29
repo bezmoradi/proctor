@@ -933,7 +933,7 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		u.note("references.uuid", where)
 	}
 	for _, ex := range st.Expects() {
-		if ex != nil && heldBy([]any{ex.Excludes, ex.Differs}).any(expr.IsSecret) {
+		if ex != nil && heldBy([]any{ex.Excludes, ex.Differs}).any(refs.IsSecret) {
 			u.note("references.secret_matchers", where)
 		}
 	}
@@ -960,7 +960,7 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 			}
 		}
 	}
-	if fillMessageDrivers[official] && sent.any(expr.IsFill) {
+	if fillMessageDrivers[official] && sent.any(refs.IsFill) {
 		u.note("references.fill_messages", where)
 	}
 	if official == "dynamodb" && holdsSetForm([]any{st.With, st.Expect, st.ExpectOneOf, st.Save}) {

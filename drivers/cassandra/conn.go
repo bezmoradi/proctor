@@ -20,7 +20,9 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/cabundle"
+	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -30,8 +32,6 @@ const (
 	PageSize       = 1000
 	ConnectTimeout = 5 * time.Second
 	maxHosts       = 16
-	deadlineMargin = 250 * time.Millisecond
-	minStatement   = 10 * time.Millisecond
 	defaultPort    = 9042
 )
 
@@ -164,10 +164,10 @@ func (b *binding) hostsText() string {
 }
 
 func (b *binding) scrub(s string) string {
-	if b != nil && b.password != "" {
-		s = strings.ReplaceAll(s, b.password, "[redacted]")
+	if b == nil {
+		return s
 	}
-	return s
+	return redact.Values(s, b.password)
 }
 
 type recorder struct {
@@ -219,7 +219,7 @@ func (c *conn) cluster() *gocql.ClusterConfig {
 	cfg.Keyspace = c.keyspace
 	cfg.Consistency = consistencies[c.level]
 	cfg.ConnectTimeout = ConnectTimeout
-	cfg.Timeout = MaxTimeout
+	cfg.Timeout = dbtimeout.Max
 	cfg.NumConns = 1
 	cfg.PageSize = PageSize
 	cfg.ReconnectionPolicy = &gocql.ConstantReconnectionPolicy{MaxRetries: 1, Interval: time.Second}
@@ -324,19 +324,6 @@ func (c *conn) ping(ctx context.Context) error {
 	return nil
 }
 
-func callTimeout(ctx context.Context, limit time.Duration) (time.Duration, error) {
-	t := limit
-	if dl, ok := ctx.Deadline(); ok {
-		if left := time.Until(dl) - deadlineMargin; left < t {
-			t = left
-		}
-	}
-	if t < minStatement {
-		return 0, protocol.Errorf(protocol.CauseTimeout, "the deadline leaves no time to run the query")
-	}
-	return t, nil
-}
-
 func requestError(err error) (gocql.RequestError, bool) {
 	if re, ok := errors.AsType[gocql.RequestError](err); ok {
 		return re, true
@@ -373,7 +360,7 @@ func (c *conn) query(ctx context.Context, stmt string, args []any) ([]string, []
 	if err := c.open(ctx); err != nil {
 		return nil, nil, err
 	}
-	timeout, err := callTimeout(ctx, c.timeout)
+	timeout, err := dbtimeout.Left(ctx, c.timeout)
 	if err != nil {
 		return nil, nil, err
 	}

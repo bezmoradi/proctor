@@ -37,10 +37,8 @@ const (
 )
 
 var (
-	savedRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	valueRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
-	fillRE   = regexp.MustCompile(`^fill\(`)
-	secretRE = regexp.MustCompile(`^secret\.`)
+	savedRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	valueRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 var (
@@ -327,9 +325,9 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		}
 		for _, n := range names {
 			switch {
-			case secretRE.MatchString(n):
+			case refs.IsSecret(n):
 				v.add("HTTP-02", path, refs.SecretRefusal("otel"), n, "a telemetry filter")
-			case fillRE.MatchString(n):
+			case refs.IsFill(n):
 				v.add("HTTP-02", path, refs.FillRefusal, n, "a telemetry filter")
 			case refs.RunScoped(n), savedRE.MatchString(n):
 				scoped = true
@@ -396,7 +394,7 @@ func references(s string) ([]string, error) {
 		return nil, err
 	}
 	for _, n := range found {
-		if n != "run.id" && !savedRE.MatchString(n) && !valueRE.MatchString(n) && !fillRE.MatchString(n) && !secretRE.MatchString(n) && !refs.Computed(n) {
+		if n != "run.id" && !savedRE.MatchString(n) && !valueRE.MatchString(n) && !refs.IsFill(n) && !refs.IsSecret(n) && !refs.Computed(n) {
 			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", n)
 		}
 		names = append(names, n)

@@ -21,6 +21,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/cabundle"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/urlport"
@@ -491,10 +492,5 @@ func (d *Driver) Shutdown() {
 }
 
 func (d *Driver) scrub(s string) string {
-	for _, secret := range d.secrets {
-		if secret != "" {
-			s = strings.ReplaceAll(s, secret, "[redacted]")
-		}
-	}
-	return s
+	return redact.Values(s, d.secrets...)
 }

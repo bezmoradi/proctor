@@ -22,6 +22,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/requestpath"
 )
 
 const hidden = "[hidden]"
@@ -143,7 +144,7 @@ func (d *Driver) buildCredential(a openArgs, cred *protocol.Credential) (credent
 }
 
 func (d *Driver) pageURL(a openArgs) (string, error) {
-	if err := checkPath(a.Path, true); err != nil {
+	if err := requestpath.Check(a.Path, true); err != nil {
 		return "", err
 	}
 	q := url.Values{}
@@ -573,7 +574,7 @@ func (d *Driver) click(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	var waitSel selector
 	switch {
 	case strings.HasPrefix(a.WaitFor, "/"):
-		if err := checkPath(a.WaitFor, true); err != nil {
+		if err := requestpath.Check(a.WaitFor, true); err != nil {
 			return protocol.CallResult{}, invalid(OpClick, fmt.Errorf("wait_for: %v", err))
 		}
 		waitPath = d.basePath() + a.WaitFor

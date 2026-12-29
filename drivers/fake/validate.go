@@ -20,7 +20,6 @@ import (
 
 var (
 	varName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
-	secretRE   = regexp.MustCompile(`^secret\.`)
 	idRE       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 	methodRE   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z_][A-Za-z0-9_]*$`)
 	clientIDRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`)
@@ -49,7 +48,7 @@ func references(s string) ([]string, error) {
 		return nil, err
 	}
 	for _, m := range found {
-		if m != refs.RunID && !varName.MatchString(m) && !refs.IsFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
+		if m != refs.RunID && !varName.MatchString(m) && !refs.IsFill(m) && !refs.IsSecret(m) && !refs.Computed(m) {
 			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m)
 		}
 		names = append(names, m)
@@ -64,7 +63,7 @@ func checkRefs(pr problems, path, s string) {
 		return
 	}
 	for _, n := range names {
-		if refs.IsFill(n) || secretRE.MatchString(n) {
+		if refs.IsFill(n) || refs.IsSecret(n) {
 			pr.add(RuleArgs, path, "${%s} can't be used with the fake driver: the fake's log and the report would hold it", n)
 		}
 	}

@@ -20,11 +20,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
-var (
-	fillRE   = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
-	secretRE = regexp.MustCompile(`^secret\.[A-Za-z_][A-Za-z0-9_]*$`)
-	nameRE   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
-)
+var nameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 
 func errCause(ctx context.Context, err error) string {
 	var ne net.Error
@@ -97,42 +93,6 @@ func isCookieValue(s string) bool {
 		}
 	}
 	return s != ""
-}
-
-func checkPath(p string, resolved bool) error {
-	after := ""
-	if resolved {
-		after = " after inserting saved values"
-	}
-	switch {
-	case !strings.HasPrefix(p, "/"):
-		return fmt.Errorf("path %q must start with /%s", p, after)
-	case strings.HasPrefix(p, doubleSlash):
-		return fmt.Errorf("path %q starts with %s%s, which names a host; start it with a single /", p, doubleSlash, after)
-	case strings.ContainsAny(p, "?#\\"):
-		return fmt.Errorf("path %q contains ?, # or \\%s; put query parameters in query", p, after)
-	}
-	for _, r := range p {
-		if r <= ' ' || r == 0x7f {
-			return fmt.Errorf("path %q contains a space or control character%s; remove it, or percent-encode it, such as %%20 for a space", p, after)
-		}
-	}
-	if !resolved {
-		lower := strings.ToLower(p)
-		if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
-			return fmt.Errorf("path %q contains a percent-encoded / or \\; write each segment between plain / characters", p)
-		}
-	}
-	for seg := range strings.SplitSeq(p[1:], "/") {
-		dec, err := url.PathUnescape(seg)
-		if err != nil {
-			return fmt.Errorf("path %q: %v; write a literal %% as %%25", p, err)
-		}
-		if dec == "." || dec == ".." {
-			return fmt.Errorf("path %q contains a . or .. segment%s; write the path it stands for without them", p, after)
-		}
-	}
-	return nil
 }
 
 func originOf(u *url.URL) (string, bool) {
@@ -216,24 +176,6 @@ func uniqueSorted(names []string) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-func fillSize(name string) (int, bool) {
-	m := fillRE.FindStringSubmatch(name)
-	if m == nil {
-		return 0, false
-	}
-	n, err := strconv.Atoi(m[1])
-	return n, err == nil
-}
-
-func isFill(name string) bool {
-	n, ok := fillSize(name)
-	return ok && n <= maxFill
-}
-
-func isSecret(name string) bool {
-	return secretRE.MatchString(name)
 }
 
 func cut(s string, limit int) string {

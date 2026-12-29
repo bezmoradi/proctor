@@ -18,17 +18,15 @@ import (
 	gomysql "github.com/go-sql-driver/mysql"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
 	MaxRows        = 10000
 	MaxBytes       = 12 << 20
-	QueryTimeout   = 5 * time.Second
-	MaxTimeout     = time.Minute
 	ConnectTimeout = 5 * time.Second
-	deadlineMargin = 250 * time.Millisecond
-	minStatement   = 10 * time.Millisecond
 )
 
 type conn struct {
@@ -65,13 +63,8 @@ var (
 )
 
 func (c *conn) scrub(s string) string {
-	for _, secret := range c.secrets {
-		if secret != "" {
-			s = strings.ReplaceAll(s, secret, "[redacted]")
-		}
-	}
-	s = passwordField.ReplaceAllString(s, "password=[redacted]")
-	return dsnPassword.ReplaceAllString(s, "$1:[redacted]@$2(")
+	s = passwordField.ReplaceAllString(redact.Values(s, c.secrets...), "password="+redact.Mark)
+	return dsnPassword.ReplaceAllString(s, "$1:"+redact.Mark+"@$2(")
 }
 
 func (c *conn) classify(ctx context.Context, err error, what string) *protocol.Error {
@@ -173,19 +166,6 @@ func (c *conn) ping(ctx context.Context) error {
 	return err
 }
 
-func statementTimeout(ctx context.Context, limit time.Duration) (time.Duration, error) {
-	t := limit
-	if dl, ok := ctx.Deadline(); ok {
-		if left := time.Until(dl) - deadlineMargin; left < t {
-			t = left
-		}
-	}
-	if t < minStatement {
-		return 0, protocol.Errorf(protocol.CauseTimeout, "the deadline leaves no time to run the query")
-	}
-	return t, nil
-}
-
 func (c *conn) query(ctx context.Context, q string, args []any) ([]string, [][]any, error) {
 	c.broken = false
 	cols, rows, err := c.run(ctx, q, args)
@@ -216,7 +196,7 @@ func (c *conn) run(ctx context.Context, q string, args []any) ([]string, [][]any
 	if err := c.open(ctx); err != nil {
 		return nil, nil, err
 	}
-	timeout, err := statementTimeout(ctx, c.timeout)
+	timeout, err := dbtimeout.Left(ctx, c.timeout)
 	if err != nil {
 		return nil, nil, err
 	}

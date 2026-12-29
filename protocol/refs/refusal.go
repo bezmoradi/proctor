@@ -5,6 +5,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
@@ -16,9 +17,30 @@ func SecretRefusal(driver string) string {
 	return "${%s} can't stand in %s: the " + driver + ` driver takes a secret in no argument; a declared secret may stand only in an argument that takes one, as the key of ${hmac...}, and in excludes and differs (Proctor's docs/reference/specifications.md, "Where a secret may stand")`
 }
 
-var fillRE = regexp.MustCompile(`^fill\([0-9]+\)$`)
+const MaxFill = 16 << 20
 
-func IsFill(name string) bool { return fillRE.MatchString(name) }
+var (
+	fillRE   = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
+	secretRE = regexp.MustCompile(`^secret\.([A-Za-z_][A-Za-z0-9_]*)$`)
+)
+
+func FillSize(name string) (int, bool) {
+	m := fillRE.FindStringSubmatch(name)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	return n, err == nil && n <= MaxFill
+}
+
+func IsFill(name string) bool {
+	_, ok := FillSize(name)
+	return ok
+}
+
+func IsSecret(name string) bool { return secretRE.MatchString(name) }
+
+func SecretName(name string) string { return secretRE.FindStringSubmatch(name)[1] }
 
 func RefuseFill(add func(rule, path, format string, args ...any), at string, value any, place string, allowed ...string) {
 	switch x := value.(type) {

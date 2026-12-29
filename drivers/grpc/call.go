@@ -26,7 +26,6 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/redact"
-	"github.com/bezmoradi/proctor/protocol/secretname"
 )
 
 type callArgs struct {
@@ -383,7 +382,7 @@ func (d *Driver) requestExcerpt(full string, md metadata.MD, sent []*dynamicpb.M
 			continue
 		}
 		sb.WriteString("\n")
-		sb.WriteString(excerpt(compact(redactSecrets(v, false))))
+		sb.WriteString(excerpt(compact(redact.SensitiveFields(v))))
 	}
 	return sb.String()
 }
@@ -412,7 +411,7 @@ func (d *Driver) responseExcerpt(fact map[string]any) string {
 			if l, isList := v.([]any); isList && len(l) == 0 {
 				continue
 			}
-			fmt.Fprintf(&sb, "\n%s: %s", key, excerpt(compact(redactSecrets(v, false))))
+			fmt.Fprintf(&sb, "\n%s: %s", key, excerpt(compact(redact.SensitiveFields(v))))
 		}
 	}
 	return sb.String()
@@ -442,26 +441,4 @@ func cut(s string, limit int) string {
 		limit--
 	}
 	return s[:limit]
-}
-
-func redactSecrets(v any, secret bool) any {
-	switch x := v.(type) {
-	case string:
-		if secret {
-			return redact.Mark
-		}
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = redactSecrets(e, secret || secretname.Sensitive(k))
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = redactSecrets(e, secret)
-		}
-		return out
-	}
-	return v
 }

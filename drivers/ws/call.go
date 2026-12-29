@@ -17,6 +17,8 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
+	"github.com/bezmoradi/proctor/protocol/requestpath"
 	"github.com/bezmoradi/proctor/protocol/secretcut"
 )
 
@@ -119,7 +121,7 @@ func (d *Driver) connect(ctx context.Context, p protocol.CallParams) (protocol.C
 
 func (d *Driver) build(a connectArgs, cred *protocol.Credential) (handshake, error) {
 	var hs handshake
-	if err := checkPath(a.Path, true); err != nil {
+	if err := requestpath.Check(a.Path, true); err != nil {
 		return hs, err
 	}
 	place, err := parseAuth(a.Auth)
@@ -263,20 +265,12 @@ func (hs handshake) fact(connected bool, resp *http.Response, subprotocol string
 	}
 }
 
-func sensitiveHeader(name string) bool {
-	switch strings.ToLower(name) {
-	case "authorization", "proxy-authorization", "cookie", "set-cookie":
-		return true
-	}
-	return false
-}
-
 func (hs handshake) requestExcerpt() string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "GET %s\n", hs.scrub(hs.target))
 	for _, name := range slices.Sorted(maps.Keys(hs.header)) {
 		for _, v := range hs.header[name] {
-			if sensitiveHeader(name) {
+			if redact.CredentialHeader(name) {
 				v = hidden
 			}
 			fmt.Fprintf(&sb, "%s: %s\n", name, hs.scrub(v))
@@ -293,7 +287,7 @@ func (hs handshake) responseExcerpt(resp *http.Response, body string) string {
 	fmt.Fprintf(&sb, "HTTP %d\n", resp.StatusCode)
 	for _, name := range slices.Sorted(maps.Keys(resp.Header)) {
 		for _, v := range resp.Header[name] {
-			if sensitiveHeader(name) {
+			if redact.CredentialHeader(name) {
 				v = hidden
 			}
 			fmt.Fprintf(&sb, "%s: %s\n", name, hs.scrub(v))

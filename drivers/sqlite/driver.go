@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/stepcheck"
@@ -146,7 +146,7 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	problems := map[string][]protocol.Problem{}
 	for _, name := range names {
 		pd := pol.Databases[name]
-		timeout, bad := dbTimeout(name, pd.Timeout)
+		timeout, err := dbtimeout.Parse(pd.Timeout)
 		db := &database{name: name, objects: pd.Objects, allowed: map[string]bool{}, timeout: timeout}
 		for _, o := range pd.Objects {
 			db.allowed[o] = true
@@ -155,7 +155,10 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 			}
 		}
 		dbs[name] = db
-		problems[name] = append(policyProblems(name, pd.Objects), bad...)
+		problems[name] = policyProblems(name, pd.Objects)
+		if err != nil {
+			problems[name] = append(problems[name], protocol.Problem{Rule: "DB-08", Message: fmt.Sprintf("policy: database %q: %v", name, err)})
+		}
 	}
 	if len(p.Secrets) > 0 {
 		return protocol.Errorf(protocol.CauseInvalidRequest, "binding: the sqlite driver takes no secrets; remove each <name>_env key from its binding (%s)", bindingRule)
@@ -182,20 +185,6 @@ func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 		out = append(out, protocol.PolicyEntry{Key: "databases." + name, Rule: bindingRule, Use: fmt.Sprintf("a step that reads it, sqlite.query with database: %s", name)})
 	}
 	return out
-}
-
-func dbTimeout(name, text string) (time.Duration, []protocol.Problem) {
-	if text == "" {
-		return QueryTimeout, nil
-	}
-	d, err := duration.Parse(text)
-	switch {
-	case err != nil:
-		return QueryTimeout, []protocol.Problem{{Rule: "DB-08", Message: fmt.Sprintf("policy: database %q: timeout: %v", name, err)}}
-	case d <= 0 || d > MaxTimeout:
-		return QueryTimeout, []protocol.Problem{{Rule: "DB-08", Message: fmt.Sprintf("policy: database %q: timeout must be above 0 and at most %s, not %s", name, duration.Format(MaxTimeout), duration.Format(d))}}
-	}
-	return d, nil
 }
 
 func policyProblems(name string, objects []string) []protocol.Problem {

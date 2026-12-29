@@ -20,19 +20,16 @@ import (
 	"github.com/ncruces/go-sqlite3"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
 const (
-	MaxRows        = 10000
-	MaxBytes       = 12 << 20
-	MaxLength      = 64 << 20
-	QueryTimeout   = 5 * time.Second
-	MaxTimeout     = time.Minute
-	readyTimeout   = 2 * time.Second
-	deadlineMargin = 250 * time.Millisecond
-	minStatement   = 10 * time.Millisecond
+	MaxRows      = 10000
+	MaxBytes     = 12 << 20
+	MaxLength    = 64 << 20
+	readyTimeout = 2 * time.Second
 )
 
 var tableFunctions = []string{"generate_series", "json_each", "json_tree"}
@@ -419,19 +416,6 @@ func (s *session) classify(err error, what string) error {
 	return protocol.Errorf(protocol.CauseQueryError, "%s: %v", what, err)
 }
 
-func callTimeout(ctx context.Context, limit time.Duration) (time.Duration, error) {
-	t := limit
-	if dl, ok := ctx.Deadline(); ok {
-		if left := time.Until(dl) - deadlineMargin; left < t {
-			t = left
-		}
-	}
-	if t < minStatement {
-		return 0, protocol.Errorf(protocol.CauseTimeout, "the deadline leaves no time to run the query")
-	}
-	return t, nil
-}
-
 func (db *database) ping(ctx context.Context, repo *location) error {
 	path, err := db.file(repo)
 	if err != nil {
@@ -496,7 +480,7 @@ func (db *database) query(ctx context.Context, repo *location, sql string, args 
 			err = protocol.Errorf(protocol.CauseResponseTooLarge, "query: SQLite stopped: %v; read fewer rows or smaller values, such as substr(column, 1, 100) or length(column)", r)
 		}
 	}()
-	timeout, err := callTimeout(ctx, db.timeout)
+	timeout, err := dbtimeout.Left(ctx, db.timeout)
 	if err != nil {
 		return nil, nil, err
 	}

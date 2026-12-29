@@ -348,7 +348,7 @@ func (v *validation) checkHost(args map[string]any) string {
 func (v *validation) onlyInBodyOrHeaders(at string, value any) {
 	reported := map[string]bool{}
 	for _, n := range refNames(value) {
-		if (isFill(n) || isSecret(n)) && !reported[n] {
+		if (refs.IsFill(n) || refs.IsSecret(n)) && !reported[n] {
 			reported[n] = true
 			v.add("HTTP-02", at, "${%s} may be used only in a request body or request headers", n)
 		}

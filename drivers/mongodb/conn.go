@@ -22,16 +22,14 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/cabundle"
+	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
 const (
-	QueryTimeout   = 5 * time.Second
-	MaxTimeout     = time.Minute
 	ConnectTimeout = 5 * time.Second
-	deadlineMargin = 250 * time.Millisecond
-	minQuery       = 10 * time.Millisecond
 )
 
 var refusedOptions = map[string]string{
@@ -172,12 +170,7 @@ func bind(names []string, conns map[string]*conn, connection any, secrets protoc
 var urlPassword = regexp.MustCompile(`(://[^:/@\s]*):[^@\s]*@`)
 
 func (c *conn) scrub(s string) string {
-	for _, secret := range c.secrets {
-		if secret != "" {
-			s = strings.ReplaceAll(s, secret, "[redacted]")
-		}
-	}
-	return urlPassword.ReplaceAllString(s, "$1:[redacted]@")
+	return urlPassword.ReplaceAllString(redact.Values(s, c.secrets...), "$1:"+redact.Mark+"@")
 }
 
 var lastingCodes = map[int32]bool{13: true, 18: true, 26: true, 8000: true}
@@ -230,16 +223,11 @@ func (c *conn) drop() {
 }
 
 func (c *conn) deadline(ctx context.Context) (context.Context, context.CancelFunc, error) {
-	t := c.timeout
-	if dl, ok := ctx.Deadline(); ok {
-		if left := time.Until(dl) - deadlineMargin; left < t {
-			t = left
-		}
+	left, err := dbtimeout.Left(ctx, c.timeout)
+	if err != nil {
+		return nil, nil, err
 	}
-	if t < minQuery {
-		return nil, nil, protocol.Errorf(protocol.CauseTimeout, "the deadline leaves no time to run the query")
-	}
-	ctx, cancel := context.WithTimeout(ctx, t)
+	ctx, cancel := context.WithTimeout(ctx, left)
 	return ctx, cancel, nil
 }
 

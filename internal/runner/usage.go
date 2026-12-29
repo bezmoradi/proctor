@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 )
@@ -24,8 +25,8 @@ func usageOf(cfg *model.Config, specs []SpecFile) *usage {
 		if h, err := expr.ParseHMAC(name); err == nil && expr.IsHMAC(name) {
 			secrets[h.Secret] = true
 		}
-		if expr.IsSecret(name) {
-			secrets[expr.SecretName(name)] = true
+		if refs.IsSecret(name) {
+			secrets[refs.SecretName(name)] = true
 			return
 		}
 		identity, value, ok := strings.CutLast(name, ".")

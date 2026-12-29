@@ -21,6 +21,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -179,10 +180,7 @@ func (b *binding) where() string {
 }
 
 func (b *binding) scrub(s string) string {
-	if b.password != "" {
-		s = strings.ReplaceAll(s, b.password, "[redacted]")
-	}
-	return s
+	return redact.Values(s, b.password)
 }
 
 func (b *binding) classify(ctx context.Context, err error, what string) *protocol.Error {

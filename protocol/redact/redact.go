@@ -1,5 +1,11 @@
 package redact
 
+import (
+	"strings"
+
+	"github.com/bezmoradi/proctor/protocol/secretname"
+)
+
 const Mark = "[redacted]"
 
 var Headers = []string{"authorization", "cookie", "private-token", "proxy-authorization", "set-cookie", "x-api-key", "x-auth-token", "x-subject-token"}
@@ -55,4 +61,45 @@ func hide(v any, path []string) (changed bool) {
 		}
 	}
 	return changed
+}
+
+func CredentialHeader(name string) bool {
+	switch strings.ToLower(name) {
+	case "authorization", "proxy-authorization", "cookie", "set-cookie":
+		return true
+	}
+	return false
+}
+
+func Values(text string, values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			text = strings.ReplaceAll(text, v, Mark)
+		}
+	}
+	return text
+}
+
+func SensitiveFields(v any) any { return hideTexts(v, false) }
+
+func hideTexts(v any, sensitive bool) any {
+	switch x := v.(type) {
+	case string:
+		if sensitive {
+			return Mark
+		}
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = hideTexts(e, sensitive || secretname.Sensitive(k))
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = hideTexts(e, sensitive)
+		}
+		return out
+	}
+	return v
 }

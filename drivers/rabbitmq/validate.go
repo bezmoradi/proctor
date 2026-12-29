@@ -17,10 +17,8 @@ import (
 )
 
 var (
-	savedRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	valueRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
-	fillRE   = regexp.MustCompile(`^fill\(`)
-	secretRE = regexp.MustCompile(`^secret\.`)
+	savedRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	valueRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 const errDefaultBind = "the default exchange takes no bindings: RabbitMQ binds every queue to it by the queue's own name only, so a message published there reaches only the queue its routing key names, and a queue of the driver's can't receive a copy. To watch what an application publishes to the default exchange, turn on RabbitMQ's firehose in the environment (rabbitmqctl trace_on -p <vhost>) and subscribe to exchange amq.rabbitmq.trace with routing_key \"publish.\", which receives a copy of every message published to the default exchange with the queue it names in its routing_keys header, or check the effect the message has, such as a row in the application's database"
@@ -251,8 +249,8 @@ func (v *validation) key(at, s string) bool {
 		}
 		name := t.Name
 		switch {
-		case name == "run.id", savedRE.MatchString(name), valueRE.MatchString(name), refs.Computed(name), secretRE.MatchString(name):
-		case fillRE.MatchString(name):
+		case name == "run.id", savedRE.MatchString(name), valueRE.MatchString(name), refs.Computed(name), refs.IsSecret(name):
+		case refs.IsFill(name):
 			ok = false
 		default:
 			v.add(ruleArgs, at, "unsupported reference ${%s}: use ${run.id}, ${<identity>.<value>} or a value saved by an earlier step", name)
