@@ -21,3 +21,5 @@ func AvailableMemory() (int64, error) {
 	}
 	return pages * int64(os.Getpagesize()), nil
 }
+
+func NeverRefused(int64) error { return neverLimited() }

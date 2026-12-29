@@ -56,6 +56,36 @@ func AvailableMemory() (int64, error) {
 	return max(least, 0), nil
 }
 
+func NeverRefused(bytes int64) error {
+	if err := neverLimited(); err != nil {
+		return err
+	}
+	const policy, strict = "/proc/sys/vm/overcommit_memory", 2
+	text, err := os.ReadFile(policy)
+	if err != nil {
+		return err
+	}
+	set, err := count(text)
+	if err != nil {
+		return fmt.Errorf("%s: %w", policy, err)
+	}
+	if set == strict {
+		return fmt.Errorf("the system refuses memory it hasn't got (%s is %d)", policy, strict)
+	}
+	var whole int64
+	for _, name := range []string{"MemTotal:", "SwapTotal:"} {
+		kilobytes, err := entry("/proc/meminfo", name)
+		if err != nil {
+			return err
+		}
+		whole += kilobytes * 1024
+	}
+	if whole < bytes {
+		return fmt.Errorf("the system has %d bytes of memory in all", whole)
+	}
+	return nil
+}
+
 func (f memoryFiles) left(folder string) (left int64, limited bool, err error) {
 	text, err := os.ReadFile(path.Join(folder, f.limit))
 	if errors.Is(err, fs.ErrNotExist) || err == nil && strings.TrimSpace(string(text)) == "max" {
