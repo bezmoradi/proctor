@@ -192,30 +192,36 @@ def old(year, day):
     return f"{year}01{day:02}T000000.000Z-run-{day:012x}.jsonl"
 
 
+def fill(large):
+    for n in large:
+        with open(os.path.join(logs, n), "w") as f:
+            f.truncate(400 << 20)
+
+
 def cleaning():
     running, name = slow()
     os.rename(os.path.join(logs, name), os.path.join(logs, old(2019, 1)))
     strangers = ["notes.txt", "20200101T000000.000Z-run-1.jsonl", old(2018, 1) + ".bak", old(2018, 2), old(2018, 3)]
-    for n in strangers[:3] + [old(2020 + d // 28, d % 28 + 1) for d in range(59)]:
+    small = [old(2020 + d // 28, d % 28 + 1) for d in range(60)]
+    for n in strangers[:3] + small:
         with open(os.path.join(logs, n), "w") as f:
             f.write("{}\n")
     os.symlink(os.path.join(logs, "notes.txt"), os.path.join(logs, strangers[3]))
     os.mkdir(os.path.join(logs, strangers[4]))
     run("LONG")
     left = [n for n in names() if n not in strangers]
-    print("logs", len(left), "of the running one", old(2019, 1) in left, "oldest other", left[1])
+    print("logs", len(left), "small ones all left", set(small) <= set(left))
+    for n in small:
+        os.remove(os.path.join(logs, n))
+    large = [old(2020, d + 1) for d in range(4)]
+    fill(large[:3])
+    run("LONG")
+    print("three of 400 MiB", [n in names() for n in large[:3]], "the running one", old(2019, 1) in names())
     print("strangers left", [n in os.listdir(logs) for n in strangers])
     stop(running)
+    fill(large[3:])
     run("LONG")
-    print("the ended one", old(2019, 1) in names())
-    for n in names():
-        if n not in strangers:
-            os.remove(os.path.join(logs, n))
-    for d in range(3):
-        with open(os.path.join(logs, old(2020, d + 1)), "w") as f:
-            f.truncate(100 << 20)
-    run("LONG")
-    print("of three logs of 100 MiB", [old(2020, d + 1) in names() for d in range(3)])
+    print("one more of 400 MiB", [n in names() for n in large], "the ended one", old(2019, 1) in names())
 
 
 def killed():

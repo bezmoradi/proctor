@@ -78,7 +78,7 @@ scenarios:
             $.stdout_text: "link exit 1 same result True stderr ['proctor run: this run has no log: HOME/.proctor is a symbolic link; Proctor writes only into real folders']\n  passing: exit 0 stderr '' written elsewhere []\nfile exit 1 same result True stderr [\"proctor run: this run has no log: HOME/.proctor isn't a folder\"]\n  passing: exit 0 stderr '' written elsewhere []\nlocked exit 1 same result True stderr ['proctor run: this run has no log: HOME/.proctor: permission denied']\n  passing: exit 0 stderr '' written elsewhere []\n"
 
   - id: LOG-007
-    name: "a new log removes the oldest ones until fewer than 50, holding little enough, are left, but never the log of a command that still runs, nor a file, link or folder that isn't a log"
+    name: "a new log removes the oldest ones until all fit in 1 GiB, however many they are, but never the log of a command that still runs, nor a file, link or folder that isn't a log"
     steps:
       - id: cleaning
         do: cli.run
@@ -88,7 +88,7 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stderr_text: ""
-            $.stdout_text: "logs 50 of the running one True oldest other 20200112T000000.000Z-run-00000000000c.jsonl\nstrangers left [True, True, True, True, True]\nthe ended one False\nof three logs of 100 MiB [False, True, True]\n"
+            $.stdout_text: "logs 62 small ones all left True\nthree of 400 MiB [False, True, True] the running one True\nstrangers left [True, True, True, True, True]\none more of 400 MiB [False, False, True, True] the ended one False\n"
 
   - id: LOG-008
     name: "a run that is killed leaves a log that reads line by line up to what it did last"

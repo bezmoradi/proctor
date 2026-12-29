@@ -38,8 +38,7 @@ const (
 	logTimeFormat  = "20060102T150405.000Z"
 	logIDBytes     = 6
 
-	logsKept      = 50
-	logsKeptBytes = 256 << 20
+	logsKeptBytes = 1 << 30
 	loadEvery     = 10 * time.Second
 )
 
@@ -262,9 +261,8 @@ func removeOldLogs(dir string) error {
 		total += fi.Size()
 	}
 	slices.SortFunc(logs, func(a, b oldLog) int { return cmp.Compare(a.path, b.path) })
-	left := len(logs)
 	for _, l := range logs {
-		if left < logsKept && total <= logsKeptBytes-runlog.MaxBytes {
+		if total <= logsKeptBytes-runlog.MaxBytes {
 			break
 		}
 		removed, err := lifecycle.RemoveUnheld(l.path)
@@ -272,7 +270,6 @@ func removeOldLogs(dir string) error {
 			return err
 		}
 		if removed || err != nil {
-			left--
 			total -= l.size
 		}
 	}
