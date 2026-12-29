@@ -1,0 +1,34 @@
+scenarios:
+  - id: LONG
+    name: a command that ends with another code after a long answer
+    steps:
+      - id: long
+        do: cli.run
+        with: { command: long }
+        expect: { equal: { $.exit_code: 3, $.stderr_text: "written\n" } }
+
+  - id: SHOWN
+    name: a step that fails shows a value no one has called a secret yet
+    steps:
+      - id: code
+        do: cli.run
+        with: { command: code }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "nope\n" } }
+
+  - id: SAVED
+    name: a later step saves the same value as a secret
+    steps:
+      - id: code
+        do: cli.run
+        with: { command: code }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "\\Acode=[^\\n]+\\n\\z" } }
+        save: { code: { from: $.stdout_text, capture: "code=([^\\n]+)", secret: true } }
+
+  - id: SLOW
+    name: a step that takes long enough to be stopped in it
+    steps:
+      - id: slow
+        do: cli.run
+        with: { command: slow }
+        timeout: 60s
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "awake\n" } }

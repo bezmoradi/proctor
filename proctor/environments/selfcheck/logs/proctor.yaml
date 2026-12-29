@@ -1,0 +1,23 @@
+project: logs
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        long:
+          program: sh
+          args: [-c, 'n=0; while [ "$n" -lt 900 ]; do echo "line $n of a long answer"; n=$((n + 1)); done; echo "the end of it"; echo written >&2']
+          kind: observe
+        code:
+          program: sh
+          args: [-c, 'echo "code=lg~code~5151"']
+          kind: observe
+        slow:
+          program: sh
+          args: [-c, 'sleep 50; echo awake']
+          kind: observe
+environment:
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }

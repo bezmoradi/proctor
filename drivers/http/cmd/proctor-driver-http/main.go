@@ -240,9 +240,9 @@ func (d *driver) Hello(ctx context.Context, p protocol.HelloParams) (protocol.He
 			ArgsSchema:     burstArgsSchema,
 			FactSchema:     burstFactSchema,
 			Credential:     protocol.CredentialOptional,
-			Escape:         map[string]string{"$.path": protocol.EscapePathSegment},
+			Escape:         map[string]string{"$.path": protocol.EscapePathSegment, "$.copies[*].path": protocol.EscapePathSegment},
 			Redact:         []string{"$.answers[*].headers.set-cookie", "$.answers[*].header_lists.set-cookie"},
-			Data:           []string{"$.body", "$.body_text", "$.copies"},
+			Data:           []string{"$.body", "$.body_text", "$.copies[*].query", "$.copies[*].headers", "$.copies[*].header_lines", "$.copies[*].body", "$.copies[*].body_text"},
 			SecretArgs:     []string{"$.headers", "$.header_lines", "$.body", "$.body_text", "$.copies"},
 		}, {
 			Name:        opOpen,

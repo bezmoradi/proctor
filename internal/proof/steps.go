@@ -120,6 +120,7 @@ type Function struct {
 	Given    []List
 	Returned []List
 	Steps    []Step
+	Library  []string
 }
 
 func (v Variable) answersTo(name string) bool {

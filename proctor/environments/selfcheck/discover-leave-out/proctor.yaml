@@ -1,0 +1,41 @@
+project: discover-leave-out
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        push:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-leave-out/app/buffer.sh, "${instance.name}", push]
+          kind: act
+          targets: [buffer]
+          extra_args: 1
+        pop:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-leave-out/app/buffer.sh, "${instance.name}", pop]
+          kind: act
+          targets: [buffer]
+          extra_args: 1
+        clear:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-leave-out/app/buffer.sh, "${instance.name}", clear]
+          kind: act
+          targets: [buffer]
+          extra_args: 1
+        look:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-leave-out/app/buffer.sh, "${instance.name}", look]
+          kind: observe
+          targets: [buffer]
+          extra_args: 1
+        reset:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-leave-out/app/buffer.sh, "${instance.name}", reset]
+          kind: act
+          targets: [buffer]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

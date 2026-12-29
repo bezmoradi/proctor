@@ -1,0 +1,3 @@
+specifications:
+  - id: buffer
+    path: specs/buffer.yaml

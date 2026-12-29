@@ -1,0 +1,8 @@
+scenarios:
+  - id: FIXED-001
+    name: a fixed name is accepted
+    steps:
+      - id: fixed
+        do: cli.run
+        with: { command: name, args: [fixed] }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "accepted\n" } }

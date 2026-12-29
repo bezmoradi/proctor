@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -51,7 +54,7 @@ func (a Answer) Fact() map[string]any {
 }
 
 func DecodeAnswer(b []byte) (Answer, error) {
-	v, err := DecodeJSON(b)
+	v, err := onejson.Decode(b)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -155,7 +158,7 @@ func (b *Builder) Add(seq uint64, rec map[string]any) error {
 	if r, has := rec[FieldRoute]; has && r == "" {
 		b.a.Unmatched++
 	}
-	rec[FieldSeq] = seq
+	rec[FieldSeq] = json.Number(strconv.FormatUint(seq, 10))
 	if _, has := rec[FieldTrunc]; !has {
 		rec[FieldTrunc] = false
 	}

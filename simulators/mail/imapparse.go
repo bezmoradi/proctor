@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -285,10 +287,10 @@ func logArgs(segs []segment, cmd string, rest []node) string {
 	case "LOGIN":
 		if len(rest) >= 1 {
 			if u, ok := rest[0].str(); ok {
-				return quote(u) + " " + Redacted
+				return quote(u) + " " + redact.Mark
 			}
 		}
-		return Redacted
+		return redact.Mark
 	case "AUTHENTICATE":
 		if len(rest) == 0 {
 			return ""
@@ -296,11 +298,11 @@ func logArgs(segs []segment, cmd string, rest []node) string {
 		mechanism, _ := rest[0].str()
 		switch {
 		case !strings.EqualFold(mechanism, "PLAIN"):
-			return Redacted
+			return redact.Mark
 		case len(rest) == 1:
 			return mechanism
 		}
-		return mechanism + " " + Redacted
+		return mechanism + " " + redact.Mark
 	}
 	var b strings.Builder
 	for i, seg := range segs {

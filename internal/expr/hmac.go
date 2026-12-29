@@ -67,10 +67,10 @@ func ParseHMAC(ref string) (HMACRef, error) {
 	if len(args)-1 > maxHMACParts {
 		return HMACRef{}, fmt.Errorf("${%s} signs %d parts; at most %d are allowed", ref, len(args)-1, maxHMACParts)
 	}
-	if !IsSecret(args[0].text) || args[0].quoted {
+	if !refs.ValidSecret(args[0].text) || args[0].quoted {
 		return HMACRef{}, fmt.Errorf("${%s}: the key must be a declared secret, written secret.<name>, so that it never stands in a specification; %q isn't one", ref, args[0].text)
 	}
-	h.Secret = SecretName(args[0].text)
+	h.Secret = refs.SecretName(args[0].text)
 	for _, a := range args[1:] {
 		switch {
 		case a.quoted:
@@ -81,9 +81,9 @@ func ParseHMAC(ref string) (HMACRef, error) {
 				return HMACRef{}, fmt.Errorf("${%s}: %s: %v", ref, a.text, err)
 			}
 			h.Parts = append(h.Parts, HMACPart{With: p})
-		case IsSecret(a.text):
+		case refs.ValidSecret(a.text):
 			return HMACRef{}, fmt.Errorf("${%s}: %s can only be the key, the first argument; a secret in the signed text would be the same as a second key", ref, a.text)
-		case IsHMAC(a.text), IsFill(a.text), strings.HasPrefix(a.text, "row."), a.text == "":
+		case IsHMAC(a.text), refs.ValidFill(a.text), strings.HasPrefix(a.text, "row."), a.text == "":
 			return HMACRef{}, fmt.Errorf("${%s}: %q can't be a part; %s", ref, a.text, hmacForm)
 		default:
 			h.Parts = append(h.Parts, HMACPart{Ref: a.text})

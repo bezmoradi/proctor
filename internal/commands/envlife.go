@@ -17,25 +17,27 @@ import (
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
+	"proctor/internal/runlog"
 )
 
 const (
 	keptFile     = "kept.json"
 	keptRule     = "ENV-06"
 	maxKeptBytes = 64 << 10
+	slotPoll     = 250 * time.Millisecond
 )
 
 type envPlace struct {
 	base, here, shared string
 }
 
-func openEnvPlace(prefix, repoDir string) (envPlace, string, error) {
+func openEnvPlace(ctx context.Context, prefix, repoDir string) (envPlace, string, error) {
 	var p envPlace
 	var err error
-	if p.base, err = instancesFolder(prefix, repoDir); err != nil {
+	if p.base, err = instancesFolder(ctx, prefix, repoDir); err != nil {
 		return p, "instance folders: ", err
 	}
-	if p.here, err = checkoutFolder(p.base, repoDir); err != nil {
+	if p.here, err = checkoutFolder(ctx, p.base, repoDir); err != nil {
 		return p, "instance folders: ", err
 	}
 	p.shared = filepath.Join(p.here, sharedDir)
@@ -126,13 +128,11 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 		return exitError, "cannot create PROCTOR_ENV_FILE: " + err.Error()
 	}
 	if err := os.WriteFile(filepath.Join(l.home, upMarker), []byte(l.s.checkout+"\n"), 0o600); err != nil {
-		os.Remove(l.envFile)
-		return exitError, "cannot mark the instance as started: " + err.Error()
+		return exitError, withLeft(fmt.Errorf("cannot mark the instance as started: %w", err), l.dropEnvFile()).Error()
 	}
 	group, err := lifecycle.HoldGroup()
 	if err != nil {
-		os.Remove(l.envFile)
-		return exitError, err.Error()
+		return exitError, withLeft(err, l.dropEnvFile()).Error()
 	}
 	l.group = group
 	l.run.Up = runScript(ctx, group, l.s.up, l.s.workDir, filepath.Join(l.home, "up.log"), upLimit(timeout), l.vars)
@@ -142,8 +142,12 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 	return exitOK, ""
 }
 
-func (l *instanceLife) stopDown(ctx context.Context, timeout time.Duration, hidden []string) string {
-	defer os.Remove(l.envFile)
+func (l *instanceLife) stopDown(ctx context.Context, timeout time.Duration, hidden []string) (problem string) {
+	defer func() {
+		if err := l.dropEnvFile(); err != nil {
+			problem = strings.TrimPrefix(problem+"; "+err.Error(), "; ")
+		}
+	}()
 	l.run.Down = runScript(context.WithoutCancel(ctx), l.group, l.s.down, l.s.workDir, filepath.Join(l.home, "down.log"), downLimit(timeout), l.vars)
 	left, err := l.group.Stop()
 	l.run.LeftRunning = left
@@ -158,6 +162,13 @@ func (l *instanceLife) stopDown(ctx context.Context, timeout time.Duration, hidd
 		return "down passed, but the record that the instance is up couldn't be removed (" + err.Error() + "), so the next run on this instance runs down again first; remove " + marker
 	}
 	return ""
+}
+
+func (l *instanceLife) dropEnvFile() error {
+	if err := os.Remove(l.envFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("PROCTOR_ENV_FILE, which can hold secrets, couldn't be removed (%w); remove %s", err, l.envFile)
+	}
+	return nil
 }
 
 type keptRecord struct {
@@ -210,8 +221,12 @@ func keptAt(base string) func(int) bool {
 	}
 }
 
-func dropKept(home string) {
-	_ = os.Remove(filepath.Join(home, keptFile))
+func dropKept(home string) error {
+	record := filepath.Join(home, keptFile)
+	if err := os.Remove(record); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("the record that the instance is kept up couldn't be removed (%w), so later runs still pass it over; remove %s", err, record)
+	}
+	return nil
 }
 
 func upLimit(d time.Duration) lifecycle.Limit {
@@ -247,17 +262,17 @@ func slotHome(base string, slot int) string {
 	return filepath.Join(base, model.InstanceNumber(slot))
 }
 
-func acquireSlot(base string, n int, notices io.Writer) (*lifecycle.Slots, bool, error) {
-	pruneCheckouts(base, notices)
-	return lifecycle.AcquireSlot(base, n)
+func acquireSlot(ctx context.Context, base string, n int, notices io.Writer) (*lifecycle.Slots, bool, error) {
+	pruneCheckouts(ctx, base, notices)
+	return lifecycle.AcquireSlot(ctx, base, n)
 }
 
 func notKept(n int) string {
 	return fmt.Sprintf("instance %d isn't kept up: start it with proctor env up --instance %d; proctor env status lists the instances that are up (%s)", n, n, keptRule)
 }
 
-func takeKept(base string, n int, notices io.Writer) (*lifecycle.Slots, int, string) {
-	slots, busy, err := acquireSlot(base, n, notices)
+func takeKept(ctx context.Context, base string, n int, notices io.Writer) (*lifecycle.Slots, int, string) {
+	slots, busy, err := acquireSlot(ctx, base, n, notices)
 	switch {
 	case err != nil:
 		return nil, exitError, "instance slots: " + err.Error()
@@ -271,20 +286,55 @@ func takeKept(base string, n int, notices io.Writer) (*lifecycle.Slots, int, str
 	return slots, exitOK, ""
 }
 
-func takeSlots(base string, asked, limit int, config, need string, notices io.Writer) (*lifecycle.Slots, int, string) {
-	pruneCheckouts(base, notices)
-	slots, err := lifecycle.AcquireSlots(base, asked, limit, keptAt(base))
-	var short *lifecycle.Shortage
-	switch {
-	case errors.As(err, &short):
-		return nil, exitInvalid, capRefusal(short, config, need)
-	case err != nil:
-		return nil, exitError, "instance slots: " + err.Error()
+type slotRequest struct {
+	who, need, config string
+	count             func() (most, least int)
+	limit             int
+	waits             bool
+}
+
+func takeSlots(ctx context.Context, base string, r slotRequest, notices io.Writer) (*lifecycle.Slots, int, string) {
+	pruneCheckouts(ctx, base, notices)
+	began, waited := time.Now(), false
+	for {
+		most, least := r.count()
+		slots, err := lifecycle.AcquireSlots(ctx, base, most, least, r.limit, keptAt(base))
+		var short *lifecycle.Shortage
+		switch {
+		case errors.As(err, &short):
+		case err != nil:
+			return nil, exitError, "instance slots: " + err.Error()
+		default:
+			if waited {
+				runlog.From(ctx).Info("instance numbers taken after a wait", "instances", slots.Indexes, "waited_ms", time.Since(began).Milliseconds())
+			}
+			return slots, exitOK, ""
+		}
+		if !r.waits || short.Limit-len(short.Kept) < least {
+			return nil, exitInvalid, capRefusal(short, r.config, r.need)
+		}
+		if !waited {
+			waited = true
+			runlog.From(ctx).Info("waiting for instance numbers", "held_by_runs", short.Busy, "kept_up", short.Kept)
+			fmt.Fprintf(notices, "%s: waiting: %s, and %s: %s\n", r.who, r.need, freeNumbers(short), safe(andList(holders(short))))
+		}
+		select {
+		case <-ctx.Done():
+			return nil, exitError, "the wait for a free instance number was interrupted"
+		case <-time.After(slotPoll):
+		}
 	}
-	return slots, exitOK, ""
+}
+
+func exactly(n int) func() (most, least int) {
+	return func() (int, int) { return n, n }
 }
 
 func capRefusal(s *lifecycle.Shortage, config, need string) string {
+	return instanceLimitRefusal(need+", and "+freeNumbers(s), config, s.Limit, ", and "+andList(holders(s)), "free a number")
+}
+
+func holders(s *lifecycle.Shortage) []string {
 	var held []string
 	switch len(s.Kept) {
 	case 0:
@@ -297,15 +347,18 @@ func capRefusal(s *lifecycle.Shortage, config, need string) string {
 	if len(s.Busy) > 0 {
 		held = append(held, numbered(s.Busy)+" held by another run of this project on this machine until it ends")
 	}
+	return held
+}
+
+func freeNumbers(s *lifecycle.Shortage) string {
 	free := 0
 	if n := s.Limit - len(s.Kept) - len(s.Busy); n > 0 {
 		free = n
 	}
-	freeText := fmt.Sprintf("only %d of 1 to %d %s free", free, s.Limit, plural.Word(free, "is", "are"))
 	if free == 0 {
-		freeText = fmt.Sprintf("none of 1 to %d is free", s.Limit)
+		return fmt.Sprintf("none of 1 to %d is free", s.Limit)
 	}
-	return instanceLimitRefusal(need+", and "+freeText, config, s.Limit, ", and "+andList(held), "free a number")
+	return fmt.Sprintf("only %d of 1 to %d %s free", free, s.Limit, plural.Word(free, "is", "are"))
 }
 
 func numbered(ns []int) string {

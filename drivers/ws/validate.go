@@ -11,6 +11,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/refs"
+	"github.com/bezmoradi/proctor/protocol/requestpath"
 )
 
 const statusPath = "$.status"
@@ -30,7 +31,7 @@ func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindAct, Problems: []protocol.Problem{}, Refs: []string{}}}
 	args, _ := p.Args.(map[string]any)
-	v.r.Refs = uniqueSorted(refNames(p.Args))
+	v.r.Refs = refs.NamesIn(p.Args)
 	switch p.Op {
 	case OpConnect:
 		v.connect(args, p)
@@ -48,7 +49,7 @@ func (v *validation) connect(args map[string]any, p protocol.ValidateParams) {
 	if path, ok := args["path"].(string); ok {
 		v.r.FixedTarget = !refs.Has(path)
 		v.r.Targets = []string{refs.Template(path, "{}")}
-		if err := checkPath(path, false); err != nil {
+		if err := requestpath.Check(path, false); err != nil {
 			v.add("WS-01", "$.with.path", "%v", err)
 		}
 	}
@@ -131,10 +132,8 @@ func (v *validation) checkAuth(s string, query, headers map[string]any, identity
 }
 
 func (v *validation) onlyInData(at string, value any) {
-	reported := map[string]bool{}
-	for _, n := range refNames(value) {
-		if (isFill(n) || isSecret(n)) && !reported[n] {
-			reported[n] = true
+	for _, n := range refs.NamesIn(value) {
+		if refs.IsFill(n) || refs.IsSecret(n) {
 			v.add("HTTP-02", at, "${%s} may be used only in handshake headers or in sent frames", n)
 		}
 	}

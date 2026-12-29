@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -57,8 +58,10 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	refuse := func(code int, msgs ...string) int {
 		return refuseCommand(stdout, stderr, "proctor diff", o.json, code, msgs...)
 	}
+	ctx, stop := interruptContext(stdout, stderr)
+	defer stop()
 	if o.githubEvent {
-		if code, msg := diffEvent(&o, stderr); code != exitOK {
+		if code, msg := diffEvent(ctx, &o, stderr); code != exitOK {
 			return refuse(code, msg)
 		}
 	}
@@ -69,7 +72,7 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	if !folders && !o.workingTree && o.head == "" {
 		o.head = "HEAD"
 	}
-	c, base, head, prHead := o.common, o.base, o.head, o.prHead
+	c := o.common
 	if folders && o.set("repo") {
 		return refuse(exitInvalid, "-r names a Git repository, and --base-dir and --head-dir are read without Git; drop -r, and give --config the configuration's path inside each folder")
 	}
@@ -79,72 +82,27 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	if msg := integrity.ConfigPathProblem(c.config); msg != "" {
 		return refuse(exitInvalid, "MODE-01: "+msg)
 	}
-	var src protdiff.Source
-	if folders {
-		dirs := protdiff.NewFolders()
-		for _, d := range []string{o.baseDir, o.headDir} {
-			if _, err := dirs.ResolveCommit(d); err != nil {
-				return refuse(exitInvalid, err.Error())
-			}
+	var repo *gitrepo.Repo
+	if !folders {
+		var err error
+		repo, err = gitrepo.Open(ctx, c.repo)
+		if ctx.Err() != nil {
+			return refuse(exitError, interruptError(err).Error())
 		}
-		src, base, head = dirs, o.baseDir, o.headDir
-	} else {
-		repo, err := gitrepo.Open(c.repo)
 		if err != nil {
 			return refuse(exitInvalid, openRefusal(err)+", or compare two folders with --base-dir and --head-dir")
 		}
-		defer closeRepo(repo, "proctor diff", stderr)
-		switch {
-		case o.workingTree:
-			if base, err = protdiff.MergeBase(repo, base, "HEAD"); err != nil {
-				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
-			}
-			head = protdiff.WorkingTree
-		case prHead != "":
-			base, err = protdiff.BaseForTestMerge(repo, head, prHead)
-			if err != nil {
-				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
-			}
-		default:
-			if err := protdiff.CheckMergeBase(repo, base, head); err != nil {
-				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
-			}
-		}
-		if !o.set("config") {
-			commits := []namedCommit{{"the base commit", base}}
-			if !o.workingTree {
-				commits = append(commits, namedCommit{"the head commit", head})
-			}
-			if msg := nearestDiffers(repo, c.repo, c.config, commits...); msg != "" {
-				return refuse(exitInvalid, msg)
-			}
-		}
-		src = repo
-		if o.workingTree {
-			src = protdiff.NewWorktree(repo, c.config)
-		}
 	}
-	res, err := protdiff.Compute(src, base, head, c.config)
-	var refused *protdiff.RequiresError
-	var missing *protdiff.MissingConfigError
-	switch {
-	case errors.As(err, &refused):
-		msgs := make([]string, len(refused.Findings))
-		for i, f := range refused.Findings {
-			msgs[i] = f.Rule + ": " + f.Path + ": " + f.Message
-		}
-		return refuse(exitInvalid, msgs...)
-	case errors.As(err, &missing):
-		return refuse(exitIntegrity, "INT-01: "+missing.Error())
-	case err != nil && folders:
-		return refuse(exitIntegrity, "INT-08: "+err.Error())
-	case err != nil:
-		return refuse(exitIntegrity, "INT-08: "+err.Error()+gitReadFix)
+	var res *protdiff.Result
+	var refused *diffRefusal
+	stopped := untilInterrupted(ctx, repo, func() { res, refused = compareSides(repo, o) })
+	closeRepo(repo, "proctor diff", stderr)
+	if stopped != nil {
+		return refuse(exitError, stopped.Error())
 	}
-	if !folders {
-		if err := noteOwnerless(src, res); err != nil {
-			return refuse(exitIntegrity, "INT-25: "+err.Error())
-		}
+	stop()
+	if refused != nil {
+		return refuse(refused.code, refused.msgs...)
 	}
 	if c.json {
 		return writeJSON(stdout, stderr, "proctor diff", map[string]any{"result": diffCompared, "exit_code": exitOK, "protected_changes": res.Count(), "weakenings": len(res.Weakenings), "additions": len(res.Additions), "diff": res}, exitOK)
@@ -214,6 +172,83 @@ func diff(o diffOptions, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "\nProtected changes against base: %d (approval required)\n", res.Count())
 	return exitOK
+}
+
+type diffRefusal struct {
+	code int
+	msgs []string
+}
+
+func compareSides(repo *gitrepo.Repo, o diffOptions) (*protdiff.Result, *diffRefusal) {
+	refuse := func(code int, msgs ...string) (*protdiff.Result, *diffRefusal) {
+		return nil, &diffRefusal{code: code, msgs: msgs}
+	}
+	c, base, head := o.common, o.base, o.head
+	folders := repo == nil
+	var src protdiff.Source
+	if folders {
+		dirs := protdiff.NewFolders()
+		for _, d := range []string{o.baseDir, o.headDir} {
+			if _, err := dirs.ResolveCommit(d); err != nil {
+				return refuse(exitInvalid, err.Error())
+			}
+		}
+		src, base, head = dirs, o.baseDir, o.headDir
+	} else {
+		var err error
+		switch {
+		case o.workingTree:
+			if base, err = protdiff.MergeBase(repo, base, "HEAD"); err != nil {
+				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
+			}
+			head = protdiff.WorkingTree
+		case o.prHead != "":
+			if base, err = protdiff.BaseForTestMerge(repo, head, o.prHead); err != nil {
+				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
+			}
+		default:
+			if err := protdiff.CheckMergeBase(repo, base, head); err != nil {
+				return refuse(exitIntegrity, commitRule(err)+": "+err.Error())
+			}
+		}
+		if !o.set("config") {
+			commits := []namedCommit{{"the base commit", base}}
+			if !o.workingTree {
+				commits = append(commits, namedCommit{"the head commit", head})
+			}
+			if msg := nearestDiffers(repo, c.repo, c.config, commits...); msg != "" {
+				return refuse(exitInvalid, msg)
+			}
+		}
+		src = repo
+		if o.workingTree {
+			src = protdiff.NewWorktree(repo, c.config)
+		}
+	}
+	res, err := protdiff.Compute(src, base, head, c.config)
+	var refused *protdiff.RequiresError
+	var missing *protdiff.MissingConfigError
+	var changed *gitrepo.ChangedError
+	switch {
+	case errors.As(err, &refused):
+		msgs := make([]string, len(refused.Findings))
+		for i, f := range refused.Findings {
+			msgs[i] = f.Rule + ": " + f.Path + ": " + f.Message
+		}
+		return refuse(exitInvalid, msgs...)
+	case errors.As(err, &missing):
+		return refuse(exitIntegrity, "INT-01: "+missing.Error())
+	case errors.As(err, &changed), err != nil && folders:
+		return refuse(exitIntegrity, "INT-08: "+err.Error())
+	case err != nil:
+		return refuse(exitIntegrity, "INT-08: "+err.Error()+gitReadFix)
+	}
+	if !folders {
+		if err := noteOwnerless(src, res); err != nil {
+			return refuse(exitIntegrity, "INT-25: "+err.Error())
+		}
+	}
+	return res, nil
 }
 
 const diffModes = "--base REV or --pr-head REV, with --head REV (HEAD when not given); --github-event; --base REV --working-tree; or --base-dir DIR --head-dir DIR"
@@ -409,7 +444,7 @@ func addedLine(a protdiff.AddedStep) string {
 	return line + " -> " + strings.Join(a.Expect, "; ")
 }
 
-func diffEvent(o *diffOptions, stderr io.Writer) (int, string) {
+func diffEvent(ctx context.Context, o *diffOptions, stderr io.Writer) (int, string) {
 	for _, name := range []string{"base", "pr-head", "base-dir", "head-dir", "working-tree"} {
 		if o.set(name) {
 			return exitInvalid, "MODE-07: --github-event takes the commits from the event; don't give --" + name + " with it"
@@ -419,7 +454,10 @@ func diffEvent(o *diffOptions, stderr io.Writer) (int, string) {
 	if err != nil {
 		return eventExit(err), err.Error()
 	}
-	repo, err := gitrepo.Open(o.repo)
+	repo, err := gitrepo.Open(ctx, o.repo)
+	if ctx.Err() != nil {
+		return exitError, interruptError(err).Error()
+	}
 	if err != nil {
 		return exitInvalid, openRefusal(err)
 	}
@@ -427,24 +465,30 @@ func diffEvent(o *diffOptions, stderr io.Writer) (int, string) {
 	if o.head == "" {
 		o.head = "HEAD"
 	}
-	head, err := repo.ResolveCommit(o.head)
-	if err == nil {
-		o.head = head
-		headFlag := checkedOut
-		if o.set("head") {
-			headFlag = "--head"
-		}
-		o.base, o.prHead, err = ev.commits(repo, head, headFlag)
-		if o.prHead != "" {
-			o.base = ""
-		}
-	} else {
-		err = eventFail(commitRule(err), "--head: %v", err)
+	if stopped := untilInterrupted(ctx, repo, func() { err = eventCommits(repo, ev, o) }); stopped != nil {
+		return exitError, stopped.Error()
 	}
 	if err != nil {
 		return eventExit(err), err.Error()
 	}
 	return exitOK, ""
+}
+
+func eventCommits(repo *gitrepo.Repo, ev *ghEvent, o *diffOptions) error {
+	head, err := repo.ResolveCommit(o.head)
+	if err != nil {
+		return eventFail(commitRule(err), "--head: %v", err)
+	}
+	o.head = head
+	headFlag := checkedOut
+	if o.set("head") {
+		headFlag = "--head"
+	}
+	o.base, o.prHead, err = ev.commits(repo, head, headFlag)
+	if o.prHead != "" {
+		o.base = ""
+	}
+	return err
 }
 
 func scenarioLine(s protdiff.ScenarioChange) string {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -80,7 +81,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	}
 	e := s.routes.entry(r, routeID, route, body)
 	if refused != nil {
-		e.Refused = refused.Error()
+		e.refuse(refused)
 	}
 	fault, seq := s.arrive(e, routeID, refused == nil)
 	target := escaped
@@ -92,11 +93,11 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	}
 	line := fmt.Sprintf("%s %s -> %s", r.Method, target, name)
 	if isUpgrade(r) {
-		line += " (upgrade to " + r.Header.Get("Upgrade") + " not served: the sim never switches protocols)"
+		line += " (upgrade to " + strings.Join(e.Headers["upgrade"], ", ") + " not served: the sim never switches protocols)"
 	}
 	if refused != nil {
 		s.journal.answered(e, http.StatusBadRequest, nil)
-		s.logf("%s 400 (refused: %s)", line, refused.Error())
+		s.logf("%s 400 (refused: %s)", line, e.Refused)
 		s.routes.base(w.Header(), r)
 		w.Header().Set("X-Proctor-Sim", "refused")
 		writeJSON(w, http.StatusBadRequest, refusalBody(route.validate, refused, seq))
@@ -343,12 +344,12 @@ func (s *Server) answerPreflight(w http.ResponseWriter, r *http.Request, in *inc
 	status, why := s.routes.preflight(hdr, r, in.segs)
 	s.journal.answered(e, status, nil)
 	line := fmt.Sprintf("%s %s -> %s %d", r.Method, r.URL.EscapedPath(), CORSRoute, status)
-	if why != "" {
-		s.logf("%s: %s", line, why)
+	if why != nil {
+		s.logf("%s: %s", line, why.unquoted)
 		hdr.Set("Content-Type", "application/json")
 		hdr.Set("X-Proctor-Sim", "cors")
 		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%s: CORS preflight refused: %s", SimName, why)})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%s: CORS preflight refused: %s", SimName, why.text)})
 		return
 	}
 	s.logf("%s", line)
@@ -507,7 +508,7 @@ func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, controlError{Error: "the fault is not valid: " + err.Error(), Code: "bad_request"})
 		return
 	}
-	if !fakerec.AtEnd(dec) {
+	if !onejson.AtEnd(dec) {
 		writeJSON(w, http.StatusBadRequest, controlError{Error: "trailing data after the fault", Code: "bad_request"})
 		return
 	}

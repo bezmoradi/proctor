@@ -1,7 +1,9 @@
 package integrity
 
 import (
+	"context"
 	"fmt"
+	"iter"
 	"maps"
 	"reflect"
 	"regexp"
@@ -22,6 +24,7 @@ const (
 
 type described struct {
 	at       stepAt
+	expects  *expectation
 	info     model.StepInfo
 	known    bool
 	fired    map[string]bool
@@ -32,6 +35,27 @@ type described struct {
 	openedAt int
 	started  bool
 	unsure   bool
+	changes  []described
+}
+
+func (d described) eachChange() []described {
+	if len(d.changes) == 0 {
+		return []described{d}
+	}
+	return d.changes
+}
+
+func eachChange(in model.StepInfo) []model.StepInfo {
+	if len(in.Changes) == 0 {
+		return []model.StepInfo{in}
+	}
+	out := make([]model.StepInfo, len(in.Changes))
+	for i, ch := range in.Changes {
+		out[i] = in
+		out[i].Changes = nil
+		out[i].Destructive, out[i].FixedTarget, out[i].Targets, out[i].ExactTargets = ch.Destructive, ch.FixedTarget, ch.Targets, ch.ExactTargets
+	}
+	return out
 }
 
 func (d described) acts() bool { return d.known && d.info.Kind == kindAct }
@@ -46,10 +70,10 @@ func (d described) observes() bool {
 	return d.known && d.info.Kind == kindObserve && d.at.step.Expect.Count() > 0
 }
 
-func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry) {
+func (r *Report) ApplyStepInfo(ctx context.Context, info map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry) error {
 	c := r.Config
 	if c == nil {
-		return
+		return nil
 	}
 	for _, in := range info {
 		for _, f := range in.Files {
@@ -70,6 +94,9 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 		var order []string
 		shared := sharedRefs(sf.Spec)
 		for i := range sf.Spec.Scenarios {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			markDirectUses(sf.Path, &sf.Spec.Scenarios[i], info, c, used)
 			if shared[i] {
 				continue
@@ -86,7 +113,7 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 			r.checkRepeatedPuts(sf.Path, ds, c, sc.Case != nil)
 			markCheckedSetup(ds, c, checked)
 			if sc.Case == nil {
-				r.checkRunScoped(sf.Path, where, ds, c, false, relUsed)
+				r.checkRunScoped(sf.Path, where, ds, c, false, nil, relUsed)
 				continue
 			}
 			t := sc.Case.Key
@@ -106,7 +133,7 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 				}
 			}
 			rowDs[t] = append(rowDs[t], ds)
-			if len(td) > 0 {
+			if _, known := teardowns[sc.Case.GroupKey]; len(td) > 0 && (!known || !sf.LeftOut[sc.ID]) {
 				teardowns[sc.Case.GroupKey] = tableTeardown{table: t, ds: td}
 			}
 		}
@@ -115,9 +142,12 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 			tables[td.table] = append(tables[td.table], td.ds...)
 		}
 		for _, t := range order {
-			r.checkCleanupUndoesSetup(sf.Path, "table "+labels[t], sf.Spec, rowDs[t], c)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			r.checkCleanupUndoesSetup(ctx, sf.Path, "table "+labels[t], sf.Spec, rowDs[t], c)
 			mark := len(r.Findings)
-			r.checkRunScoped(sf.Path, "table "+labels[t], tables[t], c, true, relUsed)
+			r.checkRunScoped(sf.Path, "table "+labels[t], tables[t], c, true, sf.LeftOut, relUsed)
 			markShowsUses(tables[t], c, used, false)
 			seen := map[Finding]bool{}
 			kept := r.Findings[:mark]
@@ -134,12 +164,13 @@ func (r *Report) ApplyStepInfo(info map[model.StepRef]model.StepInfo, entries ma
 	r.applyFixtureInfo(c, info, used)
 	r.checkFactFeatures(c, info)
 	if r.Subset || r.Incomplete() {
-		return
+		return ctx.Err()
 	}
 	r.checkSetupExercised(checked)
 	r.checkFixturesExercised(c, info)
 	r.checkEntriesUsed(entries, used, c)
 	r.checkRelationsUsed(c, seen, relUsed)
+	return ctx.Err()
 }
 
 type tableTeardown struct {
@@ -147,7 +178,7 @@ type tableTeardown struct {
 	ds    []described
 }
 
-func (r *Report) checkCleanupUndoesSetup(p, where string, spec *model.Spec, rows [][]described, c *model.Config) {
+func (r *Report) checkCleanupUndoesSetup(ctx context.Context, p, where string, spec *model.Spec, rows [][]described, c *model.Config) {
 	if len(rows) == 0 || len(rows[0]) == 0 {
 		return
 	}
@@ -179,25 +210,37 @@ func (r *Report) checkCleanupUndoesSetup(p, where string, spec *model.Spec, rows
 			}
 		}
 	}
-	for i, d := range first {
-		if !d.at.cleanup || d.at.teardown || !d.acts() || !d.info.Destructive || len(d.info.ExactTargets) == 0 || targetsRunScoped(d.info.ExactTargets, rowSaved) {
+	type undoing struct {
+		at int
+		d  described
+	}
+	var undos []undoing
+	for i, step := range first {
+		if !step.at.cleanup || step.at.teardown || !step.acts() {
 			continue
 		}
-		same := true
-		for _, other := range rows[1:] {
-			if i >= len(other) || other[i].at.ref.Phase != d.at.ref.Phase || other[i].at.ref.Index != d.at.ref.Index || !reflect.DeepEqual(other[i].info.ExactTargets, d.info.ExactTargets) {
-				same = false
-				break
+		for _, d := range step.eachChange() {
+			if d.info.Destructive && len(d.info.ExactTargets) > 0 && !targetsRunScoped(d.info.ExactTargets, rowSaved) {
+				undos = append(undos, undoing{i, d})
 			}
 		}
-		if !same {
+	}
+	for _, u := range undos {
+		i, d := u.at, u.d
+		sameTargets := func(o described) bool { return reflect.DeepEqual(o.info.ExactTargets, d.info.ExactTargets) }
+		if slices.ContainsFunc(rows[1:], func(other []described) bool {
+			return i >= len(other) || other[i].at.ref.Phase != d.at.ref.Phase || other[i].at.ref.Index != d.at.ref.Index || !slices.ContainsFunc(other[i].eachChange(), sameTargets)
+		}) {
 			continue
 		}
 		driver, _, _ := model.SplitDo(d.at.step.Do)
 		why := ""
 		for _, s := range first {
+			if ctx.Err() != nil {
+				return
+			}
 			sDriver, _, _ := model.SplitDo(s.at.step.Do)
-			if s.at.setup && s.acts() && c.PolicyGroup(sDriver) == c.PolicyGroup(driver) && targetOf(d, s) {
+			if s.at.setup && s.acts() && c.PolicyGroup(sDriver) == c.PolicyGroup(driver) && (shareTarget(d.info.ExactTargets, s.info.ExactTargets) || shareTarget(d.info.ExactTargets, s.info.Targets)) {
 				why = fmt.Sprintf("setup step %s acts on it too", s.at.step.ID)
 				break
 			}
@@ -216,17 +259,19 @@ func (r *Report) checkCleanupUndoesSetup(p, where string, spec *model.Spec, rows
 			continue
 		}
 		r.add(Invalid, "TBL-09", p, "%s cleanup[%d] (%s): runs after every row and acts destructively on %s, the same target in each row, and %s; a table's setup runs once, before its first row, so the first row's cleanup would undo what the later rows rely on. Undo the setup in teardown, which runs once, after the table's last row; or, if the step undoes only what each row made, build its target from ${row.<column>} or a value the row saves",
-			where, d.at.ref.Index, d.at.step.ID, strings.Join(writtenTargets(d), ", "), why)
+			where, d.at.ref.Index, d.at.step.ID, writtenTargets(d), why)
 	}
 }
 
-func targetOf(cleanup, setup described) bool {
-	for _, t := range cleanup.info.ExactTargets {
-		if slices.Contains(setup.info.ExactTargets, t) || slices.Contains(setup.info.Targets, t) {
-			return true
-		}
+func shareTarget(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
 	}
-	return false
+	named := make(map[string]bool, len(b))
+	for _, t := range b {
+		named[t] = true
+	}
+	return slices.ContainsFunc(a, func(t string) bool { return named[t] })
 }
 
 func use(used map[string]map[string]bool, group, key string) {
@@ -247,25 +292,31 @@ func markDirectUses(p string, sc *model.Scenario, info map[model.StepRef]model.S
 
 func markShowsUses(ds []described, c *model.Config, used map[string]map[string]bool, later bool) {
 	for i, act := range ds {
-		if !act.acts() || len(act.info.Targets) == 0 {
+		if !act.acts() {
 			continue
 		}
-		actDriver, _, _ := model.SplitDo(act.at.step.Do)
-		guarded := act.info.Destructive && act.fixedTarget()
-		checked := later && (!act.at.setup || !act.info.Destructive)
-		for j, read := range ds {
-			switch {
-			case j == i, j > i && (!checked || read.at.setup || read.at.cleanup), j < i && !guarded:
-				continue
-			}
-			readDriver, _, _ := model.SplitDo(read.at.step.Do)
-			if !read.observes() || refusedVariant(read.at.step, c) || !read.info.StateCheck || c.PolicyGroup(readDriver) != c.PolicyGroup(actDriver) {
-				continue
-			}
-			for _, a := range act.info.Targets {
-				if k, ok := read.info.ShowsEntries[a]; ok {
-					use(used, c.PolicyGroup(readDriver), k)
-				}
+		for _, change := range act.eachChange() {
+			markShowsUsesOf(ds, i, change, c, used, later)
+		}
+	}
+}
+
+func markShowsUsesOf(ds []described, i int, act described, c *model.Config, used map[string]map[string]bool, later bool) {
+	actDriver, _, _ := model.SplitDo(act.at.step.Do)
+	guarded := act.info.Destructive && act.fixedTarget()
+	checked := later && (!act.at.setup || !act.info.Destructive)
+	for j, read := range ds {
+		switch {
+		case j == i, j > i && (!checked || read.at.setup || read.at.cleanup), j < i && !guarded:
+			continue
+		}
+		readDriver, _, _ := model.SplitDo(read.at.step.Do)
+		if !read.observes() || refusedVariant(read.at.step, c) || !read.info.StateCheck || c.PolicyGroup(readDriver) != c.PolicyGroup(actDriver) {
+			continue
+		}
+		for _, a := range act.info.Targets {
+			if k, ok := read.info.ShowsEntries[a]; ok {
+				use(used, c.PolicyGroup(readDriver), k)
 			}
 		}
 	}
@@ -296,21 +347,25 @@ func markCheckedSetup(ds []described, c *model.Config, checked map[model.StepRef
 			checked[d.at.ref] = true
 			continue
 		}
-		if !d.at.setup || !d.acts() || d.info.Destructive {
+		if !d.at.setup || !d.acts() {
 			continue
 		}
-		driver, _, _ := model.SplitDo(d.at.step.Do)
-		for _, later := range ds[i+1:] {
-			laterDriver, _, _ := model.SplitDo(later.at.step.Do)
-			if later.at.setup || later.at.cleanup || c.PolicyGroup(laterDriver) != c.PolicyGroup(driver) {
-				continue
-			}
-			if counts, _, _ := stateCheckFor(d, later, c); counts {
-				checked[d.at.ref] = true
-				break
-			}
+		if !slices.ContainsFunc(d.eachChange(), func(ch described) bool { return ch.info.Destructive || !readLater(ch, ds[i+1:], c) }) {
+			checked[d.at.ref] = true
 		}
 	}
+}
+
+func readLater(act described, rest []described, c *model.Config) bool {
+	driver, _, _ := model.SplitDo(act.at.step.Do)
+	return slices.ContainsFunc(rest, func(later described) bool {
+		laterDriver, _, _ := model.SplitDo(later.at.step.Do)
+		if later.at.setup || later.at.cleanup || c.PolicyGroup(laterDriver) != c.PolicyGroup(driver) {
+			return false
+		}
+		counts, _, _ := stateCheckFor(act, later, c)
+		return counts
+	})
 }
 
 func withPath(p string) bool {
@@ -339,7 +394,7 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 	}
 	opened := map[string]handle{}
 	for k, at := range ats {
-		d := described{at: at, fired: map[string]bool{}, notFired: map[string]string{}, order: k, openedAt: -1}
+		d := described{at: at, expects: &expectation{ex: at.step.Expect}, fired: map[string]bool{}, notFired: map[string]string{}, order: k, openedAt: -1}
 		d.unsure = r.unread[at.step]
 		r.quietly(at.quiet || r.unread[at.step], func() {
 			st := at.step
@@ -396,6 +451,14 @@ func (r *Report) describeSteps(p string, sc *model.Scenario, ats []stepAt, info 
 					r.add(Invalid, rule, p, "%s: driver %s answered shows (%s) for %s, which acts; shows is for a read, naming the targets of acts on its driver that the read shows too, so an act's shows would count for nothing: report those targets in the shows of the read that shows them, or leave shows out", where, driver, strings.Join(in.Shows, ", "), st.Do)
 				}
 				d.runScope = targetsRunScoped(in.ExactTargets, saved)
+				if len(in.Changes) > 0 {
+					whole := d
+					for _, one := range eachChange(in) {
+						ch := whole
+						ch.info, ch.runScope = one, targetsRunScoped(one.ExactTargets, saved)
+						d.changes = append(d.changes, ch)
+					}
+				}
 				r.checkHandleUse(p, where, st, in)
 			case "":
 				if len(in.Problems) == 0 {
@@ -522,27 +585,20 @@ func stateCheckFor(act, later described, c *model.Config) (bool, string, []relat
 		if uses := relationsFor(act, later, c); len(uses) > 0 {
 			return true, "", uses
 		}
-		return false, fmt.Sprintf("%s; it reads %s, and counts only through a relation in proctor.yaml saying that the act changes what it reads, such as relations: [%s] (declare it only if the code shows it)", other, strings.Join(writtenTargets(later), ", "), suggestedRelation(act, later, c)), nil
+		return false, fmt.Sprintf("%s; it reads %s, and counts only through a relation in proctor.yaml saying that the act changes what it reads, such as relations: [%s] (declare it only if the code shows it)", other, writtenTargets(later), suggestedRelation(act, later, c)), nil
 	}
 	switch {
 	case len(act.info.Targets) == 0 && len(later.info.Targets) == 0:
 		return true, "", nil
 	case len(act.info.Targets) == 0:
-		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with step %s's %s", actDriver, act.at.step.ID, st.ID, strings.Join(writtenTargets(later), ", ")), nil
+		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with step %s's %s", actDriver, act.at.step.ID, st.ID, writtenTargets(later)), nil
 	case len(later.info.Targets) == 0:
-		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(writtenTargets(act), ", ")), nil
+		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, writtenTargets(act)), nil
 	}
-	for _, a := range act.info.Targets {
-		if slices.Contains(later.info.Shows, a) {
-			return true, "", nil
-		}
-		for _, o := range later.info.Targets {
-			if a == o || segmentPrefix(a, o) || segmentPrefix(o, a) {
-				return true, "", nil
-			}
-		}
+	if shareTarget(act.info.Targets, later.info.Shows) || nestedTargets(act.info.Targets, later.info.Targets) {
+		return true, "", nil
 	}
-	return false, fmt.Sprintf("step %s reads %s, which isn't %s%s", st.ID, strings.Join(writtenTargets(later), ", "), strings.Join(writtenTargets(act), ", "), pathKin(act, "it")), nil
+	return false, fmt.Sprintf("step %s reads %s, which isn't %s%s", st.ID, writtenTargets(later), writtenTargets(act), pathKin(act, "it")), nil
 }
 
 func pathKin(d described, read string) string {
@@ -554,9 +610,35 @@ func pathKin(d described, read string) string {
 	return fmt.Sprintf(", a path above or below it, or a path its driver's policy says %s shows (shows)", read)
 }
 
-func segmentPrefix(prefix, p string) bool {
-	prefix = strings.TrimSuffix(prefix, "/")
-	return prefix != "" && strings.HasPrefix(p, prefix+"/")
+func nestedTargets(a, b []string) bool {
+	paths, above := make(map[string]bool, len(b)), map[string]bool{}
+	for _, t := range b {
+		paths[strings.TrimSuffix(t, "/")] = true
+		for folder := range foldersOf(t) {
+			above[folder] = true
+		}
+	}
+	return shareTarget(a, b) || slices.ContainsFunc(a, func(t string) bool {
+		if above[strings.TrimSuffix(t, "/")] {
+			return true
+		}
+		for folder := range foldersOf(t) {
+			if paths[folder] {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func foldersOf(target string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for i := 1; i < len(target); i++ {
+			if target[i] == '/' && !yield(target[:i]) {
+				return
+			}
+		}
+	}
 }
 
 func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Config, relUsed map[relationKey]bool) {
@@ -578,57 +660,64 @@ func (r *Report) checkStateChecks(p, where string, ds []described, c *model.Conf
 			d.notFired[StateCheckRule] = fmt.Sprintf("driver %s says %s changes no state, so the step needs no state check", driver, st.Do)
 			continue
 		}
-		checker := ""
-		var rejected []string
-		undescribed := false
-		for j := i + 1; j < len(ds); j++ {
-			later := ds[j]
-			if later.at.setup || later.at.cleanup {
-				continue
-			}
-			if !later.known {
-				undescribed = true
-				continue
-			}
-			counts, why, uses := stateCheckFor(d, later, c)
-			for _, u := range uses {
-				relUsed[u] = true
-			}
-			if counts && !tiedToAct(ds, i, j) {
-				counts, why = false, untiedRead(d, later)
-			}
-			switch {
-			case counts && checker == "":
-				checker = later.at.step.ID
-			case !counts && checker == "" && why != "":
-				rejected = append(rejected, why)
-			}
+		for _, ch := range d.eachChange() {
+			r.checkStateCheckOf(p, where, ds, i, ch, c, relUsed)
+		}
+	}
+}
+
+func (r *Report) checkStateCheckOf(p, where string, ds []described, i int, d described, c *model.Config, relUsed map[relationKey]bool) {
+	st := d.at.step
+	checker := ""
+	var rejected []string
+	undescribed := false
+	for j := i + 1; j < len(ds); j++ {
+		later := ds[j]
+		if later.at.setup || later.at.cleanup {
+			continue
+		}
+		if !later.known {
+			undescribed = true
+			continue
+		}
+		counts, why, uses := stateCheckFor(d, later, c)
+		for _, u := range uses {
+			relUsed[u] = true
+		}
+		if counts && checker == "" && !tiedToAct(ds, i, d, j) {
+			counts, why = false, untiedRead(d, later)
 		}
 		switch {
-		case checker != "":
-			d.notFired[StateCheckRule] = fmt.Sprintf("later step %s already checks the state it changed", checker)
-			continue
-		case undescribed:
-			d.fired[StateCheckRule] = true
-			continue
+		case counts && checker == "":
+			checker = later.at.step.ID
+		case !counts && checker == "" && why != "":
+			rejected = append(rejected, why)
 		}
-		d.fired[StateCheckRule] = true
-		if waived(d.at, StateCheckRule) {
-			continue
-		}
-		reads := ""
-		if len(d.info.Targets) > 0 {
-			reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", strings.Join(writtenTargets(d), ", "), pathKin(d, "the read"))
-		}
-		if d.at.row {
-			r.add(Invalid, StateCheckRule, p, "%s acts, but its row is one step, built from the table's do, so no later step can check the state it changed: give the table steps, with a later step in each row that observes it (see Rows of several steps in the specifications guide)%s%s. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
-				stepIn(where, st.ID, d.at.row), reads, notCounted(rejected))
-			continue
-		}
-		r.add(Invalid, StateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed: add a later step that observes it%s%s%s",
-			stepIn(where, st.ID, d.at.row), reads, notCounted(rejected), stateCheckNote)
-		r.Findings[len(r.Findings)-1].refused = strings.Join(rejected, "\x00")
 	}
+	switch {
+	case checker != "":
+		d.notFired[StateCheckRule] = fmt.Sprintf("later step %s already checks the state it changed", checker)
+		return
+	case undescribed:
+		d.fired[StateCheckRule] = true
+		return
+	}
+	d.fired[StateCheckRule] = true
+	if waived(d.at, StateCheckRule) {
+		return
+	}
+	reads := ""
+	if len(d.info.Targets) > 0 {
+		reads = fmt.Sprintf(", on the same driver or one sharing its policy (policy_from), that reads %s%s, or on another driver, that reads a target a relation in proctor.yaml says this act shows (relations)", writtenTargets(d), pathKin(d, "the read"))
+	}
+	if d.at.row {
+		r.add(Invalid, StateCheckRule, p, "%s acts, but its row is one step, built from the table's do, so no later step can check the state it changed: give the table steps, with a later step in each row that observes it (see Rows of several steps in the specifications guide)%s%s. Only when no driver can read that state, waive EXE-07 with the reason, which weakens the check",
+			stepIn(where, st.ID, d.at.row), reads, notCounted(rejected))
+		return
+	}
+	r.add(Invalid, StateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed: add a later step that observes it%s%s%s",
+		stepIn(where, st.ID, d.at.row), reads, notCounted(rejected), stateCheckNote)
+	r.Findings[len(r.Findings)-1].refused = strings.Join(rejected, "\x00")
 }
 
 func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, string, []relationKey) {
@@ -638,7 +727,9 @@ func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, str
 	sameGroup := c.PolicyGroup(actDriver) == c.PolicyGroup(earlierDriver)
 	switch {
 	case earlier.acts():
-		related := sameGroup && earlier.info.Destructive && sameExactTarget(act, earlier)
+		related := sameGroup && slices.ContainsFunc(earlier.eachChange(), func(ch described) bool {
+			return ch.info.Destructive && shareTarget(act.info.ExactTargets, ch.info.ExactTargets)
+		})
 		if related && !accepted && waived(earlier.at, "EXE-09") {
 			name := st.ID
 			if earlier.at.ref.Scenario != act.at.ref.Scenario {
@@ -658,27 +749,21 @@ func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, str
 	case len(act.info.Targets) == 0:
 		return false, fmt.Sprintf("driver %s reports no target for step %s to compare with", actDriver, act.at.step.ID), nil
 	case len(earlier.info.Targets) == 0:
-		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, strings.Join(writtenTargets(act), ", ")), nil
+		return false, fmt.Sprintf("step %s reports no target to compare with %s", st.ID, writtenTargets(act)), nil
 	}
-	for _, a := range act.info.Targets {
-		if slices.Contains(earlier.info.Shows, a) {
-			return true, "", nil
-		}
+	if shareTarget(act.info.Targets, earlier.info.Shows) {
+		return true, "", nil
 	}
 	switch {
 	case len(act.info.ExactTargets) == 0:
 		return false, "", nil
 	case len(earlier.info.ExactTargets) == 0:
-		return false, fmt.Sprintf("step %s reads %s, but driver %s reports no exact_targets for it, so it doesn't show that it reads %s as written", st.ID, strings.Join(writtenTargets(earlier), ", "), earlierDriver, strings.Join(writtenTargets(act), ", ")), nil
+		return false, fmt.Sprintf("step %s reads %s, but driver %s reports no exact_targets for it, so it doesn't show that it reads %s as written", st.ID, writtenTargets(earlier), earlierDriver, writtenTargets(act)), nil
 	}
-	for _, a := range act.info.ExactTargets {
-		for _, o := range earlier.info.ExactTargets {
-			if a == o || segmentPrefix(a, o) || segmentPrefix(o, a) {
-				return true, "", nil
-			}
-		}
+	if nestedTargets(act.info.ExactTargets, earlier.info.ExactTargets) {
+		return true, "", nil
 	}
-	return false, fmt.Sprintf("step %s reads %s, which isn't %s as written, a path above or below it, or a path its driver's policy says it shows (shows)", st.ID, strings.Join(writtenTargets(earlier), ", "), strings.Join(writtenTargets(act), ", ")), nil
+	return false, fmt.Sprintf("step %s reads %s, which isn't %s as written, a path above or below it, or a path its driver's policy says it shows (shows)", st.ID, writtenTargets(earlier), writtenTargets(act)), nil
 }
 
 func guardAcross(act, earlier described, c *model.Config) (bool, string, []relationKey) {
@@ -695,15 +780,15 @@ func guardAcross(act, earlier described, c *model.Config) (bool, string, []relat
 	if uses := guardRelations(act, earlier, c); len(uses) > 0 {
 		return true, "", uses
 	}
-	rel := model.Relation{Act: model.RelationEnd{Driver: c.PolicyGroup(actDriver), Target: guardTargets(act)[0]}}
+	rel := model.Relation{Act: model.RelationEnd{Driver: c.PolicyGroup(actDriver), Target: brief(guardTargets(act)[0], briefTarget)}}
 	suggested := rel.Entry(model.RelationEnd{Driver: c.PolicyGroup(earlierDriver), Target: earlier.info.Targets[0]})
-	return false, fmt.Sprintf("%s; it reads %s, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, %s, and whose shows names what the read reports, such as relations: [%s] (declare it only if both reach the same thing)", other, strings.Join(writtenTargets(earlier), ", "), strings.Join(guardTargets(act), ", "), suggested), nil
+	return false, fmt.Sprintf("%s; it reads %s, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, %s, and whose shows names what the read reports, such as relations: [%s] (declare it only if both reach the same thing)", other, writtenTargets(earlier), listed(guardTargets(act)), suggested), nil
 }
 
 func guardTargets(act described) []string {
 	out := make([]string, 0, len(act.info.ExactTargets))
 	for _, t := range act.info.ExactTargets {
-		out = append(out, brief(refs.Template(t, "{}"), briefTarget))
+		out = append(out, refs.Template(t, "{}"))
 	}
 	return out
 }
@@ -712,10 +797,7 @@ func guardRelations(act, earlier described, c *model.Config) []relationKey {
 	actDriver, _, _ := model.SplitDo(act.at.step.Do)
 	earlierDriver, _, _ := model.SplitDo(earlier.at.step.Do)
 	actGroup, earlierGroup := c.PolicyGroup(actDriver), c.PolicyGroup(earlierDriver)
-	exact := make([]string, 0, len(act.info.ExactTargets))
-	for _, t := range act.info.ExactTargets {
-		exact = append(exact, refs.Template(t, "{}"))
-	}
+	exact := guardTargets(act)
 	var out []relationKey
 	for i, rel := range c.Relations {
 		if c.PolicyGroup(rel.Act.Driver) != actGroup || !anyTarget(exact, refs.Literal(rel.Act.Target), false) {
@@ -730,28 +812,29 @@ func guardRelations(act, earlier described, c *model.Config) []relationKey {
 	return out
 }
 
-func sameExactTarget(a, b described) bool {
-	for _, x := range a.info.ExactTargets {
-		if slices.Contains(b.info.ExactTargets, x) {
-			return true
-		}
+func writtenTargets(d described) string {
+	if len(d.info.ExactTargets) == 0 {
+		return listed(d.info.Targets)
 	}
-	return false
+	return listed(d.info.ExactTargets)
 }
 
-func writtenTargets(d described) []string {
-	targets := d.info.ExactTargets
-	if len(targets) == 0 {
-		targets = d.info.Targets
+const (
+	briefTarget  = 160
+	targetsShown = 10
+)
+
+func listed(targets []string) string {
+	shown := make([]string, 0, targetsShown)
+	for _, t := range targets[:min(len(targets), targetsShown)] {
+		shown = append(shown, brief(t, briefTarget))
 	}
-	out := make([]string, 0, len(targets))
-	for _, t := range targets {
-		out = append(out, brief(t, briefTarget))
+	out := strings.Join(shown, ", ")
+	if more := len(targets) - len(shown); more > 0 {
+		out += fmt.Sprintf(" and %d more", more)
 	}
 	return out
 }
-
-const briefTarget = 160
 
 func brief(s string, n int) string {
 	if len(s) <= n {
@@ -773,7 +856,8 @@ type writtenWaiver struct {
 	rule  string
 }
 
-func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config, table bool, relUsed map[relationKey]bool) {
+func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config, table bool, leftOut map[string]bool, relUsed map[relationKey]bool) {
+	runs := func(d described) bool { return d.at.setup || !leftOut[d.at.ref.Scenario] }
 	accepted := make([]bool, len(ds))
 	rows := map[string]bool{}
 	for _, d := range ds {
@@ -809,7 +893,7 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 					continue
 				}
 				for _, later := range ds[i+1:] {
-					if later.computes() || !asserts(later.at.step, v, false) || readsRunScoped(later) {
+					if later.computes() || !later.expects.asserts(v, false) || readsRunScoped(later) {
 						continue
 					}
 					fired["FIX-05"] = true
@@ -821,27 +905,39 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 						inputs += fmt.Sprintf(" (with those of step %s, which opened its handle)", later.opener.ID)
 					}
 					expects := "expects it"
-					if sites, _ := sitesOf(later.at.step.Expect, v, false); len(sites) > 0 && !slices.ContainsFunc(sites, func(s site) bool { return s.holds(v) }) {
+					if sites := later.expects.sitesOf(v); len(sites) > 0 && !slices.ContainsFunc(sites, func(s site) bool { return s.holds(v) }) {
 						expects = "expects only part of it (" + sites[0].fragment() + ")"
 					}
 					msgs = append(msgs, fmt.Sprintf("%s sends %q and %s %s, but neither the value nor %s hold ${run.id}, a ${uuid.<label>} or a saved value, so data from an earlier run could match (use ${run.id} or a ${uuid.<label>} in the value, in %s, such as the name of what it reads, or in what %s expects beside the value: another key of the same claim, a filter on its path, or an equal on a field beside it in the object that holds it, not in an object nested inside that one; or, before %s, add a step that does the same %s with the same inputs as %s and expects each path where %s expects it to hold something else: equal with another literal, absent, none, or an empty list; or waive FIX-05 on %s, which sends the value, with the reason it can't vary, which weakens the check)", name, v, stepWord(later.at), expects, inputs, inputs, stepWord(later.at), stepWord(d.at), later.at.step.Do, stepWord(later.at), stepWord(later.at), stepWord(d.at)))
 				}
 			}
 		}
-		unguarded := false
-		var notGuarding []string
-		if d.acts() && d.info.Destructive && d.fixedTarget() {
-			unguarded = true
+		type unguarded struct {
+			change  described
+			reasons []string
+		}
+		var bare []unguarded
+		var guards [][]model.StepRef
+		for _, ch := range d.eachChange() {
+			if !ch.acts() || !ch.info.Destructive || !ch.fixedTarget() {
+				continue
+			}
+			guardless := true
 			var guardRefs []model.StepRef
+			var idle, reasons []string
 			direct := false
 			for j, earlier := range ds[:i] {
-				guards, why, uses := guardFor(d, earlier, accepted[j], c)
+				counts, why, uses := guardFor(ch, earlier, accepted[j], c)
 				for _, u := range uses {
 					relUsed[u] = true
 				}
-				if guards {
-					unguarded = false
+				if counts {
+					guardless = false
 					direct = direct || len(uses) == 0
+					if runs(d) && !runs(earlier) {
+						idle = append(idle, fmt.Sprintf("%s of row %s", stepWord(earlier.at), earlier.at.ref.Scenario))
+						continue
+					}
 					guardRefs = append(guardRefs, earlier.at.ref)
 					if direct && !d.at.cleanup {
 						break
@@ -849,22 +945,29 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 					continue
 				}
 				if why != "" {
-					notGuarding = append(notGuarding, why)
+					reasons = append(reasons, why)
 				}
 			}
-			if !unguarded && !direct {
+			if !guardless && !direct && !slices.Contains(r.guardUses, name) {
 				r.guardUses = append(r.guardUses, name)
 			}
-			if d.at.cleanup && len(guardRefs) > 0 {
-				if r.CleanupGuards == nil {
-					r.CleanupGuards = map[model.StepRef][]model.StepRef{}
-				}
-				r.CleanupGuards[d.at.ref] = guardRefs
+			if len(guardRefs) == 0 && len(idle) > 0 {
+				r.add(Invalid, "EXE-09", p, "%s acts destructively on a fixed target (%s %s) that only %s guards, and that row doesn't run before it here, because it isn't selected or split: scenarios runs it apart; select the row too, or the whole table", name, st.Do, writtenTargets(ch), strings.Join(idle, " or "))
 			}
-			if unguarded {
+			if d.at.cleanup && runs(d) && len(guardRefs) > 0 {
+				guards = append(guards, guardRefs)
+			}
+			if guardless {
 				fired["EXE-09"] = true
+				bare = append(bare, unguarded{ch, reasons})
 			}
-			accepted[i] = !unguarded
+			accepted[i] = len(bare) == 0
+		}
+		if len(guards) > 0 {
+			if r.CleanupGuards == nil {
+				r.CleanupGuards = map[model.StepRef][][]model.StepRef{}
+			}
+			r.CleanupGuards[d.at.ref] = guards
 		}
 		for _, rule := range slices.Sorted(maps.Keys(st.Waive)) {
 			if rule == StateCheckRule && (d.at.setup || d.at.cleanup) {
@@ -885,17 +988,20 @@ func (r *Report) checkRunScoped(p, where string, ds []described, c *model.Config
 				r.add(Invalid, "FIX-05", p, "%s", m)
 			}
 		}
-		if unguarded && !waived(d.at, "EXE-09") {
-			notCounted := ""
-			if len(d.info.ExactTargets) == 0 {
+		if waived(d.at, "EXE-09") {
+			continue
+		}
+		for _, u := range bare {
+			notCounted, ch, reasons := "", u.change, u.reasons
+			if len(ch.info.ExactTargets) == 0 {
 				driver, _, _ := model.SplitDo(st.Do)
-				notGuarding = append([]string{fmt.Sprintf("driver %s reports no exact_targets for this step, so no read can show that it reads the same target as written, and only one whose shows names the target guards it (a driver reports the targets as written, references kept, in exact_targets)", driver)}, notGuarding...)
+				reasons = append([]string{fmt.Sprintf("driver %s reports no exact_targets for this step, so no read can show that it reads the same target as written, and only one whose shows names the target guards it (a driver reports the targets as written, references kept, in exact_targets)", driver)}, reasons...)
 			}
-			if len(notGuarding) > 0 {
-				notCounted = "; not counted: " + strings.Join(notGuarding, "; ")
+			if len(reasons) > 0 {
+				notCounted = "; not counted: " + strings.Join(reasons, "; ")
 			}
 			r.add(Invalid, "EXE-09", p, "%s acts destructively on a fixed target (%s %s), which the scenario didn't create and may hold data that isn't the test's: the target refers to neither ${run.id}, a ${uuid.<label>} nor a value saved earlier in the scenario, and an identity value, a secret or a literal is the same in every scenario and run. Check it first with an earlier step that reads it, with at least one expectation and an outcome its driver counts as reading state (for example that it doesn't exist): on the same driver, or one sharing its policy (policy_from), the same target as written, a path above or below it, or a read whose policy entry shows it (shows); on another driver, a read of a target that a relation in proctor.yaml shows for this target as written (relations); or act on it only after an earlier destructive step on the same target that EXE-09 accepted without a waiver; or use a target with a saved value, ${run.id} or a ${uuid.<label>}; or waive EXE-09 with the reason it's safe, which weakens the check%s",
-				name, st.Do, strings.Join(writtenTargets(d), ", "), notCounted)
+				name, st.Do, writtenTargets(ch), notCounted)
 		}
 	}
 	for _, w := range plain {
@@ -967,13 +1073,11 @@ func dataLeaves(with any, data []string) []string {
 	}
 	var out []string
 	for _, p := range data {
-		path, err := expr.ParsePath(p)
+		path, err := expr.ParsePattern(p)
 		if err != nil {
 			return stringLeaves(with)
 		}
-		if v, ok := path.Select(with); ok {
-			out = append(out, stringLeaves(v)...)
-		}
+		path.Each(with, func(_ string, v any) { out = append(out, stringLeaves(v)...) })
 	}
 	return out
 }
@@ -1097,17 +1201,17 @@ func refersToSaved(v string) bool {
 	return slices.ContainsFunc(names, expr.VarName)
 }
 
-func pinningPattern(x any, v string) (*regexp.Regexp, bool) {
+func pinningPattern(x any) (*regexp.Regexp, *syntax.Regexp, bool) {
 	s, isText := x.(string)
 	if !isText || refs.Has(s) {
-		return nil, false
+		return nil, nil, false
 	}
 	re, err := model.MatchPattern(s)
-	if err != nil || !re.MatchString(v) {
-		return nil, false
+	if err != nil {
+		return nil, nil, false
 	}
 	parsed, err := syntax.Parse(re.String(), syntax.Perl)
-	return re, err == nil && literalIn(parsed, v)
+	return re, parsed, err == nil
 }
 
 func literalIn(re *syntax.Regexp, v string) bool {
@@ -1139,31 +1243,12 @@ func someLiteral(re *syntax.Regexp, exact, folded func(string) bool) bool {
 	return false
 }
 
-func asserts(st *model.Step, v string, negative bool) bool {
-	sites, ok := sitesOf(st.Expect, v, negative)
-	return len(sites) > 0 || !ok
-}
-
-func assertsWhole(st *model.Step, v string) bool {
-	sites, ok := sitesOf(st.Expect, v, true)
-	if !ok {
-		return true
-	}
-	for _, s := range sites {
-		if s.holds(v) {
-			return true
-		}
-	}
-	return false
-}
-
 func (s site) holds(v string) bool {
 	switch s.kind {
 	case siteText:
 		return s.text == v
 	case sitePattern:
-		parsed, err := syntax.Parse(s.pattern.String(), syntax.Perl)
-		return err == nil && literalHolds(parsed, v)
+		return literalHolds(s.parsed, v)
 	}
 	return true
 }
@@ -1181,6 +1266,7 @@ type site struct {
 	text    string
 	claim   map[string]any
 	pattern *regexp.Regexp
+	parsed  *syntax.Regexp
 }
 
 const (
@@ -1191,114 +1277,153 @@ const (
 	sitePattern = "pattern"
 )
 
-func sitesOf(ex *model.Expect, v string, negative bool) ([]site, bool) {
+type fixedSite struct {
+	site
+	values []string
+	denied bool
+}
+
+func (f fixedSite) takes(v string) bool {
+	switch f.kind {
+	case siteText:
+		return strings.Contains(v, f.text)
+	case sitePattern:
+		return f.pattern.MatchString(v) && literalIn(f.parsed, v)
+	}
+	return slices.Contains(f.values, v)
+}
+
+type expectation struct {
+	ex       *model.Expect
+	prepared bool
+	fixed    []fixedSite
+	unplaced []string
+}
+
+func (e *expectation) asserts(v string, negative bool) bool {
+	e.prepare()
+	return slices.ContainsFunc(e.fixed, func(f fixedSite) bool { return (negative || !f.denied) && f.takes(v) }) || !e.placed(v)
+}
+
+func (e *expectation) assertsWhole(v string) bool {
+	e.prepare()
+	return !e.placed(v) || slices.ContainsFunc(e.fixed, func(f fixedSite) bool { return f.takes(v) && f.holds(v) })
+}
+
+func (e *expectation) placed(v string) bool {
+	e.prepare()
+	return !slices.Contains(e.unplaced, v)
+}
+
+func (e *expectation) sitesOf(v string) []site {
+	e.prepare()
+	var out []site
+	for _, f := range e.fixed {
+		if !f.denied && f.takes(v) {
+			out = append(out, f.site)
+		}
+	}
+	return out
+}
+
+func (e *expectation) prepare() {
+	if e.prepared {
+		return
+	}
+	e.prepared = true
+	ex := e.ex
 	if ex == nil {
-		return nil, true
+		return
 	}
 	sc := scopeOf(ex)
-	var out []site
-	ok := true
 	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
-		ok = valueSites(canonicalPath(p), ex.Equal[p], v, sc, &out) && ok
+		e.addValues(canonicalPath(p), ex.Equal[p], sc)
 	}
 	for _, p := range slices.Sorted(maps.Keys(ex.Unordered)) {
-		if sc.covers(p) {
-			continue
-		}
-		for _, e := range ex.Unordered[p] {
-			if slices.Contains(stringLeaves(e), v) {
-				out = append(out, site{kind: siteMember, path: canonicalPath(p)})
-				break
-			}
+		if at := canonicalPath(p); !sc.covers(at) {
+			e.fixed = append(e.fixed, fixedSite{kind: siteMember, path: at, values: stringLeaves(ex.Unordered[p])})
 		}
 	}
-	claimed := []map[string]model.Claims[map[string]any]{ex.Any}
-	if negative {
-		claimed = append(claimed, ex.None)
+	claim := func(at string, c map[string]any, denied bool) {
+		if !hasRunRef(c) {
+			e.fixed = append(e.fixed, fixedSite{kind: siteClaim, path: at, claim: c, values: stringLeaves(c), denied: denied})
+		}
 	}
-	for _, m := range claimed {
+	claims := func(m map[string]model.Claims[map[string]any], denied bool) {
 		for _, p := range slices.Sorted(maps.Keys(m)) {
-			if sc.covers(p) {
+			at := canonicalPath(p)
+			if sc.covers(at) {
 				continue
 			}
 			for _, c := range m[p].All() {
-				if !hasRunRef(c) && slices.Contains(stringLeaves(c), v) {
-					out = append(out, site{kind: siteClaim, path: canonicalPath(p), claim: c})
-				}
+				claim(at, c, denied)
 			}
 		}
 	}
+	claims(ex.Any, false)
+	claims(ex.None, true)
 	for _, p := range slices.Sorted(maps.Keys(ex.Counts)) {
-		if sc.covers(p) {
+		at := canonicalPath(p)
+		if sc.covers(at) {
 			continue
 		}
 		for _, cm := range ex.Counts[p].All() {
-			if !hasRunRef(cm.Where) && slices.Contains(stringLeaves(cm.Where), v) {
-				out = append(out, site{kind: siteClaim, path: canonicalPath(p), claim: cm.Where})
-			}
+			claim(at, cm.Where, false)
 		}
 	}
 	for _, p := range slices.Sorted(maps.Keys(ex.Contains)) {
-		if sc.covers(p) {
+		at := canonicalPath(p)
+		if sc.covers(at) {
 			continue
 		}
 		texts, _, _, _ := model.ContainsTexts(ex.Contains[p])
 		for _, t := range texts {
-			if t != "" && strings.Contains(v, t) {
-				out = append(out, site{kind: siteText, path: canonicalPath(p), text: t})
+			if t != "" {
+				e.fixed = append(e.fixed, fixedSite{kind: siteText, path: at, text: t})
 			}
 		}
 	}
 	for _, p := range slices.Sorted(maps.Keys(ex.Matches)) {
-		if sc.covers(p) {
+		at := canonicalPath(p)
+		if sc.covers(at) {
 			continue
 		}
-		if re, ok := pinningPattern(ex.Matches[p], v); ok {
+		if re, parsed, ok := pinningPattern(ex.Matches[p]); ok {
 			src, _ := ex.Matches[p].(string)
-			out = append(out, site{kind: sitePattern, path: canonicalPath(p), pattern: re, text: src})
+			e.fixed = append(e.fixed, fixedSite{kind: sitePattern, path: at, pattern: re, parsed: parsed, text: src})
 		}
 	}
-	return out, ok
 }
 
-func valueSites(p string, x any, v string, sc runScope, out *[]site) bool {
+func (e *expectation) addValues(p string, x any, sc runScope) {
 	if sc.covers(p) {
-		return true
+		return
 	}
 	switch t := x.(type) {
 	case string:
-		if t == v {
-			*out = append(*out, site{kind: siteValue, path: p})
-		}
+		e.fixed = append(e.fixed, fixedSite{kind: siteValue, path: p, values: []string{t}})
 	case map[string]any:
-		ok := true
 		for _, k := range slices.Sorted(maps.Keys(t)) {
 			sub := expr.Child(p, k)
 			if parsed, err := expr.ParseQuery(sub); err != nil || parsed.String() != sub {
-				if slices.Contains(stringLeaves(t[k]), v) {
-					ok = false
-				}
+				e.unplaced = append(e.unplaced, stringLeaves(t[k])...)
 				continue
 			}
-			ok = valueSites(sub, t[k], v, sc, out) && ok
+			e.addValues(sub, t[k], sc)
 		}
-		return ok
 	case []any:
-		ok := true
-		for i, e := range t {
-			ok = valueSites(fmt.Sprintf("%s[%d]", p, i), e, v, sc, out) && ok
+		for i, el := range t {
+			e.addValues(fmt.Sprintf("%s[%d]", p, i), el, sc)
 		}
-		return ok
 	}
-	return true
 }
 
 func observedBefore(ds []described, act int, later described, v string) bool {
 	if refs.Has(v) || later.at.ref.Scenario != ds[act].at.ref.Scenario {
 		return false
 	}
-	sites, ok := sitesOf(later.at.step.Expect, v, false)
-	if !ok || len(sites) == 0 {
+	sites := later.expects.sitesOf(v)
+	if !later.expects.placed(v) || len(sites) == 0 {
 		return false
 	}
 	for _, s := range sites {

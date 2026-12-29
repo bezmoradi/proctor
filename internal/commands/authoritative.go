@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,6 +24,7 @@ import (
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
 	"proctor/internal/protdiff"
 	"proctor/internal/runner"
 	"proctor/internal/strictyaml"
@@ -190,10 +192,10 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 			return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, exitInvalid, err.Error(), stdout, stderr)
 		}
 	}
-	repo, err := gitrepo.Open(o.c.repo)
+	repo, err := gitrepo.Open(ctx, o.c.repo)
 	if err != nil {
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(openRefusal(err)))
-		return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, exitInvalid, openRefusal(err), stdout, stderr)
+		return refusalReport("proctor run", o.reportTo.path, mode, o.c.json, openCode(err), openRefusal(err), stdout, stderr)
 	}
 	defer closeRepo(repo, "proctor run", stderr)
 	o.repoDir = repo.Dir()
@@ -374,7 +376,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		}
 		if base != "" {
 			if changed, err := workflowChanged(repo, ident, base); err != nil {
-				violate("MODE-04", "%v; check out with fetch-depth: 2 or more, so the commits of the workflow that ran are in the clone", err)
+				violate("MODE-04", "the workflow that ran can't be compared with the base's: %v", err)
 			} else {
 				ar.Trust.WorkflowChanged = changed
 			}
@@ -419,7 +421,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	stopped := len(ar.Violations)+len(ar.Errors) > 0
 	if stopped && ctx.Err() == nil && rep != nil && rep.Config != nil {
-		v, e := runner.Precheck(rep.Config, nil, runner.Options{Authoritative: true, Env: &runner.BindingEnv{}, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
+		v, e := runner.Precheck(rep.Config, runner.Options{Authoritative: true, Env: &runner.BindingEnv{}, RepoDir: repo.Dir(), Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Withheld: o.withheld})
 		ar.Violations = append(ar.Violations, v...)
 		ar.Errors = append(ar.Errors, e...)
 	}
@@ -468,10 +470,9 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 	}
 	noteUnproven(stderr, o.reportTo.path, code, false, ar.Drivers)
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" && !o.rehearse {
-		if f, err := openAppend(path); err == nil {
-			writeSummary(f, ar, rep, o.c.config)
-			f.Close()
-		} else {
+		var summary bytes.Buffer
+		writeSummary(&summary, ar, rep, o.c.config)
+		if err := appendTo(path, summary.Bytes()); err != nil {
 			fmt.Fprintf(stderr, "proctor run: not writing the job summary: %s\n", safe(err.Error()))
 		}
 	}
@@ -654,15 +655,15 @@ func newAuthReport(mode string) *authReport {
 	return ar
 }
 
-func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, runs []authInstance, iq instanceQueue) (int, *runner.Outcome) {
-	queue := iq.queue
+func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.Report, runs []authInstance, share sharing) (int, *runner.Outcome) {
+	queue, placed := share.queue(len(runs))
 	if bd := o.baseDrivers; bd != nil && len(bd.names) > 0 && o.driverFolders == nil {
 		dir, err := os.MkdirTemp("", "proctor-base-drivers-")
 		if err != nil {
 			ar.failure("taking the repository drivers from the base commit: " + err.Error())
 			return exitError, nil
 		}
-		defer os.RemoveAll(dir)
+		defer func() { sayIfLeft(o.progressOut, "proctor run", dir, os.RemoveAll(dir)) }()
 		sizes, err := exportEntries(bd.repo, bd.files, dir)
 		if err != nil {
 			ar.failure("taking the repository drivers from the base commit: " + err.Error())
@@ -725,10 +726,10 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	case len(ar.Errors) > 0:
 		return exitInvalid, nil
 	}
-	opt.Described = info
+	opt.Described, opt.Whole = info, specFiles(rep)
 	opt.RunID = runner.NewRunID()
 	opt.Queue = queue
-	opt.Placed, opt.Instances = iq.placed, len(runs)
+	opt.Placed, opt.Instances = placed, len(runs)
 	rns := make([]*runner.Runner, len(runs))
 	defer func() {
 		for _, rn := range rns {
@@ -746,6 +747,9 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 			}
 		}
 	}()
+	refusals := make([]error, len(runs))
+	var starting sync.WaitGroup
+	var startCaught parallel.FirstPanic
 	for k, r := range runs {
 		iopt := opt
 		iopt.Instance = &r.life.in
@@ -756,13 +760,19 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		if len(runs) > 1 {
 			iopt.Progress, stops[k] = newInstanceProgress(o.progressOut, o.progressOff, fmt.Sprintf("[instance %d] ", r.life.in.Index), progressMu)
 		}
-		rn, err := runner.New(ctx, rep.Config, queue.Files(), r.b, iopt)
+		starting.Go(func() {
+			defer startCaught.Catch()
+			rns[k], refusals[k] = runner.New(ctx, rep.Config, queue.Files(), r.b, iopt)
+		})
+	}
+	starting.Wait()
+	startCaught.Raise()
+	for _, err := range refusals {
 		if err != nil {
 			return refused(asSetupError(err)), nil
 		}
-		rns[k] = rn
 	}
-	rd, err := prepareReceived(o.received, o.repoDir, rep, opt.RunID)
+	rd, err := prepareReceived(ctx, o.received, o.repoDir, rep, opt.RunID)
 	if err != nil {
 		return refused(&runner.SetupError{ExitCode: pathErrorCode(err), Msgs: []string{"received transcripts: " + err.Error()}}), nil
 	}
@@ -774,19 +784,18 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	}
 	parts := make([]runner.Part, len(runs))
 	var wg sync.WaitGroup
-	var caught firstPanic
+	var caught parallel.FirstPanic
 	for k, rn := range rns {
 		wg.Go(func() {
-			defer caught.catch()
+			defer caught.Catch()
 			parts[k] = runner.Part{Instance: runs[k].life.in, Outcome: rn.Run(ctx)}
 			runs[k].life.run.Specifications = ranIDs(rep, rn.Ran())
 			stoppedPart(&parts[k], rn)
 		})
 	}
 	wg.Wait()
-	caught.raise()
-	runner.AddLeftOver(queue, parts)
-	out := runner.Combine(opt.RunID, parts, specFiles(rep), opt.Placed, manifestOrder(rep))
+	caught.Raise()
+	out := runner.Judging{RunID: opt.RunID, Queue: queue, Want: specFiles(rep), Placed: opt.Placed, Order: manifestOrder(rep), Scrub: opt.Scrub}.Combine(rns, parts)
 	if rd != nil {
 		if err := rd.finish(out, rep, ar.Mode, rep.Commit); err != nil {
 			ar.failure("writing the received transcripts' manifest: " + err.Error())
@@ -821,7 +830,6 @@ func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path str
 		invalid("binding %s: %v", path, err)
 		return b, ""
 	}
-	sum := sha256.Sum256(data)
 	ar.Provenance.Environment = b.Environment
 	if b.Environment == "" {
 		ar.Provenance.Environment = "unnamed"
@@ -842,7 +850,7 @@ func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path str
 		checkWrapperMounts(rep.Config, b, private, invalid)
 		checkComposeFiles(repoDir, rep.Config, b, invalid)
 	}
-	return b, hex.EncodeToString(sum[:])
+	return b, hexSum(data)
 }
 
 const checkoutFence = "inside the repository checkout"
@@ -910,26 +918,29 @@ func within(dir, path string) (bool, error) {
 	return rel == "." || !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != "..", nil
 }
 
-func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any, error) {
-	split := func(ref string) (string, string, error) {
-		before, _, ok := strings.CutLast(ref, "@")
-		if !ok {
-			return "", "", fmt.Errorf("workflow ref %q has no @", ref)
-		}
-		parts := strings.SplitN(before, "/", 3)
-		if len(parts) != 3 {
-			return "", "", fmt.Errorf("workflow ref %q isn't owner/repo/path@ref", ref)
-		}
-		return parts[0] + "/" + parts[1], parts[2], nil
+type workflowFile struct{ repository, path, sha string }
+
+func parseWorkflow(ref, sha string) (workflowFile, error) {
+	before, _, ok := strings.Cut(ref, "@refs/")
+	if !ok {
+		before, _, ok = strings.CutLast(ref, "@")
 	}
-	jobRepo, jobPath, err := split(id.JobWorkflowRef)
+	if !ok {
+		return workflowFile{}, fmt.Errorf("workflow ref %q has no @", ref)
+	}
+	parts := strings.SplitN(before, "/", 3)
+	if len(parts) != 3 {
+		return workflowFile{}, fmt.Errorf("workflow ref %q isn't owner/repo/path@ref", ref)
+	}
+	return workflowFile{repository: parts[0] + "/" + parts[1], path: parts[2], sha: sha}, nil
+}
+
+func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any, error) {
+	calling, err := parseWorkflow(id.WorkflowRef, id.WorkflowSHA)
 	if err != nil {
 		return nil, err
 	}
-	if !strings.EqualFold(jobRepo, id.Repository) {
-		return "not_applicable", nil
-	}
-	_, wfPath, err := split(id.WorkflowRef)
+	job, err := parseWorkflow(id.JobWorkflowRef, id.JobWorkflowSHA)
 	if err != nil {
 		return nil, err
 	}
@@ -937,7 +948,12 @@ func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any,
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range []struct{ path, sha string }{{wfPath, id.WorkflowSHA}, {jobPath, id.JobWorkflowSHA}} {
+	elsewhere := false
+	for _, f := range []workflowFile{calling, job} {
+		if !strings.EqualFold(f.repository, id.Repository) {
+			elsewhere = true
+			continue
+		}
 		commit, err := repo.ResolveCommit(f.sha)
 		if err != nil {
 			return nil, fmt.Errorf("the workflow's commit: %v", err)
@@ -953,6 +969,9 @@ func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any,
 		if was, ok := baseTree[f.path]; !ok || was.OID != ran.OID || was.Mode != ran.Mode {
 			return true, nil
 		}
+	}
+	if elsewhere {
+		return "not_applicable", nil
 	}
 	return false, nil
 }
@@ -1164,7 +1183,7 @@ func errorLabel(code int) string {
 func writeSummary(w io.Writer, ar *authReport, rep *integrity.Report, config string) {
 	fmt.Fprintf(w, "## Proctor: %s (exit %d)\n\n", strings.ToUpper(ar.Result), ar.ExitCode)
 	if ar.Aborted {
-		fmt.Fprintln(w, "**The run was interrupted** (SIGINT or SIGTERM): no scenario started after it, so this result is incomplete.")
+		fmt.Fprintln(w, "**The run was interrupted** (SIGINT, SIGTERM, SIGHUP or SIGPIPE): no scenario started after it, so this result is incomplete.")
 		fmt.Fprintln(w)
 	}
 	if ar.Reason == runner.ReasonDownFailed {

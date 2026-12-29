@@ -1,0 +1,5 @@
+scenarios:
+  - { id: S-1, name: the driver answers for this step, steps: [{ id: read, do: silent.read, expect: { equal: { $.said: yes } } }] }
+  - { id: S-2, name: the driver stops answering here, steps: [{ id: read, do: silent.read, expect: { equal: { $.said: yes } } }] }
+  - { id: S-3, name: nobody asks about this step, steps: [{ id: read, do: silent.read, expect: { equal: { $.said: yes } } }] }
+  - { id: S-4, name: nobody asks about this step either, steps: [{ id: read, do: silent.read, expect: { equal: { $.said: yes } } }] }

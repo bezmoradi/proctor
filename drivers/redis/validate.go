@@ -16,10 +16,8 @@ import (
 )
 
 var (
-	savedRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	valueRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
-	fillRE   = regexp.MustCompile(`^fill\(`)
-	secretRE = regexp.MustCompile(`^secret\.`)
+	savedRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	valueRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 const errScoped = "redis.keys lists every key that matches, other scenarios' and earlier runs' included; give a match that holds ${run.id}, a ${uuid.<label>} or a value saved by an earlier step, such as session:${run.id}:*"
@@ -34,7 +32,7 @@ func (v *validation) add(rule, path, format string, args ...any) {
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve}}
-	var argsSchema map[string]any
+	var argsSchema *schema.Schema
 	switch p.Op {
 	case OpKey:
 		argsSchema = KeyArgsSchema
@@ -220,10 +218,10 @@ func (v *validation) template(at, s string, isGlob bool) (glob, bool, bool) {
 		case refs.RunScoped(name), savedRE.MatchString(name):
 			scoped = true
 		case valueRE.MatchString(name), refs.Computed(name):
-		case secretRE.MatchString(name):
+		case refs.IsSecret(name):
 			v.add("HTTP-02", at, refs.SecretRefusal("redis"), name, "a Redis step")
 			ok = false
-		case fillRE.MatchString(name):
+		case refs.IsFill(name):
 			v.add("HTTP-02", at, refs.FillRefusal, name, "a Redis step")
 			ok = false
 		default:

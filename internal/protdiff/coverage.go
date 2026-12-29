@@ -9,9 +9,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
-	"proctor/internal/gitrepo"
 	"proctor/internal/model"
-	"proctor/internal/strictyaml"
 )
 
 func dimensionsPath(c *model.Config, configPath string) string {
@@ -34,20 +32,18 @@ type coveredTable struct {
 	file, label, set string
 }
 
-func readCoverage(repo Source, tree map[string]gitrepo.Entry, c *model.Config, configPath string, listed map[string]bool) (coverageSide, error) {
-	s := coverageSide{path: dimensionsPath(c, configPath), tables: map[string]coveredTable{}}
-	root := path.Dir(configPath)
-	for _, p := range slices.Sorted(maps.Keys(tree)) {
-		e := tree[p]
-		if p == s.path || !scenarioFile(p, e, root, configPath, mutantsPath(c, configPath), listed) {
+func readCoverage(repo *records, side specSide, c *model.Config) (coverageSide, error) {
+	s := coverageSide{path: dimensionsPath(c, side.configPath), tables: map[string]coveredTable{}}
+	for _, p := range slices.Sorted(maps.Keys(side.tree)) {
+		if p == s.path || !side.holds(p) {
 			continue
 		}
-		data, err := repo.Blob(e.OID)
+		rec, err := repo.of(side.tree[p].OID)
 		if err != nil {
 			return s, err
 		}
-		var spec model.Spec
-		if strictyaml.Decode(data, &spec) != nil {
+		spec := rec.specification().typed
+		if spec == nil {
 			continue
 		}
 		for i := range spec.Tables {
@@ -70,7 +66,7 @@ func readCoverage(repo Source, tree map[string]gitrepo.Entry, c *model.Config, c
 	if s.path == "" {
 		return s, nil
 	}
-	e, ok := tree[s.path]
+	e, ok := side.tree[s.path]
 	if !ok || !e.Regular() {
 		s.problem = notThere
 		return s, nil
@@ -129,16 +125,16 @@ func exceptionKey(e model.CoverageException) (string, string) {
 	return model.TupleKey(append(append([]string(nil), cols...), keys...)), model.ShowTuple(cols, keys)
 }
 
-func compareCoverage(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.Config, configPath string, bl, hl map[string]bool) ([]Weakening, error) {
+func compareCoverage(repo *records, baseSpecs, headSpecs specSide, b, h *model.Config) ([]Weakening, error) {
 	var out []Weakening
 	weaken := func(place, kind, format string, args ...any) {
 		out = append(out, Weakening{Coverage: place, Kind: kind, Detail: fmt.Sprintf(format, args...)})
 	}
-	bs, err := readCoverage(repo, bt, b, configPath, bl)
+	bs, err := readCoverage(repo, baseSpecs, b)
 	if err != nil {
 		return nil, err
 	}
-	hs, err := readCoverage(repo, ht, h, configPath, hl)
+	hs, err := readCoverage(repo, headSpecs, h)
 	if err != nil {
 		return nil, err
 	}

@@ -30,9 +30,10 @@ type Refusal struct {
 func (r *Refusal) Error() string { return r.Rule + ": " + r.Message }
 
 type Claim struct {
-	Function          string
-	Requires, Ensures []string
-	Loops             []LoopRules
+	Function                   string
+	Requires, Ensures, Refuses []string
+	Loops                      []LoopRules
+	PastPanics, Another        bool
 }
 
 type Reader interface {
@@ -49,12 +50,16 @@ type Question struct {
 	Cells       int
 	Whole       bool
 	Quick       bool
+	Brief       bool
 }
 
 type Answer struct {
 	Found bool
 	Case
 	Undecided string
+	Work      int64
+	Hung      bool
+	Scarce    bool
 }
 
 type Table struct {
@@ -69,7 +74,7 @@ type Table struct {
 
 type Solver interface {
 	Find(ctx context.Context, q Question) Answer
-	Evaluate(ctx context.Context, t Table) ([][]*big.Int, error)
+	Evaluate(ctx context.Context, t Table) (rows [][]*big.Int, work int64, err error)
 }
 
 type Outcome struct {
@@ -84,14 +89,26 @@ type Runner interface {
 }
 
 type Verdict struct {
-	Result Result
-	Why    string
-	Breaks string
-	Gives  string
-	Cases  int
-	Input  []Input
-	Rule   string
+	Result  Result
+	Why     string
+	Breaks  string
+	Gives   string
+	Cases   int
+	Input   []Input
+	Rule    string
+	Panics  bool
+	Unbuilt bool
+	Scarce  bool
+	Trusts  []string
+	Notes   []string
+	Another *Another
 }
+
+type Unbuilt struct{ Err error }
+
+func (u Unbuilt) Error() string { return u.Err.Error() }
+
+func (u Unbuilt) Unwrap() error { return u.Err }
 
 const notNil = "not nil"
 
@@ -121,6 +138,7 @@ type Engine struct {
 	reader  Reader
 	solver  Solver
 	runner  Runner
+	meter   *meter
 	edges   map[string][]Case
 	checked map[string]bool
 	doing   string
@@ -131,72 +149,102 @@ func NewEngine(reader Reader, solver Solver, runner Runner) *Engine {
 }
 
 func (e *Engine) Prove(ctx context.Context, c Claim) Verdict {
-	limited, cancel := context.WithTimeout(ctx, proofLimit)
-	defer cancel()
+	v := e.judge(ctx, c)
+	v.Scarce = e.meter.scarce
+	return v
+}
+
+func (e *Engine) judge(ctx context.Context, c Claim) Verdict {
+	limited := e.startMeter(ctx)
+	defer e.meter.end()
 	e.doing = "translating the function"
-	v, err := e.prove(limited, c)
+	q, v, err := e.prove(limited, c)
 	if r, refused := errors.AsType[*Refusal](err); refused {
 		return Verdict{Result: Invalid, Why: err.Error(), Rule: r.Rule}
 	}
 	if limited.Err() != nil && (err != nil || v.Result == Proven) {
-		err = e.unfinished(ctx)
+		err = e.unfinished(limited)
 	}
 	if err != nil {
-		return Verdict{Result: Unknown, Why: err.Error()}
+		_, unbuilt := errors.AsType[Unbuilt](err)
+		return Verdict{Result: Unknown, Why: err.Error(), Unbuilt: unbuilt && !IsScarcity(err)}
+	}
+	if v.Result == Proven && !c.PastPanics {
+		v.Trusts = q.trusts()
+		if c.Another {
+			v.Another = q.another(limited)
+		}
+		e.meter.allowNotes(q.settled)
+		notes := q.notes(limited)
+		if cause := context.Cause(limited); cause == nil || errors.Is(cause, errSolverLimit) {
+			v.Notes = notes
+		}
 	}
 	return v
 }
 
-func (e *Engine) prove(ctx context.Context, c Claim) (Verdict, error) {
+func (e *Engine) prove(ctx context.Context, c Claim) (*inquiry, Verdict, error) {
 	requires, err := parseRules("requires", c.Requires, e.reader)
 	if err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	ensures, err := parseRules("ensures", c.Ensures, e.reader)
 	if err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	if len(ensures) == 0 {
-		return Verdict{}, &Refusal{RuleText, "ensures holds no rule"}
+		return nil, Verdict{}, &Refusal{RuleText, "ensures holds no rule"}
+	}
+	refuses, err := parseRules("refuses", c.Refuses, e.reader)
+	if err != nil {
+		return nil, Verdict{}, err
 	}
 	loops, err := parseLoops(c.Loops, e.reader)
 	if err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
-	f, err := e.reader.Function(ctx, c.Function)
+	f, err := e.meter.read(ctx, e.reader, c.Function)
 	if err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
-	v, err := e.settle(ctx, c, f, requires, ensures, loops)
-	return v, f.blamed(err)
+	if err := bindRules(refuses, f.afterwards()); err != nil {
+		return nil, Verdict{}, err
+	}
+	q, v, err := e.settle(ctx, c, f, requires, ensures, loops)
+	if err == nil && v.Result == Proven && len(refuses) > 0 {
+		v, err = q.refuseAll(ctx, refuses, v)
+	}
+	return q, v, f.blamed(err)
 }
 
-func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensures []rule, loops []plan) (Verdict, error) {
+func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensures []rule, loops []plan) (*inquiry, Verdict, error) {
 	if err := bindRules(requires, f.before()); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	if err := bindRules(ensures, f.afterwards()); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
-	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures, stopped: func() error { return Stopped(ctx) }}
+	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures, pastPanics: c.PastPanics, stopped: func() error { return Stopped(ctx) }}
 	if err := q.matchLoops(c.Loops, loops); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	if !f.plain() {
-		return q.follow(ctx)
+		v, err := q.follow(ctx)
+		return q, v, err
 	}
 	e.doing = "looking for inputs that meet requires"
-	if err := checkInputs(ctx, f, requires, e.solver); err != nil {
-		return Verdict{}, err
+	if err := checkInputs(ctx, f, requires, e.meter); err != nil {
+		return nil, Verdict{}, err
 	}
 	if err := q.supported(); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
 	var err error
 	if q.paths, err = walk(f, following{stopped: q.stopped}); err != nil {
-		return Verdict{}, err
+		return nil, Verdict{}, err
 	}
-	return q.settle(ctx)
+	v, err := q.settle(ctx)
+	return q, v, err
 }
 
 func parseRules(where string, texts []string, reader Reader) ([]rule, error) {
@@ -235,7 +283,7 @@ func conditions(rules []rule) []Expr {
 	return out
 }
 
-func checkInputs(ctx context.Context, f Function, requires []rule, solver Solver) error {
+func checkInputs(ctx context.Context, f Function, requires []rule, solver *meter) error {
 	if len(requires) == 0 {
 		return nil
 	}

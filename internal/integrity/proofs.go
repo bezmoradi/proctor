@@ -2,13 +2,14 @@ package integrity
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/model"
-	"proctor/internal/strictyaml"
 )
 
 const (
@@ -24,8 +25,8 @@ func (r *Report) ProofsRefusal() string {
 		proofsRefuseRule, r.ProtectedRoot, r.Config.Manifest, plural.Count(len(r.Manifest.Proofs), "proof file"))
 }
 
-func (r *Report) loadProofs(src Source, manifestPath string) {
-	if r.nullProofs(src, manifestPath) {
+func (r *Report) loadProofs(src Source, manifestPath string, manifestTop *yaml.Node) {
+	if r.nullProofs(manifestPath, manifestTop) {
 		return
 	}
 	list := r.Manifest.Proofs
@@ -58,16 +59,11 @@ func (r *Report) loadProofs(src Source, manifestPath string) {
 	}
 }
 
-func (r *Report) nullProofs(src Source, p string) bool {
-	data, ok, err := src.ReadFile(p)
-	if err != nil || !ok {
+func (r *Report) nullProofs(p string, m *yaml.Node) bool {
+	if m.Kind != yaml.MappingNode {
 		return false
 	}
-	doc, err := strictyaml.Parse(data)
-	if err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return false
-	}
-	mark, m := len(r.Findings), doc.Content[0]
+	mark := len(r.Findings)
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == "proofs" {
 			r.checkNullValues(p, &yaml.Node{Kind: yaml.MappingNode, Content: m.Content[i : i+2]}, "")
@@ -78,11 +74,11 @@ func (r *Report) nullProofs(src Source, p string) bool {
 
 func (r *Report) loadProofFile(src Source, full string, seen map[string]string) {
 	var file model.ProofFile
-	read, whole := r.decode(src, full, &file, false)
-	if !read {
+	top, whole := r.decode(src, full, &file, false)
+	if top == nil {
 		return
 	}
-	if r.nullProofs(src, full) {
+	if r.nullProofs(full, top) {
 		return
 	}
 	if whole && len(file.Proofs) == 0 {
@@ -126,12 +122,64 @@ func (r *Report) checkProof(full, where string, p model.Proof, seen map[string]s
 	}
 	r.checkRules(full, where, "requires", p.Requires)
 	r.checkRules(full, where, "ensures", p.Ensures)
+	if p.Refuses != nil && len(p.Refuses) == 0 {
+		r.add(Invalid, proofRule, full, "%s: refuses lists no wrong results; leave it out when there is none to name", where)
+	}
+	r.checkRules(full, where, "refuses", p.Refuses)
 	if p.Loops != nil && len(p.Loops) == 0 {
 		r.add(Invalid, proofRule, full, "%s: loops lists no loops; leave it out when no loop needs a rule", where)
 	}
 	for i, l := range p.Loops {
 		r.checkProofLoop(full, where, fmt.Sprintf("loops[%d]", i), l)
 	}
+	if p.Mutants != nil && len(p.Mutants) == 0 {
+		r.add(Invalid, proofRule, full, "%s: mutants lists no mutants; leave it out when there is none to plant", where)
+	}
+	r.checkProofMutants(full, where, p)
+}
+
+func (r *Report) checkProofMutants(full, where string, p model.Proof) {
+	var g mutantFindings
+	defer g.report(r, proofRule, full)
+	seen := map[string]int{}
+	for i, mu := range p.Mutants {
+		at := fmt.Sprintf("%s: mutants[%d]", where, i)
+		who := mutantRef{at, fmt.Sprintf("mutants[%d]", i)}
+		first, dup := seen[mu.ID]
+		switch {
+		case !idPattern.MatchString(mu.ID):
+			g.add(who, "invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", mu.ID)
+		case dup:
+			g.add(who, "id %s is also used by mutants[%d]; give one of them another id", mu.ID, first)
+		default:
+			seen[mu.ID] = i
+			who = mutantRef{where + ": mutant " + mu.ID, mu.ID}
+		}
+		r.checkPlanted(&g, who, mu.Title, mu.Edits)
+		if mu.Harmless && mu.KilledBy != nil {
+			g.add(who, harmlessOrKilled)
+			continue
+		}
+		if mu.KilledBy != nil && len(mu.KilledBy) == 0 {
+			g.add(who, "killed_by lists no rules; leave it out if any rule of ensures may kill the mutant")
+		}
+		for j, rule := range mu.KilledBy {
+			switch {
+			case slices.Index(mu.KilledBy, rule) < j:
+				g.add(who, "killed_by names the rule %q twice; name it once", rule)
+			case !slices.Contains(p.Ensures, rule):
+				g.add(who, "killed_by names %q, which isn't a rule of the proof's ensures (%s); write the rule as ensures has it, or remove it", rule, quotedList(p.Ensures))
+			}
+		}
+	}
+}
+
+func quotedList(texts []string) string {
+	out := make([]string, len(texts))
+	for i, t := range texts {
+		out[i] = strconv.Quote(t)
+	}
+	return strings.Join(out, ", ")
 }
 
 func (r *Report) checkProofLoop(full, where, key string, l model.ProofLoop) {

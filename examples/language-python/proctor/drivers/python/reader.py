@@ -2,9 +2,11 @@ import ast
 import importlib.util
 import json
 import os
+import queue
 import sys
+import threading
 
-PROTOCOL = 2
+PROTOCOL = 3
 NUMBER = 64
 WIDEST = 128
 PANIC = "division by zero"
@@ -313,7 +315,9 @@ def run(args):
 
 
 def outcome(function, kinds, returns, values):
-    given = [int(v) if kind == "int" else v == "1" for kind, v in zip(kinds, values, strict=True)]
+    if len(values) != len(kinds):
+        raise ValueError(f"the function takes {len(kinds)} values, and the case has {len(values)}")
+    given = [int(v) if kind == "int" else v == "1" for kind, v in zip(kinds, values)]
     try:
         result = function(*given)
     except ZeroDivisionError:
@@ -357,15 +361,23 @@ def failure(method, e):
     return {"code": 1, "message": f"{type(e).__name__}: {e}", "data": {"cause": "query_error", "lasting": False}}
 
 
+def take(requests, waiting):
+    for line in requests:
+        waiting.put(line)
+    os._exit(0)
+
+
 def main():
     sys.dont_write_bytecode = True
     out = os.fdopen(os.dup(1), "w", encoding="utf-8")
-    requests = os.fdopen(os.dup(0), encoding="utf-8")
+    requests = os.fdopen(os.dup(0), "rb")
     os.dup2(2, 1)
     with open(os.devnull) as nothing:
         os.dup2(nothing.fileno(), 0)
-    for line in requests:
-        request = json.loads(line)
+    waiting = queue.Queue()
+    threading.Thread(target=take, args=(requests, waiting), daemon=True).start()
+    while True:
+        request = json.loads(waiting.get())
         method, params = request["method"], request.get("params") or {}
         reply = {"jsonrpc": "2.0", "id": request["id"]}
         try:

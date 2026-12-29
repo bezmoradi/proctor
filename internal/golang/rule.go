@@ -10,7 +10,6 @@ import (
 	"go/token"
 	"math/big"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"proctor/internal/proof"
@@ -32,10 +31,8 @@ type ruleText struct {
 }
 
 func (r *Reader) Rule(text string) (proof.Term, error) {
-	for _, mark := range []string{"//", "/*"} {
-		if i := strings.Index(text, mark); i >= 0 {
-			return proof.Term{}, fmt.Errorf("character %d: a rule can't hold a comment", column(text, i))
-		}
+	if at, found := commentIn(text); found {
+		return proof.Term{}, fmt.Errorf("character %d: a rule can't hold a comment", column(text, at))
 	}
 	files := token.NewFileSet()
 	e, err := parser.ParseExprFrom(files, "", text, parser.SkipObjectResolution)
@@ -46,6 +43,18 @@ func (r *Reader) Rule(text string) (proof.Term, error) {
 		return proof.Term{}, fmt.Errorf("it isn't one expression in Go's syntax: %w", err)
 	}
 	return ruleText{text, files.File(e.Pos())}.term(e)
+}
+
+func commentIn(text string) (at int, found bool) {
+	file := token.NewFileSet().AddFile("", -1, len(text))
+	var s scanner.Scanner
+	s.Init(file, []byte(text), nil, scanner.ScanComments)
+	for {
+		pos, tok, _ := s.Scan()
+		if tok == token.COMMENT || tok == token.EOF {
+			return file.Offset(pos), tok == token.COMMENT
+		}
+	}
 }
 
 func column(text string, offset int) int { return utf8.RuneCountInString(text[:offset]) + 1 }

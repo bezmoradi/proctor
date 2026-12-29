@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +22,8 @@ import (
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
+	"proctor/internal/runlog"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
 )
@@ -77,7 +78,7 @@ type scriptRun struct {
 	lifecycle.Script
 	Log     string   `json:"log"`
 	LogTail []string `json:"log_tail,omitempty"`
-	raw     []string
+	raw     *scriptTail
 	hide    []string
 }
 
@@ -100,17 +101,41 @@ func (s *scriptRun) failure(what string, hide []string) string {
 }
 
 func (s *scriptRun) finish(sh *runner.SharedScrub) {
-	if s == nil || s.raw == nil {
-		return
+	if s != nil && s.raw != nil {
+		s.LogTail = s.raw.shown([]*runner.SharedScrub{sh}, s.hide)
+		s.raw = nil
 	}
-	s.LogTail = make([]string, len(s.raw))
-	for i, line := range s.raw {
-		s.LogTail[i] = cutLine(sh.CleanAlso(line, s.hide))
-	}
-	s.raw = nil
 }
 
-func logTail(path string) []string {
+type scriptTail struct {
+	text     string
+	startCut bool
+}
+
+func (t *scriptTail) shown(scrubs []*runner.SharedScrub, hide []string) []string {
+	if t == nil {
+		return nil
+	}
+	text := t.text
+	for _, sh := range scrubs {
+		text = sh.CleanOutput(text, t.startCut, hide)
+	}
+	text = strings.TrimRight(text, "\r\n")
+	if _, whole, found := strings.Cut(text, "\n"); found && t.startCut {
+		text = whole
+	}
+	if text == "" {
+		return []string{}
+	}
+	lines := strings.Split(text, "\n")
+	lines = lines[max(len(lines)-tailLines, 0):]
+	for i, line := range lines {
+		lines[i] = cutLine(strings.TrimRight(line, "\r"))
+	}
+	return lines
+}
+
+func logTail(path string) *scriptTail {
 	f, err := os.OpenFile(path, os.O_RDONLY|noFollow, 0)
 	if err != nil {
 		return nil
@@ -123,21 +148,11 @@ func logTail(path string) []string {
 	from := max(fi.Size()-tailBytes, 0)
 	buf := make([]byte, fi.Size()-from)
 	n, _ := f.ReadAt(buf, from)
-	text := strings.TrimRight(string(buf[:n]), "\r\n")
-	if i := strings.IndexByte(text, '\n'); from > 0 && i >= 0 {
-		text = text[i+1:]
+	t := &scriptTail{text: string(buf[:n]), startCut: from > 0}
+	if t.startCut {
+		t.text = runlog.FromRune(t.text)
 	}
-	if text == "" {
-		return []string{}
-	}
-	lines := strings.Split(text, "\n")
-	if len(lines) > tailLines {
-		lines = lines[len(lines)-tailLines:]
-	}
-	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], "\r")
-	}
-	return lines
+	return t
 }
 
 func cutLine(t string) string {
@@ -161,11 +176,7 @@ func tooManyInstances(n int, config string, limit int) string {
 
 func instancesRefusal(rep *integrity.Report, o runOptions) string {
 	env := rep.Config.Environment
-	n := o.instances
-	switch {
-	case n < 1:
-		return "--instances must be at least 1 (" + instancesRule + ")"
-	case n > env.MaxInstances():
+	if n := o.instances; n > env.MaxInstances() {
 		return tooManyInstances(n, rep.ConfigPath, env.MaxInstances())
 	}
 	if err := lifecycle.Supported(); err != nil {
@@ -260,7 +271,7 @@ func planFiles(rep *integrity.Report, files []runner.SpecFile) []lifecycle.PlanF
 	return out
 }
 
-func instancesFolder(project, repoDir string) (string, error) {
+func instancesFolder(ctx context.Context, project, repoDir string) (string, error) {
 	_, real, err := lifecycle.TempFolder()
 	if err != nil {
 		return "", err
@@ -270,7 +281,7 @@ func instancesFolder(project, repoDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := screenTempFolder(base, root, "instance folders are kept outside it"); err != nil {
+	if err := screenTempFolder(ctx, base, root, "instance folders are kept outside it"); err != nil {
 		return "", err
 	}
 	for _, p := range []string{filepath.Dir(base), base} {
@@ -281,12 +292,12 @@ func instancesFolder(project, repoDir string) (string, error) {
 	return base, nil
 }
 
-func checkoutFolder(base, repoDir string) (string, error) {
+func checkoutFolder(ctx context.Context, base, repoDir string) (string, error) {
 	root, err := repoRoot(repoDir)
 	if err != nil {
 		return "", err
 	}
-	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock), nil)
+	release, err := lifecycle.Lock(ctx, filepath.Join(base, checkoutsLock), nil)
 	if err != nil {
 		return "", fmt.Errorf("the lock on %s: %w", checkoutsDir, err)
 	}
@@ -313,8 +324,7 @@ func checkoutFolder(base, repoDir string) (string, error) {
 }
 
 func checkoutName(root string) string {
-	sum := sha256.Sum256([]byte(root))
-	return hex.EncodeToString(sum[:])[:checkoutKey]
+	return hexSum([]byte(root))[:checkoutKey]
 }
 
 func recordUse(here string) error {
@@ -415,10 +425,12 @@ func setAside(base, here, path string) (string, error) {
 	return aside, os.Rename(here, aside)
 }
 
-func unneededCheckouts(base string, warn func(string, error)) []string {
-	release, err := lifecycle.Lock(context.Background(), filepath.Join(base, checkoutsLock), nil)
+func unneededCheckouts(ctx context.Context, base string, warn func(string, error)) []string {
+	release, err := lifecycle.Lock(ctx, filepath.Join(base, checkoutsLock), nil)
 	if err != nil {
-		warn(base, err)
+		if ctx.Err() == nil {
+			warn(base, err)
+		}
 		return nil
 	}
 	defer release()
@@ -466,11 +478,11 @@ func unneededCheckouts(base string, warn func(string, error)) []string {
 	return out
 }
 
-func pruneCheckouts(base string, notices io.Writer) {
+func pruneCheckouts(ctx context.Context, base string, notices io.Writer) {
 	warn := func(path string, err error) {
 		fmt.Fprintf(notices, "proctor: clearing away what unused checkouts left in %s: %s\n", safe(lifecycle.ShownPath(path)), safe(err.Error()))
 	}
-	for _, aside := range unneededCheckouts(base, warn) {
+	for _, aside := range unneededCheckouts(ctx, base, warn) {
 		if err := workcopy.RemoveTree(aside); err != nil {
 			warn(aside, fmt.Errorf("%w; no run uses this folder, so remove it by hand", err))
 		}
@@ -542,34 +554,31 @@ func heldCounts(files []runner.SpecFile, pieces []planPiece, weighed []lifecycle
 	return held
 }
 
-func instancesLine(used, asked int, plan lifecycle.Plan, held shareCounts) string {
-	why := ""
+func sharedWhy(plan lifecycle.Plan, held shareCounts) string {
 	switch {
 	case len(plan.Units) == 0 && len(plan.First)+len(plan.Last) > 0:
-		why = "every selected file is placed on every instance, so there is nothing to share out"
+		return "every selected file is placed on every instance, so there is nothing to share out"
 	case len(plan.Units) == 0:
-		why = "the selection holds no scenario"
-	default:
-		var parts, rules []string
-		if held.files > 0 {
-			parts = append(parts, plural.Count(held.files, "file"))
-			rule := "a file runs whole on one instance"
-			if held.couldSplit {
-				rule += ", unless its manifest entry has split: " + model.SplitScenarios
-			}
-			rules = append(rules, rule)
-		}
-		if held.groups > 0 {
-			parts = append(parts, plural.Count(held.groups, "group"))
-			rules = append(rules, "a group's files run together on one instance")
-		}
-		if held.split > 0 {
-			parts = append(parts, splitCount(held.split))
-			rules = append(rules, "a split file's scenario runs on one instance, and its table with the tables that share its setup")
-		}
-		why = fmt.Sprintf("the selection holds %s to share out, and %s", andList(parts), strings.Join(rules, "; "))
+		return "the selection holds no scenario"
 	}
-	return fmt.Sprintf("%s, not the %d asked for: %s", plural.Count(used, "instance"), asked, why)
+	var parts, rules []string
+	if held.files > 0 {
+		parts = append(parts, plural.Count(held.files, "file"))
+		rule := "a file runs whole on one instance"
+		if held.couldSplit {
+			rule += ", unless its manifest entry has split: " + model.SplitScenarios
+		}
+		rules = append(rules, rule)
+	}
+	if held.groups > 0 {
+		parts = append(parts, plural.Count(held.groups, "group"))
+		rules = append(rules, "a group's files run together on one instance")
+	}
+	if held.split > 0 {
+		parts = append(parts, splitCount(held.split))
+		rules = append(rules, "a split file's scenario runs on one instance, and its table with the tables that share its setup")
+	}
+	return fmt.Sprintf("the selection holds %s to share out, and %s", andList(parts), strings.Join(rules, "; "))
 }
 
 func splitCount(n int) string {
@@ -612,31 +621,6 @@ func (s *sharedReceived) writer(in model.Instance) runner.ReceivedWriter {
 	}
 }
 
-type instanceQueue struct {
-	used   int
-	queue  *runner.Queue
-	placed map[string]bool
-	fewer  string
-}
-
-func newInstanceQueue(rep *integrity.Report, files []runner.SpecFile, asked int) instanceQueue {
-	units, pieces := splitPieces(rep, files)
-	weighed := planFiles(rep, units)
-	plan := lifecycle.MakePlan(weighed)
-	used := min(asked, max(len(plan.Units), 1))
-	if used == 1 {
-		slices.SortStableFunc(plan.Units, func(a, b []int) int { return a[0] - b[0] })
-	}
-	iq := instanceQueue{used: used, queue: planQueue(units, plan, used), placed: map[string]bool{}}
-	for _, f := range append(append([]runner.SpecFile{}, iq.queue.First...), iq.queue.Last...) {
-		iq.placed[f.Path] = true
-	}
-	if used < asked {
-		iq.fewer = instancesLine(used, asked, plan, heldCounts(files, pieces, weighed))
-	}
-	return iq
-}
-
 func manifestOrder(rep *integrity.Report) map[string]int {
 	order := map[string]int{}
 	for i, f := range specFiles(rep) {
@@ -645,37 +629,17 @@ func manifestOrder(rep *integrity.Report) map[string]int {
 	return order
 }
 
-type firstPanic struct {
-	mu  sync.Mutex
-	v   any
-	set bool
-}
-
-func (f *firstPanic) catch() {
-	if v := recover(); v != nil {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if !f.set {
-			f.v, f.set = v, true
-		}
-	}
-}
-
-func (f *firstPanic) raise() {
-	if f.set {
-		panic(f.v)
-	}
-}
-
-func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repoDir string, opt runner.Options, progressOff bool, stderr io.Writer,
+func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity.Report, repoDir string, opt runner.Options, progressOff bool, stderr io.Writer,
 	emit func(func(io.Writer, bool) int) int) int {
 	setup := func(code int, msg string) int {
+		log.refused(msg)
 		se := &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })
 	}
 	opt.Withheld = withOSHeld(opt.Withheld, rep)
 	_, drivers, se := describeSteps(ctx, rep, nil, opt)
 	if se != nil {
+		log.refused(se.Msgs...)
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })
 	}
 	if code := rep.ExitCode(); code != exitOK {
@@ -688,28 +652,30 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if err != nil {
 		return setup(exitInvalid, err.Error())
 	}
-	place, what, err := openEnvPlace(rep.Config.InstancePrefix(), repoDir)
+	place, what, err := openEnvPlace(ctx, rep.Config.InstancePrefix(), repoDir)
 	if err != nil {
 		return setup(pathErrorCode(err), what+err.Error())
 	}
 	base := place.base
-	iq := newInstanceQueue(rep, files, o.instances)
-	used, queue := iq.used, iq.queue
+	share := shareOut(rep, files, rep.Config.Environment, rep.ConfigPath)
+	count := share.count(o.instances)
 	var slots *lifecycle.Slots
 	if o.reuse > 0 {
 		var code int
 		var why string
-		if slots, code, why = takeKept(base, o.reuse, stderr); why != "" {
+		if slots, code, why = takeKept(ctx, base, o.reuse, stderr); why != "" {
 			return setup(code, why)
 		}
 	} else {
 		var code int
 		var msg string
-		if slots, code, msg = takeSlots(base, used, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this run needs "+plural.Count(used, "free instance number"), stderr); slots == nil {
+		if slots, code, msg = takeSlots(ctx, base, share.request(o.instances, &count), stderr); slots == nil {
 			return setup(code, msg)
 		}
 	}
 	defer slots.Release()
+	used := len(slots.Indexes)
+	queue, placed := share.queue(used)
 	scripts := localScripts(rep, repoDir)
 	doc := &instancesDoc{Runs: make([]instanceRun, used)}
 	lives := make([]*instanceLife, used)
@@ -728,14 +694,14 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 			return setup(pathErrorCode(err), "instance folder: "+err.Error())
 		}
 	}
-	if !o.brief && iq.fewer != "" {
-		fmt.Fprintf(stderr, "proctor run: %s\n", iq.fewer)
-	}
+	share.say(stderr, o.brief, count, o.instances, used)
 	opt.RunID = runner.NewRunID()
+	runlog.From(ctx).Info("instances chosen", "instances", slots.Indexes, "why", count.why, "most", count.most, "least", count.least, "run_id", opt.RunID)
 	opt.Subset = sel != nil || len(insts) > 1
+	opt.Whole = specFiles(rep)
 	opt.Described = nil
-	opt.Scrub = runner.NewSharedScrub()
-	rd, err := prepareReceived(o.received, repoDir, rep, opt.RunID)
+	opt.Scrub = log.runScrub()
+	rd, err := prepareReceived(ctx, o.received, repoDir, rep, opt.RunID)
 	if err != nil {
 		return setup(pathErrorCode(err), "received transcripts: "+err.Error())
 	}
@@ -751,34 +717,23 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if o.reuse == 0 {
 		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden, waitingForPrepare("proctor run", stderr))
 	}
-	placed := iq.placed
 	progressMu := &sync.Mutex{}
 	var wg sync.WaitGroup
-	var caught firstPanic
+	var caught parallel.FirstPanic
 	var testing atomic.Int64
 	var downFailed atomic.Bool
 	testing.Store(int64(len(insts)))
 	treeChange := ""
 	tested := &instancesDoc{Prepare: doc.Prepare, PrepareProblem: doc.PrepareProblem, Runs: make([]instanceRun, len(insts))}
 	testedParts := make([]runner.Part, len(insts))
+	ran := make([]*runner.Runner, len(insts))
 	var out *runner.Outcome
 	judge := func() {
 		treeChange = o.tree.readAgain()
 		for _, vars := range bound {
 			inputs.BindingVariables = append(inputs.BindingVariables, vars...)
 		}
-		runner.AddLeftOver(queue, testedParts)
-		out = runner.Merge(opt.RunID, testedParts, files, placed, manifestOrder(rep))
-		if out.Target == "" {
-			var targets []string
-			for _, run := range tested.Runs {
-				if run.Target != "" && !slices.Contains(targets, run.Target) {
-					targets = append(targets, run.Target)
-				}
-			}
-			out.Target = strings.Join(targets, ", ")
-		}
-		out.ScrubWith(opt.Scrub)
+		out = runner.Judging{RunID: opt.RunID, Queue: queue, Want: files, Placed: placed, Order: manifestOrder(rep), Scrub: opt.Scrub}.Merge(ran, testedParts)
 		tested.finish(opt.Scrub)
 		if out.OnlyOSNotListed(testedParts) {
 			out.ExitCode, out.Result = exitOK, partialResult
@@ -796,6 +751,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				out.Result = resultName(out.ExitCode)
 			}
 		}
+		logJudged(ctx, out, treeChange)
 		if o.reportTo.path != "" {
 			unfinished := *out
 			unfinished.Aborted = ctx.Err() != nil
@@ -805,19 +761,29 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	}
 	for k := range insts {
 		wg.Go(func() {
-			defer caught.catch()
+			defer caught.Catch()
 			l := lives[k]
 			in := l.in
+			ctx := runlog.With(ctx, "instance", in.Index)
 			run := l.run
-			ended := sync.OnceFunc(func() {
+			defer func() {
+				if run.Up == nil {
+					return
+				}
+				if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
+					run.Problem = strings.TrimPrefix(run.Problem+"; "+why, "; ")
+					downFailed.Store(true)
+				}
+			}()
+			defer func() {
 				tested.Runs[k], testedParts[k] = *run, parts[k]
 				if testing.Add(-1) == 0 {
 					judge()
 				}
-			})
-			defer ended()
+			}()
 			parts[k] = runner.Part{Instance: in}
 			fail := func(code int, why string) {
+				runlog.From(ctx).Warn("instance didn't run", "problem", why)
 				run.Problem, run.code = why, code
 				parts[k].Code, parts[k].Problem = code, why
 				parts[k].Outcome = runner.InstanceNotStarted(placedFiles, in)
@@ -852,15 +818,6 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 					}
 				}
 				code, why := l.startUp(ctx, o.upTimeout, hidden)
-				if run.Up != nil {
-					defer func() {
-						ended()
-						if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
-							run.Problem = strings.TrimPrefix(run.Problem+"; "+why, "; ")
-							downFailed.Store(true)
-						}
-					}()
-				}
 				if why != "" {
 					fail(code, why)
 					return
@@ -877,6 +834,7 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				return
 			}
 			run.Target, run.bound = b.Environment, true
+			parts[k].Target = b.Environment
 			env := &runner.BindingEnv{Written: written}
 			bound[k] = bindingVariables(in.Index, b, env)
 			iopt := opt
@@ -900,12 +858,13 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 				rn.SetReceived(shared.writer(in))
 			}
 			parts[k].Outcome = rn.Run(ctx)
+			ran[k] = rn
 			run.Specifications = ranIDs(rep, rn.Ran())
 			stoppedPart(&parts[k], rn)
 		})
 	}
 	wg.Wait()
-	caught.raise()
+	caught.Raise()
 	if treeChange != "" {
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(treeChange))
 	}
@@ -919,11 +878,31 @@ func runInstances(ctx context.Context, o runOptions, rep *integrity.Report, repo
 	if downFailed.Load() {
 		out.DownFailed()
 	}
+	share.sayHowToShare(stderr, o.brief, o.instances, out)
 	noteUnproven(stderr, o.reportTo.path, out.ExitCode, out.Selection != nil, out.Drivers)
 	noteProofs(stderr, out.ExitCode, len(rep.Manifest.Proofs))
 	return emit(func(w io.Writer, asJSON bool) int {
 		return writeInstancesRun(w, stderr, asJSON, rep, out, doc, o.tree, inputs)
 	})
+}
+
+func logJudged(ctx context.Context, out *runner.Outcome, treeChange string) {
+	log := runlog.From(ctx)
+	if out.ExitCode == exitOK {
+		log.Info("run judged", "result", out.Result)
+		return
+	}
+	for _, sc := range out.Scenarios {
+		if sc.Result == runner.Pass {
+			continue
+		}
+		message := sc.Message
+		if sc.AppLogs != nil && sc.AppLogs.Message != "" {
+			message = strings.TrimPrefix(message+"; the application's log: "+sc.AppLogs.Message, "; ")
+		}
+		log.Warn("scenario judged", "scenario", sc.ID, "table", sc.Table, "result", sc.Result, "reason", sc.Reason, "message", message)
+	}
+	log.Warn("run judged", "result", out.Result, "reason", out.Reason, "readiness", out.Readiness, "violations", out.Violations, "tree_change", treeChange)
 }
 
 func planQueue(units []runner.SpecFile, plan lifecycle.Plan, instances int) *runner.Queue {

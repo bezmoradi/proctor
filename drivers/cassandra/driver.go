@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
@@ -20,8 +20,6 @@ var Version = "0.0.0-dev"
 const (
 	Name          = "cassandra"
 	OpQuery       = "query"
-	QueryTimeout  = 5 * time.Second
-	MaxTimeout    = time.Minute
 	MaxTables     = 200
 	ruleQuery     = "DB-01"
 	ruleRole      = "DB-04"
@@ -49,7 +47,7 @@ var (
 	stringList = map[string]any{"type": "array", "items": text}
 )
 
-var ArgsSchema = map[string]any{
+var ArgsSchema = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"connection": text,
@@ -58,7 +56,7 @@ var ArgsSchema = map[string]any{
 	},
 	"required":             []string{"connection", "query"},
 	"additionalProperties": false,
-}
+})
 
 var FactSchema = map[string]any{
 	"type": "object",
@@ -215,17 +213,9 @@ func parsePolicy(raw any) ([]string, map[string]*conn, error) {
 				seen[t] = i
 			}
 		}
-		timeout := QueryTimeout
-		if pc.Timeout != "" {
-			t, err := duration.Parse(pc.Timeout)
-			switch {
-			case err != nil:
-				bad(ruleTimeout, "connection %q: timeout: %v", name, err)
-			case t <= 0 || t > MaxTimeout:
-				bad(ruleTimeout, "connection %q: timeout must be above 0 and at most %s, not %s", name, duration.Format(MaxTimeout), duration.Format(t))
-			default:
-				timeout = t
-			}
+		timeout, err := dbtimeout.Parse(pc.Timeout)
+		if err != nil {
+			bad(ruleTimeout, "connection %q: %v", name, err)
 		}
 		level := pc.Consistency
 		if level == "" {

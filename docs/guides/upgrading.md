@@ -1,15 +1,124 @@
 # Upgrading
 
-Proctor isn't backward compatible: each release series, such as 0.30, reads only projects written for it, and refuses one written for another with INT-22 ([Requirements](install.md#requirements)). This page lists, for each series, what a project must change to move up to it from the series before. To move up several series, make the edits of each series in between, oldest first.
+Proctor isn't backward compatible: each release series, such as 0.31, reads only projects written for it, and refuses one written for another with INT-22 ([Requirements](install.md#requirements)). This page lists, for each series, what a project must change to move up to it from the series before. To move up several series, make the edits of each series in between, oldest first.
 
 ## Every move
 
 - Install the new release, run `proctor validate`, and fix what it reports: it names each old form it refuses, and each feature that needs a later release than `requires.proctor` names.
-- Set `requires.proctor` to the new series, such as `"0.30"`.
+- Set `requires.proctor` to the new series, such as `"0.31"`.
 - In CI, move the series the job installs, `setup-proctor`'s `version` or the variable the workflow gives it, such as `PROCTOR_SERIES`, in the same change ([In CI](install.md#in-ci)). `proctor diff` lists that edit as the weakening `workflow_changed`, since it decides which release judges the pull request: expect it, and say in the pull request that the move needs it. `report verdict --proctor-version` takes the release `setup-proctor` installed, its `version` output, not the series.
 - The pull request that moves the series can't pass with the base commit's environment, whose `proctor.yaml` names the old series (ENV-07): it always needs a code owner's approval and `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken)).
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
-- The [driver protocol](../reference/driver-protocol.md) has been version 2 since 0.8.0, so a repository driver needs no edit after 0.8 unless its series says so.
+- The [driver protocol](../reference/driver-protocol.md) is version 3 since 0.31.0 and was version 2 from 0.8.0, so a repository driver needs no edit in a series that doesn't say so.
+
+## 0.30 to 0.31
+
+The [driver protocol](../reference/driver-protocol.md) is now version 3, and Proctor refuses a driver of version 2 (INT-24). In each repository driver, answer `hello` with `protocol` 3 and refuse another number; nothing else needs to change. A driver may now also answer `validate` with `changes`, when one act changes several things ([What `validate` answers](../reference/driver-protocol.md#what-validate-answers)).
+
+A copy of an `http.burst` can now have a `method`, `path`, `identity` and `on` of its own, so different requests and different people race ([Requests at once](../reference/drivers/apis.md#requests-at-once)). Bursts you have keep their meaning, with two exceptions, both about copies that differ:
+
+- Each copy's target needs its own guard (EXE-09) and state check (EXE-07). Before, one was enough for all, so a copy whose `query` or body named another target could go unguarded or unread. Add the missing read.
+- In a `sequences` entry with a `model`, a write, delete or move can't be a burst whose copies have a `query`, `body` or `body_text` of their own (DSC-05), since the model can't say which of them counts. Leave it out of the model.
+
+An `http.burst` now opens a connection for every copy before it sends the first, so over HTTP/1.1 the copies arrive closer together; one copy could take a connection an earlier request had left open, and arrived before the others. An application that takes fewer connections at a time than the burst has copies can now refuse one: raise that limit, or send fewer copies.
+
+A fake's `where` with an exact `$.seq`, such as `where: { $.seq: 1 }`, now finds the entry; it never did, so a claim that no such entry exists passed for the wrong reason and now fails when there is one ([Reading what a fake received](../reference/drivers/fakes.md#reading-what-a-fake-received)).
+
+With `app_logs: { otel: … }`, Proctor reads the receiver's log records once more after the last scenario, as it reads a log file, so a run can now fail, or end as an ERROR, under the report's `app_log_secrets` ([Application logs](specifications.md#application-logs)).
+
+An authoritative run whose job is in a reusable workflow of another repository now compares the workflow that calls it with the base's: `trust.workflow_changed` is `true` when a pull request adds or changes the calling workflow, and the job summary says that the result isn't authoritative until the change is approved. It was always `not_applicable`, which now means that a workflow lives in another repository and nothing Proctor could compare differs. A verdict of your own that accepts only `not_applicable` now stops such a pull request. The checkout can stay as it is: the calling workflow's commit is the one the run tests. If that commit can't be read all the same, the run exits 4 (MODE-04). A run whose calling workflow lives in another repository but whose job's lives in yours no longer exits 4 for that: it reports `true` when the job's workflow is new or differs from the base's, and `not_applicable` when it doesn't. A local reusable workflow between the calling workflow and the job's still isn't compared; `proctor diff` lists it ([The authoritative report](../reference/reports.md#the-authoritative-report)).
+
+`proctor diff` now lists a field of a simulator's answer that changed from `null` to `{}` or back ([Simulator route files](../reference/diff.md#simulator-route-files)).
+
+`proctor diff` now lists a gRPC route added or moved ahead of another as `sim_route_match_widened`, no longer as added, when their messages hold one value in two spellings, such as `5` and `"5"` ([Simulator route files](../reference/diff.md#simulator-route-files)).
+
+Saving a value with `secret: true` now fails its step when fewer than 4 characters are left without the line breaks at its ends, such as a three-digit code a command prints; before, the code alone still showed in the output. Give the test a longer value ([`secret: true`](../reference/specifications.md#saving-part-of-a-value)).
+
+In a transcript or an approved log, a saved value of fewer than 4 characters that stands twice in a row, such as `ab` in `abab`, now stays as it is; the second one became `${name}`. Approve such a file again ([Approved transcripts](approvals.md#approved-transcripts)).
+
+`proctor mutate` and `proctor discover` exit 2, no longer 3, when Proctor can't open the folders or locks of the instance they start, as `proctor run` does. Every command exits 2, no longer 3, when Proctor stopped a `git` that hung after Ctrl-C or SIGTERM while it looked for the repository.
+
+A run whose `PROCTOR_ENV_FILE` can't be deleted after `down` now exits 2 and names the file, and a temporary folder that can't be removed is named on stderr ([What the scripts get](environments.md#what-the-scripts-get)).
+
+A response, an excerpt or a log line that a report cuts at 4096 bytes now says how long the whole text was, such as `[cut at 4096 of 200016 bytes]`; it gave the length after a first cut. Both numbers count the text with its secrets hidden. An excerpt whose driver doesn't say that length ends in `[cut at 4096 bytes]` ([Reports](../reference/reports.md#steps)).
+
+`proctor run --brief` now has a line for what stopped one instance while the others ran every scenario, such as a failed fixture, and for secrets in the application's log; it printed only a `RESULT` that wasn't PASSED ([Brief run output](../reference/cli.md#brief-run-output)).
+
+A command whose output can't be written, such as to a full disk, now keeps its log, as every command that doesn't pass does.
+
+`proctor approve` no longer reads an answer to a question it couldn't write, such as to a full disk or to a program that left; it exits 2 and approves nothing more ([Commands](../reference/cli.md)).
+
+Closing the terminal, or leaving the program that reads the output, such as `head`, now interrupts a command as Ctrl-C does: it runs `down`, stops its drivers, removes its temporary files, keeps its log and exits 2. It ended Proctor alone, so `run`, `mutate`, `discover` and `env up` could leave an environment up, and `prove` left a `proctor-prove-` folder in the temporary folder, which you can delete. `proctor env up` whose output can't be written now stops its instance again. The messages of an interrupted command name all four signals: `interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)` ([How an interrupt ends a command](../reference/cli.md#how-an-interrupt-ends-a-command)).
+
+With several instances, a log line that holds what another instance learned later is a secret now fails the run, as on one instance ([Application logs](specifications.md#application-logs)).
+
+A secret of several lines, such as a private key, that the application writes to its log as it is, over several lines, now fails the scenario or the run, as a secret of one line does; a run that passed before can fail for it ([Application logs](specifications.md#application-logs)).
+
+Two or more lines in a row of such a secret now show as `[redacted]` wherever Proctor writes, also in a step's output, an excerpt, a script's last lines and a driver's stderr. An approved transcript that holds them has to be approved again ([What Proctor enforces](../security-model.md#what-proctor-enforces)).
+
+A mutant that only scenarios outside its `killed_by` failed is now `error`, no longer `killed_elsewhere`, when a `killed_by` scenario ended ERROR or didn't run, so `proctor mutate` exits 2 instead of 1 if no other mutant survived ([Mutation testing](mutation-testing.md)).
+
+`ws.connect` now sets `body_truncated` when a refused handshake's body is longer than the 1,024 bytes in `body_text`; it was always false. A claim on such a `body_text` that the missing part could decide now fails ([ws](../reference/drivers/apis.md#ws)).
+
+A `browser.click` whose link the server answers with 204, 205 or a download now has `navigated: false` and no `status`, also with `wait_for`: correct a claim that says otherwise ([Browser](../reference/drivers/browser.md)).
+
+`proctor validate`, `approve` and `drivers pin` stopped with SIGTERM now stop their drivers and exit 2, as with Ctrl-C; SIGTERM ended Proctor alone, and a driver that was busy went on ([Commands](../reference/cli.md)).
+
+Proctor starts an official driver up to 4 times to check the steps of a large suite: one copy for each 500 steps the driver has, at most one for each core, shared among the instances. The findings and their order stay the same. A repository driver is still started once.
+
+`proctor run` without `--instances`, local, rehearsed or authoritative, now chooses how many instances it starts, up to `environment.instances.max`; it started one. The verdicts are the same, and a line on stderr names the number and what decided it. Without `instances.max` it still starts one, and says at the end of a longer run that passes how to allow more ([How many instances](parallel-instances.md#how-many-instances)). Give `--instances 1`:
+
+- to replay with `--only` what one instance ran, in the same order
+- to a run that uses something only one instance can have, such as a committed fake `file` that holds instance 1's ports; or set `instances.max` to 1
+- to a run, or several, that must leave instance numbers free for others of the project at the same time, since a run that chooses can take every free number, and the next one then waits for it
+
+`proctor run` without `--instances`, `proctor mutate` and `proctor discover` now wait, and say so on stderr, while other runs of the project hold too many instance numbers; they were refused (ENV-02). They still are when only kept-up instances are in the way, and so are `--instances` and `proctor env up` ([When no number is free](parallel-instances.md#when-no-number-is-free)).
+
+An instance's drivers now start, and stop, several at once, at most one for each core. Drivers that fail to start are still all named, in the same order. In an authoritative run the instances' drivers get ready for their instances at the same time too. A repository driver must not rely on another driver having started before it.
+
+`proctor prove` no longer turns a proof UNKNOWN because the machine is busy: it counts Z3's work for a whole proof, no longer 20 minutes, and processor time for one question and one run of the compiled function. A proof that ended UNKNOWN by one of those times can now be settled, or take longer to give up, and an `init` that waits forever ends after 1 minute, no longer 10 seconds ([Limits](../reference/proofs.md#limits)).
+
+`proctor prove` settles several proofs at once, as many as the processors and the memory allow, with the same verdicts in the same order; your code still never runs for two proofs at once ([Several proofs at once](../reference/proofs.md#several-proofs-at-once)).
+
+When Ctrl-C or SIGTERM comes, every command that reads a repository now waits for the `git` it is running, stops one that hangs after 10 seconds, and exits 2. In a command's very first lookup, and in all of `validate`, `diff`, `approve` and `drivers pin`, the signal ended Proctor alone, and a `git` that hung went on.
+
+A text a driver marks as cut, such as `$.body_text` beside `body_truncated: true`, now ends before a value Proctor hides when the cut falls inside that value, so an approved transcript that holds such a text can change: read the received one and approve it again. Texts without the mark, and what is judged on them, stay as they were ([Cut text](../reference/specifications.md#cut-text)).
+
+With `redact.json_paths`, the HTTP, WebSocket and MCP simulators keep `[redacted]` in place of a whole body or message that is meant as JSON but that they can't read as one JSON value, or whose object holds a key twice, and `body_invalid` then says in general words what is wrong. A claim on the `body_text` or `text` of such an entry has to change: claim `body_invalid`, the count or the status instead. In the MCP simulator, `client_info`, `protocol_version` and `capabilities` follow `json_paths` as well, and in the gRPC simulator `redact.fields` keeps `message_invalid` to general words ([Hiding what a fake records](../reference/drivers/fakes.md#hiding-what-a-fake-records)).
+
+What the simulators keep of three more things follows their hiding rules, so a claim on one of them may have to change ([Hiding what a fake records](../reference/drivers/fakes.md#hiding-what-a-fake-records)):
+
+- In the OpenID Connect simulator, a body that isn't written as `name=value` fields joined by `&` is kept as `[redacted]`.
+- With `redact`, the message under `refused` holds `[redacted]` in place of a hidden value it quotes, and in the mail simulator an email's addresses, ID and date are hidden with their headers, as its subject was.
+- In the MCP simulator, an entry names a `session` only when its request reached one.
+
+`proctor skill install` writes the skill that teaches an agent to work with Proctor to `~/.agents/skills/`, or with `--project` to the repository's `.agents/skills/`, for coding agents other than Claude Code, whose plugin holds the same skill ([The skill](agents.md#the-skill)). Remove a copy you made by hand there first, or give `--replace`.
+
+The folder `claude-plugin/` of Proctor's repository is now `agent-plugin/`. An installed Claude Code plugin updates as before; copy the Git pre-push hook from `agent-plugin/hooks/git-pre-push.sh` ([A Git pre-push hook](agents.md#a-git-pre-push-hook)).
+
+`proctor prove` can now print `note:` lines under a PROVEN proof, for a rule that checks nothing or that the proof doesn't need, and gives them as `notes` with `--json`. Results and exit codes stay as they are ([Notes](../reference/proofs.md#notes)).
+
+`proctor prove` now prints a line `trusts:` under a PROVEN proof that has a `requires` or whose code calls a function of Go's standard library, and gives it as `trusts` with `--json` ([What a proof trusts](../reference/proofs.md#what-a-proof-trusts)).
+
+A proof can name wrong results under `refuses`, and is PROVEN only when its `ensures` reject them. `proctor diff` lists a removed or changed one as a weakening ([Wrong results](../reference/proofs.md#wrong-results)).
+
+A proof can declare defects of the code under `mutants`, and `proctor prove --mutate` says which of them the proof notices, or, with `killed_by`, whether the rules you name do. Plain `proctor prove` plants none. `proctor diff` lists a removed or changed one as a weakening ([Mutants](../reference/proofs.md#mutants)).
+
+A text in a rule may hold `//` and `/*`, such as `s != "//"`. Proctor took them for a comment and refused the rule.
+
+`proctor prove --another-result ID` shows, for one PROVEN proof, a result the function doesn't give that its rules accept too ([Another result](../reference/proofs.md#another-result)).
+
+A mutant's `killed_by` can name a step of a scenario and a check of that step, `{ scenario: USR-003, step: read, check: equal $.json.email }`, so that a failure for another reason no longer counts as a kill. A scenario's id alone means what it did ([Name what must catch a mutant](mutation-testing.md#name-what-must-catch-a-mutant)).
+
+A mutant, also one of a proof, can say `harmless: true`: an edit users can't notice, which nothing may catch. What catches it is a `false_alarm` (exit 1). A suite without one gets the verdicts and exit codes it did ([Harmless edits](mutation-testing.md#harmless-edits)).
+
+`proctor discover` now builds about half of a campaign's generated sequences from only some of the entry's operations, so each seed gives other sequences than before. A run can find what earlier ones missed, or miss with a small `budget.cases` what a seed used to find: raise `budget.cases`, or change the seed. Keep a counterexample you rely on as a scenario ([Replaying and promoting](discovery.md#replaying-and-promoting)). An entry whose possible sequences all run, once each, stays the same ([Operations left out](discovery.md#operations-left-out)).
+
+A sequence entry can name under `must_see` the outcomes its sequences must reach; a run that never reached one is inconclusive (exit 2). `proctor diff` lists a removed or changed one as a weakening. A campaign without `must_see` gets the results it did ([Outcomes that must come up](discovery.md#outcomes-that-must-come-up)).
+
+A sequence entry's `model` can list `states`, the moves between them and the answer to a move that must be refused, in place of `writes` and `deletes`. Proctor then tries the forbidden moves too. A run that didn't search every state and move is inconclusive (exit 2). A `model` with `writes` works as it did ([States and forbidden moves](discovery.md#states-and-forbidden-moves)).
+
+A local `proctor run`, `mutate`, `discover` or `prove` that doesn't pass now keeps a log of its work in `~/.proctor/logs/` and names it in a last line on stderr. A script that compares stderr with a fixed text needs `--log off` ([The log of a run](../reference/cli.md#the-log-of-a-run)).
 
 ## 0.29 to 0.30
 
@@ -59,8 +168,8 @@ The mail simulator now also records an IMAP command it refused: a claim that cou
 - An authoritative run counts a changed file joined to a cli command's one-letter option, such as `-fscripts/build.awk`, so the change needs a code owner's approval (exit 4, INT-23) ([A cli suite](ci-github.md#a-cli-suite)).
 - An authoritative run refuses a cli `container` that joins another container's namespace, has a device cgroup rule or request (`--gpus`), was started with `systempaths=unconfined`, or mounts a `.docker` folder (exit 4, MODE-06): start it without them. One with an ordinary volume, refused before, passes ([Commands in a container](../reference/drivers/programs.md#commands-in-a-container)).
 - `proctor-sandbox` refuses an image that declares a `VOLUME`, such as a database's (exit 125): give the path a `--tmpfs PATH:SIZE`, or use another image.
-- `proctor-sim http` and `grpc` exit 2 on an unquoted date, and `http`, `grpc`, `ws` and `mcp` on a number that can't be held exactly: quote it ([The file a sim serves](../reference/drivers/fakes.md#the-file-a-sim-serves)).
-- A `matches` pattern with an unbalanced parenthesis, such as `x)|(?:order`, is refused in a sim's file, a fake's `where` and a cli or http policy, where it matched part of a text: correct it.
+- `proctor-sim http` and `grpc` exit 2 on an unquoted date, and `http`, `grpc`, `ws` and `mcp` on a number that can't be held exactly: quote it ([The file a simulator serves](../reference/drivers/fakes.md#the-file-a-simulator-serves)).
+- A `matches` pattern with an unbalanced parenthesis, such as `x)|(?:order`, is refused in a simulator's file, a fake's `where` and a cli or http policy, where it matched part of a text: correct it.
 - `validate` refuses an http header value that holds a control character (exit 3, EXE-01), where only the run did.
 - Every driver refuses a `ca_bundle` that isn't a regular file, or isn't an absolute path, with one wording, and a certificate file over 1 MiB (exit 3): kafka, rabbitmq, redis, mongodb and cassandra waited forever for a named pipe, and `fake`, dynamodb and sqs took a relative path.
 
@@ -70,7 +179,7 @@ The mail simulator now also records an IMAP command it refused: a claim that cou
 - A step whose `with` has two keys that are the same once their references are filled in is an ERROR, where one of the two values was sent at random.
 - A driver that comes back after a crash with another `redact` list stops, where the values its first list hid could be printed.
 - `report show`, `discover --replay` and `mutants html` refuse a named pipe, where they waited for it forever.
-- `proctor diff` compares every specification the manifest lists, also one under `environments/` or without a `.yaml` name, compares a sim's `.json` file, and lists a removed `proctor.yaml` as `not_analysed` and a check that became `never` as `time_check_changed`: expect weakenings it missed ([proctor diff](../reference/diff.md)).
+- `proctor diff` compares every specification the manifest lists, also one under `environments/` or without a `.yaml` name, compares a simulator's `.json` file, and lists a removed `proctor.yaml` as `not_analysed` and a check that became `never` as `time_check_changed`: expect weakenings it missed ([proctor diff](../reference/diff.md)).
 - A last log line at a failing level counts before its line break is written, after one more `flush_wait` for its rest, and a run whose log can't be read after the last scenario exits 2, where it could exit 0 ([Application logs](specifications.md#application-logs)).
 - A log export the receiver refuses while a scenario runs is an error of the log check, and a secret the log holds with escapes is found, where both passed ([Application logs](specifications.md#application-logs)).
 - A secret in telemetry is also found in bytes, a scope's attributes or version, a `tracestate`, and an attribute another one with the same name hid; with `app_logs.otel`, also in a record's resource, scope and event name. Each passed.
@@ -92,7 +201,7 @@ The mail simulator now also records an IMAP command it refused: a claim that cou
 - `discover` answers `unexercised` for a fault that never fired in a scenario that sets a fault or answers of its own, where it counted those as the fault ([Faults](discovery.md#faults)).
 - A `--report` file exists before the run ends, marked `unfinished`, so a script that waits for the file must wait for the run instead ([Results and reasons](../reference/reports.md#results-and-reasons)).
 - A run removes the folder of a checkout, its `shared/` included, that nothing used for 14 days, and one it can't remove is a line on stderr, where a deleted checkout's stopped the run ([Logs, numbers and what is left running](environments.md#logs-numbers-and-what-is-left-running)).
-- With the `fake` driver, a `where` whose path is written with brackets, such as `$['route']`, and names a route the sim doesn't have is ERROR FAKE-02, where it counted 0. `where: { $.command: STORE }` also reads `UID STORE`, as `FETCH` did `UID FETCH`, so a claim that the application changed no flags can fail now. Mail refused for its declared size leaves a `refusal` entry ([Fakes](../reference/drivers/fakes.md)).
+- With the `fake` driver, a `where` whose path is written with brackets, such as `$['route']`, and names a route the simulator doesn't have is ERROR FAKE-02, where it counted 0. `where: { $.command: STORE }` also reads `UID STORE`, as `FETCH` did `UID FETCH`, so a claim that the application changed no flags can fail now. Mail refused for its declared size leaves a `refusal` entry ([Fakes](../reference/drivers/fakes.md)).
 - A driver stops what a call is doing when Proctor itself is killed, where a cli command or a query went on by itself.
 - An excerpt of an http or grpc body shows a count of tokens, such as `max_tokens`, and a list of hits, such as `secret_hits`, as reports do, where some were `[redacted]`.
 
@@ -234,7 +343,7 @@ The first list is what a suite, its scripts or its machine may need changed; the
 
 ## 0.17 to 0.18
 
-- A fake read no longer sets `overflow` for a cut entry; claims that a cut part could change fail. Fields renamed: the mail sim's `body_truncated` is `text_truncated` and `html_truncated`, an attachment's and a ws message's `truncated` is `text_truncated`, and `sqs.peek`'s and `desktop.text`'s `truncated` is `overflow`, with `overflow_reason`.
+- A fake read no longer sets `overflow` for a cut entry; claims that a cut part could change fail. Fields renamed: the mail simulator's `body_truncated` is `text_truncated` and `html_truncated`, an attachment's and a ws message's `truncated` is `text_truncated`, and `sqs.peek`'s and `desktop.text`'s `truncated` is `overflow`, with `overflow_reason`.
 - A fake `where` path with a negative index is refused (FAKE-01).
 
 ## 0.16 to 0.17

@@ -3,6 +3,7 @@ package applogs
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/internal/expr"
 )
 
@@ -42,8 +44,8 @@ func (m Mark) After(judged Mark) Mark {
 }
 
 type Source interface {
-	Mark() (Mark, error)
-	Since(m Mark) (Window, error)
+	Mark(ctx context.Context) (Mark, error)
+	Since(ctx context.Context, m Mark) (Window, error)
 }
 
 type File struct {
@@ -69,7 +71,7 @@ func (f File) open() (*os.File, os.FileInfo, error) {
 	return fh, st, nil
 }
 
-func (f File) Mark() (Mark, error) {
+func (f File) Mark(context.Context) (Mark, error) {
 	fh, st, err := f.open()
 	if err != nil {
 		return Mark{}, err
@@ -99,7 +101,7 @@ func lineStart(r io.ReaderAt, size int64) (int64, error) {
 	return 0, nil
 }
 
-func (f File) Since(m Mark) (Window, error) {
+func (f File) Since(_ context.Context, m Mark) (Window, error) {
 	fh, st, err := f.open()
 	if err != nil {
 		return Window{}, err
@@ -304,7 +306,7 @@ func RedactLine(line string, hit Hit) (string, []string) {
 			found = append(found, p.value.text)
 		}
 		b.WriteString(line[at:p.start])
-		b.WriteString(Redacted)
+		b.WriteString(redact.Mark)
 		at = p.end
 	}
 	if at == 0 {
@@ -344,7 +346,7 @@ func redactRaw(raw json.RawMessage, path string, hit Hit, found *[]string) (json
 		}
 		if hit(child, name) {
 			*found = append(*found, rawLeaves(v)...)
-			v, changed = json.RawMessage(`"`+Redacted+`"`), true
+			v, changed = json.RawMessage(`"`+redact.Mark+`"`), true
 		} else if out, c := redactRaw(v, child, hit, found); c {
 			v, changed = out, true
 		}

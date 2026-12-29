@@ -10,13 +10,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
 	MaxKept      = 10000
 	MaxKeptBytes = 64 << 20
 	MaxTextKept  = 64 << 10
-	Redacted     = "[redacted]"
 	overhead     = 256
 )
 
@@ -187,50 +188,6 @@ func encode(v any) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-func deepCopy(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = deepCopy(e)
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = deepCopy(e)
-		}
-		return out
-	}
-	return v
-}
-
-func redactPath(v any, path []string) (any, bool) {
-	switch x := v.(type) {
-	case map[string]any:
-		val, ok := x[path[0]]
-		if !ok {
-			return v, false
-		}
-		if len(path) == 1 {
-			x[path[0]] = Redacted
-			return v, true
-		}
-		nv, hit := redactPath(val, path[1:])
-		x[path[0]] = nv
-		return v, hit
-	case []any:
-		found := false
-		for i := range x {
-			var hit bool
-			x[i], hit = redactPath(x[i], path)
-			found = found || hit
-		}
-		return v, found
-	}
-	return v, false
-}
-
 func cutText(b []byte) (string, bool) {
 	if len(b) <= MaxTextKept {
 		return strings.ToValidUTF8(string(b), "�"), false
@@ -242,18 +199,37 @@ func cutText(b []byte) (string, bool) {
 	return strings.ToValidUTF8(string(cut), "�"), true
 }
 
+func (f *File) hide(msg map[string]any) (map[string]any, bool) {
+	kept, changed := redact.Fields(msg, f.redactPaths)
+	return kept.(map[string]any), changed
+}
+
+func (f *File) keepClient(s *Session, initialize map[string]any) {
+	kept, _ := f.hide(initialize)
+	params, isObject := kept["params"].(map[string]any)
+	if !isObject {
+		return
+	}
+	s.ClientInfo, s.Capabilities = params["clientInfo"], params["capabilities"]
+	s.ProtocolVersion, _ = params["protocolVersion"].(string)
+}
+
+func (f *File) keepUnread(m *Message, raw []byte, meantAsJSON bool) {
+	m.Text, m.TextTruncated = cutText(raw)
+	m.Truncated = m.TextTruncated
+	if meantAsJSON && len(f.redactPaths) > 0 {
+		m.Text = redact.Mark
+	}
+}
+
 func (f *File) keep(m *Message, msg map[string]any, raw []byte) {
-	kept, changed := msg, false
-	if len(f.redactPaths) > 0 {
-		kept = deepCopy(msg).(map[string]any)
-		for _, p := range f.redactPaths {
-			_, hit := redactPath(kept, p)
-			changed = changed || hit
-		}
+	kept, changed := f.hide(msg)
+	if len(raw) > MaxTextKept && len(f.redactPaths) > 0 && !changed {
+		_, changed = onejson.DuplicateKey(raw)
 	}
 	switch {
 	case len(raw) > MaxTextKept && changed:
-		m.Text, m.Truncated = Redacted, true
+		m.Text, m.Truncated = redact.Mark, true
 	case len(raw) > MaxTextKept:
 		m.Text, m.TextTruncated = cutText(raw)
 		m.Truncated = true

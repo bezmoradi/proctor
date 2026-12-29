@@ -45,6 +45,8 @@ func serve(d Driver, r io.Reader, w io.Writer) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	lines := make(chan request)
+	over := make(chan struct{})
+	defer close(over)
 	go func() {
 		br := newReader(r)
 		for {
@@ -53,7 +55,11 @@ func serve(d Driver, r io.Reader, w io.Writer) error {
 			if ended {
 				cancel()
 			}
-			lines <- request{line, err}
+			select {
+			case lines <- request{line, err}:
+			case <-over:
+				return
+			}
 			if ended {
 				return
 			}

@@ -2,21 +2,24 @@
 
 package lifecycle
 
-import "context"
+import (
+	"context"
+	"os"
+)
 
 type Slots struct {
 	Indexes []int
 }
 
-func AcquireSlots(dir string, n, limit int, taken func(int) bool) (*Slots, error) {
+func AcquireSlots(ctx context.Context, dir string, most, least, limit int, keptUp func(int) bool) (*Slots, error) {
 	return nil, Supported()
 }
 
-func AcquireSlot(dir string, i int) (*Slots, bool, error) {
+func AcquireSlot(ctx context.Context, dir string, i int) (*Slots, bool, error) {
 	return nil, false, Supported()
 }
 
-func SlotHeld(dir string, i int) (bool, error) {
+func SlotHeld(ctx context.Context, dir string, i int) (bool, error) {
 	return false, Supported()
 }
 
@@ -32,4 +35,12 @@ func HoldShared(path string) error {
 
 func TryLock(path string) (func(), bool, error) {
 	return nil, false, Supported()
+}
+
+func CreateHeld(path string) (*os.File, error) {
+	return nil, Supported()
+}
+
+func RemoveUnheld(path string) (removed bool, err error) {
+	return false, Supported()
 }

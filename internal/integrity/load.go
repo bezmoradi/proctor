@@ -22,6 +22,7 @@ import (
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
 	"proctor/internal/strictyaml"
 )
 
@@ -68,7 +69,7 @@ func LoadConfig(src Source, configPath string) *Report {
 }
 
 func readConfig(src Source, configPath string) *Report {
-	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}}
+	r := &Report{ConfigPath: configPath, Hashes: map[string]string{}, listed: map[string]bool{}, limits: defaultLimits, SpecIDs: map[string]string{}, savedIn: map[string]map[string]string{}, unread: map[*model.Step]bool{}}
 	if msg := ConfigPathProblem(configPath); msg != "" {
 		r.add(Invalid, "MODE-01", configPath, "%s", msg)
 		return r
@@ -76,12 +77,13 @@ func readConfig(src Source, configPath string) *Report {
 	root := path.Dir(configPath)
 	r.ProtectedRoot = root
 
-	if data, ok, err := src.ReadFile(configPath); err == nil && ok && !r.checkRunningBuild(configPath, data) {
+	data, ok := r.read(src, configPath, false)
+	if !ok || !r.checkRunningBuild(configPath, data) {
 		return r
 	}
 	var cfg model.Config
-	read, whole := r.decode(src, configPath, &cfg, false)
-	if !read {
+	top, whole := r.decodeData(data, configPath, &cfg, false)
+	if top == nil {
 		return r
 	}
 	r.Config = &cfg
@@ -89,9 +91,7 @@ func readConfig(src Source, configPath string) *Report {
 		r.add(Invalid, pr.Rule, configPath, "%s; write it once", pr.Message)
 	}
 	cfg.SetFiles(protectedFiles{src: src, root: root})
-	if data, ok, err := src.ReadFile(configPath); err == nil && ok {
-		r.checkNullKeys(data)
-	}
+	r.checkNullKeys(top)
 	r.validateConfig(&cfg)
 	if cs, ok := src.(*CommitSource); ok {
 		r.checkDriverTree(&cfg, cs)
@@ -102,13 +102,19 @@ func readConfig(src Source, configPath string) *Report {
 	return r
 }
 
-func Load(src Source, configPath string) *Report { return load(src, configPath, false) }
+func Load(src Source, configPath string) *Report { return load(src, configPath, nil, false) }
 
-func LoadWithProofsAlone(src Source, configPath string) *Report { return load(src, configPath, true) }
+func LoadWithProofsAlone(src Source, configPath string) *Report {
+	return load(src, configPath, nil, true)
+}
 
-func load(src Source, configPath string, proofsAlone bool) *Report {
+func LoadChanged(src Source, passed *Report) *Report {
+	return load(src, passed.ConfigPath, passed, false)
+}
+
+func load(src Source, configPath string, passed *Report, proofsAlone bool) *Report {
 	r := readConfig(src, configPath)
-	man, whole := r.loadManifest(src)
+	man, manifestTop, whole := r.loadManifest(src)
 	alone := proofsAlone && man != nil && len(man.Specifications) == 0 && len(man.Proofs) > 0
 	if !alone {
 		r.requireEnvironment()
@@ -117,72 +123,14 @@ func load(src Source, configPath string, proofsAlone bool) *Report {
 		return r
 	}
 	cfg := r.Config
-	root := r.ProtectedRoot
-	manifestPath := root + "/" + cfg.Manifest
+	manifestPath := r.ProtectedRoot + "/" + cfg.Manifest
 	if len(man.Specifications) == 0 && whole && !alone {
 		r.add(Violation, "INT-04", manifestPath, "the manifest lists no specifications; list at least one under specifications, each with an id and a path")
 	}
 	r.validatePlacement(man, manifestPath)
 
-	seenSpecID := map[string]bool{}
-	seenScenario := map[string]string{}
-	mark := len(r.Findings)
-	for i, e := range man.Specifications {
-		where := fmt.Sprintf("specifications[%d]", i)
-		if !whole && (e.ID == "" || e.Path == "") {
-			continue
-		}
-		if !idPattern.MatchString(e.ID) {
-			r.add(Invalid, "INT-02", manifestPath, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, e.ID)
-		} else if seenSpecID[e.ID] {
-			r.add(Invalid, "INT-02", manifestPath, "%s: duplicate specification id %q; give each specification an id of its own", where, e.ID)
-		}
-		seenSpecID[e.ID] = true
-		if err := checkRelPath(e.Path); err != nil {
-			r.add(Violation, "INT-01", manifestPath, "%s: %v; give the path relative to %s/, in clean form", where, err, root)
-			continue
-		}
-		full := root + "/" + e.Path
-		if r.listed[full] {
-			r.add(Invalid, "INT-02", manifestPath, "%s: %s is listed twice; list each specification once", where, full)
-			continue
-		}
-		r.listed[full] = true
-		r.SpecIDs[full] = e.ID
-		data, ok, err := src.ReadFile(full)
-		if err != nil {
-			r.add(Violation, "INT-07", full, "cannot read: %v%s", err, r.setIncomplete(full))
-			continue
-		}
-		if !ok {
-			r.add(Violation, "INT-01", full, "listed in the manifest but not found (paths must match byte for byte); fix the path in the manifest, or add the file%s", r.setIncomplete(full))
-			continue
-		}
-		r.Hashes[full] = sha(data)
-		var spec model.Spec
-		if err := strictyaml.Decode(data, &spec); err != nil {
-			r.addYAML("INT-15", full, err, r.setIncomplete(full))
-			if !strictyaml.UnknownKeysOnly(err) {
-				continue
-			}
-			r.markUnread(&spec, err)
-		}
-		for _, pr := range spec.ExpandTables(strictyaml.DecodeNode) {
-			note := ""
-			if pr.Rule == "INT-15" {
-				note = r.setIncomplete(full)
-			}
-			r.add(Invalid, pr.Rule, full, "%s%s", pr.Message, note)
-		}
-		for _, pr := range spec.CanonicalPaths() {
-			r.add(Invalid, pr.Rule, full, "%s; write it once", pr.Message)
-		}
-		sf := SpecFile{Path: full, Spec: &spec}
-		r.Specs = append(r.Specs, sf)
-		r.validateSpec(sf, cfg, seenScenario)
-	}
-	r.unreadFirst(mark)
-	r.loadProofs(src, manifestPath)
+	r.loadSpecs(src, man, manifestPath, whole, passed.specs())
+	r.loadProofs(src, manifestPath, manifestTop)
 	r.loadMutation(src, cfg)
 	r.loadEnvironment(src, cfg)
 	r.scanScripts(src, cfg)
@@ -196,46 +144,207 @@ func load(src Source, configPath string, proofsAlone bool) *Report {
 	return r
 }
 
-func (r *Report) loadManifest(src Source) (man *model.Manifest, whole bool) {
+type listedSpec struct {
+	path         string
+	data         []byte
+	found        bool
+	unreadable   error
+	sum          string
+	spec         *model.Spec
+	misread      error
+	misreadSteps []*model.Step
+	tables       []model.Problem
+	repeated     []model.Problem
+	part         *Report
+}
+
+type knownSpec struct {
+	sum  string
+	spec *model.Spec
+}
+
+func (r *Report) specs() map[string]knownSpec {
+	if r == nil || len(r.Findings) > 0 {
+		return nil
+	}
+	known := map[string]knownSpec{}
+	for _, sf := range r.Specs {
+		known[sf.Path] = knownSpec{sum: r.Hashes[sf.Path], spec: sf.Spec}
+	}
+	return known
+}
+
+func (r *Report) loadSpecs(src Source, man *model.Manifest, manifestPath string, whole bool, known map[string]knownSpec) {
+	mark := len(r.Findings)
+	listed := r.readListed(src, man, manifestPath, whole)
+	parallel.Each(len(listed), func(i int) { listed[i].decode(known) })
+	firstIn := map[string]string{}
+	for _, l := range listed {
+		r.keepDecoded(l, firstIn)
+	}
+	parallel.Each(len(listed), func(i int) {
+		if l := listed[i]; l.spec != nil {
+			l.part.validateSpec(SpecFile{Path: l.path, Spec: l.spec}, r.Config, firstIn)
+		}
+	})
+	for _, l := range listed {
+		r.join(l.part)
+	}
+	r.unreadFirst(mark)
+}
+
+func (r *Report) readListed(src Source, man *model.Manifest, manifestPath string, whole bool) []*listedSpec {
+	root := r.ProtectedRoot
+	seenID := map[string]bool{}
+	var listed []*listedSpec
+	for i, e := range man.Specifications {
+		where := fmt.Sprintf("specifications[%d]", i)
+		if !whole && (e.ID == "" || e.Path == "") {
+			continue
+		}
+		l := &listedSpec{part: r.part()}
+		listed = append(listed, l)
+		if !idPattern.MatchString(e.ID) {
+			l.part.add(Invalid, "INT-02", manifestPath, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, e.ID)
+		} else if seenID[e.ID] {
+			l.part.add(Invalid, "INT-02", manifestPath, "%s: duplicate specification id %q; give each specification an id of its own", where, e.ID)
+		}
+		seenID[e.ID] = true
+		if err := checkRelPath(e.Path); err != nil {
+			l.part.add(Violation, "INT-01", manifestPath, "%s: %v; give the path relative to %s/, in clean form", where, err, root)
+			continue
+		}
+		full := root + "/" + e.Path
+		if r.listed[full] {
+			l.part.add(Invalid, "INT-02", manifestPath, "%s: %s is listed twice; list each specification once", where, full)
+			continue
+		}
+		r.listed[full] = true
+		r.SpecIDs[full] = e.ID
+		l.path = full
+		l.data, l.found, l.unreadable = src.ReadFile(full)
+	}
+	return listed
+}
+
+func (l *listedSpec) decode(known map[string]knownSpec) {
+	if !l.found || l.unreadable != nil {
+		return
+	}
+	l.sum = sha(l.data)
+	if k, ok := known[l.path]; ok && k.sum == l.sum {
+		l.spec, l.data = k.spec, nil
+		return
+	}
+	var spec model.Spec
+	l.misread = strictyaml.Decode(l.data, &spec)
+	l.data = nil
+	if l.misread != nil && !strictyaml.UnknownKeysOnly(l.misread) {
+		return
+	}
+	l.spec, l.misreadSteps = &spec, misreadSteps(&spec, l.misread)
+	l.tables = spec.ExpandTables(strictyaml.DecodeNode)
+	l.repeated = spec.CanonicalPaths()
+}
+
+func (r *Report) keepDecoded(l *listedSpec, firstIn map[string]string) {
+	switch {
+	case l.path == "":
+		return
+	case l.unreadable != nil:
+		l.part.add(Violation, "INT-07", l.path, "cannot read: %v%s", l.unreadable, r.setIncomplete(l.path))
+		return
+	case !l.found:
+		l.part.add(Violation, "INT-01", l.path, "listed in the manifest but not found (paths must match byte for byte); fix the path in the manifest, or add the file%s", r.setIncomplete(l.path))
+		return
+	}
+	r.Hashes[l.path] = l.sum
+	if l.misread != nil {
+		l.part.addYAML("INT-15", l.path, l.misread, r.setIncomplete(l.path))
+	}
+	if l.spec == nil {
+		return
+	}
+	for _, st := range l.misreadSteps {
+		r.unread[st] = true
+	}
+	for _, pr := range l.tables {
+		note := ""
+		if pr.Rule == "INT-15" {
+			note = r.setIncomplete(l.path)
+		}
+		l.part.add(Invalid, pr.Rule, l.path, "%s%s", pr.Message, note)
+	}
+	for _, pr := range l.repeated {
+		l.part.add(Invalid, pr.Rule, l.path, "%s; write it once", pr.Message)
+	}
+	l.part.incomplete = r.incomplete
+	r.Specs = append(r.Specs, SpecFile{Path: l.path, Spec: l.spec})
+	for i := range l.spec.Scenarios {
+		id := l.spec.Scenarios[i].ID
+		if _, taken := firstIn[id]; !taken {
+			firstIn[id] = l.path
+		}
+	}
+}
+
+func (r *Report) loadManifest(src Source) (man *model.Manifest, top *yaml.Node, whole bool) {
 	if r.Config == nil || r.Config.Manifest == "" {
-		return nil, false
+		return nil, nil, false
 	}
 	if err := checkRelPath(r.Config.Manifest); err != nil {
 		r.add(Violation, "INT-01", r.ConfigPath, "manifest path: %v; give manifest a clean path relative to %s/, such as manifest.yaml", err, r.ProtectedRoot)
-		return nil, false
+		return nil, nil, false
 	}
 	man = &model.Manifest{}
-	read, whole := r.decode(src, r.ProtectedRoot+"/"+r.Config.Manifest, man, true)
-	if !read {
-		return nil, false
+	top, whole = r.decode(src, r.ProtectedRoot+"/"+r.Config.Manifest, man, true)
+	if top == nil {
+		return nil, nil, false
 	}
 	r.Manifest = man
 	r.manifestPartial = !whole
-	return man, whole
+	return man, top, whole
 }
 
-func (r *Report) decode(src Source, p string, v any, set bool) (read, whole bool) {
-	note := func() string {
-		if !set {
-			return ""
-		}
-		return r.setIncomplete(p)
+func (r *Report) decode(src Source, p string, v any, set bool) (top *yaml.Node, whole bool) {
+	data, ok := r.read(src, p, set)
+	if !ok {
+		return nil, false
 	}
+	return r.decodeData(data, p, v, set)
+}
+
+func (r *Report) read(src Source, p string, set bool) ([]byte, bool) {
 	data, ok, err := src.ReadFile(p)
 	switch {
 	case err != nil:
-		r.add(Violation, "INT-07", p, "cannot read: %v%s", err, note())
-		return false, false
+		r.add(Violation, "INT-07", p, "cannot read: %v%s", err, r.noteIncomplete(set, p))
+		return nil, false
 	case !ok:
-		r.add(Violation, "INT-01", p, "not found; check the path that names it, or add the file%s", note())
-		return false, false
+		r.add(Violation, "INT-01", p, "not found; check the path that names it, or add the file%s", r.noteIncomplete(set, p))
+		return nil, false
 	}
+	return data, true
+}
+
+func (r *Report) decodeData(data []byte, p string, v any, set bool) (top *yaml.Node, whole bool) {
 	r.Hashes[p] = sha(data)
-	if err := strictyaml.Decode(data, v); err != nil {
-		r.addYAML("INT-15", p, err, note())
-		return strictyaml.UnknownKeysOnly(err), false
+	top, err := strictyaml.DecodeDocument(data, v)
+	if err == nil {
+		return top, true
 	}
-	return true, true
+	r.addYAML("INT-15", p, err, r.noteIncomplete(set, p))
+	if !strictyaml.UnknownKeysOnly(err) {
+		return nil, false
+	}
+	return top, false
+}
+
+func (r *Report) noteIncomplete(set bool, p string) string {
+	if !set {
+		return ""
+	}
+	return r.setIncomplete(p)
 }
 
 func (r *Report) validateConfig(c *model.Config) {
@@ -546,11 +655,12 @@ func gitFileProblem(p string) string {
 
 var stepPath = regexp.MustCompile(`^scenarios\[(\d+)\]\.(setup|steps|cleanup)\[(\d+)\]`)
 
-func (r *Report) markUnread(spec *model.Spec, err error) {
+func misreadSteps(spec *model.Spec, err error) []*model.Step {
 	var list strictyaml.Errors
 	if !errors.As(err, &list) {
-		return
+		return nil
 	}
+	var misread []*model.Step
 	for _, e := range list {
 		m := stepPath.FindStringSubmatch(e.Where)
 		if m == nil {
@@ -564,12 +674,10 @@ func (r *Report) markUnread(spec *model.Spec, err error) {
 		sc := &spec.Scenarios[i]
 		steps := map[string][]model.Step{"setup": sc.Setup, "steps": sc.Steps, "cleanup": sc.Cleanup}[m[2]]
 		if j < len(steps) {
-			if r.unread == nil {
-				r.unread = map[*model.Step]bool{}
-			}
-			r.unread[&steps[j]] = true
+			misread = append(misread, &steps[j])
 		}
 	}
+	return misread
 }
 
 func (r *Report) addYAML(rule, p string, err error, note string) {
@@ -739,12 +847,10 @@ func (r *Report) checkNullValues(p string, n *yaml.Node, at string) {
 	}
 }
 
-func (r *Report) checkNullKeys(data []byte) {
-	doc, err := strictyaml.Parse(data)
-	if err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+func (r *Report) checkNullKeys(m *yaml.Node) {
+	if m.Kind != yaml.MappingNode {
 		return
 	}
-	m := doc.Content[0]
 	r.checkNullValues(r.ConfigPath, m, "")
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == "app_logs" && m.Content[i+1].ShortTag() == "!!null" {
@@ -764,7 +870,7 @@ func (r *Report) checkNullKeys(data []byte) {
 			r.add(Invalid, "AUTH-04", r.ConfigPath, "line %d: identity_check has no value; give path and user_id, or remove the key", m.Content[i].Line)
 		}
 		if m.Content[i].Value == "mutation" && m.Content[i+1].ShortTag() == "!!null" {
-			r.add(Invalid, "MUT-01", r.ConfigPath, "line %d: mutation has no value; give mutants, the mutants file's path, or remove the key", m.Content[i].Line)
+			r.add(Invalid, mutantRule, r.ConfigPath, "line %d: mutation has no value; give mutants, the mutants file's path, or remove the key", m.Content[i].Line)
 		}
 	}
 }
@@ -776,7 +882,7 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 	}
 	p := r.ConfigPath
 	if tl.MaxWindow != "" {
-		if d, err := parseDuration(tl.MaxWindow); err != nil {
+		if d, err := model.ParseDuration(tl.MaxWindow); err != nil {
 			r.add(Invalid, "TIME-07", p, "time_limits.max_window: %v", err)
 		} else {
 			r.limits.maxWindow = d
@@ -786,16 +892,12 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 		r.add(Invalid, "TIME-07", p, "time_limits.max_window (%s) is shorter than %s, the shortest every; raise max_window", duration.Format(r.limits.maxWindow), duration.Format(minInterval))
 	}
 	if tl.MaxCall != "" {
-		if d, err := parseDuration(tl.MaxCall); err != nil {
+		if d, err := model.ParseDuration(tl.MaxCall); err != nil {
 			r.add(Invalid, "TIME-13", p, "time_limits.max_call: %v", err)
 		} else {
 			r.limits.maxCall = d
 		}
 	}
-}
-
-func parseDuration(s string) (time.Duration, error) {
-	return model.ParseDuration(s)
 }
 
 func sha(b []byte) string {

@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 type incoming struct {
@@ -72,7 +73,7 @@ func (rs *Routes) render(m proto.Message) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return fakerec.DecodeJSON(b)
+	return onejson.Decode(b)
 }
 
 func (rs *Routes) canonicalSubset(md protoreflect.MessageDescriptor, v any) (any, error) {
@@ -193,24 +194,4 @@ func subset(want, got any) bool {
 	default:
 		return fakerec.JSONEqual(want, got)
 	}
-}
-
-func redactPath(v any, path []string) any {
-	switch x := v.(type) {
-	case map[string]any:
-		val, ok := x[path[0]]
-		if !ok {
-			return v
-		}
-		if len(path) == 1 {
-			x[path[0]] = Redacted
-		} else {
-			x[path[0]] = redactPath(val, path[1:])
-		}
-	case []any:
-		for i := range x {
-			x[i] = redactPath(x[i], path)
-		}
-	}
-	return v
 }

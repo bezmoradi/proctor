@@ -54,17 +54,7 @@ func safeAll(vals []string) []string {
 
 func code(s string) string {
 	s = safe(s)
-	longest, run := 0, 0
-	for _, r := range s {
-		if r == '`' {
-			run++
-			if run > longest {
-				longest = run
-			}
-		} else {
-			run = 0
-		}
-	}
+	longest := longestRun(s, '`')
 	if longest == 0 {
 		return "`" + s + "`"
 	}

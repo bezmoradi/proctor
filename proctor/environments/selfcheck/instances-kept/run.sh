@@ -6,7 +6,7 @@ export TMPDIR="$tmp"
 
 reuse() {
 	c=proctor/environments/selfcheck/discover-observed/proctor.yaml
-	proctor discover --reuse-instance 1 -c "$c" --no-progress 2>&1
+	proctor discover --reuse-instance 1 -c "$c" --no-progress --log off 2>&1
 	echo "not kept: exit $?"
 	proctor discover --reuse-instance 1 --down-timeout 3s -c "$c" --no-progress 2>&1
 	echo "with a time limit: exit $?"
@@ -28,7 +28,7 @@ drivers:
     official: cli
     policy:
       commands:
-        wait: { program: sh, args: [-c, 'while [ -e $2 ]; do sleep 0.1; done; echo done'], kind: observe, targets: [items] }
+        wait: { program: sh, args: [-c, 'touch $tmp/waiting-$1; while [ -e $2 ]; do sleep 0.1; done; echo done'], kind: observe, targets: [items] }
 environment: { up: env/up.sh, down: env/down.sh, instances: { max: 3 } }
 Y
 	cat >"$1/proctor/manifest.yaml" <<'Y'
@@ -45,7 +45,6 @@ Y
 	cat >"$1/proctor/env/up.sh" <<Y
 #!/bin/sh
 printf 'environment: kept\n' >"\$PROCTOR_INSTANCE_DIR/binding.yaml"
-touch $tmp/up-$1
 Y
 	printf '#!/bin/sh\nexit 0\n' >"$1/proctor/env/down.sh"
 	chmod +x "$1/proctor/env/up.sh" "$1/proctor/env/down.sh"
@@ -65,7 +64,7 @@ checkouts() {
 	touch "$tmp/hold"
 	(cd two && proctor run --no-progress >/dev/null 2>&1) &
 	i=0
-	until [ -e "$tmp/up-two" ]; do
+	until [ -e "$tmp/waiting-two" ]; do
 		i=$((i + 1))
 		[ "$i" -lt 200 ] || exit 9
 		sleep 0.1

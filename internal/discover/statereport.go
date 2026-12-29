@@ -3,6 +3,8 @@ package discover
 import (
 	"fmt"
 	"strings"
+
+	"proctor/internal/model"
 )
 
 const (
@@ -77,14 +79,44 @@ type Sequence struct {
 	Search
 	Counts
 	Seeds         []SeedCounts `json:"seeds"`
+	MustSee       []MustSee    `json:"must_see,omitempty"`
+	Model         *ModelSearch `json:"model,omitempty"`
 	Discards      []Discard    `json:"discards,omitempty"`
 	UnjudgedCases []Unjudged   `json:"unjudged_cases,omitempty"`
+}
+
+type MustSee struct {
+	On       string   `json:"on"`
+	If       string   `json:"if"`
+	Status   string   `json:"status"`
+	Facts    int      `json:"facts"`
+	Applied  int      `json:"applied"`
+	Problems []string `json:"problems,omitempty" said:"app"`
+}
+
+type ModelSearch struct {
+	States []StateSearch `json:"states"`
+	Moves  []MoveSearch  `json:"moves"`
+}
+
+type StateSearch struct {
+	State  string `json:"state"`
+	Status string `json:"status"`
+}
+
+type MoveSearch struct {
+	Operation string `json:"operation"`
+	State     string `json:"state"`
+	To        string `json:"to"`
+	Status    string `json:"status"`
 }
 
 type SequenceCatch struct {
 	Kind      string    `json:"kind"`
 	Step      int       `json:"step"`
 	Operation string    `json:"operation"`
+	State     string    `json:"state,omitempty"`
+	Move      string    `json:"move,omitempty"`
 	Invariant string    `json:"invariant,omitempty"`
 	Assertion Assertion `json:"assertion"`
 
@@ -96,7 +128,14 @@ func (c SequenceCatch) ownFailure() bool {
 }
 
 func (c SequenceCatch) Where() string {
-	at := fmt.Sprintf("step %d (%s)", c.Step, c.Operation)
+	what := c.Operation
+	switch {
+	case c.Move == model.MoveRefused:
+		what += " in state " + c.State + ", where it must be refused"
+	case c.Move != "":
+		what += " in state " + c.State + ", which it changes to " + c.Move
+	}
+	at := fmt.Sprintf("step %d (%s)", c.Step, what)
 	switch c.Kind {
 	case CatchInvariant:
 		return "after " + at + ": invariant " + c.Invariant
@@ -111,7 +150,7 @@ func (c SequenceCatch) key() string {
 	if c.Kind != CatchStep {
 		at = c.Invariant
 	}
-	return strings.Join([]string{c.Kind, at, c.Assertion.identity()}, "\x00")
+	return strings.Join([]string{c.Kind, at, c.State, c.Assertion.identity()}, "\x00")
 }
 
 type SequenceCounterexample struct {

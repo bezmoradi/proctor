@@ -169,6 +169,7 @@ func (t *translator) named(name *ast.Ident, whole ast.Expr) (value, error) {
 		return value{}, t.unsupported("the package-level variable "+types.ExprString(whole)+" ("+why+")", whole.Pos())
 	}
 	if isError(global.Type()) {
+		t.library[t.src.madeBy(first).FullName()] = true
 		return known(errorType, proof.Truth(true)), nil
 	}
 	var v value

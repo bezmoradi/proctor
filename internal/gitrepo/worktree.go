@@ -15,33 +15,29 @@ import (
 )
 
 type WorkingFile struct {
+	path string
+	link bool
+}
+
+type ChangedError struct {
 	Path string
-	Link bool
+}
+
+func (e *ChangedError) Error() string {
+	return e.Path + " changed while Proctor read the working tree; run the command again"
 }
 
 func (r *Repo) WorkingTree() (map[string]Entry, map[string]WorkingFile, error) {
-	staged, err := r.git(nil, "ls-files", "-z", "--stage")
+	staged, err := r.staged()
 	if err != nil {
 		return nil, nil, err
 	}
 	entries := map[string]Entry{}
 	changed := map[string]bool{}
-	for rec := range bytes.SplitSeq(staged, []byte{0}) {
-		if len(rec) == 0 {
-			continue
-		}
-		meta, p, ok := bytes.Cut(rec, []byte{'\t'})
-		f := strings.Fields(string(meta))
-		if !ok || len(f) != 3 {
-			return nil, nil, fmt.Errorf("unexpected ls-files record %q", rec)
-		}
-		typ := "blob"
-		if f[0] == "160000" {
-			typ = "commit"
-		}
-		entries[string(p)] = Entry{Mode: f[0], Type: typ, OID: f[1], Path: string(p)}
-		if f[2] != "0" {
-			changed[string(p)] = true
+	for _, e := range staged {
+		entries[e.Path] = e.Entry
+		if e.unmerged {
+			changed[e.Path] = true
 		}
 	}
 	for _, args := range [][]string{{"diff-files", "-z", "--name-only"}, {"ls-files", "-z", "--others", "--exclude-standard"}} {
@@ -75,16 +71,12 @@ func (r *Repo) WorkingTree() (map[string]Entry, map[string]WorkingFile, error) {
 			if err != nil {
 				return nil, nil, err
 			}
-			out, err := r.git(bytes.NewBufferString(filepath.ToSlash(target)), "hash-object", "-t", "blob", "--stdin")
+			oid, err := r.hashObject([]byte(filepath.ToSlash(target)))
 			if err != nil {
 				return nil, nil, err
 			}
-			oid := strings.TrimSpace(string(out))
-			if !oidPattern.MatchString(oid) {
-				return nil, nil, fmt.Errorf("git hash-object printed unexpected value %q", oid)
-			}
 			entries[p] = Entry{Mode: "120000", Type: "blob", OID: oid, Path: p}
-			files[oid] = WorkingFile{Path: full, Link: true}
+			files[oid] = WorkingFile{path: p, link: true}
 		case fi.Mode().IsRegular():
 			mode := "100644"
 			if fi.Mode().Perm()&0o111 != 0 {
@@ -123,9 +115,47 @@ func (r *Repo) WorkingTree() (map[string]Entry, map[string]WorkingFile, error) {
 		e := entries[p]
 		e.OID = oids[i]
 		entries[p] = e
-		files[oids[i]] = WorkingFile{Path: filepath.Join(r.dir, filepath.FromSlash(p))}
+		files[oids[i]] = WorkingFile{path: p}
 	}
 	return entries, files, nil
+}
+
+func (r *Repo) hashObject(content []byte, as ...string) (string, error) {
+	out, err := r.git(bytes.NewBuffer(content), append([]string{"hash-object", "-t", "blob", "--stdin"}, as...)...)
+	if err != nil {
+		return "", err
+	}
+	oid := strings.TrimSpace(string(out))
+	if !oidPattern.MatchString(oid) {
+		return "", fmt.Errorf("git hash-object printed unexpected value %q", oid)
+	}
+	return oid, nil
+}
+
+func (r *Repo) ReadWorking(f WorkingFile, oid string) ([]byte, error) {
+	content, err := f.read(filepath.Join(r.dir, filepath.FromSlash(f.path)))
+	if err != nil {
+		return nil, err
+	}
+	now, err := BlobID(bytes.NewReader(content), int64(len(content)), len(oid))
+	if err == nil && now != oid && !f.link {
+		now, err = r.hashObject(content, "--path="+f.path)
+	}
+	switch {
+	case err != nil:
+		return nil, err
+	case now != oid:
+		return nil, &ChangedError{Path: f.path}
+	}
+	return content, nil
+}
+
+func (f WorkingFile) read(full string) ([]byte, error) {
+	if !f.link {
+		return os.ReadFile(full)
+	}
+	target, err := os.Readlink(full)
+	return []byte(filepath.ToSlash(target)), err
 }
 
 func (r *Repo) Blobs(oids []string) (map[string][]byte, error) {

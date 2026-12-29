@@ -12,7 +12,7 @@ Proctor checks that an application still does what people agreed it should do, a
   - **AWS:** DynamoDB, SQS, SES, and Lambda handlers running locally under the Runtime Interface Emulator.
   - **Programs and files:** command-line programs, one-shot jobs of Docker Compose services run in the image the binding pins, files (read-only, never following a link), Docker (read-only), and native desktop applications in an X11 session.
   - **Telemetry and sign-in:** OpenTelemetry and time-based one-time codes (TOTP).
-  - **Fakes:** one `fake` driver reads what the application sent to `proctor-sim`, the local simulator for HTTP, WebSocket, gRPC, OpenID Connect, mail (SMTP and IMAP), SES and MCP services, to a fake you write yourself in any language, or to a program it starts, through `proctor-spy`; `proctor-sim otel` receives its OpenTelemetry.
+  - **Fakes**, which [stand in for the services the application calls](docs/concepts.md#drivers-fakes-and-simulators): one `fake` driver reads what the application sent to `proctor-sim`, Proctor's own simulator for HTTP, WebSocket, gRPC, OpenID Connect, mail (SMTP and IMAP), SES and MCP services, to a fake you write yourself in any language, or to a program it starts, through `proctor-spy`; `proctor-sim otel` receives its OpenTelemetry.
 - Your own drivers, in any language, can live in your repository.
 - Exact JSON assertions, text matchers, time-based checks with per-step timeouts, and tables whose rows run one step or several and can cover every combination, every pair or every value of declared dimensions.
 - The application-log check, approved transcripts, approved logs, mutation testing, and local runs split across several copies of the environment at once.
@@ -21,7 +21,7 @@ Proctor checks that an application still does what people agreed it should do, a
 ## How it works
 
 - **Protected inputs.** The specifications, `proctor.yaml` and the files they name live under `proctor/`. That folder, `.github/`, `.gitattributes`, `.gitmodules`, `.lfsconfig`, CODEOWNERS and any `protected_paths` are protected inputs: a change to them needs a code owner's approval, and `proctor diff` lists it with weakenings, such as a removed assertion or an added waiver, first.
-- **Local mode**, for development: `proctor validate` checks the specifications without contacting the application, and `proctor run` starts the application with your [environment scripts](docs/guides/environments.md) under `environment` in `proctor.yaml`, runs the specifications against it and stops it, on several [instances](docs/guides/parallel-instances.md) at once with `--instances N`, or against one kept up between runs with `proctor env up`. Every local `RESULT:` line says `local, non-authoritative`.
+- **Local mode**, for development: `proctor validate` checks the specifications without contacting the application, and `proctor run` starts the application with your [environment scripts](docs/guides/environments.md) under `environment` in `proctor.yaml`, runs the specifications against it and stops it, on several [instances](docs/guides/parallel-instances.md) at once when the project allows them, or against one kept up between runs with `proctor env up`. Every local `RESULT:` line says `local, non-authoritative`.
 - **Authoritative mode**, for the trusted CI job: `proctor run --authoritative` reads every protected input from the tested commit, verifies the job's GitHub Actions identity, lists every protected change as "approval required", starts the environment with the base commit's scripts, or with the tested commit's once a code owner approved its head, and writes the JSON report and job summary that the required check and the reviewers rely on. See [Authoritative mode](docs/guides/ci-github.md).
 
 ## The cheap way out, caught
@@ -53,7 +53,7 @@ curl -fsSL https://github.com/bezmoradi/proctor/releases/latest/download/install
 
 The script runs on linux and darwin, amd64 and arm64, checks the archive's SHA-256, and installs `proctor`, its drivers, the simulators, `proctor-sandbox` and `proctor-spy` into `~/.local/bin`. [Installation](docs/guides/install.md) covers verifying the script first, other folders, updating, pinning a release in CI and `requires`.
 
-Every Proctor release keeps working as published. A new minor release may rename or remove a command, flag, configuration key, specification field or rule, a patch release breaks nothing, and older releases get no fixes. Your project names the release series it's written for (`requires.proctor: "0.30"`), or the lowest release of it with every feature it uses (`"0.30.2"`), and a release of another series, or an earlier one, refuses it, so a new release changes nothing for you until you install it and make the edits [Upgrading](docs/guides/upgrading.md) lists ([Requirements](docs/guides/install.md#requirements)).
+Every Proctor release keeps working as published. A new minor release may rename or remove a command, flag, configuration key, specification field or rule, a patch release breaks nothing, and older releases get no fixes. Your project names the release series it's written for (`requires.proctor: "0.31"`), or the lowest release of it with every feature it uses (`"0.31.2"`), and a release of another series, or an earlier one, refuses it, so a new release changes nothing for you until you install it and make the edits [Upgrading](docs/guides/upgrading.md) lists ([Requirements](docs/guides/install.md#requirements)).
 
 ## Quick start
 
@@ -70,7 +70,7 @@ It writes a starting `proctor/` folder with five files and prints the next steps
 project: my-api
 manifest: manifest.yaml
 requires:
-  proctor: "0.30"   # the release series of the proctor that ran init
+  proctor: "0.31"   # the release series of the proctor that ran init
 drivers:
   http: { official: http }
 identities:
@@ -182,7 +182,7 @@ For CI, see [Authoritative mode](docs/guides/ci-github.md) and [`examples/github
 - [Parallel instances](docs/guides/parallel-instances.md): one run split across several copies of the environment.
 - [Mutation testing](docs/guides/mutation-testing.md): how to check that the specifications catch the defects you declare.
 - [Repository drivers](docs/guides/repository-drivers.md): your own driver, in any language, kept in the repository and run from the base commit in authoritative mode.
-- [Coding agents](docs/guides/agents.md): instructions to paste into `AGENTS.md` or `CLAUDE.md`, warn an agent of a weakening before it pushes, and teach agents Proctor with the plugin's skill.
+- [Coding agents](docs/guides/agents.md): instructions to paste into `AGENTS.md` or `CLAUDE.md`, warn an agent of a weakening before it pushes, and teach agents Proctor with its skill.
 - [Authoritative mode](docs/guides/ci-github.md): the trusted CI job, and how GitHub must be configured for it.
 - [`examples/github/`](examples/github/README.md): the reference workflows, CODEOWNERS file, environment scripts and branch protection settings, which CI runs against a small application.
 - [Commands](docs/reference/cli.md): every command, flag and default.

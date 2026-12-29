@@ -9,12 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -24,6 +23,8 @@ import (
 	"proctor/internal/expr"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
+	"proctor/internal/runlog"
 	"proctor/internal/toolpath"
 )
 
@@ -90,8 +91,6 @@ const (
 	PhaseTeardown     = "teardown"
 )
 
-const redacted = "[redacted]"
-
 const (
 	defaultCallTimeout  = 10 * time.Second
 	DefaultReadyTimeout = 30 * time.Second
@@ -131,6 +130,8 @@ type Assertion struct {
 	Elements    *int     `json:"-"`
 	unjudged    string
 	explain     explainer
+
+	responseBytes int
 }
 
 const reportValueBytes = 64 << 10
@@ -481,6 +482,8 @@ type LogSecrets struct {
 	Note      string   `json:"note,omitempty"`
 }
 
+const TargetReady = "ready"
+
 const (
 	ExitError     = 2
 	ExitInvalid   = 3
@@ -505,6 +508,10 @@ func startError(ctx context.Context, err error) error {
 	return se
 }
 
+func InterruptedChecking() *SetupError {
+	return &SetupError{ExitCode: ExitError, Msgs: []string{"interrupted while the steps were checked"}, Interrupted: true}
+}
+
 type problems struct {
 	code  int
 	msgs  []string
@@ -517,6 +524,12 @@ func (p *problems) add(code int, format string, args ...any) {
 	}
 	p.msgs = append(p.msgs, fmt.Sprintf(format, args...))
 	p.codes = append(p.codes, code)
+}
+
+func (p *problems) join(more problems) {
+	p.code = max(p.code, more.code)
+	p.msgs = append(p.msgs, more.msgs...)
+	p.codes = append(p.codes, more.codes...)
 }
 
 func (p *problems) err(s *scrubber) error {
@@ -553,6 +566,7 @@ type Options struct {
 	Withheld      map[string]string
 	Described     map[model.StepRef]model.StepInfo
 	Subset        bool
+	Whole         []SpecFile
 	Progress      func(Progress)
 	RunID         string
 	Received      ReceivedWriter
@@ -621,6 +635,7 @@ func (o Options) withDefaults(cfg *model.Config) (Options, error) {
 type Runner struct {
 	cfg       *model.Config
 	specs     []SpecFile
+	used      *usage
 	b         *model.Binding
 	opt       Options
 	sess      *session
@@ -631,17 +646,19 @@ type Runner struct {
 	headers   map[string]bool
 	scrub     *scrubber
 	info      map[model.StepRef]model.StepInfo
-	guards    map[model.StepRef][]model.StepRef
+	guards    map[model.StepRef][][]model.StepRef
 	checked   map[string]string
 	logs      applogs.Source
 	logRules  applogs.Rules
 	logLoose  bool
-	logOTel   bool
+	logOTel   *applogs.OTel
+	logStart  applogs.Mark
 	logJudged applogs.Mark
 	logWait   time.Duration
 	logFile   string
 	logSeen   int
-	logMoved  bool
+	logGap    string
+	logHeld   *heldLog
 	at        string
 	atStep    string
 	runID     string
@@ -649,10 +666,10 @@ type Runner struct {
 	ran       []SpecFile
 	stopped   string
 	stopMsg   string
+	shown     []Progress
 
 	failingInv map[string]bool
 	invOutside bool
-	ownDir     string
 	fix        *fixtureState
 	fixCreds   map[string]model.CredentialSource
 	implying   []model.Implication
@@ -668,24 +685,7 @@ func New(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model.Bind
 	if b == nil {
 		return nil, &SetupError{ExitCode: ExitInvalid, Msgs: []string{"a binding is required to run specifications"}}
 	}
-	own := ""
-	if opt.Instance.Dir == "" && usesInstanceDir(cfg, specs) {
-		if own, err = makeInstanceDir(opt.Checkout); err != nil {
-			return nil, &SetupError{ExitCode: ExitError, Msgs: []string{fmt.Sprintf("${%s}: this run starts no instance, so Proctor makes a folder for it, and couldn't: %v", expr.InstanceDir, err)}}
-		}
-		in := *opt.Instance
-		in.Dir = own
-		opt.Instance = &in
-	}
-	r, err := newRunner(ctx, cfg, specs, b, opt)
-	if err != nil {
-		if own != "" {
-			_ = os.RemoveAll(own)
-		}
-		return nil, err
-	}
-	r.ownDir = own
-	return r, nil
+	return newRunner(ctx, cfg, specs, b, opt)
 }
 
 func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model.Binding, opt Options) (*Runner, error) {
@@ -698,7 +698,7 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 		}
 		q = NewQueue(nil, units, nil, 1)
 	}
-	r := &Runner{cfg: cfg, specs: specs, queue: q, b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
+	r := &Runner{cfg: cfg, specs: specs, queue: q, used: q.usage(cfg), b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
 		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials()}
 	if opt.Scrub != nil {
 		r.scrub = opt.Scrub.s
@@ -720,22 +720,25 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 		what := "the application's log"
 		r.logFile = b.AppLogs.File
 		if b.AppLogs.OTel != "" {
-			src, r.logOTel = applogs.OTel{Endpoint: b.AppLogs.OTel}, true
+			r.logOTel = &applogs.OTel{Endpoint: b.AppLogs.OTel}
+			src = r.logOTel
 			what = "the logs the application exports to " + b.AppLogs.OTel
 		}
-		if _, err := src.Mark(); err != nil {
+		start, err := src.Mark(ctx)
+		if err != nil {
 			sess.close()
 			return nil, &SetupError{ExitCode: ExitError, Msgs: []string{r.scrub.clean(fmt.Sprintf("app_logs: cannot read %s: %v", what, err))}}
 		}
-		r.logs = src
-		r.logWait = cfg.AppLogs.FlushWaitFor(r.logOTel)
+		r.logs, r.logStart = src, start
+		r.logWait = cfg.AppLogs.FlushWaitFor(r.logOTel != nil)
 		r.logRules = applogs.Rules{Format: cfg.AppLogs.FormatName(), Levels: cfg.AppLogs.EffectiveLevels(), LevelField: cfg.AppLogs.LevelKey(),
 			MessageField: cfg.AppLogs.MessageKey(), Numbers: cfg.AppLogs.NumberLevels()}
 		r.logLoose = cfg.AppLogs.UnparsedAllowed()
 	}
+	judged, unrun := wholeTables(specs, opt.Whole)
 	infos := opt.Described
 	if infos == nil {
-		infos, err = sess.describe(ctx, specs)
+		infos, err = sess.describe(ctx, append(slices.Clone(specs), unrun...))
 		if err == nil {
 			err = sess.describeInvariants(ctx, cfg, infos)
 		}
@@ -747,7 +750,11 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 			return nil, startError(ctx, err)
 		}
 	}
-	guards := checkDescribed(cfg, specs, infos, sess.entries(), opt.Subset, opt.Derived, &probs)
+	guards, err := checkDescribed(ctx, cfg, judged, infos, sess.entries(), opt.Subset, opt.Derived, &probs)
+	if err != nil {
+		sess.close()
+		return nil, err
+	}
 	if err := probs.err(r.scrub); err != nil {
 		sess.close()
 		return nil, err
@@ -768,14 +775,11 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 	return r, nil
 }
 
-func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset, derived bool, probs *problems) map[model.StepRef][]model.StepRef {
-	rep := &integrity.Report{Config: cfg, Subset: subset}
-	for _, f := range specs {
-		if f.Spec != nil {
-			rep.Specs = append(rep.Specs, integrity.SpecFile{Path: f.Path, Spec: f.Spec})
-		}
+func checkDescribed(ctx context.Context, cfg *model.Config, specs []integrity.SpecFile, infos map[model.StepRef]model.StepInfo, entries map[string][]model.PolicyEntry, subset, derived bool, probs *problems) (map[model.StepRef][][]model.StepRef, error) {
+	rep := &integrity.Report{Config: cfg, Subset: subset, Specs: specs}
+	if rep.ApplyStepInfo(ctx, infos, entries) != nil {
+		return nil, InterruptedChecking()
 	}
-	rep.ApplyStepInfo(infos, entries)
 	for _, f := range rep.Findings {
 		if derived && f.Rule == integrity.StateCheckRule {
 			continue
@@ -786,11 +790,11 @@ func checkDescribed(cfg *model.Config, specs []SpecFile, infos map[model.StepRef
 		}
 		probs.add(code, "%s: %s", f.Rule, strings.TrimPrefix(f.Path+": ", ": ")+f.Message)
 	}
-	return rep.CleanupGuards
+	return rep.CleanupGuards, nil
 }
 
 func CheckCredentials(cfg *model.Config, b *model.Binding, env *BindingEnv) *SetupError {
-	r := &Runner{cfg: cfg, b: b, opt: Options{Env: env}, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
+	r := &Runner{cfg: cfg, used: usageOf(cfg, nil), b: b, opt: Options{Env: env}, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
 		values: map[string]string{}, scrub: &scrubber{}}
 	var probs problems
 	r.loadCredentials(&probs)
@@ -837,7 +841,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 			holder[k+"\x00"+v] = name
 		}
 	}
-	for _, ref := range r.usedValues() {
+	for _, ref := range r.used.values {
 		v, ok := b.Identities[ref[0]].Values[ref[1]]
 		switch {
 		case !ok:
@@ -862,8 +866,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 			r.scrub.know(tok, "the credential of "+who)
 		}
 	}
-	idents, variants := r.usedIdentities()
-	for _, name := range idents {
+	for _, name := range r.used.identities {
 		it, ok := cfg.Identities[name]
 		if !ok {
 			bad("identity %q is used by a step but not declared in proctor.yaml", name)
@@ -892,7 +895,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 			load(fmt.Sprintf("identity %q", name), credKey(name, ""), model.TokenEnvRef(name, bi.TokenEnv), protocol.SchemeBearer, "Bearer ", name, "")
 		}
 	}
-	for _, iv := range variants {
+	for _, iv := range r.used.variants {
 		if _, ok := cfg.Identities[iv[0]]; !ok {
 			continue
 		}
@@ -912,7 +915,7 @@ func (r *Runner) loadCredentials(probs *problems) {
 			bad("binding: secret %q is not declared in proctor.yaml", name)
 		}
 	}
-	for _, name := range r.usedSecrets() {
+	for _, name := range r.used.secrets {
 		if !slices.Contains(cfg.Secrets, name) {
 			bad("secret %q is used by a step but not declared in proctor.yaml", name)
 			continue
@@ -938,10 +941,7 @@ func (r *Runner) knowBound() {
 		if env == "" {
 			return ""
 		}
-		v, ok := r.opt.Env.Lookup(env)
-		if !ok || strings.ContainsAny(v, "\r\n") {
-			return ""
-		}
+		v, _ := r.opt.Env.Lookup(env)
 		return v
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.b.Identities)) {
@@ -975,80 +975,6 @@ func allSteps(sc model.Scenario) []model.Step {
 	return append(append(append(append([]model.Step{}, sc.Setup...), sc.Steps...), sc.Cleanup...), sc.Teardown...)
 }
 
-func (r *Runner) usedSteps() []model.Step {
-	var steps []model.Step
-	for _, f := range r.specs {
-		if f.Spec == nil {
-			continue
-		}
-		for _, sc := range f.Spec.Scenarios {
-			steps = append(steps, allSteps(sc)...)
-		}
-	}
-	return append(append(steps, r.cfg.Invariants...), r.cfg.Fixtures.List()...)
-}
-
-func (r *Runner) usedIdentities() (idents []string, variants [][2]string) {
-	seenI, seenV := map[string]bool{}, map[[2]string]bool{}
-	for _, st := range r.usedSteps() {
-		if st.Identity == "" {
-			continue
-		}
-		seenI[st.Identity] = true
-		if st.Variant != "" {
-			seenV[[2]string{st.Identity, st.Variant}] = true
-		}
-	}
-	idents = slices.Sorted(maps.Keys(seenI))
-	for v := range seenV {
-		variants = append(variants, v)
-	}
-	sort.Slice(variants, func(i, j int) bool {
-		return variants[i][0]+"\x00"+variants[i][1] < variants[j][0]+"\x00"+variants[j][1]
-	})
-	return idents, variants
-}
-
-func (r *Runner) usedValues() [][2]string {
-	seen := map[[2]string]bool{}
-	for _, st := range r.usedSteps() {
-		for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
-			for _, n := range refsIn(v) {
-				i := strings.LastIndexByte(n, '.')
-				if i <= 0 || i == len(n)-1 || n == expr.RunID || expr.IsSecret(n) {
-					continue
-				}
-				if _, declared := r.cfg.Identities[n[:i]]; declared {
-					seen[[2]string{n[:i], n[i+1:]}] = true
-				}
-			}
-		}
-	}
-	out := make([][2]string, 0, len(seen))
-	for k := range seen {
-		out = append(out, k)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i][0]+"\x00"+out[i][1] < out[j][0]+"\x00"+out[j][1] })
-	return out
-}
-
-func (r *Runner) usedSecrets() []string {
-	seen := map[string]bool{}
-	for _, st := range r.usedSteps() {
-		for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
-			for _, n := range refsIn(v) {
-				if expr.IsSecret(n) {
-					seen[expr.SecretName(n)] = true
-				}
-				if h, err := expr.ParseHMAC(n); err == nil && expr.IsHMAC(n) {
-					seen[h.Secret] = true
-				}
-			}
-		}
-	}
-	return slices.Sorted(maps.Keys(seen))
-}
-
 func NewRunID() string {
 	b := make([]byte, 6)
 	if _, err := rand.Read(b); err != nil {
@@ -1060,10 +986,6 @@ func NewRunID() string {
 func (r *Runner) Close() {
 	if r.sess != nil {
 		r.sess.close()
-	}
-	if r.ownDir != "" {
-		_ = os.RemoveAll(r.ownDir)
-		r.ownDir = ""
 	}
 }
 
@@ -1081,11 +1003,15 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 		}
 		return ReasonEnvironmentNotReady
 	}
+	log := runlog.From(ctx)
+	log.Info("waiting for the drivers to be ready", "limit_ms", r.opt.ReadyTimeout.Milliseconds())
 	if msg := r.waitReady(ctx); msg != "" {
 		stopAll = notReady()
 		out.Readiness = "not ready: " + msg
+		log.Warn("drivers aren't ready", "problem", r.scrub.clean(msg))
 	} else {
-		out.Readiness = "ready"
+		log.Info("drivers are ready")
+		out.Readiness = TargetReady
 		v, msg := r.prove(ctx)
 		switch {
 		case msg != "":
@@ -1120,7 +1046,6 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 		}
 	}
 	groups := map[string]*tableGroup{}
-	var shown []Progress
 	next := r.order(func() bool { return stopAll != "" })
 	for {
 		f, ok := next()
@@ -1155,6 +1080,8 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			began := time.Now()
 			r.progress(Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel})
 			r.at, r.atStep = at, ""
+			ctx := runlog.With(ctx, "scenario", at)
+			runlog.From(ctx).Info("scenario started", "specification", p)
 			r.implying = r.implicationsFor(sc)
 			switch {
 			case stopAll != "":
@@ -1189,12 +1116,12 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 						groups[key] = &tableGroup{}
 					}
 					if table == nil && r.logs != nil {
-						table = &tableWindow{w: r.openLogs()}
+						table = &tableWindow{w: r.openLogs(ctx)}
 					}
 					res = r.tableCase(ctx, p, sc, out.RunID, groups[key], lastOfGroup[sc.Case.GroupKey] == i)
 					ran = true
 				default:
-					w := r.openLogs()
+					w := r.openLogs(ctx)
 					res = r.scenario(ctx, p, sc, out.RunID)
 					if w != nil {
 						res.AppLogs = r.closeLogs(ctx, w, sc.ExpectLogs, res.vars, unranStep([]ScenarioResult{res}), sc.ApprovedLogWanted())
@@ -1234,13 +1161,14 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			if ran {
 				res.DurationMS = millis(elapsed)
 			}
+			logScenario(ctx, res)
 			out.add(p, sc, res)
 			done := Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel, Done: true, Result: res.Result, Cleanup: res.Cleanup, Elapsed: elapsed, Scenario: r.failure(res)}
 			if res.Result == NotRun {
 				done.Reason = res.Reason
 			}
 			if table == nil {
-				shown = append(shown, done)
+				r.shown = append(r.shown, done)
 				r.progress(done)
 				continue
 			}
@@ -1264,7 +1192,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				if ev.Result != NotRun {
 					ev.Reason = ""
 				}
-				shown = append(shown, ev)
+				r.shown = append(r.shown, ev)
 				r.progress(ev)
 			}
 			table = nil
@@ -1280,20 +1208,21 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	r.sess.close()
 	out.Drivers = r.sess.infos()
 	out.checkStarted(r.ran)
+	out.LogSecrets = r.scanWholeLog(ctx)
+	return out
+}
+
+func (r *Runner) settle(out *Outcome) {
 	own := ownResults(out)
 	r.applyTranscripts(out)
 	r.applyApprovedLogs(out, own)
-	out.LogSecrets = r.scanWholeLog()
-	for i, ev := range shown {
+	for i, ev := range r.shown {
 		if i < len(own) && out.Scenarios[i].Result != own[i] {
 			ev.Result, ev.Reason, ev.Scenario = out.Scenarios[i].Result, out.Scenarios[i].Reason, r.failure(out.Scenarios[i])
 			r.progress(ev)
 		}
 	}
 	out.finish()
-	r.scrubOutcome(out)
-	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
-	return out
 }
 
 func (r *Runner) withheld(sc model.Scenario) string {
@@ -1424,21 +1353,38 @@ func (r *Runner) baseVars(runID string) expr.Vars {
 func (r *Runner) waitReady(ctx context.Context) string {
 	rctx, cancel := context.WithTimeout(ctx, r.opt.ReadyTimeout)
 	defer cancel()
-	for _, h := range r.sess.ordered() {
-		if msg := r.readyWithin(ctx, rctx, h); msg != "" {
-			return msg
-		}
+	waiting, stopWaiting := context.WithCancel(rctx)
+	defer stopWaiting()
+	hosts := r.sess.ordered()
+	unready := make([]string, len(hosts))
+	var (
+		asking sync.WaitGroup
+		caught parallel.FirstPanic
+	)
+	for i, h := range hosts {
+		asking.Go(func() {
+			defer caught.Catch()
+			if unready[i] = r.readyWithin(ctx, rctx, waiting, h); unready[i] != "" {
+				stopWaiting()
+			}
+		})
 	}
-	return ""
+	asking.Wait()
+	caught.Raise()
+	unready = slices.DeleteFunc(unready, func(msg string) bool { return msg == "" })
+	if ctx.Err() != nil && len(unready) > 0 {
+		return unready[0]
+	}
+	return strings.Join(unready, "; ")
 }
 
 func (r *Runner) readyHost(ctx context.Context, h *host) string {
 	rctx, cancel := context.WithTimeout(ctx, r.opt.ReadyTimeout)
 	defer cancel()
-	return r.readyWithin(ctx, rctx, h)
+	return r.readyWithin(ctx, rctx, rctx, h)
 }
 
-func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
+func (r *Runner) readyWithin(ctx, rctx, waiting context.Context, h *host) string {
 	last := "no answer"
 	for {
 		var res protocol.ReadyResult
@@ -1471,11 +1417,14 @@ func (r *Runner) readyWithin(ctx, rctx context.Context, h *host) string {
 			}
 		}
 		select {
-		case <-rctx.Done():
-			if ctx.Err() != nil {
+		case <-waiting.Done():
+			switch {
+			case ctx.Err() != nil:
 				return fmt.Sprintf("driver %s: the run was interrupted while waiting: %s", h.name, last)
+			case rctx.Err() != nil:
+				return fmt.Sprintf("driver %s: not ready after %s, the --ready-timeout: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
 			}
-			return fmt.Sprintf("driver %s: not ready after %s, the --ready-timeout: %s", h.name, duration.Format(r.opt.ReadyTimeout), last)
+			return fmt.Sprintf("driver %s: not ready yet when another driver ended the wait: %s", h.name, last)
 		case <-time.After(readyPause):
 		}
 	}
@@ -1790,13 +1739,22 @@ func (r *Runner) afterFailure(p, scenario string, i int, st model.Step, vars exp
 	if !r.observes(p, scenario, i) {
 		return ReasonEarlierStepFailed, ""
 	}
-	if st.On != "" && hs.open[st.On] == nil {
-		return ReasonEarlierStepFailed, fmt.Sprintf("on %q: the handle isn't open, because an earlier step failed or didn't run", st.On)
+	if name := r.closedHandle(st, hs); name != "" {
+		return ReasonEarlierStepFailed, fmt.Sprintf("on %q: the handle isn't open, because an earlier step failed or didn't run", name)
 	}
-	return missingSaved(st, vars, r.credentialSource(p, scenario, st))
+	return r.missingSaved(p, scenario, st, vars)
 }
 
-func missingSaved(st model.Step, vars expr.Vars, cred string) (string, string) {
+func (r *Runner) closedHandle(st model.Step, hs *handleSet) string {
+	for _, on := range r.cfg.HandlesOf(&st) {
+		if hs.open[on.Name] == nil {
+			return on.Name
+		}
+	}
+	return ""
+}
+
+func (r *Runner) missingSaved(p, scenario string, st model.Step, vars expr.Vars) (string, string) {
 	var missing []string
 	for _, v := range []any{st.With, st.Expect, st.ExpectOneOf, st.Retry} {
 		for _, name := range refsIn(v) {
@@ -1806,11 +1764,15 @@ func missingSaved(st model.Step, vars expr.Vars, cred string) (string, string) {
 			}
 		}
 	}
-	if _, set := vars[cred]; cred != "" && !set {
-		if len(missing) > 0 {
-			return ReasonMissingSavedValue, fmt.Sprintf("%s and the credential of identity %q (${%s}) weren't saved, because an earlier step failed or didn't run", strings.Join(missing, ", "), st.Identity, cred)
+	for _, id := range r.cfg.IdentitiesOf(&st) {
+		cred := r.credentialSource(p, scenario, id.Name)
+		if _, set := vars[cred]; cred == "" || set {
+			continue
 		}
-		return ReasonMissingSavedValue, fmt.Sprintf("the credential of identity %q, saved as ${%s}, wasn't saved, because an earlier step failed or didn't run", st.Identity, cred)
+		if len(missing) > 0 {
+			return ReasonMissingSavedValue, fmt.Sprintf("%s and the credential of identity %q (${%s}) weren't saved, because an earlier step failed or didn't run", strings.Join(missing, ", "), id.Name, cred)
+		}
+		return ReasonMissingSavedValue, fmt.Sprintf("the credential of identity %q, saved as ${%s}, wasn't saved, because an earlier step failed or didn't run", id.Name, cred)
 	}
 	switch len(missing) {
 	case 0:
@@ -1939,10 +1901,10 @@ func (r *Runner) cleanupSteps(ctx context.Context, p string, sc model.Scenario, 
 }
 
 func (r *Runner) cleanupBlocked(p string, sc model.Scenario, phase string, i int, st model.Step, vars expr.Vars, hs *handleSet, clean bool, ran ranSteps) (string, string) {
-	if st.On != "" && hs.open[st.On] == nil {
-		return ReasonHandleNotOpen, fmt.Sprintf("on %q: the handle isn't open, because the step that opens it failed or didn't run, so nothing was sent", st.On)
+	if name := r.closedHandle(st, hs); name != "" {
+		return ReasonHandleNotOpen, fmt.Sprintf("on %q: the handle isn't open, because the step that opens it failed or didn't run, so nothing was sent", name)
 	}
-	if reason, msg := missingSaved(st, vars, r.credentialSource(p, sc.ID, st)); reason != "" {
+	if reason, msg := r.missingSaved(p, sc.ID, st, vars); reason != "" {
 		return reason, msg + "; nothing was sent"
 	}
 	ref := model.StepRef{Spec: p, Scenario: sc.ID, Phase: phase, Index: i}
@@ -1950,11 +1912,22 @@ func (r *Runner) cleanupBlocked(p string, sc model.Scenario, phase string, i int
 	if clean || !integrity.CleanupNeedsGuard(&sc, phase, i, in, known) {
 		return "", ""
 	}
-	const head = "this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it"
-	guards := r.guards[ref]
-	if len(guards) == 0 {
-		return ReasonCleanupUnguarded, head + "; an earlier step (in a table, also one of an earlier row) didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent; to send it whatever happens, target ${run.id} or a value saved earlier in the scenario"
+	groups := r.guards[ref]
+	if len(groups) == 0 {
+		return ReasonCleanupUnguarded, unguardedHead + "; an earlier step (in a table, also one of an earlier row) didn't pass, or an earlier row's handle didn't close, so the guard isn't proven for this run and nothing was sent; to send it whatever happens, target ${run.id} or a value saved earlier in the scenario"
 	}
+	for _, guards := range groups {
+		if reason, msg := unproven(sc, guards, ran); reason != "" {
+			return reason, msg
+		}
+	}
+	return "", ""
+}
+
+const unguardedHead = "this step acts destructively on a fixed target, which EXE-09 accepted only because an earlier step guards it"
+
+func unproven(sc model.Scenario, guards []model.StepRef, ran ranSteps) (string, string) {
+	const head = unguardedHead
 	var names, failed, notRun []string
 	held := false
 	for _, g := range guards {

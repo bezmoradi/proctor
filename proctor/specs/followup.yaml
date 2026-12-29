@@ -53,7 +53,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_text: ""
-            $.stderr_text: "proctor run: --report /dev/stdout is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path\n"
+            $.stderr_text: "proctor run: --report /dev/stdout is a symbolic link; Proctor writes only to a new path or over a regular file, so remove the link or choose another path\n"
       - id: folder
         do: cli.run
         with:
@@ -92,7 +92,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_text: ""
-            $.stderr_text: "proctor mutate: --report /dev/stdout is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path\n"
+            $.stderr_text: "proctor mutate: --report /dev/stdout is a symbolic link; Proctor writes only to a new path or over a regular file, so remove the link or choose another path\n"
       - id: mutate-no-folder
         do: cli.run
         with:
@@ -129,7 +129,7 @@ scenarios:
             $.exit_code: 3
             $.stdout_json.result: invalid
             $.stdout_json.mode: authoritative
-            $.stdout_json.errors: ["--report /dev/stdout is a symbolic link; Proctor writes a report only to a new path or over a regular file, so remove the link or choose another path"]
+            $.stdout_json.errors: ["--report /dev/stdout is a symbolic link; Proctor writes only to a new path or over a regular file, so remove the link or choose another path"]
       - id: local
         do: cli.run
         with:

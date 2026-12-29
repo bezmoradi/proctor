@@ -51,7 +51,6 @@ const (
 	maxEntries     = 1000
 	maxValue       = 1 << 20
 	maxScreenshot  = 8 << 20
-	maxFill        = 16 << 20
 	excerptBytes   = 4 << 10
 	stateBytes     = 1 << 10
 	noteBytes      = 300

@@ -59,7 +59,7 @@ self)
 	;;
 environment)
 	proctor validate -c examples/environment/proctor/proctor.yaml
-	proctor run -c examples/environment/proctor/proctor.yaml --report "$out/environment-report.json"
+	proctor run -c examples/environment/proctor/proctor.yaml --instances 1 --report "$out/environment-report.json"
 	proctor run -c examples/environment/proctor/proctor.yaml --instances 2 --report "$out/environment-report-instances.json"
 	;;
 environment-left)

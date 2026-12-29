@@ -1,6 +1,7 @@
 package protdiff
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -9,9 +10,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
 )
@@ -22,6 +25,7 @@ var (
 	grpcMatchKeys   = []string{"service", "method", "message", "metadata"}
 	grpcRespondKeys = []string{"message", "messages", "status", "delay"}
 	grpcRedactKeys  = []string{"metadata", "fields"}
+	base64Spelling  = strings.NewReplacer("-", "+", "_", "/", "=", "")
 )
 
 type grpcRoute struct {
@@ -393,5 +397,81 @@ func grpcMayOverlap(x, y *grpcRoute) bool {
 			return false
 		}
 	}
-	return !x.hasMessage || !y.hasMessage || !bodiesConflict(x.message, y.message)
+	return !x.hasMessage || !y.hasMessage || !messagesConflict(x.message, y.message)
+}
+
+func messagesConflict(a, b any) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	am, aIsMap := a.(map[string]any)
+	bm, bIsMap := b.(map[string]any)
+	al, aIsList := a.([]any)
+	bl, bIsList := b.([]any)
+	switch {
+	case aIsMap && bIsMap:
+		for k, av := range am {
+			if bv, both := bm[k]; both && messagesConflict(av, bv) {
+				return true
+			}
+		}
+		return false
+	case aIsList && bIsList && len(al) == len(bl):
+		for i := range al {
+			if messagesConflict(al[i], bl[i]) {
+				return true
+			}
+		}
+		return false
+	case aIsMap || bIsMap || aIsList || bIsList:
+		return true
+	}
+	return scalarsConflict(a, b)
+}
+
+func scalarsConflict(a, b any) bool {
+	at, aIsText := a.(string)
+	bt, bIsText := b.(string)
+	_, aIsBool := a.(bool)
+	_, bIsBool := b.(bool)
+	switch {
+	case aIsBool || bIsBool:
+		return canonical(a) != canonical(b)
+	case !aIsText && !bIsText:
+		return !sameNumber(canonical(a), canonical(b))
+	case !aIsText:
+		return !mayBeEnumName(bt) && !sameInMessage(canonical(a), bt)
+	case !bIsText:
+		return !mayBeEnumName(at) && !sameInMessage(at, canonical(b))
+	}
+	return !sameInMessage(at, bt)
+}
+
+func mayBeEnumName(text string) bool {
+	return !sameNumber(text, text)
+}
+
+func sameInMessage(a, b string) bool {
+	if a == b || base64Spelling.Replace(a) == base64Spelling.Replace(b) || sameNumber(a, b) {
+		return true
+	}
+	if as, isDuration := strings.CutSuffix(a, "s"); isDuration {
+		bs, isDuration := strings.CutSuffix(b, "s")
+		return isDuration && sameNumber(as, bs)
+	}
+	at, errA := time.Parse(time.RFC3339, a)
+	bt, errB := time.Parse(time.RFC3339, b)
+	return errA == nil && errB == nil && at.Equal(bt)
+}
+
+func sameNumber(a, b string) bool {
+	if expr.Equal(json.Number(a), json.Number(b)) {
+		return true
+	}
+	if !strings.ContainsAny(a+b, ".eE") {
+		return false
+	}
+	af, errA := strconv.ParseFloat(a, 32)
+	bf, errB := strconv.ParseFloat(b, 32)
+	return errA == nil && errB == nil && af == bf
 }

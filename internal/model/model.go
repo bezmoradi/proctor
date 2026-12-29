@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -494,6 +495,8 @@ type Step struct {
 	ExpectOneOf  []Expect            `yaml:"expect_one_of,omitempty"`
 	Wait         string              `yaml:"wait,omitempty" strictyaml:"duration"`
 	Repeat       *Repeat             `yaml:"repeat,omitempty"`
+
+	Implications []Implication `yaml:"-"`
 }
 
 type Repeat struct {
@@ -580,21 +583,57 @@ type Expect struct {
 	AtMost    map[string]any                    `yaml:"at_most" json:"at_most,omitempty"`
 }
 
+type Check struct{ Kind, Path string }
+
+func (c Check) String() string { return c.Kind + " " + c.Path }
+
+func (e *Expect) Checks() []Check {
+	if e == nil {
+		return nil
+	}
+	var out []Check
+	for _, g := range []struct {
+		kind  string
+		paths []string
+	}{
+		{"equal", slices.Sorted(maps.Keys(e.Equal))},
+		{"present", e.Present},
+		{"absent", e.Absent},
+		{"keys", slices.Sorted(maps.Keys(e.Keys))},
+		{"length", slices.Sorted(maps.Keys(e.Length))},
+		{"unordered", slices.Sorted(maps.Keys(e.Unordered))},
+		{"any", slices.Sorted(maps.Keys(e.Any))},
+		{"none", slices.Sorted(maps.Keys(e.None))},
+		{"contains", slices.Sorted(maps.Keys(e.Contains))},
+		{"count", slices.Sorted(maps.Keys(e.Counts))},
+		{"matches", slices.Sorted(maps.Keys(e.Matches))},
+		{"excludes", slices.Sorted(maps.Keys(e.Excludes))},
+		{"differs", slices.Sorted(maps.Keys(e.Differs))},
+		{"at_least", slices.Sorted(maps.Keys(e.AtLeast))},
+		{"at_most", slices.Sorted(maps.Keys(e.AtMost))},
+	} {
+		for _, p := range g.paths {
+			out = append(out, Check{Kind: g.kind, Path: p})
+		}
+	}
+	return out
+}
+
 const MaxPatternBytes = 1 << 10
 
 func QuoteRef(value string) string { return "(?:" + regexp.QuoteMeta(value) + ")" }
 
-func MatchPattern(pattern string) (*regexp.Regexp, error) {
-	if len(pattern) > MaxPatternBytes {
-		return nil, fmt.Errorf("the pattern is %d bytes, longer than %d; shorten it", len(pattern), MaxPatternBytes)
+func MatchPattern(source string) (*regexp.Regexp, error) {
+	if len(source) > MaxPatternBytes {
+		return nil, fmt.Errorf("the pattern is %d bytes, longer than %d; shorten it", len(source), MaxPatternBytes)
 	}
-	names, err := refs.Names(pattern)
+	names, err := refs.Names(source)
 	if err != nil {
 		return nil, err
 	}
 	for i := range names {
 		n := -1
-		open := refs.Resolve(pattern, func(string) (string, bool) {
+		open := refs.Resolve(source, func(string) (string, bool) {
 			n++
 			if n == i {
 				return "(", true
@@ -602,10 +641,10 @@ func MatchPattern(pattern string) (*regexp.Regexp, error) {
 			return QuoteRef("x"), true
 		})
 		if _, err := regexp.Compile(open); err == nil {
-			return nil, fmt.Errorf("pattern %q has ${%s} inside [...] or \\Q...\\E or right after a backslash, where its value can't be matched as text; move it out", pattern, names[i])
+			return nil, fmt.Errorf("pattern %q has ${%s} inside [...] or \\Q...\\E or right after a backslash, where its value can't be matched as text; move it out", source, names[i])
 		}
 	}
-	return compilePattern(fmt.Sprintf("%q", pattern), refs.Resolve(pattern, func(string) (string, bool) { return QuoteRef("x"), true }))
+	return compilePattern(pattern.Written, fmt.Sprintf("%q", source), refs.Resolve(source, func(string) (string, bool) { return QuoteRef("x"), true }))
 }
 
 const (
@@ -614,15 +653,14 @@ const (
 )
 
 func CompilePattern(written, source string) (*regexp.Regexp, error) {
-	shown := fmt.Sprintf("%q", written)
-	if source != written {
-		shown = fmt.Sprintf("%q, with its references replaced (%q),", written, source)
+	if source == written {
+		return compilePattern(pattern.Written, fmt.Sprintf("%q", written), source)
 	}
-	return compilePattern(shown, source)
+	return compilePattern(pattern.Whole, fmt.Sprintf("%q, with its references replaced (%q),", written, source), source)
 }
 
-func compilePattern(shown, source string) (*regexp.Regexp, error) {
-	re, err := pattern.Whole(source)
+func compilePattern(compile func(string) (*regexp.Regexp, error), shown, source string) (*regexp.Regexp, error) {
+	re, err := compile(source)
 	if err != nil {
 		return nil, fmt.Errorf("pattern %s isn't a valid RE2 regular expression: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", shown, err)
 	}
@@ -864,6 +902,7 @@ type StepInfo struct {
 	Accumulates              bool
 	Targets, Shows           []string
 	ExactTargets             []string
+	Changes                  []Change
 	Refs                     []string
 	Data                     []string
 	Problems                 []Problem
@@ -873,6 +912,11 @@ type StepInfo struct {
 	Files                    map[string]FileRef
 	Timeout                  time.Duration
 	TimeoutFrom              string
+}
+
+type Change struct {
+	Destructive, FixedTarget bool
+	Targets, ExactTargets    []string
 }
 
 type PolicyEntry struct {

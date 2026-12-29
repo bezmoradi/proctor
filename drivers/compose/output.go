@@ -3,15 +3,14 @@ package compose
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const answerBudget = 14 << 20
@@ -22,7 +21,8 @@ func addStreams(fact map[string]any, out []byte, outTotal int64, errOut []byte, 
 	var stdoutJSON any
 	hasJSON := false
 	if !stdoutCut && whole {
-		stdoutJSON, hasJSON = oneJSON(out)
+		v, err := onejson.Decode(out)
+		stdoutJSON, hasJSON = v, err == nil
 	}
 	room := answerBudget - jsonSize(stdout)
 	if hasJSON {
@@ -98,22 +98,6 @@ func keep(b []byte, total int64, whole bool) (string, bool) {
 		}
 	}
 	return string(b), cut
-}
-
-func oneJSON(b []byte) (any, bool) {
-	if len(bytes.TrimSpace(b)) == 0 {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, false
-	}
-	return v, true
 }
 
 type logWriter struct {

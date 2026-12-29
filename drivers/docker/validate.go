@@ -20,8 +20,7 @@ const (
 )
 
 var (
-	varName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
-	secretRE = regexp.MustCompile(`^secret\.`)
+	varName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
 )
 
 type validation struct {
@@ -66,7 +65,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 			v.r.Targets = []string{o.kind.single + "/" + refs.Template(name, "{}")}
 		}
 	}
-	v.r.Refs = refNames(p.Args)
+	v.r.Refs = refs.NamesIn(p.Args)
 	return v.r, nil
 }
 
@@ -99,7 +98,7 @@ func (v *validation) refs(at, s string) ([]string, bool) {
 	ok := true
 	for _, n := range names {
 		switch {
-		case secretRE.MatchString(n):
+		case refs.IsSecret(n):
 			v.add("HTTP-02", at, refs.SecretRefusal("docker"), n, "a Docker read")
 			ok = false
 		case refs.IsFill(n):
@@ -182,33 +181,10 @@ func references(s string) ([]string, error) {
 		return nil, err
 	}
 	for _, m := range found {
-		if m != "run.id" && !varName.MatchString(m) && !refs.IsFill(m) && !secretRE.MatchString(m) && !refs.Computed(m) {
+		if m != "run.id" && !varName.MatchString(m) && !refs.IsFill(m) && !refs.IsSecret(m) && !refs.Computed(m) {
 			return nil, fmt.Errorf("unsupported reference ${%s}: supported are ${run.id}, ${<identity>.<value>} and ${name} for values saved by earlier steps", m)
 		}
 		names = append(names, m)
 	}
 	return names, nil
-}
-
-func refNames(v any) []string {
-	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			for _, m := range refs.NamesIn(x) {
-				seen[m] = true
-			}
-		case map[string]any:
-			for _, e := range x {
-				walk(e)
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	return slices.Sorted(maps.Keys(seen))
 }

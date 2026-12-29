@@ -43,6 +43,7 @@ type Client struct {
 	closed   bool
 	grace    time.Duration
 	running  func(pid int) string
+	savedIn  string
 }
 
 func Start(ctx context.Context, path string, args []string, env []string) (*Client, error) {
@@ -201,10 +202,10 @@ func (c *Client) answer(line []byte, id int, method string, result any) error {
 	return nil
 }
 
-func (c *Client) ExplainSilence(running func(pid int) string) {
+func (c *Client) ExplainSilence(running func(pid int) string, savedIn string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.running = running
+	c.running, c.savedIn = running, savedIn
 }
 
 func (c *Client) silence(method string) string {
@@ -221,9 +222,9 @@ func (c *Client) silence(method string) string {
 	}
 	if bytes.Count(c.stderr.bytes(), []byte(stacksStart)) == before {
 		c.stderr.note("proctor: the driver printed no goroutine stacks within " + duration.Format(stacksWait))
-		return "; drivers[].stderr in the report says what it was running"
+		return "; " + c.savedIn + " says what it was running"
 	}
-	return "; drivers[].stderr in the report says what it was running and has its goroutine stacks"
+	return "; " + c.savedIn + " says what it was running and has its goroutine stacks"
 }
 
 func (c *Client) expire(ctx context.Context, method string) error {
@@ -242,27 +243,42 @@ func (c *Client) expire(ctx context.Context, method string) error {
 }
 
 func (c *Client) fail(format string, args ...any) error {
+	c.hangUp()
+	c.awaitExit()
 	c.kill()
 	c.broken = &Error{Code: CodeOperationFailed, Message: fmt.Sprintf(format, args...), Data: ErrorData{Cause: CauseDriverFailed}, local: ErrDriverFailed}
 	return c.broken
 }
 
-func (c *Client) kill() {
+func (c *Client) hangUp() {
 	c.stopOnce.Do(func() { close(c.stop) })
 	_ = c.stdin.Close()
+}
+
+func (c *Client) kill() {
+	c.hangUp()
 	killGroup(c.cmd)
 }
 
-func (c *Client) exitDetail() string {
+const lastWords = 200 * time.Millisecond
+
+func (c *Client) awaitExit() (exited bool) {
 	select {
 	case <-c.exited:
-		if c.waitErr != nil {
-			return " (" + c.waitErr.Error() + ")"
-		}
-		return " (it exited)"
-	case <-time.After(200 * time.Millisecond):
-		return ""
+		return true
+	case <-time.After(lastWords):
+		return false
 	}
+}
+
+func (c *Client) exitDetail() string {
+	switch {
+	case !c.awaitExit():
+		return ""
+	case c.waitErr != nil:
+		return " (" + c.waitErr.Error() + ")"
+	}
+	return " (it exited)"
 }
 
 func (c *Client) SetCloseGrace(d time.Duration) {
@@ -368,7 +384,7 @@ func (t *tail) add(p []byte) {
 		}
 		cut := over + i + 1
 		t.dropped += int64(cut)
-		t.buf = append([]byte(nil), t.buf[cut:]...)
+		t.buf = t.buf[cut:]
 	}
 }
 

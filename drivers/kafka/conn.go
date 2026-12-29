@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -179,10 +181,7 @@ func (b *binding) where() string {
 }
 
 func (b *binding) scrub(s string) string {
-	if b.password != "" {
-		s = strings.ReplaceAll(s, b.password, "[redacted]")
-	}
-	return s
+	return redact.Values(s, b.password)
 }
 
 func (b *binding) classify(ctx context.Context, err error, what string) *protocol.Error {
@@ -263,12 +262,12 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 			missing = append(missing, name)
 			continue
 		}
-		if has(d.reads, name) {
+		if slices.Contains(d.reads, name) {
 			if ok, known := authorized(t.AuthorizedOperations, kmsg.ACLOperationRead); known && !ok {
 				refused = append(refused, name+" (Read)")
 			}
 		}
-		if has(d.produces, name) {
+		if slices.Contains(d.produces, name) {
 			if ok, known := authorized(t.AuthorizedOperations, kmsg.ACLOperationWrite); known && !ok {
 				refused = append(refused, name+" (Write)")
 			}
@@ -319,7 +318,7 @@ func (d *Driver) readyGroups(ctx context.Context) ([]string, protocol.ReadyResul
 			return nil, protocol.ReadyResult{Detail: e.Message, Lasting: e.Data.Lasting}, true
 		}
 		switch {
-		case !has(d.ready, g) || st.state == "Stable" && st.members > 0:
+		case !slices.Contains(d.ready, g) || st.state == "Stable" && st.members > 0:
 		case st.state == groupDead:
 			waiting = append(waiting, g+" (no such group yet)")
 		default:

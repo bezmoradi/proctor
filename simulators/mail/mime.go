@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const maxDepth = 20
@@ -355,12 +357,19 @@ func Summarize(raw []byte, hide func(string) bool, limit int) Summary {
 		name := strings.ToLower(f.Name)
 		v := DecodeHeader(f.Value)
 		if hide(name) {
-			v = Redacted
+			v = redact.Mark
 		}
 		s.Headers[name] = append(s.Headers[name], v)
 	}
-	if hide("subject") {
-		s.Subject = Redacted
+	for name, kept := range map[string]*[]string{"from": &s.From, "to": &s.To, "cc": &s.Cc, "reply-to": &s.ReplyTo} {
+		if hide(name) && len(*kept) > 0 {
+			*kept = []string{redact.Mark}
+		}
+	}
+	for name, kept := range map[string]*string{"subject": &s.Subject, "message-id": &s.MessageID, "date": &s.Date} {
+		if hide(name) && *kept != "" {
+			*kept = redact.Mark
+		}
 	}
 	var walk func(q *Part)
 	walk = func(q *Part) {

@@ -34,13 +34,32 @@ func (o *Outcome) sequencesResult(c *model.Discovery, seeds []string) keyResult 
 		return keyResult{}
 	}
 	k := keyResult{found: len(o.SequenceCounterexamples)}
-	ran := 0
+	ran, sought, seen := 0, 0, 0
 	var from []searched
+	var all ModelSearch
 	for _, sq := range o.Sequences {
 		ran += sq.Executed
 		if sq.Status == SequenceNotRun {
 			k.inconclusive = append(k.inconclusive, "sequence "+sq.ID+": not run: "+sq.Reason)
 			continue
+		}
+		for _, ms := range sq.MustSee {
+			what := fmt.Sprintf("sequence %s: must_see %s %s: ", sq.ID, ms.On, ms.If)
+			sought++
+			if ms.Status == ImplicationExercised {
+				seen++
+			} else {
+				k.inconclusive = append(k.inconclusive, what+"unexercised: "+unmatched(ms.Facts, ms.On)+"; "+reachMore)
+			}
+			for _, pr := range ms.Problems {
+				k.inconclusive = append(k.inconclusive, what+pr)
+			}
+		}
+		if sq.Model != nil {
+			all.States, all.Moves = append(all.States, sq.Model.States...), append(all.Moves, sq.Model.Moves...)
+			if left := sq.Model.unsearched(); len(left) > 0 {
+				k.inconclusive = append(k.inconclusive, "sequence "+sq.ID+": "+unsearchedText(left))
+			}
 		}
 		if sq.Unjudged > 0 {
 			k.inconclusive = append(k.inconclusive, fmt.Sprintf("sequence %s: %d of the %s %s; %s", sq.ID, sq.Unjudged, plural.Count(sq.Generated-sq.Duplicate, "distinct generated sequence"), firstUnjudged(sq.UnjudgedCases), runUnjudgedSteps))
@@ -59,6 +78,12 @@ func (o *Outcome) sequencesResult(c *model.Discovery, seeds []string) keyResult 
 		}
 	}
 	k.summary = fmt.Sprintf("sequences found %s in %s that ran, %s", plural.Count(k.found, "counterexample"), plural.Count(ran, "generated sequence"), searchedFrom(from, sequencesUnit, seeds))
+	if sought > 0 {
+		k.summary += fmt.Sprintf(", %d of %d must_see exercised", seen, sought)
+	}
+	if len(all.States) > 0 {
+		k.summary += ", " + all.Text()
+	}
 	return k
 }
 
@@ -68,6 +93,8 @@ func fromSeeds(seeds []string) string {
 	}
 	return "from seeds " + strings.Join(seeds, ", ")
 }
+
+const reachMore = "give the sequences what reaches it, such as more steps, more cases or other values, or correct the if"
 
 func unmatched(facts int, on string) string {
 	switch facts {

@@ -8,21 +8,30 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"proctor/internal/lifecycle"
 	"proctor/internal/proof"
+	"proctor/internal/runlog"
 )
 
 const (
 	workLimit   = 20_000_000
 	quickLimit  = 5_000_000
-	hangLimit   = 2 * time.Minute
+	briefLimit  = 1_000_000
 	memoryLimit = 1024
 	outputLimit = 1 << 20
 	shownOutput = 200
+	lastWords   = 200 * time.Millisecond
+
+	slowQuestion = time.Second
 )
+
+var hangLimit = lifecycle.Limit{Time: time.Hour, Processor: 10 * time.Minute}
 
 const (
 	notEveryItem = "Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names"
@@ -34,12 +43,30 @@ type Z3 struct {
 	Program string
 }
 
+type hungError struct{ cause error }
+
+func (e hungError) Error() string { return e.cause.Error() }
+
+func (e hungError) Unwrap() error { return e.cause }
+
 func (z Z3) Find(ctx context.Context, q proof.Question) proof.Answer {
+	began := time.Now()
 	a, err := z.find(ctx, q)
+	logQuestion(ctx, a, err, time.Since(began))
 	if err != nil {
-		return proof.Answer{Undecided: err.Error()}
+		return proof.Answer{Undecided: err.Error(), Work: a.Work, Hung: a.Hung, Scarce: a.Scarce}
 	}
 	return a
+}
+
+func logQuestion(ctx context.Context, a proof.Answer, err error, took time.Duration) {
+	log := runlog.From(ctx).With("duration_ms", took.Milliseconds(), "work", a.Work)
+	switch {
+	case err != nil:
+		log.Info("the solver didn't answer", "error", err.Error(), "hung", a.Hung, "short_of_time_or_memory", a.Scarce)
+	case took >= slowQuestion:
+		log.Info("the solver was slow", "found", a.Found, "undecided", a.Undecided)
+	}
 }
 
 func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
@@ -47,15 +74,21 @@ func (z Z3) find(ctx context.Context, q proof.Question) (proof.Answer, error) {
 	if err != nil {
 		return proof.Answer{}, err
 	}
+	var before proof.Answer
 	if s.dropped {
-		if a, err := z.answer(ctx, q, s); err == nil && !a.Found && a.Undecided == "" {
-			return a, nil
+		before, err = z.answer(ctx, q, s)
+		if err == nil && !before.Found && before.Undecided == "" {
+			return before, nil
 		}
 		if s, err = write(ctx, q, false); err != nil {
-			return proof.Answer{}, err
+			return proof.Answer{Work: before.Work, Hung: before.Hung, Scarce: before.Scarce}, err
 		}
 	}
-	return z.answer(ctx, q, s)
+	a, err := z.answer(ctx, q, s)
+	a.Work += before.Work
+	a.Hung = a.Hung || before.Hung
+	a.Scarce = a.Scarce || before.Scarce
+	return a, err
 }
 
 func (z Z3) answer(ctx context.Context, q proof.Question, s *script) (proof.Answer, error) {
@@ -64,18 +97,20 @@ func (z Z3) answer(ctx context.Context, q proof.Question, s *script) (proof.Answ
 		return proof.Answer{}, err
 	}
 	var a proof.Answer
-	err = z.converse(ctx, int64(outputLimit+longestLine*len(list)), func(in io.WriteCloser, out *bufio.Reader) error {
-		text, found, err := talk(in, out, s.question(), ask)
+	a.Work, err = z.converse(ctx, int64(outputLimit+longestLine*len(list)), func(in io.WriteCloser, out *bufio.Reader) (int64, error) {
+		text, found, work, err := talk(in, out, s.question(), ask)
 		if err != nil || !found {
-			return err
+			return work, err
 		}
 		a.Found = true
 		a.Case, err = readCase(text, list, q)
-		return err
+		return work, err
 	})
+	_, a.Hung = errors.AsType[hungError](err)
 	if errors.Is(err, errTooMuchWork) || errors.Is(err, errTooMuchMemory) {
 		err = fmt.Errorf("%w; %s", err, advice(q))
 	}
+	a.Scarce = proof.IsScarcity(err)
 	if a.Found {
 		a.Undecided = s.left()
 		a.Found = a.Undecided == ""
@@ -95,8 +130,8 @@ func (s *script) left() string {
 	return ""
 }
 
-func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, *bufio.Reader) error) error {
-	limited, cancel := context.WithTimeout(ctx, hangLimit)
+func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, *bufio.Reader) (int64, error)) (int64, error) {
+	limited, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(limited, z.Program, "-in", "-smt2", fmt.Sprintf("-memory:%d", memoryLimit))
 	cmd.Env = []string{}
@@ -105,48 +140,62 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	cmd.Stderr = &complaint
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		return err
+		return 0, proof.MarkScarcity(err)
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return 0, proof.MarkScarcity(err)
 	}
 	if err := cmd.Start(); err != nil && ctx.Err() != nil {
-		return proof.Stopped(ctx)
+		return 0, proof.Stopped(ctx)
 	} else if err != nil {
-		return fmt.Errorf("Z3 can't be started: %w", err)
+		return 0, proof.MarkScarcity(fmt.Errorf("Z3 can't be started: %w", err))
 	}
-	talkErr := talk(in, bufio.NewReader(io.LimitReader(out, most)))
-	if talkErr != nil {
+	reached := make(chan error, 1)
+	go func() {
+		after, err := hangLimit.Reached(limited, cmd.Process.Pid)
+		if after != "" {
+			err = fmt.Errorf("Z3 hung: it reached neither an answer nor its work limit in %s, so it was stopped", after)
+		}
 		cancel()
+		reached <- err
+	}()
+	work, talkErr := talk(in, bufio.NewReader(io.LimitReader(out, most)))
+	if talkErr != nil && work == 0 {
+		defer time.AfterFunc(lastWords, cancel).Stop()
 	}
 	waitErr := cmd.Wait()
+	cancel()
+	hung := <-reached
 	switch {
 	case ctx.Err() != nil:
-		return proof.Stopped(ctx)
-	case errors.Is(limited.Err(), context.DeadlineExceeded):
-		return fmt.Errorf("Z3 hung: it reached neither an answer nor its work limit in %s, so it was stopped", hangLimit)
+		return work, proof.Stopped(ctx)
+	case hung != nil:
+		return proof.HungWork, hungError{hung}
 	case complaint.String() == "(error \"out of memory\")\n":
-		return errTooMuchMemory
-	case talkErr != nil && complaint.Len() > 0:
-		return fmt.Errorf("%w; it complained: %q", talkErr, complaint.String())
-	case talkErr != nil:
-		return talkErr
-	case waitErr != nil:
-		return fmt.Errorf("Z3 failed: %w", waitErr)
-	case complaint.Len() > 0:
-		return fmt.Errorf("Z3 complained: %q", complaint.String())
+		return workLimit, proof.Scarcity{Err: errTooMuchMemory}
 	}
-	return nil
+	switch err = talkErr; {
+	case talkErr != nil && complaint.Len() > 0:
+		err = fmt.Errorf("%w; it complained: %q", talkErr, complaint.String())
+	case talkErr == nil && waitErr != nil:
+		err = fmt.Errorf("Z3 failed: %w", waitErr)
+	case talkErr == nil && complaint.Len() > 0:
+		err = fmt.Errorf("Z3 complained: %q", complaint.String())
+	}
+	if proof.IsScarcity(proof.MarkScarcity(waitErr)) {
+		err = proof.Scarcity{Err: err}
+	}
+	return work, proof.MarkScarcity(err)
 }
 
-func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string, found bool, err error) {
+func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string, found bool, work int64, err error) {
 	if _, err := io.WriteString(in, text); err != nil {
-		return "", false, fmt.Errorf("Z3 didn't read the question: %w", err)
+		return "", false, 0, fmt.Errorf("Z3 didn't read the question: %w", err)
 	}
 	line, err := out.ReadString('\n')
 	if err != nil {
-		return "", false, fmt.Errorf("Z3 ended without an answer: %q", cut(line))
+		return "", false, 0, fmt.Errorf("Z3 ended without an answer: %q", cut(line))
 	}
 	question := ""
 	switch line {
@@ -156,27 +205,45 @@ func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string
 	case "unknown\n":
 		question = "(get-info :reason-unknown)\n"
 	default:
-		return "", false, fmt.Errorf("Z3 gave an answer that can't be read: %q", cut(line))
+		return "", false, 0, fmt.Errorf("Z3 gave an answer that can't be read: %q", cut(line))
 	}
-	if _, err := io.WriteString(in, question); err != nil {
-		return "", false, fmt.Errorf("Z3 didn't read the question: %w", err)
+	if _, err := io.WriteString(in, question+askWork); err != nil {
+		return "", false, 0, fmt.Errorf("Z3 didn't read the question: %w", err)
 	}
 	if err := in.Close(); err != nil {
-		return "", false, err
+		return "", false, 0, err
 	}
 	rest, err := io.ReadAll(out)
 	if err != nil {
-		return "", false, fmt.Errorf("reading Z3's answer: %w", err)
+		return "", false, 0, fmt.Errorf("reading Z3's answer: %w", err)
 	}
-	switch text := string(rest); {
+	said, work, err := readWork(string(rest))
+	switch {
+	case err != nil:
+		return "", false, 0, err
 	case line == "unknown\n":
-		return "", false, unknown(text)
+		return "", false, work, unknown(said)
 	case line == "sat\n":
-		return text, true, nil
-	case text != "":
-		return "", false, fmt.Errorf("Z3 said more than unsat: %q", cut(text))
+		return said, true, work, nil
+	case said != "":
+		return "", false, work, fmt.Errorf("Z3 said more than unsat: %q", cut(said))
 	}
-	return "", false, nil
+	return "", false, work, nil
+}
+
+const askWork = "(get-info :rlimit)\n"
+
+var workLine = regexp.MustCompile(`(?:^|\n)\(:rlimit ([0-9]{1,18})\)\n$`)
+
+func readWork(text string) (before string, work int64, err error) {
+	at := workLine.FindStringSubmatchIndex(text)
+	if at == nil {
+		return "", 0, fmt.Errorf("Z3 didn't say how much work it did: %q", cut(text))
+	}
+	if work, err = strconv.ParseInt(text[at[2]:at[3]], 10, 64); err != nil {
+		return "", 0, fmt.Errorf("Z3 didn't say how much work it did: %w", err)
+	}
+	return text[:strings.LastIndex(text, "(")], work, nil
 }
 
 var (

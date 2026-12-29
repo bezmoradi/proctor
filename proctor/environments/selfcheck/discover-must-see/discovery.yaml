@@ -1,0 +1,24 @@
+version: 1
+seeds: [1]
+budget: { cases: 12, wall: 5m, shrink: 20 }
+sequences:
+  - id: LARGE-SEQ
+    from: ACCOUNT-001
+    operations: [deposit, withdraw, total]
+    length: { min: 2, max: 5 }
+    arguments:
+      deposit: { amount: "$.args[1]" }
+      withdraw: { amount: "$.args[1]" }
+    domains: { amount: { int: { min: 1, max: 9 } } }
+    must_see:
+      - { on: withdraw, if: { $.stdout_json.outcome: refused } }
+  - id: SMALL-SEQ
+    from: ACCOUNT-001
+    operations: [deposit, withdraw, total]
+    length: { min: 2, max: 5 }
+    arguments:
+      deposit: { amount: "$.args[1]" }
+      withdraw: { amount: "$.args[1]" }
+    domains: { amount: { int: { min: 1, max: 2 } } }
+    must_see:
+      - { on: withdraw, if: { $.stdout_json.outcome: refused } }

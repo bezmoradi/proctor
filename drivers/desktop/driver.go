@@ -76,7 +76,7 @@ func object(props map[string]any, required ...string) map[string]any {
 	return s
 }
 
-var KeysArgs = object(map[string]any{
+var KeysArgs = schema.Compile(object(map[string]any{
 	"keys": map[string]any{
 		"type":     "array",
 		"minItems": 1,
@@ -93,7 +93,7 @@ var KeysArgs = object(map[string]any{
 		"file":     text,
 		"start_ms": map[string]any{"type": "integer", "minimum": 0, "maximum": MaxWaitMS},
 	}, "file"),
-}, "keys")
+}, "keys"))
 
 var KeysFact = object(map[string]any{
 	"window":           text,
@@ -104,11 +104,11 @@ var KeysFact = object(map[string]any{
 	"audio_finished":   boolean,
 }, "keys", "duration_ms")
 
-var TypeArgs = object(map[string]any{
+var TypeArgs = schema.Compile(object(map[string]any{
 	"text":     map[string]any{"type": "string", "minLength": 1, "maxLength": MaxTypeChars},
 	"window":   text,
 	"delay_ms": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000},
-}, "text")
+}, "text"))
 
 var TypeFact = object(map[string]any{
 	"window":      text,
@@ -116,7 +116,7 @@ var TypeFact = object(map[string]any{
 	"duration_ms": integer,
 }, "chars", "duration_ms")
 
-var AudioArgs = object(map[string]any{"file": text}, "file")
+var AudioArgs = schema.Compile(object(map[string]any{"file": text}, "file"))
 
 var AudioFact = object(map[string]any{
 	"file":        text,
@@ -124,7 +124,7 @@ var AudioFact = object(map[string]any{
 	"duration_ms": integer,
 }, "file", "sound_ms", "duration_ms")
 
-var ClipboardArgs = object(map[string]any{"selection": selection})
+var ClipboardArgs = schema.Compile(object(map[string]any{"selection": selection}))
 
 var ClipboardFact = object(map[string]any{
 	"selection":      text,
@@ -134,17 +134,17 @@ var ClipboardFact = object(map[string]any{
 	"text_truncated": boolean,
 }, "selection", "text", "empty", "owned", "text_truncated")
 
-var SetClipboardArgs = object(map[string]any{
+var SetClipboardArgs = schema.Compile(object(map[string]any{
 	"text":      map[string]any{"type": "string", "maxLength": MaxClipboard},
 	"selection": selection,
-}, "text")
+}, "text"))
 
 var SetClipboardFact = object(map[string]any{
 	"selection": text,
 	"chars":     integer,
 }, "selection", "chars")
 
-var WindowArgs = object(map[string]any{"window": text}, "window")
+var WindowArgs = schema.Compile(object(map[string]any{"window": text}, "window"))
 
 var WindowFact = object(map[string]any{
 	"window":   text,

@@ -29,7 +29,7 @@ func (q *inquiry) compareFollowed(ctx context.Context, views []*view) (Verdict, 
 	if !slices.ContainsFunc(q.studies, func(s *study) bool { return s.allowed }) {
 		return Verdict{}, errors.New(noInputSeen)
 	}
-	q.doing = comparing
+	q.doing, q.settled = comparing, q.meter.asked
 	var used []Expr
 	for _, v := range views {
 		used = append(used, v.expressions()...)

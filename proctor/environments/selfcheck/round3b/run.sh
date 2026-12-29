@@ -93,7 +93,7 @@ sequence-batch-of-one)
 	f=proctor/environments/selfcheck/discover-seq-progress
 	mkdir -p "$(dirname "$f")" || exit 9
 	cp -R "$src/$f" "$f" || exit 9
-	sed 's/cases: 40/cases: 27/' "$f/discovery.yaml" >"$tmp/d.yaml" && cat "$tmp/d.yaml" >"$f/discovery.yaml" || exit 9
+	sed 's/cases: 40/cases: 30/' "$f/discovery.yaml" >"$tmp/d.yaml" && cat "$tmp/d.yaml" >"$f/discovery.yaml" || exit 9
 	git add -A && git commit -qm one || exit 9
 	proctor discover --json -c "$f/proctor.yaml" 2>&1 >/dev/null | sed -n 's/^proctor discover: seed 1 sequence TICK-SEQ: \(.*\) (.*s)$/\1/p'
 	;;

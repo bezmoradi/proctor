@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/simprobe"
 )
 
@@ -51,7 +52,7 @@ func closed(props map[string]any, required ...string) map[string]any {
 	return s
 }
 
-var CallArgs = closed(map[string]any{
+var CallArgs = schema.Compile(closed(map[string]any{
 	"service":       map[string]any{"type": "string"},
 	"method":        map[string]any{"type": "string"},
 	"message":       map[string]any{"type": "object"},
@@ -59,7 +60,7 @@ var CallArgs = closed(map[string]any{
 	"metadata":      map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
 	maxResponsesArg: map[string]any{"type": "integer", "minimum": 1, "maximum": MaxResponses},
 	timingArg:       map[string]any{"type": "boolean"},
-}, "service", "method")
+}, "service", "method"))
 
 var CallFact = closed(map[string]any{
 	"code":            map[string]any{"type": "string"},

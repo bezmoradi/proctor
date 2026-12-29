@@ -24,7 +24,7 @@ func (q *inquiry) searchMistakes(ctx context.Context) []Case {
 	found := q.searchEdges(ctx)
 	for _, wrong := range wrongReadings() {
 		for _, question := range q.misread(wrong) {
-			if a := q.solver.Find(ctx, question); a.Found {
+			if a := q.meter.Find(ctx, question); a.Found {
 				found = append(found, a.Case)
 			}
 		}
@@ -37,14 +37,19 @@ func (q *inquiry) searchEdges(ctx context.Context) []Case {
 		return slices.Clip(found)
 	}
 	var found []Case
+	lasting := true
 	for _, e := range q.paths.edges {
 		ask := q.ask(e.taken)
 		ask.Quick = true
-		if a := q.solver.Find(ctx, ask); a.Found {
+		a := q.meter.Find(ctx, ask)
+		if a.Found {
 			found = append(found, a.Case)
 		}
+		lasting = lasting && !a.Hung && !a.Scarce
 	}
-	q.edges[q.name] = found
+	if lasting && ctx.Err() == nil {
+		q.edges[q.name] = found
+	}
 	return slices.Clip(found)
 }
 

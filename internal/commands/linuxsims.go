@@ -145,17 +145,16 @@ func cachedSims(arch string, pins []pinnedProgram, stderr io.Writer) (string, er
 	return dest, nil
 }
 
-func writeLinuxSims(ctx context.Context, dir, arch string, pins []pinnedProgram, from string) ([]string, error) {
+func writeLinuxSims(ctx context.Context, dir, arch string, pins []pinnedProgram, from string) (_ []string, err error) {
 	if err := simsFolder(dir); err != nil {
 		return nil, err
 	}
 	temps := map[string]string{}
 	defer func() {
 		for _, t := range temps {
-			os.Remove(t)
+			err = withLeft(err, os.Remove(t))
 		}
 	}()
-	var err error
 	if from != "" {
 		err = copySims(from, dir, pins, temps)
 	} else {

@@ -29,7 +29,8 @@ type callee struct {
 
 func (t *translator) call(e *ast.CallExpr) ([]value, error) {
 	var out []value
-	if library := t.libraryCall(e.Fun); library != nil {
+	if name, library := t.libraryCall(e.Fun); library != nil {
+		t.library[name] = true
 		err := t.ordered(e.Pos(), func() (err error) {
 			out, err = library(t, e)
 			return err
@@ -41,6 +42,7 @@ func (t *translator) call(e *ast.CallExpr) ([]value, error) {
 		return nil, t.unsupported(t.describe(e), e.Pos())
 	}
 	if maker := errorMaker(fn); maker != nil {
+		t.library[fn.FullName()] = true
 		err := t.ordered(e.Pos(), func() error { return maker(t, e) })
 		return []value{known(errorType, proof.Truth(true))}, err
 	}

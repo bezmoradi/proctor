@@ -124,7 +124,7 @@ func newEnvUpCmd(stdout, stderr io.Writer) *cobra.Command {
 		Annotations: map[string]string{refusesFlagValuesItself: "env up"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.set, o.badFlags, o.notices = cmd.Flags().Changed, badFlagValues(cmd), stderr
-			return exitWith(envEmit("env up", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int { return envUp(o, rep, out, errw) }))
+			return exitWith(envUp(o, stdout, stderr))
 		},
 	}
 	envFlags(cmd, &o)
@@ -181,7 +181,7 @@ type envSite struct {
 	scripts envScripts
 }
 
-func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
+func openEnvSite(ctx context.Context, o envOptions, what string, stderr io.Writer) (*envSite, int) {
 	refuse := func(code int, msg string) (*envSite, int) {
 		fmt.Fprintf(stderr, "proctor env %s: %s\n", what, safe(msg))
 		return nil, code
@@ -189,9 +189,9 @@ func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
 	if err := lifecycle.Supported(); err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
-	repo, err := gitrepo.Open(o.repo)
+	repo, err := gitrepo.Open(ctx, o.repo)
 	if err != nil {
-		return refuse(exitInvalid, openRefusal(err))
+		return refuse(openCode(err), openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor env "+what, stderr)
 	rep := integrity.LoadConfig(integrity.WorkTreeSource{Root: repo.Dir()}, o.config)
@@ -210,23 +210,36 @@ func openEnvSite(o envOptions, what string, stderr io.Writer) (*envSite, int) {
 	if len(bad) > 0 {
 		return refuse(exitInvalid, strings.Join(bad, "; "))
 	}
-	place, where, err := openEnvPlace(rep.Config.InstancePrefix(), repo.Dir())
+	place, where, err := openEnvPlace(ctx, rep.Config.InstancePrefix(), repo.Dir())
 	if err != nil {
 		return refuse(pathErrorCode(err), where+err.Error())
 	}
 	return &envSite{rep: rep, repoDir: repo.Dir(), place: place, scripts: localScripts(rep, repo.Dir())}, exitOK
 }
 
-func envUp(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
-	ctx, stop := interruptContext()
+func envUp(o envOptions, stdout, stderr io.Writer) int {
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
-	code := envUpIn(ctx, o, rep, stdout, stderr)
-	if ctx.Err() == nil || rep.Instances != nil && rep.Instances.Runs[0].Kept {
+	kept := 0
+	code := envEmit("env up", o.json, stdout, stderr, func(out, errw io.Writer, rep *envReport) int {
+		code := envUpIn(ctx, o, rep, out, errw)
+		if rep.Instances != nil && rep.Instances.Runs[0].Kept {
+			kept = rep.Instances.Runs[0].Index
+			return code
+		}
+		if ctx.Err() == nil {
+			return code
+		}
+		rep.Aborted = true
+		fmt.Fprint(out, "ABORTED          proctor env up was interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE), so the instance isn't kept up\n")
+		return runner.WorseExit(code, exitError)
+	})
+	if kept == 0 || !unwritten(stdout, stderr) {
 		return code
 	}
-	rep.Aborted = true
-	fmt.Fprintln(stdout, "ABORTED          proctor env up was interrupted (SIGINT or SIGTERM), so the instance isn't kept up")
-	return runner.WorseExit(code, exitError)
+	fmt.Fprintf(stderr, "proctor env up: its output can't be written, so instance %d isn't kept up\n", kept)
+	down := envOptions{repo: o.repo, config: o.config, instance: kept, downTimeout: o.downTimeout, set: func(name string) bool { return name == "instance" }}
+	return runner.WorseExit(exitError, envDownIn(context.WithoutCancel(ctx), down, &envReport{}, io.Discard, stderr))
 }
 
 func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr io.Writer) int {
@@ -240,7 +253,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 			return exitInvalid
 		}
 	}
-	site, code := openEnvSite(o, "up", stderr)
+	site, code := openEnvSite(ctx, o, "up", stderr)
 	if site == nil {
 		return code
 	}
@@ -254,7 +267,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 	}
 	if o.set("instance") {
 		var busy bool
-		slots, busy, err = acquireSlot(base, o.instance, o.notices)
+		slots, busy, err = acquireSlot(ctx, base, o.instance, o.notices)
 		switch {
 		case err != nil:
 			fmt.Fprintf(stderr, "proctor env up: instance slots: %s\n", safe(err.Error()))
@@ -271,7 +284,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 	} else {
 		var code int
 		var msg string
-		if slots, code, msg = takeSlots(base, 1, limit, site.rep.ConfigPath, "an instance kept up needs a free instance number", o.notices); slots == nil {
+		if slots, code, msg = takeSlots(ctx, base, slotRequest{who: "proctor env up", need: "an instance kept up needs a free instance number", config: site.rep.ConfigPath, limit: limit, count: exactly(1)}, o.notices); slots == nil {
 			fmt.Fprintln(stderr, "proctor env up: "+safe(msg))
 			return code
 		}
@@ -343,6 +356,10 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	ctx, stop := interruptContext()
 	defer stop()
+	return envDownIn(ctx, o, rep, stdout, stderr)
+}
+
+func envDownIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	if o.badFlags != "" {
 		fmt.Fprintln(stderr, "proctor env down: "+safe(o.badFlags))
 		return exitInvalid
@@ -353,7 +370,7 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 			return exitInvalid
 		}
 	}
-	site, code := openEnvSite(o, "down", stderr)
+	site, code := openEnvSite(ctx, o, "down", stderr)
 	if site == nil {
 		return code
 	}
@@ -393,7 +410,7 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	hidden := runner.SensitiveValues(os.Environ())
 	scrub := runner.NewSharedScrub()
 	for _, i := range targets {
-		slots, busy, err := lifecycle.AcquireSlot(base, i)
+		slots, busy, err := lifecycle.AcquireSlot(ctx, base, i)
 		switch {
 		case err != nil:
 			fmt.Fprintf(stderr, "proctor env down: instance slots: %s\n", safe(err.Error()))
@@ -415,8 +432,12 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 			continue
 		}
 		l.group = group
-		dropKept(home)
-		if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
+		dropped := dropKept(home)
+		why := l.stopDown(ctx, o.downTimeout, hidden)
+		if dropped != nil {
+			why = strings.TrimPrefix(why+"; "+dropped.Error(), "; ")
+		}
+		if why != "" {
 			l.run.Problem = why
 			worst = runner.WorseExit(worst, exitError)
 		}
@@ -429,11 +450,13 @@ func envDown(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 }
 
 func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
+	ctx, stop := interruptContext(stdout, stderr)
+	defer stop()
 	if o.badFlags != "" {
 		fmt.Fprintln(stderr, "proctor env status: "+safe(o.badFlags))
 		return exitInvalid
 	}
-	site, code := openEnvSite(o, "status", stderr)
+	site, code := openEnvSite(ctx, o, "status", stderr)
 	if site == nil {
 		return code
 	}
@@ -463,7 +486,7 @@ func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 			entry.LeftUp = true
 			parts = append(parts, fmt.Sprintf("left up by a run or proctor env up that never ran down; the next one to take number %d runs down first, or proctor env down --instance %d does", i, i))
 		}
-		busy, err := lifecycle.SlotHeld(base, i)
+		busy, err := lifecycle.SlotHeld(ctx, base, i)
 		switch {
 		case err != nil:
 			fmt.Fprintf(stderr, "proctor env status: instance slots: %s\n", safe(err.Error()))

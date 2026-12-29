@@ -1,0 +1,47 @@
+project: discover-states-unsearched
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        pay:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-states-unsearched/app/order.sh, "${instance.name}", pay]
+          kind: act
+          targets: [orders]
+          extra_args: 1
+        ship:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-states-unsearched/app/order.sh, "${instance.name}", ship]
+          kind: act
+          targets: [orders]
+          extra_args: 1
+        cancel:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-states-unsearched/app/order.sh, "${instance.name}", cancel]
+          kind: act
+          targets: [orders]
+          extra_args: 1
+        reopen:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-states-unsearched/app/order.sh, "${instance.name}", reopen]
+          kind: act
+          targets: [orders]
+          extra_args: 1
+        status:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-states-unsearched/app/order.sh, "${instance.name}", status]
+          kind: observe
+          targets: [orders]
+          extra_args: 1
+        reset:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-states-unsearched/app/order.sh, "${instance.name}", reset]
+          kind: act
+          targets: [orders]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

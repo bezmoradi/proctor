@@ -1,0 +1,29 @@
+project: discover-files
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        name:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-files/app/fits.sh, "19"]
+          kind: observe
+          targets: [texts]
+          extra_args: 1
+        title:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-files/app/fits.sh, "20"]
+          kind: observe
+          targets: [texts]
+          extra_args: 1
+        code:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-files/app/fits.sh, "18"]
+          kind: observe
+          targets: [texts]
+          extra_args: 1
+environment:
+  up: env/up.sh
+  down: env/down.sh

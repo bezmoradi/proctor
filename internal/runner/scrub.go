@@ -1,20 +1,23 @@
 package runner
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
-	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/redact"
+	"github.com/bezmoradi/proctor/protocol/schema"
+	"github.com/bezmoradi/proctor/protocol/secretcut"
 	"github.com/bezmoradi/proctor/protocol/secretname"
 	"proctor/internal/expr"
+	"proctor/internal/runlog"
 )
 
 const (
@@ -25,9 +28,33 @@ const (
 
 type scrubber struct {
 	mu      sync.Mutex
-	values  []string
-	numbers []string
-	known   []knownValue
+	values  textTree
+	pairs   textTree
+	numbers textTree
+	whats   map[string]knownForm
+	parts   map[string]bool
+	over    *scrubber
+	tell    func(Learned)
+}
+
+type Learned struct {
+	Values, Pairs, Numbers []string
+}
+
+type knownForm struct {
+	what  string
+	inLog bool
+}
+
+type knownValue struct {
+	value, what string
+}
+
+func (s *scrubber) layers() []*scrubber {
+	if s.over == nil {
+		return []*scrubber{s}
+	}
+	return append(s.over.layers(), s)
 }
 
 func SensitiveName(name string) bool {
@@ -40,50 +67,114 @@ type SharedScrub struct{ s *scrubber }
 
 func NewSharedScrub() *SharedScrub { return &SharedScrub{s: &scrubber{}} }
 
-func (sh *SharedScrub) Clean(t string) string { return sh.s.clean(t) }
+func (sh *SharedScrub) Tell(tell func(Learned)) { sh.s.tell = tell }
 
-func (sh *SharedScrub) CleanAlso(t string, values []string) string {
-	t = sh.s.clean(t)
-	vs := append([]string(nil), values...)
-	sort.Slice(vs, func(i, j int) bool { return len(vs[i]) > len(vs[j]) })
-	for _, v := range vs {
-		if len(v) >= minScrubbed {
-			t = strings.ReplaceAll(t, v, redacted)
-		}
+func (sh *SharedScrub) Learn(l Learned) { sh.s.learn(l) }
+
+func (sh *SharedScrub) LearnTexts(texts []string) {
+	for _, t := range texts {
+		sh.s.add(t)
 	}
-	return t
 }
 
-type knownValue struct {
-	value, what string
+func (sh *SharedScrub) Clean(t string) string { return sh.s.clean(t) }
+
+func (sh *SharedScrub) CleanLogged(t string) string {
+	starts, ends := runlog.Cuts(t)
+	return sh.s.cleanCuts(t, starts, ends)
+}
+
+func (sh *SharedScrub) CleanOutput(t string, startCut bool, also []string) string {
+	more := &scrubber{}
+	for _, v := range also {
+		more.add(v)
+	}
+	return sh.s.with(more).cleanOutput(t, startCut)
+}
+
+func (s *scrubber) cleanOutput(t string, startCut bool) string {
+	var starts []int
+	if startCut {
+		starts = []int{0}
+	}
+	return s.cleanCuts(t, starts, nil)
 }
 
 func (s *scrubber) know(v, what string) {
 	s.add(v)
-	if len(v) < minScrubbed {
-		return
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, k := range s.known {
-		if k.value == v {
-			return
-		}
+	for _, form := range forms(v) {
+		s.nameLocked([]string{form}, knownForm{what: what, inLog: min(len(v), len(form)) >= minInLog})
 	}
-	s.known = append(s.known, knownValue{value: v, what: what})
-	sort.SliceStable(s.known, func(i, j int) bool { return len(s.known[i].value) > len(s.known[j].value) })
 }
 
-func (s *scrubber) leaked(t string) (string, bool) {
-	bytes := decoded(t)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, k := range s.known {
-		if strings.Contains(t, k.value) || strings.Contains(bytes, k.value) {
-			return k.what, true
+func (s *scrubber) nameLocked(values []string, known knownForm) {
+	for _, v := range values {
+		if was, before := s.whats[v]; before && (was.inLog || !known.inLog) {
+			continue
+		}
+		if s.whats == nil {
+			s.whats = map[string]knownForm{}
+		}
+		s.whats[v] = known
+	}
+}
+
+func (s *scrubber) knownCount() int {
+	count := 0
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		count += len(layer.whats)
+		layer.mu.Unlock()
+	}
+	return count
+}
+
+func (s *scrubber) eachKnown(text string, visit func(at int, value string, known knownForm)) {
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		if len(layer.whats) > 0 {
+			layer.values.find(text, func(at, id int) {
+				v := layer.values.all[id]
+				if known, named := layer.whats[v]; named {
+					visit(at, v, known)
+				}
+			})
+		}
+		layer.mu.Unlock()
+	}
+}
+
+func (s *scrubber) knownIn(counts func(knownForm) bool, texts ...string) []string {
+	var found []knownValue
+	for _, text := range texts {
+		s.eachKnown(text, func(_ int, value string, known knownForm) {
+			if counts(known) {
+				found = append(found, knownValue{value: value, what: known.what})
+			}
+		})
+	}
+	slices.SortStableFunc(found, func(a, b knownValue) int { return len(b.value) - len(a.value) })
+	var whats []string
+	for _, k := range found {
+		if !slices.Contains(whats, k.what) {
+			whats = append(whats, k.what)
 		}
 	}
-	return "", false
+	return whats
+}
+
+func anywhere(knownForm) bool { return true }
+
+func inAppLog(known knownForm) bool { return known.inLog }
+
+func (s *scrubber) leaked(t string) (string, bool) {
+	found := s.knownIn(anywhere, t, decoded(t))
+	if len(found) == 0 {
+		return "", false
+	}
+	return found[0], true
 }
 
 func decoded(t string) string {
@@ -119,28 +210,15 @@ func (s *scrubber) holds(vs ...any) []string {
 	for _, v := range vs {
 		leaves(v)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var found []string
-	for _, k := range s.known {
-		for _, t := range texts {
-			if strings.Contains(t, k.value) && !slices.Contains(found, k.what) {
-				found = append(found, k.what)
-				break
-			}
-		}
-	}
-	return found
+	return s.knownIn(anywhere, texts...)
 }
 
 func (s *scrubber) inLog(texts ...string) []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var found []string
 	look := func(form string) {
-		for _, k := range s.known {
-			if len(k.value) >= minInLog && strings.Contains(form, k.value) && !slices.Contains(found, k.what) {
-				found = append(found, k.what)
+		for _, what := range s.knownIn(inAppLog, form) {
+			if !slices.Contains(found, what) {
+				found = append(found, what)
 			}
 		}
 	}
@@ -152,52 +230,30 @@ func (s *scrubber) inLog(texts ...string) []string {
 }
 
 func (s *scrubber) add(v string) {
-	if len(v) < minScrubbed {
+	l := Learned{Values: forms(v)}
+	if l.Values == nil {
 		return
 	}
-	forms := []string{v}
-	if q := regexp.QuoteMeta(v); q != v {
-		forms = append(forms, q)
+	for _, pair := range linePairs(v) {
+		l.Pairs = append(l.Pairs, forms(pair)...)
 	}
-	for _, raw := range append([]string(nil), forms...) {
-		for _, html := range []bool{true, false} {
-			var b strings.Builder
-			enc := json.NewEncoder(&b)
-			enc.SetEscapeHTML(html)
-			if enc.Encode(raw) == nil {
-				q := strings.TrimSuffix(b.String(), "\n")
-				if q = q[1 : len(q)-1]; !slices.Contains(forms, q) {
-					forms = append(forms, q)
-				}
-			}
-		}
-	}
+	s.learn(l)
+}
+
+func (s *scrubber) learn(l Learned) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, f := range forms {
-		if !slices.Contains(s.values, f) {
-			s.values = append(s.values, f)
-		}
+	added := Learned{Values: s.values.addAll(l.Values), Pairs: s.pairs.addAll(l.Pairs), Numbers: s.numbers.addAll(l.Numbers)}
+	s.mu.Unlock()
+	if s.tell != nil && len(added.Values)+len(added.Pairs)+len(added.Numbers) > 0 {
+		s.tell(added)
 	}
-	sort.Slice(s.values, func(i, j int) bool { return len(s.values[i]) > len(s.values[j]) })
 }
 
 func (s *scrubber) addNumber(v string) {
 	if len(v) < minScrubbed {
 		return
 	}
-	forms := []string{v}
-	if q := regexp.QuoteMeta(v); q != v {
-		forms = append(forms, q)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, f := range forms {
-		if !slices.Contains(s.numbers, f) {
-			s.numbers = append(s.numbers, f)
-		}
-	}
-	sort.Slice(s.numbers, func(i, j int) bool { return len(s.numbers[i]) > len(s.numbers[j]) })
+	s.learn(Learned{Numbers: []string{v, regexp.QuoteMeta(v)}})
 }
 
 func (s *scrubber) addLeaves(v any) {
@@ -218,58 +274,80 @@ func (s *scrubber) addLeaves(v any) {
 }
 
 func (s *scrubber) absorb(o *scrubber) {
-	if o == nil || o == s {
+	if o == nil {
 		return
 	}
+	for _, layer := range o.layers() {
+		s.absorbLayer(layer)
+	}
+}
+
+func (s *scrubber) absorbLayer(o *scrubber) {
 	o.mu.Lock()
-	values, numbers, known := append([]string(nil), o.values...), append([]string(nil), o.numbers...), append([]knownValue(nil), o.known...)
+	l := Learned{Values: slices.Clone(o.values.all), Pairs: slices.Clone(o.pairs.all), Numbers: slices.Clone(o.numbers.all)}
+	whats := maps.Clone(o.whats)
 	o.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, v := range values {
-		if !slices.Contains(s.values, v) {
-			s.values = append(s.values, v)
-		}
+	s.values.addAll(l.Values)
+	s.pairs.addAll(l.Pairs)
+	s.numbers.addAll(l.Numbers)
+	for v, known := range whats {
+		s.nameLocked([]string{v}, known)
 	}
-	for _, v := range numbers {
-		if !slices.Contains(s.numbers, v) {
-			s.numbers = append(s.numbers, v)
-		}
-	}
-	for _, k := range known {
-		if !slices.ContainsFunc(s.known, func(e knownValue) bool { return e.value == k.value }) {
-			s.known = append(s.known, k)
-		}
-	}
-	sort.Slice(s.values, func(i, j int) bool { return len(s.values[i]) > len(s.values[j]) })
-	sort.Slice(s.numbers, func(i, j int) bool { return len(s.numbers[i]) > len(s.numbers[j]) })
-	sort.SliceStable(s.known, func(i, j int) bool { return len(s.known[i].value) > len(s.known[j].value) })
 }
 
 func (s *scrubber) with(o *scrubber) *scrubber {
 	if o == nil {
 		return s
 	}
-	o.mu.Lock()
-	empty := len(o.values) == 0 && len(o.numbers) == 0
-	o.mu.Unlock()
-	if empty {
+	out := &scrubber{over: s}
+	out.absorb(o)
+	if len(out.values.all) == 0 && len(out.numbers.all) == 0 {
 		return s
 	}
-	out := &scrubber{}
-	out.absorb(s)
-	out.absorb(o)
 	return out
 }
 
-func (s *scrubber) clean(t string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t = hideSpans(t, s.spansLocked(t, 0, len(t)))
-	for _, v := range s.numbers {
+func (s *scrubber) clean(t string) string { return s.cleanCuts(t, nil, nil) }
+
+func (s *scrubber) cleanCuts(t string, starts, ends []int) string {
+	return s.hide(t, s.hiddenIn(t, starts, ends))
+}
+
+func (s *scrubber) hiddenIn(t string, starts, ends []int) [][2]int {
+	spans := s.spans(t, 0, len(t))
+	for _, at := range starts {
+		spans = append(spans, [2]int{at, at + s.ended(t[at:])})
+	}
+	for _, at := range append(cutsAt(cutMark, t), ends...) {
+		spans = append(spans, [2]int{at - s.begun(t[:at]), at})
+	}
+	spans = slices.DeleteFunc(spans, func(span [2]int) bool { return span[0] == span[1] })
+	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
+	return spans
+}
+
+func (s *scrubber) hide(t string, spans [][2]int) string {
+	if len(spans) == 0 {
+		return t
+	}
+	t = hideSpans(t, spans)
+	for _, v := range s.numbersIn(t) {
 		t = replaceWhole(t, v)
 	}
 	return t
+}
+
+func (s *scrubber) numbersIn(t string) []string {
+	var found []string
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		found = append(found, layer.numbers.in(t)...)
+		layer.mu.Unlock()
+	}
+	slices.SortStableFunc(found, func(a, b string) int { return len(b) - len(a) })
+	return found
 }
 
 func hideSpans(t string, spans [][2]int) string {
@@ -284,7 +362,7 @@ func hideSpans(t string, spans [][2]int) string {
 			to = max(to, spans[i][1])
 		}
 		b.WriteString(t[last:from])
-		b.WriteString(redacted)
+		b.WriteString(redact.Mark)
 		last = to
 	}
 	b.WriteString(t[last:])
@@ -298,23 +376,32 @@ const (
 	exitedProgram    = " <defunct>"
 )
 
-var afterDriverCut = regexp.MustCompile(`\x{FFFD}?(?:…|\n|"|$)`)
+var (
+	cutMark      = regexp.MustCompile(`\x{FFFD}?(?:…|\.{3,})`)
+	unmarkedCuts = regexp.MustCompile(`\x{FFFD}?(?:\n|"|$)`)
+)
+
+func cutsAt(cut *regexp.Regexp, t string) []int {
+	var ends []int
+	for _, at := range cut.FindAllStringIndex(t, -1) {
+		ends = append(ends, at[0])
+	}
+	return ends
+}
 
 func (s *scrubber) cleanCut(t string) string {
-	long := len(t) >= driverCutAtLeast
-	t = s.clean(t)
-	if !long {
-		return t
+	if len(t) < driverCutAtLeast {
+		return s.clean(t)
 	}
-	return s.hideParts(t)
+	return s.cleanCuts(t, nil, cutsAt(unmarkedCuts, t))
 }
 
 func (s *scrubber) cleanProgramName(t string) string {
 	name, exited := strings.CutSuffix(t, exitedProgram)
-	cut := len(name) >= programNameCut
-	name = s.clean(name)
-	if cut {
-		name = s.hideParts(name)
+	if len(name) >= programNameCut {
+		name = s.cleanCuts(name, nil, cutsAt(unmarkedCuts, name))
+	} else {
+		name = s.clean(name)
 	}
 	if exited {
 		name += exitedProgram
@@ -322,34 +409,84 @@ func (s *scrubber) cleanProgramName(t string) string {
 	return name
 }
 
-func (s *scrubber) hideParts(t string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var b strings.Builder
-	last := 0
-	for _, at := range afterDriverCut.FindAllStringIndex(t, -1) {
-		if at[0] < last {
-			continue
-		}
-		part := 0
-		for _, vs := range [][]string{s.values, s.numbers} {
-			for _, v := range vs {
-				for n := min(len(v)-1, at[0]-last); n >= partShown && n > part; n-- {
-					if strings.HasSuffix(t[last:at[0]], v[:n]) {
-						part = n
-						break
-					}
+func (s *scrubber) trimCuts(v any, sh schema.Shape) {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if text, isText := e.(string); isText {
+				if mark, ok := cutMarkOf(k); ok && x[mark] == true {
+					x[k] = s.trimCut(text)
 				}
+				continue
 			}
+			s.trimPart(e, sh, expr.Segment{Name: k})
 		}
-		if part > 0 {
-			b.WriteString(t[last : at[0]-part])
-			b.WriteString(redacted)
-			last = at[0]
+	case []any:
+		for i, e := range x {
+			s.trimPart(e, sh, expr.Segment{IsIndex: true, Index: i})
 		}
 	}
-	b.WriteString(t[last:])
-	return b.String()
+}
+
+func (s *scrubber) trimPart(part any, whole schema.Shape, at expr.Segment) {
+	if sh, app := shapeAt(whole, []expr.Segment{at}); !app {
+		s.trimCuts(part, sh)
+	}
+}
+
+func (s *scrubber) trimCut(text string) string {
+	kept := strings.TrimSuffix(text, string(utf8.RuneError))
+	n := s.begun(kept)
+	if n == 0 {
+		return text
+	}
+	from := len(kept) - n
+	for _, span := range s.spans(kept, from, len(kept)) {
+		from = max(from, span[1])
+	}
+	return kept[:from]
+}
+
+func (s *scrubber) begun(cutText string) int {
+	n := 0
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		n = max(n,
+			secretcut.Begun(cutText, layer.values.longest, layer.values.goesOn),
+			secretcut.Begun(cutText, layer.numbers.longest, layer.numbers.goesOn),
+			secretcut.Begun(cutText, layer.pairs.longest, func(part string) bool { return layer.pairs.goesOn(part) && firstBreak(part) >= 0 }))
+		layer.mu.Unlock()
+	}
+	if n < partShown {
+		return 0
+	}
+	return n
+}
+
+func (s *scrubber) ended(cutText string) int {
+	n, breakAt := 0, firstBreak(cutText)
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		n = max(n, layer.values.restIn(cutText, 0), layer.numbers.restIn(cutText, 0))
+		if breakAt >= 0 {
+			n = max(n, layer.pairs.restIn(cutText, breakAt+1))
+		}
+		layer.mu.Unlock()
+	}
+	if n < partShown {
+		return 0
+	}
+	return n
+}
+
+func (s *scrubber) longest() int {
+	longest := 0
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		longest = max(longest, layer.values.longest, layer.pairs.longest, layer.numbers.longest)
+		layer.mu.Unlock()
+	}
+	return longest
 }
 
 func replaceWhole(t, v string) string {
@@ -366,7 +503,7 @@ func replaceWhole(t, v string) string {
 			continue
 		}
 		b.WriteString(t[last:at])
-		b.WriteString(redacted)
+		b.WriteString(redact.Mark)
 		last = at + len(v)
 		i = last
 	}
@@ -398,11 +535,7 @@ func (s *scrubber) walk(v any) any {
 	case string:
 		return s.clean(t)
 	case []any:
-		out := make([]any, len(t))
-		for i := range t {
-			out[i] = s.walk(t[i])
-		}
-		return out
+		return s.walkList(t)
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, x := range t {
@@ -410,11 +543,7 @@ func (s *scrubber) walk(v any) any {
 		}
 		return out
 	case []string:
-		out := make([]string, len(t))
-		for i := range t {
-			out[i] = s.clean(t[i])
-		}
-		return out
+		return s.cleanLines(t)
 	case json.Number:
 		if c := s.clean(t.String()); c != t.String() {
 			return c
@@ -512,7 +641,7 @@ func (r *Runner) listedWhy(p redactPath) string {
 			}
 		}
 		for q := range r.redactJS {
-			if pathUnder(at, q) {
+			if expr.Under(at, q) {
 				return fmt.Sprintf("redaction.json_paths lists %s", q)
 			}
 		}
@@ -538,17 +667,6 @@ func (r *Runner) sensitiveWhy(p redactPath) string {
 		}
 	}
 	return "its name marks it as sensitive"
-}
-
-func cut(t string, limit int) string {
-	if len(t) <= limit {
-		return t
-	}
-	n := limit
-	for n > 0 && !utf8.RuneStart(t[n]) {
-		n--
-	}
-	return t[:n] + fmt.Sprintf(" [cut at %d of %d bytes]", n, len(t))
 }
 
 func (r *Runner) scrubOutcome(out *Outcome) {
@@ -623,8 +741,8 @@ func (r *Runner) scrubStep(st *StepResult) {
 		st.Repetitions[i].Summary = s.clean(st.Repetitions[i].Summary)
 	}
 	if st.Evidence != nil {
-		st.Evidence.RequestExcerpt = cut(s.cleanCut(st.Evidence.RequestExcerpt), defaultExcerpt)
-		st.Evidence.ResponseExcerpt = cut(s.cleanCut(st.Evidence.ResponseExcerpt), defaultExcerpt)
+		st.Evidence.RequestExcerpt = s.excerpt(st.Evidence.RequestExcerpt)
+		st.Evidence.ResponseExcerpt = s.excerpt(st.Evidence.ResponseExcerpt)
 	}
 	scrubAssertions(s, st.Assertions)
 	for i := range st.Implied {
@@ -701,9 +819,40 @@ func scrubAssertions(s *scrubber, as []Assertion) {
 		}
 		a.Expected, a.Actual, a.Message, a.Target = s.walk(a.Expected), s.walk(a.Actual), s.clean(a.Message), s.clean(a.Target)
 		if a.Response != "" {
-			a.Response = cut(s.clean(a.Response), defaultExcerpt)
+			a.Response = s.response(a.Response, a.responseBytes)
 		}
 	}
+}
+
+func (s *scrubber) response(t string, whole int) string {
+	var ends []int
+	if len(t) < whole {
+		ends = []int{len(t)}
+	}
+	shown := s.cleanCuts(t, nil, ends)
+	if ends == nil && len(shown) <= defaultExcerpt {
+		return shown
+	}
+	return runlog.CutOf(shown, defaultExcerpt, whole-len(t)+len(shown))
+}
+
+var driverCut = regexp.MustCompile(`(?:\n|… )\[([0-9]+) more bytes\]`)
+
+func (s *scrubber) excerpt(t string) string {
+	whole, cut := len(t), false
+	for _, m := range driverCut.FindAllStringSubmatch(t, -1) {
+		if more, err := strconv.Atoi(m[1]); err == nil {
+			whole, cut = whole-len(m[0])+more, true
+		}
+	}
+	shown := s.cleanCut(t)
+	switch {
+	case len(shown) <= defaultExcerpt:
+		return shown
+	case cut:
+		return runlog.CutOf(shown, defaultExcerpt, whole-len(t)+len(shown))
+	}
+	return runlog.CutOfUnknown(shown, defaultExcerpt)
 }
 
 func (s *scrubber) scrubApproved(tr *TranscriptResult) {
@@ -722,31 +871,17 @@ func (r *Runner) scrubAppLogs(al *AppLogResult) {
 	}
 	s := r.scrub
 	al.Message, al.Note = s.clean(al.Message), s.clean(al.Note)
-	al.FirstUnparsed = cut(s.clean(al.FirstUnparsed), defaultExcerpt)
-	al.UnmappedLevel, al.FirstUnmapped = cut(s.clean(al.UnmappedLevel), defaultExcerpt), cut(s.clean(al.FirstUnmapped), defaultExcerpt)
+	al.FirstUnparsed = runlog.Cut(s.cleanLogText(al.FirstUnparsed), defaultExcerpt)
+	al.UnmappedLevel, al.FirstUnmapped = runlog.Cut(s.clean(al.UnmappedLevel), defaultExcerpt), runlog.Cut(s.cleanLogText(al.FirstUnmapped), defaultExcerpt)
 	for i := range al.Unexpected {
 		l := &al.Unexpected[i]
-		l.Level, l.Time = cut(s.clean(l.Level), defaultExcerpt), cut(s.clean(l.Time), defaultExcerpt)
-		l.Message, l.Line = cut(s.clean(l.Message), defaultExcerpt), cut(s.clean(l.Line), defaultExcerpt)
+		l.Level, l.Time = runlog.Cut(s.clean(l.Level), defaultExcerpt), runlog.Cut(s.cleanLogText(l.Time), defaultExcerpt)
+		l.Message, l.Line = runlog.Cut(s.cleanLogText(l.Message), defaultExcerpt), runlog.Cut(s.cleanLogText(l.Line), defaultExcerpt)
 	}
 	for i := range al.Expected {
 		e := &al.Expected[i]
 		e.Message = s.walk(e.Message)
 	}
-}
-
-func normalizeJSON(v any) (any, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var out any
-	if err := dec.Decode(&out); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 func (r *Runner) signed(with any, vars expr.Vars) (expr.Vars, error) {

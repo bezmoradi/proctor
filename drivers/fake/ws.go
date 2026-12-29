@@ -42,7 +42,7 @@ var (
 	}, "status")
 )
 
-var ScriptArgsSchema = obj(map[string]any{
+var ScriptArgsSchema = argsOf(map[string]any{
 	"route":        str,
 	"for":          str,
 	"subprotocols": map[string]any{"type": "array", "items": str, "maxItems": 20},
@@ -165,7 +165,7 @@ func checkRule(pr problems, path string, v any) {
 		case len(t) != 1 || !ok:
 			pr.add(RuleArgs, path+".match.text", "match.text takes the exact text or { matches: <RE2> }")
 		case literal(pr, path+".match.text.matches", src):
-			if _, err := pattern.Whole(src); err != nil {
+			if _, err := pattern.Written(src); err != nil {
 				pr.add(RuleArgs, path+".match.text.matches", "invalid RE2 pattern: %v", err)
 			}
 		}

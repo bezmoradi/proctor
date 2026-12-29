@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,23 +72,29 @@ func mutantsHTMLRun(o mutantsHTMLOptions, args []string, stdout, stderr io.Write
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
-	repo, err := gitrepo.Open(doc.Provenance.Repository)
+	ctx, stop := interruptContext(stdout, stderr)
+	defer stop()
+	repo, err := gitrepo.Open(ctx, doc.Provenance.Repository)
 	if err != nil {
-		return refuse(exitInvalid, fmt.Sprintf("the report's repository %s can't be opened: %v", doc.Provenance.Repository, err))
+		return refuse(openCode(err), fmt.Sprintf("the report's repository %s can't be opened: %v", doc.Provenance.Repository, err))
 	}
 	defer closeRepo(repo, "proctor mutants html", stderr)
 	root, err := filepath.EvalSymlinks(repo.Dir())
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
-	out, err := htmlOutDir(o.out, root, o.force)
+	out, err := htmlOutDir(ctx, o.out, root, o.force)
 	if err != nil {
-		return refuse(exitInvalid, "--out "+err.Error())
+		return refuse(openCode(err), "--out "+err.Error())
 	}
 	files, err := repo.WorkingPaths()
 	if err != nil {
 		return refuse(exitError, err.Error())
 	}
+	if ctx.Err() != nil {
+		return refuse(exitError, interruptedMsg)
+	}
+	stop()
 	sources, err := readMutatedSources(root, files, doc.Mutants)
 	if err != nil {
 		return refuse(exitInvalid, err.Error())
@@ -237,8 +244,8 @@ func readMutateReport(p string) (*mutateDoc, error) {
 	return &doc, nil
 }
 
-func htmlOutDir(p, root string, force bool) (string, error) {
-	real, inside, err := outsideFolder(p, root, force, "or --force to replace an earlier report's pages in it")
+func htmlOutDir(ctx context.Context, p, root string, force bool) (string, error) {
+	real, inside, err := outsideFolder(ctx, p, root, force, "or --force to replace an earlier report's pages in it")
 	if err != nil {
 		return "", err
 	}
@@ -248,7 +255,7 @@ func htmlOutDir(p, root string, force bool) (string, error) {
 	return real, nil
 }
 
-func outsideFolder(p, root string, force bool, forceHint string) (string, bool, error) {
+func outsideFolder(ctx context.Context, p, root string, force bool, forceHint string) (string, bool, error) {
 	ph, err := resolvePhysical(p)
 	if err != nil {
 		return "", false, fmt.Errorf("%s: %w", p, err)
@@ -279,7 +286,7 @@ func outsideFolder(p, root string, force bool, forceHint string) (string, bool, 
 			return "", false, fmt.Errorf("%s isn't empty (%s); give a new or empty folder%s", p, entryCount(len(entries)), hint)
 		}
 	}
-	inside, err := screenOutputFolder(p, ph, root, false)
+	inside, err := screenOutputFolder(ctx, p, ph, root, false)
 	return target, inside, err
 }
 

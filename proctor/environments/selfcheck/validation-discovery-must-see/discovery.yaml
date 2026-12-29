@@ -1,0 +1,22 @@
+version: 1
+seeds: [1]
+budget: { cases: 10, wall: 5m, shrink: 10 }
+sequences:
+  - id: KV-SEEN
+    from: KV-001
+    operations: [put, get]
+    length: { min: 1, max: 4 }
+    must_see:
+      - { on: get, if: { $.stdout_json.value: null } }
+      - { on: gone, if: { $.stdout_json.value: null } }
+      - { if: { $.stdout_json.value: 1 } }
+      - { on: put }
+      - { on: put, if: { exit_code: 1 } }
+      - { on: put, if: { $.stdout_json: [1] } }
+      - { on: put, if: { $.stdout_text: "${run.id}" } }
+      - { on: get, if: { "$.stdout_json.value": null } }
+  - id: KV-NONE
+    from: KV-001
+    operations: [put, get]
+    length: { min: 1, max: 4 }
+    must_see: []

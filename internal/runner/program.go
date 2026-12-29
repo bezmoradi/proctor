@@ -67,6 +67,7 @@ func (p *Program) start(ctx context.Context) error {
 }
 
 func (p *Program) Close() {
+	p.refused = nil
 	if p.sess != nil {
 		p.sess.close()
 		p.sess = nil

@@ -166,7 +166,7 @@ func (v *validation) refs(at, s string) {
 	}
 	for _, n := range names {
 		switch {
-		case strings.HasPrefix(n, "secret."):
+		case refs.IsSecret(n):
 			v.add(argsRule, at, "${%s} can't be passed to a job; a job's secrets come from its service's environment in the Compose files", n)
 		case refs.IsFill(n):
 		case n != runIDRef && !varName.MatchString(n) && !refs.Computed(n):

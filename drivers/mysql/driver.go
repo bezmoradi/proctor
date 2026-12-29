@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/stepcheck"
@@ -33,7 +33,7 @@ var (
 
 var stringList = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 
-var ArgsSchema = map[string]any{
+var ArgsSchema = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"connection": map[string]any{"type": "string"},
@@ -42,7 +42,7 @@ var ArgsSchema = map[string]any{
 	},
 	"required":             []string{"connection", "query"},
 	"additionalProperties": false,
-}
+})
 
 var FactSchema = map[string]any{
 	"type": "object",
@@ -129,9 +129,12 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	problems := map[string][]protocol.Problem{}
 	for _, name := range names {
 		pc := pol.Connections[name]
-		timeout, bad := connTimeout(name, pc.Timeout)
+		timeout, err := dbtimeout.Parse(pc.Timeout)
 		conns[name] = &conn{name: name, objects: pc.Objects, timeout: timeout}
-		problems[name] = append(policyProblems(name, pc.Objects), bad...)
+		problems[name] = policyProblems(name, pc.Objects)
+		if err != nil {
+			problems[name] = append(problems[name], protocol.Problem{Rule: "DB-08", Message: fmt.Sprintf("policy: connection %q: %v", name, err)})
+		}
 	}
 	if p.Connection != nil {
 		if err := bind(names, conns, p.Connection, p.Secrets); err != nil {
@@ -144,20 +147,6 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 
 func connectionEntry(name string) string {
 	return "connections." + name
-}
-
-func connTimeout(name, text string) (time.Duration, []protocol.Problem) {
-	if text == "" {
-		return QueryTimeout, nil
-	}
-	d, err := duration.Parse(text)
-	switch {
-	case err != nil:
-		return QueryTimeout, []protocol.Problem{{Rule: "DB-08", Message: fmt.Sprintf("policy: connection %q: timeout: %v", name, err)}}
-	case d <= 0 || d > MaxTimeout:
-		return QueryTimeout, []protocol.Problem{{Rule: "DB-08", Message: fmt.Sprintf("policy: connection %q: timeout must be above 0 and at most %s, not %s", name, duration.Format(MaxTimeout), duration.Format(d))}}
-	}
-	return d, nil
 }
 
 func policyProblems(name string, objects []string) []protocol.Problem {

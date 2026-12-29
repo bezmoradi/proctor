@@ -50,6 +50,12 @@ Under the failing step:
 - the step's `message`, when the assertions don't say it all, such as how many samples an `eventually` took before its window closed;
 - the request and the response, in the report's `evidence` (`request_excerpt`, `response_excerpt`), and for a failed `equal` on `$.status` the response's `error` and `message`.
 
+The report shows the first 4 KB of an answer. The whole answer is in the run's log, which the last line on stderr names after a local run that didn't pass, with what else happened and when: each step, each wait and how busy the computer was ([The log of a run](../reference/cli.md#the-log-of-a-run)):
+
+```sh
+jq 'select(.scenario == "USR-001" and .msg == "step answer")' ~/.proctor/logs/20270104T091502.118Z-run-5f0c2ab91e44.jsonl
+```
+
 A value shown as `[redacted]` is a credential, a secret or a field with a sensitive name, and the line says which and why. Proctor never shows it; compare it on the application's side.
 
 A scenario can also fail with no failing step: on its application log (`app_logs`, with each unexpected line), its approved transcript or log (`transcript_changed`, `log_changed`, with a diff), or an environment invariant it broke (`left_state_behind`). The reason names which ([Results and reasons](../reference/reports.md#results-and-reasons)).
@@ -80,6 +86,8 @@ proctor env down
 
 `env up` prints the number it kept; give that one to `--reuse-instance`. The loop has no end of its own, so stop it with Ctrl-C when you have seen enough passes. Every run uses the same instance, so data one run leaves is there for the next, and a failure can come from that ([Keep an environment up](environments.md#keep-an-environment-up)).
 
+Each run that failed leaves its log in `~/.proctor/logs/`. When the cause of a rare failure isn't in it, compare it with the log of a run that passed, which `--log always` keeps.
+
 A passing run that relied on sampling says so under `RESULT` ([Passes that relied on sampling](../reference/reports.md#passes-that-relied-on-sampling)).
 
 ## 6. Write the issue
@@ -89,4 +97,5 @@ When the failure is real and you can't fix it now, an issue that someone else ca
 - the run ID (`Run ID:`), the tested commit (`provenance.commit` locally, `provenance.tested_commit` in CI) and Proctor's version (`proctor version`);
 - the scenario and step IDs, and the line `run --brief` prints for them, or `report show`'s output;
 - what was expected and what came back, as the report shows them, with secrets still `[redacted]`;
-- the report itself (`--report`), which holds no secret Proctor knows, but does hold what the application answered: read it before you attach it.
+- the report itself (`--report`), which holds no secret Proctor knows, but does hold what the application answered: read it before you attach it;
+- the part of the run's log that shows the failure, after reading it too: it holds whole answers.

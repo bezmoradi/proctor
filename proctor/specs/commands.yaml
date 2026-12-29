@@ -212,7 +212,7 @@ scenarios:
           contains: { $.stdout_text: "INVALID   --rerun-failed: every scenario in proctor/environments/selfcheck/commands-paths/passed.json passed, so there is nothing to run again\n\nNothing was sent to the application.\nRESULT: INVALID (exit 3, local, non-authoritative)\n" }
 
   - id: CMD-006
-    name: run on instances refuses more than environment.instances.max, fewer than 1 and more than 1 without instances.max, has no --timings, and runs one instance without --instances, printing no plan
+    name: run on instances refuses more than environment.instances.max, fewer than 1 and more than 1 without instances.max, has no --timings, and runs one instance without --instances and instances.max, printing no plan
     steps:
       - id: max
         do: cli.run
@@ -296,7 +296,7 @@ scenarios:
           args: [-c, proctor/environments/selfcheck/commands-paths/proctor.yaml, --report, /dev/stdout]
         expect:
           equal: { $.exit_code: 3, $.stdout_text: "" }
-          contains: { $.stderr_text: "proctor run: --report /dev/stdout is a symbolic link; Proctor writes a report only to a new path or over a regular file" }
+          contains: { $.stderr_text: "proctor run: --report /dev/stdout is a symbolic link; Proctor writes only to a new path or over a regular file" }
 
   - id: CMD-008
     name: run and approve refuse a received folder inside the repository, one whose parent is missing and a file that isn't a folder
@@ -438,10 +438,10 @@ scenarios:
         do: cli.run
         with: { command: commands-proctor, args: [version, --json] }
         expect:
-          equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_truncated: false, $.stdout_json.protocol: 2 }
+          equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_truncated: false, $.stdout_json.protocol: 3 }
           matches:
             $.stdout_json.version: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?"
-            $.stdout_text: "(?s)\\{\n  \"result\": \"passed\",\n  \"exit_code\": 0,\n  \"version\": \"[^\"]+\",\n  \"protocol\": 2,\n  \"features\": \\{\n.*\n    \"run\\.instances\": \"0\\.7\\.0\",\n.*\n    \"validate\\.no_git\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\n.*\\}\n\\}\n"
+            $.stdout_text: "(?s)\\{\n  \"result\": \"passed\",\n  \"exit_code\": 0,\n  \"version\": \"[^\"]+\",\n  \"protocol\": 3,\n  \"features\": \\{\n.*\n    \"run\\.instances\": \"0\\.7\\.0\",\n.*\n    \"validate\\.no_git\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\n.*\\}\n\\}\n"
 
   - id: CMD-012
     name: proctor alone, an unknown command, proctor mutants and report alone and the removed logs normalize, report failed and -v exit 3, and --version, alone, names proctor version
@@ -1441,7 +1441,7 @@ scenarios:
             $.stdout_json.mode: local
           matches:
             $.stdout_json.errors[0]: "^writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory$"
-            $.stderr_text: "proctor run: writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\n$"
+            $.stderr_text: "proctor run: writing the report: open /.*/rd/\\.proctor-[0-9]+: no such file or directory\nproctor run: the log of this run is /\\S+/\\.proctor/logs/\\S+-run-[0-9a-f]{12}\\.jsonl\n$"
           length: { $.stdout_json.errors: 1 }
 
   - id: CMD-042
@@ -1495,3 +1495,447 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "proctor drivers pin: driver repo: the manifest docker buildx imagetools inspect --raw read for python:3.13-slim doesn't decode: it isn't JSON at byte 2: invalid character 'o' in literal null (expecting 'u'); nothing was written\nexit 2\n"
+
+  - id: CMD-045
+    name: "proctor skill install writes this release's skill with a record of its files, names its version, links only to files that exist, and changes nothing when run again"
+    steps:
+      - id: fresh
+        do: cli.run
+        with: { command: skill, args: [fresh] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              install: exit 0
+                Wrote the skill of Proctor VERSION to TMP/home/.agents/skills/working-with-proctor.
+                ./skills/working-with-proctor/.proctor-skill.json
+                ./skills/working-with-proctor/SKILL.md
+                ./skills/working-with-proctor/references/drivers.md
+                ./skills/working-with-proctor/references/environment.md
+                ./skills/working-with-proctor/references/fakes.md
+                ./skills/working-with-proctor/references/proofs.md
+              This is the skill of Proctor VERSION, written by `proctor skill install`. Before anything else, run `proctor version`.
+              every link leads to a file
+              install: exit 0
+                Nothing changed: TMP/home/.agents/skills/working-with-proctor already holds the skill of Proctor VERSION.
+                nothing changed on disk
+              install --replace: exit 0
+                Nothing changed: TMP/home/.agents/skills/working-with-proctor already holds the skill of Proctor VERSION.
+                nothing changed on disk
+
+  - id: CMD-046
+    name: "proctor skill install replaces the copy another release wrote, names every file edited, added or removed since and changes nothing until --replace, and never replaces a file in place of the folder"
+    steps:
+      - id: changed
+        do: cli.run
+        with: { command: skill, args: [changed] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              install: exit 0
+                Replaced the skill of Proctor 0.30.0 in TMP/home/.agents/skills/working-with-proctor with that of Proctor VERSION.
+                ./.proctor-skill.json
+                ./SKILL.md
+                ./references/drivers.md
+                ./references/environment.md
+                ./references/fakes.md
+                ./references/proofs.md
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: SKILL.md (edited), notes.md (not written by Proctor), references/retired.md (removed). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
+                nothing changed on disk
+              install --replace: exit 0
+                Replaced TMP/home/.agents/skills/working-with-proctor, which wasn't as Proctor wrote it (SKILL.md (edited), notes.md (not written by Proctor), references/retired.md (removed)), with the skill of Proctor VERSION.
+                ./.proctor-skill.json
+                ./SKILL.md
+                ./references/drivers.md
+                ./references/environment.md
+                ./references/fakes.md
+                ./references/proofs.md
+              install: exit 0
+                Nothing changed: TMP/home/.agents/skills/working-with-proctor already holds the skill of Proctor VERSION.
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: references/mine.md (not written by Proctor). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
+                nothing changed on disk
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: SKILL.md (not written by Proctor), references/drivers.md (not written by Proctor), references/environment.md (not written by Proctor), references/fakes.md (not written by Proctor), references/proofs.md (not written by Proctor). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
+                nothing changed on disk
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor isn't as Proctor wrote it: .proctor-skill.json (not a record Proctor wrote), SKILL.md (not written by Proctor). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --replace
+                nothing changed on disk
+              install: exit 0
+                Wrote the skill of Proctor VERSION to TMP/home/.agents/skills/working-with-proctor.
+              install --replace: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor is a file, not a folder; move it away first
+                nothing changed on disk
+
+  - id: CMD-047
+    name: "proctor skill install refuses a symbolic link in place of the skill's folder or in it, even with --replace, and follows your own link at ~/.agents/skills"
+    steps:
+      - id: links
+        do: cli.run
+        with: { command: skill, args: [links] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              install: exit 0
+                Wrote the skill of Proctor VERSION to TMP/home/.agents/skills/working-with-proctor.
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor is a symbolic link, and Proctor never writes through one, even with --replace; remove the link first
+              install --replace: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor is a symbolic link, and Proctor never writes through one, even with --replace; remove the link first
+                nothing changed on disk
+              install: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor/SKILL.md: a symbolic link in the skill's folder, which Proctor never replaces, even with --replace; remove it first
+              install --replace: exit 3
+                proctor skill install: TMP/home/.agents/skills/working-with-proctor/SKILL.md: a symbolic link in the skill's folder, which Proctor never replaces, even with --replace; remove it first
+                nothing changed on disk
+              install: exit 0
+                Wrote the skill of Proctor VERSION to TMP/home/.agents/skills/working-with-proctor.
+                ./skills/working-with-proctor/.proctor-skill.json
+                ./skills/working-with-proctor/SKILL.md
+                ./skills/working-with-proctor/references/drivers.md
+                ./skills/working-with-proctor/references/environment.md
+                ./skills/working-with-proctor/references/fakes.md
+                ./skills/working-with-proctor/references/proofs.md
+
+  - id: CMD-048
+    name: "proctor skill install --project writes to the repository's top level from any folder in it, refuses outside a repository and never writes through a link in the repository"
+    steps:
+      - id: project
+        do: cli.run
+        with: { command: skill, args: [project] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              install --project: exit 3
+                proctor skill install: --project needs a Git repository, and this folder isn't in one; run it in the repository, or without --project to write to ~/.agents/skills
+              install --project: exit 0
+                Wrote the skill of Proctor VERSION to TMP/repo/.agents/skills/working-with-proctor.
+                ./skills/working-with-proctor/.proctor-skill.json
+                ./skills/working-with-proctor/SKILL.md
+                ./skills/working-with-proctor/references/drivers.md
+                ./skills/working-with-proctor/references/environment.md
+                ./skills/working-with-proctor/references/fakes.md
+                ./skills/working-with-proctor/references/proofs.md
+              written by `proctor skill install --project`
+              install --project: exit 3
+                proctor skill install: TMP/repo/.agents/skills/working-with-proctor isn't as Proctor wrote it: SKILL.md (edited). Nothing was changed. Keep a copy elsewhere of what you need, then run proctor skill install --project --replace
+              install --project --replace: exit 0
+                Replaced TMP/repo/.agents/skills/working-with-proctor, which wasn't as Proctor wrote it (SKILL.md (edited)), with the skill of Proctor VERSION.
+              install --project: exit 3
+                proctor skill install: TMP/repo/.agents/skills is a symbolic link, which can lead out of the repository, and Proctor doesn't write through it; replace it with a folder
+              install --project --replace: exit 3
+                proctor skill install: TMP/repo/.agents is a symbolic link, which can lead out of the repository, and Proctor doesn't write through it; replace it with a folder
+
+  - id: CMD-049
+    name: "proctor skill install that can't write names the folder or file, exits 2 and leaves the skill that was there, or none, but never half of one"
+    steps:
+      - id: broken
+        do: cli.run
+        with: { command: skill, args: [broken] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              install: exit 2
+                proctor skill install: the skill wasn't installed: mkdir TMP/home/.agents/skills: permission denied
+              install: exit 2
+                proctor skill install: the skill wasn't installed: TMP/home/.agents/skills/working-with-proctor can't be written: permission denied
+              install: exit 2
+                proctor skill install: the skill wasn't installed: writing TMP/home/.agents/skills/working-with-proctor/SKILL.md: file too large
+              TMP/home/.agents/skills
+              install: exit 2
+                proctor skill install: the skill wasn't installed: TMP/home/.agents/skills/working-with-proctor can't be written: permission denied
+                nothing changed on disk
+              install: exit 2
+                proctor skill install: the skill wasn't installed: TMP/home/.agents can't be written: permission denied
+                nothing changed on disk
+              install: exit 2
+                proctor skill install: the skill wasn't installed: writing TMP/home/.agents/skills/working-with-proctor/SKILL.md: file too large
+                nothing changed on disk
+              install: exit 2
+                proctor skill install: nothing was changed: open TMP/home/.agents/skills/working-with-proctor/SKILL.md: permission denied
+
+  - id: CMD-050
+    name: "an interrupted or killed proctor skill install leaves the skill that was there, the new one or none, but never half of one, and an interrupted one no temporary folder"
+    steps:
+      - id: interrupted
+        do: cli.run
+        with: { command: skill, args: [interrupted] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              0 half skills, 0 temporary folders left behind
+
+  - id: CMD-051
+    name: proctor approve refuses an approved or received transcript or log that changed since the run and a received manifest that names another file, and writes nothing through a folder that became a link or a file while it asked
+    steps:
+      - id: refused
+        do: cli.run
+        with: { command: approving, args: [refused] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == nothing-approved
+              run exit 1
+              proctor/approved/a/ONE.transcript.yaml: no approved transcript yet
+              proctor/approved/a/ONE.log: no approved log yet
+              proctor/approved/a/MANY.log: no approved log yet
+              == approved-log-made-since-the-run
+              proctor approve: proctor/approved/a/ONE.log changed since the run (sha256 SHA, the run compared with none); run again, then approve
+              approve exit 3
+              == approved-transcript-made-since-the-run
+              proctor approve: proctor/approved/a/ONE.transcript.yaml changed since the run (sha256 SHA, the run compared with none); run again, then approve
+              approve exit 3
+              == all-changed
+              run exit 1
+              proctor/approved/a/ONE.transcript.yaml: differs from the approved transcript
+              proctor/approved/a/ONE.log: differs from the approved log
+              proctor/approved/a/MANY.log: differs from the approved log
+              == approved-log-gone-since-the-run
+              proctor approve: proctor/approved/a/ONE.log changed since the run (sha256 none, the run compared with SHA); run again, then approve
+              approve exit 3
+              == received-transcript-changed
+              proctor approve: a/ONE.transcript.yaml changed after the run wrote it (sha256 SHA, the run recorded SHA)
+              approve exit 3
+              == received-log-changed
+              proctor approve: a/ONE.log changed after the run wrote it (sha256 SHA, the run recorded SHA)
+              approve exit 3
+              == received-log-is-a-link
+              proctor approve: TMP/received/a/ONE.log is a symbolic link, not a regular file
+              approve exit 3
+              == log-meant-for-another-file
+              proctor approve: ONE's approved log is proctor/approved/a/ONE.log, but the run recorded proctor/env/up.sh
+              approve exit 3
+              == log-read-from-another-file
+              proctor approve: the manifest names "a/MANY.log" for the log of ONE, not the file a run writes
+              approve exit 3
+              == transcript-meant-for-another-file
+              proctor approve: ONE's approved transcript is proctor/approved/a/ONE.transcript.yaml, but the run recorded proctor/env/up.sh
+              approve exit 3
+              == folder-became-a-link
+              proctor approve: writing proctor/approved/a/MANY.log: TMP/approving/proctor/approved/a is a symbolic link, not a folder; approved files are written only through real folders of the repository
+              approve exit 2
+              == upper-folder-became-a-link
+              proctor approve: writing proctor/approved/a/MANY.log: TMP/approving/proctor/approved is a symbolic link, not a folder; approved files are written only through real folders of the repository
+              approve exit 2
+              == folder-became-a-file
+              proctor approve: writing proctor/approved/a/MANY.log: TMP/approving/proctor/approved/a is a file, not a folder; approved files are written only through real folders of the repository
+              approve exit 2
+              proctor/approved/a
+              == file-became-a-link
+              proctor approve: writing proctor/approved/a/MANY.log: TMP/approving/proctor/approved/a/MANY.log is a symbolic link; Proctor writes only to a new path or over a regular file, so remove the link or choose another path
+              approve exit 2
+              TMP/elsewhere/f
+              proctor/approved/a/ONE.log
+              proctor/approved/a/ONE.transcript.yaml
+              kept
+              == folder-went-away
+              approved  proctor/approved/a/MANY.log
+              approve exit 0
+              proctor/approved/a/MANY.log
+
+  - id: CMD-052
+    name: proctor approve on a terminal shows each received transcript and log, a table's too, that differs from its approved one, writes those answered with y or yes and leaves the others, and the next run compares with them
+    steps:
+      - id: answers
+        do: cli.run
+        with: { command: approving, args: [answers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == nothing-approved
+              run exit 1
+              proctor/approved/a/ONE.transcript.yaml: no approved transcript yet
+              proctor/approved/a/ONE.log: no approved log yet
+              proctor/approved/a/MANY.log: no approved log yet
+
+              ONE  (a)  proctor/approved/a/ONE.transcript.yaml
+              no approved transcript yet; the whole received transcript:
+              @@ -1,0 +1,25 @@
+              +format: "proctor-transcript/1"
+              +scenario: "ONE"
+              +specification: "a"
+              +steps:
+              +  - do: "cli.run"
+              +    fact:
+              +      command: "order"
+              +      cpu_system_ms: "<cpu_system>"
+              +      cpu_user_ms: "<cpu_user>"
+              +      duration_ms: "<duration>"
+              +      exit_code: 0
+              +      killed: false
+              +      max_rss_kib: "<max_rss>"
+              +      overflow: false
+              +      stderr_text: ""
+              +      stderr_truncated: false
+              +      stdout_text: "ordered\n"
+              +      stdout_truncated: false
+              +      timed_out: false
+              +    id: "order"
+              +    phase: "verification"
+              +    with:
+              +      args:
+              +        - "tea"
+              +      command: "order"
+              25 lines added
+              Approve proctor/approved/a/ONE.transcript.yaml? [y/N] y
+              approved  proctor/approved/a/ONE.transcript.yaml
+
+              ONE  (a)  proctor/approved/a/ONE.log
+              no approved log yet; the whole received log:
+              @@ -1,0 +1,3 @@
+              +format: "proctor-log/1"
+              +INFO took item=tea
+              +unparsed lines: 0
+              3 lines added
+              Approve proctor/approved/a/ONE.log? [y/N] YES
+              approved  proctor/approved/a/ONE.log
+
+              MANY  (a)  proctor/approved/a/MANY.log
+              no approved log yet; the whole received log:
+              @@ -1,0 +1,4 @@
+              +format: "proctor-log/1"
+              +INFO took item=milk
+              +INFO took item=salt
+              +unparsed lines: 0
+              4 lines added
+              Approve proctor/approved/a/MANY.log? [y/N] y
+              approved  proctor/approved/a/MANY.log
+
+              3 of 3 written. Review them in the pull request like any protected change.
+              approve exit 0
+              proctor/approved/a/MANY.log: INFO took item=milk|INFO took item=salt|
+              proctor/approved/a/ONE.log: INFO took item=tea|
+              proctor/approved/a/ONE.transcript.yaml:  stdout_text: "ordered
+              "|
+              == all-approved
+              run exit 0
+
+              Nothing to approve: every received transcript and log picked matches its approved one.
+              approve exit 0
+              == transcript-changed
+              run exit 1
+              proctor/approved/a/ONE.transcript.yaml: differs from the approved transcript
+              skipped   ONE: proctor/approved/a/ONE.log already holds the received log
+
+              ONE  (a)  proctor/approved/a/ONE.transcript.yaml
+              @@ -15,5 +15,5 @@
+                     stderr_text: ""
+                     stderr_truncated: false
+              -      stdout_text: "ordered\n"
+              +      stdout_text: "ordered,twice\n"
+                     stdout_truncated: false
+                     timed_out: false
+              1 line removed and 1 added
+              Approve proctor/approved/a/ONE.transcript.yaml? [y/N] 
+              not approved  proctor/approved/a/ONE.transcript.yaml
+
+              0 of 1 written; nothing changed under approved/.
+              approve exit 0
+              skipped   ONE: proctor/approved/a/ONE.log already holds the received log
+
+              ONE  (a)  proctor/approved/a/ONE.transcript.yaml
+              @@ -15,5 +15,5 @@
+                     stderr_text: ""
+                     stderr_truncated: false
+              -      stdout_text: "ordered\n"
+              +      stdout_text: "ordered,twice\n"
+                     stdout_truncated: false
+                     timed_out: false
+              1 line removed and 1 added
+              Approve proctor/approved/a/ONE.transcript.yaml? [y/N] y
+              approved  proctor/approved/a/ONE.transcript.yaml
+
+              1 of 1 written. Review them in the pull request like any protected change.
+              approve exit 0
+              == logs-changed
+              run exit 1
+              proctor/approved/a/ONE.log: differs from the approved log
+              proctor/approved/a/MANY.log: differs from the approved log
+
+              ONE  (a)  proctor/approved/a/ONE.log
+              @@ -1,3 +1,3 @@
+               format: "proctor-log/1"
+              -INFO took item=tea
+              +INFO gave item=tea
+               unparsed lines: 0
+              1 line removed and 1 added
+              Approve proctor/approved/a/ONE.log? [y/N] yes
+              approved  proctor/approved/a/ONE.log
+
+              MANY  (a)  proctor/approved/a/MANY.log
+              @@ -1,4 +1,4 @@
+               format: "proctor-log/1"
+              -INFO took item=milk
+              -INFO took item=salt
+              +INFO gave item=milk
+              +INFO gave item=salt
+               unparsed lines: 0
+              2 lines removed and 2 added
+              Approve proctor/approved/a/MANY.log? [y/N] no
+              not approved  proctor/approved/a/MANY.log
+
+              1 of 2 written. Review them in the pull request like any protected change.
+              approve exit 0
+              proctor/approved/a/MANY.log: INFO took item=milk|INFO took item=salt|
+              proctor/approved/a/ONE.log: INFO gave item=tea|
+              proctor/approved/a/ONE.transcript.yaml:  stdout_text: "ordered,twice
+              "|
+              == one-log-left
+              run exit 1
+              proctor/approved/a/MANY.log: differs from the approved log
+
+              MANY  (a)  proctor/approved/a/MANY.log
+              @@ -1,4 +1,4 @@
+               format: "proctor-log/1"
+              -INFO took item=milk
+              -INFO took item=salt
+              +INFO gave item=milk
+              +INFO gave item=salt
+               unparsed lines: 0
+              2 lines removed and 2 added
+              Approve proctor/approved/a/MANY.log? [y/N] n
+              not approved  proctor/approved/a/MANY.log
+
+              0 of 1 written; nothing changed under approved/.
+              approve exit 0
+
+  - id: CMD-053
+    name: "the note about a newer proctor says when it refuses the project's requires.proctor and where the edits are listed, and stays away when the project needs a newer one still or this build came after that release"
+    steps:
+      - id: update
+        do: cli.run
+        with: { command: review, args: [update] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == newer
+              proctor 99.2.0 is available (you have VERSION). To update:
+              == newer-than-the-project
+              proctor 99.2.0 is available (you have VERSION), and it refuses proctor/proctor.yaml, which is written for 99.0: moving to 99.2 needs the edits listed under Breaking changes in https://github.com/bezmoradi/proctor/releases/tag/v99.1.0, https://github.com/bezmoradi/proctor/releases/tag/v99.2.0, and requires.proctor set to "99.2". Then update:
+              == much-newer-than-the-project
+              proctor 99.2.0 is available (you have VERSION), and it refuses proctor/proctor.yaml, which is written for 98.0: moving to 99.2 needs the edits listed under Breaking changes in the notes of each release from 98.1 to 99.2 on https://github.com/bezmoradi/proctor/releases, and requires.proctor set to "99.2". Then update:
+              == of-the-projects-series
+              proctor 99.2.0 is available (you have VERSION). To update:
+              == older-than-the-project
+              nothing
+              == project-names-no-series
+              proctor 99.2.0 is available (you have VERSION). To update:
+              == the-release-this-build-came-after: as it should

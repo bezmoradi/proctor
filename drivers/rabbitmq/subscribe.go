@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +19,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 type subscribeArgs struct {
@@ -62,7 +63,7 @@ func (d *Driver) subscribe(ctx context.Context, p protocol.CallParams, start tim
 	switch {
 	case a.Exchange == "" || a.Exchange == DefaultName:
 		return refuse("%s (%s)", errDefaultBind, ruleArgs)
-	case !d.pol.has(d.pol.bindX, a.Exchange):
+	case !slices.Contains(d.pol.bindX, a.Exchange):
 		return refuse("exchange %q isn't in the policy's %s (%s), so nothing is bound (%s)", a.Exchange, keyBindX, listText(d.pol.bindX), rulePolicy)
 	case strings.ContainsFunc(a.RoutingKey, unicode.IsControl) || len(a.RoutingKey) > MaxKey:
 		return refuse("routing_key, with the saved values inserted, holds a control character or is longer than %d bytes, so nothing is bound (%s)", MaxKey, ruleArgs)
@@ -234,7 +235,7 @@ func (s *subscription) keep(m amqp.Delivery) {
 	}
 	if utf8.Valid(m.Body) {
 		entry["text"] = string(m.Body)
-		if j, ok := parseJSON(m.Body); ok {
+		if j, err := onejson.Decode(m.Body); err == nil {
 			entry["json"] = j
 		}
 	} else {
@@ -366,19 +367,6 @@ func floatJSON(f float64, bits int) any {
 		return "-inf"
 	}
 	return json.Number(strconv.FormatFloat(f, 'g', -1, bits))
-}
-
-func parseJSON(b []byte) (any, bool) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, false
-	}
-	return v, true
 }
 
 func (d *Driver) messages(p protocol.CallParams, start time.Time) (protocol.CallResult, error) {

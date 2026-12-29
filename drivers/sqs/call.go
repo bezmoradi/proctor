@@ -26,6 +26,7 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 type sendInput struct {
@@ -156,7 +157,7 @@ func (d *Driver) send(ctx context.Context, raw any) (protocol.CallResult, error)
 		Fact: map[string]any{"message_id": id},
 		Evidence: protocol.Evidence{
 			Summary:        fmt.Sprintf("send to %s -> message %s", q.label(), id),
-			RequestExcerpt: d.scrub(cut(text, excerptBytes)),
+			RequestExcerpt: cut(d.scrub(text), excerptBytes),
 		},
 	}, nil
 }
@@ -305,7 +306,7 @@ func (d *Driver) peekQueue(ctx context.Context, q *queue, limit int, h *holder) 
 				"body_text":  text,
 				"attributes": attributes(msg.MessageAttributes),
 			}
-			if v, ok := parseJSON(text); ok {
+			if v, reason, _ := onejson.DecodeStrict([]byte(text)); reason == "" {
 				m["body"] = v
 			}
 			messages = append(messages, m)
@@ -634,67 +635,6 @@ func rootCause(err error) string {
 		err = oe.Err
 	}
 	return err.Error()
-}
-
-func parseJSON(text string) (any, bool) {
-	b := []byte(text)
-	if !json.Valid(b) || hasDuplicateKey(b) {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	return v, true
-}
-
-func hasDuplicateKey(b []byte) bool {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	type frame struct {
-		object bool
-		keys   map[string]bool
-		key    bool
-	}
-	var stack []*frame
-	for {
-		tok, err := dec.Token()
-		if err == io.EOF {
-			return false
-		}
-		if err != nil {
-			return false
-		}
-		var top *frame
-		if len(stack) > 0 {
-			top = stack[len(stack)-1]
-		}
-		if delim, ok := tok.(json.Delim); ok && (delim == '}' || delim == ']') {
-			stack = stack[:len(stack)-1]
-			if len(stack) > 0 && stack[len(stack)-1].object {
-				stack[len(stack)-1].key = true
-			}
-			continue
-		}
-		if top != nil && top.object && top.key {
-			k, _ := tok.(string)
-			if top.keys[k] {
-				return true
-			}
-			top.keys[k] = true
-			top.key = false
-			continue
-		}
-		if delim, ok := tok.(json.Delim); ok {
-			stack = append(stack, &frame{object: delim == '{', keys: map[string]bool{}, key: delim == '{'})
-			continue
-		}
-		if top != nil && top.object {
-			top.key = true
-		}
-	}
 }
 
 func cut(s string, n int) string {

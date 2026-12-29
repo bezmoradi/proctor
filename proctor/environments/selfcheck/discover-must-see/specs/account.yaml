@@ -1,0 +1,21 @@
+scenarios:
+  - id: ACCOUNT-001
+    name: an account of 10 takes a deposit and gives a withdrawal, or refuses one larger than what it holds
+    steps:
+      - id: deposit
+        do: cli.run
+        with: { command: deposit, args: ["${run.id}", "5"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.outcome: done } }
+      - id: withdraw
+        do: cli.run
+        with: { command: withdraw, args: ["${run.id}", "3"] }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_json.outcome: "^(done|refused)$" } }
+      - id: total
+        do: cli.run
+        with: { command: total, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 }, at_least: { $.stdout_json.held: 0 } }
+    cleanup:
+      - id: close
+        do: cli.run
+        with: { command: close, args: ["${run.id}"] }
+        expect: { equal: { $.exit_code: 0 } }

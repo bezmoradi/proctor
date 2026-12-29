@@ -68,7 +68,7 @@ func (d *Driver) checkGroup(a groupArgs) error {
 	refuse := func(format string, args ...any) error {
 		return protocol.Lastingf(protocol.CauseInvalidRequest, format, args...)
 	}
-	if !has(d.groups, a.Group) {
+	if !slices.Contains(d.groups, a.Group) {
 		return refuse("consumer group %q isn't in the policy's %s (%s), so nothing is read (%s)", a.Group, groupsKey, listText(d.groups), rulePolicy)
 	}
 	if len(a.Topics) == 0 || len(a.Topics) > MaxTopics {
@@ -80,7 +80,7 @@ func (d *Driver) checkGroup(a groupArgs) error {
 			return refuse("topics[%d] repeats topics[%d] (%s), so nothing is read (%s)", i, j, t, ruleArgs)
 		}
 		seen[t] = i
-		if !has(d.reads, t) && !has(d.produces, t) {
+		if !slices.Contains(d.reads, t) && !slices.Contains(d.produces, t) {
 			return refuse("topic %q is in neither %s nor %s of the policy, so nothing is read (%s)", t, readTopicsKey, produceKey, rulePolicy)
 		}
 	}

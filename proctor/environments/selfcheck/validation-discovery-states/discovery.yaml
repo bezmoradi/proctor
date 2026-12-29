@@ -1,0 +1,64 @@
+version: 1
+seeds: [1]
+budget: { cases: 10, wall: 5m, shrink: 10 }
+sequences:
+  - id: KV-PARTS
+    from: KV-001
+    operations: [put, get]
+    length: { min: 1, max: 8 }
+    model:
+      writes: [put]
+      states: [off]
+      reads: { get: { fact: $.stdout_json.value, absent: null } }
+  - id: KV-NAMES
+    from: KV-001
+    operations: [put, get]
+    length: { min: 1, max: 8 }
+    model:
+      states: [off, off, refused, on, up]
+      start: gone
+      moves: { put: { off: high, down: on, on: refused } }
+      refused: { equal: { $.exit_code: 1 } }
+      reads: { get: { fact: $.stdout_json.value } }
+  - id: KV-REACH
+    from: KV-001
+    operations: [put, get]
+    length: { min: 1, max: 3 }
+    model:
+      states: [off, on, up, stray]
+      start: off
+      moves: { put: { off: on, on: up, up: refused, stray: off } }
+      reads: { get: { fact: $.stdout_json.value } }
+  - id: KV-UNUSED
+    from: KV-001
+    operations: [put, get]
+    length: { min: 1, max: 3 }
+    arguments:
+      put: { key: "$.args[0]" }
+    domains: { key: { enum: { values: [a, b] } } }
+    model:
+      states: [off, on]
+      start: off
+      moves: { put: { off: on, on: off }, gone: { off: on, on: off } }
+      refused: { equal: { $.exit_code: 1 } }
+      reads: { get: { fact: $.stdout_json.value } }
+  - id: KV-CLAIM
+    from: KV-001
+    operations: [del, get]
+    length: { min: 1, max: 3 }
+    model:
+      states: [off, on]
+      start: off
+      moves: { del: { off: on, on: refused } }
+      refused: { equal: { $.exit_code: 1, $.stdout_json.error: "${run.id}", "$['exit_code']": 1 } }
+      reads: { get: { fact: $.stdout_json.value } }
+  - id: KV-EMPTY
+    from: KV-001
+    operations: [put, get]
+    length: { min: 1, max: 3 }
+    model:
+      states: [off, on]
+      start: off
+      moves: { put: { off: on, on: refused } }
+      refused: {}
+      reads: { get: { fact: value } }

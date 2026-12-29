@@ -103,7 +103,7 @@ func stepsOf(p string, sc *model.Scenario) []stepAt {
 	return out
 }
 
-func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]string) {
+func (r *Report) validateSpec(sf SpecFile, c *model.Config, firstIn map[string]string) {
 	p, s := sf.Path, sf.Spec
 	if len(s.Scenarios) == 0 && len(s.Tables) == 0 && !r.incomplete[p] {
 		r.add(Violation, "INT-04", p, "the specification defines no scenarios; add at least one scenario or table")
@@ -116,19 +116,20 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 			r.add(Invalid, "INT-02", p, "tables[%d]: invalid table id %q; a table id, like a scenario id, is a letter or digit followed by up to 127 letters, digits, '.', '_' or '-'", i, id)
 		}
 	}
-	r.savedIn = map[string]string{}
+	savedIn := map[string]string{}
 	for i := range s.Scenarios {
 		sc := &s.Scenarios[i]
 		for _, list := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup} {
 			for _, st := range list {
 				for name := range st.Save {
-					if _, seen := r.savedIn[name]; !seen {
-						r.savedIn[name] = sc.ID
+					if _, seen := savedIn[name]; !seen {
+						savedIn[name] = sc.ID
 					}
 				}
 			}
 		}
 	}
+	r.savedIn[p] = savedIn
 	logTables := map[string]bool{}
 	logRefTables := map[string]bool{}
 	local := map[string]string{}
@@ -139,25 +140,25 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 		if sc.Case != nil {
 			where = fmt.Sprintf("table %s case", sc.Case.Label())
 		}
+		firstHere, here := local[sc.ID]
 		if !idPattern.MatchString(sc.ID) {
 			r.add(Invalid, "INT-02", p, "%s: invalid id %q; an id is a letter or digit, then up to 127 letters, digits, '.', '_' or '-'", where, sc.ID)
 		} else if strings.EqualFold(sc.ID, model.FixturesPhase) {
 			r.add(Invalid, "INT-02", p, "%s: id %q is the name the fixtures run under, in any letter case, so its ${run.id} and its lines in the report could be the fixtures'; give it another id", where, sc.ID)
-		} else if other, dup := seen[sc.ID]; dup {
+		} else if other := firstIn[sc.ID]; here || other != p {
 			kind := "scenario"
 			if sc.Case != nil {
 				kind = "case"
 			}
-			if first, here := local[sc.ID]; here {
-				r.add(Invalid, "INT-02", p, "%s: %s id %q is also used by %s in this file; the drivers' descriptions of steps are keyed by file and id, so theirs can't be told apart, and the checks that use them are skipped for every scenario with this id and every table with a case of it until the id is unique", where, kind, sc.ID, first)
+			if here {
+				r.add(Invalid, "INT-02", p, "%s: %s id %q is also used by %s in this file; the drivers' descriptions of steps are keyed by file and id, so theirs can't be told apart, and the checks that use them are skipped for every scenario with this id and every table with a case of it until the id is unique", where, kind, sc.ID, firstHere)
 			} else {
 				r.add(Invalid, "INT-02", p, "%s: %s id %q is also used in %s; give each scenario and case an id of its own", where, kind, sc.ID, other)
 			}
 		} else {
-			seen[sc.ID] = p
 			r.ScenarioIDs = append(r.ScenarioIDs, sc.ID)
 		}
-		if _, here := local[sc.ID]; !here {
+		if !here {
 			local[sc.ID] = where
 			if sc.Case != nil {
 				local[sc.ID] = "table " + sc.Case.Label()
@@ -206,7 +207,7 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, seen map[string]stri
 		for _, at := range stepsOf(p, sc) {
 			r.quietly(at.quiet, func() {
 				r.validateStep(p, at, sc, c, ids, saved, laterRow && !at.setup && !at.teardown || at.teardown && !sc.Case.Last)
-				r.checkHandles(p, at, sc, hs)
+				r.checkHandles(p, at, sc, c, hs)
 			})
 			for name := range at.step.Save {
 				saved[name] = true
@@ -466,19 +467,26 @@ type handleScope struct {
 	later  map[string]string
 }
 
-func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, hs handleScope) {
+func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, c *model.Config, hs handleScope) {
 	st := at.step
-	if st.As == "" && st.On == "" {
+	used := c.HandlesOf(st)
+	if st.As == "" && len(used) == 0 {
 		return
 	}
 	where := fmt.Sprintf("%s (%s)", at.label, st.ID)
 	driver, _, _ := model.SplitDo(st.Do)
-	for _, f := range []struct{ key, name string }{{"as", st.As}, {"on", st.On}} {
-		if f.name != "" && !model.HandleName.MatchString(f.name) {
-			r.add(Invalid, "HND-01", p, "%s: %s %q isn't a valid handle name (a lower-case letter, then lower-case letters, digits or _)", where, f.key, f.name)
+	badName := func(where, key, name string) {
+		if !model.HandleName.MatchString(name) {
+			r.add(Invalid, "HND-01", p, "%s: %s %q isn't a valid handle name (a lower-case letter, then lower-case letters, digits or _)", where, key, name)
 		}
 	}
-	if st.As != "" && st.On != "" {
+	if st.As != "" {
+		badName(where, "as", st.As)
+	}
+	for _, on := range used {
+		badName(on.In(where), "on", on.Name)
+	}
+	if st.As != "" && len(used) > 0 {
 		r.add(Invalid, "HND-04", p, "%s: a step can't have both as and on; it either opens a handle or uses one", where)
 	}
 	switch {
@@ -489,16 +497,17 @@ func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, hs handle
 	case sc.Case != nil && !sc.Case.Multi:
 		r.add(Invalid, "HND-08", p, "%s: a table's setup and cleanup can't open or use handles, because the table's cases can't use them", where)
 	}
-	if st.On != "" {
-		d, ok := hs.opened[st.On]
+	for _, on := range used {
+		where := on.In(where)
+		d, ok := hs.opened[on.Name]
 		switch {
 		case ok && d != "" && driver != "" && d != driver:
-			r.add(Invalid, "HND-07", p, "%s: on %q names a handle of driver %s, but this step's driver is %s; a handle can only be used by the driver that opened it", where, st.On, d, driver)
+			r.add(Invalid, "HND-07", p, "%s: on %q names a handle of driver %s, but this step's driver is %s; a handle can only be used by the driver that opened it", where, on.Name, d, driver)
 		case ok:
-		case hs.later[st.On] != "" && hs.later[st.On] != st.ID:
-			r.add(Invalid, "HND-03", p, "%s: on %q names a handle that is opened only later, by step %s; open it with as in an earlier step", where, st.On, hs.later[st.On])
+		case hs.later[on.Name] != "" && hs.later[on.Name] != st.ID:
+			r.add(Invalid, "HND-03", p, "%s: on %q names a handle that is opened only later, by step %s; open it with as in an earlier step", where, on.Name, hs.later[on.Name])
 		default:
-			r.add(Invalid, "HND-03", p, "%s: on %q doesn't name a handle opened with as by an earlier step of this scenario; open it with as in an earlier step, or correct the name", where, st.On)
+			r.add(Invalid, "HND-03", p, "%s: on %q doesn't name a handle opened with as by an earlier step of this scenario; open it with as in an earlier step, or correct the name", where, on.Name)
 		}
 	}
 	if st.As != "" {
@@ -513,12 +522,18 @@ func (r *Report) checkHandles(p string, at stepAt, sc *model.Scenario, hs handle
 	}
 }
 
+func (r *Report) checkIdentitiesDeclared(p, where string, st *model.Step, c *model.Config) {
+	for _, id := range c.IdentitiesOf(st) {
+		if _, declared := c.Identities[id.Name]; !declared {
+			r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml; declare it under identities, or name a declared one", id.In(where), id.Name)
+		}
+	}
+}
+
 func (r *Report) checkIdentity(p, where string, at stepAt, c *model.Config) {
 	st := at.step
+	r.checkIdentitiesDeclared(p, where, st, c)
 	id, declared := c.Identities[st.Identity]
-	if st.Identity != "" && !declared {
-		r.add(Invalid, "INT-12", p, "%s: identity %q is not declared in proctor.yaml; declare it under identities, or name a declared one", where, st.Identity)
-	}
 	if st.Variant == "" {
 		return
 	}
@@ -620,7 +635,9 @@ func CleanupNeedsGuard(sc *model.Scenario, phase string, i int, in model.StepInf
 			saved[name] = true
 		}
 	}
-	return described{info: in, runScope: targetsRunScoped(in.ExactTargets, saved)}.fixedTarget()
+	return slices.ContainsFunc(eachChange(in), func(ch model.StepInfo) bool {
+		return ch.Destructive && described{info: ch, runScope: targetsRunScoped(ch.ExactTargets, saved)}.fixedTarget()
+	})
 }
 
 func hasTime(st *model.Step) bool {
@@ -631,7 +648,7 @@ func (r *Report) checkTimeout(p, where string, st *model.Step, c *model.Config) 
 	if st.Timeout == "" {
 		return
 	}
-	d, err := parseDuration(st.Timeout)
+	d, err := model.ParseDuration(st.Timeout)
 	switch {
 	case err != nil:
 		r.add(Invalid, "TIME-13", p, "%s: timeout: %v", where, err)
@@ -649,7 +666,7 @@ func (r *Report) checkDriverTimeout(p, where string, st *model.Step, in model.St
 		return
 	}
 	if st.Timeout != "" {
-		if d, err := parseDuration(st.Timeout); err == nil && d > in.Timeout {
+		if d, err := model.ParseDuration(st.Timeout); err == nil && d > in.Timeout {
 			r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than %s (%s), at which the driver stops the call anyway; shorten the step's timeout, or raise that one in proctor.yaml", where, duration.Format(d), in.TimeoutFrom, duration.Format(in.Timeout))
 		}
 		return
@@ -701,7 +718,7 @@ func (r *Report) checkTime(p, where string, st *model.Step, laterRow bool) {
 
 func (r *Report) checkWindow(p, where, name, field, windowText, everyText string) {
 	t := struct{ name, field, window, every string }{name, field, windowText, everyText}
-	window, werr := parseDuration(t.window)
+	window, werr := model.ParseDuration(t.window)
 	if t.window == "" {
 		r.add(Invalid, "TIME-07", p, "%s: %s.%s is required", where, t.name, t.field)
 	} else if werr != nil {
@@ -713,7 +730,7 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	var eerr error
 	if t.every != "" {
 		label = t.name + ".every"
-		if every, eerr = parseDuration(t.every); eerr != nil {
+		if every, eerr = model.ParseDuration(t.every); eerr != nil {
 			r.add(Invalid, "TIME-07", p, "%s: %s: %v", where, label, eerr)
 		}
 	}
@@ -1359,24 +1376,26 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		case saved[name]:
 		case name+"." == expr.UUIDPrefix:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; for a random UUID, write ${%s<label>}, such as ${%sevent}, which is the same wherever the scenario uses that label", where, name, expr.UUIDPrefix, expr.UUIDPrefix)
-		case sc != nil && r.savedIn[name] != "" && r.savedIn[name] != sc.ID:
-			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; scenario %s saves %s, but a saved value doesn't carry from one scenario to another: save it in an earlier step of this one, or in a fixture step, which every scenario reads as ${%s%s}", where, name, r.savedIn[name], name, expr.FixturePrefix, name)
+		case sc != nil && r.savedIn[p][name] != "" && r.savedIn[p][name] != sc.ID:
+			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; scenario %s saves %s, but a saved value doesn't carry from one scenario to another: save it in an earlier step of this one, or in a fixture step, which every scenario reads as ${%s%s}", where, name, r.savedIn[p][name], name, expr.FixturePrefix, name)
 		default:
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't saved by an earlier step of this scenario; save it in an earlier step, correct the name, or write $${%s} for the text ${%s} itself", where, name, name, name)
 		}
 	case expr.IsFixture(name):
 		r.checkFixtureRef(p, where, name, saved, c)
-	case expr.IsFill(name):
+	case refs.ValidFill(name):
 		if !inWith {
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} may be used only in with", where, name)
 		}
-	case expr.IsSecret(name):
+	case refs.ValidSecret(name):
 		switch {
 		case place == placeOther:
 			r.add(Invalid, "AUTH-07", p, "%s: ${%s} may be used only in with, at an argument its driver takes a secret in, as the key of ${hmac...}, and in excludes and differs, which check that a value doesn't hold it or isn't it", where, name)
-		case !slices.Contains(c.Secrets, expr.SecretName(name)):
-			r.add(Invalid, "AUTH-07", p, "%s: secret %q is not declared in proctor.yaml; declare it under secrets", where, expr.SecretName(name))
+		case !slices.Contains(c.Secrets, refs.SecretName(name)):
+			r.add(Invalid, "AUTH-07", p, "%s: secret %q is not declared in proctor.yaml; declare it under secrets", where, refs.SecretName(name))
 		}
+	case refs.IsSecret(name):
+		r.add(Invalid, "EXE-02", p, "%s: ${%s}: %q isn't a secret's name; write a letter or _ followed by letters, digits or _", where, name, strings.TrimPrefix(name, "secret."))
 	case strings.HasPrefix(name, "instance."):
 		r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't an instance reference; a step, an expectation or an invariant can use ${%s}, ${%s} and ${%s}", where, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir)
 	case strings.HasPrefix(name, "row."):

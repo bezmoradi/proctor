@@ -15,11 +15,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
 	"proctor/internal/runner"
 )
 
@@ -243,7 +243,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	if o.instances > e.MaxInstances() {
 		return stopped(exitInvalid, tooManyInstances(o.instances, be.origin.what+"'s proctor.yaml", e.MaxInstances()))
 	}
-	place, what, err := openEnvPlace(be.cfg.InstancePrefix(), o.repoDir)
+	place, what, err := openEnvPlace(ctx, be.cfg.InstancePrefix(), o.repoDir)
 	if err != nil {
 		return stopped(pathErrorCode(err), what+err.Error())
 	}
@@ -251,7 +251,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	if err != nil {
 		return stopped(exitError, "taking the environment from "+be.origin.what+": "+err.Error())
 	}
-	defer os.RemoveAll(dir)
+	defer func() { sayIfLeft(o.progressOut, "proctor run", dir, os.RemoveAll(dir)) }()
 	sizes, err := exportEntries(repo, be.files, dir)
 	if err != nil {
 		return stopped(exitError, "taking the environment from "+be.origin.what+": "+err.Error())
@@ -272,16 +272,15 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	s := envScripts{prepare: abs(e.Prepare), up: abs(e.Up), down: abs(e.Down), workDir: dir, checkout: o.repoDir, binding: model.InstanceBinding, prefix: be.cfg.InstancePrefix(),
 		env: func(set ...string) []string { return lifecycle.MinimalScriptEnv(o.envVars, set...) }}
 	files := specFiles(rep)
-	iq := newInstanceQueue(rep, files, o.instances)
-	used := iq.used
-	if !o.brief && iq.fewer != "" {
-		fmt.Fprintf(o.progressOut, "proctor run: %s\n", iq.fewer)
-	}
-	slots, code, msg := takeSlots(place.base, used, e.MaxInstances(), be.origin.what+"'s proctor.yaml", "this run needs "+plural.Count(used, "free instance number"), o.progressOut)
+	share := shareOut(rep, files, e, be.origin.what+"'s proctor.yaml")
+	count := share.count(o.instances)
+	slots, code, msg := takeSlots(ctx, place.base, share.request(o.instances, &count), o.progressOut)
 	if slots == nil {
 		return stopped(code, msg)
 	}
 	defer slots.Release()
+	used := len(slots.Indexes)
+	share.say(o.progressOut, o.brief, count, o.instances, used)
 	doc := &instancesDoc{Runs: make([]instanceRun, used)}
 	ar.Instances = doc
 	lives := make([]*instanceLife, used)
@@ -333,31 +332,29 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	codes, whys := make([]int, used), make([]string, used)
 	var wg sync.WaitGroup
-	var upCaught firstPanic
+	var upCaught parallel.FirstPanic
 	for k, l := range lives {
 		wg.Go(func() {
-			defer upCaught.catch()
+			defer upCaught.Catch()
 			codes[k], whys[k] = l.startUp(ctx, o.upTimeout, hidden)
 		})
 	}
 	wg.Wait()
 	defer func() {
-		doc.finish(scrub)
-		ar.saveUnfinished(o.reportTo.path, o.progressOut, rep, out, code, ctx.Err() != nil)
 		problems := make([]string, used)
 		var down sync.WaitGroup
-		var downCaught firstPanic
+		var downCaught parallel.FirstPanic
 		for k, l := range lives {
 			if l.run.Up == nil {
 				continue
 			}
 			down.Go(func() {
-				defer downCaught.catch()
+				defer downCaught.Catch()
 				problems[k] = l.stopDown(ctx, o.downTimeout, hidden)
 			})
 		}
 		down.Wait()
-		defer downCaught.raise()
+		defer downCaught.Raise()
 		aborted, failed := ctx.Err() != nil, false
 		if aborted {
 			code = runner.WorseExit(code, exitError)
@@ -381,7 +378,11 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 			code = runner.WorseExit(code, exitError)
 		}
 	}()
-	upCaught.raise()
+	defer func() {
+		doc.finish(scrub)
+		ar.saveUnfinished(o.reportTo.path, o.progressOut, rep, out, code, ctx.Err() != nil)
+	}()
+	upCaught.Raise()
 	for k, why := range whys {
 		if why != "" {
 			return notStarted(codes[k], k, why)
@@ -428,5 +429,9 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	ar.Provenance.Environment = firstEnv
 	o.scrub = scrub
-	return authRun(ctx, o, ar, rep, runs, iq)
+	code, out = authRun(ctx, o, ar, rep, runs, share)
+	if out != nil {
+		share.sayHowToShare(o.progressOut, o.brief, o.instances, out)
+	}
+	return code, out
 }

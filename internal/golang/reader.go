@@ -2,6 +2,7 @@ package golang
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"proctor/internal/proof"
 )
@@ -25,11 +27,14 @@ var platform = runtime.GOOS + "/" + runtime.GOARCH
 type Reader struct {
 	root      string
 	goProgram string
-	packages  map[string]loaded
+	turn      *sync.Mutex
+	mu        sync.Mutex
+	packages  map[string]*loaded
 	folder    string
 }
 
 type loaded struct {
+	sync.Mutex
 	source *source
 	err    error
 }
@@ -52,12 +57,12 @@ type source struct {
 	buildErr   error
 }
 
-func NewReader(root string) (*Reader, error) {
+func NewReader(root string, turn *sync.Mutex) (*Reader, error) {
 	program, err := exec.LookPath("go")
 	if err != nil {
 		return nil, fmt.Errorf("the go command, which names the files of a package and builds the function to compare with, isn't there: %w; install Go, or put its folder on PATH", err)
 	}
-	return &Reader{root: root, goProgram: program, packages: map[string]loaded{}}, nil
+	return &Reader{root: root, goProgram: program, turn: turn, packages: map[string]*loaded{}}, nil
 }
 
 func (r *Reader) Close() error {
@@ -68,6 +73,8 @@ func (r *Reader) Close() error {
 }
 
 func (r *Reader) newFolder() (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.folder == "" {
 		folder, err := os.MkdirTemp("", "proctor-prove-")
 		if err != nil {
@@ -88,12 +95,11 @@ func (r *Reader) Function(ctx context.Context, name string) (proof.Function, err
 		return proof.Function{}, refuse("%q doesn't name a function; %s", name, functionForm)
 	}
 	folder, function = r.owner(folder, function)
-	src, err := r.load(ctx, folder)
+	l := r.lock(folder)
+	defer l.Unlock()
+	src, err := r.load(ctx, folder, l)
 	if err != nil {
 		return proof.Function{}, err
-	}
-	if f, whole := src.translated[function]; whole {
-		return f.Function, nil
 	}
 	decl, err := src.find(function)
 	if err != nil {
@@ -110,16 +116,35 @@ func (r *Reader) owner(folder, function string) (string, string) {
 	return folder, function
 }
 
-func (r *Reader) load(ctx context.Context, folder string) (*source, error) {
-	if l, done := r.packages[folder]; done {
+func (r *Reader) lock(folder string) *loaded {
+	r.mu.Lock()
+	l := r.packages[folder]
+	if l == nil {
+		l = &loaded{}
+		r.packages[folder] = l
+	}
+	r.mu.Unlock()
+	l.Lock()
+	return l
+}
+
+func (r *Reader) load(ctx context.Context, folder string, l *loaded) (*source, error) {
+	if l.source != nil || l.err != nil {
 		return l.source, l.err
 	}
-	var l loaded
-	if l.err = r.checkFolder(folder); l.err == nil {
-		l.source, l.err = r.loadPackage(ctx, folder)
+	err := r.checkFolder(folder)
+	var src *source
+	if err == nil {
+		src, err = r.loadPackage(ctx, folder)
 	}
-	r.packages[folder] = l
-	return l.source, l.err
+	if err = proof.MarkScarcity(err); lasting(ctx, err) {
+		l.source, l.err = src, err
+	}
+	return src, err
+}
+
+func lasting(ctx context.Context, err error) bool {
+	return err == nil || ctx.Err() == nil && !errors.Is(err, errTooLong) && !proof.IsScarcity(err)
 }
 
 func (r *Reader) checkFolder(folder string) error {

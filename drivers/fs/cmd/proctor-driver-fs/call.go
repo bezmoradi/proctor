@@ -590,7 +590,7 @@ func excerpt(b []byte, format string) string {
 		b = trimRune(b[:excerptBytes])
 	}
 	return strings.Map(func(r rune) rune {
-		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+		if r != '\n' && r != '\r' && r != '\t' && unicode.IsControl(r) {
 			return '�'
 		}
 		return r

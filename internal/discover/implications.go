@@ -67,9 +67,7 @@ func (im *implications) collect(out *runner.Outcome, rows map[string]*row, e *en
 				}
 				r.Facts++
 				if got.Problem != "" {
-					if len(r.Problems) < maxImplicationProblems && !slices.Contains(r.Problems, got.Problem) {
-						r.Problems = append(r.Problems, got.Problem)
-					}
+					noteProblem(&r.Problems, got.Problem)
 					continue
 				}
 				if !got.Applies {
@@ -95,6 +93,12 @@ func (im *implications) collect(out *runner.Outcome, rows map[string]*row, e *en
 				im.add(ce, fails)
 			}
 		}
+	}
+}
+
+func noteProblem(problems *[]string, problem string) {
+	if len(*problems) < maxImplicationProblems && !slices.Contains(*problems, problem) {
+		*problems = append(*problems, problem)
 	}
 }
 

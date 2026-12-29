@@ -1,0 +1,168 @@
+scenarios:
+  - id: LOG-001
+    name: "a run that doesn't pass keeps a private log that holds the whole answer of the failed step past the 4 KB a report shows, with its run, instance, scenario and step, and names it in the last line on stderr, never in the report"
+    steps:
+      - id: failed
+        do: cli.run
+        with: { command: logs, args: [failed] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "exit 1 logs 1 named last on stderr True\nwhole answer True\nnames run, instance, scenario, step [1, 'LONG', 'long'] 12\nreport failed holds the middle False names the log False\nmodes 0o700 0o700 0o600\n"
+
+  - id: LOG-002
+    name: "a run that passes leaves no log and says nothing about one"
+    steps:
+      - id: passed
+        do: cli.run
+        with: { command: logs, args: [passed] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "exit 0 logs 0 stderr ''\n"
+
+  - id: LOG-003
+    name: "--log always keeps the log of a run that passes, off writes none for one that fails, and in CI only a given flag writes one; another value, and the flag in authoritative mode, are refused"
+    steps:
+      - id: switch
+        do: cli.run
+        with: { command: logs, args: [switch] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "always exit 0 logs 1 named True folder True\noff exit 1 logs 0 named False folder False\nfailed CI exit 1 logs 1 named True folder True\nNone CI exit 1 logs 0 named False folder False\nexit 3 proctor run: --log takes failed, always or off, got \"maybe\"\nexit 3 proctor run: --log is for local runs: an authoritative run and its rehearsal write no log, since the report is their evidence and a log holds whole answers\n"
+
+  - id: LOG-004
+    name: "discover, mutate and prove keep a log too when they don't pass, with the cases, copies and proofs they worked on"
+    steps:
+      - id: commands
+        do: cli.run
+        with: { command: logs, args: [commands] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "discover exit 1 logs 1 named True ends 1 case judged True\nmutate exit 2 logs 1 named True ends 2 copy ended True\nprove exit 1 logs 1 named True ends 1 proof settled True\n"
+
+  - id: LOG-005
+    name: "a log holds no secret: not one the binding, an identity or Proctor's own environment gives, nor one a later step saves after an earlier line showed it"
+    steps:
+      - id: secrets
+        do: cli.run
+        with: { command: logs, args: [secrets] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "exit 1 saved later False shown as 'code=[redacted]\\n'\nexit 1 logs 2 known values in it [] readable True\na variable's value in it False hidden True exit 1\n"
+
+  - id: LOG-006
+    name: "a log folder that is a link, a file or can't be written changes neither a run's result nor its exit code: a run that fails says why it has no log, one that passes says nothing, and nothing is written where the link leads"
+    steps:
+      - id: unwritable
+        do: cli.run
+        with: { command: logs, args: [unwritable] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "link exit 1 same result True stderr ['proctor run: this run has no log: HOME/.proctor is a symbolic link; Proctor writes only into real folders']\n  passing: exit 0 stderr '' written elsewhere []\nfile exit 1 same result True stderr [\"proctor run: this run has no log: HOME/.proctor isn't a folder\"]\n  passing: exit 0 stderr '' written elsewhere []\nlocked exit 1 same result True stderr ['proctor run: this run has no log: HOME/.proctor: permission denied']\n  passing: exit 0 stderr '' written elsewhere []\n"
+
+  - id: LOG-007
+    name: "a new log removes the oldest ones until all fit in 1 GiB, however many they are, but never the log of a command that still runs, nor a file, link or folder that isn't a log"
+    steps:
+      - id: cleaning
+        do: cli.run
+        with: { command: logs, args: [cleaning] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "logs 62 small ones all left True\nthree of 400 MiB [False, True, True] the running one True\nstrangers left [True, True, True, True, True]\none more of 400 MiB [False, False, True, True] the ended one False\n"
+
+  - id: LOG-008
+    name: "a run that is killed leaves a log that reads line by line up to what it did last"
+    steps:
+      - id: killed
+        do: cli.run
+        with: { command: logs, args: [killed] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "logs True from command started to scenario started\n"
+
+  - id: LOG-009
+    name: "a log shows no part of a secret where it cuts a failed script's output at its start or a long answer at its end, whether Proctor knew the secret by then or learns it later, and keeps the last lines of the output"
+    steps:
+      - id: cut
+        do: cli.run
+        with: { command: logs, args: [cut] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: |
+              known exit 2 a value saved False a part of it left []
+                [the last 1048575 of 1048591 bytes] starts '[redacted]xxxxxxxxxx' ends 'xxxxxxxxx' lines 0
+              later exit 2 a value saved True a part of it left []
+                [the last 1048575 of 1048591 bytes] starts '[redacted]xxxxxxxxxx' ends 'xxxxxxxxx' lines 0
+              lines exit 2 a value saved False a part of it left []
+                [the last 1000160 of 1500230 bytes] starts 'xxxxxxxxxxxxxxxxxxxx' ends 'xline 29\n' lines 20
+              begun exit 1 a value saved True a part of it left []
+                ends '[redacted],[redacted]'
+
+  - id: LOG-010
+    name: "the last lines of a failed script that a report shows begin with a whole line, or with the end of the last one when it is longer than Proctor reads, with secrets hidden, also one of several lines"
+    steps:
+      - id: tail
+        do: cli.run
+        with: { command: logs, args: [tail] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: |
+              exit 2 lines 1 of [246] starts '[redacted]xxxxxxxxxx'
+                a key of 4 lines, block exit 2 lines of it left 0 shown ['starting', 'key: [redacted]', 'after']
+                a key of 30 lines, block exit 2 lines of it left 0 shown ['starting', 'key: [redacted]', 'after']
+                a key of 30 lines, passed exit 2 lines of it left 0 shown ['after xxxxxxxxxx']
+
+  - id: LOG-011
+    name: "an official driver that stops answering while a run checks its steps is reported once, for the first step it left without an answer, and the run's log gets its state and its goroutine stacks"
+    steps:
+      - id: frozen
+        do: cli.run
+        with: { command: logs, args: [frozen] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "exit 2 lines 1 the message names the log True\nin the log 1 [True, True, True]\n"
+
+  - id: LOG-012
+    name: "validate names the request and the deadline a driver missed at the first step it left without an answer, and counts the steps it couldn't check after it"
+    steps:
+      - id: silent
+        do: cli.run
+        with: { command: logs, args: [silent] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "exit 2 lines 1\nsilent.yaml: scenario S-2 steps[0]: driver silent: validate failed: timeout: the driver didn't answer its \"validate\" request before the deadline and was stopped; 2 further steps of driver silent couldn't be checked\n"

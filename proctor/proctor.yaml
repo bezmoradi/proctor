@@ -14,7 +14,7 @@ drivers:
     policy:
       defaults:
         env: [PROCTOR_NO_UPDATE_CHECK]
-        fixed_env: { TMPDIR: "${instance.dir}/tmp", GOCACHE: "${instance.dir}/go-build" }
+        fixed_env: { HOME: "${instance.dir}/home", TMPDIR: "${instance.dir}/tmp", GOCACHE: "${instance.dir}/go-build" }
       commands:
         version:
           program: proctor
@@ -309,7 +309,7 @@ drivers:
           terminal: true
         instances-cap:
           program: sh
-          args: [-c, 't=$(mktemp -d) || exit 9; export TMPDIR="$t"; c=proctor/environments/selfcheck/instances-cap/proctor.yaml; proctor env up -c $c > /dev/null 2>&1; echo "first up exit $?"; proctor env up -c $c; echo "second up exit $?"; proctor env up -c $c --instance 2; echo "up 2 exit $?"; proctor run -c $c --no-progress | grep -E "^(INVALID|RESULT)"; proctor run -c $c --no-progress --reuse-instance 1 | grep -E "^RESULT"; proctor env down -c $c > /dev/null 2>&1; echo "down exit $?"; proctor run -c $c --no-progress | grep -E "^RESULT"; rm -rf "$t"']
+          args: [-c, 't=$(mktemp -d) || exit 9; export TMPDIR="$t"; c=proctor/environments/selfcheck/instances-cap/proctor.yaml; proctor env up -c $c > /dev/null 2>&1; echo "first up exit $?"; proctor env up -c $c; echo "second up exit $?"; proctor env up -c $c --instance 2; echo "up 2 exit $?"; proctor run -c $c --no-progress --log off | grep -E "^(INVALID|RESULT)"; proctor run -c $c --no-progress --reuse-instance 1 | grep -E "^RESULT"; proctor env down -c $c > /dev/null 2>&1; echo "down exit $?"; proctor run -c $c --no-progress | grep -E "^RESULT"; rm -rf "$t"']
           kind: observe
         verdict-local-dirty:
           program: sh
@@ -715,6 +715,14 @@ drivers:
           args: [proctor/environments/selfcheck/prove/run.sh]
           kind: observe
           extra_args: 2
+        prove-long:
+          program: sh
+          args: [proctor/environments/selfcheck/prove/run.sh]
+          kind: act
+          targets: [proof]
+          extra_args: 1
+          timeout: 4m
+          start: true
         prove-report:
           program: sh
           args: [proctor/environments/selfcheck/prove-report/run.sh]
@@ -730,8 +738,53 @@ drivers:
           args: [proctor/environments/selfcheck/proof-guards/run.sh]
           kind: observe
           extra_args: 1
+        steps-before:
+          program: sh
+          args: [proctor/environments/selfcheck/steps-before/run.sh]
+          kind: observe
+          extra_args: 1
+        approving:
+          program: sh
+          args: [proctor/environments/selfcheck/approving/run.sh]
+          kind: observe
+          extra_args: 1
+        hiding:
+          program: sh
+          args: [proctor/environments/selfcheck/hiding/run.sh]
+          kind: observe
+          extra_args: 1
+        sim-guards:
+          program: sh
+          args: [proctor/environments/selfcheck/sim-guards/run.sh]
+          kind: observe
+          extra_args: 1
+        diff-guards:
+          program: sh
+          args: [proctor/environments/selfcheck/diff-guards/run.sh]
+          kind: observe
+          extra_args: 1
+        driver-secrets:
+          program: sh
+          args: [proctor/environments/selfcheck/driver-secrets/run.sh]
+          kind: observe
+          extra_args: 1
         reported-runs:
           program: sh
           args: [proctor/environments/selfcheck/reported-runs/run.sh]
+          kind: observe
+          extra_args: 1
+        skill:
+          program: sh
+          args: [proctor/environments/selfcheck/skill/run.sh]
+          kind: observe
+          extra_args: 1
+        checking:
+          program: sh
+          args: [proctor/environments/selfcheck/checking/run.sh]
+          kind: observe
+          extra_args: 1
+        logs:
+          program: python3
+          args: [-I, -B, proctor/environments/selfcheck/logs/check.py]
           kind: observe
           extra_args: 1

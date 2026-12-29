@@ -101,7 +101,7 @@ func probesFor(pol policy) []probe {
 		}})
 	}
 	out = append(out, probe{permWrite, exchange, publishProbe(exchange, key)})
-	if !pol.has(pol.publishX, "amq.direct") {
+	if !slices.Contains(pol.publishX, "amq.direct") {
 		out = append(out, probe{permWrite, "amq.direct", publishProbe("amq.direct", key)})
 	}
 	if len(pol.publishQ) == 0 {
@@ -109,7 +109,7 @@ func probesFor(pol policy) []probe {
 	}
 	out = append(out, probe{permRead, queue, getProbe(queue)})
 	for _, n := range []string{"amq.direct", TraceExchange} {
-		if !pol.has(pol.bindX, n) {
+		if !slices.Contains(pol.bindX, n) {
 			out = append(out, probe{permRead, n, getProbe(n)})
 		}
 	}

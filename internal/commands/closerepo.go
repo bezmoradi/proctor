@@ -1,11 +1,13 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 
 	"proctor/internal/gitrepo"
+	"proctor/internal/parallel"
 )
 
 func closeRepo(repo *gitrepo.Repo, who string, stderr io.Writer) {
@@ -14,8 +16,41 @@ func closeRepo(repo *gitrepo.Repo, who string, stderr io.Writer) {
 	}
 }
 
+func openCode(err error) int {
+	if gitrepo.Stopped(err) {
+		return exitError
+	}
+	return exitInvalid
+}
+
+func interruptError(err error) error {
+	if gitrepo.Stopped(err) {
+		return err
+	}
+	return errors.New(interruptedMsg)
+}
+
+func untilInterrupted(ctx context.Context, repo *gitrepo.Repo, work func()) error {
+	done := make(chan struct{})
+	var caught parallel.FirstPanic
+	go func() {
+		defer close(done)
+		defer caught.Catch()
+		work()
+	}()
+	select {
+	case <-done:
+		caught.Raise()
+	case <-ctx.Done():
+	}
+	if ctx.Err() == nil {
+		return nil
+	}
+	return interruptError(repo.Settle())
+}
+
 func openRefusal(err error) string {
-	if _, ok := errors.AsType[*gitrepo.VersionError](err); ok {
+	if _, ok := errors.AsType[*gitrepo.VersionError](err); ok || gitrepo.Stopped(err) {
 		return err.Error()
 	}
 	_, plain := errors.AsType[*gitrepo.NotRepositoryError](err)

@@ -17,9 +17,17 @@ type inquiry struct {
 	doubts            []doubt
 	studies           []*study
 	plans             map[int]*plan
+	pastPanics        bool
 	turned            bool
 	whole             bool
 	stopped           stopping
+	views             []*view
+	ruled             bool
+	settled           int64
+	cases             []Case
+	outcomes          []Outcome
+	samples           []sample
+	free              *anyResult
 }
 
 func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
@@ -31,6 +39,9 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 	}
 	var undecided error
 	for _, d := range q.doubts {
+		if d.rule == nil && q.pastPanics {
+			continue
+		}
 		q.doing = "finding out " + d.asks
 		a, err := q.findPlain(ctx, d)
 		if err != nil {
@@ -53,7 +64,7 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 
 func (q *inquiry) findPlain(ctx context.Context, d doubt) (Answer, error) {
 	question := q.question(d)
-	a := q.solver.Find(ctx, question)
+	a := q.meter.Find(ctx, question)
 	if a.Undecided == "" || ctx.Err() != nil || question.factors() > mostFactors {
 		return a, nil
 	}
@@ -61,7 +72,7 @@ func (q *inquiry) findPlain(ctx context.Context, d doubt) (Answer, error) {
 		return Answer{}, err
 	}
 	question.Whole = true
-	whole := q.solver.Find(ctx, question)
+	whole := q.meter.Find(ctx, question)
 	if whole.Undecided != "" {
 		return a, nil
 	}
@@ -218,7 +229,7 @@ func (q *inquiry) confirm(ctx context.Context, d doubt, input Case) (Verdict, er
 	if !slices.Contains(broken, d.name()) {
 		return Verdict{}, fmt.Errorf("Z3 found that %s breaks %s, but the function's own answer (%s) doesn't by exact arithmetic; %s", q.function.shown(input), d.name(), q.function.toldResults(input, outcomes[at]), ourMistake)
 	}
-	v := Verdict{Result: Broken, Breaks: d.breaks, Input: q.function.shownGiven(input)}
+	v := Verdict{Result: Broken, Breaks: d.breaks, Panics: d.rule == nil, Input: q.function.shownGiven(input)}
 	if d.rule != nil {
 		v.Gives = q.function.toldResults(input, outcomes[at])
 	}

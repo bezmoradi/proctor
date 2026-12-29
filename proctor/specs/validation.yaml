@@ -1417,8 +1417,8 @@ scenarios:
             $.stdout_json.report.findings[15]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[3] (twice): then: matches: the pattern for $.stdout_text must be text" }
             $.stdout_json.report.findings[16]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[4] (paths): if: $.a[: JSONPath \"$.a[\": unclosed '['" }
             $.stdout_json.report.findings[17]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[4] (paths): then: equal: JSONPath \"$.b[\": unclosed '['" }
-            $.stdout_json.report.findings[18]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[5] (refs): if: $${run.id} can't be used here: an implication is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
-            $.stdout_json.report.findings[19]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[5] (refs): then: $${said} can't be used here: an implication is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
+            $.stdout_json.report.findings[18]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[5] (refs): if: $${run.id} can't be used here: it is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
+            $.stdout_json.report.findings[19]: { kind: 3, rule: DSC-04, path: proctor/environments/selfcheck/validation-discovery-checks/discovery.yaml, message: "implications[5] (refs): then: $${said} can't be used here: it is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
           length:
             $.stdout_json.report.findings: 20
       - id: then_keys
@@ -1601,7 +1601,7 @@ scenarios:
           equal:
             $.exit_code: 3
             $.stdout_json.result: "invalid"
-            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-discovery-incomplete/specs/words.yaml, message: "line 4: unknown key \"owner\" in scenarios[0] (allowed: id, name, setup, steps, cleanup, expect_logs, transcript, approved_log, os); until every listed specification is read whole, the checks that need the whole set are skipped: policy entries, relations and coverage sets nothing uses, setup no verification step exercises (FIX-08), approved files no scenario owns, a mutant's killed_by naming a scenario no listed specification holds, and the scenarios, tables, invariants and mutants the discovery file names" }
+            $.stdout_json.report.findings[0]: { kind: 3, rule: INT-15, path: proctor/environments/selfcheck/validation-discovery-incomplete/specs/words.yaml, message: "line 4: unknown key \"owner\" in scenarios[0] (allowed: id, name, setup, steps, cleanup, expect_logs, transcript, approved_log, os); until every listed specification is read whole, the checks that need the whole set are skipped: policy entries, relations and coverage sets nothing uses, setup no verification step exercises (FIX-08), approved files no scenario owns, a mutant's killed_by naming a scenario, step or check no listed specification holds, and the scenarios, tables, invariants and mutants the discovery file names" }
             $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-08, path: proctor/environments/selfcheck/validation-discovery-incomplete/discovery.yaml, message: "catalogue[0] (P-01): checked_by lists DI-001 twice (checked_by[1] and checked_by[2]); list it once" }
           length:
             $.stdout_json.report.findings: 2
@@ -1859,3 +1859,128 @@ scenarios:
         expect:
           equal: { $.exit_code: 3 }
           contains: { $.stdout_text: ["unknown key \"base_url\"", "RESULT: INVALID (exit 3, local, non-authoritative)"] }
+
+  - id: VAL-075
+    name: a read on another driver guards a destructive act on a fixed target only before it, and only through a relation that names the target as written and what the read reports
+    steps:
+      - id: guards
+        do: cli.run
+        with: { command: steps-before, args: [guards] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              validate exit 3
+              relation-names-the-target: accepted
+              relation-names-a-target-above: EXE-09: step act acts destructively on a fixed target (app.run config/cache); not counted: step before is on driver disk, which isn't driver app and doesn't share its policy (policy_from); it reads root/data, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, config/cache, and whose shows names what the read reports, such as relations: [{ act: { driver: app, target: "config/cache" }, shows: [{ driver: disk, target: "root/data" }] }] (declare it only if both reach the same thing)
+              relation-names-the-argument-too: accepted
+              relation-names-another-argument: EXE-09: step act acts destructively on a fixed target (app.run store/other); not counted: step before is on driver disk, which isn't driver app and doesn't share its policy (policy_from); it reads root/data, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, store/other, and whose shows names what the read reports, such as relations: [{ act: { driver: app, target: "store/other" }, shows: [{ driver: disk, target: "root/data" }] }] (declare it only if both reach the same thing)
+              relation-names-any-one-segment: accepted
+              relation-names-one-segment-of-two: EXE-09: step act acts destructively on a fixed target (app.run logs/old/deep); not counted: step before is on driver disk, which isn't driver app and doesn't share its policy (policy_from); it reads root/data, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, logs/old/deep, and whose shows names what the read reports, such as relations: [{ act: { driver: app, target: "logs/old/deep" }, shows: [{ driver: disk, target: "root/data" }] }] (declare it only if both reach the same thing)
+              read-below-what-the-relation-shows: EXE-09: step act acts destructively on a fixed target (app.run config); not counted: step before is on driver disk, which isn't driver app and doesn't share its policy (policy_from); it reads root/data/config, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, config, and whose shows names what the read reports, such as relations: [{ act: { driver: app, target: "config" }, shows: [{ driver: disk, target: "root/data/config" }] }] (declare it only if both reach the same thing)
+              read-of-another-target: EXE-09: step act acts destructively on a fixed target (app.run config); not counted: step before is on driver disk, which isn't driver app and doesn't share its policy (policy_from); it reads root/other, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, config, and whose shows names what the read reports, such as relations: [{ act: { driver: app, target: "config" }, shows: [{ driver: disk, target: "root/other" }] }] (declare it only if both reach the same thing)
+              read-on-a-driver-no-relation-names: EXE-09: step act acts destructively on a fixed target (app.run config); not counted: step before is on driver mirror, which isn't driver app and doesn't share its policy (policy_from); it reads root/data, and guards only through a relation in proctor.yaml whose act names the target this step acts on as written, config, and whose shows names what the read reports, such as relations: [{ act: { driver: app, target: "config" }, shows: [{ driver: mirror, target: "root/data" }] }] (declare it only if both reach the same thing)
+              read-only-after-the-act: EXE-09: step act acts destructively on a fixed target (app.run config)
+              target-of-this-run: accepted
+
+  - id: VAL-076
+    name: a read before the act settles FIX-05 when it expects something else where the later step expects the value, such as a list without the claimed element, or a none claim or a count of 0 that the later claim falls under
+    steps:
+      - id: literals
+        do: cli.run
+        with: { command: steps-before, args: [literals] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              validate exit 3
+              another-field-only: FIX-05: step write sends "fixed-note" and step after expects it, but neither the value nor step after's inputs hold $${run.id}, a $${uuid.<label>} or a saved value
+              empty: accepted
+              other-text: accepted
+              same-text-of-another-kind: accepted
+              same-text-without-a-kind: accepted
+              the-same-note: FIX-05: step write sends "fixed-note" and step after expects it, but neither the value nor step after's inputs hold $${run.id}, a $${uuid.<label>} or a saved value
+              the-same-note-with-more: FIX-05: step write sends "fixed-note" and step after expects it, but neither the value nor step after's inputs hold $${run.id}, a $${uuid.<label>} or a saved value
+              a-text-instead: accepted
+              a-list-of-this-run: FIX-05: step write sends "fixed-note" and step after expects it, but neither the value nor step after's inputs hold $${run.id}, a $${uuid.<label>} or a saved value
+              none-of-it: accepted
+              none-of-more: FIX-05: step write sends "fixed-note" and step after expects it, but neither the value nor step after's inputs hold $${run.id}, a $${uuid.<label>} or a saved value
+              none-of-another: FIX-05: step write sends "fixed-note" and step after expects it, but neither the value nor step after's inputs hold $${run.id}, a $${uuid.<label>} or a saved value
+              count-0-of-it: accepted
+              count-0-of-its-kind: accepted
+              count-0-of-more: FIX-05: step write sends "fixed-note" and step after expects it, but neither the value nor step after's inputs hold $${run.id}, a $${uuid.<label>} or a saved value
+              count-0-of-another: FIX-05: step write sends "fixed-note" and step after expects it, but neither the value nor step after's inputs hold $${run.id}, a $${uuid.<label>} or a saved value
+              count-1-of-it: FIX-05: step write sends "fixed-note" and step after expects it, but neither the value nor step after's inputs hold $${run.id}, a $${uuid.<label>} or a saved value
+
+  - id: VAL-077
+    name: an EXE-09 waiver on a table's step is refused for every row the rule doesn't apply to, for a row it leaves out and for a row the table doesn't have
+    steps:
+      - id: waivers
+        do: cli.run
+        with: { command: steps-before, args: [waivers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              validate exit 3
+              one-row-of-two: EXE-09: step wipe: waives EXE-09 for every row, but the rule doesn't apply to the step in 1 of the table's 2 rows (one-row-of-two-two); name the rows it covers instead, as { rows: [<case ids>], reason: <text> }, or remove the waiver
+              no-row: EXE-09: step wipe: waives EXE-09 for every row, but the rule doesn't apply to the step in 2 of the table's 2 rows (no-row-one, no-row-two); name the rows it covers instead, as { rows: [<case ids>], reason: <text> }, or remove the waiver
+              names-the-row: accepted
+              names-the-wrong-row: EXE-09: case names-the-wrong-row-one step wipe: EXE-09 applies to the step in this row, but the waiver's rows don't name it, so it isn't waived here; add the row to rows if the reason holds for it, or change the row; EXE-09: case names-the-wrong-row-one step wipe acts destructively on a fixed target (app.run config/a); EXE-09: case names-the-wrong-row-two step wipe: the EXE-09 waiver names row names-the-wrong-row-two, but the rule doesn't apply to the step in that row; remove it from rows
+              names-both-rows: EXE-09: case names-both-rows-two step wipe: the EXE-09 waiver names row names-both-rows-two, but the rule doesn't apply to the step in that row; remove it from rows
+              names-no-such-row: EXE-09: step wipe: the EXE-09 waiver names row "another", which the table doesn't have; name a case id of the table
+
+  - id: VAL-078
+    name: validation refuses an outcome under must_see on something other than an operation, without on or if, with an if that isn't a mapping of paths to single values or holds a reference, one given twice, and an empty list (DSC-05)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-must-see/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[1]: on gone isn't one of operations (put, get); name one of them" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[2]: on is required: the operation whose fact shows the outcome" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[3]: if is required: a mapping of paths to values, such as if: { $.body.error: too_little }" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[4]: if: \"exit_code\" isn't a path into a step's fact; start it with $., such as $.body.status" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[5]: if: the value for $.stdout_json must be a single value, such as refunded or 1" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[6]: if: $${run.id} can't be used here: it is checked on each step's fact outside the scenario's saved values and references; write the value itself" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[0] (KV-SEEN): must_see[7] says the same as must_see[0]; give it once" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-must-see/discovery.yaml, message: "sequences[1] (KV-NONE): must_see is an empty list; give an outcome its sequences must reach, such as { on: withdraw, if: { $.body.error: too_little } }, or leave the key out" }
+          length: { $.stdout_json.report.findings: 8 }
+
+  - id: VAL-079
+    name: validation refuses a model with states that also has writes, lacks its start or moves, names a state twice or refused, says nothing for a state, changes to something other than a state, can't reach a state or try a move there within length.max, has a move whose step saves a value, gives key to some moves and reads only, or has a refused that is missing, unused, empty, holds a reference or names a path twice (DSC-05)
+    steps:
+      - id: validate
+        do: cli.run
+        with: { command: commands-validate, args: [--json, -c, proctor/environments/selfcheck/validation-discovery-states/proctor.yaml] }
+        expect:
+          equal:
+            $.exit_code: 3
+            $.stdout_json.result: "invalid"
+            $.stdout_json.report.findings[0]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[4] (KV-CLAIM): model.refused: equal names the path $.exit_code twice, as $.exit_code and as $['exit_code']" }
+            $.stdout_json.report.findings[1]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[0] (KV-PARTS): model has both writes or deletes and states; a model keeps either the value each write gives a key, or the state each move leads to, so give it one of the two" }
+            $.stdout_json.report.findings[2]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[0] (KV-PARTS): model has no start, moves; a model with states needs states, the start among them, the moves between them, and a read that shows the state" }
+            $.stdout_json.report.findings[3]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[0] (KV-PARTS): model.reads.get: absent has no meaning with states, since what no move changed is in start; remove it" }
+            $.stdout_json.report.findings[4]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[1] (KV-NAMES): model: states lists off twice; list it once" }
+            $.stdout_json.report.findings[5]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[1] (KV-NAMES): model: states has \"refused\", which can't name a state; refused says that a move must be refused" }
+            $.stdout_json.report.findings[6]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[1] (KV-NAMES): model: start gone isn't one of states (off, off, refused, on, up)" }
+            $.stdout_json.report.findings[7]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[1] (KV-NAMES): model.moves.put doesn't say what put does in refused, up; give each state the one it changes to, or refused when it must be refused there" }
+            $.stdout_json.report.findings[8]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[1] (KV-NAMES): model.moves.put: down isn't one of states (off, off, refused, on, up)" }
+            $.stdout_json.report.findings[9]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[1] (KV-NAMES): model.moves.put: off changes to \"high\", which is neither one of states (off, off, refused, on, up) nor refused" }
+            $.stdout_json.report.findings[10]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[2] (KV-REACH): model.refused is required: what a move that must be refused is answered with, written as a step's expect, such as refused: { equal: { $.body.error: wrong_state } }" }
+            $.stdout_json.report.findings[11]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[2] (KV-REACH): model: no moves lead from off to stray; add the move that does, or remove the state" }
+            $.stdout_json.report.findings[12]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[2] (KV-REACH): model: length.max is 3, but a sequence needs 4 steps to try a move in state up: 2 to reach it, the move, and a read after it; raise length.max" }
+            $.stdout_json.report.findings[13]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[3] (KV-UNUSED): model.moves: gone isn't one of operations (put, get)" }
+            $.stdout_json.report.findings[14]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[3] (KV-UNUSED): model: put has the argument key, but gone, get don't; with it each key has a state of its own, so give it to every move and read, or to none" }
+            $.stdout_json.report.findings[15]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[3] (KV-UNUSED): model.refused is never used: no move is refused in any state; remove it, or say where a move must be refused" }
+            $.stdout_json.report.findings[16]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[4] (KV-CLAIM): model.moves.del: step del uses save; a move is one plain call that can be made in any state, and be refused, so remove it or name another step" }
+            $.stdout_json.report.findings[17]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[4] (KV-CLAIM): model.refused: $${run.id} can't be used here: the same answer is expected of every refused move, whatever ran before it; write the value itself" }
+            $.stdout_json.report.findings[18]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[5] (KV-EMPTY): model.reads.get: fact \"value\" isn't a path into the step's fact, such as $.stdout_json.value; give the path that holds the value read" }
+            $.stdout_json.report.findings[19]: { kind: 3, rule: DSC-05, path: proctor/environments/selfcheck/validation-discovery-states/discovery.yaml, message: "sequences[5] (KV-EMPTY): model.refused states no claim, so a move that is accepted would pass; give what the answer must be, written as a step's expect" }
+          length: { $.stdout_json.report.findings: 20 }

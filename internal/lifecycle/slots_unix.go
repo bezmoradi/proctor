@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"proctor/internal/runlog"
 )
 
 type Slots struct {
@@ -21,48 +23,52 @@ type Slots struct {
 
 const slotsLock = "slots.lock"
 
-func lockSlots(dir string) (func(), error) {
-	release, err := Lock(context.Background(), filepath.Join(dir, slotsLock), nil)
+var errWaitInterrupted = errors.New("another process holds it, and the wait for it was interrupted")
+
+func lockSlots(ctx context.Context, dir string) (func(), error) {
+	release, err := Lock(ctx, filepath.Join(dir, slotsLock), nil)
 	if err != nil {
 		return nil, fmt.Errorf("the lock on the instance numbers: %w", err)
 	}
 	return release, nil
 }
 
-func AcquireSlots(dir string, n, limit int, taken func(int) bool) (*Slots, error) {
-	release, err := lockSlots(dir)
+func AcquireSlots(ctx context.Context, dir string, most, least, limit int, keptUp func(int) bool) (*Slots, error) {
+	release, err := lockSlots(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 	s := &Slots{}
-	short := &Shortage{Asked: n, Limit: limit}
-	for i := 1; i <= limit && len(s.Indexes) < n; i++ {
+	short := &Shortage{Asked: least, Limit: limit}
+	for i := 1; i <= limit && len(s.Indexes) < most; i++ {
 		f, busy, err := lockSlot(dir, i)
 		if err != nil {
 			s.Release()
 			return nil, err
 		}
-		switch {
+		switch kept := keptUp(i); {
+		case kept:
+			short.Kept = append(short.Kept, i)
+			if !busy {
+				f.Close()
+			}
 		case busy:
 			short.Busy = append(short.Busy, i)
-		case taken != nil && taken(i):
-			f.Close()
-			short.Kept = append(short.Kept, i)
 		default:
 			s.Indexes = append(s.Indexes, i)
 			s.files = append(s.files, f)
 		}
 	}
-	if len(s.Indexes) < n {
+	if len(s.Indexes) < least {
 		s.Release()
 		return nil, short
 	}
 	return s, nil
 }
 
-func AcquireSlot(dir string, i int) (*Slots, bool, error) {
-	release, err := lockSlots(dir)
+func AcquireSlot(ctx context.Context, dir string, i int) (*Slots, bool, error) {
+	release, err := lockSlots(ctx, dir)
 	if err != nil {
 		return nil, false, err
 	}
@@ -74,8 +80,8 @@ func AcquireSlot(dir string, i int) (*Slots, bool, error) {
 	return &Slots{Indexes: []int{i}, files: []*os.File{f}}, false, nil
 }
 
-func SlotHeld(dir string, i int) (bool, error) {
-	release, err := lockSlots(dir)
+func SlotHeld(ctx context.Context, dir string, i int) (bool, error) {
+	release, err := lockSlots(ctx, dir)
 	if err != nil {
 		return false, err
 	}
@@ -97,14 +103,61 @@ func tryLock(path string) (*os.File, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	busy, err := lockOpen(f)
+	if err != nil || busy {
 		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, true, nil
-		}
-		return nil, false, err
+		return nil, busy, err
 	}
 	return f, false, nil
+}
+
+func lockOpen(f *os.File) (busy bool, err error) {
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return true, nil
+	}
+	return false, err
+}
+
+func CreateHeld(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	busy, err := lockOpen(f)
+	if err == nil && (busy || !isStill(path, f)) {
+		err = errors.New("another process took the new file")
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func isStill(path string, f *os.File) bool {
+	named, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
+	opened, err := f.Stat()
+	return err == nil && os.SameFile(named, opened)
+}
+
+func RemoveUnheld(path string) (removed bool, err error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	busy, err := lockOpen(f)
+	if err != nil || busy || !isStill(path, f) {
+		return false, err
+	}
+	if err := os.Remove(path); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *Slots) Release() {
@@ -153,14 +206,22 @@ func Lock(ctx context.Context, path string, waiting func()) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
+	began, waited := time.Now(), false
 	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return func() { f.Close() }, nil
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
+		busy, err := lockOpen(f)
+		if err != nil {
 			f.Close()
 			return nil, err
+		}
+		if !busy {
+			if waited {
+				runlog.From(ctx).Info("lock taken after a wait", "path", ShownPath(path), "waited_ms", time.Since(began).Milliseconds())
+			}
+			return func() { f.Close() }, nil
+		}
+		if !waited {
+			waited = true
+			runlog.From(ctx).Info("waiting for a lock", "path", ShownPath(path))
 		}
 		if waiting != nil {
 			waiting()
@@ -169,6 +230,9 @@ func Lock(ctx context.Context, path string, waiting func()) (func(), error) {
 		select {
 		case <-ctx.Done():
 			f.Close()
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, errWaitInterrupted
+			}
 			return nil, ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}

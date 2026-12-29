@@ -1,5 +1,5 @@
 version: 1
-seeds: [1]
+seeds: [4]
 budget: { cases: 60, wall: 5m, shrink: 80 }
 sequences:
   - id: KV-SEQ

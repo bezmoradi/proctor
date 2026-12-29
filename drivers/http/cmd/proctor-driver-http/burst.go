@@ -7,7 +7,10 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,16 +18,38 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 const (
 	copiesArg   = "copies"
+	methodArg   = "method"
+	pathArg     = "path"
+	identityArg = "identity"
+	onArg       = "on"
+	variantArg  = "variant"
+	shownKinds  = 5
 	minCopies   = 2
 	maxCopies   = 50
 	answersPath = "$.answers"
 )
 
-var copyKeys = []string{"query", "headers", linesArg, formBody, formText}
+var copyKeys = []string{methodArg, pathArg, identityArg, onArg, "query", "headers", linesArg, formBody, formText}
+
+type copied struct {
+	args, changes map[string]any
+	identity, on  string
+}
+
+type badCopies struct {
+	rule, text string
+}
+
+func (b *badCopies) Error() string { return b.text }
+
+func refuseCopies(format string, args ...any) *badCopies {
+	return &badCopies{rule: "EXE-01", text: fmt.Sprintf(format, args...)}
+}
 
 var burstArgsSchema = map[string]any{
 	"type": "object",
@@ -51,7 +76,7 @@ var burstFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-func copiesOf(args map[string]any) ([]map[string]any, []map[string]any, error) {
+func copiesOf(args map[string]any) ([]copied, *badCopies) {
 	base := maps.Clone(args)
 	delete(base, copiesArg)
 	var changes []map[string]any
@@ -59,43 +84,61 @@ func copiesOf(args map[string]any) ([]map[string]any, []map[string]any, error) {
 	case json.Number:
 		n, err := c.Int64()
 		if err != nil || n < minCopies || n > maxCopies {
-			return nil, nil, fmt.Errorf("%s must be a whole number from %d to %d, or a list of that many changes, not %s", copiesArg, minCopies, maxCopies, show(c))
+			return nil, refuseCopies("%s must be a whole number from %d to %d, or a list of that many changes, not %s", copiesArg, minCopies, maxCopies, show(c))
 		}
 		changes = make([]map[string]any, n)
 	case []any:
 		if len(c) < minCopies || len(c) > maxCopies {
-			return nil, nil, fmt.Errorf("%s lists %d requests; a burst sends %d to %d", copiesArg, len(c), minCopies, maxCopies)
+			return nil, refuseCopies("%s lists %d requests; a burst sends %d to %d", copiesArg, len(c), minCopies, maxCopies)
 		}
 		for i, e := range c {
 			m, ok := e.(map[string]any)
 			if !ok {
-				return nil, nil, fmt.Errorf("%s[%d] must be an object of what this copy changes ({} for nothing), not %s", copiesArg, i, show(e))
+				return nil, refuseCopies("%s[%d] must be an object of what this copy changes ({} for nothing), not %s", copiesArg, i, show(e))
 			}
 			for _, k := range slices.Sorted(maps.Keys(m)) {
 				if !slices.Contains(copyKeys, k) {
-					return nil, nil, fmt.Errorf("%s[%d] has %q; a copy changes only %s", copiesArg, i, k, strings.Join(copyKeys, ", "))
+					if k == variantArg {
+						return nil, &badCopies{rule: "AUTH-06", text: fmt.Sprintf("%s[%d] has a %s; a credential variant is sent by %s, whose status the step expects, and a burst takes none", copiesArg, i, variantArg, opRequest)}
+					}
+					return nil, refuseCopies("%s[%d] has %q; a copy changes only %s", copiesArg, i, k, strings.Join(copyKeys, ", "))
 				}
 				if why := copyProblem(k, m[k]); why != "" {
-					return nil, nil, fmt.Errorf("%s[%d].%s%s", copiesArg, i, k, why)
+					return nil, refuseCopies("%s[%d].%s%s", copiesArg, i, k, why)
 				}
 			}
 			changes = append(changes, m)
 		}
 	default:
-		return nil, nil, fmt.Errorf("%s must be a whole number from %d to %d, or a list of that many changes, not %s", copiesArg, minCopies, maxCopies, show(c))
+		return nil, refuseCopies("%s must be a whole number from %d to %d, or a list of that many changes, not %s", copiesArg, minCopies, maxCopies, show(c))
 	}
-	out := make([]map[string]any, len(changes))
+	out := make([]copied, len(changes))
 	for i, m := range changes {
-		out[i] = maps.Clone(base)
+		c := maps.Clone(base)
 		if m[formBody] != nil {
-			delete(out[i], formText)
+			delete(c, formText)
 		}
 		if m[formText] != nil {
-			delete(out[i], formBody)
+			delete(c, formBody)
 		}
-		maps.Copy(out[i], m)
+		maps.Copy(c, m)
+		identity, _ := m[identityArg].(string)
+		on, _ := m[onArg].(string)
+		delete(c, identityArg)
+		delete(c, onArg)
+		out[i] = copied{args: c, changes: m, identity: identity, on: on}
 	}
-	return out, changes, nil
+	return out, nil
+}
+
+func (c copied) kind() [4]string {
+	method, _ := c.args[methodArg].(string)
+	path, _ := c.args[pathArg].(string)
+	return [4]string{method, path, c.identity, c.on}
+}
+
+func differ(copies []copied) bool {
+	return slices.ContainsFunc(copies, func(c copied) bool { return c.kind() != copies[0].kind() })
 }
 
 func copyProblem(key string, v any) string {
@@ -108,6 +151,14 @@ func copyProblem(key string, v any) string {
 		return ""
 	}
 	switch key {
+	case methodArg:
+		if m, _ := v.(string); !knownMethod(m) {
+			return fmt.Sprintf(": unsupported method %s; use one of %s", show(v), strings.Join(methods, ", "))
+		}
+	case pathArg, identityArg, onArg:
+		if s, _ := v.(string); s == "" {
+			return " must be text, not " + show(v)
+		}
 	case "query", "headers":
 		m, ok := v.(map[string]any)
 		if !ok {
@@ -141,34 +192,39 @@ func (d *driver) validateBurst(p protocol.ValidateParams) protocol.ValidateResul
 		v.add("EXE-01", "$.with", "with must be an object with method, path and %s", copiesArg)
 		return v.r
 	}
-	v.r.Refs = uniqueSorted(refNames(args))
-	method, _ := args["method"].(string)
-	if knownMethod(method) {
-		if observes(method) {
-			v.r.Kind = protocol.KindObserve
-			v.r.StateCheck = new(false)
-		}
-	} else if args["method"] != nil {
-		v.add("EXE-01", "$.with.method", "unsupported method %s; use one of %s", show(args["method"]), strings.Join(methods, ", "))
+	v.r.Refs = refs.NamesIn(args)
+	if method, _ := args[methodArg].(string); args[methodArg] != nil && !knownMethod(method) {
+		v.add("EXE-01", "$.with.method", "unsupported method %s; use one of %s", show(args[methodArg]), strings.Join(methods, ", "))
 	}
-	path, _ := args["path"].(string)
-	declared := readRequest{method: method, path: path}
-	declaredDestructive := d.policy.destructive[declared]
-	v.r.Destructive = destructive(method) || declaredDestructive
-	if declaredDestructive {
-		v.r.Uses = []string{destructiveEntry(declared)}
-	}
-	copies, changes, err := copiesOf(args)
-	if err != nil {
-		v.add("EXE-01", "$.with."+copiesArg, "%v", err)
+	copies, bad := copiesOf(args)
+	if bad != nil {
+		v.add(bad.rule, "$.with."+copiesArg, "%v", bad)
 		return v.r
+	}
+	reads := !slices.ContainsFunc(copies, func(c copied) bool {
+		method, _ := c.args[methodArg].(string)
+		return !observes(method)
+	})
+	if reads {
+		v.r.Kind = protocol.KindObserve
+		v.r.StateCheck = new(false)
 	}
 	seen := map[protocol.Problem]bool{}
 	for i, c := range copies {
 		one := &validation{d: d}
-		one.checkRequest(c, method, p.Files, declaredDestructive)
+		method, _ := c.args[methodArg].(string)
+		path, _ := c.args[pathArg].(string)
+		declared := readRequest{method: method}
+		if !refs.Has(path) {
+			declared.path = refs.Literal(path)
+		}
+		declaredDestructive := d.policy.destructive[declared]
+		if declaredDestructive {
+			v.r.Uses = uniqueSorted(append(v.r.Uses, destructiveEntry(declared)))
+		}
+		one.checkRequest(c.args, method, p.Files, declaredDestructive)
 		for _, pr := range one.r.Problems {
-			for _, k := range slices.Sorted(maps.Keys(changes[i])) {
+			for _, k := range slices.Sorted(maps.Keys(c.changes)) {
 				if rest, ok := strings.CutPrefix(pr.Path, "$.with."+k); ok && (rest == "" || rest[0] == '.' || rest[0] == '[') {
 					pr.Path = fmt.Sprintf("$.with.%s[%d].%s%s", copiesArg, i, k, rest)
 				}
@@ -178,9 +234,17 @@ func (d *driver) validateBurst(p protocol.ValidateParams) protocol.ValidateResul
 				v.r.Problems = append(v.r.Problems, pr)
 			}
 		}
-		v.r.FixedTarget = v.r.FixedTarget || one.r.FixedTarget
-		v.r.Targets = uniqueSorted(append(v.r.Targets, one.r.Targets...))
-		v.r.ExactTargets = uniqueSorted(append(v.r.ExactTargets, one.r.ExactTargets...))
+		switch {
+		case reads:
+			v.r.FixedTarget = v.r.FixedTarget || one.r.FixedTarget
+			v.r.Targets = uniqueSorted(append(v.r.Targets, one.r.Targets...))
+			v.r.ExactTargets = uniqueSorted(append(v.r.ExactTargets, one.r.ExactTargets...))
+		case !observes(method):
+			change := protocol.Change{Destructive: destructive(method) || declaredDestructive, FixedTarget: one.r.FixedTarget, Targets: one.r.Targets, ExactTargets: one.r.ExactTargets}
+			if !slices.ContainsFunc(v.r.Changes, func(ch protocol.Change) bool { return reflect.DeepEqual(ch, change) }) {
+				v.r.Changes = append(v.r.Changes, change)
+			}
+		}
 	}
 	if p.Variant != "" {
 		v.add("AUTH-06", "$.variant", "a credential variant is sent by %s, whose status the step expects; a burst takes none", opRequest)
@@ -193,38 +257,149 @@ func (d *driver) validateBurst(p protocol.ValidateParams) protocol.ValidateResul
 		}
 	}
 	v.checkClaims(ex)
-	if !claimsStatuses(ex) {
+	switch missing := unclaimed(ex, len(copies)); {
+	case !claimsStatuses(ex):
 		v.add("EXE-03", "$.expect", "a burst must say what its answers' statuses are: claim them on %s, such as count: { %s: { where: { status: 201 }, is: 1 } } or any, or equal on one answer's, such as %s[0].status", answersPath, answersPath, answersPath)
+	case differ(copies) && len(missing) > 0:
+		v.add("EXE-03", "$.expect", "the copies send different requests, so each answer's status must be claimed, and nothing claims that of %s: give equal on %s[%d].status, or count claims on %s for different statuses whose is adds up to all %d copies; for an answer that may rightly be one of several, give matches, such as \"201|403\", with a pattern that no 5xx status meets", copyNames(missing), answersPath, missing[0], answersPath, len(copies))
 	}
 	return v.r
+}
+
+func copyNames(at []int) string {
+	names := make([]string, len(at))
+	for i, n := range at {
+		names[i] = fmt.Sprintf("%s[%d]", copiesArg, n)
+	}
+	return strings.Join(names, ", ")
+}
+
+func unclaimed(ex expectation, copies int) []int {
+	claimed, least := map[int]bool{}, map[int]int{}
+	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
+		at, one := answerAt(p, copies)
+		if status, valid := httpStatus(ex.Equal[p]); valid && one && !claimed[at] {
+			claimed[at] = true
+			least[status]++
+		}
+	}
+	for _, p := range slices.Sorted(maps.Keys(ex.Matches)) {
+		pattern, _ := ex.Matches[p].(string)
+		if at, one := answerAt(p, copies); one && refusesServerErrors(pattern) {
+			claimed[at] = true
+		}
+	}
+	for _, c := range answerClaims(ex.Count) {
+		where, _ := c["where"].(map[string]any)
+		status, valid := httpStatus(statusClaim(where))
+		is, _ := c["is"].(json.Number)
+		if n, err := is.Int64(); valid && err == nil {
+			least[status] = max(least[status], int(min(n, maxCopies)))
+		}
+	}
+	counted := 0
+	for _, n := range least {
+		counted += n
+	}
+	if counted >= copies {
+		return nil
+	}
+	var out []int
+	for i := range copies {
+		if !claimed[i] {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func answerAt(path string, copies int) (int, bool) {
+	segs, err := jsonpath.ParseQuery(path)
+	if err != nil || !answerStatus(segs) || !segs[1].IsIndex {
+		return 0, false
+	}
+	at := segs[1].Index
+	if at < 0 {
+		at += copies
+	}
+	return at, at >= 0 && at < copies
+}
+
+func refusesServerErrors(pattern string) bool {
+	re, err := regexp.Compile("^(?:" + pattern + ")$")
+	if err != nil || refs.Has(pattern) {
+		return false
+	}
+	for status := http.StatusInternalServerError; status < 600; status++ {
+		if re.MatchString(strconv.Itoa(status)) {
+			return false
+		}
+	}
+	return true
+}
+
+func answerStatus(segs []jsonpath.Segment) bool {
+	return len(segs) == 3 && !segs[0].IsIndex && segs[0].Name == "answers" && segs[2].Name == "status"
+}
+
+func answerClaims(claims map[string]any) []map[string]any {
+	var list []any
+	switch c := claims[answersPath].(type) {
+	case []any:
+		list = c
+	case map[string]any:
+		list = []any{c}
+	}
+	var out []map[string]any
+	for _, c := range list {
+		if m, ok := c.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func statusClaim(claim map[string]any) any {
+	if x, bare := claim["status"]; bare {
+		return x
+	}
+	return claim[statusPath]
 }
 
 func claimsStatuses(ex expectation) bool {
 	for _, p := range slices.Sorted(maps.Keys(ex.Equal)) {
 		segs, err := jsonpath.ParseQuery(p)
-		if err == nil && len(segs) == 3 && !segs[0].IsIndex && segs[0].Name == "answers" && segs[2].Name == "status" {
+		if err == nil && answerStatus(segs) {
 			return true
 		}
 	}
-	named := func(claims map[string]any, where bool) bool {
-		var list []any
-		switch c := claims[answersPath].(type) {
-		case []any:
-			list = c
-		case map[string]any:
-			list = []any{c}
-		}
-		return slices.ContainsFunc(list, func(c any) bool {
-			m, _ := c.(map[string]any)
-			if where {
-				m, _ = m["where"].(map[string]any)
-			}
-			_, bare := m["status"]
-			_, rooted := m[statusPath]
-			return bare || rooted
+	return slices.ContainsFunc(answerClaims(ex.Any), func(c map[string]any) bool { return statusClaim(c) != nil }) ||
+		slices.ContainsFunc(answerClaims(ex.Count), func(c map[string]any) bool {
+			where, _ := c["where"].(map[string]any)
+			return statusClaim(where) != nil
 		})
+}
+
+func (c copied) sender(cred *protocol.Credential) string {
+	who := ""
+	switch {
+	case c.identity != "":
+		who = " as " + c.identity
+	case cred != nil:
+		who = " as " + cred.Identity
 	}
-	return named(ex.Any, false) || named(ex.Count, true)
+	if c.on != "" {
+		who += " on " + c.on
+	}
+	return who
+}
+
+func tally(statuses map[int]int) string {
+	var counts []string
+	for _, code := range slices.Sorted(maps.Keys(statuses)) {
+		counts = append(counts, fmt.Sprintf("%d x%d", code, statuses[code]))
+	}
+	return strings.Join(counts, ", ")
 }
 
 func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
@@ -235,29 +410,49 @@ func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	if err := protocol.Decode(p.Args, &args); err != nil {
 		return fail("burst: %v", err)
 	}
-	copies, _, err := copiesOf(args)
-	if err != nil {
-		return fail("burst: %v", err)
-	}
-	var jar *trackedJar
-	if p.Handle != "" {
-		if jar, err = d.jars.lookup(p.Handle); err != nil {
-			return protocol.CallResult{}, err
-		}
+	copies, bad := copiesOf(args)
+	if bad != nil {
+		return fail("burst: %v", bad)
 	}
 	outs := make([]outgoing, len(copies))
+	jars := make([]*trackedJar, len(copies))
+	labels := make([]string, len(copies))
+	mixed := differ(copies)
 	for i, c := range copies {
 		var a requestArgs
-		if err := protocol.Decode(c, &a); err != nil {
+		if err := protocol.Decode(c.args, &a); err != nil {
 			return fail("burst: request %d: %v", i, err)
 		}
-		if outs[i], err = d.build(ctx, a, p.Credential, nil); err != nil {
+		cred, handle := p.Credential, p.Handle
+		if c.identity != "" {
+			own, given := p.Identities[c.identity]
+			if !given {
+				return fail("burst: request %d: the call holds no credential for identity %q; none was sent", i, c.identity)
+			}
+			cred = own
+		}
+		if c.on != "" {
+			own, given := p.Handles[c.on]
+			if !given {
+				return fail("burst: request %d: the call holds no handle %q; none was sent", i, c.on)
+			}
+			handle = own
+		}
+		var err error
+		if outs[i], err = d.build(ctx, a, cred, nil); err != nil {
 			return fail("burst: request %d: %v; none was sent", i, err)
 		}
-		if jar != nil {
-			for _, c := range jar.Cookies(outs[i].req.URL) {
+		if handle != "" {
+			if jars[i], err = d.jars.lookup(handle); err != nil {
+				return protocol.CallResult{}, err
+			}
+			for _, c := range jars[i].Cookies(outs[i].req.URL) {
 				outs[i].req.AddCookie(c)
 			}
+		}
+		labels[i] = outs[i].req.Method + " " + outs[i].target
+		if mixed {
+			labels[i] += c.sender(cred)
 		}
 	}
 	type answer struct {
@@ -265,6 +460,8 @@ func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.Cal
 		body []byte
 		err  *protocol.Error
 	}
+	client, done := d.clientAtOnce(ctx, outs[0].req.URL, len(outs))
+	defer done()
 	answers := make([]answer, len(outs))
 	limit := maxBodyBytes / len(outs)
 	gate := make(chan struct{})
@@ -272,14 +469,14 @@ func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	for i := range outs {
 		wg.Go(func() {
 			<-gate
-			resp, err := d.client.Do(outs[i].req)
+			resp, err := client.Do(outs[i].req)
 			if err != nil {
 				answers[i].err = protocol.Errorf(requestCause(err), "request failed: %v%s", err, tlsHint(err))
 				return
 			}
 			defer resp.Body.Close()
-			if jar != nil {
-				jar.SetCookies(outs[i].req.URL, resp.Cookies())
+			if jars[i] != nil {
+				jars[i].SetCookies(outs[i].req.URL, resp.Cookies())
 			}
 			body, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 			switch {
@@ -297,27 +494,52 @@ func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.Cal
 	wg.Wait()
 	took := time.Since(start).Milliseconds()
 	facts := make([]any, len(answers))
-	statuses := map[int]int{}
 	for i, an := range answers {
 		if an.err != nil {
-			return protocol.CallResult{}, protocol.Errorf(an.err.Data.Cause, "%s %s: request %d of the %d sent at once: %v", outs[i].req.Method, outs[i].target, i, len(outs), an.err)
+			return protocol.CallResult{}, protocol.Errorf(an.err.Data.Cause, "%s: request %d of the %d sent at once: %v", labels[i], i, len(outs), an.err)
 		}
 		facts[i] = fact(an.resp, an.body)
-		statuses[an.resp.StatusCode]++
 	}
-	var counts []string
-	for _, code := range slices.Sorted(maps.Keys(statuses)) {
-		counts = append(counts, fmt.Sprintf("%d x%d", code, statuses[code]))
-	}
-	var shown strings.Builder
+	statuses := map[string]map[int]int{}
+	var kinds []string
+	var sent, shown strings.Builder
 	for i, an := range answers {
-		fmt.Fprintf(&shown, "[%d] %s\n", i, d.responseExcerpt(an.resp, an.body))
+		kind := labels[0]
+		if mixed {
+			kind = labels[i]
+			fmt.Fprintf(&sent, "[%d] %s\n%s\n", i, kind, d.requestExcerpt(outs[i]))
+			fmt.Fprintf(&shown, "[%d] %s\n%s\n", i, kind, d.responseExcerpt(an.resp, an.body))
+		} else {
+			fmt.Fprintf(&shown, "[%d] %s\n", i, d.responseExcerpt(an.resp, an.body))
+		}
+		if statuses[kind] == nil {
+			statuses[kind] = map[int]int{}
+			kinds = append(kinds, kind)
+		}
+		statuses[kind][an.resp.StatusCode]++
+	}
+	summary := fmt.Sprintf("%s, %s at once -> %s", labels[0], plural.Count(len(outs), "request"), tally(statuses[labels[0]]))
+	request := d.requestExcerpt(outs[0])
+	if mixed {
+		parts := make([]string, 0, shownKinds)
+		for _, kind := range kinds[:min(len(kinds), shownKinds)] {
+			got := tally(statuses[kind])
+			if status, once := strings.CutSuffix(got, " x1"); once && len(statuses[kind]) == 1 {
+				got = status
+			}
+			parts = append(parts, kind+" -> "+got)
+		}
+		if more := len(kinds) - len(parts); more > 0 {
+			parts = append(parts, fmt.Sprintf("and %d more", more))
+		}
+		summary = fmt.Sprintf("%s at once: %s", plural.Count(len(outs), "request"), strings.Join(parts, "; "))
+		request = excerpt([]byte(sent.String()))
 	}
 	return protocol.CallResult{
 		Fact: map[string]any{"answers": facts},
 		Evidence: protocol.Evidence{
-			Summary:         fmt.Sprintf("%s %s, %s at once -> %s", outs[0].req.Method, outs[0].target, plural.Count(len(outs), "request"), strings.Join(counts, ", ")),
-			RequestExcerpt:  d.requestExcerpt(outs[0]),
+			Summary:         summary,
+			RequestExcerpt:  request,
 			ResponseExcerpt: excerpt([]byte(shown.String())),
 			DurationMS:      took,
 		},

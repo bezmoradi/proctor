@@ -318,3 +318,209 @@ scenarios:
               progress: 0 lines show the secret
               shown: 0 lines show the secret
               report.json: 0 lines show the secret
+  - id: RPC-020
+    name: "mutate calls a mutant killed_elsewhere only when its killed_by scenario passed, and error when that one ended ERROR or was interrupted"
+    steps:
+      - id: elsewhere
+        do: cli.run
+        with: { command: reported-checks, args: [elsewhere] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              M-01: exit 1
+              M-01 killed_elsewhere failed only scenarios outside killed_by (A-2); counted as survived
+              Mutants: 1   killed 0   survived 0   killed_elsewhere 1   error 0   not_run 0
+              M-02: exit 2
+              M-02 error only scenarios outside killed_by failed, and of killed_by A-2 ended without a result, so nothing shows whether they catch the mutant; the run ended failed (exit 1)
+              Mutants: 1   killed 0   survived 0   killed_elsewhere 0   error 1   not_run 0
+              M-03,M-04: exit 2
+              M-03 error only scenarios outside killed_by failed, and of killed_by A-2 ended without a result, so nothing shows whether they catch the mutant; the run ended failed (exit 1)
+              M-04 not_run a mutant after the interrupt
+              Mutants: 2   killed 0   survived 0   killed_elsewhere 0   error 1   not_run 1
+  - id: RPC-021
+    name: "run --only and --rerun-failed judge a table's rules on all its rows, and refuse a destructive act whose only guard is in a row they leave out"
+    steps:
+      - id: rows
+        do: cli.run
+        with: { command: reported-checks, args: [rows] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              validate: exit 0: RESULT: PASSED
+              whole: exit 0: PASS     M-1|PASS     W-1|PASS     G-1|PASS     C-1|RESULT: PASSED
+              row: exit 0: PASS     W-1|RESULT: PARTIAL
+              guarded: exit 0: PASS     G-1|RESULT: PARTIAL
+              unguarded: exit 3: select the row too|RESULT: INVALID
+              alike: exit 0: PASS     C-1|RESULT: PARTIAL
+              failing: exit 1: PASS     M-1|FAIL     W-1|PASS     G-1|ERROR    C-1|RESULT: FAILED
+              again: exit 1: FAIL     W-1|ERROR    C-1|RESULT: FAILED
+  - id: RPC-022
+    name: "diff --working-tree judges a file by the content it hashed, and says so when the file is saved in between"
+    steps:
+      - id: saved
+        do: cli.run
+        with: { command: reported-checks, args: [saved] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              still: exit 0: assertion_removed
+              crlf: exit 0: assertion_removed
+              saved in between: exit 4: proctor diff: INT-08: proctor/specs/a.yaml changed while Proctor read the working tree; run the command again
+  - id: RPC-023
+    name: "a setup, a read and a cleanup that name very many targets are compared within seconds, and a finding names the first ten"
+    steps:
+      - id: targets
+        do: cli.run
+        with: { command: reported-checks, args: [targets] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              10 targets: exit 3: FIX-05  proctor/specs/a.yaml: table A-1 step undone|EXE-09  proctor/specs/a.yaml: table A-1 step undone|RESULT: INVALID
+              400000 targets: exit 3: FIX-05  proctor/specs/a.yaml: table A-1 step undone|EXE-09  proctor/specs/a.yaml: table A-1 step undone|undone-0000009 and 399990 more|RESULT: INVALID
+  - id: RPC-024
+    name: "a mutant's killed_by can name a step and a check of it: only their failure kills the mutant, another one is killed_elsewhere, and a step that never ran is an error that names what failed first; validate refuses names that don't exist and lists those that do"
+    steps:
+      - id: named
+        do: cli.run
+        with: { command: reported-checks, args: [named] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+                M-01         killed           the named check fails  (failed: A-1)
+                                              by A-1 step numbers: equal $.stdout_json.limit: value differs: expected 3, got 4
+                M-02         killed           an earlier step fails and so does the named check  (failed: A-1, A-2)
+                                              by A-1 step numbers: equal $.stdout_json.limit: value differs: expected 3, got 4
+                M-03         killed_elsewhere another step fails  (failed: A-1, A-2)  what killed_by names passed (A-1 step numbers: equal $.stdout_json.limit), and something else failed; counted as survived: tighten what it names, or correct killed_by
+                                              by A-1 step word: equal $.stdout_json.word: value differs: expected "hello", got "bye"
+                M-04         killed_elsewhere another check of the named step fails  (failed: A-1)  what killed_by names passed (A-1 step numbers: equal $.stdout_json.limit), and something else failed; counted as survived: tighten what it names, or correct killed_by
+                                              by A-1 step numbers: at_least $.stdout_json.count: below the bound: expected at least 5, got 4
+                M-05         killed           any check of the named step will do  (failed: A-1)
+                                              by A-1 step numbers: at_least $.stdout_json.count: below the bound: expected at least 5, got 4
+                M-06         killed           the scenario alone  (failed: A-1, A-2)
+                                              by A-1 step word: equal $.stdout_json.word: value differs: expected "hello", got "bye"
+                M-07         error            the named step never runs  (failed: A-1, A-2)  something failed, but nothing shows whether what killed_by names catches the mutant: A-1 step saved didn't run, since step word failed first. Plant a smaller defect, or name in killed_by what fails first
+                M-08         error            the act before the named step is skipped  (failed: A-1, A-2)  something failed, but nothing shows whether what killed_by names catches the mutant: A-2 step after ran, but an act before it was skipped, since step before failed first. Plant a smaller defect, or name in killed_by what fails first
+                M-09         killed           one of two is enough  (failed: A-1, A-2)
+                                              by A-1 step numbers: equal $.stdout_json.limit: value differs: expected 3, got 4
+
+              Mutants: 9   killed 5   survived 0   killed_elsewhere 2   error 2   not_run 0
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              == report
+              "killed_by":[{"scenario":"A-1","step":"numbers","check":"equal$.stdout_json.limit"}]
+              "killed_by":[{"scenario":"A-1","step":"numbers"}]
+              "killed_by":["A-1"]
+              "killed_by":[{"scenario":"A-1","step":"saved"}]
+              "killed_by":[{"scenario":"A-2","step":"after"}]
+              "killed_by":[{"scenario":"A-2","step":"after"},{"scenario":"A-1","step":"numbers","check":"equal$.stdout_json.limit"}]
+              <dd><code>A-1 step numbers: equal $.stdout_json.limit</code></dd>
+              <dd><code>A-1 step saved</code></dd>
+              <dd><code>A-2 step after</code></dd>
+              <dd><code>A-1</code></dd>
+              <dd><code>A-2 step after</code>, <code>A-1 step numbers: equal $.stdout_json.limit</code></dd>
+              <dd><code>A-1 step numbers</code></dd>
+              == named wrongly
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-01: killed_by names step "number", which isn't one of A-1's steps (word, numbers, saved, wrong); correct it, or name the scenario alone
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-02: killed_by names check "$.stdout_json.limit", which isn't one of A-1 step numbers's checks (equal $.exit_code, equal $.stdout_json.limit, at_least $.stdout_json.count); correct it, or name the step without a check
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-03: killed_by names check "equal $.stdout_json.limit" of A-1 step wrong, a never step, whose checks fail only all together; name the step without a check
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-04: killed_by names A-1 step numbers: equal $.stdout_json.limit beside A-1, which covers it, so that any failure there counts; keep one of them
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-05: killed_by names A-1 step numbers: equal $.stdout_json.limit twice; name it once
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-06: killed_by names "A-9", which isn't a scenario or table case of the listed specifications; correct the id, or remove it
+              INVALID   MUT-01  proctor/mutants.yaml: line 1: scenario and step are required in { scenario: <id>, step: <id>, check: <key of expect> <path> }; write the scenario's id alone when any of its steps may catch the mutant
+              INVALID   MUT-01  proctor/mutants.yaml: line 2: unknown key "claim"; an entry of killed_by has only scenario, step and check
+              INVALID   MUT-01  proctor/mutants.yaml: line 3: an entry of killed_by is a scenario's id, or { scenario: <id>, step: <id>, check: <key of expect> <path> }, not a list
+  - id: RPC-025
+    name: "proctor diff shows a killed_by that names less than before as mutant_changed, and a mutant that names a step of a new scenario counts as one that names the scenario, and one that became harmless, stopped being so or, being harmless, was removed is listed too"
+    steps:
+      - id: meant
+        do: cli.run
+        with: { command: reported-checks, args: [meant] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == the-step-alone
+                mutant_changed       mutant M-01: killed_by [A-1 step ok: equal $.stdout_text] became [A-1 step ok]; what must catch it changed
+              == the-scenario-alone
+                mutant_changed       mutant M-01: killed_by [A-1 step ok: equal $.stdout_text] became [A-1]; what must catch it changed
+              == a-new-scenario-with-a-mutant-that-names-its-step
+              nothing about the mutants
+              == a-new-scenario-no-mutant-names
+                scenario_kills_no_mutant A-2: added scenario A-2 isn't shown to catch any declared defect: no mutant in proctor/mutants.yaml names it in killed_by; add a mutant it kills, with killed_by: [A-2]
+              == now-harmless
+                mutant_changed       mutant M-01: it became harmless; something had to catch it, and now nothing may
+              == no-longer-harmless
+                mutant_changed       mutant M-01: it is no longer harmless; nothing was allowed to catch it, and now something must
+              == another-harmless-edit
+                mutant_changed       mutant M-01: edits[0]: replace changed; the harmless edit changed
+              == the-harmless-edit-removed
+                mutant_removed       mutant M-01: the harmless edit (another word) was removed; proctor mutate no longer checks that the specifications accept it
+  - id: RPC-026
+    name: "proctor mutate reports an edit declared harmless as harmless when nothing fails, and as false_alarm only when the same scenario fails in a second copy and the unchanged copy still passes"
+    steps:
+      - id: harmless
+        do: cli.run
+        with: { command: reported-checks, args: [harmless] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 0
+              Baseline:        passed (3 scenarios: passed 3, failed 0, errors 0, not run 0); every selected scenario, since mutant M-01 has no killed_by, so it runs them all
+                M-01         harmless         another way to write it
+                M-05         killed           a defect  (failed: A-2)
+                                              by A-2 step read: equal $.stdout_text: value differs: expected "hello\nbye\n", got "hello\n"
+
+              Mutants: 2   killed 1   survived 0   killed_elsewhere 0   error 0   not_run 0   harmless 1   false_alarm 0
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              copies: baseline M-01 M-05
+              exit 1
+              Baseline:        passed (3 scenarios: passed 3, failed 0, errors 0, not run 0)
+                M-01         harmless         another way to write it
+                M-02         false_alarm      the lines change places  (failed: A-2)  failed in two copies with this harmless edit, while the unchanged copy passes: loosen the check if it asks for more than users need, or, if users would notice the edit, remove harmless
+                                              by A-2 step read: equal $.stdout_text: value differs: expected "hello\nbye\n", got "bye\nhello\n"
+                M-03         error            a scenario fails once  (failed: A-2)  A-2 failed with this harmless edit, but not in a second copy with the same edit, so nothing shows that the edit did it: make the scenario pass every time, then run this again
+                M-04         error            a step ends in an error  no scenario failed, but the run ended error (exit 2), so nothing shows that the scenarios accept the edit
+                                              first error: A-3 step over: ERROR (cause invalid_request): at_least $.stdout_json.count: $${limit} holds true, which is not a number
+                M-05         killed           a defect  (failed: A-2)
+                                              by A-2 step read: equal $.stdout_text: value differs: expected "hello\nbye\n", got "hello\n"
+
+              Mutants: 5   killed 1   survived 0   killed_elsewhere 0   error 2   not_run 0   harmless 1   false_alarm 1
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              copies: baseline M-01 M-02 M-02 baseline M-03 M-03 M-04 M-05
+              survived killed elsewhere false alarm error not run killed harmless
+              Mutation score 100.0% (1 of 1)
+              False alarms
+              These edits are declared harmless, and scenarios fail with them.
+              false alarm M-02 the lines change places answer.sh:3
+              exit 2
+              Baseline:        passed (3 scenarios: passed 3, failed 0, errors 0, not run 0)
+                M-06         error            the second copy doesn't start  A-2 failed with this harmless edit, and a second copy with the edit couldn't confirm it: the up script exited 7; see TMP/harmless/01/M-06+again.up.log
+                                              M-06+again.up.log is empty
+
+              Stopped: the up script exited 7 for M-06+again; the mutants after it didn't run: make the mutant build and start, or run again with --keep-going to go on after an up that fails
+
+              Mutants: 1   killed 0   survived 0   killed_elsewhere 0   error 1   not_run 0   harmless 0   false_alarm 0
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              copies: baseline M-06 M-06
+              exit 2
+              Baseline:        passed (3 scenarios: passed 3, failed 0, errors 0, not run 0)
+                M-07         error            the edit breaks what every copy shares  (failed: A-2)  A-2 failed with this harmless edit, but the unchanged copy doesn't pass any more either, so nothing shows that the edit did it; the unchanged copy: failed, 1 scenario failed on the unchanged copy
+
+              Mutants: 1   killed 0   survived 0   killed_elsewhere 0   error 1   not_run 0   harmless 0   false_alarm 0
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              copies: baseline M-07 M-07 baseline
+              == contradictions
+              INVALID   MUT-01  proctor/mutants.yaml: mutant M-01: harmless and killed_by contradict each other, since nothing may catch a harmless edit; keep one of them

@@ -10,10 +10,8 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -49,6 +47,7 @@ type runOptions struct {
 	badFlags                            string
 	tree                                *treeState
 	reportTo                            reportTarget
+	log                                 logChoice
 }
 
 type treeState struct {
@@ -133,6 +132,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f := cmd.Flags()
 	f.DurationVar(&o.readyTimeout, "ready-timeout", runner.DefaultReadyTimeout, "how long to wait for every driver to report its target ready")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
+	addLogFlag(cmd, &o.log)
 	f.BoolVar(&o.authoritative, "authoritative", false, "check a commit for the trusted CI job")
 	f.BoolVar(&o.rehearse, "rehearse", false, "with --authoritative: rehearse the authoritative run on this machine, with every check but the GitHub-only ones (the job's OIDC identity and GitHub's CODEOWNERS check); the report's mode is rehearsal, which no verdict accepts, and it is refused when CI or GITHUB_ACTIONS is set")
 	f.StringVar(&o.commit, "commit", "HEAD", "with --authoritative: the tested commit")
@@ -145,7 +145,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23), and the run take the environment from the tested commit")
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
-	f.IntVar(&o.instances, "instances", 1, "start this many instances of the environment, each taking the next specification from one shared queue, largest first, when it finishes one, and report them as one run; at most environment.instances.max, in an authoritative run the base commit's")
+	f.IntVar(&o.instances, "instances", 0, "start this many instances of the environment, each taking the next specification from one shared queue, largest first, when it finishes one, and report them as one run; at most environment.instances.max, in an authoritative run the base commit's (default: chosen from that maximum, what the selection has to share out, the free instance numbers, and this computer's cores and available memory; 1 without a maximum)")
 	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode: run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --authoritative: NAME=VALUE, or NAME to pass on Proctor's own value, given to the environment scripts the run starts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG, LC_ALL and Docker's variables, such as DOCKER_HOST; repeat it for each variable")
 	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for each run of the prepare and up scripts")
@@ -156,25 +156,35 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 }
 
 func run(o runOptions, stdout, stderr io.Writer) (code int) {
-	ctx, stop := interruptContext()
+	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
+	log := newRunLog("run", o.log, stdout, stderr)
+	defer func() { log.end(code) }()
 	defer func() {
 		if v := recover(); v != nil {
+			log.panicked(v)
 			code = internalReport("proctor run", v, o.reportTo.path, o.mode(), o.json, stdout, stderr)
 		}
 	}()
 	defer func() { o.reportTo.noteWithheld("proctor run", stderr) }()
 	c := o.common
-	refuse := func(msg string) int {
+	stopped := func(code int, msg string) int {
 		fmt.Fprintln(stderr, "proctor run: "+safe(msg))
-		return refusalReport("proctor run", o.reportTo.path, o.mode(), o.json, exitInvalid, msg, stdout, stderr)
+		return refusalReport("proctor run", o.reportTo.path, o.mode(), o.json, code, msg, stdout, stderr)
 	}
-	var refused string
-	if o.reportTo, refused = screenReport("proctor run", o.report, c.repo, c.config, true, stderr); refused != "" {
-		return refuse(refused)
+	refuse := func(msg string) int { return stopped(exitInvalid, msg) }
+	var err error
+	if o.reportTo, err = screenReport(ctx, "proctor run", o.report, c.repo, c.config, true, stderr); err != nil {
+		return stopped(openCode(err), err.Error())
 	}
 	if o.badFlags != "" {
 		return refuse(o.badFlags)
+	}
+	if msg := o.log.problem(); msg != "" {
+		return refuse(msg)
+	}
+	if o.authoritative && o.log.flag.Changed {
+		return refuse("--log is for local runs: an authoritative run and its rehearsal write no log, since the report is their evidence and a log holds whole answers")
 	}
 	if o.authoritative && o.inImages {
 		return refuse("--drivers-in-images is for local runs: an authoritative run always starts each repository driver in the image the base commit pins")
@@ -196,7 +206,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse(name + " is set: --rehearse is for a machine outside CI, and its result is never authoritative; a CI job runs proctor run --authoritative without it")
 		}
 	}
-	if o.authoritative && o.instances < 1 {
+	if o.set("instances") && o.instances < 1 {
 		return refuse("--instances must be at least 1 (" + instancesRule + ")")
 	}
 	if o.set("reuse-instance") {
@@ -211,6 +221,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		if msg := instanceFlagRefusal("reuse-instance", o.reuse); msg != "" {
 			return refuse(msg)
 		}
+		o.instances = 1
 	}
 	if o.authoritative && o.githubEvent {
 		for _, name := range []string{"base", "pr-head"} {
@@ -241,16 +252,16 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			return refuse("--" + name + " is only for --authoritative")
 		}
 	}
-	repo, err := gitrepo.Open(c.repo)
+	repo, err := gitrepo.Open(ctx, c.repo)
 	if err != nil {
-		return refuse(openRefusal(err))
+		return stopped(openCode(err), openRefusal(err))
 	}
 	defer closeRepo(repo, "proctor run", stderr)
 	o.tree = readTreeState(repo, "proctor run", markedDirty, stderr)
 	if o.set("browser-screenshots") {
-		dir, err := screenshotsFolder(o.screenshots, repo.Dir())
+		dir, err := screenshotsFolder(ctx, o.screenshots, repo.Dir())
 		if err != nil {
-			return refuse(err.Error())
+			return stopped(openCode(err), err.Error())
 		}
 		o.screenshots = dir
 	}
@@ -263,6 +274,9 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	rep := integrity.Load(integrity.WorkTreeSource{Root: repo.Dir()}, c.config)
 	rep.CheckWorkTree(repo)
 	rep.CheckDriverFolders(repo.Dir())
+	if err := repo.Hung(); err != nil {
+		return stopped(exitError, err.Error())
+	}
 	if code := rep.ExitCode(); code != exitOK {
 		dc := &driverCheck{stopped: stoppedOutcome(rep, code, false, nil)}
 		return emit(func(w io.Writer, asJSON bool) int {
@@ -274,12 +288,12 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), Env: &runner.BindingEnv{}, RepoDir: repo.Dir(),
 		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Screenshots: o.screenshots}
-	return runInstances(ctx, o, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
+	return runInstances(log.start(ctx, repo.Dir(), rep.ConfigPath), o, log, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
 }
 
 const screenshotsRule = "MODE-08"
 
-func screenshotsFolder(flag, repoDir string) (string, error) {
+func screenshotsFolder(ctx context.Context, flag, repoDir string) (string, error) {
 	const what = "--browser-screenshots"
 	root, err := repoRoot(repoDir)
 	if err != nil {
@@ -293,10 +307,10 @@ func screenshotsFolder(flag, repoDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s %s: %v (%s)", what, flag, err, screenshotsRule)
 	}
-	inside, err := screenOutputFolder(flag, ph, root, false)
+	inside, err := screenOutputFolder(ctx, flag, ph, root, false)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("%s %v (%s)", what, err, screenshotsRule)
+		return "", fmt.Errorf("%s %w (%s)", what, err, screenshotsRule)
 	case inside:
 		return "", fmt.Errorf("%s %s is inside the repository; screenshots aren't redacted, so they are written outside it, where they can't be committed by mistake: give a folder outside it (%s)", what, flag, screenshotsRule)
 	}
@@ -498,10 +512,6 @@ func unwrittenReport(who string, data []byte, code int, msg string, stdout, stde
 	return writeJSON(stdout, stderr, who, doc, code)
 }
 
-func interruptContext() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-}
-
 func (o runOptions) mode() string {
 	switch {
 	case o.authoritative && o.rehearse:
@@ -512,16 +522,8 @@ func (o runOptions) mode() string {
 	return ""
 }
 
-func reportInternal(who string, v any, report string, authoritative, asJSON bool, stdout, stderr io.Writer) int {
-	mode := ""
-	if authoritative {
-		mode = authoritativeMode
-	}
-	return internalReport(who, v, report, mode, asJSON, stdout, stderr)
-}
-
 func internalReport(who string, v any, report, authMode string, asJSON bool, stdout, stderr io.Writer) int {
-	msg := safe("Proctor failed internally (a panic, recovered): " + fmt.Sprint(v))
+	msg := internalMessage(v)
 	fmt.Fprintln(stderr, who+": "+msg)
 	var doc any = map[string]any{"result": resultName(exitError), "exit_code": exitError, "mode": "local", "reason": runner.ReasonInternal, "errors": []string{msg}}
 	if authMode != "" {
@@ -632,7 +634,9 @@ func describeSteps(ctx context.Context, rep *integrity.Report, b *model.Binding,
 	if err != nil {
 		return nil, nil, withHeld(asSetupError(err), held, rep)
 	}
-	rep.ApplyStepInfo(d.Steps, d.Entries)
+	if rep.ApplyStepInfo(ctx, d.Steps, d.Entries) != nil {
+		return nil, nil, runner.InterruptedChecking()
+	}
 	if drivers == nil {
 		drivers = []runner.DriverInfo{}
 	}

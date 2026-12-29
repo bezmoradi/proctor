@@ -3,8 +3,6 @@ package protdiff
 import (
 	"maps"
 	"slices"
-
-	"proctor/internal/model"
 )
 
 type renameMatch struct {
@@ -27,18 +25,51 @@ func renameCandidate(id string, v scenarioVersion, other map[string]scenarioVers
 	return !both && v.typed != nil && v.typed.Case == nil
 }
 
-func pairRenames(bs, hs map[string]scenarioVersion) map[string]renameMatch {
-	var matches []renameMatch
-	for _, r := range slices.Sorted(maps.Keys(bs)) {
-		if !renameCandidate(r, bs[r], hs) {
+type renameSide struct {
+	id     string
+	steps  []renameStep
+	at     map[string]int
+	claims int
+}
+
+type renameStep struct {
+	id, phase, do string
+	claims        map[string]int
+}
+
+func renameSides(side, other map[string]scenarioVersion) map[string][]renameSide {
+	byFile := map[string][]renameSide{}
+	for _, id := range slices.Sorted(maps.Keys(side)) {
+		v := side[id]
+		if !renameCandidate(id, v, other) {
 			continue
 		}
-		for _, a := range slices.Sorted(maps.Keys(hs)) {
-			if !renameCandidate(a, hs[a], bs) || hs[a].file != bs[r].file {
-				continue
+		steps, order := indexSteps(v.typed)
+		s := renameSide{id: id, at: map[string]int{}, claims: scenarioAssertions(v.typed)}
+		for _, sid := range order {
+			st := renameStep{id: sid, phase: phaseName(steps[sid]), do: steps[sid].step.Do, claims: map[string]int{}}
+			if st.phase == "verification" {
+				for _, a := range assertionsOf(steps[sid].step.Expect) {
+					st.claims[assertionKey(a)]++
+				}
 			}
-			if m, ok := renameScore(r, a, bs[r].typed, hs[a].typed); ok {
-				matches = append(matches, m)
+			s.at[sid] = len(s.steps)
+			s.steps = append(s.steps, st)
+		}
+		byFile[v.file] = append(byFile[v.file], s)
+	}
+	return byFile
+}
+
+func pairRenames(bs, hs map[string]scenarioVersion) map[string]renameMatch {
+	var matches []renameMatch
+	added := renameSides(hs, bs)
+	for file, removed := range renameSides(bs, hs) {
+		for _, r := range removed {
+			for _, a := range added[file] {
+				if m, ok := renameScore(r, a); ok {
+					matches = append(matches, m)
+				}
 			}
 		}
 	}
@@ -73,38 +104,19 @@ func pairRenames(bs, hs map[string]scenarioVersion) map[string]renameMatch {
 	return out
 }
 
-func renameScore(r, a string, b, h *model.Scenario) (renameMatch, bool) {
-	m := renameMatch{base: r, head: a, claims: scenarioAssertions(b)}
-	bm, border := indexSteps(b)
-	hm, horder := indexSteps(h)
-	m.steps = max(len(border), len(horder))
-	for _, sid := range border {
-		bl := bm[sid]
-		hl, ok := hm[sid]
-		if !ok || phaseName(bl) != phaseName(hl) || bl.step.Do != hl.step.Do {
+func renameScore(b, h renameSide) (renameMatch, bool) {
+	m := renameMatch{base: b.id, head: h.id, claims: b.claims, steps: max(len(b.steps), len(h.steps))}
+	for _, was := range b.steps {
+		i, ok := h.at[was.id]
+		if !ok || was.phase != h.steps[i].phase || was.do != h.steps[i].do {
 			continue
 		}
 		m.shared++
-		if phaseName(bl) == "verification" {
-			m.kept += keptAssertions(assertionsOf(bl.step.Expect), assertionsOf(hl.step.Expect))
+		for claim, n := range was.claims {
+			m.kept += min(n, h.steps[i].claims[claim])
 		}
 	}
 	return m, 2*m.shared > m.steps && 2*m.kept > m.claims
-}
-
-func keptAssertions(base, head []assertion) int {
-	used := make([]bool, len(head))
-	n := 0
-	for _, x := range base {
-		for j, y := range head {
-			if !used[j] && sameAssertion(x, y) {
-				used[j] = true
-				n++
-				break
-			}
-		}
-	}
-	return n
 }
 
 func renamedOrder(order map[string][]string, renames map[string]renameMatch) map[string][]string {

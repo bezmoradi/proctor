@@ -10,7 +10,6 @@ scenarios:
           equal:
             $.exit_code: 1
             $.stdout_json.result: failed
-            $.stderr_text: ""
             $.stdout_json.scenarios[0].steps[0].assertions[1].actual: "[redacted]\n"
             $.stdout_json.scenarios[0].steps[0].assertions[1].secrets: ["the credential of identity \"alice\""]
             $.stdout_json.scenarios[1].steps[0].assertions[1].actual: "[redacted]\n"
@@ -46,6 +45,7 @@ scenarios:
             $.stdout_json.scenarios[7].steps[0].assertions[1].actual: ["[redacted]"]
             $.stdout_json.scenarios[7].steps[0].assertions[1].redacted: ["$.stdout_json.headers.Authorization[0] is hidden because its name holds the credential header \"authorization\""]
           matches:
+            $.stderr_text: "\\Aproctor run: the log of this run is /\\S+/\\.proctor/logs/\\S+-run-[0-9a-f]{12}\\.jsonl\n\\z"
             $.stdout_text: "[^~]+"
             $.stdout_json.scenarios[4].steps[1].message: "the value of binding drivers\\.cli\\.PW_env is in the telemetry at \\$\\.spans\\[0\\]\\.attributes\\['db\\.password'\\] \\(shown as \\[redacted\\]\\): whoever can read the telemetry can read it; the step failed at sample 1 without sampling again, since a value already sent can't be taken back"
 
@@ -57,8 +57,9 @@ scenarios:
         with: { command: runstate-secrets-plain }
         timeout: 60s
         expect:
-          equal: { $.exit_code: 1, $.stderr_text: "" }
+          equal: { $.exit_code: 1 }
           matches:
+            $.stderr_text: "\\Aproctor run: the log of this run is /\\S+/\\.proctor/logs/\\S+-run-[0-9a-f]{12}\\.jsonl\n\\z"
             $.stdout_text: "[^~]*equal \\$\\.stdout_json\\.headers\\.Authorization: value differs: expected \\[\"\\[redacted\\]\"\\], got \\[\"\\[redacted\\]\"\\]; \\$\\.stdout_json\\.headers\\.Authorization\\[0\\] is hidden because its name holds the credential header \"authorization\"\n[^~]*"
           contains: { $.stdout_text: "equal $.stdout_text: value differs: expected \"nope\\n\", got \"[redacted]\\n\"; it holds the credential of identity \"alice\", shown as [redacted]\n" }
 
@@ -132,7 +133,7 @@ scenarios:
         with: { command: runstate-logs-plain }
         expect:
           equal: { $.exit_code: 1 }
-          matches: { $.stderr_text: "(?s).*\\[6/8\\] PASS     L-006 .*\\[8/8\\] PASS     T-002 .*\\[6/8\\] FAIL     L-006      \\(log_changed\\)\n\\[8/8\\] FAIL     T-002      \\(transcript_changed\\)\n" }
+          matches: { $.stderr_text: "(?s).*\\[6/8\\] PASS     L-006 .*\\[8/8\\] PASS     T-002 .*\\[6/8\\] FAIL     L-006      \\(log_changed\\)\n\\[8/8\\] FAIL     T-002      \\(transcript_changed\\)\nproctor run: the log of this run is /\\S+/\\.proctor/logs/\\S+-run-[0-9a-f]{12}\\.jsonl\n" }
 
   - id: RST-006
     name: invariants mark the start dirty, blame a leak, sample a failing invariant once, make a scenario after which one can't be checked an error, and keep the run dirty when one fails as another errors; a scenario that ran has a duration
@@ -636,10 +637,10 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR ERROR: instance 2 \\(interrupted-up-02\\): the up script was interrupted; see [^\n]*/interrupted-up/02/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT or SIGTERM\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR ERROR: instance 2 \\(interrupted-up-02\\): the up script was interrupted; see [^\n]*/interrupted-up/02/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, local, non-authoritative\\)\n$"
       - id: json
         do: cli.run
-        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-up/proctor.yaml, --json] }
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-up/proctor.yaml, --instances, "1", --json] }
         timeout: 60s
         expect:
           equal:
@@ -653,12 +654,12 @@ scenarios:
             $.stdout_json.instances.runs[0].problem: "^the up script was interrupted; see [^ ]*/interrupted-up/01/up\\.log$"
       - id: rehearsal
         do: cli.run
-        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-up/proctor.yaml, --authoritative, --rehearse, --base, HEAD, --report, "@TMP@/report.json", --brief] }
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-up/proctor.yaml, --instances, "1", --authoritative, --rehearse, --base, HEAD, --report, "@TMP@/report.json", --brief] }
         timeout: 60s
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT or SIGTERM\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, rehearsal, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, rehearsal, non-authoritative\\)\n$"
       - id: env-up
         do: cli.run
         with: { command: commands-proctor, args: [env, up, --config=proctor/environments/selfcheck/interrupted-up/proctor.yaml, --json] }
@@ -680,7 +681,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR ERROR: prepare: the prepare script was interrupted; see [^\n]*/prepare\\.log\nPROCTOR NOT_RUN: all 2 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT or SIGTERM\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 2 not run, 0 passed of 2 scenarios \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR ERROR: prepare: the prepare script was interrupted; see [^\n]*/prepare\\.log\nPROCTOR NOT_RUN: all 2 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 2 not run, 0 passed of 2 scenarios \\(exit 2, local, non-authoritative\\)\n$"
       - id: json
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-prepare/proctor.yaml, --json] }
@@ -703,7 +704,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR NOT_RUN: N-001 \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT or SIGTERM\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 1 not run, 0 passed of 1 scenario \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR NOT_RUN: N-001 \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 1 not run, 0 passed of 1 scenario \\(exit 2, local, non-authoritative\\)\n$"
 
   - id: RST-024
     name: a working tree that differs from its commit is refused by proctor report verdict --mode local although git status shows nothing, whether the file is under skip-worktree or assume-unchanged, deleted, left out by a sparse checkout, listed in .git/info/exclude, or hidden by core.fileMode or a filter in .git/config, while a clean clone and one with a file the committed .gitignore ignores are accepted
@@ -907,3 +908,180 @@ scenarios:
           equal: { $.exit_code: 2 }
           contains: { $.stdout_text: "Driver cli stopped at N-T01/silent/case and was started again before invariants after N-T01/silent.\n" }
           excludes: { $.stdout_text: "invariant_error" }
+
+  - id: RST-033
+    name: a driver that breaks the protocol gets a moment to say why and end before Proctor stops it, so its message has one line of the driver's stderr whether the driver ends or stays
+    steps:
+      - id: run
+        do: cli.run
+        with:
+          command: commands-run
+          args: [-c, proctor/environments/selfcheck/runstate-garbled/proctor.yaml, --json]
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.scenarios[0].steps[0].cause: driver_failed
+            $.stdout_json.scenarios[0].steps[0].message: "unreadable answer to the \"call\" request: not a JSON object; its stderr: the store is gone; Proctor started driver garbled again before G-002"
+            $.stdout_json.scenarios[1].steps[0].cause: driver_failed
+            $.stdout_json.scenarios[1].steps[0].message: "unreadable answer to the \"call\" request: not a JSON object; its stderr: the store is full"
+
+  - id: RST-034
+    name: a transcript and an approved log show a saved value by its name, a short one only where no letter or digit stands beside it, and what a scrub rule's pattern matches by the rule's name, numbered by first appearance or not
+    steps:
+      - id: transcripts
+        do: cli.run
+        with: { command: hiding, args: [transcripts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              format: "proctor-log/1"
+              INFO "<order-1> from <order-2> to <order-1>" item="abab $${brief} cab at <port> and <port>"
+              unparsed lines: 0
+                    stdout_json:
+                      address: "host<port> and host<port>"
+                      alone: "$${brief}"
+                      beside-an-accent: "éab abé"
+                      between-marks: "($${brief}), $${brief}-$${brief}_$${brief}"
+                      in-a-word: "abc cab 1ab ab2"
+                      long: "$${whole}"
+                      long-in-a-word: "a$${whole}$${whole}b"
+                      note: "<note-1> and <note-2> and <note-1>"
+                      orders:
+                        - "<order-1>"
+                        - "<order-2> then <order-1>"
+                      other: "12"
+                      short: "$${brief}"
+                      three-in-a-row: "ababab $${brief}"
+                      twice-in-a-row: "abab"
+                    stdout_text: "{\n  \"short\": \"$${brief}\",\n  \"long\": \"$${whole}\",\n  \"alone\": \"$${brief}\",\n  \"between-marks\": \"($${brief}), $${brief}-$${brief}_$${brief}\",\n  \"in-a-word\": \"abc cab 1ab ab2\",\n  \"twice-in-a-row\": \"abab\",\n  \"three-in-a-row\": \"ababab $${brief}\",\n  \"beside-an-accent\": \"éab abé\",\n  \"long-in-a-word\": \"a$${whole}$${whole}b\",\n  \"orders\": [\"<order-1>\", \"<order-2> then <order-1>\"],\n  \"address\": \"host<port> and host<port>\",\n  \"note\": \"12 and 7 and 12\",\n  \"other\": \"12\"\n}\n"
+
+  - id: RST-035
+    name: a number at a sensitive field name is hidden wherever it stands as a whole number, also beside a hidden text, in a log line and in what the down script says, and not inside a longer number or a word
+    steps:
+      - id: numbers
+        do: cli.run
+        with: { command: hiding, args: [numbers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              $.stdout_json.after-text "[redacted][redacted]"
+              $.stdout_json.alone "[redacted]"
+              $.stdout_json.before-text "[redacted][redacted]"
+              $.stdout_json.between-texts "[redacted][redacted][redacted]"
+              $.stdout_json.both "[redacted] beside 95551234"
+              $.stdout_json.decimal "5551234.5 and 1.5551234"
+              $.stdout_json.decimal-after-text "[redacted]5551234.5"
+              $.stdout_json.listed "([redacted],[redacted])"
+              $.stdout_json.longer "95551234 and 55512340"
+              $.stdout_json.longer-after-text "[redacted]55512340 and [redacted]"
+              $.stdout_json.sentence "call [redacted]."
+              $.stdout_json.signed "x=-[redacted];"
+              $.stdout_json.word "v5551234 and 5551234ms"
+              {"level":"ERROR","msg":"no [redacted][redacted] or 955512340"}
+              format: "proctor-log/1"
+              INFO "[redacted] and 95551234" item=[redacted][redacted]
+              unparsed lines: 0
+                                 no answer to [redacted][redacted] or 955512340
+                                 no answer to [redacted][redacted] or 955512340
+
+  - id: RST-036
+    name: proctor validate names each scrub rule of the transcripts and the approved logs whose pattern doesn't compile, matches empty text or is too long, and each whose name, path or field doesn't fit
+    steps:
+      - id: patterns
+        do: cli.run
+        with: { command: hiding, args: [patterns] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 3
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[1]: pattern "[0-9]*" matches empty text, so it would match everywhere; require at least one character
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[2]: pattern "ord|" matches empty text, so it would match everywhere; require at least one character
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[3]: pattern "(ord" isn't a valid RE2 regular expression: error parsing regexp: missing closing ): `(ord`; correct it, without lookarounds or backreferences, which RE2 doesn't have
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[4]: pattern "ord(?=-)" isn't a valid RE2 regular expression: error parsing regexp: invalid or unsupported Perl syntax: `(?=`; correct it, without lookarounds or backreferences, which RE2 doesn't have
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[5]: the pattern is 1025 bytes, longer than 1024; shorten it
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[6]: name "fine" is used by an earlier rule; each rule needs its own name, since its placeholders are <name-N>
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[7]: name "Upper" must be lower-case letters and _
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[8]: give a pattern, a field, or both
+              INVALID ALG-02 proctor/proctor.yaml: app_logs.approved.scrub[9]: field "other" is neither in app_logs.approved.fields nor the message field "msg", so the rule would scrub nothing
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[1]: pattern "[0-9]*" matches empty text, so it would match everywhere; require at least one character
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[2]: pattern "ord|" matches empty text, so it would match everywhere; require at least one character
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[3]: pattern "(ord" isn't a valid RE2 regular expression: error parsing regexp: missing closing ): `(ord`; correct it, without lookarounds or backreferences, which RE2 doesn't have
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[4]: pattern "ord(?=-)" isn't a valid RE2 regular expression: error parsing regexp: invalid or unsupported Perl syntax: `(?=`; correct it, without lookarounds or backreferences, which RE2 doesn't have
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[5]: the pattern is 1025 bytes, longer than 1024; shorten it
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[6]: name "fine" is used by an earlier rule; each rule needs its own name, since its placeholders are <name-N>
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[7]: name "Upper" must be lower-case letters and _
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[8]: give a pattern, a path, or both
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[9]: path "$" names the whole fact, which would hide every value of every step; name the field to scrub, such as $.headers.date
+              INVALID TRN-03 proctor/proctor.yaml: transcripts.scrub[10]: path: JSONPath "$.a[": unclosed '['
+
+  - id: RST-037
+    name: a report and a transcript show a text the driver cut without the hidden value it ends in the middle of, and a whole text to its end
+    steps:
+      - id: cuts
+        do: cli.run
+        with: { command: hiding, args: [cuts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              CUT-1 cut: PASS, the report shows nothing
+              CUT-1 many: PASS, the report shows nothing
+              CUT-1 whole: PASS, the report shows ['invented-', 'invented']
+              CUT-1 own: PASS, the report shows ['invented-', 'invented-', 'invented-']
+              CUT-1 invite: PASS, the report shows nothing
+              CUT-2 cut: FAIL, the report shows nothing
+              cut: the transcript shows nothing, cut 1 times
+              many: the transcript shows nothing, cut 2 times
+              whole: the transcript shows ['invented-'], cut 0 times
+              own: the transcript shows ['invented-'], cut 0 times
+              invite: the transcript shows nothing, cut 1 times
+
+  - id: RST-038
+    name: a saved or bound secret of three characters and a line break is hidden in the report and the terminal, saving it fails its step with the reason, and the three characters inside another word stay
+    steps:
+      - id: short
+        do: cli.run
+        with: { command: hiding, args: [short] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              SHORT-1 learn "[redacted]"
+              SHORT-1 learn: can't keep it secret: it holds text of fewer than 4 characters, line breaks at its ends not counted, which Proctor can't hide from its output without hiding unrelated text
+              SHORT-1 again "[redacted]"
+              SHORT-2 pin "[redacted]\n"
+              SHORT-3 apart "a4k7b"
+              the report shows 7x9: False and 4k7 on its own: False
+              the terminal shows 7x9: False and 4k7 on its own: False
+  - id: RST-039
+    name: a line of the application's log that holds a saved or bound secret of 7 characters with its line break fails the scenario, since the value has 8 characters, and one that holds a value of 7 characters with its line break doesn't
+    steps:
+      - id: logged
+        do: cli.run
+        with: { command: hiding, args: [logged-short] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              8 characters with the line break: exit 1
+              BOUND FAIL secret_in_app_log
+              SAVED FAIL secret_in_app_log
+              shown: False
+              7 characters with the line break: exit 1
+              BOUND PASS
+              SAVED FAIL secret_in_app_log
+              shown: False

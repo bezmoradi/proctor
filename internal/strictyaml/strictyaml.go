@@ -62,12 +62,49 @@ func Decode(data []byte, v any) error {
 }
 
 func DecodeRoot(data []byte, root string, v any) error {
+	return Read(data).decode(v, root)
+}
+
+type Document struct {
+	doc  *document
+	errs Errors
+}
+
+func Read(data []byte) *Document {
+	doc, errs := parse(data)
+	return &Document{doc: doc, errs: errs}
+}
+
+func (d *Document) Node() (*yaml.Node, error) {
+	if len(d.errs) > 0 {
+		return nil, d.errs
+	}
+	root := d.doc.root
+	return &yaml.Node{Kind: yaml.DocumentNode, Line: root.Line, Column: root.Column, Content: []*yaml.Node{root}}, nil
+}
+
+func (d *Document) Decode(v any) error {
+	return d.decode(v, "")
+}
+
+func (d *Document) decode(v any, root string) error {
+	if d.doc == nil {
+		return d.errs
+	}
+	return d.doc.into(v, root, slices.Clone(d.errs))
+}
+
+func DecodeDocument(data []byte, v any) (*yaml.Node, error) {
 	doc, errs := parse(data)
 	if doc == nil {
-		return errs
+		return nil, errs
 	}
-	errs = decode(data, doc, v, errs)
-	place(errs, doc.Content[0], root)
+	return doc.root, doc.into(v, "", errs)
+}
+
+func (d *document) into(v any, root string, errs Errors) error {
+	errs = d.fill(v, errs)
+	place(errs, d.root, root)
 	return finish(errs)
 }
 
@@ -83,7 +120,7 @@ func DecodeNode(n, lines *yaml.Node, base string, v any) error {
 		}
 		return errs
 	}
-	errs = decode(data, doc, v, errs)
+	errs = doc.fill(v, errs)
 	for _, e := range errs {
 		at := e.at
 		e.Line = lines.Line
@@ -99,15 +136,13 @@ func DecodeNode(n, lines *yaml.Node, base string, v any) error {
 	return finish(errs)
 }
 
-func decode(data []byte, doc *yaml.Node, v any, errs Errors) Errors {
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(v); err != nil {
+func (d *document) fill(v any, errs Errors) Errors {
+	if err := d.decode(v); err != nil {
 		lines, seen := map[int]bool{}, map[string]bool{}
 		for _, e := range errs {
 			lines[e.Line] = true
 		}
-		for _, e := range explain(err, reflect.TypeOf(v), doc.Content[0]) {
+		for _, e := range explain(err, reflect.TypeOf(v), d.root) {
 			k := fmt.Sprintf("%d\x00%s", e.Line, e.Msg)
 			if !seen[k] && !(lines[e.Line] && duplicate.MatchString(e.Msg)) {
 				seen[k] = true
@@ -115,12 +150,12 @@ func decode(data []byte, doc *yaml.Node, v any, errs Errors) Errors {
 			}
 		}
 	}
-	checkText(doc.Content[0], reflect.TypeOf(v), nil, "", errs.add)
+	checkText(d.root, reflect.TypeOf(v), nil, "", errs.add)
 	told := map[int]bool{}
 	for _, e := range errs {
 		told[e.Line] = true
 	}
-	checkValues(doc.Content[0], reflect.TypeOf(v), nil, func(e *Error) {
+	checkValues(d.root, reflect.TypeOf(v), nil, func(e *Error) {
 		if !told[e.Line] {
 			errs.add(e)
 		}
@@ -659,14 +694,10 @@ func kindName(t reflect.Type) string {
 }
 
 func Parse(data []byte) (*yaml.Node, error) {
-	doc, errs := parse(data)
-	if len(errs) > 0 {
-		return nil, errs
-	}
-	return doc, nil
+	return Read(data).Node()
 }
 
-func parse(data []byte) (*yaml.Node, Errors) {
+func parse(data []byte) (*document, Errors) {
 	doc, extra, err := read(data)
 	switch {
 	case errors.Is(err, io.EOF):
@@ -677,15 +708,42 @@ func parse(data []byte) (*yaml.Node, Errors) {
 		return nil, Errors{{Line: extra, Msg: "more than one YAML document"}}
 	}
 	var errs Errors
-	check(doc, &errs)
+	check(doc.root, &errs)
 	return doc, errs
 }
 
-func read(data []byte) (*yaml.Node, int, error) {
+type document struct {
+	root   *yaml.Node
+	decode func(v any) error
+}
+
+type rootNode struct{ found *yaml.Node }
+
+func (r *rootNode) UnmarshalYAML(n *yaml.Node) error {
+	r.found = n
+	return nil
+}
+
+func (d *document) UnmarshalYAML(decode func(any) error) error {
+	var root rootNode
+	err := decode(&root)
+	d.root, d.decode = root.found, decode
+	return err
+}
+
+func read(data []byte) (*document, int, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
-	var doc yaml.Node
+	dec.KnownFields(true)
+	var doc document
 	if err := dec.Decode(&doc); err != nil {
 		return nil, 0, err
+	}
+	if doc.root == nil {
+		var null yaml.Node
+		if err := yaml.Unmarshal(data, &null); err != nil {
+			return nil, 0, err
+		}
+		doc = document{root: null.Content[0], decode: null.Decode}
 	}
 	var extra yaml.Node
 	switch err := dec.Decode(&extra); {

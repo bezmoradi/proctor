@@ -31,14 +31,17 @@ var harnessSource string
 type program struct {
 	path, workDir string
 	functions     []string
-	failed        map[string]error
 }
 
 func (r *Reader) build(ctx context.Context, s *source) (*program, error) {
-	if s.built == nil && s.buildErr == nil {
-		s.built, s.buildErr = r.compile(ctx, s)
+	if s.built != nil || s.buildErr != nil {
+		return s.built, s.buildErr
 	}
-	return s.built, s.buildErr
+	p, err := r.compile(ctx, s)
+	if err = proof.MarkScarcity(err); lasting(ctx, err) {
+		s.built, s.buildErr = p, err
+	}
+	return p, err
 }
 
 func (r *Reader) compile(ctx context.Context, s *source) (*program, error) {
@@ -49,7 +52,7 @@ func (r *Reader) compile(ctx context.Context, s *source) (*program, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &program{path: filepath.Join(folder, programName), workDir: filepath.Join(folder, "work"), failed: map[string]error{}, functions: slices.Sorted(maps.Keys(s.translated))}
+	p := &program{path: filepath.Join(folder, programName), workDir: filepath.Join(folder, "work"), functions: slices.Sorted(maps.Keys(s.translated))}
 	goWork := filepath.Join(folder, "go")
 	for _, d := range []string{p.workDir, goWork} {
 		if err := os.Mkdir(d, folderPerm); err != nil {

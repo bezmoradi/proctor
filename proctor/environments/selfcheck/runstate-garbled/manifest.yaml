@@ -1,0 +1,2 @@
+specifications:
+  - { id: garbled, path: specs/garbled.yaml }

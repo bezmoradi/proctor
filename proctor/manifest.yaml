@@ -98,3 +98,9 @@ specifications:
   - id: languages
     path: specs/languages.yaml
     split: scenarios
+  - id: logs
+    path: specs/logs.yaml
+    split: scenarios
+  - id: checking
+    path: specs/checking.yaml
+    split: scenarios

@@ -19,7 +19,7 @@ const (
 
 var grpcCodes = []string{"ABORTED", "ALREADY_EXISTS", "CANCELLED", "DATA_LOSS", "DEADLINE_EXCEEDED", "FAILED_PRECONDITION", "INTERNAL", "INVALID_ARGUMENT", "NOT_FOUND", "OUT_OF_RANGE", "PERMISSION_DENIED", "RESOURCE_EXHAUSTED", "UNAUTHENTICATED", "UNAVAILABLE", "UNIMPLEMENTED", "UNKNOWN"}
 
-var grpcFailSchema = obj(map[string]any{
+var grpcFailSchema = argsOf(map[string]any{
 	"method":  str,
 	"code":    map[string]any{"type": "string"},
 	"message": map[string]any{"type": "string", "maxLength": MaxFaultMsg},

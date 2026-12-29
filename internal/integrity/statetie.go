@@ -16,8 +16,8 @@ type keyedValue struct {
 	value any
 }
 
-func tiedToAct(ds []described, act, read int) bool {
-	a, later := ds[act], ds[read]
+func tiedToAct(ds []described, act int, a described, read int) bool {
+	later := ds[read]
 	if later.opener == a.at.step || arrivedSince(a, later) {
 		return true
 	}
@@ -50,7 +50,7 @@ func tiedToAct(ds []described, act, read int) bool {
 		if s == "" || refs.Has(s) {
 			continue
 		}
-		if assertsWhole(later.at.step, s) || asserts(later.at.step, s, true) && observedBefore(ds, act, later, s) || inInputs(inputs, s) || asLine(expectTexts(later.at.step.Expect), s) {
+		if later.expects.assertsWhole(s) || later.expects.asserts(s, true) && observedBefore(ds, act, later, s) || inInputs(inputs, s) || asLine(expectTexts(later.at.step.Expect), s) {
 			return true
 		}
 	}
@@ -74,7 +74,7 @@ func arrivedSince(act, later described) bool {
 
 func identityValue(n string) bool {
 	_, _, dotted := identityRef(n)
-	return dotted && !expr.RunScoped(n) && !expr.IsSecret(n) && !expr.IsFill(n) && !expr.IsInstance(n) && !expr.IsTime(n) && !expr.IsHMAC(n) && n != expr.RepeatIndex
+	return dotted && !expr.RunScoped(n) && !refs.ValidSecret(n) && !refs.ValidFill(n) && !expr.IsInstance(n) && !expr.IsTime(n) && !expr.IsHMAC(n) && n != expr.RepeatIndex
 }
 
 func stringsOf(list []string) []any {
@@ -367,14 +367,12 @@ func dataValues(with any, data []string) []keyedValue {
 		return out
 	}
 	for _, p := range data {
-		path, err := expr.ParsePath(p)
+		path, err := expr.ParsePattern(p)
 		if err != nil {
 			scalarsIn("", with, &out)
 			return out
 		}
-		if v, ok := path.Select(with); ok {
-			scalarsIn("", v, &out)
-		}
+		path.Each(with, func(_ string, v any) { scalarsIn("", v, &out) })
 	}
 	return out
 }

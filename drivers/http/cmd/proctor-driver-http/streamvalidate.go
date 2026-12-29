@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 func (d *driver) validateOpen(p protocol.ValidateParams) protocol.ValidateResult {
@@ -14,7 +15,7 @@ func (d *driver) validateOpen(p protocol.ValidateParams) protocol.ValidateResult
 		v.add("EXE-01", "$.with", "with must be an object with path")
 		args = map[string]any{}
 	}
-	v.r.Refs = uniqueSorted(refNames(args))
+	v.r.Refs = refs.NamesIn(args)
 	host := v.checkHost(args)
 	v.onlyInBodyOrHeaders("$.with.host", args[hostArg])
 	if path, ok := args["path"].(string); ok {
@@ -79,7 +80,7 @@ func (v *validation) checkOpenStatus(ex expectation, p protocol.ValidateParams) 
 
 func (d *driver) validateFrames(p protocol.ValidateParams) protocol.ValidateResult {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve, Problems: []protocol.Problem{}, Refs: []string{}}}
-	v.r.Refs = uniqueSorted(refNames(p.Args))
+	v.r.Refs = refs.NamesIn(p.Args)
 	var ex expectation
 	if p.Expect != nil {
 		if err := protocol.Decode(p.Expect, &ex); err != nil {

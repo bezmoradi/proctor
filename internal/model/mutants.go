@@ -1,7 +1,6 @@
 package model
 
 import (
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -17,7 +16,8 @@ type Mutant struct {
 	ID       string   `yaml:"id" json:"id"`
 	Title    string   `yaml:"title" json:"title"`
 	Edits    []Edit   `yaml:"edits" json:"edits"`
-	KilledBy []string `yaml:"killed_by" json:"killed_by,omitempty"`
+	KilledBy []Killer `yaml:"killed_by" json:"killed_by,omitempty"`
+	Harmless bool     `yaml:"harmless" json:"harmless,omitempty"`
 }
 
 type Edit struct {
@@ -53,13 +53,6 @@ func (e *EditError) Error() string {
 		return e.Problem + "; " + e.Fix
 	}
 	return e.Where + ": " + e.Problem + "; " + e.Fix
-}
-
-func WithoutFix(err error) string {
-	if e, ok := errors.AsType[*EditError](err); ok {
-		return strings.TrimSuffix(err.Error(), "; "+e.Fix)
-	}
-	return err.Error()
 }
 
 func LocateAtLine(text, find string, line int) (int, error) {

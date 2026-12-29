@@ -1,15 +1,15 @@
 package fakerec
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -64,7 +64,7 @@ func ScopeFromValues(q url.Values) (Scope, error) {
 		s.After = n
 	}
 	if v, has := q["where"]; has {
-		raw, err := DecodeJSON([]byte(v[0]))
+		raw, err := onejson.Decode([]byte(v[0]))
 		if err != nil {
 			return Scope{}, fmt.Errorf("where isn't one JSON object: %v", err)
 		}
@@ -193,30 +193,12 @@ func AfterValue(v any) (uint64, error) {
 	return n, nil
 }
 
-func DecodeJSON(b []byte) (any, error) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, err
-	}
-	if !AtEnd(dec) {
-		return nil, errors.New("trailing data after the JSON value")
-	}
-	return v, nil
-}
-
-func AtEnd(dec *json.Decoder) bool {
-	_, err := dec.Token()
-	return errors.Is(err, io.EOF)
-}
-
 func ToRecord(v any) (map[string]any, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
-	d, err := DecodeJSON(b)
+	d, err := onejson.Decode(b)
 	if err != nil {
 		return nil, err
 	}

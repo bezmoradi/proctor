@@ -76,11 +76,6 @@ func (r *Runner) checkIdentities(ctx context.Context) *IdentityCheck {
 		out.Result, out.Message = Fail, fmt.Sprintf("identity_check.user_id: %v", err)
 		return out
 	}
-	idents, _ := r.usedIdentities()
-	used := map[string]bool{}
-	for _, n := range idents {
-		used[n] = true
-	}
 	hidden := r.idSensitive(path)
 	for _, name := range slices.Sorted(maps.Keys(r.cfg.Identities)) {
 		res := IdentityCheckResult{Identity: name}
@@ -89,7 +84,7 @@ func (r *Runner) checkIdentities(ctx context.Context) *IdentityCheck {
 			res.Result, res.Cause, res.Message = NotRun, CauseNoCredential, "type none sends no credential, so there is no user to check"
 		case r.cfg.Identities[name].Minted:
 			res.Result, res.Cause, res.Message = NotRun, CauseMinted, "a step of each scenario that uses this identity saves its credential, so there is none to check before the first scenario"
-		case !used[name]:
+		case !slices.Contains(r.used.identities, name):
 			res.Result, res.Cause, res.Message = NotRun, CauseNotUsed, "no listed scenario uses this identity, so its credential isn't loaded"
 		case ctx.Err() != nil:
 			res.Result, res.Cause = NotRun, ReasonAborted
@@ -140,7 +135,7 @@ func (r *Runner) checkIdentity(ctx context.Context, h *host, op protocol.Operati
 	}
 	args := map[string]any{"method": "GET", "path": ic.Path}
 	start := time.Now()
-	s, perr := r.sample(ctx, h, op, args, nil, &cred, "", false, nil, r.opt.CallTimeout, 0)
+	s, perr := r.sample(ctx, h, op, protocol.CallParams{Op: op.Name, Args: args, Credential: &cred}, nil, r.opt.CallTimeout, 0)
 	res.DurationMS = millis(time.Since(start))
 	if perr != nil {
 		res.Cause, res.Message = perr.Data.Cause, perr.Message

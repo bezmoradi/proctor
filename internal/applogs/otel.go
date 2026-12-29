@@ -21,9 +21,19 @@ const (
 	OTelReceiver   = "proctor-sim otel"
 	otelStatsPath  = "/__proctor/stats"
 	otelLogsPath   = "/__proctor/logs"
-	otelMaxAnswer  = 64 << 20
-	otelReadLimit  = 10 * time.Second
 	otelAttributes = "attributes"
+
+	unreadableRecord = "POST %s answered a log record that can't be read: %w"
+)
+
+type readLimit struct {
+	bytes int64
+	time  time.Duration
+}
+
+var (
+	otelWindow = readLimit{64 << 20, 10 * time.Second}
+	otelWhole  = readLimit{1 << 30, time.Minute}
 )
 
 var otelReserved = map[string]bool{"time": true, "level": true, "msg": true, "service": true, "trace_id": true, "span_id": true, otelAttributes: true}
@@ -32,7 +42,10 @@ type OTel struct {
 	Endpoint string
 }
 
-var otelClient = newOTelClient()
+var (
+	otelClient     = newOTelClient()
+	errInterrupted = errors.New("the run was interrupted while Proctor waited for the receiver's answer")
+)
 
 func newOTelClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -89,8 +102,8 @@ func (o OTel) url(p string) string {
 	return strings.TrimSuffix(o.Endpoint, "/") + p
 }
 
-func (o OTel) do(method, p string, body []byte, out any) error {
-	ctx, cancel := context.WithTimeout(context.Background(), otelReadLimit)
+func (o OTel) do(ctx context.Context, method, p string, body []byte, most readLimit, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, most.time)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, o.url(p), bytes.NewReader(body))
 	if err != nil {
@@ -100,16 +113,22 @@ func (o OTel) do(method, p string, body []byte, out any) error {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := otelClient.Do(req)
+	if errors.Is(err, context.Canceled) {
+		return errInterrupted
+	}
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, otelMaxAnswer+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, most.bytes+1))
+	if errors.Is(err, context.Canceled) {
+		return errInterrupted
+	}
 	if err != nil {
 		return err
 	}
-	if len(data) > otelMaxAnswer {
-		return fmt.Errorf("%s %s answered more than %d bytes", method, p, otelMaxAnswer)
+	if int64(len(data)) > most.bytes {
+		return fmt.Errorf("%s %s answered more than %d bytes", method, p, most.bytes)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s %s answered HTTP %d; is %s a %s receiver?", method, p, resp.StatusCode, o.Endpoint, OTelReceiver)
@@ -122,9 +141,9 @@ func (o OTel) do(method, p string, body []byte, out any) error {
 	return nil
 }
 
-func (o OTel) stats() (otelStats, error) {
+func (o OTel) stats(ctx context.Context) (otelStats, error) {
 	var st otelStats
-	if err := o.do(http.MethodGet, otelStatsPath, nil, &st); err != nil {
+	if err := o.do(ctx, http.MethodGet, otelStatsPath, nil, otelWindow, &st); err != nil {
 		return st, err
 	}
 	if st.Receiver != OTelReceiver || st.NextLogSeq == 0 {
@@ -140,60 +159,86 @@ func (r otelRefused) check(path string) error {
 	return nil
 }
 
-func (o OTel) Mark() (Mark, error) {
-	st, err := o.stats()
+func (o OTel) Mark(ctx context.Context) (Mark, error) {
+	st, err := o.stats(ctx)
 	if err != nil {
 		return Mark{}, err
 	}
 	return Mark{seq: st.NextLogSeq, refused: st.Refused}, nil
 }
 
-func (o OTel) Since(m Mark) (Window, error) {
-	if m.seq == 0 {
-		return Window{}, errors.New("the scenario has no start position in the receiver's logs")
+func (o OTel) after(ctx context.Context, seq uint64, most readLimit) (otelAnswer, error) {
+	body, err := json.Marshal(map[string]any{"after": seq, "all": true})
+	if err != nil {
+		return otelAnswer{}, err
 	}
-	body, _ := json.Marshal(map[string]any{"after": m.seq - 1, "all": true})
 	var ans otelAnswer
-	if err := o.do(http.MethodPost, otelLogsPath, body, &ans); err != nil {
-		return Window{}, err
+	if err := o.do(ctx, http.MethodPost, otelLogsPath, body, most, &ans); err != nil {
+		return ans, err
 	}
 	switch {
 	case ans.Stats == nil || ans.Matched == nil:
-		return Window{}, fmt.Errorf("POST %s answered without matched and stats; is %s a %s receiver?", otelLogsPath, o.Endpoint, OTelReceiver)
+		return ans, fmt.Errorf("POST %s answered without matched and stats; is %s a %s receiver?", otelLogsPath, o.Endpoint, OTelReceiver)
+	case ans.Stats.Refused.check(otelLogsPath) != nil:
+		return ans, ans.Stats.Refused.check(otelLogsPath)
+	case *ans.Matched != len(ans.Records):
+		return ans, fmt.Errorf("the receiver matched %s but returned %d", plural.Count(*ans.Matched, "log record"), len(ans.Records))
+	}
+	return ans, nil
+}
+
+func (o OTel) All(ctx context.Context, start Mark) (records []json.RawMessage, missing bool, err error) {
+	ans, err := o.after(ctx, 0, otelWhole)
+	if err != nil {
+		return nil, false, err
+	}
+	now := *ans.Stats
+	missing = now.NextLogSeq < start.seq || *now.Refused.Requests > *start.refused.Requests || *now.Refused.Records > *start.refused.Records
+	return ans.Records, missing, nil
+}
+
+func (o OTel) Since(ctx context.Context, m Mark) (Window, error) {
+	if m.seq == 0 {
+		return Window{}, errors.New("the scenario has no start position in the receiver's logs")
+	}
+	ans, err := o.after(ctx, m.seq-1, otelWindow)
+	if err != nil {
+		return Window{}, err
+	}
+	switch {
 	case ans.Stats.NextLogSeq < m.seq:
 		return Window{}, fmt.Errorf("the receiver's next log sequence number went from %d back to %d while the scenario ran, so it was restarted and log records may be missing", m.seq, ans.Stats.NextLogSeq)
-	case ans.Stats.Refused.check(otelLogsPath) != nil:
-		return Window{}, ans.Stats.Refused.check(otelLogsPath)
 	case *ans.Stats.Refused.Requests > *m.refused.Requests:
 		return Window{}, fmt.Errorf("the receiver refused %s while the scenario ran (OTLP/gRPC, another encoding, data it can't read, or too much of it; its own output says which), and a refused record could be an error", plural.Count(int(*ans.Stats.Refused.Requests-*m.refused.Requests), "log export"))
 	case *ans.Stats.Refused.Records > *m.refused.Records:
 		return Window{}, fmt.Errorf("the receiver refused %s while the scenario ran, because it was full, and a refused record could be an error", plural.Count(int(*ans.Stats.Refused.Records-*m.refused.Records), "log record"))
-	case *ans.Matched != len(ans.Records):
-		return Window{}, fmt.Errorf("the receiver matched %s but returned %d", plural.Count(*ans.Matched, "log record"), len(ans.Records))
 	}
 	var w Window
 	for _, raw := range ans.Records {
-		line, err := readRecord(raw)
+		line, err := ReadRecord(raw)
 		if err != nil {
-			return Window{}, fmt.Errorf("POST %s answered a log record that can't be read: %v", otelLogsPath, err)
+			return Window{}, err
 		}
 		w.Lines = append(w.Lines, line)
 	}
 	return w, nil
 }
 
-func readRecord(raw json.RawMessage) (Line, error) {
+func ReadRecord(raw json.RawMessage) (Line, error) {
 	var rec otelRecord
 	var all any
 	for _, out := range []any{&rec, &all} {
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.UseNumber()
 		if err := dec.Decode(out); err != nil {
-			return Line{}, err
+			return Line{}, fmt.Errorf(unreadableRecord, otelLogsPath, err)
 		}
 	}
 	text, err := otelLine(rec)
-	return Line{Text: text, Hidden: texts(all)}, err
+	if err != nil {
+		return Line{}, fmt.Errorf(unreadableRecord, otelLogsPath, err)
+	}
+	return Line{Text: text, Hidden: texts(all)}, nil
 }
 
 func texts(v any) []string {

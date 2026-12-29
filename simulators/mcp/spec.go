@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/simulators/simyaml"
 )
 
@@ -40,8 +41,6 @@ var (
 	fillRE     = regexp.MustCompile(`^\{\{fill ([1-9][0-9]{0,9})\}\}$`)
 	headerName = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 )
-
-var builtinRedacted = []string{"authorization", "proxy-authorization", "cookie", "set-cookie", "x-auth-token", "x-subject-token", "private-token", "x-api-key"}
 
 var ActionKinds = []string{"result", "error", "notify", "request", "tools", "delay", "hang", "raw", "stderr", "close"}
 
@@ -160,7 +159,7 @@ func build(v any) (*File, *simyaml.SpecError) {
 		return nil, simyaml.ErrAt(simyaml.Path{"version"}, "version must be 1")
 	}
 	f := &File{byID: map[string]*Server{}, redactHeaders: map[string]bool{}}
-	for _, h := range builtinRedacted {
+	for _, h := range redact.Headers {
 		f.redactHeaders[h] = true
 	}
 	if rv, ok := top["redact"]; ok {

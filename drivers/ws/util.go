@@ -6,86 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"maps"
 	"net"
-	"net/url"
-	"regexp"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/refs"
 )
-
-var (
-	fillRE   = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
-	secretRE = regexp.MustCompile(`^secret\.[A-Za-z_][A-Za-z0-9_]*$`)
-)
-
-func parseJSON(b []byte) (any, bool) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, false
-	}
-	if duplicateKey(b) {
-		return nil, false
-	}
-	return v, true
-}
-
-func duplicateKey(b []byte) bool {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	dup, err := scanValue(dec)
-	return err != nil || dup
-}
-
-func scanValue(dec *json.Decoder) (bool, error) {
-	tok, err := dec.Token()
-	if err != nil {
-		return false, err
-	}
-	d, ok := tok.(json.Delim)
-	if !ok {
-		return false, nil
-	}
-	switch d {
-	case '{':
-		seen := map[string]bool{}
-		for dec.More() {
-			kt, err := dec.Token()
-			if err != nil {
-				return false, err
-			}
-			k, _ := kt.(string)
-			if seen[k] {
-				return true, nil
-			}
-			seen[k] = true
-			if dup, err := scanValue(dec); dup || err != nil {
-				return dup, err
-			}
-		}
-	case '[':
-		for dec.More() {
-			if dup, err := scanValue(dec); dup || err != nil {
-				return dup, err
-			}
-		}
-	}
-	_, err = dec.Token()
-	return false, err
-}
 
 func compactJSON(v any) ([]byte, error) {
 	var buf bytes.Buffer
@@ -199,90 +127,6 @@ func parseAuth(s string) (authPlace, error) {
 		return authPlace{kind: "header", name: name}, nil
 	}
 	return authPlace{}, fmt.Errorf("auth %q must be subprotocol, query:<name> or header:<name>", s)
-}
-
-func checkPath(p string, resolved bool) error {
-	after := ""
-	if resolved {
-		after = " after inserting saved values"
-	}
-	switch {
-	case !strings.HasPrefix(p, "/"):
-		return fmt.Errorf("path %q must start with /%s", p, after)
-	case strings.HasPrefix(p, doubleSlash):
-		return fmt.Errorf("path %q starts with %s%s, which names a host; start it with a single /", p, doubleSlash, after)
-	case strings.ContainsAny(p, "?#\\"):
-		return fmt.Errorf("path %q contains ?, # or \\%s; put query parameters in query", p, after)
-	}
-	for _, r := range p {
-		if r <= ' ' || r == 0x7f {
-			return fmt.Errorf("path %q contains a space or control character%s; remove it, or percent-encode it, such as %%20 for a space", p, after)
-		}
-	}
-	if !resolved {
-		lower := strings.ToLower(p)
-		if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
-			return fmt.Errorf("path %q contains a percent-encoded / or \\; write each segment between plain / characters", p)
-		}
-	}
-	for seg := range strings.SplitSeq(p[1:], "/") {
-		dec, err := url.PathUnescape(seg)
-		if err != nil {
-			return fmt.Errorf("path %q: %v; write a literal %% as %%25", p, err)
-		}
-		if dec == "." || dec == ".." {
-			return fmt.Errorf("path %q contains a . or .. segment%s; write the path it stands for without them", p, after)
-		}
-	}
-	return nil
-}
-
-func refNames(v any) []string {
-	var out []string
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			out = append(out, refs.NamesIn(x)...)
-		case map[string]any:
-			for _, k := range slices.Sorted(maps.Keys(x)) {
-				walk(k)
-				walk(x[k])
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	return out
-}
-
-func uniqueSorted(names []string) []string {
-	seen := map[string]bool{}
-	out := []string{}
-	for _, n := range names {
-		if !seen[n] {
-			seen[n] = true
-			out = append(out, n)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-func isFill(name string) bool {
-	m := fillRE.FindStringSubmatch(name)
-	if m == nil {
-		return false
-	}
-	n, _ := strconv.Atoi(m[1])
-	return n <= maxFill
-}
-
-func isSecret(name string) bool {
-	return secretRE.MatchString(name)
 }
 
 func cut(s string, limit int) string {

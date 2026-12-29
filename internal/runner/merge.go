@@ -18,6 +18,7 @@ const (
 type Part struct {
 	Instance    model.Instance
 	Outcome     *Outcome
+	Target      string
 	Code        int
 	Problem     string
 	Stopped     string
@@ -63,7 +64,42 @@ func NotStartedMessage(in model.Instance) string {
 	return fmt.Sprintf("instance %d (%s) didn't start; the reason is given once, on the instance's line above (instances.runs[].problem in JSON)", in.Index, in.Name)
 }
 
-func AddLeftOver(queue *Queue, parts []Part) {
+type Judging struct {
+	RunID  string
+	Queue  *Queue
+	Want   []SpecFile
+	Placed map[string]bool
+	Order  map[string]int
+	Scrub  *SharedScrub
+}
+
+func (j Judging) Merge(runners []*Runner, parts []Part) *Outcome {
+	return j.judge(runners, parts, merge)
+}
+
+func (j Judging) Combine(runners []*Runner, parts []Part) *Outcome {
+	return j.judge(runners, parts, combine)
+}
+
+func (j Judging) judge(runners []*Runner, parts []Part, join func(string, []Part, []SpecFile, map[string]bool, map[string]int) *Outcome) *Outcome {
+	for k, rn := range runners {
+		if rn != nil {
+			rn.scanLogAgain(parts[k].Outcome)
+		}
+	}
+	for k, rn := range runners {
+		if rn != nil {
+			rn.settle(parts[k].Outcome)
+		}
+	}
+	addLeftOver(j.Queue, parts)
+	out := join(j.RunID, parts, j.Want, j.Placed, j.Order)
+	(&Runner{scrub: j.Scrub.s}).scrubOutcome(out)
+	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
+	return out
+}
+
+func addLeftOver(queue *Queue, parts []Part) {
 	rest := queue.Rest()
 	if len(rest) == 0 {
 		return
@@ -100,7 +136,7 @@ func AddNotRun(o *Outcome, specs []SpecFile, reason, message string) {
 	}
 }
 
-func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, order map[string]int) *Outcome {
+func merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, order map[string]int) *Outcome {
 	out := &Outcome{RunID: runID, Scenarios: []ScenarioResult{}}
 	var targets []string
 	setupCode := 0
@@ -122,7 +158,7 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 			targets = append(targets, o.Target)
 		}
 		checked = checked || o.Readiness != ""
-		if o.Readiness != "" && o.Readiness != "ready" && ready {
+		if o.Readiness != "" && o.Readiness != TargetReady && ready {
 			out.Readiness, ready = tag+o.Readiness, false
 		}
 		for _, v := range o.Violations {
@@ -158,7 +194,14 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 		}
 	}
 	if ready && checked {
-		out.Readiness = "ready"
+		out.Readiness = TargetReady
+	}
+	if len(targets) == 0 {
+		for _, p := range parts {
+			if p.Target != "" && !slices.Contains(targets, p.Target) {
+				targets = append(targets, p.Target)
+			}
+		}
 	}
 	out.Target = strings.Join(targets, ", ")
 	out.sortResults(want, placed, order)
@@ -177,15 +220,14 @@ func Merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 	}
 	out.ExitCode = WorseExit(out.ExitCode, setupCode)
 	out.Result = resultNames[out.ExitCode]
-	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
 	return out
 }
 
 var resultNames = map[int]string{0: "passed", 1: "failed", ExitError: "error", ExitInvalid: "invalid", ExitIntegrity: "integrity_violation"}
 
-func Combine(runID string, parts []Part, want []SpecFile, placed map[string]bool, order map[string]int) *Outcome {
+func combine(runID string, parts []Part, want []SpecFile, placed map[string]bool, order map[string]int) *Outcome {
 	if len(parts) != 1 || parts[0].Outcome == nil {
-		return Merge(runID, parts, want, placed, order)
+		return merge(runID, parts, want, placed, order)
 	}
 	p := parts[0]
 	out := p.Outcome
@@ -195,7 +237,6 @@ func Combine(runID string, parts []Part, want []SpecFile, placed map[string]bool
 	out.finish()
 	out.ExitCode = WorseExit(out.ExitCode, p.Code)
 	out.Result = resultNames[out.ExitCode]
-	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
 	return out
 }
 
@@ -355,8 +396,3 @@ func (o *Outcome) DownFailed() {
 }
 
 var onceRank = map[Result]int{Pass: 0, NotRun: 1, Error: 2, Fail: 3}
-
-func (o *Outcome) ScrubWith(sh *SharedScrub) {
-	r := &Runner{scrub: sh.s}
-	r.scrubOutcome(o)
-}

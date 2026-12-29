@@ -7,12 +7,11 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
@@ -42,7 +41,7 @@ var connectionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 var stringList = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 
-var FindArgs = map[string]any{
+var FindArgs = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"connection": map[string]any{"type": "string"},
@@ -54,9 +53,9 @@ var FindArgs = map[string]any{
 	},
 	"required":             []string{"connection", "collection", "filter"},
 	"additionalProperties": false,
-}
+})
 
-var CountArgs = map[string]any{
+var CountArgs = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"connection": map[string]any{"type": "string"},
@@ -65,7 +64,7 @@ var CountArgs = map[string]any{
 	},
 	"required":             []string{"connection", "collection", "filter"},
 	"additionalProperties": false,
-}
+})
 
 var FindFact = map[string]any{
 	"type": "object",
@@ -167,9 +166,12 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	problems := map[string][]protocol.Problem{}
 	for _, name := range names {
 		pc := pol.Connections[name]
-		timeout, bad := connTimeout(name, pc.Timeout)
+		timeout, err := dbtimeout.Parse(pc.Timeout)
 		conns[name] = &conn{name: name, database: pc.Database, collections: pc.Collections, timeout: timeout}
-		problems[name] = append(policyProblems(name, pc.Database, pc.Collections), bad...)
+		problems[name] = policyProblems(name, pc.Database, pc.Collections)
+		if err != nil {
+			problems[name] = append(problems[name], protocol.Problem{Rule: TimeoutRule, Message: fmt.Sprintf("policy: connection %q: %v", name, err)})
+		}
 	}
 	if p.Connection != nil {
 		if err := bind(names, conns, p.Connection, p.Secrets); err != nil {
@@ -198,20 +200,6 @@ func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 
 func entryKey(conn, coll string) string {
 	return entryPrefix + conn + "/" + coll
-}
-
-func connTimeout(name, text string) (time.Duration, []protocol.Problem) {
-	if text == "" {
-		return QueryTimeout, nil
-	}
-	d, err := duration.Parse(text)
-	switch {
-	case err != nil:
-		return QueryTimeout, []protocol.Problem{{Rule: TimeoutRule, Message: fmt.Sprintf("policy: connection %q: timeout: %v", name, err)}}
-	case d <= 0 || d > MaxTimeout:
-		return QueryTimeout, []protocol.Problem{{Rule: TimeoutRule, Message: fmt.Sprintf("policy: connection %q: timeout must be above 0 and at most %s, not %s", name, duration.Format(MaxTimeout), duration.Format(d))}}
-	}
-	return d, nil
 }
 
 func policyProblems(name, database string, collections []string) []protocol.Problem {

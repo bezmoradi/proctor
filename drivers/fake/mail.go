@@ -18,7 +18,7 @@ var SMTPStages = []string{"connect", "auth", "mail", "rcpt", "data"}
 
 var IMAPAnswers = []string{"NO", "BAD", "BYE"}
 
-var mailFailSchema = obj(map[string]any{
+var mailFailSchema = argsOf(map[string]any{
 	"smtp":  obj(map[string]any{"stage": str, "code": map[string]any{"type": "integer", "minimum": 400, "maximum": 599}, "text": str}, "stage", "code"),
 	"imap":  obj(map[string]any{"command": str, "answer": str, "text": str}, "command", "answer"),
 	"times": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxTimes},
@@ -104,7 +104,7 @@ var messageSchema = obj(map[string]any{
 	"raw":     str,
 })
 
-var SeedArgsSchema = obj(map[string]any{
+var SeedArgsSchema = argsOf(map[string]any{
 	"user":     str,
 	"folder":   str,
 	"messages": map[string]any{"type": "array", "items": messageSchema, "minItems": 1, "maxItems": MaxSeedMessages},

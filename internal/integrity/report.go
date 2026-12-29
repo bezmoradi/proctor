@@ -3,6 +3,7 @@ package integrity
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"proctor/internal/model"
@@ -78,8 +79,9 @@ type Warning struct {
 }
 
 type SpecFile struct {
-	Path string
-	Spec *model.Spec
+	Path    string
+	Spec    *model.Spec
+	LeftOut map[string]bool
 }
 
 func (s SpecFile) MarshalJSON() ([]byte, error) {
@@ -119,7 +121,7 @@ type Report struct {
 
 	Subset bool `json:"-"`
 
-	CleanupGuards map[model.StepRef][]model.StepRef `json:"-"`
+	CleanupGuards map[model.StepRef][][]model.StepRef `json:"-"`
 
 	listed          map[string]bool
 	featuresUsed    map[string]string
@@ -129,7 +131,7 @@ type Report struct {
 	limits          limits
 	incomplete      map[string]bool
 	unread          map[*model.Step]bool
-	savedIn         map[string]string
+	savedIn         map[string]map[string]string
 	manifestPartial bool
 	noEnvironment   bool
 	repeating       bool
@@ -185,6 +187,20 @@ func (r *Report) add(k Kind, rule, p, format string, args ...any) {
 	r.Findings = append(r.Findings, Finding{Kind: k, Rule: rule, Path: p, Message: fmt.Sprintf(format, args...)})
 }
 
+func (r *Report) part() *Report {
+	part := *r
+	part.Findings, part.Warnings, part.ScenarioIDs = nil, nil, nil
+	part.savedIn = map[string]map[string]string{}
+	return &part
+}
+
+func (r *Report) join(part *Report) {
+	r.Findings = append(r.Findings, part.Findings...)
+	r.Warnings = append(r.Warnings, part.Warnings...)
+	r.ScenarioIDs = append(r.ScenarioIDs, part.ScenarioIDs...)
+	maps.Copy(r.savedIn, part.savedIn)
+}
+
 func (r *Report) quietly(quiet bool, f func()) {
 	mark, warned := len(r.Findings), len(r.Warnings)
 	f()
@@ -193,7 +209,7 @@ func (r *Report) quietly(quiet bool, f func()) {
 	}
 }
 
-const incompleteNote = "; until every listed specification is read whole, the checks that need the whole set are skipped: policy entries, relations and coverage sets nothing uses, setup no verification step exercises (FIX-08), approved files no scenario owns, a mutant's killed_by naming a scenario no listed specification holds, and the scenarios, tables, invariants and mutants the discovery file names"
+const incompleteNote = "; until every listed specification is read whole, the checks that need the whole set are skipped: policy entries, relations and coverage sets nothing uses, setup no verification step exercises (FIX-08), approved files no scenario owns, a mutant's killed_by naming a scenario, step or check no listed specification holds, and the scenarios, tables, invariants and mutants the discovery file names"
 
 func (r *Report) setIncomplete(p string) string {
 	if r.incomplete == nil {

@@ -88,3 +88,297 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 0, $.stdout_text: "out of order in 0 of 40 rounds\n" }
+  - id: RPD-008
+    name: "a read of a fake's log finds an entry by its seq, in every mode of proctor-sim that keeps one and in a file, so a claim that the entry isn't there fails"
+    steps:
+      - id: seq
+        do: cli.run
+        with: { command: reported-drivers, args: [seq] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run: exit 1: PASS     S-1|FAIL     S-2|PASS     S-3|RESULT: FAILED
+              http: 1 received, the last one read by its seq: 1, the next one: 0
+              ws: 1 received, the last one read by its seq: 1, the next one: 0
+              grpc: 1 received, the last one read by its seq: 1, the next one: 0
+              oidc: 1 received, the last one read by its seq: 1, the next one: 0
+              mail: 2 received, the last one read by its seq: 1, the next one: 0
+              ses: 1 received, the last one read by its seq: 1, the next one: 0
+              mcp: 1 received, the last one read by its seq: 1, the next one: 0
+  - id: RPD-009
+    name: "a program a step started ends with the cli driver also when the driver's keeper process ended first"
+    steps:
+      - id: keeper
+        do: cli.run
+        with: { command: reported-drivers, args: [keeper] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run: exit 2: ERROR    die |RESULT: ERROR
+              after its keeper ended, the driver started another; the program ended once the driver did
+  - id: RPD-010
+    name: "a fake of an HTTP API, a WebSocket, an MCP server or a gRPC service hides the fields its redact lists, also inside other messages and lists, and a fake of an OpenID Connect provider hides a secret in a form it can't read or doesn't accept"
+    steps:
+      - id: hidden
+        do: cli.run
+        with: { command: reported-drivers, args: [hidden] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              http: {"params": {"card": {"brand": "visa", "number": "[redacted]"}, "others": [{"brand": "visa", "number": "[redacted]"}, {"brand": "visa", "number": "[redacted]"}]}}
+              http: "name=ada&pin=[redacted]&p%69n=[redacted]"
+              ws: [{"bytes": 173, "json": {"params": {"card": {"brand": "visa", "number": "[redacted]"}, "others": [{"brand": "visa", "number": "[redacted]"}, {"brand": "visa", "number": "[redacted]"}]}}, "text": "[redacted]", "type": "text"}]
+              mcp: {"card": {"brand": "visa", "number": "[redacted]"}, "others": [{"brand": "visa", "number": "[redacted]"}, {"brand": "visa", "number": "[redacted]"}]}
+              grpc: {"card": {"brand": "visa", "number": "[redacted]"}, "name": "ada", "others": [{"brand": "visa", "number": "[redacted]"}, {"brand": "visa", "number": "[redacted]"}], "pin": "[redacted]"}
+              oidc: {"client_secret": ["[redacted]"], "grant_type": ["none"]}
+              oidc: "grant_type=none&client_secret=[redacted]&note=%zz"
+              oidc: "grant_type=none&client_secret=[redacted]"
+              oidc: "grant_type=none&client_secret=[redacted]&note=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  - id: RPD-011
+    name: "a fake whose redact lists fields keeps nothing of a body or message that is meant as JSON but can't be read as one JSON value, or that gives a key twice, says what is wrong without quoting it, and keeps a plain text and a form whole"
+    steps:
+      - id: unread
+        do: cli.run
+        with: { command: reported-drivers, args: [unread] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              http: broken: {"body_invalid": "the body doesn't parse as one JSON value", "body_text": "[redacted]"}
+              http: broken, as text: {"body_text": "[redacted]"}
+              http: two values: {"body_invalid": "the body doesn't parse as one JSON value", "body_text": "[redacted]"}
+              http: a key twice: {"body_invalid": "an object holds a key twice", "body_text": "[redacted]"}
+              http: too deep: {"body_invalid": "the body doesn't parse as one JSON value", "body_text": "[redacted]"}
+              http: 17 MiB: {"body_text": "[redacted]", "body_truncated": true}
+              http: text, as JSON: {"body_invalid": "the body doesn't parse as one JSON value", "body_text": "[redacted]"}
+              http: text: {"body_sha256": {"$": "3c6b0758080a851dee13dee6be2d61c0dbc12c80ae945935d79256ee352a681b"}, "body_text": "card invented-key-1"}
+              http: form: {"body_sha256": {"$": "7424c840009a029d8fc7659f57a70a1a2e13b8c4fdf811b1328e5e28492aef4c"}, "body_text": "card=invented-key-1"}
+              http: the printed messages hold the secret 0 times
+              ws: {"text": "[redacted]"}
+              ws: {"json": {"card": {}}, "text": "[redacted]"}
+              ws: {"text": "[redacted]", "text_truncated": true}
+              ws: {"text": "card invented-key-1"}
+              ws: the printed messages hold the secret 0 times
+              mcp: {"refused": "the body isn't one JSON value", "text": "[redacted]"}
+              mcp: {"refused": "a POST holds one JSON-RPC message; batches aren't part of MCP since 2025-06-18", "text": "[redacted]"}
+              mcp: {"refused": "the request has no Mcp-Session-Id; send the one the answer to initialize gave, or initialize first", "text": "[redacted]"}
+              mcp: {"refused": "the message is over 16777216 bytes", "text": "[redacted]", "text_truncated": true}
+              mcp: {"refused": "the body isn't one JSON value", "text": "card invented-key-1"}
+              mcp: {"client_info": {"name": "shop", "version": "[redacted]"}}
+              mcp: {"params": {"capabilities": {}, "clientInfo": {"name": "shop", "version": "[redacted]"}, "protocolVersion": "2025-06-18"}}
+              mcp: the printed messages hold the secret 0 times
+              grpc: {"message_invalid": "the message doesn't render as JSON"}
+              grpc: the printed messages hold the secret 0 times
+  - id: RPD-012
+    name: "a fake of an OpenID Connect provider keeps the fields of a form it can read, and nothing of a body that isn't written as one, whatever its type says"
+    steps:
+      - id: bodies
+        do: cli.run
+        with: { command: reported-drivers, args: [bodies] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              JSON: "[redacted]", invalid_request
+              JSON, as a form: "[redacted]", invalid_client
+              JSON, escaped, as a form: "[redacted]", invalid_client
+              JSON, escaped, as text: "[redacted]", invalid_request
+              a list: "[redacted]", invalid_request
+              parts: "[redacted]", invalid_request
+              XML: "[redacted]", invalid_request
+              lines: "[redacted]", invalid_request
+              lines, as a form: "[redacted]", invalid_client
+              semicolons: "[redacted]", invalid_request
+              a form: {"client_secret": ["[redacted]"], "grant_type": ["none"], "resource[]": ["a"], "scope": ["open id"]}, invalid_client
+              a form, as text: "grant_type=none&client_secret=[redacted]", invalid_request
+              nothing: null, invalid_client
+              the log and the printed messages hold the secret 0 times
+  - id: RPD-013
+    name: "a fake of an AI model's API that refuses a request says why, without quoting a body its redact changed"
+    steps:
+      - id: refused
+        do: cli.run
+        with: { command: reported-drivers, args: [refused] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              http: messages.0.content.0.tool_use_id: tool_use_id [redacted] names no tool_use block of an earlier assistant turn
+              http: messages.0.content.0.tool_use_id: tool_use_id [redacted] names no tool_use block of an earlier assistant turn
+              http: messages.3: tool_use ids were found without tool_result blocks immediately after: [redacted]; the next message must be a user message that starts with them
+              http: messages.2.content: tool_use ids were found without tool_result blocks immediately after: [redacted]
+              http: messages.2.content: tool_use ids were found without tool_result blocks immediately after: [redacted]
+              http: input.0.content.0.type: a [redacted] message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got [redacted]
+              http: input.0.content.0.type: a [redacted] message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got [redacted]
+              http: input.0.content.0.type: a [redacted] message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got [redacted]; the route's prompt_matches, first_prompt_matches or system_matches can't read the prompt from a part the API doesn't document
+              http: the log and the printed messages hold the secret 0 times
+              http, nothing hidden: messages.0.content.0.tool_use_id: tool_use_id invented-key-1 names no tool_use block of an earlier assistant turn
+              http, nothing hidden: messages.0.content.0.tool_use_id: tool_use_id map[id:invented-key-1] names no tool_use block of an earlier assistant turn
+              http, nothing hidden: messages.3: tool_use ids were found without tool_result blocks immediately after: invented-key-1, b; the next message must be a user message that starts with them
+              http, nothing hidden: messages.2.content: tool_use ids were found without tool_result blocks immediately after: invented-key-1
+              http, nothing hidden: messages.2.content: tool_use ids were found without tool_result blocks immediately after: b
+              http, nothing hidden: input.0.content.0.type: a user message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got "invented-key-1"
+              http, nothing hidden: input.0.content.0.type: a user message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got a type that isn't text ([invented-key-1])
+              http, nothing hidden: input.0.content.0.type: a user message's content part is one of input_text, input_image, input_file, input_audio, input_video_reference, got "invented-key-1"; the route's prompt_matches, first_prompt_matches or system_matches can't read the prompt from a part the API doesn't document
+              http, nothing hidden: the log and the printed messages hold the secret 22 times
+  - id: RPD-014
+    name: "a fake whose redact lists a header says why it refused a request without quoting that header in its log or its printed messages, and keeps an email's addresses, subject, ID and date hidden with their headers"
+    steps:
+      - id: quoted
+        do: cli.run
+        with: { command: reported-drivers, args: [quoted] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              mcp: Origin "[redacted]" isn't this server's own, in no session
+              mcp: Accept is "[redacted]", and a POST to an MCP endpoint must accept both application/json and text/event-stream, in no session
+              mcp: Accept is "[redacted]", and a GET to an MCP endpoint must accept text/event-stream, in no session
+              mcp: MCP-Protocol-Version is "[redacted]", and the session negotiated "2025-06-18", in a session
+              mcp: a POST holds one JSON-RPC message; batches aren't part of MCP since 2025-06-18, in no session
+              mcp: the log holds the secret 0 times, the printed messages 0 times, the answers 4 times
+              http: OPTIONS /a -> (cors) 403: origin [redacted] isn't in cors.origins
+              http: OPTIONS /a -> (cors) 403: no route answers [redacted] /a
+              http: OPTIONS /a -> (cors) 403: request header [redacted] isn't in cors.headers
+              http: GET /a -> (unmatched) (upgrade to [redacted] not served: the sim never switches protocols) 404
+              http: the log holds the secret 0 times, the printed messages 0 times, the answers 3 times
+              oidc: #1 OPTIONS /token token -> 403: origin [redacted] is not the origin of any client's redirect URI
+              oidc: #2 OPTIONS /token token -> 403: token takes POST, not [redacted]
+              oidc: #3 OPTIONS /token token -> 403: request header [redacted] is not one of accept, authorization, content-type
+              oidc: the log holds the secret 0 times, the printed messages 0 times, the answers 3 times
+              ws: session 1: GET /a -> a 400 (failed to accept WebSocket connection: WebSocket protocol violation: invalid Sec-WebSocket-Key [redacted], must be a 16 byte base64 encoded string)
+              ws: session 2: GET /a -> a 400 (failed to accept WebSocket connection: unsupported WebSocket protocol version (only 13 is supported): [redacted])
+              ws: the log holds the secret 0 times, the printed messages 0 times, the answers 2 times
+              mail: the log holds the secret 0 times, the printed messages 0 times, the answers 0 times
+              mcp, nothing hidden: the log holds the secret 4 times, the printed messages 4 times, the answers 4 times
+              http, nothing hidden: the log holds the secret 4 times, the printed messages 4 times, the answers 3 times
+              oidc, nothing hidden: the log holds the secret 4 times, the printed messages 3 times, the answers 3 times
+              ws, nothing hidden: the log holds the secret 2 times, the printed messages 2 times, the answers 2 times
+              mail, nothing hidden: the log holds the secret 14 times, the printed messages 0 times, the answers 0 times
+  - id: RPD-015
+    name: "no copy of an http.burst takes the connection an earlier request left open, which would arrive before the others"
+    steps:
+      - id: burst
+        do: cli.run
+        with: { command: reported-drivers, args: [own-lines] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              own-lines: exit 0: PASS     L-1|RESULT: PASSED
+  - id: RPD-016
+    name: "http.burst sends different requests and different people at once: paying against cancelling, and removing a member against what they write, are both caught in an application with the race and pass in the correct one"
+    steps:
+      - id: burst
+        do: cli.run
+        with: { command: reported-drivers, args: [races] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              right: exit 0: PASS     R-1|PASS     R-2|PASS     R-3|RESULT: PASSED
+              broken: exit 1: FAIL     R-1|FAIL     R-2|$.body.notes: value differs: expected [], got [{"by":"ben","text":"hello"}]|PASS     R-3|RESULT: FAILED
+                2 requests at once: POST /orders/o-ID-R-1/pay as ana -> 200; POST /orders/o-ID-R-1/cancel as ana -> 200
+                2 requests at once: DELETE /teams/t-ID-R-2/members/ben as ana -> 204; POST /teams/t-ID-R-2/notes as ben -> 201
+  - id: RPD-017
+    name: "each copy of an http.burst is sent with its own identity or jar alone, and no credential of any copy is shown"
+    steps:
+      - id: burst
+        do: cli.run
+        with: { command: reported-drivers, args: [races-secrets] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              passes: exit 0: PASS     S-1|RESULT: PASSED
+                6 requests at once: GET /me as ana -> 200; GET /me as ben -> 200; GET /me as eve -> 200; GET /me on ana_jar -> 200; GET /me on ben_jar -> 200; and 1 more
+              token-ana 0 times, token-ben 0 times, minted-eve 0 times, cookie-ana 0 times, cookie-ben 0 times, [redacted] shown: yes
+              fails: exit 1: FAIL     S-1|RESULT: FAILED
+              token-ana 0 times, token-ben 0 times, minted-eve 0 times, cookie-ana 0 times, cookie-ben 0 times, [redacted] shown: yes
+  - id: RPD-018
+    name: "the rules look at each copy of an http.burst: one that deletes a fixed target without a guard of its own, changes what no step reads, whose answer nobody checks, or names an unknown person or jar is refused, and a cleanup burst waits for the guard of every copy"
+    steps:
+      - id: burst
+        do: cli.run
+        with: { command: reported-drivers, args: [races-refused] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              right: exit 0: RESULT: PASSED
+              second-destroys: exit 3: INVALID   EXE-07|INVALID   EXE-09|target (app.burst /orders/fixed)|RESULT: INVALID
+              second-declared: exit 3: INVALID   EXE-07|INVALID   EXE-09|target (app.burst /purge)|RESULT: INVALID
+              second-unread: exit 3: INVALID   EXE-07|RESULT: INVALID
+              second-unclaimed: exit 3: INVALID   EXE-03|copies[1]: give equal on $.answers[1].status, or count claims on $.answers for different statuses whose is adds up to all 2 copies|RESULT: INVALID
+              one-status: exit 3: INVALID   EXE-03|copies[0], copies[1]: give equal on $.answers[0].status, or count claims on $.answers for different statuses whose is adds up to all 2 copies|RESULT: INVALID
+              unknown-person: exit 3: INVALID   INT-12| with.copies[1]: identity "zoe" is not declared in proctor.yaml|RESULT: INVALID
+              unsaved-person: exit 3: INVALID   AUTH-08| with.copies[1]: identity "eve" is minted, but no earlier step of this scenario saves its credential|RESULT: INVALID
+              variant: exit 3: INVALID   AUTH-06|copies[1] has a variant|INVALID   EXE-07|RESULT: INVALID
+              unknown-jar: exit 3: INVALID   HND-03| with.copies[1]: on "nobody" doesn't name a handle opened with as by an earlier step of this scenario|RESULT: INVALID
+              unknown-method: exit 3: INVALID   EXE-01|copies[1].method: unsupported method "FETCH"|RESULT: INVALID
+              other-host: exit 3: INVALID   EXE-01|copies[1] has "host"|RESULT: INVALID
+              any-status: exit 3: INVALID   EXE-03|copies[1]: give equal on $.answers[1].status, or count claims on $.answers for different statuses whose is adds up to all 2 copies|RESULT: INVALID
+              two-statuses: exit 0: RESULT: PASSED
+              escaped: exit 3: INVALID   EXE-07|INVALID   EXE-09|target (app.burst /purge/$$$${all})|RESULT: INVALID
+              both-guarded: exit 0: RESULT: PASSED
+              first-guarded: exit 3: INVALID   EXE-07|INVALID   EXE-09|target (app.burst /orders/b)|RESULT: INVALID
+              cleanup: exit 1: RESULT: FAILED
+              cleanup: NOT_RUN cleanup_unguarded True
+  - id: RPD-019
+    name: "proctor diff lists a removed copy of an http.burst and one with another path or method, and calls it a weakening when a copy acts as another person or the only copy of a person is gone, also when the copies moved, but not when a person was renamed everywhere"
+    steps:
+      - id: burst
+        do: cli.run
+        with: { command: reported-drivers, args: [races-diff] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              removed-copy: exit 0: changed action|copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/cancel"}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              other-person: exit 0: step_identity_changed D-1 race: identity ben became ana: with.copies[1] now acts|step_identity_changed D-3 three: identity ben became ana: with.copies[2] now acts
+              no-person: exit 0: step_identity_changed D-1 race: identity ben became ana: with.copies[1] now acts|step_identity_changed D-3 three: identity ben became ana: with.copies[2] now acts
+              other-path: exit 0: changed action|copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/pay"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              other-method: exit 0: changed action|copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"a"}},{"identity":"ben","method":"PUT","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              other-reader: exit 0: step_identity_changed D-2 look: identity ben became ana: with.copies[1] now acts
+              minted-person: exit 0: credential_source_changed
+              no-minted-person: exit 0: credential_source_changed
+              removed-person: exit 0: step_identity_changed|with.copies[2], which acted as ben, was removed|changed action|copies":[{},{"identity":"eve"},{"body":{"by":"c"},"identity":"ben"}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{},{"identity":"eve"}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              number: exit 0: credential_source_changed|step_identity_changed D-3 three: identity ben became ana: with.copies[2] now acts|changed action|copies":[{},{"identity":"eve"},{"body":{"by":"c"},"identity":"ben"}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":3,"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              moved: exit 0: changed action|copies":[{},{"identity":"eve"},{"body":{"by":"c"},"identity":"ben"}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"c"},"identity":"ben"},{},{"identity":"eve"}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              moved-and-other-person: exit 0: step_identity_changed D-3 three: identity ben became ana: with.copies[0] (with.copies[2] before) now acts|changed action|copies":[{},{"identity":"eve"},{"body":{"by":"c"},"identity":"ben"}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"c"},"identity":"ana"},{},{"identity":"eve"}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              renamed: exit 0: 0 weakenings, 0 changed actions or expectations
+              renamed-in-one: exit 0: step_identity_changed D-3 three: identity ben became bob: with.copies[2] now acts
+  - id: RPD-020
+    name: "discover runs an http.burst of different requests in a sequence, and refuses it as a write or move of a model"
+    steps:
+      - id: burst
+        do: cli.run
+        with: { command: reported-drivers, args: [races-discover] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              without-model: exit 0: RESULT: PASSED
+              without-model: exit 0: 14 passed|RESULT: NO COUNTEREXAMPLE
+              two-requests: exit 3: DSC-05|sends different requests at once|RESULT: INVALID
+              two-requests: exit 3: RESULT: INVALID
+              with-bodies: exit 3: DSC-05|sends different requests at once|RESULT: INVALID
+              with-bodies: exit 3: RESULT: INVALID
+              same-request: exit 0: RESULT: PASSED
+              same-request: exit 0: RESULT: NO COUNTEREXAMPLE

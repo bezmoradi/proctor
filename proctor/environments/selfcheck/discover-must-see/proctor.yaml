@@ -1,0 +1,45 @@
+project: discover-must-see
+manifest: manifest.yaml
+discovery: discovery.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        deposit:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-must-see/app/account.sh, "${instance.name}", deposit]
+          kind: act
+          targets: [account]
+          extra_args: 2
+        withdraw:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-must-see/app/account.sh, "${instance.name}", withdraw]
+          kind: act
+          targets: [account]
+          extra_args: 2
+        total:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-must-see/app/account.sh, "${instance.name}", total]
+          kind: observe
+          targets: [account]
+          extra_args: 1
+        close:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-must-see/app/account.sh, "${instance.name}", close]
+          kind: act
+          targets: [account]
+          extra_args: 1
+        open:
+          program: sh
+          args: [proctor/environments/selfcheck/discover-must-see/app/account.sh, "${instance.name}", open, all]
+          kind: observe
+          targets: [account]
+invariants:
+  - id: no-account-left
+    do: cli.run
+    with: { command: open }
+    expect: { equal: { $.exit_code: 0, $.stdout_json.open: 0 } }
+environment:
+  up: env/up.sh
+  down: env/down.sh

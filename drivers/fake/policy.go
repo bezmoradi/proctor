@@ -11,13 +11,13 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 const (
-	maxRedact     = 32
-	redactedValue = "[redacted]"
-	simFileProof  = "sim_file"
+	maxRedact    = 32
+	simFileProof = "sim_file"
 )
 
 type redaction struct {
@@ -140,7 +140,7 @@ func redactRoots(spec modeSpec) []string {
 
 func redactAt(v any, segs []jsonpath.Segment) any {
 	if len(segs) == 0 {
-		return redactedValue
+		return redact.Mark
 	}
 	sg := segs[0]
 	switch x := v.(type) {

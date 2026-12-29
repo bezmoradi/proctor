@@ -35,7 +35,7 @@ scenarios:
       - id: odd-copy
         do: app.burst
         identity: anonymous
-        with: { method: GET, path: "/a/${run.id}", copies: [{}, { path: /b }] }
+        with: { method: GET, path: "/a/${run.id}", copies: [{}, { chunked: true }] }
         expect: { any: { $.answers: { status: 200 } } }
       - id: bad-copy
         do: app.burst

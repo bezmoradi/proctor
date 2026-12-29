@@ -2,25 +2,18 @@ package main
 
 import (
 	"fmt"
-	"maps"
 	"net/url"
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
-
-	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 var (
-	fillRE      = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
-	secretRE    = regexp.MustCompile(`^secret\.[A-Za-z_][A-Za-z0-9_]*$`)
 	savedNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 const (
-	maxFill     = 16 << 20
 	doubleSlash = "/" + "/"
 )
 
@@ -122,42 +115,6 @@ func validHeaderName(name string) bool {
 		}
 	}
 	return true
-}
-
-func isFill(name string) bool {
-	m := fillRE.FindStringSubmatch(name)
-	if m == nil {
-		return false
-	}
-	n, _ := strconv.Atoi(m[1])
-	return n <= maxFill
-}
-
-func isSecret(name string) bool {
-	return secretRE.MatchString(name)
-}
-
-func refNames(v any) []string {
-	var out []string
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			names, _ := refs.Names(x)
-			out = append(out, names...)
-		case map[string]any:
-			for _, k := range slices.Sorted(maps.Keys(x)) {
-				walk(k)
-				walk(x[k])
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	return out
 }
 
 func uniqueSorted(names []string) []string {

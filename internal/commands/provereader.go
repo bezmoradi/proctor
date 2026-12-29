@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"path/filepath"
+	"sync"
 
 	"proctor/internal/golang"
 	"proctor/internal/integrity"
@@ -14,7 +15,8 @@ import (
 
 type proofReader struct {
 	*golang.Reader
-	started   []*runner.Program
+	turn      sync.Mutex
+	started   map[string]*runner.Program
 	languages map[string]*language.Program
 	assumed   map[string]string
 }
@@ -24,10 +26,10 @@ func isGo(function string) bool {
 	return !other
 }
 
-func newProofReader(rep *integrity.Report, root string) (*proofReader, error) {
-	r := &proofReader{Reader: &golang.Reader{}, languages: map[string]*language.Program{}, assumed: map[string]string{}}
+func newProofReader(rep *integrity.Report, proofs []model.Proof, root string) (*proofReader, error) {
+	r := &proofReader{Reader: &golang.Reader{}, started: map[string]*runner.Program{}, languages: map[string]*language.Program{}, assumed: map[string]string{}}
 	goes := false
-	for _, p := range rep.Proofs {
+	for _, p := range proofs {
 		name, _, other := integrity.LanguageOf(p.Function)
 		if !other {
 			goes = true
@@ -44,11 +46,11 @@ func newProofReader(rep *integrity.Report, root string) (*proofReader, error) {
 		if err != nil {
 			return nil, err
 		}
-		r.started = append(r.started, started)
+		r.started[name] = started
 		r.languages[name] = language.NewProgram(name, filepath.ToSlash(up), started.Call)
 	}
 	if goes {
-		reader, err := golang.NewReader(root)
+		reader, err := golang.NewReader(root, &r.turn)
 		if err != nil {
 			return nil, err
 		}
@@ -62,9 +64,11 @@ func (r *proofReader) Function(ctx context.Context, function string) (proof.Func
 	if !other {
 		return r.Reader.Function(ctx, function)
 	}
+	r.turn.Lock()
+	defer r.turn.Unlock()
 	f, err := r.languages[name].Function(ctx, rest)
 	if err != nil {
-		return proof.Function{}, err
+		return proof.Function{}, r.failed(name, err)
 	}
 	r.assumed[function] = f.Assumes
 	return f.Function, nil
@@ -75,10 +79,27 @@ func (r *proofReader) Run(ctx context.Context, function string, cases []proof.Ca
 	if !other {
 		return r.Reader.Run(ctx, function, cases)
 	}
-	return r.languages[name].Run(ctx, rest, cases)
+	r.turn.Lock()
+	defer r.turn.Unlock()
+	outcomes, err := r.languages[name].Run(ctx, rest, cases)
+	return outcomes, r.failed(name, err)
 }
 
-func (r *proofReader) assumes(function string) string { return r.assumed[function] }
+func (r *proofReader) failed(name string, err error) error {
+	if err = proof.MarkScarcity(err); proof.IsScarcity(err) {
+		r.started[name].Close()
+	}
+	return err
+}
+
+func (r *proofReader) assumes(function string) string {
+	if isGo(function) {
+		return ""
+	}
+	r.turn.Lock()
+	defer r.turn.Unlock()
+	return r.assumed[function]
+}
 
 func (r *proofReader) Close() error {
 	for _, p := range r.started {

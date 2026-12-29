@@ -1,6 +1,7 @@
 package protdiff
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -8,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 
 	"proctor/internal/gitrepo"
 )
@@ -90,7 +90,10 @@ func (f *Folders) Tree(dir string) (map[string]gitrepo.Entry, error) {
 		default:
 			return fmt.Errorf("%s isn't a folder, a regular file or a symbolic link, the only things proctor diff compares; remove it, or compare copies of the folders without it", p)
 		}
-		oid := blobID(data)
+		oid, err := contentID(data)
+		if err != nil {
+			return err
+		}
 		f.files[oid] = folderFile{path: p, link: mode == "120000"}
 		entries[filepath.ToSlash(rel)] = gitrepo.Entry{Mode: mode, Type: "blob", OID: oid, Path: filepath.ToSlash(rel)}
 		return nil
@@ -119,15 +122,16 @@ func (f *Folders) Blob(oid string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if blobID(data) != oid {
+	now, err := contentID(data)
+	if err != nil {
+		return nil, err
+	}
+	if now != oid {
 		return nil, errors.New(file.path + " changed while proctor diff compared the folders")
 	}
 	return data, nil
 }
 
-func blobID(data []byte) string {
-	h := sha256.New()
-	h.Write([]byte("blob " + strconv.Itoa(len(data)) + "\x00"))
-	h.Write(data)
-	return hex.EncodeToString(h.Sum(nil))
+func contentID(data []byte) (string, error) {
+	return gitrepo.BlobID(bytes.NewReader(data), int64(len(data)), hex.EncodedLen(sha256.Size))
 }

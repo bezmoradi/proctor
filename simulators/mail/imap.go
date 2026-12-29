@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -167,7 +169,7 @@ func (x *imapSession) refuse(start, status, why string) {
 	if cmd == "" {
 		tag = ""
 	}
-	x.record(tag, cmd, Redacted, result{status: status, text: why}, nil)
+	x.record(tag, cmd, redact.Mark, result{status: status, text: why}, nil)
 }
 
 func commandName(start string) string {

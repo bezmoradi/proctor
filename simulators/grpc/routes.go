@@ -34,6 +34,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/pattern"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/simulators/simyaml"
 )
 
@@ -56,8 +57,6 @@ var (
 	metaNameRE = regexp.MustCompile(`^[0-9a-z_.-]+$`)
 	protoErrAt = regexp.MustCompile(`\(line \d+:\d+\): `)
 )
-
-var builtinRedacted = []string{"authorization", "proxy-authorization", "cookie", "set-cookie", "x-auth-token", "x-subject-token", "private-token", "x-api-key"}
 
 var CodeNames = map[string]codes.Code{
 	"CANCELLED":           codes.Canceled,
@@ -376,7 +375,7 @@ func (t *typeResolver) FindExtensionByNumber(message protoreflect.FullName, fiel
 
 func (rs *Routes) buildRedact(r redactSpec, n *yaml.Node) error {
 	rs.redactMeta = map[string]bool{}
-	for _, h := range builtinRedacted {
+	for _, h := range redact.Headers {
 		rs.redactMeta[h] = true
 	}
 	for i, h := range r.Metadata {

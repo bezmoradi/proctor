@@ -206,8 +206,7 @@ func (d *Driver) launch(pr prepared) (*proc, error) {
 		err = os.WriteFile(filepath.Join(dir, "job.json"), data, 0o600)
 	}
 	if err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, protocol.Errorf(protocol.CauseDriverFailed, "cannot write the job's Compose file: %v", err)
+		return nil, protocol.Errorf(protocol.CauseDriverFailed, "cannot write the job's Compose file: %v", errors.Join(err, os.RemoveAll(dir)))
 	}
 	argv := []string{"compose", "--project-name", d.conn.project, "--file", filepath.Join(dir, "job.json"), "--project-directory", d.conn.dir, "--progress", "quiet", "run", "-T", "--no-deps", "--name", name, svc.name}
 	argv = append(argv, pr.args...)
@@ -225,8 +224,7 @@ func (d *Driver) launch(pr prepared) (*proc, error) {
 	cmd.Stdout, cmd.Stderr = p.stdout, p.stderr
 	p.began = time.Now()
 	if err := cmd.Start(); err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, protocol.Errorf(protocol.CauseQueryError, "job %s: cannot start docker compose run: %v", j.Name, err)
+		return nil, protocol.Errorf(protocol.CauseQueryError, "job %s: cannot start docker compose run: %v", j.Name, errors.Join(err, os.RemoveAll(dir)))
 	}
 	go func() {
 		_ = cmd.Wait()
@@ -367,8 +365,14 @@ func (p *proc) settle(ctx context.Context) (outcome, error) {
 }
 
 func (p *proc) remove() {
-	_ = quick(p.d.docker, "rm", "--force", "--volumes", p.name)
-	_ = os.RemoveAll(p.dir)
+	p.sayIfLeft("container "+p.name, quick(p.d.docker, "rm", "--force", "--volumes", p.name))
+	p.sayIfLeft("folder "+p.dir, os.RemoveAll(p.dir))
+}
+
+func (p *proc) sayIfLeft(what string, err error) {
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "compose: job %s: its %s couldn't be removed: %v; the driver's watcher removes it when the driver ends\n", p.j.Name, what, err)
+	}
 }
 
 type state struct {

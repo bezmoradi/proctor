@@ -17,6 +17,9 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
+	"github.com/bezmoradi/proctor/protocol/requestpath"
+	"github.com/bezmoradi/proctor/protocol/secretcut"
 )
 
 const hidden = "[hidden]"
@@ -84,21 +87,20 @@ func (d *Driver) connect(ctx context.Context, p protocol.CallParams) (protocol.C
 		if resp.StatusCode == http.StatusSwitchingProtocols {
 			return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "connect %s: the server switched protocols but broke the WebSocket handshake: %s", shown, hs.scrub(err.Error()))
 		}
-		var body []byte
-		if resp.Body != nil {
-			body, _ = io.ReadAll(io.LimitReader(resp.Body, bodyTextBytes+1))
-		}
+		body, _ := io.ReadAll(resp.Body)
+		truncated := len(body) == refusalBytes && resp.ContentLength != refusalBytes
+		shownBody := hs.scrubStart(string(body), truncated)
 		f := hs.fact(false, resp, "")
 		if len(body) > 0 {
-			f["body_text"] = hs.scrub(cut(string(body), bodyTextBytes))
-			f["body_truncated"] = len(body) > bodyTextBytes
+			f["body_text"] = shownBody
+			f["body_truncated"] = truncated
 		}
 		return protocol.CallResult{
 			Fact: f,
 			Evidence: protocol.Evidence{
 				Summary:         fmt.Sprintf("connect %s -> %d, refused", shown, resp.StatusCode),
 				RequestExcerpt:  hs.requestExcerpt(),
-				ResponseExcerpt: hs.responseExcerpt(resp, string(body)),
+				ResponseExcerpt: hs.responseExcerpt(resp, shownBody),
 				DurationMS:      elapsed,
 			},
 		}, nil
@@ -119,7 +121,7 @@ func (d *Driver) connect(ctx context.Context, p protocol.CallParams) (protocol.C
 
 func (d *Driver) build(a connectArgs, cred *protocol.Credential) (handshake, error) {
 	var hs handshake
-	if err := checkPath(a.Path, true); err != nil {
+	if err := requestpath.Check(a.Path, true); err != nil {
 		return hs, err
 	}
 	place, err := parseAuth(a.Auth)
@@ -227,6 +229,14 @@ func (hs handshake) scrub(s string) string {
 	return s
 }
 
+func (hs handshake) scrubStart(body string, truncated bool) string {
+	body = hs.scrub(body)
+	if truncated {
+		return secretcut.Trim(body, hs.secret, url.QueryEscape(hs.secret))
+	}
+	return body
+}
+
 func (hs handshake) shownTarget() string {
 	u, err := url.Parse(hs.target)
 	if err != nil {
@@ -255,20 +265,12 @@ func (hs handshake) fact(connected bool, resp *http.Response, subprotocol string
 	}
 }
 
-func sensitiveHeader(name string) bool {
-	switch strings.ToLower(name) {
-	case "authorization", "proxy-authorization", "cookie", "set-cookie":
-		return true
-	}
-	return false
-}
-
 func (hs handshake) requestExcerpt() string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "GET %s\n", hs.scrub(hs.target))
 	for _, name := range slices.Sorted(maps.Keys(hs.header)) {
 		for _, v := range hs.header[name] {
-			if sensitiveHeader(name) {
+			if redact.CredentialHeader(name) {
 				v = hidden
 			}
 			fmt.Fprintf(&sb, "%s: %s\n", name, hs.scrub(v))
@@ -285,15 +287,14 @@ func (hs handshake) responseExcerpt(resp *http.Response, body string) string {
 	fmt.Fprintf(&sb, "HTTP %d\n", resp.StatusCode)
 	for _, name := range slices.Sorted(maps.Keys(resp.Header)) {
 		for _, v := range resp.Header[name] {
-			if sensitiveHeader(name) {
+			if redact.CredentialHeader(name) {
 				v = hidden
 			}
 			fmt.Fprintf(&sb, "%s: %s\n", name, hs.scrub(v))
 		}
 	}
 	if body != "" {
-		sb.WriteString("\n")
-		sb.WriteString(excerpt(hs.scrub(body)))
+		sb.WriteString("\n" + body)
 	}
 	return sb.String()
 }

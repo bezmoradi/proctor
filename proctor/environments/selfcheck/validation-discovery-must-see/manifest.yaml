@@ -1,0 +1,3 @@
+specifications:
+  - id: kv
+    path: specs/kv.yaml

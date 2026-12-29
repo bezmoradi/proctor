@@ -16,7 +16,7 @@ type tamperSide struct {
 	scenario map[string]scenarioVersion
 }
 
-func compareTampering(repo Source, configPath string, protected []string, baseFound bool, b, h tamperSide, res *Result) error {
+func compareTampering(repo *records, configPath string, protected []string, baseFound bool, b, h tamperSide, res *Result) error {
 	if !baseFound {
 		return nil
 	}
@@ -28,7 +28,7 @@ func compareTampering(repo Source, configPath string, protected []string, baseFo
 			changed = append(changed, p)
 		}
 	}
-	reader := &bindingReader{repo: repo, configPath: configPath, decoded: map[string]map[string]any{}}
+	reader := &bindingReader{repo: repo, configPath: configPath}
 	bb, err := reader.read(b.tree, changed)
 	if err != nil {
 		return err
@@ -38,7 +38,7 @@ func compareTampering(repo Source, configPath string, protected []string, baseFo
 		return err
 	}
 	ab, ah := bb, hb
-	if len(bb)+len(hb) > 0 || slices.ContainsFunc(res.Expectations, func(e ExpectationChange) bool { return e.What == whatIdentity }) {
+	if len(bb)+len(hb) > 0 || slices.ContainsFunc(res.Expectations, identityChange) {
 		if ab, err = reader.read(b.tree, protected); err != nil {
 			return err
 		}

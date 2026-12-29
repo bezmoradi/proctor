@@ -85,7 +85,7 @@ type entry struct {
 	mode fs.FileMode
 }
 
-func clone(src, dst string) error {
+func Clone(src, dst string) error {
 	var files []entry
 	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {

@@ -17,7 +17,6 @@ import (
 	"github.com/bezmoradi/proctor/protocol/pattern"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
-	"proctor/internal/strictyaml"
 )
 
 const (
@@ -107,7 +106,7 @@ func (l simLoad) parsed() bool {
 	return l.file != nil || l.oidc != nil || l.mail != nil || l.grpc != nil || l.mcp != nil
 }
 
-func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry, protected []string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) ([]Weakening, []ExpectationChange, map[string]bool, error) {
+func compareSimRoutes(repo *records, root string, bt, ht map[string]gitrepo.Entry, protected []string, bs, hs map[string]scenarioVersion, bc, hc *model.Config) ([]Weakening, []ExpectationChange, map[string]bool, error) {
 	named := map[string]namedRoutes{
 		simKindHTTP: fakeReadRoutes(model.FakeHTTP, "$.route", bs, hs, bc, hc),
 		simKindWS:   fakeReadRoutes(model.FakeWS, "$.route", bs, hs, bc, hc),
@@ -122,7 +121,7 @@ func compareSimRoutes(repo Source, root string, bt, ht map[string]gitrepo.Entry,
 	var es []ExpectationChange
 	shaped := map[string]bool{}
 	for _, p := range protected {
-		if !strings.HasSuffix(p, ".yaml") && !strings.HasSuffix(p, ".yml") && kinds[p] == "" {
+		if !yamlFile(p) && kinds[p] == "" {
 			continue
 		}
 		if renamedFrom[p] {
@@ -240,7 +239,25 @@ func movedAway(e gitrepo.Entry, from, to map[string]gitrepo.Entry) bool {
 	return false
 }
 
-func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (simLoad, error) {
+func simShape(doc *yaml.Node) string {
+	switch {
+	case simShaped(doc):
+		return simKindHTTP
+	case wsShaped(doc):
+		return simKindWS
+	case mailShaped(doc):
+		return simKindMail
+	case oidcShaped(doc):
+		return simKindOIDC
+	case grpcShaped(doc):
+		return simKindGRPC
+	case mcpShaped(doc):
+		return simKindMCP
+	}
+	return ""
+}
+
+func loadSimFile(repo *records, tree map[string]gitrepo.Entry, p, kind string) (simLoad, error) {
 	e, ok := tree[p]
 	if !ok {
 		return simLoad{}, nil
@@ -250,31 +267,18 @@ func loadSimFile(repo Source, tree map[string]gitrepo.Entry, p, kind string) (si
 		l.shaped, l.kind = kind != "", kind
 		return l, nil
 	}
-	data, err := repo.Blob(e.OID)
+	rec, err := repo.of(e.OID)
 	if err != nil {
 		return l, err
 	}
-	doc, err := strictyaml.Parse(data)
-	if kind == "" && err == nil {
-		switch {
-		case simShaped(doc):
-			kind = simKindHTTP
-		case wsShaped(doc):
-			kind = simKindWS
-		case mailShaped(doc):
-			kind = simKindMail
-		case oidcShaped(doc):
-			kind = simKindOIDC
-		case grpcShaped(doc):
-			kind = simKindGRPC
-		case mcpShaped(doc):
-			kind = simKindMCP
-		}
+	if kind == "" {
+		kind = rec.simShape()
 	}
 	if kind == "" {
 		return l, nil
 	}
 	l.shaped, l.kind = true, kind
+	doc, err := rec.document().Node()
 	if err != nil {
 		return l, nil
 	}
@@ -837,7 +841,7 @@ func compareSimFile(b, h *simFile, bt, ht map[string]gitrepo.Entry, named namedR
 	if len(b.routes) == 0 || len(h.routes) == 0 {
 		return ws, es
 	}
-	if shared := jsonPaths("headers", anyMap(b.shared), anyMap(h.shared)); len(shared) > 0 {
+	if shared := jsonPaths("headers", unlessEmpty(b.shared), unlessEmpty(h.shared)); len(shared) > 0 {
 		ws = append(ws, Weakening{File: file, Kind: "sim_response_changed", Detail: "the headers every answer carries changed", Changes: shared})
 	}
 	if canonical(b.cors) != canonical(h.cors) {
@@ -866,13 +870,6 @@ func compareSimFile(b, h *simFile, bt, ht map[string]gitrepo.Entry, named namedR
 		ws = append(ws, Weakening{File: file, Kind: "sim_redact_widened", Detail: "the sim now hides more of what the application sends, so a claim on " + named.label + " such as none, excludes or differs may pass only because it sees [redacted]", Changes: hidden})
 	}
 	return ws, es
-}
-
-func anyMap(m map[string]any) any {
-	if m == nil {
-		return nil
-	}
-	return m
 }
 
 func setDelta(was, now []string) ([]string, []string) {
@@ -1083,7 +1080,7 @@ func answerChanges(bFile, hFile string, b, h *simRoute, bt, ht map[string]gitrep
 	if b.status != h.status {
 		out = append(out, fmt.Sprintf("status: %d -> %d", b.status, h.status))
 	}
-	out = append(out, jsonPaths("headers", anyMap(b.headers), anyMap(h.headers))...)
+	out = append(out, jsonPaths("headers", unlessEmpty(b.headers), unlessEmpty(h.headers))...)
 	switch {
 	case b.answer != h.answer:
 		out = append(out, "answer: "+answerText(b)+" -> "+answerText(h))

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/internal/expr"
 )
 
@@ -143,7 +144,7 @@ func (r *Runner) differ(p redactPath, want, got any, red []string, out *diffs) {
 		return
 	}
 	if r.listedAt(p, red) {
-		add("expected %s, got %s", redacted, redacted)
+		add("expected %s, got %s", redact.Mark, redact.Mark)
 		return
 	}
 	switch w := want.(type) {
@@ -582,38 +583,30 @@ func (s *scrubber) after(text string, at int) string {
 }
 
 func (s *scrubber) spans(text string, from, to int) [][2]int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.spansLocked(text, from, to)
-}
-
-func (s *scrubber) spansLocked(text string, from, to int) [][2]int {
-	longest := 0
-	for _, v := range append(append([]string(nil), s.values...), s.numbers...) {
-		longest = max(longest, len(v))
-	}
+	longest := s.longest()
 	lo, hi := max(from-longest, 0), min(to+longest, len(text))
-	region := text[lo:hi]
 	var out [][2]int
-	find := func(v string, whole bool) {
-		for i := 0; i <= len(region)-len(v); {
-			k := strings.Index(region[i:], v)
-			if k < 0 {
-				break
-			}
-			if at := lo + i + k; !whole || wholeNumberAt(text, at, at+len(v)) {
-				out = append(out, [2]int{at, at + len(v)})
-			}
-			i += k + 1
-		}
-	}
-	for _, v := range s.values {
-		find(v, false)
-	}
-	for _, v := range s.numbers {
-		find(v, true)
+	for _, layer := range s.layers() {
+		out = append(out, layer.ownSpans(text, lo, hi)...)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i][0] < out[j][0] })
+	return out
+}
+
+func (s *scrubber) ownSpans(text string, lo, hi int) [][2]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out [][2]int
+	for _, tree := range []*textTree{&s.values, &s.pairs} {
+		tree.find(text[lo:hi], func(at, id int) {
+			out = append(out, [2]int{lo + at, lo + at + len(tree.all[id])})
+		})
+	}
+	s.numbers.find(text[lo:hi], func(at, id int) {
+		if from, to := lo+at, lo+at+len(s.numbers.all[id]); wholeNumberAt(text, from, to) {
+			out = append(out, [2]int{from, to})
+		}
+	})
 	return out
 }
 

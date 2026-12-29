@@ -15,6 +15,8 @@ import (
 	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+
+	"github.com/bezmoradi/proctor/protocol/secretcut"
 )
 
 const (
@@ -22,6 +24,7 @@ const (
 	selRole   = "role"
 	selText   = "text"
 	pickGroup = "proctor-pick"
+	sampleCut = "..."
 )
 
 var (
@@ -213,7 +216,7 @@ const findJS = `
 		const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 3) : [];
 		for (const c of cls) d += "." + c;
 		const text = fold(typeof el.innerText === "string" ? el.innerText : el.textContent);
-		const short = (t) => JSON.stringify(t.length > 40 ? t.slice(0, 40) + "..." : t);
+		const short = (t) => JSON.stringify(t.length > 40 ? t.slice(0, 40) + "` + sampleCut + `" : t);
 		if (text) {
 			d += " " + short(text);
 		} else {
@@ -328,12 +331,24 @@ func matchesNote(count int, sample []string) string {
 	return shown
 }
 
-func ambiguity(s selector, count int, sample []string) string {
+func (t *tab) shownSample(sample string) string {
+	at := strings.LastIndex(sample, sampleCut+`"`)
+	if at < 0 {
+		return sample
+	}
+	return secretcut.Trim(t.scrub(sample[:at]), t.cred.secret) + sample[at:]
+}
+
+func (t *tab) ambiguity(s selector, count int, sample []string) string {
+	shown := make([]string, len(sample))
+	for i, one := range sample {
+		shown[i] = t.shownSample(one)
+	}
 	order := "document order"
 	if s.kind == selRole {
 		order = "the accessibility tree's order"
 	}
-	return fmt.Sprintf("the selector %s matches %d elements, and the browser driver never picks one of several: %s. Make the selector match only the element you mean, or pick one with %s >> nth=<index> (0 is the first match in %s, -1 the last)", s.raw, count, matchesNote(count, sample), s.base, order)
+	return fmt.Sprintf("the selector %s matches %d elements, and the browser driver never picks one of several: %s. Make the selector match only the element you mean, or pick one with %s >> nth=<index> (0 is the first match in %s, -1 the last)", s.raw, count, matchesNote(count, shown), s.base, order)
 }
 
 func (t *tab) waitOne(ctx context.Context, s selector) (matchState, error) {

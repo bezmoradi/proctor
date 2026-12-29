@@ -149,40 +149,16 @@ func StandIns(pattern string) (string, func(string) (string, bool)) {
 	}
 }
 
-var (
-	fillRE      = regexp.MustCompile(`^fill\(([1-9][0-9]{0,7})\)$`)
-	fillShapeRE = regexp.MustCompile(`^fill\(-?[0-9]+\)$`)
-	secretRE    = regexp.MustCompile(`^secret\.([A-Za-z_][A-Za-z0-9_]*)$`)
-)
-
-const MaxFill = 16 << 20
-
-func IsFill(ref string) bool {
-	m := fillRE.FindStringSubmatch(ref)
-	if m == nil {
-		return false
-	}
-	n, _ := strconv.Atoi(m[1])
-	return n <= MaxFill
-}
-
 func FillOutOfRange(ref string) error {
-	if !fillShapeRE.MatchString(ref) || IsFill(ref) {
+	if !refs.IsFill(ref) || refs.ValidFill(ref) {
 		return nil
 	}
-	return fmt.Errorf("${%s}: fill(N) takes N from 1 to %d (16 MiB)", ref, MaxFill)
+	return fmt.Errorf("${%s}: fill(N) takes N from 1 to %d (16 MiB)", ref, refs.MaxFill)
 }
 
-func IsSecret(ref string) bool { return secretRE.MatchString(ref) }
-
-func SecretName(ref string) string { return secretRE.FindStringSubmatch(ref)[1] }
-
 func (v Vars) lookup(name string) (any, bool) {
-	if m := fillRE.FindStringSubmatch(name); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		if n <= MaxFill {
-			return strings.Repeat("x", n), true
-		}
+	if n, ok := refs.FillSize(name); ok {
+		return strings.Repeat("x", n), true
 	}
 	if IsTime(name) {
 		return v.timeValue(name)

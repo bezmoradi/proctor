@@ -11,12 +11,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 	"proctor/internal/transcript"
 )
-
-const Redacted = "[redacted]"
 
 type LineKind int
 
@@ -106,7 +105,7 @@ func (r Rules) Collect(lines []string, fields []string, hit Hit) Collected {
 				at := expr.Child("$", name)
 				val.Text, val.Str = render(v, at, hit)
 				if hit(at, name) {
-					val.Text, val.Str = Redacted, false
+					val.Text, val.Str = redact.Mark, false
 				}
 			}
 			p.Fields = append(p.Fields, val)
@@ -133,7 +132,7 @@ func render(v any, path string, hit Hit) (string, bool) {
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(redactValue(v, path, hit)); err != nil {
-		return Redacted, false
+		return redact.Mark, false
 	}
 	return strings.TrimSuffix(b.String(), "\n"), true
 }
@@ -141,7 +140,7 @@ func render(v any, path string, hit Hit) (string, bool) {
 func (r Rules) MessageText(e Entry, hit Hit) string {
 	at := expr.Child("$", r.MessageField)
 	if _, ok := e.value(r.MessageField); ok && hit(at, r.MessageField) {
-		return Redacted
+		return redact.Mark
 	}
 	switch e.message.(type) {
 	case map[string]any, []any:
@@ -157,7 +156,7 @@ func redactValue(v any, path string, hit Hit) any {
 		for k, e := range x {
 			child := expr.Child(path, k)
 			if hit(child, k) {
-				out[k] = Redacted
+				out[k] = redact.Mark
 				continue
 			}
 			out[k] = redactValue(e, child, hit)
@@ -168,7 +167,7 @@ func redactValue(v any, path string, hit Hit) any {
 		for i, e := range x {
 			child := fmt.Sprintf("%s[%d]", path, i)
 			if hit(child, "") {
-				out[i] = Redacted
+				out[i] = redact.Mark
 				continue
 			}
 			out[i] = redactValue(e, child, hit)

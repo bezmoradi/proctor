@@ -3,16 +3,21 @@
 set -euo pipefail
 
 usage() {
-	echo "usage: scripts/build.sh [--install] [OUTDIR]" >&2
+	echo "usage: scripts/build.sh [--install] [--race] [OUTDIR]" >&2
 	echo "  OUTDIR defaults to bin in the repository; --install also copies the programs into \$(go env GOPATH)/bin" >&2
+	echo "  --race builds proctor, its drivers and proctor-sim with Go's race detector" >&2
 	exit 2
 }
 
 install=0
+race=""
 out=""
-for arg in "$@"; do
+while [ $# -gt 0 ]; do
+	arg=$1
+	shift
 	case $arg in
 	--install) install=1 ;;
+	--race) race=1 ;;
 	-*) usage ;;
 	*)
 		[ -z "$out" ] || usage
@@ -98,11 +103,18 @@ xflags() {
 	echo "-X main.Version=$version -X $mod.Version=$version"
 }
 
+pins=$(mktemp -d "${TMPDIR:-/tmp}/proctor-build.XXXXXX")
+trap 'rm -rf "$pins"' EXIT
+json() {
+	local text=${1//\\/\\\\}
+	printf '"%s"' "${text//\"/\\\"}"
+}
+
 build_module() {
 	local dir=$1 prog=$2 extra=${3:-}
 	(
 		cd "$root/$dir"
-		GOWORK=off go build -trimpath -buildvcs=false -ldflags "$(xflags) $extra" -o "$out/$prog" "./cmd/$prog"
+		GOWORK=off go build ${race:+-race} -trimpath -buildvcs=false -ldflags "$(xflags) $extra" -o "$out/$prog" "./cmd/$prog"
 	)
 	echo "built $out/$prog"
 }
@@ -136,8 +148,6 @@ for arch in $linux_archs; do
 	echo "built $dest/proctor-sim and proctor-spy"
 done
 
-pins=$(mktemp -d "${TMPDIR:-/tmp}/proctor-build.XXXXXX")
-trap 'rm -rf "$pins"' EXIT
 sumfile="$pins/official.sum"
 linuxsum="$pins/linux.sum"
 coreflags=""
@@ -151,12 +161,8 @@ done > "$linuxsum"
 		sum "proctor-driver-$d"
 	done
 ) > "$sumfile"
-json() {
-	local text=${1//\\/\\\\}
-	printf '"%s"' "${text//\"/\\\"}"
-}
 printf '{"Replace":{%s:%s,%s:%s}}\n' "$(json "$root/internal/runner/official.sum")" "$(json "$sumfile")" "$(json "$root/internal/commands/linux.sum")" "$(json "$linuxsum")" > "$pins/overlay.json"
-GOWORK=off go build -overlay "$pins/overlay.json" -trimpath -buildvcs=false -ldflags "$coreflags" -o "$out/proctor" ./cmd/proctor
+GOWORK=off go build -overlay "$pins/overlay.json" ${race:+-race} -trimpath -buildvcs=false -ldflags "$coreflags" -o "$out/proctor" ./cmd/proctor
 echo "built $out/proctor ${version:-(no version from git)} with these pinned drivers:"
 (cd "$out" && for d in $drivers; do sum "proctor-driver-$d"; done)
 

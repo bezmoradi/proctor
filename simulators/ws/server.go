@@ -9,6 +9,7 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -118,6 +120,18 @@ func (w *statusWriter) WriteHeader(code int) {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+func (rs *Routes) unquoted(text string, header map[string][]string) string {
+	for name, values := range header {
+		if !rs.redactHeaders[name] {
+			continue
+		}
+		for _, v := range values {
+			text = strings.ReplaceAll(text, strconv.Quote(v), redact.Mark)
+		}
+	}
+	return text
+}
+
 func headerHas(h http.Header, name, token string) bool {
 	for _, v := range h.Values(name) {
 		for part := range strings.SplitSeq(v, ",") {
@@ -142,7 +156,7 @@ func (s *Server) handshake(w http.ResponseWriter, r *http.Request) {
 	sess := &Session{Kind: "session", Path: escaped, TLS: r.TLS != nil, Query: map[string][]string{}, Headers: map[string][]string{}, Messages: []Message{}, Matched: []int{}}
 	for k, v := range query {
 		if s.routes.redactQuery[k] {
-			v = []string{Redacted}
+			v = []string{redact.Mark}
 		}
 		sess.Query[k] = v
 	}
@@ -150,7 +164,7 @@ func (s *Server) handshake(w http.ResponseWriter, r *http.Request) {
 		if s.routes.redactHeaders[k] {
 			kept := make([]string, len(v))
 			for i := range kept {
-				kept[i] = Redacted
+				kept[i] = redact.Mark
 			}
 			v = kept
 		}
@@ -213,7 +227,7 @@ func (s *Server) handshake(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusBadRequest
 		}
 		s.journal.update(func() { sess.Status = status })
-		s.logf("%s %d (%v)", line, status, err)
+		s.logf("%s %d (%s)", line, status, s.routes.unquoted(err.Error(), header))
 		return
 	}
 	conn.SetReadLimit(MaxMessageRead)

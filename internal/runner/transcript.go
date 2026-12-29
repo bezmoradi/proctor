@@ -10,6 +10,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/redact"
+	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/expr"
 	"proctor/internal/model"
 	"proctor/internal/transcript"
@@ -76,6 +79,7 @@ type stepRecord struct {
 	hasWith  bool
 	fact     any
 	hasFact  bool
+	shape    schema.Shape
 	poll     *transcript.Poll
 	reps     []*stepRecord
 	repeated bool
@@ -121,15 +125,15 @@ func recording(sr StepResult, on bool) StepResult {
 	return sr
 }
 
-func (r *Runner) keepFact(sr *StepResult, fact any, red []string, t timing) {
+func (r *Runner) keepFact(sr *StepResult, fact any, op protocol.Operation, t timing) {
 	if sr.rec == nil {
 		return
 	}
-	sr.rec.fact = r.redactTranscript(r.redactValue("$", fact, red))
+	sr.rec.fact = r.redactTranscript(r.redactValue("$", fact, op.Redact))
 	if sr.local != nil {
 		sr.rec.fact = sr.local.walk(sr.rec.fact)
 	}
-	sr.rec.hasFact = true
+	sr.rec.hasFact, sr.rec.shape = true, factShape(op.FactSchema)
 	if t.mode != "" {
 		sr.rec.poll = &transcript.Poll{Mode: t.mode, Window: t.window}
 	}
@@ -149,7 +153,7 @@ func (r *Runner) redactTranscript(v any) any {
 		out := make(map[string]any, len(x))
 		for k, e := range x {
 			if headerName(k, r.headers) {
-				out[k] = redacted
+				out[k] = redact.Mark
 				continue
 			}
 			out[k] = r.redactTranscript(e)
@@ -213,7 +217,7 @@ func (r *Runner) transcriptDoc(sc model.Scenario, rec *scenarioRecord, specID st
 		case sr.rec != nil && sr.rec.repeated:
 			ts.Repetitions = []transcript.Repetition{}
 			for j, rec := range sr.rec.reps {
-				rp := transcript.Repetition{With: r.scrub.walk(rec.with), HasWith: rec.hasWith, Fact: r.scrub.walk(rec.fact), HasFact: rec.hasFact}
+				rp := transcript.Repetition{With: r.scrub.walk(rec.with), HasWith: rec.hasWith, Fact: r.shownFact(rec), HasFact: rec.hasFact}
 				if j < len(sr.Repetitions) && sr.Repetitions[j].Result != Pass {
 					rp.Result = string(sr.Repetitions[j].Result)
 				}
@@ -221,12 +225,17 @@ func (r *Runner) transcriptDoc(sc model.Scenario, rec *scenarioRecord, specID st
 			}
 		case sr.rec != nil:
 			ts.With, ts.HasWith = r.scrub.walk(sr.rec.with), sr.rec.hasWith
-			ts.Fact, ts.HasFact = r.scrub.walk(sr.rec.fact), sr.rec.hasFact
+			ts.Fact, ts.HasFact = r.shownFact(sr.rec), sr.rec.hasFact
 			ts.Poll = sr.rec.poll
 		}
 		doc.Steps = append(doc.Steps, ts)
 	}
 	return doc
+}
+
+func (r *Runner) shownFact(rec *stepRecord) any {
+	r.scrub.trimCuts(rec.fact, rec.shape)
+	return r.scrub.walk(rec.fact)
 }
 
 func (r *Runner) placeholders(rec *scenarioRecord) []transcript.Sub {

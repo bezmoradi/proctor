@@ -22,7 +22,7 @@ type row struct {
 }
 
 func (q *inquiry) compare(ctx context.Context) (Verdict, error) {
-	q.doing = comparing
+	q.doing, q.settled = comparing, q.meter.asked
 	if err := q.checkOperators(ctx, q.expressions()); err != nil {
 		return Verdict{}, err
 	}
@@ -59,12 +59,13 @@ func (q *inquiry) compare(ctx context.Context) (Verdict, error) {
 			return Verdict{}, fmt.Errorf("Z3 found no input that breaks %s, but %s does; %s", broken[0], q.function.shown(c), ourMistake)
 		}
 	}
+	q.cases, q.outcomes = cases, outcomes
 	return Verdict{Result: Proven, Cases: len(cases)}, nil
 }
 
 func (q *inquiry) run(ctx context.Context, cases []Case) ([]Outcome, error) {
 	q.doing = "running the function to compare it with the formula"
-	outcomes, err := q.runner.Run(ctx, q.name, q.function.runnable(cases))
+	outcomes, err := q.meter.Run(ctx, q.name, q.function.runnable(cases))
 	if err != nil {
 		return nil, fmt.Errorf("the formula can't be compared with the %s: %w", q.function.real(), err)
 	}
@@ -195,9 +196,11 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 		allowed = allowed && held
 	}
 	var broken []string
-	if real.Panic != "" {
+	switch {
+	case real.Panic != "" && q.pastPanics:
+	case real.Panic != "":
 		broken = append(broken, panicName(real.Panic))
-	} else {
+	default:
 		if values, err = q.function.allAmounts(input, real.Seen); err != nil {
 			return nil, err
 		}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/cabundle"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/urlport"
 )
@@ -162,12 +163,7 @@ func (b *binding) scrub(s string) string {
 	if b.mgmt != nil {
 		secrets = append(secrets, b.mgmt.raw, b.mgmt.password, url.QueryEscape(b.mgmt.password), url.PathEscape(b.mgmt.password))
 	}
-	for _, secret := range secrets {
-		if secret != "" {
-			s = strings.ReplaceAll(s, secret, "[redacted]")
-		}
-	}
-	return s
+	return redact.Values(s, secrets...)
 }
 
 func (d *Driver) connection(ctx context.Context) (*amqp.Connection, error) {

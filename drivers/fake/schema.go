@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/schema"
 )
 
 const (
@@ -46,6 +47,15 @@ func obj(props map[string]any, required ...string) map[string]any {
 		s["required"] = required
 	}
 	return s
+}
+
+type argsSchema struct {
+	properties map[string]any
+	compiled   *schema.Schema
+}
+
+func argsOf(properties map[string]any, required ...string) argsSchema {
+	return argsSchema{properties: properties, compiled: schema.Compile(obj(properties, required...))}
 }
 
 type modeSpec struct {
@@ -179,7 +189,7 @@ func same(a, b any) bool {
 	return errA == nil && errB == nil && string(ja) == string(jb)
 }
 
-var ReceivedArgsSchema = obj(map[string]any{
+var ReceivedArgsSchema = argsOf(map[string]any{
 	"after":         afterSchema,
 	"where":         map[string]any{"type": "object"},
 	"text_contains": str,

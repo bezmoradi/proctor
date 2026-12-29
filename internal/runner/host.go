@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -21,12 +22,16 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/applogs"
 	"proctor/internal/expr"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
+	"proctor/internal/runlog"
+	"proctor/internal/transcript"
 )
 
 //go:embed official.sum
@@ -71,17 +76,16 @@ type host struct {
 	closed    bool
 	dead      bool
 
-	policy, conn   any
-	secrets        protocol.Secrets
-	deadBy         string
-	deadLabel      string
-	deadStep       string
-	deadHandle     string
-	stopped        string
-	restarts       []DriverRestart
-	earlierStderr  string
-	earlierDropped int64
-	shutdown       []string
+	policy, conn any
+	secrets      protocol.Secrets
+	deadBy       string
+	deadLabel    string
+	deadStep     string
+	deadHandle   string
+	stopped      string
+	restarts     []DriverRestart
+	saidBefore   []driverSaid
+	shutdown     []string
 }
 
 type session struct {
@@ -258,12 +262,18 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 		sess.close()
 		return nil, err
 	}
-	for _, h := range sess.ordered() {
+	hosts := sess.ordered()
+	found := make([]problems, len(hosts))
+	parallel.Each(len(hosts), func(i int) {
+		h := hosts[i]
 		sec := sess.secrets[h.name]
 		if sec == nil {
 			sec = protocol.Secrets{}
 		}
-		sess.start(ctx, h, sess.policies[h.name], sess.conns[h.name], sec, probs)
+		sess.start(ctx, h, sess.policies[h.name], sess.conns[h.name], sec, &found[i])
+	})
+	for _, p := range found {
+		probs.join(p)
 	}
 	if err := probs.err(s); err != nil {
 		sess.close()
@@ -272,13 +282,13 @@ func openSession(ctx context.Context, cfg *model.Config, b *model.Binding, opt O
 	return sess, nil
 }
 
-func Precheck(cfg *model.Config, b *model.Binding, opt Options) (violations, errs []string) {
+func Precheck(cfg *model.Config, opt Options) (violations, errs []string) {
 	opt, err := opt.withDefaults(cfg)
 	if err != nil {
 		return nil, nil
 	}
 	s := &scrubber{}
-	_, probs := planSession(context.Background(), cfg, b, opt, s, true)
+	_, probs := planSession(context.Background(), cfg, nil, opt, s, true)
 	for i, m := range probs.msgs {
 		if probs.codes[i] == ExitIntegrity {
 			violations = append(violations, s.clean(m))
@@ -528,6 +538,26 @@ func (sess *session) callCtx(ctx context.Context) (context.Context, context.Canc
 }
 
 func (sess *session) start(ctx context.Context, h *host, policy, conn any, secrets protocol.Secrets, probs *problems) {
+	log := runlog.From(ctx).With("driver", h.name)
+	log.Info("driver starting", "program", h.path)
+	began, before := time.Now(), len(probs.msgs)
+	sess.launch(ctx, h, policy, conn, secrets, probs)
+	log = log.With("duration_ms", time.Since(began).Milliseconds())
+	if len(probs.msgs) == before {
+		log.Info("driver started", "version", h.hello.Version)
+		return
+	}
+	log.Warn("driver didn't start", "problems", sess.scrub.walk(slices.Clone(probs.msgs[before:])), "stderr", sess.lastWords(h))
+}
+
+func (sess *session) lastWords(h *host) string {
+	if h.client == nil {
+		return ""
+	}
+	return saidBy(h.client).cleaned(sess.scrub)
+}
+
+func (sess *session) launch(ctx context.Context, h *host, policy, conn any, secrets protocol.Secrets, probs *problems) {
 	h.policy, h.conn, h.secrets = policy, conn, secrets
 	var c *protocol.Client
 	var err error
@@ -546,6 +576,9 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 		return
 	}
 	h.client = c
+	if !h.repo && runlog.From(ctx).Enabled(ctx, slog.LevelWarn) {
+		c.ExplainSilence(sess.scrub.programsUnder, "the log of this run")
+	}
 	cctx, cancel := context.WithTimeout(ctx, sess.opt.StartTimeout+callMargin)
 	var hello json.RawMessage
 	err = c.Call(cctx, protocol.MethodHello, protocol.HelloParams{Protocol: protocol.Version, CoreVersion: CoreVersion}, &hello)
@@ -669,12 +702,23 @@ func (sess *session) entries() map[string][]model.PolicyEntry {
 
 const stderrShown = 240
 
+type driverSaid struct {
+	text    string
+	dropped int64
+}
+
+func saidBy(c *protocol.Client) driverSaid {
+	return driverSaid{text: string(c.Stderr()), dropped: c.StderrDropped()}
+}
+
+func (d driverSaid) cleaned(s *scrubber) string { return s.cleanOutput(d.text, d.dropped > 0) }
+
 func (sess *session) stderrHint(c *protocol.Client) string {
-	line := stderrLine(string(c.Stderr()))
+	line := stderrLine(saidBy(c).cleaned(sess.scrub))
 	if line == "" {
 		return ""
 	}
-	return "; its stderr: " + cut(sess.scrub.clean(line), stderrShown)
+	return "; its stderr: " + runlog.Cut(line, stderrShown)
 }
 
 func stderrLine(raw string) string {
@@ -771,19 +815,20 @@ func checkHello(h *host) []string {
 		if op.StartsSource && (op.Kind != protocol.KindAct || !op.OpensHandle) {
 			msgs = append(msgs, fmt.Sprintf("%s: starts_source is only for an operation of kind act that opens a handle", where))
 		}
-		for what, sch := range map[string]any{"args_schema": op.ArgsSchema, "fact_schema": op.FactSchema} {
-			if sch == nil {
+		for what, sch := range map[string]*any{"args_schema": &op.ArgsSchema, "fact_schema": &op.FactSchema} {
+			if *sch == nil {
 				continue
 			}
-			for _, e := range schema.CheckSchema(sch) {
+			*sch = schema.Compile(*sch)
+			for _, e := range schema.CheckSchema(*sch) {
 				msgs = append(msgs, where+": "+what+": "+e)
 			}
 		}
 		escape := map[string]string{}
 		for _, p := range slices.Sorted(maps.Keys(op.Escape)) {
-			c, ok := expr.Canonical(p)
+			c, ok := expr.CanonicalPattern(p)
 			if !ok {
-				_, err := expr.ParsePath(p)
+				_, err := expr.ParsePattern(p)
 				msgs = append(msgs, fmt.Sprintf("%s: escape: %v", where, err))
 				c = p
 			}
@@ -799,7 +844,7 @@ func checkHello(h *host) []string {
 			op.Escape = escape
 		}
 		for what, list := range map[string][]string{"redact": op.Redact, "data": op.Data, "files": op.Files, "scan": op.Scan, "secret_args": op.SecretArgs} {
-			pattern := what == "redact" || what == "scan"
+			pattern := what == "redact" || what == "scan" || what == "data"
 			for i, p := range list {
 				c, ok := expr.Canonical(p)
 				if pattern {
@@ -863,33 +908,38 @@ func (h *host) checkOperations() []string {
 }
 
 func (sess *session) close() {
-	for _, h := range sess.ordered() {
-		if h.client == nil || h.closed {
-			h.removeTemporary()
-		}
-		if h.closed || h.client == nil && len(h.restarts) == 0 {
-			continue
-		}
-		h.closed = true
-		raw, dropped := h.earlierStderr, h.earlierDropped
-		if h.client != nil {
-			h.closeClient()
-			raw += string(h.client.Stderr())
-			dropped += h.client.StderrDropped()
-		}
-		raw = sess.scrub.clean(raw)
-		h.dropped = dropped
-		if len(raw) > stderrKeep {
-			cut := len(raw) - stderrKeep
-			if i := strings.IndexByte(raw[cut:], '\n'); i >= 0 {
-				cut += i + 1
-			}
-			h.dropped += int64(cut)
-			raw = raw[cut:]
-		}
-		h.stderr = raw
+	hosts := sess.ordered()
+	parallel.Each(len(hosts), func(i int) { sess.closeHost(hosts[i]) })
+}
+
+func (sess *session) closeHost(h *host) {
+	if h.client == nil || h.closed {
 		h.removeTemporary()
 	}
+	if h.closed || h.client == nil && len(h.restarts) == 0 {
+		return
+	}
+	h.closed = true
+	said := h.saidBefore
+	if h.client != nil {
+		h.closeClient()
+		said = append(said, saidBy(h.client))
+	}
+	raw := ""
+	for _, d := range said {
+		raw += d.cleaned(sess.scrub)
+		h.dropped += d.dropped
+	}
+	if len(raw) > stderrKeep {
+		cut := len(raw) - stderrKeep
+		if i := strings.IndexByte(raw[cut:], '\n'); i >= 0 {
+			cut += i + 1
+		}
+		h.dropped += int64(cut)
+		raw = raw[cut:]
+	}
+	h.stderr = raw
+	h.removeTemporary()
 }
 
 func (sess *session) infos() []DriverInfo {
@@ -945,8 +995,12 @@ type Description struct {
 }
 
 func (sess *session) describe(ctx context.Context, specs []SpecFile) (map[model.StepRef]model.StepInfo, error) {
-	out := map[model.StepRef]model.StepInfo{}
-	var probs problems
+	type placed struct {
+		*stepQuestion
+		at model.StepRef
+	}
+	var all []placed
+	byDriver := map[string][]*stepQuestion{}
 	for _, f := range specs {
 		if f.Spec == nil {
 			continue
@@ -956,19 +1010,45 @@ func (sess *session) describe(ctx context.Context, specs []SpecFile) (map[model.
 				phase string
 				steps []model.Step
 			}{{"setup", sc.Setup}, {"steps", sc.Steps}, {"cleanup", sc.Cleanup}, {"teardown", sc.Teardown}} {
-				phase := part.phase
 				for i, st := range part.steps {
-					if name, _, ok := model.SplitDo(st.Do); !ok || sess.hosts[name] == nil {
+					h := sess.hostOf(st)
+					if h == nil {
 						continue
 					}
-					info, err := sess.validateStep(ctx, st, phase != "steps")
-					if err != nil {
-						probs.add(ExitError, "%s: scenario %s %s[%d]: %v", f.Path, sc.ID, phase, i, err)
-						continue
-					}
-					out[model.StepRef{Spec: f.Path, Scenario: sc.ID, Phase: phase, Index: i}] = info
+					q := &stepQuestion{step: st, setup: part.phase != "steps"}
+					all = append(all, placed{q, model.StepRef{Spec: f.Path, Scenario: sc.ID, Phase: part.phase, Index: i}})
+					byDriver[h.name] = append(byDriver[h.name], q)
 				}
 			}
+		}
+	}
+	for _, h := range sess.ordered() {
+		sess.askDriver(ctx, h, byDriver[h.name])
+	}
+	out := map[model.StepRef]model.StepInfo{}
+	var probs problems
+	unchecked := map[*host]int{}
+	for _, q := range all {
+		if brokenClient(q.err) {
+			unchecked[sess.hostOf(q.step)]++
+		}
+	}
+	said := map[*host]bool{}
+	for _, q := range all {
+		h := sess.hostOf(q.step)
+		switch {
+		case q.err == nil:
+			out[q.at] = q.info
+		case said[h]:
+		default:
+			rest := ""
+			if brokenClient(q.err) {
+				said[h] = true
+				if n := unchecked[h] - 1; n > 0 {
+					rest = "; " + plural.Count(n, "further step") + " of driver " + h.name + " couldn't be checked"
+				}
+			}
+			probs.add(ExitError, "%s: scenario %s %s[%d]: %v%s", q.at.Spec, q.at.Scenario, q.at.Phase, q.at.Index, q.err, rest)
 		}
 	}
 	if err := probs.err(sess.scrub); err != nil {
@@ -977,21 +1057,17 @@ func (sess *session) describe(ctx context.Context, specs []SpecFile) (map[model.
 	return out, nil
 }
 
-func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool) (model.StepInfo, error) {
+func (sess *session) hostOf(st model.Step) *host {
+	name, _, _ := model.SplitDo(st.Do)
+	return sess.hosts[name]
+}
+
+func (sess *session) validateStep(ctx context.Context, h *host, st model.Step, setup bool) (model.StepInfo, error) {
 	info := model.StepInfo{StateCheck: true}
 	problem := func(rule, path, format string, args ...any) {
 		info.Problems = append(info.Problems, model.Problem{Rule: rule, Path: path, Message: sess.scrub.clean(fmt.Sprintf(format, args...))})
 	}
-	name, opName, ok := model.SplitDo(st.Do)
-	if !ok {
-		problem("EXE-01", "do", "do %q must be <driver>.<operation>", st.Do)
-		return info, nil
-	}
-	h := sess.hosts[name]
-	if h == nil {
-		problem("EXE-01", "do", "driver %q isn't declared in proctor.yaml; declare it under drivers, or correct the name", name)
-		return info, nil
-	}
+	name, opName, _ := model.SplitDo(st.Do)
 	op, ok := h.ops[opName]
 	if !ok {
 		problem("EXE-01", "do", "driver %s has no operation %q (it has %s)", name, opName, strings.Join(slices.Sorted(maps.Keys(h.ops)), ", "))
@@ -1063,7 +1139,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 			Variant: st.Variant, Expect: ex, Setup: setup, Save: model.SavePaths(st.Save), Files: sent}, &got))
 		cancel()
 		if err != nil {
-			return info, fmt.Errorf("driver %s: validate failed: %v", name, err)
+			return info, fmt.Errorf("driver %s: validate failed: %w", name, err)
 		}
 		at := ""
 		if len(st.ExpectOneOf) > 0 {
@@ -1099,7 +1175,7 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 		}{
 			{"destructive", res.Destructive}, {"fixed_target", res.FixedTarget}, {"targets", len(res.Targets) > 0},
 			{"exact_targets", len(res.ExactTargets) > 0}, {"shows", len(res.Shows) > 0}, {"shows_entries", len(res.ShowsEntries) > 0},
-			{"state_check", res.StateCheck != nil && *res.StateCheck}, {"no_state_change", res.NoStateChange},
+			{"state_check", res.StateCheck != nil && *res.StateCheck}, {"no_state_change", res.NoStateChange}, {"changes", len(res.Changes) > 0},
 		} {
 			if f.set {
 				extra = append(extra, f.name)
@@ -1112,10 +1188,18 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 			}
 			problem(rule, "do", "driver %s answered %s for %s, which computes; a compute step reaches no system, so it has no target, changes nothing and checks no state: leave these out of the answer", name, strings.Join(extra, ", "), st.Do)
 		}
-		res.Destructive, res.FixedTarget, res.Targets, res.ExactTargets, res.Shows, res.ShowsEntries, res.StateCheck, res.NoStateChange = false, false, nil, nil, nil, nil, nil, false
+		res.Destructive, res.FixedTarget, res.Targets, res.ExactTargets, res.Shows, res.ShowsEntries, res.StateCheck, res.NoStateChange, res.Changes = false, false, nil, nil, nil, nil, nil, false, nil
 	}
 	for _, p := range secretArgProblems(st.Do, st.With, op.SecretArgs, h.repo, info.Problems) {
 		problem(p.Rule, p.Path, "%s", p.Message)
+	}
+	if len(res.Changes) > 0 {
+		if err := joinChanges(&res, info.Kind); err != nil {
+			return info, fmt.Errorf("driver %s: validate: %v", name, err)
+		}
+		for _, ch := range res.Changes {
+			info.Changes = append(info.Changes, model.Change{Destructive: ch.Destructive, FixedTarget: ch.FixedTarget, Targets: ch.Targets, ExactTargets: ch.ExactTargets})
+		}
 	}
 	info.Destructive, info.FixedTarget = res.Destructive, res.FixedTarget
 	info.Data = append([]string(nil), op.Data...)
@@ -1153,6 +1237,25 @@ func (sess *session) validateStep(ctx context.Context, st model.Step, setup bool
 	}
 	info.Refs = refsIn(st.With)
 	return info, nil
+}
+
+func joinChanges(res *protocol.ValidateResult, kind string) error {
+	if kind != protocol.KindAct {
+		return fmt.Errorf("the answer gives changes for a step of kind %s, which changes nothing; leave changes out", kind)
+	}
+	if res.Destructive || res.FixedTarget || len(res.Targets) > 0 || len(res.ExactTargets) > 0 {
+		return errors.New("the answer gives both changes and destructive, fixed_target, targets or exact_targets of its own; say these in each entry of changes, and leave them out beside it")
+	}
+	for _, ch := range res.Changes {
+		res.Destructive = res.Destructive || ch.Destructive
+		res.FixedTarget = res.FixedTarget || ch.FixedTarget
+		res.Targets = append(res.Targets, ch.Targets...)
+		res.ExactTargets = append(res.ExactTargets, ch.ExactTargets...)
+	}
+	slices.Sort(res.Targets)
+	slices.Sort(res.ExactTargets)
+	res.Targets, res.ExactTargets = slices.Compact(res.Targets), slices.Compact(res.ExactTargets)
+	return nil
 }
 
 func (h *host) checkUses(res protocol.ValidateResult) error {
@@ -1240,7 +1343,7 @@ func instanceRefProblems(policy any, cli bool) []string {
 }
 
 func refsIn(v any) []string {
-	n, err := normalizeJSON(v)
+	n, err := transcript.Normalize(v)
 	if err != nil {
 		return nil
 	}
@@ -1344,10 +1447,11 @@ func describeValue(v any) string {
 func (sess *session) describeInvariants(ctx context.Context, cfg *model.Config, out map[model.StepRef]model.StepInfo) error {
 	var probs problems
 	for i, st := range cfg.Invariants {
-		if name, _, ok := model.SplitDo(st.Do); !ok || sess.hosts[name] == nil {
+		h := sess.hostOf(st)
+		if h == nil {
 			continue
 		}
-		info, err := sess.validateStep(ctx, st, false)
+		info, err := sess.validateStep(ctx, h, st, false)
 		if err != nil {
 			probs.add(ExitError, "proctor.yaml: invariants[%d]: %v", i, err)
 			continue
@@ -1360,10 +1464,11 @@ func (sess *session) describeInvariants(ctx context.Context, cfg *model.Config, 
 func (sess *session) describeFixtures(ctx context.Context, cfg *model.Config, out map[model.StepRef]model.StepInfo) error {
 	var probs problems
 	for i, st := range cfg.Fixtures.List() {
-		if name, _, ok := model.SplitDo(st.Do); !ok || sess.hosts[name] == nil {
+		h := sess.hostOf(st)
+		if h == nil {
 			continue
 		}
-		info, err := sess.validateStep(ctx, st, true)
+		info, err := sess.validateStep(ctx, h, st, true)
 		if err != nil {
 			probs.add(ExitError, "proctor.yaml: fixtures.steps[%d]: %v", i, err)
 			continue

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -23,7 +25,6 @@ const (
 	envRealDir  = "PROCTOR_SPY_REAL_DIR"
 	minSecret   = 8
 	maxSecrets  = 1 << 20
-	redacted    = "[redacted]"
 	exitNoStart = 127
 	exitNoExec  = 126
 )
@@ -193,7 +194,7 @@ func build(path string, argv, env []string, secrets []secret) record {
 			}
 		}
 		for _, s := range byLength {
-			a = strings.ReplaceAll(a, s.value, redacted)
+			a = strings.ReplaceAll(a, s.value, redact.Mark)
 		}
 		rec.Argv[i] = a
 	}

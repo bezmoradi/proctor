@@ -67,7 +67,7 @@ def ask(method, params):
     return json.loads(driver.stdout.readline())
 
 
-ask("hello", {"protocol": 2, "core_version": "0"})
+ask("hello", {"protocol": 3, "core_version": "0"})
 ask("configure", {"policy": {"paths": ["/readyz"]}, "connection": {"base_url": base}, "secrets": {}})
 for path in ["/readyz", "/readyz/../admin", "/readyz/%2e%2e/admin", "/readyz/a b", "/readyz/redir", "/readyz/slow", "/readyz/broken", "/readyz/long0", "/readyz/long1"]:
     checked = ask("validate", {"op": "get", "args": {"path": path}})["result"]["problems"]

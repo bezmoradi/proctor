@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
-	"os/signal"
 	"runtime"
 	"slices"
 	"strings"
@@ -69,7 +67,15 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		}
 	}
 	repoDir, inGit := "", true
-	repo, err := gitrepo.Open(c.repo)
+	interrupted := func(err error) int {
+		return refuseCommand(stdout, stderr, "proctor validate", c.json, exitError, interruptError(err).Error())
+	}
+	ctx, stop := interruptContext(stdout, stderr)
+	defer stop()
+	repo, err := gitrepo.Open(ctx, c.repo)
+	if ctx.Err() != nil {
+		return interrupted(err)
+	}
 	if err != nil {
 		var plain *gitrepo.NotRepositoryError
 		switch {
@@ -83,51 +89,24 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		defer closeRepo(repo, "proctor validate", stderr)
 		repoDir = repo.Dir()
 	}
-	var src integrity.Source = integrity.WorkTreeSource{Root: repoDir}
-	var cs *integrity.CommitSource
-	if commit != "" {
-		cs, err = integrity.NewCommitSource(repo, commit)
-		if err != nil {
-			return refuse("--commit: " + err.Error())
-		}
-		src = cs
+	var r *integrity.Report
+	var src integrity.Source
+	var commitErr error
+	if err := untilInterrupted(ctx, repo, func() { r, src, commitErr = loadChecked(repo, repoDir, c.config, commit) }); err != nil {
+		return interrupted(err)
 	}
-	r := integrity.LoadWithProofsAlone(src, c.config)
-	if cs != nil {
-		r.Commit = cs.OID()
-	}
-	switch {
-	case cs != nil:
-		r.CheckCommitTree(repo, cs)
-	case inGit:
-		r.CheckWorkTree(repo)
-	default:
-		r.CheckFolder(repoDir)
-	}
-	if inGit {
-		r.CheckDriverFolders(repo.Dir())
-	}
-	if r.Config != nil && r.Config.Mutation != nil {
-		if inGit {
-			checkMutation(r, repo, src, true)
-		} else {
-			r.CheckMutantFiles(repoDir, src, untrackable, true)
-		}
-	}
-	if len(r.CLIProgramPaths()) > 0 {
-		r.CheckCLIPrograms(programState(r, repo, repoDir, cs))
+	if commitErr != nil {
+		return refuse("--commit: " + commitErr.Error())
 	}
 	dc := &driverCheck{outsideGit: !inGit}
 	var steps map[model.StepRef]model.StepInfo
 	if r.Config != nil {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-		defer stop()
 		opt := runner.Options{RepoDir: repoDir, ProtectedRoot: r.ProtectedRoot, InImages: o.inImages, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout}
 		var b *model.Binding
 		var bound *runner.SetupError
 		if o.set("reuse-instance") && r.Config.Environment != nil {
 			var in *model.Instance
-			in, opt.Env, bound = keptInstance(r, repoDir, o.instance)
+			in, opt.Env, bound = keptInstance(ctx, r, repoDir, o.instance)
 			if bound == nil {
 				b, bound = validateBinding(r, in.Text(model.InstanceBinding), opt.Env)
 				opt.Checkout, opt.Instance = repoDir, in
@@ -150,8 +129,12 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	}
 	if code == exitOK {
 		dc.osNote = otherSystemsNote(r)
-		if dc.notes, err = validateNotes(r, steps, repo, inGit, r.Commit); err != nil {
-			return refuse(err.Error())
+		var notesErr error
+		if err := untilInterrupted(ctx, repo, func() { dc.notes, notesErr = validateNotes(r, steps, repo, inGit, r.Commit) }); err != nil {
+			return interrupted(err)
+		}
+		if notesErr != nil {
+			return refuse(notesErr.Error())
 		}
 	}
 	if v, missing := r.MissingRequires(); missing && code == exitOK {
@@ -159,6 +142,42 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		r.RequiresProctor = v
 	}
 	return write(stdout, stderr, c.json, "VALIDATE", r, dc, code, resultName(code))
+}
+
+func loadChecked(repo *gitrepo.Repo, repoDir, config, commit string) (*integrity.Report, integrity.Source, error) {
+	var src integrity.Source = integrity.WorkTreeSource{Root: repoDir}
+	var cs *integrity.CommitSource
+	if commit != "" {
+		var err error
+		if cs, err = integrity.NewCommitSource(repo, commit); err != nil {
+			return nil, nil, err
+		}
+		src = cs
+	}
+	r := integrity.LoadWithProofsAlone(src, config)
+	switch {
+	case cs != nil:
+		r.Commit = cs.OID()
+		r.CheckCommitTree(repo, cs)
+	case repo != nil:
+		r.CheckWorkTree(repo)
+	default:
+		r.CheckFolder(repoDir)
+	}
+	if repo != nil {
+		r.CheckDriverFolders(repoDir)
+	}
+	if r.ListsMutants() {
+		if repo != nil {
+			checkMutation(r, repo, src, true)
+		} else {
+			r.CheckMutantFiles(src, untrackable, true)
+		}
+	}
+	if len(r.CLIProgramPaths()) > 0 {
+		r.CheckCLIPrograms(programState(r, repo, repoDir, cs))
+	}
+	return r, src, nil
 }
 
 func otherSystemsNote(r *integrity.Report) string {
@@ -233,29 +252,29 @@ func untrackable(string) (integrity.FileState, error) {
 
 func checkMutation(r *integrity.Report, repo *gitrepo.Repo, src integrity.Source, lines bool) {
 	if cs, ok := src.(*integrity.CommitSource); ok {
-		r.CheckMutantFiles(repo.Dir(), src, cs.FileState, lines)
+		r.CheckMutantFiles(src, cs.FileState, lines)
 		return
 	}
 	files, err := repo.WorkingPaths()
 	if err != nil {
-		r.CheckMutantFiles(repo.Dir(), src, func(string) (integrity.FileState, error) { return integrity.FileState{}, err }, lines)
+		r.CheckMutantFiles(src, func(string) (integrity.FileState, error) { return integrity.FileState{}, err }, lines)
 		return
 	}
 	listed := map[string]bool{}
 	for _, f := range files {
 		listed[f] = true
 	}
-	r.CheckMutantFiles(repo.Dir(), src, integrity.WorkTreeState(repo.Dir(), listed), lines)
+	r.CheckMutantFiles(src, integrity.WorkTreeState(repo.Dir(), listed), lines)
 }
 
-func keptInstance(r *integrity.Report, repoDir string, n int) (*model.Instance, *runner.BindingEnv, *runner.SetupError) {
+func keptInstance(ctx context.Context, r *integrity.Report, repoDir string, n int) (*model.Instance, *runner.BindingEnv, *runner.SetupError) {
 	refuse := func(code int, msg string) (*model.Instance, *runner.BindingEnv, *runner.SetupError) {
 		return nil, nil, &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
 	}
 	if err := lifecycle.Supported(); err != nil {
 		return refuse(exitInvalid, err.Error())
 	}
-	place, what, err := openEnvPlace(r.Config.InstancePrefix(), repoDir)
+	place, what, err := openEnvPlace(ctx, r.Config.InstancePrefix(), repoDir)
 	if err != nil {
 		return refuse(pathErrorCode(err), what+err.Error())
 	}

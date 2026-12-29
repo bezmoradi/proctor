@@ -11,7 +11,7 @@ rehearsal)
 	set -- --authoritative --rehearse --base HEAD --instances 2 --ready-timeout 21s --start-timeout 90s --up-timeout 50s \
 		--environment-var INPUTS_LICENSE --environment-var INPUTS_PASSWORD=password-value-012345678 --environment-var INPUTS_EMPTY=
 	;;
-local) set -- --down-timeout 55s ;;
+local) set -- --instances 1 --down-timeout 55s ;;
 *) exit 9 ;;
 esac
 proctor run --json --report "$d/report.json" "$@" >"$d/stdout" 2>"$d/stderr"

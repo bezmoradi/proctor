@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -24,8 +25,6 @@ const (
 var customKeys = []string{"at", "body", "body_base64", "from", "headers", "kind", "meta", "to"}
 
 var spyKeys = []string{"argv", "at", "dir", "env_names", "kind", "pid", "program", "secret_count", "secret_hits", "secret_places"}
-
-var hiddenHeaders = []string{"authorization", "cookie", "private-token", "proxy-authorization", "set-cookie", "x-api-key", "x-auth-token", "x-subject-token"}
 
 type lineError struct {
 	msg string
@@ -328,10 +327,10 @@ func parseSpy(obj map[string]any) (map[string]any, error) {
 func (d *Driver) hide(m map[string]any) {
 	if d.mode == ModeCustom {
 		if h, ok := m["headers"].(map[string]any); ok {
-			for _, name := range hiddenHeaders {
+			for _, name := range redact.Headers {
 				if vals, has := h[name].([]any); has {
 					for i := range vals {
-						vals[i] = redactedValue
+						vals[i] = redact.Mark
 					}
 				}
 			}

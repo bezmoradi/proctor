@@ -8,11 +8,12 @@ In short:
 
 1. Paste [the instructions below](#instructions-for-agentsmd-and-claudemd) into the repository's `AGENTS.md`, `CLAUDE.md` or the file your agent reads; `proctor init` ends by pointing here.
 2. Give the agent the warning: the [Claude Code plugin](#the-claude-code-plugin), a [Git pre-push hook](#a-git-pre-push-hook), or [your agent's own hook](#other-agents).
-3. Read the `PROCTOR WEAKENING:` lines before you push, and say in the pull request why each one that stays is meant ([When a weakening is meant](#when-a-weakening-is-meant)).
+3. Teach the agent Proctor with [the skill](#the-skill), which the Claude Code plugin holds and `proctor skill install` writes for other agents.
+4. Read the `PROCTOR WEAKENING:` lines before you push, and say in the pull request why each one that stays is meant ([When a weakening is meant](#when-a-weakening-is-meant)).
 
 ## Instructions for AGENTS.md and CLAUDE.md
 
-Paste this block into the file your coding agent reads at the start of a task, such as `AGENTS.md` or `CLAUDE.md`, and change `origin/main` to the branch pull requests merge into. It holds what any agent needs to work in a repository Proctor checks; the [skill](#the-skill) teaches Claude Code more.
+Paste this block into the file your coding agent reads at the start of a task, such as `AGENTS.md` or `CLAUDE.md`, and change `origin/main` to the branch pull requests merge into. It holds what any agent needs to work in a repository Proctor checks; the [skill](#the-skill) teaches it more.
 
 ````markdown
 ## End-to-end checks: Proctor
@@ -57,7 +58,7 @@ PROCTOR WEAKENING: USR-001 create: step_moved_to_setup (2 assertions lost): a ve
 PROCTOR: 1 weakening, 0 changed actions or expectations, 0 added steps, 0 other additions, 1 protected file changed in the working tree since origin/main (merge base 230f6a003eb8); a code owner must approve each, and proctor diff without --brief lists every change.
 ```
 
-With a mutants file, it adds a `PROCTOR NOTE:` line for each added scenario that no mutant names in `killed_by`, which is information, not a weakening: the agent should add a mutant the new scenario kills, so the scenario is shown to catch something rather than to repeat what the code does ([Information](../reference/diff.md#information)). It also adds a `PROCTOR NOTE:` line for each changed file outside the protected paths that the environment reads, such as an env file the up script sources, even when no protected file changed: if the file sets up the test rather than the application, it belongs in `protected_paths`. And it adds one for each such file whose added lines name Proctor or a binding's `user_agent` (`detects_proctor`), so a reviewer reads whether the application now tells a test apart. It prints nothing when there is neither a protected change nor such a note, and exits 0 either way. [Comparing with the working tree](../reference/diff.md#comparing-with-the-working-tree) and [Brief output](../reference/diff.md#brief-output) give the details, and [`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds) what each kind means.
+With a mutants file, it adds a `PROCTOR NOTE:` line for each added scenario that no mutant names in `killed_by`, which is information, not a weakening: the agent should add a mutant the new scenario kills, with the step and check meant for it in `killed_by`, so the scenario is shown to catch something rather than to repeat what the code does ([Information](../reference/diff.md#information)). It also adds a `PROCTOR NOTE:` line for each changed file outside the protected paths that the environment reads, such as an env file the up script sources, even when no protected file changed: if the file sets up the test rather than the application, it belongs in `protected_paths`. And it adds one for each such file whose added lines name Proctor or a binding's `user_agent` (`detects_proctor`), so a reviewer reads whether the application now tells a test apart. It prints nothing when there is neither a protected change nor such a note, and exits 0 either way. [Comparing with the working tree](../reference/diff.md#comparing-with-the-working-tree) and [Brief output](../reference/diff.md#brief-output) give the details, and [`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds) what each kind means.
 
 The hooks below run this command with the `proctor` first on `PATH`, which needs `diff.working_tree` and `diff.brief` (`proctor version --features`). They do nothing when the folder isn't in a Git repository, or when it has no `proctor/proctor.yaml` and `PROCTOR_CONFIG` isn't set. They print one line saying the check didn't run, instead of the warning, when there is no `proctor` on `PATH`, when `PROCTOR_CONFIG` names a file that isn't there, and when `proctor diff` fails, such as for a base that isn't there or a `proctor.yaml` written for another release series (INT-22), so a check that couldn't run never looks like a clean tree. Each takes its base from:
 
@@ -77,7 +78,7 @@ claude plugin marketplace add bezmoradi/proctor
 claude plugin install proctor@proctor
 ```
 
-The plugin follows Proctor's `main` branch, not a release: it stays at the commit it was installed from until you update it. Its skill describes `main`, so it first tells Claude to run `proctor version` and follow the skill at that release's tag instead, such as `v0.30.0`, which every release since 0.8.0 has. It keeps `main`'s text only for a development build, which has no tag, or when GitHub can't be reached, and then trusts the docs of the release `proctor version` prints, and what that `proctor` accepts, over its own text where they differ. To move the plugin to `main`'s latest commit, then restart Claude Code:
+The plugin follows Proctor's `main` branch, not a release: it stays at the commit it was installed from until you update it. Its skill describes `main`, so it first tells Claude to run `proctor version` and follow the skill at that release's tag instead, such as `v0.31.0`, which every release since 0.8.0 has. It keeps `main`'s text only for a development build, which has no tag, or when GitHub can't be reached, and then trusts the docs of the release `proctor version` prints, and what that `proctor` accepts, over its own text where they differ. To move the plugin to `main`'s latest commit, then restart Claude Code:
 
 ```sh
 claude plugin marketplace update proctor
@@ -100,16 +101,16 @@ To turn the plugin on for everyone who works in a repository, and keep it update
 
 Claude Code adds the marketplace once a developer trusts the folder and starts a session there; before that, `claude plugin install` doesn't find it. Each developer then installs the plugin once in their clone, from `/plugin` or with `claude plugin install proctor@proctor --scope project`. With `autoUpdate`, Claude Code updates it in the background during a session, and the new version loads at the next start ([Claude Code's plugin docs](https://code.claude.com/docs/en/plugins/install)).
 
-It holds the [skill](#the-skill) and a hook, `claude-plugin/hooks/weakenings.sh`, that runs on `Stop` and on `SessionStart` after a compaction. After each of Claude's turns, the hook runs the warning in the repository Claude Code was started in, in the background (`async`, see Claude Code's [hooks reference](https://code.claude.com/docs/en/hooks)): Claude Code doesn't wait for it, and it can't keep the turn going or block anything. Claude Code hands what it prints to Claude at the start of its next turn, so Claude reads the warning before it goes on; Claude Code doesn't show it to you. A session that has gone idle gets it with your next message.
+It holds the [skill](#the-skill) and a hook, `agent-plugin/hooks/weakenings.sh`, that runs on `Stop` and on `SessionStart` after a compaction. After each of Claude's turns, the hook runs the warning in the repository Claude Code was started in, in the background (`async`, see Claude Code's [hooks reference](https://code.claude.com/docs/en/hooks)): Claude Code doesn't wait for it, and it can't keep the turn going or block anything. Claude Code hands what it prints to Claude at the start of its next turn, so Claude reads the warning before it goes on; Claude Code doesn't show it to you. A session that has gone idle gets it with your next message.
 
 The hook prints each line of the warning once per session: it keeps the lines it showed the session, in the plugin's data folder (`CLAUDE_PLUGIN_DATA`, else `$TMPDIR/proctor-weakenings/`), and prints again only when a line appears that it hasn't shown, such as a new weakening or a count that changed, or a line it showed goes away, such as a weakening that was restored or the count line once no protected file differs. It then prints the new lines, the count line, how many lines it showed earlier still hold, pointing to `proctor diff` for the whole list, and how many no longer appear; when nothing is left, it says so once. When more than 20 of the new lines are weakenings, it prints one `PROCTOR WEAKENING KIND:` line for each kind with how many there are, most first, instead of each weakening, and points to `proctor diff` for the list. A count line that differs only in its merge base counts as shown, and so does a `detects_proctor` or `unprotected_environment_file` note on a file it already noted, such as one that names another line after an edit above it. When `proctor diff` fails, such as when the installed release is of another series than the checkout's `requires.proctor` (INT-22), the hook prints why once a session, until the reason changes, with the checkout it looked at and how many commits that is behind the base, and keeps what it showed, so a check that works again prints only what changed meanwhile. It prints nothing then when the configuration's folder, `.github/` and `CODEOWNERS` are as they were where the branch left the base, and the configuration names no other `protected_paths`, since there is no change to check. When Claude Code compacts the conversation, the earlier warnings leave it, so a `SessionStart` hook for compaction makes the hook forget the warnings it showed the session, and its next one is whole again; a failure it reported isn't repeated.
 
 ## A Git pre-push hook
 
-`claude-plugin/hooks/git-pre-push.sh` in Proctor's repository is a Git `pre-push` hook. Copy it from a checkout of Proctor into the repository's hooks folder, which `git rev-parse --git-path hooks` names, `core.hooksPath` included:
+`agent-plugin/hooks/git-pre-push.sh` in Proctor's repository is a Git `pre-push` hook. Copy it from a checkout of Proctor into the repository's hooks folder, which `git rev-parse --git-path hooks` names, `core.hooksPath` included:
 
 ```sh
-cp /path/to/proctor/claude-plugin/hooks/git-pre-push.sh "$(git rev-parse --git-path hooks)/pre-push"
+cp /path/to/proctor/agent-plugin/hooks/git-pre-push.sh "$(git rev-parse --git-path hooks)/pre-push"
 chmod +x "$(git rev-parse --git-path hooks)/pre-push"
 ```
 
@@ -148,7 +149,26 @@ Skip this for a change nothing outside the application can see, such as a refact
 
 ## The skill
 
-`claude-plugin/skills/working-with-proctor/SKILL.md` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, [write the scenario before the code](#write-the-scenario-first), run `validate`, `run`, `diff` and `mutate`, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside it, pick the driver for each technology and the fake for each upstream service and set up the environment. They hold no reference of their own: they point to these pages, with links relative to the repository, and tell an agent working from an installed copy, which holds only `claude-plugin/`, to read the pages at the release tag of the `proctor` it runs. Claude Code loads it when a task matches it, or with `/proctor:working-with-proctor`; another agent can read the file as instructions.
+The skill `working-with-proctor` teaches a coding agent to adopt Proctor in a repository, write specifications that pass its integrity checks, [write the scenario before the code](#write-the-scenario-first), run `validate`, `run`, `diff` and `mutate`, write [proofs](../reference/proofs.md) whose rules say enough, read failures, and never weaken a specification to make a run pass. Its reference files, in `references/` beside its `SKILL.md`, pick the driver for each technology and the fake for each upstream service, set up the environment, and say how to write and read a proof. They hold no reference of their own: they point to these pages.
+
+Claude Code gets it with [the plugin](#the-claude-code-plugin). For any other agent that reads [Agent Skills](https://agentskills.io/specification), install it for yourself, or for everyone who works in a repository:
+
+```sh
+proctor skill install
+proctor skill install --project
+```
+
+The first writes to `~/.agents/skills/working-with-proctor/`, the second to `.agents/skills/working-with-proctor/` at the repository's top level, for you to commit. Many agents look for skills in these folders; your agent's documentation says whether it does. Claude Code's documentation names only its own folders, `.claude/skills/`. An agent that reads no skills can be told to read `SKILL.md` as instructions.
+
+The skill is built into `proctor`, so installing it downloads nothing, and the copy matches the `proctor` that wrote it: it names its version, and its links lead to these pages at that release's tag on GitHub. A development build has no tag, so its copy links to `main` and says so.
+
+**After you update Proctor**, run the same command again. It says which version it replaced. Until you do, the copy tells the agent to compare its version with `proctor version` and to tell you when they differ.
+
+**Your edits are safe.** Beside the skill, the command writes `.proctor-skill.json`, with the version and each file's SHA-256. When a file was edited, removed or added since, or the folder has no such record, it names the files, changes nothing and exits 3. Copy what you want to keep to another folder, then run it with `--replace`. When the skill's folder or anything in it is a symbolic link, it always refuses.
+
+**To remove the skill**, delete the folder `working-with-proctor`.
+
+The source is `agent-plugin/skills/working-with-proctor/` in Proctor's repository, which the plugin and the command share. Only the section on where the copy comes from, and the addresses of the links, differ.
 
 ## Read-only specifications and a way to stop
 

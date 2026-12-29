@@ -742,7 +742,7 @@ scenarios:
         with: { command: diffmut-validate-mutants }
         expect:
           equal: { $.exit_code: 3 }
-          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: mutant M-07: proctor/environments/selfcheck/diffmut-app/missing.txt isn't tracked by Git, nor an untracked file Git doesn't ignore" }
+          contains: { $.stdout_text: "MUT-01  proctor/environments/selfcheck/diffmut-mutants-invalid/mutants.yaml: proctor/environments/selfcheck/diffmut-app/missing.txt isn't tracked by Git, nor an untracked file Git doesn't ignore, so it isn't in the copy a mutant is built from; add it to Git, or stop ignoring it (2 mutants: M-07, M-09)" }
       - id: duplicate
         do: cli.run
         with: { command: diffmut-validate-mutants }
@@ -1207,7 +1207,7 @@ scenarios:
           length: { $.stdout_json.diff.weakenings: 29, $.stdout_json.diff.expectation_changes: 0 }
 
   - id: DIF-069
-    name: proctor diff lists a list domain that holds fewer items or narrower items, a sequence's argument removed or moved to another path, a narrowed argument domain, an operation the model no longer deletes with, a read checked at another path, and a removed model as weakenings naming the entry
+    name: proctor diff lists a list domain that holds fewer items or narrower items, a sequence's must_see outcomes changed or removed, its argument removed or moved to another path, a narrowed argument domain, an operation the model no longer deletes with, a read checked at another path, a removed model, and a model's state, move, start, refused answer or what a move does in a state removed or changed as weakenings naming the entry
     steps:
       - id: weakened
         do: cli.run
@@ -1216,16 +1216,23 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_json.result: compared
-            $.stdout_json.weakenings: 8
+            $.stdout_json.weakenings: 15
             $.stdout_json.diff.weakenings[0]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases COUNT-T01: domains.items.list.max 20 became 10; longer lists are no longer generated", assertions_lost: 0 }
             $.stdout_json.diff.weakenings[1]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "cases COUNT-T01: domains.items.list.of.int.min -50 became -10; smaller values are no longer generated", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[2]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: arguments.del.key $.args[0] became (none); the step's value there is no longer generated", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[3]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: arguments.put.value $.args[1] became $.args[2]; another value of the step is generated, and the one generated before no longer is", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[4]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: domains.key.enum.values no longer lists \"c\"; that value is no longer generated", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[5]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: model.deletes no longer lists del; the model no longer removes what that step deletes", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[6]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: model.reads.get.fact $.stdout_json.value became $.stdout_json.other; the read is checked at another path, and the one checked before no longer is", assertions_lost: 0 }
-            $.stdout_json.diff.weakenings[7]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-LIST: model was removed; no read is checked against the writes and deletes before it", assertions_lost: 0 }
-          length: { $.stdout_json.diff.weakenings: 8 }
+            $.stdout_json.diff.weakenings[2]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: must_see no longer lists get {\"$.stdout_json.value\":3}, del {\"$.exit_code\":0}; a run no longer has to reach those outcomes", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[3]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: arguments.del.key $.args[0] became (none); the step's value there is no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[4]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: arguments.put.value $.args[1] became $.args[2]; another value of the step is generated, and the one generated before no longer is", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[5]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: domains.key.enum.values no longer lists \"c\"; that value is no longer generated", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[6]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: model.deletes no longer lists del; the model no longer removes what that step deletes", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[7]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-SEQ: model.reads.get.fact $.stdout_json.value became $.stdout_json.other; the read is checked at another path, and the one checked before no longer is", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[8]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-LIST: model was removed; no read is checked against the writes and deletes before it", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[9]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.states no longer lists up; no move is tried in that state any more", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[10]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.start off became on; each move is judged from another state", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[11]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.moves.del {\"off\":\"refused\",\"on\":\"off\",\"up\":\"on\"} became (none); that move is no longer tried in any state", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[12]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.moves.put.on up became refused; the move is judged by another outcome in that state", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[13]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.refused equal $.exit_code 1; equal $.stdout_json.error \"wrong_state\" became equal $.exit_code 1; a move that must be refused is judged by another answer", assertions_lost: 0 }
+            $.stdout_json.diff.weakenings[14]: { file: proctor/discovery.yaml, kind: discovery_bound_narrowed, detail: "sequence KV-STATES: model.reads.get.fact $.stdout_json.state became $.stdout_json.value; the read is checked at another path, and the one checked before no longer is", assertions_lost: 0 }
+          length: { $.stdout_json.diff.weakenings: 15 }
 
   - id: DIF-032
     name: proctor diff lists nothing as a weakening when the discovery campaign only adds checks, or writes a claim or fault another way that reads the same, and lists seeds replaced without the list getting shorter as discovery_seed_replaced among the other changes
@@ -1693,3 +1700,615 @@ scenarios:
             $.stdout_json.weakenings: 1
             $.stdout_json.diff.weakenings: [{ proof: DAY-001, kind: proof_ensures_changed, detail: "ensures \"result <= 31\" became \"result <= 32\"; Proctor compares rules as text and can't tell whether the new one asks for as much, so judge it", assertions_lost: 0 }]
             $.stdout_json.diff.expectation_changes: [{ scenario: proof, step: DAY-001, what: name, from: "\"a month has no more than 31 days\"", to: "\"a month is short\"" }]
+
+  - id: DIF-078
+    name: proctor diff lists each way an HTTP route's body, body_paths and AI conditions may match more as sim_route_match_widened, and one that only matches less as narrowed, and an answer whose null became an empty object as changed
+    steps:
+      - id: http-match
+        do: cli.run
+        with: { command: sim-guards, args: [http-match] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == body-field-gone
+               sim_route_match_widened orders.yaml route refund: route refund's match may now accept requests it refused
+               body: {"method":"refund","params":{"amount":5,"tags":["a","b"]}} -> {"method":"refund","params":{"tags":["a","b"]}}
+              == body-list-shorter
+               sim_route_match_widened orders.yaml route refund: route refund's match may now accept requests it refused
+               body: {"method":"refund","params":{"amount":5,"tags":["a","b"]}} -> {"method":"refund","params":{"amount":5,"tags":["a"]}}
+              == body-number-as-text
+               sim_route_match_widened orders.yaml route refund: route refund's match may now accept requests it refused
+               body: {"method":"refund","params":{"amount":5,"tags":["a","b"]}} -> {"method":"refund","params":{"amount":"5","tags":["a","b"]}}
+              == body-object-became-text
+               sim_route_match_widened orders.yaml route refund: route refund's match may now accept requests it refused
+               body: {"method":"refund","params":{"amount":5,"tags":["a","b"]}} -> {"method":"refund","params":"any"}
+              == body-field-added
+              Other changes:
+               orders.yaml route refund sim_route_match_narrowed: POST /rpc with body {"method":"refund","params":{"amount":5,"tags":["a","b"]}} -> POST /rpc with body {"method":"refund","params":{"amount":5,"currency":"EUR","tags":["a","b"]}}
+              no weakenings
+              == path-pattern-looser
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.email: matches "[^@]+@example\\.test" -> matches ".*@example\\.test"
+              == path-pattern-became-text-it-matches
+              Other changes:
+               orders.yaml route order sim_route_match_narrowed: POST /orders with body_paths.$.email matches "[^@]+@example\\.test", body_paths.$.items[*].sku "SKU-1", body_paths.$.paid true, body_paths.$.tags contains "rush" -> POST /orders with body_paths.$.email "a@example.test", body_paths.$.items[*].sku "SKU-1", body_paths.$.paid true, body_paths.$.tags contains "rush"
+              no weakenings
+              == path-pattern-became-text-it-refuses
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.email: matches "[^@]+@example\\.test" -> "a@example.com"
+              == path-pattern-became-number
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.email: matches "[^@]+@example\\.test" -> 7
+              == path-contains-less
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.tags: contains "rush" -> contains "r"
+              == path-text-became-pattern
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.items[*].sku: "SKU-1" -> matches "SKU-."
+              == path-gone
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.paid: - true
+              == path-of-another-item
+               sim_route_match_widened orders.yaml route order: route order's match may now accept requests it refused
+               body_paths.$.items[*].sku: - "SKU-1"
+              == path-added
+              Other changes:
+               orders.yaml route order sim_route_match_narrowed: POST /orders with body_paths.$.email matches "[^@]+@example\\.test", body_paths.$.items[*].sku "SKU-1", body_paths.$.paid true, body_paths.$.tags contains "rush" -> POST /orders with body_paths.$.email matches "[^@]+@example\\.test", body_paths.$.items[*].sku "SKU-1", body_paths.$.paid true, body_paths.$.tags contains "rush", body_paths.$.vip true
+              no weakenings
+              == tools-exactly-became-include
+               sim_route_match_widened orders.yaml route chat: route chat's match may now accept requests it refused
+               anthropic.tools_exactly: - [add, search]
+              == tools-exactly-fewer
+               sim_route_match_widened orders.yaml route chat: route chat's match may now accept requests it refused
+               anthropic.tools_exactly: [add, search] -> [search]
+              == tools-in-another-order
+              no weakenings
+              == prompt-looser
+               sim_route_match_widened orders.yaml route chat: route chat's match may now accept requests it refused
+               anthropic.prompt_matches: matches "(?s).*refund.*" -> matches "(?s).*"
+              == system-and-turn-gone
+               sim_route_match_widened orders.yaml route chat: route chat's match may now accept requests it refused
+               anthropic.system_matches: - matches "be brief"
+               anthropic.turn: - first
+              == another-turn
+               sim_route_match_widened orders.yaml route chat: route chat's match may now accept requests it refused
+               anthropic.turn: first -> followup
+              == tools-include-gone
+               sim_route_match_widened orders.yaml route ask: route ask's match may now accept requests it refused
+               openai.tools_include: - search
+              == tools-include-became-exactly
+              Other changes:
+               orders.yaml route ask sim_route_match_narrowed: POST /v1/chat with openai tools_include [search], first_prompt_matches "hello" -> POST /v1/chat with openai tools_exactly [add, search], first_prompt_matches "hello"
+              no weakenings
+              == another-api
+               sim_route_match_widened orders.yaml route ask: route ask's match may now accept requests it refused
+               openai: - openai tools_include [search], first_prompt_matches "hello"
+              == answer-null-became-empty
+               sim_response_changed orders.yaml route refund: route refund answers differently
+               json.note: null -> {}
+              == answer-another-kind
+               sim_response_changed orders.yaml route order: route order answers differently
+               answer: text "ordered" -> json {"state":"ordered"}
+               delay: (none) -> 1s
+              == answer-gone
+               sim_response_changed orders.yaml route order: route order answers differently
+               answer: text "ordered" -> no body
+
+  - id: DIF-079
+    name: proctor diff lists each change to a gRPC route's answer, to what the sim hides and to the .proto files it compiles, also a field whose null became an empty message
+    steps:
+      - id: grpc-answers
+        do: cli.run
+        with: { command: sim-guards, args: [grpc-answers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == another-code
+               sim_response_changed pay.yaml route declined: route declined answers differently
+               status.code: "FAILED_PRECONDITION" -> "UNAVAILABLE"
+              == message-instead-of-status
+               sim_response_changed pay.yaml route declined: route declined answers differently
+               message: null -> {}
+               status.code: - "FAILED_PRECONDITION"
+               status.message: - "declined"
+              == another-field
+               sim_response_changed pay.yaml route charged: route charged answers differently
+               message.total.units: 15 -> 0
+               delay: "50ms" -> null
+              == fewer-messages
+               sim_response_changed pay.yaml route watch: route watch answers differently
+               messages: - {"state":"PENDING"}
+              == null-became-empty
+               sim_response_changed pay.yaml route charged: route charged answers differently
+               message.total.note: null -> {}
+              == hides-more
+               sim_redact_widened pay.yaml: the sim now hides more of what the application sends
+               redact.metadata: + "authorization"
+               redact.fields: + "card"
+              Other changes:
+               pay.yaml sim_redact_removed: redact.fields card.cvc -> (none)
+              == hides-less
+              Other changes:
+               pay.yaml sim_redact_removed: redact.metadata x-key -> (none)
+               pay.yaml sim_redact_removed: redact.fields card.cvc -> (none)
+              no weakenings
+              == another-proto
+               sim_response_changed pay.yaml: the .proto files the sim compiles changed
+               protos: + "coins.proto"
+               protos: - "money.proto"
+              == proto-edited
+               sim_response_changed pay.yaml: the .proto files the sim compiles changed
+               file money.proto: holds other bytes
+
+  - id: DIF-080
+    name: proctor diff lists a gRPC route added or moved before another as sim_route_match_widened when one call could match both, also when they spell one value in two ways, and as added when their metadata or message rules that out
+    steps:
+      - id: grpc-order
+        do: cli.run
+        with: { command: sim-guards, args: [grpc-order] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == catches-all
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge) comes before route declined, charged and may answer calls it answered
+              == last
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/Charge
+              no weakenings
+              == another-text
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with metadata.x-region "us") comes before route charged and may answer calls it answered
+              == region-that-rules-it-out
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with metadata.x-region "us", metadata.x-trace "a", message {"amount_cents":1}) comes before route charged and may answer calls it answered
+              == pattern-that-may-match
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with metadata.x-region matches "e.", message {"currency":"EUR"}) comes before route declined, charged and may answer calls it answered
+              == pattern-that-cannot-match
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with metadata.x-region matches "u.") comes before route charged and may answer calls it answered
+              == both-patterns
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with metadata.authorization matches "Basic .+") comes before route declined, charged and may answer calls it answered
+              == another-number
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"amount_cents":1000}) comes before route charged and may answer calls it answered
+              == another-number-as-text
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"amount_cents":"1000"}) comes before route charged and may answer calls it answered
+              == same-number-as-text
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"amount_cents":"999"}) comes before route declined, charged and may answer calls it answered
+              == same-number-with-a-fraction
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"amount_cents":999}) comes before route declined, charged and may answer calls it answered
+              == enum-by-its-number
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"card":{"brand":1}}) comes before route declined, charged and may answer calls it answered
+              == unset-field
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"card":{"brand":null}}) comes before route declined, charged and may answer calls it answered
+              == another-name
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"amountCents":999}) comes before route declined, charged and may answer calls it answered
+              == inner-field-that-rules-it-out
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"card":{"brand":"amex"}}) comes before route charged and may answer calls it answered
+              == object-for-a-value
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/Charge with message {"card":"visa"}) comes before route charged and may answer calls it answered
+              == no-later-route-and-the-same-number-as-text
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"after":"5"}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == same-time-in-another-zone
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"since":"2026-01-01T01:00:00+01:00"}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == another-time
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"since":"2026-01-01T01:00:00Z"}
+              no weakenings
+              == same-duration-with-more-digits
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"wait":"1.500s"}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == another-duration
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"wait":"2s"}
+              no weakenings
+              == same-bytes-in-the-other-alphabet
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"key":"a+b/"}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == other-bytes
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"key":"a+c/"}
+              no weakenings
+              == same-list-with-text
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"states":["1",2]}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == another-list
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"states":[1,3]}
+              no weakenings
+              == shorter-list
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"states":[1]}
+              no weakenings
+              == text-for-a-list
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"states":"1"}
+              no weakenings
+              == same-float-with-more-digits
+               sim_route_match_widened pay.yaml route early: added route early (pay.v1.Payments/WatchCharge with message {"rate":0.10000000149011612}) comes before route watch and may answer calls it answered; fake.received reads it in A-1 asked
+              == another-float
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"rate":0.1001}
+              no weakenings
+              == truth-as-text
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"live":"true"}
+              no weakenings
+              == another-truth
+              Other changes:
+               pay.yaml route early sim_route_added: (none) -> pay.v1.Payments/WatchCharge with message {"live":false}
+              no weakenings
+              == moved
+               sim_route_match_widened pay.yaml route charged: route charged moved before route declined and may answer calls it answered
+
+  - id: DIF-081
+    name: proctor diff lists each way a gRPC route's match may accept more calls as sim_route_match_widened, one that accepts fewer as narrowed, a new id alone as renamed, and nothing when only the spelling changed
+    steps:
+      - id: grpc-match
+        do: cli.run
+        with: { command: sim-guards, args: [grpc-match] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == another-method
+              Weakenings (review these first):
+                sim_route_match_widened proctor/environments/sims/pay.yaml route declined: route declined's match may now accept calls it refused, so a call the application gets wrong may still be answered
+                    method: pay.v1.Payments/Charge -> pay.v1.Payments/Refund
+              == another-service
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               method: pay.v1.Payments/Charge -> pay.v1.Refunds/Charge
+              == metadata-gone
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.x-region: - "eu"
+              == metadata-another-text
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.x-region: "eu" -> "us"
+              == metadata-another-pattern
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.authorization: matches "Bearer .+" -> matches ".*"
+              == metadata-text-the-pattern-refuses
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.authorization: matches "Bearer .+" -> "Basic abc"
+              == message-gone
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               message: - {"amount_cents":999,"card":{"brand":"visa"}}
+              == message-field-gone
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               message: {"amount_cents":999,"card":{"brand":"visa"}} -> {"amount_cents":999}
+              == message-inner-field-gone
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               message: {"amount_cents":999,"card":{"brand":"visa"}} -> {"amount_cents":999,"card":{}}
+              == message-another-value
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               message: {"amount_cents":999,"card":{"brand":"visa"}} -> {"amount_cents":0,"card":{"brand":"visa"}}
+              == narrower
+              Other changes:
+               pay.yaml route declined sim_route_match_narrowed: pay.v1.Payments/Charge with metadata.authorization matches "Bearer .+", metadata.x-region "eu", message {"amount_cents":999,"card":{"brand":"visa"}} -> pay.v1.Payments/Charge with metadata.authorization "Bearer sim", metadata.x-region "eu", message {"amount_cents":999,"card":{"brand":"visa","last4":"4242"}}
+               pay.yaml route charged sim_route_match_narrowed: pay.v1.Payments/Charge -> pay.v1.Payments/Charge with metadata.x-region "us"
+              no weakenings
+              == same-in-other-words
+              no weakenings
+              == another-id
+              Other changes:
+               pay.yaml route refused sim_route_renamed: declined -> refused
+              no weakenings
+              == another-id-and-match
+               sim_route_removed pay.yaml route declined: route declined (pay.v1.Payments/Charge) was removed
+               sim_route_match_widened pay.yaml route refused: added route refused (pay.v1.Payments/Charge with metadata.authorization matches "Bearer .+", message {"amount_cents":999,"card":{"brand":"visa"}}) comes before route charged and may answer calls it answered
+              == ids-swapped
+               sim_response_changed pay.yaml route charged: route charged answers differently
+               message.id: - "ch_1"
+               message.total: - {"currency":"EUR","units":15}
+               status.code: + "FAILED_PRECONDITION"
+               status.message: + "declined"
+               delay: "50ms" -> null
+               sim_route_match_widened pay.yaml route charged: route charged moved before route declined and may answer calls it answered
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.authorization: - matches "Bearer .+"
+               metadata.x-region: - "eu"
+               message: - {"amount_cents":999,"card":{"brand":"visa"}}
+               sim_response_changed pay.yaml route declined: route declined answers differently
+               message.id: + "ch_1"
+               message.total: + {"currency":"EUR","units":15}
+               status.code: - "FAILED_PRECONDITION"
+               status.message: - "declined"
+               delay: null -> "50ms"
+              Other changes:
+               pay.yaml route charged sim_route_match_narrowed: pay.v1.Payments/Charge -> pay.v1.Payments/Charge with metadata.authorization matches "Bearer .+", metadata.x-region "eu", message {"amount_cents":999,"card":{"brand":"visa"}}
+
+  - id: DIF-082
+    name: proctor diff compares a gRPC route file that was moved, edited or no longer named, lists every route of a removed one, first those a step reads, and says so when one side doesn't decode
+    steps:
+      - id: grpc-files
+        do: cli.run
+        with: { command: sim-guards, args: [grpc-files] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == removed
+              Weakenings (review these first):
+                sim_route_removed    proctor/environments/sims/pay.yaml route watch: the route file was removed with route watch (pay.v1.Payments/WatchCharge), so a sim that served it no longer answers that call; fake.received reads it in A-1 asked
+                sim_route_removed    proctor/environments/sims/pay.yaml route declined: the route file was removed with route declined (pay.v1.Payments/Charge), so a sim that served it no longer answers that call
+                sim_route_removed    proctor/environments/sims/pay.yaml route charged: the route file was removed with route charged (pay.v1.Payments/Charge), so a sim that served it no longer answers that call
+              == moved
+              no weakenings
+              == moved-and-looser
+               sim_route_match_widened paid.yaml route declined: route declined's match may now accept calls it refused
+               metadata.x-region: - "eu"
+              == not-named
+               sim_file_unbound driver vendor: policy file no longer names environments/sims/pay.yaml
+               sim_route_match_widened pay.yaml route declined: route declined's match may now accept calls it refused
+               metadata.x-region: - "eu"
+              == unknown-key
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == unknown-key-in-route
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == unknown-key-in-match
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == another-version
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == id-twice
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == no-id
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == no-method
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == bad-pattern
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+              == no-routes
+               not_analysed pay.yaml: the proctor-sim grpc route file changed but one side doesn't decode as one
+
+  - id: DIF-083
+    name: proctor diff lists what changed in a mail user's mailbox as sim_user_changed and a header the sim now hides as sim_redact_widened, with a user added or removed among the other changes, and says so when one side doesn't decode
+    steps:
+      - id: mail
+        do: cli.run
+        with: { command: sim-guards, args: [mail] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == another-password
+              Weakenings (review these first):
+                sim_user_changed     proctor/environments/sims/mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env, so what the application reads or where its mail lands is checked against another mailbox
+                    user billing@example.test.password_env: "BILLING_PASSWORD" -> "SUPPORT_PASSWORD"
+              == another-address
+               sim_user_changed mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.addresses[0]: "billing@example.test" -> "accounts@example.test"
+              == sent-mail-not-kept
+               sim_user_changed mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.save_sent: - true
+              == folder-gone
+               sim_user_changed mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.folders: - {"name":"Archive"}
+              == one-of-two-equal-messages-gone
+               sim_user_changed mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.messages: - {"folder":"INBOX","from":"a@example.test","subject":"Invoice","text":"pay"}
+              == another-message
+               sim_user_changed mail.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.messages[0].text: "pay" -> "paid"
+               user billing@example.test.messages[1].text: "pay" -> "paid"
+              == hides-more
+              Weakenings (review these first):
+                sim_redact_widened   proctor/environments/sims/mail.yaml: the sim now hides more of the mail the application sends, so a claim on a mail fake's received such as none, excludes or differs may pass only because it sees [redacted], and a secret there is no longer found
+                    redact.headers: + "subject"
+              == hides-less
+              Other changes:
+               mail.yaml sim_redact_removed: redact.headers x-signature -> (none)
+              no weakenings
+              == another-user
+              Other changes:
+               mail.yaml sim_user_removed: support -> (none)
+               mail.yaml sim_user_added: (none) -> sales
+              no weakenings
+              == same-in-other-words
+              no weakenings
+              == unknown-key
+               not_analysed mail.yaml: the proctor-sim mail configuration changed but one side doesn't decode as one
+              == no-name
+               not_analysed mail.yaml: the proctor-sim mail configuration changed but one side doesn't decode as one
+              == headers-not-a-list
+               not_analysed mail.yaml: the proctor-sim mail configuration changed but one side doesn't decode as one
+              == another-version
+               not_analysed mail.yaml: the proctor-sim mail configuration changed but one side doesn't decode as one
+              == became-routes
+               not_analysed mail.yaml: the proctor-sim mail configuration changed but one side doesn't decode as one
+              == moved-and-changed
+               sim_user_changed post.yaml: mail user billing@example.test has other folders, seeded messages, addresses, save_sent or password_env
+               user billing@example.test.save_sent: - true
+
+  - id: DIF-084
+    name: proctor diff lists an HTTP route added before another as sim_route_match_widened when one request could match both by its body, and as added when a body field, a body path or an AI condition rules that out
+    steps:
+      - id: http-order
+        do: cli.run
+        with: { command: sim-guards, args: [http-order] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == body-that-rules-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /rpc with body {"method":"cancel"}
+              no weakenings
+              == inner-body-that-rules-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /rpc with body {"method":"refund","params":{"amount":6}}
+              no weakenings
+              == object-that-rules-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /rpc with body {"method":{"name":"refund"}}
+              no weakenings
+              == body-of-other-fields
+               sim_route_match_widened orders.yaml route early: added route early (POST /rpc with body {"id":1}) comes before route refund and may answer requests it answered
+              == same-number-with-fraction
+               sim_route_match_widened orders.yaml route early: added route early (POST /rpc with body {"params":{"amount":5}}) comes before route refund and may answer requests it answered
+              == body-paths
+               sim_route_match_widened orders.yaml route early: added route early (POST /rpc with body_paths.$.method "cancel") comes before route refund and may answer requests it answered
+              == path-that-rules-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /orders with body_paths.$.paid false
+              no weakenings
+              == path-through-a-list
+               sim_route_match_widened orders.yaml route early: added route early (POST /orders with body_paths.$.items[*].sku "SKU-2") comes before route order and may answer requests it answered
+              == path-with-a-pattern
+               sim_route_match_widened orders.yaml route early: added route early (POST /orders with body_paths.$.paid matches "no") comes before route order and may answer requests it answered
+              == turn-that-rules-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /v1/messages with anthropic turn followup
+              no weakenings
+              == tools-that-rule-it-out
+              Other changes:
+               orders.yaml route early sim_route_added: (none) -> POST /v1/messages with anthropic tools_exactly [search]
+              no weakenings
+              == tools-that-may-match
+               sim_route_match_widened orders.yaml route early: added route early (POST /v1/messages with anthropic tools_include [search]) comes before route chat and may answer requests it answered
+              == another-api
+               sim_route_match_widened orders.yaml route early: added route early (POST /v1/messages with openai turn followup) comes before route chat and may answer requests it answered
+  - id: DIF-085
+    name: proctor diff lists a dynamodb table or sqs queue alias added or naming another one as driver_scope_widened, and a connection added with what steps may read there, and one gone as narrowed
+    steps:
+      - id: scopes
+        do: cli.run
+        with: { command: diff-guards, args: [scopes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == alias-added
+               driver_scope_widened driver table: tables gained alias cards for table shop-cards: steps may now read and write it
+              == alias-names-another
+               driver_scope_widened driver table: tables alias orders names table shop-cards instead of shop-orders: steps that name it now read and write another table
+              == alias-gone
+              no weakenings
+              Drivers:
+               driver_scope_narrowed driver table: tables lost alias users (table shop-users)
+              == first-queue
+               driver_scope_widened driver queue: queues gained alias jobs for queue shop-jobs: steps may now send to and read it
+              == names-swapped
+               driver_scope_widened driver table: tables alias orders names table shop-users instead of shop-orders: steps that name it now read and write another table
+               driver_scope_widened driver table: tables alias users names table shop-orders instead of shop-users: steps that name it now read and write another table
+              == connection-added
+               driver_scope_widened driver db: connection bank was added, so steps may now read tables or views cards, limits: {"objects":["cards","limits"],"schemas":["public"]}
+              == connection-gone
+              no weakenings
+              Drivers:
+               driver_scope_narrowed driver docs: connection old was removed, so steps no longer read collections users, carts
+  - id: DIF-086
+    name: proctor diff lists what a binding newly gives or takes from a driver or identity the configuration declared already, and not what came or went together with the driver or identity
+    steps:
+      - id: bindings
+        do: cli.run
+        with: { command: diff-guards, args: [bindings] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == known-driver-gets-a-target
+               binding_target_changed local.yaml: the binding changed 1 path
+               drivers.api: + {"base_url":"http://127.0.0.1:9090"}
+              == known-driver-loses-its-target
+               binding_target_changed local.yaml: the binding changed 1 path
+               drivers.web: - {"base_url":"http://127.0.0.1:8080","user_agent":"shop/1"}
+              == known-identity-gets-a-credential
+               binding_identity_changed local.yaml: the binding changed 1 path of the credentials of identity bob
+               identities.bob: + {"token_env":"ALICE"}
+              == known-identity-loses-its-credential
+               binding_identity_changed local.yaml: the binding changed 1 path of the credentials of identity alice
+               identities.alice: - {"token_env":"ALICE"}
+              == new-driver-and-identity
+              no weakenings
+              Drivers:
+               driver_added driver extra: official http with policy null; its steps may touch what this policy allows
+              == driver-and-identity-removed
+              no weakenings
+  - id: DIF-087
+    name: proctor diff lists changed, emptied, removed and unreadable protected_owners as protection_narrowed, and not their order
+    steps:
+      - id: owners
+        do: cli.run
+        with: { command: diff-guards, args: [owners] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == another-owner
+               protection_narrowed proctor/proctor.yaml: protected_owners [@lead, @security] became [@lead, @intern]
+              == owners-gone
+               protection_narrowed proctor/proctor.yaml: protected_owners [@lead, @security] became (none)
+              == owners-empty
+               protection_narrowed proctor/proctor.yaml: protected_owners [@lead, @security] became []
+              == owners-not-a-list
+               not_analysed proctor/proctor.yaml: proctor/proctor.yaml changed but one side doesn't decode as a configuration, so its drivers, mutants, coverage, discovery campaign, scrub rules, approved logs, invariants, fixtures, conditions and specification placement weren't compared; read the file diff
+               protection_narrowed proctor/proctor.yaml: protected_owners [@lead, @security] became (not a list of names)
+              == owners-in-another-order
+              no weakenings
+  - id: DIF-088
+    name: proctor diff lists a sim route that could answer the MCP call a step sends to the application, and not one for another tool or method
+    steps:
+      - id: rpc
+        do: cli.run
+        with: { command: diff-guards, args: [rpc] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == the-tool-a-step-calls
+               sim_route_answers_app sims/vendor.yaml route added: added route added (POST /rpc with body {"method":"tools/call","params":{"name":"search"}}) could answer what a step sends to the application: mcp tools/call search (sent in A-1 call)
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"method":"tools/call","params":{"name":"search"}}
+              == any-tool
+               sim_route_answers_app sims/vendor.yaml route added: added route added (POST /rpc with body {"method":"tools/call"}) could answer what a step sends to the application: mcp tools/call search (sent in A-1 call)
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"method":"tools/call"}
+              == another-tool
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"method":"tools/call","params":{"name":"remove"}}
+              no weakenings
+              == the-first-request
+               sim_route_answers_app sims/vendor.yaml route added: added route added (POST /rpc with body {"method":"initialize"}) could answer what a step sends to the application: mcp initialize (sent in A-1 open)
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"method":"initialize"}
+              == another-method-of-the-protocol
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"method":"ping"}
+              no weakenings
+              == not-posted
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> PUT /rpc with body {"method":"initialize"}
+              no weakenings
+              == a-body-without-a-method
+              Other changes:
+               sims/vendor.yaml route added sim_route_added: (none) -> POST /rpc with body {"name":"search"}
+              no weakenings
+  - id: DIF-089
+    name: proctor diff lists a wrong result removed from a proof's refuses as proof_refuses_removed and one replaced by another as proof_refuses_changed, and an added one with the other changes
+    steps:
+      - id: refuses
+        do: cli.run
+        with: { command: proof-guards, args: [refuses] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== added\nOther changes:\n  proof DAY-001 refuses: (none) -> \"result == 45\"\n  proof DAY-001 refuses: (none) -> \"result == 99\"\nno weakenings\n== in-another-order\nno weakenings\n== one-removed\nWeakenings (review these first):\n  proof_refuses_removed proof DAY-001: refuses lost \"result == 45\", so nothing checks any longer that ensures refuses this wrong result\n== one-changed\nWeakenings (review these first):\n  proof_refuses_changed proof DAY-001: refuses \"result == 45\" became \"result == 46\"; Proctor compares rules as text and can't tell whether the new one describes the same wrong results, so judge it\n== all-removed\nWeakenings (review these first):\n  proof_refuses_removed proof DAY-001: refuses lost \"result == 45\", so nothing checks any longer that ensures refuses this wrong result\n  proof_refuses_removed proof DAY-001: refuses lost \"result == 99\", so nothing checks any longer that ensures refuses this wrong result\n== another-id\nOther changes:\n  proof DAYS-1 id: DAY-001 -> DAYS-1\nno weakenings\n== another-id-and-entry\nWeakenings (review these first):\n  proof_removed        proof DAY-001: the proof of internal/dates.Days and its 1 rule were removed\nOther changes:\n  proof DAYS-1 proof: (none) -> internal/dates.Days ensures \"result <= 31\", refuses \"result == 46\" and \"result == 99\"\n"
+  - id: DIF-090
+    name: proctor diff lists a removed mutant of a proof as proof_mutant_removed and one with other edits as proof_mutant_changed, and an added one with the other changes; one that became harmless or stopped being so is proof_mutant_changed
+    steps:
+      - id: mutants
+        do: cli.run
+        with: { command: proof-guards, args: [mutants] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== added\nOther changes:\n  proof DAY-001 mutants: (none) -> LONG (a month of 32 days)\n  proof DAY-001 mutants: (none) -> LEAP (no leap year)\nno weakenings\n== one-removed\nWeakenings (review these first):\n  proof_mutant_removed proof DAY-001 mutant LONG: the mutant (a month of 32 days) was removed; proctor prove --mutate no longer shows whether the proof notices it\n== one-changed\nWeakenings (review these first):\n  proof_mutant_changed proof DAY-001 mutant LEAP: edits[0]: replace changed; the defect it plants changed\n== another-title\nno weakenings\n== all-removed\nWeakenings (review these first):\n  proof_mutant_removed proof DAY-001 mutant LONG: the mutant (a month of 32 days) was removed; proctor prove --mutate no longer shows whether the proof notices it\n  proof_mutant_removed proof DAY-001 mutant LEAP: the mutant (no leap year) was removed; proctor prove --mutate no longer shows whether the proof notices it\n== another-proof-id\nOther changes:\n  proof DAYS-1 id: DAY-001 -> DAYS-1\nno weakenings\n== another-proof-id-and-mutant\nWeakenings (review these first):\n  proof_mutant_removed proof DAYS-1 mutant LEAP: the mutant (no leap year) was removed; proctor prove --mutate no longer shows whether the proof notices it\nOther changes:\n  proof DAYS-1 id: DAY-001 -> DAYS-1\n== another-killed-by\nWeakenings (review these first):\n  proof_mutant_changed proof DAY-001 mutant LONG: killed_by (any rule) became [\"result <= 31\"]; what must catch it changed\n== now-harmless\nWeakenings (review these first):\n  proof_mutant_changed proof DAY-001 mutant LONG: it became harmless; something had to catch it, and now nothing may\n== no-longer-harmless\nWeakenings (review these first):\n  proof_mutant_changed proof DAY-001 mutant LONG: it is no longer harmless; nothing was allowed to catch it, and now something must\n== the-harmless-edit-removed\nWeakenings (review these first):\n  proof_mutant_removed proof DAY-001 mutant LONG: the harmless edit (a month of 32 days) was removed; proctor prove --mutate no longer shows whether the proof accepts it\n== a-harmless-edit-added\nOther changes:\n  proof DAY-001 mutants: (none) -> SAME (a comment, harmless)\nno weakenings\n"

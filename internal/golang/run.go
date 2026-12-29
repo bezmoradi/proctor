@@ -19,7 +19,8 @@ import (
 )
 
 const (
-	runLimit      = 10 * time.Second
+	runProcessor  = 10 * time.Second
+	runLimit      = time.Minute
 	longestAnswer = 256
 	longestValue  = 32
 	runtimeFault  = "runtime error: "
@@ -31,11 +32,7 @@ const (
 func (r *Reader) Run(ctx context.Context, name string, cases []proof.Case) ([]proof.Outcome, error) {
 	folder, function, _ := strings.CutLast(name, ".")
 	folder, function = r.owner(folder, function)
-	src, err := r.load(ctx, folder)
-	if err != nil {
-		return nil, err
-	}
-	p, err := r.build(ctx, src)
+	src, p, err := r.built(ctx, folder)
 	if err != nil {
 		return nil, err
 	}
@@ -43,19 +40,26 @@ func (r *Reader) Run(ctx context.Context, name string, cases []proof.Case) ([]pr
 	if index < 0 {
 		return nil, fmt.Errorf("the program that runs the function doesn't hold %s", function)
 	}
-	if err := p.failed[function]; err != nil {
-		return nil, err
-	}
 	f := src.translated[function]
 	asked, most, err := requests(index, f, cases)
 	if err != nil {
 		return nil, err
 	}
+	r.turn.Lock()
+	defer r.turn.Unlock()
 	outcomes, err := p.run(ctx, asked, most, cases, f)
+	return outcomes, proof.MarkScarcity(err)
+}
+
+func (r *Reader) built(ctx context.Context, folder string) (*source, *program, error) {
+	l := r.lock(folder)
+	defer l.Unlock()
+	src, err := r.load(ctx, folder, l)
 	if err != nil {
-		p.failed[function] = err
+		return nil, nil, err
 	}
-	return outcomes, err
+	p, err := r.build(ctx, src)
+	return src, p, err
 }
 
 func requests(index int, f translation, cases []proof.Case) (asked string, most int64, err error) {
@@ -159,7 +163,7 @@ func (p *program) run(ctx context.Context, asked string, most int64, cases []pro
 		outcomes, err := answers(io.LimitReader(answersOut, most+longestAnswer), cases, f)
 		read <- answered{outcomes, err}
 	}()
-	s := lifecycle.RunCommand(ctx, cmd, lifecycle.Limit{Time: runLimit})
+	s := lifecycle.RunCommand(ctx, cmd, lifecycle.Limit{Time: runLimit, Processor: runProcessor})
 	casesOut.Close()
 	answersIn.Close()
 	for _, pipe := range []*os.File{casesIn, answersOut} {
@@ -172,7 +176,7 @@ func (p *program) run(ctx context.Context, asked string, most int64, cases []pro
 	case s.Stopped:
 		return nil, errInterrupted
 	case s.TimedOut:
-		return nil, fmt.Errorf("the program that runs the function didn't end within %s, so it was stopped; look at %s", runLimit, f.slowest())
+		return nil, fmt.Errorf("the program that runs the function didn't end within %s, so it was stopped; look at %s", s.After, f.slowest())
 	case !s.OK() && said.String() == "" && got.err != nil:
 		return nil, fmt.Errorf("the program that runs the function failed (%s): %w", s.Error, got.err)
 	case !s.OK():
@@ -327,6 +331,7 @@ func (w *words) value(of proof.Variable) *big.Int {
 	w.good = w.good && ok
 	return n
 }
+
 func answeredValue(kind, text string, of proof.Variable) (*big.Int, bool) {
 	if (kind == setKind) != of.Nilable {
 		return nil, false

@@ -18,6 +18,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
@@ -77,20 +78,6 @@ type subscription struct {
 	closed   string
 }
 
-func parseJSON(b []byte) (any, bool) {
-	t := bytes.TrimSpace(b)
-	if len(t) == 0 || !json.Valid(t) {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(t))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	return v, true
-}
-
 func entryOf(r *kgo.Record) map[string]any {
 	entry := map[string]any{
 		"topic":     r.Topic,
@@ -125,7 +112,7 @@ func entryOf(r *kgo.Record) map[string]any {
 		entry["tombstone"] = true
 	case utf8.Valid(r.Value):
 		entry["text"] = string(r.Value)
-		if j, ok := parseJSON(r.Value); ok {
+		if j, err := onejson.Decode(bytes.TrimSpace(r.Value)); err == nil {
 			entry["json"] = j
 		}
 	default:
@@ -229,7 +216,7 @@ func (d *Driver) checkSubscribe(a subscribeArgs) error {
 			return refuse("topics[%d] repeats topics[%d] (%s), so nothing is subscribed (%s)", i, j, t, ruleArgs)
 		}
 		seen[t] = i
-		if !has(d.reads, t) {
+		if !slices.Contains(d.reads, t) {
 			return refuse("topic %q isn't in the policy's %s (%s), so nothing is subscribed (%s)", t, readTopicsKey, listText(d.reads), rulePolicy)
 		}
 	}

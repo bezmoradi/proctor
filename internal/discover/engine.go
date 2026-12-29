@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
+	"proctor/internal/runlog"
 	"proctor/internal/runner"
 	"proctor/internal/workcopy"
 )
@@ -148,6 +150,7 @@ type engine struct {
 	controls  []FaultControl
 	nexts     map[int64]int
 	shapes    logShapes
+	log       *slog.Logger
 }
 
 type RunFunc func(ctx context.Context, dir string, env map[string]string, rep *integrity.Report, specs []runner.SpecFile, derived bool) (*runner.Outcome, error)
@@ -225,7 +228,7 @@ func Run(ctx context.Context, p Plan) (*Outcome, error) {
 		start, handed = p.Copy.StartIn, true
 	}
 	cp := start(ctx, src, copyLabel, func(string) []string { return nil }, nil, func(ctx context.Context, dir string, env map[string]string) {
-		e := &engine{p: &p, out: out, dir: dir, env: env, tables: map[string]*tableRef{}, src: src, nexts: map[int64]int{}}
+		e := &engine{p: &p, out: out, dir: dir, env: env, tables: map[string]*tableRef{}, src: src, nexts: map[int64]int{}, log: runlog.From(ctx)}
 		e.withReference(ctx, func() {
 			var wctx context.Context
 			var cancel context.CancelFunc
@@ -307,9 +310,12 @@ func (e *engine) work(ctx context.Context) {
 	if ctx.Err() != nil && e.stop == "" {
 		e.stop = InterruptedStop
 	}
+	if why := e.haltReason(ctx); why != "" {
+		e.log.Warn("campaign stopped early", "why", why)
+	}
 }
 
-const InterruptedStop = "the run was interrupted (SIGINT or SIGTERM)"
+const InterruptedStop = "the run was interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)"
 
 func (e *engine) probe(ctx context.Context) bool {
 	out, err := e.run(ctx, e.base, nil, false, nil)
@@ -338,9 +344,24 @@ func (e *engine) probe(ctx context.Context) bool {
 }
 
 func (e *engine) note(format string, args ...any) {
+	line := fmt.Sprintf(format, args...)
+	e.log.Info(line)
 	if e.p.Progress != nil {
-		e.p.Progress(fmt.Sprintf(format, args...))
+		e.p.Progress(line)
 	}
+}
+
+func (e *engine) logJudged(held bool, status, reason string, fails []Failure, about ...any) {
+	log := e.log.With(about...)
+	if held {
+		log.Info("case judged", "status", status)
+		return
+	}
+	said := make([]string, len(fails))
+	for i, f := range fails {
+		said[i] = f.Where() + ": " + f.Message
+	}
+	log.Warn("case judged", "status", status, "reason", reason, "failures", said)
 }
 
 func (e *engine) ref(table string) (*tableRef, error) {
@@ -395,6 +416,9 @@ func (e *engine) load(files map[string][]byte) *integrity.Report {
 		rep := &integrity.Report{}
 		rep.AddInvalid("INT-15", e.p.ConfigPath, err.Error())
 		return rep
+	}
+	if e.base != nil {
+		return integrity.LoadChanged(src, e.base)
 	}
 	return integrity.Load(src, e.p.ConfigPath)
 }
@@ -495,10 +519,14 @@ func cellsKey(cells []*yaml.Node, files map[int][]byte, unwritten map[int]string
 	return strings.Join(parts, "\x00"), nil
 }
 
-func (e *engine) runRows(ctx context.Context, r *tableRef, rows []*row) map[string]rowResult {
+func (e *engine) runRows(ctx context.Context, t *tableRef, rows []*row) map[string]rowResult {
 	res := map[string]rowResult{}
-	e.runSet(ctx, r, rows, res)
+	e.runSet(ctx, t, rows, res)
 	e.removeFiles(rows, e.dir)
+	for _, rw := range rows {
+		r := res[rw.id]
+		e.logJudged(r.status == rowPassed, r.status, r.reason, r.fails, "case", rw.id, "table", t.table.ID, "row", rw.text)
+	}
 	return res
 }
 

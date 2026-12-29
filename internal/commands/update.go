@@ -23,9 +23,9 @@ import (
 	"proctor/internal/toolpath"
 )
 
-var UpdateRepo = "bezmoradi/proctor"
+const proctorRepo = "bezmoradi/proctor"
 
-var UpdateAPI = "https://api.github.com"
+const githubAPI = "https://api.github.com"
 
 const updateWait = 2 * time.Second
 
@@ -63,7 +63,7 @@ func wantsUpdateCheck(cmd *cobra.Command) bool {
 		return false
 	}
 	_, ok := parseVersion(Version)
-	return ok && Version != devVersion && UpdateRepo != ""
+	return ok && Version != devVersion
 }
 
 func (u *updateCheck) start(cmd *cobra.Command, top string) {
@@ -116,7 +116,7 @@ func (u *updateCheck) report(w io.Writer) {
 		default:
 			fmt.Fprintf(w, "\nproctor %s is available (you have %s). To update:\n", latest, Version)
 		}
-		fmt.Fprintf(w, "  curl -fsSL https://github.com/%s/releases/latest/download/install.sh | %ssh\nSet PROCTOR_NO_UPDATE_CHECK=1 to stop this check.\n", UpdateRepo, installDirPrefix())
+		fmt.Fprintf(w, "  curl -fsSL https://github.com/%s/releases/latest/download/install.sh | %ssh\nSet PROCTOR_NO_UPDATE_CHECK=1 to stop this check.\n", proctorRepo, installDirPrefix())
 	case <-time.After(wait):
 	}
 }
@@ -141,7 +141,7 @@ func (u *updateCheck) declaredSeries() (integrity.Series, bool) {
 }
 
 func updateSource() string {
-	return UpdateAPI + "/repos/" + UpdateRepo + "/releases/latest"
+	return githubAPI + "/repos/" + proctorRepo + "/releases/latest"
 }
 
 type updateCache struct {

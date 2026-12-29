@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 	"proctor/simulators/simexpiry"
 )
 
@@ -221,7 +221,7 @@ func (c *Config) ParseLogin(body []byte) (*Login, time.Duration, *ControlRefusal
 	if err := dec.Decode(&req); err != nil {
 		return nil, 0, refuse(400, "bad_request", "the login is not valid: %v", err)
 	}
-	if !fakerec.AtEnd(dec) {
+	if !onejson.AtEnd(dec) {
 		return nil, 0, refuse(400, "bad_request", "trailing data after the login")
 	}
 	cl := c.Client(req.Client)

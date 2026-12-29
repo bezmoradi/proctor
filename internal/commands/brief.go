@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
@@ -38,9 +39,14 @@ type briefDoc struct {
 			Kept    bool   `json:"kept"`
 		} `json:"runs"`
 	} `json:"instances"`
-	Summary   *runner.Summary         `json:"summary"`
-	Scenarios []runner.ScenarioResult `json:"scenarios"`
-	Selection *runner.Selection       `json:"selection"`
+	Readiness  string                  `json:"readiness"`
+	Identity   *runner.IdentityCheck   `json:"identity_check"`
+	DirtyStart []runner.StepResult     `json:"dirty_at_start"`
+	Fixtures   []runner.FixtureRun     `json:"fixtures"`
+	LogSecrets *runner.LogSecrets      `json:"app_log_secrets"`
+	Summary    *runner.Summary         `json:"summary"`
+	Scenarios  []runner.ScenarioResult `json:"scenarios"`
+	Selection  *runner.Selection       `json:"selection"`
 }
 
 func emitBrief(who, report string, stdout, stderr io.Writer, render func(w io.Writer, asJSON bool) int) int {
@@ -106,6 +112,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 			}
 		}
 	}
+	writeBriefChecks(w, d)
 	several := map[int]bool{}
 	for _, sc := range d.Scenarios {
 		several[sc.Instance] = true
@@ -178,6 +185,46 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, plural.Count(sel.Total, "scenario"))
 	}
 	fmt.Fprintf(w, "RESULT: %s%s (exit %d, %s%s)\n", strings.ToUpper(result), counts, code, mode, downNote(d.Reason))
+}
+
+func writeBriefChecks(w io.Writer, d briefDoc) {
+	if d.Readiness != "" && d.Readiness != runner.TargetReady && !d.Aborted && !tellsNotReady(d.Scenarios) {
+		briefFull(w, "ERROR", "", d.Readiness)
+	}
+	for _, l := range identityCheckLines(d.Identity) {
+		briefFull(w, l.label, "identity check", l.text)
+	}
+	if invariantErrored(d.DirtyStart) {
+		for _, st := range d.DirtyStart {
+			writeBriefStep(w, "", st)
+		}
+	}
+	for _, fr := range d.Fixtures {
+		on := ""
+		if fr.Instance > 0 && len(d.Fixtures) > 1 {
+			on = fmt.Sprintf(" [instance %d]", fr.Instance)
+		}
+		for _, st := range fr.Steps {
+			writeBriefStep(w, on, st)
+		}
+	}
+	if l := d.LogSecrets; l != nil && l.Result != runner.Pass {
+		briefFull(w, string(l.Result), "application log", l.Message)
+	}
+}
+
+func tellsNotReady(scenarios []runner.ScenarioResult) bool {
+	return slices.ContainsFunc(scenarios, func(sc runner.ScenarioResult) bool {
+		return sc.Reason == runner.ReasonEnvironmentNotReady && sc.Message != ""
+	})
+}
+
+func writeBriefStep(w io.Writer, on string, st runner.StepResult) {
+	if st.Result != runner.Error {
+		return
+	}
+	where, detail := briefFailure(runner.ScenarioResult{Steps: []runner.StepResult{st}})
+	briefLine(w, string(st.Result), strings.TrimSpace(where)+on, detail)
 }
 
 func briefLine(w io.Writer, label, where, detail string) {

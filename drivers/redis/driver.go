@@ -47,28 +47,28 @@ var (
 	Types    = []string{"none", "string", "hash", "list", "set", "zset"}
 )
 
-var KeyArgsSchema = map[string]any{
+var KeyArgsSchema = schema.Compile(map[string]any{
 	"type":                 "object",
 	"properties":           map[string]any{"key": text},
 	"required":             []string{"key"},
 	"additionalProperties": false,
-}
+})
 
-var KeysArgsSchema = map[string]any{
+var KeysArgsSchema = schema.Compile(map[string]any{
 	"type":                 "object",
 	"properties":           map[string]any{"match": text},
 	"required":             []string{"match"},
 	"additionalProperties": false,
-}
+})
 
-var SubscribeArgsSchema = map[string]any{
+var SubscribeArgsSchema = schema.Compile(map[string]any{
 	"type": "object",
 	"properties": map[string]any{
 		"channels": textList,
 		"patterns": textList,
 	},
 	"additionalProperties": false,
-}
+})
 
 var SubscribeFactSchema = map[string]any{
 	"type": "object",
@@ -81,11 +81,11 @@ var SubscribeFactSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-var MessagesArgsSchema = map[string]any{
+var MessagesArgsSchema = schema.Compile(map[string]any{
 	"type":                 []string{"object", "null"},
 	"properties":           map[string]any{"text_contains": text},
 	"additionalProperties": false,
-}
+})
 
 var MessagesFactSchema = map[string]any{
 	"type": "object",

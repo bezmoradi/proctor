@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -64,35 +66,26 @@ func parentHelp(stderr io.Writer) func(*cobra.Command, []string) error {
 	}
 }
 
-type output struct {
-	w   io.Writer
-	err error
-}
-
-func (o *output) Write(p []byte) (int, error) {
-	n, err := o.w.Write(p)
-	if err != nil && o.err == nil {
-		o.err = err
-	}
-	return n, err
-}
-
 func Execute(args []string, stdout, stderr io.Writer) int {
-	out := &output{w: stdout}
-	code := execute(args, out, stderr)
-	if out.err != nil {
-		fmt.Fprintf(stderr, "proctor: writing the output: %s\n", safe(out.err.Error()))
-		return runner.WorseExit(code, exitError)
+	if len(args) > 0 && args[0] == runner.WatchArg {
+		return runner.Watch(args[1:])
+	}
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	out := &output{w: stdout, counts: func(error) bool { return true }}
+	errOut := &output{w: stderr, counts: func(err error) bool { return errors.Is(err, syscall.EPIPE) }}
+	code := execute(args, out, errOut)
+	for _, o := range []*output{out, errOut} {
+		if err := o.failure(); err != nil {
+			fmt.Fprintf(errOut, "proctor: writing the output: %s\n", safe(err.Error()))
+			code = runner.WorseExit(code, exitError)
+		}
 	}
 	return code
 }
 
-func execute(args []string, stdout *output, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == runner.WatchArg {
-		return runner.Watch(args[1:])
-	}
+func execute(args []string, stdout *output, stderr io.Writer) (code int) {
 	runner.CoreVersion = Version
-	integrity.Running = integrity.Build{Version: Version, Features: featureReleases(), Repo: UpdateRepo}
+	integrity.Running = integrity.Build{Version: Version, Features: featureReleases(), Repo: proctorRepo}
 	u := &updateCheck{}
 	root := newRootCmd(stdout, stderr, u)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
@@ -102,24 +95,33 @@ func execute(args []string, stdout *output, stderr io.Writer) int {
 		return flagValueError(err)
 	})
 	root.SetArgs(args)
+	defer func() {
+		if v := recover(); v != nil {
+			code = panicked(root, args, v, stdout, stderr)
+		}
+	}()
 	cmd, err := root.ExecuteC()
 	u.report(stderr)
-	var code exitCode
+	var exit exitCode
 	switch {
 	case err == nil:
 		return exitOK
-	case errors.As(err, &code):
-		return int(code)
-	case stdout.err != nil && errors.Is(err, stdout.err):
+	case errors.As(err, &exit):
+		return int(exit)
+	case unwritten(stdout) && errors.Is(err, stdout.failure()):
 		return exitError
 	default:
 		path := cmd.CommandPath()
-		if _, refused := errors.AsType[*startRefusal](err); refused {
+		code := exitInvalid
+		if refused, ok := errors.AsType[*startRefusal](err); ok {
+			if refused.interrupted {
+				code = exitError
+			}
 			fmt.Fprintf(stderr, "%s: %s\n", path, safe(err.Error()))
 		} else {
 			fmt.Fprintf(stderr, "%s: %s\nRun '%s --help' for usage.\n", path, safe(err.Error()), path)
 		}
-		return refusedBeforeStart(cmd, err.Error(), wantsJSON(cmd, args), stdout, stderr)
+		return refusedBeforeStart(cmd, code, err.Error(), "the interrupt came", wantsJSON(cmd, args), stdout, stderr)
 	}
 }
 
@@ -134,29 +136,36 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE:          parentHelp(stderr),
-		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) (err error) {
+			ctx, stop := interruptContext(stderr)
+			defer stop()
+			defer func() {
+				if ctx.Err() != nil {
+					err = interruptedStart(err)
+				}
+			}()
 			if cmd.Annotations[refusesFlagValuesItself] == "" {
 				msg := badFlagValues(cmd)
 				if msg == "" {
 					msg = blankArg(args)
 				}
 				if msg != "" {
-					return &startRefusal{msg}
+					return &startRefusal{msg: msg}
 				}
 			}
-			top, err := resolveConfig(cmd, stderr)
+			top, err := resolveConfig(ctx, cmd, stderr)
 			if err != nil {
-				return &startRefusal{err.Error()}
+				return &startRefusal{msg: err.Error()}
 			}
 			if msg := configFileRefusal(cmd, top); msg != "" {
-				return &startRefusal{msg}
+				return &startRefusal{msg: msg}
 			}
 			if cmd.Flags().Lookup("repo") != nil {
-				if err := screenTMPDIR(cmd, top, stderr); err != nil {
-					return &startRefusal{err.Error()}
+				if err := screenTMPDIR(ctx, cmd, top, stderr); err != nil {
+					return &startRefusal{msg: err.Error()}
 				}
 			}
-			if wantsUpdateCheck(cmd) {
+			if ctx.Err() == nil && wantsUpdateCheck(cmd) {
 				u.start(cmd, top)
 			}
 			return nil
@@ -178,6 +187,7 @@ Exit codes: 0 passed, 1 failed, 2 error, 3 invalid, 4 integrity violation.`,
 		newDriversCmd(stdout, stderr),
 		newEnvCmd(stdout, stderr),
 		newSimsCmd(stdout, stderr),
+		newSkillCmd(stdout, stderr),
 		newReportCmd(stdout, stderr),
 		newCICmd(stdout, stderr),
 		newVersionCmd(stdout, stderr),

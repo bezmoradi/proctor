@@ -19,6 +19,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"proctor/internal/proof"
 )
 
 const (
@@ -53,7 +55,7 @@ func (r *Reader) loadPackage(ctx context.Context, folder string) (*source, error
 	}
 	listed, err := r.listImports(ctx, dir, s.imports())
 	if err != nil {
-		return nil, fmt.Errorf("the imports of the package in %s can't be read: %w", s.shown(), err)
+		return nil, refusedByGo(fmt.Errorf("the imports of the package in %s can't be read: %w", s.shown(), err))
 	}
 	s.others = &others{from: s, listed: listed, sources: map[string]*source{}}
 	if err := s.check(); err != nil {
@@ -103,7 +105,7 @@ func (s *source) list(ctx context.Context, r *Reader, dir string) error {
 	case compiled == 0 && (len(l.IgnoredGoFiles) > 0 || !holdsGo(dir)):
 		return refuse("the folder %s holds no Go package for %s; %s", s.shown(), platform, functionForm)
 	case l.Error != nil:
-		return s.unread(errors.New(oneLineOf(strings.ReplaceAll(l.Error.Err, dir+string(filepath.Separator), ""))))
+		return s.unread(goRefusal(oneLineOf(strings.ReplaceAll(l.Error.Err, dir+string(filepath.Separator), ""))))
 	case len(l.CgoFiles) > 0:
 		return fmt.Errorf("the package in %s uses cgo (%s), which isn't supported yet", s.shown(), l.CgoFiles[0])
 	case compiled == 0 || l.Dir == "" || l.ImportPath == "":
@@ -124,14 +126,21 @@ func holdsGo(dir string) bool {
 }
 
 func (s *source) unread(err error) error {
-	return fmt.Errorf("the package in %s can't be read: %w", s.shown(), err)
+	return refusedByGo(fmt.Errorf("the package in %s can't be read: %w", s.shown(), err))
+}
+
+func refusedByGo(err error) error {
+	if _, refused := errors.AsType[goRefusal](err); refused {
+		return proof.Unbuilt{Err: err}
+	}
+	return err
 }
 
 func (s *source) uncompiled(err error, tools toolchain) error {
 	if tools.newer() {
-		return fmt.Errorf("the package in %s can't be checked: %w; the go command is %s, and this proctor was built with %s, which may not know newer code; use a newer proctor", s.shown(), err, tools.GOVERSION, ownVersion())
+		return proof.Unbuilt{Err: fmt.Errorf("the package in %s can't be checked: %w; the go command is %s, and this proctor was built with %s, which may not know newer code; use a newer proctor", s.shown(), err, tools.GOVERSION, ownVersion())}
 	}
-	return fmt.Errorf("the package in %s doesn't compile: %w", s.shown(), err)
+	return proof.Unbuilt{Err: fmt.Errorf("the package in %s doesn't compile: %w", s.shown(), err)}
 }
 
 func (s *source) imports() []string {

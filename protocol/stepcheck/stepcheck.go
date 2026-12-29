@@ -20,8 +20,7 @@ const (
 )
 
 var (
-	valueName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
-	secretName = regexp.MustCompile(`^secret\.[A-Za-z_][A-Za-z0-9_]*$`)
+	valueName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
 )
 
 func Matchers(expect any) int {
@@ -50,7 +49,7 @@ func QueryText(driver, text, place, path string) []protocol.Problem {
 	}
 	for _, n := range names {
 		switch {
-		case secretName.MatchString(n):
+		case refs.IsSecret(n):
 			refuse(refs.SecretRefusal(driver), n, place)
 		case refs.IsFill(n):
 			refuse(refs.FillRefusal, n, place)

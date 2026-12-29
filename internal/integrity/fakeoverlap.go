@@ -84,7 +84,7 @@ func controlOf(c *model.Config, at placedStep) (fakeControl, bool) {
 	_, answers := args["answers"]
 	fc.mayRunOut = counted || answers && args["then"] != "keep"
 	if text, set := args["for"].(string); set {
-		d, err := parseDuration(text)
+		d, err := model.ParseDuration(text)
 		fc.mayRunOut = fc.mayRunOut || err != nil || d < defaultControlLife
 		fc.left = d
 	}
@@ -103,7 +103,7 @@ func mayEndControls(c *model.Config, st *model.Step) bool {
 func longestWait(st *model.Step) time.Duration {
 	var total time.Duration
 	for _, text := range st.Durations() {
-		if d, err := parseDuration(text); err == nil {
+		if d, err := model.ParseDuration(text); err == nil {
 			total += d
 		}
 	}

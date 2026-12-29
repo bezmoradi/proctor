@@ -36,7 +36,7 @@ type initOptions struct {
 	projectSet                  bool
 }
 
-type initFile struct {
+type newFile struct {
 	path string
 	data string
 	exec bool
@@ -103,9 +103,9 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 		return refuse(exitInvalid, err.Error())
 	}
 	if fresh {
-		err = writeInitFresh(files)
+		err = writeInitFresh(files, stderr)
 	} else {
-		err = writeInitInto(files)
+		err = writeInitInto(files, stderr)
 	}
 	if err != nil {
 		return refuse(exitError, "nothing was written: "+err.Error())
@@ -130,30 +130,22 @@ func initRun(o initOptions, stdout, stderr io.Writer) int {
 	for i, s := range steps {
 		fmt.Fprintf(stdout, "  %d. %s\n", i+1, s)
 	}
-	fmt.Fprintln(stdout, "\nFor CI, see "+ciGuide()+".")
-	fmt.Fprintln(stdout, "For coding agents, paste the instructions in "+agentsGuide()+" into AGENTS.md or CLAUDE.md.")
+	fmt.Fprintln(stdout, "\nFor CI, see "+docsAddress("examples/github/README.md")+".")
+	fmt.Fprintln(stdout, "For coding agents, paste the instructions in "+docsAddress("docs/guides/agents.md#instructions-for-agentsmd-and-claudemd")+" into AGENTS.md or CLAUDE.md.")
 	return exitOK
 }
 
-func agentsGuide() string {
-	if UpdateRepo == "" {
-		return "docs/guides/agents.md in Proctor's repository"
-	}
-	return "https://github.com/" + UpdateRepo + "/blob/" + docsRef() + "/docs/guides/agents.md#instructions-for-agentsmd-and-claudemd"
+func docsAddress(path string) string {
+	return "https://github.com/" + proctorRepo + "/blob/" + docsRef() + "/" + path
 }
 
-func ciGuide() string {
-	if UpdateRepo == "" {
-		return "examples/github/README.md in Proctor's repository"
-	}
-	return "https://github.com/" + UpdateRepo + "/blob/" + docsRef() + "/examples/github/README.md"
-}
+const docsBranch = "main"
 
 func docsRef() string {
 	if b := integrity.RunningSeries(); b.Known && !b.Development {
 		return "v" + Version
 	}
-	return "main"
+	return docsBranch
 }
 
 func checkInitBaseURL(s string) error {
@@ -240,8 +232,8 @@ func yamlScalar(s string) string {
 	return strings.TrimSuffix(string(out), "\n")
 }
 
-func initFiles(o initOptions) []initFile {
-	return []initFile{
+func initFiles(o initOptions) []newFile {
+	return []newFile{
 		{initFolder + "/proctor.yaml", `project: ` + yamlScalar(o.project) + `
 manifest: manifest.yaml
 drivers:
@@ -294,7 +286,7 @@ func (s initSource) ReadFile(p string) ([]byte, bool, error) {
 	return []byte(data), ok, nil
 }
 
-func withRequires(files []initFile) ([]initFile, []string) {
+func withRequires(files []newFile) ([]newFile, []string) {
 	src := initSource{}
 	for _, f := range files {
 		src[f.path] = f.data
@@ -313,7 +305,7 @@ func withRequires(files []initFile) ([]initFile, []string) {
 	case b.Development:
 		note = []string{fmt.Sprintf("%s requires proctor %s, the series this development build (%s) follows.", config, strconv.Quote(v), safe(Version))}
 	}
-	out := make([]initFile, len(files))
+	out := make([]newFile, len(files))
 	for i, f := range files {
 		if f.path == config {
 			f.data = strings.Replace(f.data, "manifest: manifest.yaml\n", "manifest: manifest.yaml\n"+block, 1)
@@ -323,7 +315,7 @@ func withRequires(files []initFile) ([]initFile, []string) {
 	return out, note
 }
 
-func initPlan(files []initFile) (fresh bool, err error) {
+func initPlan(files []newFile) (fresh bool, err error) {
 	fi, err := os.Lstat(initFolder)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -374,12 +366,12 @@ func notFolder(m fs.FileMode) string {
 	return "a " + describeMode(m)
 }
 
-func writeInitFresh(files []initFile) error {
+func writeInitFresh(files []newFile, stderr io.Writer) error {
 	tmp, err := os.MkdirTemp(".", ".proctor-init-")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { sayIfLeft(stderr, "proctor init", tmp, os.RemoveAll(tmp)) }()
 	stage := filepath.Join(tmp, initFolder)
 	if err := os.Mkdir(stage, 0o755); err != nil {
 		return err
@@ -389,21 +381,21 @@ func writeInitFresh(files []initFile) error {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
-		if err := createInitFile(p, f); err != nil {
+		if err := createFile(p, f); err != nil {
 			return err
 		}
 	}
 	return os.Rename(stage, initFolder)
 }
 
-func writeInitInto(files []initFile) (err error) {
+func writeInitInto(files []newFile, stderr io.Writer) (err error) {
 	var made []string
 	defer func() {
 		if err == nil {
 			return
 		}
 		for _, m := range slices.Backward(made) {
-			os.Remove(m)
+			sayIfLeft(stderr, "proctor init", m, os.Remove(m))
 		}
 	}()
 	for _, f := range files {
@@ -419,7 +411,7 @@ func writeInitInto(files []initFile) (err error) {
 				return fmt.Errorf("%s isn't a folder any more", filepath.ToSlash(dir))
 			}
 		}
-		if err := createInitFile(p, f); err != nil {
+		if err := createFile(p, f); err != nil {
 			return err
 		}
 		made = append(made, p)
@@ -427,7 +419,7 @@ func writeInitInto(files []initFile) (err error) {
 	return nil
 }
 
-func createInitFile(p string, file initFile) (err error) {
+func createFile(p string, file newFile) (err error) {
 	mode := os.FileMode(0o644)
 	if file.exec {
 		mode = 0o755
@@ -441,7 +433,7 @@ func createInitFile(p string, file initFile) (err error) {
 			err = cerr
 		}
 		if err != nil {
-			os.Remove(p)
+			err = withLeft(err, os.Remove(p))
 		}
 	}()
 	if _, err = f.WriteString(file.data); err != nil {

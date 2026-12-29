@@ -16,7 +16,7 @@ func (r *Report) checkWait(p, where string, st *model.Step) {
 	if st.Wait == "" {
 		return
 	}
-	d, err := parseDuration(st.Wait)
+	d, err := model.ParseDuration(st.Wait)
 	switch {
 	case err != nil:
 		r.add(Invalid, waitRule, p, "%s: wait: %v", where, err)
@@ -53,7 +53,7 @@ func (r *Report) checkRepeat(p, where string, at stepAt, st *model.Step) {
 	if rp.Every == "" {
 		return
 	}
-	every, err := parseDuration(rp.Every)
+	every, err := model.ParseDuration(rp.Every)
 	switch {
 	case err != nil:
 		r.add(Invalid, waitRule, p, "%s: repeat.every: %v", where, err)

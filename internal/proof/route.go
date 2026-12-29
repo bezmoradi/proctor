@@ -55,6 +55,7 @@ func (q *inquiry) follow(ctx context.Context) (Verdict, error) {
 	case found != nil:
 		return q.confirmFollowed(ctx, *found)
 	case views != nil && unsettled == nil:
+		q.views = views
 		return q.compareFollowed(ctx, views)
 	case unsettled != nil && !q.function.loops():
 		short, err := q.searchShort(ctx)
@@ -71,6 +72,7 @@ func (q *inquiry) follow(ctx context.Context) (Verdict, error) {
 	case err != nil:
 		return Verdict{}, err
 	case failed == nil:
+		q.ruled = true
 		return q.compareByRules(ctx, proven)
 	case failed.input != nil:
 		return q.confirmFollowed(ctx, *failed.input)
@@ -101,7 +103,7 @@ func (q *inquiry) checkRequires(ctx context.Context) error {
 			return err
 		}
 	}
-	free, err := q.view(nil, following{each: -1, fixed: q.lengths(nil)}, 0)
+	free, err := q.freely()
 	if err != nil {
 		return err
 	}
@@ -260,7 +262,7 @@ func (q *inquiry) take(s *study, run followed) error {
 }
 
 func (q *inquiry) broken(s *study) (*doubt, error) {
-	if !s.allowed {
+	if !s.allowed || s.run.Panic != "" && q.pastPanics {
 		return nil, nil
 	}
 	if s.run.Panic != "" {
@@ -535,7 +537,7 @@ func (q *inquiry) bounded(ctx context.Context) []shape {
 			}
 		}
 	}
-	free, err := q.view(nil, following{each: -1, fixed: q.lengths(nil)}, 0)
+	free, err := q.freely()
 	if err != nil {
 		return nil
 	}
@@ -688,7 +690,7 @@ func (q *inquiry) confirmFollowed(ctx context.Context, c Case) (Verdict, error) 
 	if s.breaks == nil {
 		return Verdict{}, fmt.Errorf("Z3 found that %s breaks a rule, but by exact arithmetic it doesn't; %s", q.function.shown(c), ourMistake)
 	}
-	v := Verdict{Result: Broken, Breaks: s.breaks.breaks, Input: q.function.shownGiven(c)}
+	v := Verdict{Result: Broken, Breaks: s.breaks.breaks, Panics: s.breaks.rule == nil, Input: q.function.shownGiven(c)}
 	if s.breaks.rule != nil {
 		v.Gives = q.function.toldResults(c, outcomes[0])
 	}

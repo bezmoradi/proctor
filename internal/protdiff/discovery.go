@@ -445,9 +445,18 @@ func (d *discoveryDiff) sequences(was, now []model.Sequence) {
 				d.narrowed(entry, "length.max", strconv.Itoa(b.Length.Max), strconv.Itoa(h.Length.Max), "longer sequences are no longer generated")
 			}
 		}
+		d.dropped(entry, "must_see", missing(mustSeeTexts(b.MustSee), mustSeeTexts(h.MustSee)), "a run no longer has to reach that outcome", "a run no longer has to reach those outcomes")
 		d.sequenceArguments(entry, b, h)
 		d.sequenceModel(entry, b.Model, h.Model)
 	}
+}
+
+func mustSeeTexts(list []model.MustSee) []string {
+	out := make([]string, len(list))
+	for i := range list {
+		out[i] = list[i].On + " " + nodeText(&list[i].If)
+	}
+	return out
 }
 
 func (d *discoveryDiff) sequenceArguments(entry string, b, h *model.Sequence) {
@@ -479,11 +488,16 @@ func (d *discoveryDiff) sequenceModel(entry string, b, h *model.SequenceModel) {
 		return
 	}
 	if h == nil {
-		d.add(kindDiscoveryBoundNarrowed, entry, "model was removed; no read is checked against the writes and deletes before it")
+		what := "no read is checked against the writes and deletes before it"
+		if b.HasStates() {
+			what = "no move or read is checked against the state before it"
+		}
+		d.add(kindDiscoveryBoundNarrowed, entry, "model was removed; %s", what)
 		return
 	}
 	d.dropped(entry, "model.writes", missing(b.Writes, h.Writes), "the model no longer keeps what that step writes", "the model no longer keeps what those steps write")
 	d.dropped(entry, "model.deletes", missing(b.Deletes, h.Deletes), "the model no longer removes what that step deletes", "the model no longer removes what those steps delete")
+	d.sequenceStates(entry, b, h)
 	for _, op := range slices.Sorted(maps.Keys(b.Reads)) {
 		was := b.Reads[op]
 		now, ok := h.Reads[op]
@@ -496,6 +510,29 @@ func (d *discoveryDiff) sequenceModel(entry string, b, h *model.SequenceModel) {
 		case nodeText(&now.Absent) != nodeText(&was.Absent):
 			d.narrowed(entry, field+".absent", nodeText(&was.Absent), nodeText(&now.Absent), "a read of a key nothing wrote expects another value")
 		}
+	}
+}
+
+func (d *discoveryDiff) sequenceStates(entry string, b, h *model.SequenceModel) {
+	d.dropped(entry, "model.states", missing(b.States, h.States), "no move is tried in that state any more", "no move is tried in those states any more")
+	if b.Start != "" && b.Start != h.Start {
+		d.narrowed(entry, "model.start", b.Start, orNone(h.Start), "each move is judged from another state")
+	}
+	for _, op := range slices.Sorted(maps.Keys(b.Moves)) {
+		field := "model.moves." + op
+		now, ok := h.Moves[op]
+		if !ok {
+			d.narrowed(entry, field, canonical(b.Moves[op]), noValue, "that move is no longer tried in any state")
+			continue
+		}
+		for _, from := range slices.Sorted(maps.Keys(b.Moves[op])) {
+			if to := b.Moves[op][from]; now[from] != to && slices.Contains(h.States, from) {
+				d.narrowed(entry, field+"."+from, to, orNone(now[from]), "the move is judged by another outcome in that state")
+			}
+		}
+	}
+	if w, n := orNone(expectText(b.Refused)), orNone(expectText(h.Refused)); w != n {
+		d.narrowed(entry, "model.refused", w, n, "a move that must be refused is judged by another answer")
 	}
 }
 

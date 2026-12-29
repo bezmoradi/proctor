@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -77,11 +78,11 @@ func (d *Driver) target(a publishArgs) (string, error) {
 		return refuse("routing_key, with the saved values inserted, holds a control character, so nothing is published (%s)", ruleArgs)
 	case len(a.RoutingKey) > MaxKey:
 		return refuse("routing_key, with the saved values inserted, is %d bytes, more than the %d RabbitMQ takes, so nothing is published (%s)", len(a.RoutingKey), MaxKey, ruleArgs)
-	case a.Exchange == "" && !d.pol.has(d.pol.publishQ, a.RoutingKey):
+	case a.Exchange == "" && !slices.Contains(d.pol.publishQ, a.RoutingKey):
 		return refuse("queue %q isn't in the policy's %s (%s), so nothing is published (%s)", a.RoutingKey, keyPublishQ, listText(d.pol.publishQ), rulePolicy)
 	case a.Exchange == "":
 		return fmt.Sprintf("queue %s through the default exchange", a.RoutingKey), nil
-	case !d.pol.has(d.pol.publishX, a.Exchange):
+	case !slices.Contains(d.pol.publishX, a.Exchange):
 		return refuse("exchange %q isn't in the policy's %s (%s), so nothing is published (%s)", a.Exchange, keyPublishX, listText(d.pol.publishX), rulePolicy)
 	}
 	return fmt.Sprintf("exchange %s with routing key %q", a.Exchange, a.RoutingKey), nil
@@ -147,7 +148,7 @@ func (d *Driver) publish(ctx context.Context, p protocol.CallParams, start time.
 		}
 	default:
 	}
-	request := propsShown + shown
+	request := d.conn.scrub(propsShown) + cut(d.conn.scrub(shown), excerptBytes)
 	summary := fmt.Sprintf("publish to %s -> confirmed", where)
 	if mandatory {
 		summary += " and routed to at least one queue"
@@ -157,7 +158,7 @@ func (d *Driver) publish(ctx context.Context, p protocol.CallParams, start time.
 	fact := map[string]any{"confirmed": true, "mandatory": mandatory, "exchange": a.Exchange, "routing_key": a.RoutingKey}
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{
 		Summary:        summary,
-		RequestExcerpt: d.conn.scrub(request),
+		RequestExcerpt: request,
 		DurationMS:     time.Since(start).Milliseconds(),
 	}}, nil
 }
@@ -207,7 +208,7 @@ func messageBody(raw any, a publishArgs) ([]byte, string, error) {
 			return nil, "", protocol.Lastingf(protocol.CauseInvalidRequest, "publish: body: %v (%s)", err, ruleArgs)
 		}
 		body = []byte(text)
-		shown = cut(text, excerptBytes)
+		shown = text
 	}
 	if len(body) > MaxBody {
 		return nil, "", protocol.Lastingf(protocol.CauseInvalidRequest, "publish: the body is %d bytes; the driver publishes at most %d (%s)", len(body), MaxBody, ruleArgs)
@@ -236,12 +237,12 @@ func publishing(p *publishProperties) (amqp.Publishing, string, error) {
 	refuse := func(format string, args ...any) (amqp.Publishing, string, error) {
 		return amqp.Publishing{}, "", protocol.Lastingf(protocol.CauseInvalidRequest, "publish: properties."+format+" (%s)", append(args, ruleArgs)...)
 	}
-	for name, v := range map[string]string{"content_type": p.ContentType, "content_encoding": p.ContentEncoding, "correlation_id": p.CorrelationID, "message_id": p.MessageID, "reply_to": p.ReplyTo, "type": p.Type, "app_id": p.AppID, "expiration": p.Expiration} {
+	for _, text := range []struct{ name, value string }{{"content_type", p.ContentType}, {"content_encoding", p.ContentEncoding}, {"correlation_id", p.CorrelationID}, {"message_id", p.MessageID}, {"reply_to", p.ReplyTo}, {"type", p.Type}, {"app_id", p.AppID}, {"expiration", p.Expiration}} {
 		switch {
-		case len(v) > 255:
-			return refuse("%s, with the saved values inserted, is longer than 255 bytes", name)
-		case strings.ContainsFunc(v, unicode.IsControl):
-			return refuse("%s, with the saved values inserted, holds a control character", name)
+		case len(text.value) > 255:
+			return refuse("%s, with the saved values inserted, is longer than 255 bytes", text.name)
+		case strings.ContainsFunc(text.value, unicode.IsControl):
+			return refuse("%s, with the saved values inserted, holds a control character", text.name)
 		}
 	}
 	if p.Expiration != "" {

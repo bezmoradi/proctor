@@ -17,6 +17,7 @@ import (
 const (
 	roleWrite  = "write"
 	roleDelete = "delete"
+	roleMove   = "move"
 	roleRead   = "read"
 )
 
@@ -38,6 +39,8 @@ func (en *seqEntry) role(op string) string {
 		return roleWrite
 	case slices.Contains(m.Deletes, op):
 		return roleDelete
+	case m.Moves[op] != nil:
+		return roleMove
 	}
 	if _, ok := m.Reads[op]; ok {
 		return roleRead
@@ -296,10 +299,18 @@ func (en *seqEntry) bind(st *model.Step, s seqStep, state map[string]any) error 
 		state[keyOf(got[model.ModelKey])] = got[model.ModelValue]
 	case roleDelete:
 		delete(state, keyOf(got[model.ModelKey]))
+	case roleMove:
+		if _, to := en.move(s.op, keyOf(got[model.ModelKey]), state); to == model.MoveRefused {
+			st.Expect = en.cfg.Model.Refused
+		}
 	case roleRead:
 		rd := en.cfg.Model.Reads[s.op]
 		want, ok := state[keyOf(got[model.ModelKey])]
-		if !ok {
+		switch {
+		case ok:
+		case en.cfg.Model.HasStates():
+			want = en.cfg.Model.Start
+		default:
 			if err := rd.Absent.Decode(&want); err != nil {
 				return fmt.Errorf("model.reads.%s.absent: %v", s.op, err)
 			}
@@ -348,7 +359,7 @@ func expectOn(e *model.Expect, fact string, want any) (*model.Expect, error) {
 	if out.Equal == nil {
 		out.Equal = map[string]any{}
 	}
-	out.Equal[fact] = want
+	out.Equal[path] = want
 	return &out, nil
 }
 

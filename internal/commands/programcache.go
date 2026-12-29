@@ -100,8 +100,22 @@ func (c programCache) place(ctx context.Context, stderr io.Writer) (dest string,
 }
 
 func (c programCache) remove(dir string, stderr io.Writer) {
-	if err := os.RemoveAll(dir); err != nil {
-		fmt.Fprintf(stderr, "%s: the temporary download folder %s couldn't be removed (%v); remove it by hand\n", c.who, dir, err)
+	sayIfLeft(stderr, c.who, dir, os.RemoveAll(dir))
+}
+
+func withLeft(err, left error) error {
+	switch {
+	case left == nil || errors.Is(left, fs.ErrNotExist):
+		return err
+	case err == nil:
+		return left
+	}
+	return fmt.Errorf("%w; %w", err, left)
+}
+
+func sayIfLeft(stderr io.Writer, who, path string, err error) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(stderr, "%s: %s couldn't be removed (%s); remove it by hand\n", who, safe(lifecycle.ShownPath(path)), safe(err.Error()))
 	}
 }
 
@@ -170,28 +184,29 @@ func checkProgram(file, sum string, everyone bool) error {
 	return nil
 }
 
-func verifiedTemp(dir, sum string, r io.Reader) (string, error) {
+func verifiedTemp(dir, sum string, r io.Reader) (file string, err error) {
 	tmp, err := os.CreateTemp(dir, ".program-*")
 	if err != nil {
 		return "", err
 	}
+	defer func() {
+		if err != nil {
+			err = withLeft(err, os.Remove(tmp.Name()))
+		}
+	}()
 	h := sha256.New()
 	n, werr := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(r, programLimit+1))
 	cerr := tmp.Close()
 	if err := errors.Join(werr, cerr); err != nil {
-		os.Remove(tmp.Name())
 		return "", err
 	}
 	if n > programLimit {
-		os.Remove(tmp.Name())
 		return "", fmt.Errorf("is larger than %d MiB", programLimit>>20)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		os.Remove(tmp.Name())
 		return "", fmt.Errorf("has SHA-256 %s, but this proctor pins %s; nothing was written", got, sum)
 	}
 	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
-		os.Remove(tmp.Name())
 		return "", err
 	}
 	return tmp.Name(), nil

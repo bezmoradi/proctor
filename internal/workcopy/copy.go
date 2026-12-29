@@ -69,7 +69,7 @@ func (e Env) Start(ctx context.Context, src, label string, vars func(dir string)
 		c.Stop = "the copy for " + label + " couldn't be created: " + err.Error()
 		return c
 	}
-	if err := clone(src, dir); err != nil {
+	if err := Clone(src, dir); err != nil {
 		c.Problem = "cannot copy the working tree: " + err.Error()
 		c.Stop = "the copy for " + label + " couldn't be made: " + err.Error()
 		if err := RemoveTree(dir); err != nil {
@@ -142,6 +142,22 @@ func (e Env) StartIn(ctx context.Context, dir, label string, vars func(dir strin
 			return c
 		}
 	}
+	defer func() {
+		c.Down = new(e.script(context.WithoutCancel(ctx), group, down, dir, env, e.DownLimit, filepath.Join(e.LogDir, label+".down.log")))
+		left, err := group.Stop()
+		c.LeftRunning = left
+		if err != nil {
+			c.LeftRunning = append(c.LeftRunning, err.Error())
+		}
+		if c.Down.OK() && e.Marker != "" {
+			if err := os.Remove(e.Marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				c.Leftovers = append(c.Leftovers, e.Marker)
+			}
+		}
+		if !c.Up.OK() || !c.Down.OK() {
+			c.Hidden = lifecycle.EnvFileSecrets(envFile)
+		}
+	}()
 	c.Up = new(e.script(ctx, group, up, dir, env, e.UpLimit, filepath.Join(e.LogDir, label+".up.log")))
 	c.Interrupted = ctx.Err() != nil
 	if c.Up.OK() {
@@ -153,20 +169,6 @@ func (e Env) StartIn(ctx context.Context, dir, label string, vars func(dir strin
 		}
 	} else {
 		c.Problem = "the up script " + c.Up.Problem()
-	}
-	c.Down = new(e.script(context.WithoutCancel(ctx), group, down, dir, env, e.DownLimit, filepath.Join(e.LogDir, label+".down.log")))
-	left, gerr := group.Stop()
-	c.LeftRunning = left
-	if gerr != nil {
-		c.LeftRunning = append(c.LeftRunning, gerr.Error())
-	}
-	if c.Down.OK() && e.Marker != "" {
-		if err := os.Remove(e.Marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			c.Leftovers = append(c.Leftovers, e.Marker)
-		}
-	}
-	if !c.Up.OK() || !c.Down.OK() {
-		c.Hidden = lifecycle.EnvFileSecrets(envFile)
 	}
 	return c
 }

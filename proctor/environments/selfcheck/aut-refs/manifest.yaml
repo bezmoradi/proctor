@@ -1,2 +1,3 @@
 specifications:
   - { id: refs, path: specs/refs.yaml }
+  - { id: status, path: specs/status.yaml }

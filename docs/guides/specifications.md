@@ -89,6 +89,39 @@ steps:
     expect: { equal: { $.status: 200 }, any: { $.body.items: { name: widget, kind: tool } } }
 ```
 
+## Two people at once
+
+Some faults show only when two people act in the same moment: an admin removes a member while that member still writes. `http.burst` sends both requests at once, and each copy says what it does differently and who sends it ([Requests at once](../reference/drivers/apis.md#requests-at-once)):
+
+```yaml
+- id: team
+  do: api.request
+  identity: admin
+  with: { method: POST, path: /api/teams, body: { id: "t-${run.id}", members: [ben] } }
+  expect: { equal: { $.status: 201, $.body.id: "t-${run.id}" } }
+- id: race
+  do: api.burst
+  identity: admin
+  with:
+    method: DELETE
+    path: "/api/teams/t-${run.id}/members/ben"
+    copies:
+      - {}
+      - { method: POST, path: "/api/teams/t-${run.id}/notes", identity: ben, body: { text: hello } }
+  expect:
+    equal: { "$.answers[0].status": 204 }
+    matches: { "$.answers[1].status": "201|403" }
+- id: after
+  do: api.request
+  identity: admin
+  with: { method: GET, path: "/api/teams/t-${run.id}" }
+  expect: { equal: { $.status: 200, $.body.id: "t-${run.id}", $.body.members: [], $.body.notes: [] } }
+```
+
+Both answers to the note are right, since either request may come first. What must hold in both cases is what the last step reads: the member is gone, and so is what they wrote.
+
+One pass doesn't prove that the race can't happen: it shows that it didn't happen this time.
+
 ## Scenarios for one system
 
 A scenario that can only pass on some systems, such as one that reads what `systemctl` says about the application's service, lists them in `os`, from the systems Proctor is released for, `linux` and `darwin` (feature `spec.os`):
@@ -106,7 +139,7 @@ A scenario that can only pass on some systems, such as one that reads what `syst
         contains: { $.stdout_text: "active (running)" }
 ```
 
-A table takes `os` too, for all its rows. On a system `os` doesn't list, the scenario is NOT_RUN `os_not_listed`, with the message `runs only on linux (os); this run is on darwin`, and a driver that only such scenarios use isn't started, unless an invariant, a fixture, the identity check or a relation names it, another driver takes its policy, or it is a fake, which the application may call. A local run whose only scenarios that didn't pass are NOT_RUN `os_not_listed` exits 0 as `partial`, and its `RESULT` line says how many didn't run and why; it isn't a full pass, so an authoritative run exits 2 and `proctor report verdict` refuses the report: run the suite in CI on a system every scenario lists, or keep the scenarios of each system in a suite of their own. A `validate` that passes ends with a note that says how many scenarios don't run on this system, and its exit code stays 0 (feature `validate.os_note`). `proctor mutate` runs every scenario, so a baseline with such a scenario is ERROR. An empty `os`, a system outside that list or one named twice is refused (exit 3, EXE-18), and `proctor diff` lists an `os` added, or a system it lost, as `os_narrowed` ([`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds)).
+A table takes `os` too, for all its rows. On a system `os` doesn't list, the scenario is NOT_RUN `os_not_listed`, with the message `runs only on linux (os); this run is on darwin`, and a driver that only such scenarios use isn't started, unless an invariant, a fixture, the identity check or a relation names it, another driver takes its policy, or it is a `fake` driver, whose fake the application may call. A local run whose only scenarios that didn't pass are NOT_RUN `os_not_listed` exits 0 as `partial`, and its `RESULT` line says how many didn't run and why; it isn't a full pass, so an authoritative run exits 2 and `proctor report verdict` refuses the report: run the suite in CI on a system every scenario lists, or keep the scenarios of each system in a suite of their own. A `validate` that passes ends with a note that says how many scenarios don't run on this system, and its exit code stays 0 (feature `validate.os_note`). `proctor mutate` runs every scenario, so a baseline with such a scenario is ERROR. An empty `os`, a system outside that list or one named twice is refused (exit 3, EXE-18), and `proctor diff` lists an `os` added, or a system it lost, as `os_narrowed` ([`proctor diff` kinds](../reference/diff.md#proctor-diff-kinds)).
 
 ## Step timeouts
 
@@ -314,6 +347,61 @@ In the two sampled modes rows may repeat a combination. An `except` entry still 
 - an exception that names a value outside its dimension, leaves out a column, repeats another, also has a row, or has no reason.
 
 Values are compared as written, before `${...}` is replaced, and with their YAML type, so `"7"` isn't `7`. Only tables cover sets: a table's covered cells are what its steps are sent, which validation checks, while a scenario could only claim a combination that nothing ties to what it does; write such scenarios as a table with `steps` instead. `proctor diff` lists a value no longer in a dimension, or a column that now takes a dimension without it, as `dimension_value_removed`; a removed set, set column, `dimensions` key or table `covers` as `coverage_dropped`; a new exception as `coverage_exception_added`; and a weaker `mode` (`each_combination`, then `pairwise`, then `each_value`) as `coverage_mode_weakened`. A removed row is listed as `table_row_removed`, and when it leaves a combination, pair or value without a row, validation refuses it. Adding a value, a set or a column only adds checks. Feature `tables.covers_modes`.
+
+### A row for each state and move
+
+A thing that goes through a few states, such as an order, fits in one table: a row for each move in each state. An allowed move leads to the next state. A forbidden one is refused and leaves the state as it was:
+
+```yaml
+# proctor/dimensions.yaml
+version: 1
+dimensions:
+  states: [open, paid, shipped, cancelled]
+  moves: [pay, ship, cancel]
+sets:
+  order_moves:
+    columns: { from: states, move: moves }
+```
+
+```yaml
+tables:
+  - id: ORDER-T01
+    name: a move works only in the states it belongs to, and a refused one changes nothing
+    steps:
+      - id: reach
+        do: app.run
+        with: { command: reach, args: ["${uuid.order}", "${row.from}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: move
+        do: app.run
+        with: { command: move, args: ["${row.move}", "${uuid.order}"] }
+        expect: { equal: { $.exit_code: "${row.exit}", $.stdout_json.answer: "${row.answer}" } }
+      - id: after
+        do: app.run
+        with: { command: show, args: ["${uuid.order}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.state: "${row.after}" } }
+    covers: order_moves
+    columns: [case, from, move, exit, answer, after]
+    rows:
+      - [open-pay, open, pay, 0, done, paid]
+      - [open-ship, open, ship, 1, wrong_state, open]
+      - [open-cancel, open, cancel, 0, done, cancelled]
+      - [paid-pay, paid, pay, 1, wrong_state, paid]
+      - [paid-ship, paid, ship, 0, done, shipped]
+      - [paid-cancel, paid, cancel, 0, done, cancelled]
+      - [shipped-pay, shipped, pay, 1, wrong_state, shipped]
+      - [shipped-ship, shipped, ship, 1, wrong_state, shipped]
+      - [shipped-cancel, shipped, cancel, 1, wrong_state, shipped]
+      - [cancelled-pay, cancelled, pay, 1, wrong_state, cancelled]
+      - [cancelled-ship, cancelled, ship, 1, wrong_state, cancelled]
+      - [cancelled-cancel, cancelled, cancel, 1, wrong_state, cancelled]
+```
+
+- `reach` is a script of yours under `proctor/` that makes a new order and brings it to the state with the application's own moves.
+- `covers` makes validation refuse the table when a state and move has no row ([Coverage](#coverage)).
+- Write the rows from the requirement, not from the code, or they agree with its bugs.
+
+The table tries each move once, in a state reached one way, and every `proctor run` runs it, in the pipeline too. When a bug could depend on the way there, or on several orders at once, let `proctor discover` try long mixed sequences with [`states` and `moves`](discovery.md#states-and-forbidden-moves). It runs only locally, so it doesn't replace the table.
 
 ## Cleanup
 
@@ -591,7 +679,7 @@ A line that matches several entries counts for each, and two entries with the sa
 
 A `message`, its text or a mapping's keys and values, can hold references, replaced when the scenario's steps and cleanup are done, before its log is checked: `${run.id}`, `${instance.…}`, `${time.…}`, `${<identity>.<key>}` and values its steps saved, so an entry can match the line about the request a step sent, such as `message: "order ${order_id} failed"` (feature `app_logs.message_references`). A whole reference keeps its value's type, as in `with`, so `{ orderId: "${order_id}" }` matches a saved number as a number, and `$${` is a literal `${`. A table's `expect_logs` is checked once for all its rows, so it can use only what the table's setup saves, and no `${row.…}` (TBL-05). `${secret.…}` (AUTH-07), `${fill(N)}` and `${hmac.sha256(...)}` (EXE-02) and a value saved with `secret: true` (EXE-10) are refused (exit 3), since a line that holds a secret fails the scenario anyway. An entry whose value wasn't saved, because its step didn't pass or didn't run, fails, naming the value. The report's `expected[].message` is the message as compared.
 
-The application's log must never hold a credential or secret Proctor knows: an identity's or variant's credential, a declared secret, a binding `*_env` value or a value a `secret: true` save captured, whether or not its step passed, of 8 characters or more; an identity's `values` aren't secret. A line in a scenario's window that holds one fails the scenario with reason `secret_in_app_log`, naming what it holds but never the value; a secret the line holds escaped, such as a quote written `\"` or a letter written `\u00e9` in JSON or logfmt, also inside JSON logged as text, counts too. After the last scenario, with `app_logs.file`, Proctor reads the whole file once more, so a line written outside every scenario's window, such as at start-up or during an identity or invariant check, fails the run (exit 1) under the report's `app_log_secrets` (feature `app_logs.secrets`). When it can't read the file then, the run is an ERROR (exit 2), whatever the scenarios gave. A file replaced or truncated during the run is read only as it is then, which the report notes.
+The application's log must never hold a credential or secret Proctor knows: an identity's or variant's credential, a declared secret, a binding `*_env` value or a value a `secret: true` save captured, whether or not its step passed, of 8 characters or more; an identity's `values` aren't secret. A line in a scenario's window that holds one fails the scenario with reason `secret_in_app_log`, naming what it holds but never the value; a secret the line holds escaped, such as a quote written `\"` or a letter written `\u00e9` in JSON or logfmt, also inside JSON logged as text, counts too. A value of several lines counts when the log holds all its lines one after the other, whatever stands before the first and after the last, in any [form Proctor hides](../security-model.md#what-proctor-enforces). After the last scenario, Proctor reads the whole log once more, so a line written outside every scenario's window, such as at start-up or during an identity or invariant check, fails the run (exit 1) under the report's `app_log_secrets` (feature `app_logs.secrets`). When it can't read the file then, the run is an ERROR (exit 2), whatever the scenarios gave. A file replaced or truncated during the run is read only as it is then, and a receiver that was restarted or refused log records gives only those it holds, which the report notes. With several instances, once the last one has ended, Proctor looks in each one's log again for what the others learned is a secret since, so its `down` may delete the file or stop the receiver, but not truncate the file, or that second search is left out, which the report notes.
 
 An application that exports its logs over OTLP is checked the same way with `app_logs: { otel: <endpoint> }` in the binding, the address of the `proctor-sim otel` receiver it exports to (see [Telemetry](../reference/drivers/telemetry.md)), instead of `file`; give exactly one of the two (exit 3). The window is the receiver's log records from the scenario's start to its end, whoever sent them, so an undeclared ERROR from any service fails the scenario. A record's level is its `severity`, its message the body (a map body is an object message), and it reads as one JSON line, `{"time","level","msg","service","trace_id","span_id",<attributes>}`, with an attribute whose name clashes with one of those under `attributes`; `expect_logs`, approved logs and redaction work as with a file. A record without a severity is ERROR `app_logs_unparsed` unless `unparsed: allow`, and `format`, `level_field`, `message_field` and `level_numbers` can't be set with `otel` (exit 3). A receiver that refuses log records during a scenario because it's full, refuses a whole log export (OTLP/gRPC, an encoding or data it can't read, a request that is too large), or restarts, makes the scenario ERROR `app_logs_unreadable`. The search for credentials and secrets reads the whole record, also what that line leaves out, such as its resource, its scope and its event name, and what a base64 text decodes to (feature `app_logs.whole_record`).
 
@@ -655,5 +743,5 @@ Proctor doesn't change the application's clock, so a scenario waits for time to 
 - **A run of a command.** A [cli](../reference/drivers/programs.md#cli-checks) command that starts a job lists `FAKETIME` in `step_env`, so each step gives its own time, `with: { command: invoices, env: { FAKETIME: "+40d" } }`, and sets the library in `fixed_env`, since `step_env` can't list a variable starting with `LD_` (CLI-01). A command that runs the job in a container passes both on, such as `docker compose run -e LD_PRELOAD -e FAKETIME -e FAKETIME_DONT_FAKE_MONOTONIC job`.
 - **A service that keeps running.** Give its container the three variables in Compose, with `FAKETIME_TIMESTAMP_FILE` naming a file in a folder the environment mounts and `FAKETIME_NO_CACHE=1` in place of `FAKETIME`; the service then reads its time from the file on every call, and a cli act that writes a new line to it, such as `+40d`, moves the service's clock during the scenario.
 - **What it can't reach.** A statically linked program, a Go program (which reads the clock without the C library, even when linked dynamically), and a program the kernel won't preload into (setuid ones) keep real time; a Go service needs a clock setting of its own for tests. On macOS, `DYLD_INSERT_LIBRARIES` doesn't reach the system's protected programs, so run the application in a Linux container. Check that the program still waits as it should: with the libfaketime of Debian 12 and Alpine 3.22, Python's `time.sleep` (3.11 and 3.12) fails with `OSError: [Errno 22] Invalid argument`, while `select` timeouts and the shell's `sleep` work.
-- **Certificates.** A faked time outside a certificate's validity fails every TLS handshake the program makes. A sim's CA is valid from a minute before the sim starts for 30 days ([HTTP fakes](../reference/drivers/fakes.md#http-fakes)), so keep a faked HTTPS client within that window, such as `+10d`, or give the sim `--cert` and `--key` of your own with the dates the test needs.
+- **Certificates.** A faked time outside a certificate's validity fails every TLS handshake the program makes. A simulator's CA is valid from a minute before the simulator starts for 30 days ([HTTP simulator](../reference/drivers/fakes.md#http-simulator)), so keep a faked HTTPS client within that window, such as `+10d`, or give the simulator `--cert` and `--key` of your own with the dates the test needs.
 - Proctor's `${time...}` references and the report's `time_now` keep the real time, so a step that writes a date for a faked application writes it relative to the faked time itself, such as `${time.today+40d}` for `FAKETIME=+40d`.

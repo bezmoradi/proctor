@@ -201,7 +201,7 @@ func pairProofIDs(base, head map[string]proofVersion) map[string]string {
 
 func proofClaim(p model.Proof) string {
 	rules := func(list []string) []string { return slices.Compact(slices.Sorted(slices.Values(list))) }
-	return canonical([]any{p.Function, rules(p.Requires), rules(p.Ensures)})
+	return canonical([]any{p.Function, rules(p.Requires), rules(p.Ensures), rules(p.Refuses)})
 }
 
 func compareProof(id string, b, h proofVersion) ([]Weakening, []ExpectationChange) {
@@ -239,6 +239,38 @@ func compareProof(id string, b, h proofVersion) ([]Weakening, []ExpectationChang
 			es = append(es, proofChange(id, "ensures", "(none)", strconv.Quote(rule)))
 		}
 	}
+	lost, gained = ruleChanges(b.proof.Refuses, h.proof.Refuses)
+	if len(lost) == len(gained) {
+		for i := range lost {
+			weaken("proof_refuses_changed", "refuses %q became %q; %s the new one describes the same wrong results, so judge it", lost[i], gained[i], rulesAreCompared)
+		}
+	} else {
+		for _, rule := range lost {
+			weaken("proof_refuses_removed", "refuses lost %q, so nothing checks any longer that ensures refuses this wrong result", rule)
+		}
+		for _, rule := range gained {
+			es = append(es, proofChange(id, "refuses", "(none)", strconv.Quote(rule)))
+		}
+	}
+	for _, was := range b.proof.Mutants {
+		i := slices.IndexFunc(h.proof.Mutants, func(m model.ProofMutant) bool { return m.ID == was.ID })
+		if i < 0 {
+			gone := "the mutant (%s) was removed; proctor prove --mutate no longer shows whether the proof notices it"
+			if was.Harmless {
+				gone = "the harmless edit (%s) was removed; proctor prove --mutate no longer shows whether the proof accepts it"
+			}
+			ws = append(ws, Weakening{Proof: id, Mutant: was.ID, Kind: "proof_mutant_removed", Detail: fmt.Sprintf(gone, was.Title)})
+			continue
+		}
+		for _, d := range proofMutantChanges(was, h.proof.Mutants[i]) {
+			ws = append(ws, Weakening{Proof: id, Mutant: was.ID, Kind: "proof_mutant_changed", Detail: d})
+		}
+	}
+	for _, now := range h.proof.Mutants {
+		if !slices.ContainsFunc(b.proof.Mutants, func(m model.ProofMutant) bool { return m.ID == now.ID }) {
+			es = append(es, proofChange(id, "mutants", "(none)", mutantText(now)))
+		}
+	}
 	if b.proof.Name != h.proof.Name {
 		es = append(es, proofChange(id, "name", strconv.Quote(b.proof.Name), strconv.Quote(h.proof.Name)))
 	}
@@ -246,6 +278,24 @@ func compareProof(id string, b, h proofVersion) ([]Weakening, []ExpectationChang
 		es = append(es, proofChange(id, "file", b.file, h.file))
 	}
 	return ws, es
+}
+
+func proofMutantChanges(b, h model.ProofMutant) []string {
+	out := editChanges(b.Edits, h.Edits, b.Harmless && h.Harmless)
+	if b.Harmless != h.Harmless {
+		return append(out, harmlessChange(h.Harmless))
+	}
+	if !slices.Equal(b.KilledBy, h.KilledBy) {
+		out = append(out, fmt.Sprintf("killed_by %s became %s; what must catch it changed", rulesText(b.KilledBy), rulesText(h.KilledBy)))
+	}
+	return out
+}
+
+func rulesText(rules []string) string {
+	if rules == nil {
+		return "(any rule)"
+	}
+	return `["` + strings.Join(rules, `", "`) + `"]`
 }
 
 func ruleChanges(base, head []string) (lost, gained []string) {
@@ -277,7 +327,25 @@ func proofText(p model.Proof) string {
 	if len(p.Requires) > 0 {
 		text += " requires " + quoted(p.Requires) + ","
 	}
-	return text + " ensures " + quoted(p.Ensures)
+	text += " ensures " + quoted(p.Ensures)
+	if len(p.Refuses) > 0 {
+		text += ", refuses " + quoted(p.Refuses)
+	}
+	if len(p.Mutants) > 0 {
+		planted := make([]string, len(p.Mutants))
+		for i, m := range p.Mutants {
+			planted[i] = mutantText(m)
+		}
+		text += ", mutants " + strings.Join(planted, " and ")
+	}
+	return text
+}
+
+func mutantText(m model.ProofMutant) string {
+	if m.Harmless {
+		return fmt.Sprintf("%s (%s, harmless)", m.ID, m.Title)
+	}
+	return fmt.Sprintf("%s (%s)", m.ID, m.Title)
 }
 
 func unlistedProofNote(p string, tree map[string]gitrepo.Entry, listed map[string]bool) string {

@@ -205,6 +205,9 @@ func (v *view) enoughFor() ([]task, error) {
 		out = append(out, t)
 	}
 	for _, x := range v.panics {
+		if v.q.pastPanics {
+			break
+		}
 		add(x.loop, x.doubt(), x.facts, goal{conditions: []Expr{x.reached}}, fmt.Sprintf("that it doesn't panic (%s, at %s)", panicText(x.what, x.or), x.place), "it may panic")
 	}
 	for _, x := range v.gaps {
@@ -274,7 +277,7 @@ func (v *view) ask(ctx context.Context, g goal, wanted []Variable, whole, quick 
 	}
 	question.Definitions = needed(v.definitions, slices.Concat(question.Conditions, reads(wanted)))
 	question.Wanted, question.Whole, question.Quick = wanted, whole, quick
-	return v.q.solver.Find(ctx, question), nil
+	return v.q.meter.Find(ctx, question), nil
 }
 
 func reads(list []Variable) []Expr {

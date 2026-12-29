@@ -28,6 +28,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -233,7 +234,10 @@ func (s *Server) decode(e *Entry, in *incoming, md protoreflect.MessageDescripto
 	e.UnknownFields = hasUnknown(msg)
 	matched, err := s.routes.render(msg)
 	if err != nil {
-		e.MessageInvalid = fmt.Sprintf("the message doesn't render as JSON: %v", cleanProtoErr(err))
+		e.MessageInvalid = "the message doesn't render as JSON"
+		if len(s.routes.redactFields) == 0 {
+			e.MessageInvalid += fmt.Sprintf(": %v", cleanProtoErr(err))
+		}
 		return
 	}
 	kept, _ := s.routes.render(msg)
@@ -416,7 +420,7 @@ func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, controlError{Error: "the fault is not valid: " + err.Error(), Code: "bad_request"})
 		return
 	}
-	if !fakerec.AtEnd(dec) {
+	if !onejson.AtEnd(dec) {
 		writeJSON(w, http.StatusBadRequest, controlError{Error: "trailing data after the fault", Code: "bad_request"})
 		return
 	}

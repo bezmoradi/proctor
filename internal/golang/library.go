@@ -7,32 +7,33 @@ import (
 	"proctor/internal/proof"
 )
 
-func (t *translator) libraryCall(fun ast.Expr) func(*translator, *ast.CallExpr) ([]value, error) {
+func (t *translator) libraryCall(fun ast.Expr) (name string, call func(*translator, *ast.CallExpr) ([]value, error)) {
 	fn, _ := t.function(withoutTypes(fun))
 	if fn == nil {
-		return nil
+		return "", nil
 	}
-	switch fn.FullName() {
+	name = fn.FullName()
+	switch name {
 	case "strings.HasPrefix":
-		return (*translator).hasPrefix
+		return name, (*translator).hasPrefix
 	case "strings.CutPrefix":
-		return (*translator).cutPrefix
+		return name, (*translator).cutPrefix
 	case "strings.TrimPrefix":
-		return (*translator).trimPrefix
+		return name, (*translator).trimPrefix
 	case "strings.HasSuffix":
-		return (*translator).hasSuffix
+		return name, (*translator).hasSuffix
 	case "strings.TrimSuffix":
-		return (*translator).trimSuffix
+		return name, (*translator).trimSuffix
 	case "strings.Contains":
-		return (*translator).containsText
+		return name, (*translator).containsText
 	case "strings.Cut":
-		return (*translator).cut
+		return name, (*translator).cut
 	case "slices.Contains":
-		return (*translator).containsItem
+		return name, (*translator).containsItem
 	case "slices.Equal":
-		return (*translator).equalLists
+		return name, (*translator).equalLists
 	}
-	return nil
+	return "", nil
 }
 
 type sought struct {

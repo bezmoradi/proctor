@@ -4,11 +4,20 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"proctor/internal/model"
 )
 
-const whatIdentity = "identity"
+const (
+	whatIdentity        = "identity"
+	whatCopyIdentity    = "identity of "
+	stepIdentityChanged = "step_identity_changed"
+)
+
+func identityChange(e ExpectationChange) bool {
+	return e.What == whatIdentity || strings.HasPrefix(e.What, whatCopyIdentity)
+}
 
 func identityTypesChanged(b, h *model.Config) []Weakening {
 	var out []Weakening
@@ -26,7 +35,7 @@ func identityTypesChanged(b, h *model.Config) []Weakening {
 func stepIdentitiesChanged(es []ExpectationChange, ws []Weakening, bc, hc *model.Config, bb, hb map[string]bindingDoc) ([]Weakening, []ExpectationChange) {
 	from, to := map[string]map[string]bool{}, map[string]map[string]bool{}
 	for _, e := range es {
-		if e.What != whatIdentity {
+		if !identityChange(e) {
 			continue
 		}
 		if from[e.From] == nil {
@@ -47,18 +56,22 @@ func stepIdentitiesChanged(es []ExpectationChange, ws []Weakening, bc, hc *model
 	var out []Weakening
 	kept := make([]ExpectationChange, 0, len(es))
 	for _, e := range es {
-		if e.What != whatIdentity {
+		if !identityChange(e) {
 			kept = append(kept, e)
 			continue
 		}
 		if identityRenamed(e.From, e.To, from, to, bc, hc, bb, hb) {
 			continue
 		}
-		if covered[e.Scenario+"\x00"+e.Step] {
+		if covered[e.Scenario+"\x00"+e.Step] && (bc.Identities[e.From].Minted || hc.Identities[e.To].Minted) {
 			continue
 		}
-		out = append(out, Weakening{Scenario: e.Scenario, Step: e.Step, Kind: "step_identity_changed",
-			Detail: fmt.Sprintf("identity %s became %s: the step now acts as another user, or as none, so a check that one user can't reach another's data may now test a user against their own; judge whether its expectations still prove what they did", e.From, e.To)})
+		who := "the step"
+		if copied, isCopy := strings.CutPrefix(e.What, whatCopyIdentity); isCopy {
+			who = copied
+		}
+		out = append(out, Weakening{Scenario: e.Scenario, Step: e.Step, Kind: stepIdentityChanged,
+			Detail: fmt.Sprintf("identity %s became %s: %s now acts as another user, or as none, so a check that one user can't reach another's data may now test a user against their own; judge whether its expectations still prove what they did", e.From, e.To, who)})
 	}
 	return out, kept
 }

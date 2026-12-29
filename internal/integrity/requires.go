@@ -1,6 +1,7 @@
 package integrity
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/internal/expr"
 	"proctor/internal/model"
+	"proctor/internal/parallel"
 )
 
 type Build struct {
@@ -316,7 +318,7 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 	if c == nil {
 		return
 	}
-	used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest)
+	used := usedFeatures(c, r.ConfigPath, r.Specs, r.Manifest, r.Proofs)
 	for _, f := range slices.Sorted(maps.Keys(r.fileUses)) {
 		if _, ok := used[f]; !ok {
 			used[f] = r.fileUses[f]
@@ -333,6 +335,12 @@ func (r *Report) checkUsedFeatures(c *model.Config) {
 	for _, mu := range r.Mutants {
 		if _, ok := used["mutants.id_form"]; !ok && model.ID.MatchString(mu.ID) && !capitalMutantID.MatchString(mu.ID) {
 			used["mutants.id_form"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
+		}
+		if _, ok := used["mutants.harmless"]; !ok && mu.Harmless {
+			used["mutants.harmless"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
+		}
+		if _, ok := used["mutants.killed_by_step"]; !ok && slices.ContainsFunc(mu.KilledBy, func(k model.Killer) bool { return k.Step != "" }) {
+			used["mutants.killed_by_step"] = fmt.Sprintf("%s mutant %s", r.MutantsPath, mu.ID)
 		}
 		for _, e := range mu.Edits {
 			if _, ok := used["mutants.protected_paths"]; !ok && checkRelPath(e.File) == nil && Protected(e.File, r.ProtectedRoot, c.ProtectedPaths) && !Protected(e.File, r.ProtectedRoot, nil) {
@@ -493,7 +501,7 @@ var (
 
 var fillMessageDrivers = map[string]bool{"grpc": true, "kafka": true, "lambda": true, "rabbitmq": true, "sqs": true}
 
-func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Manifest) map[string]string {
+func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Manifest, proofs []model.Proof) map[string]string {
 	u := newFeatureUses(c)
 	u.config(cfg)
 	if man != nil {
@@ -512,6 +520,14 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 			}
 		}
 	}
+	for _, p := range proofs {
+		if p.Refuses != nil {
+			u.note("proofs.refuses", p.File+" "+p.ID)
+		}
+		if p.Mutants != nil {
+			u.note("proofs.mutants", p.File+" "+p.ID)
+		}
+	}
 	for i := range c.Invariants {
 		st := &c.Invariants[i]
 		u.step(st, fmt.Sprintf("%s invariant %s", cfg, st.ID), false)
@@ -520,78 +536,86 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		st := &c.Fixtures.Steps[i]
 		u.step(st, fmt.Sprintf("%s fixture %s", cfg, st.ID), false)
 	}
-	for _, sf := range specs {
-		if sf.Spec == nil {
-			continue
-		}
-		for _, t := range sf.Spec.Tables {
-			where := fmt.Sprintf("%s table %s", sf.Path, t.ID)
-			if t.Covers.Kind != 0 {
-				u.note("tables.covers", where)
-			}
-			if t.Steps != nil {
-				u.note("tables.steps", where)
-			}
-			if t.Teardown != nil {
-				u.note("tables.teardown", where)
-			}
-			for j := range t.Cleanup {
-				if model.HoldsRowRefIn(&t.Cleanup[j]) {
-					u.note("tables.cleanup_row", where)
-					break
-				}
-			}
-			if t.Eventually != nil || t.Consistently != nil || t.Never != nil {
-				u.note("table.time", where)
-			}
-		}
-		for i := range sf.Spec.Scenarios {
-			sc := &sf.Spec.Scenarios[i]
-			where := fmt.Sprintf("%s %s", sf.Path, scenarioWhere(sc))
-			if len(sc.Cleanup) > 0 {
-				u.note("cleanup", where)
-			}
-			if sc.OSListed() {
-				u.note("spec.os", where)
-			}
-			if sc.Transcript.Kind == yaml.ScalarNode && sc.Transcript.Value == "true" {
-				u.note("transcripts", where)
-			}
-			if sc.ApprovedLog.Kind == yaml.ScalarNode && sc.ApprovedLog.Value == "true" {
-				u.note("approved_logs", where)
-			}
-			for _, e := range sc.ExpectLogs {
-				if e.Message.Fields != nil {
-					u.note("app_logs.message_object", where+" expect_logs")
-					break
-				}
-			}
-			for _, e := range sc.ExpectLogs {
-				if names, _ := references(e.Message.Value()); len(names) > 0 {
-					u.note("app_logs.message_references", where+" expect_logs")
-					break
-				}
-			}
-			for _, e := range sc.ExpectLogs {
-				if c.AppLogs != nil && !slices.Contains(c.AppLogs.EffectiveLevels(), strings.ToUpper(e.Level)) {
-					u.note("app_logs.expect_any_level", where+" expect_logs")
-					break
-				}
-			}
-			for _, e := range sc.ExpectLogs {
-				if holdsRef(e.Message.Value(), holdsUUID) {
-					u.note("references.uuid", where+" expect_logs")
-					break
-				}
-			}
-			for k, part := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
-				for j := range part {
-					u.step(&part[j], stepIn(where, part[j].ID, k == 1 && rowStep(sc)), k >= 2)
-				}
-			}
+	files := make([]*featureUses, len(specs))
+	parallel.Each(len(specs), func(i int) {
+		files[i] = newFeatureUses(c)
+		files[i].spec(specs[i])
+	})
+	for _, f := range files {
+		for feature, where := range f.used {
+			u.note(feature, where)
 		}
 	}
 	return u.used
+}
+
+func (u *featureUses) spec(sf SpecFile) {
+	for _, t := range sf.Spec.Tables {
+		where := fmt.Sprintf("%s table %s", sf.Path, t.ID)
+		if t.Covers.Kind != 0 {
+			u.note("tables.covers", where)
+		}
+		if t.Steps != nil {
+			u.note("tables.steps", where)
+		}
+		if t.Teardown != nil {
+			u.note("tables.teardown", where)
+		}
+		for j := range t.Cleanup {
+			if model.HoldsRowRefIn(&t.Cleanup[j]) {
+				u.note("tables.cleanup_row", where)
+				break
+			}
+		}
+		if t.Eventually != nil || t.Consistently != nil || t.Never != nil {
+			u.note("table.time", where)
+		}
+	}
+	for i := range sf.Spec.Scenarios {
+		sc := &sf.Spec.Scenarios[i]
+		where := fmt.Sprintf("%s %s", sf.Path, scenarioWhere(sc))
+		if len(sc.Cleanup) > 0 {
+			u.note("cleanup", where)
+		}
+		if sc.OSListed() {
+			u.note("spec.os", where)
+		}
+		if sc.Transcript.Kind == yaml.ScalarNode && sc.Transcript.Value == "true" {
+			u.note("transcripts", where)
+		}
+		if sc.ApprovedLog.Kind == yaml.ScalarNode && sc.ApprovedLog.Value == "true" {
+			u.note("approved_logs", where)
+		}
+		for _, e := range sc.ExpectLogs {
+			if e.Message.Fields != nil {
+				u.note("app_logs.message_object", where+" expect_logs")
+				break
+			}
+		}
+		for _, e := range sc.ExpectLogs {
+			if names, _ := references(e.Message.Value()); len(names) > 0 {
+				u.note("app_logs.message_references", where+" expect_logs")
+				break
+			}
+		}
+		for _, e := range sc.ExpectLogs {
+			if u.c.AppLogs != nil && !slices.Contains(u.c.AppLogs.EffectiveLevels(), strings.ToUpper(e.Level)) {
+				u.note("app_logs.expect_any_level", where+" expect_logs")
+				break
+			}
+		}
+		for _, e := range sc.ExpectLogs {
+			if heldBy(e.Message.Value()).any(isOrHoldsUUID) {
+				u.note("references.uuid", where+" expect_logs")
+				break
+			}
+		}
+		for k, part := range [][]model.Step{sc.Setup, sc.Steps, sc.Cleanup, sc.Teardown} {
+			for j := range part {
+				u.step(&part[j], stepIn(where, part[j].ID, k == 1 && rowStep(sc)), k >= 2)
+			}
+		}
+	}
 }
 
 func (u *featureUses) config(cfg string) {
@@ -609,10 +633,11 @@ func (u *featureUses) config(cfg string) {
 			u.note("run.instances", cfg+" environment.instances")
 		}
 	}
-	if holdsInstanceRef(c.Drivers) || holdsInstanceRef(c.Invariants) {
+	drivers, invariants := heldBy(c.Drivers), heldBy(c.Invariants)
+	if drivers.any(isInstanceValue) || invariants.any(isInstanceValue) {
 		u.note("instance.values", cfg)
 	}
-	if holdsInstanceDir(c.Drivers) || holdsInstanceDir(c.Invariants) {
+	if drivers.any(isInstanceDir) || invariants.any(isInstanceDir) {
 		u.note("instance.dir", cfg)
 	}
 	if c.Fixtures != nil {
@@ -621,7 +646,7 @@ func (u *featureUses) config(cfg string) {
 	if c.Fixtures.Refreshes() {
 		u.note("fixtures.refresh", cfg+" fixtures.refresh")
 	}
-	if holdsEscape(c.Drivers) {
+	if drivers.escape {
 		u.note("references.escape", cfg)
 	}
 	if a := c.AppLogs; a != nil {
@@ -712,39 +737,25 @@ func (u *featureUses) config(cfg string) {
 	}
 }
 
-func browserRoleOrText(with map[string]any) bool {
+func browserSelects(with map[string]any, how func(selector string) bool) bool {
 	texts := []any{with["selector"], with["wait_for"]}
 	if sels, ok := with["selectors"].(map[string]any); ok {
-		for _, k := range slices.Sorted(maps.Keys(sels)) {
-			texts = append(texts, sels[k])
-		}
+		texts = slices.AppendSeq(texts, maps.Values(sels))
 	}
-	for _, t := range texts {
-		if s, ok := t.(string); ok && (strings.HasPrefix(s, "role=") || strings.HasPrefix(s, "text=")) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(texts, func(t any) bool {
+		s, ok := t.(string)
+		return ok && how(s)
+	})
+}
+
+func browserRoleOrText(with map[string]any) bool {
+	return browserSelects(with, func(s string) bool { return strings.HasPrefix(s, "role=") || strings.HasPrefix(s, "text=") })
 }
 
 var browserNth = regexp.MustCompile(`>>\s*nth=-?[0-9]+$`)
 
 func browserPicksOrCounts(with map[string]any) bool {
-	if with["counts"] != nil {
-		return true
-	}
-	texts := []any{with["selector"], with["wait_for"]}
-	if sels, ok := with["selectors"].(map[string]any); ok {
-		for _, k := range slices.Sorted(maps.Keys(sels)) {
-			texts = append(texts, sels[k])
-		}
-	}
-	for _, t := range texts {
-		if s, ok := t.(string); ok && browserNth.MatchString(s) {
-			return true
-		}
-	}
-	return false
+	return with["counts"] != nil || browserSelects(with, browserNth.MatchString)
 }
 
 func (u *featureUses) policy(official string, policy any, where string) {
@@ -887,26 +898,28 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	if st.Repeat != nil {
 		u.note("step.repeat", where)
 	}
-	if holdsInstanceRef([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry, st.Do}) {
+	sent := heldBy(st.With)
+	held := sent.and(heldBy([]any{st.Expect, st.ExpectOneOf, st.Retry}))
+	if held.any(isInstanceValue) || !held.unwritable && heldBy(st.Do).any(isInstanceValue) {
 		u.note("instance.values", where)
 	}
-	if holdsInstanceDir([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}) {
+	if held.any(isInstanceDir) {
 		u.note("instance.dir", where)
 	}
-	if holdsEscape([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}) {
+	if held.escape {
 		u.note("references.escape", where)
 	}
-	if holdsRef([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}, expr.IsTime) {
+	if held.any(expr.IsTime) {
 		u.note("references.time", where)
 	}
-	if holdsRef(st.With, expr.IsHMAC) {
+	if sent.any(expr.IsHMAC) {
 		u.note("references.hmac", where)
 	}
-	if holdsRef([]any{st.With, st.Expect, st.ExpectOneOf, st.Retry}, holdsUUID) {
+	if held.any(isOrHoldsUUID) {
 		u.note("references.uuid", where)
 	}
 	for _, ex := range st.Expects() {
-		if ex != nil && holdsRef([]any{ex.Excludes, ex.Differs}, expr.IsSecret) {
+		if ex != nil && heldBy([]any{ex.Excludes, ex.Differs}).any(refs.ValidSecret) {
 			u.note("references.secret_matchers", where)
 		}
 	}
@@ -933,7 +946,7 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 			}
 		}
 	}
-	if fillMessageDrivers[official] && holdsRef(st.With, expr.IsFill) {
+	if fillMessageDrivers[official] && sent.any(refs.ValidFill) {
 		u.note("references.fill_messages", where)
 	}
 	if official == "dynamodb" && holdsSetForm([]any{st.With, st.Expect, st.ExpectOneOf, st.Save}) {
@@ -1022,6 +1035,13 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 	}
 	if official == "http" && op == "burst" && st.On != "" {
 		u.note("http.burst_jar", where)
+	}
+	for _, cp := range u.c.BurstCopies(st) {
+		for _, key := range []string{"method", "path", "identity", "on"} {
+			if cp[key] != nil {
+				u.note("http.burst_requests", where)
+			}
+		}
 	}
 	if with, isMap := st.With.(map[string]any); isMap && official == "http" && op == "open" {
 		for _, key := range []string{"method", "body", "body_text", "body_base64", "body_fill", "body_file"} {
@@ -1142,21 +1162,9 @@ func StepPaths(st *model.Step) []string {
 
 func expectPaths(ex *model.Expect) []string {
 	var out []string
-	out = append(out, slices.Sorted(maps.Keys(ex.Equal))...)
-	out = append(out, ex.Present...)
-	out = append(out, ex.Absent...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Keys))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Length))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Unordered))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Any))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.None))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Contains))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Counts))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Matches))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Excludes))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.Differs))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.AtLeast))...)
-	out = append(out, slices.Sorted(maps.Keys(ex.AtMost))...)
+	for _, c := range ex.Checks() {
+		out = append(out, c.Path)
+	}
 	return out
 }
 
@@ -1247,19 +1255,48 @@ func (r *Report) checkFactFeatures(c *model.Config, info map[model.StepRef]model
 	r.judgeUsed(u.used)
 }
 
-func holdsInstanceRef(v any) bool {
-	data, err := json.Marshal(v)
-	return err == nil && model.HasInstanceRef(string(data))
+type heldRefs struct {
+	names      []string
+	escape     bool
+	unwritable bool
 }
 
-func holdsInstanceDir(v any) bool {
+func heldBy(v any) heldRefs {
 	data, err := json.Marshal(v)
 	if err != nil {
-		return false
+		return heldRefs{unwritable: true}
 	}
-	names, _ := refs.Names(string(data))
-	return slices.Contains(names, model.InstanceDirRef)
+	var held heldRefs
+	if !bytes.ContainsRune(data, '$') {
+		return held
+	}
+	toks, _ := refs.Scan(string(data))
+	for _, t := range toks {
+		if t.Ref {
+			held.names = append(held.names, t.Name)
+		} else if t.Raw != t.Text {
+			held.escape = true
+		}
+	}
+	return held
 }
+
+func (h heldRefs) and(o heldRefs) heldRefs {
+	if h.unwritable || o.unwritable {
+		return heldRefs{unwritable: true}
+	}
+	return heldRefs{names: slices.Concat(h.names, o.names), escape: h.escape || o.escape}
+}
+
+func (h heldRefs) any(match func(string) bool) bool { return slices.ContainsFunc(h.names, match) }
+
+func isInstanceValue(name string) bool {
+	return name == model.InstanceIndexRef || name == model.InstanceNameRef
+}
+
+func isInstanceDir(name string) bool { return name == model.InstanceDirRef }
+
+func isOrHoldsUUID(name string) bool { return len(expr.UUIDs([]string{name})) > 0 }
 
 var setForms = []string{"$ss", "$ns", "$bs"}
 
@@ -1298,22 +1335,6 @@ func holdsSetForm(v any) bool {
 	}
 	walk(decoded)
 	return found
-}
-
-func holdsRef(v any, match func(string) bool) bool {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return false
-	}
-	names, _ := refs.Names(string(data))
-	return slices.ContainsFunc(names, match)
-}
-
-func holdsUUID(name string) bool { return len(expr.UUIDs([]string{name})) > 0 }
-
-func holdsEscape(v any) bool {
-	data, err := json.Marshal(v)
-	return err == nil && refs.HasEscape(string(data))
 }
 
 func answerFeatures(v any) []string {

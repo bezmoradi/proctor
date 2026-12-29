@@ -161,7 +161,13 @@ type Sequence struct {
 	Length     *SequenceLength              `yaml:"length"`
 	Arguments  map[string]map[string]string `yaml:"arguments"`
 	Domains    map[string]Domain            `yaml:"domains"`
+	MustSee    []MustSee                    `yaml:"must_see"`
 	Model      *SequenceModel               `yaml:"model"`
+}
+
+type MustSee struct {
+	On string    `yaml:"on"`
+	If yaml.Node `yaml:"if"`
 }
 
 const (
@@ -169,10 +175,20 @@ const (
 	ModelValue = "value"
 )
 
+const MoveRefused = "refused"
+
 type SequenceModel struct {
-	Writes  []string             `yaml:"writes"`
-	Deletes []string             `yaml:"deletes"`
-	Reads   map[string]ModelRead `yaml:"reads"`
+	Writes  []string                     `yaml:"writes"`
+	Deletes []string                     `yaml:"deletes"`
+	States  []string                     `yaml:"states"`
+	Start   string                       `yaml:"start"`
+	Moves   map[string]map[string]string `yaml:"moves"`
+	Refused *Expect                      `yaml:"refused"`
+	Reads   map[string]ModelRead         `yaml:"reads"`
+}
+
+func (m *SequenceModel) HasStates() bool {
+	return m != nil && (m.States != nil || m.Start != "" || m.Moves != nil || m.Refused != nil)
 }
 
 type ModelRead struct {

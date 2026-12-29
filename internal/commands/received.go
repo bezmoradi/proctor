@@ -1,8 +1,7 @@
 package commands
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
@@ -91,14 +91,12 @@ func wantsTranscripts(rep *integrity.Report) bool {
 
 func scrubSHA(cfg *model.Config) string {
 	data, _ := json.Marshal(cfg.Transcripts)
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return hexSum(data)
 }
 
 func appLogsSHA(cfg *model.Config) string {
 	data, _ := json.Marshal(cfg.AppLogs)
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return hexSum(data)
 }
 
 func inputHashes(rep *integrity.Report) map[string]string {
@@ -195,7 +193,7 @@ func privateFolder(p string) error {
 	return nil
 }
 
-func checkReceivedFlag(flag, root string) (string, bool, error) {
+func checkReceivedFlag(ctx context.Context, flag, root string) (string, bool, error) {
 	ph, err := resolvePhysical(flag)
 	if err != nil {
 		return "", false, invalidPath("--received %s: %v", flag, err)
@@ -205,8 +203,10 @@ func checkReceivedFlag(flag, root string) (string, bool, error) {
 		return "", false, invalidPath("--received %s: %v", flag, err)
 	}
 	screen := func() error {
-		inside, err := screenOutputFolder(flag, ph, root, false)
+		inside, err := screenOutputFolder(ctx, flag, ph, root, false)
 		switch {
+		case gitrepo.Stopped(err):
+			return fmt.Errorf("--received %w", err)
 		case err != nil:
 			return invalidPath("--received %v", err)
 		case inside:
@@ -232,23 +232,23 @@ func entryCount(n int) string {
 	return fmt.Sprintf("%d %s", n, plural.Word(n, "entry", "entries"))
 }
 
-func defaultReceivedBase(project, root string) (string, error) {
+func defaultReceivedBase(ctx context.Context, project, root string) (string, error) {
 	_, real, err := lifecycle.TempFolder()
 	if err != nil {
 		return "", err
 	}
 	base := filepath.Join(real, receivedBase, projectSegment(project))
-	return base, screenTempFolder(base, root, receivedOutside)
+	return base, screenTempFolder(ctx, base, root, receivedOutside)
 }
 
-func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) (*receivedDir, error) {
+func prepareReceived(ctx context.Context, flag, repoDir string, rep *integrity.Report, runID string) (*receivedDir, error) {
 	root, err := repoRoot(repoDir)
 	if err != nil {
 		return nil, err
 	}
 	needed := wantsTranscripts(rep)
 	if flag != "" {
-		dir, isNew, err := checkReceivedFlag(flag, root)
+		dir, isNew, err := checkReceivedFlag(ctx, flag, root)
 		if err != nil {
 			return nil, err
 		}
@@ -277,7 +277,7 @@ func prepareReceived(flag, repoDir string, rep *integrity.Report, runID string) 
 	if !needed {
 		return nil, nil
 	}
-	base, err := defaultReceivedBase(rep.Config.Project, root)
+	base, err := defaultReceivedBase(ctx, rep.Config.Project, root)
 	if err != nil {
 		return nil, err
 	}

@@ -17,10 +17,8 @@ import (
 )
 
 var (
-	savedRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	valueRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
-	fillRE   = regexp.MustCompile(`^fill\(`)
-	secretRE = regexp.MustCompile(`^secret\.`)
+	savedRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	valueRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 const errDefaultBind = "the default exchange takes no bindings: RabbitMQ binds every queue to it by the queue's own name only, so a message published there reaches only the queue its routing key names, and a queue of the driver's can't receive a copy. To watch what an application publishes to the default exchange, turn on RabbitMQ's firehose in the environment (rabbitmqctl trace_on -p <vhost>) and subscribe to exchange amq.rabbitmq.trace with routing_key \"publish.\", which receives a copy of every message published to the default exchange with the queue it names in its routing_keys header, or check the effect the message has, such as a row in the application's database"
@@ -35,7 +33,7 @@ func (v *validation) add(rule, path, format string, args ...any) {
 
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindObserve}}
-	var argsSchema map[string]any
+	var argsSchema *schema.Schema
 	switch p.Op {
 	case OpPublish:
 		argsSchema = PublishArgsSchema
@@ -114,7 +112,7 @@ func (d *Driver) validatePublish(v *validation, m map[string]any) {
 		default:
 			v.r.Targets = []string{"queue/" + rk}
 			v.r.ExactTargets = []string{"queue/" + rk}
-			if !d.pol.has(d.pol.publishQ, rk) {
+			if !slices.Contains(d.pol.publishQ, rk) {
 				v.add(rulePolicy, "$.with.routing_key", "queue %q isn't in the policy's %s (%s); publish to a queue listed there, or add it to the rabbitmq driver's policy in proctor.yaml", rk, keyPublishQ, listText(d.pol.publishQ))
 			} else {
 				v.r.Uses = append(v.r.Uses, entry(keyPublishQ, rk))
@@ -123,7 +121,7 @@ func (d *Driver) validatePublish(v *validation, m map[string]any) {
 	} else if okEx && v.key("$.with.routing_key", rk) {
 		v.r.Targets = []string{"exchange/" + ex + "/" + refs.Template(rk, "{}")}
 		v.r.ExactTargets = []string{"exchange/" + ex + "/" + rk}
-		if !d.pol.has(d.pol.publishX, ex) {
+		if !slices.Contains(d.pol.publishX, ex) {
 			v.add(rulePolicy, "$.with.exchange", "exchange %q isn't in the policy's %s (%s); publish to an exchange listed there, or add it to the rabbitmq driver's policy in proctor.yaml", ex, keyPublishX, listText(d.pol.publishX))
 		} else {
 			v.r.Uses = append(v.r.Uses, entry(keyPublishX, ex))
@@ -170,7 +168,7 @@ func (d *Driver) validateSubscribe(v *validation, m map[string]any) {
 	if !v.key("$.with.routing_key", rk) {
 		return
 	}
-	if !d.pol.has(d.pol.bindX, ex) {
+	if !slices.Contains(d.pol.bindX, ex) {
 		v.add(rulePolicy, "$.with.exchange", "exchange %q isn't in the policy's %s (%s); subscribe to an exchange listed there, or add it to the rabbitmq driver's policy in proctor.yaml", ex, keyBindX, listText(d.pol.bindX))
 	} else {
 		v.r.Uses = append(v.r.Uses, entry(keyBindX, ex))
@@ -200,7 +198,7 @@ func (d *Driver) validateQueue(v *validation, m map[string]any) {
 	}
 	v.r.Targets = []string{"queue/" + q}
 	v.r.ExactTargets = []string{"queue/" + q}
-	if !d.pol.has(d.pol.observeQ, q) {
+	if !slices.Contains(d.pol.observeQ, q) {
 		v.add(rulePolicy, "$.with.queue", "queue %q isn't in the policy's %s (%s); read a queue listed there, or add it to the rabbitmq driver's policy in proctor.yaml", q, keyObserveQ, listText(d.pol.observeQ))
 		return
 	}
@@ -251,8 +249,8 @@ func (v *validation) key(at, s string) bool {
 		}
 		name := t.Name
 		switch {
-		case name == "run.id", savedRE.MatchString(name), valueRE.MatchString(name), refs.Computed(name), secretRE.MatchString(name):
-		case fillRE.MatchString(name):
+		case name == "run.id", savedRE.MatchString(name), valueRE.MatchString(name), refs.Computed(name), refs.IsSecret(name):
+		case refs.IsFill(name):
 			ok = false
 		default:
 			v.add(ruleArgs, at, "unsupported reference ${%s}: use ${run.id}, ${<identity>.<value>} or a value saved by an earlier step", name)

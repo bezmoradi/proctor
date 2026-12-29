@@ -12,12 +12,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -49,7 +50,7 @@ type Sim struct {
 	mu       sync.Mutex
 	sessions map[string]*live
 	wg       sync.WaitGroup
-	stopping atomic.Bool
+	stopped  bool
 }
 
 func New(f *File, version string, logger *log.Logger) *Sim {
@@ -88,8 +89,8 @@ func (s *Sim) liveOf(server string) []*live {
 }
 
 func (s *Sim) Stop(wait time.Duration) {
-	s.stopping.Store(true)
 	s.mu.Lock()
+	s.stopped = true
 	ls := make([]*live, 0, len(s.sessions))
 	for _, l := range s.sessions {
 		ls = append(ls, l)
@@ -120,9 +121,30 @@ func (s *Sim) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s mcp: no server at %s; %s", SimName, r.URL.Path, s.paths()), Code: "unknown_path"})
 		return
 	}
-	s.wg.Add(1)
+	if !s.enter(w) {
+		return
+	}
 	defer s.wg.Done()
 	s.endpoint(w, r, srv)
+}
+
+func (s *Sim) enter(w http.ResponseWriter) bool {
+	s.mu.Lock()
+	entered := !s.stopped
+	if entered {
+		s.wg.Add(1)
+	}
+	s.mu.Unlock()
+	if !entered {
+		writeJSON(w, http.StatusServiceUnavailable, controlError{Error: stopReason, Code: "stopping"})
+	}
+	return entered
+}
+
+func (s *Sim) stopping() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stopped
 }
 
 func (s *Sim) paths() string {
@@ -154,12 +176,26 @@ func acceptsAll(h http.Header, types ...string) bool {
 }
 
 func (s *Sim) refuse(w http.ResponseWriter, srv *Server, sess string, rec *Message, status int, code int, reason string) {
+	s.refuseLogged(w, srv, sess, rec, status, code, reason, reason)
+}
+
+func (s *Sim) refuseHeader(w http.ResponseWriter, r *http.Request, srv *Server, sess string, rec *Message, status int, name, format string, more ...any) {
+	value := r.Header.Get(name)
+	kept := value
+	if value != "" && s.file.redactHeaders[strings.ToLower(name)] {
+		kept = redact.Mark
+	}
+	say := func(value string) string { return fmt.Sprintf(format, append([]any{value}, more...)...) }
+	s.refuseLogged(w, srv, sess, rec, status, -32600, say(value), say(kept))
+}
+
+func (s *Sim) refuseLogged(w http.ResponseWriter, srv *Server, sess string, rec *Message, status int, code int, reason, logged string) {
 	if rec == nil {
 		rec = &Message{Type: "invalid", Rule: -1}
 	}
-	rec.Server, rec.Session, rec.Transport, rec.Status, rec.Refused = srv.ID, sess, TransportHTTP, status, reason
+	rec.Server, rec.Session, rec.Transport, rec.Status, rec.Refused = srv.ID, sess, TransportHTTP, status, logged
 	s.journal.addMessage(rec, len(rec.Text))
-	s.logf("server %s: refused with %d: %s", srv.ID, status, reason)
+	s.logf("server %s: refused with %d: %s", srv.ID, status, logged)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	b, _ := encode(map[string]any{"jsonrpc": "2.0", "error": rpcError(code, reason)})
@@ -177,7 +213,7 @@ func originOK(r *http.Request) bool {
 
 func (s *Sim) endpoint(w http.ResponseWriter, r *http.Request, srv *Server) {
 	if !originOK(r) {
-		s.refuse(w, srv, "", nil, http.StatusForbidden, -32600, fmt.Sprintf("Origin %q isn't this server's own (%s), so the sim refuses it, as an MCP server must to stop DNS rebinding", r.Header.Get("Origin"), r.Host))
+		s.refuseHeader(w, r, srv, "", nil, http.StatusForbidden, "Origin", "Origin %q isn't this server's own (%s), so the sim refuses it, as an MCP server must to stop DNS rebinding", r.Host)
 		return
 	}
 	switch r.Method {
@@ -193,13 +229,20 @@ func (s *Sim) endpoint(w http.ResponseWriter, r *http.Request, srv *Server) {
 	}
 }
 
+func (s *Sim) sessionNamed(r *http.Request, srv *Server) string {
+	if l := s.lookup(r.Header.Get(sessionHeader)); l != nil && l.srv == srv && l.transport == TransportHTTP {
+		return l.id
+	}
+	return ""
+}
+
 func (s *Sim) sessionOf(w http.ResponseWriter, r *http.Request, srv *Server, rec *Message) *live {
 	sid := r.Header.Get(sessionHeader)
-	l := s.lookup(sid)
+	l := s.lookup(s.sessionNamed(r, srv))
 	switch {
 	case sid == "":
 		s.refuse(w, srv, "", rec, http.StatusBadRequest, -32600, "the request has no Mcp-Session-Id; send the one the answer to initialize gave, or initialize first")
-	case l == nil || l.srv != srv || l.transport != TransportHTTP:
+	case l == nil:
 		s.refuse(w, srv, "", rec, http.StatusNotFound, -32600, "no session of this server has that Mcp-Session-Id; initialize a new session")
 	case l.isEnded():
 		s.refuse(w, srv, sid, rec, http.StatusNotFound, -32600, "the session has ended; initialize a new session")
@@ -211,7 +254,7 @@ func (s *Sim) sessionOf(w http.ResponseWriter, r *http.Request, srv *Server, rec
 
 func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 	if !acceptsAll(r.Header, "application/json", "text/event-stream") {
-		s.refuse(w, srv, r.Header.Get(sessionHeader), nil, http.StatusNotAcceptable, -32600, fmt.Sprintf("Accept is %q, and a POST to an MCP endpoint must accept both application/json and text/event-stream", r.Header.Get("Accept")))
+		s.refuseHeader(w, r, srv, s.sessionNamed(r, srv), nil, http.StatusNotAcceptable, "Accept", "Accept is %q, and a POST to an MCP endpoint must accept both application/json and text/event-stream")
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxMessageRead+1))
@@ -220,24 +263,22 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 	}
 	if len(raw) > MaxMessageRead {
 		rec := &Message{Type: "invalid", Rule: -1}
-		rec.Text, rec.TextTruncated = cutText(raw)
-		rec.Truncated = true
-		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusRequestEntityTooLarge, -32600, fmt.Sprintf("the message is over %d bytes", MaxMessageRead))
+		s.file.keepUnread(rec, raw, onejson.Meant(r.Header.Get("Content-Type"), raw))
+		s.refuse(w, srv, s.sessionNamed(r, srv), rec, http.StatusRequestEntityTooLarge, -32600, fmt.Sprintf("the message is over %d bytes", MaxMessageRead))
 		return
 	}
-	parsed, err := fakerec.DecodeJSON(raw)
+	parsed, err := onejson.Decode(raw)
 	msg, isObject := parsed.(map[string]any)
 	if err != nil || !isObject {
 		rec := &Message{Type: "invalid", Rule: -1}
-		rec.Text, rec.TextTruncated = cutText(raw)
-		rec.Truncated = rec.TextTruncated
+		s.file.keepUnread(rec, raw, onejson.Looks(raw) || err != nil && onejson.Claimed(r.Header.Get("Content-Type")))
 		code, why := -32700, "the body isn't one JSON value"
 		if _, batch := parsed.([]any); batch {
 			code, why = -32600, "a POST holds one JSON-RPC message; batches aren't part of MCP since 2025-06-18"
 		} else if err == nil {
 			code, why = -32600, "the body isn't a JSON-RPC message, which is an object"
 		}
-		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusBadRequest, code, why)
+		s.refuse(w, srv, s.sessionNamed(r, srv), rec, http.StatusBadRequest, code, why)
 		return
 	}
 	typ := classify(msg)
@@ -246,7 +287,7 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 	rec.Method, _ = msg["method"].(string)
 	s.file.keep(rec, msg, raw)
 	if typ == "invalid" {
-		s.refuse(w, srv, r.Header.Get(sessionHeader), rec, http.StatusBadRequest, -32600, whyInvalid(msg))
+		s.refuse(w, srv, s.sessionNamed(r, srv), rec, http.StatusBadRequest, -32600, whyInvalid(msg))
 		return
 	}
 	if typ == "request" && rec.Method == "initialize" {
@@ -266,7 +307,7 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 		s.refuse(w, srv, l.id, rec, http.StatusBadRequest, -32600, fmt.Sprintf("the request has no MCP-Protocol-Version, and the session negotiated %s, which needs it on every request after initialize", negotiated))
 		return
 	case hv != "" && hv != negotiated:
-		s.refuse(w, srv, l.id, rec, http.StatusBadRequest, -32600, fmt.Sprintf("MCP-Protocol-Version is %q, and the session negotiated %q", hv, negotiated))
+		s.refuseHeader(w, r, srv, l.id, rec, http.StatusBadRequest, versionHeader, "MCP-Protocol-Version is %q, and the session negotiated %q", negotiated)
 		return
 	}
 	rec.Server, rec.Session, rec.Transport = srv.ID, l.id, TransportHTTP
@@ -341,12 +382,8 @@ func sessionIfOpen(l *live, open bool) string {
 }
 
 func (s *Sim) openSession(l *live, h http.Header, msg map[string]any, script string) {
-	params, _ := msg["params"].(map[string]any)
 	l.rec = &Session{Server: l.srv.ID, Session: l.id, Transport: l.transport, Headers: s.keptHeaders(h), Open: true, Script: script}
-	if params != nil {
-		l.rec.ClientInfo, l.rec.Capabilities = params["clientInfo"], params["capabilities"]
-		l.rec.ProtocolVersion, _ = params["protocolVersion"].(string)
-	}
+	s.file.keepClient(l.rec, msg)
 	s.journal.addSession(l.rec)
 	s.register(l)
 	s.logf("session %s of server %s opened over %s", l.id, l.srv.ID, l.transport)
@@ -366,7 +403,7 @@ func (s *Sim) keptHeaders(h http.Header) map[string][]string {
 		if s.file.redactHeaders[k] {
 			kept := make([]string, len(v))
 			for i := range kept {
-				kept[i] = Redacted
+				kept[i] = redact.Mark
 			}
 			v = kept
 		}
@@ -466,7 +503,7 @@ func (q *listenStream) take() (rendered, bool) {
 
 func (s *Sim) listen(w http.ResponseWriter, r *http.Request, srv *Server) {
 	if !acceptsAll(r.Header, "text/event-stream") {
-		s.refuse(w, srv, r.Header.Get(sessionHeader), nil, http.StatusNotAcceptable, -32600, fmt.Sprintf("Accept is %q, and a GET to an MCP endpoint must accept text/event-stream", r.Header.Get("Accept")))
+		s.refuseHeader(w, r, srv, s.sessionNamed(r, srv), nil, http.StatusNotAcceptable, "Accept", "Accept is %q, and a GET to an MCP endpoint must accept text/event-stream")
 		return
 	}
 	l := s.sessionOf(w, r, srv, nil)
@@ -537,17 +574,15 @@ func (s *Sim) stdio(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("server %q is not in the sim's file (sha256 %s); its servers are %s", id, s.file.SHA256, s.file.ids()), Code: "unknown_server"})
 		return
 	}
-	if s.ctx.Err() != nil {
-		writeJSON(w, http.StatusServiceUnavailable, controlError{Error: stopReason, Code: "stopping"})
+	if !s.enter(w) {
 		return
 	}
+	defer s.wg.Done()
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		s.logf("stdio relay for server %s: %v", id, err)
 		return
 	}
-	s.wg.Add(1)
-	defer s.wg.Done()
 	conn.SetReadLimit(MaxMessageRead)
 	l := newLive(s.ctx, srv, TransportStdio)
 	out := &stdioOut{conn: conn}
@@ -555,7 +590,7 @@ func (s *Sim) stdio(w http.ResponseWriter, r *http.Request) {
 	_, script := s.behaviour(srv)
 	s.openSession(l, nil, nil, script)
 	stop := context.AfterFunc(l.ctx, func() {
-		if s.stopping.Load() {
+		if s.stopping() {
 			_ = conn.Close(websocket.StatusGoingAway, stopReason)
 			return
 		}
@@ -585,12 +620,11 @@ func (s *Sim) stdio(w http.ResponseWriter, r *http.Request) {
 
 func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 	rec := &Message{Server: l.srv.ID, Session: l.id, Transport: TransportStdio, Rule: -1}
-	parsed, err := fakerec.DecodeJSON(raw)
+	parsed, err := onejson.Decode(raw)
 	msg, isObject := parsed.(map[string]any)
 	if err != nil || !isObject {
 		rec.Type = "invalid"
-		rec.Text, rec.TextTruncated = cutText(raw)
-		rec.Truncated = rec.TextTruncated
+		s.file.keepUnread(rec, raw, onejson.Looks(raw))
 		rec.Refused = "the line isn't a JSON-RPC message, a JSON object on one line"
 		s.journal.addMessage(rec, len(raw))
 		s.refuseLater(l, nil, rpcError(-32700, rec.Refused), out)
@@ -629,13 +663,7 @@ func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 			s.refuseLater(l, msg["id"], rpcError(-32600, "the session isn't initialized: send initialize first"), out)
 			return
 		case rec.Method == "initialize":
-			params, _ := msg["params"].(map[string]any)
-			s.journal.update(func() {
-				if params != nil {
-					l.rec.ClientInfo, l.rec.Capabilities = params["clientInfo"], params["capabilities"]
-					l.rec.ProtocolVersion, _ = params["protocolVersion"].(string)
-				}
-			})
+			s.journal.update(func() { s.file.keepClient(l.rec, msg) })
 		}
 		ctx, cancel := context.WithCancel(l.ctx)
 		l.track(msg["id"], rec, cancel)

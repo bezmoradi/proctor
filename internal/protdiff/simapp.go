@@ -58,17 +58,23 @@ func collectAppRequests(bs, hs map[string]scenarioVersion, bc, hc *model.Config)
 			return
 		}
 		with, _ := st.With.(map[string]any)
-		req := appRequestOf(kind, op, with)
-		if req == nil {
-			return
+		requests := []map[string]any{with}
+		if kind == "http" && op == "burst" {
+			requests = burstRequests(with)
 		}
-		if seen, dup := byText[req.text]; dup {
-			req = seen
-		} else {
-			req.places = map[string]bool{}
-			byText[req.text] = req
+		for _, with := range requests {
+			req := appRequestOf(kind, op, with)
+			if req == nil {
+				continue
+			}
+			if seen, dup := byText[req.text]; dup {
+				req = seen
+			} else {
+				req.places = map[string]bool{}
+				byText[req.text] = req
+			}
+			req.places[place] = true
 		}
-		req.places[place] = true
 	}
 	for _, side := range []map[string]scenarioVersion{hs, bs} {
 		for _, id := range slices.Sorted(maps.Keys(side)) {
@@ -95,6 +101,24 @@ func collectAppRequests(bs, hs map[string]scenarioVersion, bc, hc *model.Config)
 	var out appRequests
 	for _, k := range slices.Sorted(maps.Keys(byText)) {
 		out = append(out, byText[k])
+	}
+	return out
+}
+
+func burstRequests(with map[string]any) []map[string]any {
+	copies, _ := with["copies"].([]any)
+	if len(copies) == 0 {
+		return []map[string]any{with}
+	}
+	out := make([]map[string]any, len(copies))
+	for i, c := range copies {
+		out[i] = map[string]any{"method": with["method"], "path": with["path"]}
+		own, _ := c.(map[string]any)
+		for _, key := range []string{"method", "path"} {
+			if v, given := own[key]; given {
+				out[i][key] = v
+			}
+		}
 	}
 	return out
 }

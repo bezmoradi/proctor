@@ -13,6 +13,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/model"
+	"proctor/internal/runner"
 )
 
 const handlePrefix = "handle "
@@ -115,7 +116,7 @@ func otherCatches(catches []SequenceCatch, shown SequenceCatch, steps int) []Seq
 	return out
 }
 
-func stepNeeds(st model.Step) (saves, uses []string, err error) {
+func stepNeeds(c *model.Config, st model.Step) (saves, uses []string, err error) {
 	data, err := yaml.Marshal(struct {
 		With        any            `yaml:"with,omitempty"`
 		Expect      *model.Expect  `yaml:"expect,omitempty"`
@@ -133,8 +134,10 @@ func stepNeeds(st model.Step) (saves, uses []string, err error) {
 			uses = append(uses, n)
 		}
 	}
-	if st.On != "" {
-		uses = append(uses, handlePrefix+st.On)
+	for _, on := range c.HandlesOf(&st) {
+		if need := handlePrefix + on.Name; !slices.Contains(uses, need) {
+			uses = append(uses, need)
+		}
 	}
 	for name := range st.Save {
 		saves = append(saves, name)
@@ -153,6 +156,14 @@ func (e *engine) seqEntry(cfg model.Sequence) (*seqEntry, string) {
 	for name, dom := range cfg.Domains {
 		en.cols[name] = &column{name: name, dom: dom}
 	}
+	for i := range cfg.MustSee {
+		text, err := flow(&cfg.MustSee[i].If)
+		if err != nil {
+			return en, err.Error()
+		}
+		en.rep.MustSee = append(en.rep.MustSee, MustSee{On: cfg.MustSee[i].On, If: text, Status: ImplicationUnexercised})
+	}
+	en.rep.Model = unsearchedModel(cfg)
 	switch {
 	case !ok:
 		return en, "no listed specification has a scenario " + cfg.From
@@ -162,21 +173,21 @@ func (e *engine) seqEntry(cfg model.Sequence) (*seqEntry, string) {
 	}
 	en.rep.Specification = ref.path
 	for _, st := range ref.sc.Setup {
-		saves, _, err := stepNeeds(st)
+		saves, _, err := stepNeeds(e.base.Config, st)
 		if err != nil {
 			return en, err.Error()
 		}
 		en.setup = append(en.setup, saves...)
 	}
 	for _, st := range ref.sc.Cleanup {
-		_, uses, err := stepNeeds(st)
+		_, uses, err := stepNeeds(e.base.Config, st)
 		if err != nil {
 			return en, err.Error()
 		}
 		en.cleanupUses = append(en.cleanupUses, uses...)
 	}
 	for _, st := range ref.sc.Steps {
-		saves, uses, err := stepNeeds(st)
+		saves, uses, err := stepNeeds(e.base.Config, st)
 		if err != nil {
 			return en, err.Error()
 		}
@@ -228,6 +239,41 @@ func needName(n string) string {
 }
 
 func (en *seqEntry) generate(g *gen, longest bool) ([]string, string) {
+	if g.intn(2) == 0 {
+		if ops, bad := en.generateFrom(g, en.leaveOut(g), longest); bad == "" {
+			return ops, ""
+		}
+	}
+	return en.generateFrom(g, en.cfg.Operations, longest)
+}
+
+func (en *seqEntry) leaveOut(g *gen) []string {
+	left := en.cfg.Operations
+	for _, id := range slices.Backward(en.cfg.Operations) {
+		rest := slices.DeleteFunc(slices.Clone(left), func(op string) bool { return op == id })
+		if g.intn(2) == 0 && en.enough(rest) {
+			left = rest
+		}
+	}
+	return left
+}
+
+func (en *seqEntry) enough(ids []string) bool {
+	given, needed := slices.Clone(en.setup), slices.Clone(en.cleanupUses)
+	roles := map[string]bool{}
+	for _, id := range ids {
+		roles[en.role(id)] = true
+		if op := en.ops[id]; op != nil {
+			given, needed = append(given, op.saves...), append(needed, op.uses...)
+		}
+	}
+	if en.cfg.Model != nil && !((roles[roleWrite] || roles[roleMove]) && roles[roleRead]) {
+		return false
+	}
+	return len(ids) > 0 && !slices.ContainsFunc(needed, func(n string) bool { return !slices.Contains(given, n) })
+}
+
+func (en *seqEntry) generateFrom(g *gen, operations []string, longest bool) ([]string, string) {
 	l := en.cfg.Length
 	want := l.Max
 	if !longest || g.intn(4) == 0 {
@@ -238,7 +284,7 @@ func (en *seqEntry) generate(g *gen, longest bool) ([]string, string) {
 	var ops []string
 	for len(ops) < want {
 		var cands []*seqOp
-		for _, id := range en.cfg.Operations {
+		for _, id := range operations {
 			if op := en.ops[id]; op != nil && en.fits(op, have) {
 				cands = append(cands, op)
 			}
@@ -282,6 +328,7 @@ func (en *seqEntry) compose(id string, ops []string) (model.Scenario, error) {
 	for i, sid := range composedIDs(ops) {
 		sc.Steps[i] = en.ops[steps[i].op].step
 		sc.Steps[i].ID = sid
+		sc.Steps[i].Implications = en.sought(steps[i].op)
 		if err := en.bind(&sc.Steps[i], steps[i], state); err != nil {
 			return sc, err
 		}
@@ -303,6 +350,36 @@ func composedIDs(ops []string) []string {
 	return out
 }
 
+func mustSeeID(i int) string { return fmt.Sprintf("must_see[%d]", i) }
+
+func (en *seqEntry) sought(op string) []model.Implication {
+	var out []model.Implication
+	for i, ms := range en.cfg.MustSee {
+		if ms.On == op {
+			out = append(out, model.Implication{ID: mustSeeID(i), On: ms.On, If: ms.If})
+		}
+	}
+	return out
+}
+
+func (en *seqEntry) see(implied []runner.Implied) {
+	for i := range en.rep.MustSee {
+		ms := &en.rep.MustSee[i]
+		for _, got := range implied {
+			switch {
+			case got.ID != mustSeeID(i):
+				continue
+			case got.Problem != "":
+				noteProblem(&ms.Problems, got.Problem)
+			case got.Applies:
+				ms.Applied++
+				ms.Status = ImplicationExercised
+			}
+			ms.Facts++
+		}
+	}
+}
+
 type seqRun struct {
 	id  string
 	ops []string
@@ -313,17 +390,20 @@ func (e *engine) runSequence(ctx context.Context, en *seqEntry, id string, ops [
 	if prefixes && len(e.base.Config.Invariants) > 0 {
 		first = 1
 	}
+	var last stateRun
 	for k := first; k <= len(ops); k++ {
 		sc, err := en.compose(id, ops[:k])
 		if err != nil {
 			return stateRun{status: runDiscarded, refused: true, reason: err.Error()}, nil
 		}
 		r, cs := en.judged(e.runScenario(ctx, en.ref, sc, true), ops[:k])
+		e.logSequence(en, id, ops[:k], r)
 		if r.status != runHeld {
 			return r, cs
 		}
+		last = r
 	}
-	return stateRun{status: runHeld}, nil
+	return last, nil
 }
 
 func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seqRun) ([]stateRun, [][]SequenceCatch) {
@@ -350,12 +430,24 @@ func (e *engine) runSequenceBatch(ctx context.Context, en *seqEntry, batch []seq
 	for j, r := range e.runScenarios(ctx, en.ref, scs, true) {
 		i := at[j]
 		rs[i], cs[i] = en.judged(r, batch[i].ops)
+		e.logSequence(en, batch[i].id, batch[i].ops, rs[i])
 	}
 	return rs, cs
 }
 
+func (e *engine) logSequence(en *seqEntry, id string, ops []string, r stateRun) {
+	e.logJudged(r.status == runHeld, r.status, r.reason, r.fails, "case", id, "sequence", en.cfg.ID, "steps", ops)
+}
+
 func (en *seqEntry) judged(r stateRun, ops []string) (stateRun, []SequenceCatch) {
-	if r.status != runFailed && r.status != runCaught {
+	if r.status == runDiscarded || r.status == runNotRun {
+		return r, nil
+	}
+	var err error
+	if r.moves, err = en.trace(ops); err != nil {
+		return stateRun{status: runDiscarded, reason: err.Error()}, nil
+	}
+	if r.status == runHeld {
 		return r, nil
 	}
 	values, err := en.argumentTexts(ops)
@@ -380,6 +472,9 @@ func (en *seqEntry) judged(r stateRun, ops []string) (stateRun, []SequenceCatch)
 				return stateRun{status: runDiscarded, reason: "step " + f.Step + " failed, but it isn't one of the sequence's steps"}, nil
 			}
 			c.Kind, c.Step, c.Operation = CatchStep, pos+1, opOf(ops[pos])
+			if t := r.moves[pos]; t.to != "" {
+				c.State, c.Move = t.state, t.to
+			}
 		}
 		if !slices.ContainsFunc(out, func(d SequenceCatch) bool { return d.key() == c.key() }) {
 			out = append(out, c)
@@ -484,9 +579,13 @@ func (e *engine) runDrawn(ctx context.Context, ss *seqSearch, en *seqEntry, seed
 				}
 			case len(cs[i]) > 0:
 				failed++
+				en.see(r.implied)
+				en.search(r.moves, cs[i])
 				ss.note(seqFail{en: en, seed: seed, id: b.id, ops: b.ops, catches: cs[i], skipped: r.skipped}, "")
 			case r.status == runHeld:
 				passed++
+				en.see(r.implied)
+				en.search(r.moves, cs[i])
 			case r.status == runNotRun:
 				notRun++
 				if en.rep.Reason == "" {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/control"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -132,7 +133,7 @@ func (d *driver) applyDefaults(req *http.Request) {
 }
 
 func (d *driver) hidden(name string) bool {
-	if sensitiveHeader(name) {
+	if redact.CredentialHeader(name) {
 		return true
 	}
 	for _, h := range d.defaults {

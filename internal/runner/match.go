@@ -14,10 +14,12 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/secretname"
 	"proctor/internal/expr"
 	"proctor/internal/model"
+	"proctor/internal/runlog"
 )
 
 type subCheck struct {
@@ -830,7 +832,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			fail("value differs")
 			a.explain = r.explainEqual(c.target, c.want, got, red, fact)
 			if c.target == statusPath {
-				a.Response = r.responseCause(fact, red)
+				a.Response, a.responseBytes = r.responseCause(fact, red)
 			}
 		}
 	case "differs":
@@ -1626,7 +1628,7 @@ func cutAdvice(mark, kind string) string {
 	return fmt.Sprintf("the driver keeps only the start of a longer text, so %s can't judge the text after the cut (HTTP-13); assert on a shorter text", kind)
 }
 
-func (r *Runner) responseCause(fact any, red []string) string {
+func (r *Runner) responseCause(fact any, red []string) (text string, whole int) {
 	obj, _ := fact.(map[string]any)
 	if body, isObj := obj["body"].(map[string]any); isObj {
 		var parts []string
@@ -1636,10 +1638,10 @@ func (r *Runner) responseCause(fact any, red []string) string {
 			}
 		}
 		if len(parts) > 0 {
-			return strings.Join(parts, ", ")
+			text = strings.Join(parts, ", ")
+			return text, len(text)
 		}
 	}
-	text := ""
 	switch {
 	case obj[cutTextName] != nil:
 		text, _ = r.redactValue("$."+cutTextName, obj[cutTextName], red).(string)
@@ -1647,12 +1649,10 @@ func (r *Runner) responseCause(fact any, red []string) string {
 		text = CompactJSON(r.redactValue("$.body", obj["body"], red))
 	}
 	if text == "" {
-		return ""
+		return "", 0
 	}
-	if limit := defaultExcerpt + responseSlack; len(text) > limit {
-		text = cut(text, limit)
-	}
-	return "body " + text
+	text = "body " + text
+	return runlog.Head(text, defaultExcerpt+responseSlack), len(text)
 }
 
 func CompactJSON(v any) string {
@@ -1672,17 +1672,17 @@ func (r *Runner) redactAssertion(a Assertion, c check, elem string, red []string
 		switch {
 		case r.listedPath(c.target, red):
 			if a.Expected != nil {
-				a.Expected = redacted
+				a.Expected = redact.Mark
 			}
 			if a.Actual != nil {
-				a.Actual = redacted
+				a.Actual = redact.Mark
 			}
 		case r.sensitiveTarget(c.target):
 			if a.Expected != nil {
-				a.Expected = redacted
+				a.Expected = redact.Mark
 			}
 			if _, names := a.Actual.([]string); names {
-				a.Actual = redacted
+				a.Actual = redact.Mark
 			} else {
 				a.Actual = r.redactValue(c.target, a.Actual, red)
 			}
@@ -1691,10 +1691,10 @@ func (r *Runner) redactAssertion(a Assertion, c check, elem string, red []string
 	case "any", "none":
 		if r.listedPath(c.target, red) {
 			if a.Expected != nil {
-				a.Expected = redacted
+				a.Expected = redact.Mark
 			}
 			if a.Actual != nil {
-				a.Actual = redacted
+				a.Actual = redact.Mark
 			}
 			return a
 		}
@@ -1713,7 +1713,7 @@ func (r *Runner) redactAssertion(a Assertion, c check, elem string, red []string
 		want, isCount := a.Expected.(map[string]any)
 		switch {
 		case r.listedPath(c.target, red):
-			a.Expected = redacted
+			a.Expected = redact.Mark
 		case isCount:
 			where, _ := want["where"].(map[string]any)
 			a.Expected = map[string]any{"where": r.redactWhere(c.target, where, red), "is": want["is"]}
@@ -1935,12 +1935,12 @@ func (r *Runner) redactAt(path redactPath, v any, red []string) any {
 		return nil
 	}
 	if r.listedAt(path, red) {
-		return redacted
+		return redact.Mark
 	}
 	switch x := v.(type) {
 	case string, json.Number, int, int64, uint64, float64:
 		if path.sensitive() {
-			return redacted
+			return redact.Mark
 		}
 	case map[string]any:
 		out := make(map[string]any, len(x))
@@ -2060,7 +2060,7 @@ func (r *Runner) listedPath(p string, red []string) bool {
 		return true
 	}
 	for _, q := range red {
-		if pathUnder(p, q) {
+		if expr.Under(p, q) {
 			return true
 		}
 	}
@@ -2072,7 +2072,7 @@ func listedIn(p string, headers, paths map[string]bool) bool {
 		return true
 	}
 	for q := range paths {
-		if pathUnder(p, q) {
+		if expr.Under(p, q) {
 			return true
 		}
 	}
@@ -2125,14 +2125,10 @@ func (r *Runner) redactExcerpt(text string) string {
 		}
 		name, _, ok := strings.Cut(line, ": ")
 		if ok && r.headers[strings.ToLower(name)] {
-			lines[i] = name + ": " + redacted
+			lines[i] = name + ": " + redact.Mark
 		}
 	}
 	return strings.Join(lines, "\n")
-}
-
-func pathUnder(p, root string) bool {
-	return expr.Under(p, root)
 }
 
 func pathParts(p string) []string {

@@ -1,0 +1,5 @@
+scenarios:
+  - id: STA-001
+    name: another file
+    steps:
+      - { id: status, do: cli.run, with: { command: status }, expect: { equal: { $.exit_code: 0, $.stdout_text: "" } } }

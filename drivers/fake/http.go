@@ -49,7 +49,7 @@ var (
 
 var forbiddenHeaders = map[string]bool{"content-length": true, "transfer-encoding": true, "connection": true}
 
-var httpFailSchema = obj(map[string]any{
+var httpFailSchema = argsOf(map[string]any{
 	"route":   str,
 	"status":  map[string]any{"type": "integer", "minimum": 100, "maximum": 599},
 	"headers": map[string]any{"type": "object", "additionalProperties": str},
@@ -147,14 +147,17 @@ func usageSchema(props map[string]any) map[string]any {
 	return s
 }
 
-var RespondArgsSchema = obj(map[string]any{
+var RespondArgsSchema = argsOf(map[string]any{
 	"route":   str,
 	"answers": map[string]any{"type": "array", "minItems": 1, "maxItems": MaxAnswers, "items": answerSchema},
 	"then":    map[string]any{"type": "string", "enum": []string{ThenRoute, ThenKeep}},
 	"for":     str,
 }, "route", "answers")
 
-var failArgsSchema = unionSchema(httpFailSchema, grpcFailSchema, mailFailSchema)
+var (
+	failArgsSchema   = unionOf(httpFailSchema, grpcFailSchema, mailFailSchema)
+	scriptArgsSchema = unionOf(ScriptArgsSchema, MCPScriptArgsSchema)
+)
 
 func routeTarget(route string) string {
 	if route == AllRoutes || route == "" {

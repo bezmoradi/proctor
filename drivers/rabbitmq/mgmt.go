@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -124,7 +125,7 @@ func (m *management) get(ctx context.Context, path, user, password string, out a
 		if reason == "" {
 			reason = http.StatusText(resp.StatusCode)
 		}
-		return &mgmtError{status: resp.StatusCode, reason: cut(reason, 200)}
+		return &mgmtError{status: resp.StatusCode, reason: reason}
 	}
 	if err := json.Unmarshal(body, out); err != nil {
 		return fmt.Errorf("the management API's answer isn't the JSON it documents: %v", err)
@@ -137,10 +138,12 @@ func (b *binding) mgmtClassify(ctx context.Context, err error, what string) *pro
 	var ne net.Error
 	var verify *tls.CertificateVerificationError
 	switch {
-	case errors.As(err, &me) && me.status == http.StatusUnauthorized:
-		return protocol.Lastingf(protocol.CauseUnreachable, "%s: the management API at %s refused the user name and password in management_url_env (401 %s)", what, b.mgmt.where(), me.reason)
 	case errors.As(err, &me):
-		return protocol.Errorf(protocol.CauseQueryError, "%s: %s", what, b.scrub(me.Error()))
+		reason := cut(b.scrub(me.reason), 200)
+		if me.status == http.StatusUnauthorized {
+			return protocol.Lastingf(protocol.CauseUnreachable, "%s: the management API at %s refused the user name and password in management_url_env (401 %s)", what, b.mgmt.where(), reason)
+		}
+		return protocol.Errorf(protocol.CauseQueryError, "%s: the management API answered %d %s", what, me.status, reason)
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: the management API at %s didn't answer in time", what, b.mgmt.where())
 	case errors.As(err, &verify):
@@ -206,7 +209,7 @@ func (d *Driver) queue(ctx context.Context, p protocol.CallParams, start time.Ti
 	if err := protocol.Decode(p.Args, &a); err != nil {
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "queue: %v", err)
 	}
-	if !d.pol.has(d.pol.observeQ, a.Queue) {
+	if !slices.Contains(d.pol.observeQ, a.Queue) {
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "queue %q isn't in the policy's %s (%s), so nothing is read (%s)", a.Queue, keyObserveQ, listText(d.pol.observeQ), rulePolicy)
 	}
 	what := "read queue " + a.Queue + " in vhost " + d.conn.vhost

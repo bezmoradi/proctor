@@ -103,7 +103,7 @@ func simTargetAllowed(name, wasOfficial, nowOfficial string, was, now any) ([]We
 
 func simTargetWeakening(name string) Weakening {
 	return Weakening{Driver: name, Kind: "sim_target_allowed",
-		Detail: fmt.Sprintf("driver %s's policy gained %s: true, so its target may be a Proctor sim, and its steps may check a fake instead of the application; only a program that is itself a sim, as in Proctor's own checks, needs it, and an authoritative run refuses it", name, model.SimTargetKey)}
+		Detail: fmt.Sprintf("driver %s's policy gained %s: true, so its target may be a Proctor sim, and its steps may check that sim instead of the application; only a program that is itself a sim, as in Proctor's own checks, needs it, and an authoritative run refuses it", name, model.SimTargetKey)}
 }
 
 func addedSimTarget(name string, d model.DriverConfig, policy any) []Weakening {

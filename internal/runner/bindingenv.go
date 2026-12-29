@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"proctor/internal/model"
@@ -66,7 +67,7 @@ func (e *BindingEnv) Names(b *model.Binding) *EnvNames {
 
 func (n *EnvNames) Shown(name string) bool {
 	for _, v := range n.secrets {
-		if len(v) >= minScrubbed && strings.Contains(name, v) {
+		if slices.ContainsFunc(forms(v), func(form string) bool { return strings.Contains(name, form) }) {
 			return false
 		}
 	}

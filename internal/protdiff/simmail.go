@@ -113,7 +113,7 @@ func compareMail(b, h *mailFile) ([]Weakening, []ExpectationChange) {
 			}
 			continue
 		}
-		if changes := jsonPaths("user "+bu.name, anyMap(bu.state), anyMap(hu.state)); len(changes) > 0 {
+		if changes := jsonPaths("user "+bu.name, unlessEmpty(bu.state), unlessEmpty(hu.state)); len(changes) > 0 {
 			ws = append(ws, Weakening{File: file, Kind: "sim_user_changed", Changes: changes,
 				Detail: fmt.Sprintf("mail user %s has other folders, seeded messages, addresses, save_sent or password_env, so what the application reads or where its mail lands is checked against another mailbox", bu.name)})
 		}

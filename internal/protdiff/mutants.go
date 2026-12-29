@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"proctor/internal/gitrepo"
@@ -107,6 +108,10 @@ func compareMutation(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 	}
 	for _, was := range bs.list {
 		now, ok := head[was.ID]
+		if !ok && was.Harmless {
+			weaken(was.ID, "mutant_removed", "the harmless edit (%s) was removed; proctor mutate no longer checks that the specifications accept it", was.Title)
+			continue
+		}
 		if !ok {
 			weaken(was.ID, "mutant_removed", "the mutant (%s) was removed; proctor mutate no longer checks that the specifications catch it", was.Title)
 			continue
@@ -119,12 +124,34 @@ func compareMutation(repo Source, bt, ht map[string]gitrepo.Entry, b, h *model.C
 }
 
 func mutantChanges(b, h model.Mutant) []string {
-	var out []string
-	if len(b.Edits) != len(h.Edits) {
-		out = append(out, fmt.Sprintf("its edits went from %d to %d; the defect it plants changed", len(b.Edits), len(h.Edits)))
+	out := editChanges(b.Edits, h.Edits, b.Harmless && h.Harmless)
+	if b.Harmless != h.Harmless {
+		return append(out, harmlessChange(h.Harmless))
 	}
-	for i := 0; i < len(b.Edits) && i < len(h.Edits); i++ {
-		be, he := b.Edits[i], h.Edits[i]
+	if !slices.Equal(b.KilledBy, h.KilledBy) {
+		out = append(out, fmt.Sprintf("killed_by %s became %s; what must catch it changed", killedText(b.KilledBy), killedText(h.KilledBy)))
+	}
+	return out
+}
+
+func harmlessChange(now bool) string {
+	if now {
+		return "it became harmless; something had to catch it, and now nothing may"
+	}
+	return "it is no longer harmless; nothing was allowed to catch it, and now something must"
+}
+
+func editChanges(b, h []model.Edit, harmless bool) []string {
+	var out []string
+	changed := "the defect it plants changed"
+	if harmless {
+		changed = "the harmless edit changed"
+	}
+	if len(b) != len(h) {
+		out = append(out, fmt.Sprintf("its edits went from %d to %d; %s", len(b), len(h), changed))
+	}
+	for i := 0; i < len(b) && i < len(h); i++ {
+		be, he := b[i], h[i]
 		var what []string
 		if be.File != he.File {
 			what = append(what, fmt.Sprintf("file %s became %s", be.File, he.File))
@@ -142,11 +169,8 @@ func mutantChanges(b, h model.Mutant) []string {
 			what = append(what, fmt.Sprintf("line %s became %s", lineText(be.Line), lineText(he.Line)))
 		}
 		if len(what) > 0 {
-			out = append(out, fmt.Sprintf("edits[%d]: %s; the defect it plants changed", i, strings.Join(what, ", ")))
+			out = append(out, fmt.Sprintf("edits[%d]: %s; %s", i, strings.Join(what, ", "), changed))
 		}
-	}
-	if !equalStrings(b.KilledBy, h.KilledBy) {
-		out = append(out, fmt.Sprintf("killed_by %s became %s; which scenarios must catch it changed", killedText(b.KilledBy), killedText(h.KilledBy)))
 	}
 	return out
 }
@@ -158,11 +182,11 @@ func lineText(l *int) string {
 	return fmt.Sprint(*l)
 }
 
-func killedText(ids []string) string {
-	if ids == nil {
+func killedText(ks []model.Killer) string {
+	if ks == nil {
 		return "(any scenario)"
 	}
-	return "[" + strings.Join(ids, ", ") + "]"
+	return "[" + model.KillerList(ks) + "]"
 }
 
 const ScenarioKillsNoMutant = "scenario_kills_no_mutant"
@@ -191,8 +215,8 @@ func uncaughtScenarios(repo Source, ht map[string]gitrepo.Entry, hc *model.Confi
 	}
 	named := map[string]bool{}
 	for _, m := range ms.list {
-		for _, id := range m.KilledBy {
-			named[id] = true
+		for _, k := range m.KilledBy {
+			named[k.Scenario] = true
 		}
 	}
 	var out []Information

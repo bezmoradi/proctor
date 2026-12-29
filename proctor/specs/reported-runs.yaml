@@ -159,3 +159,838 @@ scenarios:
               left-during: exit 0:   the checkout isn't the tested commit  started|NOT THE COMMIT     driver app|tested commit: left.txt isn't in the commit|RESULT: PASSED
               left-during report: ["left.txt isn't"]
               local: exit 0: RESULT: PASSED
+  - id: RPR-009
+    name: "the report and the terminal of a run on two instances show no value one instance learns is a secret after the other has ended, in a local run, in a rehearsal and where the step that shows the value fails"
+    steps:
+      - id: together
+        do: cli.run
+        with: { command: reported-runs, args: [together] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              local: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              rehearsal: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              failing: exit 1: FAIL     SHOWS|PASS     LEARNS|RESULT: FAILED
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+  - id: RPR-010
+    name: "an approved transcript and log give the same result on one instance and on two, whichever ends first"
+    steps:
+      - id: kept
+        do: cli.run
+        with: { command: reported-runs, args: [kept] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              first: exit 1: transcript_not_approved|FAIL     SHOWS|PASS     LEARNS|RESULT: FAILED
+              received: 0 lines show the value
+              said: 0 lines show the value
+              one: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              received: 0 lines show the value
+              said: 0 lines show the value
+              two: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              received: 0 lines show the value
+              said: 0 lines show the value
+  - id: RPR-011
+    name: "a log line that holds a secret fails the run on one instance and on two, also when another instance learns the secret after the log's own instance has stopped, and the report says when down truncated the log before that"
+    steps:
+      - id: searched
+        do: cli.run
+        with: { command: reported-runs, args: [searched] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              one: exit 1: PASS     SHOWS|PASS     LEARNS|RESULT: FAILED
+              the log: FAIL 1 the secret saved as "value"
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              two: exit 1: PASS     SHOWS|PASS     LEARNS|RESULT: FAILED
+              the log: FAIL 1 the secret saved as "value"
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              emptied: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              the log: PASS 0 (truncated by down)
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+  - id: RPR-012
+    name: "Ctrl-C and SIGTERM end a command that waits for another process's lock on the instance numbers or the checkouts, before it starts anything"
+    steps:
+      - id: held
+        do: cli.run
+        with: { command: reported-runs, args: [held] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              first: exit 0: RESULT: PASSED
+              proctor run --no-progress, slots.lock, SIGINT: waited, ended, exit 2
+              proctor mutate --no-progress, slots.lock, SIGTERM: waited, ended, exit 2
+              proctor env up, slots.lock, SIGINT: waited, ended, exit 2
+              proctor env status, slots.lock, SIGINT: waited, ended, exit 2
+              proctor run --no-progress, checkouts.lock, SIGINT: waited, ended, exit 2
+              proctor mutate --no-progress, checkouts.lock, SIGTERM: waited, ended, exit 2
+  - id: RPR-013
+    name: "SIGTERM and Ctrl-C end validate, approve and drivers pin and the drivers they started"
+    steps:
+      - id: ended
+        do: cli.run
+        with: { command: reported-runs, args: [ended] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              proctor validate, SIGTERM: exit 2, its driver ended
+              proctor approve A-1, SIGTERM: exit 3, its driver ended
+              proctor drivers pin app, SIGTERM: exit 2, its driver ended
+              proctor validate, SIGINT: exit 2, its driver ended
+              proctor approve A-1, SIGINT: exit 3, its driver ended
+              proctor drivers pin app, SIGINT: exit 2, its driver ended
+  - id: RPR-014
+    name: "a run whose drivers aren't ready names every one of them, and one that waiting won't fix ends the wait for all"
+    steps:
+      - id: unready
+        do: cli.run
+        with: { command: reported-runs, args: [unready] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              two that never get ready: exit 2: not ready: driver database: not ready after 1s, the --ready-timeout: no database yet; driver queue: not ready after 1s, the --ready-timeout: no queue yet|RESULT: ERROR
+              one that waiting will not fix: exit 2: not ready: driver database: not ready yet when another driver ended the wait: no database yet; driver queue: the queue is of the wrong kind; not retried, because waiting won't fix it|RESULT: ERROR
+              all ready: exit 0: RESULT: PASSED
+  - id: RPR-015
+    name: "Ctrl-C ends a run that waits for the OpenTelemetry receiver to hand over the application's logs"
+    steps:
+      - id: received
+        do: cli.run
+        with: { command: reported-runs, args: [received] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              logs: exit 2: the receiver was asked, then SIGINT: the run ended|ERROR    A-1|cannot read the application's log after the scenario: the run was interrupted while Proctor waited for the receiver's answer|cannot read the application's log after the last scenario: the run was interrupted while Proctor waited for the receiver's answer|RESULT: ERROR
+  - id: RPR-016
+    name: "an interrupted command stops a git that hangs and then ends itself, instead of waiting for it without end, also while it still looks for the repository a report goes into"
+    steps:
+      - id: hung
+        do: cli.run
+        with: { command: reported-runs, args: [hung] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              healthy: exit 0: RESULT: PASSED
+              run --no-progress, SIGTERM while git status hangs: waited, ended, git ended, exit 2
+                proctor run: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+              run --no-progress, SIGINT while git status hangs: waited, ended, git ended, exit 2
+                proctor run: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+              run --no-progress, SIGTERM while git ls-files hangs: waited, ended, git ended, exit 2
+                proctor run: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true, which proctor report verdict refuses: git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it
+              prove --json, SIGTERM while git status hangs: waited, ended, git ended, exit 2
+                proctor prove: comparing the working tree with its commit failed, so the report says provenance.worktree_dirty: true: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor prove: git status hadn't ended 10s after the interrupt, so Proctor stopped it
+                "git status hadn't ended 10s after the interrupt, so Proctor stopped it"
+                "result": "error",
+              run --no-progress --report ../out/report.json, SIGTERM while git TMP/out hangs: waited, ended, git ended, exit 2
+                proctor run: --report ../out/report.json: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              mutate --report ../out/report.json, SIGINT while git TMP/out hangs: waited, ended, git ended, exit 2
+                proctor mutate: --report ../out/report.json: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+  - id: RPR-017
+    name: "without --instances a run chooses how many to start, from the queue, the maximum, the cores, the memory and the free numbers, says why, and starts as many"
+    steps:
+      - id: chosen
+        do: cli.run
+        with: { command: reported-runs, args: [chosen] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              on 1: 1, since Proctor may use 1 core and chooses at most one instance for every 2, in the order a b c d
+              on 2: 1, since Proctor may use 2 cores and chooses at most one instance for every 2, in the order a b c d
+              on 5: 2, since Proctor may use 5 cores and chooses at most one instance for every 2
+              on 8: 3, the most proctor/proctor.yaml allows (environment.instances.max)
+              on 8: 2, since the selection holds 2 files to share out, and a file runs whole on one instance
+              on 8: 3, the most the base commit's proctor.yaml allows (environment.instances.max)
+              nothing is said:
+              on 8: 1, in the order a
+              on 8: 2
+              on 8: 3
+              two of three numbers are kept up:
+              on 8: 1, since no more of the instance numbers 1 to 3 are free, in the order a b c d
+              on 8: 1, in the order a b c d
+              all are kept up: exit 3: this run needs 1 free instance number, and none of 1 to 3 is free
+              without a maximum:
+              on 8: 1, in the order a b c d
+  - id: RPR-018
+    name: "a passing run without instances.max whose scenarios take 20 seconds or more says how to allow several instances, unless the maximum is set, --instances is given or --brief"
+    steps:
+      - id: longer
+        do: cli.run
+        with: { command: reported-runs, args: [longer] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              unset: proctor run: the scenarios took TIME on 1 instance, since proctor/proctor.yaml has no environment.instances.max; several instances can share them and end sooner: once each instance's up script gives it its own state, such as its own host ports, container names and database, raise instances.max, and Proctor chooses how many this computer can take (docs/guides/parallel-instances.md)
+              one:
+              explicit:
+              brief:
+              report: passed
+  - id: RPR-019
+    name: "the drivers of an instance start and stop at the same time, as the instances of an authoritative run get ready, name their failures in order and are gone after SIGTERM"
+    steps:
+      - id: beside
+        do: cli.run
+        with: { command: reported-runs, args: [beside] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              three drivers of one instance: exit 0: RESULT: PASSED
+                they met each time
+              two that fail, the first one later: exit 2: driver first: hello failed|driver second: hello failed|RESULT: ERROR
+              stopped while two drivers start: exit 2
+              two instances of an authoritative run: exit 0: RESULT: PASSED
+                they met each time
+  - id: RPR-020
+    name: "mutate and discover exit as run does when the instance they start cannot be opened or has no free number"
+    steps:
+      - id: taken
+        do: cli.run
+        with: { command: reported-runs, args: [taken] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              first: exit 0: RESULT: PASSED
+              a lock that can't be opened, run: exit 2: instance folders
+              a lock that can't be opened, mutate: exit 2: instance folders
+              a lock that can't be opened, discover: exit 2: instance folders
+              every instance number taken, run: exit 3: instance 1 is kept up
+              every instance number taken, mutate: exit 3: instance 1 is kept up
+              every instance number taken, discover: exit 3: instance 1 is kept up
+  - id: RPR-021
+    name: "a run reads the log records an application exported once more after the last scenario, on one instance and on two and in a rehearsal, also after the receiver has stopped"
+    steps:
+      - id: collected
+        do: cli.run
+        with: { command: reported-runs, args: [collected] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              one: exit 1: PASS     SHOWS|PASS     LEARNS|RESULT: FAILED
+              the log: FAIL 1 the secret saved as "value"
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              two: exit 1: PASS     SHOWS|PASS     LEARNS|RESULT: FAILED
+              the log: FAIL 1 the secret saved as "value"
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              rehearsal: exit 1: PASS     SHOWS|PASS     LEARNS|RESULT: FAILED
+              the log: FAIL 1 the secret saved as "value"
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+  - id: RPR-022
+    name: "a run names a temporary folder it can't remove without changing its verdict, and ends with an error when it can't remove the environment file"
+    steps:
+      - id: left
+        do: cli.run
+        with: { command: reported-runs, args: [left] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              the base commit's environment: exit 0: proctor run: TMP|couldn't be removed|remove it by hand|RESULT: PASSED
+              nothing left: exit 0: RESULT: PASSED
+              the environment file: exit 2: PROCTOR_ENV_FILE, which can hold secrets|couldn't be removed|RESULT: ERROR
+  - id: RPR-023
+    name: "an interrupt during a command's very first look for the repository stops a git that hangs, or waits for one that ends, and then ends the command"
+    steps:
+      - id: sought
+        do: cli.run
+        with: { command: reported-runs, args: [sought] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run --no-progress --report ../out/report.json, SIGTERM while git rev-parse hangs: waited, ended, git ended, exit 2
+                proctor run: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+                proctor run: no report written: the interrupt came before the path was checked
+              validate --json, SIGINT while git rev-parse hangs: waited, ended, git ended, exit 2
+                proctor validate: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+                "git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it"
+                "result": "error"
+              diff --base HEAD, SIGTERM while git rev-parse hangs: waited, ended, git ended, exit 2
+                proctor diff: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              approve --all, SIGINT while git rev-parse hangs: waited, ended, git ended, exit 2
+                proctor approve: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              validate, SIGTERM while git version hangs: waited, ended, git ended, exit 2
+                proctor validate: git version hadn't ended 10s after the interrupt, so Proctor stopped it
+              validate, SIGTERM while git rev-parse is slow: waited, ended, git ended, exit 2
+                proctor validate: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE) while it looked for the repository
+
+  - id: RPR-024
+    name: "an interrupt while validate, diff, approve, drivers pin or mutants html runs git stops a git that hangs, or waits for one that ends, and then ends the command with exit 2"
+    steps:
+      - id: later
+        do: cli.run
+        with: { command: reported-runs, args: [later] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              validate --json, SIGTERM while git ls-files hangs: waited, ended, git ended, exit 2
+                proctor validate: git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it
+                "git ls-files hadn't ended 10s after the interrupt, so Proctor stopped it"
+                "result": "error"
+              validate, SIGINT while git ls-files is slow: waited, ended, git ended, exit 2
+                proctor validate: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+              validate --commit HEAD, SIGINT while git ls-tree hangs: waited, ended, git ended, exit 2
+                proctor validate: git ls-tree hadn't ended 10s after the interrupt, so Proctor stopped it
+              diff --base HEAD~1, SIGTERM while git merge-base hangs: waited, ended, git ended, exit 2
+                proctor diff: git merge-base hadn't ended 10s after the interrupt, so Proctor stopped it
+              diff --base HEAD~1 --json, SIGINT while git cat-file hangs: waited, ended, git ended, exit 2
+                proctor diff: git cat-file hadn't ended 10s after the interrupt, so Proctor stopped it
+                "git cat-file hadn't ended 10s after the interrupt, so Proctor stopped it"
+                "result": "error"
+              diff --base HEAD~1 --brief, SIGTERM while git ls-tree is slow: waited, ended, git ended, exit 2
+                proctor diff: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+              diff --github-event, SIGTERM while git --verify hangs: waited, ended, git ended, exit 2
+                proctor diff: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              approve --all --received ../received, SIGTERM while git TMP/received hangs: waited, ended, git ended, exit 2
+                proctor approve: --received ../received: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              drivers pin -r ../plain, SIGINT while git TMP/plain hangs: waited, ended, git ended, exit 2
+                proctor drivers pin: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+              mutants html ../out/mutants.json --out ../pages, SIGTERM while git TMP/pages hangs: waited, ended, git ended, exit 2
+                proctor mutants html: --out ../pages: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+  - id: RPR-025
+    name: "a run that chose its number, mutate and discover wait for a free instance number, say so once and stop on Ctrl-C or SIGTERM, and a run with --instances, env up, and a run that only kept-up instances are in the way of are refused"
+    steps:
+      - id: queued
+        do: cli.run
+        with: { command: reported-runs, args: [queued] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              proctor run: waiting: this run needs 1 free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
+              proctor run: waiting: this run needs 1 free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
+              proctor mutate: waiting: this copy of the working tree needs a free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
+              proctor discover: waiting: this copy of the working tree and the reference's need 2 free instance numbers, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
+              who asked for a number is refused:
+              run --instances 1: exit 3: none of 1 to 2 is free
+              env up: exit 3: none of 1 to 2 is free
+              stopped-INT: exit 2, said 1 times that it waits, RESULT: ERROR
+              ERROR     the wait for a free instance number was interrupted
+              stopped-TERM: exit 2, said 1 times that it waits, RESULT: ERROR
+              ERROR     the wait for a free instance number was interrupted
+              once the first one ended:
+              first: exit 0, said 0 times that it waits, RESULT: PASSED
+              second: exit 0, said 1 times that it waits, RESULT: PASSED
+              rehearsed: exit 0, said 1 times that it waits, RESULT: PASSED
+              mutants: exit 0, said 1 times that it waits, RESULT: PASSED
+              campaign: exit 0, said 1 times that it waits, RESULT: NO COUNTEREXAMPLE
+              one is kept up, and one becomes so:
+              proctor run: waiting: this run needs 1 free instance number, and none of 1 to 2 is free: instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it) and instance 2 is held by another run of this project on this machine until it ends
+              third: exit 3, said 1 times that it waits, RESULT: INVALID
+              none of 1 to 2 is free
+              instances 1 and 2 are kept up
+  - id: RPR-026
+    name: "a response the report cuts, and the excerpts of a request and its response, are said to be as long as they are with their secrets hidden, and end without a part of a credential"
+    steps:
+      - id: long
+        do: cli.run
+        with: { command: reported-runs, args: [long-answer] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              A-3000 response {"text":"<3000 x>"}
+              A-3000 request_excerpt {"text":"<3000 x>"}
+              A-3000 response_excerpt {"text":"<3000 x>"}
+              A-9000 response {"text":"<4082 x> [cut at 4096 of 9016 bytes]
+              A-9000 request_excerpt {"text":"<3998 x> [cut at 4096 of 9100 bytes]
+              A-9000 response_excerpt {"text":"<3976 x> [cut at 4096 of 9122 bytes]
+              A-200000 response {"text":"<4082 x> [cut at 4096 of 200016 bytes]
+              A-200000 request_excerpt {"text":"<3996 x> [cut at 4096 of 200102 bytes]
+              A-200000 response_excerpt {"text":"<3974 x> [cut at 4096 of 200124 bytes]
+              A-echoed response parts of the token left: 0 ends: d]","[redacted] [cut at 1031 of 20105 bytes]
+              A-echoed request_excerpt parts of the token left: 0 ends: User-Agent: selfcheck/1
+              A-echoed response_excerpt parts of the token left: 0 ends: [84605 more bytes]
+  - id: RPR-027
+    name: "a run whose scenarios all pass and that doesn't pass itself says why, also with --brief, and keeps its log when its output can't be written"
+    steps:
+      - id: shown
+        do: cli.run
+        with: { command: reported-runs, args: [shown] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              nothing wrong: exit 0: Readiness:       ready|RESULT: PASSED (exit 0, local, non-authoritative)
+              nothing wrong --brief: exit 0: RESULT: PASSED: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 0, local, non-authoritative)
+              not ready: exit 2: Readiness:       instance 2 (shown-02): not ready: driver api: not ready after 1s, the --ready-timeout: GET /ok failed (unreachable): Get "http://127.0.0.1:1/ok": dial tcp 127.0.0.1:1: connect: connection refused|RESULT: ERROR (exit 2, local, non-authoritative)
+              not ready --brief: exit 2: PROCTOR ERROR: instance 2 (shown-02): not ready: driver api: not ready after 1s, the --ready-timeout: GET /ok failed (unreachable): Get "http://127.0.0.1:1/ok": dial tcp 127.0.0.1:1: connect: connection refused|RESULT: ERROR: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 2, local, non-authoritative)
+              invariant: exit 2: Readiness:       ready|ERROR    the environment invariants couldn't be checked before the first scenario, so the instance they errored on ran no scenario (invariant_error)|RESULT: ERROR (exit 2, local, non-authoritative)
+              invariant --brief: exit 2: PROCTOR ERROR: invariant clean (cause timeout): instance 2 (shown-02): GET /slow: request failed: Get "http://127.0.0.1:PORT/slow": context deadline exceeded|RESULT: ERROR: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 2, local, non-authoritative)
+              fixture: exit 2: Readiness:       ready|ERROR    fixtures  [instance 2]  (fixture_failed)|RESULT: ERROR (exit 2, local, non-authoritative)
+              fixture --brief: exit 2: PROCTOR ERROR: fixture seed (fixture_failed, cause unexpected_response) [instance 2]: equal $.status: value differs: expected 200, got 500|RESULT: ERROR: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 2, local, non-authoritative)
+              identity: exit 3: Readiness:       ready|INVALID  identity check: identity "one": GET /me answered 500, not 2xx; check the identity's token and identity_check.path (unexpected_status)|RESULT: INVALID (exit 3, local, non-authoritative)
+              identity --brief: exit 3: PROCTOR INVALID: identity check: identity "one": GET /me answered 500, not 2xx; check the identity's token and identity_check.path (unexpected_status)|RESULT: INVALID: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 3, local, non-authoritative)
+              log: exit 1: Readiness:       ready|FAIL     application log: instance 1 (shown-01): 1 line of the application's log holds the credential of identity "one" outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret; instance 2 (shown-02): 1 line of the application's log holds the credential of identity "one" outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret|RESULT: FAILED (exit 1, local, non-authoritative)
+              log --brief: exit 1: PROCTOR FAIL: application log: instance 1 (shown-01): 1 line of the application's log holds the credential of identity "one" outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret; instance 2 (shown-02): 1 line of the application's log holds the credential of identity "one" outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret|RESULT: FAILED: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 1, local, non-authoritative)
+              the output can't be written: exit 2
+              the log of this run
+              writing the output: write /dev/stdout: file too large
+  - id: RPR-028
+    name: "a secret of several lines that the binding names and no step uses is hidden in what a driver writes to stderr, and in the line of it that a message shows"
+    steps:
+      - id: said
+        do: cli.run
+        with: { command: reported-runs, args: [driver-said] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 2
+              its stderr: the key is [redacted])
+              its stderr: the key is [redacted]
+              its stderr: the key is [redacted]
+              the driver's stderr: the key is [redacted] | parts of the key in the report: 0
+  - id: RPR-029
+    name: "a fill or a secret written wrongly gets the message about its form, and about its place where a driver takes none, never that it is unsupported"
+    steps:
+      - id: refs
+        do: cli.run
+        with: { command: reported-runs, args: [named-refs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              $${fill(0)} in 16 drivers: fill(N) takes N from 1 to 16777216 (16 MiB)
+                its place refused by 16 drivers; called unsupported by: none
+              $${fill(20000000)} in 16 drivers: fill(N) takes N from 1 to 16777216 (16 MiB)
+                its place refused by 16 drivers; called unsupported by: none
+              $${secret.a-b} in 16 drivers: "a-b" isn't a secret's name
+                its place refused by 14 drivers; called unsupported by: none
+  - id: RPR-030
+    name: "a secret of several lines in the application's log is found when the log holds all its lines in a row"
+    steps:
+      - id: found
+        do: cli.run
+        with: { command: reported-runs, args: [spread-found] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              in one window: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: the key is [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              with \r\n in the log: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: the key is [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              with \r\n in the secret: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: the key is [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              as JSON: exit 1
+                A-1 FAIL secret_in_app_log 1 lines:
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              in two writes: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              without a last line break: exit 1
+                A-1 PASS - 0 lines: [redacted]
+                B-1 PASS - 0 lines: [redacted]{"level":"INFO","msg":"fine"}
+                the whole log: FAIL 3 secret "key"
+                lines of the secret in the output, the report and 0 received files: 0
+              over two windows: exit 1
+                A-1 PASS - 0 lines: the key is [redacted]
+                B-1 PASS - 0 lines: [redacted]
+                the whole log: FAIL 3 secret "key"
+                lines of the secret in the output, the report and 0 received files: 0
+              its lines apart: exit 0
+                A-1 PASS - 0 lines: part~two~4712
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 1
+  - id: RPR-031
+    name: "where two lines or more of a secret stand in a row, neither a report, an approved log nor a transcript shows them"
+    steps:
+      - id: shown
+        do: cli.run
+        with: { command: reported-runs, args: [spread-shown] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              after a panic: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              only its first lines: exit 0
+                A-1 PASS - 0 lines: the key is [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              in an approved log: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: [redacted]
+                B-1 FAIL log_not_approved 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 2 received files: 0
+              learned by another instance: exit 1
+                A-1 PASS - 0 lines: [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: FAIL 3 the secret saved as "value"
+                lines of the secret in the output, the report and 0 received files: 0
+              in the lines of a file: exit 1
+                A-1 FAIL transcript_not_approved 0 lines:
+                B-1 FAIL transcript_not_approved 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 3 received files: 0
+  - id: RPR-032
+    name: "a run whose terminal closes or whose reader leaves runs down, stops its drivers, keeps its log and exits 2, and nohup lets it go on"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [gone-run] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run in a scenario, and the terminal closes: exit 2
+                interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+                scripts: up down
+                its log: "why":"hangup signal received"
+              run in up, and the terminal closes: exit 2
+                interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+                scripts: up down
+                its log: "why":"hangup signal received"
+              the reader of run leaves after one line of progress: exit 2
+                scripts: up down
+                its log: "output_not_written":true
+              the reader of a run that passes leaves before its result: exit 2
+                scripts: up down
+                its log: "output_not_written":true
+              run under nohup: exit 1
+                scripts: up down
+                RESULT: FAILED (exit 1, local, non-authoritative)
+              two signals more during down: exit 2
+                scripts: up down
+  - id: RPR-033
+    name: "mutate and discover whose terminal closes or whose reader leaves run down, stop their drivers, keep their log and exit 2"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [gone-copies] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              mutate, and the terminal closes: exit 2
+                interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+                scripts: up down
+                its log: "why":"hangup signal received"
+              discover, and the terminal closes: exit 2
+                interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+                scripts: up down
+                its log: "why":"hangup signal received"
+              the reader of mutate leaves: exit 2
+                scripts: up down up down
+                its log: "output_not_written":true
+              the reader of discover leaves: exit 2
+                scripts: up down
+                its log: "output_not_written":true
+  - id: RPR-034
+    name: "env up whose terminal closes or whose reader leaves keeps no instance up"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [gone-env] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              env up, and the terminal closes: exit 2
+                interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE)
+                scripts: up down
+              the reader of env up leaves: exit 2
+                scripts: up down
+                No instance of gone is up.
+              the reader of env up --json leaves: exit 2
+                scripts: up down
+                No instance of gone is up.
+  - id: RPR-035
+    name: "approve reads no answer to a question that couldn't be written: it exits 2 and approves nothing"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [unasked] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run: exit 1
+              approve A-1 without a reader: exit 2
+                proctor approve: the question couldn't be shown, so no answer was read; 0 of 1 written
+                proctor: writing the output: write /dev/stdout: broken pipe
+                approved files: 0
+              approve --all without a reader: exit 2
+                proctor approve: the question couldn't be shown, so no answer was read; 0 of 2 written
+                proctor: writing the output: write /dev/stdout: broken pipe
+                approved files: 0
+              approve --all to a full disk: exit 2
+                proctor approve: the question couldn't be shown, so no answer was read; 0 of 2 written
+                proctor: writing the output: write /dev/stdout: file too large
+                approved files: 0
+  - id: RPR-036
+    name: "every command whose reader left exits 2 and says that its output couldn't be written, also with --json and for its help"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [unread] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run: exit 0
+              env up: exit 0
+              env status without a reader: exit 2, and says so
+              env status --json without a reader: exit 2, and says so
+              env down --json without a reader: exit 2, and says so
+              No instance of reported-runs is up.
+              diff --base HEAD --working-tree without a reader: exit 2, and says so
+              diff --base HEAD --working-tree --json without a reader: exit 2, and says so
+              report show A-1 TMP/run.json without a reader: exit 2, and says so
+              report verdict TMP/run.json without a reader: exit 1, and says so
+              version without a reader: exit 2, and says so
+              version --json without a reader: exit 2, and says so
+              --help without a reader: exit 2, and says so
+              help run without a reader: exit 2, and says so
+              run --help without a reader: exit 2, and says so
+              completion bash without a reader: exit 2, and says so
+  - id: RPR-037
+    name: "a run shows no line of a secret in any place it writes, whatever form the secret's text has"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [hidden-run] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run: exit 1
+              CUTS FAIL - every form
+              DIES ERROR - every form
+              ERRS FAIL app_logs 11 12
+              ERRS FAIL secret_in_app_log 01 02 03 04 05 06 07 08 09 10 13
+              FAILS ERROR - every form
+              ITEM FAIL log_not_approved 11 12
+              ITEM FAIL secret_in_app_log 01 02 03 04 05 06 07 08 09 10 13
+              KEEPS FAIL transcript_not_approved every form
+              LINES FAIL transcript_not_approved every form
+              LISTS FAIL - every form
+              LOGS FAIL secret_in_app_log 01 02 03 04 05 06 07 08 09 10 13
+              LOGS PASS - 11 12
+              MATCHES FAIL - every form
+              SAYS FAIL - every form
+              WORDS FAIL - every form
+              received files: 29
+              01 1 line
+              02 1 line, break at its end
+              03 3 lines
+              04 26 lines
+              05 break at the end
+              06 \r\n in the text
+              07 \r\n in the value
+              08 as JSON
+              09 as JSON in JSON
+              10 cut in the middle
+              11 its first 2 lines
+              12 2 lines in the middle
+              13 as a pattern
+              lines left                    01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
+              terminal                       0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              progress on stderr             0  0  0  0  0  0  0  0  0  0  0  0  0 none
+              report and --json              0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              run log                        0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              received transcripts and logs  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              report show                    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              run --brief                    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+  - id: RPR-038
+    name: "the last lines of a failed prepare, up or down show no line of a secret, whatever form its text has"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [hidden-scripts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run, prepare failing: exit 2
+              run, up and down failing: exit 2
+              01 1 line
+              02 1 line, break at its end
+              03 3 lines
+              04 26 lines
+              05 break at the end
+              06 \r\n in the text
+              07 \r\n in the value
+              08 as JSON
+              09 as JSON in JSON
+              10 cut in the middle
+              11 its first 2 lines
+              12 2 lines in the middle
+              13 as a pattern
+              lines left              01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
+              prepare fails: terminal  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              prepare fails: log_tail  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              prepare fails: run log   0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              up fails: terminal       0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              up fails: log_tail       0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              up fails: run log        0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+  - id: RPR-039
+    name: "mutate, its pages and discover show no line of a secret, whatever form its text has"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [hidden-copies] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              mutate: exit 2 killed 13   survived 0   killed_elsewhere 0   error 13   not_run 0
+              discover: exit 1
+              mutants html: exit 0
+              01 1 line
+              02 1 line, break at its end
+              03 3 lines
+              04 26 lines
+              05 break at the end
+              06 \r\n in the text
+              07 \r\n in the value
+              08 as JSON
+              09 as JSON in JSON
+              10 cut in the middle
+              11 its first 2 lines
+              12 2 lines in the middle
+              13 as a pattern
+              lines left          01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
+              mutate: terminal     0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              mutate: report       0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              mutate: run log      0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              discover: terminal   0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              discover: report     0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              discover: run log    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              mutants html: pages  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+  - id: RPR-040
+    name: "a rehearsed authoritative run shows no line of a secret, whatever form its text has"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [hidden-rehearsal] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run --authoritative --rehearse: exit 1
+              01 1 line
+              02 1 line, break at its end
+              03 3 lines
+              04 26 lines
+              05 break at the end
+              06 \r\n in the text
+              07 \r\n in the value
+              08 as JSON
+              09 as JSON in JSON
+              10 cut in the middle
+              11 its first 2 lines
+              12 2 lines in the middle
+              13 as a pattern
+              lines left             01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
+              rehearsal: terminal     0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              rehearsal: report       0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              rehearsal: report show  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+  - id: RPR-041
+    name: "env up and env down whose script fails show no line of a secret, whatever form its text has"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [hidden-env] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              env up, up failing: exit 2
+              env down, down failing: exit 2
+              01 1 line
+              02 1 line, break at its end
+              03 3 lines
+              04 26 lines
+              05 break at the end
+              06 \r\n in the text
+              07 \r\n in the value
+              08 as JSON
+              09 as JSON in JSON
+              10 cut in the middle
+              11 its first 2 lines
+              12 2 lines in the middle
+              13 as a pattern
+              lines left 01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
+              env up    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              env down  0  0  0  0  0  0  0  0  0  0  0  0  0 shown

@@ -1,0 +1,15 @@
+scenarios:
+  - id: G-001
+    name: a driver that writes what is no answer, then says why and ends
+    steps:
+      - id: ends
+        do: garbled.answer
+        with: { then: end }
+        expect: { equal: { $.answered: true } }
+  - id: G-002
+    name: a driver that says why, writes what is no answer and stays
+    steps:
+      - id: stays
+        do: garbled.answer
+        with: { then: stay }
+        expect: { equal: { $.answered: true } }

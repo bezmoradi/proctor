@@ -158,7 +158,7 @@ func (ca *CA) Leaf(dns []string, ips []net.IP) (tls.Certificate, error) {
 	return tls.Certificate{Certificate: [][]byte{leafDER}, PrivateKey: leafKey}, nil
 }
 
-func WriteCA(path string, data []byte) error {
+func WriteCA(path string, data []byte) (err error) {
 	if info, err := os.Lstat(path); err == nil {
 		if info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("--ca-out %s is a symbolic link; name a plain file", path)
@@ -174,7 +174,11 @@ func WriteCA(path string, data []byte) error {
 		return err
 	}
 	name := tmp.Name()
-	defer os.Remove(name)
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(name))
+		}
+	}()
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return err

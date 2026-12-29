@@ -3,8 +3,6 @@ package commands
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -198,7 +195,13 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 		return pinFail(exitInvalid, "%s", o.badFlags)
 	}
 	repoDir := ""
-	r, err := gitrepo.Open(o.repo)
+	opening, opened := interruptContext(stderr)
+	defer opened()
+	r, err := gitrepo.Open(opening, o.repo)
+	if opening.Err() != nil {
+		return pinFail(exitError, "%v", interruptError(err))
+	}
+	opened()
 	if err != nil {
 		var plain *gitrepo.NotRepositoryError
 		if !errors.As(err, &plain) {
@@ -252,7 +255,7 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 			return pinFail(exitIntegrity, "%s: %s (INT-21)", f.Path, f.Message)
 		}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := interruptContext(stderr)
 	defer stop()
 	docker, err := exec.LookPath("docker")
 	if err != nil {
@@ -307,8 +310,7 @@ func resolveTag(ctx context.Context, docker string, d *pinDriver) error {
 		}
 		return pinFail(exitError, "driver %s: cannot read %s from its registry with docker buildx imagetools inspect: %v %s; nothing was written", d.Name, d.reference, err, msg)
 	}
-	sum := sha256.Sum256(out.Bytes())
-	d.Digest = "sha256:" + hex.EncodeToString(sum[:])
+	d.Digest = "sha256:" + hexSum(out.Bytes())
 	d.Image = d.reference + "@" + d.Digest
 	d.Platforms = []string{}
 	var m struct {

@@ -77,6 +77,7 @@ check "Go modules" "" sh scripts/check-go.sh modules
 check "Lint" "" sh scripts/lint.sh go
 check "Architecture" "" sh scripts/check-arch.sh
 check "Build" "" sh scripts/check-build.sh
+check "Data races" "$clean" go run -C scripts/measure . race
 check "Cross-builds" "" sh scripts/check-go.sh cross
 archives="the release archives weren't built"
 check "Release archives" "$clean" scripts/release.sh 0.0.0-rehearsal "$tmp/dist" && archives=

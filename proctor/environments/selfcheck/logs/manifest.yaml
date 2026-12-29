@@ -1,0 +1,2 @@
+specifications:
+  - { id: logs, path: specs/logs.yaml }

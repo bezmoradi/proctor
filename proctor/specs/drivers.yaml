@@ -1166,7 +1166,7 @@ scenarios:
               - { $.id: HOP-002, $.result: PASS }
 
   - id: DRV-033
-    name: header_lines refuses a header headers sets too, a name known only once the step runs, and a header a specification can't set, chunked needs a body, and http.burst refuses one copy, a copy that changes the path or sets Host, an incomplete header line and a claim on no status
+    name: header_lines refuses a header headers sets too, a name known only once the step runs, and a header a specification can't set, chunked needs a body, and http.burst refuses one copy, a copy that sets chunked or Host, an incomplete header line and a claim on no status
     steps:
       - id: refused
         do: cli.run
@@ -1181,7 +1181,138 @@ scenarios:
               - "INVALID   AUTH-02 "
               - "steps[4] (no-body): $.with.chunked: chunked says how a body is sent, but the request has none"
               - "steps[5] (one-copy): $.with.copies: copies must be a whole number from 2 to 50, or a list of that many changes, not 1\n"
-              - "steps[6] (odd-copy): $.with.copies: copies[1] has \"path\"; a copy changes only query, headers, header_lines, body, body_text\n"
+              - "steps[6] (odd-copy): $.with.copies: copies[1] has \"chunked\"; a copy changes only method, path, identity, on, query, headers, header_lines, body, body_text\n"
               - "steps[7] (bad-copy): $.with.copies[1].headers: header \"Host\" can't be set by a specification"
               - "steps[8] (listed): $.with.copies: copies[1].header_lines[0] must be { name, value }, not "
               - "steps[9] (no-status): $.expect: a burst must say what its answers' statuses are"
+
+  - id: DRV-034
+    name: "the drivers of databases, tables and queues take the credentials out of what a server answers, also a password a server names in a URL or after password="
+    steps:
+      - id: stores
+        do: cli.run
+        with: { command: driver-secrets, args: [stores] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              redis: HELLO on 127.0.0.1:PORT: the server refused the binding's username and password: WRONGPASS nobody signs in with [redacted]
+              postgres: connection shop: no entry for [redacted], password=[redacted] or postgres://shop:[redacted]@db/shop (SQLSTATE 28P01)
+              mysql: connection shop: no entry for [redacted], password=[redacted] or shop:[redacted]@tcp(db:3306)/shop (error 1040, SQLSTATE 08004)
+              mongodb: connection shop: no entry for [redacted] or mongodb://shop:[redacted]@db (code 18 AuthenticationFailed)
+              cassandra: connection shop to 127.0.0.1:PORT: gocql: unable to create session: unable to discover protocol version: nobody signs in with [redacted]
+              dynamodb: invalid_request: table orders (shop-orders): no entry for [redacted] of [redacted] (ValidationException)
+              sqs: queue jobs (shop-jobs): resolving its URL: ValidationException: no entry for [redacted] of [redacted]
+
+  - id: DRV-035
+    name: "the kafka and rabbitmq drivers take the credentials out of what a broker and its management API answer, however they are escaped"
+    steps:
+      - id: brokers
+        do: cli.run
+        with: { command: driver-secrets, args: [brokers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              kafka: metadata from 127.0.0.1:PORT: the brokers refused the binding's SASL login: SASL_AUTHENTICATION_FAILED: SASL Authentication failed.: nobody signs in with [redacted]
+              rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
+              rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
+              rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
+              rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
+              rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
+              rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
+              rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
+              rabbitmq: read queue jobs in vhost /: the management API answered 500 a note on [redacted]
+              rabbitmq: read queue jobs in vhost /: the management API at http://127.0.0.1:PORT refused the user name and password in management_url_env (401 [redacted])
+              rabbitmq: read queue jobs in vhost /: the management API answered 500 190 a and [redacted...
+
+  - id: DRV-036
+    name: "the ws driver takes a credential out of an address and a refused handshake's headers and body, and the mcp driver says once which server didn't answer"
+    steps:
+      - id: services
+        do: cli.run
+        with: { command: driver-secrets, args: [services] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              ws no server: connect /live?key=[hidden]: failed to WebSocket dial: failed to send handshake request: Get "http://127.0.0.1:PORT/live?key=[hidden]": dial tcp 127.0.0.1:PORT: connect: connection refused
+              ws query: seen ['nothing'], cut False: "nobody signs in with [hidden] at /live?key=[hidden]"
+              ws header: seen ['[hidden]'], cut False: "nobody signs in with [hidden] at /live"
+              ws long: seen None, cut True: "1024 y"
+              ws whole: seen None, cut False: "1024 y"
+              ws cut: seen None, cut True: "1015 x and "
+              mcp no server: GET http://127.0.0.1:PORT: dial tcp 127.0.0.1:PORT: connect: connection refused
+              sqs cut: 4090 x and [redac...
+
+  - id: DRV-037
+    name: "the mysql, postgres and mongodb drivers say how to write a connection string that doesn't parse without repeating a part of it"
+    steps:
+      - id: bindings
+        do: cli.run
+        with: { command: driver-secrets, args: [bindings] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              mysql shop:KEY(127.0.0.1:3306)/shop: binding: connection shop: the DSN's network, the text between its @ and its (, isn't tcp or unix; give the DSN in the form user:password@tcp(host:3306)/database (MYSQL-01)
+              mysql shop:KEY/shop: binding: connection shop: the DSN doesn't parse; give it in the form user:password@tcp(host:3306)/database (MYSQL-01)
+              mysql shop:a/KEY%zz@tcp(127.0.0.1:3306): binding: connection shop: the DSN doesn't parse; give it in the form user:password@tcp(host:3306)/database (MYSQL-01)
+              mysql shop:a/b?tls=KEY@tcp(127.0.0.1:3306): binding: connection shop: the DSN doesn't parse; give it in the form user:password@tcp(host:3306)/database (MYSQL-01)
+              mysql shop:a/b?parseTime=KEY@tcp(127.0.0.1:3306): binding: connection shop: the DSN doesn't parse; give it in the form user:password@tcp(host:3306)/database (MYSQL-01)
+              postgres postgres://shop:KEY: connection shop: the connection string doesn't parse
+              postgres postgres://shop:a/KEY@127.0.0.1:5432/shop: connection shop: the connection string doesn't parse
+              mongodb mongodb://shop:KEY: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: port must be an integer; correct the URI in the variable (MONGO-04)
+              mongodb mongodb://shop:KEY/?tls=true: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: port must be an integer; correct the URI in the variable (MONGO-04)
+              mongodb mongodb://shop:a/KEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: unescaped slash in password; correct the URI in the variable (MONGO-04)
+              mongodb mongodb://shop:a@KEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: unescaped @ sign in user info; correct the URI in the variable (MONGO-04)
+              mongodb mongodb://shop:a:KEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid connection string: unescaped colon in password; correct the URI in the variable (MONGO-04)
+              mongodb mongodb://shop:%zzKEY@127.0.0.1/: binding: connection shop: the URI doesn't parse: error parsing uri: invalid percent-encoding in password; correct the URI in the variable (MONGO-04)
+
+  - id: DRV-038
+    name: "the http, ws and sqs drivers read a text as JSON only when it is one JSON value that gives no key twice, and the http driver says what is wrong with a body that claims to be JSON"
+    steps:
+      - id: values
+        do: cli.run
+        with: { command: driver-secrets, args: [values] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              http, an object as text/plain: body {"a": [{"b": 1}, {"b": 2}], "c": {"b": 1.5}}
+              http, an object as application/problem+json; charset=utf-8: body {"a": [{"b": 1}, {"b": 2}], "c": {"b": 1.5}}
+              http, a key twice as text/plain: text "{\"a\": {\"b\": 1, \"b\": 2}}" (duplicate object key "b")
+              http, a key twice as application/problem+json; charset=utf-8: text "{\"a\": {\"b\": 1, \"b\": 2}}" (duplicate object key "b")
+              http, a key twice after a list as text/plain: text "{\"a\": [1], \"a\": 2}" (duplicate object key "a")
+              http, a key twice after a list as application/problem+json; charset=utf-8: text "{\"a\": [1], \"a\": 2}" (duplicate object key "a")
+              http, two values as text/plain: text "{} {}" (no reason)
+              http, two values as application/problem+json; charset=utf-8: text "{} {}" (trailing data after the JSON value)
+              http, a stray end as text/plain: text "{\"a\": 1}}" (no reason)
+              http, a stray end as application/problem+json; charset=utf-8: text "{\"a\": 1}}" (trailing data after the JSON value)
+              http, nothing as text/plain: text null (no reason)
+              http, nothing as application/problem+json; charset=utf-8: text null (no reason)
+              http, a number as text/plain: body 42
+              http, a number as application/problem+json; charset=utf-8: body 42
+              http, words as text/plain: text "forty-two" (no reason)
+              http, words as application/problem+json; charset=utf-8: text "forty-two" (invalid character 'o' in literal false (expecting 'a'))
+              ws, an object: {"a": [{"b": 1}, {"b": 2}], "c": {"b": 1.5}}
+              ws, a key twice: "no JSON"
+              ws, a key twice after a list: "no JSON"
+              ws, two values: "no JSON"
+              ws, a stray end: "no JSON"
+              ws, nothing: "no JSON"
+              ws, a number: 42
+              ws, words: "no JSON"
+              sqs, an object: {"a": [{"b": 1}, {"b": 2}], "c": {"b": 1.5}}
+              sqs, a key twice: "no JSON"
+              sqs, a key twice after a list: "no JSON"
+              sqs, two values: "no JSON"
+              sqs, a stray end: "no JSON"
+              sqs, nothing: "no JSON"
+              sqs, a number: 42
+              sqs, words: "no JSON"

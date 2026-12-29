@@ -66,7 +66,7 @@ Then give the project one command that runs the suite on your machine the way th
 Before you call a suite done, run it once with something slowed down on purpose, and read every failure: each one is a scenario that relied on speed, or a bug that only a slow machine shows.
 
 - **The application:** give its container less CPU, such as `docker update --cpus 0.2 <container>` while `proctor env up` keeps the environment there, then `proctor run --reuse-instance <n>`. An application that mostly waits barely notices that, so make its own work take longer instead, through its input or a setting it has.
-- **What it calls:** give a simulator's route a `delay` ([HTTP fakes](../reference/drivers/fakes.md#http-fakes)).
+- **What it calls:** give a simulator's route a `delay` ([HTTP simulator](../reference/drivers/fakes.md#http-simulator)).
 - **A program it starts:** put a script of the same name before it on the application's `PATH`, which sleeps a second or two and then runs the real one.
 
 Undo it afterwards: a slowed copy of the environment isn't part of the suite.

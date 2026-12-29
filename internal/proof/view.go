@@ -202,10 +202,10 @@ func (v *view) find(ctx context.Context, g goal, quick bool) Answer {
 	}
 	question.Wanted, question.Quick = v.q.function.Params, quick
 	question.Whole = v.writes() != v.q.turned
-	a := v.q.solver.Find(ctx, question)
+	a := v.q.meter.Find(ctx, question)
 	if a.Undecided != "" && len(question.Memories) > 0 && ctx.Err() == nil {
 		question.Whole = !question.Whole
-		if other := v.q.solver.Find(ctx, question); other.Undecided == "" {
+		if other := v.q.meter.Find(ctx, question); other.Undecided == "" {
 			a, v.q.turned = other, !v.q.turned
 		}
 	}
@@ -435,6 +435,9 @@ func (v *view) settleAll(ctx context.Context, unshown []doubt) (broken *doubt, m
 }
 
 func (v *view) calm(ctx context.Context) bool {
+	if v.q.pastPanics {
+		return true
+	}
 	panics := Truth(false)
 	for _, d := range v.doubts {
 		if d.rule == nil {

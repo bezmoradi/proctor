@@ -8,12 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/gitrepo"
 	"proctor/internal/model"
-	"proctor/internal/strictyaml"
 )
 
 type bindingDoc struct {
@@ -28,32 +25,22 @@ const (
 )
 
 type bindingReader struct {
-	repo       Source
+	repo       *records
 	configPath string
-	decoded    map[string]map[string]any
 }
 
 func (r *bindingReader) read(tree map[string]gitrepo.Entry, paths []string) (map[string]bindingDoc, error) {
 	out := map[string]bindingDoc{}
 	for _, p := range paths {
 		e, ok := tree[p]
-		if !ok || !e.Regular() || p == r.configPath || strings.HasPrefix(p, approvedRoot(r.configPath)) ||
-			!strings.HasSuffix(p, ".yaml") && !strings.HasSuffix(p, ".yml") {
+		if !ok || !e.Regular() || p == r.configPath || strings.HasPrefix(p, approvedRoot(r.configPath)) || !yamlFile(p) {
 			continue
 		}
-		raw, seen := r.decoded[e.OID]
-		if !seen {
-			data, err := r.repo.Blob(e.OID)
-			if err != nil {
-				return nil, err
-			}
-			var typed model.Binding
-			if strictyaml.Decode(data, &typed) != nil || yaml.Unmarshal(data, &raw) != nil || len(raw) == 0 {
-				raw = nil
-			}
-			r.decoded[e.OID] = raw
+		rec, err := r.repo.of(e.OID)
+		if err != nil {
+			return nil, err
 		}
-		if raw != nil {
+		if raw := rec.asBinding(); raw != nil {
 			out[p] = bindingDoc{entry: e, raw: raw}
 		}
 	}
@@ -137,12 +124,12 @@ func bindingChanges(was, now map[string]any, bc, hc *model.Config) ([]string, []
 				return declaredIdentity(bc, hc, name, inBase)
 			}, &who)...)
 		case bindingSecrets:
-			if paths := jsonPaths(k, was[k], now[k]); len(paths) > 0 {
+			if paths := jsonPaths(k, unlessEmpty(was[k]), unlessEmpty(now[k])); len(paths) > 0 {
 				credentials = append(credentials, paths...)
 				who = append(who, "its secrets")
 			}
 		default:
-			targets = append(targets, jsonPaths(k, was[k], now[k])...)
+			targets = append(targets, jsonPaths(k, unlessEmpty(was[k]), unlessEmpty(now[k]))...)
 		}
 	}
 	return targets, credentials, who
@@ -169,7 +156,7 @@ func entryChanges(key string, was, now any, declared func(name string, inBase bo
 		var paths []string
 		switch {
 		case inWas && inNow:
-			paths = jsonPaths(at, w, n)
+			paths = jsonPaths(at, unlessEmpty(w), unlessEmpty(n))
 		case inWas && declared(name, false):
 			paths = []string{at + ": - " + canonical(w)}
 		case inNow && declared(name, true):

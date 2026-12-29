@@ -17,6 +17,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -126,7 +127,8 @@ const leaksShown = 20
 
 func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr StepResult, vars expr.Vars, hs *handleSet, saves bool) (out StepResult) {
 	var captured map[string][]string
-	var lastFact any
+	var lastFact, sent any
+	var asked protocol.Operation
 	sampled, saving := false, false
 	defer func() {
 		for _, name := range slices.Sorted(maps.Keys(captured)) {
@@ -136,6 +138,9 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		}
 		if sampled && !saving {
 			out.Assertions = append(out.Assertions, unsavedSecrets(r.heldSecrets(st, lastFact, vars))...)
+		}
+		if sampled && out.Result != Pass {
+			r.logAnswer(ctx, out, sent, lastFact, asked)
 		}
 	}()
 	errorf := func(format string, args ...any) StepResult {
@@ -160,13 +165,19 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	if !ok {
 		return errorf("driver %s has no operation %q", name, opName)
 	}
-	handle := ""
-	if st.On != "" {
-		ref, msg := hs.use(st.On, h)
-		if ref == nil {
+	call := protocol.CallParams{Op: op.Name, Open: op.OpensHandle && st.As != ""}
+	for _, on := range r.cfg.HandlesOf(&st) {
+		ref, msg := hs.use(on.Name, h)
+		switch {
+		case ref == nil:
 			return errorf("%s", msg)
+		case on.Copy == "":
+			call.Handle = ref.id
+			continue
+		case call.Handles == nil:
+			call.Handles = map[string]string{}
 		}
-		handle = ref.id
+		call.Handles[on.Name] = ref.id
 	}
 	if st.As != "" {
 		hs.missing[st.As] = st.ID
@@ -182,28 +193,33 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 	args = textWhereText(op.ArgsSchema, st.With, args)
 	r.scrubHeaders(args)
 	r.keepWith(&sr, args)
-	files, err := r.files(op, st.With)
-	if err != nil {
+	sent, asked = args, op
+	call.Args = args
+	if call.Files, err = r.files(op, st.With); err != nil {
 		return errorf("%v", err)
 	}
-	var cred *protocol.Credential
-	if st.Identity != "" && op.Credential != protocol.CredentialNone {
-		if r.cfg.Identities[st.Identity].Minted {
-			c, from, msg := r.mintedCredential(ref, st, vars)
-			switch {
-			case msg != "":
-				sr.Result, sr.Reason, sr.Message = NotRun, ReasonMissingSavedValue, msg
-				return sr
-			case from == "":
-				return errorf("identity %q is minted, but no step of this scenario and no fixture saves its credential", st.Identity)
-			}
-			cred = &c
-			sr.Action.CredentialFrom = from
-		} else if c, ok := r.creds[credKey(st.Identity, st.Variant)]; ok {
-			cred = &c
-		} else if st.Variant != "" || r.cfg.Identities[st.Identity].Type != "none" {
-			return errorf("identity %q has no loaded credential", st.Identity)
+	for _, id := range r.cfg.IdentitiesOf(&st) {
+		if op.Credential == protocol.CredentialNone {
+			break
 		}
+		variant := ""
+		if id.Copy == "" {
+			variant = st.Variant
+		}
+		cred, from, unsaved, err := r.credential(ref, id.Name, variant, vars)
+		switch {
+		case err != nil:
+			return errorf("%v", err)
+		case unsaved != "":
+			sr.Result, sr.Reason, sr.Message = NotRun, ReasonMissingSavedValue, unsaved
+			return sr
+		case id.Copy == "":
+			call.Credential, sr.Action.CredentialFrom = cred, from
+			continue
+		case call.Identities == nil:
+			call.Identities = map[string]*protocol.Credential{}
+		}
+		call.Identities[id.Name] = cred
 	}
 	checks, err := r.prepare(st.Expect, vars)
 	if err != nil {
@@ -249,7 +265,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		sampledOnce = fmt.Sprintf("an earlier act of the scenario was skipped, so the step took one sample instead of its %s window", duration.Format(t.window))
 	}
 	for {
-		s, perr := r.sample(ctx, h, op, args, files, cred, handle, op.OpensHandle && st.As != "", checks, callTimeout, hs.window)
+		s, perr := r.sample(ctx, h, op, call, checks, callTimeout, hs.window)
 		if s.handle != "" {
 			if kerr := hs.keep(st, h, op, s.handle); kerr != nil && perr == nil {
 				perr = kerr
@@ -330,18 +346,18 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		}
 	}
 	if len(last.leaks) > 0 {
-		r.keepFact(&sr, last.fact, op.Redact, t)
+		r.keepFact(&sr, last.fact, op, t)
 		return leakFailure(sr, last.leaks, n, t, h, readScope{fact: last.fact, act: hs.firstActs[name], acted: hs.firstActs[name].step != ""})
 	}
-	if sr.Phase == PhaseVerification && len(r.implying) > 0 {
-		sr.Implied = r.imply(last.fact, op, vars)
+	if ims := slices.Concat(r.implying, st.Implications); sr.Phase == PhaseVerification && len(ims) > 0 {
+		sr.Implied = r.imply(ims, last.fact, op, vars)
 	}
 	elapsed := time.Since(start).Round(time.Millisecond)
 	vacuity := ""
 	if t.mode == modeNever && last.vacuous {
 		vacuity = unjudgedReasons(last.asserts)
 	}
-	r.keepFact(&sr, last.fact, op.Redact, t)
+	r.keepFact(&sr, last.fact, op, t)
 	sr.Result = Pass
 	if t.mode == modeNever {
 		judgeNever(last)
@@ -480,29 +496,29 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host, scope readScope) StepResult {
 	first := leaks[0]
 	sr.Result, sr.Reason = Fail, ReasonSecretInTelemetry
-	sr.Message = fmt.Sprintf("%s is in the telemetry at %s (shown as %s): whoever can read the telemetry can read it", first.what, first.path, redacted)
+	sr.Message = fmt.Sprintf("%s is in the telemetry at %s (shown as %s): whoever can read the telemetry can read it", first.what, first.path, redact.Mark)
 	if h.official == model.OfficialFake {
 		sr.Reason = ReasonSecretSentToFake
 		switch h.mode {
 		case model.FakeMail:
-			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of a mail server it uses, at %s (shown as %s): every recipient of that mail would get it; if it is a header the application is meant to send, list the header under redact.headers in the sim's configuration", first.what, h.name, first.path, redacted)
+			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of a mail server it uses, at %s (shown as %s): every recipient of that mail would get it; if it is a header the application is meant to send, list the header under redact.headers in the sim's configuration", first.what, h.name, first.path, redact.Mark)
 		case model.FakeSES:
-			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of Amazon SES, at %s (shown as %s): every recipient of that mail would get it", first.what, h.name, first.path, redacted)
+			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of Amazon SES, at %s (shown as %s): every recipient of that mail would get it", first.what, h.name, first.path, redact.Mark)
 		case model.FakeCustom:
-			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, a fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
+			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, a fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redact.Mark)
 		case model.FakeSpy:
-			sr.Message = fmt.Sprintf("%s is in how the application started the program %s watches, at %s (shown as %s): the program, and whoever can list the machine's processes, gets it; if the application is meant to pass it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
+			sr.Message = fmt.Sprintf("%s is in how the application started the program %s watches, at %s (shown as %s): the program, and whoever can list the machine's processes, gets it; if the application is meant to pass it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redact.Mark)
 		default:
 			file := "route file"
 			if h.mode == model.FakeOIDC || h.mode == model.FakeMCP {
 				file = "sim's configuration"
 			}
-			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redacted, file)
+			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redact.Mark, file)
 		}
 	}
 	if h.official == "browser" {
 		sr.Reason = ReasonSecretInStorage
-		sr.Message = fmt.Sprintf("%s is in the page's web storage at %s (shown as %s): every script the page runs can read it", first.what, first.path, redacted)
+		sr.Message = fmt.Sprintf("%s is in the page's web storage at %s (shown as %s): every script the page runs can read it", first.what, first.path, redact.Mark)
 	}
 	fake := h.official == model.OfficialFake
 	if fake {
@@ -524,7 +540,7 @@ func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host, scope re
 		if when := scope.sent(h.name, l.path); fake && when != "" {
 			msg += "; " + when
 		}
-		sr.Assertions = append(sr.Assertions, Assertion{Kind: KindSecretScan, Target: l.path, Actual: redacted, Present: true, Result: Fail,
+		sr.Assertions = append(sr.Assertions, Assertion{Kind: KindSecretScan, Target: l.path, Actual: redact.Mark, Present: true, Result: Fail,
 			Message: msg})
 	}
 	return sr
@@ -624,15 +640,15 @@ func (r *Runner) files(op protocol.Operation, with any) (map[string]protocol.Fil
 	return files, nil
 }
 
-func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, args any, files map[string]protocol.File, cred *protocol.Credential, handle string, open bool, checks []check, callTimeout time.Duration, window uint64) (sampleResult, *protocol.Error) {
+func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, call protocol.CallParams, checks []check, callTimeout time.Duration, window uint64) (sampleResult, *protocol.Error) {
 	cctx, cancel := context.WithTimeout(ctx, callTimeout+callMargin)
 	defer cancel()
 	if !h.repo {
-		h.client.ExplainSilence(r.scrub.programsUnder)
+		h.client.ExplainSilence(r.scrub.programsUnder, "drivers[].stderr in the report")
 	}
 	var res protocol.CallResult
-	p := protocol.CallParams{Op: op.Name, Args: args, Credential: cred, Handle: handle, Open: open, DeadlineMS: callTimeout.Milliseconds(), Files: files}
-	err := r.sess.withStderr(h.client, h.client.Call(cctx, protocol.MethodCall, p, &res))
+	call.DeadlineMS = callTimeout.Milliseconds()
+	err := r.sess.withStderr(h.client, h.client.Call(cctx, protocol.MethodCall, call, &res))
 	if err != nil {
 		if brokenClient(err) {
 			r.markDead(h)
@@ -650,6 +666,7 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, arg
 	local := r.scrubFact(res.Fact, op.Redact)
 	r.scrubHeaders(res.Fact)
 	s := sampleResult{handle: res.Handle, fact: res.Fact, ev: res.Evidence, pass: true, leaks: r.scanFact(h, window, op.Scan, res.Fact), local: local}
+	r.scrub.with(local).trimCuts(res.Fact, factShape(op.FactSchema))
 	for _, c := range checks {
 		a := r.judge(c, res.Fact, op)
 		if a.Result != Pass {
@@ -671,7 +688,15 @@ func argsFor(with any, vars expr.Vars, escape map[string]string) (any, error) {
 	if len(escape) == 0 {
 		return vars.Value(with)
 	}
-	return escapedValue("$", with, vars, escape)
+	places := map[string]string{}
+	for p, how := range escape {
+		pattern, err := expr.ParsePattern(p)
+		if err != nil {
+			return nil, fmt.Errorf("escape: %w", err)
+		}
+		pattern.Each(with, func(at string, _ any) { places[at] = how })
+	}
+	return escapedValue("$", with, vars, places)
 }
 
 func escapedValue(path string, t any, vars expr.Vars, escape map[string]string) (any, error) {
@@ -715,7 +740,7 @@ func escapedValue(path string, t any, vars expr.Vars, escape map[string]string) 
 func (r *Runner) keepSecret(a *Assertion, sr *StepResult, v any, name string) {
 	texts := secretLeaves(v)
 	if why := secretRefusal(texts); why != "" {
-		a.Result, a.Message, a.Actual = Fail, "can't keep it secret: "+why, redacted
+		a.Result, a.Message, a.Actual = Fail, "can't keep it secret: "+why, redact.Mark
 		sr.Result = Fail
 		return
 	}
@@ -736,8 +761,8 @@ func secretLeaves(v any) []string {
 
 func secretRefusal(texts []string) string {
 	for _, t := range texts {
-		if len(t) < minScrubbed {
-			return fmt.Sprintf("it holds text of fewer than %d characters, which Proctor can't hide from its output without hiding unrelated text", minScrubbed)
+		if len(unbroken(t)) < minScrubbed {
+			return fmt.Sprintf("it holds text of fewer than %d characters, line breaks at its ends not counted, which Proctor can't hide from its output without hiding unrelated text", minScrubbed)
 		}
 	}
 	if len(texts) == 0 {
@@ -806,13 +831,13 @@ func unsavedSecrets(held []heldSecret) []Assertion {
 		case h.nothing != "":
 			msg += h.nothing + ", so there is nothing to hide"
 		case why != "" && len(h.texts) > 0:
-			msg += why + ", so this step's evidence shows it"
+			msg += why + ", so this step's evidence may show it"
 		case why != "":
 			msg += why
 		case h.capture:
-			msg += "the captured text is hidden as " + redacted + " all the same"
+			msg += "the captured text is hidden as " + redact.Mark + " all the same"
 		default:
-			msg += "its value is hidden as " + redacted + " all the same"
+			msg += "its value is hidden as " + redact.Mark + " all the same"
 		}
 		out = append(out, Assertion{Kind: "save", Target: h.target, Result: NotRun, Message: msg})
 	}
@@ -854,35 +879,44 @@ func (r *Runner) chooseAlternative(s *sampleResult, alts [][]check, op protocol.
 	s.pass, s.vacuous, s.asserts = false, s.vacuous || vacuous, append(s.asserts, all...)
 }
 
-func (r *Runner) credentialSource(p, scenario string, st model.Step) string {
-	if st.Identity == "" || !r.cfg.Identities[st.Identity].Minted {
+func (r *Runner) credentialSource(p, scenario, identity string) string {
+	if !r.cfg.Identities[identity].Minted {
 		return ""
 	}
-	if src, ok := r.fixCreds[st.Identity]; ok {
+	if src, ok := r.fixCreds[identity]; ok {
 		return model.FixtureVar(src.Save)
 	}
 	sc := r.scenarioOf(p, scenario)
 	if sc == nil {
 		return ""
 	}
-	return model.CredentialSources(sc)[st.Identity].Save
+	return model.CredentialSources(sc)[identity].Save
 }
 
-func (r *Runner) mintedCredential(ref model.StepRef, st model.Step, vars expr.Vars) (protocol.Credential, string, string) {
-	from := r.credentialSource(ref.Spec, ref.Scenario, st)
-	if from == "" {
-		return protocol.Credential{}, "", ""
+func (r *Runner) credential(ref model.StepRef, identity, variant string, vars expr.Vars) (cred *protocol.Credential, from, unsaved string, err error) {
+	if !r.cfg.Identities[identity].Minted {
+		c, loaded := r.creds[credKey(identity, variant)]
+		switch {
+		case loaded:
+			return &c, "", "", nil
+		case variant == "" && r.cfg.Identities[identity].Type == "none":
+			return nil, "", "", nil
+		}
+		return nil, "", "", fmt.Errorf("identity %q has no loaded credential", identity)
+	}
+	if from = r.credentialSource(ref.Spec, ref.Scenario, identity); from == "" {
+		return nil, "", "", fmt.Errorf("identity %q is minted, but no step of this scenario and no fixture saves its credential", identity)
 	}
 	v, ok := vars[from].(string)
 	if !ok {
-		return protocol.Credential{}, from, fmt.Sprintf("the credential of identity %q, saved as ${%s}, wasn't saved, because an earlier step failed or didn't run", st.Identity, from)
+		return nil, from, fmt.Sprintf("the credential of identity %q, saved as ${%s}, wasn't saved, because an earlier step failed or didn't run", identity, from), nil
 	}
-	return protocol.Credential{Identity: st.Identity, Scheme: protocol.SchemeBearer, Value: v}, from, ""
+	return &protocol.Credential{Identity: identity, Scheme: protocol.SchemeBearer, Value: v}, from, "", nil
 }
 
 func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, identity, at string, v any, vars expr.Vars) {
 	fail := func(format string, args ...any) {
-		a.Result, a.Message, a.Actual = Fail, fmt.Sprintf(format, args...), redacted
+		a.Result, a.Message, a.Actual = Fail, fmt.Sprintf(format, args...), redact.Mark
 		sr.Result = Fail
 	}
 	text, isText := v.(string)
@@ -952,7 +986,7 @@ func judgeNever(last sampleResult) {
 }
 
 func (r *Runner) showLastSample(sr *StepResult, last sampleResult, op protocol.Operation, t timing) {
-	r.keepFact(sr, last.fact, op.Redact, t)
+	r.keepFact(sr, last.fact, op, t)
 	if t.mode == modeNever {
 		judgeNever(last)
 	}

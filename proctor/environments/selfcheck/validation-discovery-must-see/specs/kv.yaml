@@ -1,0 +1,25 @@
+scenarios:
+  - id: KV-001
+    name: a value written to a key is read back until it is deleted
+    steps:
+      - id: put
+        do: cli.run
+        with: { command: kv-put, args: [a, "1"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+      - id: get
+        do: cli.run
+        with: { command: kv-get, args: [a] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.value: 1 } }
+      - id: del
+        do: cli.run
+        with: { command: kv-del, args: [a] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.ok: true } }
+      - id: gone
+        do: cli.run
+        with: { command: kv-get, args: [a] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.value: null } }
+    cleanup:
+      - id: reset
+        do: cli.run
+        with: { command: kv-reset }
+        expect: { equal: { $.exit_code: 0 } }

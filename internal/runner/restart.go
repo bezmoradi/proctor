@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"proctor/internal/model"
+	"proctor/internal/runlog"
 )
 
 const (
@@ -83,8 +84,11 @@ func (r *Runner) reviveHosts(ctx context.Context, before string, hosts []*host) 
 			continue
 		}
 		rec := DriverRestart{After: h.deadBy, Before: before, At: time.Now().UTC().Format(time.RFC3339Nano), label: h.deadLabel, step: h.deadStep, handle: h.deadHandle}
+		log := runlog.From(ctx).With("driver", h.name, "after", h.deadBy)
+		log.Warn("driver stopped, so it is started again")
 		if msg := r.restart(ctx, h); msg != "" {
 			rec.Result, rec.Message = RestartFailed, r.scrub.clean(msg)
+			log.Warn("driver couldn't be started again", "problem", rec.Message)
 			h.stopped = h.deadBy
 		} else {
 			rec.Result = RestartDone
@@ -97,50 +101,48 @@ func (r *Runner) reviveHosts(ctx context.Context, before string, hosts []*host) 
 func (r *Runner) restart(ctx context.Context, h *host) string {
 	old := h.client
 	h.closeClient()
-	h.earlierStderr += string(old.Stderr())
-	h.earlierDropped += old.StderrDropped()
+	h.saidBefore = append(h.saidBefore, saidBy(old))
 	h.client = nil
 	hello, ops, entries := h.hello, h.ops, h.entries
 	var probs problems
 	r.sess.start(ctx, h, h.policy, h.conn, h.secrets, &probs)
 	if len(probs.msgs) > 0 {
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return strings.Join(probs.msgs, "; ")
 	}
 	switch {
 	case !reflect.DeepEqual(hello, h.hello) || !reflect.DeepEqual(ops, h.ops):
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return "the driver started again, but its hello or operations differ from the first start's"
 	case !reflect.DeepEqual(entries, h.entries):
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return "the driver started again, but its policy entries differ from the first start's"
 	}
 	if msg := r.readyHost(ctx, h); msg != "" {
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return msg
 	}
 	proofs, violations, msg := r.proveHost(ctx, h)
 	switch {
 	case msg != "":
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return msg
 	case len(violations) > 0:
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return strings.Join(violations, "; ")
 	case !sameProofs(proofs, h.proofs):
-		h.closeAfterFailedStart()
+		h.closeKeepingStderr()
 		return "the driver started again, but its proofs differ from the first start's"
 	}
 	return ""
 }
 
-func (h *host) closeAfterFailedStart() {
+func (h *host) closeKeepingStderr() {
 	if h.client == nil {
 		return
 	}
 	h.closeClient()
-	h.earlierStderr += string(h.client.Stderr())
-	h.earlierDropped += h.client.StderrDropped()
+	h.saidBefore = append(h.saidBefore, saidBy(h.client))
 	h.client = nil
 	h.dead = true
 }

@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
@@ -53,10 +52,6 @@ func IsRef(v any) bool {
 	}
 	_, whole := refs.Whole(s)
 	return whole
-}
-
-func holdsRef(s string) bool {
-	return refs.Has(s)
 }
 
 func CheckSchema(schema any) []string {
@@ -114,29 +109,33 @@ func decodeJSON(b []byte) (any, error) {
 	return out, nil
 }
 
-type compiled struct {
-	n    *node
-	errs []string
+type Schema struct {
+	written any
+	n       *node
+	errs    []string
 }
 
-var compiledSchemas sync.Map
+func Compile(written any) *Schema {
+	s := &Schema{written: written}
+	v, err := normalize(written)
+	if err != nil {
+		s.errs = []string{"schema: can't be written as JSON: " + err.Error()}
+		return s
+	}
+	s.n = compile(v, "$", &s.errs)
+	return s
+}
+
+func (s *Schema) MarshalJSON() ([]byte, error) {
+	return json.Marshal(s.written)
+}
 
 func compileAny(schema any) (*node, []string) {
-	b, err := json.Marshal(schema)
-	if err != nil {
-		return nil, []string{"schema: can't be written as JSON: " + err.Error()}
+	s, ok := schema.(*Schema)
+	if !ok {
+		s = Compile(schema)
 	}
-	if c, ok := compiledSchemas.Load(string(b)); ok {
-		return c.(compiled).n, slices.Clone(c.(compiled).errs)
-	}
-	v, err := decodeJSON(b)
-	if err != nil {
-		return nil, []string{"schema: can't be written as JSON: " + err.Error()}
-	}
-	var errs []string
-	n := compile(v, "$", &errs)
-	compiledSchemas.Store(string(b), compiled{n: n, errs: slices.Clone(errs)})
-	return n, errs
+	return s.n, slices.Clone(s.errs)
 }
 
 func compile(v any, at string, errs *[]string) *node {
@@ -261,7 +260,7 @@ func compile(v any, at string, errs *[]string) *node {
 	}
 }
 
-func (n *node) check(v any, at string, refs bool, out *[]string) {
+func (n *node) check(v any, at string, withRefs bool, out *[]string) {
 	add := func(format string, args ...any) {
 		*out = append(*out, at+": "+fmt.Sprintf(format, args...))
 	}
@@ -271,7 +270,7 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 		}
 		return
 	}
-	if refs && IsRef(v) {
+	if withRefs && IsRef(v) {
 		return
 	}
 	if len(n.types) > 0 && !n.matchesType(v) {
@@ -303,7 +302,7 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 			add("must match the pattern %s", n.pattern.String())
 		}
 		chars := utf8.RuneCountInString(s)
-		measured := !refs || !holdsRef(s)
+		measured := !withRefs || !refs.Has(s)
 		if measured && n.minLength != nil && chars < *n.minLength {
 			add("must be at least %s long, not %d", plural.Count(*n.minLength, "character"), chars)
 		}
@@ -343,7 +342,7 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 		}
 		for _, k := range slices.Sorted(maps.Keys(val)) {
 			if p, ok := n.props[k]; ok {
-				p.check(val[k], join(at, k), refs, out)
+				p.check(val[k], join(at, k), withRefs, out)
 				continue
 			}
 			if n.additional == nil {
@@ -360,12 +359,12 @@ func (n *node) check(v any, at string, refs bool, out *[]string) {
 				}
 				continue
 			}
-			n.additional.check(val[k], join(at, k), refs, out)
+			n.additional.check(val[k], join(at, k), withRefs, out)
 		}
 	case []any:
 		if n.items != nil {
 			for i, e := range val {
-				n.items.check(e, at+"["+strconv.Itoa(i)+"]", refs, out)
+				n.items.check(e, at+"["+strconv.Itoa(i)+"]", withRefs, out)
 			}
 		}
 	}

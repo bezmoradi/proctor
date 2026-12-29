@@ -43,6 +43,12 @@ func writeDiscoverState(w io.Writer, out *discover.Outcome) {
 		fmt.Fprintf(w, "\n  sequence %s (from %s, %s): %s\n", safe(sq.ID), safe(sq.From), safe(sq.Specification), sq.Status)
 		if sq.Status == discover.SequenceRan {
 			writeSearch(w, "sequence", sq.Search, sq.Counts, sq.Seeds)
+			for _, ms := range sq.MustSee {
+				fmt.Fprintf(w, "    must_see %s %s: %s; %s, if matched %d\n", safe(ms.On), safe(ms.If), ms.Status, plural.Count(ms.Facts, "fact"), ms.Applied)
+			}
+			if sq.Model != nil {
+				fmt.Fprintf(w, "    %s\n", sq.Model.Text())
+			}
 		}
 		if sq.Reason != "" {
 			fmt.Fprintf(w, "    %s\n", safe(cutLine(sq.Reason)))

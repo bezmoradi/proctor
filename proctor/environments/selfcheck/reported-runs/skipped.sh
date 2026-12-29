@@ -20,7 +20,7 @@ changes="        change: { program: sh, args: [-c, 'echo changed'], kind: act, t
 	steps | sed 's/args: \[old\]/args: ["${row.shown}"]/'
 } >proctor/specs/a.yaml
 began=$(date +%s)
-proctor run --no-progress --json >"$tmp/r.json" 2>"$tmp/said"
+proctor run --no-progress --log off --json >"$tmp/r.json" 2>"$tmp/said"
 echo "exit $?"
 if [ $(($(date +%s) - began)) -lt 20 ]; then
 	echo 'the skipped act was not waited for'

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -22,7 +23,6 @@ const (
 	MaxKeptBytes = 128 << 20
 	MaxBodyKept  = 64 << 10
 	MaxBodyRead  = 16 << 20
-	Redacted     = "[redacted]"
 	entrySlack   = 1 << 10
 )
 
@@ -49,7 +49,15 @@ type Entry struct {
 	FaultID       string              `json:"fault_id"`
 	Refused       string              `json:"refused,omitempty"`
 
-	size int64
+	bodyHides bool
+	size      int64
+}
+
+func (e *Entry) refuse(why *refusal) {
+	e.Refused = why.Error()
+	if e.bodyHides {
+		e.Refused = why.at(why.unquoted)
+	}
 }
 
 type Journal struct {
@@ -140,7 +148,7 @@ func readBody(r io.Reader) capture {
 	c.raw, c.total = buf.Bytes(), n+rest
 	h.Sum(c.sum[:0])
 	if len(c.raw) > 0 && c.total <= MaxBodyRead {
-		if v, reason, _ := parseJSON(c.raw); reason == "" {
+		if v, reason, _ := onejson.DecodeStrict(c.raw); reason == "" {
 			c.value, c.json = v, true
 		}
 	}
@@ -164,7 +172,7 @@ func (rs *Routes) entry(r *http.Request, route string, rt *Route, body capture) 
 		kept := append([]string(nil), values...)
 		if rs.redactQuery[name] {
 			for i := range kept {
-				kept[i] = Redacted
+				kept[i] = redact.Mark
 			}
 		}
 		e.Query[name] = kept
@@ -177,13 +185,14 @@ func (rs *Routes) entry(r *http.Request, route string, rt *Route, body capture) 
 		lower := strings.ToLower(name)
 		for _, v := range values {
 			if rs.redactHeaders[lower] {
-				v = Redacted
+				v = redact.Mark
 			}
 			e.Headers[lower] = append(e.Headers[lower], v)
 			e.size += int64(len(lower) + len(v))
 		}
 	}
-	kept := rs.redactBody(body)
+	kept := rs.redactBody(r.Header.Get("Content-Type"), body)
+	e.bodyHides = kept.changed
 	limit := MaxBodyKept
 	if rt != nil && rt.record != nil {
 		limit = rt.record.kept
@@ -218,43 +227,19 @@ type keptBody struct {
 	value   any
 	text    []byte
 	changed bool
+	hidden  bool
 }
 
-func (rs *Routes) redactBody(body capture) keptBody {
+func (rs *Routes) redactBody(contentType string, body capture) keptBody {
 	var k keptBody
 	k.text = rs.redactFormText(body.raw)
 	if !body.json {
-		k.changed = !bytes.Equal(k.text, body.raw)
+		k.hidden = len(rs.redactPaths) > 0 && onejson.Meant(contentType, body.raw)
+		k.changed = k.hidden || !bytes.Equal(k.text, body.raw)
 		return k
 	}
-	k.value = body.value
-	if len(rs.redactPaths) > 0 {
-		k.value = copyJSON(body.value)
-	}
-	for _, p := range rs.redactPaths {
-		if redactPath(k.value, p) {
-			k.changed = true
-		}
-	}
+	k.value, k.changed = redact.Fields(body.value, rs.redactPaths)
 	return k
-}
-
-func copyJSON(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = copyJSON(e)
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = copyJSON(e)
-		}
-		return out
-	}
-	return v
 }
 
 func (rs *Routes) keepBody(e *Entry, contentType string, body capture, k keptBody, limit int) {
@@ -277,15 +262,25 @@ func (rs *Routes) keepBody(e *Entry, contentType string, body capture, k keptBod
 			return
 		}
 	}
-	raw := k.text
+	text(k.text, body.total > MaxBodyRead)
+	if k.hidden {
+		hidden := redact.Mark
+		e.BodyText = &hidden
+	}
 	if body.total > MaxBodyRead {
-		text(raw, true)
 		return
 	}
-	_, reason, syntaxOK := parseJSON(body.raw)
-	text(raw, false)
-	if syntaxOK || claimsJSON(contentType) {
+	_, reason, syntaxOK := onejson.DecodeStrict(body.raw)
+	if !syntaxOK && !onejson.Claimed(contentType) {
+		return
+	}
+	switch {
+	case !k.hidden:
 		e.BodyInvalid = reason
+	case syntaxOK:
+		e.BodyInvalid = "an object holds a key twice"
+	default:
+		e.BodyInvalid = "the body doesn't parse as one JSON value"
 	}
 }
 
@@ -301,44 +296,13 @@ func (rs *Routes) redactFormText(b []byte) []byte {
 		if err != nil || !rs.redactForm[name] || !hasValue {
 			continue
 		}
-		pairs[i] = append(append(append([]byte(nil), key...), '='), Redacted...)
+		pairs[i] = append(append(append([]byte(nil), key...), '='), redact.Mark...)
 		changed = true
 	}
 	if !changed {
 		return b
 	}
 	return bytes.Join(pairs, []byte("&"))
-}
-
-func redactPath(v any, path []string) bool {
-	changed := false
-	switch x := v.(type) {
-	case map[string]any:
-		val, ok := x[path[0]]
-		switch {
-		case !ok:
-		case len(path) == 1:
-			x[path[0]] = Redacted
-			changed = true
-		default:
-			changed = redactPath(val, path[1:])
-		}
-	case []any:
-		for _, e := range x {
-			if redactPath(e, path) {
-				changed = true
-			}
-		}
-	}
-	return changed
-}
-
-func claimsJSON(contentType string) bool {
-	mt, _, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		return false
-	}
-	return mt == "application/json" || strings.HasSuffix(mt, "+json")
 }
 
 func cutEncoded(b []byte, limit int) string {
@@ -361,70 +325,4 @@ func cutEncoded(b []byte, limit int) string {
 		i += size
 	}
 	return string(b)
-}
-
-func parseJSON(b []byte) (value any, reason string, syntaxOK bool) {
-	v, err := fakerec.DecodeJSON(b)
-	if err != nil {
-		return nil, err.Error(), false
-	}
-	if k, dup := duplicateKey(b); dup {
-		return nil, fmt.Sprintf("duplicate object key %q", k), true
-	}
-	return v, "", true
-}
-
-func duplicateKey(b []byte) (string, bool) {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	type frame struct {
-		obj    bool
-		seen   map[string]bool
-		expKey bool
-	}
-	var stack []*frame
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			return "", false
-		}
-		var top *frame
-		if len(stack) > 0 {
-			top = stack[len(stack)-1]
-		}
-		if top != nil && top.obj && top.expKey {
-			if d, ok := tok.(json.Delim); ok && d == '}' {
-				stack = stack[:len(stack)-1]
-				if len(stack) > 0 && stack[len(stack)-1].obj {
-					stack[len(stack)-1].expKey = true
-				}
-				continue
-			}
-			k := tok.(string)
-			if top.seen[k] {
-				return k, true
-			}
-			top.seen[k] = true
-			top.expKey = false
-			continue
-		}
-		if d, ok := tok.(json.Delim); ok {
-			switch d {
-			case '{':
-				stack = append(stack, &frame{obj: true, seen: map[string]bool{}, expKey: true})
-				continue
-			case '[':
-				stack = append(stack, &frame{})
-				continue
-			case ']':
-				stack = stack[:len(stack)-1]
-			}
-		}
-		if len(stack) > 0 && stack[len(stack)-1].obj {
-			stack[len(stack)-1].expKey = true
-		}
-		if len(stack) == 0 && !dec.More() {
-			return "", false
-		}
-	}
 }

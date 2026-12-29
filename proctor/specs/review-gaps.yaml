@@ -344,7 +344,7 @@ scenarios:
               - "driver-folder .gitattributes at a commit: exit 4: INT-21|.gitattributes file|RESULT: INTEGRITY\n"
               - "driver-kind: exit 3: INT-21|RESULT: INVALID\n"
               - "driver-operation: exit 3: INT-21|RESULT: INVALID\n"
-              - "driver-protocol: exit 3: protocol 1|protocol 2|INT-24|RESULT: INVALID\n"
+              - "driver-protocol: exit 3: protocol 1|protocol 3|INT-24|RESULT: INVALID\n"
               - "driver-no-state-change: exit 3: INT-21|no_state_change|RESULT: INVALID\n"
               - "driver-from-base: exit 0: FROM BASE|PASS     D-1|RESULT: PASSED\n"
               - "driver-not-in-base: exit 2: driver_not_in_base|PASS     D-1|NOT_RUN  D-2|RESULT: ERROR\n"
@@ -366,13 +366,13 @@ scenarios:
           contains:
             $.stdout_text:
               - "model-read: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "model-read-replay: exit 1: case seq-1-9: reproduces|RESULT: COUNTEREXAMPLE\n"
+              - "model-read-replay: exit 1: case seq-1-13: reproduces|RESULT: COUNTEREXAMPLE\n"
               - "sequence-unjudged: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "sequence-unjudged-replay: exit 2: case seq-1-3: discarded|wasn't judged|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "sequence-unjudged-replay: exit 2: case seq-1-4: discarded|wasn't judged|case seq-1-4, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
               - "sequence-template-fails: exit 2: didn't pass on its own|RESULT: INCONCLUSIVE\n"
               - "sequence-forged: exit 1: RESULT: COUNTEREXAMPLE\n"
-              - "sequence-forged-entry-replay: exit 2: case seq-1-3: discarded|has no sequence entry|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
-              - "sequence-forged-operation-replay: exit 2: case seq-1-3: discarded|case seq-1-3, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "sequence-forged-entry-replay: exit 2: case seq-1-4: discarded|has no sequence entry|case seq-1-4, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
+              - "sequence-forged-operation-replay: exit 2: case seq-1-4: discarded|case seq-1-4, shrunk steps: discarded|RESULT: INCONCLUSIVE\n"
   - id: GAP-012
     name: "discover --replay discards a difference that can no longer be judged or compared, and discover stops at too many discarded cases and warns only of a column the table never reads"
     steps:
@@ -393,3 +393,49 @@ scenarios:
               - "keys-vary: exit 0: RESULT: NO COUNTEREXAMPLE\n"
               - "COUNT warned: 0\n"
               - "UNREAD warned: 1\n"
+  - id: GAP-013
+    name: an authoritative run says why GitHub's CODEOWNERS check found nothing, appends a job summary in which names from the repository stay plain text, and says so when it can't write it
+    steps:
+      - id: summary
+        do: cli.run
+        with: { command: review, args: [summary] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              codeowners-in-base: exit 4
+              GitHub's CODEOWNERS check answered HTTP 404 for o/r at the base commit SHA, which holds .github/CODEOWNERS, so GitHub can't see that repository or that commit: give the job permissions: contents: read, and check that GITHUB_REPOSITORY names the repository the commit was pushed to
+              no-codeowners-in-base: exit 4
+              the base commit SHA has no CODEOWNERS file (.github/CODEOWNERS, CODEOWNERS or docs/CODEOWNERS), and GitHub's CODEOWNERS check answered HTTP 404, so no code owner's review guards the protected files; this check reads CODEOWNERS from the base, so the pull request that adds it can't pass: merge CODEOWNERS into the target branch first, in a pull request of its own, then run this one again
+              summary: exit 4
+              an earlier step wrote this
+              ## Proctor: INTEGRITY_VIOLATION (exit 4)
+
+              **Approval needed:** no scenario failed\, since none ran\: a code owner must approve head SHA\, and the job then runs again with \-\-approved\-head SHA.
+
+              Tested commit `SHA`, base `SHA`.
+
+              Workflow identity: unverified (the job didn't grant `id-token: write`).
+
+              ### Protected changes: approval required
+
+              - weakening in proctor\/env\/\`a\`\|\<b\>\.txt: a file beside proctor\/env\/up\.sh\: was added\; the environment the scenarios run against may now differ\, such as a stand\-in answering where the application did\; read the file diff
+              - added `` proctor/env/`a`|<b>.txt ``
+              - modified `proctor/specs/a.yaml`
+
+              ### Changed scenarios, actions and expectations: read each one
+
+              - scenario added     A\-2  proctor\/specs\/a\.yaml
+
+              ### Added steps: read what each one asserts
+
+              - A\-2 show\: cli\.run \{\"command\"\:\"show\"\} \-\> equal \$\.exit\_code 0\; equal \$\.stdout\_text \"\# \`PASS\` \| \\u003c\!\-\-\\n\"
+
+              - integrity violation: INT\-23\: the tested commit makes 2 protected changes\, which a cli command may run or read\; an authoritative run starts no cli command \(driver cli\) while the tested commit can change what one runs\, since Proctor can\'t prove that the wrapper keeps it off the job\'s host\, until a code owner approves the change\; once one has\, the trusted job runs again with \-\-approved\-head SHA
+              - integrity violation: MODE\-03\: the job offers an OIDC token\, but it can\'t be verified\: requesting the OIDC token\: HTTP status 404\; run in a GitHub Actions job with permissions\: id\-token\: write
+              - integrity violation: INT\-11\: GitHub\'s CODEOWNERS check answered HTTP 404 for o\/r at the base commit SHA\, which holds \.github\/CODEOWNERS\, so GitHub can\'t see that repository or that commit\: give the job permissions\: contents\: read\, and check that GITHUB\_REPOSITORY names the repository the commit was pushed to
+              summary-is-a-link: exit 4
+              not writing the job summary: TMP/link.md is a symbolic link; Proctor appends the job summary only to a new path or a regular file
+              not writing the job summary: write TMP/cut.md: file too large
+              summary-larger-than-a-file-may-be: exit 4

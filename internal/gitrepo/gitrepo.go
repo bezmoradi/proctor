@@ -2,6 +2,7 @@ package gitrepo
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 
 type Repo struct {
 	dir   string
+	until *interrupt
 	mu    sync.Mutex
 	blobs *blobReader
 }
@@ -69,7 +71,7 @@ type gitError struct {
 
 func (e *gitError) Error() string { return "git " + e.cmd + ": " + e.msg }
 
-func Open(dir string) (*Repo, error) {
+func Open(ctx context.Context, dir string) (*Repo, error) {
 	fi, err := os.Stat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -87,10 +89,11 @@ func Open(dir string) (*Repo, error) {
 	if err != nil {
 		return nil, err
 	}
+	until := &interrupt{ctx: ctx}
 	if top, ok := topLevels.Load(abs); ok {
-		return &Repo{dir: top.(string)}, nil
+		return &Repo{dir: top.(string), until: until}, nil
 	}
-	r := &Repo{dir: abs}
+	r := &Repo{dir: abs, until: until}
 	out, err := r.git(nil, "rev-parse", "--show-toplevel")
 	if err != nil {
 		if _, found := NearestGitHolder(abs); !found && foundNoRepository(err) {
@@ -194,7 +197,7 @@ func (r *Repo) MergeBases(a, b string) ([]string, error) {
 	if !oidPattern.MatchString(a) || !oidPattern.MatchString(b) {
 		return nil, fmt.Errorf("merge base of %q and %q: both must be full commit IDs", a, b)
 	}
-	git, err := programFor("merge-base")
+	git, err := programFor(r.until, "merge-base")
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +205,10 @@ func (r *Repo) MergeBases(a, b string) ([]string, error) {
 	cmd.Env = cleanEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err = cmd.Run()
+	err = r.until.run(cmd, "merge-base")
+	if _, hung := errors.AsType[*hungError](err); hung {
+		return nil, err
+	}
 	if msg := strings.TrimSpace(stderr.String()); msg != "" {
 		return nil, fmt.Errorf("git merge-base: %s", msg)
 	}
@@ -247,11 +253,28 @@ func (r *Repo) Tree(commit string) (map[string]Entry, error) {
 }
 
 func (r *Repo) Index() ([]Entry, error) {
-	out, err := r.git(nil, "ls-files", "-z", "--stage")
+	staged, err := r.staged()
 	if err != nil {
 		return nil, err
 	}
 	var entries []Entry
+	for _, e := range staged {
+		entries = append(entries, e.Entry)
+	}
+	return entries, nil
+}
+
+type stagedEntry struct {
+	Entry
+	unmerged bool
+}
+
+func (r *Repo) staged() ([]stagedEntry, error) {
+	out, err := r.git(nil, "ls-files", "-z", "--stage")
+	if err != nil {
+		return nil, err
+	}
+	var entries []stagedEntry
 	for rec := range bytes.SplitSeq(out, []byte{0}) {
 		if len(rec) == 0 {
 			continue
@@ -265,7 +288,7 @@ func (r *Repo) Index() ([]Entry, error) {
 		if f[0] == "160000" {
 			typ = "commit"
 		}
-		entries = append(entries, Entry{Mode: f[0], Type: typ, OID: f[1], Path: string(p)})
+		entries = append(entries, stagedEntry{Mode: f[0], Type: typ, OID: f[1], Path: string(p), unmerged: f[2] != "0"})
 	}
 	return entries, nil
 }
@@ -276,8 +299,15 @@ func (r *Repo) Blob(oid string) ([]byte, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := r.until.stopped(); err != nil {
+		return nil, err
+	}
+	if err := r.until.begin(); err != nil {
+		return nil, err
+	}
+	defer r.until.running.Done()
 	if r.blobs == nil {
-		b, err := startBlobReader(r.dir)
+		b, err := startBlobReader(r.dir, r.until)
 		if err != nil {
 			return nil, err
 		}
@@ -332,11 +362,11 @@ func (r *Repo) Attributes(commit string, paths []string) (map[string]map[string]
 }
 
 func (r *Repo) git(stdin *bytes.Buffer, args ...string) ([]byte, error) {
-	return runGit(r.dir, cleanEnv(), nil, stdin, args...)
+	return r.runGit(r.dir, cleanEnv(), nil, stdin, args...)
 }
 
-func runGit(dir string, env, config []string, stdin *bytes.Buffer, args ...string) ([]byte, error) {
-	git, err := programFor(args[0])
+func (r *Repo) runGit(dir string, env, config []string, stdin *bytes.Buffer, args ...string) ([]byte, error) {
+	git, err := programFor(r.until, args[0])
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +381,10 @@ func runGit(dir string, env, config []string, stdin *bytes.Buffer, args ...strin
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err = cmd.Run()
+	err = r.until.run(cmd, args[0])
+	if _, hung := errors.AsType[*hungError](err); hung {
+		return nil, err
+	}
 	msg := strings.TrimSpace(stderr.String())
 	if err != nil {
 		if msg == "" {
@@ -407,12 +440,12 @@ func (r *Repo) WorkingPaths() ([]string, error) {
 	return paths, nil
 }
 
-func GitDirAt(dir string) (string, bool, error) {
+func GitDirAt(ctx context.Context, dir string) (string, bool, error) {
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return "", false, err
 	}
-	out, err := (&Repo{dir: real}).git(nil, "rev-parse", "--absolute-git-dir")
+	out, err := (&Repo{dir: real, until: &interrupt{ctx: ctx}}).git(nil, "rev-parse", "--absolute-git-dir")
 	switch {
 	case foundNoRepository(err):
 		return "", false, nil

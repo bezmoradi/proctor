@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bezmoradi/proctor/protocol/duration"
+	"proctor/internal/runlog"
 	"proctor/internal/toolpath"
 )
 
@@ -139,6 +139,7 @@ func RunScript(ctx context.Context, path, workDir string, args, env []string, li
 
 func RunCommand(ctx context.Context, cmd *exec.Cmd, limit Limit) Script {
 	s := supervise(ctx, nil, cmd, limit)
+	logCommand(ctx, cmd, s)
 	if cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
@@ -149,7 +150,10 @@ func run(ctx context.Context, g *Group, path, workDir string, args, env []string
 	cmd := exec.Command(path, args...)
 	cmd.Dir, cmd.Env = workDir, env
 	cmd.Stdout, cmd.Stderr = out, out
-	return supervise(ctx, g, cmd, limit)
+	runlog.From(ctx).Info("script started", "script", path)
+	s := supervise(ctx, g, cmd, limit)
+	logScript(ctx, s, env, out.Name())
+	return s
 }
 
 func supervise(ctx context.Context, g *Group, cmd *exec.Cmd, limit Limit) Script {
@@ -166,8 +170,18 @@ func supervise(ctx context.Context, g *Group, cmd *exec.Cmd, limit Limit) Script
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	timer := time.NewTimer(limit.Time)
-	defer timer.Stop()
+	watched, unwatch := context.WithCancel(ctx)
+	defer unwatch()
+	type reach struct {
+		after string
+		err   error
+	}
+	reached := make(chan reach, 1)
+	go func() {
+		if after, err := limit.Reached(watched, cmd.Process.Pid); after != "" || err != nil {
+			reached <- reach{after, err}
+		}
+	}()
 	stop := func() error {
 		if g == nil {
 			return killGroup(cmd.Process.Pid, done)
@@ -178,10 +192,14 @@ func supervise(ctx context.Context, g *Group, cmd *exec.Cmd, limit Limit) Script
 	var err error
 	select {
 	case err = <-done:
-	case <-timer.C:
-		s.TimedOut = true
+	case r := <-reached:
 		err = stop()
-		s.Error = "timed out after " + duration.Format(limit.Time) + "; its process group was killed"
+		if r.err != nil {
+			s.Error = r.err.Error() + "; its process group was killed"
+			break
+		}
+		s.TimedOut, s.After = true, r.after
+		s.Error = "timed out after " + r.after + "; its process group was killed"
 	case <-ctx.Done():
 		s.Stopped = true
 		err = stop()

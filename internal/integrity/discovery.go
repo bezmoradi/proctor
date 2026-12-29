@@ -57,7 +57,7 @@ var discoveryGenerators = []string{"cases", "sequences", "differential"}
 var discoveryOpaque = map[string]map[string]bool{
 	"implications": {"if": true, "then": true},
 	"faults":       {"fail": true, "respond": true},
-	"sequences":    {"absent": true},
+	"sequences":    {"absent": true, "if": true},
 }
 
 var environmentVarName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
@@ -140,6 +140,9 @@ func (r *Report) loadDiscovery(src Source, c *model.Config) {
 		return
 	}
 	r.Discovery = &d
+	for _, pr := range d.CanonicalPaths() {
+		r.add(Invalid, dscSequences, full, "%s", pr.Message)
+	}
 	f := &discoveryFile{r: r, src: src, p: full, c: c, d: &d, keys: keys, resolve: !r.Incomplete()}
 	f.index()
 	f.check()
@@ -349,7 +352,7 @@ func (f *discoveryFile) checkSeeds() {
 	}
 	if b.Wall == "" {
 		f.add(dscBudget, "budget.wall is required: the longest the campaign may take, from 1s to 24h, such as 20m")
-	} else if w, err := parseDuration(b.Wall); err != nil {
+	} else if w, err := model.ParseDuration(b.Wall); err != nil {
 		f.add(dscBudget, "budget.wall: %v", err)
 	} else if w < minDiscoveryWall || w > maxDiscoveryWall {
 		f.add(dscBudget, "budget.wall is %s; give 1s to 24h", b.Wall)
@@ -750,7 +753,7 @@ func (f *discoveryFile) noReferences(rule, where string, v any) {
 	case err != nil:
 		f.add(rule, "%s: %v", where, err)
 	case len(names) > 0:
-		f.add(rule, "%s: ${%s} can't be used here: an implication is checked on each step's fact outside the scenario's saved values and references; write the value itself", where, names[0])
+		f.add(rule, "%s: ${%s} can't be used here: it is checked on each step's fact outside the scenario's saved values and references; write the value itself", where, names[0])
 	}
 }
 
@@ -807,7 +810,35 @@ func (f *discoveryFile) checkSequences() {
 		case l.Min < 1 || l.Max > model.MaxSequenceLength || l.Min > l.Max:
 			f.add(dscSequences, "%s: length is { min: %d, max: %d }; give 1 <= min <= max <= %d", where, l.Min, l.Max, model.MaxSequenceLength)
 		}
+		f.checkMustSee(where, sq)
 		f.checkSequenceArguments(where, sq, sc)
+	}
+}
+
+func (f *discoveryFile) checkMustSee(where string, sq model.Sequence) {
+	if sq.MustSee != nil && len(sq.MustSee) == 0 {
+		f.add(dscSequences, "%s: must_see is an empty list; give an outcome its sequences must reach, such as { on: withdraw, if: { $.body.error: too_little } }, or leave the key out", where)
+	}
+	seen := map[string]int{}
+	for i, ms := range sq.MustSee {
+		mw := fmt.Sprintf("%s: must_see[%d]", where, i)
+		switch {
+		case ms.On == "":
+			f.add(dscSequences, "%s: on is required: the operation whose fact shows the outcome", mw)
+		case !slices.Contains(sq.Operations, ms.On):
+			f.add(dscSequences, "%s: on %s isn't one of operations (%s); name one of them", mw, ms.On, nameList(sq.Operations))
+		}
+		f.checkPathMap(dscSequences, mw+": if", &ms.If, "such as if: { $.body.error: too_little }")
+		var cond map[string]any
+		if ms.If.Decode(&cond) != nil {
+			continue
+		}
+		key := ms.On + " " + canonicalJSON(cond)
+		if first, dup := seen[key]; dup {
+			f.add(dscSequences, "%s says the same as must_see[%d]; give it once", mw, first)
+			continue
+		}
+		seen[key] = i
 	}
 }
 
@@ -900,28 +931,37 @@ func (f *discoveryFile) checkSequenceModel(where string, sq model.Sequence, step
 		return
 	}
 	mw := where + ": model"
-	if len(sq.Arguments) == 0 {
-		f.add(dscSequences, "%s needs arguments: a model keeps the value each write gives a key, so its operations need their key and value from arguments", mw)
-	}
-	if len(m.Writes) == 0 || len(m.Reads) == 0 {
-		f.add(dscSequences, "%s needs writes and reads: a model without a read checks nothing, and one without a write has nothing to check", mw)
-	}
 	roles := map[string]string{}
-	need := func(role, op string, args ...string) {
+	need := func(role, op string, args ...string) bool {
 		if prev, dup := roles[op]; dup {
 			f.add(dscSequences, "%s: %s is in both %s and %s; give an operation one role", mw, op, prev, role)
-			return
+			return false
 		}
 		roles[op] = role
 		if !slices.Contains(sq.Operations, op) {
 			f.add(dscSequences, "%s.%s: %s isn't one of operations (%s)", mw, role, op, nameList(sq.Operations))
-			return
+			return false
+		}
+		if role != "reads" && f.c.SendsDifferentRequests(steps[op]) {
+			f.add(dscSequences, "%s.%s: %s sends different requests at once (its step's copies), and a model gives an operation one effect, so it can't say what they leave behind together; leave the operation out of the model, or let every copy send the same method, path, query and body", mw, role, op)
+			return false
 		}
 		for _, a := range args {
 			if _, ok := sq.Arguments[op][a]; !ok {
 				f.add(dscSequences, "%s.%s: %s has no argument %s, which the model reads; give it one under arguments.%s", mw, role, op, a, op)
 			}
 		}
+		return true
+	}
+	if m.HasStates() {
+		f.checkSequenceStates(mw, sq, steps, need)
+		return
+	}
+	if len(sq.Arguments) == 0 {
+		f.add(dscSequences, "%s needs arguments: a model keeps the value each write gives a key, so its operations need their key and value from arguments", mw)
+	}
+	if len(m.Writes) == 0 || len(m.Reads) == 0 {
+		f.add(dscSequences, "%s needs writes and reads: a model without a read checks nothing, and one without a write has nothing to check", mw)
 	}
 	for _, op := range m.Writes {
 		need("writes", op, model.ModelKey, model.ModelValue)
@@ -933,15 +973,19 @@ func (f *discoveryFile) checkSequenceModel(where string, sq model.Sequence, step
 		rd := m.Reads[op]
 		need("reads", op, model.ModelKey)
 		rw := mw + ".reads." + op
-		if _, err := expr.ParsePath(rd.Fact); err != nil || !strings.HasPrefix(rd.Fact, "$.") {
-			f.add(dscSequences, "%s: fact %q isn't a path into the step's fact, such as $.stdout_json.value; give the path that holds the value read", rw, rd.Fact)
-		}
+		f.checkModelRead(rw, op, rd, steps[op])
 		if rd.Absent.Kind == 0 {
 			f.add(dscSequences, "%s: absent is required: the value at fact when no write gave the key one, such as null", rw)
 		}
-		if st := steps[op]; st != nil && len(st.ExpectOneOf) > 0 {
-			f.add(dscSequences, "%s: step %s uses expect_one_of; a read the model checks needs expect, which the model's claim on fact joins", rw, op)
-		}
+	}
+}
+
+func (f *discoveryFile) checkModelRead(rw, op string, rd model.ModelRead, st *model.Step) {
+	if _, err := expr.ParsePath(rd.Fact); err != nil || !strings.HasPrefix(rd.Fact, "$.") {
+		f.add(dscSequences, "%s: fact %q isn't a path into the step's fact, such as $.stdout_json.value; give the path that holds the value read", rw, rd.Fact)
+	}
+	if st != nil && len(st.ExpectOneOf) > 0 {
+		f.add(dscSequences, "%s: step %s uses expect_one_of; a read the model checks needs expect, which the model's claim on fact joins", rw, op)
 	}
 }
 
@@ -1146,7 +1190,9 @@ func (r *Report) discoveryFeatures(used map[string]string) {
 			return slices.ContainsFunc(slices.Collect(maps.Values(cf.Domains)), func(dm model.Domain) bool { return dm.List != nil })
 		})},
 		{"sequence_arguments", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Arguments != nil })},
+		{"sequence_must_see", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.MustSee != nil })},
 		{"sequence_model", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Model != nil })},
+		{"sequence_states", slices.ContainsFunc(d.Sequences, func(sq model.Sequence) bool { return sq.Model.HasStates() })},
 	} {
 		if _, ok := used["discover."+u.key]; !ok && u.used {
 			used["discover."+u.key] = r.DiscoveryPath + " " + u.key

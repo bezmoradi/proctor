@@ -6,7 +6,7 @@
 - `checkpoints` checks the environment invariants after each prefix of a scenario's steps, run with the scenario's cleanup, not only after the whole of it ([Checkpoints](#checkpoints)).
 - `implications` checks a claim on every fact a scenario's or table's steps produce ([Implications](#implications)).
 - `sequences` runs scenarios made of a template's steps in generated orders ([Sequences](#sequences)).
-- `faults` runs scenarios with a fake's fault added first ([Faults](#faults)).
+- `faults` runs scenarios with a [fake](../concepts.md#drivers-fakes-and-simulators)'s fault added first ([Faults](#faults)).
 - `expectations` changes each expectation of a scenario's steps slightly, one at a time, and reports each under which the scenario still passes as an expectation that checks nothing ([Expectations](#expectations)).
 - `differential` runs the generated rows against the application and a reference build, and reports where their facts differ ([Comparing with a reference](#comparing-with-a-reference)).
 - `catalogue` runs the checks each requirement names, and reports a requirement they checked only in part, or not at all, in the run ([Catalogue checks](#catalogue-checks)).
@@ -121,7 +121,7 @@ A table or sequence entry may use its share of `budget.cases` once for each seed
 
 Under the counts, the terminal says which search it was: `all tried: every possible case ran to a pass or a failure`; `NOT all tried`, with how many didn't, when one was discarded, unjudged or not run, such as when `budget.wall` ran out; or `a sample:` and why, such as `a sample: more cases are possible than the 20 budget.cases gives over the campaign's seeds`. The report has it as `possible`, `all_tried` and `sampled`. To turn a sample into a complete search, narrow the domains or raise `budget.cases`. All tried means that every case within the bounds the campaign declares ran once; it says nothing about values outside them, or about what the table's `expect` doesn't claim.
 
-`seeds` and `budget` are needed only when the campaign has `cases`, `sequences` or `differential`, and `validate` refuses them without those (DSC-02). With a `budget`, `budget.wall` limits the time from the end of `up` to the end of the last run, every part of the campaign included; when it runs out, the run in progress stops, what wasn't run is counted as `not_run`, and the result is inconclusive. Without one, nothing limits the run but the drivers' and the scripts' timeouts, and the report has no `budget`. Interrupting discover (SIGINT or SIGTERM) stops it the same way, and it still runs `down`.
+`seeds` and `budget` are needed only when the campaign has `cases`, `sequences` or `differential`, and `validate` refuses them without those (DSC-02). With a `budget`, `budget.wall` limits the time from the end of `up` to the end of the last run, every part of the campaign included; when it runs out, the run in progress stops, what wasn't run is counted as `not_run`, and the result is inconclusive. Without one, nothing limits the run but the drivers' and the scripts' timeouts, and the report has no `budget`. [An interrupt](../reference/cli.md#how-an-interrupt-ends-a-command) stops it the same way, and it still runs `down`.
 
 A checkpoint's prefixes, a sequence and a scenario with a fault's step added first are scenarios discover makes itself, from memory: `validate` doesn't check them, and of the drivers' checks the run makes, only EXE-07 isn't judged. A prefix or a sequence may end on an act with no later step to read it, and the step a fault adds changes the fake, not state a later step reads; the invariants checked after each prefix, and for a fault the fake's own record of what the fault changed ([Faults](#faults)), check what they leave instead.
 
@@ -243,19 +243,68 @@ An implication says that whenever a step's fact matches `if`, `then` holds on th
 
 A `then` that FAILs is a counterexample (exit 1): the implication, `on`, the scenario or case id, the table, the generated row when it was one, the step and the failing assertion. The failures of the same assertion of one implication are one counterexample, with the other scenarios and cases under it. Each implication reports how many facts of `on` it saw, how many matched `if`, and how many of those held or failed; one whose `if` matched no fact is `unexercised`, and the run is inconclusive (exit 2), since a claim that never applied checked nothing.
 
+So an implication also says that an outcome must come up. Put the outcome under `if`, and what must be true of it under `then`:
+
+```yaml
+implications:
+  - id: REFUSED-SEEN
+    on: WITHDRAW-T01
+    if: { $.stdout_json.outcome: refused }
+    then: { equal: { $.stdout_json.balance: 100 } }
+```
+
+When the campaign's amounts never go over the balance, no withdrawal is refused, and the run is inconclusive:
+
+```text
+INCONCLUSIVE  implication REFUSED-SEEN: unexercised: its if matched none of the 20 facts of WITHDRAW-T01 that ran
+```
+
+Widen the domain, or add a row that reaches the outcome. For generated sequences, use [`must_see`](#outcomes-that-must-come-up).
+
 ## Sequences
 
 A sequence entry builds scenarios from the steps of a template scenario, `from`, in orders the generator picks, and runs each one prefix by prefix, with the invariants checked after each prefix. `operations` lists the template's steps a sequence is made of, by id, and `length` the fewest and most steps; each sequence keeps the template's setup and cleanup.
 
 Before it generates any, Proctor checks the template: it must be a scenario of its own, not a table's case; it must have a `cleanup`, which `validate` requires too (DSC-05); and it must pass on its own with the invariants holding, which is the evidence that its cleanup returns the state its steps change. A template without a cleanup can't reset: each sequence would start where the one before stopped, so neither a catch nor a replay could be trusted. A template that fails any of these makes its entry `not_run`, and the run inconclusive.
 
-It runs [every possible sequence](#every-possible-case) of an entry when all of them fit the budget. Otherwise, for each seed, it generates `budget.cases` sequences, split evenly between the entries, the first ones taking one more when it doesn't divide, apart from the rows `cases` generates. So a new entry or table lowers the share of the others unless `budget.cases` grows with it, which `proctor diff` lists as `discovery_budget_lowered`. Three sequences in four take `max` steps and the rest a length drawn from `min` to `max`, since every step's assertions are checked, so a longer sequence also checks what each of its shorter starts would. Each step is then drawn evenly from the operations that can come next: an operation that uses a saved value (`${name}`) or a handle (`on`) only after a step that saves or opens it, the template's setup included, and an operation that saves a value or opens a handle at most once, as `validate` requires of a scenario. When no operation can follow, the sequence ends; one shorter than `min`, or whose cleanup uses a value none of its steps saves, is discarded. Each one's case id is `seq-<seed>-<n>`, numbered across the entries of the seed; an operation that appears again gets the id `<step>.<n>`, such as `rename.2`. A sequence equal to an earlier one is drawn again once, with a length drawn from `min` to `max`, so a small space of longest sequences doesn't spend the budget on repeats; when that one is equal to an earlier one too, it is a duplicate and isn't run.
+It runs [every possible sequence](#every-possible-case) of an entry when all of them fit the budget. Otherwise, for each seed, it generates `budget.cases` sequences, split evenly between the entries, the first ones taking one more when it doesn't divide, apart from the rows `cases` generates. So a new entry or table lowers the share of the others unless `budget.cases` grows with it, which `proctor diff` lists as `discovery_budget_lowered`. Three sequences in four take `max` steps and the rest a length drawn from `min` to `max`, since every step's assertions are checked, so a longer sequence also checks what each of its shorter starts would. About half of the sequences [leave some operations out](#operations-left-out). Each step is then drawn evenly from the operations that can come next: an operation that uses a saved value (`${name}`) or a handle (`on`) only after a step that saves or opens it, the template's setup included, and an operation that saves a value or opens a handle at most once, as `validate` requires of a scenario. When no operation can follow, the sequence ends; one shorter than `min`, or whose cleanup uses a value none of its steps saves, is discarded. Each one's case id is `seq-<seed>-<n>`, numbered across the entries of the seed; an operation that appears again gets the id `<step>.<n>`, such as `rename.2`. A sequence equal to an earlier one is drawn again once, with a length drawn from `min` to `max`, so a small space of longest sequences doesn't spend the budget on repeats; when that one is equal to an earlier one too, it is a duplicate and isn't run.
 
 Each sequence runs prefix by prefix, as a checkpoint does: its first step, its first two, up to the whole, each with the setup and cleanup and the invariants after it, so a sequence of n steps takes up to n runs. Without invariants only the whole sequence runs, and sequences run 25 to a run, as rows do, each as a scenario of its own, with its own `${run.id}` and the template's setup and cleanup, so the drivers start once for 25 sequences instead of once for each. A run the drivers' checks refuse is split in halves until each refused sequence runs alone. A catch is a FAIL of a declared assertion of one of its steps (kind `step`), an invariant that FAILs after prefix k (kind `invariant`), or a failure of the application's log (kind `app_log`, [The application's log](#the-applications-log)), and it ends the sequence; a sequence that gives ERROR, has a cleanup that didn't pass or after which an invariant errored is `unjudged`, as a row is, and makes the run inconclusive; one the drivers' checks refuse is discarded; and a run that started with the invariants failing isn't run ([State left behind](#state-left-behind)). Catches of one entry that fail the same way, the same kind, operation (or invariant), assertion kind and path, are one counterexample, shown by the sequence with the fewest steps up to its catch (on a tie, the one that ran first), with the other sequences under it. As after a checkpoint's catch, nothing runs after an invariant catch.
 
 Choose operations whose `expect` holds wherever the generator can place them, as a domain must stay inside its table's claim: a read that expects the user to be there doesn't belong with a delete, which can come before it. Keep such a step in the template, outside `operations`; [`examples/sample`](../../examples/sample/README.md#discovery) does that with its delete.
 
 Shrinking first drops the steps after the failing one, then deletes one step at a time, then halves, quarters and so on of what is left, keeping a candidate only when the counterexample's failure is among its own and none is new, as for a row ([Shrinking](#shrinking)); each try is one run of the whole candidate, counted against `budget.shrink`, and a candidate that breaks the rule above for saved values and handles isn't run. Like a row, it is run once more before shrinking and its shrunk steps up to five times more after ([Shrinking](#shrinking)), and it ends as a row's does: `minimal`, `budget_spent`, `flaky` or `stopped`. An invariant catch isn't shrunk beyond its shortest prefix, since it left state behind that every try would meet: its shrink is `stopped`.
+
+### Operations left out
+
+When every sequence mixes all operations, a bug that needs one of them missing, or another many times in a row, is hardly ever met: a buffer that breaks at its seventh item stays below that while `pop` and `clear` keep coming. So for about half of an entry's generated sequences, discover first leaves each operation out with a chance of one half, and builds the sequence from the others (feature `discover.leave_out`).
+
+An operation stays when the others need it: when it gives a value or handle that a remaining operation or the cleanup uses, or when the `model` would be left without a write or move, or without a read. A sequence that can't be built from what remains, such as one that would be shorter than `min`, is built from all operations. The seed decides all of this, so it gives the same sequences every time.
+
+This helps with bugs that need few operations and costs a little with bugs that need them all. An entry whose [possible sequences](#every-possible-case) all run doesn't need it and isn't changed by it.
+
+### Outcomes that must come up
+
+A campaign whose sequences never reach what it is about finds nothing and looks like a pass. `must_see` names the outcomes that have to come up at least once in an entry's sequences (feature `discover.sequence_must_see`):
+
+```yaml
+sequences:
+  - id: ACCOUNT-SEQ
+    from: ACCOUNT-001
+    operations: [deposit, withdraw, total]
+    length: { min: 2, max: 8 }
+    must_see:
+      - { on: withdraw, if: { $.stdout_json.outcome: refused } }
+```
+
+- `on` names one of the entry's `operations`, and `if` gives paths into its fact and the values they must equal, as an [implication's](#implications) `if` does.
+- An outcome that no sequence reached is `unexercised`, and the run is inconclusive (exit 2). Give the sequences what reaches it: more steps, more `budget.cases`, or `domains` with other values.
+- Proctor looks at each generated sequence that ran to a pass or a catch, and counts a step once, however many prefixes ran it. The template's own run, shrinking and an unjudged or discarded sequence don't count.
+- The operation's own `expect` has to allow the outcome, such as `matches: { $.stdout_json.outcome: "^(done|refused)$" }`. When it doesn't, the step that reaches the outcome is a counterexample.
+
+A useful outcome is one that only the right steps lead to: a refusal, an empty list, a second page, a retry. One that always happens, such as status 200, is met by any sequence and says nothing.
+
+For a table or a scenario, an [implication](#implications) says the same: one whose `if` matched nothing is `unexercised` too.
 
 ### Arguments and a model
 
@@ -286,9 +335,50 @@ sequences:
 - With a `model`, Proctor keeps a map from key to value as it composes the sequence: a write sets its `key` argument's value to its `value` argument's, and a delete removes it. A read's expectation then says what the map holds: its step's claims on `fact` are removed, and `equal` on `fact` added, with the value the last write gave the key, as its domain gives it (a number for `int`), or `absent` when none did. The step's other claims, such as on `$.exit_code`, stay. So a read that returns what a write before it didn't leave is a catch of kind `step`, failing that `equal`.
 - A step shows in the report as its operation followed by its arguments, such as `put {key: a, value: 2}`, and as its operation alone when it has none. The catch names the operation, so a sequence whose arguments shrinking changed still fails the same way.
 - Shrinking deletes steps as above, then makes each value that two or more arguments share, in one step or several, simpler in all of them at once, each by its own domain's tries, such as `b` to `a` for every `key: b`, or `from: B, to: B` to `from: A, to: A`; then each argument simpler, one at a time, as a row's column shrinks; then, as a row's `int` columns trade ([Shrinking](#shrinking)), deletes a step while an `int` argument of a later step goes to its far end, and makes an `int` argument simpler while a later one goes to its far end. So a counterexample ends as the fewest steps with the simplest values that still fail, the earlier steps' values simplest first, such as `del {key: a}, put {key: a, value: 0}, get {key: a}`.
-- `--replay` reads each step back, and discards a sequence whose steps name an argument the entry doesn't give, or a value outside its domain. A promoted sequence's steps hold the generated values in their `with`, and each read the `equal` the model wrote, so the file runs as a scenario of its own.
+- `--replay` reads each step back, and discards a sequence whose steps name an argument the entry doesn't give, or a value outside its domain. A promoted sequence's steps hold the generated values in their `with`, and each read the `equal` the model wrote, or a move that must be refused the `refused` answer, so the file runs as a scenario of its own.
 
 Choose a read's `fact` as the value itself, such as a JSON field, since the model compares it with the value written, whole: a command that prints `1` and a newline gives `$.stdout_text` `"1\n"`, which isn't `1`.
+
+### States and forbidden moves
+
+A sequence only shows that what is allowed works, unless something says what must be refused. For a thing that goes through states, such as an order, a `model` can list the states, what each operation does in each one, and the answer to a move that must be refused (feature `discover.sequence_states`):
+
+```yaml
+sequences:
+  - id: ORDER-SEQ
+    from: ORDER-001
+    operations: [pay, ship, cancel, status]
+    length: { min: 2, max: 10 }
+    arguments:
+      pay: { key: "$.args[0]" }
+      ship: { key: "$.args[0]" }
+      cancel: { key: "$.args[0]" }
+      status: { key: "$.args[0]" }
+    domains: { key: { int: { min: 1, max: 2 } } }
+    model:
+      states: [open, paid, shipped, cancelled]
+      start: open
+      moves:
+        pay: { open: paid, paid: refused, shipped: refused, cancelled: refused }
+        ship: { open: refused, paid: shipped, shipped: refused, cancelled: refused }
+        cancel: { open: cancelled, paid: cancelled, shipped: refused, cancelled: refused }
+      refused: { equal: { $.exit_code: 1, $.stdout_json.error: wrong_state } }
+      reads: { status: { fact: $.stdout_json.state } }
+```
+
+**Write the states and moves from the requirement, not from the code.** A table copied from the code agrees with its bugs, and finds none of them. Where the requirement doesn't say what a move does in a state, ask; don't try it out and write down what happened.
+
+- `moves` gives each operation, for every state, the state it changes to, or `refused`. `validate` refuses a move that leaves a state out, since silence could mean forbidden or forgotten.
+- A move that is allowed keeps its step's own `expect`. One that must be refused gets `refused` as its whole expectation, so it includes what the step's driver requires, such as `$.exit_code`. When the application accepts it, that is a counterexample, such as `step 2 (ship in state cancelled, where it must be refused)`. The same move accepted in another state is another counterexample.
+- A refused move leaves the state as it was, so a read after it must still show the old one. A move that is refused and changes the state all the same is caught there.
+- `reads` gives each operation that shows the state the path to it, `fact`, which must equal the state's name as text. A read before any move expects `start`.
+- With the argument `key`, each key has a state of its own. Without it there is one thing, and every move and read has to act on the same one.
+- The template still runs once as written, so each move must be accepted there. When no single thing can go through them all, such as an order that is either shipped or cancelled, use `key` and give the template's steps different ones.
+- A move, a write or a delete can be an `http.burst` whose copies all send the same request. A burst of different requests has no single effect a model could give it, so `validate` refuses it there (DSC-05); leave it among the `operations` of a sequence without a `model`.
+- A move is one plain call: its step has no `save`, `as`, `repeat`, `retry`, `eventually`, `consistently` or `never`.
+
+The entry's line `searched 4 of 4 states and 12 of 12 moves` says how much of the table the sequences tried. A state is searched when a read ran in it. A move in a state is searched when it was the catch, or when a read of the same thing follows it before the state changes again. Only generated sequences that ran to a pass or a catch count, up to the catch. Whatever wasn't searched is listed as `not searched`, and the run is inconclusive (exit 2): give the sequences more steps or more `budget.cases`, or fewer keys.
+
 ### Screens and pages
 
 A generated row or sequence of a terminal program or a web page reaches screens no one wrote a step for, so give each step that reads the screen or the page, beside what the step is about, the claims that hold on any screen:
@@ -412,7 +502,7 @@ differential:
 ```
 
 1. Make `up` start another build when one of its environment variables says so, such as an image the sample's `up` starts instead of building one when `APP_IMAGE` is set ([examples/sample](../../examples/sample/README.md#discovery)). The variables are your environment's own: `validate` refuses a `PROCTOR_` name, since Proctor sets those for each instance itself (DSC-07).
-2. `proctor discover` starts a second copy of the working tree with its own instance number, so `instances.max` must be at least 2 ([Parallel instances](parallel-instances.md#allow-more-than-one-instance)), and runs `up` there with the reference's variables added, before the first case runs and before `budget.wall` starts counting; both instances stay up for the whole run. The reference's logs are `discover-reference.up.log` and `discover-reference.down.log` in its instance's folder. When its `up` fails, discover stops with an error (exit 2).
+2. `proctor discover` starts a second copy of the working tree with its own instance number, so `instances.max` must be at least 2 ([Parallel instances](parallel-instances.md#allow-more-than-one-instance)); it takes both numbers together, [waiting](parallel-instances.md#when-no-number-is-free) while other runs hold them, and runs `up` there with the reference's variables added, before the first case runs and before `budget.wall` starts counting; both instances stay up for the whole run. The reference's logs are `discover-reference.up.log` and `discover-reference.down.log` in its instance's folder. When its `up` fails, discover stops with an error (exit 2).
 3. For each table `differential.cases` names, it runs the generated rows of `cases` that ran to a pass or a failure, the same rows from the same seeds, against both instances, 25 at a time. The table's own rows aren't compared.
 4. For each step of a case's `steps` that gave a fact on both sides, in order, it reads each `compare` path from both facts. The first path that holds a value on one side and nothing on the other, or values that differ as `equal` compares them, is the case's difference; a path with `[*]` compares every value it reaches. A failing step is compared like a passing one.
 5. Cases that differ at the same table, step and path are one counterexample, shown by the simplest of them, chosen as for `cases` ([How a run goes](#how-a-run-goes)), and listing the others under it. The case is shrunk as a counterexample of `cases` is ([Shrinking](#shrinking)), keeping a try only when it differs at the same step and path, and nowhere the original row didn't.
@@ -454,7 +544,7 @@ An agent proposes entries and a code owner approves them, as for any change to `
 |---|---|---|
 | 0 | `no_counterexample` | every part of the campaign ran, found nothing, and was conclusive |
 | 1 | `counterexample` | at least one counterexample of `cases` or `sequences`, a checkpoint's catch, an implication's counterexample, a fault's counterexample, an expectation that checks nothing, a difference from the reference, or a catalogue entry with a failed check, whatever else happened |
-| 2 | `inconclusive` | no counterexample, and the run can't say the campaign was searched: `budget.wall` ran out; a run read a credential or secret in the application's log outside every scenario's window; a run left state behind; a generated row or sequence was `unjudged`, whatever `max_discard` says; the checks refused more of a table's distinct generated rows than its `max_discard` allows; a table and seed, or a table whose every possible row was to run, ran no generated row to a pass or a failure, whatever `max_discard` says; a `required` class wasn't exercised; a checkpoint wasn't checked after every step; an implication was `unexercised`, or a scenario or case it is on gave neither a pass nor a failure, or failed only on the application's log; a sequence entry wasn't run, or it or a seed of it ran no sequence to a pass or a catch; a fault's run was discarded, `unexercised` or not run because its scenario didn't pass without the fault, or none passed or failed; a scenario of `expectations` didn't pass unchanged, has no expectation in its steps, or a run with an expectation changed was inconclusive; a `differential` table is inconclusive; or a catalogue entry is partly checked or drift |
+| 2 | `inconclusive` | no counterexample, and the run can't say the campaign was searched: `budget.wall` ran out; a run read a credential or secret in the application's log outside every scenario's window; a run left state behind; a generated row or sequence was `unjudged`, whatever `max_discard` says; the checks refused more of a table's distinct generated rows than its `max_discard` allows; a table and seed, or a table whose every possible row was to run, ran no generated row to a pass or a failure, whatever `max_discard` says; a `required` class wasn't exercised; a checkpoint wasn't checked after every step; an implication was `unexercised`, or a scenario or case it is on gave neither a pass nor a failure, or failed only on the application's log; a sequence entry wasn't run, or it or a seed of it ran no sequence to a pass or a catch, or an outcome of its `must_see` was `unexercised`, or a state or move of its `model` wasn't searched; a fault's run was discarded, `unexercised` or not run because its scenario didn't pass without the fault, or none passed or failed; a scenario of `expectations` didn't pass unchanged, has no expectation in its steps, or a run with an expectation changed was inconclusive; a `differential` table is inconclusive; or a catalogue entry is partly checked or drift |
 | 2 | `error` | `prepare`, `up` or `down` failed, the reference's included, or what the campaign runs couldn't run |
 | 3, 4 | `invalid`, `integrity_violation` | as `validate`, a refused flag or configuration, or a configuration the drivers refuse when they start; and 4 when a later run is refused for an integrity violation, whatever else happened ([How a run goes](#how-a-run-goes)) |
 
