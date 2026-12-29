@@ -28,28 +28,16 @@ func (e *ChangedError) Error() string {
 }
 
 func (r *Repo) WorkingTree() (map[string]Entry, map[string]WorkingFile, error) {
-	staged, err := r.git(nil, "ls-files", "-z", "--stage")
+	staged, err := r.staged()
 	if err != nil {
 		return nil, nil, err
 	}
 	entries := map[string]Entry{}
 	changed := map[string]bool{}
-	for rec := range bytes.SplitSeq(staged, []byte{0}) {
-		if len(rec) == 0 {
-			continue
-		}
-		meta, p, ok := bytes.Cut(rec, []byte{'\t'})
-		f := strings.Fields(string(meta))
-		if !ok || len(f) != 3 {
-			return nil, nil, fmt.Errorf("unexpected ls-files record %q", rec)
-		}
-		typ := "blob"
-		if f[0] == "160000" {
-			typ = "commit"
-		}
-		entries[string(p)] = Entry{Mode: f[0], Type: typ, OID: f[1], Path: string(p)}
-		if f[2] != "0" {
-			changed[string(p)] = true
+	for _, e := range staged {
+		entries[e.Path] = e.Entry
+		if e.unmerged {
+			changed[e.Path] = true
 		}
 	}
 	for _, args := range [][]string{{"diff-files", "-z", "--name-only"}, {"ls-files", "-z", "--others", "--exclude-standard"}} {

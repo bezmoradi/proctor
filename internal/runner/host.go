@@ -696,7 +696,7 @@ func (sess *session) stderrHint(c *protocol.Client) string {
 	if line == "" {
 		return ""
 	}
-	return "; its stderr: " + cut(sess.scrub.clean(line), stderrShown)
+	return "; its stderr: " + runlog.Cut(sess.scrub.clean(line), stderrShown)
 }
 
 func stderrLine(raw string) string {

@@ -19,6 +19,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/secretname"
 	"proctor/internal/expr"
 	"proctor/internal/model"
+	"proctor/internal/runlog"
 )
 
 type subCheck struct {
@@ -1651,7 +1652,7 @@ func (r *Runner) responseCause(fact any, red []string) string {
 		return ""
 	}
 	if limit := defaultExcerpt + responseSlack; len(text) > limit {
-		text = cut(text, limit)
+		text = runlog.Cut(text, limit)
 	}
 	return "body " + text
 }

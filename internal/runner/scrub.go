@@ -683,17 +683,6 @@ func (r *Runner) sensitiveWhy(p redactPath) string {
 	return "its name marks it as sensitive"
 }
 
-func cut(t string, limit int) string {
-	if len(t) <= limit {
-		return t
-	}
-	n := limit
-	for n > 0 && !utf8.RuneStart(t[n]) {
-		n--
-	}
-	return t[:n] + fmt.Sprintf(" [cut at %d of %d bytes]", n, len(t))
-}
-
 func (r *Runner) scrubOutcome(out *Outcome) {
 	s := r.scrub
 	out.Readiness = s.clean(out.Readiness)
@@ -766,8 +755,8 @@ func (r *Runner) scrubStep(st *StepResult) {
 		st.Repetitions[i].Summary = s.clean(st.Repetitions[i].Summary)
 	}
 	if st.Evidence != nil {
-		st.Evidence.RequestExcerpt = cut(s.cleanCut(st.Evidence.RequestExcerpt), defaultExcerpt)
-		st.Evidence.ResponseExcerpt = cut(s.cleanCut(st.Evidence.ResponseExcerpt), defaultExcerpt)
+		st.Evidence.RequestExcerpt = runlog.Cut(s.cleanCut(st.Evidence.RequestExcerpt), defaultExcerpt)
+		st.Evidence.ResponseExcerpt = runlog.Cut(s.cleanCut(st.Evidence.ResponseExcerpt), defaultExcerpt)
 	}
 	scrubAssertions(s, st.Assertions)
 	for i := range st.Implied {
@@ -844,7 +833,7 @@ func scrubAssertions(s *scrubber, as []Assertion) {
 		}
 		a.Expected, a.Actual, a.Message, a.Target = s.walk(a.Expected), s.walk(a.Actual), s.clean(a.Message), s.clean(a.Target)
 		if a.Response != "" {
-			a.Response = cut(s.clean(a.Response), defaultExcerpt)
+			a.Response = runlog.Cut(s.clean(a.Response), defaultExcerpt)
 		}
 	}
 }
@@ -865,12 +854,12 @@ func (r *Runner) scrubAppLogs(al *AppLogResult) {
 	}
 	s := r.scrub
 	al.Message, al.Note = s.clean(al.Message), s.clean(al.Note)
-	al.FirstUnparsed = cut(s.clean(al.FirstUnparsed), defaultExcerpt)
-	al.UnmappedLevel, al.FirstUnmapped = cut(s.clean(al.UnmappedLevel), defaultExcerpt), cut(s.clean(al.FirstUnmapped), defaultExcerpt)
+	al.FirstUnparsed = runlog.Cut(s.clean(al.FirstUnparsed), defaultExcerpt)
+	al.UnmappedLevel, al.FirstUnmapped = runlog.Cut(s.clean(al.UnmappedLevel), defaultExcerpt), runlog.Cut(s.clean(al.FirstUnmapped), defaultExcerpt)
 	for i := range al.Unexpected {
 		l := &al.Unexpected[i]
-		l.Level, l.Time = cut(s.clean(l.Level), defaultExcerpt), cut(s.clean(l.Time), defaultExcerpt)
-		l.Message, l.Line = cut(s.clean(l.Message), defaultExcerpt), cut(s.clean(l.Line), defaultExcerpt)
+		l.Level, l.Time = runlog.Cut(s.clean(l.Level), defaultExcerpt), runlog.Cut(s.clean(l.Time), defaultExcerpt)
+		l.Message, l.Line = runlog.Cut(s.clean(l.Message), defaultExcerpt), runlog.Cut(s.clean(l.Line), defaultExcerpt)
 	}
 	for i := range al.Expected {
 		e := &al.Expected[i]

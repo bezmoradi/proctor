@@ -253,11 +253,28 @@ func (r *Repo) Tree(commit string) (map[string]Entry, error) {
 }
 
 func (r *Repo) Index() ([]Entry, error) {
-	out, err := r.git(nil, "ls-files", "-z", "--stage")
+	staged, err := r.staged()
 	if err != nil {
 		return nil, err
 	}
 	var entries []Entry
+	for _, e := range staged {
+		entries = append(entries, e.Entry)
+	}
+	return entries, nil
+}
+
+type stagedEntry struct {
+	Entry
+	unmerged bool
+}
+
+func (r *Repo) staged() ([]stagedEntry, error) {
+	out, err := r.git(nil, "ls-files", "-z", "--stage")
+	if err != nil {
+		return nil, err
+	}
+	var entries []stagedEntry
 	for rec := range bytes.SplitSeq(out, []byte{0}) {
 		if len(rec) == 0 {
 			continue
@@ -271,7 +288,7 @@ func (r *Repo) Index() ([]Entry, error) {
 		if f[0] == "160000" {
 			typ = "commit"
 		}
-		entries = append(entries, Entry{Mode: f[0], Type: typ, OID: f[1], Path: string(p)})
+		entries = append(entries, stagedEntry{Mode: f[0], Type: typ, OID: f[1], Path: string(p), unmerged: f[2] != "0"})
 	}
 	return entries, nil
 }
