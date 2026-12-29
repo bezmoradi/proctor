@@ -1,7 +1,7 @@
 project: discover-log-catalogue
 manifest: manifest.yaml
 discovery: discovery.yaml
-app_logs: {}
+app_logs: { flush_wait: 10ms }
 drivers:
   cli:
     official: cli
