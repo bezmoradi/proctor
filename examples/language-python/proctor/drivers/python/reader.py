@@ -6,7 +6,7 @@ import queue
 import sys
 import threading
 
-PROTOCOL = 3
+PROTOCOL = 4
 NUMBER = 64
 WIDEST = 128
 PANIC = "division by zero"

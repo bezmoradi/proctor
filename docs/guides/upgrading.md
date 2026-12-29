@@ -9,9 +9,11 @@ Proctor isn't backward compatible: each release series, such as 0.31, reads only
 - In CI, move the series the job installs, `setup-proctor`'s `version` or the variable the workflow gives it, such as `PROCTOR_SERIES`, in the same change ([In CI](install.md#in-ci)). `proctor diff` lists that edit as the weakening `workflow_changed`, since it decides which release judges the pull request: expect it, and say in the pull request that the move needs it. `report verdict --proctor-version` takes the release `setup-proctor` installed, its `version` output, not the series.
 - The pull request that moves the series can't pass with the base commit's environment, whose `proctor.yaml` names the old series (ENV-07): it always needs a code owner's approval and `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken)).
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
-- The [driver protocol](../reference/driver-protocol.md) is version 3 since 0.31.0 and was version 2 from 0.8.0, so a repository driver needs no edit in a series that doesn't say so.
+- The [driver protocol](../reference/driver-protocol.md) is version 4 since 0.32.0, was version 3 in 0.31 and version 2 from 0.8.0, so a repository driver needs no edit in a series that doesn't say so.
 
 ## 0.31 to 0.32
+
+The [driver protocol](../reference/driver-protocol.md) is now version 4, and Proctor refuses a driver of version 3 (INT-24). In each repository driver, answer `hello` with `protocol` 4 and refuse another number. `close` may now answer the cause `invalid_request`, which Proctor reads as a problem of the project's own files, so a driver that answered it for something else needs another cause ([Handles](../reference/driver-protocol.md#handles)).
 
 A proof of a Go function that writes a whole struct with an array in it, such as `*q = Queue{}`, is now UNKNOWN when a slice the function takes could be a part of that array. It could be PROVEN although the write changes that slice's items. Write the fields one by one, or leave the array out of the struct ([Structs](../reference/proofs.md#structs)).
 

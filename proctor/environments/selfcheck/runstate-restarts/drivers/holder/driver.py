@@ -2,7 +2,7 @@ import json
 import sys
 import time
 
-PROTOCOL = 3
+PROTOCOL = 4
 
 OPERATIONS = [{
     "name": "open",

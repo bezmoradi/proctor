@@ -52,7 +52,7 @@ A proof's `name` says what it proves, in lower-case letters, digits and `_`, sta
 
 ## Versions
 
-The protocol's version is 3. Every change to a message changes it, and Proctor and a driver work together only on the same version, since each decodes the other's messages strictly. `hello` carries it both ways: Proctor sends its version in `protocol`, and the driver answers with its own in `protocol`. A driver that gets another version than its own refuses `hello` with an error of code `-32602` whose message is exactly
+The protocol's version is 4. Every change to a message changes it, and Proctor and a driver work together only on the same version, since each decodes the other's messages strictly. `hello` carries it both ways: Proctor sends its version in `protocol`, and the driver answers with its own in `protocol`. A driver that gets another version than its own refuses `hello` with an error of code `-32602` whose message is exactly
 
 ```text
 the core speaks protocol <N>; this driver speaks protocol <M>
@@ -63,7 +63,7 @@ which Proctor reads for the driver's version. The `protocol` member of `hello` a
 A driver that speaks another version, or doesn't say which, is refused when it starts, before any step: by `validate`, with or without `--reuse-instance`, `run`, an authoritative one included, `mutate` and `drivers pin` (exit 3, INT-24; exit 2 for an official driver from another release). `proctor diff` starts no driver, so it doesn't check it, and neither does `validate` while it starts no repository driver, such as while an INT-12 or INT-21 finding stands. The message names the driver, both versions and what to do:
 
 ```text
-INVALID   driver k8s: its command python3 driver.py speaks protocol 2, and this proctor (0.31.0) speaks protocol 3, so Proctor can't use it; update the driver in proctor/drivers/k8s to protocol 3, as Proctor's docs/reference/driver-protocol.md describes (INT-24)
+INVALID   driver k8s: its command python3 driver.py speaks protocol 3, and this proctor (0.32.0) speaks protocol 4, so Proctor can't use it; update the driver in proctor/drivers/k8s to protocol 4, as Proctor's docs/reference/driver-protocol.md describes (INT-24)
 ```
 
 ## Operations

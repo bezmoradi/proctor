@@ -438,10 +438,10 @@ scenarios:
         do: cli.run
         with: { command: commands-proctor, args: [version, --json] }
         expect:
-          equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_truncated: false, $.stdout_json.protocol: 3 }
+          equal: { $.exit_code: 0, $.stderr_text: "", $.stdout_truncated: false, $.stdout_json.protocol: 4 }
           matches:
             $.stdout_json.version: "[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?"
-            $.stdout_text: "(?s)\\{\n  \"result\": \"passed\",\n  \"exit_code\": 0,\n  \"version\": \"[^\"]+\",\n  \"protocol\": 3,\n  \"features\": \\{\n.*\n    \"run\\.instances\": \"0\\.7\\.0\",\n.*\n    \"validate\\.no_git\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\n.*\\}\n\\}\n"
+            $.stdout_text: "(?s)\\{\n  \"result\": \"passed\",\n  \"exit_code\": 0,\n  \"version\": \"[^\"]+\",\n  \"protocol\": 4,\n  \"features\": \\{\n.*\n    \"run\\.instances\": \"0\\.7\\.0\",\n.*\n    \"validate\\.no_git\": \"[0-9]+\\.[0-9]+\\.[0-9]+\",\n.*\\}\n\\}\n"
 
   - id: CMD-012
     name: proctor alone, an unknown command, proctor mutants and report alone and the removed logs normalize, report failed and -v exit 3, and --version, alone, names proctor version

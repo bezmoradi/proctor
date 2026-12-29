@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	Version    = 3
+	Version    = 4
 	JSONRPC    = "2.0"
 	MaxMessage = 16 << 20
 )

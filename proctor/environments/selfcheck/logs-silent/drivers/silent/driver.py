@@ -3,7 +3,7 @@ import sys
 import time
 
 HELLO = {
-    "name": "silent", "version": "0.1.0", "protocol": 3,
+    "name": "silent", "version": "0.1.0", "protocol": 4,
     "operations": [{"name": "read", "kind": "observe", "fact_schema": {"type": "object"}, "opens_handle": False, "uses_handle": False, "credential": "none"}],
     "policy_schema": {"type": "object", "additionalProperties": False},
     "connection_schema": {"type": ["object", "null"], "additionalProperties": False}}

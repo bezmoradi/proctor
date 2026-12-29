@@ -48,7 +48,7 @@ def hello(params):
         time.sleep(1 if NAME == PEERS.split(",")[0] else 0)
         sys.exit(f"{NAME} can't start")
     together("hello")
-    return {"name": "beside", "version": "0.1.0", "protocol": 3, "operations": OPERATIONS,
+    return {"name": "beside", "version": "0.1.0", "protocol": 4, "operations": OPERATIONS,
             "policy_schema": {"type": "object", "additionalProperties": False},
             "connection_schema": {"type": ["object", "null"], "properties": {"instance": {"type": "string"}}, "additionalProperties": False}}
 

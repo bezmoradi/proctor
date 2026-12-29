@@ -9,7 +9,7 @@ import threading
 class Driver:
     def __init__(self, name, policy, connection, secrets):
         self.program = subprocess.Popen(["proctor-driver-" + name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-        self.ask("hello", {"protocol": 3, "core_version": "0"})
+        self.ask("hello", {"protocol": 4, "core_version": "0"})
         self.configured = self.ask("configure", {"policy": policy, "connection": connection, "secrets": secrets})
 
     def ask(self, method, params):
