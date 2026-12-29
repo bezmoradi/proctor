@@ -816,3 +816,178 @@ scenarios:
               help run without a reader: exit 2, and says so
               run --help without a reader: exit 2, and says so
               completion bash without a reader: exit 2, and says so
+  - id: RPR-037
+    name: "a run shows no line of a secret in any place it writes, whatever form the secret's text has"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [hidden-run] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run: exit 1
+              CUTS FAIL - every form
+              DIES ERROR - every form
+              ERRS FAIL app_logs 11 12
+              ERRS FAIL secret_in_app_log 01 02 03 04 05 06 07 08 09 10 13
+              FAILS ERROR - every form
+              ITEM FAIL log_not_approved 11 12
+              ITEM FAIL secret_in_app_log 01 02 03 04 05 06 07 08 09 10 13
+              KEEPS FAIL transcript_not_approved every form
+              LINES FAIL transcript_not_approved every form
+              LISTS FAIL - every form
+              LOGS FAIL secret_in_app_log 01 02 03 04 05 06 07 08 09 10 13
+              LOGS PASS - 11 12
+              MATCHES FAIL - every form
+              SAYS FAIL - every form
+              WORDS FAIL - every form
+              received files: 29
+              01 1 line
+              02 1 line, break at its end
+              03 3 lines
+              04 26 lines
+              05 break at the end
+              06 \r\n in the text
+              07 \r\n in the value
+              08 as JSON
+              09 as JSON in JSON
+              10 cut in the middle
+              11 its first 2 lines
+              12 2 lines in the middle
+              13 as a pattern
+              lines left                    01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
+              terminal                       0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              progress on stderr             0  0  0  0  0  0  0  0  0  0  0  0  0 none
+              report and --json              0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              run log                        0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              received transcripts and logs  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              report show                    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              run --brief                    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+  - id: RPR-038
+    name: "the last lines of a failed prepare, up or down show no line of a secret, whatever form its text has"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [hidden-scripts] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run, prepare failing: exit 2
+              run, up and down failing: exit 2
+              01 1 line
+              02 1 line, break at its end
+              03 3 lines
+              04 26 lines
+              05 break at the end
+              06 \r\n in the text
+              07 \r\n in the value
+              08 as JSON
+              09 as JSON in JSON
+              10 cut in the middle
+              11 its first 2 lines
+              12 2 lines in the middle
+              13 as a pattern
+              lines left              01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
+              prepare fails: terminal  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              prepare fails: log_tail  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              prepare fails: run log   0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              up fails: terminal       0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              up fails: log_tail       0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              up fails: run log        0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+  - id: RPR-039
+    name: "mutate, its pages and discover show no line of a secret, whatever form its text has"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [hidden-copies] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              mutate: exit 2 killed 13   survived 0   killed_elsewhere 0   error 13   not_run 0
+              discover: exit 1
+              mutants html: exit 0
+              01 1 line
+              02 1 line, break at its end
+              03 3 lines
+              04 26 lines
+              05 break at the end
+              06 \r\n in the text
+              07 \r\n in the value
+              08 as JSON
+              09 as JSON in JSON
+              10 cut in the middle
+              11 its first 2 lines
+              12 2 lines in the middle
+              13 as a pattern
+              lines left          01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
+              mutate: terminal     0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              mutate: report       0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              mutate: run log      0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              discover: terminal   0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              discover: report     0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              discover: run log    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              mutants html: pages  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+  - id: RPR-040
+    name: "a rehearsed authoritative run shows no line of a secret, whatever form its text has"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [hidden-rehearsal] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              run --authoritative --rehearse: exit 1
+              01 1 line
+              02 1 line, break at its end
+              03 3 lines
+              04 26 lines
+              05 break at the end
+              06 \r\n in the text
+              07 \r\n in the value
+              08 as JSON
+              09 as JSON in JSON
+              10 cut in the middle
+              11 its first 2 lines
+              12 2 lines in the middle
+              13 as a pattern
+              lines left             01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
+              rehearsal: terminal     0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              rehearsal: report       0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              rehearsal: report show  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+  - id: RPR-041
+    name: "env up and env down whose script fails show no line of a secret, whatever form its text has"
+    steps:
+      - id: ends
+        do: cli.run
+        with: { command: reported-runs, args: [hidden-env] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              env up, up failing: exit 2
+              env down, down failing: exit 2
+              01 1 line
+              02 1 line, break at its end
+              03 3 lines
+              04 26 lines
+              05 break at the end
+              06 \r\n in the text
+              07 \r\n in the value
+              08 as JSON
+              09 as JSON in JSON
+              10 cut in the middle
+              11 its first 2 lines
+              12 2 lines in the middle
+              13 as a pattern
+              lines left 01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
+              env up    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+              env down  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
