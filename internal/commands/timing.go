@@ -15,6 +15,8 @@ type runTiming struct {
 	UpMS        int64 `json:"up_ms"`
 	WaitedMS    int64 `json:"waited_ms"`
 	ScenariosMS int64 `json:"scenarios_ms"`
+
+	downMS int64
 }
 
 func (doc *instancesDoc) time(waited time.Duration, scenarios []time.Duration) {
@@ -24,13 +26,16 @@ func (doc *instancesDoc) time(waited time.Duration, scenarios []time.Duration) {
 		waited += doc.Prepare.waited
 	}
 	for k, r := range doc.Runs {
-		up := int64(0)
-		for _, s := range []*scriptRun{r.Recovered, r.Up} {
-			if s != nil {
-				up += s.DurationMS
-			}
+		down, up := int64(0), int64(0)
+		if r.Recovered != nil {
+			down = r.Recovered.DurationMS
 		}
-		t.UpMS = max(t.UpMS, up)
+		if r.Up != nil {
+			up = r.Up.DurationMS
+		}
+		if down+up > t.UpMS {
+			t.UpMS, t.downMS = down+up, down
+		}
 		t.ScenariosMS = max(t.ScenariosMS, scenarios[k].Milliseconds())
 	}
 	t.WaitedMS = waited.Milliseconds()
@@ -72,12 +77,12 @@ func (doc *instancesDoc) sayWhatIsSlow(w io.Writer, rep *integrity.Report) {
 	if t.ScenariosMS == 0 || ready < worthSharing || t.PrepareMS+t.UpMS <= t.ScenariosMS {
 		return
 	}
-	prepare, up, _ := rep.EnvironmentScripts()
+	prepare, up, down := rep.EnvironmentScripts()
 	var slow []string
 	for _, s := range []struct {
 		path string
 		ms   int64
-	}{{prepare, t.PrepareMS}, {up, t.UpMS}} {
+	}{{prepare, t.PrepareMS}, {down, t.downMS}, {up, t.UpMS - t.downMS}} {
 		if s.ms >= time.Second.Milliseconds() {
 			slow = append(slow, s.path+" took "+shownMS(s.ms))
 		}
