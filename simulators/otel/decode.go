@@ -13,12 +13,13 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/bezmoradi/proctor/protocol/onejson"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
