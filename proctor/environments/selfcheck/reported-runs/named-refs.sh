@@ -47,7 +47,7 @@ totp.code|{ seed: '$1' }
 ws.connect|{ path: '/$1' }
 Y
 }
-cat >"$tmp/read.py" "$@" <<'P'
+cat >"$tmp/read.py" <<'P'
 import json, sys
 
 names = sys.argv[1:]
