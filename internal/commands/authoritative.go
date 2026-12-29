@@ -835,7 +835,6 @@ func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path str
 		invalid("binding %s: %v", path, err)
 		return b, ""
 	}
-	sum := sha256.Sum256(data)
 	ar.Provenance.Environment = b.Environment
 	if b.Environment == "" {
 		ar.Provenance.Environment = "unnamed"
@@ -856,7 +855,7 @@ func authBinding(ar *authReport, repoDir string, rep *integrity.Report, path str
 		checkWrapperMounts(rep.Config, b, private, invalid)
 		checkComposeFiles(repoDir, rep.Config, b, invalid)
 	}
-	return b, hex.EncodeToString(sum[:])
+	return b, hexSum(data)
 }
 
 const checkoutFence = "inside the repository checkout"

@@ -3,8 +3,6 @@ package commands
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -312,8 +310,7 @@ func resolveTag(ctx context.Context, docker string, d *pinDriver) error {
 		}
 		return pinFail(exitError, "driver %s: cannot read %s from its registry with docker buildx imagetools inspect: %v %s; nothing was written", d.Name, d.reference, err, msg)
 	}
-	sum := sha256.Sum256(out.Bytes())
-	d.Digest = "sha256:" + hex.EncodeToString(sum[:])
+	d.Digest = "sha256:" + hexSum(out.Bytes())
 	d.Image = d.reference + "@" + d.Digest
 	d.Platforms = []string{}
 	var m struct {

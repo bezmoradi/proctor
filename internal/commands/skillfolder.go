@@ -1,8 +1,6 @@
 package commands
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,15 +74,10 @@ func sumsOf(files []newFile) map[string]string {
 	sums := map[string]string{}
 	for _, f := range files {
 		if f.path != skillRecordFile {
-			sums[f.path] = sumOf([]byte(f.data))
+			sums[f.path] = hexSum([]byte(f.data))
 		}
 	}
 	return sums
-}
-
-func sumOf(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 func withSkillOrigin(text, again string) (string, error) {
@@ -167,7 +160,7 @@ func readSkillFolder(dir string) (skillFolder, error) {
 			if err != nil {
 				return skillFolder{}, err
 			}
-			same = sumOf(data) == sum
+			same = hexSum(data) == sum
 		}
 		if !same {
 			s.changes = append(s.changes, name+" (edited)")

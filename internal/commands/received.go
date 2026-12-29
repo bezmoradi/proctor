@@ -2,8 +2,6 @@ package commands
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,14 +91,12 @@ func wantsTranscripts(rep *integrity.Report) bool {
 
 func scrubSHA(cfg *model.Config) string {
 	data, _ := json.Marshal(cfg.Transcripts)
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return hexSum(data)
 }
 
 func appLogsSHA(cfg *model.Config) string {
 	data, _ := json.Marshal(cfg.AppLogs)
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return hexSum(data)
 }
 
 func inputHashes(rep *integrity.Report) map[string]string {

@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -334,8 +333,7 @@ func checkoutFolder(ctx context.Context, base, repoDir string) (string, error) {
 }
 
 func checkoutName(root string) string {
-	sum := sha256.Sum256([]byte(root))
-	return hex.EncodeToString(sum[:])[:checkoutKey]
+	return hexSum([]byte(root))[:checkoutKey]
 }
 
 func recordUse(here string) error {
