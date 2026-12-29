@@ -83,12 +83,12 @@ def switch():
 
 
 def commands():
-    def copied(command, config):
+    def on_a_copy(command, config):
         return [FIXTURES + "small-repo.sh", "proctor", command, "-c", f"{FIXTURES}{config}/proctor.yaml", "--no-progress"]
 
     scripts = {
-        "discover": (copied("discover", "discover-sequence-failures"), "case judged"),
-        "mutate": (copied("mutate", "diffmut-mutate-baseline"), "copy ended"),
+        "discover": (on_a_copy("discover", "discover-sequence-failures"), "case judged"),
+        "mutate": (on_a_copy("mutate", "diffmut-mutate-baseline"), "copy ended"),
         "prove": ([FIXTURES + "logs/prove.sh"], "proof settled"),
     }
     for command, (script, event) in scripts.items():
@@ -127,7 +127,6 @@ def tail():
     done = proctor("run", "-c", FIXTURES + "logs-cut/proctor.yaml", "--no-progress", "--instances", "1", "--json", LOGS_CUT="tail")
     shown = json.loads(done.stdout)["instances"]["runs"][0]["up"]["log_tail"]
     print("exit", done.returncode, "lines", len(shown), "of", [len(line) for line in shown], "starts", repr(shown[0][:20]))
-
 
     for how, count in (("block", 4), ("block", 30), ("passed", 30)):
         key = "\n".join(f"lg~key~{n:02}~{n * 7919:09}" for n in range(count))
@@ -231,7 +230,6 @@ def killed():
     print("logs", names() == [name], "from", said_[0], "to", said_[-1])
 
 
-
 def commit(project):
     for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=selfcheck", "-c", "user.email=selfcheck@example.invalid", "commit", "-qm", "all"]):
         subprocess.run(["git", *args], cwd=project, env=env(), check=True)
@@ -269,9 +267,10 @@ def freeze(cwd, ready, *args, **more):
     while run_.poll() is None and not (len(names()) > seen and ready in text(names()[-1])):
         time.sleep(0.005)
     drivers = subprocess.run(["pgrep", "-P", str(run_.pid), "-f", "proctor-driver-"], capture_output=True, text=True).stdout.split()
-    if not drivers:
+    try:
+        os.kill(min(map(int, drivers)), signal.SIGSTOP)
+    except (ValueError, ProcessLookupError):
         raise SystemExit("no driver left to freeze: " + run_.communicate(timeout=50)[0])
-    os.kill(int(drivers[0]), signal.SIGSTOP)
     return run_.communicate(timeout=50)[0], run_.returncode
 
 
