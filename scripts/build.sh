@@ -96,13 +96,6 @@ case $version in
 	;;
 esac
 
-xflags() {
-	[ -n "$version" ] || return 0
-	local mod
-	mod=$(GOWORK=off go list -m)
-	echo "-X main.Version=$version -X $mod.Version=$version"
-}
-
 pins=$(mktemp -d "${TMPDIR:-/tmp}/proctor-build.XXXXXX")
 trap 'rm -rf "$pins"' EXIT
 json() {
@@ -114,7 +107,7 @@ build_module() {
 	local dir=$1 prog=$2 extra=${3:-}
 	(
 		cd "$root/$dir"
-		GOWORK=off go build ${race:+-race} -trimpath -buildvcs=false -ldflags "$(xflags) $extra" -o "$out/$prog" "./cmd/$prog"
+		GOWORK=off go build ${race:+-race} -trimpath -buildvcs=false -ldflags "$extra" -o "$out/$prog" "./cmd/$prog"
 	)
 	echo "built $out/$prog"
 }
@@ -142,7 +135,7 @@ for arch in $linux_archs; do
 	chmod 0755 "$dest"
 	(
 		cd "$root/simulators"
-		CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false -ldflags "$(xflags)" -o "$dest/proctor-sim" ./cmd/proctor-sim
+		CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false -o "$dest/proctor-sim" ./cmd/proctor-sim
 	)
 	CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false -o "$dest/proctor-spy" ./cmd/proctor-spy
 	echo "built $dest/proctor-sim and proctor-spy"
