@@ -360,6 +360,7 @@ sequences:
 - A move is one plain call: its step has no `save`, `as`, `repeat`, `retry`, `eventually`, `consistently` or `never`.
 
 The entry's line `searched 4 of 4 states and 12 of 12 moves` says how much of the table the sequences tried. A state is searched when a read ran in it. A move in a state is searched when it was the catch, or when a read of the same thing follows it before the state changes again. Only generated sequences that ran to a pass or a catch count, up to the catch. Whatever wasn't searched is listed as `not searched`, and the run is inconclusive (exit 2): give the sequences more steps or more `budget.cases`, or fewer keys.
+
 ### Screens and pages
 
 A generated row or sequence of a terminal program or a web page reaches screens no one wrote a step for, so give each step that reads the screen or the page, beside what the step is about, the claims that hold on any screen:
