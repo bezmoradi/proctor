@@ -921,7 +921,10 @@ func within(dir, path string) (bool, error) {
 type workflowFile struct{ repository, path, sha string }
 
 func parseWorkflow(ref, sha string) (workflowFile, error) {
-	before, _, ok := strings.CutLast(ref, "@")
+	before, _, ok := strings.Cut(ref, "@refs/")
+	if !ok {
+		before, _, ok = strings.CutLast(ref, "@")
+	}
 	if !ok {
 		return workflowFile{}, fmt.Errorf("workflow ref %q has no @", ref)
 	}
