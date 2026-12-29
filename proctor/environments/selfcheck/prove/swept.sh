@@ -12,7 +12,7 @@ rules <<'Y'
 Y
 trusted() {
 	echo "== $1"
-	proctor prove --log off 2>&1 | grep -E "^(PROVEN|UNKNOWN|BROKEN|  (why|trusts))"
+	verdicts
 }
 mkdir -p nested/lib web/include
 printf 'module example.invalid/nested\n\ngo 1.27\n' >nested/go.mod

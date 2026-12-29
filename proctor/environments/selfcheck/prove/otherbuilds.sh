@@ -39,11 +39,10 @@ rules <<'Y'
   - { id: FIRST, name: texts in a list are out of the linker's reach, function: calc.First, ensures: ["result == \"exec\""] }
   - { id: LATE, name: a file of tests is in no build, function: calc.Late, ensures: ["result == nil || n > 3"] }
 Y
-trusted() { proctor prove --log off 2>&1 | grep -vE "^  compared|^(int and uint|$)"; }
-trusted
+without_totals
 echo "== the tag is set"
-GOFLAGS=-tags=big trusted
+GOFLAGS=-tags=big without_totals
 echo "== the linker sets it"
-GOFLAGS=-ldflags=-X=example.invalid/calc/calc.mode=wild trusted
+GOFLAGS=-ldflags=-X=example.invalid/calc/calc.mode=wild without_totals
 echo "== the linker sets another one"
-GOFLAGS=-ldflags=-X=example.invalid/calc/calc.modest=wild trusted
+GOFLAGS=-ldflags=-X=example.invalid/calc/calc.modest=wild without_totals

@@ -22,7 +22,7 @@ exec "$real" "$@"
 X
 settled() {
 	echo "== $1"
-	proctor prove --log off 2>&1 | grep -E "^(PROVEN|UNKNOWN|BROKEN|  (why|trusts))" | sed 's/CAP-[0-9]/CAP/' | LC_ALL=C sort | uniq -c | sed 's/^ *//'
+	verdicts | sed 's/CAP-[0-9]/CAP/' | LC_ALL=C sort | uniq -c | sed 's/^ *//'
 }
 settled "a file that the build leaves out, in another folder"
 echo "fork/exec: resource temporarily unavailable" >"$tmp/says"

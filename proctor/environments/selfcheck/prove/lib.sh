@@ -51,6 +51,10 @@ prove() {
 	echo "exit $code"
 }
 
+verdicts() { proctor prove --log off 2>&1 | grep -E "^(PROVEN|UNKNOWN|BROKEN|  (why|trusts))"; }
+
+without_totals() { proctor prove --log off 2>&1 | grep -vE "^  compared|^(int and uint|$)"; }
+
 go_wrapper() {
 	real=$(command -v go) || exit 9
 	mkdir "$tmp/go" || exit 9

@@ -43,4 +43,4 @@ rules <<'Y'
     ensures: ["result >= 0"]
     loops: [{ loop: "for i := 0; i < n; i++", keeps: ["0 <= i", "0 <= total && total <= i * 3000000000"], decreases: "n - i" }]
 Y
-proctor prove 2>&1 | grep -vE "^  compared|^(int and uint|$)"
+without_totals

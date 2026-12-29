@@ -13,7 +13,7 @@ Y
 writer='package other\n\nimport _ "unsafe"\n\n//go:linkname limit example.invalid/calc/calc.limit\nvar limit int\n\nfunc Raise() { limit = 1000 }\n'
 trusted() {
 	echo "== $1"
-	proctor prove --log off 2>&1 | grep -E "^(PROVEN|UNKNOWN|BROKEN|  (why|trusts))"
+	verdicts
 }
 built() {
 	printf 'package main\n\nimport (\n\t"fmt"\n\n\t"example.invalid/calc/calc"\n\tother "example.invalid/calc/%s"\n)\n\nfunc main() {\n\tother.Raise()\n\tfmt.Println("the program gives", calc.Cap(5000))\n}\n' "$2" >cmd/main.go

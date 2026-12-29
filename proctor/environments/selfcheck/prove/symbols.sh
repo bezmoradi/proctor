@@ -103,7 +103,6 @@ func main() {
 G
 echo "== what the program gives"
 go run ./cmd
-trusted() { proctor prove --log off 2>&1 | grep -E "^(PROVEN|UNKNOWN|BROKEN|  (why|trusts))"; }
 rules <<'Y'
   - { id: LIMIT, name: assembly of the package writes it, function: calc.Cap, ensures: ["result <= 10"] }
   - { id: PUSHED, name: another package has a second name for it, function: calc.Pushed, ensures: ["result <= 10"] }
@@ -115,10 +114,10 @@ rules <<'Y'
   - { id: PLAIN, name: assembly with only a comment about it, function: calc.Plain, ensures: ["result <= 10"] }
   - { id: DOUBLE, name: a function with a body can not be replaced, function: calc.Double, requires: ["n < 1000", "n > 0"], ensures: ["result == n + n"] }
 Y
-trusted
+verdicts
 echo "== an include that is not there"
 printf '#include "gone.h"\n' >calc/set_s390x.s
-trusted | grep -A 1 PLAIN
+verdicts | grep -A 1 PLAIN
 echo "== a compiled file in the build"
 printf 'example.invalid/calc/calc.object' >calc/x.syso
-trusted | grep -A 1 OBJECT
+verdicts | grep -A 1 OBJECT

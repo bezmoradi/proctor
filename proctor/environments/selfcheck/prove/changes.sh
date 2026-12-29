@@ -77,7 +77,7 @@ rules <<'Y'
   - { id: ROWS, name: a result with a field no rule can read, function: calc.Rows, ensures: ["len(result) == 1 && result[0].n == n"] }
   - { id: OPENED, name: a struct as a result, function: calc.Opened, ensures: ["result.Spent == n && result.limit == 0 && len(result.lines) == 0"] }
 Y
-proctor prove 2>&1 | grep -vE "^  compared|^(int and uint|$)"
+without_totals
 for id in RESET CLEAN PEEK SWAP ROWS OPENED; do
 	echo "== $id"
 	proctor prove --another-result "$id" | sed -n '/another result/,/^$/p'

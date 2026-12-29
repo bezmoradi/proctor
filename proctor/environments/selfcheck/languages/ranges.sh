@@ -27,8 +27,8 @@ echo "== none-that-fits"
 printf '\n\ndef nine():\n    return 9\n' >>shop/price.py
 translated nine <<J
 {"assumes": "nothing", "results": [{"name": "result", "type": "int64"}], "steps": [
- {"kind": "any", $(at 9), "targets": [{"name": "one", "type": "int64"}], "values": [{"op": "const", "type": "int64", "number": "1"}, {"op": "const", "type": "int64", "number": "5"}]},
- {"kind": "return", $(at 9), "values": [{"op": "var", "name": "one"}]}]}
+ {"kind": "any", $(at 16), "targets": [{"name": "one", "type": "int64"}], "values": [{"op": "const", "type": "int64", "number": "1"}, {"op": "const", "type": "int64", "number": "5"}]},
+ {"kind": "return", $(at 16), "values": [{"op": "var", "name": "one"}]}]}
 J
 rules <<'Y'
   - { id: NINE, name: n, function: "python:shop/price.py:nine", ensures: ["result >= 1"] }
