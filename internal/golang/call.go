@@ -164,6 +164,7 @@ func (t *translator) inline(c callee, e *ast.CallExpr) ([]value, error) {
 	body := t.inside(func() {
 		t.src, t.frame = c.src, inner
 		t.bind(c, args, place)
+		t.steps = append(t.steps, t.called(c, place))
 		t.zeroResults(c.of)
 		t.block(c.decl.Body.List)
 		if c.of.Results().Len() == 0 {
@@ -221,13 +222,16 @@ func (t *translator) receive(c callee, e *ast.CallExpr) (value, error) {
 	return t.fit(v, of, e.Pos())
 }
 
-func (t *translator) bind(c callee, args []value, place proof.Place) {
-	var params []*types.Var
+func (c callee) parameters() []*types.Var {
+	var out []*types.Var
 	if c.of.Recv() != nil {
-		params = append(params, c.of.Recv())
+		out = append(out, c.of.Recv())
 	}
-	params = slices.AppendSeq(params, c.of.Params().Variables())
-	for i, p := range params {
+	return slices.AppendSeq(out, c.of.Params().Variables())
+}
+
+func (t *translator) bind(c callee, args []value, place proof.Place) {
+	for i, p := range c.parameters() {
 		if args[i].to != nil {
 			t.vars[p] = args[i]
 			continue
@@ -238,6 +242,21 @@ func (t *translator) bind(c callee, args []value, place proof.Place) {
 			t.emit(proof.Step{Kind: proof.StepAssign, Place: place, Targets: v.vars, Values: args[i].parts})
 		}
 	}
+}
+
+func (t *translator) called(c callee, place proof.Place) proof.Step {
+	var given []proof.Expr
+	for _, p := range c.parameters() {
+		v := t.vars[p]
+		if v.to != nil {
+			given = append(given, v.to.set)
+			v = v.to.at
+		}
+		for _, part := range v.vars {
+			given = append(given, proof.Read(part))
+		}
+	}
+	return proof.Step{Kind: proof.StepCalled, Place: place, What: c.name(), Values: given}
 }
 
 func (t *translator) zeroResults(of *types.Signature) {

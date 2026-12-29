@@ -60,7 +60,7 @@ PROVEN   ROUTE-1  a route is never longer than its line
 
 | Text | Meaning |
 |---|---|
-| `callers keep to "len(line) > 0"` | the rules of `requires`: the proof says nothing about a call that breaks one, and Proctor doesn't look at the callers |
+| `callers keep to "len(line) > 0"` | the rules of `requires`: the proof says nothing about a call that breaks one, and Proctor doesn't look at the callers, apart from those with a proof of their own ([Notes](#notes)) |
 | `strings.Cut works as Go documents it` | the function, or one it calls, uses this function of Go's standard library. Proctor doesn't read its code, but uses its own description of what it does. [The comparison](#the-comparison) runs the real one |
 | `limit keeps its first value in your build, not changed by big.go, which this build leaves out` | the function reads the package-level variable `limit`. Nothing in this build writes it, but a file that a build tag or a platform leaves out names it. For a variable of type `string`, the line names `-ldflags -X`, with which the linker can set it. When `GOFLAGS` sets it that way, the result is UNKNOWN |
 | `there is memory for the list made at internal/box/box.go:12, which may take more than 1 GB` | `requires` lets a `make` there ask for more than 1 GB, or Proctor can't show that it doesn't. Go ends the program when the machine hasn't got it, and nothing can catch that. A size that depends only on the lengths of lists the caller gave counts as if each held at most 1,048,576 items. To end the line, keep the size small in `requires` or in the code |
@@ -70,7 +70,7 @@ What holds for every proof isn't repeated there. That `int` and `uint` count as 
 
 ### Notes
 
-A line `note:` under PROVEN names a rule that checks nothing or that the proof doesn't need, or something the function changes that no rule speaks of. It never changes a result or the exit code. How the rule is written makes no difference: Proctor asks whether any result at all could break it, and whether the proof still holds without it.
+A line `note:` under PROVEN names a rule that checks nothing or that the proof doesn't need, something the function changes that no rule speaks of, or a call that another proof doesn't cover. It never changes a result or the exit code. How the rule is written makes no difference: Proctor asks whether any result at all could break it, and whether the proof still holds without it.
 
 | Note | Meaning |
 |---|---|
@@ -78,6 +78,7 @@ A line `note:` under PROVEN names a rule that checks nothing or that the proof d
 | `"result <= limit \|\| result == 7" holds without "result == 7"; …` | a part of an `\|\|` lets a result pass that the rest refuses, and the function never gives such a result. Without that part the rule asks for more, and still holds. A part that speaks of another result than the rest, such as `err != nil` in `err != nil \|\| result > 0`, gets no note |
 | `the proof holds without requires "amount <= 1000000"; …` | every rule of `ensures` holds, and the function doesn't panic, for the inputs this rule leaves out too, so the proof can cover them. A rule that the others already say, such as `n <= 20` beside `n <= 10`, gets no note. With several notes, all the rules they name can go at once |
 | `the function can change a.seen, and no ensures of a proof of it names after(a.seen); …` | for an input Proctor ran it with, the function left another value in this field, or in the items of this list, and no proof of the same function says a word about it. So a proof that a refused charge keeps `a.spent` doesn't hide that it wipes `a.seen`. A rule in any proof of the function ends the note. A proof whose rules all hold for any result, such as `true`, gets no such note |
+| `for x = 0, the call of calc.Half at calc/calc.go:7 breaks the requires of every proof of calc.Half; …` | for this input, which `requires` allows, the function calls another one that has a proof with values that none of its proofs allows. This proof still holds, since it follows the call itself, but what `calc.Half` promises doesn't cover the call. Proctor ran the translated function with the input, so the call does happen |
 
 Proctor looks for them with a small amount of work for each proof, the same on every run, and gives a note only when Z3 is sure. So a rule without a note may still check little or be needless.
 

@@ -42,6 +42,7 @@ type exactRun struct {
 	picks    []pick
 	texts    map[string]bool
 	top      int64
+	outside  []calledAt
 }
 
 type head struct {
@@ -74,6 +75,7 @@ type followed struct {
 	picks   []pick
 	top     int64
 	end     environment
+	outside []calledAt
 }
 
 func (f Function) follow(stopped stopping, c Case, most int, picker picker) (followed, error) {
@@ -93,7 +95,7 @@ func (f Function) follow(stopped stopping, c Case, most int, picker picker) (fol
 	if err != nil {
 		return followed{}, err
 	}
-	out := followed{Turns: r.turns, Watched: r.watched, longest: r.longest, visits: r.visits, heads: r.heads, latest: r.latest, turns: r.repeated, picks: r.picks, top: r.top}
+	out := followed{Turns: r.turns, Watched: r.watched, longest: r.longest, visits: r.visits, heads: r.heads, latest: r.latest, turns: r.repeated, picks: r.picks, top: r.top, outside: r.outside}
 	switch end.kind {
 	case StepPanic:
 		out.Panic, out.or, out.at = end.what, end.or, end.at
@@ -220,6 +222,9 @@ func (r *exactRun) step(s Step, env environment) (ending, error) {
 	case StepFirst:
 		return ending{}, r.first(s, env)
 	case StepLarge:
+		return ending{}, nil
+	case StepCalled:
+		r.callsOutside(s, env)
 		return ending{}, nil
 	case StepWatch, StepWatchRoom, StepWatchBranch:
 		return ending{}, r.watch(s, env)

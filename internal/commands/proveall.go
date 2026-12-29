@@ -97,7 +97,9 @@ func (s *settler) work(ctx context.Context) {
 func (s *settler) claim(p model.Proof) proof.Claim {
 	c := claimOf(p)
 	c.Another = s.another
+	c.Proven = map[string][][]string{}
 	for _, other := range s.all {
+		c.Proven[other.Function] = append(c.Proven[other.Function], other.Requires)
 		if other.Function == p.Function && other.ID != p.ID {
 			c.Beside = append(c.Beside, other.Ensures...)
 		}

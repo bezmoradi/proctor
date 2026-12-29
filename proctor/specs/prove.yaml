@@ -350,7 +350,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   HALF-1  a method of a number\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LEFT-1  the receiver has its own name\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LEFT-2  what is left is the limit\n  breaks: result == a.limit\n  with: a.limit = 9, a.spent = 2\n  gives: result = 7\nPROVEN   CHARGE-1  a charge changes what the pointer points to\n  compared: the formula and the compiled function agree in N cases\nBROKEN   CHARGE-2  a charge changes nothing\n  breaks: after(a.spent) == a.spent\n  with: a != nil, a.limit = 9, a.spent = 2, amount = 3\n  gives: result = true, after(a.limit) = 9, after(a.spent) = 5\nBROKEN   CHARGE-3  a nil receiver panics\n  breaks: it panics: invalid memory address or nil pointer dereference, at calc/calc.go:24\n  with: a = nil, amount = 3\nPROVEN   KNOWN-1  a nil receiver can be told\n  compared: the formula and the compiled function agree in N cases\nPROVEN   FORGET-1  a value receiver is a copy\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PEEK-1  a method with a value receiver leaves its caller's struct alone\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SETTLE-1  a field read in one branch says nothing about the other\n  breaks: it panics: invalid memory address or nil pointer dereference, at calc/calc.go:39\n  with: a = nil, paid = false\nPROVEN   SELL-1  a promoted method changes the embedded struct\n  compared: the formula and the compiled function agree in N cases\nPROVEN   BUY-1  a copy isn't changed through a pointer to the first one\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"limit >= 0\"; leave it out, so callers needn't keep to it\nBROKEN   BUY-2  the charge is forgotten\n  breaks: left == limit\n  with: limit = 9, price = 3\n  gives: left = 6, ok = true\nPROVEN   FILLED-1  a struct is set through a pointer\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  OPEN  Go leaves open whether the field is read first\n  why: calc/calc.go:69: a read of a.spent before a call that changes it in one statement, an order Go leaves open, isn't supported yet\nUNKNOWN  OPENED  the same in a called function\n  why: calc/calc.go:69: a read of a.spent before a call that changes it in one statement, an order Go leaves open, isn't supported yet\nBROKEN   TOUCH  a method that gives nothing on nil\n  breaks: a != nil\n  with: a = nil\n  gives: an ordinary return\nUNKNOWN  MOVE  two pointers could be one\n  why: calc/calc.go:80: a second pointer, which could point to the same value, isn't supported yet\nUNKNOWN  KEEP  a pointer in a variable\n  why: calc/calc.go:83: a variable of type *Account isn't supported yet\nUNKNOWN  THROUGH  a method of an interface\n  why: calc/calc.go:89: a parameter of type counter isn't supported yet\nUNKNOWN  HELD  a method in a variable\n  why: calc/calc.go:92: the method value a.Left isn't supported yet\nINVALID  GONE-1  a method that isn't there\n  PRF-02: the type Account in calc has no method Missing of its own on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-2  a promoted method\n  PRF-02: Shop in calc has the method Charge only through a type it embeds; name Account.Charge instead\nINVALID  GONE-3  a type that isn't there\n  PRF-02: the package in calc has no type Wallet on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\n\n24 proofs: 9 proven, 6 broken, 6 unknown, 3 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
+            $.stdout_text: "PROVEN   HALF-1  a method of a number\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LEFT-1  the receiver has its own name\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LEFT-2  what is left is the limit\n  breaks: result == a.limit\n  with: a.limit = 9, a.spent = 2\n  gives: result = 7\nPROVEN   CHARGE-1  a charge changes what the pointer points to\n  compared: the formula and the compiled function agree in N cases\n  note: for a != nil, a.limit = 0, a.spent = 1, amount = 0, the call of calc.Account.Left at calc/calc.go:24:34 breaks the requires of every proof of calc.Account.Left; correct the call, or let a proof of calc.Account.Left allow it\nBROKEN   CHARGE-2  a charge changes nothing\n  breaks: after(a.spent) == a.spent\n  with: a != nil, a.limit = 9, a.spent = 2, amount = 3\n  gives: result = true, after(a.limit) = 9, after(a.spent) = 5\nBROKEN   CHARGE-3  a nil receiver panics\n  breaks: it panics: invalid memory address or nil pointer dereference, at calc/calc.go:24\n  with: a = nil, amount = 3\nPROVEN   KNOWN-1  a nil receiver can be told\n  compared: the formula and the compiled function agree in N cases\nPROVEN   FORGET-1  a value receiver is a copy\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PEEK-1  a method with a value receiver leaves its caller's struct alone\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SETTLE-1  a field read in one branch says nothing about the other\n  breaks: it panics: invalid memory address or nil pointer dereference, at calc/calc.go:39\n  with: a = nil, paid = false\nPROVEN   SELL-1  a promoted method changes the embedded struct\n  compared: the formula and the compiled function agree in N cases\nPROVEN   BUY-1  a copy isn't changed through a pointer to the first one\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"limit >= 0\"; leave it out, so callers needn't keep to it\nBROKEN   BUY-2  the charge is forgotten\n  breaks: left == limit\n  with: limit = 9, price = 3\n  gives: left = 6, ok = true\nPROVEN   FILLED-1  a struct is set through a pointer\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  OPEN  Go leaves open whether the field is read first\n  why: calc/calc.go:69: a read of a.spent before a call that changes it in one statement, an order Go leaves open, isn't supported yet\nUNKNOWN  OPENED  the same in a called function\n  why: calc/calc.go:69: a read of a.spent before a call that changes it in one statement, an order Go leaves open, isn't supported yet\nBROKEN   TOUCH  a method that gives nothing on nil\n  breaks: a != nil\n  with: a = nil\n  gives: an ordinary return\nUNKNOWN  MOVE  two pointers could be one\n  why: calc/calc.go:80: a second pointer, which could point to the same value, isn't supported yet\nUNKNOWN  KEEP  a pointer in a variable\n  why: calc/calc.go:83: a variable of type *Account isn't supported yet\nUNKNOWN  THROUGH  a method of an interface\n  why: calc/calc.go:89: a parameter of type counter isn't supported yet\nUNKNOWN  HELD  a method in a variable\n  why: calc/calc.go:92: the method value a.Left isn't supported yet\nINVALID  GONE-1  a method that isn't there\n  PRF-02: the type Account in calc has no method Missing of its own on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-2  a promoted method\n  PRF-02: Shop in calc has the method Charge only through a type it embeds; name Account.Charge instead\nINVALID  GONE-3  a type that isn't there\n  PRF-02: the package in calc has no type Wallet on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\n\n24 proofs: 9 proven, 6 broken, 6 unknown, 3 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
   - id: PRV-024
     name: "an error is nil or not nil in rules, and one whose method would run or that other code can change is UNKNOWN"
     steps:
@@ -2006,3 +2006,54 @@ scenarios:
                 trusts: callers keep to "0 <= n && n <= 3000000000"; there is memory for the list made at calc/calc.go:19, which may take more than 1 GB
               8 proofs: 8 proven
               RESULT: PASSED (exit 0, local, non-authoritative)
+  - id: PRV-096
+    name: prove notes a call that breaks the requires of every proof of the called function with an input that does it, and nothing for a call its caller guards, for one that several proofs cover together or for a function without a proof
+    steps:
+      - id: callers
+        do: cli.run
+        with: { command: prove, args: [callers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   HALF  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   BELOW  n
+                compared: the formula and the compiled function agree in N cases
+                note: for x = 0, the call of calc.Half at calc/calc.go:7 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: the proof holds without requires "x > -100"; leave it out, so callers needn't keep to it
+              PROVEN   GUARDED  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   SIGN-LOW  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   SIGN-HIGH  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   ANY-SIGN  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   FREE  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   THROUGH  n
+                compared: the formula and the compiled function agree in N cases
+                note: for x = -1, the call of calc.Half at calc/calc.go:29 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+              PROVEN   TAKE  n
+                compared: the formula and the compiled function agree in N cases
+                note: the proof holds without requires "a.Balance <= 1000"; leave it out, so callers needn't keep to it
+              PROVEN   TAKE-TWICE  n
+                compared: the formula and the compiled function agree in N cases
+                note: for a != nil, a.Balance = 207, a.Limit = 0, n = 149, the call of calc.Account.Take at calc/calc.go:40 breaks the requires of every proof of calc.Account.Take; correct the call, or let a proof of calc.Account.Take allow it
+                note: the proof holds without requires "a.Balance <= 1000"; leave it out, so callers needn't keep to it
+              PROVEN   FIRST  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   FIRSTS  n
+                compared: the formula and the compiled function agree in N cases
+                note: for x = [] (spare [0]), the call of calc.First at calc/calc.go:55 breaks the requires of every proof of calc.First; correct the call, or let a proof of calc.First allow it
+              PROVEN   GROWING  n
+                compared: the formula and the compiled function agree in N cases
+                note: for n = 999, the call of calc.Half at calc/calc.go:61 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: the proof holds without requires "n <= 1000"; leave it out, so callers needn't keep to it
+
+              13 proofs: 13 proven
+              int and uint count as 64 bits wide.
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              exit 0

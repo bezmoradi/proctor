@@ -16,7 +16,8 @@ func (q *inquiry) notes(ctx context.Context) []string {
 	if q.sample() != nil {
 		return nil
 	}
-	var out []string
+	out := q.callsOutside(ctx)
+	q.doing = "looking for rules of ensures that check nothing"
 	empty := 0
 	for _, r := range q.ensures {
 		anything, needless, err := q.checksLittle(ctx, r)

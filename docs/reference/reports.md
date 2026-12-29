@@ -706,7 +706,7 @@ Each proof:
 | `cases` | number | PROVEN | in how many cases the formula and the compiled function were compared, and agreed |
 | `assumes` | text | PROVEN and BROKEN, for a function a [language program](language-programs.md) translates | what the translation takes for granted, in the program's words |
 | `trusts` | list of text | PROVEN, when there is something | what the proof rests on that Proctor doesn't check, as the terminal shows it behind `trusts:` ([What a proof trusts](proofs.md#what-a-proof-trusts)) |
-| `notes` | list of text | PROVEN, when there is one | which rules check nothing or aren't needed, and what the function changes that no rule speaks of, each as the terminal shows it behind `note:` ([Notes](proofs.md#notes)) |
+| `notes` | list of text | PROVEN, when there is one | which rules check nothing or aren't needed, what the function changes that no rule speaks of, and which calls the proofs of the called function don't cover, each as the terminal shows it behind `note:` ([Notes](proofs.md#notes)) |
 | `breaks` | text | BROKEN | the rule the input breaks, `it panics:` with the panic and its place, or `refuses` with the entry whose wrong result the rules accept, and that result |
 | `with` | list of objects | BROKEN, when the function has parameters | the input: the `name` and `value` of each parameter, and of each field of a struct, such as `account.spent`, but for the fields of a nil pointer. A list or a text is one entry with all its items |
 | `gives` | text | BROKEN, unless it panics | what the compiled function returned, such as `result = 42`, or `left = 7, err = nil, after(account.spent) = 7`, or `result = -1, after(x) = [0, 9]` for a function that takes a list |

@@ -93,6 +93,7 @@ const (
 	StepContinue    StepKind = "continue"
 	StepUnsupported StepKind = "unsupported"
 	StepLarge       StepKind = "large"
+	StepCalled      StepKind = "called"
 	StepWatch       StepKind = "watch"
 	StepWatchRoom   StepKind = "watch room"
 	StepWatchBranch StepKind = "watch branch"

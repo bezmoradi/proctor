@@ -34,6 +34,7 @@ type Claim struct {
 	Requires, Ensures, Refuses []string
 	Loops                      []LoopRules
 	Beside                     []string
+	Proven                     map[string][][]string
 	PastPanics, Another        bool
 }
 
@@ -206,6 +207,9 @@ func (e *Engine) prove(ctx context.Context, c Claim) (*inquiry, Verdict, error) 
 	}
 	f, err := e.meter.read(ctx, e.reader, c.Function)
 	if err != nil {
+		return nil, Verdict{}, err
+	}
+	if f, err = e.withCalls(ctx, f, c.Proven); err != nil {
 		return nil, Verdict{}, err
 	}
 	if err := bindRules(refuses, f.afterwards()); err != nil {
