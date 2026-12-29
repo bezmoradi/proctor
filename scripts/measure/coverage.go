@@ -34,6 +34,9 @@ func coverage(ctx context.Context, args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := privateFolder(keep); err != nil {
+		return 0, err
+	}
 	finished := filepath.Join(keep, "commit")
 	built, err := os.ReadFile(finished)
 	if err == nil && string(built) != commit {
@@ -93,6 +96,20 @@ func (c *copied) cover(ctx context.Context, args []string) (ended, error) {
 	said, err := os.ReadFile(c.said + ".out")
 	fmt.Printf("%sThe run took %.0f s and ended with %s; %s holds all it wrote.\n", tail(said), e.wall.Seconds(), e, c.said+".*")
 	return e, err
+}
+
+func privateFolder(path string) error {
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("other users can reach %s (mode %04o), and the measured programs' folders in it are open to all, so that a container can write there; give -keep a new folder, or one that only you can enter", path, info.Mode().Perm())
+	}
+	return nil
 }
 
 func modulesOf(ctx context.Context, root string) (map[string]string, error) {
