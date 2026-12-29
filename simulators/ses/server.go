@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -224,8 +225,7 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in SendEmailInput
-	dec := json.NewDecoder(bytes.NewReader(b))
-	if err := dec.Decode(&in); err != nil {
+	if err := onejson.Unmarshal(b, &in); err != nil {
 		awsError(w, http.StatusBadRequest, "SerializationException", "the request body is not a valid SendEmail JSON document: "+err.Error())
 		return
 	}

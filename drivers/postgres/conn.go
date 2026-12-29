@@ -15,6 +15,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
@@ -253,13 +254,7 @@ func convert(oid uint32, b []byte) (any, error) {
 		}
 		return json.Number(s), nil
 	case oidJSON, oidJSONB:
-		dec := json.NewDecoder(strings.NewReader(s))
-		dec.UseNumber()
-		var v any
-		if err := dec.Decode(&v); err != nil {
-			return nil, err
-		}
-		return v, nil
+		return onejson.Decode(b)
 	case oidBytea:
 		return nil, errors.New("bytea can't be compared; select encode(column, 'hex') instead")
 	}

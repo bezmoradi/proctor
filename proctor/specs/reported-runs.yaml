@@ -1070,3 +1070,24 @@ scenarios:
                 Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
                 proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
               report: {'prepare_ms': True, 'up_ms': True, 'waited_ms': False, 'scenarios_ms': False}
+  - id: RPR-044
+    name: JSON with half a character or a byte that isn't UTF-8 text is refused by the mcp driver, in a line of a custom fake, and by the SES simulator and the telemetry receiver
+    steps:
+      - id: characters
+        do: cli.run
+        with: { command: reported-runs, args: [characters] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == an MCP server's answers, and a message of a fake
+              HALF: ERROR tools/call: the server answered status 200 with application/json that isn't JSON-RPC: half a character (\ud800) at byte 78
+              BROKEN: ERROR tools/call: the server answered status 200 with application/json that isn't JSON-RPC: invalid UTF-8 at byte 78
+              TEXT: FAIL
+              MESSAGE: ERROR the file TMP/sms.log: line 1 holds half a character (\ud800) at byte 32; each line must be one JSON object of a mode custom entry, so what writes it needs fixing (FAKE-04)
+              WHOLE: PASS
+              == a mail for the SES simulator
+              {"message":"the request body is not a valid SendEmail JSON document: half a character (\\ud800) at byte 136"}
+              == a log record for the telemetry receiver
+              {"code":3,"message":"the body holds invalid UTF-8 at byte 76"}

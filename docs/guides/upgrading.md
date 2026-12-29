@@ -23,7 +23,7 @@ A scenario whose HTTP simulator couldn't build an answer, such as a `compaction`
 
 The line for a driver that stopped while its steps were checked now counts invariants and fixture steps too, which had a line each, and no longer counts steps that another copy of the driver had checked.
 
-A JSON answer with bytes that aren't UTF-8 text, or with an escape for half a character, such as `\ud800` without its other half, is no longer read as JSON: its text is `$.body_text`, `$.body_invalid` says at which byte, and every assertion on `$.body` fails (HTTP-10). Before, each became `\uFFFD` and the answer could pass. Correct how the application encodes its text. The same holds for JSON that the other drivers and the simulators read, such as a program's output or a message.
+A JSON answer with bytes that aren't UTF-8 text, or with an escape for half a character, such as `\ud800` without its other half, is no longer read as JSON: its text is `$.body_text`, `$.body_invalid` says at which byte, and every assertion on `$.body` fails (HTTP-10). Before, each became `\uFFFD` and the answer could pass. Correct how the application encodes its text. The other drivers and the simulators no longer read such JSON either: a program's output, a message, an MCP server's answer, a column of type `json`, a line of a `custom` fake, a mail for the SES simulator and an OTLP/JSON request.
 
 ## 0.30 to 0.31
 

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/onejson"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -150,6 +151,9 @@ func hexIDsToBase64(b []byte, sig signal) ([]byte, *fault) {
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, badData("the body has data after its JSON value")
+	}
+	if at, why := onejson.NotText(b); why != "" {
+		return nil, badData("the body holds %s at byte %d", why, at)
 	}
 	top, ok := root.(map[string]any)
 	if !ok {

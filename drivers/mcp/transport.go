@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 type session struct {
@@ -125,7 +126,7 @@ func (d *Driver) send(ctx context.Context, s *session, method string, params any
 	a.raw = data
 	if a.contentType != "application/json" || resp.StatusCode != http.StatusOK {
 		var m rpcMessage
-		if json.Unmarshal(data, &m) == nil && m.Error != nil && answers(m.ID, want) {
+		if onejson.Unmarshal(data, &m) == nil && m.Error != nil && answers(m.ID, want) {
 			a.response = &m
 		}
 		return a, nil
@@ -157,7 +158,7 @@ func pick(data []byte, want []byte) (*rpcMessage, error) {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) > 0 && trimmed[0] == '[' {
 		var list []rpcMessage
-		if err := json.Unmarshal(trimmed, &list); err != nil {
+		if err := onejson.Unmarshal(trimmed, &list); err != nil {
 			return nil, fmt.Errorf("isn't JSON-RPC: %v", err)
 		}
 		for i := range list {
@@ -168,7 +169,7 @@ func pick(data []byte, want []byte) (*rpcMessage, error) {
 		return nil, fmt.Errorf("holds no answer with the request's id %s", want)
 	}
 	var m rpcMessage
-	if err := json.Unmarshal(trimmed, &m); err != nil {
+	if err := onejson.Unmarshal(trimmed, &m); err != nil {
 		return nil, fmt.Errorf("isn't JSON-RPC: %v", err)
 	}
 	switch {
@@ -200,7 +201,7 @@ func (d *Driver) readEvents(ctx context.Context, s *session, body io.Reader, wan
 			kept.WriteByte('\n')
 		}
 		var m rpcMessage
-		if err := json.Unmarshal([]byte(text), &m); err != nil {
+		if err := onejson.Unmarshal([]byte(text), &m); err != nil {
 			return protocol.Errorf(protocol.CauseUnreadableResponse, "%s: an event on the server's stream isn't JSON-RPC: %v", a.method, err)
 		}
 		switch {

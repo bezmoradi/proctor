@@ -24,6 +24,13 @@ func Decode(b []byte) (any, error) {
 	return v, nil
 }
 
+func Unmarshal(b []byte, out any) error {
+	if err := json.Unmarshal(b, out); err != nil {
+		return err
+	}
+	return notText(b)
+}
+
 func notText(b []byte) error {
 	if at, why := NotText(b); why != "" {
 		return fmt.Errorf("%s at byte %d", why, at)

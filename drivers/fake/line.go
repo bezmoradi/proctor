@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
@@ -52,6 +53,9 @@ func (d *Driver) parseLine(b []byte) (map[string]any, error) {
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, problemf("holds more than one JSON value; write one object per line")
+	}
+	if at, why := onejson.NotText(b); why != "" {
+		return nil, problemf("holds %s at byte %d", why, at)
 	}
 	obj, isObject := v.(map[string]any)
 	if !isObject {
