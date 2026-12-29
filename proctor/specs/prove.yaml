@@ -1647,3 +1647,31 @@ scenarios:
           equal: { $.exit_code: 0 }
           matches:
             $.stdout_text: 'prove --log always, (several at once: UNKNOWN LONG a rule about a million triples, given twenty times\|BROKEN WRAPS the next number is larger\| breaks: result > a\| with: a = 127\| exit 1|one at a time: UNKNOWN LONG a rule about a million triples, given twenty times\|UNKNOWN WRAPS the next number is larger\| exit 2)\nprove --mutate --log always, (several at once: UNKNOWN LONG a rule about a million triples, given twenty times\| not_run ZERO another number for no item\|BROKEN WRAPS the next number is larger\| breaks: result > a\| with: a = 127\| not_run SAME the same number\| exit 1|one at a time: UNKNOWN LONG a rule about a million triples, given twenty times\| not_run ZERO another number for no item\|UNKNOWN WRAPS the next number is larger\| not_run SAME the same number\| exit 2)\n'
+  - id: PRV-090
+    name: "prove ends what it started and leaves nothing behind when the terminal closes or the reader of its output leaves, and goes on under nohup"
+    steps:
+      - id: gone
+        do: cli.run
+        with: { command: prove, args: [gone] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == the terminal closes
+              exit 2
+              PROVEN   SAME  n
+              PROVEN   SLOW  n
+              UNKNOWN  HANGS  n
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              left in TMPDIR: 0
+              == nohup
+              it goes on
+              exit 2
+              left in TMPDIR: 0
+              == the reader leaves
+              PROVEN   SAME  n
+              exit 2
+              proctor: writing the output: write /dev/stdout: broken pipe
+              it didn't wait for the last proof
+              left in TMPDIR: 0

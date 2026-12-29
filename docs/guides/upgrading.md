@@ -44,6 +44,8 @@ A response or a log line that a report cuts at 4096 bytes now says how long the 
 
 A command whose output can't be written, such as to a full disk, now keeps its log, as every command that doesn't pass does.
 
+`proctor prove` now ends its programs, removes its temporary files and exits 2 when the terminal closes or the program that reads its output leaves; it left a `proctor-prove-` folder in the temporary folder, which you can delete ([Proofs](../reference/proofs.md)).
+
 With several instances, a log line that holds what another instance learned later is a secret now fails the run, as on one instance ([Application logs](specifications.md#application-logs)).
 
 A mutant that only scenarios outside its `killed_by` failed is now `error`, no longer `killed_elsewhere`, when a `killed_by` scenario ended ERROR or didn't run, so `proctor mutate` exits 2 instead of 1 if no other mutant survived ([Mutation testing](mutation-testing.md)).

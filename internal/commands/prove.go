@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -71,7 +74,7 @@ See docs/reference/proofs.md.`,
   proctor prove --report /tmp/prove.json`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, stop := interruptContext()
+			ctx, stop := proveContext()
 			defer stop()
 			return exitWith(prove(ctx, o, stdout, stderr))
 		},
@@ -82,6 +85,20 @@ See docs/reference/proofs.md.`,
 	cmd.Flags().StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
 	addLogFlag(cmd, &o.log)
 	return cmd
+}
+
+func proveContext() (context.Context, context.CancelFunc) {
+	ends := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		ends = append(ends, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), ends...)
+	readerLeft := make(chan os.Signal, 1)
+	signal.Notify(readerLeft, syscall.SIGPIPE)
+	return ctx, func() {
+		signal.Stop(readerLeft)
+		stop()
+	}
 }
 
 func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code int) {
@@ -161,9 +178,16 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 		return refuse(exitError, err.Error())
 	}
 	solver := smt.Z3{Program: z3}
+	ctx, unheard := context.WithCancel(ctx)
+	defer unheard()
 	shown := func(proofResult) {}
 	if !documented {
-		shown = func(p proofResult) { writeProof(stdout, p) }
+		shown = func(p proofResult) {
+			writeProof(stdout, p)
+			if unwritten(stdout) {
+				unheard()
+			}
+		}
 	}
 	var doc *proveDoc
 	if o.mutate {
