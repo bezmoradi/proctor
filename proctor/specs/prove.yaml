@@ -2366,3 +2366,32 @@ scenarios:
               int and uint count as 64 bits wide.
               RESULT: INVALID (exit 3, local, non-authoritative)
               exit 3
+  - id: PRV-104
+    name: a file that no build takes in, such as one of a module nested in the module or in a folder without Go code, leaves a proof about a variable PROVEN, and one the build uses through replace, go.work or cgo doesn't
+    steps:
+      - id: swept
+        do: cli.run
+        with: { command: prove, args: [swept] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == a module of its own that the build doesn't use
+              PROVEN   LIMIT  nothing changes it
+              == the same module, used through replace
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (nested/lib/a.s includes "gone.h", which Proctor can't read, so it could change it) isn't supported yet
+              == the same module, used through go.work
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (nested/lib/a.s includes "gone.h", which Proctor can't read, so it could change it) isn't supported yet
+              == a header in a folder without Go code, and no cgo
+              PROVEN   LIMIT  nothing changes it
+              == the same header, and a package with cgo
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (web/include/names.h could change it) isn't supported yet
+              == a compiled file in a folder without Go code
+              PROVEN   LIMIT  nothing changes it
+              == the same file beside Go code
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (loose/x.syso could change it) isn't supported yet

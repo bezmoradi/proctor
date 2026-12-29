@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"text/scanner"
 	"unicode"
 )
@@ -40,17 +41,29 @@ type symbolFile struct {
 	uses     []symbolUse
 	unjudged string
 	raw      bool
+	text     []byte
 }
 
 type writer struct{ why, leftOut string }
 
-func (r *Reader) symbolsIn(root string) []symbolFile {
+type sweeper struct {
+	root, module string
+	used         func() (folders []string, known bool)
+	out          []symbolFile
+	others       []string
+	holdsGo      map[string]bool
+	cgo          bool
+}
+
+func (r *Reader) symbolsIn(ctx context.Context, root, module string) []symbolFile {
 	r.sweeping.Lock()
 	defer r.sweeping.Unlock()
 	if files, done := r.symbols[root]; done {
 		return files
 	}
-	files := sweep(root)
+	w := &sweeper{root: root, module: module, holdsGo: map[string]bool{},
+		used: sync.OnceValues(func() ([]string, bool) { return r.modulesOf(ctx, root) })}
+	files := w.sweep()
 	if r.symbols == nil {
 		r.symbols = map[string][]symbolFile{}
 	}
@@ -58,56 +71,101 @@ func (r *Reader) symbolsIn(root string) []symbolFile {
 	return files
 }
 
-func sweep(root string) []symbolFile {
-	var out []symbolFile
-	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+func (r *Reader) modulesOf(ctx context.Context, root string) (folders []string, known bool) {
+	text, err := r.goCommand(ctx, root, nil, "list", "-m", "-f", "{{.Dir}}", "all")
+	if err != nil {
+		return nil, false
+	}
+	return strings.Split(strings.TrimSpace(string(text)), "\n"), true
+}
+
+func (w *sweeper) sweep() []symbolFile {
+	_ = filepath.WalkDir(w.root, func(p string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
-			out = append(out, symbolFile{path: p, unjudged: "can't be read"})
+			w.out = append(w.out, symbolFile{path: p, unjudged: "can't be read"})
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
 		case d.IsDir():
-			if p != root && strings.HasPrefix(d.Name(), ".") {
+			if p != w.root && (strings.HasPrefix(d.Name(), ".") || w.unusedModule(p)) {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if f, holds := symbolsOf(p); holds {
-			out = append(out, f)
+		switch kind := filepath.Ext(p); {
+		case kind == ".go":
+			w.goFile(p)
+		case kind == ".s", slices.Contains(objectFiles, kind), slices.Contains(swigFiles, kind):
+			w.others = append(w.others, p)
 		}
 		return nil
 	})
-	return out
+	for _, p := range w.others {
+		if besideGo := w.holdsGo[filepath.Dir(p)]; besideGo || w.cgo {
+			w.otherFile(p, besideGo)
+		}
+	}
+	return w.out
 }
 
-func symbolsOf(p string) (f symbolFile, holds bool) {
-	f.path = p
-	kind := filepath.Ext(p)
-	switch {
-	case slices.Contains(swigFiles, kind):
-		f.raw, f.unjudged = true, "is turned into Go code that Proctor doesn't read"
-		return f, true
-	case slices.Contains(objectFiles, kind):
-		f.raw = true
-		return f, true
-	case kind != ".go" && kind != ".s" || strings.HasSuffix(p, "_test.go"):
-		return f, false
+func (w *sweeper) unusedModule(dir string) bool {
+	if _, err := os.Lstat(filepath.Join(dir, "go.mod")); os.IsNotExist(err) {
+		return false
 	}
+	folders, known := w.used()
+	return known && !slices.Contains(folders, dir)
+}
+
+func (w *sweeper) read(p string) ([]byte, bool) {
 	data, err := os.ReadFile(p)
-	switch {
-	case os.IsNotExist(err):
-		return f, false
-	case err != nil:
-		f.unjudged = "can't be read"
-		return f, true
-	case kind == ".go":
-		f.uses = linknames(data)
-		return f, len(f.uses) > 0
+	if err != nil && !os.IsNotExist(err) {
+		w.out = append(w.out, symbolFile{path: p, unjudged: "can't be read"})
 	}
-	f.assembly(filepath.Dir(p), data, 0, map[string]bool{})
-	return f, len(f.uses) > 0 || f.unjudged != ""
+	return data, err == nil
+}
+
+func (w *sweeper) goFile(p string) {
+	w.holdsGo[filepath.Dir(p)] = true
+	if strings.HasSuffix(p, "_test.go") {
+		return
+	}
+	data, ok := w.read(p)
+	if !ok {
+		return
+	}
+	w.cgo = w.cgo || bytes.Contains(data, []byte(`"C"`))
+	if uses := linknames(data); len(uses) > 0 {
+		w.out = append(w.out, symbolFile{path: p, uses: uses})
+	}
+}
+
+func (w *sweeper) otherFile(p string, besideGo bool) {
+	kind := filepath.Ext(p)
+	if besideGo && slices.Contains(swigFiles, kind) {
+		w.out = append(w.out, symbolFile{path: p, raw: true, unjudged: "is turned into Go code that Proctor doesn't read"})
+		return
+	}
+	data, ok := w.read(p)
+	if !ok {
+		return
+	}
+	f := symbolFile{path: p}
+	if besideGo && kind == ".s" {
+		f.assembly(filepath.Dir(p), data, 0, map[string]bool{})
+		if len(f.uses) > 0 || f.unjudged != "" {
+			w.out = append(w.out, f)
+		}
+		return
+	}
+	if f.raw, f.text = true, data; f.names("main.") || f.names(w.module+".") || bytes.Contains(data, []byte(w.module+"/")) {
+		w.out = append(w.out, f)
+	}
+}
+
+func (f symbolFile) names(symbol string) bool {
+	return bytes.Contains(f.text, []byte(symbol)) || bytes.Contains(f.text, []byte(escapedSymbol(symbol)))
 }
 
 func linknames(data []byte) []symbolUse {
@@ -146,7 +204,7 @@ func (f *symbolFile) assembly(dir string, data []byte, includedAt int, seen map[
 	}
 	including := false
 	for t := s.Scan(); t != scanner.EOF; t = s.Scan() {
-		line, text := s.Position.Line, s.TokenText()
+		line, text := s.Line, s.TokenText()
 		if includedAt > 0 {
 			line = includedAt
 		}
@@ -195,14 +253,8 @@ func (f symbolFile) reaches(o *types.Var, own bool) (line int, why string) {
 	if !f.raw {
 		return 0, ""
 	}
-	data, err := os.ReadFile(f.path)
-	if err != nil {
-		return 0, "can't be read, so it could change it"
-	}
-	for _, name := range names {
-		if bytes.Contains(data, []byte(name)) || bytes.Contains(data, []byte(escapedSymbol(name))) {
-			return 0, "could change it"
-		}
+	if slices.ContainsFunc(names, f.names) {
+		return 0, "could change it"
 	}
 	return 0, ""
 }
@@ -217,12 +269,12 @@ func escapedSymbol(name string) string {
 }
 
 func (r *Reader) writerOf(ctx context.Context, s *source, v *types.Var) writer {
-	root := s.listed.Dir
+	root, module := s.listed.Dir, v.Pkg().Path()
 	if m := s.listed.Module; m != nil && m.Dir != "" {
-		root = m.Dir
+		root, module = m.Dir, m.Path
 	}
 	var out writer
-	for _, f := range r.symbolsIn(root) {
+	for _, f := range r.symbolsIn(ctx, root, module) {
 		dir := filepath.Dir(f.path)
 		own := dir == s.listed.Dir
 		line, why := f.reaches(v, own)
