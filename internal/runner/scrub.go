@@ -835,8 +835,11 @@ func scrubAssertions(s *scrubber, as []Assertion) {
 }
 
 func (s *scrubber) response(t string, whole int) string {
-	complete := len(t) == whole
-	t = s.clean(t)
+	complete, end := len(t) == whole, -1
+	if !complete {
+		end = len(t)
+	}
+	t = s.cleanCuts(t, -1, end)
 	if complete && len(t) <= defaultExcerpt {
 		return t
 	}
