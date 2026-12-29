@@ -8,6 +8,7 @@ also_logs() {
 turns() {
 	repo "$1"
 	first=${2:-value} rest=${3:--of-another}
+	holds="contains: { \$.stdout_text: '$rest' }"
 	cat >proctor/proctor.yaml <<Y
 project: reported-turns
 manifest: manifest.yaml
@@ -31,7 +32,7 @@ scenarios:
     name: the answer holds a value
     ${keeps:-}
     steps:
-      - { id: show, do: cli.run, with: { command: turn, args: [show] }, timeout: 40s, expect: { equal: { \$.exit_code: 0 }, contains: { \$.stdout_text: '$rest' } } }
+      - { id: show, do: cli.run, with: { command: turn, args: [show] }, timeout: 40s, expect: { equal: { \$.exit_code: 0 }, ${claims:-$holds} } }
 Y
 	cat >proctor/specs/learns.yaml <<'Y'
 scenarios:

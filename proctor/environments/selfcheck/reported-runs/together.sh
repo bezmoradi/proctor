@@ -17,3 +17,9 @@ for run in local rehearsal; do
 	say "$run" "$result" proctor run $mode --instances 2 --report "$tmp/report.json"
 	shown report.json said
 done
+claims="matches: { \$.stdout_text: other }"
+turns failing
+commit base
+took 2
+say failing "$result" proctor run --instances 2 --report "$tmp/report.json"
+shown report.json said

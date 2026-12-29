@@ -160,7 +160,7 @@ scenarios:
               left-during report: ["left.txt isn't"]
               local: exit 0: RESULT: PASSED
   - id: RPR-009
-    name: "the report and the terminal of a run on two instances show no value one instance learns is a secret after the other has ended, in a local run and in a rehearsal"
+    name: "the report and the terminal of a run on two instances show no value one instance learns is a secret after the other has ended, in a local run, in a rehearsal and where the step that shows the value fails"
     steps:
       - id: together
         do: cli.run
@@ -174,6 +174,9 @@ scenarios:
               report.json: 0 lines show the value
               said: 0 lines show the value
               rehearsal: exit 0: PASS     SHOWS|PASS     LEARNS|RESULT: PASSED
+              report.json: 0 lines show the value
+              said: 0 lines show the value
+              failing: exit 1: FAIL     SHOWS|PASS     LEARNS|RESULT: FAILED
               report.json: 0 lines show the value
               said: 0 lines show the value
   - id: RPR-010
