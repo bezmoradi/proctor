@@ -71,6 +71,7 @@ type instanceRun struct {
 type instancesDoc struct {
 	Prepare        *scriptRun    `json:"prepare,omitempty"`
 	PrepareProblem string        `json:"prepare_problem,omitempty"`
+	Timing         *runTiming    `json:"timing,omitempty"`
 	Runs           []instanceRun `json:"runs"`
 }
 
@@ -79,6 +80,7 @@ type scriptRun struct {
 	Log     string   `json:"log"`
 	LogTail []string `json:"log_tail,omitempty"`
 	raw     *scriptTail
+	waited  time.Duration
 	hide    []string
 }
 
@@ -727,6 +729,7 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 	tested := &instancesDoc{Prepare: doc.Prepare, PrepareProblem: doc.PrepareProblem, Runs: make([]instanceRun, len(insts))}
 	testedParts := make([]runner.Part, len(insts))
 	ran := make([]*runner.Runner, len(insts))
+	took := make([]time.Duration, len(insts))
 	var out *runner.Outcome
 	judge := func() {
 		treeChange = o.tree.readAgain()
@@ -843,6 +846,7 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 			iopt.Placed, iopt.Instances = placed, len(insts)
 			iopt.Queue = queue
 			iopt.Env = env
+			began := time.Now()
 			rn, err := runner.New(ctx, rep.Config, queue.Files(), b, iopt)
 			if err != nil {
 				se := asSetupError(err)
@@ -858,6 +862,7 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 				rn.SetReceived(shared.writer(in))
 			}
 			parts[k].Outcome = rn.Run(ctx)
+			took[k] = time.Since(began)
 			ran[k] = rn
 			run.Specifications = ranIDs(rep, rn.Ran())
 			stoppedPart(&parts[k], rn)
@@ -869,6 +874,7 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(treeChange))
 	}
 	doc.finish(opt.Scrub)
+	doc.time(slots.Waited, took)
 	if ctx.Err() != nil {
 		out.Aborted = true
 		if out.ExitCode == exitOK {
@@ -879,6 +885,9 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 		out.DownFailed()
 	}
 	share.sayHowToShare(stderr, o.brief, o.instances, out)
+	if !out.Aborted {
+		doc.sayWhatIsSlow(stderr, rep)
+	}
 	noteUnproven(stderr, o.reportTo.path, out.ExitCode, out.Selection != nil, out.Drivers)
 	noteProofs(stderr, out.ExitCode, len(rep.Manifest.Proofs))
 	return emit(func(w io.Writer, asJSON bool) int {
@@ -967,7 +976,7 @@ func writeInstancesRun(w, stderr io.Writer, asJSON bool, rep *integrity.Report, 
 	if shown.Target == "" && !slices.ContainsFunc(doc.Runs, func(r instanceRun) bool { return r.bound }) {
 		shown.Target = notStartedTarget
 	}
-	writeRunWith(w, rep, &shown, localMode, func(w io.Writer) { writeInstanceLines(w, doc) })
+	writeRunWith(w, rep, &shown, localMode, doc)
 	return out.ExitCode
 }
 

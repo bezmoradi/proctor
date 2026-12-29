@@ -455,6 +455,7 @@ A run on [instances](../guides/parallel-instances.md) adds `instance` (its numbe
 | `prepare` | object | with a `prepare` script | its run, as an instance's `up` |
 | `prepare_problem` | text | when `prepare` failed, so no instance started | why |
 | `runs` | list of objects | | one per instance, below |
+| `timing` | object | in a local run that took its instances and reached its end | where the time went, in milliseconds: `prepare_ms`; `up_ms`, the longest `up` of an instance, with the `down` that ran first when there was one; `waited_ms`, the wait for other runs, for instance numbers and for `prepare`; and `scenarios_ms`, the longest an instance took for its drivers, fixtures and scenarios ([When getting ready is the slow part](../guides/environments.md#when-getting-ready-is-the-slow-part)) |
 
 An instance:
 

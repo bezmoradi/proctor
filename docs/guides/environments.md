@@ -161,6 +161,20 @@ proctor env down                    # down for each instance this checkout keeps
 - `env up`, `env down` and `env status` take `--json` for a script or an agent, which prints [the env report](../reference/reports.md#the-env-report) instead of these lines.
 - Proctor holds an instance's process group only while a command runs. A process `up` started with `&` that still runs when `env up` ends keeps running, and the `Instance:` line names it; `down` must stop it, since Proctor can't once it has let the group go. [Processes on the host](#processes-on-the-host) shows how.
 
+### When getting ready is the slow part
+
+Above its result, a local run says where the time went, and its report has the same numbers as `instances.timing`:
+
+```text
+Time: 1m12s preparing, 3s starting, 41s waiting for other runs, 9s on scenarios
+```
+
+`starting` and `on scenarios` are those of the slowest instance, and a part that took no time is left out. When `prepare` and `up` together took longer than the scenarios, and 20 seconds or more, the run also says on stderr which script took how long, with `--brief` and `--json` too. `--brief` leaves out the `Time:` line itself, since the numbers matter only when something can be done about them. It is only a hint: the result and the exit code stay the same. Below 20 seconds it says nothing, since there is little to win. To make such a run shorter:
+
+- **Build only what changed.** Give the build a cache that stays between runs: a compiler's own cache, a layer cache for an image, or a folder of your own beside the repository. `PROCTOR_SHARED_DIR` belongs to one checkout and stays too. The script must still notice every change, or the scenarios judge old code.
+- **Build separate parts side by side** in `prepare`, with `&` and a `wait` for each process id, so a build that fails still fails the script.
+- **Keep an instance up** with `proctor env up` and run against it with `--reuse-instance` ([above](#keep-an-environment-up)), as long as only the specifications change. Such a run doesn't build the application again.
+
 ## Processes on the host
 
 A program `up` starts on the host, such as the application itself or a [simulator](../concepts.md#drivers-fakes-and-simulators), runs in the background, with standard input from `/dev/null` and its output in a log of the instance's folder; `up` records its process ID there for `down`:

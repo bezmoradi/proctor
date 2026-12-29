@@ -479,7 +479,7 @@ func writeRun(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode stri
 	writeRunWith(w, rep, out, mode, nil)
 }
 
-func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode string, extra func(io.Writer)) {
+func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode string, doc *instancesDoc) {
 	if mode != authoritativeMode && mode != rehearsalLabel {
 		fmt.Fprintf(w, "PROCTOR RUN  (%s)\n\n", mode)
 	}
@@ -490,8 +490,8 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	fmt.Fprintf(w, "Target:          %s\n", safe(target))
 	fmt.Fprintf(w, "Configuration:   %s\n", safe(rep.ConfigPath))
 	fmt.Fprintf(w, "Platform:        %s\n", thisPlatform())
-	if extra != nil {
-		extra(w)
+	if doc != nil {
+		writeInstanceLines(w, doc)
 	}
 	if out.Readiness != "" {
 		fmt.Fprintf(w, "Readiness:       %s\n", safe(out.Readiness))
@@ -585,7 +585,11 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	}
 	writeRestarts(w, out)
 	writeShutdownProblems(w, out.Drivers)
-	fmt.Fprintf(w, "\nScenarios: %d   passed %d   failed %d   errors %d   not run %d   assertions %d\n",
+	fmt.Fprintln(w)
+	if doc != nil && doc.Timing != nil {
+		doc.Timing.write(w)
+	}
+	fmt.Fprintf(w, "Scenarios: %d   passed %d   failed %d   errors %d   not run %d   assertions %d\n",
 		s.Scenarios, s.Passed, s.Failed, s.Errors, s.NotRun, s.Assertions)
 	sel := out.Selection
 	switch {

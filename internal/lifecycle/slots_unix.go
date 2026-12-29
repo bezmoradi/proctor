@@ -18,6 +18,7 @@ import (
 
 type Slots struct {
 	Indexes []int
+	Waited  time.Duration
 	files   []*os.File
 }
 

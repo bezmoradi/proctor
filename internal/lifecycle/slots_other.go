@@ -5,10 +5,12 @@ package lifecycle
 import (
 	"context"
 	"os"
+	"time"
 )
 
 type Slots struct {
 	Indexes []int
+	Waited  time.Duration
 }
 
 func AcquireSlots(ctx context.Context, dir string, most, least, limit int, keptUp func(int) bool) (*Slots, error) {

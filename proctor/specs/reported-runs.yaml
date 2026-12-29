@@ -1028,3 +1028,36 @@ scenarios:
                             "note": "$.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path"
                             "target": "$.body.password",
                             "target": "$.body.ids",
+  - id: RPR-043
+    name: a local run says how long preparing, starting, waiting for other runs and the scenarios took, and one that got ready for 20 seconds or more, longer than its scenarios took, names the slow script without another result
+    steps:
+      - id: timed
+        do: cli.run
+        with: { command: reported-runs, args: [timed] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              prepare: exit 0
+                Time: TIME preparing, SECONDS starting, SHORT on scenarios
+                Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
+                proctor run: getting the environment ready took longer than the scenarios: proctor/env/prepare.sh took TIME and proctor/env/up.sh took SECONDS, and the scenarios SHORT; let the script build only what changed and build separate parts side by side, or, while the application stays as it is, start an instance once with proctor env up and run against it with --reuse-instance (docs/guides/environments.md, "When getting ready is the slow part")
+              brief: exit 0
+                proctor run: getting the environment ready took longer than the scenarios: proctor/env/prepare.sh took TIME, and the scenarios SHORT; let the script build only what changed and build separate parts side by side, or, while the application stays as it is, start an instance once with proctor env up and run against it with --reuse-instance (docs/guides/environments.md, "When getting ready is the slow part")
+              json: exit 0
+                proctor run: getting the environment ready took longer than the scenarios: proctor/env/prepare.sh took SECONDS and proctor/env/up.sh took TIME, and the scenarios SHORT; let the script build only what changed and build separate parts side by side, or, while the application stays as it is, start an instance once with proctor env up and run against it with --reuse-instance (docs/guides/environments.md, "When getting ready is the slow part")
+              balanced: exit 0
+                Time: TIME preparing, SECONDS starting, TIME on scenarios
+                Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
+              broken: exit 2
+                Time: TIME preparing
+                Scenarios: 1   passed 0   failed 0   errors 0   not run 1   assertions 0
+              quick: exit 0
+                Time: SECONDS preparing, SHORT on scenarios
+                Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
+              second: exit 0
+                Time: SECONDS preparing, SECONDS waiting for other runs, SHORT on scenarios
+                Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
+                proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
+              report: {'prepare_ms': True, 'up_ms': True, 'waited_ms': False, 'scenarios_ms': False}
