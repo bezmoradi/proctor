@@ -54,7 +54,7 @@ With `result <= limit` alone, a function that never charges anything is PROVEN. 
 
 ## Read the result
 
-- **PROVEN**: the rules hold. It isn't finished while a `note:` stands under it, and each promise after `trusts: callers keep to` is yours to check at the callers.
+- **PROVEN**: the rules hold. It isn't finished while a `note:` stands under it. No note doesn't mean the rules say enough, since Proctor looks for weak ones only [with a small amount of work](../../../../docs/reference/proofs.md#notes). And each promise after `trusts: callers keep to` is yours to check at the callers.
 - **BROKEN**: the input shown is real. Decide from the requirement whether the code or the rule is wrong. A `refuses` entry that breaks means the rules say too little.
 - **UNKNOWN**: nothing is shown, neither way. It is never a pass. The `why:` line says what is missing.
 - **INVALID**: the proof itself is wrong, and nothing was checked.
