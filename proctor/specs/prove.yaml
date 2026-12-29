@@ -2367,7 +2367,7 @@ scenarios:
               RESULT: INVALID (exit 3, local, non-authoritative)
               exit 3
   - id: PRV-104
-    name: a file that no build takes in, such as one of a module nested in the module or in a folder without Go code, leaves a proof about a variable PROVEN, and one the build uses through replace, go.work or cgo doesn't
+    name: a file that no build takes in, such as one of a module nested in the module or in a folder without Go code, leaves a proof about a variable PROVEN, and one the build uses through replace, go.work or cgo doesn't, wherever its folder lies
     steps:
       - id: swept
         do: cli.run
@@ -2385,6 +2385,19 @@ scenarios:
               == the same module, used through go.work
               UNKNOWN  LIMIT  nothing changes it
                 why: calc/calc.go:5: the package-level variable limit (nested/lib/a.s includes "gone.h", which Proctor can't read, so it could change it) isn't supported yet
+              the program gives 1000
+              == a module in a folder outside, used through replace
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (../other/other.go:5 could change it) isn't supported yet
+              the program gives 1000
+              == the same module, used through go.work
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (../other/other.go:5 could change it) isn't supported yet
+              == the same module, through the replace of another module in go.work
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (../other/other.go:5 could change it) isn't supported yet
+              == the same module, which the build doesn't use
+              PROVEN   LIMIT  nothing changes it
               == a header in a folder without Go code, and no cgo
               PROVEN   LIMIT  nothing changes it
               == the same header, and a package with cgo

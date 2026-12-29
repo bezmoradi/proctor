@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/types"
 	"io/fs"
@@ -13,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"text/scanner"
 	"unicode"
 )
@@ -47,12 +47,13 @@ type symbolFile struct {
 type writer struct{ why, leftOut string }
 
 type sweeper struct {
-	root, module string
-	used         func() (folders []string, known bool)
-	out          []symbolFile
-	others       []string
-	holdsGo      map[string]bool
-	cgo          bool
+	module  string
+	modules []string
+	walked  map[string]bool
+	out     []symbolFile
+	others  []string
+	holdsGo map[string]bool
+	cgo     bool
 }
 
 func (r *Reader) symbolsIn(ctx context.Context, root, module string) []symbolFile {
@@ -61,9 +62,12 @@ func (r *Reader) symbolsIn(ctx context.Context, root, module string) []symbolFil
 	if files, done := r.symbols[root]; done {
 		return files
 	}
-	w := &sweeper{root: root, module: module, holdsGo: map[string]bool{},
-		used: sync.OnceValues(func() ([]string, bool) { return r.modulesOf(ctx, root) })}
-	files := w.sweep()
+	w := &sweeper{module: module, walked: map[string]bool{}, holdsGo: map[string]bool{}}
+	folders, err := r.localModules(ctx, root)
+	if err != nil {
+		w.out = append(w.out, symbolFile{path: filepath.Join(root, "go.mod"), unjudged: "names modules that Proctor can't list"})
+	}
+	files := w.sweep(append([]string{root}, folders...))
 	if r.symbols == nil {
 		r.symbols = map[string][]symbolFile{}
 	}
@@ -71,16 +75,103 @@ func (r *Reader) symbolsIn(ctx context.Context, root, module string) []symbolFil
 	return files
 }
 
-func (r *Reader) modulesOf(ctx context.Context, root string) (folders []string, known bool) {
-	text, err := r.goCommand(ctx, root, nil, "list", "-m", "-f", "{{.Dir}}", "all")
-	if err != nil {
-		return nil, false
+type moduleFile struct {
+	Use     []struct{ DiskPath string }
+	Replace []struct {
+		New struct{ Path, Version string }
 	}
-	return strings.Split(strings.TrimSpace(string(text)), "\n"), true
 }
 
-func (w *sweeper) sweep() []symbolFile {
-	_ = filepath.WalkDir(w.root, func(p string, d fs.DirEntry, err error) error {
+func (r *Reader) localModules(ctx context.Context, root string) ([]string, error) {
+	text, err := r.goCommand(ctx, root, nil, "env", "GOWORK", "GOFLAGS")
+	if err != nil {
+		return nil, err
+	}
+	work, flags, _ := strings.Cut(string(text), "\n")
+	if strings.Contains(flags, "-modfile") {
+		return nil, errors.New("GOFLAGS names another go.mod")
+	}
+	modules := []string{root}
+	var out []string
+	if work != "" && work != "off" {
+		used, replaced, err := r.foldersIn(ctx, "work", work)
+		if err != nil {
+			return nil, err
+		}
+		modules, out = append(modules, used...), append(used, replaced...)
+	}
+	for _, module := range modules {
+		file := filepath.Join(module, "go.mod")
+		if _, err := os.Stat(file); os.IsNotExist(err) {
+			continue
+		}
+		_, replaced, err := r.foldersIn(ctx, "mod", file)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, replaced...)
+	}
+	return out, nil
+}
+
+func (r *Reader) foldersIn(ctx context.Context, kind, file string) (used, replaced []string, err error) {
+	dir := filepath.Dir(file)
+	text, err := r.goCommand(ctx, dir, nil, kind, "edit", "-json", file)
+	if err != nil {
+		return nil, nil, err
+	}
+	var m moduleFile
+	if err := json.Unmarshal(text, &m); err != nil {
+		return nil, nil, err
+	}
+	at := func(p string) string {
+		if filepath.IsAbs(p) {
+			return filepath.Clean(p)
+		}
+		return filepath.Join(dir, p)
+	}
+	for _, u := range m.Use {
+		used = append(used, at(u.DiskPath))
+	}
+	for _, r := range m.Replace {
+		if r.New.Version == "" {
+			replaced = append(replaced, at(r.New.Path))
+		}
+	}
+	return used, replaced, nil
+}
+
+func (w *sweeper) sweep(modules []string) []symbolFile {
+	for _, m := range modules {
+		w.modules = append(w.modules, realPath(m))
+	}
+	for i, m := range modules {
+		fi, err := os.Lstat(m)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			m = w.modules[i]
+		}
+		w.walk(m)
+	}
+	for _, p := range w.others {
+		if besideGo := w.holdsGo[filepath.Dir(p)]; besideGo || w.cgo {
+			w.otherFile(p, besideGo)
+		}
+	}
+	return w.out
+}
+
+func realPath(p string) string {
+	if way, err := filepath.EvalSymlinks(p); err == nil {
+		return way
+	}
+	return p
+}
+
+func (w *sweeper) walk(module string) {
+	_ = filepath.WalkDir(module, func(p string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			w.out = append(w.out, symbolFile{path: p, unjudged: "can't be read"})
@@ -89,7 +180,7 @@ func (w *sweeper) sweep() []symbolFile {
 			}
 			return nil
 		case d.IsDir():
-			if p != w.root && (strings.HasPrefix(d.Name(), ".") || w.unusedModule(p)) {
+			if p != module && strings.HasPrefix(d.Name(), ".") || w.passesOver(p) {
 				return fs.SkipDir
 			}
 			return nil
@@ -102,20 +193,18 @@ func (w *sweeper) sweep() []symbolFile {
 		}
 		return nil
 	})
-	for _, p := range w.others {
-		if besideGo := w.holdsGo[filepath.Dir(p)]; besideGo || w.cgo {
-			w.otherFile(p, besideGo)
-		}
-	}
-	return w.out
 }
 
-func (w *sweeper) unusedModule(dir string) bool {
+func (w *sweeper) passesOver(dir string) bool {
 	if _, err := os.Lstat(filepath.Join(dir, "go.mod")); os.IsNotExist(err) {
 		return false
 	}
-	folders, known := w.used()
-	return known && !slices.Contains(folders, dir)
+	real := realPath(dir)
+	if w.walked[real] || !slices.Contains(w.modules, real) {
+		return true
+	}
+	w.walked[real] = true
+	return false
 }
 
 func (w *sweeper) read(p string) ([]byte, bool) {

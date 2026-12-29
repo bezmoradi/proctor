@@ -15,7 +15,7 @@ Proctor isn't backward compatible: each release series, such as 0.31, reads only
 
 A proof of a Go function that writes a whole struct with an array in it, such as `*q = Queue{}`, is now UNKNOWN when a slice the function takes could be a part of that array. It could be PROVEN although the write changes that slice's items. Write the fields one by one, or leave the array out of the struct ([Structs](../reference/proofs.md#structs)).
 
-A proof of a Go function that reads a package-level variable is now UNKNOWN when assembly, a `//go:linkname` or a compiled file of the module names that variable, since any of them can change it. It could be PROVEN although the variable gets another value. Make the variable a constant if nothing changes it, or give the value to the function as a parameter ([Package-level variables](../reference/proofs.md#package-level-variables)).
+A proof of a Go function that reads a package-level variable is now UNKNOWN when assembly, a `//go:linkname` or a compiled file names that variable, in the module or in another one the build takes from a folder of yours (`replace`, `go.work`), since any of them can change it. It could be PROVEN although the variable gets another value. Make the variable a constant if nothing changes it, or give the value to the function as a parameter ([Package-level variables](../reference/proofs.md#package-level-variables)).
 
 The line for a driver that stopped while its steps were checked now counts invariants and fixture steps too, which had a line each, and no longer counts steps that another copy of the driver had checked.
 
