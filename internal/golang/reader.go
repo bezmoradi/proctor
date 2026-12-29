@@ -31,6 +31,8 @@ type Reader struct {
 	mu        sync.Mutex
 	packages  map[string]*loaded
 	folder    string
+	sweeping  sync.Mutex
+	symbols   map[string][]symbolFile
 }
 
 type loaded struct {

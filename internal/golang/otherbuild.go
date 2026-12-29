@@ -19,7 +19,11 @@ func (t *translator) firstValue(o *types.Var) (ast.Expr, string) {
 	if t.src.linked(o) {
 		return nil, "GOFLAGS sets it with -ldflags -X"
 	}
-	if other := t.src.otherBuilds(o); other != "" {
+	by := t.src.others.writer(t.src, o)
+	if by.why != "" {
+		return nil, by.why
+	}
+	if other := t.src.otherBuilds(o, by.leftOut); other != "" {
 		t.trusts[other] = true
 	}
 	return first, ""
@@ -38,13 +42,16 @@ func (s *source) linked(o *types.Var) bool {
 	return regexp.MustCompile(`[\s='"](` + paths + `)\.` + o.Name() + `=`).MatchString(s.goFlags)
 }
 
-func (s *source) otherBuilds(o *types.Var) string {
+func (s *source) otherBuilds(o *types.Var, leftOut string) string {
 	var ways []string
 	if linkable(o) {
 		ways = append(ways, "-ldflags -X")
 	}
+	if leftOut != "" {
+		ways = append(ways, leftOut+", which this build leaves out")
+	}
 	for _, name := range s.listed.IgnoredGoFiles {
-		if !strings.HasSuffix(name, "_test.go") && mentions(filepath.Join(s.listed.Dir, name), o.Name()) {
+		if name != leftOut && !strings.HasSuffix(name, "_test.go") && mentions(filepath.Join(s.listed.Dir, name), o.Name()) {
 			ways = append(ways, name+", which this build leaves out")
 		}
 	}

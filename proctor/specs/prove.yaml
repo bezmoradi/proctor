@@ -2257,3 +2257,45 @@ scenarios:
                   accepted too: result = 0
 
               proofs.no_overflow
+  - id: PRV-101
+    name: "a package-level variable counts as its first value only when no assembly, //go:linkname or compiled file of the module names it, and a file that this build leaves out stands under trusts"
+    steps:
+      - id: symbols
+        do: cli.run
+        with: { command: prove, args: [symbols] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == what the program gives
+              1000
+              1000
+              1000
+              1000
+              1000
+              10
+              10
+              UNKNOWN  LIMIT  assembly of the package writes it
+                why: calc/calc.go:28: the package-level variable limit (set.s:6 could change it) isn't supported yet
+              UNKNOWN  PUSHED  another package has a second name for it
+                why: calc/calc.go:30: the package-level variable pushed (push/push.go:5 could change it) isn't supported yet
+              UNKNOWN  STORED  assembly of another package writes it
+                why: calc/calc.go:32: the package-level variable stored (push/set.s:5 could change it) isn't supported yet
+              UNKNOWN  INCLUDED  the name stands in a file that the assembly includes
+                why: calc/calc.go:34: the package-level variable included (set.s:2 could change it) isn't supported yet
+              UNKNOWN  RENAMED  another package holds it
+                why: calc/calc.go:40: the package-level variable renamed (calc.go:17 could change it) isn't supported yet
+              PROVEN   IGNORED  assembly that this build leaves out
+                trusts: ignored keeps its first value in your build, not changed by set_s390x.s, which this build leaves out
+              PROVEN   OBJECT  a compiled file that this build leaves out
+                trusts: object keeps its first value in your build, not changed by x_s390x.syso, which this build leaves out
+              PROVEN   PLAIN  assembly with only a comment about it
+              PROVEN   DOUBLE  a function with a body can not be replaced
+                trusts: callers keep to "n < 1000" and "n > 0"
+              == an include that is not there
+              PROVEN   PLAIN  assembly with only a comment about it
+                trusts: plain keeps its first value in your build, not changed by set_s390x.s, which this build leaves out
+              == a compiled file in the build
+              UNKNOWN  OBJECT  a compiled file that this build leaves out
+                why: calc/calc.go:38: the package-level variable object (x.syso could change it) isn't supported yet

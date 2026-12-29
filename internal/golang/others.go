@@ -11,6 +11,7 @@ type others struct {
 	from    *source
 	listed  map[string]listing
 	sources map[string]*source
+	writer  func(from *source, v *types.Var) writer
 }
 
 func (s *source) inModule(importPath string) bool {
