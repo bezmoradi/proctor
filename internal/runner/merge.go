@@ -84,6 +84,11 @@ func (j Judging) Combine(runners []*Runner, parts []Part) *Outcome {
 func (j Judging) judge(runners []*Runner, parts []Part, join func(string, []Part, []SpecFile, map[string]bool, map[string]int) *Outcome) *Outcome {
 	for k, rn := range runners {
 		if rn != nil {
+			rn.scanLogAgain(parts[k].Outcome)
+		}
+	}
+	for k, rn := range runners {
+		if rn != nil {
 			rn.settle(parts[k].Outcome)
 		}
 	}

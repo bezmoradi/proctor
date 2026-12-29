@@ -32,6 +32,10 @@ type scrubber struct {
 	numbers textTree
 	known   textTree
 	whats   map[string]string
+	inLogs  textTree
+	logged  map[string]string
+	lines   lineValues
+	parts   map[string]bool
 	over    *scrubber
 	tell    func(values, numbers []string)
 }
@@ -109,6 +113,20 @@ func (s *scrubber) knowLocked(v, what string) {
 	}
 	s.known.add(v)
 	s.whats[v] = what
+	in := oneLineBreak(v)
+	if len(in) < minInLog {
+		return
+	}
+	if s.logged[in] == "" {
+		if s.logged == nil {
+			s.logged = map[string]string{}
+		}
+		s.logged[in] = what
+		s.inLogs.add(in)
+	}
+	if first, ok := s.lines.add(v); ok && s.lines.whats[first] == "" {
+		s.lines.whats[first] = what
+	}
 }
 
 func (s *scrubber) knownCount() int {
@@ -121,15 +139,24 @@ func (s *scrubber) knownCount() int {
 	return count
 }
 
-func (s *scrubber) knownIn(shortest int, texts ...string) []string {
+func (s *scrubber) knownIn(texts ...string) []string {
+	return s.whatsIn(func(layer *scrubber) (*textTree, map[string]string) { return &layer.known, layer.whats }, texts...)
+}
+
+func (s *scrubber) loggedIn(text string) []string {
+	return s.whatsIn(func(layer *scrubber) (*textTree, map[string]string) { return &layer.inLogs, layer.logged }, oneLineBreak(text))
+}
+
+func (s *scrubber) whatsIn(of func(*scrubber) (*textTree, map[string]string), texts ...string) []string {
 	var found []knownValue
 	seen := map[string]bool{}
 	for _, layer := range s.layers() {
 		layer.mu.Lock()
-		for _, v := range layer.known.in(texts...) {
-			if len(v) >= shortest && !seen[v] {
+		tree, whats := of(layer)
+		for _, v := range tree.in(texts...) {
+			if !seen[v] {
 				seen[v] = true
-				found = append(found, knownValue{value: v, what: layer.whats[v]})
+				found = append(found, knownValue{value: v, what: whats[v]})
 			}
 		}
 		layer.mu.Unlock()
@@ -145,7 +172,7 @@ func (s *scrubber) knownIn(shortest int, texts ...string) []string {
 }
 
 func (s *scrubber) leaked(t string) (string, bool) {
-	found := s.knownIn(minScrubbed, t, decoded(t))
+	found := s.knownIn(t, decoded(t))
 	if len(found) == 0 {
 		return "", false
 	}
@@ -185,13 +212,13 @@ func (s *scrubber) holds(vs ...any) []string {
 	for _, v := range vs {
 		leaves(v)
 	}
-	return s.knownIn(minScrubbed, texts...)
+	return s.knownIn(texts...)
 }
 
 func (s *scrubber) inLog(texts ...string) []string {
 	var found []string
 	look := func(form string) {
-		for _, what := range s.knownIn(minInLog, form) {
+		for _, what := range s.loggedIn(form) {
 			if !slices.Contains(found, what) {
 				found = append(found, what)
 			}
@@ -233,6 +260,7 @@ func (s *scrubber) learn(values, numbers []string) {
 	knownValues, knownNumbers := len(s.values.all), len(s.numbers.all)
 	for _, v := range values {
 		s.values.add(v)
+		s.lines.add(v)
 	}
 	for _, n := range numbers {
 		s.numbers.add(n)
@@ -285,6 +313,7 @@ func (s *scrubber) absorbLayer(o *scrubber) {
 	defer s.mu.Unlock()
 	for _, v := range values {
 		s.values.add(v)
+		s.lines.add(v)
 	}
 	for _, v := range numbers {
 		s.numbers.add(v)
@@ -538,8 +567,8 @@ func (s *scrubber) walk(v any) any {
 		return s.clean(t)
 	case []any:
 		out := make([]any, len(t))
-		for i := range t {
-			out[i] = s.walk(t[i])
+		for i, e := range s.hideSpread(t) {
+			out[i] = s.walk(e)
 		}
 		return out
 	case map[string]any:
@@ -881,12 +910,12 @@ func (r *Runner) scrubAppLogs(al *AppLogResult) {
 	}
 	s := r.scrub
 	al.Message, al.Note = s.clean(al.Message), s.clean(al.Note)
-	al.FirstUnparsed = runlog.Cut(s.clean(al.FirstUnparsed), defaultExcerpt)
-	al.UnmappedLevel, al.FirstUnmapped = runlog.Cut(s.clean(al.UnmappedLevel), defaultExcerpt), runlog.Cut(s.clean(al.FirstUnmapped), defaultExcerpt)
+	al.FirstUnparsed = runlog.Cut(s.cleanLogText(al.FirstUnparsed), defaultExcerpt)
+	al.UnmappedLevel, al.FirstUnmapped = runlog.Cut(s.clean(al.UnmappedLevel), defaultExcerpt), runlog.Cut(s.cleanLogText(al.FirstUnmapped), defaultExcerpt)
 	for i := range al.Unexpected {
 		l := &al.Unexpected[i]
-		l.Level, l.Time = runlog.Cut(s.clean(l.Level), defaultExcerpt), runlog.Cut(s.clean(l.Time), defaultExcerpt)
-		l.Message, l.Line = runlog.Cut(s.clean(l.Message), defaultExcerpt), runlog.Cut(s.clean(l.Line), defaultExcerpt)
+		l.Level, l.Time = runlog.Cut(s.clean(l.Level), defaultExcerpt), runlog.Cut(s.cleanLogText(l.Time), defaultExcerpt)
+		l.Message, l.Line = runlog.Cut(s.cleanLogText(l.Message), defaultExcerpt), runlog.Cut(s.cleanLogText(l.Line), defaultExcerpt)
 	}
 	for i := range al.Expected {
 		e := &al.Expected[i]

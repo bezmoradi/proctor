@@ -48,6 +48,8 @@ A command whose output can't be written, such as to a full disk, now keeps its l
 
 With several instances, a log line that holds what another instance learned later is a secret now fails the run, as on one instance ([Application logs](specifications.md#application-logs)).
 
+A secret of several lines, such as a private key, that the application writes to its log as it is, over several lines, now fails the scenario or the run, as a secret of one line does; a run that passed before can fail for it ([Application logs](specifications.md#application-logs)).
+
 A mutant that only scenarios outside its `killed_by` failed is now `error`, no longer `killed_elsewhere`, when a `killed_by` scenario ended ERROR or didn't run, so `proctor mutate` exits 2 instead of 1 if no other mutant survived ([Mutation testing](mutation-testing.md)).
 
 `ws.connect` now sets `body_truncated` when a refused handshake's body is longer than the 1,024 bytes in `body_text`; it was always false. A claim on such a `body_text` that the missing part could decide now fails ([ws](../reference/drivers/apis.md#ws)).

@@ -25,6 +25,7 @@ type logWindow struct {
 	mark  applogs.Mark
 	err   error
 	prior []applogs.Line
+	gaps  []int
 	notes []string
 }
 
@@ -90,6 +91,7 @@ func (r *Runner) pauseLogs(ctx context.Context, w *logWindow) {
 		return
 	}
 	w.prior = append(w.prior, win.Lines...)
+	w.gaps = append(w.gaps, len(w.prior))
 	if win.Note != "" {
 		w.notes = append(w.notes, win.Note)
 	}
@@ -177,12 +179,13 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	}
 	nonEmpty := 0
 	var tr applogs.Tracker
-	for _, written := range win.Lines {
+	spread := r.spreadIn(win.Lines, w.gaps)
+	for i, written := range win.Lines {
 		line := written.Text
 		if strings.TrimSpace(line) != "" {
 			nonEmpty++
 		}
-		if found := r.scrub.inLog(append([]string{line}, written.Hidden...)...); len(found) > 0 {
+		if found := addFound(r.scrub.inLog(append([]string{line}, written.Hidden...)...), spread[i]); len(found) > 0 {
 			res.SecretLines++
 			res.Secrets = addFound(res.Secrets, found)
 		}
@@ -316,6 +319,23 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	return res
 }
 
+func (r *Runner) spreadIn(lines []applogs.Line, gaps []int) map[int][]string {
+	reader := r.scrub.lineReader()
+	found := map[int][]string{}
+	for i, line := range lines {
+		if slices.Contains(gaps, i) {
+			reader.restart()
+		}
+		for _, value := range reader.read(line.Text) {
+			for at := value.start; at <= i; at++ {
+				found[at] = addFound(found[at], []string{value.what})
+			}
+		}
+	}
+	r.scrub.hideInLogs(reader.shownParts())
+	return found
+}
+
 func (r *Runner) logHit() applogs.Hit {
 	return fieldHit(r.headers, r.redactJS)
 }
@@ -429,6 +449,19 @@ type logScan struct {
 	hits [][]string
 }
 
+type heldLine struct {
+	key partKey
+	hit []string
+}
+
+func (seen *logScan) keep(lines []heldLine) {
+	for _, line := range lines {
+		if len(line.hit) > 0 {
+			seen.keys, seen.hits = append(seen.keys, line.key), append(seen.hits, line.hit)
+		}
+	}
+}
+
 func (r *Runner) scanWholeLog(ctx context.Context) *LogSecrets {
 	switch {
 	case r.logs == nil:
@@ -498,7 +531,10 @@ func (r *Runner) scanRecords(records []json.RawMessage) *LogSecrets {
 		if err != nil {
 			return r.logUnreadable(err)
 		}
-		r.scanLine(&seen, raw, append([]string{rec.Text}, rec.Hidden...)...)
+		seen.read++
+		if hit := r.scrub.inLog(append([]string{rec.Text}, rec.Hidden...)...); len(hit) > 0 {
+			seen.keep([]heldLine{{key: sha256.Sum256(raw), hit: hit}})
+		}
 	}
 	return r.judgeScan(seen)
 }
@@ -507,13 +543,34 @@ func (r *Runner) scanLog(from io.Reader) (*LogSecrets, int64) {
 	var size int64
 	var seen logScan
 	rd := bufio.NewReaderSize(from, 64<<10)
+	lines := r.scrub.lineReader()
+	var held []heldLine
 	for {
 		line, err := rd.ReadString('\n')
 		size += int64(len(line))
 		if line != "" {
-			r.scanLine(&seen, []byte(line), line)
+			first := seen.read - len(held)
+			seen.read++
+			text := strings.TrimRight(line, "\r\n")
+			next := heldLine{hit: r.scrub.inLog(text)}
+			whole := lines.read(text)
+			oldest := lines.oldest()
+			if len(next.hit) > 0 || oldest < seen.read {
+				next.key = sha256.Sum256([]byte(line))
+			}
+			held = append(held, next)
+			for _, value := range whole {
+				for at := value.start; at < seen.read; at++ {
+					held[at-first].hit = addFound(held[at-first].hit, []string{value.what})
+				}
+			}
+			done := oldest - first
+			seen.keep(held[:done])
+			held = slices.Delete(held, 0, done)
 		}
 		if err != nil {
+			seen.keep(held)
+			r.scrub.hideInLogs(lines.shownParts())
 			if !errors.Is(err, io.EOF) {
 				res := r.logUnreadable(err)
 				res.LinesRead = seen.read
@@ -521,13 +578,6 @@ func (r *Runner) scanLog(from io.Reader) (*LogSecrets, int64) {
 			}
 			return r.judgeScan(seen), size
 		}
-	}
-}
-
-func (r *Runner) scanLine(seen *logScan, written []byte, texts ...string) {
-	seen.read++
-	if hit := r.scrub.inLog(texts...); len(hit) > 0 {
-		seen.keys, seen.hits = append(seen.keys, sha256.Sum256(written)), append(seen.hits, hit)
 	}
 }
 

@@ -603,3 +603,90 @@ scenarios:
                 its place refused by 16 drivers; called unsupported by: none
               $${secret.a-b} in 16 drivers: "a-b" isn't a secret's name
                 its place refused by 14 drivers; called unsupported by: none
+  - id: RPR-030
+    name: "a secret of several lines in the application's log is found when the log holds all its lines in a row"
+    steps:
+      - id: found
+        do: cli.run
+        with: { command: reported-runs, args: [spread-found] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              in one window: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: the key is [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              with \r\n in the log: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: the key is [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              with \r\n in the secret: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: the key is [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              as JSON: exit 1
+                A-1 FAIL secret_in_app_log 1 lines:
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              in two writes: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              without a last line break: exit 1
+                A-1 PASS - 0 lines: [redacted]
+                B-1 PASS - 0 lines: [redacted]{"level":"INFO","msg":"fine"}
+                the whole log: FAIL 3 secret "key"
+                lines of the secret in the output, the report and 0 received files: 0
+              over two windows: exit 1
+                A-1 PASS - 0 lines: the key is [redacted]
+                B-1 PASS - 0 lines: [redacted]
+                the whole log: FAIL 3 secret "key"
+                lines of the secret in the output, the report and 0 received files: 0
+              its lines apart: exit 0
+                A-1 PASS - 0 lines: part~two~4712
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 1
+  - id: RPR-031
+    name: "where two lines or more of a secret stand in a row, neither a report, an approved log nor a transcript shows them"
+    steps:
+      - id: shown
+        do: cli.run
+        with: { command: reported-runs, args: [spread-shown] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              after a panic: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              only its first lines: exit 0
+                A-1 PASS - 0 lines: the key is [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 0 received files: 0
+              in an approved log: exit 1
+                A-1 FAIL secret_in_app_log 3 lines: [redacted]
+                B-1 FAIL log_not_approved 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 2 received files: 0
+              learned by another instance: exit 1
+                A-1 PASS - 0 lines: [redacted]
+                B-1 PASS - 0 lines:
+                the whole log: FAIL 3 the secret saved as "value"
+                lines of the secret in the output, the report and 0 received files: 0
+              in the lines of a file: exit 1
+                A-1 FAIL transcript_not_approved 0 lines:
+                B-1 FAIL transcript_not_approved 0 lines:
+                the whole log: PASS 0
+                lines of the secret in the output, the report and 3 received files: 0
