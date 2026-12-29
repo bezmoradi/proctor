@@ -655,7 +655,7 @@ func (r *Runner) listedWhy(p redactPath) string {
 			}
 		}
 		for q := range r.redactJS {
-			if pathUnder(at, q) {
+			if expr.Under(at, q) {
 				return fmt.Sprintf("redaction.json_paths lists %s", q)
 			}
 		}

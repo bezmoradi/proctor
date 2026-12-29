@@ -984,7 +984,7 @@ func writeAppLogs(w io.Writer, al *runner.AppLogResult) {
 		if e.Count != nil {
 			count = fmt.Sprintf(" (count %d)", *e.Count)
 		}
-		fmt.Fprintf(w, "                    expect_logs %s %s%s: %s\n", safe(e.Level), safe(show(e.Message)), count, safe(e.Problem))
+		fmt.Fprintf(w, "                    expect_logs %s %s%s: %s\n", safe(e.Level), safe(runner.CompactJSON(e.Message)), count, safe(e.Problem))
 	}
 }
 
@@ -1010,7 +1010,7 @@ func writeUnexpected(w io.Writer, lines []runner.AppLogLine) {
 	var order []string
 	groups := map[string]*group{}
 	for _, l := range lines {
-		key := l.Level + "\x00" + show(l.Message)
+		key := l.Level + "\x00" + runner.CompactJSON(l.Message)
 		if g, ok := groups[key]; ok {
 			g.more++
 			g.last = l.Time
@@ -1026,7 +1026,7 @@ func writeUnexpected(w io.Writer, lines []runner.AppLogLine) {
 		if l.Time != "" {
 			at = " at " + safe(l.Time)
 		}
-		fmt.Fprintf(w, "                    unexpected %s %s%s: %s\n", safe(l.Level), safe(cutLogLine(show(l.Message))), at, safe(cutLogLine(l.Line)))
+		fmt.Fprintf(w, "                    unexpected %s %s%s: %s\n", safe(l.Level), safe(cutLogLine(runner.CompactJSON(l.Message))), at, safe(cutLogLine(l.Line)))
 		if g.more > 0 {
 			last := ""
 			if g.last != "" {
@@ -1269,7 +1269,7 @@ func describe(a runner.Assertion) string {
 }
 
 func shownShort(v any, cut int) bool {
-	return v != nil && (cut > 0 || len(show(v)) > shownBytes)
+	return v != nil && (cut > 0 || len(runner.CompactJSON(v)) > shownBytes)
 }
 
 func describeShown(a runner.Assertion) (string, shortened) {
@@ -1291,7 +1291,7 @@ func describeShown(a runner.Assertion) (string, shortened) {
 		at := strings.Index(text, excluded)
 		if excluded != "" && at >= 0 && (a.ActualCut == 0 || at+len(excluded)+excludedContext < len(text)) {
 			excerpt, cut := around(text, at, len(excluded))
-			return fmt.Sprintf("%s: %s, in %s", msg, want, show(excerpt)), shortened{expected: wantShort, actual: cut || a.ActualCut > 0}
+			return fmt.Sprintf("%s: %s, in %s", msg, want, runner.CompactJSON(excerpt)), shortened{expected: wantShort, actual: cut || a.ActualCut > 0}
 		}
 		return fmt.Sprintf("%s: %s", msg, want), expected
 	case a.Present && a.Kind == "differs" && a.Result == runner.Fail:
@@ -1365,7 +1365,7 @@ func around(text string, at, n int) (string, bool) {
 const shownBytes = 200
 
 func shown(v any) string {
-	if t := show(v); len(t) <= shownBytes {
+	if t := runner.CompactJSON(v); len(t) <= shownBytes {
 		return t
 	}
 	return runner.ShortValue(v, shownBytes)
@@ -1385,8 +1385,4 @@ func textOf(v any, cut int) (string, bool) {
 		return t, isText
 	}
 	return runner.CutText(t)
-}
-
-func show(v any) string {
-	return runner.CompactJSON(v)
 }

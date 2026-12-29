@@ -3,7 +3,6 @@ package kafka
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -417,10 +416,6 @@ func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 		out = append(out, protocol.PolicyEntry{Key: groupEntry(g), Rule: rulePolicy, Use: "a kafka.group_offsets that reads consumer group " + g})
 	}
 	return out
-}
-
-func has(list []string, t string) bool {
-	return slices.Contains(list, t)
 }
 
 func listText(list []string) string {

@@ -223,10 +223,6 @@ type policy struct {
 	observeQ []string
 }
 
-func (p policy) has(list []string, name string) bool {
-	return slices.Contains(list, name)
-}
-
 type Driver struct {
 	pol  policy
 	conn *binding

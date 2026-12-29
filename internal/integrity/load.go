@@ -882,7 +882,7 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 	}
 	p := r.ConfigPath
 	if tl.MaxWindow != "" {
-		if d, err := parseDuration(tl.MaxWindow); err != nil {
+		if d, err := model.ParseDuration(tl.MaxWindow); err != nil {
 			r.add(Invalid, "TIME-07", p, "time_limits.max_window: %v", err)
 		} else {
 			r.limits.maxWindow = d
@@ -892,16 +892,12 @@ func (r *Report) validateTimeLimits(c *model.Config) {
 		r.add(Invalid, "TIME-07", p, "time_limits.max_window (%s) is shorter than %s, the shortest every; raise max_window", duration.Format(r.limits.maxWindow), duration.Format(minInterval))
 	}
 	if tl.MaxCall != "" {
-		if d, err := parseDuration(tl.MaxCall); err != nil {
+		if d, err := model.ParseDuration(tl.MaxCall); err != nil {
 			r.add(Invalid, "TIME-13", p, "time_limits.max_call: %v", err)
 		} else {
 			r.limits.maxCall = d
 		}
 	}
-}
-
-func parseDuration(s string) (time.Duration, error) {
-	return model.ParseDuration(s)
 }
 
 func sha(b []byte) string {

@@ -112,7 +112,7 @@ func (d *Driver) validatePublish(v *validation, m map[string]any) {
 		default:
 			v.r.Targets = []string{"queue/" + rk}
 			v.r.ExactTargets = []string{"queue/" + rk}
-			if !d.pol.has(d.pol.publishQ, rk) {
+			if !slices.Contains(d.pol.publishQ, rk) {
 				v.add(rulePolicy, "$.with.routing_key", "queue %q isn't in the policy's %s (%s); publish to a queue listed there, or add it to the rabbitmq driver's policy in proctor.yaml", rk, keyPublishQ, listText(d.pol.publishQ))
 			} else {
 				v.r.Uses = append(v.r.Uses, entry(keyPublishQ, rk))
@@ -121,7 +121,7 @@ func (d *Driver) validatePublish(v *validation, m map[string]any) {
 	} else if okEx && v.key("$.with.routing_key", rk) {
 		v.r.Targets = []string{"exchange/" + ex + "/" + refs.Template(rk, "{}")}
 		v.r.ExactTargets = []string{"exchange/" + ex + "/" + rk}
-		if !d.pol.has(d.pol.publishX, ex) {
+		if !slices.Contains(d.pol.publishX, ex) {
 			v.add(rulePolicy, "$.with.exchange", "exchange %q isn't in the policy's %s (%s); publish to an exchange listed there, or add it to the rabbitmq driver's policy in proctor.yaml", ex, keyPublishX, listText(d.pol.publishX))
 		} else {
 			v.r.Uses = append(v.r.Uses, entry(keyPublishX, ex))
@@ -168,7 +168,7 @@ func (d *Driver) validateSubscribe(v *validation, m map[string]any) {
 	if !v.key("$.with.routing_key", rk) {
 		return
 	}
-	if !d.pol.has(d.pol.bindX, ex) {
+	if !slices.Contains(d.pol.bindX, ex) {
 		v.add(rulePolicy, "$.with.exchange", "exchange %q isn't in the policy's %s (%s); subscribe to an exchange listed there, or add it to the rabbitmq driver's policy in proctor.yaml", ex, keyBindX, listText(d.pol.bindX))
 	} else {
 		v.r.Uses = append(v.r.Uses, entry(keyBindX, ex))
@@ -198,7 +198,7 @@ func (d *Driver) validateQueue(v *validation, m map[string]any) {
 	}
 	v.r.Targets = []string{"queue/" + q}
 	v.r.ExactTargets = []string{"queue/" + q}
-	if !d.pol.has(d.pol.observeQ, q) {
+	if !slices.Contains(d.pol.observeQ, q) {
 		v.add(rulePolicy, "$.with.queue", "queue %q isn't in the policy's %s (%s); read a queue listed there, or add it to the rabbitmq driver's policy in proctor.yaml", q, keyObserveQ, listText(d.pol.observeQ))
 		return
 	}

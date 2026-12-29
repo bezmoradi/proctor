@@ -124,7 +124,7 @@ func (s *Store) load(now time.Time) error {
 			if err != nil {
 				return fmt.Errorf("user %s: %v", u.Name, err)
 			}
-			s.appendLocked(s.boxLocked(u.Name, spec.Folder), b.Raw, b.Flags, b.Date, "")
+			s.appendLocked(s.BoxLocked(u.Name, spec.Folder), b.Raw, b.Flags, b.Date, "")
 		}
 	}
 	return nil
@@ -153,7 +153,7 @@ func (s *Store) notifyLocked() {
 	s.changed = make(chan struct{})
 }
 
-func (s *Store) boxLocked(user, name string) *Mailbox {
+func (s *Store) BoxLocked(user, name string) *Mailbox {
 	for _, b := range s.boxes[strings.ToLower(user)] {
 		if b.Name == name || strings.EqualFold(b.Name, "INBOX") && strings.EqualFold(name, "INBOX") {
 			return b
@@ -161,8 +161,6 @@ func (s *Store) boxLocked(user, name string) *Mailbox {
 	}
 	return nil
 }
-
-func (s *Store) BoxLocked(user, name string) *Mailbox { return s.boxLocked(user, name) }
 
 func (s *Store) BoxesLocked(user string) []*Mailbox { return s.boxes[strings.ToLower(user)] }
 
@@ -232,7 +230,7 @@ func (s *Store) AddSeed(user, folder string, built []*Built, ttl time.Duration, 
 	if u == nil {
 		return nil, "unknown_user", fmt.Sprintf("user %q is not in the sim's configuration %s; its users are %s", user, s.config.Path, strings.Join(s.userNames(), ", "))
 	}
-	b := s.boxLocked(u.Name, folder)
+	b := s.BoxLocked(u.Name, folder)
 	if b == nil {
 		return nil, "unknown_folder", fmt.Sprintf("user %s has no folder %q in the sim's configuration %s; its folders are %s", u.Name, folder, s.config.Path, strings.Join(u.FolderNames(), ", "))
 	}

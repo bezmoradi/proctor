@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -71,7 +72,7 @@ func (d *Driver) produce(ctx context.Context, p protocol.CallParams, start time.
 	refuse := func(format string, args ...any) (protocol.CallResult, error) {
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, format, args...)
 	}
-	if !has(d.produces, a.Topic) {
+	if !slices.Contains(d.produces, a.Topic) {
 		return refuse("topic %q isn't in the policy's %s (%s), so nothing is produced (%s)", a.Topic, produceKey, listText(d.produces), rulePolicy)
 	}
 	if a.Key != nil && *a.Key == "" {

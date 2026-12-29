@@ -2062,7 +2062,7 @@ func (r *Runner) listedPath(p string, red []string) bool {
 		return true
 	}
 	for _, q := range red {
-		if pathUnder(p, q) {
+		if expr.Under(p, q) {
 			return true
 		}
 	}
@@ -2074,7 +2074,7 @@ func listedIn(p string, headers, paths map[string]bool) bool {
 		return true
 	}
 	for q := range paths {
-		if pathUnder(p, q) {
+		if expr.Under(p, q) {
 			return true
 		}
 	}
@@ -2131,10 +2131,6 @@ func (r *Runner) redactExcerpt(text string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
-}
-
-func pathUnder(p, root string) bool {
-	return expr.Under(p, root)
 }
 
 func pathParts(p string) []string {

@@ -352,7 +352,7 @@ func (f *discoveryFile) checkSeeds() {
 	}
 	if b.Wall == "" {
 		f.add(dscBudget, "budget.wall is required: the longest the campaign may take, from 1s to 24h, such as 20m")
-	} else if w, err := parseDuration(b.Wall); err != nil {
+	} else if w, err := model.ParseDuration(b.Wall); err != nil {
 		f.add(dscBudget, "budget.wall: %v", err)
 	} else if w < minDiscoveryWall || w > maxDiscoveryWall {
 		f.add(dscBudget, "budget.wall is %s; give 1s to 24h", b.Wall)

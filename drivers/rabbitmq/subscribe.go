@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,7 +63,7 @@ func (d *Driver) subscribe(ctx context.Context, p protocol.CallParams, start tim
 	switch {
 	case a.Exchange == "" || a.Exchange == DefaultName:
 		return refuse("%s (%s)", errDefaultBind, ruleArgs)
-	case !d.pol.has(d.pol.bindX, a.Exchange):
+	case !slices.Contains(d.pol.bindX, a.Exchange):
 		return refuse("exchange %q isn't in the policy's %s (%s), so nothing is bound (%s)", a.Exchange, keyBindX, listText(d.pol.bindX), rulePolicy)
 	case strings.ContainsFunc(a.RoutingKey, unicode.IsControl) || len(a.RoutingKey) > MaxKey:
 		return refuse("routing_key, with the saved values inserted, holds a control character or is longer than %d bytes, so nothing is bound (%s)", MaxKey, ruleArgs)

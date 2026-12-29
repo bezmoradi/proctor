@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -77,11 +78,11 @@ func (d *Driver) target(a publishArgs) (string, error) {
 		return refuse("routing_key, with the saved values inserted, holds a control character, so nothing is published (%s)", ruleArgs)
 	case len(a.RoutingKey) > MaxKey:
 		return refuse("routing_key, with the saved values inserted, is %d bytes, more than the %d RabbitMQ takes, so nothing is published (%s)", len(a.RoutingKey), MaxKey, ruleArgs)
-	case a.Exchange == "" && !d.pol.has(d.pol.publishQ, a.RoutingKey):
+	case a.Exchange == "" && !slices.Contains(d.pol.publishQ, a.RoutingKey):
 		return refuse("queue %q isn't in the policy's %s (%s), so nothing is published (%s)", a.RoutingKey, keyPublishQ, listText(d.pol.publishQ), rulePolicy)
 	case a.Exchange == "":
 		return fmt.Sprintf("queue %s through the default exchange", a.RoutingKey), nil
-	case !d.pol.has(d.pol.publishX, a.Exchange):
+	case !slices.Contains(d.pol.publishX, a.Exchange):
 		return refuse("exchange %q isn't in the policy's %s (%s), so nothing is published (%s)", a.Exchange, keyPublishX, listText(d.pol.publishX), rulePolicy)
 	}
 	return fmt.Sprintf("exchange %s with routing key %q", a.Exchange, a.RoutingKey), nil

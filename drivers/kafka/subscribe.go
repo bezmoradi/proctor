@@ -216,7 +216,7 @@ func (d *Driver) checkSubscribe(a subscribeArgs) error {
 			return refuse("topics[%d] repeats topics[%d] (%s), so nothing is subscribed (%s)", i, j, t, ruleArgs)
 		}
 		seen[t] = i
-		if !has(d.reads, t) {
+		if !slices.Contains(d.reads, t) {
 			return refuse("topic %q isn't in the policy's %s (%s), so nothing is subscribed (%s)", t, readTopicsKey, listText(d.reads), rulePolicy)
 		}
 	}

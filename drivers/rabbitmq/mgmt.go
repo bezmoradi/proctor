@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -208,7 +209,7 @@ func (d *Driver) queue(ctx context.Context, p protocol.CallParams, start time.Ti
 	if err := protocol.Decode(p.Args, &a); err != nil {
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "queue: %v", err)
 	}
-	if !d.pol.has(d.pol.observeQ, a.Queue) {
+	if !slices.Contains(d.pol.observeQ, a.Queue) {
 		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "queue %q isn't in the policy's %s (%s), so nothing is read (%s)", a.Queue, keyObserveQ, listText(d.pol.observeQ), rulePolicy)
 	}
 	what := "read queue " + a.Queue + " in vhost " + d.conn.vhost

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/refs"
@@ -86,7 +87,7 @@ func (d *Driver) validateProduce(v *validation, m map[string]any) {
 	if v.topic("$.with.topic", t) {
 		v.r.Targets = []string{target(t)}
 		v.r.ExactTargets = []string{target(t)}
-		if has(d.produces, t) {
+		if slices.Contains(d.produces, t) {
 			v.r.Uses = []string{produceEntry(t)}
 		} else {
 			v.add(rulePolicy, "$.with.topic", "topic %q isn't in the policy's %s (%s); produce to one of them, or add it to %s in the kafka driver's policy in proctor.yaml", t, produceKey, listText(d.produces), produceKey)
@@ -163,7 +164,7 @@ func (d *Driver) validateSubscribe(v *validation, m map[string]any) {
 		}
 		v.r.Targets = append(v.r.Targets, target(t))
 		v.r.ExactTargets = append(v.r.ExactTargets, target(t))
-		if !has(d.reads, t) {
+		if !slices.Contains(d.reads, t) {
 			v.add(rulePolicy, at, "topic %q isn't in the policy's %s (%s); subscribe to one of them, or add it to %s in the kafka driver's policy in proctor.yaml", t, readTopicsKey, listText(d.reads), readTopicsKey)
 			continue
 		}
@@ -203,7 +204,7 @@ func (d *Driver) validateGroup(v *validation, m map[string]any) {
 	default:
 		v.r.Targets = []string{"group/" + g}
 		v.r.ExactTargets = []string{"group/" + g}
-		if has(d.groups, g) {
+		if slices.Contains(d.groups, g) {
 			known = true
 			v.r.Uses = append(v.r.Uses, groupEntry(g))
 		} else {
@@ -242,9 +243,9 @@ func (d *Driver) validateGroup(v *validation, m map[string]any) {
 			v.r.ShowsEntries[target(t)] = groupEntry(g)
 		}
 		switch {
-		case has(d.reads, t):
+		case slices.Contains(d.reads, t):
 			v.r.Uses = append(v.r.Uses, readEntry(t))
-		case has(d.produces, t):
+		case slices.Contains(d.produces, t):
 		default:
 			v.add(rulePolicy, at, "topic %q is in neither %s (%s) nor %s (%s) of the policy; read the offsets of a policy topic, or add it to the kafka driver's policy in proctor.yaml", t, readTopicsKey, listText(d.reads), produceKey, listText(d.produces))
 		}

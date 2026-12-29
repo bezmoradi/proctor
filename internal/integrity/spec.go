@@ -648,7 +648,7 @@ func (r *Report) checkTimeout(p, where string, st *model.Step, c *model.Config) 
 	if st.Timeout == "" {
 		return
 	}
-	d, err := parseDuration(st.Timeout)
+	d, err := model.ParseDuration(st.Timeout)
 	switch {
 	case err != nil:
 		r.add(Invalid, "TIME-13", p, "%s: timeout: %v", where, err)
@@ -666,7 +666,7 @@ func (r *Report) checkDriverTimeout(p, where string, st *model.Step, in model.St
 		return
 	}
 	if st.Timeout != "" {
-		if d, err := parseDuration(st.Timeout); err == nil && d > in.Timeout {
+		if d, err := model.ParseDuration(st.Timeout); err == nil && d > in.Timeout {
 			r.add(Invalid, "TIME-13", p, "%s: timeout is %s, longer than %s (%s), at which the driver stops the call anyway; shorten the step's timeout, or raise that one in proctor.yaml", where, duration.Format(d), in.TimeoutFrom, duration.Format(in.Timeout))
 		}
 		return
@@ -718,7 +718,7 @@ func (r *Report) checkTime(p, where string, st *model.Step, laterRow bool) {
 
 func (r *Report) checkWindow(p, where, name, field, windowText, everyText string) {
 	t := struct{ name, field, window, every string }{name, field, windowText, everyText}
-	window, werr := parseDuration(t.window)
+	window, werr := model.ParseDuration(t.window)
 	if t.window == "" {
 		r.add(Invalid, "TIME-07", p, "%s: %s.%s is required", where, t.name, t.field)
 	} else if werr != nil {
@@ -730,7 +730,7 @@ func (r *Report) checkWindow(p, where, name, field, windowText, everyText string
 	var eerr error
 	if t.every != "" {
 		label = t.name + ".every"
-		if every, eerr = parseDuration(t.every); eerr != nil {
+		if every, eerr = model.ParseDuration(t.every); eerr != nil {
 			r.add(Invalid, "TIME-07", p, "%s: %s: %v", where, label, eerr)
 		}
 	}
