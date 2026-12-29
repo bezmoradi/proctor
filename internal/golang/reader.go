@@ -108,7 +108,10 @@ func (r *Reader) Function(ctx context.Context, name string) (proof.Function, err
 	if err != nil {
 		return proof.Function{}, err
 	}
-	f, err := src.translate(decl)
+	var f translation
+	if short := src.translating(ctx, r, func() { f, err = src.translate(decl) }); short != nil {
+		return proof.Function{}, short
+	}
 	return f.Function, err
 }
 

@@ -2408,3 +2408,63 @@ scenarios:
               == the same file beside Go code
               UNKNOWN  LIMIT  nothing changes it
                 why: calc/calc.go:5: the package-level variable limit (loose/x.syso could change it) isn't supported yet
+  - id: PRV-105
+    name: a variable that a package changes from a folder with a dot, in .git or behind a link, or that assembly there changes after a lone backtick, isn't PROVEN, and links in a circle and a file that the build leaves out don't matter
+    steps:
+      - id: linked
+        do: cli.run
+        with: { command: prove, args: [linked] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == a folder whose name starts with a dot
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (.other/other.go:5 could change it) isn't supported yet
+              the program gives 1000
+              == a folder in .git
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (.git/other/other.go:5 could change it) isn't supported yet
+              the program gives 1000
+              == a folder behind a link
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (linked/deep/other.go:5 could change it) isn't supported yet
+              the program gives 1000
+              == the same folder, with a file that the build leaves out
+              PROVEN   LIMIT  nothing changes it
+                trusts: limit keeps its first value in your build, not changed by linked/deep/left.go, which this build leaves out
+              == links in a circle, a broken one, and one to a module that the build doesn't use
+              PROVEN   LIMIT  nothing changes it
+              == assembly of a called package behind a link
+              UNKNOWN  LIMIT  nothing changes it
+                why: lib/areal.go:7: the package-level variable limit (raise.s:5 could change it) isn't supported yet
+              == the same assembly without the link, after a lone backtick
+              UNKNOWN  LIMIT  nothing changes it
+                why: areal/areal.go:7: the package-level variable limit (raise.s:8 could change it) isn't supported yet
+  - id: PRV-106
+    name: true proofs of one variable stay PROVEN when a file in another folder is left out of the build and when the go command fails once, and the reason names its error when it always fails
+    steps:
+      - id: passing
+        do: cli.run
+        with: { command: prove, args: [passing] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == a file that the build leaves out, in another folder
+              9   trusts: limit keeps its first value in your build, not changed by far/far.go, which this build leaves out
+              9 PROVEN   CAP  n
+              == the modules can't be listed once
+              9   trusts: limit keeps its first value in your build, not changed by far/far.go, which this build leaves out
+              9 PROVEN   CAP  n
+              == the files left out can't be listed once
+              9   trusts: limit keeps its first value in your build, not changed by far/far.go, which this build leaves out
+              9 PROVEN   CAP  n
+              == the files left out can never be listed
+              9   why: calc/calc.go:5: the package-level variable limit (far/far.go:7 could change it, unless the build leaves it out, which Proctor can't tell: go list: planted) isn't supported yet
+              9 UNKNOWN  CAP  n
+              == the modules can never be listed
+              9   why: calc/calc.go:5: the package-level variable limit (go.mod names modules that Proctor can't list (go env: planted), so it could change it) isn't supported yet
+              9 UNKNOWN  CAP  n

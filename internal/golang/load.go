@@ -59,12 +59,27 @@ func (r *Reader) loadPackage(ctx context.Context, folder string) (*source, error
 		return nil, refusedByGo(fmt.Errorf("the imports of the package in %s can't be read: %w", s.shown(), err))
 	}
 	s.others = &others{from: s, listed: listed, sources: map[string]*source{}}
-	s.others.writer = func(from *source, v *types.Var) writer { return r.writerOf(ctx, from, v) }
 	if err := s.check(); err != nil {
 		return nil, s.uncompiled(err, tools)
 	}
-	s.translateAll()
+	if err := s.translating(ctx, r, s.translateAll); err != nil {
+		return nil, err
+	}
 	return s, nil
+}
+
+func (s *source) translating(ctx context.Context, r *Reader, translate func()) error {
+	o := s.others
+	o.short = nil
+	o.writer = func(from *source, v *types.Var) writer {
+		w, err := r.writerOf(ctx, from, v)
+		if err != nil {
+			o.short = err
+		}
+		return w
+	}
+	translate()
+	return o.short
 }
 
 func newSource(folder string) *source {

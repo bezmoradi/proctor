@@ -16,6 +16,8 @@ import (
 	"strings"
 	"text/scanner"
 	"unicode"
+
+	"proctor/internal/proof"
 )
 
 const (
@@ -54,25 +56,32 @@ type sweeper struct {
 	others  []string
 	holdsGo map[string]bool
 	cgo     bool
+	short   error
 }
 
-func (r *Reader) symbolsIn(ctx context.Context, root, module string) []symbolFile {
+func (r *Reader) symbolsIn(ctx context.Context, root, module string) ([]symbolFile, error) {
 	r.sweeping.Lock()
 	defer r.sweeping.Unlock()
 	if files, done := r.symbols[root]; done {
-		return files
+		return files, nil
 	}
 	w := &sweeper{module: module, walked: map[string]bool{}, holdsGo: map[string]bool{}}
 	folders, err := r.localModules(ctx, root)
+	if err = proof.MarkScarcity(err); !lasting(ctx, err) {
+		return nil, err
+	}
 	if err != nil {
-		w.out = append(w.out, symbolFile{path: filepath.Join(root, "go.mod"), unjudged: "names modules that Proctor can't list"})
+		w.out = append(w.out, symbolFile{path: filepath.Join(root, "go.mod"), unjudged: fmt.Sprintf("names modules that Proctor can't list (%v)", err)})
 	}
 	files := w.sweep(append([]string{root}, folders...))
+	if w.short != nil {
+		return nil, w.short
+	}
 	if r.symbols == nil {
 		r.symbols = map[string][]symbolFile{}
 	}
 	r.symbols[root] = files
-	return files
+	return files, nil
 }
 
 type moduleFile struct {
@@ -145,15 +154,10 @@ func (w *sweeper) sweep(modules []string) []symbolFile {
 	for _, m := range modules {
 		w.modules = append(w.modules, realPath(m))
 	}
-	for i, m := range modules {
-		fi, err := os.Lstat(m)
-		if os.IsNotExist(err) {
-			continue
+	for _, m := range modules {
+		if _, err := os.Lstat(m); !os.IsNotExist(err) {
+			w.walk(m)
 		}
-		if err == nil && fi.Mode()&fs.ModeSymlink != 0 {
-			m = w.modules[i]
-		}
-		w.walk(m)
 	}
 	for _, p := range w.others {
 		if besideGo := w.holdsGo[filepath.Dir(p)]; besideGo || w.cgo {
@@ -170,20 +174,29 @@ func realPath(p string) string {
 	return p
 }
 
-func (w *sweeper) walk(module string) {
-	_ = filepath.WalkDir(module, func(p string, d fs.DirEntry, err error) error {
+func (w *sweeper) walk(folder string) {
+	top := realPath(folder)
+	_ = filepath.WalkDir(top, func(at string, d fs.DirEntry, err error) error {
+		p := filepath.Join(folder, strings.TrimPrefix(at, top))
 		switch {
+		case err != nil && d != nil && d.IsDir() && os.IsPermission(err):
+			return fs.SkipDir
 		case err != nil:
-			w.out = append(w.out, symbolFile{path: p, unjudged: "can't be read"})
+			w.unread(p, err)
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
 		case d.IsDir():
-			if p != module && strings.HasPrefix(d.Name(), ".") || w.passesOver(p) {
+			if !w.enters(at) {
 				return fs.SkipDir
 			}
 			return nil
+		case d.Type()&fs.ModeSymlink != 0:
+			if to, err := os.Stat(p); err == nil && to.IsDir() {
+				w.walk(p)
+				return nil
+			}
 		}
 		switch kind := filepath.Ext(p); {
 		case kind == ".go":
@@ -195,22 +208,29 @@ func (w *sweeper) walk(module string) {
 	})
 }
 
-func (w *sweeper) passesOver(dir string) bool {
-	if _, err := os.Lstat(filepath.Join(dir, "go.mod")); os.IsNotExist(err) {
+func (w *sweeper) enters(dir string) bool {
+	if w.walked[dir] {
 		return false
 	}
-	real := realPath(dir)
-	if w.walked[real] || !slices.Contains(w.modules, real) {
-		return true
+	if _, err := os.Lstat(filepath.Join(dir, "go.mod")); !os.IsNotExist(err) && !slices.Contains(w.modules, dir) {
+		return false
 	}
-	w.walked[real] = true
-	return false
+	w.walked[dir] = true
+	return true
+}
+
+func (w *sweeper) unread(p string, err error) {
+	if err = proof.MarkScarcity(err); proof.IsScarcity(err) {
+		w.short = err
+		return
+	}
+	w.out = append(w.out, symbolFile{path: p, unjudged: "can't be read"})
 }
 
 func (w *sweeper) read(p string) ([]byte, bool) {
 	data, err := os.ReadFile(p)
 	if err != nil && !os.IsNotExist(err) {
-		w.out = append(w.out, symbolFile{path: p, unjudged: "can't be read"})
+		w.unread(p, err)
 	}
 	return data, err == nil
 }
@@ -242,7 +262,7 @@ func (w *sweeper) otherFile(p string, besideGo bool) {
 	}
 	f := symbolFile{path: p}
 	if besideGo && kind == ".s" {
-		f.assembly(filepath.Dir(p), data, 0, map[string]bool{})
+		w.assembly(&f, filepath.Dir(p), data, 0, map[string]bool{})
 		if len(f.uses) > 0 || f.unjudged != "" {
 			w.out = append(w.out, f)
 		}
@@ -284,9 +304,10 @@ func plainSymbol(name string) string {
 	return name
 }
 
-func (f *symbolFile) assembly(dir string, data []byte, includedAt int, seen map[string]bool) {
+func (w *sweeper) assembly(f *symbolFile, dir string, data []byte, includedAt int, seen map[string]bool) {
 	var s scanner.Scanner
 	s.Init(bytes.NewReader(data))
+	s.Mode = scanner.GoTokens &^ scanner.ScanRawStrings
 	s.Error = func(*scanner.Scanner, string) {}
 	s.IsIdentRune = func(ch rune, i int) bool {
 		return unicode.IsLetter(ch) || ch == '_' || ch == middleDot || ch == slashSign || i > 0 && unicode.IsDigit(ch)
@@ -299,7 +320,7 @@ func (f *symbolFile) assembly(dir string, data []byte, includedAt int, seen map[
 		}
 		switch {
 		case including && t == scanner.String:
-			f.include(dir, text, line, seen)
+			w.include(f, dir, text, line, seen)
 		case t == scanner.Ident && strings.ContainsRune(text, middleDot):
 			f.uses = append(f.uses, symbolUse{symbol: plainSymbol(text), line: line})
 		}
@@ -307,7 +328,7 @@ func (f *symbolFile) assembly(dir string, data []byte, includedAt int, seen map[
 	}
 }
 
-func (f *symbolFile) include(dir, quoted string, line int, seen map[string]bool) {
+func (w *sweeper) include(f *symbolFile, dir, quoted string, line int, seen map[string]bool) {
 	name, err := strconv.Unquote(quoted)
 	if err != nil || seen[name] {
 		return
@@ -320,7 +341,9 @@ func (f *symbolFile) include(dir, quoted string, line int, seen map[string]bool)
 	data, err := os.ReadFile(at)
 	switch {
 	case err == nil:
-		f.assembly(dir, data, line, seen)
+		w.assembly(f, dir, data, line, seen)
+	case proof.IsScarcity(proof.MarkScarcity(err)):
+		w.short = proof.MarkScarcity(err)
 	case !slices.Contains(goHeaders, name) && f.unjudged == "":
 		f.unjudged = fmt.Sprintf("includes %q, which Proctor can't read", name)
 	}
@@ -357,15 +380,20 @@ func escapedSymbol(name string) string {
 	return folder + strings.ReplaceAll(last[:i], ".", "%2e") + last[i:]
 }
 
-func (r *Reader) writerOf(ctx context.Context, s *source, v *types.Var) writer {
+func (r *Reader) writerOf(ctx context.Context, s *source, v *types.Var) (writer, error) {
 	root, module := s.listed.Dir, v.Pkg().Path()
 	if m := s.listed.Module; m != nil && m.Dir != "" {
 		root, module = m.Dir, m.Path
 	}
+	files, err := r.symbolsIn(ctx, root, module)
+	if err != nil {
+		return writer{}, err
+	}
 	var out writer
-	for _, f := range r.symbolsIn(ctx, root, module) {
+	home := realPath(s.listed.Dir)
+	for _, f := range files {
 		dir := filepath.Dir(f.path)
-		own := dir == s.listed.Dir
+		own := realPath(dir) == home
 		line, why := f.reaches(v, own)
 		if why == "" {
 			continue
@@ -376,7 +404,10 @@ func (r *Reader) writerOf(ctx context.Context, s *source, v *types.Var) writer {
 		}
 		listed := s.listed
 		if !own {
-			listed = r.ignoredIn(ctx, dir)
+			listed, err = r.ignoredIn(ctx, dir)
+		}
+		if err = proof.MarkScarcity(err); !lasting(ctx, err) {
+			return writer{}, err
 		}
 		if name := filepath.Base(f.path); slices.Contains(listed.IgnoredGoFiles, name) || slices.Contains(listed.IgnoredOtherFiles, name) {
 			if out.leftOut == "" {
@@ -388,16 +419,22 @@ func (r *Reader) writerOf(ctx context.Context, s *source, v *types.Var) writer {
 			shown += ":" + strconv.Itoa(line)
 		}
 		out.why = shown + " " + why
-		return out
+		if err != nil {
+			out.why += fmt.Sprintf(", unless the build leaves it out, which Proctor can't tell: %v", err)
+		}
+		return out, nil
 	}
-	return out
+	return out, nil
 }
 
-func (r *Reader) ignoredIn(ctx context.Context, dir string) listing {
+func (r *Reader) ignoredIn(ctx context.Context, dir string) (listing, error) {
 	var l listing
 	text, err := r.goCommand(ctx, dir, nil, "list", "-e", "-json=IgnoredGoFiles,IgnoredOtherFiles", "--", ".")
-	if err != nil || json.Unmarshal(text, &l) != nil {
-		return listing{}
+	if err != nil {
+		return l, err
 	}
-	return l
+	if err := json.Unmarshal(text, &l); err != nil {
+		return listing{}, fmt.Errorf("go list gave an answer that can't be read: %w", err)
+	}
+	return l, nil
 }
