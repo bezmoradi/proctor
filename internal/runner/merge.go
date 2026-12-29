@@ -90,6 +90,7 @@ func (j Judging) judge(runners []*Runner, parts []Part, join func(string, []Part
 	addLeftOver(j.Queue, parts)
 	out := join(j.RunID, parts, j.Want, j.Placed, j.Order)
 	(&Runner{scrub: j.Scrub.s}).scrubOutcome(out)
+	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
 	return out
 }
 
@@ -214,7 +215,6 @@ func merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 	}
 	out.ExitCode = WorseExit(out.ExitCode, setupCode)
 	out.Result = resultNames[out.ExitCode]
-	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
 	return out
 }
 
@@ -232,7 +232,6 @@ func combine(runID string, parts []Part, want []SpecFile, placed map[string]bool
 	out.finish()
 	out.ExitCode = WorseExit(out.ExitCode, p.Code)
 	out.Result = resultNames[out.ExitCode]
-	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
 	return out
 }
 

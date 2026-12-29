@@ -1223,8 +1223,6 @@ func (r *Runner) settle(out *Outcome) {
 		}
 	}
 	out.finish()
-	r.scrubOutcome(out)
-	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
 }
 
 func (r *Runner) withheld(sc model.Scenario) string {
