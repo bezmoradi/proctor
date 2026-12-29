@@ -17,6 +17,8 @@ A proof of a Go function that writes a whole struct with an array in it, such as
 
 A proof of a Go function that reads a package-level variable is now UNKNOWN when assembly, a `//go:linkname` or a compiled file names that variable, in the module or in another one the build takes from a folder of yours (`replace`, `go.work`), since any of them can change it. It could be PROVEN although the variable gets another value. Make the variable a constant if nothing changes it, or give the value to the function as a parameter ([Package-level variables](../reference/proofs.md#package-level-variables)).
 
+A rule of a proof that holds more than 1,000 names, numbers and operators is now INVALID. Split it into several rules, which all have to hold ([PRF-03](../reference/rules.md#proofs-prf)).
+
 The line for a driver that stopped while its steps were checked now counts invariants and fixture steps too, which had a line each, and no longer counts steps that another copy of the driver had checked.
 
 A JSON answer with bytes that aren't UTF-8 text, or with an escape for half a character, such as `\ud800` without its other half, is no longer read as JSON: its text is `$.body_text`, `$.body_invalid` says at which byte, and every assertion on `$.body` fails (HTTP-10). Before, each became `\uFFFD` and the answer could pass. Correct how the application encodes its text. The same holds for JSON that the other drivers and the simulators read, such as a program's output or a message.
