@@ -25,6 +25,7 @@ import os, pty, sys
 
 typed, stdin = pty.openpty()
 os.write(typed, b"y\ny\n")
+os.set_inheritable(typed, True)
 os.dup2(stdin, 0)
 os.execvp(sys.argv[1], sys.argv[1:])
 P
