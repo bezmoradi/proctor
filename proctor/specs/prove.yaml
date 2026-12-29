@@ -1755,3 +1755,92 @@ scenarios:
               int and uint count as 64 bits wide.
               RESULT: ERROR (exit 2, local, non-authoritative)
               exit 2
+  - id: PRV-092
+    name: claims that are false for few inputs, for wrapped numbers, for loops that never end or run long, or for lists that share memory are never PROVEN
+    steps:
+      - id: attacks
+        do: cli.run
+        with: { command: prove, args: [attacks] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              BROKEN   RARE  one input of 2^128 breaks it
+                breaks: !result
+                with: a = 18364758544493064721, b = 17987489034372382719
+                gives: result = true
+              BROKEN   HALVES  low halves compare like the whole numbers
+                breaks: result == (price < offer)
+                with: price = 65534, offer = 65536
+                gives: result = false
+              BROKEN   NIBBLE  a shift in a narrow type loses nothing
+                breaks: result == x || x > 255
+                with: x = 64
+                gives: result = 0
+              BROKEN   QUOTIENT  a number divided by -1 is minus it
+                breaks: result == -a
+                with: a = -9223372036854775808, b = -1
+                gives: result = -9223372036854775808
+              BROKEN   LEFT  what is left is at most the stock
+                breaks: result <= stock
+                with: stock = 0, sold = 18446744073709551615
+                gives: result = 1
+              BROKEN   NEGATED  a number is negated before it is widened
+                breaks: result == -a
+                with: a = -128
+                gives: result = -128
+              UNKNOWN  TURNS  a loop in steps of two ends at the largest number
+                why: calc/calc.go:19: the loop "for ; i < n; i += 2": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it
+              UNKNOWN  INCLUSIVE  a loop up to and with the largest number ends
+                why: calc/calc.go:26: the loop "for i := 0; i <= n; i++": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it
+              UNKNOWN  DOWN  an unsigned number falls below zero
+                why: calc/calc.go:33: the loop "for i := n; i >= 0; i--": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it
+              BROKEN   LATER  what happens after more turns than are followed
+                breaks: result == 0
+                with: n = 71
+                gives: result = 1
+              BROKEN   TRIANGLE  an inner loop that first runs in the second turn
+                breaks: result == 0
+                with: x = [0, 0]
+                gives: result = 1, after(x) = [0, 0]
+              BROKEN   FILL  two lists never share memory
+                breaks: result == y[0]
+                with: x = [9], y = [9] (y[0] is x[0])
+                gives: result = 0, after(x) = [0], after(y) = [0]
+              BROKEN   ITEMS  a list in a struct never shares memory with a parameter
+                breaks: result == b.items[0]
+                with: b != nil, b.items = [9], b.count = 0, b.last.n = 0, x = [9] (x[0] is b.items[0])
+                gives: result = 0, after(b.items) = [0], after(b.count) = 0, after(b.last.n) = 0, after(x) = [0]
+              BROKEN   ADDS  a field written in a function it calls stays
+                breaks: after(b.last.n) == b.last.n
+                with: b != nil, b.items = [], b.count = 0, b.last.n = 0, x = [0]
+                gives: result = 1, after(b.items) = [], after(b.count) = 1, after(b.last.n) = 7, after(x) = [0]
+              BROKEN   SPARE  an append to a cut list leaves the list alone
+                breaks: result == 0
+                with: x = [0], n = 1
+                gives: result = 9, after(x) = [9]
+              BROKEN   ROOM  an append leaves another list alone
+                breaks: result == y[0]
+                with: x = [] (spare [6]), y = [6] (y[0] is x[0])
+                gives: result = 5, after(x) = [], after(y) = [5]
+              BROKEN   MOVED  a copy item by item leaves its source alone
+                breaks: result == src[len(src)-1]
+                with: dst = [0, 0], src = [3, 0] (src[1] is dst[0])
+                gives: result = 3, after(dst) = [3, 3], after(src) = [3, 3]
+              BROKEN   SHADOWED  two fields of one name are one field
+                breaks: result == o.limit
+                with: o.limit = 0, o.inner.limit = -1
+                gives: result = -1
+              BROKEN   OF-NIL  a method on the value takes a nil pointer
+                breaks: it panics: invalid memory address or nil pointer dereference, at calc/calc.go:122
+                with: o = nil
+              BROKEN   AROUND  an empty text is never found
+                breaks: len(result) != len(s) || len(s) == 0 || part != s[0:len(part)]
+                with: s = "a", part = ""
+                gives: result = "a"
+
+              20 proofs: 17 broken, 3 unknown
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
