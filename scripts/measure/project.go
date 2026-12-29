@@ -19,7 +19,7 @@ var project = details{
 		[]string{"RST-018", "RST-021", "RST-022", "RST-023", "RPR-012", "RPC-010", "REV-004", "RPR-015", "RPR-016", "RPR-023", "RPR-024", "RPD-009"},
 		[]string{"DRV-014", "DRV-032", "RPD-004", "RPD-007", "RPD-016"},
 		[]string{"CHK-001", "CHK-004", "DIF-001"},
-		[]string{"PRV-014", "PRV-050", "PRV-079"},
+		[]string{"PRV-014", "PRV-050", "PRV-079", "PRV-089"},
 	),
 	longer: longerRun,
 	keeps:  map[string][]string{"proctor": keptInReport, "proctor-sim": keptInJournal},

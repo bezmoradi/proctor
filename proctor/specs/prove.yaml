@@ -1636,3 +1636,14 @@ scenarios:
               INVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (CLIP-1): mutant WRONG: killed_by names "result>=-1", which isn't a rule of the proof's ensures ("result >= -1", "n >= 0 || result == -1", "n < len(x) || result == -1"); write the rule as ensures has it, or remove it
               INVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (CLIP-1): mutant TWICE: killed_by names the rule "result >= -1" twice; name it once
               INVALID   PRF-01  proctor/proofs/rules.yaml: proofs[0] (CLIP-1): mutant BOTH: harmless and killed_by contradict each other, since nothing may catch a harmless edit; keep one of them
+  - id: PRV-089
+    name: an interrupted prove shows what was settled before the interrupt, a broken rule with its input, also with --mutate, and exits 1 for it
+    steps:
+      - id: kept-settled
+        do: cli.run
+        with: { command: prove, args: [kept-settled] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0 }
+          matches:
+            $.stdout_text: 'prove --log always, (several at once: UNKNOWN LONG a rule about a million triples, given twenty times\|BROKEN WRAPS the next number is larger\| breaks: result > a\| with: a = 127\| exit 1|one at a time: UNKNOWN LONG a rule about a million triples, given twenty times\|UNKNOWN WRAPS the next number is larger\| exit 2)\nprove --mutate --log always, (several at once: UNKNOWN LONG a rule about a million triples, given twenty times\| not_run ZERO another number for no item\|BROKEN WRAPS the next number is larger\| breaks: result > a\| with: a = 127\| not_run SAME the same number\| exit 1|one at a time: UNKNOWN LONG a rule about a million triples, given twenty times\| not_run ZERO another number for no item\|UNKNOWN WRAPS the next number is larger\| not_run SAME the same number\| exit 2)\n'

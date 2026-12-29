@@ -143,19 +143,16 @@ func proofLevel(r proof.Result) slog.Level {
 }
 
 func (s *settler) take(ctx context.Context, i int, ended <-chan struct{}) proofResult {
-	if ctx.Err() == nil {
-		select {
-		case o := <-s.settled[i]:
-			return o.unlessPanicked()
-		case <-ended:
-		}
-		select {
-		case o := <-s.settled[i]:
-			return o.unlessPanicked()
-		default:
-		}
+	select {
+	case o := <-s.settled[i]:
+		return o.unlessPanicked()
+	case <-ended:
 	}
-	<-ended
+	select {
+	case o := <-s.settled[i]:
+		return o.unlessPanicked()
+	default:
+	}
 	return s.result(s.proofs[i], s.engine().Prove(ctx, s.claim(s.proofs[i])))
 }
 
