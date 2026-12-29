@@ -376,7 +376,7 @@ func runAuthoritative(ctx context.Context, o authOptions, stdout, stderr io.Writ
 		}
 		if base != "" {
 			if changed, err := workflowChanged(repo, ident, base); err != nil {
-				violate("MODE-04", "%v; check out with fetch-depth: 2 or more, so the commits of the workflow that ran are in the clone", err)
+				violate("MODE-04", "the workflow that ran can't be compared with the base's: %v", err)
 			} else {
 				ar.Trust.WorkflowChanged = changed
 			}
@@ -918,26 +918,26 @@ func within(dir, path string) (bool, error) {
 	return rel == "." || !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != "..", nil
 }
 
-func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any, error) {
-	split := func(ref string) (string, string, error) {
-		before, _, ok := strings.CutLast(ref, "@")
-		if !ok {
-			return "", "", fmt.Errorf("workflow ref %q has no @", ref)
-		}
-		parts := strings.SplitN(before, "/", 3)
-		if len(parts) != 3 {
-			return "", "", fmt.Errorf("workflow ref %q isn't owner/repo/path@ref", ref)
-		}
-		return parts[0] + "/" + parts[1], parts[2], nil
+type workflowFile struct{ repository, path, sha string }
+
+func parseWorkflow(ref, sha string) (workflowFile, error) {
+	before, _, ok := strings.CutLast(ref, "@")
+	if !ok {
+		return workflowFile{}, fmt.Errorf("workflow ref %q has no @", ref)
 	}
-	jobRepo, jobPath, err := split(id.JobWorkflowRef)
+	parts := strings.SplitN(before, "/", 3)
+	if len(parts) != 3 {
+		return workflowFile{}, fmt.Errorf("workflow ref %q isn't owner/repo/path@ref", ref)
+	}
+	return workflowFile{repository: parts[0] + "/" + parts[1], path: parts[2], sha: sha}, nil
+}
+
+func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any, error) {
+	calling, err := parseWorkflow(id.WorkflowRef, id.WorkflowSHA)
 	if err != nil {
 		return nil, err
 	}
-	if !strings.EqualFold(jobRepo, id.Repository) {
-		return "not_applicable", nil
-	}
-	_, wfPath, err := split(id.WorkflowRef)
+	job, err := parseWorkflow(id.JobWorkflowRef, id.JobWorkflowSHA)
 	if err != nil {
 		return nil, err
 	}
@@ -945,7 +945,12 @@ func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any,
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range []struct{ path, sha string }{{wfPath, id.WorkflowSHA}, {jobPath, id.JobWorkflowSHA}} {
+	elsewhere := false
+	for _, f := range []workflowFile{calling, job} {
+		if !strings.EqualFold(f.repository, id.Repository) {
+			elsewhere = true
+			continue
+		}
 		commit, err := repo.ResolveCommit(f.sha)
 		if err != nil {
 			return nil, fmt.Errorf("the workflow's commit: %v", err)
@@ -961,6 +966,9 @@ func workflowChanged(repo *gitrepo.Repo, id *github.Identity, base string) (any,
 		if was, ok := baseTree[f.path]; !ok || was.OID != ran.OID || was.Mode != ran.Mode {
 			return true, nil
 		}
+	}
+	if elsewhere {
+		return "not_applicable", nil
 	}
 	return false, nil
 }
