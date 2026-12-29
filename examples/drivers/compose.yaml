@@ -15,7 +15,7 @@ services:
       timeout: 5s
       retries: 90
   mysql:
-    image: mysql:26.7@sha256:625f74ddf93652d9d0f8d4ea7d741b9189554a5e96d27bb770abd0902d89c6e3
+    image: mysql:26.10@sha256:fc2e8fbc84d4faa389a761fa6033df1b4a40b21b4dc50b69eb5c2a8b0ac8adc3
     container_name: proctor-drivers-mysql
     environment:
       MYSQL_ROOT_PASSWORD: drivers-root
@@ -57,7 +57,7 @@ services:
       timeout: 10s
       retries: 90
   cassandra:
-    image: cassandra:5.0@sha256:2f273c245a9252da83fae68a926036c4ed7988c69a847c7b6e73e8f802eada31
+    image: cassandra:5.0@sha256:f65a731d1f9cb554205ef5af05ee62b7607076b4b63e4606f52319e84b53db6f
     container_name: proctor-drivers-cassandra
     entrypoint: ["/bin/sh", "-c", "sed -i -e s/AllowAllAuthenticator/PasswordAuthenticator/ -e s/AllowAllAuthorizer/CassandraAuthorizer/ /etc/cassandra/cassandra.yaml && exec docker-entrypoint.sh cassandra -f"]
     environment:
@@ -75,7 +75,7 @@ services:
       retries: 60
       start_period: 30s
   redis:
-    image: redis:8.2@sha256:6958cfe3442d4b115602fcba225504639ce0044f8839dd7f0923220ce9acfc15
+    image: redis:8.2@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8
     container_name: proctor-drivers-redis
     command: ["redis-server", "--port", "28379", "--aclfile", "/etc/redis/users.acl"]
     volumes:
@@ -87,7 +87,7 @@ services:
       timeout: 5s
       retries: 30
   sentinel:
-    image: redis:8.2@sha256:6958cfe3442d4b115602fcba225504639ce0044f8839dd7f0923220ce9acfc15
+    image: redis:8.2@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8
     container_name: proctor-drivers-sentinel
     network_mode: service:redis
     depends_on:
