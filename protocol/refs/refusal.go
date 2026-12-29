@@ -33,12 +33,16 @@ func FillSize(name string) (int, bool) {
 	return n, err == nil && n <= MaxFill
 }
 
-func IsFill(name string) bool {
+func IsFill(name string) bool { return strings.HasPrefix(name, "fill(") }
+
+func ValidFill(name string) bool {
 	_, ok := FillSize(name)
 	return ok
 }
 
-func IsSecret(name string) bool { return secretRE.MatchString(name) }
+func IsSecret(name string) bool { return strings.HasPrefix(name, "secret.") }
+
+func ValidSecret(name string) bool { return secretRE.MatchString(name) }
 
 func SecretName(name string) string { return secretRE.FindStringSubmatch(name)[1] }
 

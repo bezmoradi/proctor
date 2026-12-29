@@ -25,7 +25,7 @@ func usageOf(cfg *model.Config, specs []SpecFile) *usage {
 		if h, err := expr.ParseHMAC(name); err == nil && expr.IsHMAC(name) {
 			secrets[h.Secret] = true
 		}
-		if refs.IsSecret(name) {
+		if refs.ValidSecret(name) {
 			secrets[refs.SecretName(name)] = true
 			return
 		}

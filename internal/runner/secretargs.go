@@ -56,7 +56,7 @@ func secretArgProblems(do string, with any, allowed []string, repository bool, s
 		names, _ := refs.Names(s)
 		for _, n := range names {
 			switch {
-			case !refs.IsSecret(n):
+			case !refs.ValidSecret(n):
 			case key:
 				refuse(at, n, "a key of with can't hold a secret, since keys are shown as written; put it in a value")
 			case !covered(at):

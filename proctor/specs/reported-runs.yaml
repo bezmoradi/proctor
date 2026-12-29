@@ -586,3 +586,20 @@ scenarios:
               its stderr: the key is [redacted]
               its stderr: the key is [redacted]
               the driver's stderr: the key is [redacted] | parts of the key in the report: 0
+  - id: RPR-029
+    name: "a fill or a secret written wrongly gets the message about its form, and about its place where a driver takes none, never that it is unsupported"
+    steps:
+      - id: refs
+        do: cli.run
+        with: { command: reported-runs, args: [named-refs] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              $${fill(0)} in 16 drivers: fill(N) takes N from 1 to 16777216 (16 MiB)
+                its place refused by 16 drivers; called unsupported by: none
+              $${fill(20000000)} in 16 drivers: fill(N) takes N from 1 to 16777216 (16 MiB)
+                its place refused by 16 drivers; called unsupported by: none
+              $${secret.a-b} in 16 drivers: "a-b" isn't a secret's name
+                its place refused by 14 drivers; called unsupported by: none

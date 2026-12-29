@@ -149,10 +149,8 @@ func StandIns(pattern string) (string, func(string) (string, bool)) {
 	}
 }
 
-var fillShapeRE = regexp.MustCompile(`^fill\(-?[0-9]+\)$`)
-
 func FillOutOfRange(ref string) error {
-	if !fillShapeRE.MatchString(ref) || refs.IsFill(ref) {
+	if !refs.IsFill(ref) || refs.ValidFill(ref) {
 		return nil
 	}
 	return fmt.Errorf("${%s}: fill(N) takes N from 1 to %d (16 MiB)", ref, refs.MaxFill)

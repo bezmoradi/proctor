@@ -1383,17 +1383,19 @@ func (r *Report) checkRefAt(p, where, name string, saved map[string]bool, c *mod
 		}
 	case expr.IsFixture(name):
 		r.checkFixtureRef(p, where, name, saved, c)
-	case refs.IsFill(name):
+	case refs.ValidFill(name):
 		if !inWith {
 			r.add(Invalid, "EXE-02", p, "%s: ${%s} may be used only in with", where, name)
 		}
-	case refs.IsSecret(name):
+	case refs.ValidSecret(name):
 		switch {
 		case place == placeOther:
 			r.add(Invalid, "AUTH-07", p, "%s: ${%s} may be used only in with, at an argument its driver takes a secret in, as the key of ${hmac...}, and in excludes and differs, which check that a value doesn't hold it or isn't it", where, name)
 		case !slices.Contains(c.Secrets, refs.SecretName(name)):
 			r.add(Invalid, "AUTH-07", p, "%s: secret %q is not declared in proctor.yaml; declare it under secrets", where, refs.SecretName(name))
 		}
+	case refs.IsSecret(name):
+		r.add(Invalid, "EXE-02", p, "%s: ${%s}: %q isn't a secret's name; write a letter or _ followed by letters, digits or _", where, name, strings.TrimPrefix(name, "secret."))
 	case strings.HasPrefix(name, "instance."):
 		r.add(Invalid, "EXE-02", p, "%s: ${%s} isn't an instance reference; a step, an expectation or an invariant can use ${%s}, ${%s} and ${%s}", where, name, expr.InstanceName, expr.InstanceIndex, expr.InstanceDir)
 	case strings.HasPrefix(name, "row."):

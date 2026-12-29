@@ -72,7 +72,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	}
 	if s, isText := args["after"].(string); isText {
 		for _, n := range refs.NamesIn(s) {
-			if strings.HasPrefix(n, "secret.") {
+			if refs.IsSecret(n) {
 				v.add(argsRule, "$.with.after", "${%s} can't be a mark; after is shown in the report", n)
 			}
 		}
@@ -101,7 +101,7 @@ func (v *validation) checkPath(s string) {
 			continue
 		}
 		switch n := t.Name; {
-		case strings.HasPrefix(n, "secret."):
+		case refs.IsSecret(n):
 			v.add(argsRule, "$.with.path", "${%s} can't name a file; a path is shown in the report", n)
 			return
 		case refs.IsFill(n):

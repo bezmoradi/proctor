@@ -74,7 +74,7 @@ func arrivedSince(act, later described) bool {
 
 func identityValue(n string) bool {
 	_, _, dotted := identityRef(n)
-	return dotted && !expr.RunScoped(n) && !refs.IsSecret(n) && !refs.IsFill(n) && !expr.IsInstance(n) && !expr.IsTime(n) && !expr.IsHMAC(n) && n != expr.RepeatIndex
+	return dotted && !expr.RunScoped(n) && !refs.ValidSecret(n) && !refs.ValidFill(n) && !expr.IsInstance(n) && !expr.IsTime(n) && !expr.IsHMAC(n) && n != expr.RepeatIndex
 }
 
 func stringsOf(list []string) []any {
