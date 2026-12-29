@@ -1,4 +1,4 @@
-import os, pty, signal, subprocess, sys, time
+import contextlib, os, pty, signal, subprocess, sys, time
 
 pids, how, *command = sys.argv[1:]
 
@@ -28,7 +28,8 @@ while started and alive(driver) and time.monotonic() < until:
     time.sleep(0.05)
 left = started and alive(driver)
 if left:
-    os.kill(int(driver), signal.SIGKILL)
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(int(driver), signal.SIGKILL)
 state = "still runs" if left else "ended" if started else "never started"
 print(f"{' '.join(command)}, {how}: exit {run.returncode}, its driver {state}")
 if left or not started:

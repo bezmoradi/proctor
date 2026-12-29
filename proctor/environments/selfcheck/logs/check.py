@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -175,7 +176,8 @@ def stop(run_):
     for pid in below:
         below += [child for child, parent in parents.items() if parent == pid]
     for pid in below:
-        os.kill(pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
     run_.wait()
 
 
