@@ -1066,3 +1066,22 @@ scenarios:
               SHORT-3 apart "a4k7b"
               the report shows 7x9: False and 4k7 on its own: False
               the terminal shows 7x9: False and 4k7 on its own: False
+  - id: RST-039
+    name: a line of the application's log that holds a saved or bound secret of 7 characters with its line break fails the scenario, since the value has 8 characters, and one that holds a value of 7 characters with its line break doesn't
+    steps:
+      - id: logged
+        do: cli.run
+        with: { command: hiding, args: [logged-short] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              8 characters with the line break: exit 1
+              BOUND FAIL secret_in_app_log
+              SAVED FAIL secret_in_app_log
+              shown: False
+              7 characters with the line break: exit 1
+              BOUND PASS
+              SAVED FAIL secret_in_app_log
+              shown: False

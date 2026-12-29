@@ -104,12 +104,14 @@ func (s *scrubber) know(v, what string) {
 	s.add(v)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.nameLocked(forms(v), knownForm{what: what, inLog: len(unbroken(v)) >= minInLog})
+	for _, form := range forms(v) {
+		s.nameLocked([]string{form}, knownForm{what: what, inLog: min(len(v), len(form)) >= minInLog})
+	}
 }
 
 func (s *scrubber) nameLocked(values []string, known knownForm) {
 	for _, v := range values {
-		if _, before := s.whats[v]; before {
+		if was, before := s.whats[v]; before && (was.inLog || !known.inLog) {
 			continue
 		}
 		if s.whats == nil {
