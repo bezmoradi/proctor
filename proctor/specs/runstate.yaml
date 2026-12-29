@@ -1046,3 +1046,23 @@ scenarios:
               whole: the transcript shows ['invented-'], cut 0 times
               own: the transcript shows ['invented-'], cut 0 times
               invite: the transcript shows nothing, cut 1 times
+
+  - id: RST-038
+    name: a saved or bound secret of three characters and a line break is hidden in the report and the terminal, saving it fails its step with the reason, and the three characters inside another word stay
+    steps:
+      - id: short
+        do: cli.run
+        with: { command: hiding, args: [short] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              SHORT-1 learn "[redacted]"
+              SHORT-1 learn: can't keep it secret: it holds text of fewer than 4 characters, line breaks at its ends not counted, which Proctor can't hide from its output without hiding unrelated text
+              SHORT-1 again "[redacted]"
+              SHORT-2 pin "[redacted]\n"
+              SHORT-3 apart "a4k7b"
+              the report shows 7x9: False and 4k7 on its own: False
+              the terminal shows 7x9: False and 4k7 on its own: False

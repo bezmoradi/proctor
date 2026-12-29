@@ -18,12 +18,15 @@ func unbroken(v string) string {
 
 func forms(v string) []string {
 	base := unbroken(v)
-	if len(base) < minScrubbed {
+	if base == "" || len(v) < minScrubbed {
 		return nil
+	}
+	if len(base) < minScrubbed {
+		base = strings.ReplaceAll(v, "\r\n", lineBreak)
 	}
 	var out []string
 	keep := func(form string) {
-		if !slices.Contains(out, form) {
+		if len(form) >= minScrubbed && !slices.Contains(out, form) {
 			out = append(out, form)
 		}
 	}

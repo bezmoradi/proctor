@@ -761,8 +761,8 @@ func secretLeaves(v any) []string {
 
 func secretRefusal(texts []string) string {
 	for _, t := range texts {
-		if len(t) < minScrubbed {
-			return fmt.Sprintf("it holds text of fewer than %d characters, which Proctor can't hide from its output without hiding unrelated text", minScrubbed)
+		if len(unbroken(t)) < minScrubbed {
+			return fmt.Sprintf("it holds text of fewer than %d characters, line breaks at its ends not counted, which Proctor can't hide from its output without hiding unrelated text", minScrubbed)
 		}
 	}
 	if len(texts) == 0 {
@@ -831,7 +831,7 @@ func unsavedSecrets(held []heldSecret) []Assertion {
 		case h.nothing != "":
 			msg += h.nothing + ", so there is nothing to hide"
 		case why != "" && len(h.texts) > 0:
-			msg += why + ", so this step's evidence shows it"
+			msg += why + ", so this step's evidence may show it"
 		case why != "":
 			msg += why
 		case h.capture:
