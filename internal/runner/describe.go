@@ -80,8 +80,7 @@ func (sess *session) askDriver(ctx context.Context, h *host, questions []*stepQu
 		}
 	}
 	for i, by := range hosts[1:] {
-		h.earlierStderr += by.earlierStderr
-		h.earlierDropped += by.earlierDropped
+		h.saidBefore = append(h.saidBefore, by.saidBefore...)
 		h.shutdown = append(h.shutdown, by.shutdown...)
 		if failures[i+1] != "" {
 			h.shutdown = append(h.shutdown, fmt.Sprintf("a further copy of it, started to check the steps sooner, failed, so the first one checked its steps: %s", failures[i+1]))

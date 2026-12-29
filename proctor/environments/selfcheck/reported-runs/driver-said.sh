@@ -29,9 +29,10 @@ Y
 commit base
 proctor run --no-progress --report "$tmp/run.json" >"$tmp/out" 2>&1
 echo "exit $?"
+grep -o 'its stderr: .*' "$tmp/out"
 python3 -I - "$tmp/run.json" <<'P'
 import json, sys
 
-report = json.load(open(sys.argv[1]))
-print("the driver's stderr:", report["drivers"][0]["stderr"].strip())
+report = open(sys.argv[1]).read()
+print("the driver's stderr:", json.loads(report)["drivers"][0]["stderr"].strip(), "| parts of the key in the report:", report.count("said~key"))
 P

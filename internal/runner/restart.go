@@ -101,8 +101,7 @@ func (r *Runner) reviveHosts(ctx context.Context, before string, hosts []*host) 
 func (r *Runner) restart(ctx context.Context, h *host) string {
 	old := h.client
 	h.closeClient()
-	h.earlierStderr += string(old.Stderr())
-	h.earlierDropped += old.StderrDropped()
+	h.saidBefore = append(h.saidBefore, saidBy(old))
 	h.client = nil
 	hello, ops, entries := h.hello, h.ops, h.entries
 	var probs problems
@@ -143,8 +142,7 @@ func (h *host) closeKeepingStderr() {
 		return
 	}
 	h.closeClient()
-	h.earlierStderr += string(h.client.Stderr())
-	h.earlierDropped += h.client.StderrDropped()
+	h.saidBefore = append(h.saidBefore, saidBy(h.client))
 	h.client = nil
 	h.dead = true
 }

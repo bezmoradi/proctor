@@ -560,7 +560,7 @@ scenarios:
               the log of this run
               writing the output: write /dev/stdout: file too large
   - id: RPR-028
-    name: "a secret of several lines that the binding names and no step uses is hidden in what a driver writes to stderr"
+    name: "a secret of several lines that the binding names and no step uses is hidden in what a driver writes to stderr, and in the line of it that a message shows"
     steps:
       - id: said
         do: cli.run
@@ -571,4 +571,7 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: |
               exit 2
-              the driver's stderr: the key is [redacted]
+              its stderr: the key is [redacted])
+              its stderr: the key is [redacted]
+              its stderr: the key is [redacted]
+              the driver's stderr: the key is [redacted] | parts of the key in the report: 0

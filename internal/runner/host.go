@@ -74,17 +74,16 @@ type host struct {
 	closed    bool
 	dead      bool
 
-	policy, conn   any
-	secrets        protocol.Secrets
-	deadBy         string
-	deadLabel      string
-	deadStep       string
-	deadHandle     string
-	stopped        string
-	restarts       []DriverRestart
-	earlierStderr  string
-	earlierDropped int64
-	shutdown       []string
+	policy, conn any
+	secrets      protocol.Secrets
+	deadBy       string
+	deadLabel    string
+	deadStep     string
+	deadHandle   string
+	stopped      string
+	restarts     []DriverRestart
+	saidBefore   []driverSaid
+	shutdown     []string
 }
 
 type session struct {
@@ -691,12 +690,23 @@ func (sess *session) entries() map[string][]model.PolicyEntry {
 
 const stderrShown = 240
 
+type driverSaid struct {
+	text    string
+	dropped int64
+}
+
+func saidBy(c *protocol.Client) driverSaid {
+	return driverSaid{text: string(c.Stderr()), dropped: c.StderrDropped()}
+}
+
+func (d driverSaid) cleaned(s *scrubber) string { return s.cleanOutput(d.text, d.dropped > 0) }
+
 func (sess *session) stderrHint(c *protocol.Client) string {
-	line := stderrLine(string(c.Stderr()))
+	line := stderrLine(saidBy(c).cleaned(sess.scrub))
 	if line == "" {
 		return ""
 	}
-	return "; its stderr: " + runlog.Cut(sess.scrub.clean(line), stderrShown)
+	return "; its stderr: " + runlog.Cut(line, stderrShown)
 }
 
 func stderrLine(raw string) string {
@@ -898,14 +908,16 @@ func (sess *session) closeHost(h *host) {
 		return
 	}
 	h.closed = true
-	raw, dropped := h.earlierStderr, h.earlierDropped
+	said := h.saidBefore
 	if h.client != nil {
 		h.closeClient()
-		raw += string(h.client.Stderr())
-		dropped += h.client.StderrDropped()
+		said = append(said, saidBy(h.client))
 	}
-	raw = sess.scrub.clean(raw)
-	h.dropped = dropped
+	raw := ""
+	for _, d := range said {
+		raw += d.cleaned(sess.scrub)
+		h.dropped += d.dropped
+	}
 	if len(raw) > stderrKeep {
 		cut := len(raw) - stderrKeep
 		if i := strings.IndexByte(raw[cut:], '\n'); i >= 0 {
