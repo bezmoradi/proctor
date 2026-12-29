@@ -34,7 +34,7 @@ In local mode, `commands` runs the environment's scripts (`lifecycle`), one runn
 | `internal/gitrepo`, `internal/github` | Reading Git objects; GitHub's OIDC token and CODEOWNERS API |
 | `internal/toolpath` | In authoritative mode, the `PATH` Proctor searches and gives drivers and environment scripts, with the checkout's and the binding's `programs` folders taken off it, and the check that `git`, `docker`, `ps` and repository drivers come from outside them (MODE-09) |
 | `internal/parallel` | Work on several cores, as many pieces at once as Go may use cores, and passing its first panic on to the caller |
-| `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, the queue order of the files instances take, and the limits on the time and the processor time of a program |
+| `internal/lifecycle` | [Environment scripts](guides/environments.md) and their `PROCTOR_ENV_FILE`, instance slots, the queue order of the files instances take, the limits on the time and the processor time of a program, the computer's free memory, which decides how many instances and proof workers start, and its load, which goes into the log, and the lock on log files |
 | `internal/runlog` | The [log of a run](reference/cli.md#the-log-of-a-run): its lines, its size limit, and taking a secret out of what is already written; `internal/commands` decides where it is and whether it stays |
 | `internal/workcopy` | The copy of the working tree that `mutate` and `discover` run in, and its environment scripts brought up and down |
 | `internal/mutate`, `internal/mutreport` | Mutation runs and the HTML report |
