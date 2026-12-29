@@ -2041,8 +2041,8 @@ scenarios:
                 note: the proof holds without requires "a.Balance <= 1000"; leave it out, so callers needn't keep to it
               PROVEN   TAKE-TWICE  n
                 compared: the formula and the compiled function agree in N cases
-                note: for a != nil, a.Balance = 354, a.Limit = 0, n = 289, the call of calc.Account.Take at calc/calc.go:40:9 breaks the requires of every proof of calc.Account.Take; correct the call, or let a proof of calc.Account.Take allow it
-                note: the proof holds without requires "a.Balance <= 1000"; leave it out, so callers needn't keep to it
+                note: for a != nil, a.Balance = 1, a.Limit = 0, n = 1, the call of calc.Account.Take at calc/calc.go:40:9 breaks the requires of every proof of calc.Account.Take; correct the call, or let a proof of calc.Account.Take allow it
+                note: the proof holds without requires "a.Balance <= 1"; leave it out, so callers needn't keep to it
               PROVEN   FIRST  n
                 compared: the formula and the compiled function agree in N cases
               PROVEN   FIRSTS  n

@@ -78,7 +78,7 @@ rules <<'Y'
   - { id: FREE, name: n, function: calc.Free, ensures: ["result <= x || x < 0"] }
   - { id: THROUGH, name: n, function: calc.Through, ensures: ["result <= x || x < 0"] }
   - { id: TAKE, name: n, function: calc.Account.Take, requires: ["a != nil", "n >= 0", "n <= a.Balance", "a.Balance <= 1000"], ensures: ["result == a.Balance - n", "after(a.Balance) == result", "after(a.Limit) == a.Limit"] }
-  - { id: TAKE-TWICE, name: n, function: calc.Account.TakeTwice, requires: ["a != nil", "n >= 0", "n <= a.Balance", "a.Balance <= 1000"], ensures: ["after(a.Balance) == result", "result <= a.Balance", "after(a.Limit) == a.Limit"] }
+  - { id: TAKE-TWICE, name: n, function: calc.Account.TakeTwice, requires: ["a != nil", "n >= 0", "n <= a.Balance", "a.Balance <= 1"], ensures: ["after(a.Balance) == result", "result <= a.Balance", "after(a.Limit) == a.Limit"] }
   - { id: FIRST, name: n, function: calc.First, requires: ["len(x) > 0"], ensures: ["result == x[0]"] }
   - { id: FIRSTS, name: n, function: calc.Firsts, ensures: ["len(x) == 0 || result == x[0]"] }
   - { id: GROWING, name: n, function: calc.Growing, requires: ["n >= 0", "n <= 1000"], ensures: ["result <= n"], loops: [{ loop: "for i := 0; i < n; i++", keeps: ["i >= 0", "last <= i", "last >= -1", "i <= n"], decreases: "n - i" }] }
