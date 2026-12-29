@@ -35,7 +35,7 @@ type Claim struct {
 	Requires, Ensures, Refuses []string
 	Loops                      []LoopRules
 	Beside                     []string
-	Proven                     map[string][][]string
+	Required                   map[string][][]string
 	PastPanics, Another        bool
 }
 
@@ -211,14 +211,16 @@ func (e *Engine) prove(ctx context.Context, c Claim) (*inquiry, Verdict, error) 
 	if err != nil {
 		return nil, Verdict{}, err
 	}
-	if f, err = e.withCalls(ctx, f, c.Proven); err != nil {
+	if f, err = e.withCalls(ctx, f, c.Required); err != nil {
 		return nil, Verdict{}, err
 	}
 	asked, err := readNoOverflow(ensures, f)
 	if err != nil {
 		return nil, Verdict{}, err
 	}
-	f = f.withOverflows(asked)
+	if f, err = f.withOverflows(asked); err != nil {
+		return nil, Verdict{}, err
+	}
 	if err := bindRules(refuses, f.afterwards()); err != nil {
 		return nil, Verdict{}, err
 	}

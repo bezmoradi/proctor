@@ -183,7 +183,7 @@ func bindName(t Term, names scope) (bound, error) {
 		if v.Type.IsBool() {
 			return bound{expr: names.ruled(v, v.Within)}, nil
 		}
-		lo, hi := limits(v.Type)
+		lo, hi := Limits(v.Type)
 		return number(t, lo, hi, func(w Type) Expr { return widen(names.ruled(v, v.Within), w) })
 	}
 	switch t.Name {
@@ -222,9 +222,7 @@ func compare(t Term, args []bound, names scope) (bound, error) {
 		w := Type{Bits: max(x.Type.Bits, y.Type.Bits), Signed: true}
 		x, y = widen(x, w), widen(y, w)
 	}
-	return bound{expr: eachWay(x, func(x Expr) Expr {
-		return eachWay(y, func(y Expr) Expr { return related(t.Op, x, y) })
-	})}, nil
+	return bound{expr: related(t.Op, x, y)}, nil
 }
 
 func related(op string, x, y Expr) Expr {
@@ -350,7 +348,7 @@ func signedBits(n *big.Int) int {
 	return n.BitLen() + 1
 }
 
-func limits(t Type) (lo, hi *big.Int) {
+func Limits(t Type) (lo, hi *big.Int) {
 	one := big.NewInt(1)
 	if t.Signed {
 		half := new(big.Int).Lsh(one, uint(t.Bits-1))

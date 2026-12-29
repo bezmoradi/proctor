@@ -167,7 +167,7 @@ func (f Function) firstAddress() int64 {
 func compared(op Op, a, b Expr) Expr {
 	bits := 0
 	for _, e := range []Expr{a, b} {
-		lo, hi := limits(e.Type)
+		lo, hi := Limits(e.Type)
 		bits = max(bits, signedBits(lo), signedBits(hi))
 	}
 	wide := Type{Bits: bits, Signed: true}

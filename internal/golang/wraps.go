@@ -16,12 +16,8 @@ var wrappingOperators = map[token.Token]proof.Op{
 type numberRange struct{ least, most *big.Int }
 
 func rangeOf(t proof.Type) numberRange {
-	size := new(big.Int).Lsh(big.NewInt(1), uint(t.Bits))
-	if t.Signed {
-		half := new(big.Int).Rsh(size, 1)
-		return numberRange{new(big.Int).Neg(half), new(big.Int).Sub(half, big.NewInt(1))}
-	}
-	return numberRange{new(big.Int), new(big.Int).Sub(size, big.NewInt(1))}
+	least, most := proof.Limits(t)
+	return numberRange{least, most}
 }
 
 func (r numberRange) holds(n *big.Int) bool { return n.Cmp(r.least) >= 0 && n.Cmp(r.most) <= 0 }
@@ -58,7 +54,7 @@ func (t *translator) mayWrap(op proof.Op, whole ast.Node, at token.Pos, x, y pro
 }
 
 func wrapping(op proof.Op, x, y proof.Expr) (outside proof.Expr, possible bool) {
-	of, zero := x.Type, new(big.Int)
+	of := x.Type
 	if op == proof.OpDiv {
 		return overflowingDivision(x, y)
 	}
@@ -68,7 +64,6 @@ func wrapping(op proof.Op, x, y proof.Expr) (outside proof.Expr, possible bool) 
 		proof.OpSub: func(p, q *big.Int) *big.Int { return new(big.Int).Sub(p, q) },
 		proof.OpMul: func(p, q *big.Int) *big.Int { return new(big.Int).Mul(p, q) },
 	}[op]
-	possible = false
 	for _, p := range []*big.Int{a.least, a.most} {
 		for _, q := range []*big.Int{b.least, b.most} {
 			possible = possible || !whole.holds(calculate(p, q))
@@ -82,7 +77,7 @@ func wrapping(op proof.Op, x, y proof.Expr) (outside proof.Expr, possible bool) 
 		if x.Op == proof.OpConst {
 			x, y = y, x
 		}
-		if y.Op == proof.OpConst && y.Number.Cmp(zero) != 0 {
+		if y.Op == proof.OpConst {
 			return beyondQuotients(x, y.Number, whole), true
 		}
 		bits = 2 * (of.Bits + 1)

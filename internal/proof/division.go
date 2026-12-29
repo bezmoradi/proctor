@@ -17,11 +17,11 @@ func divide(t Term, args []bound, names scope) (bound, error) {
 	if t.Op == "%" {
 		op = OpRem
 		most := plus(greater(new(big.Int).Abs(b.lo), new(big.Int).Abs(b.hi)), -1)
-		lo, hi = greater(lo, new(big.Int).Neg(most)), lesser(hi, most)
+		lo, hi = greater(lo, new(big.Int).Neg(most)), smaller(hi, most)
 	} else if b.lo.Sign() < 0 {
-		lo, hi = lesser(lo, new(big.Int).Neg(hi)), greater(hi, new(big.Int).Neg(lo))
+		lo, hi = smaller(lo, new(big.Int).Neg(hi)), greater(hi, new(big.Int).Neg(lo))
 	}
-	lo, hi = lesser(lo, new(big.Int)), greater(hi, new(big.Int))
+	lo, hi = smaller(lo, new(big.Int)), greater(hi, new(big.Int))
 	if own, shared := ownType(a.expr, b.expr); shared {
 		return number(t, lo, hi, func(w Type) Expr { return divideAs(own, op, a.expr, b.expr, w) })
 	}
@@ -31,24 +31,12 @@ func divide(t Term, args []bound, names scope) (bound, error) {
 func divideAs(own Type, op Op, a, b Expr, w Type) Expr {
 	x, y := asOwn(a, own), asOwn(b, own)
 	out := widen(Apply(op, own, x, y), w)
-	least, _ := limits(own)
+	least, _ := Limits(own)
 	if op == OpRem || !own.Signed || y.Op == OpConst && y.Number.Cmp(big.NewInt(-1)) != 0 {
 		return out
 	}
 	wraps := Both(Apply(OpEq, Bool, x, Const(own, least)), Apply(OpEq, Bool, y, Const(own, big.NewInt(-1))))
 	return Apply(OpChoose, w, wraps, Const(w, new(big.Int).Neg(least)), out)
-}
-
-func eachWay(e Expr, then func(Expr) Expr) Expr {
-	way := func(e Expr) Expr { return e }
-	if e.Op == OpConvert {
-		to := e.Type
-		way, e = func(e Expr) Expr { return widen(e, to) }, e.Args[0]
-	}
-	if e.Op != OpChoose {
-		return then(way(e))
-	}
-	return Either(Both(e.Args[0], then(way(e.Args[1]))), Both(Not(e.Args[0]), then(way(e.Args[2]))))
 }
 
 func unwidened(e Expr) Expr {
@@ -72,7 +60,7 @@ func ownType(sides ...Expr) (own Type, shared bool) {
 	if !shared {
 		return Type{}, false
 	}
-	least, most := limits(own)
+	least, most := Limits(own)
 	fits := func(n *big.Int) bool { return n.Cmp(least) >= 0 && n.Cmp(most) <= 0 }
 	return own, !slices.ContainsFunc(sides, func(e Expr) bool { return e.Op == OpConst && !fits(e.Number) })
 }
@@ -86,13 +74,6 @@ func asOwn(e Expr, own Type) Expr {
 
 func greater(a, b *big.Int) *big.Int {
 	if a.Cmp(b) > 0 {
-		return a
-	}
-	return b
-}
-
-func lesser(a, b *big.Int) *big.Int {
-	if a.Cmp(b) < 0 {
 		return a
 	}
 	return b

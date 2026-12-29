@@ -161,7 +161,7 @@ func wideShift(e Expr) (Expr, bool) {
 	}
 	x, count := e.Args[0], e.Args[1]
 	most := big.NewInt(int64(x.Type.Bits - 1))
-	if _, hi := limits(count.Type); hi.Cmp(most) <= 0 || count.Op == OpConst && count.Number.Cmp(most) <= 0 {
+	if _, hi := Limits(count.Type); hi.Cmp(most) <= 0 || count.Op == OpConst && count.Number.Cmp(most) <= 0 {
 		return e, false
 	}
 	gone := Const(x.Type, new(big.Int))

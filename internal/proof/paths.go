@@ -442,7 +442,7 @@ func (w *walker) findEdges(e Expr, live Expr, at Place) {
 		}
 		reach(Both(farHalf(x), Not(farHalf(y))))
 		if x.Type.Signed && y.Op != OpConst {
-			least, _ := limits(x.Type)
+			least, _ := Limits(x.Type)
 			reach(Both(Apply(OpEq, Bool, x, Const(x.Type, least)), Apply(OpEq, Bool, y, Const(y.Type, big.NewInt(-1)))))
 		}
 	case OpShl, OpShr:
@@ -459,7 +459,7 @@ func farHalf(x Expr) Expr {
 	if x.Type.Signed {
 		return Apply(OpLt, Bool, x, Const(x.Type, new(big.Int)))
 	}
-	_, most := limits(x.Type)
+	_, most := Limits(x.Type)
 	return Apply(OpLt, Bool, Const(x.Type, new(big.Int).Rsh(most, 1)), x)
 }
 

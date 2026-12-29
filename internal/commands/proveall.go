@@ -41,6 +41,7 @@ type settler struct {
 	another  bool
 	proofs   []model.Proof
 	all      []model.Proof
+	required map[string][][]string
 	reader   *proofReader
 	solver   proof.Solver
 	next     atomic.Int64
@@ -59,7 +60,10 @@ func settleProofs(ctx context.Context, proofs, all []model.Proof, reader *proofR
 		doc.Counts[r] = 0
 	}
 	runlog.From(ctx).Info("proofs started", "proofs", len(proofs), "workers", workers)
-	s := &settler{proofs: proofs, all: all, reader: reader, solver: solver, another: another, settled: make([]chan settled, len(proofs))}
+	s := &settler{proofs: proofs, all: all, reader: reader, solver: solver, another: another, settled: make([]chan settled, len(proofs)), required: map[string][][]string{}}
+	for _, p := range all {
+		s.required[p.Function] = append(s.required[p.Function], p.Requires)
+	}
 	for i := range s.settled {
 		s.settled[i] = make(chan settled, 1)
 	}
@@ -97,9 +101,8 @@ func (s *settler) work(ctx context.Context) {
 func (s *settler) claim(p model.Proof) proof.Claim {
 	c := claimOf(p)
 	c.Another = s.another
-	c.Proven = map[string][][]string{}
+	c.Required = s.required
 	for _, other := range s.all {
-		c.Proven[other.Function] = append(c.Proven[other.Function], other.Requires)
 		if other.Function == p.Function && other.ID != p.ID {
 			c.Beside = append(c.Beside, other.Ensures...)
 		}

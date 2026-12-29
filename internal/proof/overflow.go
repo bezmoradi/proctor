@@ -30,7 +30,7 @@ func readNoOverflow(ensures []rule, f Function) (asked bool, err error) {
 	return asked, nil
 }
 
-func (f Function) withOverflows(asked bool) Function {
+func (f Function) withOverflows(asked bool) (Function, error) {
 	steps, err := rewritten(f.Steps, func(s Step) ([]Step, error) {
 		switch {
 		case s.Kind == StepWraps && asked:
@@ -49,10 +49,11 @@ func (f Function) withOverflows(asked bool) Function {
 		}
 		return []Step{s}, nil
 	})
-	if err == nil {
-		f.Steps = steps
+	if err != nil {
+		return Function{}, err
 	}
-	return f
+	f.Steps = steps
+	return f, nil
 }
 
 func split(steps []Step, is func(Step) bool) (met, others []Step) {

@@ -125,7 +125,7 @@ func bindEvery(t Term, names scope) (bound, error) {
 	}
 	wide := Type{Bits: max(address.Bits, ends[0].expr.Type.Bits, ends[1].expr.Type.Bits), Signed: true}
 	from, to := widen(ends[0].expr, wide), widen(ends[1].expr, wide)
-	least, most := limits(address)
+	least, most := Limits(address)
 	if wide != address && ends[0].lo.Cmp(least) >= 0 && ends[1].lo.Cmp(least) >= 0 && ends[1].hi.Cmp(most) <= 0 {
 		isInside := Apply(OpLe, Bool, from, to)
 		to = widen(to, address)
@@ -203,7 +203,7 @@ func scalar(t Term, e Expr) (bound, error) {
 	if e.Type.IsBool() {
 		return bound{expr: e}, nil
 	}
-	lo, hi := limits(e.Type)
+	lo, hi := Limits(e.Type)
 	return number(t, lo, hi, func(w Type) Expr { return widen(e, w) })
 }
 
@@ -287,7 +287,7 @@ func bindCount(t Term, x *listView, b bound) (bound, error) {
 	if of.IsBool() {
 		return bound{expr: x.count(b.expr), lo: new(big.Int), hi: most}, nil
 	}
-	lo, hi := limits(of)
+	lo, hi := Limits(of)
 	wide := Type{Bits: max(signedBits(lo), signedBits(hi), b.expr.Type.Bits), Signed: true}
 	v := widen(b.expr, wide)
 	fits := Both(Apply(OpLe, Bool, Const(wide, lo), v), Apply(OpLe, Bool, v, Const(wide, hi)))
