@@ -52,7 +52,7 @@ With several instances, a log line that holds what another instance learned late
 
 A secret of several lines, such as a private key, that the application writes to its log as it is, over several lines, now fails the scenario or the run, as a secret of one line does; a run that passed before can fail for it ([Application logs](specifications.md#application-logs)).
 
-Two or more lines in a row of such a secret now show as `[redacted]` wherever Proctor writes, also in a step's output, an excerpt, a script's last lines and a driver's stderr, where they stood as plain text. An approved transcript that holds them has to be approved again ([What Proctor enforces](../security-model.md#what-proctor-enforces)).
+Two or more lines in a row of such a secret now show as `[redacted]` wherever Proctor writes, also in a step's output, an excerpt, a script's last lines and a driver's stderr. An approved transcript that holds them has to be approved again ([What Proctor enforces](../security-model.md#what-proctor-enforces)).
 
 A mutant that only scenarios outside its `killed_by` failed is now `error`, no longer `killed_elsewhere`, when a `killed_by` scenario ended ERROR or didn't run, so `proctor mutate` exits 2 instead of 1 if no other mutant survived ([Mutation testing](mutation-testing.md)).
 
@@ -83,6 +83,12 @@ When Ctrl-C or SIGTERM comes, every command that reads a repository now waits fo
 A text a driver marks as cut, such as `$.body_text` beside `body_truncated: true`, now ends before a value Proctor hides when the cut falls inside that value, so an approved transcript that holds such a text can change: read the received one and approve it again. Texts without the mark, and what is judged on them, stay as they were ([Cut text](../reference/specifications.md#cut-text)).
 
 With `redact.json_paths`, the HTTP, WebSocket and MCP simulators keep `[redacted]` in place of a whole body or message that is meant as JSON but that they can't read as one JSON value, or whose object holds a key twice, and `body_invalid` then says in general words what is wrong. A claim on the `body_text` or `text` of such an entry has to change: claim `body_invalid`, the count or the status instead. In the MCP simulator, `client_info`, `protocol_version` and `capabilities` follow `json_paths` as well, and in the gRPC simulator `redact.fields` keeps `message_invalid` to general words ([Hiding what a fake records](../reference/drivers/fakes.md#hiding-what-a-fake-records)).
+
+What the simulators keep of three more things follows their hiding rules, so a claim on one of them may have to change ([Hiding what a fake records](../reference/drivers/fakes.md#hiding-what-a-fake-records)):
+
+- In the OpenID Connect simulator, a body that isn't written as `name=value` fields joined by `&` is kept as `[redacted]`.
+- With `redact`, the message under `refused` holds `[redacted]` in place of a hidden value it quotes, and in the mail simulator an email's addresses, ID and date are hidden with their headers, as its subject was.
+- In the MCP simulator, an entry names a `session` only when its request reached one.
 
 `proctor skill install` writes the skill that teaches an agent to work with Proctor to `~/.agents/skills/`, or with `--project` to the repository's `.agents/skills/`, for coding agents other than Claude Code, whose plugin holds the same skill ([The skill](agents.md#the-skill)). Remove a copy you made by hand there first, or give `--replace`.
 
