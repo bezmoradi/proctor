@@ -354,14 +354,7 @@ func fillScriptTails(scrubs []*runner.SharedScrub, hide []string, scripts ...*wo
 		if sc == nil || sc.OK() || sc.Log == "" {
 			continue
 		}
-		lines := logTail(sc.Log)
-		for i, line := range lines {
-			for _, scrub := range scrubs {
-				line = scrub.CleanAlso(line, hide)
-			}
-			lines[i] = cutLine(line)
-		}
-		sc.LogTail = lines
+		sc.LogTail = logTail(sc.Log).shown(scrubs, hide)
 	}
 }
 

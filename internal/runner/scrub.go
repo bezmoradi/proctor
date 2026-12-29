@@ -70,8 +70,16 @@ func (sh *SharedScrub) LearnTexts(texts []string) {
 func (sh *SharedScrub) Clean(t string) string { return sh.s.clean(t) }
 
 func (sh *SharedScrub) CleanLogged(t string) string {
-	from, to := runlog.Kept(t)
-	return sh.s.cleanKept(t, from, to)
+	start, end := runlog.Cuts(t)
+	return sh.s.cleanCuts(t, start, end)
+}
+
+func (sh *SharedScrub) CleanRest(t string, values []string) string {
+	also := &scrubber{}
+	for _, v := range values {
+		also.add(v)
+	}
+	return sh.CleanAlso(sh.s.with(also).cleanCuts(t, 0, -1), values)
 }
 
 func (sh *SharedScrub) CleanAlso(t string, values []string) string {
@@ -304,14 +312,15 @@ func (s *scrubber) with(o *scrubber) *scrubber {
 
 func (s *scrubber) clean(t string) string { return s.hide(t, s.spans(t, 0, len(t))) }
 
-func (s *scrubber) cleanKept(t string, from, to int) string {
+func (s *scrubber) cleanCuts(t string, start, end int) string {
 	spans := s.spans(t, 0, len(t))
-	if n := s.ended(t[from:to]); from > 0 && n > 0 {
-		spans = append(spans, [2]int{from, from + n})
+	if start >= 0 {
+		spans = append(spans, [2]int{start, start + s.ended(t[start:])})
 	}
-	if n := s.begun(t[from:to]); to < len(t) && n > 0 {
-		spans = append(spans, [2]int{to - n, to})
+	if end >= 0 {
+		spans = append(spans, [2]int{end - s.begun(t[:end]), end})
 	}
+	spans = slices.DeleteFunc(spans, func(span [2]int) bool { return span[0] == span[1] })
 	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
 	return s.hide(t, spans)
 }

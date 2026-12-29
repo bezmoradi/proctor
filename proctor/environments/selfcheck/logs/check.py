@@ -122,6 +122,12 @@ def cut():
     print(" ", "ends", repr(answer.partition(" [cut at ")[0][-21:]))
 
 
+def tail():
+    done = proctor("run", "-c", FIXTURES + "logs-cut/proctor.yaml", "--no-progress", "--instances", "1", "--json", LOGS_CUT="tail")
+    shown = json.loads(done.stdout)["instances"]["runs"][0]["up"]["log_tail"]
+    print("exit", done.returncode, "lines", len(shown), "of", [len(line) for line in shown], "starts", repr(shown[0][:20]))
+
+
 def unwritable():
     plain = run("LONG", "--log", "off")
     folder = os.path.join(home, ".proctor")
@@ -210,7 +216,7 @@ def killed():
     print("logs", names() == [name], "from", said_[0], "to", said_[-1])
 
 
-cases = {f.__name__: f for f in (failed, passed, switch, commands, secrets, cut, unwritable, cleaning, killed)}
+cases = {f.__name__: f for f in (failed, passed, switch, commands, secrets, cut, tail, unwritable, cleaning, killed)}
 try:
     cases[sys.argv[1]]()
 finally:

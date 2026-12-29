@@ -9,6 +9,11 @@ known)
 	printf 'token %s' "$value"
 	filled "$((1048576 - 9))"
 	;;
+tail)
+	printf 'TOKEN=%s\n' "$value" >"$PROCTOR_ENV_FILE"
+	printf 'token %s' "$value"
+	filled "$((65536 - 9))"
+	;;
 later)
 	if [ "$PROCTOR_INSTANCE" = 2 ]; then
 		n=0

@@ -123,3 +123,17 @@ scenarios:
                 [the last 1000160 of 1500230 bytes] starts 'xxxxxxxxxxxxxxxxxxxx' ends 'xline 29\n' lines 20
               begun exit 1 a value saved True a part of it left []
                 ends '[redacted],[redacted]'
+
+  - id: LOG-010
+    name: "the last lines of a failed script that a report shows begin with a whole line, or with the end of the last one when it is longer than Proctor reads, with secrets hidden"
+    steps:
+      - id: tail
+        do: cli.run
+        with: { command: logs, args: [tail] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: |
+              exit 2 lines 1 of [246] starts '[redacted]xxxxxxxxxx'

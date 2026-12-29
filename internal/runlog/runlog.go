@@ -192,21 +192,26 @@ func CutStart(last string, whole int64) string {
 	if i := strings.IndexByte(last, '\n'); i >= 0 && i+1 < len(last) {
 		last = last[i+1:]
 	}
-	for last != "" && !utf8.RuneStart(last[0]) {
-		last = last[1:]
-	}
+	last = FromRune(last)
 	return fmt.Sprintf("%s%d of %d%s\n", startCut, len(last), whole, cutEnd) + last
 }
 
-func Kept(text string) (from, to int) {
-	to = len(text)
+func FromRune(text string) string {
+	for text != "" && !utf8.RuneStart(text[0]) {
+		text = text[1:]
+	}
+	return text
+}
+
+func Cuts(text string) (start, end int) {
+	start, end = -1, -1
 	if note, _, ok := strings.Cut(text, "\n"); ok && strings.HasPrefix(note, startCut) && strings.HasSuffix(note, cutEnd) {
-		from = len(note) + 1
+		start = len(note) + 1
 	}
-	if at := strings.LastIndex(text, endCut); at >= from && strings.HasSuffix(text, cutEnd) {
-		to = at
+	if at := strings.LastIndex(text, endCut); at >= 0 && strings.HasSuffix(text, cutEnd) {
+		end = at
 	}
-	return from, to
+	return start, end
 }
 
 func quote(text string) []byte {

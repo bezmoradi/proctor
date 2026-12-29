@@ -79,7 +79,7 @@ type scriptRun struct {
 	lifecycle.Script
 	Log     string   `json:"log"`
 	LogTail []string `json:"log_tail,omitempty"`
-	raw     []string
+	raw     scriptTail
 	hide    []string
 }
 
@@ -102,44 +102,67 @@ func (s *scriptRun) failure(what string, hide []string) string {
 }
 
 func (s *scriptRun) finish(sh *runner.SharedScrub) {
-	if s == nil || s.raw == nil {
-		return
+	if s != nil && s.raw.lines != nil {
+		s.LogTail = s.raw.shown([]*runner.SharedScrub{sh}, s.hide)
+		s.raw = scriptTail{}
 	}
-	s.LogTail = make([]string, len(s.raw))
-	for i, line := range s.raw {
-		s.LogTail[i] = cutLine(sh.CleanAlso(line, s.hide))
-	}
-	s.raw = nil
 }
 
-func logTail(path string) []string {
+type scriptTail struct {
+	lines   []string
+	midLine bool
+}
+
+func (t scriptTail) shown(scrubs []*runner.SharedScrub, hide []string) []string {
+	if t.lines == nil {
+		return nil
+	}
+	shown := make([]string, len(t.lines))
+	for i, line := range t.lines {
+		for _, sh := range scrubs {
+			if i == 0 && t.midLine {
+				line = sh.CleanRest(line, hide)
+			} else {
+				line = sh.CleanAlso(line, hide)
+			}
+		}
+		shown[i] = cutLine(line)
+	}
+	return shown
+}
+
+func logTail(path string) (t scriptTail) {
 	f, err := os.OpenFile(path, os.O_RDONLY|noFollow, 0)
 	if err != nil {
-		return nil
+		return t
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || !fi.Mode().IsRegular() {
-		return nil
+		return t
 	}
 	from := max(fi.Size()-tailBytes, 0)
 	buf := make([]byte, fi.Size()-from)
 	n, _ := f.ReadAt(buf, from)
 	text := strings.TrimRight(string(buf[:n]), "\r\n")
-	if i := strings.IndexByte(text, '\n'); from > 0 && i >= 0 {
-		text = text[i+1:]
+	if from > 0 {
+		_, whole, found := strings.Cut(text, "\n")
+		if t.midLine = !found; found {
+			text = whole
+		} else {
+			text = runlog.FromRune(text)
+		}
 	}
 	if text == "" {
-		return []string{}
+		t.lines = []string{}
+		return t
 	}
-	lines := strings.Split(text, "\n")
-	if len(lines) > tailLines {
-		lines = lines[len(lines)-tailLines:]
+	t.lines = strings.Split(text, "\n")
+	t.lines = t.lines[max(len(t.lines)-tailLines, 0):]
+	for i := range t.lines {
+		t.lines[i] = strings.TrimRight(t.lines[i], "\r")
 	}
-	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], "\r")
-	}
-	return lines
+	return t
 }
 
 func cutLine(t string) string {
