@@ -86,6 +86,9 @@ func (t *textTree) in(texts ...string) []string {
 }
 
 func (t *textTree) goesOn(begun string) bool {
+	if !t.starts[begun[0]] {
+		return false
+	}
 	n := &t.root
 	for begun != "" {
 		i, found := n.child(begun[0])

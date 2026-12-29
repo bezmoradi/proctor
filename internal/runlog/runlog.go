@@ -217,15 +217,14 @@ func FromRune(text string) string {
 	return text
 }
 
-func Cuts(text string) (start, end int) {
-	start, end = -1, -1
+func Cuts(text string) (starts, ends []int) {
 	if note, _, ok := strings.Cut(text, "\n"); ok && strings.HasPrefix(note, startCut) && strings.HasSuffix(note, cutEnd) {
-		start = len(note) + 1
+		starts = []int{len(note) + 1}
 	}
 	if at := strings.LastIndex(text, endCut); at >= 0 && strings.HasSuffix(text, cutEnd) {
-		end = at
+		ends = []int{at}
 	}
-	return start, end
+	return starts, ends
 }
 
 func quote(text string) []byte {

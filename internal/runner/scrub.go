@@ -74,8 +74,8 @@ func (sh *SharedScrub) LearnTexts(texts []string) {
 func (sh *SharedScrub) Clean(t string) string { return sh.s.clean(t) }
 
 func (sh *SharedScrub) CleanLogged(t string) string {
-	start, end := runlog.Cuts(t)
-	return sh.s.cleanCuts(t, start, end)
+	starts, ends := runlog.Cuts(t)
+	return sh.s.cleanCuts(t, starts, ends)
 }
 
 func (sh *SharedScrub) CleanOutput(t string, startCut bool, also []string) string {
@@ -87,11 +87,11 @@ func (sh *SharedScrub) CleanOutput(t string, startCut bool, also []string) strin
 }
 
 func (s *scrubber) cleanOutput(t string, startCut bool) string {
-	start := -1
+	var starts []int
 	if startCut {
-		start = 0
+		starts = []int{0}
 	}
-	return s.cleanCuts(t, start, -1)
+	return s.cleanCuts(t, starts, nil)
 }
 
 func (s *scrubber) know(v, what string) {
@@ -335,19 +335,23 @@ func (s *scrubber) with(o *scrubber) *scrubber {
 	return out
 }
 
-func (s *scrubber) clean(t string) string { return s.hide(t, s.spans(t, 0, len(t))) }
+func (s *scrubber) clean(t string) string { return s.cleanCuts(t, nil, nil) }
 
-func (s *scrubber) cleanCuts(t string, start, end int) string {
+func (s *scrubber) cleanCuts(t string, starts, ends []int) string {
+	return s.hide(t, s.hiddenIn(t, starts, ends))
+}
+
+func (s *scrubber) hiddenIn(t string, starts, ends []int) [][2]int {
 	spans := s.spans(t, 0, len(t))
-	if start >= 0 {
-		spans = append(spans, [2]int{start, start + s.ended(t[start:])})
+	for _, at := range starts {
+		spans = append(spans, [2]int{at, at + s.ended(t[at:])})
 	}
-	if end >= 0 {
-		spans = append(spans, [2]int{end - s.begun(t[:end]), end})
+	for _, at := range append(cutsAt(cutMark, t), ends...) {
+		spans = append(spans, [2]int{at - s.begun(t[:at]), at})
 	}
 	spans = slices.DeleteFunc(spans, func(span [2]int) bool { return span[0] == span[1] })
 	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
-	return s.hide(t, spans)
+	return spans
 }
 
 func (s *scrubber) hide(t string, spans [][2]int) string {
@@ -398,45 +402,37 @@ const (
 	exitedProgram    = " <defunct>"
 )
 
-var afterDriverCut = regexp.MustCompile(`\x{FFFD}?(?:…|\n|"|$)`)
+var (
+	cutMark      = regexp.MustCompile(`\x{FFFD}?(?:…|\.{3,})`)
+	unmarkedCuts = regexp.MustCompile(`\x{FFFD}?(?:\n|"|$)`)
+)
+
+func cutsAt(cut *regexp.Regexp, t string) []int {
+	var ends []int
+	for _, at := range cut.FindAllStringIndex(t, -1) {
+		ends = append(ends, at[0])
+	}
+	return ends
+}
 
 func (s *scrubber) cleanCut(t string) string {
-	long := len(t) >= driverCutAtLeast
-	t = s.clean(t)
-	if !long {
-		return t
+	if len(t) < driverCutAtLeast {
+		return s.clean(t)
 	}
-	return s.hideParts(t)
+	return s.cleanCuts(t, nil, cutsAt(unmarkedCuts, t))
 }
 
 func (s *scrubber) cleanProgramName(t string) string {
 	name, exited := strings.CutSuffix(t, exitedProgram)
-	cut := len(name) >= programNameCut
-	name = s.clean(name)
-	if cut {
-		name = s.hideParts(name)
+	if len(name) >= programNameCut {
+		name = s.cleanCuts(name, nil, cutsAt(unmarkedCuts, name))
+	} else {
+		name = s.clean(name)
 	}
 	if exited {
 		name += exitedProgram
 	}
 	return name
-}
-
-func (s *scrubber) hideParts(t string) string {
-	var b strings.Builder
-	last := 0
-	for _, at := range afterDriverCut.FindAllStringIndex(t, -1) {
-		if at[0] < last {
-			continue
-		}
-		if n := s.begun(t[last:at[0]]); n > 0 {
-			b.WriteString(t[last : at[0]-n])
-			b.WriteString(redact.Mark)
-			last = at[0]
-		}
-	}
-	b.WriteString(t[last:])
-	return b.String()
 }
 
 func (s *scrubber) trimCuts(v any, sh schema.Shape) {
@@ -864,12 +860,12 @@ func scrubAssertions(s *scrubber, as []Assertion) {
 }
 
 func (s *scrubber) response(t string, whole int) string {
-	complete, end := len(t) == whole, -1
-	if !complete {
-		end = len(t)
+	var ends []int
+	if len(t) < whole {
+		ends = []int{len(t)}
 	}
-	t = s.cleanCuts(t, -1, end)
-	if complete && len(t) <= defaultExcerpt {
+	t = s.cleanCuts(t, nil, ends)
+	if ends == nil && len(t) <= defaultExcerpt {
 		return t
 	}
 	return runlog.CutOf(t, defaultExcerpt, whole)
