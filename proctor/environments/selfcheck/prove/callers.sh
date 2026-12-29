@@ -65,6 +65,8 @@ func Growing(n int) int {
 	}
 	return last
 }
+
+func Both(x int) int { return Half(x) + Half(x-1) }
 G
 rules <<'Y'
   - { id: HALF, name: n, function: calc.Half, requires: ["x >= 0"], ensures: ["result == x - result || result == x - result - 1"] }
@@ -80,5 +82,6 @@ rules <<'Y'
   - { id: FIRST, name: n, function: calc.First, requires: ["len(x) > 0"], ensures: ["result == x[0]"] }
   - { id: FIRSTS, name: n, function: calc.Firsts, ensures: ["len(x) == 0 || result == x[0]"] }
   - { id: GROWING, name: n, function: calc.Growing, requires: ["n >= 0", "n <= 1000"], ensures: ["result <= n"], loops: [{ loop: "for i := 0; i < n; i++", keeps: ["i >= 0", "last <= i", "last >= -1", "i <= n"], decreases: "n - i" }] }
+  - { id: BOTH, name: n, function: calc.Both, requires: ["x > -100", "x < 100"], ensures: ["result <= x || x < 1"] }
 Y
 prove

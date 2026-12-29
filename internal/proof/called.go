@@ -131,7 +131,7 @@ func (q *inquiry) callsOutside(ctx context.Context) []string {
 		at := calledAt{x.place, x.what}
 		if input, found := q.callingOutside(at, a); found {
 			noted = append(noted, at)
-			out = append(out, fmt.Sprintf("for %s, the call of %s at %s breaks the requires of every proof of %s; correct the call, or let a proof of %s allow it", q.function.shown(input), x.what, x.place, x.what, x.what))
+			out = append(out, fmt.Sprintf("for %s, the call of %s at %s:%d breaks the requires of every proof of %s; correct the call, or let a proof of %s allow it", q.function.shown(input), x.what, x.place, x.place.Spot, x.what, x.what))
 		}
 	})
 	return out

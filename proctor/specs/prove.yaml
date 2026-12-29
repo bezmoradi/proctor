@@ -2021,7 +2021,7 @@ scenarios:
                 compared: the formula and the compiled function agree in N cases
               PROVEN   BELOW  n
                 compared: the formula and the compiled function agree in N cases
-                note: for x = 0, the call of calc.Half at calc/calc.go:7 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: for x = 0, the call of calc.Half at calc/calc.go:7:32 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
                 note: the proof holds without requires "x > -100"; leave it out, so callers needn't keep to it
               PROVEN   GUARDED  n
                 compared: the formula and the compiled function agree in N cases
@@ -2035,25 +2035,31 @@ scenarios:
                 compared: the formula and the compiled function agree in N cases
               PROVEN   THROUGH  n
                 compared: the formula and the compiled function agree in N cases
-                note: for x = -1, the call of calc.Half at calc/calc.go:29 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: for x = -1, the call of calc.Half at calc/calc.go:29:33 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
               PROVEN   TAKE  n
                 compared: the formula and the compiled function agree in N cases
                 note: the proof holds without requires "a.Balance <= 1000"; leave it out, so callers needn't keep to it
               PROVEN   TAKE-TWICE  n
                 compared: the formula and the compiled function agree in N cases
-                note: for a != nil, a.Balance = 207, a.Limit = 0, n = 149, the call of calc.Account.Take at calc/calc.go:40 breaks the requires of every proof of calc.Account.Take; correct the call, or let a proof of calc.Account.Take allow it
+                note: for a != nil, a.Balance = 354, a.Limit = 0, n = 289, the call of calc.Account.Take at calc/calc.go:40:9 breaks the requires of every proof of calc.Account.Take; correct the call, or let a proof of calc.Account.Take allow it
                 note: the proof holds without requires "a.Balance <= 1000"; leave it out, so callers needn't keep to it
               PROVEN   FIRST  n
                 compared: the formula and the compiled function agree in N cases
               PROVEN   FIRSTS  n
                 compared: the formula and the compiled function agree in N cases
-                note: for x = [] (spare [0]), the call of calc.First at calc/calc.go:55 breaks the requires of every proof of calc.First; correct the call, or let a proof of calc.First allow it
+                note: for x = [] (spare [0]), the call of calc.First at calc/calc.go:55:9 breaks the requires of every proof of calc.First; correct the call, or let a proof of calc.First allow it
               PROVEN   GROWING  n
                 compared: the formula and the compiled function agree in N cases
-                note: for n = 999, the call of calc.Half at calc/calc.go:61 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: for n = 999, the call of calc.Half at calc/calc.go:61:10 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
                 note: the proof holds without requires "n <= 1000"; leave it out, so callers needn't keep to it
+              PROVEN   BOTH  n
+                compared: the formula and the compiled function agree in N cases
+                note: for x = -99, the call of calc.Half at calc/calc.go:66:31 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: for x = -16, the call of calc.Half at calc/calc.go:66:41 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: the proof holds without requires "x > -100"; leave it out, so callers needn't keep to it
+                note: the proof holds without requires "x < 100"; leave it out, so callers needn't keep to it
 
-              13 proofs: 13 proven
+              14 proofs: 14 proven
               int and uint count as 64 bits wide.
               RESULT: PASSED (exit 0, local, non-authoritative)
               exit 0
