@@ -864,11 +864,11 @@ func (s *scrubber) response(t string, whole int) string {
 	if len(t) < whole {
 		ends = []int{len(t)}
 	}
-	t = s.cleanCuts(t, nil, ends)
-	if ends == nil && len(t) <= defaultExcerpt {
-		return t
+	shown := s.cleanCuts(t, nil, ends)
+	if ends == nil && len(shown) <= defaultExcerpt {
+		return shown
 	}
-	return runlog.CutOf(t, defaultExcerpt, whole)
+	return runlog.CutOf(shown, defaultExcerpt, whole-len(t)+len(shown))
 }
 
 var driverCut = regexp.MustCompile(`(?:\n|… )\[([0-9]+) more bytes\]`)
@@ -880,14 +880,14 @@ func (s *scrubber) excerpt(t string) string {
 			whole, cut = whole-len(m[0])+more, true
 		}
 	}
-	t = s.cleanCut(t)
+	shown := s.cleanCut(t)
 	switch {
-	case len(t) <= defaultExcerpt:
-		return t
+	case len(shown) <= defaultExcerpt:
+		return shown
 	case cut:
-		return runlog.CutOf(t, defaultExcerpt, whole)
+		return runlog.CutOf(shown, defaultExcerpt, whole-len(t)+len(shown))
 	}
-	return runlog.CutOfUnknown(t, defaultExcerpt)
+	return runlog.CutOfUnknown(shown, defaultExcerpt)
 }
 
 func (s *scrubber) scrubApproved(tr *TranscriptResult) {
