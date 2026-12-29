@@ -99,7 +99,7 @@
 
 Ctrl-C (SIGINT), SIGTERM and closing the terminal (SIGHUP) end a command cleanly: it starts nothing new, runs `down` for each instance whose `up` it started, stops its drivers, removes its temporary files and exits 2, or 1 when something had already failed. Under `nohup`, closing the terminal doesn't end it. Another signal while `down` runs changes nothing: `down` goes on, for at most its `--down-timeout`.
 
-A program that reads a command's output and leaves, such as `head` in `proctor run 2>&1 | head -1`, interrupts it in the same way (SIGPIPE), at the next line the command writes to that program. When it left before the last lines only, everything has run, but a command that would have passed still exits 2, and [the log of a run](#the-log-of-a-run) has `output_not_written` in its last line. Two commands differ, so that no environment stays up unnoticed:
+A program that reads the output of any command, its help and `--json` included, and leaves, such as `head` in `proctor run 2>&1 | head -1`, interrupts it in the same way (SIGPIPE), at the next line the command writes to that program. When it left before the last lines only, everything has run, but a command that would have passed still exits 2, and [the log of a run](#the-log-of-a-run) has `output_not_written` in its last line. Two commands differ, so that no environment stays up unnoticed:
 
 - `env up` whose output can't be written, for any reason, stops the instance it had kept up, since nobody read its number.
 - `env down` goes on without a reader until it has stopped every instance it was asked to stop, then exits 2.

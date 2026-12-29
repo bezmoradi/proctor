@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"syscall"
 	"time"
@@ -66,6 +67,10 @@ func parentHelp(stderr io.Writer) func(*cobra.Command, []string) error {
 }
 
 func Execute(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == runner.WatchArg {
+		return runner.Watch(args[1:])
+	}
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	out := &output{w: stdout, counts: func(error) bool { return true }}
 	errOut := &output{w: stderr, counts: func(err error) bool { return errors.Is(err, syscall.EPIPE) }}
 	code := execute(args, out, errOut)
@@ -79,9 +84,6 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 }
 
 func execute(args []string, stdout *output, stderr io.Writer) (code int) {
-	if len(args) > 0 && args[0] == runner.WatchArg {
-		return runner.Watch(args[1:])
-	}
 	runner.CoreVersion = Version
 	integrity.Running = integrity.Build{Version: Version, Features: featureReleases(), Repo: proctorRepo}
 	u := &updateCheck{}

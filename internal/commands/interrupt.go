@@ -66,8 +66,6 @@ func interruptContext(outs ...io.Writer) (context.Context, context.CancelFunc) {
 		ends = append(ends, syscall.SIGHUP)
 	}
 	signalled, stop := signal.NotifyContext(context.Background(), ends...)
-	brokenPipe := make(chan os.Signal, 1)
-	signal.Notify(brokenPipe, syscall.SIGPIPE)
 	ctx, cancel := context.WithCancelCause(signalled)
 	watch := func(call func(error)) {
 		for _, w := range outs {
@@ -79,9 +77,6 @@ func interruptContext(outs ...io.Writer) (context.Context, context.CancelFunc) {
 	watch(func(err error) { cancel(fmt.Errorf("the output can't be written: %w", err)) })
 	return ctx, func() {
 		watch(nil)
-		if !unwritten(outs...) {
-			signal.Stop(brokenPipe)
-		}
 		cancel(nil)
 		stop()
 	}
