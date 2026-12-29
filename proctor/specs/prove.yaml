@@ -1675,3 +1675,83 @@ scenarios:
               proctor: writing the output: write /dev/stdout: broken pipe
               it didn't wait for the last proof
               left in TMPDIR: 0
+  - id: PRV-091
+    name: a write of a whole struct that holds an array is UNKNOWN when a list the function takes could be a part of that array, however it is written, and one that can't reach the caller's memory stays PROVEN
+    steps:
+      - id: overlaps
+        do: cli.run
+        with: { command: prove, args: [overlaps] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              UNKNOWN  QUEUE  the array in the struct that holds the list
+                why: calc/calc.go:10: a write of a whole Queue, whose array small the list q.items can be a part of, isn't supported yet
+              UNKNOWN  ONLY-ARRAY  a struct that holds nothing but an array
+                why: calc/calc.go:17: a write of a whole Small, whose array arr the list x can be a part of, isn't supported yet
+              UNKNOWN  KEPT  a list that nothing seems to write
+                why: calc/calc.go:17: a write of a whole Small, whose array arr the list x can be a part of, isn't supported yet
+              UNKNOWN  BY-CALL  a write in a function it calls
+                why: calc/calc.go:21: a write of a whole Small, whose array arr the list x can be a part of, isn't supported yet
+              UNKNOWN  BY-COPY  a write of another struct
+                why: calc/calc.go:29: a write of a whole Small, whose array arr the list x can be a part of, isn't supported yet
+              UNKNOWN  EMBEDDED  an embedded struct with an array of arrays
+                why: calc/calc.go:41: a write of a whole grid, whose array cells the list row can be a part of, isn't supported yet
+              UNKNOWN  STRUCTS  an array of structs
+                why: calc/calc.go:60: a write of a whole Sheet, whose array cells the list row can be a part of, isn't supported yet
+              UNKNOWN  ITEM  an item of a list
+                why: calc/calc.go:70: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  SWAP  two items that change places
+                why: calc/calc.go:75: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  COPY  a copy
+                why: calc/calc.go:80: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  CLEAR  a clear
+                why: calc/calc.go:85: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  APPEND  an append in place
+                why: calc/calc.go:90: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  LOOP  a loop over the items
+                why: calc/calc.go:96: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  ITEM-COPY  an item written over another
+                why: calc/calc.go:126: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  CALLEE-ITEM  an item written in a function it calls
+                why: calc/calc.go:135: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  TWO-FIELDS  two lists in one struct
+                why: calc/calc.go:145: a write of a whole Row, whose array nums the list h.nums can be a part of, isn't supported yet
+              UNKNOWN  NAMED  an array of a named type
+                why: calc/calc.go:159: a write of a whole Named, whose array ids the list ids can be a part of, isn't supported yet
+              UNKNOWN  ALIAS  an array of an alias
+                why: calc/calc.go:164: a write of a whole Named, whose array numbers the list x can be a part of, isn't supported yet
+              UNKNOWN  LIST-IN-ITEM  a list in an item of a list
+                why: calc/calc.go:170: a parameter of type []Lists isn't supported yet
+              UNKNOWN  TO-NUMBER  a pointer to a number in an item
+                why: calc/calc.go:175: a parameter of type *int isn't supported yet
+              UNKNOWN  TO-ITEM  a pointer into an array of an item
+                why: calc/calc.go:180: a pointer that could point to an item of a list isn't supported yet
+              UNKNOWN  TWO-POINTERS  a pointer into the struct behind another one
+                why: calc/calc.go:185: a second pointer, which could point to the same value, isn't supported yet
+              UNKNOWN  ASSIGNED  a struct written from another pointer
+                why: calc/calc.go:190: a second pointer, which could point to the same value, isn't supported yet
+              UNKNOWN  SLICED  a list the function makes of the array itself
+                why: calc/calc.go:197: a slice of an array, q.small of type [4]int, isn't supported yet
+              PROVEN   PACKAGE  a list of the package stays proven
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   FIELD  a field beside the array stays proven
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   OTHER-FIELD  a field of the struct behind the pointer stays proven
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   OTHER-TYPE  a list of another type stays proven
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   LOCAL  a struct of the function's own stays proven
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   MADE  a list of the function's own stays proven
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   PLAIN  a struct without an array stays proven
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   PLAINS  items without an array stay proven
+                compared: the formula and the compiled function agree in N cases
+
+              32 proofs: 8 proven, 24 unknown
+              int and uint count as 64 bits wide.
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              exit 2

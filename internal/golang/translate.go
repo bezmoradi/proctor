@@ -61,6 +61,7 @@ type translator struct {
 	frame       frame
 	order       order
 	given       *givenPointer
+	takenLists  []takenList
 	kept        []proof.List
 	keptPlaces  []place
 	givenErrors bool
@@ -175,6 +176,7 @@ func (t *translator) parameter(f *translation, p *types.Var, unnamed string, at 
 	v := t.fresh(name, of)
 	t.vars[p] = v
 	if pointed {
+		v.given = true
 		set := proof.Variable{Name: name, Type: proof.Bool, Nilable: true, Unnamed: hidden}
 		for i := range v.vars {
 			v.vars[i].Within = name
@@ -195,6 +197,7 @@ func (t *translator) parameter(f *translation, p *types.Var, unnamed string, at 
 		return err
 	}
 	f.Given = append(f.Given, lists...)
+	t.takes(l, lists)
 	if !pointed {
 		t.keepLists(l, lists, position)
 	}

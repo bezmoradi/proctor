@@ -230,8 +230,7 @@ func (t *translator) assignment(s *ast.AssignStmt) error {
 			return err
 		}
 	}
-	t.put(s.Pos(), spots, values)
-	return nil
+	return t.put(s.Pos(), spots, values)
 }
 
 func (t *translator) appendsTo(s *ast.AssignStmt) (bool, error) {
@@ -295,8 +294,7 @@ func (t *translator) keep(at token.Pos, e ast.Expr, target *spot, v value) error
 	if target == nil {
 		return t.store(e, v)
 	}
-	t.put(at, []*spot{target}, []value{v})
-	return nil
+	return t.put(at, []*spot{target}, []value{v})
 }
 
 func (t *translator) changesRead(targets []ast.Expr, spots []*spot) bool {
@@ -401,6 +399,11 @@ func (t *translator) store(e ast.Expr, v value) error {
 	}
 	if to.to != nil || !to.stored {
 		return t.unsupported("an assignment to "+t.describe(e), e.Pos())
+	}
+	if to.given {
+		if err := t.overwrites(to.of, e.Pos()); err != nil {
+			return err
+		}
 	}
 	t.assign(e.Pos(), to.vars, v.parts)
 	return nil

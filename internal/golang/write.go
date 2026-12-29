@@ -119,12 +119,15 @@ func (t *translator) held(s *spot) value {
 	return out
 }
 
-func (t *translator) put(at token.Pos, spots []*spot, values []value) {
+func (t *translator) put(at token.Pos, spots []*spot, values []value) error {
 	var w writes
 	place := map[string]int{}
 	for i, s := range spots {
 		if s == nil {
 			continue
+		}
+		if err := t.overwritesItem(s.memory, s.of, at); err != nil {
+			return err
 		}
 		for k, v := range s.memory.vars[s.leaves.from:s.leaves.to] {
 			n, written := place[v.Name]
@@ -137,6 +140,7 @@ func (t *translator) put(at token.Pos, spots []*spot, values []value) {
 		}
 	}
 	t.write(at, w)
+	return nil
 }
 
 func (t *translator) pin(s *spot) {
@@ -357,6 +361,9 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	if err != nil {
 		return value{}, err
 	}
+	if err := t.overwritesItem(m, m.of, e.Pos()); err != nil {
+		return value{}, err
+	}
 	base, err := t.give(e.Args[0], of)
 	if err != nil {
 		return value{}, err
@@ -494,6 +501,9 @@ func (t *translator) copied(e *ast.CallExpr) (proof.Expr, error) {
 		if err != nil {
 			return err
 		}
+		if err := t.overwritesItem(into, into.of, e.Pos()); err != nil {
+			return err
+		}
 		source, err := t.memory(itemOf(y.of), e.Pos())
 		if err != nil {
 			return err
@@ -522,6 +532,9 @@ func (t *translator) cleared(e *ast.CallExpr) error {
 		}
 		m, err := t.memory(itemOf(of), e.Pos())
 		if err != nil {
+			return err
+		}
+		if err := t.overwritesItem(m, m.of, e.Pos()); err != nil {
 			return err
 		}
 		from := listOf(x.parts)

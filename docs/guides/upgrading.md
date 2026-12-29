@@ -11,6 +11,10 @@ Proctor isn't backward compatible: each release series, such as 0.31, reads only
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
 - The [driver protocol](../reference/driver-protocol.md) is version 3 since 0.31.0 and was version 2 from 0.8.0, so a repository driver needs no edit in a series that doesn't say so.
 
+## 0.31 to 0.32
+
+A proof of a Go function that writes a whole struct with an array in it, such as `*q = Queue{}`, is now UNKNOWN when a slice the function takes could be a part of that array. It could be PROVEN although the write changes that slice's items. Write the fields one by one, or leave the array out of the struct ([Structs](../reference/proofs.md#structs)).
+
 ## 0.30 to 0.31
 
 The [driver protocol](../reference/driver-protocol.md) is now version 3, and Proctor refuses a driver of version 2 (INT-24). In each repository driver, answer `hello` with `protocol` 3 and refuse another number; nothing else needs to change. A driver may now also answer `validate` with `changes`, when one act changes several things ([What `validate` answers](../reference/driver-protocol.md#what-validate-answers)).

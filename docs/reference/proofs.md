@@ -326,6 +326,7 @@ A write to an item is seen by every slice that shares it, the caller's too, and 
 These give UNKNOWN:
 
 - slices of slices, slices of errors or pointers, slices of structs that hold a slice or an error, slices of `struct{}`, arrays, and pointers to an item;
+- a write of a whole struct that holds an array, when a slice the function takes could be a part of that array ([Structs](#structs));
 - a pointer beside a slice whose items hold the pointer's struct, such as `func Put(p *point, x []point)`: the pointer could point to an item;
 - `range` over a text, which gives characters and not bytes, `<` between texts, `[]rune(s)` and `string(r)` of a character;
 - a `range` loop that sets an item, such as `for _, x[0] = range y`;
@@ -349,6 +350,8 @@ Any other loop is settled by [rules at the loop](#rules-at-a-loop), those Procto
 ### Structs
 
 A struct may hold fields of types Proctor doesn't translate, such as fractions, maps or pointers. They can be set from a constant and copied with the struct. Reading one, comparing it or naming it in a rule isn't possible, and the comparison with the compiled function gives it its zero value and doesn't look at it afterwards. The same holds for an unexported field of a type of another module. A struct with more than 256 values isn't translated.
+
+A caller can give a function a slice of an array that sits in a struct, such as `q.small[:1]`. Writing the whole struct then changes the items of that slice, and Proctor doesn't follow arrays. So such a write is UNKNOWN when it reaches the caller's memory, through the pointer or an item of a slice, with an assignment, `copy`, `append` or `clear`, and the items of the array have the type of the items of a slice the function takes. Write the fields that change one by one, as in `q.items = nil`, or leave the array out of the struct.
 
 ### Calls
 
