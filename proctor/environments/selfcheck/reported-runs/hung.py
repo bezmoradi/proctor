@@ -21,8 +21,13 @@ except subprocess.TimeoutExpired:
     ended, said = "went on", ""
 left = "ended"
 if waited:
+    git = int(open(started).read())
+    until = time.monotonic() + 5
     try:
-        os.kill(int(open(started).read()), signal.SIGKILL)
+        while time.monotonic() < until:
+            os.kill(git, 0)
+            time.sleep(0.02)
+        os.kill(git, signal.SIGKILL)
         left = "still ran"
     except ProcessLookupError:
         pass
