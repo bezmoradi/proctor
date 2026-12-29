@@ -181,11 +181,25 @@ func Cut(text string, limit int) string {
 	if len(text) <= limit {
 		return text
 	}
-	n := limit
-	for n > 0 && !utf8.RuneStart(text[n]) {
+	return CutOf(text, limit, len(text))
+}
+
+func CutOf(text string, limit, whole int) string {
+	kept := Head(text, limit)
+	return fmt.Sprintf("%s%s%d of %d%s", kept, endCut, len(kept), whole, cutEnd)
+}
+
+func CutOfUnknown(text string, limit int) string {
+	kept := Head(text, limit)
+	return fmt.Sprintf("%s%s%d%s", kept, endCut, len(kept), cutEnd)
+}
+
+func Head(text string, limit int) string {
+	n := min(limit, len(text))
+	for n > 0 && n < len(text) && !utf8.RuneStart(text[n]) {
 		n--
 	}
-	return text[:n] + fmt.Sprintf("%s%d of %d%s", endCut, n, len(text), cutEnd)
+	return text[:n]
 }
 
 func CutStart(last string, whole int64) string {

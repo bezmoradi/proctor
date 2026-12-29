@@ -832,7 +832,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			fail("value differs")
 			a.explain = r.explainEqual(c.target, c.want, got, red, fact)
 			if c.target == statusPath {
-				a.Response = r.responseCause(fact, red)
+				a.Response, a.responseBytes = r.responseCause(fact, red)
 			}
 		}
 	case "differs":
@@ -1628,7 +1628,7 @@ func cutAdvice(mark, kind string) string {
 	return fmt.Sprintf("the driver keeps only the start of a longer text, so %s can't judge the text after the cut (HTTP-13); assert on a shorter text", kind)
 }
 
-func (r *Runner) responseCause(fact any, red []string) string {
+func (r *Runner) responseCause(fact any, red []string) (text string, whole int) {
 	obj, _ := fact.(map[string]any)
 	if body, isObj := obj["body"].(map[string]any); isObj {
 		var parts []string
@@ -1638,10 +1638,10 @@ func (r *Runner) responseCause(fact any, red []string) string {
 			}
 		}
 		if len(parts) > 0 {
-			return strings.Join(parts, ", ")
+			text = strings.Join(parts, ", ")
+			return text, len(text)
 		}
 	}
-	text := ""
 	switch {
 	case obj[cutTextName] != nil:
 		text, _ = r.redactValue("$."+cutTextName, obj[cutTextName], red).(string)
@@ -1649,12 +1649,10 @@ func (r *Runner) responseCause(fact any, red []string) string {
 		text = CompactJSON(r.redactValue("$.body", obj["body"], red))
 	}
 	if text == "" {
-		return ""
+		return "", 0
 	}
-	if limit := defaultExcerpt + responseSlack; len(text) > limit {
-		text = runlog.Cut(text, limit)
-	}
-	return "body " + text
+	text = "body " + text
+	return runlog.Head(text, defaultExcerpt+responseSlack), len(text)
 }
 
 func CompactJSON(v any) string {

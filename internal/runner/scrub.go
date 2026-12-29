@@ -7,6 +7,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -750,8 +751,8 @@ func (r *Runner) scrubStep(st *StepResult) {
 		st.Repetitions[i].Summary = s.clean(st.Repetitions[i].Summary)
 	}
 	if st.Evidence != nil {
-		st.Evidence.RequestExcerpt = runlog.Cut(s.cleanCut(st.Evidence.RequestExcerpt), defaultExcerpt)
-		st.Evidence.ResponseExcerpt = runlog.Cut(s.cleanCut(st.Evidence.ResponseExcerpt), defaultExcerpt)
+		st.Evidence.RequestExcerpt = s.excerpt(st.Evidence.RequestExcerpt)
+		st.Evidence.ResponseExcerpt = s.excerpt(st.Evidence.ResponseExcerpt)
 	}
 	scrubAssertions(s, st.Assertions)
 	for i := range st.Implied {
@@ -828,9 +829,37 @@ func scrubAssertions(s *scrubber, as []Assertion) {
 		}
 		a.Expected, a.Actual, a.Message, a.Target = s.walk(a.Expected), s.walk(a.Actual), s.clean(a.Message), s.clean(a.Target)
 		if a.Response != "" {
-			a.Response = runlog.Cut(s.clean(a.Response), defaultExcerpt)
+			a.Response = s.response(a.Response, a.responseBytes)
 		}
 	}
+}
+
+func (s *scrubber) response(t string, whole int) string {
+	complete := len(t) == whole
+	t = s.clean(t)
+	if complete && len(t) <= defaultExcerpt {
+		return t
+	}
+	return runlog.CutOf(t, defaultExcerpt, whole)
+}
+
+var driverCut = regexp.MustCompile(`(?:\n|… )\[([0-9]+) more bytes\]`)
+
+func (s *scrubber) excerpt(t string) string {
+	whole, cut := len(t), false
+	for _, m := range driverCut.FindAllStringSubmatch(t, -1) {
+		if more, err := strconv.Atoi(m[1]); err == nil {
+			whole, cut = whole-len(m[0])+more, true
+		}
+	}
+	t = s.cleanCut(t)
+	switch {
+	case len(t) <= defaultExcerpt:
+		return t
+	case cut:
+		return runlog.CutOf(t, defaultExcerpt, whole)
+	}
+	return runlog.CutOfUnknown(t, defaultExcerpt)
 }
 
 func (s *scrubber) scrubApproved(tr *TranscriptResult) {

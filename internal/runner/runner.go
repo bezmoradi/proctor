@@ -130,6 +130,8 @@ type Assertion struct {
 	Elements    *int     `json:"-"`
 	unjudged    string
 	explain     explainer
+
+	responseBytes int
 }
 
 const reportValueBytes = 64 << 10

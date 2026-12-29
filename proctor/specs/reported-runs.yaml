@@ -521,7 +521,7 @@ scenarios:
               none of 1 to 2 is free
               instances 1 and 2 are kept up
   - id: RPR-026
-    name: "a response the report cuts is said to be as long as the application sent it"
+    name: "a response the report cuts, and the excerpts of a request and its response, are said to be as long as they were sent"
     steps:
       - id: long
         do: cli.run
@@ -532,7 +532,15 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: |
               exit 1
-              response: body {"text":"xx… [cut at 4096 of 9016 bytes]
+              A-3000 response {"text":"<3000 x>"}
+              A-3000 request_excerpt {"text":"<3000 x>"}
+              A-3000 response_excerpt {"text":"<3000 x>"}
+              A-9000 response {"text":"<4082 x> [cut at 4096 of 9016 bytes]
+              A-9000 request_excerpt {"text":"<3998 x> [cut at 4096 of 9100 bytes]
+              A-9000 response_excerpt {"text":"<3976 x> [cut at 4096 of 9122 bytes]
+              A-200000 response {"text":"<4082 x> [cut at 4096 of 200016 bytes]
+              A-200000 request_excerpt {"text":"<3996 x> [cut at 4096 of 200102 bytes]
+              A-200000 response_excerpt {"text":"<3974 x> [cut at 4096 of 200124 bytes]
   - id: RPR-027
     name: "a run whose scenarios all pass and that doesn't pass itself says why, also with --brief, and keeps its log when its output can't be written"
     steps:

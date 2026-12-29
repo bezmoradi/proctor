@@ -7,13 +7,22 @@ import http.server, sys
 
 
 class Long(http.server.BaseHTTPRequestHandler):
+    server_version = "long"
+    sys_version = ""
+
     def do_GET(self):
-        body = b'{"text": "' + b"x" * 9000 + b'"}'
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path[1:].isdigit():
+            body = b'{"text": "' + b"x" * int(self.path[1:]) + b'"}'
+        else:
+            return self.send_error(404)
         self.send_response(500)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    do_POST = do_GET
 
     def log_message(self, *said):
         pass
@@ -40,17 +49,21 @@ environment: { up: env/up.sh, down: env/down.sh }
 drivers: { http: { official: http } }
 identities: { anonymous: { type: none } }
 Y
-cat >proctor/specs/a.yaml <<'Y'
-scenarios:
-  - { id: A-1, name: one, steps: [{ id: s, do: http.request, identity: anonymous, with: { method: GET, path: /long }, expect: { equal: { $.status: 200, $.body.text: short } } }] }
-Y
+{
+	echo 'scenarios:'
+	for n in 3000 9000 200000; do
+		echo "  - { id: A-$n, name: one, steps: [{ id: s, do: http.request, identity: anonymous, waive: { EXE-07: the server keeps nothing }, with: { method: POST, path: /$n, body: { text: \"\${fill($n)}\" } }, expect: { equal: { \$.status: 200, \$.body.text: short } } }] }"
+	done
+} >proctor/specs/a.yaml
 commit base
 proctor run --no-progress --json >"$tmp/run.json" 2>"$tmp/err"
 echo "exit $?"
 python3 -I - "$tmp/run.json" <<'P'
 import json, re, sys
 
-steps = json.load(open(sys.argv[1]))["scenarios"][0]["steps"]
-said = {a["response"] for s in steps for a in s.get("assertions", []) if "response" in a}
-print("response:", *(re.sub(r"x{10,}", "xx…", text) for text in said))
+for scenario in json.load(open(sys.argv[1]))["scenarios"]:
+    step = scenario["steps"][0]
+    texts = [a["response"] for a in step["assertions"] if "response" in a] + [step["evidence"][k] for k in ("request_excerpt", "response_excerpt")]
+    for what, text in zip(("response", "request_excerpt", "response_excerpt"), texts):
+        print(scenario["id"], what, re.sub(r"x{10,}", lambda run: f"<{len(run[0])} x>", text[text.index("{"):]))
 P

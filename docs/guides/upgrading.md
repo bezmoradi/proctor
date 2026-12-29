@@ -38,7 +38,7 @@ In a transcript or an approved log, a saved value of fewer than 4 characters tha
 
 A run whose `PROCTOR_ENV_FILE` can't be deleted after `down` now exits 2 and names the file, and a temporary folder that can't be removed is named on stderr ([What the scripts get](environments.md#what-the-scripts-get)).
 
-A response or a log line that a report cuts at 4096 bytes now says how long the whole text was; it gave the length after a first cut, such as `[cut at 4096 of 4124 bytes]` ([Reports](../reference/reports.md)).
+A response, an excerpt or a log line that a report cuts at 4096 bytes now says how long the whole text was, such as `[cut at 4096 of 200016 bytes]`; it gave the length after a first cut. An excerpt whose driver doesn't say that length ends in `[cut at 4096 bytes]` ([Reports](../reference/reports.md#steps)).
 
 `proctor run --brief` now has a line for what stopped one instance while the others ran every scenario, such as a failed fixture, and for secrets in the application's log; it printed only a `RESULT` that wasn't PASSED ([Brief run output](../reference/cli.md#brief-run-output)).
 
