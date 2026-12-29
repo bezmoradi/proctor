@@ -113,7 +113,7 @@ func (d *Driver) routes(ctx context.Context) (simRoutes, error) {
 	case *rs.Sim != SimName:
 		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %q, and this fake reads %s; point the endpoint at %s", RoutesPath, *rs.Sim, d.simName(), d.simName())
 	case rs.Mode == "otel":
-		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s otel, the telemetry sim, and driver mode is %s; read it with a driver declared as official: otel, or point the endpoint at a %s", RoutesPath, SimName, d.mode, d.simName())
+		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s otel, the telemetry receiver, and driver mode is %s; read it with a driver declared as official: otel, or point the endpoint at a %s", RoutesPath, SimName, d.mode, d.simName())
 	case rs.Mode != d.mode:
 		return simRoutes{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered as %s %s, and driver mode is %s; point the endpoint at a %s, or set the driver's policy mode to %s", RoutesPath, SimName, orNone(rs.Mode), d.mode, d.simName(), orNone(rs.Mode))
 	case d.mode == ModeMCP && rs.Servers == nil:

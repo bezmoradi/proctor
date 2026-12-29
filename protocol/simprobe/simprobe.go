@@ -97,5 +97,5 @@ func judge(what string, resp *http.Response, t Target) protocol.Proof {
 	case t.Allowed:
 		return protocol.Proof{Name: ProofName, Status: protocol.ProofUnproven, Detail: fmt.Sprintf("%s answered as %s, a Proctor sim, which policy %s: true allows", what, sim, Key)}
 	}
-	return protocol.Proof{Name: ProofName, Status: protocol.ProofFailed, Detail: fmt.Sprintf("%s answered as %s, a Proctor sim, so the steps would check a fake instead of the application (%s); point %s at the application, or, when the program under test is itself a sim, as in Proctor's own checks, set %s: true in the driver's policy, which an authoritative run refuses", what, sim, Rule, t.Field, Key)}
+	return protocol.Proof{Name: ProofName, Status: protocol.ProofFailed, Detail: fmt.Sprintf("%s answered as %s, a Proctor sim, so the steps would check that sim instead of the application (%s); point %s at the application, or, when the program under test is itself a sim, as in Proctor's own checks, set %s: true in the driver's policy, which an authoritative run refuses", what, sim, Rule, t.Field, Key)}
 }
