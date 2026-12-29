@@ -8,9 +8,32 @@ import (
 	"io"
 	"mime"
 	"strings"
+	"unicode/utf8"
 )
 
 func Decode(b []byte) (any, error) {
+	v, err := decode(b)
+	if err == nil {
+		err = notText(b)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+func notText(b []byte) error {
+	for at := 0; at < len(b); {
+		r, size := utf8.DecodeRune(b[at:])
+		if r == utf8.RuneError && size == 1 {
+			return fmt.Errorf("invalid UTF-8 at byte %d", at)
+		}
+		at += size
+	}
+	return nil
+}
+
+func decode(b []byte) (any, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	var v any
@@ -29,9 +52,12 @@ func AtEnd(dec *json.Decoder) bool {
 }
 
 func DecodeStrict(b []byte) (value any, reason string, syntaxOK bool) {
-	v, err := Decode(b)
+	v, err := decode(b)
 	if err != nil {
 		return nil, err.Error(), false
+	}
+	if why := notText(b); why != nil {
+		return nil, why.Error(), true
 	}
 	if k, dup := DuplicateKey(b); dup {
 		return nil, fmt.Sprintf("duplicate object key %q", k), true

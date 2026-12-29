@@ -160,6 +160,9 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		}
 		briefLine(w, string(runner.NotRun), what, g.text)
 	}
+	for _, n := range assertionNotes(d.Scenarios) {
+		briefLine(w, "NOTE", n.where, n.text)
+	}
 	if d.Aborted {
 		briefLine(w, "ABORTED", "", abortedWhy)
 	}

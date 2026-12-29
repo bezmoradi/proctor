@@ -120,6 +120,7 @@ type Assertion struct {
 	Present     bool     `json:"present"`
 	Result      Result   `json:"result"`
 	Message     string   `json:"message,omitempty"`
+	Note        string   `json:"note,omitempty"`
 	Response    string   `json:"response,omitempty"`
 	CutAt       int      `json:"cut_at,omitempty"`
 	Overflow    bool     `json:"overflow,omitempty"`

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
@@ -266,6 +267,9 @@ func functionError(inv invocation) map[string]any {
 func strictJSON(b []byte) (any, string) {
 	if len(bytes.TrimSpace(b)) == 0 {
 		return nil, "the text is empty"
+	}
+	if !utf8.Valid(b) {
+		return nil, "the text holds bytes that aren't UTF-8"
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()

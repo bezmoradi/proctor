@@ -277,6 +277,8 @@ func (rs *Routes) keepBody(e *Entry, contentType string, body capture, k keptBod
 	switch {
 	case !k.hidden:
 		e.BodyInvalid = reason
+	case !utf8.Valid(body.raw):
+		e.BodyInvalid = "the body holds bytes that aren't UTF-8 text"
 	case syntaxOK:
 		e.BodyInvalid = "an object holds a key twice"
 	default:

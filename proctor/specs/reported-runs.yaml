@@ -994,3 +994,37 @@ scenarios:
               lines left 01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
               env up    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
               env down  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+  - id: RPR-042
+    name: JSON with a byte that isn't UTF-8 text fails every claim on the body, and an absent that passes beside a field written almost the same prints a note
+    steps:
+      - id: bytes
+        do: cli.run
+        with: { command: reported-runs, args: [bytes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              FAIL     BROKEN     BROKEN
+                         cause: s failed first: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: invalid UTF-8 at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+                                  equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: invalid UTF-8 at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              PASS     WHOLE      WHOLE
+              PASS     MISTYPED   MISTYPED
+              PASS     OTHER-CASE OTHER-CASE
+              PASS     UNLIKE     UNLIKE
+              NOTE     MISTYPED step s, absent $.body.erorr: $.body has error, which is written almost like erorr, and absent passes for a mistyped path; if you meant that field, correct the path
+              NOTE     OTHER-CASE step s, absent $.body.error_code: $.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              == --brief
+              PROCTOR FAIL: BROKEN step s: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: invalid UTF-8 at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              PROCTOR NOTE: MISTYPED step s, absent $.body.erorr: $.body has error, which is written almost like erorr, and absent passes for a mistyped path; if you meant that field, correct the path
+              PROCTOR NOTE: OTHER-CASE step s, absent $.body.error_code: $.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path
+              RESULT: FAILED: 1 failed, 0 errors, 0 not run, 4 passed of 5 scenarios (exit 1, local, non-authoritative)
+              exit 1
+              == the JSON report
+                            "target": "$.body.erorr",
+                            "note": "$.body has error, which is written almost like erorr, and absent passes for a mistyped path; if you meant that field, correct the path"
+                            "target": "$.body.error_code",
+                            "note": "$.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path"
+                            "target": "$.body.password",
+                            "target": "$.body.ids",

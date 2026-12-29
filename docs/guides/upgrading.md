@@ -19,6 +19,8 @@ A proof of a Go function that reads a package-level variable is now UNKNOWN when
 
 The line for a driver that stopped while its steps were checked now counts invariants and fixture steps too, which had a line each, and no longer counts steps that another copy of the driver had checked.
 
+A JSON answer with bytes that aren't UTF-8 text is no longer read as JSON: its text is `$.body_text`, `$.body_invalid` says at which byte, and every assertion on `$.body` fails (HTTP-10). Before, such a byte became `\uFFFD` and the answer could pass. Correct how the application encodes its text. The same holds for JSON that the other drivers and the simulators read, such as a program's output or a message.
+
 ## 0.30 to 0.31
 
 The [driver protocol](../reference/driver-protocol.md) is now version 3, and Proctor refuses a driver of version 2 (INT-24). In each repository driver, answer `hello` with `protocol` 3 and refuse another number; nothing else needs to change. A driver may now also answer `validate` with `changes`, when one act changes several things ([What `validate` answers](../reference/driver-protocol.md#what-validate-answers)).

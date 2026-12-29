@@ -552,6 +552,7 @@ var features = []feature{
 	{"report.any_closest_actual", "0.25.0"},
 	{"report.assertion_at", "0.8.0"},
 	{"report.assertion_differences", "0.8.0"},
+	{"report.assertion_note", "0.32.0"},
 	{"report.assertion_redacted", "0.8.0"},
 	{"report.assertion_secrets", "0.8.0"},
 	{"report.claim_differences", "0.8.0"},

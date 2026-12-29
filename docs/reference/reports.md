@@ -359,6 +359,7 @@ A repeated step's `message` names the repetition that didn't pass, and its `asse
 | `present` | boolean | | whether the path was in the fact |
 | `result` | text | | `PASS` or `FAIL` |
 | `message` | text | when it didn't pass | why |
+| `note` | text | on an `absent` that passed beside a field with almost the same name | which field, so a mistyped path is seen ([Matchers](specifications.md#matchers), feature `report.assertion_note`) |
 | `response` | text | a failed `equal` on an http step's `$.status` | the response's top-level `error` and `message`, or the start of the body ([http](drivers/apis.md#http)) |
 | `cut_at` | number | when the value was cut | the bytes the driver kept |
 | `overflow` | boolean | when the driver left records out of the list the claim reads, or cut one short | `true` |

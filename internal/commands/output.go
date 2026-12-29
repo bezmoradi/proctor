@@ -574,6 +574,9 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		writeHandles(w, sc)
 		writeAppLogs(w, sc.AppLogs)
 	}
+	for _, n := range assertionNotes(out.Scenarios) {
+		fmt.Fprintf(w, "NOTE     %s: %s\n", safe(n.where), safe(n.text))
+	}
 	writeWaitNote(w, out)
 	writeLogSecrets(w, out.LogSecrets)
 	s := out.Summary
@@ -596,6 +599,27 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, resultNote(out))
 	}
 	writePassesWithHelp(w, out.Summary.PassesWithHelp)
+}
+
+type assertionNote struct{ where, text string }
+
+func assertionNotes(scenarios []runner.ScenarioResult) []assertionNote {
+	var out []assertionNote
+	for _, sc := range scenarios {
+		id := sc.ID
+		if sc.Table != "" {
+			id = sc.Table
+		}
+		for _, st := range sc.Steps {
+			for _, a := range st.Assertions {
+				n := assertionNote{fmt.Sprintf("%s step %s, %s %s", id, st.ID, a.Kind, a.Target), a.Note}
+				if a.Note != "" && !slices.Contains(out, n) {
+					out = append(out, n)
+				}
+			}
+		}
+	}
+	return out
 }
 
 func resultNote(out *runner.Outcome) string {

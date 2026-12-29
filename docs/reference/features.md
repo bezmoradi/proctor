@@ -555,6 +555,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `report.any_closest_actual` | A failed `any` that claims values of the elements reports its closest element as `actual`, not the whole list, and a claim on an empty list says the list is empty | No |
 | `report.assertion_at` | An assertion whose path holds a filter or negative index gives the path it resolved to in `at` | No |
 | `report.assertion_differences` | A failed `equal`, `unordered` or `matches` says in `differences` where the value differs, and the terminal cuts a value longer than 200 bytes | No |
+| `report.assertion_note` | An `absent` that passes beside a field with almost the same name has a `note` that names it, and the run prints it as NOTE, also with `--brief` ([Matchers](specifications.md#matchers)) | No |
 | `report.assertion_redacted` | An assertion's `redacted` says why each value it shows as `[redacted]` because of its path is hidden | No |
 | `report.assertion_secrets` | An assertion that didn't pass names, in `secrets`, what its `expected` or `actual` holds that Proctor shows as `[redacted]` | No |
 | `report.claim_differences` | A failed `any` names its closest element and the claim keys it differs at, and says in `differences` where its values differ | No |
