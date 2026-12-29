@@ -190,7 +190,7 @@ func observesText(c *model.Config, st model.Step) (string, bool) {
 	return "", false
 }
 
-func (d *stepDiff) compareObservation(b, h model.Step, verify bool) (bool, bool, bool) {
+func (d *stepDiff) compareObservation(b, h model.Step, verify, withChanged bool) (bool, bool, bool) {
 	why, observes := observesText(d.hc, h)
 	if !observes {
 		why, observes = observesText(d.bc, b)
@@ -198,7 +198,6 @@ func (d *stepDiff) compareObservation(b, h model.Step, verify bool) (bool, bool,
 	if !observes || !verify && len(b.Save) == 0 && len(h.Save) == 0 {
 		return false, false, false
 	}
-	withChanged := canonical(b.With) != canonical(h.With)
 	if withChanged {
 		d.weaken("observation_changed", 0, "%s, and what it reads changed: with %s became %s; its expectations and saves may now hold on a value that doesn't show what the scenario checks", why, shownWith(b.With), shownWith(h.With))
 	}

@@ -38,7 +38,7 @@ func compareTampering(repo *records, configPath string, protected []string, base
 		return err
 	}
 	ab, ah := bb, hb
-	if len(bb)+len(hb) > 0 || slices.ContainsFunc(res.Expectations, func(e ExpectationChange) bool { return e.What == whatIdentity }) {
+	if len(bb)+len(hb) > 0 || slices.ContainsFunc(res.Expectations, identityChange) {
 		if ab, err = reader.read(b.tree, protected); err != nil {
 			return err
 		}

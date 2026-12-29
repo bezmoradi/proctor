@@ -42,6 +42,8 @@ func (c *Config) BurstCopies(st *Step) []map[string]any {
 	return out
 }
 
+func CopyName(i int) string { return fmt.Sprintf("with.%s[%d]", copiesArg, i) }
+
 func (c *Config) named(st *Step, own, key string) []Named {
 	var out []Named
 	if own != "" {
@@ -49,7 +51,7 @@ func (c *Config) named(st *Step, own, key string) []Named {
 	}
 	for i, cp := range c.BurstCopies(st) {
 		if name, _ := cp[key].(string); name != "" {
-			out = append(out, Named{Copy: fmt.Sprintf("with.%s[%d]", copiesArg, i), Name: name})
+			out = append(out, Named{Copy: CopyName(i), Name: name})
 		}
 	}
 	return out

@@ -54,17 +54,7 @@ type sentCredential struct {
 }
 
 func sentCredentials(b, h model.Step, bc, hc *model.Config) []sentCredential {
-	out := []sentCredential{{"the step", b.Identity, h.Identity}}
-	now := map[string]string{}
-	for _, id := range hc.IdentitiesOf(&h) {
-		now[id.Copy] = id.Name
-	}
-	for _, id := range bc.IdentitiesOf(&b) {
-		if name, kept := now[id.Copy]; kept && id.Copy != "" {
-			out = append(out, sentCredential{id.Copy, id.Name, name})
-		}
-	}
-	return out
+	return append([]sentCredential{{"the step", b.Identity, h.Identity}}, compareCopies(b, h, bc, hc).senders...)
 }
 
 func credentialSource(identity string, sources map[string]model.CredentialSource, c *model.Config) (string, bool) {

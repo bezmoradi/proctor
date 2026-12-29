@@ -2366,15 +2366,23 @@ func (d *stepDiff) compare(b, h model.Step, verify bool) {
 	default:
 		d.change("do", b.Do, h.Do)
 	}
-	withFlagged, onFlagged, saveFlagged := d.compareObservation(b, h, verify)
-	if !withFlagged && canonical(b.With) != canonical(h.With) {
+	copies := compareCopies(b, h, d.bc, d.hc)
+	withChanged := !copies.onlyPeople && canonical(b.With) != canonical(h.With)
+	withFlagged, onFlagged, saveFlagged := d.compareObservation(b, h, verify, withChanged)
+	if !withFlagged && withChanged {
 		d.change("changed action", shownWith(b.With), shownWith(h.With))
 	}
 	d.change("changed action", "as "+orNone(b.As), "as "+orNone(h.As))
 	if !onFlagged {
 		d.change("changed action", "on "+orNone(b.On), "on "+orNone(h.On))
 	}
-	d.change("identity", orNone(b.Identity), orNone(h.Identity))
+	d.change(whatIdentity, orNone(b.Identity), orNone(h.Identity))
+	for _, s := range copies.senders {
+		d.change(whatCopyIdentity+s.whose, orNone(s.was), orNone(s.now))
+	}
+	for _, gone := range copies.removed {
+		d.weaken(stepIdentityChanged, 0, "%s, which acted as %s, was removed, and no other copy acts as %s: the burst no longer shows what happens when that user races; judge whether its expectations still prove what they did", gone.Copy, gone.Name, gone.Name)
+	}
 	switch {
 	case b.Variant != "" && h.Variant == "":
 		d.weaken("variant_removed", 0, "credential variant %s is no longer used; the step now acts with the identity's own credential", b.Variant)

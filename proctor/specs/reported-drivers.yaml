@@ -339,7 +339,7 @@ scenarios:
               cleanup: exit 1: RESULT: FAILED
               cleanup: NOT_RUN cleanup_unguarded True
   - id: RPD-019
-    name: "proctor diff lists a removed copy of an http.burst and one with another identity, path or method"
+    name: "proctor diff lists a removed copy of an http.burst and one with another path or method, and calls it a weakening when a copy acts as another person or the only copy of a person is gone, also when the copies moved, but not when a person was renamed everywhere"
     steps:
       - id: burst
         do: cli.run
@@ -350,11 +350,19 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: |
               removed-copy: exit 0: changed action|copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/cancel"}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
-              other-person: exit 0: changed action|copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"a"}},{"identity":"ana","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
-              no-person: exit 0: changed action|copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"a"}},{"path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              other-person: exit 0: step_identity_changed D-1 race: identity ben became ana: with.copies[1] now acts|step_identity_changed D-3 three: identity ben became ana: with.copies[2] now acts
+              no-person: exit 0: step_identity_changed D-1 race: identity ben became ana: with.copies[1] now acts|step_identity_changed D-3 three: identity ben became ana: with.copies[2] now acts
               other-path: exit 0: changed action|copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/pay"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
               other-method: exit 0: changed action|copies":[{"body":{"by":"a"}},{"identity":"ben","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"a"}},{"identity":"ben","method":"PUT","path":"/orders/o-$${run.id}/cancel"},{}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
-              other-reader: exit 0: observation_changed|copies":[{},{"identity":"ben"}],"method":"GET","path":"/me"} became {"copies":[{},{"identity":"ana"}],"method":"GET","path":"/me"}; its expectations and saves may now hold on a value that doesn't show what the scenario checks
+              other-reader: exit 0: step_identity_changed D-2 look: identity ben became ana: with.copies[1] now acts
+              minted-person: exit 0: credential_source_changed
+              no-minted-person: exit 0: credential_source_changed
+              removed-person: exit 0: step_identity_changed|with.copies[2], which acted as ben, was removed|changed action|copies":[{},{"identity":"eve"},{"body":{"by":"c"},"identity":"ben"}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{},{"identity":"eve"}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              number: exit 0: credential_source_changed|step_identity_changed D-3 three: identity ben became ana: with.copies[2] now acts|changed action|copies":[{},{"identity":"eve"},{"body":{"by":"c"},"identity":"ben"}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":3,"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              moved: exit 0: changed action|copies":[{},{"identity":"eve"},{"body":{"by":"c"},"identity":"ben"}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"c"},"identity":"ben"},{},{"identity":"eve"}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              moved-and-other-person: exit 0: step_identity_changed D-3 three: identity ben became ana: with.copies[0] (with.copies[2] before) now acts|changed action|copies":[{},{"identity":"eve"},{"body":{"by":"c"},"identity":"ben"}],"method":"POST","path":"/orders/o-$${run.id}/pay"} -> {"copies":[{"body":{"by":"c"},"identity":"ana"},{},{"identity":"eve"}],"method":"POST","path":"/orders/o-$${run.id}/pay"}
+              renamed: exit 0: 0 weakenings, 0 changed actions or expectations
+              renamed-in-one: exit 0: step_identity_changed D-3 three: identity ben became bob: with.copies[2] now acts
   - id: RPD-020
     name: "discover runs an http.burst of different requests in a sequence, and refuses it as a write or move of a model"
     steps:
