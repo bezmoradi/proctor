@@ -400,10 +400,11 @@ func (t *translator) store(e ast.Expr, v value) error {
 	if to.to != nil || !to.stored {
 		return t.unsupported("an assignment to "+t.describe(e), e.Pos())
 	}
-	if to.given {
+	if to.given != "" {
 		if err := t.overwrites(to.of, e.Pos()); err != nil {
 			return err
 		}
+		t.setsUnread(to.given, to.of)
 	}
 	t.assign(e.Pos(), to.vars, v.parts)
 	return nil

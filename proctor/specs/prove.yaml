@@ -216,7 +216,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== no-difference\nBROKEN   SAME  n\n  breaks: !result\n  with: a = 123456789012345, b = 987654321098765\n  gives: result = true\nPROVEN   NEVER  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   STOPS  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PUTS  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LONG  n\n  compared: the formula and the compiled function agree in N cases\n5 proofs: 4 proven, 1 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== an-early-end\nUNKNOWN  NEVER  n\n  why: Proctor's own steps and the compiled function disagree on what is calculated: for a = 7, b = 6364136223846793006 Proctor goes on with \"a\" at calc/calc.go:23, and the function ends there; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "== no-difference\nBROKEN   SAME  n\n  breaks: !result\n  with: a = 123456789012345, b = 987654321098765\n  gives: result = true\nPROVEN   NEVER  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   STOPS  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PUTS  n\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change list, and no ensures of a proof of it names after(list); say there what may become of it\nPROVEN   LONG  n\n  compared: the formula and the compiled function agree in N cases\n5 proofs: 4 proven, 1 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== an-early-end\nUNKNOWN  NEVER  n\n  why: Proctor's own steps and the compiled function disagree on what is calculated: for a = 7, b = 6364136223846793006 Proctor goes on with \"a\" at calc/calc.go:23, and the function ends there; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: middle-2
         do: cli.run
         with: { command: prove, args: [middle, 2/3] }
@@ -646,7 +646,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   TWICE-2  two lists that grew beyond the room have their own\n  compared: the formula and the compiled function agree in N cases\nPROVEN   JOIN-1  a list of any length behind another\n  compared: the formula and the compiled function agree in N cases\nBROKEN   JOIN-2  the wrong list comes first\n  breaks: result[0] == x[0]\n  with: x = [1], y = [2]\n  gives: result = [2, 1], after(x) = [1], after(y) = [2]\nPROVEN   THREE-1  a list that starts as nil\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-1  the new capacity is enough\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 4 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nUNKNOWN  SPOTS-1  whether two lists share memory depends on the room Go chose\n  why: for n = 0 it depends on the capacity Go picks for a longer list, which Go doesn't promise, so a rule may hold today and break with another Go release; let the rules hold for every capacity that is large enough\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "PROVEN   TWICE-2  two lists that grew beyond the room have their own\n  compared: the formula and the compiled function agree in N cases\nPROVEN   JOIN-1  a list of any length behind another\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change y, and no ensures of a proof of it names after(y); say there what may become of it\nBROKEN   JOIN-2  the wrong list comes first\n  breaks: result[0] == x[0]\n  with: x = [1], y = [2]\n  gives: result = [2, 1], after(x) = [1], after(y) = [2]\nPROVEN   THREE-1  a list that starts as nil\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-1  the new capacity is enough\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 4 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nUNKNOWN  SPOTS-1  whether two lists share memory depends on the room Go chose\n  why: for n = 0 it depends on the capacity Go picks for a longer list, which Go doesn't promise, so a rule may hold today and break with another Go release; let the rules hold for every capacity that is large enough\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-040
     name: "make, copy, clear and a list written out give what Go gives, an overlapping copy and the panics of make included, and a copy into a list that is too short, too early or behind zeros is BROKEN"
     steps:
@@ -703,7 +703,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   SECOND-1  a called function writes into a part of the list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SECOND-2  a called function writes into the wrong part\n  breaks: after(x)[1] == v\n  with: x = [1, 2], v = 9\n  gives: after(x) = [9, 2]\nBROKEN   SECOND-3  a panic of a called function is shown at its line\n  breaks: it panics: index out of range, at calc/calc.go:5\n  with: x = [1], v = 9\nPROVEN   TURN-1  two calls that swap\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TURN-2  the second swap takes the wrong item\n  breaks: after(x)[0] == x[1]\n  with: x = [1, 2, 3]\n  gives: after(x) = [3, 1, 2]\nPROVEN   ADD-1  a called function gives back the longer list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ADD-2  the length of the caller stays\n  breaks: len(result) == len(x) + 1\n  with: x = [1], v = 2\n  gives: result = [1], after(x) = [1]\nPROVEN   PUSH-1  a list behind a pointer grows\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PUSH-2  the longer list is not kept\n  breaks: len(after(s.items)) == len(s.items) + 1\n  with: s != nil, s.items = [1], v = 2\n  gives: after(s.items) = [1]\nPROVEN   KEEP-1  a write of a called function is read behind the call\n  compared: the formula and the compiled function agree in N cases\n\n10 proofs: 5 proven, 5 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   SECOND-1  a called function writes into a part of the list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SECOND-2  a called function writes into the wrong part\n  breaks: after(x)[1] == v\n  with: x = [1, 2], v = 9\n  gives: after(x) = [9, 2]\nBROKEN   SECOND-3  a panic of a called function is shown at its line\n  breaks: it panics: index out of range, at calc/calc.go:5\n  with: x = [1], v = 9\nPROVEN   TURN-1  two calls that swap\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TURN-2  the second swap takes the wrong item\n  breaks: after(x)[0] == x[1]\n  with: x = [1, 2, 3]\n  gives: after(x) = [3, 1, 2]\nPROVEN   ADD-1  a called function gives back the longer list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ADD-2  the length of the caller stays\n  breaks: len(result) == len(x) + 1\n  with: x = [1], v = 2\n  gives: result = [1], after(x) = [1]\nPROVEN   PUSH-1  a list behind a pointer grows\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PUSH-2  the longer list is not kept\n  breaks: len(after(s.items)) == len(s.items) + 1\n  with: s != nil, s.items = [1], v = 2\n  gives: after(s.items) = [1]\nPROVEN   KEEP-1  a write of a called function is read behind the call\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change x, and no ensures of a proof of it names after(x); say there what may become of it\n\n10 proofs: 5 proven, 5 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-043
     name: "with rules at the loop, filling and reversing a list and a filter with append are settled for a list of any length, and a loop that ends early, turns twice or reuses the list is BROKEN"
     steps:
@@ -749,7 +749,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   UNIQUE-1  a sorted list of any length loses its duplicates in place\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "PROVEN   UNIQUE-1  a sorted list of any length loses its duplicates in place\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change x, and no ensures of a proof of it names after(x); say there what may become of it\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
       - id: sorts-5
         do: cli.run
         with: { command: prove, args: [sorts, 5/5] }
@@ -799,7 +799,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== no-difference\nPROVEN   CAT-1  a list behind another\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CAT-2  the same through a called function\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CAT-3  the same before a loop of any length\n  compared: the formula and the compiled function agree in N cases\n3 proofs: 3 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "== no-difference\nPROVEN   CAT-1  a list behind another\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change y, and no ensures of a proof of it names after(y); say there what may become of it\nPROVEN   CAT-2  the same through a called function\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change y, and no ensures of a proof of it names after(y); say there what may become of it\nPROVEN   CAT-3  the same before a loop of any length\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change y, and no ensures of a proof of it names after(y); say there what may become of it\n3 proofs: 3 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
       - id: leaves-2
         do: cli.run
         with: { command: prove, args: [leaves, 2/3] }
@@ -918,7 +918,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   ROOM-10  a list that is filled in place and no rule at all\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\nPROVEN   ROOM-11  a list that is filled in place and a rule about how many\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-12  a list with room for a loop that counts down\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\n\n3 proofs: 3 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "PROVEN   ROOM-10  a list that is filled in place and no rule at all\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\nPROVEN   ROOM-11  a list that is filled in place and a rule about how many\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change x, and no ensures of a proof of it names after(x); say there what may become of it\nPROVEN   ROOM-12  a list with room for a loop that counts down\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\n\n3 proofs: 3 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
   - id: PRV-055
     name: "lists of text are settled like lists of numbers: two lists are compared in a loop, and texts made in a loop stay as they are in later turns"
     steps:
@@ -1489,7 +1489,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   PAY-1  a payment stays under the limit\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"a.limit - a.spent <= 9\"; leave it out, so callers needn't keep to it\n  killed            LIMIT  the limit isn't checked\n    breaks: after(a.spent) <= a.limit\n    with: a != nil, a.spent = 15, a.limit = 16, a.seen = 0, amount = 6\n    gives: result = true, after(a.spent) = 21, after(a.limit) = 16, after(a.seen) = 0\n  survived          SEEN  seen isn't reset\n    why: the proof is PROVEN with this edit too: make ensures ask for more, or, if the edit changes nothing the function does, remove the mutant\n  invalid           TYPE  an edit that doesn't compile\n    why: the package in calc doesn't compile: calc/calc.go:10:13: undefined: total; correct the edit\nPROVEN   SUM-1  a sum of up to three small items is small\n  compared: the formula and the compiled function agree in N cases\n  killed_by_panic   PAST  the loop reads one item too many\n    breaks: it panics: index out of range, at calc/calc.go:17\n    with: x = []\n    why: no input breaks a rule of ensures, and a panic breaks every proof, whatever its rules say\n  unknown           ENDLESS  the loop never ends\n    why: calc/calc.go:16: the loop \"for i := 0; i < len(x); i += 0\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\n  killed            TWICE  each item counts twice\n    breaks: result <= 27\n    with: x = [8, 8]\n    gives: result = 32, after(x) = [8, 8]\n\n2 proofs: 2 proven\n6 mutants: 2 killed, 1 killed_by_panic, 1 survived, 1 unknown, 1 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\nthe working files are as they were\n"
+            $.stdout_text: "PROVEN   PAY-1  a payment stays under the limit\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change a.seen, and no ensures of a proof of it names after(a.seen); say there what may become of it\n  note: the proof holds without requires \"a.limit - a.spent <= 9\"; leave it out, so callers needn't keep to it\n  killed            LIMIT  the limit isn't checked\n    breaks: after(a.spent) <= a.limit\n    with: a != nil, a.spent = 15, a.limit = 16, a.seen = 0, amount = 6\n    gives: result = true, after(a.spent) = 21, after(a.limit) = 16, after(a.seen) = 0\n  survived          SEEN  seen isn't reset\n    why: the proof is PROVEN with this edit too: make ensures ask for more, or, if the edit changes nothing the function does, remove the mutant\n  invalid           TYPE  an edit that doesn't compile\n    why: the package in calc doesn't compile: calc/calc.go:10:13: undefined: total; correct the edit\nPROVEN   SUM-1  a sum of up to three small items is small\n  compared: the formula and the compiled function agree in N cases\n  killed_by_panic   PAST  the loop reads one item too many\n    breaks: it panics: index out of range, at calc/calc.go:17\n    with: x = []\n    why: no input breaks a rule of ensures, and a panic breaks every proof, whatever its rules say\n  unknown           ENDLESS  the loop never ends\n    why: calc/calc.go:16: the loop \"for i := 0; i < len(x); i += 0\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\n  killed            TWICE  each item counts twice\n    breaks: result <= 27\n    with: x = [8, 8]\n    gives: result = 32, after(x) = [8, 8]\n\n2 proofs: 2 proven\n6 mutants: 2 killed, 1 killed_by_panic, 1 survived, 1 unknown, 1 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\nthe working files are as they were\n"
       - id: mutants-2
         do: cli.run
         with: { command: prove, args: [mutants, 2/3] }
@@ -1546,7 +1546,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== LOOSE-2\nPROVEN   LOOSE-2  a payment stays under the limit\n  compared: the formula and the compiled function agree in N cases\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: a != nil, a.spent = 0, a.limit = 2, a.seen = 0, amount = 1\n    gives: result = nil, after(a.spent) = 1, after(a.limit) = 2, after(a.seen) = 0\n    accepted too: after(a.spent) = 0\n    no rule of ensures names result or after(a.limit) or after(a.seen), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-2\nPROVEN   TIGHT-2  the items come sorted\n  compared: the formula and the compiled function agree in N cases\n  another result: none; for the 32 inputs tried, the rules of ensures accept only what the function gives\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== NONE-1\nPROVEN   NONE-1  it never panics\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\n  another result: no rule of ensures names half or ok, so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "== LOOSE-2\nPROVEN   LOOSE-2  a payment stays under the limit\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change a.seen, and no ensures of a proof of it names after(a.seen); say there what may become of it\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: a != nil, a.spent = 0, a.limit = 2, a.seen = 0, amount = 1\n    gives: result = nil, after(a.spent) = 1, after(a.limit) = 2, after(a.seen) = 0\n    accepted too: after(a.spent) = 0\n    no rule of ensures names result or after(a.limit) or after(a.seen), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-2\nPROVEN   TIGHT-2  the items come sorted\n  compared: the formula and the compiled function agree in N cases\n  another result: none; for the 32 inputs tried, the rules of ensures accept only what the function gives\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== NONE-1\nPROVEN   NONE-1  it never panics\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\n  another result: no rule of ensures names half or ok, so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
       - id: another-3
         do: cli.run
         with: { command: prove, args: [another, 3/5] }
@@ -1554,7 +1554,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== LOOSE-3\nPROVEN   LOOSE-3  sorted items can still be other items\n  compared: the formula and the compiled function agree in N cases\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: x = [2]\n    gives: after(x) = [2]\n    accepted too: after(x) = [0]\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-3\nPROVEN   TIGHT-3  a copy of the list\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"len(x) <= 3\"; leave it out, so callers needn't keep to it\n  another result: none; for the 32 inputs tried, the rules of ensures accept only what the function gives\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== HARD-1\nPROVEN   HARD-1  a sorted copy told by counts\n  compared: the formula and the compiled function agree in N cases\n  another result: Proctor can't tell for x = []: Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "== LOOSE-3\nPROVEN   LOOSE-3  sorted items can still be other items\n  compared: the formula and the compiled function agree in N cases\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: x = [2]\n    gives: after(x) = [2]\n    accepted too: after(x) = [0]\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-3\nPROVEN   TIGHT-3  a copy of the list\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"len(x) <= 3\"; leave it out, so callers needn't keep to it\n  another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== HARD-1\nPROVEN   HARD-1  a sorted copy told by counts\n  compared: the formula and the compiled function agree in N cases\n  another result: Proctor can't tell for x = []: Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
       - id: another-4
         do: cli.run
         with: { command: prove, args: [another, 4/5] }
@@ -1562,7 +1562,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== LOOSE-4\nPROVEN   LOOSE-4  the same length isn't the same text\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"len(s) <= 4\"; leave it out, so callers needn't keep to it\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: s = \"2\"\n    gives: result = \"2\"\n    accepted too: result = \"\\xcd\"\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-4\nPROVEN   TIGHT-4  a sorted copy\n  compared: the formula and the compiled function agree in N cases\n  another result: none; for the 32 inputs tried, the rules of ensures accept only what the function gives\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== BROKEN-1\nBROKEN   BROKEN-1  a wrong rule\n  breaks: result > a\n  with: a = 4, b = 2\n  gives: result = 4\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "== LOOSE-4\nPROVEN   LOOSE-4  the same length isn't the same text\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"len(s) <= 4\"; leave it out, so callers needn't keep to it\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: s = \"2\"\n    gives: result = \"2\"\n    accepted too: result = \"\\xcd\"\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-4\nPROVEN   TIGHT-4  a sorted copy\n  compared: the formula and the compiled function agree in N cases\n  another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== BROKEN-1\nBROKEN   BROKEN-1  a wrong rule\n  breaks: result > a\n  with: a = 4, b = 2\n  gives: result = 4\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
       - id: another-5
         do: cli.run
         with: { command: prove, args: [another, 5/5] }
@@ -1738,18 +1738,23 @@ scenarios:
                 compared: the formula and the compiled function agree in N cases
               PROVEN   FIELD  a field beside the array stays proven
                 compared: the formula and the compiled function agree in N cases
+                note: the function can change r, and no ensures of a proof of it names after(r); say there what may become of it
               PROVEN   OTHER-FIELD  a field of the struct behind the pointer stays proven
                 compared: the formula and the compiled function agree in N cases
+                note: the function can change b.turn, and no ensures of a proof of it names after(b.turn); say there what may become of it
               PROVEN   OTHER-TYPE  a list of another type stays proven
                 compared: the formula and the compiled function agree in N cases
+                note: the function can change r, and no ensures of a proof of it names after(r); say there what may become of it
               PROVEN   LOCAL  a struct of the function's own stays proven
                 compared: the formula and the compiled function agree in N cases
               PROVEN   MADE  a list of the function's own stays proven
                 compared: the formula and the compiled function agree in N cases
               PROVEN   PLAIN  a struct without an array stays proven
                 compared: the formula and the compiled function agree in N cases
+                note: the function can change p.n and p.items, and no ensures of a proof of it names after(p.n) or after(p.items); say there what may become of it
               PROVEN   PLAINS  items without an array stay proven
                 compared: the formula and the compiled function agree in N cases
+                note: the function can change p, and no ensures of a proof of it names after(p); say there what may become of it
 
               32 proofs: 8 proven, 24 unknown
               int and uint count as 64 bits wide.
@@ -1894,3 +1899,82 @@ scenarios:
                 trusts: errors.New works as Go documents it
               4 proofs: 4 proven
               RESULT: PASSED (exit 0, local, non-authoritative)
+  - id: PRV-094
+    name: prove notes a field or list the function can change that no proof of it names after the call, and says which fields it may set that no rule can read
+    steps:
+      - id: changes
+        do: cli.run
+        with: { command: prove, args: [changes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   RESET  a map is wiped too
+                trusts: callers keep to "a != nil"; the function may set a.Seen, which no rule can read yet
+              PROVEN   PAY  a refusal that changes the limit
+                trusts: callers keep to "a != nil"; errors.New works as Go documents it
+                note: the function can change a.limit, and no ensures of a proof of it names after(a.limit); say there what may become of it
+              PROVEN   PAY-2  another proof names the field
+                trusts: callers keep to "a != nil" and "n <= a.limit"; errors.New works as Go documents it
+              PROVEN   CLEAN  a whole struct
+                trusts: callers keep to "a != nil"; the function may set a.Seen and a.rate, which no rule can read yet
+                note: the function can change a.limit and a.lines, and no ensures of a proof of it names after(a.limit) or after(a.lines); say there what may become of it
+              PROVEN   PEEK  nothing changes
+                trusts: callers keep to "a != nil"
+              PROVEN   THROUGH  a function it calls sets a field
+                trusts: callers keep to "a != nil"; the function may set a.Seen, which no rule can read yet
+              PROVEN   MARK  an item of a list in the struct
+                trusts: callers keep to "a != nil"
+                note: the function can change a.lines, and no ensures of a proof of it names after(a.lines); say there what may become of it
+              PROVEN   LOCAL  a struct of its own
+              PROVEN   SWAP  fields move with their item
+                trusts: callers keep to "len(r) > 1"; the function may set r[i].tags, which no rule can read yet
+              PROVEN   DROP  one field of an item
+                trusts: callers keep to "len(r) > 0"; the function may set r[i].tags, which no rule can read yet
+              PROVEN   ROWS  a result with a field no rule can read
+              PROVEN   OPENED  a struct as a result
+              12 proofs: 12 proven
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              == RESET
+                another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives
+                  no rule of ensures names after(a.limit) or after(a.lines), so any value passes there
+                  a rule can't read a.Seen yet, so any value passes there
+
+              == CLEAN
+                another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives
+                  no rule of ensures names after(a.limit) or after(a.lines), so any value passes there
+                  a rule can't read a.Seen or a.rate yet, so any value passes there
+
+              == PEEK
+                another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives
+                  no rule of ensures names after(a.Spent) or after(a.limit) or after(a.lines), so any value passes there
+
+              == SWAP
+                another result: the rules of ensures accept this one too; if it is wrong, make them ask for more
+                  with: r = [{n: 1}, {n: 2}]
+                  gives: after(r) = [{n: 2}, {n: 1}]
+                  accepted too: after(r) = [{n: 2}, {n: 0}]
+                  a rule can't read r[i].tags yet, so any value passes there
+
+              == ROWS
+                another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives
+                  a rule can't read result[i].tags yet, so any value passes there
+
+              == OPENED
+                another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives
+                  a rule can't read result.Seen or result.rate yet, so any value passes there
+
+                    "another_result": {
+                      "found": false,
+                      "only_this": 32,
+                      "undecided": 0,
+                      "unread": [
+                        "result[i].tags"
+                      ]
+                    }
+              == fields a rule can't read
+                PRF-03: ensures[0] "after(a.Seen) == nil": character 1: after(a.Seen) is a value of type map[string]bool, which a rule can't read yet
+                PRF-03: ensures[0] "after(a.rate) == 0": character 1: after(a.rate) is a value of type float64, which a rule can't read yet
+                PRF-03: ensures[0] "a.Seen == nil": character 1: a.Seen is a value of type map[string]bool, which a rule can't read yet
+                PRF-03: ensures[0] "after(a) == 0": character 1: after(a) is a struct, and a rule reads its fields, such as after(a.Spent)

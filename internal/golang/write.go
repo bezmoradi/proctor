@@ -26,6 +26,7 @@ type spot struct {
 	memory *memory
 	index  proof.Expr
 	of     types.Type
+	field  string
 	leaves span
 	at     token.Pos
 }
@@ -98,6 +99,7 @@ func (t *translator) spot(e ast.Expr) (*spot, error) {
 			part := t.src.layoutOf(s.of).fields[i]
 			s.leaves = span{s.leaves.from + part.from, s.leaves.from + part.to}
 			s.of = fields.Field(i).Type()
+			s.field += "." + fields.Field(i).Name()
 		}
 		return s, nil
 	}
@@ -126,7 +128,7 @@ func (t *translator) put(at token.Pos, spots []*spot, values []value) error {
 		if s == nil {
 			continue
 		}
-		if err := t.overwritesItem(s.memory, s.of, at); err != nil {
+		if err := t.overwritesItem(s.memory, s.field, s.of, at); err != nil {
 			return err
 		}
 		for k, v := range s.memory.vars[s.leaves.from:s.leaves.to] {
@@ -361,7 +363,7 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	if err != nil {
 		return value{}, err
 	}
-	if err := t.overwritesItem(m, m.of, e.Pos()); err != nil {
+	if err := t.overwritesItem(m, "", m.of, e.Pos()); err != nil {
 		return value{}, err
 	}
 	base, err := t.give(e.Args[0], of)
@@ -501,7 +503,7 @@ func (t *translator) copied(e *ast.CallExpr) (proof.Expr, error) {
 		if err != nil {
 			return err
 		}
-		if err := t.overwritesItem(into, into.of, e.Pos()); err != nil {
+		if err := t.overwritesItem(into, "", into.of, e.Pos()); err != nil {
 			return err
 		}
 		source, err := t.memory(itemOf(y.of), e.Pos())
@@ -534,7 +536,7 @@ func (t *translator) cleared(e *ast.CallExpr) error {
 		if err != nil {
 			return err
 		}
-		if err := t.overwritesItem(m, m.of, e.Pos()); err != nil {
+		if err := t.overwritesItem(m, "", m.of, e.Pos()); err != nil {
 			return err
 		}
 		from := listOf(x.parts)

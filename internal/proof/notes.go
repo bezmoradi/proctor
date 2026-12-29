@@ -33,6 +33,7 @@ func (q *inquiry) notes(ctx context.Context) []string {
 	if empty == len(q.ensures) {
 		return out
 	}
+	out = append(out, q.unruledChanges()...)
 	q.doing = "looking for rules of requires that the proof doesn't need"
 	kept := q.requires
 	for _, r := range q.requires {

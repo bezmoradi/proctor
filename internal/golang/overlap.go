@@ -23,11 +23,31 @@ func (t *translator) takes(l layout, lists []proof.List) {
 	}
 }
 
-func (t *translator) overwritesItem(m *memory, of types.Type, at token.Pos) error {
+func (t *translator) overwritesItem(m *memory, field string, of types.Type, at token.Pos) error {
 	if !slices.ContainsFunc(t.takenLists, func(l takenList) bool { return t.memories[itemKey(l.item)] == m }) {
 		return nil
 	}
-	return t.overwrites(of, at)
+	if err := t.overwrites(of, at); err != nil {
+		return err
+	}
+	for _, l := range t.takenLists {
+		if t.memories[itemKey(l.item)] == m {
+			t.setsUnread(l.name+"[i]"+field, of)
+		}
+	}
+	return nil
+}
+
+func (t *translator) setsUnread(name string, of types.Type) {
+	l := t.src.layoutOf(of)
+	if !l.known {
+		t.sets[name] = true
+	}
+	for _, h := range l.hidden {
+		if !h.blank {
+			t.sets[name+h.name] = true
+		}
+	}
 }
 
 func (t *translator) overwrites(of types.Type, at token.Pos) error {

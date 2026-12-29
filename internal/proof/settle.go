@@ -14,6 +14,7 @@ type inquiry struct {
 	function          Function
 	paths             paths
 	requires, ensures []rule
+	beside            []string
 	doubts            []doubt
 	studies           []*study
 	plans             map[int]*plan

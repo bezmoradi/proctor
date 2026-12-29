@@ -54,7 +54,7 @@ With `result <= limit` alone, a function that never charges anything is PROVEN. 
 
 ## Read the result
 
-- **PROVEN**: the rules hold. It isn't finished while a `note:` stands under it. No note doesn't mean the rules say enough, since Proctor looks for weak ones only [with a small amount of work](../../../../docs/reference/proofs.md#notes). And each promise after `trusts: callers keep to` is yours to check at the callers.
+- **PROVEN**: the rules hold. It isn't finished while a `note:` stands under it. No note doesn't mean the rules say enough, since Proctor looks for weak ones only [with a small amount of work](../../../../docs/reference/proofs.md#notes). And each promise after `trusts: callers keep to` is yours to check at the callers, as is each field that `the function may set` in the same line: no rule can read it, so read the code.
 - **BROKEN**: the input shown is real. Decide from the requirement whether the code or the rule is wrong. A `refuses` entry that breaks means the rules say too little.
 - **UNKNOWN**: nothing is shown, neither way. It is never a pass. The `why:` line says what is missing.
 - **INVALID**: the proof itself is wrong, and nothing was checked.
@@ -68,6 +68,7 @@ With `result <= limit` alone, a function that never charges anything is PROVEN. 
 | `note: "result == result" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be` | the rule checks nothing | what the result must be |
 | `note: "result <= limit \|\| result == 7" holds without "result == 7"; leave that part out, since it only lets wrong results pass` | a loophole the function never needs | the rule without that part |
 | `note: the proof holds without requires "amount <= 1000000"; leave it out, so callers needn't keep to it` | the proof covers less than it could | `requires` without that rule |
+| `note: the function can change a.seen, and no ensures of a proof of it names after(a.seen); say there what may become of it` | a change nobody agreed to can hide there | what the requirement says of the field, such as `err == nil \|\| after(a.seen) == a.seen`. If the requirement says nothing of it, ask |
 | `breaks: refuses "…": the rules of ensures accept result = 4; make them ask for more` | the rules let a wrong result pass | a stricter rule, and keep the entry |
 | `survived` … `why: the proof is PROVEN with this edit too: make ensures ask for more, or, if the edit changes nothing the function does, remove the mutant` | no rule notices the defect | a rule about what the edit changes |
 | `killed_by_panic` | the edit makes the function panic, which breaks any proof, so no rule was tested | a mutant that returns a wrong result |

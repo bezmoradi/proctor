@@ -19,6 +19,7 @@ type Another struct {
 	Why       string
 	Said      bool
 	Unsaid    []string
+	Unread    []string
 }
 
 type told struct {
@@ -29,7 +30,7 @@ type told struct {
 func (q *inquiry) another(ctx context.Context) *Another {
 	q.doing = "looking for another result that ensures accepts"
 	said, unsaid := q.outputs()
-	out := &Another{Said: len(said) > 0, Unsaid: unsaid}
+	out := &Another{Said: len(said) > 0, Unsaid: unsaid, Unread: slices.Concat(q.function.Hides, q.function.Sets)}
 	if len(said) == 0 {
 		return out
 	}
@@ -62,19 +63,16 @@ func (q *inquiry) another(ctx context.Context) *Another {
 }
 
 func (q *inquiry) outputs() (said, unsaid []string) {
-	var names []string
-	for _, r := range q.ensures {
-		names = append(names, q.function.resultsIn(r.term)...)
-	}
+	names := q.namedInEnsures()
 	sort := func(name string, aliases []string) {
-		if slices.ContainsFunc(names, func(n string) bool { return n == name || slices.Contains(aliases, n) }) {
+		if namedBy(names, name, aliases) {
 			said = append(said, name)
 		} else {
 			unsaid = append(unsaid, name)
 		}
 	}
 	for _, v := range q.function.Results {
-		if !v.Unnamed && !slices.ContainsFunc(q.function.lists(), func(l List) bool { return l.has(v.Name) }) {
+		if !v.Unnamed && !q.function.partOfList(v.Name) {
 			sort(v.Name, v.Aliases)
 		}
 	}

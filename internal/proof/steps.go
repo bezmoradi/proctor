@@ -60,6 +60,7 @@ type Variable struct {
 	Unnamed bool
 	Nilable bool
 	Within  string
+	Before  string
 	Aliases []string
 }
 
@@ -122,6 +123,8 @@ type Function struct {
 	Steps    []Step
 	Library  []string
 	Trusts   []string
+	Sets     []string
+	Hides    []string
 }
 
 func (v Variable) answersTo(name string) bool {

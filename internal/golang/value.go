@@ -15,7 +15,7 @@ type value struct {
 	parts  []proof.Expr
 	vars   []proof.Variable
 	stored bool
-	given  bool
+	given  string
 	null   bool
 	text   *string
 	to     *pointer
@@ -208,7 +208,10 @@ func (t *translator) follow(v value, path []int, e ast.Expr) (value, error) {
 			return value{}, t.unsupported("a value of type "+t.src.typeName(v.of), e.Pos())
 		}
 		at := l.fields[i]
-		out := value{of: fields.Field(i).Type(), parts: v.parts[at.from:at.to], stored: v.stored, given: v.given}
+		out := value{of: fields.Field(i).Type(), parts: v.parts[at.from:at.to], stored: v.stored}
+		if v.given != "" {
+			out.given = v.given + "." + fields.Field(i).Name()
+		}
 		if v.stored {
 			out.vars = v.vars[at.from:at.to]
 		}

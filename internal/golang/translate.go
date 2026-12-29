@@ -59,6 +59,7 @@ type translator struct {
 	calls       []string
 	library     map[string]bool
 	trusts      map[string]bool
+	sets        map[string]bool
 	frame       frame
 	order       order
 	given       *givenPointer
@@ -96,7 +97,7 @@ func (s *source) translate(decl *ast.FuncDecl) (translation, error) {
 	c := callee{src: s, decl: decl}
 	t := &translator{
 		src: s, watching: newWatching(s), start: at, vars: map[types.Object]value{}, taken: map[string]bool{}, checked: map[string]bool{},
-		calls: []string{c.id()}, library: map[string]bool{}, trusts: map[string]bool{}, order: newOrder(), frame: frame{decl: decl, loops: map[ast.Stmt]bool{}},
+		calls: []string{c.id()}, library: map[string]bool{}, trusts: map[string]bool{}, sets: map[string]bool{}, order: newOrder(), frame: frame{decl: decl, loops: map[ast.Stmt]bool{}},
 		memories: map[string]*memory{}, texts: constants{at: map[string]int64{}},
 	}
 	f, err := t.signature(decl)
@@ -113,7 +114,7 @@ func (s *source) translate(decl *ast.FuncDecl) (translation, error) {
 	f.Steps, f.loops, f.decl = append(t.placeTexts(at), t.steps...), t.loops, decl
 	f.loopCount = numberLoops(f.Steps, 0)
 	f.watching = t.watching
-	f.Library, f.Trusts = slices.Sorted(maps.Keys(t.library)), slices.Sorted(maps.Keys(t.trusts))
+	f.Library, f.Trusts, f.Sets = slices.Sorted(maps.Keys(t.library)), slices.Sorted(maps.Keys(t.trusts)), slices.Sorted(maps.Keys(t.sets))
 	t.addMemories(&f)
 	return f, nil
 }
@@ -177,7 +178,7 @@ func (t *translator) parameter(f *translation, p *types.Var, unnamed string, at 
 	v := t.fresh(name, of)
 	t.vars[p] = v
 	if pointed {
-		v.given = true
+		v.given = name
 		set := proof.Variable{Name: name, Type: proof.Bool, Nilable: true, Unnamed: hidden}
 		for i := range v.vars {
 			v.vars[i].Within = name
@@ -191,7 +192,7 @@ func (t *translator) parameter(f *translation, p *types.Var, unnamed string, at 
 		v.vars[i].Unnamed = hidden
 	}
 	if !hidden {
-		f.Unread = append(f.Unread, l.unread(t.src, name)...)
+		f.Unread = append(f.Unread, l.unread(t.src, called(name))...)
 	}
 	lists, err := t.lists(l, v.vars, called(name), at)
 	if err != nil {
@@ -240,7 +241,8 @@ func (t *translator) result(f *translation, results *types.Tuple, i int, at toke
 	}
 	f.Returned, f.lists = append(f.Returned, lists...), append(f.lists, t.listPlaces(l, i)...)
 	f.Results, f.out = append(f.Results, v.vars...), append(f.out, t.places(l, i)...)
-	f.Unread = append(f.Unread, l.unread(t.src, name)...)
+	f.Unread = append(f.Unread, l.unread(t.src, called(name))...)
+	f.Hides = append(f.Hides, l.hides(t.src, name)...)
 	return nil
 }
 
@@ -250,7 +252,7 @@ func (t *translator) keepLists(l layout, lists []proof.List, position int) {
 		if l.lists[i].isText() {
 			continue
 		}
-		list.Name = afterName(list.Name)
+		list.Before, list.Name = list.Name, afterName(list.Name)
 		list.Aliases = naming(afterName).all(list.Aliases)
 		t.kept, t.keptPlaces = append(t.kept, list), append(t.keptPlaces, places[i])
 	}
@@ -267,12 +269,16 @@ func (t *translator) addAfter(f *translation, results int, at token.Pos) error {
 	t.frame.after = t.given.at.vars
 	l, name, position := t.given.fields, calledAfter(t.given.name), results+t.given.position
 	vars := l.variables(name)
+	f.Unread = append(f.Unread, l.unread(t.src, name)...)
 	for i, v := range t.given.at.vars {
-		vars[i].Within, vars[i].Unnamed = v.Within, v.Unnamed
+		vars[i].Before, vars[i].Within, vars[i].Unnamed = v.Name, v.Within, v.Unnamed
 	}
 	lists, err := t.lists(l, vars, name, at)
 	if err != nil {
 		return err
+	}
+	for i := range lists {
+		lists[i].Before = called(t.given.name)(l.lists[i].names[0])
 	}
 	f.Returned, f.lists = append(f.Returned, lists...), append(f.lists, t.listPlaces(l, position)...)
 	f.Results, f.out = append(f.Results, vars...), append(f.out, t.places(l, position)...)

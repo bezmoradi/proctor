@@ -33,6 +33,7 @@ type Claim struct {
 	Function                   string
 	Requires, Ensures, Refuses []string
 	Loops                      []LoopRules
+	Beside                     []string
 	PastPanics, Another        bool
 }
 
@@ -224,7 +225,7 @@ func (e *Engine) settle(ctx context.Context, c Claim, f Function, requires, ensu
 	if err := bindRules(ensures, f.afterwards()); err != nil {
 		return nil, Verdict{}, err
 	}
-	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures, pastPanics: c.PastPanics, stopped: func() error { return Stopped(ctx) }}
+	q := &inquiry{Engine: e, name: c.Function, function: f, requires: requires, ensures: ensures, beside: c.Beside, pastPanics: c.PastPanics, stopped: func() error { return Stopped(ctx) }}
 	if err := q.matchLoops(c.Loops, loops); err != nil {
 		return nil, Verdict{}, err
 	}

@@ -63,18 +63,20 @@ PROVEN   ROUTE-1  a route is never longer than its line
 | `callers keep to "len(line) > 0"` | the rules of `requires`: the proof says nothing about a call that breaks one, and Proctor doesn't look at the callers |
 | `strings.Cut works as Go documents it` | the function, or one it calls, uses this function of Go's standard library. Proctor doesn't read its code, but uses its own description of what it does. [The comparison](#the-comparison) runs the real one |
 | `limit keeps its first value in your build, not changed by big.go, which this build leaves out` | the function reads the package-level variable `limit`. Nothing in this build writes it, but a file that a build tag or a platform leaves out names it. For a variable of type `string`, the line names `-ldflags -X`, with which the linker can set it. When `GOFLAGS` sets it that way, the result is UNKNOWN |
+| `the function may set a.seen, which no rule can read yet` | the function, or one it calls, has an assignment to this field, whose type a rule can't read, such as a map or a float. Neither the proof nor the comparison looks at the value it leaves there. `r[i].tags` is the field of an item of the list `r` |
 
 What holds for every proof isn't repeated there. That `int` and `uint` count as 64 bits wide stands once, below the totals.
 
 ### Notes
 
-A line `note:` under PROVEN names a rule that checks nothing or that the proof doesn't need. It never changes a result or the exit code. How the rule is written makes no difference: Proctor asks whether any result at all could break it, and whether the proof still holds without it.
+A line `note:` under PROVEN names a rule that checks nothing or that the proof doesn't need, or something the function changes that no rule speaks of. It never changes a result or the exit code. How the rule is written makes no difference: Proctor asks whether any result at all could break it, and whether the proof still holds without it.
 
 | Note | Meaning |
 |---|---|
 | `"result == result" holds for any result, …` | whatever the function returned, the rule would hold for every input `requires` allows. So does `true`, which is a fair way to say only that the function never panics |
 | `"result <= limit \|\| result == 7" holds without "result == 7"; …` | a part of an `\|\|` lets a result pass that the rest refuses, and the function never gives such a result. Without that part the rule asks for more, and still holds. A part that speaks of another result than the rest, such as `err != nil` in `err != nil \|\| result > 0`, gets no note |
 | `the proof holds without requires "amount <= 1000000"; …` | every rule of `ensures` holds, and the function doesn't panic, for the inputs this rule leaves out too, so the proof can cover them. A rule that the others already say, such as `n <= 20` beside `n <= 10`, gets no note. With several notes, all the rules they name can go at once |
+| `the function can change a.seen, and no ensures of a proof of it names after(a.seen); …` | for an input Proctor ran it with, the function left another value in this field, or in the items of this list, and no proof of the same function says a word about it. So a proof that a refused charge keeps `a.spent` doesn't hide that it wipes `a.seen`. A rule in any proof of the function ends the note. A proof whose rules all hold for any result, such as `true`, gets no such note |
 
 Proctor looks for them with a small amount of work for each proof, the same on every run, and gives a note only when Z3 is sure. So a rule without a note may still check little or be needless.
 
@@ -181,7 +183,7 @@ PROVEN   PAY-001  a payment stays under the limit
 It is a question for you, and no fault by itself: a rule may leave a choice open on purpose. So it changes neither the verdict nor the exit code. When the result is wrong, make `ensures` ask for more, or name it under [`refuses`](#wrong-results).
 
 - `with` is the input, `gives` what the function really returns for it, and `accepted too` only what the other result has different.
-- What no rule of `ensures` names is listed instead of shown, since any value passes there.
+- What no rule of `ensures` names is listed instead of shown, since any value passes there, and so is a field that no rule can read yet and that a result holds or the function sets. The answer is then `none in what the rules name`.
 - Proctor asks about at most 32 of the inputs it ran the function with, from the shortest to the longest, and stops at the first that has another result. `none` speaks of those inputs only.
 - An empty list and a nil one count as the same result.
 - `Proctor can't tell` gives the reason. It stops after three inputs it can't tell about.

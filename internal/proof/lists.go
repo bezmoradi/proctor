@@ -14,6 +14,7 @@ type List struct {
 	Aliases  []string
 	Unnamed  bool
 	Within   string
+	Before   string
 	Start    string
 	Length   string
 	Capacity string
