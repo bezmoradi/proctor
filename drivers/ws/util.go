@@ -6,17 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 func compactJSON(v any) ([]byte, error) {
@@ -131,41 +127,6 @@ func parseAuth(s string) (authPlace, error) {
 		return authPlace{kind: "header", name: name}, nil
 	}
 	return authPlace{}, fmt.Errorf("auth %q must be subprotocol, query:<name> or header:<name>", s)
-}
-
-func refNames(v any) []string {
-	var out []string
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			out = append(out, refs.NamesIn(x)...)
-		case map[string]any:
-			for _, k := range slices.Sorted(maps.Keys(x)) {
-				walk(k)
-				walk(x[k])
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	return out
-}
-
-func uniqueSorted(names []string) []string {
-	seen := map[string]bool{}
-	out := []string{}
-	for _, n := range names {
-		if !seen[n] {
-			seen[n] = true
-			out = append(out, n)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 func cut(s string, limit int) string {

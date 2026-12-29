@@ -65,7 +65,7 @@ func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 			v.r.Targets = []string{o.kind.single + "/" + refs.Template(name, "{}")}
 		}
 	}
-	v.r.Refs = refNames(p.Args)
+	v.r.Refs = refs.NamesIn(p.Args)
 	return v.r, nil
 }
 
@@ -187,27 +187,4 @@ func references(s string) ([]string, error) {
 		names = append(names, m)
 	}
 	return names, nil
-}
-
-func refNames(v any) []string {
-	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			for _, m := range refs.NamesIn(x) {
-				seen[m] = true
-			}
-		case map[string]any:
-			for _, e := range x {
-				walk(e)
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	return slices.Sorted(maps.Keys(seen))
 }

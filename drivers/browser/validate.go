@@ -34,7 +34,7 @@ func (d *Driver) PolicyEntries() []protocol.PolicyEntry {
 func (d *Driver) Validate(ctx context.Context, p protocol.ValidateParams) (protocol.ValidateResult, error) {
 	v := &validation{r: protocol.ValidateResult{Kind: protocol.KindAct, Problems: []protocol.Problem{}, Refs: []string{}}}
 	args, _ := p.Args.(map[string]any)
-	v.r.Refs = uniqueSorted(refNames(p.Args))
+	v.r.Refs = refs.NamesIn(p.Args)
 	switch p.Op {
 	case OpOpen:
 		v.r.NoStateChange = true
@@ -227,10 +227,8 @@ func (v *validation) page(args map[string]any) {
 }
 
 func (v *validation) onlyInData(at string, value any) {
-	reported := map[string]bool{}
-	for _, n := range refNames(value) {
-		if (refs.IsFill(n) || refs.IsSecret(n)) && !reported[n] {
-			reported[n] = true
+	for _, n := range refs.NamesIn(value) {
+		if refs.IsFill(n) || refs.IsSecret(n) {
 			v.add("HTTP-02", at, "${%s} may be used only in the value of %s.%s", n, Name, OpFill)
 		}
 	}

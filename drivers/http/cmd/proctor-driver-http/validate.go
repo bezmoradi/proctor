@@ -88,7 +88,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 		v.add("EXE-01", "$.with", "with must be an object with method and path")
 		args = map[string]any{}
 	}
-	v.r.Refs = uniqueSorted(refNames(args))
+	v.r.Refs = refs.NamesIn(args)
 
 	method, _ := args["method"].(string)
 	literalPath, pathIsText := args["path"].(string)
@@ -154,7 +154,7 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 	v.checkConflicts(ex)
 	v.checkUnordered(ex)
 	if method == "GET" || declaredRead {
-		v.checkWholeLists(ex, refNames([]any{args["path"], args["query"], args[hostArg], args["body"], args["body_text"]}))
+		v.checkWholeLists(ex, refs.NamesIn([]any{args["path"], args["query"], args[hostArg], args["body"], args["body_text"]}))
 	}
 	return v.r, nil
 }
@@ -162,12 +162,12 @@ func (d *driver) Validate(ctx context.Context, p protocol.ValidateParams) (proto
 func (v *validation) checkRequest(args map[string]any, method string, files map[string]protocol.FileInfo, declaredDestructive bool) (string, map[string]any) {
 	host := v.checkHost(args)
 	if path, ok := args["path"].(string); ok {
-		exact, named := path, refNames(path)
+		exact, named := path, refs.NamesIn(path)
 		if declaredDestructive {
-			exact, named = path+bodyTarget(args)+rawTarget(args, files), refNames([]any{path, args["body"], args["body_text"]})
+			exact, named = path+bodyTarget(args)+rawTarget(args, files), refs.NamesIn([]any{path, args["body"], args["body_text"]})
 		}
 		if host != "" {
-			exact, named = hostTarget(host)+exact, append(named, refNames(host)...)
+			exact, named = hostTarget(host)+exact, append(named, refs.NamesIn(host)...)
 		}
 		v.r.FixedTarget = !runScoped(named)
 		v.r.Targets = []string{template(hostTarget(host) + path)}
@@ -319,7 +319,7 @@ func hostTarget(host string) string {
 }
 
 func (d *driver) hostProblem(v *validation, host string) {
-	if refNames(host) != nil {
+	if len(refs.NamesIn(host)) > 0 {
 		return
 	}
 	if err := validHostName(host); err != nil {
@@ -346,10 +346,8 @@ func (v *validation) checkHost(args map[string]any) string {
 }
 
 func (v *validation) onlyInBodyOrHeaders(at string, value any) {
-	reported := map[string]bool{}
-	for _, n := range refNames(value) {
-		if (refs.IsFill(n) || refs.IsSecret(n)) && !reported[n] {
-			reported[n] = true
+	for _, n := range refs.NamesIn(value) {
+		if refs.IsFill(n) || refs.IsSecret(n) {
 			v.add("HTTP-02", at, "${%s} may be used only in a request body or request headers", n)
 		}
 	}
@@ -503,7 +501,7 @@ func (v *validation) checkWholeLists(ex expectation, inputs []string) {
 	}
 	var claims []string
 	add := func(matcher, p string) {
-		if under(p, "$.body") && !runScoped(refNames(p)) {
+		if under(p, "$.body") && !runScoped(refs.NamesIn(p)) {
 			claims = append(claims, matcher+" "+p)
 		}
 	}
@@ -519,7 +517,7 @@ func (v *validation) checkWholeLists(ex expectation, inputs []string) {
 		add("unordered", p)
 	}
 	for _, p := range slices.Sorted(maps.Keys(ex.Count)) {
-		if !runScoped(refNames(countFilters(ex.Count[p]))) {
+		if !runScoped(refs.NamesIn(countFilters(ex.Count[p]))) {
 			add("count", p)
 		}
 	}

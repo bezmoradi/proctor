@@ -192,7 +192,7 @@ func (d *driver) validateBurst(p protocol.ValidateParams) protocol.ValidateResul
 		v.add("EXE-01", "$.with", "with must be an object with method, path and %s", copiesArg)
 		return v.r
 	}
-	v.r.Refs = uniqueSorted(refNames(args))
+	v.r.Refs = refs.NamesIn(args)
 	if method, _ := args[methodArg].(string); args[methodArg] != nil && !knownMethod(method) {
 		v.add("EXE-01", "$.with.method", "unsupported method %s; use one of %s", show(args[methodArg]), strings.Join(methods, ", "))
 	}

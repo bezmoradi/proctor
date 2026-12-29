@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 const (
@@ -187,7 +188,7 @@ func (v *validation) checkReplayArg(args map[string]any) {
 		return
 	}
 	at := "$.with." + replayArgKey
-	if names := refNames(raw); len(names) > 0 {
+	if names := refs.NamesIn(raw); len(names) > 0 {
 		v.add("EXE-01", at, "%s names the cookie as written, so it can't hold a reference such as ${%s}; write the cookie's name itself", replayArgKey, names[0])
 		return
 	}

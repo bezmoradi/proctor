@@ -2,14 +2,11 @@ package main
 
 import (
 	"fmt"
-	"maps"
 	"net/url"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
-
-	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 var (
@@ -118,29 +115,6 @@ func validHeaderName(name string) bool {
 		}
 	}
 	return true
-}
-
-func refNames(v any) []string {
-	var out []string
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			names, _ := refs.Names(x)
-			out = append(out, names...)
-		case map[string]any:
-			for _, k := range slices.Sorted(maps.Keys(x)) {
-				walk(k)
-				walk(x[k])
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	return out
 }
 
 func uniqueSorted(names []string) []string {

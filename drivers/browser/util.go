@@ -5,19 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"net/url"
 	"regexp"
-	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol"
-	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
 var nameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
@@ -141,41 +137,6 @@ func parseOrigin(s string) (string, error) {
 		return "", fmt.Errorf("has no host")
 	}
 	return o, nil
-}
-
-func refNames(v any) []string {
-	var out []string
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			out = append(out, refs.NamesIn(x)...)
-		case map[string]any:
-			for _, k := range slices.Sorted(maps.Keys(x)) {
-				walk(k)
-				walk(x[k])
-			}
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(v)
-	return out
-}
-
-func uniqueSorted(names []string) []string {
-	seen := map[string]bool{}
-	out := []string{}
-	for _, n := range names {
-		if !seen[n] {
-			seen[n] = true
-			out = append(out, n)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 func cut(s string, limit int) string {
