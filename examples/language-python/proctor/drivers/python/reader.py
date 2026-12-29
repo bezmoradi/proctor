@@ -313,7 +313,9 @@ def run(args):
 
 
 def outcome(function, kinds, returns, values):
-    given = [int(v) if kind == "int" else v == "1" for kind, v in zip(kinds, values, strict=True)]
+    if len(values) != len(kinds):
+        raise ValueError(f"the function takes {len(kinds)} values, and the case has {len(values)}")
+    given = [int(v) if kind == "int" else v == "1" for kind, v in zip(kinds, values)]
     try:
         result = function(*given)
     except ZeroDivisionError:
