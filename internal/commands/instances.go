@@ -770,13 +770,21 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 			in := l.in
 			ctx := runlog.With(ctx, "instance", in.Index)
 			run := l.run
-			ended := sync.OnceFunc(func() {
+			defer func() {
+				if run.Up == nil {
+					return
+				}
+				if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
+					run.Problem = strings.TrimPrefix(run.Problem+"; "+why, "; ")
+					downFailed.Store(true)
+				}
+			}()
+			defer func() {
 				tested.Runs[k], testedParts[k] = *run, parts[k]
 				if testing.Add(-1) == 0 {
 					judge()
 				}
-			})
-			defer ended()
+			}()
 			parts[k] = runner.Part{Instance: in}
 			fail := func(code int, why string) {
 				runlog.From(ctx).Warn("instance didn't run", "problem", why)
@@ -814,15 +822,6 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 					}
 				}
 				code, why := l.startUp(ctx, o.upTimeout, hidden)
-				if run.Up != nil {
-					defer func() {
-						ended()
-						if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
-							run.Problem = strings.TrimPrefix(run.Problem+"; "+why, "; ")
-							downFailed.Store(true)
-						}
-					}()
-				}
 				if why != "" {
 					fail(code, why)
 					return
