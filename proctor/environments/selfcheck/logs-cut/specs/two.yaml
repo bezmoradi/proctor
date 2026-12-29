@@ -1,0 +1,9 @@
+scenarios:
+  - id: SAVED-TWO
+    name: a step saves a value as a secret
+    steps:
+      - id: code
+        do: cli.run
+        with: { command: code }
+        expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: "\\Acode=[^\\n]+\\n\\z" } }
+        save: { code: { from: $.stdout_text, capture: "code=([^\\n]+)", secret: true } }

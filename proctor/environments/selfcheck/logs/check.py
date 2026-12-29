@@ -108,6 +108,20 @@ def secrets():
     print("a variable's value in it", ENV_SECRET in text(names()[-1]), "hidden", "/[redacted].json" in text(names()[-1]), "exit", done.returncode)
 
 
+def cut():
+    def kept(how, only, *args):
+        done = proctor("run", "-c", FIXTURES + "logs-cut/proctor.yaml", "--no-progress", "--only", only, *args, LOGS_CUT=how)
+        print(how, "exit", done.returncode, "a value saved", "PASS     SAVED-" in done.stdout, "a part of it left", re.findall(r"lg~|~7171", text(names()[-1])))
+        return lines(names()[-1])
+
+    for how, instances in (("known", "1"), ("later", "2"), ("lines", "1")):
+        output = [line["output"] for line in kept(how, "SAVED-ONE,SAVED-TWO", "--instances", instances) if line["msg"] == "script failed"][0]
+        note, _, shown = output.partition("\n")
+        print(" ", note, "starts", repr(shown[:20]), "ends", repr(shown[-9:]), "lines", shown.count("\n"))
+    answer = [line["answer"] for line in kept("begun", "LONG,SAVED-ONE") if line["msg"] == "step answer"][0]
+    print(" ", "ends", repr(answer.partition(" [cut at ")[0][-21:]))
+
+
 def unwritable():
     plain = run("LONG", "--log", "off")
     folder = os.path.join(home, ".proctor")
@@ -196,7 +210,7 @@ def killed():
     print("logs", names() == [name], "from", said_[0], "to", said_[-1])
 
 
-cases = {f.__name__: f for f in (failed, passed, switch, commands, secrets, unwritable, cleaning, killed)}
+cases = {f.__name__: f for f in (failed, passed, switch, commands, secrets, cut, unwritable, cleaning, killed)}
 try:
     cases[sys.argv[1]]()
 finally:

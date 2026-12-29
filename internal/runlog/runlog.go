@@ -133,6 +133,9 @@ func (l *Log) firstHolding(values []string) int {
 			first = at
 		}
 	}
+	if at := bytes.Index(l.text, []byte(`"`+startCut)); at >= 0 && (first < 0 || at < first) {
+		first = at
+	}
 	if first < 0 {
 		return first
 	}
@@ -168,6 +171,12 @@ func (l *Log) End(keep bool) (kept bool, err error) {
 	return kept, errors.Join(err, l.file.Close())
 }
 
+const (
+	startCut = "[the last "
+	endCut   = " [cut at "
+	cutEnd   = " bytes]"
+)
+
 func Cut(text string, limit int) string {
 	if len(text) <= limit {
 		return text
@@ -176,14 +185,28 @@ func Cut(text string, limit int) string {
 	for n > 0 && !utf8.RuneStart(text[n]) {
 		n--
 	}
-	return text[:n] + fmt.Sprintf(" [cut at %d of %d bytes]", n, len(text))
+	return text[:n] + fmt.Sprintf("%s%d of %d%s", endCut, n, len(text), cutEnd)
 }
 
 func CutStart(last string, whole int64) string {
-	if i := strings.IndexByte(last, '\n'); i >= 0 {
+	if i := strings.IndexByte(last, '\n'); i >= 0 && i+1 < len(last) {
 		last = last[i+1:]
 	}
-	return fmt.Sprintf("[the last %d of %d bytes]\n", len(last), whole) + last
+	for last != "" && !utf8.RuneStart(last[0]) {
+		last = last[1:]
+	}
+	return fmt.Sprintf("%s%d of %d%s\n", startCut, len(last), whole, cutEnd) + last
+}
+
+func Kept(text string) (from, to int) {
+	to = len(text)
+	if note, _, ok := strings.Cut(text, "\n"); ok && strings.HasPrefix(note, startCut) && strings.HasSuffix(note, cutEnd) {
+		from = len(note) + 1
+	}
+	if at := strings.LastIndex(text, endCut); at >= from && strings.HasSuffix(text, cutEnd) {
+		to = at
+	}
+	return from, to
 }
 
 func quote(text string) []byte {

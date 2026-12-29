@@ -17,6 +17,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/secretcut"
 	"github.com/bezmoradi/proctor/protocol/secretname"
 	"proctor/internal/expr"
+	"proctor/internal/runlog"
 )
 
 const (
@@ -67,6 +68,11 @@ func (sh *SharedScrub) LearnTexts(texts []string) {
 }
 
 func (sh *SharedScrub) Clean(t string) string { return sh.s.clean(t) }
+
+func (sh *SharedScrub) CleanLogged(t string) string {
+	from, to := runlog.Kept(t)
+	return sh.s.cleanKept(t, from, to)
+}
 
 func (sh *SharedScrub) CleanAlso(t string, values []string) string {
 	t = sh.s.clean(t)
@@ -296,8 +302,21 @@ func (s *scrubber) with(o *scrubber) *scrubber {
 	return out
 }
 
-func (s *scrubber) clean(t string) string {
+func (s *scrubber) clean(t string) string { return s.hide(t, s.spans(t, 0, len(t))) }
+
+func (s *scrubber) cleanKept(t string, from, to int) string {
 	spans := s.spans(t, 0, len(t))
+	if n := s.ended(t[from:to]); from > 0 && n > 0 {
+		spans = append(spans, [2]int{from, from + n})
+	}
+	if n := s.begun(t[from:to]); to < len(t) && n > 0 {
+		spans = append(spans, [2]int{to - n, to})
+	}
+	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
+	return s.hide(t, spans)
+}
+
+func (s *scrubber) hide(t string, spans [][2]int) string {
 	if len(spans) == 0 {
 		return t
 	}
@@ -426,6 +445,19 @@ func (s *scrubber) trimCut(text string) string {
 
 func (s *scrubber) begun(cutText string) int {
 	n := secretcut.Begun(cutText, s.longest(), s.begins)
+	if n < partShown {
+		return 0
+	}
+	return n
+}
+
+func (s *scrubber) ended(cutText string) int {
+	n := 0
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		n = max(n, layer.values.restIn(cutText), layer.numbers.restIn(cutText))
+		layer.mu.Unlock()
+	}
 	if n < partShown {
 		return 0
 	}

@@ -103,3 +103,15 @@ func (t *textTree) goesOn(begun string) bool {
 	}
 	return len(n.next) > 0
 }
+
+func (t *textTree) restIn(text string) int {
+	longest := 0
+	for _, v := range t.all {
+		for n := min(len(v)-1, len(text)); n > longest; n-- {
+			if strings.HasSuffix(v, text[:n]) {
+				longest = n
+			}
+		}
+	}
+	return longest
+}

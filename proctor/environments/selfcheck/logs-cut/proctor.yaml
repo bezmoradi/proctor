@@ -1,0 +1,19 @@
+project: logs-cut
+manifest: manifest.yaml
+drivers:
+  cli:
+    official: cli
+    policy:
+      commands:
+        code:
+          program: sh
+          args: [-c, 'echo "code=lg~cut~début~7171"']
+          kind: observe
+        long:
+          program: sh
+          args: [-c, 'head -c 1048000 /dev/zero | tr "\0" x; n=0; while [ "$n" -lt 80 ]; do printf "lg~cut~début~7171,"; n=$((n + 1)); done']
+          kind: observe
+environment:
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 2 }

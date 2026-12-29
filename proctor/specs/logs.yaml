@@ -102,3 +102,24 @@ scenarios:
             $.exit_code: 0
             $.stderr_text: ""
             $.stdout_text: "logs True from command started to scenario started\n"
+
+  - id: LOG-009
+    name: "a log shows no part of a secret where it cuts a failed script's output at its start or a long answer at its end, whether Proctor knew the secret by then or learns it later, and keeps the last lines of the output"
+    steps:
+      - id: cut
+        do: cli.run
+        with: { command: logs, args: [cut] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: |
+              known exit 2 a value saved False a part of it left []
+                [the last 1048575 of 1048591 bytes] starts '[redacted]xxxxxxxxxx' ends 'xxxxxxxxx' lines 0
+              later exit 2 a value saved True a part of it left []
+                [the last 1048575 of 1048591 bytes] starts '[redacted]xxxxxxxxxx' ends 'xxxxxxxxx' lines 0
+              lines exit 2 a value saved False a part of it left []
+                [the last 1000160 of 1500230 bytes] starts 'xxxxxxxxxxxxxxxxxxxx' ends 'xline 29\n' lines 20
+              begun exit 1 a value saved True a part of it left []
+                ends '[redacted],[redacted]'

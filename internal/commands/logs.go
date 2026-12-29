@@ -93,7 +93,7 @@ func (r *runLog) start(ctx context.Context, repoDir, config string) context.Cont
 	}
 	r.path, r.began = file.Name(), time.Now()
 	r.scrub = runner.NewSharedScrub()
-	r.log = runlog.New(file, r.scrub.Clean)
+	r.log = runlog.New(file, r.scrub.CleanLogged)
 	r.scrub.Tell(func(values, numbers []string) { r.log.Hide(append(values, numbers...)) })
 	r.scrub.LearnTexts(runner.SensitiveValues(os.Environ()))
 	r.logger = slog.New(r.log.Handler()).With("run", id)
