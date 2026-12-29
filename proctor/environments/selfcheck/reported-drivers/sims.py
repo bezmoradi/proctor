@@ -43,7 +43,10 @@ def call(at, method, message):
         s.settimeout(5)
         got = b""
         while b"\x01\x05\0\0\0\x01" not in got:
-            got += s.recv(4096)
+            more = s.recv(4096)
+            if not more:
+                raise ConnectionError(f"the server ended the connection after {got!r}, before its trailers")
+            got += more
 
 
 @contextlib.contextmanager

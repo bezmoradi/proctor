@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import sys
 import time
 
 from talk import Driver, message, serve, serve_http
@@ -51,7 +52,10 @@ ws = Driver("ws", {}, {"base_url": f"ws://127.0.0.1:{serve(frames)}"}, {})
 opened = ws.call("connect", {"path": "/live"})
 handle = opened["result"]["handle"] if "result" in opened else message(opened)
 fact = {"count": 0}
+until = time.monotonic() + 10
 while fact["count"] < len(TEXTS):
+    if time.monotonic() > until:
+        sys.exit(f"ws: {fact['count']} of {len(TEXTS)} messages after 10 seconds")
     fact = ws.call("messages", {}, handle=handle)["result"]["fact"]
     time.sleep(0.05)
 for name, kept in zip(TEXTS, fact["messages"]):

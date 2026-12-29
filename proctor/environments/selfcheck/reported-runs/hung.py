@@ -3,9 +3,16 @@ import os, signal, subprocess, sys, time
 started, hangs, how, *command = sys.argv[1:]
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 run = subprocess.Popen(command, env={**os.environ, "HANGS": hangs, "HUNG": started}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
-while run.poll() is None and not (os.path.exists(started) and os.path.getsize(started)):
+until = time.monotonic() + 30
+
+
+def reached():
+    return os.path.exists(started) and os.path.getsize(started) > 0
+
+
+while run.poll() is None and not reached() and time.monotonic() < until:
     time.sleep(0.02)
-waited = run.poll() is None
+waited = run.poll() is None and reached()
 run.send_signal(getattr(signal, how))
 try:
     said = run.communicate(timeout=40)[0]
