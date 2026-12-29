@@ -75,6 +75,7 @@ type host struct {
 	dropped   int64
 	closed    bool
 	dead      bool
+	further   bool
 
 	policy, conn any
 	secrets      protocol.Secrets
@@ -97,6 +98,7 @@ type session struct {
 	conns    map[string]any
 	secrets  map[string]protocol.Secrets
 	bound    bool
+	running  bool
 }
 
 func pins() (map[string]string, error) {
@@ -557,6 +559,16 @@ func (sess *session) lastWords(h *host) string {
 	return saidBy(h.client).cleaned(sess.scrub)
 }
 
+func (sess *session) savesStderrIn(h *host, method string, logged bool) string {
+	switch {
+	case sess.running || h.further || method == protocol.MethodShutdown:
+		return "drivers[].stderr in the report"
+	case logged:
+		return "the log of this run"
+	}
+	return ""
+}
+
 func (sess *session) launch(ctx context.Context, h *host, policy, conn any, secrets protocol.Secrets, probs *problems) {
 	h.policy, h.conn, h.secrets = policy, conn, secrets
 	var c *protocol.Client
@@ -576,8 +588,9 @@ func (sess *session) launch(ctx context.Context, h *host, policy, conn any, secr
 		return
 	}
 	h.client = c
-	if !h.repo && runlog.From(ctx).Enabled(ctx, slog.LevelWarn) {
-		c.ExplainSilence(sess.scrub.programsUnder, "the log of this run")
+	if !h.repo {
+		logged := runlog.From(ctx).Enabled(ctx, slog.LevelWarn)
+		c.ExplainSilence(sess.scrub.programsUnder, func(method string) string { return sess.savesStderrIn(h, method, logged) })
 	}
 	cctx, cancel := context.WithTimeout(ctx, sess.opt.StartTimeout+callMargin)
 	var hello json.RawMessage
@@ -968,13 +981,7 @@ func Describe(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model
 	if err != nil {
 		return Description{}, nil, startError(ctx, err)
 	}
-	infos, err := sess.describe(ctx, specs)
-	if err == nil {
-		err = sess.describeInvariants(ctx, cfg, infos)
-	}
-	if err == nil {
-		err = sess.describeFixtures(ctx, cfg, infos)
-	}
+	infos, err := sess.describe(ctx, cfg, specs)
 	sess.close()
 	if err != nil {
 		return Description{}, nil, startError(ctx, err)
@@ -994,13 +1001,44 @@ type Description struct {
 	Entries map[string][]model.PolicyEntry
 }
 
-func (sess *session) describe(ctx context.Context, specs []SpecFile) (map[model.StepRef]model.StepInfo, error) {
-	type placed struct {
-		*stepQuestion
-		at model.StepRef
+func (sess *session) describe(ctx context.Context, cfg *model.Config, specs []SpecFile) (map[model.StepRef]model.StepInfo, error) {
+	all := sess.questions(cfg, specs)
+	byDriver := map[*host][]*stepQuestion{}
+	for _, q := range all {
+		h := sess.hostOf(q.step)
+		byDriver[h] = append(byDriver[h], q)
 	}
-	var all []placed
-	byDriver := map[string][]*stepQuestion{}
+	for _, h := range sess.ordered() {
+		sess.askDriver(ctx, h, byDriver[h])
+	}
+	out := map[model.StepRef]model.StepInfo{}
+	var probs problems
+	said := map[*host]bool{}
+	for _, q := range all {
+		h := sess.hostOf(q.step)
+		switch {
+		case q.err == nil:
+			out[q.at] = q.info
+		case !q.driverStopped():
+			probs.add(ExitError, "%s: %v", q.where, q.err)
+		case !said[h]:
+			said[h] = true
+			probs.add(ExitError, "%s: %v%s", q.where, q.err, uncheckedBeside(h, byDriver[h]))
+		}
+	}
+	if err := probs.err(sess.scrub); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (sess *session) questions(cfg *model.Config, specs []SpecFile) []*stepQuestion {
+	var all []*stepQuestion
+	add := func(st model.Step, setup bool, at model.StepRef, where string) {
+		if sess.hostOf(st) != nil {
+			all = append(all, &stepQuestion{at: at, where: where, step: st, setup: setup})
+		}
+	}
 	for _, f := range specs {
 		if f.Spec == nil {
 			continue
@@ -1011,50 +1049,32 @@ func (sess *session) describe(ctx context.Context, specs []SpecFile) (map[model.
 				steps []model.Step
 			}{{"setup", sc.Setup}, {"steps", sc.Steps}, {"cleanup", sc.Cleanup}, {"teardown", sc.Teardown}} {
 				for i, st := range part.steps {
-					h := sess.hostOf(st)
-					if h == nil {
-						continue
-					}
-					q := &stepQuestion{step: st, setup: part.phase != "steps"}
-					all = append(all, placed{q, model.StepRef{Spec: f.Path, Scenario: sc.ID, Phase: part.phase, Index: i}})
-					byDriver[h.name] = append(byDriver[h.name], q)
+					add(st, part.phase != "steps", model.StepRef{Spec: f.Path, Scenario: sc.ID, Phase: part.phase, Index: i},
+						fmt.Sprintf("%s: scenario %s %s[%d]", f.Path, sc.ID, part.phase, i))
 				}
 			}
 		}
 	}
-	for _, h := range sess.ordered() {
-		sess.askDriver(ctx, h, byDriver[h.name])
+	for i, st := range cfg.Invariants {
+		add(st, false, model.InvariantRef(i), fmt.Sprintf("proctor.yaml: invariants[%d]", i))
 	}
-	out := map[model.StepRef]model.StepInfo{}
-	var probs problems
-	unchecked := map[*host]int{}
-	for _, q := range all {
-		if brokenClient(q.err) {
-			unchecked[sess.hostOf(q.step)]++
+	for i, st := range cfg.Fixtures.List() {
+		add(st, true, model.FixtureRef(i), fmt.Sprintf("proctor.yaml: fixtures.steps[%d]", i))
+	}
+	return all
+}
+
+func uncheckedBeside(h *host, questions []*stepQuestion) string {
+	unchecked := -1
+	for _, q := range questions {
+		if q.driverStopped() {
+			unchecked++
 		}
 	}
-	said := map[*host]bool{}
-	for _, q := range all {
-		h := sess.hostOf(q.step)
-		switch {
-		case q.err == nil:
-			out[q.at] = q.info
-		case said[h]:
-		default:
-			rest := ""
-			if brokenClient(q.err) {
-				said[h] = true
-				if n := unchecked[h] - 1; n > 0 {
-					rest = "; " + plural.Count(n, "further step") + " of driver " + h.name + " couldn't be checked"
-				}
-			}
-			probs.add(ExitError, "%s: scenario %s %s[%d]: %v%s", q.at.Spec, q.at.Scenario, q.at.Phase, q.at.Index, q.err, rest)
-		}
+	if unchecked == 0 {
+		return ""
 	}
-	if err := probs.err(sess.scrub); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return "; " + plural.Count(unchecked, "further step") + " of driver " + h.name + " couldn't be checked"
 }
 
 func (sess *session) hostOf(st model.Step) *host {
@@ -1442,38 +1462,4 @@ func describeValue(v any) string {
 		return "text"
 	}
 	return "a number"
-}
-
-func (sess *session) describeInvariants(ctx context.Context, cfg *model.Config, out map[model.StepRef]model.StepInfo) error {
-	var probs problems
-	for i, st := range cfg.Invariants {
-		h := sess.hostOf(st)
-		if h == nil {
-			continue
-		}
-		info, err := sess.validateStep(ctx, h, st, false)
-		if err != nil {
-			probs.add(ExitError, "proctor.yaml: invariants[%d]: %v", i, err)
-			continue
-		}
-		out[model.InvariantRef(i)] = info
-	}
-	return probs.err(sess.scrub)
-}
-
-func (sess *session) describeFixtures(ctx context.Context, cfg *model.Config, out map[model.StepRef]model.StepInfo) error {
-	var probs problems
-	for i, st := range cfg.Fixtures.List() {
-		h := sess.hostOf(st)
-		if h == nil {
-			continue
-		}
-		info, err := sess.validateStep(ctx, h, st, true)
-		if err != nil {
-			probs.add(ExitError, "proctor.yaml: fixtures.steps[%d]: %v", i, err)
-			continue
-		}
-		out[model.FixtureRef(i)] = info
-	}
-	return probs.err(sess.scrub)
 }

@@ -25,6 +25,7 @@ const (
 var (
 	ErrTimeout      = errors.New("the driver did not answer before the deadline")
 	ErrDriverFailed = errors.New("the driver failed")
+	ErrUnreadable   = errors.New("the driver's answer can't be read")
 )
 
 type Client struct {
@@ -43,7 +44,7 @@ type Client struct {
 	closed   bool
 	grace    time.Duration
 	running  func(pid int) string
-	savedIn  string
+	savedIn  func(method string) string
 }
 
 func Start(ctx context.Context, path string, args []string, env []string) (*Client, error) {
@@ -197,12 +198,12 @@ func (c *Client) answer(line []byte, id int, method string, result any) error {
 		return nil
 	}
 	if err := decodeStrict(env["result"], result); err != nil {
-		return &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("unreadable result of the %q request: %v", method, err), Data: ErrorData{Cause: CauseDriverFailed}, local: ErrDriverFailed}
+		return &Error{Code: CodeOperationFailed, Message: fmt.Sprintf("unreadable result of the %q request: %v", method, err), Data: ErrorData{Cause: CauseDriverFailed}, local: errors.Join(ErrDriverFailed, ErrUnreadable)}
 	}
 	return nil
 }
 
-func (c *Client) ExplainSilence(running func(pid int) string, savedIn string) {
+func (c *Client) ExplainSilence(running func(pid int) string, savedIn func(method string) string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.running, c.savedIn = running, savedIn
@@ -210,6 +211,10 @@ func (c *Client) ExplainSilence(running func(pid int) string, savedIn string) {
 
 func (c *Client) silence(method string) string {
 	if c.running == nil {
+		return ""
+	}
+	place := c.savedIn(method)
+	if place == "" {
 		return ""
 	}
 	c.stderr.note(fmt.Sprintf("proctor: the driver didn't answer its %q request; %s", method, c.running(c.cmd.Process.Pid)))
@@ -222,9 +227,9 @@ func (c *Client) silence(method string) string {
 	}
 	if bytes.Count(c.stderr.bytes(), []byte(stacksStart)) == before {
 		c.stderr.note("proctor: the driver printed no goroutine stacks within " + duration.Format(stacksWait))
-		return "; " + c.savedIn + " says what it was running"
+		return "; " + place + " says what it was running"
 	}
-	return "; " + c.savedIn + " says what it was running and has its goroutine stacks"
+	return "; " + place + " says what it was running and has its goroutine stacks"
 }
 
 func (c *Client) expire(ctx context.Context, method string) error {

@@ -738,13 +738,7 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 	judged, unrun := wholeTables(specs, opt.Whole)
 	infos := opt.Described
 	if infos == nil {
-		infos, err = sess.describe(ctx, append(slices.Clone(specs), unrun...))
-		if err == nil {
-			err = sess.describeInvariants(ctx, cfg, infos)
-		}
-		if err == nil {
-			err = sess.describeFixtures(ctx, cfg, infos)
-		}
+		infos, err = sess.describe(ctx, cfg, append(slices.Clone(specs), unrun...))
 		if err != nil {
 			sess.close()
 			return nil, startError(ctx, err)
@@ -996,6 +990,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	}
 	r.runID = runID
 	out := &Outcome{Target: r.b.Environment, RunID: runID}
+	r.sess.running = true
 	stopAll := ""
 	notReady := func() string {
 		if ctx.Err() != nil {

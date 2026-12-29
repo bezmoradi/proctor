@@ -232,6 +232,25 @@ def killed():
 
 
 
+def commit(project):
+    for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=selfcheck", "-c", "user.email=selfcheck@example.invalid", "commit", "-qm", "all"]):
+        subprocess.run(["git", *args], cwd=project, env=env(), check=True)
+    return project
+
+
+def copied(fixture, replaced="", by=""):
+    project = os.path.join(top, fixture)
+    shutil.copytree(FIXTURES + fixture, os.path.join(project, "proctor"))
+    path = os.path.join(project, "proctor", "proctor.yaml")
+    with open(path) as config:
+        given = config.read()
+    if replaced not in given:
+        raise SystemExit(f"{path} no longer holds {replaced}")
+    with open(path, "w") as config:
+        config.write(given.replace(replaced, by))
+    return project
+
+
 def many_steps():
     project = os.path.join(top, "many")
     shutil.copytree(FIXTURES + "logs", os.path.join(project, "proctor"))
@@ -240,32 +259,71 @@ def many_steps():
         specs.write("scenarios:\n")
         for part in range(40):
             specs.write(f"  - id: MANY-{part}\n    name: many steps\n    steps:\n" + "\n".join(step % n for n in range(100)) + "\n")
-    for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=selfcheck", "-c", "user.email=selfcheck@example.invalid", "commit", "-qm", "many"]):
-        subprocess.run(["git", *args], cwd=project, env=env(), check=True)
-    return project
+    return commit(project)
+
+
+def freeze(cwd, ready, *args, **more):
+    seen = len(names())
+    run_ = subprocess.Popen(["proctor", "run", "--no-progress", *args], cwd=cwd, env=env(**more),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    while run_.poll() is None and not (len(names()) > seen and ready in text(names()[-1])):
+        time.sleep(0.005)
+    drivers = subprocess.run(["pgrep", "-P", str(run_.pid), "-f", "proctor-driver-"], capture_output=True, text=True).stdout.split()
+    if not drivers:
+        raise SystemExit("no driver left to freeze: " + run_.communicate(timeout=50)[0])
+    os.kill(int(drivers[0]), signal.SIGSTOP)
+    return run_.communicate(timeout=50)[0], run_.returncode
+
+
+STATE = (r"^proctor: the driver didn't answer its \"%s\" request; it was pid \d+ in state T", "SIGQUIT: quit", r"main\.main\(\)")
 
 
 def frozen():
-    run_ = subprocess.Popen(["proctor", "run", "--no-progress"], cwd=many_steps(), env=env(GOMAXPROCS="1"),
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    while run_.poll() is None and not (names() and "driver started" in text(names()[0])):
-        time.sleep(0.005)
-    driver = subprocess.run(["pgrep", "-P", str(run_.pid), "-f", "proctor-driver-cli"], capture_output=True, text=True).stdout.split()
-    os.kill(int(driver[0]), signal.SIGSTOP)
-    said_ = [line for line in run_.communicate(timeout=50)[0].splitlines() if "scenario MANY-" in line]
-    print("exit", run_.returncode, "lines", len(said_), "the message names the log", "; the log of this run says what it was running and has its goroutine stacks" in said_[0])
+    said_, code = freeze(many_steps(), "driver started", GOMAXPROCS="1")
+    said_ = [line for line in said_.splitlines() if "scenario MANY-" in line]
+    print("exit", code, "lines", len(said_), "the message names the log", "; the log of this run says what it was running and has its goroutine stacks" in said_[0])
+    print("further steps counted", "further steps of driver cli couldn't be checked" in said_[0])
     words = [line["stderr"] for line in lines(names()[0]) if line["msg"] == "driver stopped while its steps were checked"]
-    parts = (r"^proctor: the driver didn't answer its \"validate\" request; it was pid \d+ in state T", "SIGQUIT: quit", r"main\.main\(\)")
-    print("in the log", len(words), [bool(re.search(part, "".join(words))) for part in parts])
+    print("in the log", len(words), [bool(re.search(part.replace("%s", "validate"), "".join(words))) for part in STATE])
+
+
+def beside():
+    said_, code = freeze(many_steps(), "driver started", GOMAXPROCS="2")
+    said_ = [line for line in said_.splitlines() if "scenario MANY-" in line]
+    print("exit", code, "lines", len(said_), "further steps counted", "further step" in said_[0])
+
+
+def ready():
+    project = copied("logs-ready")
+    report = os.path.join(top, "report.json")
+    said_, code = freeze(commit(project), "waiting for the drivers to be ready", "--report", report)
+    with open(report) as file:
+        written = json.load(file)
+    drivers = written["drivers"]
+    print("exit", code, "the message names the report", "; drivers[].stderr in the report says what it was running and has its goroutine stacks" in said_)
+    print("in the report", [bool(re.search(part.replace("%s", "ready"), drivers[0]["stderr"], re.M)) for part in STATE])
 
 
 def silent():
-    done = proctor("validate", "-c", FIXTURES + "logs-silent/proctor.yaml")
-    said_ = [line for line in done.stdout.splitlines() if "scenario S-" in line]
-    print("exit", done.returncode, "lines", len(said_))
-    print(said_[0].partition("specs/")[2])
+    for at, unreadable, more in (("2", "0", ""), ("0", "2", ""), ("5", "0", INVARIANTS)):
+        project = commit(copied("logs-silent", "'2', '0'", f"'{at}', '{unreadable}'"))
+        with open(os.path.join(project, "proctor", "proctor.yaml"), "a") as config:
+            config.write(more)
+        done = subprocess.run(["proctor", "validate"], cwd=project, env=env(), capture_output=True, text=True, timeout=50)
+        said_ = [line for line in done.stdout.splitlines() if "driver silent" in line]
+        print("exit", done.returncode, "lines", len(said_))
+        print("\n".join(line.strip() for line in said_))
+        shutil.rmtree(project)
 
-cases = {f.__name__: f for f in (failed, passed, switch, commands, secrets, cut, tail, unwritable, cleaning, killed, frozen, silent)}
+
+INVARIANTS = """invariants:
+  - { id: first, do: silent.read, expect: { equal: { $.said: yes } } }
+  - { id: second, do: silent.read, expect: { equal: { $.said: yes } } }
+fixtures:
+  steps:
+    - { id: seed, do: silent.read, expect: { equal: { $.said: yes } } }
+"""
+cases = {f.__name__: f for f in (failed, passed, switch, commands, secrets, cut, tail, unwritable, cleaning, killed, frozen, beside, ready, silent)}
 try:
     cases[sys.argv[1]]()
 finally:

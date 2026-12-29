@@ -2,11 +2,14 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"runtime"
 	"strings"
 	"sync/atomic"
+
+	"github.com/bezmoradi/proctor/protocol"
 
 	"proctor/internal/model"
 	"proctor/internal/parallel"
@@ -19,6 +22,8 @@ const (
 )
 
 type stepQuestion struct {
+	at    model.StepRef
+	where string
 	step  model.Step
 	setup bool
 	asked bool
@@ -27,13 +32,17 @@ type stepQuestion struct {
 }
 
 func (q *stepQuestion) unanswered() bool {
-	return !q.asked || brokenClient(q.err)
+	return !q.asked || q.driverStopped()
+}
+
+func (q *stepQuestion) driverStopped() bool {
+	return brokenClient(q.err) && !errors.Is(q.err, protocol.ErrUnreadable)
 }
 
 func (sess *session) ask(ctx context.Context, h *host, q *stepQuestion) {
 	q.info, q.err = sess.validateStep(ctx, h, q.step, q.setup)
 	q.asked = true
-	if brokenClient(q.err) {
+	if q.driverStopped() {
 		runlog.From(ctx).Warn("driver stopped while its steps were checked", "driver", h.name, "problem", sess.scrub.clean(q.err.Error()), "stderr", sess.lastWords(h))
 	}
 }
@@ -66,7 +75,7 @@ func (sess *session) askDriver(ctx context.Context, h *host, questions []*stepQu
 			stopped = askInTurn(h)
 			return
 		}
-		by := &host{name: h.name, official: h.official, mode: h.mode, path: h.path}
+		by := &host{name: h.name, official: h.official, mode: h.mode, path: h.path, further: true}
 		hosts[i] = by
 		defer by.closeKeepingStderr()
 		if failures[i] = sess.startCopy(ctx, h, by); failures[i] != "" {
@@ -76,19 +85,17 @@ func (sess *session) askDriver(ctx context.Context, h *host, questions []*stepQu
 			failures[i] = err.Error()
 		}
 	})
-	for i, q := range questions {
+	for _, q := range questions {
+		if !q.unanswered() {
+			continue
+		}
+		if stopped != nil {
+			q.asked, q.err = true, stopped
+			continue
+		}
+		sess.ask(ctx, h, q)
 		if q.unanswered() {
-			for _, rest := range questions[i:] {
-				if stopped != nil {
-					rest.asked, rest.err = true, stopped
-					continue
-				}
-				sess.ask(ctx, h, rest)
-				if rest.unanswered() {
-					stopped = rest.err
-				}
-			}
-			break
+			stopped = q.err
 		}
 	}
 	for i, by := range hosts[1:] {

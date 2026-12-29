@@ -15,6 +15,8 @@ Proctor isn't backward compatible: each release series, such as 0.31, reads only
 
 A proof of a Go function that writes a whole struct with an array in it, such as `*q = Queue{}`, is now UNKNOWN when a slice the function takes could be a part of that array. It could be PROVEN although the write changes that slice's items. Write the fields one by one, or leave the array out of the struct ([Structs](../reference/proofs.md#structs)).
 
+The line for a driver that stopped while its steps were checked now counts invariants and fixture steps too, which had a line each, and no longer counts steps that another copy of the driver had checked.
+
 ## 0.30 to 0.31
 
 The [driver protocol](../reference/driver-protocol.md) is now version 3, and Proctor refuses a driver of version 2 (INT-24). In each repository driver, answer `hello` with `protocol` 3 and refuse another number; nothing else needs to change. A driver may now also answer `validate` with `changes`, when one act changes several things ([What `validate` answers](../reference/driver-protocol.md#what-validate-answers)).
@@ -56,7 +58,9 @@ Closing the terminal, or leaving the program that reads the output, such as `hea
 
 With several instances, a log line that holds what another instance learned later is a secret now fails the run, as on one instance ([Application logs](specifications.md#application-logs)).
 
-A secret of several lines, such as a private key, that the application writes to its log as it is, over several lines, now fails the scenario or the run, as a secret of one line does; a run that passed before can fail for it ([Application logs](specifications.md#application-logs)).
+A secret of several lines, such as a private key, that the application writes to its log as it is, over several lines, now fails the scenario or the run, as a secret of one line does; a run that passed before can fail for it ([Application logs](specifications.md#application-logs)). A secret whose value ends in a line break, as one read from a file often does, now also counts when the application logs it without that line break, with the same effect.
+
+A driver that stops while its steps are checked now gives one line, for the first step it left without an answer, with the number of its remaining steps; it gave a line for each. An expected text of your own that holds those lines needs the new one.
 
 Two or more lines in a row of such a secret now show as `[redacted]` wherever Proctor writes, also in a step's output, an excerpt, a script's last lines and a driver's stderr. An approved transcript that holds them has to be approved again ([What Proctor enforces](../security-model.md#what-proctor-enforces)).
 

@@ -1,0 +1,5 @@
+scenarios:
+  - id: READY-1
+    name: nothing answers at this address
+    steps:
+      - { id: read, do: http.request, identity: anonymous, with: { method: GET, path: / }, expect: { equal: { $.status: 200, $.body.name: a } } }

@@ -1,0 +1,2 @@
+specifications:
+  - { id: ready, path: specs/ready.yaml }

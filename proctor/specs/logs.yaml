@@ -152,10 +152,13 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stderr_text: ""
-            $.stdout_text: "exit 2 lines 1 the message names the log True\nin the log 1 [True, True, True]\n"
+            $.stdout_text: |
+              exit 2 lines 1 the message names the log True
+              further steps counted True
+              in the log 1 [True, True, True]
 
   - id: LOG-012
-    name: "validate names the request and the deadline a driver missed at the first step it left without an answer, and counts the steps it couldn't check after it"
+    name: "validate names the request and the deadline a driver missed at the first step it left without an answer, and counts the steps it couldn't check after it, invariants and fixture steps too; an answer it can't read is an error of that step alone"
     steps:
       - id: silent
         do: cli.run
@@ -165,4 +168,39 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stderr_text: ""
-            $.stdout_text: "exit 2 lines 1\nsilent.yaml: scenario S-2 steps[0]: driver silent: validate failed: timeout: the driver didn't answer its \"validate\" request before the deadline and was stopped; 2 further steps of driver silent couldn't be checked\n"
+            $.stdout_text: |
+              exit 2 lines 1
+              ERROR     proctor/specs/silent.yaml: scenario S-2 steps[0]: driver silent: validate failed: timeout: the driver didn't answer its "validate" request before the deadline and was stopped; 2 further steps of driver silent couldn't be checked
+              exit 2 lines 1
+              ERROR     proctor/specs/silent.yaml: scenario S-2 steps[0]: driver silent: validate failed: driver_failed: unreadable result of the "validate" request: json: cannot unmarshal string into Go struct field ValidateResult.problems of type []protocol.Problem
+              exit 2 lines 1
+              ERROR     proctor.yaml: invariants[0]: driver silent: validate failed: timeout: the driver didn't answer its "validate" request before the deadline and was stopped; 2 further steps of driver silent couldn't be checked
+
+  - id: LOG-013
+    name: "when one of two copies of a driver stops answering while they check the steps, the answers of the other copy are kept, and none of its steps is counted as unchecked"
+    steps:
+      - id: beside
+        do: cli.run
+        with: { command: logs, args: [beside] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: |
+              exit 2 lines 1 further steps counted False
+
+  - id: LOG-014
+    name: "a driver that stops answering while it gets ready is reported with the place that has its state and its goroutine stacks: its stderr in the report"
+    steps:
+      - id: ready
+        do: cli.run
+        with: { command: logs, args: [ready] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: |
+              exit 2 the message names the report True
+              in the report [True, True, True]
