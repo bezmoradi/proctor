@@ -20,7 +20,7 @@ A copy of an `http.burst` can now have a `method`, `path`, `identity` and `on` o
 - Each copy's target needs its own guard (EXE-09) and state check (EXE-07). Before, one was enough for all, so a copy whose `query` or body named another target could go unguarded or unread. Add the missing read.
 - In a `sequences` entry with a `model`, a write, delete or move can't be a burst whose copies have a `query`, `body` or `body_text` of their own (DSC-05), since the model can't say which of them counts. Leave it out of the model.
 
-An `http.burst` now opens a connection for every copy before it sends the first, so the copies arrive closer together; one copy could take a connection an earlier request had left open, and arrived before the others. An application that takes fewer connections at a time than the burst has copies can now refuse one: raise that limit, or send fewer copies.
+An `http.burst` now opens a connection for every copy before it sends the first, so over HTTP/1.1 the copies arrive closer together; one copy could take a connection an earlier request had left open, and arrived before the others. An application that takes fewer connections at a time than the burst has copies can now refuse one: raise that limit, or send fewer copies.
 
 A fake's `where` with an exact `$.seq`, such as `where: { $.seq: 1 }`, now finds the entry; it never did, so a claim that no such entry exists passed for the wrong reason and now fails when there is one ([Reading what a fake received](../reference/drivers/fakes.md#reading-what-a-fake-received)).
 
@@ -31,6 +31,8 @@ An authoritative run whose job is in a reusable workflow of another repository n
 `proctor diff` now lists a field of a simulator's answer that changed from `null` to `{}` or back ([Simulator route files](../reference/diff.md#simulator-route-files)).
 
 `proctor diff` now lists a gRPC route added or moved ahead of another as `sim_route_match_widened`, no longer as added, when their messages hold one value in two spellings, such as `5` and `"5"` ([Simulator route files](../reference/diff.md#simulator-route-files)).
+
+Saving a value with `secret: true` now fails its step when fewer than 4 characters are left without the line breaks at its ends, such as a three-digit code a command prints; before, the code alone still showed in the output. Give the test a longer value ([`secret: true`](../reference/specifications.md#saving-part-of-a-value)).
 
 In a transcript or an approved log, a saved value of fewer than 4 characters that stands twice in a row, such as `ab` in `abab`, now stays as it is; the second one became `${name}`. Approve such a file again ([Approved transcripts](approvals.md#approved-transcripts)).
 

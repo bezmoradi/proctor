@@ -120,7 +120,7 @@ with:
 
 ### Requests at once
 
-`http.burst` sends 2 to 50 copies of a request at once, each on a connection of its own, and answers once all are answered (feature `http.burst`). Use it to check that two orders can't take the last item, or that a repeated idempotency key makes one payment:
+`http.burst` sends 2 to 50 copies of a request at once, over HTTP/1.1 each on a connection of its own, and answers once all are answered (feature `http.burst`). Use it to check that two orders can't take the last item, or that a repeated idempotency key makes one payment:
 
 ```yaml
 - id: race
@@ -148,7 +148,7 @@ with:
 - When every copy is a `GET`, `HEAD` or `OPTIONS`, it observes, but is never a state check. Otherwise it acts, so a later step must read what it changed (EXE-07), and `reads` doesn't apply to it.
 - With `on: <jar>`, every copy without an `on` of its own sends the cookies the [cookie jar](#host-names-and-cookies) held before the burst, and the jar keeps what the answers set (feature `http.burst_jar`). The answers' cookies go in as they arrive, so when several set the same cookie, the last to arrive stays, as in a browser. `as` can't open a jar on a burst: sign in with an `http.request` first.
 - It takes no credential variant (AUTH-06), `trace`, `timing` or raw body.
-- **What a pass means:** all are sent within moments of each other, but nothing makes the application handle them at the same time, so a pass shows only that the race didn't happen this time. Proctor opens every connection before it sends the first request, for at most 1 second, so on one machine ten copies arrive within about a millisecond; over a network, the copies are as far apart as it carries them. When the moment that matters is short, give more copies, or make that moment longer in the test environment, such as with a pause the application takes only there.
+- **What a pass means:** all are sent within moments of each other, but nothing makes the application handle them at the same time, so a pass shows only that the race didn't happen this time. Proctor opens every connection before it sends the first request, for at most 1 second, so on one machine ten copies arrive within about a millisecond; over a network, the copies are as far apart as it carries them. Over HTTP/2, which an `https` server may choose, all copies share one connection, so a load balancer that spreads connections sends them all to one replica. When the moment that matters is short, give more copies, or make that moment longer in the test environment, such as with a pause the application takes only there.
 
 ### Response time
 
