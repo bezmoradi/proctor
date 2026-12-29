@@ -2299,3 +2299,40 @@ scenarios:
               == a compiled file in the build
               UNKNOWN  OBJECT  a compiled file that this build leaves out
                 why: calc/calc.go:38: the package-level variable object (x.syso could change it) isn't supported yet
+  - id: PRV-102
+    name: prove notes a rule that checks nothing because its condition, an error, a truth or an empty list, holds for every input that requires allows
+    steps:
+      - id: unasked
+        do: cli.run
+        with: { command: prove, args: [unasked] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   NEVER  a truth that is never given
+                compared: the formula and the compiled function agree in N cases
+                note: "!result2 || result1 > 1000" never asks for "result1 > 1000", since the rest of it holds for every input that requires allows; add a rule for what the function does give
+              PROVEN   FAILING  an error that always comes
+                compared: the formula and the compiled function agree in N cases
+                note: "result2 != nil || result1 > 1000" never asks for "result1 > 1000", since the rest of it holds for every input that requires allows; add a rule for what the function does give
+              PROVEN   OTHER-WAY  the condition stands last
+                compared: the formula and the compiled function agree in N cases
+                note: "n < 5 || (result1 > 1000 || result2 != nil)" never asks for "result1 > 1000", since the rest of it holds for every input that requires allows; add a rule for what the function does give
+              PROVEN   SOMETIMES  an error that comes for some inputs
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   ONLY-FAILS  requires leaves only the inputs that fail
+                compared: the formula and the compiled function agree in N cases
+                note: "result2 != nil || result1 > 1000" never asks for "result1 > 1000", since the rest of it holds for every input that requires allows; add a rule for what the function does give
+              PROVEN   NOTHING  a list that is always empty
+                compared: the formula and the compiled function agree in N cases
+                note: "every(i, 0, len(result), result[i] > 0)" never looks at an item, since len(result) is never more than 0; add a rule for what the function does give
+              PROVEN   POSITIVE  a list with items for some inputs
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   FINE  an error that never comes
+                compared: the formula and the compiled function agree in N cases
+
+              8 proofs: 8 proven
+              int and uint count as 64 bits wide.
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              exit 0

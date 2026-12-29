@@ -32,6 +32,14 @@ func (q *inquiry) notes(ctx context.Context) []string {
 		case needless != "":
 			out = append(out, fmt.Sprintf("%q holds without %q; leave that part out, since it only lets wrong results pass", r.text, needless))
 		}
+		if anything {
+			continue
+		}
+		unasked, err := q.unasked(ctx, r)
+		out = append(out, unasked...)
+		if err != nil {
+			return out
+		}
 	}
 	if empty == len(q.ensures) {
 		return out
@@ -172,9 +180,8 @@ func (q *inquiry) needlessPart(ctx context.Context, free *anyResult, r rule) (st
 		if !slices.ContainsFunc(q.function.resultsIn(s.part), func(name string) bool { return slices.Contains(results, name) }) {
 			continue
 		}
-		less := rule{where: r.where, text: r.text, term: s.term}
-		var err error
-		if less.expr, less.accesses, err = bindRule(less.term, q.function.afterwards()); err != nil {
+		less, err := q.instead(r, s.term)
+		if err != nil {
 			return "", err
 		}
 		lets, err := free.breaks(ctx, less, &r)
@@ -189,4 +196,76 @@ func (q *inquiry) needlessPart(ctx context.Context, free *anyResult, r rule) (st
 		}
 	}
 	return "", nil
+}
+
+func (q *inquiry) instead(r rule, t Term) (rule, error) {
+	out := rule{where: r.where, text: r.text, term: t}
+	var err error
+	out.expr, out.accesses, err = bindRule(t, q.function.afterwards())
+	return out, err
+}
+
+func (q *inquiry) alwaysHolds(ctx context.Context, r rule, t Term) (bool, error) {
+	asked, err := q.instead(r, t)
+	if err != nil {
+		return false, err
+	}
+	return q.with(q.requires, []rule{asked}).stillHolds(ctx, false)
+}
+
+func (q *inquiry) unasked(ctx context.Context, r rule) (out []string, err error) {
+	for _, s := range withoutPart(r.term) {
+		if len(q.function.resultsIn(s.beside)) == 0 || !q.function.isCondition(s.beside) || len(q.function.resultsIn(s.part)) == 0 {
+			continue
+		}
+		holds, err := q.alwaysHolds(ctx, r, s.term)
+		if err != nil {
+			return out, err
+		}
+		if holds {
+			out = append(out, fmt.Sprintf("%q never asks for %q, since the rest of it holds for every input that requires allows; add a rule for what the function does give", r.text, s.part.Text))
+		}
+	}
+	for _, t := range q.function.ranges(r.term) {
+		start, end := t.Args[1], t.Args[2]
+		holds, err := q.alwaysHolds(ctx, r, Term{Op: "<=", Args: []Term{end, start}, Text: end.Text + " <= " + start.Text})
+		if err != nil {
+			return out, err
+		}
+		if holds {
+			out = append(out, fmt.Sprintf("%q never looks at an item, since %s is never more than %s; add a rule for what the function does give", t.Text, end.Text, start.Text))
+		}
+	}
+	return out, nil
+}
+
+func (f Function) isCondition(t Term) bool {
+	if len(f.resultsIn(t)) == 0 {
+		return true
+	}
+	switch t.Op {
+	case "&&", "||":
+		return f.isCondition(t.Args[0]) && f.isCondition(t.Args[1])
+	case "!":
+		return f.isCondition(t.Args[0])
+	case "==", "!=":
+		return t.Args[0].Name == nilKind || t.Args[1].Name == nilKind
+	case "":
+		return slices.ContainsFunc(f.Results, func(v Variable) bool { return v.Type.IsBool() && v.answersTo(t.Name) })
+	}
+	return false
+}
+
+func (f Function) ranges(t Term) []Term {
+	if t.Op == "every" {
+		if len(f.resultsIn(t.Args[2])) > 0 {
+			return []Term{t}
+		}
+		return nil
+	}
+	var out []Term
+	for _, a := range t.Args {
+		out = append(out, f.ranges(a)...)
+	}
+	return out
 }
