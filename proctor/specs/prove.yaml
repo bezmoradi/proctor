@@ -1978,3 +1978,31 @@ scenarios:
                 PRF-03: ensures[0] "after(a.rate) == 0": character 1: after(a.rate) is a value of type float64, which a rule can't read yet
                 PRF-03: ensures[0] "a.Seen == nil": character 1: a.Seen is a value of type map[string]bool, which a rule can't read yet
                 PRF-03: ensures[0] "after(a) == 0": character 1: after(a) is a struct, and a rule reads its fields, such as after(a.Spent)
+  - id: PRV-095
+    name: prove says where the function makes a list that may take more than 1 GB, and nothing where requires keeps it small
+    steps:
+      - id: large
+        do: cli.run
+        with: { command: prove, args: [large] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   MAKE  a size the caller chooses
+                trusts: callers keep to "0 <= n && n <= 70368744177664"; there is memory for the list made at calc/calc.go:3, which may take more than 1 GB
+              PROVEN   MAKE-FEW  the same with a limit
+                trusts: callers keep to "0 <= n && n <= 1000"
+              PROVEN   ROOM  room for more than a gigabyte
+                trusts: callers keep to "0 <= n && n <= 268435457"; there is memory for the list made at calc/calc.go:5, which may take more than 1 GB
+              PROVEN   ROOM-FEW  room for a gigabyte
+                trusts: callers keep to "0 <= n && n <= 268435456"
+              PROVEN   COPY  no more than the caller has already
+              PROVEN   GROWN  an append of made items
+                trusts: callers keep to "0 <= n && n <= 70368744177664"; there is memory for the list made at calc/calc.go:14, which may take more than 1 GB
+              PROVEN   THROUGH  a function it calls makes the list
+                trusts: callers keep to "0 <= n && n <= 3000000000"; there is memory for the list made at calc/calc.go:24, which may take more than 1 GB
+              PROVEN   EACH  a list in each turn
+                trusts: callers keep to "0 <= n && n <= 3000000000"; there is memory for the list made at calc/calc.go:19, which may take more than 1 GB
+              8 proofs: 8 proven
+              RESULT: PASSED (exit 0, local, non-authoritative)

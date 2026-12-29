@@ -505,6 +505,7 @@ var features = []feature{
 	{"proofs.list_writes", "0.29.0"},
 	{"proofs.lists_and_loops", "0.29.0"},
 	{"proofs.loop_rules", "0.29.0"},
+	{"proofs.memory_trust", "0.32.0"},
 	{"proofs.min_max", "0.30.0"},
 	{"proofs.mutants", "0.31.0"},
 	{"proofs.notes", "0.31.0"},

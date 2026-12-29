@@ -171,7 +171,7 @@ func (e *Engine) judge(ctx context.Context, c Claim) Verdict {
 		return Verdict{Result: Unknown, Why: err.Error(), Unbuilt: unbuilt && !IsScarcity(err)}
 	}
 	if v.Result == Proven && !c.PastPanics {
-		v.Trusts = q.trusts()
+		v.Trusts = append(q.trusts(), q.mayMakeLarge(limited)...)
 		if c.Another {
 			v.Another = q.another(limited)
 		}

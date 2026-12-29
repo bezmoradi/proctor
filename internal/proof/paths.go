@@ -41,6 +41,7 @@ type paths struct {
 	edges       []side
 	panics      []panicPoint
 	gaps        []panicPoint
+	large       []panicPoint
 	returned    Expr
 	results     []Expr
 	ways        []Expr
@@ -210,6 +211,8 @@ func (w *walker) step(s Step, st state) (state, error) {
 		return w.first(s, st)
 	case StepCall:
 		return w.call(s, st)
+	case StepLarge:
+		return st, w.makesLarge(s, st)
 	case StepWatch, StepWatchRoom, StepWatchBranch:
 		return st, w.watched(s, st)
 	case StepBranch:

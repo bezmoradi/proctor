@@ -23,6 +23,7 @@ type inquiry struct {
 	whole             bool
 	stopped           stopping
 	views             []*view
+	byRule            *view
 	ruled             bool
 	settled           int64
 	cases             []Case

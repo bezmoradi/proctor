@@ -63,6 +63,7 @@ PROVEN   ROUTE-1  a route is never longer than its line
 | `callers keep to "len(line) > 0"` | the rules of `requires`: the proof says nothing about a call that breaks one, and Proctor doesn't look at the callers |
 | `strings.Cut works as Go documents it` | the function, or one it calls, uses this function of Go's standard library. Proctor doesn't read its code, but uses its own description of what it does. [The comparison](#the-comparison) runs the real one |
 | `limit keeps its first value in your build, not changed by big.go, which this build leaves out` | the function reads the package-level variable `limit`. Nothing in this build writes it, but a file that a build tag or a platform leaves out names it. For a variable of type `string`, the line names `-ldflags -X`, with which the linker can set it. When `GOFLAGS` sets it that way, the result is UNKNOWN |
+| `there is memory for the list made at internal/box/box.go:12, which may take more than 1 GB` | `requires` lets a `make` there ask for more than 1 GB, or Proctor can't show that it doesn't. Go ends the program when the machine hasn't got it, and nothing can catch that. A size that depends only on the lengths of lists the caller gave counts as if each held at most 1,048,576 items. To end the line, keep the size small in `requires` or in the code |
 | `the function may set a.seen, which no rule can read yet` | the function, or one it calls, has an assignment to this field, whose type a rule can't read, such as a map or a float. Neither the proof nor the comparison looks at the value it leaves there. `r[i].tags` is the field of an item of the list `r` |
 
 What holds for every proof isn't repeated there. That `int` and `uint` count as 64 bits wide stands once, below the totals.
@@ -467,7 +468,7 @@ Z3 stops after a fixed amount of work for each question, 20 million units of its
 
 **Rules about every item** go to Z3 only for the items the function and the rules name, unless the length is fixed. That can't make a wrong rule look proven, but a rule can stay UNKNOWN although it holds.
 
-**Memory:** a list takes at most 2^48 bytes, more than any machine gives a Go program, and one call never uses addresses beyond 2^55. Proctor relies on both, so `(lo + hi) / 2` can't overflow an `int` for two indexes of one list, and doesn't check them.
+**Memory:** a list takes at most 2^48 bytes, more than any machine gives a Go program, and one call never uses addresses beyond 2^55. PROVEN never says that the machine has enough memory: what a call allocates in all isn't checked, and only a large `make` is named under `trusts:`. Proctor relies on both limits, so `(lo + hi) / 2` can't overflow an `int` for two indexes of one list, and doesn't check them.
 
 A question longer than 8 MB isn't asked, and gives UNKNOWN too.
 

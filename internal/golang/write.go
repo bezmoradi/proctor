@@ -13,6 +13,7 @@ import (
 
 const (
 	mostItems     = 256
+	largeBytes    = 1 << 30
 	makeLength    = "makeslice: len out of range"
 	makeCapacity  = "makeslice: cap out of range"
 	growLength    = "growslice: len out of range"
@@ -328,8 +329,16 @@ func (t *translator) made(e *ast.CallExpr, of types.Type) (value, error) {
 		capacity = asNumber(sizes[1])
 		t.unlessFits(e.Pos(), proof.Both(within(sizes[1], most, proof.OpLe), proof.Apply(proof.OpLe, proof.Bool, length, capacity)), makeCapacity)
 	}
+	t.large(e.Pos(), m, capacity)
 	start, _ := t.claim(e.Pos(), capacity, capacity)
 	return t.allocate(e.Pos(), of, m, start, length, capacity, true), nil
+}
+
+func (t *translator) large(at token.Pos, m *memory, items proof.Expr) {
+	fits := proof.Apply(proof.OpLe, proof.Bool, items, numberOf(largeBytes/m.size))
+	if !alwaysFits(fits) {
+		t.steps = append(t.steps, proof.Step{Kind: proof.StepLarge, Place: t.src.place(at), Condition: proof.Not(fits)})
+	}
 }
 
 func (t *translator) unlessFits(at token.Pos, fits proof.Expr, what string) {
@@ -373,7 +382,9 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	x := listOf(base.parts)
 	var more piece
 	if size := t.addedByMake(e); size != nil {
-		more.blank, err = t.added(e.Pos(), size, x, mostBytes/m.size)
+		if more.blank, err = t.added(e.Pos(), size, x, mostBytes/m.size); err == nil {
+			t.large(e.Pos(), m, more.blank)
+		}
 	} else if e.Ellipsis.IsValid() {
 		more, err = t.piece(e.Args[1])
 	} else {

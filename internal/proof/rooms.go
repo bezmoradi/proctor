@@ -69,5 +69,5 @@ func (f Function) withoutRooms(o Outcome) Outcome {
 }
 
 func (k StepKind) Watches() bool {
-	return k == StepWatch || k == StepWatchRoom || k == StepWatchBranch
+	return k == StepLarge || k == StepWatch || k == StepWatchRoom || k == StepWatchBranch
 }

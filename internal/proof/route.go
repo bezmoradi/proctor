@@ -72,7 +72,7 @@ func (q *inquiry) follow(ctx context.Context) (Verdict, error) {
 	case err != nil:
 		return Verdict{}, err
 	case failed == nil:
-		q.ruled = true
+		q.ruled, q.byRule = true, proven
 		return q.compareByRules(ctx, proven)
 	case failed.input != nil:
 		return q.confirmFollowed(ctx, *failed.input)

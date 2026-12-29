@@ -219,6 +219,8 @@ func (r *exactRun) step(s Step, env environment) (ending, error) {
 		return ending{}, r.any(s, env)
 	case StepFirst:
 		return ending{}, r.first(s, env)
+	case StepLarge:
+		return ending{}, nil
 	case StepWatch, StepWatchRoom, StepWatchBranch:
 		return ending{}, r.watch(s, env)
 	case StepBranch:
