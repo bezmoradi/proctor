@@ -558,17 +558,22 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 }
 
 func forbidsOverflow(rule string) bool {
-	return strings.HasPrefix(strings.TrimSpace(rule), "noOverflow")
+	return hasToken(rule, func(t token.Token, text string) bool { return t == token.IDENT && text == "noOverflow" })
 }
 
 func divides(rule string) bool {
+	return hasToken(rule, func(t token.Token, _ string) bool { return t == token.QUO || t == token.REM })
+}
+
+func hasToken(rule string, wanted func(token.Token, string) bool) bool {
 	var s scanner.Scanner
 	s.Init(token.NewFileSet().AddFile("", -1, len(rule)), []byte(rule), nil, 0)
 	for {
-		switch _, tok, _ := s.Scan(); tok {
-		case token.QUO, token.REM:
+		_, t, text := s.Scan()
+		if wanted(t, text) {
 			return true
-		case token.EOF:
+		}
+		if t == token.EOF {
 			return false
 		}
 	}

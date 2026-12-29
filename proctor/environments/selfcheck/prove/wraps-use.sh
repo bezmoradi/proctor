@@ -31,3 +31,12 @@ prove
 prove --mutate
 proctor prove --another-result AVERAGE 2>/dev/null | sed -n '/another result/,/^$/p'
 proctor validate | grep -o 'proofs\.no_overflow' | sort -u
+code <<'G'
+func Same(noOverflowing int) int { return noOverflowing }
+G
+for rule in '(noOverflow())' 'noOverflowing == result'; do
+	rules <<Y
+  - { id: SAME, name: n, function: calc.Same, ensures: ["$rule"] }
+Y
+	echo "== $rule: $(proctor validate | grep -c 'proofs\.no_overflow')"
+done

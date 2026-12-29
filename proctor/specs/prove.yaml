@@ -2257,6 +2257,8 @@ scenarios:
                   accepted too: result = 0
 
               proofs.no_overflow
+              == (noOverflow()): 1
+              == noOverflowing == result: 0
   - id: PRV-101
     name: "a package-level variable counts as its first value only when no assembly, //go:linkname or compiled file of the module names it, and a file that this build leaves out stands under trusts"
     steps:
