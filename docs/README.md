@@ -12,7 +12,7 @@ Each topic has one page. Guides say how to do a task; reference pages list every
 
 ## Write and keep specifications
 
-- [Writing specifications](guides/specifications.md): scenarios, sampling over time, a refused act's state check, scenarios for one system, step timeouts, pacing and repeating a step, tables (rows of several steps, setup and teardown, coverage), cleanup and its busy answers, files a command wrote, environment invariants, fixtures, the application-log check, UUIDs the application requires, and dates and times with a fake clock.
+- [Writing specifications](guides/specifications.md): scenarios, sampling over time, a refused act's state check, scenarios for one system, step timeouts, pacing and repeating a step, tables (rows of several steps, setup and teardown, coverage, a row for each state and move), cleanup and its busy answers, files a command wrote, environment invariants, fixtures, the application-log check, UUIDs the application requires, and dates and times with a fake clock.
 - [The same result on every machine](guides/any-machine.md): wait for the right sign, compare your machine with the pipeline, run the suite once slowed down, and repair a scenario that depends on timing without weakening it.
 - [Reading a failed run](guides/failures.md): the exit code, the first failing step, what came back, deciding whether the application, the environment or the agreed specification is wrong, running it again once, and what goes in an issue.
 - [Approved transcripts and logs](guides/approvals.md): approve a scenario's whole story or its log once, and compare later runs with it.

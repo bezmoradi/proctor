@@ -348,6 +348,61 @@ In the two sampled modes rows may repeat a combination. An `except` entry still 
 
 Values are compared as written, before `${...}` is replaced, and with their YAML type, so `"7"` isn't `7`. Only tables cover sets: a table's covered cells are what its steps are sent, which validation checks, while a scenario could only claim a combination that nothing ties to what it does; write such scenarios as a table with `steps` instead. `proctor diff` lists a value no longer in a dimension, or a column that now takes a dimension without it, as `dimension_value_removed`; a removed set, set column, `dimensions` key or table `covers` as `coverage_dropped`; a new exception as `coverage_exception_added`; and a weaker `mode` (`each_combination`, then `pairwise`, then `each_value`) as `coverage_mode_weakened`. A removed row is listed as `table_row_removed`, and when it leaves a combination, pair or value without a row, validation refuses it. Adding a value, a set or a column only adds checks. Feature `tables.covers_modes`.
 
+### A row for each state and move
+
+A thing that goes through a few states, such as an order, fits in one table: a row for each move in each state. An allowed move leads to the next state. A forbidden one is refused and leaves the state as it was:
+
+```yaml
+# proctor/dimensions.yaml
+version: 1
+dimensions:
+  states: [open, paid, shipped, cancelled]
+  moves: [pay, ship, cancel]
+sets:
+  order_moves:
+    columns: { from: states, move: moves }
+```
+
+```yaml
+tables:
+  - id: ORDER-T01
+    name: a move works only in the states it belongs to, and a refused one changes nothing
+    steps:
+      - id: reach
+        do: app.run
+        with: { command: reach, args: ["${uuid.order}", "${row.from}"] }
+        expect: { equal: { $.exit_code: 0 } }
+      - id: move
+        do: app.run
+        with: { command: move, args: ["${row.move}", "${uuid.order}"] }
+        expect: { equal: { $.exit_code: "${row.exit}", $.stdout_json.answer: "${row.answer}" } }
+      - id: after
+        do: app.run
+        with: { command: show, args: ["${uuid.order}"] }
+        expect: { equal: { $.exit_code: 0, $.stdout_json.state: "${row.after}" } }
+    covers: order_moves
+    columns: [case, from, move, exit, answer, after]
+    rows:
+      - [open-pay, open, pay, 0, done, paid]
+      - [open-ship, open, ship, 1, wrong_state, open]
+      - [open-cancel, open, cancel, 0, done, cancelled]
+      - [paid-pay, paid, pay, 1, wrong_state, paid]
+      - [paid-ship, paid, ship, 0, done, shipped]
+      - [paid-cancel, paid, cancel, 0, done, cancelled]
+      - [shipped-pay, shipped, pay, 1, wrong_state, shipped]
+      - [shipped-ship, shipped, ship, 1, wrong_state, shipped]
+      - [shipped-cancel, shipped, cancel, 1, wrong_state, shipped]
+      - [cancelled-pay, cancelled, pay, 1, wrong_state, cancelled]
+      - [cancelled-ship, cancelled, ship, 1, wrong_state, cancelled]
+      - [cancelled-cancel, cancelled, cancel, 1, wrong_state, cancelled]
+```
+
+- `reach` is a script of yours under `proctor/` that makes a new order and brings it to the state with the application's own moves.
+- `covers` makes validation refuse the table when a state and move has no row ([Coverage](#coverage)).
+- Write the rows from the requirement, not from the code, or they agree with its bugs.
+
+The table tries each move once, in a state reached one way, and every `proctor run` runs it, in the pipeline too. When a bug could depend on the way there, or on several orders at once, let `proctor discover` try long mixed sequences with [`states` and `moves`](discovery.md#states-and-forbidden-moves). It runs only locally, so it doesn't replace the table.
+
 ## Cleanup
 
 A scenario or a table can list `cleanup:` acts, which run after its steps whatever happened, a failed setup included; a table's cleanup runs once after each row, and its [teardown](#setup-cleanup-and-teardown) once after its last row (EXE-14):
