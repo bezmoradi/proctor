@@ -50,6 +50,9 @@ func (t *translator) unary(e *ast.UnaryExpr) (proof.Expr, error) {
 	if err != nil {
 		return proof.Expr{}, err
 	}
+	if op == proof.OpNeg {
+		t.mayWrap(proof.OpSub, e, e.OpPos, zero(x.Type), x)
+	}
 	return proof.Apply(op, x.Type, x), nil
 }
 
@@ -79,7 +82,7 @@ func (t *translator) operation(e *ast.BinaryExpr) (proof.Expr, error) {
 	if err != nil {
 		return proof.Expr{}, err
 	}
-	return t.binary(e.Op, e.OpPos, x, e.Y)
+	return t.binary(e.Op, e, e.OpPos, x, e.Y)
 }
 
 func (t *translator) equal(x, y value, at token.Pos) (proof.Expr, error) {
@@ -175,10 +178,13 @@ func (t *translator) lazily(op token.Token, at token.Pos, x proof.Expr, right fu
 	return proof.Read(v), nil
 }
 
-func (t *translator) binary(op token.Token, at token.Pos, x proof.Expr, right ast.Expr) (proof.Expr, error) {
+func (t *translator) binary(op token.Token, whole ast.Node, at token.Pos, x proof.Expr, right ast.Expr) (proof.Expr, error) {
 	y, err := t.operand(op, right)
 	if err != nil {
 		return proof.Expr{}, err
+	}
+	if wraps, ok := wrappingOperators[op]; ok {
+		defer t.mayWrap(wraps, whole, at, x, y)
 	}
 	switch op {
 	case token.SHL, token.SHR:

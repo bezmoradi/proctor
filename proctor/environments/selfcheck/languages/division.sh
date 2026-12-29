@@ -13,3 +13,7 @@ rules <<'Y'
   - { id: CUT-DOWN, name: Python rounds down with //, function: "python:shop/price.py:cut", requires: ["price < 0"], ensures: ["price % 2 == 0 || result == price / 2 - 1"] }
 Y
 prove
+rules <<'Y'
+  - { id: CUT-WRAP, name: a language whose numbers Proctor does not know, function: "python:shop/price.py:cut", ensures: ["noOverflow()"] }
+Y
+prove

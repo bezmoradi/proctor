@@ -510,6 +510,7 @@ var features = []feature{
 	{"proofs.memory_trust", "0.32.0"},
 	{"proofs.min_max", "0.30.0"},
 	{"proofs.mutants", "0.31.0"},
+	{"proofs.no_overflow", "0.32.0"},
 	{"proofs.notes", "0.31.0"},
 	{"proofs.refuses", "0.31.0"},
 	{"proofs.report", "0.29.0"},

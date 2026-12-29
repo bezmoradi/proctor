@@ -13,43 +13,43 @@ type calledAt struct {
 
 func (e *Engine) withCalls(ctx context.Context, f Function, proven map[string][][]string) (Function, error) {
 	known := map[string]Function{}
-	var in func(steps []Step) ([]Step, error)
-	in = func(steps []Step) ([]Step, error) {
-		out := make([]Step, 0, len(steps))
-		for _, s := range steps {
-			if s.Kind == StepCalled {
-				outside, asked, err := e.outsideOf(ctx, s, proven[s.What], known)
-				if err != nil {
-					return nil, err
-				}
-				if asked {
-					s.Condition = outside
-					out = append(out, s)
-				}
-				continue
-			}
-			parts := []*[]Step{&s.Then, &s.Else, &s.Body}
-			if s.Loop != nil {
-				l := *s.Loop
-				s.Loop = &l
-				parts = append(parts, &l.Test, &l.After)
-			}
-			for _, part := range parts {
-				if len(*part) == 0 {
-					continue
-				}
-				var err error
-				if *part, err = in(*part); err != nil {
-					return nil, err
-				}
-			}
-			out = append(out, s)
-		}
-		return out, nil
-	}
 	var err error
-	f.Steps, err = in(f.Steps)
+	f.Steps, err = rewritten(f.Steps, func(s Step) ([]Step, error) {
+		if s.Kind != StepCalled {
+			return []Step{s}, nil
+		}
+		outside, asked, err := e.outsideOf(ctx, s, proven[s.What], known)
+		if err != nil || !asked {
+			return nil, err
+		}
+		s.Condition = outside
+		return []Step{s}, nil
+	})
 	return f, err
+}
+
+func rewritten(steps []Step, each func(Step) ([]Step, error)) ([]Step, error) {
+	var out []Step
+	for _, s := range steps {
+		parts := []*[]Step{&s.Then, &s.Else, &s.Body}
+		if s.Loop != nil {
+			l := *s.Loop
+			s.Loop = &l
+			parts = append(parts, &l.Test, &l.After)
+		}
+		for _, part := range parts {
+			var err error
+			if *part, err = rewritten(*part, each); err != nil {
+				return nil, err
+			}
+		}
+		by, err := each(s)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, by...)
+	}
+	return out, nil
 }
 
 func (e *Engine) outsideOf(ctx context.Context, s Step, proofs [][]string, known map[string]Function) (outside Expr, asked bool, err error) {

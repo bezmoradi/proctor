@@ -122,6 +122,8 @@ func bind(t Term, names scope) (bound, error) {
 		args[i] = b
 	}
 	switch t.Op {
+	case NoOverflow:
+		return bound{}, at(t, "%s() stands alone in a rule of ensures", NoOverflow)
 	case "len", "index", "slice", "sorted", "sameItems", "apart", "count":
 		return bindOnLists(t, args, names)
 	case "!":

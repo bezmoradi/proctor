@@ -109,6 +109,30 @@ A rule is an expression in Go's syntax that is true or false. It takes:
     ensures: ["err == nil || after(account.spent) == account.spent"]
 ```
 
+### Arithmetic that wraps
+
+A number that passes the end of its type wraps in Go, without an error. A rule about the result can miss that inside the function: `(lo + hi) / 2` wraps for large numbers. `noOverflow()`, alone in a rule of `ensures`, asks for more: no `+`, `-`, `*`, `/`, `++`, `--`, unary `-` or assignment such as `+=` of the function, or of one it calls, leaves the range of its type for any input `requires` allows.
+
+```yaml
+  - id: MIDDLE-001
+    name: the middle of two positions never wraps
+    function: internal/index.middle
+    requires: ["0 <= lo", "lo <= hi"]
+    ensures: ["noOverflow()", "lo <= result && result <= hi"]
+```
+
+```
+BROKEN   MIDDLE-001  the middle of two positions never wraps
+  breaks: noOverflow(): lo + hi leaves the range of int, at internal/index/middle.go:4
+  with: lo = 9223371968135299071, hi = 9223372036854775807
+```
+
+- It counts unsigned numbers too: `a - b` of two `uint8` leaves the range when `b` is larger.
+- **Shifts and conversions don't count**, since code uses them to drop bits on purpose: `int8(n)` and `n << 1` pass. Nor does arithmetic inside a function of Go's standard library.
+- Code that wraps on purpose, such as a hash, can't have this rule. Without it, a wrap is what Go says it is, and only the other rules judge it.
+- It works for a function in Go only. For another language it is INVALID, since the program that translates it doesn't say which numbers wrap.
+- For an input that wraps, there is nothing to compare: the compiled function goes on where the rule is already broken.
+
 ### Rules about lists and text
 
 A list is a Go slice. These words work on a list, on a list in a struct, such as `order.lines`, and on a text:

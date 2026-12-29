@@ -262,7 +262,7 @@ func (q *inquiry) take(s *study, run followed) error {
 }
 
 func (q *inquiry) broken(s *study) (*doubt, error) {
-	if !s.allowed || s.run.Panic != "" && q.pastPanics {
+	if !s.allowed || s.run.Panic != "" && q.pastPanics && !isOverflow(s.run.Panic) {
 		return nil, nil
 	}
 	if s.run.Panic != "" {
@@ -690,7 +690,7 @@ func (q *inquiry) confirmFollowed(ctx context.Context, c Case) (Verdict, error) 
 	if s.breaks == nil {
 		return Verdict{}, fmt.Errorf("Z3 found that %s breaks a rule, but by exact arithmetic it doesn't; %s", q.function.shown(c), ourMistake)
 	}
-	v := Verdict{Result: Broken, Breaks: s.breaks.breaks, Panics: s.breaks.rule == nil, Input: q.function.shownGiven(c)}
+	v := Verdict{Result: Broken, Breaks: s.breaks.breaks, Panics: s.breaks.isPanic(), Input: q.function.shownGiven(c)}
 	if s.breaks.rule != nil {
 		v.Gives = q.function.toldResults(c, outcomes[0])
 	}

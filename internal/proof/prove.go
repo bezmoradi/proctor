@@ -124,6 +124,7 @@ type rule struct {
 	term        Term
 	expr        Expr
 	accesses    []access
+	overflow    bool
 }
 
 type doubt struct {
@@ -213,6 +214,11 @@ func (e *Engine) prove(ctx context.Context, c Claim) (*inquiry, Verdict, error) 
 	if f, err = e.withCalls(ctx, f, c.Proven); err != nil {
 		return nil, Verdict{}, err
 	}
+	asked, err := readNoOverflow(ensures, f)
+	if err != nil {
+		return nil, Verdict{}, err
+	}
+	f = f.withOverflows(asked)
 	if err := bindRules(refuses, f.afterwards()); err != nil {
 		return nil, Verdict{}, err
 	}

@@ -59,6 +59,8 @@ With `result <= limit` alone, a function that never charges anything is PROVEN. 
 - **UNKNOWN**: nothing is shown, neither way. It is never a pass. The `why:` line says what is missing.
 - **INVALID**: the proof itself is wrong, and nothing was checked.
 
+**Arithmetic that must not wrap:** when the requirement speaks of amounts, sizes or positions, add `noOverflow()` alone as a rule of `ensures`: it finds a sum or a product that leaves the range of its type inside the function, also when the result happens to be right ([Arithmetic that wraps](../../../../docs/reference/proofs.md#arithmetic-that-wraps)).
+
 **Never weaken a rule to get PROVEN.** Don't remove a rule, a `refuses` entry or a mutant, don't loosen one, and don't add a `requires` that leaves out the input that failed, unless the requirement rules that input out. `proctor diff` lists each of these as a weakening. If the function can't meet the requirement, stop and tell the user.
 
 ## What Proctor says, and what to write

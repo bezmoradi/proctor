@@ -15,7 +15,7 @@ import (
 	"proctor/internal/proof"
 )
 
-const allowedInRules = "a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - * / %, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses"
+const allowedInRules = "a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - * / %, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b], parentheses and, alone in ensures, noOverflow()"
 
 var ruleOperators = map[token.Token]bool{
 	token.ADD: true, token.SUB: true, token.MUL: true, token.QUO: true, token.REM: true,
@@ -23,7 +23,7 @@ var ruleOperators = map[token.Token]bool{
 	token.LAND: true, token.LOR: true,
 }
 
-var ruleWords = map[string]int{"len": 1, "sorted": 1, "sameItems": 2, "apart": 2, "count": 2, "every": 4, "some": 4}
+var ruleWords = map[string]int{"len": 1, "sorted": 1, "sameItems": 2, "apart": 2, "count": 2, "every": 4, "some": 4, proof.NoOverflow: 0}
 
 type ruleText struct {
 	text string
@@ -85,7 +85,7 @@ func (r ruleText) term(e ast.Expr) (proof.Term, error) {
 			t.Name = name
 			return t, nil
 		}
-		if word, ok := e.Fun.(*ast.Ident); ok && !e.Ellipsis.IsValid() && ruleWords[word.Name] == len(e.Args) && len(e.Args) > 0 {
+		if word, ok := e.Fun.(*ast.Ident); ok && !e.Ellipsis.IsValid() && takes(word.Name, len(e.Args)) {
 			return r.call(t, word.Name, e.Args)
 		}
 	case *ast.IndexExpr:
@@ -105,6 +105,11 @@ func (r ruleText) term(e ast.Expr) (proof.Term, error) {
 		return t, fmt.Errorf("character %d: %s isn't allowed; %s", column(r.text, r.file.Offset(e.OpPos)), e.Op, allowedInRules)
 	}
 	return t, r.refused(t)
+}
+
+func takes(word string, args int) bool {
+	most, known := ruleWords[word]
+	return known && args == most
 }
 
 func fieldName(e ast.Expr) (string, bool) {

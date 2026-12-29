@@ -77,7 +77,7 @@ func (q *inquiry) run(ctx context.Context, cases []Case) ([]Outcome, error) {
 			return nil, err
 		}
 	}
-	return outcomes, nil
+	return outcomes, q.overflowsFirst(cases, outcomes)
 }
 
 func (q *inquiry) oneText(c Case, real *Outcome) error {
@@ -197,7 +197,7 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 	}
 	var broken []string
 	switch {
-	case real.Panic != "" && q.pastPanics:
+	case real.Panic != "" && q.pastPanics && !isOverflow(real.Panic):
 	case real.Panic != "":
 		broken = append(broken, panicName(real.Panic))
 	default:
@@ -253,4 +253,9 @@ func (o Outcome) equals(other Outcome, f Function, c Case) bool {
 	return o.Panic == other.Panic && (o.Panic != "" || o.Seen.equals(other.Seen, f.sees(c), f.Results, nil, 0))
 }
 
-func panicName(what string) string { return "a panic (" + what + ")" }
+func panicName(what string) string {
+	if isOverflow(what) {
+		return what
+	}
+	return "a panic (" + what + ")"
+}

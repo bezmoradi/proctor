@@ -532,6 +532,9 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		if slices.ContainsFunc(p.Rules(), divides) {
 			u.note("proofs.division", p.File+" "+p.ID)
 		}
+		if slices.ContainsFunc(p.Ensures, forbidsOverflow) {
+			u.note("proofs.no_overflow", p.File+" "+p.ID)
+		}
 	}
 	for i := range c.Invariants {
 		st := &c.Invariants[i]
@@ -552,6 +555,10 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		}
 	}
 	return u.used
+}
+
+func forbidsOverflow(rule string) bool {
+	return strings.HasPrefix(strings.TrimSpace(rule), "noOverflow")
 }
 
 func divides(rule string) bool {

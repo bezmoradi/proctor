@@ -279,7 +279,7 @@ func (t *translator) compound(s *ast.AssignStmt, op token.Token) error {
 		x, err = t.extended(x, s)
 	} else if _, plain := typeOf(of); plain {
 		var result proof.Expr
-		result, err = t.binary(op, s.TokPos, x.parts[0], s.Rhs[0])
+		result, err = t.binary(op, s, s.TokPos, x.parts[0], s.Rhs[0])
 		x = known(of, result)
 	} else {
 		err = t.unsupported(t.describe(s.Lhs[0]), s.Pos())
@@ -442,7 +442,9 @@ func (t *translator) incDec(s *ast.IncDecStmt) error {
 	if s.Tok == token.DEC {
 		op = proof.OpSub
 	}
-	next := proof.Apply(op, x.Type, x, proof.Const(x.Type, big.NewInt(1)))
+	one := proof.Const(x.Type, big.NewInt(1))
+	t.mayWrap(op, s, s.TokPos, x, one)
+	next := proof.Apply(op, x.Type, x, one)
 	return t.keep(s.Pos(), s.X, target, known(t.src.info.TypeOf(s.X), next))
 }
 

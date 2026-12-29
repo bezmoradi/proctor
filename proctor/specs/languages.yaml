@@ -252,7 +252,7 @@ scenarios:
             $.stdout_text: "PROVEN   OFF-1  a discount never passes the price\n  compared: the formula and the running function agree in N cases\n  assumes: the arguments lie between -128 and 127\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: price = 1, off = 1\n    gives: result = 0\n    accepted too: result = 1\n\n1 proof: 1 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
 
   - id: LNG-020
-    name: / and % in a rule cut toward zero for a function of a language program too, whatever its own language does
+    name: / and % in a rule cut toward zero for a function of a language program too, whatever its own language does, and noOverflow() is refused for it
     steps:
       - id: division
         do: cli.run
@@ -274,3 +274,9 @@ scenarios:
               2 proofs: 1 proven, 1 broken
               RESULT: FAILED (exit 1, local, non-authoritative)
               exit 1
+              INVALID  CUT-WRAP  a language whose numbers Proctor does not know
+                PRF-03: ensures[0] "noOverflow()": it works only for a function in Go, since the program that translates another language doesn't say which numbers wrap
+
+              1 proof: 1 invalid
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3

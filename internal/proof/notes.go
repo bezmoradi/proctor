@@ -24,6 +24,8 @@ func (q *inquiry) notes(ctx context.Context) []string {
 		switch {
 		case err != nil:
 			return out
+		case anything && r.overflow:
+			empty++
 		case anything:
 			empty++
 			out = append(out, fmt.Sprintf("%q holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be", r.text))
