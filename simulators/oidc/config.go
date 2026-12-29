@@ -18,6 +18,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/simulators/simyaml"
 )
 
@@ -44,8 +45,6 @@ var (
 )
 
 var RegisteredClaims = []string{"at_hash", "aud", "auth_time", "azp", "c_hash", "exp", "iat", "iss", "jti", "nbf", "nonce", "sid"}
-
-var builtinRedactedHeaders = []string{"authorization", "proxy-authorization", "cookie", "set-cookie", "x-auth-token", "x-subject-token", "private-token", "x-api-key"}
 
 var builtinRedactedForm = []string{"access_token", "assertion", "client_assertion", "client_secret", "code", "code_verifier", "id_token_hint", "password", "refresh_token", "token"}
 
@@ -258,7 +257,7 @@ func (c *Config) build(spec *fileSpec, top *yaml.Node, getenv func(string) strin
 
 func (c *Config) buildRedact(r redactSpec, n *yaml.Node) error {
 	c.redactHeaders, c.redactQuery, c.redactForm = map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, h := range builtinRedactedHeaders {
+	for _, h := range redact.Headers {
 		c.redactHeaders[h] = true
 	}
 	for _, q := range builtinRedactedQuery {

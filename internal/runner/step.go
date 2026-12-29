@@ -17,6 +17,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -495,29 +496,29 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host, scope readScope) StepResult {
 	first := leaks[0]
 	sr.Result, sr.Reason = Fail, ReasonSecretInTelemetry
-	sr.Message = fmt.Sprintf("%s is in the telemetry at %s (shown as %s): whoever can read the telemetry can read it", first.what, first.path, redacted)
+	sr.Message = fmt.Sprintf("%s is in the telemetry at %s (shown as %s): whoever can read the telemetry can read it", first.what, first.path, redact.Mark)
 	if h.official == model.OfficialFake {
 		sr.Reason = ReasonSecretSentToFake
 		switch h.mode {
 		case model.FakeMail:
-			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of a mail server it uses, at %s (shown as %s): every recipient of that mail would get it; if it is a header the application is meant to send, list the header under redact.headers in the sim's configuration", first.what, h.name, first.path, redacted)
+			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of a mail server it uses, at %s (shown as %s): every recipient of that mail would get it; if it is a header the application is meant to send, list the header under redact.headers in the sim's configuration", first.what, h.name, first.path, redact.Mark)
 		case model.FakeSES:
-			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of Amazon SES, at %s (shown as %s): every recipient of that mail would get it", first.what, h.name, first.path, redacted)
+			sr.Message = fmt.Sprintf("%s is in mail the application sent through %s, the fake of Amazon SES, at %s (shown as %s): every recipient of that mail would get it", first.what, h.name, first.path, redact.Mark)
 		case model.FakeCustom:
-			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, a fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
+			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, a fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redact.Mark)
 		case model.FakeSpy:
-			sr.Message = fmt.Sprintf("%s is in how the application started the program %s watches, at %s (shown as %s): the program, and whoever can list the machine's processes, gets it; if the application is meant to pass it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redacted)
+			sr.Message = fmt.Sprintf("%s is in how the application started the program %s watches, at %s (shown as %s): the program, and whoever can list the machine's processes, gets it; if the application is meant to pass it there, list that place under the driver's policy redact in proctor.yaml", first.what, h.name, first.path, redact.Mark)
 		default:
 			file := "route file"
 			if h.mode == model.FakeOIDC || h.mode == model.FakeMCP {
 				file = "sim's configuration"
 			}
-			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redacted, file)
+			sr.Message = fmt.Sprintf("%s is in what the application sent to %s, the fake of a service it calls, at %s (shown as %s): the real service would get it; if the application is meant to send it there, list that place under the %s's redact", first.what, h.name, first.path, redact.Mark, file)
 		}
 	}
 	if h.official == "browser" {
 		sr.Reason = ReasonSecretInStorage
-		sr.Message = fmt.Sprintf("%s is in the page's web storage at %s (shown as %s): every script the page runs can read it", first.what, first.path, redacted)
+		sr.Message = fmt.Sprintf("%s is in the page's web storage at %s (shown as %s): every script the page runs can read it", first.what, first.path, redact.Mark)
 	}
 	fake := h.official == model.OfficialFake
 	if fake {
@@ -539,7 +540,7 @@ func leakFailure(sr StepResult, leaks []leak, n int, t timing, h *host, scope re
 		if when := scope.sent(h.name, l.path); fake && when != "" {
 			msg += "; " + when
 		}
-		sr.Assertions = append(sr.Assertions, Assertion{Kind: KindSecretScan, Target: l.path, Actual: redacted, Present: true, Result: Fail,
+		sr.Assertions = append(sr.Assertions, Assertion{Kind: KindSecretScan, Target: l.path, Actual: redact.Mark, Present: true, Result: Fail,
 			Message: msg})
 	}
 	return sr
@@ -739,7 +740,7 @@ func escapedValue(path string, t any, vars expr.Vars, escape map[string]string) 
 func (r *Runner) keepSecret(a *Assertion, sr *StepResult, v any, name string) {
 	texts := secretLeaves(v)
 	if why := secretRefusal(texts); why != "" {
-		a.Result, a.Message, a.Actual = Fail, "can't keep it secret: "+why, redacted
+		a.Result, a.Message, a.Actual = Fail, "can't keep it secret: "+why, redact.Mark
 		sr.Result = Fail
 		return
 	}
@@ -834,9 +835,9 @@ func unsavedSecrets(held []heldSecret) []Assertion {
 		case why != "":
 			msg += why
 		case h.capture:
-			msg += "the captured text is hidden as " + redacted + " all the same"
+			msg += "the captured text is hidden as " + redact.Mark + " all the same"
 		default:
-			msg += "its value is hidden as " + redacted + " all the same"
+			msg += "its value is hidden as " + redact.Mark + " all the same"
 		}
 		out = append(out, Assertion{Kind: "save", Target: h.target, Result: NotRun, Message: msg})
 	}
@@ -915,7 +916,7 @@ func (r *Runner) credential(ref model.StepRef, identity, variant string, vars ex
 
 func (r *Runner) checkMinted(a *Assertion, sr *StepResult, ref model.StepRef, identity, at string, v any, vars expr.Vars) {
 	fail := func(format string, args ...any) {
-		a.Result, a.Message, a.Actual = Fail, fmt.Sprintf(format, args...), redacted
+		a.Result, a.Message, a.Actual = Fail, fmt.Sprintf(format, args...), redact.Mark
 		sr.Result = Fail
 	}
 	text, isText := v.(string)

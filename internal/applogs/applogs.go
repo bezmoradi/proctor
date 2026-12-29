@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/internal/expr"
 )
 
@@ -305,7 +306,7 @@ func RedactLine(line string, hit Hit) (string, []string) {
 			found = append(found, p.value.text)
 		}
 		b.WriteString(line[at:p.start])
-		b.WriteString(Redacted)
+		b.WriteString(redact.Mark)
 		at = p.end
 	}
 	if at == 0 {
@@ -345,7 +346,7 @@ func redactRaw(raw json.RawMessage, path string, hit Hit, found *[]string) (json
 		}
 		if hit(child, name) {
 			*found = append(*found, rawLeaves(v)...)
-			v, changed = json.RawMessage(`"`+Redacted+`"`), true
+			v, changed = json.RawMessage(`"`+redact.Mark+`"`), true
 		} else if out, c := redactRaw(v, child, hit, found); c {
 			v, changed = out, true
 		}

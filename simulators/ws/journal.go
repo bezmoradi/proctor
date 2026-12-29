@@ -11,6 +11,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"github.com/bezmoradi/proctor/protocol/onejson"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -19,7 +20,6 @@ const (
 	MaxMessagesKept = 1000
 	MaxSessionText  = 1 << 20
 	MaxTextKept     = 64 << 10
-	Redacted        = "[redacted]"
 	messageOverhead = 64
 )
 
@@ -191,19 +191,13 @@ func (rs *Routes) textMessage(data []byte) (Message, any, bool) {
 	parsed, err := onejson.Decode(data)
 	isJSON := err == nil
 	if !isJSON && len(rs.redactPaths) > 0 && onejson.Looks(data) {
-		m.Text, m.TextTruncated = Redacted, len(data) > MaxTextKept
+		m.Text, m.TextTruncated = redact.Mark, len(data) > MaxTextKept
 		return m, nil, false
 	}
 	if isJSON && len(rs.redactPaths) > 0 {
-		kept := deepCopy(parsed)
-		_, changed := onejson.DuplicateKey(data)
-		for _, p := range rs.redactPaths {
-			var hit bool
-			kept, hit = redactPath(kept, p)
-			changed = changed || hit
-		}
-		if changed {
-			m.Text = Redacted
+		kept, changed := redact.Fields(parsed, rs.redactPaths)
+		if _, twice := onejson.DuplicateKey(data); changed || twice {
+			m.Text = redact.Mark
 			if len(data) <= MaxTextKept {
 				m.JSON = kept
 			} else {
@@ -217,50 +211,6 @@ func (rs *Routes) textMessage(data []byte) (Message, any, bool) {
 		m.JSON = parsed
 	}
 	return m, parsed, isJSON
-}
-
-func deepCopy(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = deepCopy(e)
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = deepCopy(e)
-		}
-		return out
-	}
-	return v
-}
-
-func redactPath(v any, path []string) (any, bool) {
-	switch x := v.(type) {
-	case map[string]any:
-		val, ok := x[path[0]]
-		if !ok {
-			return v, false
-		}
-		if len(path) == 1 {
-			x[path[0]] = Redacted
-			return v, true
-		}
-		nv, hit := redactPath(val, path[1:])
-		x[path[0]] = nv
-		return v, hit
-	case []any:
-		found := false
-		for i := range x {
-			var hit bool
-			x[i], hit = redactPath(x[i], path)
-			found = found || hit
-		}
-		return v, found
-	}
-	return v, false
 }
 
 func cutText(b []byte, limit int) (string, bool) {

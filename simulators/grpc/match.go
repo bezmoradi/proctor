@@ -195,23 +195,3 @@ func subset(want, got any) bool {
 		return fakerec.JSONEqual(want, got)
 	}
 }
-
-func redactPath(v any, path []string) any {
-	switch x := v.(type) {
-	case map[string]any:
-		val, ok := x[path[0]]
-		if !ok {
-			return v
-		}
-		if len(path) == 1 {
-			x[path[0]] = Redacted
-		} else {
-			x[path[0]] = redactPath(val, path[1:])
-		}
-	case []any:
-		for i := range x {
-			x[i] = redactPath(x[i], path)
-		}
-	}
-	return v
-}

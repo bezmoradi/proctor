@@ -25,6 +25,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"github.com/bezmoradi/proctor/protocol/pattern"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/simulators/simyaml"
 )
 
@@ -45,8 +46,6 @@ var (
 	paramRE      = regexp.MustCompile(`^\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
 	headerNameRE = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 )
-
-var builtinRedacted = []string{"authorization", "proxy-authorization", "cookie", "set-cookie", "x-auth-token", "x-subject-token", "private-token", "x-api-key"}
 
 var forbiddenResponseHeaders = map[string]bool{"content-length": true, "transfer-encoding": true, "connection": true}
 
@@ -272,7 +271,7 @@ func (rs *Routes) build(spec *fileSpec, doc *yaml.Node, dir string) error {
 
 func (rs *Routes) buildRedact(r redactSpec, n *yaml.Node) error {
 	rs.redactHeaders = map[string]bool{}
-	for _, h := range builtinRedacted {
+	for _, h := range redact.Headers {
 		rs.redactHeaders[h] = true
 	}
 	for i, h := range r.Headers {

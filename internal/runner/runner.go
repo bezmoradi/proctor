@@ -91,8 +91,6 @@ const (
 	PhaseTeardown     = "teardown"
 )
 
-const redacted = "[redacted]"
-
 const (
 	defaultCallTimeout  = 10 * time.Second
 	DefaultReadyTimeout = 30 * time.Second

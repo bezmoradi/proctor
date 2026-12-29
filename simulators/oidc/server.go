@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -275,7 +276,7 @@ func (s *Server) preflight(x *exchange, ep *endpoint) {
 		h.Set("X-Proctor-Sim", "cors")
 		x.note = why
 		if s.config.redactHeaders[name] {
-			x.note = before + Redacted + after
+			x.note = before + redact.Mark + after
 		}
 		x.status = http.StatusForbidden
 		x.w.WriteHeader(http.StatusForbidden)

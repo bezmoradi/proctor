@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -125,7 +126,7 @@ func (rs *Routes) unquoted(text string, header map[string][]string) string {
 			continue
 		}
 		for _, v := range values {
-			text = strings.ReplaceAll(text, strconv.Quote(v), Redacted)
+			text = strings.ReplaceAll(text, strconv.Quote(v), redact.Mark)
 		}
 	}
 	return text
@@ -155,7 +156,7 @@ func (s *Server) handshake(w http.ResponseWriter, r *http.Request) {
 	sess := &Session{Kind: "session", Path: escaped, TLS: r.TLS != nil, Query: map[string][]string{}, Headers: map[string][]string{}, Messages: []Message{}, Matched: []int{}}
 	for k, v := range query {
 		if s.routes.redactQuery[k] {
-			v = []string{Redacted}
+			v = []string{redact.Mark}
 		}
 		sess.Query[k] = v
 	}
@@ -163,7 +164,7 @@ func (s *Server) handshake(w http.ResponseWriter, r *http.Request) {
 		if s.routes.redactHeaders[k] {
 			kept := make([]string, len(v))
 			for i := range kept {
-				kept[i] = Redacted
+				kept[i] = redact.Mark
 			}
 			v = kept
 		}

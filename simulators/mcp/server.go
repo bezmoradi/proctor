@@ -18,6 +18,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"github.com/bezmoradi/proctor/protocol/onejson"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -182,7 +183,7 @@ func (s *Sim) refuseHeader(w http.ResponseWriter, r *http.Request, srv *Server, 
 	value := r.Header.Get(name)
 	kept := value
 	if value != "" && s.file.redactHeaders[strings.ToLower(name)] {
-		kept = Redacted
+		kept = redact.Mark
 	}
 	say := func(value string) string { return fmt.Sprintf(format, append([]any{value}, more...)...) }
 	s.refuseLogged(w, srv, sess, rec, status, -32600, say(value), say(kept))
@@ -402,7 +403,7 @@ func (s *Sim) keptHeaders(h http.Header) map[string][]string {
 		if s.file.redactHeaders[k] {
 			kept := make([]string, len(v))
 			for i := range kept {
-				kept[i] = Redacted
+				kept[i] = redact.Mark
 			}
 			v = kept
 		}

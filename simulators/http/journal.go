@@ -15,6 +15,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
 	"github.com/bezmoradi/proctor/protocol/onejson"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -22,7 +23,6 @@ const (
 	MaxKeptBytes = 128 << 20
 	MaxBodyKept  = 64 << 10
 	MaxBodyRead  = 16 << 20
-	Redacted     = "[redacted]"
 	entrySlack   = 1 << 10
 )
 
@@ -172,7 +172,7 @@ func (rs *Routes) entry(r *http.Request, route string, rt *Route, body capture) 
 		kept := append([]string(nil), values...)
 		if rs.redactQuery[name] {
 			for i := range kept {
-				kept[i] = Redacted
+				kept[i] = redact.Mark
 			}
 		}
 		e.Query[name] = kept
@@ -185,7 +185,7 @@ func (rs *Routes) entry(r *http.Request, route string, rt *Route, body capture) 
 		lower := strings.ToLower(name)
 		for _, v := range values {
 			if rs.redactHeaders[lower] {
-				v = Redacted
+				v = redact.Mark
 			}
 			e.Headers[lower] = append(e.Headers[lower], v)
 			e.size += int64(len(lower) + len(v))
@@ -238,34 +238,8 @@ func (rs *Routes) redactBody(contentType string, body capture) keptBody {
 		k.changed = k.hidden || !bytes.Equal(k.text, body.raw)
 		return k
 	}
-	k.value = body.value
-	if len(rs.redactPaths) > 0 {
-		k.value = copyJSON(body.value)
-	}
-	for _, p := range rs.redactPaths {
-		if redactPath(k.value, p) {
-			k.changed = true
-		}
-	}
+	k.value, k.changed = redact.Fields(body.value, rs.redactPaths)
 	return k
-}
-
-func copyJSON(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = copyJSON(e)
-		}
-		return out
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = copyJSON(e)
-		}
-		return out
-	}
-	return v
 }
 
 func (rs *Routes) keepBody(e *Entry, contentType string, body capture, k keptBody, limit int) {
@@ -290,7 +264,7 @@ func (rs *Routes) keepBody(e *Entry, contentType string, body capture, k keptBod
 	}
 	text(k.text, body.total > MaxBodyRead)
 	if k.hidden {
-		hidden := Redacted
+		hidden := redact.Mark
 		e.BodyText = &hidden
 	}
 	if body.total > MaxBodyRead {
@@ -322,36 +296,13 @@ func (rs *Routes) redactFormText(b []byte) []byte {
 		if err != nil || !rs.redactForm[name] || !hasValue {
 			continue
 		}
-		pairs[i] = append(append(append([]byte(nil), key...), '='), Redacted...)
+		pairs[i] = append(append(append([]byte(nil), key...), '='), redact.Mark...)
 		changed = true
 	}
 	if !changed {
 		return b
 	}
 	return bytes.Join(pairs, []byte("&"))
-}
-
-func redactPath(v any, path []string) bool {
-	changed := false
-	switch x := v.(type) {
-	case map[string]any:
-		val, ok := x[path[0]]
-		switch {
-		case !ok:
-		case len(path) == 1:
-			x[path[0]] = Redacted
-			changed = true
-		default:
-			changed = redactPath(val, path[1:])
-		}
-	case []any:
-		for _, e := range x {
-			if redactPath(e, path) {
-				changed = true
-			}
-		}
-	}
-	return changed
 }
 
 func cutEncoded(b []byte, limit int) string {

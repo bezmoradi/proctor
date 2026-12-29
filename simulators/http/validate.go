@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -132,7 +134,7 @@ func refuse(place, format string, args ...any) *refusal {
 	unquoted := slices.Clone(args)
 	for i, a := range unquoted {
 		if _, quoted := a.(sent); quoted {
-			unquoted[i] = Redacted
+			unquoted[i] = redact.Mark
 		}
 	}
 	r.unquoted = fmt.Sprintf(format, unquoted...)

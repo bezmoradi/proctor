@@ -13,6 +13,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/secretcut"
 	"github.com/bezmoradi/proctor/protocol/secretname"
@@ -88,7 +89,7 @@ func (sh *SharedScrub) CleanAlso(t string, values []string) string {
 	sort.Slice(vs, func(i, j int) bool { return len(vs[i]) > len(vs[j]) })
 	for _, v := range vs {
 		if len(v) >= minScrubbed {
-			t = strings.ReplaceAll(t, v, redacted)
+			t = strings.ReplaceAll(t, v, redact.Mark)
 		}
 	}
 	return t
@@ -359,7 +360,7 @@ func hideSpans(t string, spans [][2]int) string {
 			to = max(to, spans[i][1])
 		}
 		b.WriteString(t[last:from])
-		b.WriteString(redacted)
+		b.WriteString(redact.Mark)
 		last = to
 	}
 	b.WriteString(t[last:])
@@ -406,7 +407,7 @@ func (s *scrubber) hideParts(t string) string {
 		}
 		if n := s.begun(t[last:at[0]]); n > 0 {
 			b.WriteString(t[last : at[0]-n])
-			b.WriteString(redacted)
+			b.WriteString(redact.Mark)
 			last = at[0]
 		}
 	}
@@ -509,7 +510,7 @@ func replaceWhole(t, v string) string {
 			continue
 		}
 		b.WriteString(t[last:at])
-		b.WriteString(redacted)
+		b.WriteString(redact.Mark)
 		last = at + len(v)
 		i = last
 	}

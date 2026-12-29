@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/internal/applogs"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -323,7 +324,7 @@ func (r *Runner) redactLogLine(line string) (string, []string) {
 	out, found := applogs.RedactLine(line, r.logHit())
 	out = hideFound(out, found)
 	if len(r.scrub.inLog(r.scrub.clean(out))) > 0 {
-		out = redacted
+		out = redact.Mark
 	}
 	return out, found
 }
@@ -334,9 +335,9 @@ func hideFound(text string, found []string) string {
 	for _, v := range found {
 		switch {
 		case text == v:
-			return redacted
+			return redact.Mark
 		case len(v) >= minScrubbed:
-			text = strings.ReplaceAll(text, v, redacted)
+			text = strings.ReplaceAll(text, v, redact.Mark)
 		}
 	}
 	return text

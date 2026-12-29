@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
@@ -20,7 +21,6 @@ const (
 	MaxKeptBytes = 64 << 20
 	MaxBodyKept  = 64 << 10
 	MaxBodyRead  = 1 << 20
-	Redacted     = "[redacted]"
 
 	betweenFields = ";\r\n"
 	neverInNames  = betweenFields + " \t\"'{}<>"
@@ -181,7 +181,7 @@ func (c *Config) entry(r *http.Request, endpoint string, b body) *Entry {
 	keep := func(dst map[string][]string, name string, values []string, hide bool) {
 		for _, v := range values {
 			if hide {
-				v = Redacted
+				v = redact.Mark
 			}
 			dst[name] = append(dst[name], v)
 			e.size += int64(len(name) + len(v))
@@ -217,10 +217,10 @@ func (c *Config) formText(b []byte) (text []byte, readable bool) {
 			name = string(key)
 		}
 		if strings.ContainsAny(name, neverInNames) || bytes.ContainsAny(bytes.TrimSpace(value), betweenFields) {
-			return []byte(Redacted), false
+			return []byte(redact.Mark), false
 		}
 		if c.redactForm[name] && hasValue {
-			pairs[i] = append(append(append([]byte(nil), key...), '='), Redacted...)
+			pairs[i] = append(append(append([]byte(nil), key...), '='), redact.Mark...)
 		}
 	}
 	return bytes.Join(pairs, []byte("&")), true

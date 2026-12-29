@@ -25,10 +25,9 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/secretname"
 )
-
-const redacted = "[redacted]"
 
 type callArgs struct {
 	Service      string            `json:"service"`
@@ -449,7 +448,7 @@ func redactSecrets(v any, secret bool) any {
 	switch x := v.(type) {
 	case string:
 		if secret {
-			return redacted
+			return redact.Mark
 		}
 	case map[string]any:
 		out := make(map[string]any, len(x))

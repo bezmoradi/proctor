@@ -12,10 +12,10 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/dockersocket"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
-	redacted     = "[redacted]"
 	hostPath     = "[host path]"
 	outsideScope = "[outside scope]"
 	sourceSocket = "docker_socket"
@@ -618,7 +618,7 @@ func labelValue(key, value string) string {
 	lower := strings.ToLower(key)
 	for _, w := range secretWords {
 		if strings.Contains(lower, w) {
-			return redacted
+			return redact.Mark
 		}
 	}
 	return value

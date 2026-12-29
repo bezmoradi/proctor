@@ -25,6 +25,7 @@ vendors:
   protocol-pattern: { in: github.com/bezmoradi/proctor/protocol/pattern }
   protocol-number: { in: github.com/bezmoradi/proctor/protocol/number }
   protocol-plural: { in: github.com/bezmoradi/proctor/protocol/plural }
+  protocol-redact: { in: github.com/bezmoradi/proctor/protocol/redact }
   protocol-refs: { in: github.com/bezmoradi/proctor/protocol/refs }
   protocol-schema: { in: github.com/bezmoradi/proctor/protocol/schema }
   protocol-secretcut: { in: github.com/bezmoradi/proctor/protocol/secretcut }
@@ -76,7 +77,7 @@ deps:
     canUse: [protocol-duration, protocol-plural]
   applogs:
     mayDependOn: [expr, model, transcript]
-    canUse: [protocol-plural, protocol-urlport]
+    canUse: [protocol-plural, protocol-redact, protocol-urlport]
   gitrepo:
     mayDependOn: [toolpath]
     canUse: [protocol-plural]
@@ -85,7 +86,7 @@ deps:
     canUse: [protocol-clipolicy, protocol-duration, protocol-plural, protocol-refs, protocol-schema, yaml]
   runner:
     mayDependOn: [applogs, expr, integrity, lifecycle, model, parallel, runlog, toolpath, transcript]
-    canUse: [protocol, protocol-duration, protocol-plural, protocol-refs, protocol-schema, protocol-secretcut, protocol-secretname]
+    canUse: [protocol, protocol-duration, protocol-plural, protocol-redact, protocol-refs, protocol-schema, protocol-secretcut, protocol-secretname]
   protdiff:
     mayDependOn: [expr, gitrepo, integrity, model, parallel, strictyaml, transcript]
     canUse: [protocol-clipolicy, protocol-duration, protocol-pattern, protocol-plural, yaml]
@@ -114,6 +115,8 @@ deps:
     canUse: [cobra, pflag, protocol-clipolicy, protocol-duration, protocol-plural, protocol-urlport, yaml]
   cmd:
     mayDependOn: [commands]
+  spy:
+    canUse: [protocol-redact]
   driver-golang:
     mayDependOn: [golang, language]
     canUse: [protocol]

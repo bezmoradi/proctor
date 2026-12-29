@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/simulators/simyaml"
 )
 
@@ -19,8 +20,6 @@ const (
 	MaxRoutes    = 100
 	ControlRoot  = "__proctor"
 )
-
-var builtinRedacted = []string{"authorization", "proxy-authorization", "cookie", "set-cookie", "x-auth-token", "x-subject-token", "private-token", "x-api-key"}
 
 type segment struct {
 	lit   string
@@ -112,7 +111,7 @@ func build(v any) (*Routes, *simyaml.SpecError) {
 		return nil, simyaml.ErrAt(simyaml.Path{"version"}, "version must be 1")
 	}
 	rs := &Routes{byID: map[string]*Route{}, redactHeaders: map[string]bool{}, redactQuery: map[string]bool{}}
-	for _, h := range builtinRedacted {
+	for _, h := range redact.Headers {
 		rs.redactHeaders[h] = true
 	}
 	if rv, ok := top["redact"]; ok {

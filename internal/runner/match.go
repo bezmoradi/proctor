@@ -14,6 +14,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"github.com/bezmoradi/proctor/protocol/secretname"
 	"proctor/internal/expr"
@@ -1672,17 +1673,17 @@ func (r *Runner) redactAssertion(a Assertion, c check, elem string, red []string
 		switch {
 		case r.listedPath(c.target, red):
 			if a.Expected != nil {
-				a.Expected = redacted
+				a.Expected = redact.Mark
 			}
 			if a.Actual != nil {
-				a.Actual = redacted
+				a.Actual = redact.Mark
 			}
 		case r.sensitiveTarget(c.target):
 			if a.Expected != nil {
-				a.Expected = redacted
+				a.Expected = redact.Mark
 			}
 			if _, names := a.Actual.([]string); names {
-				a.Actual = redacted
+				a.Actual = redact.Mark
 			} else {
 				a.Actual = r.redactValue(c.target, a.Actual, red)
 			}
@@ -1691,10 +1692,10 @@ func (r *Runner) redactAssertion(a Assertion, c check, elem string, red []string
 	case "any", "none":
 		if r.listedPath(c.target, red) {
 			if a.Expected != nil {
-				a.Expected = redacted
+				a.Expected = redact.Mark
 			}
 			if a.Actual != nil {
-				a.Actual = redacted
+				a.Actual = redact.Mark
 			}
 			return a
 		}
@@ -1713,7 +1714,7 @@ func (r *Runner) redactAssertion(a Assertion, c check, elem string, red []string
 		want, isCount := a.Expected.(map[string]any)
 		switch {
 		case r.listedPath(c.target, red):
-			a.Expected = redacted
+			a.Expected = redact.Mark
 		case isCount:
 			where, _ := want["where"].(map[string]any)
 			a.Expected = map[string]any{"where": r.redactWhere(c.target, where, red), "is": want["is"]}
@@ -1935,12 +1936,12 @@ func (r *Runner) redactAt(path redactPath, v any, red []string) any {
 		return nil
 	}
 	if r.listedAt(path, red) {
-		return redacted
+		return redact.Mark
 	}
 	switch x := v.(type) {
 	case string, json.Number, int, int64, uint64, float64:
 		if path.sensitive() {
-			return redacted
+			return redact.Mark
 		}
 	case map[string]any:
 		out := make(map[string]any, len(x))
@@ -2125,7 +2126,7 @@ func (r *Runner) redactExcerpt(text string) string {
 		}
 		name, _, ok := strings.Cut(line, ": ")
 		if ok && r.headers[strings.ToLower(name)] {
-			lines[i] = name + ": " + redacted
+			lines[i] = name + ": " + redact.Mark
 		}
 	}
 	return strings.Join(lines, "\n")

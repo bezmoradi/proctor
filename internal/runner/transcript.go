@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/expr"
 	"proctor/internal/model"
@@ -152,7 +153,7 @@ func (r *Runner) redactTranscript(v any) any {
 		out := make(map[string]any, len(x))
 		for k, e := range x {
 			if headerName(k, r.headers) {
-				out[k] = redacted
+				out[k] = redact.Mark
 				continue
 			}
 			out[k] = r.redactTranscript(e)

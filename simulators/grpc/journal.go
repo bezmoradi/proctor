@@ -13,13 +13,13 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
 const (
 	MaxKept        = 10000
 	MaxKeptBytes   = 128 << 20
 	MaxMessageKept = 64 << 10
-	Redacted       = "[redacted]"
 )
 
 type Entry struct {
@@ -134,7 +134,7 @@ func (rs *Routes) entry(method string, md metadata.MD, tls bool) *Entry {
 		for _, v := range md[name] {
 			switch {
 			case rs.redactMeta[lower]:
-				v = Redacted
+				v = redact.Mark
 			case strings.HasSuffix(lower, "-bin"):
 				v = base64.StdEncoding.EncodeToString([]byte(v))
 			}
@@ -146,10 +146,8 @@ func (rs *Routes) entry(method string, md metadata.MD, tls bool) *Entry {
 }
 
 func (rs *Routes) keepMessage(e *Entry, rendered any) {
-	for _, p := range rs.redactFields {
-		rendered = redactPath(rendered, p)
-	}
-	b, err := json.Marshal(rendered)
+	kept, _ := redact.Fields(rendered, rs.redactFields)
+	b, err := json.Marshal(kept)
 	if err != nil {
 		e.MessageInvalid = err.Error()
 		return

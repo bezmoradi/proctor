@@ -22,12 +22,12 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/control"
 	"github.com/bezmoradi/proctor/protocol/onejson"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"github.com/bezmoradi/proctor/protocol/secretname"
 )
 
 const (
 	hidden      = "[hidden]"
-	redacted    = "[redacted]"
 	traceHeader = "traceparent"
 	traceIDPath = "$.trace_id"
 )
@@ -466,7 +466,7 @@ func redactSecrets(v any, secret bool) any {
 	switch x := v.(type) {
 	case string:
 		if secret {
-			return redacted
+			return redact.Mark
 		}
 	case map[string]any:
 		out := make(map[string]any, len(x))

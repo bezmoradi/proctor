@@ -11,7 +11,6 @@ const (
 	MaxKept      = 10000
 	MaxKeptBytes = 128 << 20
 	MaxTextKept  = 256 << 10
-	Redacted     = "[redacted]"
 )
 
 const (

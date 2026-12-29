@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/redact"
 	"proctor/internal/expr"
 )
 
@@ -143,7 +144,7 @@ func (r *Runner) differ(p redactPath, want, got any, red []string, out *diffs) {
 		return
 	}
 	if r.listedAt(p, red) {
-		add("expected %s, got %s", redacted, redacted)
+		add("expected %s, got %s", redact.Mark, redact.Mark)
 		return
 	}
 	switch w := want.(type) {
