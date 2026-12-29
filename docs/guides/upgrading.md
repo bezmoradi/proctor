@@ -52,6 +52,8 @@ With several instances, a log line that holds what another instance learned late
 
 A secret of several lines, such as a private key, that the application writes to its log as it is, over several lines, now fails the scenario or the run, as a secret of one line does; a run that passed before can fail for it ([Application logs](specifications.md#application-logs)).
 
+Two or more lines in a row of such a secret now show as `[redacted]` wherever Proctor writes, also in a step's output, an excerpt, a script's last lines and a driver's stderr, where they stood as plain text. An approved transcript that holds them has to be approved again ([What Proctor enforces](../security-model.md#what-proctor-enforces)).
+
 A mutant that only scenarios outside its `killed_by` failed is now `error`, no longer `killed_elsewhere`, when a `killed_by` scenario ended ERROR or didn't run, so `proctor mutate` exits 2 instead of 1 if no other mutant survived ([Mutation testing](mutation-testing.md)).
 
 `ws.connect` now sets `body_truncated` when a refused handshake's body is longer than the 1,024 bytes in `body_text`; it was always false. A claim on such a `body_text` that the missing part could decide now fails ([ws](../reference/drivers/apis.md#ws)).

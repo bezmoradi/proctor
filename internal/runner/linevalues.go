@@ -8,145 +8,114 @@ import (
 	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
-type lineValues struct {
-	texts  []string
-	middle map[string][]int
-	firsts []int
-	lasts  []valueEnd
-	added  map[string]int
-	whats  map[int]string
+type joinedLines struct {
+	text  string
+	lines []string
+	from  []int
 }
 
-type valueEnd struct {
-	first, last int
+func joinLines(lines []string) joinedLines {
+	j := joinedLines{text: strings.Join(lines, lineBreak), lines: lines, from: make([]int, len(lines))}
+	at := 0
+	for i, line := range lines {
+		j.from[i] = at
+		at += len(line) + len(lineBreak)
+	}
+	return j
 }
 
-type lineRun struct {
-	start, bytes int
-	fromFirst    bool
+func (j joinedLines) lineAt(at int) int {
+	i, found := slices.BinarySearch(j.from, at)
+	if !found {
+		i--
+	}
+	return i
 }
 
-type wholeValue struct {
-	start int
-	what  string
-}
-
-func (l *lineValues) add(v string) (first int, ok bool) {
-	if !strings.Contains(v, "\n") {
-		return 0, false
-	}
-	v = unbroken(v)
-	if first, before := l.added[v]; before {
-		return first, true
-	}
-	lines := strings.Split(v, "\n")
-	if len(lines) < 2 {
-		return 0, false
-	}
-	if l.added == nil {
-		l.added, l.middle, l.whats = map[string]int{}, map[string][]int{}, map[int]string{}
-	}
-	first = len(l.texts)
-	last := first + len(lines) - 1
-	l.added[v] = first
-	l.firsts, l.lasts = append(l.firsts, first), append(l.lasts, valueEnd{first: first, last: last})
-	for i, line := range lines[1 : len(lines)-1] {
-		l.middle[line] = append(l.middle[line], first+1+i)
-	}
-	l.texts = append(append(l.texts, lines...), "")
-	return first, true
-}
-
-func (l *lineValues) read(line string, n int, before, now map[int]lineRun, parts map[string]bool) (whole []wholeValue) {
-	matched := func(id int, first bool) lineRun {
-		run, goesOn := before[id-1]
-		if !goesOn {
-			run = lineRun{start: n, fromFirst: first}
-		}
-		run.bytes += len(l.texts[id])
-		now[id] = run
-		if goesOn && run.bytes >= partShown {
-			parts[strings.TrimSpace(l.texts[id-1])], parts[strings.TrimSpace(l.texts[id])] = true, true
-		}
-		return run
-	}
-	for _, id := range l.middle[line] {
-		matched(id, false)
-	}
-	for _, id := range l.firsts {
-		if strings.HasSuffix(line, l.texts[id]) {
-			matched(id, true)
+func (j joinedLines) eachPart(span [2]int, visit func(line, from, to int)) {
+	for i := j.lineAt(span[0]); i < len(j.lines) && j.from[i] < span[1]; i++ {
+		from, to := max(span[0]-j.from[i], 0), min(span[1]-j.from[i], len(j.lines[i]))
+		if from < to {
+			visit(i, from, to)
 		}
 	}
-	for _, end := range l.lasts {
-		if strings.HasPrefix(line, l.texts[end.last]) {
-			if run := matched(end.last, false); run.fromFirst && l.whats[end.first] != "" {
-				whole = append(whole, wholeValue{start: run.start, what: l.whats[end.first]})
+}
+
+func (s *scrubber) cleanLines(lines []string) []string {
+	j := joinLines(lines)
+	spans := make([][][2]int, len(lines))
+	for _, span := range s.hiddenIn(j.text, nil, nil) {
+		j.eachPart(span, func(line, from, to int) { spans[line] = append(spans[line], [2]int{from, to}) })
+	}
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = s.hide(line, spans[i])
+	}
+	return out
+}
+
+func (s *scrubber) walkList(list []any) []any {
+	out := make([]any, len(list))
+	var lines []string
+	for i, e := range list {
+		if line, isText := e.(string); isText {
+			lines = append(lines, line)
+		} else {
+			out[i] = s.walk(e)
+		}
+		if _, goesOn := next(list, i).(string); !goesOn {
+			for k, line := range s.cleanLines(lines) {
+				out[i-len(lines)+1+k] = line
 			}
+			lines = nil
 		}
 	}
-	return whole
+	return out
 }
 
-type lineReader struct {
-	layers      []*scrubber
-	before, now []map[int]lineRun
-	parts       map[string]bool
-	n           int
-}
-
-func (s *scrubber) lineReader() *lineReader {
-	m := &lineReader{layers: s.layers(), parts: map[string]bool{}}
-	for range m.layers {
-		m.before, m.now = append(m.before, map[int]lineRun{}), append(m.now, map[int]lineRun{})
+func next(list []any, i int) any {
+	if i+1 == len(list) {
+		return nil
 	}
-	return m
+	return list[i+1]
 }
 
-func (m *lineReader) read(line string) (whole []wholeValue) {
-	for i, layer := range m.layers {
-		m.before[i], m.now[i] = m.now[i], m.before[i]
-		clear(m.now[i])
-		layer.mu.Lock()
-		whole = append(whole, layer.lines.read(line, m.n, m.before[i], m.now[i], m.parts)...)
-		layer.mu.Unlock()
+func (s *scrubber) knownOver(lines []string) map[int][]string {
+	if len(lines) < 2 || !s.holdsLines() {
+		return nil
 	}
-	m.n++
-	return whole
-}
-
-func (m *lineReader) restart() {
-	for i := range m.now {
-		clear(m.now[i])
-	}
-}
-
-func (m *lineReader) oldest() int {
-	oldest := m.n
-	for _, runs := range m.now {
-		for _, run := range runs {
-			if run.fromFirst {
-				oldest = min(oldest, run.start)
-			}
+	j := joinLines(lines)
+	found := map[int][]string{}
+	s.eachKnown(j.text, func(at int, value string, known knownForm) {
+		if known.inLog && strings.Contains(value, lineBreak) {
+			j.eachPart([2]int{at, at + len(value)}, func(line, _, _ int) { found[line] = addFound(found[line], []string{known.what}) })
+		}
+	})
+	parts := map[string]bool{}
+	for _, span := range s.spans(j.text, 0, len(j.text)) {
+		if j.lineAt(span[0]) != j.lineAt(span[1]-1) {
+			j.eachPart(span, func(line, from, to int) {
+				if part := strings.TrimSpace(lines[line][from:to]); part != "" {
+					parts[part] = true
+				}
+			})
 		}
 	}
-	return oldest
-}
-
-func (m *lineReader) shownParts() []string {
-	delete(m.parts, "")
-	return slices.Sorted(maps.Keys(m.parts))
-}
-
-func (s *scrubber) hideInLogs(parts []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.parts == nil {
 		s.parts = map[string]bool{}
 	}
-	for _, part := range parts {
-		s.parts[part] = true
-	}
+	maps.Copy(s.parts, parts)
+	return found
+}
+
+func (s *scrubber) holdsLines() bool {
+	return slices.ContainsFunc(s.layers(), func(layer *scrubber) bool {
+		layer.mu.Lock()
+		defer layer.mu.Unlock()
+		return len(layer.pairs.all) > 0
+	})
 }
 
 func (s *scrubber) cleanLogText(t string) string {
@@ -158,37 +127,4 @@ func (s *scrubber) cleanLogText(t string) string {
 		return redact.Mark
 	}
 	return out
-}
-
-func (s *scrubber) hideSpread(texts []any) []any {
-	if !s.hasLines() {
-		return texts
-	}
-	reader := s.lineReader()
-	for _, t := range texts {
-		if text, isText := t.(string); isText {
-			reader.read(text)
-			continue
-		}
-		reader.restart()
-	}
-	parts := reader.shownParts()
-	if len(parts) == 0 {
-		return texts
-	}
-	hidden := slices.Clone(texts)
-	for i, t := range hidden {
-		if text, isText := t.(string); isText {
-			hidden[i] = hideFound(text, parts)
-		}
-	}
-	return hidden
-}
-
-func (s *scrubber) hasLines() bool {
-	return slices.ContainsFunc(s.layers(), func(layer *scrubber) bool {
-		layer.mu.Lock()
-		defer layer.mu.Unlock()
-		return len(layer.lines.texts) > 0
-	})
 }

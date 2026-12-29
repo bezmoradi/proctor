@@ -56,3 +56,28 @@ func inJSON(text string, html bool) string {
 	}
 	return b.String()[1 : b.Len()-len("\"\n")]
 }
+
+func linePairs(v string) []string {
+	var out []string
+	before, gap := "", ""
+	for line := range strings.SplitSeq(unbroken(v), lineBreak) {
+		text := strings.TrimLeft(line, " \t")
+		switch {
+		case text == "":
+			gap += line + lineBreak
+			continue
+		case before != "" && len(strings.TrimSpace(before))+len(strings.TrimSpace(text)) >= partShown:
+			out = append(out, before+lineBreak+gap+line)
+		}
+		before, gap = text, ""
+	}
+	return out
+}
+
+func firstBreak(text string) int {
+	at := strings.Index(text, lineBreak)
+	if escaped := strings.Index(text, `\n`); escaped >= 0 && (at < 0 || escaped < at) {
+		return escaped
+	}
+	return at
+}

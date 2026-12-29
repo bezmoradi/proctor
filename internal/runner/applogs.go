@@ -179,13 +179,13 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	}
 	nonEmpty := 0
 	var tr applogs.Tracker
-	spread := r.spreadIn(win.Lines, w.gaps)
+	over := r.knownOverLines(win.Lines, w.gaps)
 	for i, written := range win.Lines {
 		line := written.Text
 		if strings.TrimSpace(line) != "" {
 			nonEmpty++
 		}
-		if found := addFound(r.scrub.inLog(append([]string{line}, written.Hidden...)...), spread[i]); len(found) > 0 {
+		if found := addFound(r.scrub.inLog(append([]string{line}, written.Hidden...)...), over[i]); len(found) > 0 {
 			res.SecretLines++
 			res.Secrets = addFound(res.Secrets, found)
 		}
@@ -319,20 +319,19 @@ func (r *Runner) closeLogs(ctx context.Context, w *logWindow, written []model.Lo
 	return res
 }
 
-func (r *Runner) spreadIn(lines []applogs.Line, gaps []int) map[int][]string {
-	reader := r.scrub.lineReader()
+func (r *Runner) knownOverLines(lines []applogs.Line, gaps []int) map[int][]string {
 	found := map[int][]string{}
-	for i, line := range lines {
-		if slices.Contains(gaps, i) {
-			reader.restart()
+	first := 0
+	for _, end := range append(slices.Clone(gaps), len(lines)) {
+		var texts []string
+		for _, line := range lines[first:end] {
+			texts = append(texts, line.Text)
 		}
-		for _, value := range reader.read(line.Text) {
-			for at := value.start; at <= i; at++ {
-				found[at] = addFound(found[at], []string{value.what})
-			}
+		for i, whats := range r.scrub.knownOver(texts) {
+			found[first+i] = whats
 		}
+		first = end
 	}
-	r.scrub.hideInLogs(reader.shownParts())
 	return found
 }
 
@@ -449,17 +448,39 @@ type logScan struct {
 	hits [][]string
 }
 
-type heldLine struct {
-	key partKey
-	hit []string
+func (seen *logScan) add(raw []byte, hit []string) {
+	if len(hit) > 0 {
+		seen.keys, seen.hits = append(seen.keys, sha256.Sum256(raw)), append(seen.hits, hit)
+	}
 }
 
-func (seen *logScan) keep(lines []heldLine) {
-	for _, line := range lines {
-		if len(line.hit) > 0 {
-			seen.keys, seen.hits = append(seen.keys, line.key), append(seen.hits, line.hit)
-		}
+const logBlockBytes = 1 << 20
+
+type logBlock struct {
+	raw, texts []string
+	hits       [][]string
+	bytes      int
+}
+
+func (b *logBlock) add(line string, hit []string) {
+	b.raw, b.texts, b.hits = append(b.raw, line), append(b.texts, strings.TrimRight(line, "\r\n")), append(b.hits, hit)
+	b.bytes += len(line)
+}
+
+func (b *logBlock) end(s *scrubber, seen *logScan, last bool) {
+	for i, whats := range s.knownOver(b.texts) {
+		b.hits[i] = addFound(b.hits[i], whats)
 	}
+	kept := len(b.raw)
+	b.bytes = 0
+	for longest := s.longest(); !last && kept > 0 && b.bytes < longest; {
+		kept--
+		b.bytes += len(b.raw[kept])
+	}
+	for i, hit := range b.hits[:kept] {
+		seen.add([]byte(b.raw[i]), hit)
+	}
+	b.raw, b.texts, b.hits = slices.Delete(b.raw, 0, kept), slices.Delete(b.texts, 0, kept), slices.Delete(b.hits, 0, kept)
 }
 
 func (r *Runner) scanWholeLog(ctx context.Context) *LogSecrets {
@@ -532,9 +553,7 @@ func (r *Runner) scanRecords(records []json.RawMessage) *LogSecrets {
 			return r.logUnreadable(err)
 		}
 		seen.read++
-		if hit := r.scrub.inLog(append([]string{rec.Text}, rec.Hidden...)...); len(hit) > 0 {
-			seen.keep([]heldLine{{key: sha256.Sum256(raw), hit: hit}})
-		}
+		seen.add(raw, r.scrub.inLog(append([]string{rec.Text}, rec.Hidden...)...))
 	}
 	return r.judgeScan(seen)
 }
@@ -543,34 +562,18 @@ func (r *Runner) scanLog(from io.Reader) (*LogSecrets, int64) {
 	var size int64
 	var seen logScan
 	rd := bufio.NewReaderSize(from, 64<<10)
-	lines := r.scrub.lineReader()
-	var held []heldLine
+	var block logBlock
 	for {
 		line, err := rd.ReadString('\n')
 		size += int64(len(line))
 		if line != "" {
-			first := seen.read - len(held)
 			seen.read++
-			text := strings.TrimRight(line, "\r\n")
-			next := heldLine{hit: r.scrub.inLog(text)}
-			whole := lines.read(text)
-			oldest := lines.oldest()
-			if len(next.hit) > 0 || oldest < seen.read {
-				next.key = sha256.Sum256([]byte(line))
-			}
-			held = append(held, next)
-			for _, value := range whole {
-				for at := value.start; at < seen.read; at++ {
-					held[at-first].hit = addFound(held[at-first].hit, []string{value.what})
-				}
-			}
-			done := oldest - first
-			seen.keep(held[:done])
-			held = slices.Delete(held, 0, done)
+			block.add(line, r.scrub.inLog(strings.TrimRight(line, "\r\n")))
+		}
+		if err != nil || block.bytes >= max(logBlockBytes, 2*r.scrub.longest()) {
+			block.end(r.scrub, &seen, err != nil)
 		}
 		if err != nil {
-			seen.keep(held)
-			r.scrub.hideInLogs(lines.shownParts())
 			if !errors.Is(err, io.EOF) {
 				res := r.logUnreadable(err)
 				res.LinesRead = seen.read

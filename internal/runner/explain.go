@@ -597,9 +597,11 @@ func (s *scrubber) ownSpans(text string, lo, hi int) [][2]int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out [][2]int
-	s.values.find(text[lo:hi], func(at, id int) {
-		out = append(out, [2]int{lo + at, lo + at + len(s.values.all[id])})
-	})
+	for _, tree := range []*textTree{&s.values, &s.pairs} {
+		tree.find(text[lo:hi], func(at, id int) {
+			out = append(out, [2]int{lo + at, lo + at + len(tree.all[id])})
+		})
+	}
 	s.numbers.find(text[lo:hi], func(at, id int) {
 		if from, to := lo+at, lo+at+len(s.numbers.all[id]); wholeNumberAt(text, from, to) {
 			out = append(out, [2]int{from, to})

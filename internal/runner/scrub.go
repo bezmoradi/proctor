@@ -29,7 +29,7 @@ const (
 type scrubber struct {
 	mu      sync.Mutex
 	values  textTree
-	lines   lineValues
+	pairs   textTree
 	numbers textTree
 	whats   map[string]knownForm
 	parts   map[string]bool
@@ -38,7 +38,7 @@ type scrubber struct {
 }
 
 type Learned struct {
-	Values, Numbers []string
+	Values, Pairs, Numbers []string
 }
 
 type knownForm struct {
@@ -109,9 +109,6 @@ func (s *scrubber) know(v, what string) {
 
 func (s *scrubber) nameLocked(values []string, known knownForm) {
 	for _, v := range values {
-		if first, ok := s.lines.add(v); ok && known.inLog && s.lines.whats[first] == "" {
-			s.lines.whats[first] = known.what
-		}
 		if _, before := s.whats[v]; before {
 			continue
 		}
@@ -231,25 +228,23 @@ func (s *scrubber) inLog(texts ...string) []string {
 }
 
 func (s *scrubber) add(v string) {
-	if values := forms(v); values != nil {
-		s.learn(Learned{Values: values})
+	l := Learned{Values: forms(v)}
+	if l.Values == nil {
+		return
 	}
+	for _, pair := range linePairs(v) {
+		l.Pairs = append(l.Pairs, forms(pair)...)
+	}
+	s.learn(l)
 }
 
 func (s *scrubber) learn(l Learned) {
 	s.mu.Lock()
-	added := s.addLocked(l)
+	added := Learned{Values: s.values.addAll(l.Values), Pairs: s.pairs.addAll(l.Pairs), Numbers: s.numbers.addAll(l.Numbers)}
 	s.mu.Unlock()
-	if s.tell != nil && len(added.Values)+len(added.Numbers) > 0 {
+	if s.tell != nil && len(added.Values)+len(added.Pairs)+len(added.Numbers) > 0 {
 		s.tell(added)
 	}
-}
-
-func (s *scrubber) addLocked(l Learned) Learned {
-	for _, v := range l.Values {
-		s.lines.add(v)
-	}
-	return Learned{Values: s.values.addAll(l.Values), Numbers: s.numbers.addAll(l.Numbers)}
 }
 
 func (s *scrubber) addNumber(v string) {
@@ -287,12 +282,14 @@ func (s *scrubber) absorb(o *scrubber) {
 
 func (s *scrubber) absorbLayer(o *scrubber) {
 	o.mu.Lock()
-	l := Learned{Values: slices.Clone(o.values.all), Numbers: slices.Clone(o.numbers.all)}
+	l := Learned{Values: slices.Clone(o.values.all), Pairs: slices.Clone(o.pairs.all), Numbers: slices.Clone(o.numbers.all)}
 	whats := maps.Clone(o.whats)
 	o.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.addLocked(l)
+	s.values.addAll(l.Values)
+	s.pairs.addAll(l.Pairs)
+	s.numbers.addAll(l.Numbers)
 	for v, known := range whats {
 		s.nameLocked([]string{v}, known)
 	}
@@ -449,7 +446,15 @@ func (s *scrubber) trimCut(text string) string {
 }
 
 func (s *scrubber) begun(cutText string) int {
-	n := secretcut.Begun(cutText, s.longest(), s.begins)
+	n := 0
+	for _, layer := range s.layers() {
+		layer.mu.Lock()
+		n = max(n,
+			secretcut.Begun(cutText, layer.values.longest, layer.values.goesOn),
+			secretcut.Begun(cutText, layer.numbers.longest, layer.numbers.goesOn),
+			secretcut.Begun(cutText, layer.pairs.longest, func(part string) bool { return layer.pairs.goesOn(part) && firstBreak(part) >= 0 }))
+		layer.mu.Unlock()
+	}
 	if n < partShown {
 		return 0
 	}
@@ -457,10 +462,13 @@ func (s *scrubber) begun(cutText string) int {
 }
 
 func (s *scrubber) ended(cutText string) int {
-	n := 0
+	n, breakAt := 0, firstBreak(cutText)
 	for _, layer := range s.layers() {
 		layer.mu.Lock()
-		n = max(n, layer.values.restIn(cutText), layer.numbers.restIn(cutText))
+		n = max(n, layer.values.restIn(cutText, 0), layer.numbers.restIn(cutText, 0))
+		if breakAt >= 0 {
+			n = max(n, layer.pairs.restIn(cutText, breakAt+1))
+		}
 		layer.mu.Unlock()
 	}
 	if n < partShown {
@@ -473,22 +481,10 @@ func (s *scrubber) longest() int {
 	longest := 0
 	for _, layer := range s.layers() {
 		layer.mu.Lock()
-		longest = max(longest, layer.values.longest, layer.numbers.longest)
+		longest = max(longest, layer.values.longest, layer.pairs.longest, layer.numbers.longest)
 		layer.mu.Unlock()
 	}
 	return longest
-}
-
-func (s *scrubber) begins(part string) bool {
-	for _, layer := range s.layers() {
-		layer.mu.Lock()
-		begins := layer.values.goesOn(part) || layer.numbers.goesOn(part)
-		layer.mu.Unlock()
-		if begins {
-			return true
-		}
-	}
-	return false
 }
 
 func replaceWhole(t, v string) string {
@@ -537,11 +533,7 @@ func (s *scrubber) walk(v any) any {
 	case string:
 		return s.clean(t)
 	case []any:
-		out := make([]any, len(t))
-		for i, e := range s.hideSpread(t) {
-			out[i] = s.walk(e)
-		}
-		return out
+		return s.walkList(t)
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, x := range t {
@@ -549,11 +541,7 @@ func (s *scrubber) walk(v any) any {
 		}
 		return out
 	case []string:
-		out := make([]string, len(t))
-		for i := range t {
-			out[i] = s.clean(t[i])
-		}
-		return out
+		return s.cleanLines(t)
 	case json.Number:
 		if c := s.clean(t.String()); c != t.String() {
 			return c

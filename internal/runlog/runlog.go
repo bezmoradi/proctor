@@ -19,6 +19,7 @@ const (
 	MaxBytes    = 16 << 20
 	forAllLines = MaxBytes / 2
 	probeBytes  = 4
+	mostProbes  = 100
 
 	MaxOutput = 1 << 20
 	MaxNote   = 4 << 10
@@ -127,9 +128,16 @@ func (l *Log) Hide(values []string) {
 }
 
 func (l *Log) firstHolding(values []string) int {
-	first := -1
+	probes := map[string]bool{}
 	for _, v := range values {
-		if at := bytes.Index(l.text, probe(v)); at >= 0 && (first < 0 || at < first) {
+		probes[probe(v)] = true
+	}
+	if len(probes) > mostProbes {
+		return 0
+	}
+	first := -1
+	for text := range probes {
+		if at := bytes.Index(l.text, []byte(text)); at >= 0 && (first < 0 || at < first) {
 			first = at
 		}
 	}
@@ -142,14 +150,14 @@ func (l *Log) firstHolding(values []string) int {
 	return bytes.LastIndexByte(l.text[:first], '\n') + 1
 }
 
-func probe(value string) []byte {
+func probe(value string) string {
 	n := 0
 	for n < len(value) && n < probeBytes {
 		_, size := utf8.DecodeRuneInString(value[n:])
 		n += size
 	}
 	quoted := quote(value[:n])
-	return quoted[1 : len(quoted)-1]
+	return string(quoted[1 : len(quoted)-1])
 }
 
 func (l *Log) discard(err error) {
