@@ -200,7 +200,11 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		return refuse("--replay " + o.replay + " holds differences from a reference, but " + rep.DiscoveryPath + " has no differential, so there is no reference to start")
 	}
 	times := copyTimes{up: o.upTimeout, down: o.downTimeout, ready: o.readyTimeout, start: o.startTimeout, inImages: o.inImages, reuse: o.reuse}
-	ci, taken, why := openCopyInstance(ctx, log, rep, repo.Dir(), "proctor-discover", times, stderr)
+	compares, numbers := diff != nil && (o.replay == "" || len(replay.Differences) > 0), 1
+	if compares {
+		numbers = 2
+	}
+	ci, taken, why := openCopyInstance(ctx, log, rep, repo.Dir(), "proctor-discover", times, numbers, stderr)
 	if ci == nil {
 		return stopped(taken, why)
 	}
@@ -221,9 +225,8 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		},
 	}
 	scrubs := []*runner.SharedScrub{ci.opt.Scrub}
-	if diff != nil && (o.replay == "" || len(replay.Differences) > 0) {
-		times.reuse = 0
-		rc, taken, why := openCopyInstance(ctx, log, rep, repo.Dir(), "proctor-discover-reference", times, stderr)
+	if compares {
+		rc, taken, why := openReference(ctx, log, ci, rep, repo.Dir(), "proctor-discover-reference", times, stderr)
 		if rc == nil {
 			return stopped(taken, "the reference: "+why)
 		}

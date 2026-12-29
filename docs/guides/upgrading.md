@@ -52,7 +52,9 @@ Proctor starts an official driver up to 4 times to check the steps of a large su
 
 - to replay with `--only` what one instance ran, in the same order
 - to a run that uses something only one instance can have, such as a committed fake `file` that holds instance 1's ports; or set `instances.max` to 1
-- to a run, or several, that must leave instance numbers free for others of the project at the same time, since a run that chooses can take every free number, and the next one is then refused (ENV-02)
+- to a run, or several, that must leave instance numbers free for others of the project at the same time, since a run that chooses can take every free number, and the next one then waits for it
+
+`proctor run` without `--instances`, `proctor mutate` and `proctor discover` now wait, and say so on stderr, while other runs of the project hold too many instance numbers; they were refused (ENV-02). They still are when only kept-up instances are in the way, and so are `--instances` and `proctor env up` ([When no number is free](parallel-instances.md#when-no-number-is-free)).
 
 An instance's drivers now start, and stop, several at once, at most one for each core. Drivers that fail to start are still all named, in the same order. In an authoritative run the instances' drivers get ready for their instances at the same time too. A repository driver must not rely on another driver having started before it.
 

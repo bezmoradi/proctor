@@ -1,6 +1,6 @@
 # Parallel instances
 
-A long suite spends most of its time waiting on the application. `proctor run` starts the environment itself with the [environment scripts](environments.md). Once the project allows more than one, it starts several copies ("instances") of it, as many as it [chooses](#how-many-instances) or `--instances N` asks for, puts the selected specification files in one queue, from which each instance takes the next file when it finishes one, stops them, and writes one report with one verdict, as if it had been one run. Two runs on the same machine, from two people or agents, get different instances, so neither waits for the other.
+A long suite spends most of its time waiting on the application. `proctor run` starts the environment itself with the [environment scripts](environments.md). Once the project allows more than one, it starts several copies ("instances") of it, as many as it [chooses](#how-many-instances) or `--instances N` asks for, puts the selected specification files in one queue, from which each instance takes the next file when it finishes one, stops them, and writes one report with one verdict, as if it had been one run. Two runs on the same machine, from two people or agents, get different instances, and run side by side as long as there are [numbers for both](#when-no-number-is-free).
 
 Proctor knows an instance only by its number and name. What the number means, such as ports, container and database names or folders, is up to your scripts.
 
@@ -21,9 +21,9 @@ environment:
   instances: { max: 3 }
 ```
 
-- `instances.max`, from 1 to 32, is the most instances of the project up at once on the machine, among runs with the same `TMPDIR`: a run's own, those other runs hold and those [`proctor env up`](environments.md#keep-an-environment-up) keeps up, together, so the instance numbers are always 1 to `instances.max`, the range the scripts derive ports and names from. Without it the cap is 1. `--instances` above the cap is refused (exit 3, ENV-02), and so is a run, a `proctor env up`, or a `proctor mutate` or `proctor discover` copy that would need more numbers than are free up to the cap, with a message naming the instances that hold them: `proctor env down --instance N` stops a kept-up one, `proctor run --reuse-instance N` runs against it instead, and a number another run holds is free once that run ends. Above 1 it says each instance has its own state, so raise it only once each `up` gives its instance its own ([Give each instance its own state](#give-each-instance-its-own-state)).
+- `instances.max`, from 1 to 32, is the most instances of the project up at once on the machine, among runs with the same `TMPDIR`: a run's own, those other runs hold and those [`proctor env up`](environments.md#keep-an-environment-up) keeps up, together, so the instance numbers are always 1 to `instances.max`, the range the scripts derive ports and names from. Without it the cap is 1. `--instances` above the cap is refused (exit 3, ENV-02). A command that needs more numbers than are free up to the cap [waits or is refused](#when-no-number-is-free). Above 1 it says each instance has its own state, so raise it only once each `up` gives its instance its own ([Give each instance its own state](#give-each-instance-its-own-state)).
 
-`prepare` runs once for all instances, and then the `up` scripts run at the same time, each with its own `PROCTOR_INSTANCE`, `PROCTOR_INSTANCE_NAME` and `PROCTOR_INSTANCE_DIR` and `PROCTOR_INSTANCES` set to how many the run starts ([What the scripts get](environments.md#what-the-scripts-get)). Each run locks the numbers it uses, lowest free first up to `instances.max`, so a second run started meanwhile gets the next free ones, or is refused when too few are left ([Logs, numbers and what is left running](environments.md#logs-numbers-and-what-is-left-running)).
+`prepare` runs once for all instances, and then the `up` scripts run at the same time, each with its own `PROCTOR_INSTANCE`, `PROCTOR_INSTANCE_NAME` and `PROCTOR_INSTANCE_DIR` and `PROCTOR_INSTANCES` set to how many the run starts ([What the scripts get](environments.md#what-the-scripts-get)). Each run locks the numbers it uses, lowest free first up to `instances.max`, so a second run started meanwhile gets the next free ones, or [waits or is refused](#when-no-number-is-free) when too few are left ([Logs, numbers and what is left running](environments.md#logs-numbers-and-what-is-left-running)).
 
 ## How many instances
 
@@ -49,12 +49,26 @@ The report has the number as the length of `instances.runs`, also with `--brief`
 - **the suite mostly waits**, for the application or for time to pass: it gains from more instances than Proctor chooses, also from more than there are cores. Proctor can't tell that beforehand. An instance keeps a driver, the application and Proctor itself busy, so a suite that hardly waits gets slower, not faster, with an instance for each core, and its steps could miss their time limits.
 - **`up` takes longer than the scenarios**: one instance can end sooner, since Proctor doesn't know how long `up` takes.
 - **one instance of the application needs much more than 1 GB, or much less**: Proctor doesn't know how much it needs.
-- **another run of the project shall go on beside it**: a run that chooses can take every free number, and the other one is then refused (ENV-02).
+- **another run of the project shall go on beside it**: a run that chooses can take every free number, and the other one then [waits or is refused](#when-no-number-is-free).
 - **you repeat what one instance ran**: `--instances 1` ([Repeat what one instance ran](#repeat-what-one-instance-ran)).
 
 `--reuse-instance` always runs on the one instance it names. Each copy `proctor mutate` or `proctor discover` makes runs on one instance.
 
 When a run without `instances.max` passes, could have shared its files or split scenarios among instances, and its scenarios took 20 seconds or more, it says at the end that the project can allow more, and what must be true first. It doesn't with `--instances` or `--brief`, or when `instances.max` is set, also to 1.
+
+### When no number is free
+
+Other runs of the project and kept-up instances can hold so many numbers that too few are left. Then:
+
+- A `proctor run` without `--instances`, also a rehearsal or an authoritative one, `proctor mutate` and `proctor discover` wait until other runs end and enough numbers are free, and say so once on stderr. A run chooses its number again when it gets one. Ctrl-C and SIGTERM end the wait at once (exit 2).
+- They are refused (exit 3, ENV-02) when kept-up instances hold so many numbers that waiting can't help, since those don't end by themselves, also when the last run ends and leaves only them.
+- `proctor run --instances N` is refused at once (exit 3, ENV-02): it asks for that many now. So is `proctor env up`, since the instance it starts takes its number from every later run until someone stops it, which shouldn't happen unseen after a long wait.
+
+```text
+proctor run: waiting: this run needs 1 free instance number, and none of 1 to 4 is free: instances 1, 2, 3 and 4 are held by another run of this project on this machine until it ends
+```
+
+Both messages name what holds the numbers. `proctor env down --instance N` stops a kept-up instance, and `proctor run --reuse-instance N` runs against it instead. A scenario must not start a run of its own project with the same `TMPDIR`: it could wait for the run it is part of.
 
 ## Give each instance its own state
 
@@ -94,7 +108,7 @@ A placed file's scenarios run once per instance: each run is in the report, and 
 
 ## Several checkouts at once
 
-Runs from several checkouts of one project, such as Git worktrees where agents build side by side, need nothing of their own: each run takes the lowest instance numbers no other run of the project holds, up to `instances.max`, so scripts that derive ports and names from `PROCTOR_INSTANCE` never collide. Runs go on at the same time as long as their instances together stay within `instances.max`, so raise it to let that many run side by side once each instance has its own state, and give each run `--instances`, since one that [chooses](#how-many-instances) can take every number that is free; a run that would go past it is refused (exit 3, ENV-02), naming the instances that hold the numbers, and can start again once one is free. Don't wrap `proctor run` in a lock or a wait for a port of your own; the cap already keeps runs apart.
+Runs from several checkouts of one project, such as Git worktrees where agents build side by side, need nothing of their own: each run takes the lowest instance numbers no other run of the project holds, up to `instances.max`, so scripts that derive ports and names from `PROCTOR_INSTANCE` never collide. Runs go on at the same time as long as their instances together stay within `instances.max`, so raise it to let that many run side by side once each instance has its own state, and give each run `--instances`, since one that [chooses](#how-many-instances) can take every number that is free, and the next one then [waits for it](#when-no-number-is-free). Don't wrap `proctor run` in a lock or a wait for a port of your own; the cap already keeps runs apart.
 
 - The numbers live under `$TMPDIR/proctor-instances/<name>/` ([Instance names and folders](environments.md#instance-names-and-folders)), so only runs with the same `TMPDIR` share them. Start every run with the same `TMPDIR`, or keep ports apart some other way, such as a range of ports per checkout in `up`.
 - `prepare` runs under one lock for the project, so two checkouts prepare one at a time; keep `prepare` short, since the others wait for it, and say so.

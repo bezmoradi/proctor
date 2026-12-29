@@ -657,7 +657,7 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 	} else {
 		var code int
 		var msg string
-		if slots, code, msg = takeSlots(ctx, base, count.most, count.least, share.allowed, rep.ConfigPath, "this run needs "+plural.Count(count.least, "free instance number"), stderr); slots == nil {
+		if slots, code, msg = takeSlots(ctx, base, share.request(o.instances, &count), stderr); slots == nil {
 			return setup(code, msg)
 		}
 	}

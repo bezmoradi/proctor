@@ -487,3 +487,36 @@ scenarios:
                 proctor drivers pin: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
               mutants html ../out/mutants.json --out ../pages, SIGTERM while git TMP/pages hangs: waited, ended, git ended, exit 2
                 proctor mutants html: --out ../pages: git rev-parse hadn't ended 10s after the interrupt, so Proctor stopped it
+  - id: RPR-025
+    name: "a run that chose its number, mutate and discover wait for a free instance number, say so once and stop on Ctrl-C or SIGTERM, and a run with --instances, env up, and a run that only kept-up instances are in the way of are refused"
+    steps:
+      - id: queued
+        do: cli.run
+        with: { command: reported-runs, args: [queued] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              proctor run: waiting: this run needs 1 free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
+              proctor run: waiting: this run needs 1 free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
+              proctor mutate: waiting: this copy of the working tree needs a free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
+              proctor discover: waiting: this copy of the working tree and the reference's need 2 free instance numbers, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
+              who asked for a number is refused:
+              run --instances 1: exit 3: none of 1 to 2 is free
+              env up: exit 3: none of 1 to 2 is free
+              stopped-INT: exit 2, said 1 times that it waits, RESULT: ERROR
+              ERROR     the wait for a free instance number was interrupted
+              stopped-TERM: exit 2, said 1 times that it waits, RESULT: ERROR
+              ERROR     the wait for a free instance number was interrupted
+              once the first one ended:
+              first: exit 0, said 0 times that it waits, RESULT: PASSED
+              second: exit 0, said 1 times that it waits, RESULT: PASSED
+              rehearsed: exit 0, said 1 times that it waits, RESULT: PASSED
+              mutants: exit 0, said 1 times that it waits, RESULT: PASSED
+              campaign: exit 0, said 1 times that it waits, RESULT: NO COUNTEREXAMPLE
+              one is kept up, and one becomes so:
+              proctor run: waiting: this run needs 1 free instance number, and none of 1 to 2 is free: instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it) and instance 2 is held by another run of this project on this machine until it ends
+              third: exit 3, said 1 times that it waits, RESULT: INVALID
+              none of 1 to 2 is free
+              instances 1 and 2 are kept up

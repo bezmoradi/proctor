@@ -31,21 +31,41 @@ type copyInstance struct {
 	slots       *lifecycle.Slots
 }
 
-func openCopyInstance(ctx context.Context, log *runLog, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, int, string) {
-	envPrepare, envUp, envDown := rep.EnvironmentScripts()
+func openCopyInstance(ctx context.Context, log *runLog, rep *integrity.Report, repoDir, prefix string, t copyTimes, numbers int, stderr io.Writer) (*copyInstance, int, string) {
 	place, what, err := openEnvPlace(ctx, rep.Config.InstancePrefix(), repoDir)
 	if err != nil {
 		return nil, pathErrorCode(err), what + err.Error()
 	}
-	base, shared := place.base, place.shared
 	if t.reuse > 0 {
-		return keptCopyInstance(ctx, log, base, shared, prefix, rep, repoDir, t, stderr)
+		return keptCopyInstance(ctx, log, place.base, place.shared, prefix, rep, repoDir, t, stderr)
 	}
-	slots, code, msg := takeSlots(ctx, base, 1, 1, rep.Config.Environment.MaxInstances(), rep.ConfigPath, "this copy of the working tree needs a free instance number", stderr)
+	need := "this copy of the working tree needs a free instance number"
+	if numbers > 1 {
+		need = fmt.Sprintf("this copy of the working tree and the reference's need %d free instance numbers", numbers)
+	}
+	slots, code, msg := takeSlots(ctx, place.base, slotRequest{who: log.who, need: need, config: rep.ConfigPath, limit: rep.Config.Environment.MaxInstances(), waits: true, count: exactly(numbers)}, stderr)
 	if slots == nil {
 		return nil, code, msg
 	}
-	inst := model.NewInstance(rep.Config.InstancePrefix(), slots.Indexes[0])
+	return numberedCopyInstance(ctx, log, place, slots, slots.Indexes[0], prefix, rep, repoDir, t, stderr)
+}
+
+func openReference(ctx context.Context, log *runLog, beside *copyInstance, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, int, string) {
+	if t.reuse > 0 {
+		t.reuse = 0
+		return openCopyInstance(ctx, log, rep, repoDir, prefix, t, 1, stderr)
+	}
+	place, what, err := openEnvPlace(ctx, rep.Config.InstancePrefix(), repoDir)
+	if err != nil {
+		return nil, pathErrorCode(err), what + err.Error()
+	}
+	return numberedCopyInstance(ctx, log, place, beside.slots, beside.slots.Indexes[1], prefix, rep, repoDir, t, stderr)
+}
+
+func numberedCopyInstance(ctx context.Context, log *runLog, place envPlace, slots *lifecycle.Slots, number int, prefix string, rep *integrity.Report, repoDir string, t copyTimes, stderr io.Writer) (*copyInstance, int, string) {
+	envPrepare, envUp, envDown := rep.EnvironmentScripts()
+	base, shared := place.base, place.shared
+	inst := model.NewInstance(rep.Config.InstancePrefix(), number)
 	home := slotHome(base, inst.Index)
 	inst.Dir = filepath.Join(home, "state")
 	kept, recovered := "", ""

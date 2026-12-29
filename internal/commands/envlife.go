@@ -17,12 +17,14 @@ import (
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
 	"proctor/internal/model"
+	"proctor/internal/runlog"
 )
 
 const (
 	keptFile     = "kept.json"
 	keptRule     = "ENV-06"
 	maxKeptBytes = 64 << 10
+	slotPoll     = 250 * time.Millisecond
 )
 
 type envPlace struct {
@@ -284,20 +286,55 @@ func takeKept(ctx context.Context, base string, n int, notices io.Writer) (*life
 	return slots, exitOK, ""
 }
 
-func takeSlots(ctx context.Context, base string, most, least, limit int, config, need string, notices io.Writer) (*lifecycle.Slots, int, string) {
+type slotRequest struct {
+	who, need, config string
+	count             func() (most, least int)
+	limit             int
+	waits             bool
+}
+
+func takeSlots(ctx context.Context, base string, r slotRequest, notices io.Writer) (*lifecycle.Slots, int, string) {
 	pruneCheckouts(ctx, base, notices)
-	slots, err := lifecycle.AcquireSlots(ctx, base, most, least, limit, keptAt(base))
-	var short *lifecycle.Shortage
-	switch {
-	case errors.As(err, &short):
-		return nil, exitInvalid, capRefusal(short, config, need)
-	case err != nil:
-		return nil, exitError, "instance slots: " + err.Error()
+	began, waited := time.Now(), false
+	for {
+		most, least := r.count()
+		slots, err := lifecycle.AcquireSlots(ctx, base, most, least, r.limit, keptAt(base))
+		var short *lifecycle.Shortage
+		switch {
+		case errors.As(err, &short):
+		case err != nil:
+			return nil, exitError, "instance slots: " + err.Error()
+		default:
+			if waited {
+				runlog.From(ctx).Info("instance numbers taken after a wait", "instances", slots.Indexes, "waited_ms", time.Since(began).Milliseconds())
+			}
+			return slots, exitOK, ""
+		}
+		if !r.waits || short.Limit-len(short.Kept) < least {
+			return nil, exitInvalid, capRefusal(short, r.config, r.need)
+		}
+		if !waited {
+			waited = true
+			runlog.From(ctx).Info("waiting for instance numbers", "held_by_runs", short.Busy, "kept_up", short.Kept)
+			fmt.Fprintf(notices, "%s: waiting: %s, and %s: %s\n", r.who, r.need, freeNumbers(short), safe(andList(holders(short))))
+		}
+		select {
+		case <-ctx.Done():
+			return nil, exitError, "the wait for a free instance number was interrupted"
+		case <-time.After(slotPoll):
+		}
 	}
-	return slots, exitOK, ""
+}
+
+func exactly(n int) func() (most, least int) {
+	return func() (int, int) { return n, n }
 }
 
 func capRefusal(s *lifecycle.Shortage, config, need string) string {
+	return instanceLimitRefusal(need+", and "+freeNumbers(s), config, s.Limit, ", and "+andList(holders(s)), "free a number")
+}
+
+func holders(s *lifecycle.Shortage) []string {
 	var held []string
 	switch len(s.Kept) {
 	case 0:
@@ -310,15 +347,18 @@ func capRefusal(s *lifecycle.Shortage, config, need string) string {
 	if len(s.Busy) > 0 {
 		held = append(held, numbered(s.Busy)+" held by another run of this project on this machine until it ends")
 	}
+	return held
+}
+
+func freeNumbers(s *lifecycle.Shortage) string {
 	free := 0
 	if n := s.Limit - len(s.Kept) - len(s.Busy); n > 0 {
 		free = n
 	}
-	freeText := fmt.Sprintf("only %d of 1 to %d %s free", free, s.Limit, plural.Word(free, "is", "are"))
 	if free == 0 {
-		freeText = fmt.Sprintf("none of 1 to %d is free", s.Limit)
+		return fmt.Sprintf("none of 1 to %d is free", s.Limit)
 	}
-	return instanceLimitRefusal(need+", and "+freeText, config, s.Limit, ", and "+andList(held), "free a number")
+	return fmt.Sprintf("only %d of 1 to %d %s free", free, s.Limit, plural.Word(free, "is", "are"))
 }
 
 func numbered(ns []int) string {

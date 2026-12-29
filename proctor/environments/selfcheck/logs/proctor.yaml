@@ -20,3 +20,4 @@ drivers:
 environment:
   up: env/up.sh
   down: env/down.sh
+  instances: { max: 2 }

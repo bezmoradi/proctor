@@ -89,6 +89,14 @@ func (s sharing) choose() instanceCount {
 	return c
 }
 
+func (s sharing) request(asked int, count *instanceCount) slotRequest {
+	return slotRequest{who: "proctor run", need: "this run needs " + plural.Count(count.least, "free instance number"), config: s.config, limit: s.allowed, waits: count.chosen,
+		count: func() (most, least int) {
+			*count = s.count(asked)
+			return count.most, count.least
+		}}
+}
+
 func (s sharing) say(w io.Writer, brief bool, c instanceCount, asked, used int) {
 	why, repeat := c.why, ""
 	switch {

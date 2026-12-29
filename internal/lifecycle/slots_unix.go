@@ -33,7 +33,7 @@ func lockSlots(ctx context.Context, dir string) (func(), error) {
 	return release, nil
 }
 
-func AcquireSlots(ctx context.Context, dir string, most, least, limit int, taken func(int) bool) (*Slots, error) {
+func AcquireSlots(ctx context.Context, dir string, most, least, limit int, keptUp func(int) bool) (*Slots, error) {
 	release, err := lockSlots(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -47,12 +47,14 @@ func AcquireSlots(ctx context.Context, dir string, most, least, limit int, taken
 			s.Release()
 			return nil, err
 		}
-		switch {
+		switch kept := keptUp(i); {
+		case kept:
+			short.Kept = append(short.Kept, i)
+			if !busy {
+				f.Close()
+			}
 		case busy:
 			short.Busy = append(short.Busy, i)
-		case taken != nil && taken(i):
-			f.Close()
-			short.Kept = append(short.Kept, i)
 		default:
 			s.Indexes = append(s.Indexes, i)
 			s.files = append(s.files, f)

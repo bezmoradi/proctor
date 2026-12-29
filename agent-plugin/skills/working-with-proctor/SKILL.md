@@ -95,7 +95,7 @@ proctor env down
 
 In CI, `proctor run --authoritative` runs the base commit's scripts, and the pull request's only once `--approved-head` names the head a code owner approved, which is how a fix to a broken environment gets in ([The environment from the base commit](../../../docs/guides/ci-github.md#the-environment-from-the-base-commit)).
 
-A plain `proctor run` meanwhile takes the next free instance number up to `instances.max`, so it doesn't touch the one kept up, and with `instances.max` 1, the default, it is refused until `proctor env down` stops the kept-up one (ENV-02); finish with a plain run, which starts and stops everything itself, on as many instances as it chooses up to `instances.max` ([How many instances](../../../docs/guides/parallel-instances.md#how-many-instances)). When another project on the machine uses the ports `up` takes, move their base in `up` and `down` alike.
+A plain `proctor run` meanwhile takes the next free instance number up to `instances.max`, waiting while other runs hold them, so it doesn't touch the one kept up, and with `instances.max` 1, the default, it is refused until `proctor env down` stops the kept-up one (ENV-02); finish with a plain run, which starts and stops everything itself, on as many instances as it chooses up to `instances.max` ([How many instances](../../../docs/guides/parallel-instances.md#how-many-instances)). When another project on the machine uses the ports `up` takes, move their base in `up` and `down` alike.
 
 ### Requirements
 
