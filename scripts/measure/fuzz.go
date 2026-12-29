@@ -265,8 +265,8 @@ func (l *lane) try(ctx context.Context, name string, seed uint64) error {
 		return err
 	}
 	folder := filepath.Join(l.keep, fmt.Sprintf("%s-%d", name, seed))
-	small := in
-	if again != nil && again.class == found.class {
+	small, repeats := in, again != nil && again.class == found.class
+	if repeats {
 		if small, err = l.shrink(ctx, in, found.class); err != nil {
 			return err
 		}
@@ -276,7 +276,7 @@ func (l *lane) try(ctx context.Context, name string, seed uint64) error {
 			small = in
 		}
 	}
-	return l.save(ctx, folder, in, small, seed, *found, again != nil)
+	return l.save(ctx, folder, in, small, seed, *found, repeats)
 }
 
 func (l *lane) compared(ctx context.Context, in input) (*finding, outcome, error) {
