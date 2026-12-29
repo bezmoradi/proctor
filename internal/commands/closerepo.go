@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"proctor/internal/gitrepo"
+	"proctor/internal/parallel"
 )
 
 func closeRepo(repo *gitrepo.Repo, who string, stderr io.Writer) {
@@ -31,12 +32,15 @@ func interruptError(err error) error {
 
 func untilInterrupted(ctx context.Context, repo *gitrepo.Repo, work func()) error {
 	done := make(chan struct{})
+	var caught parallel.FirstPanic
 	go func() {
 		defer close(done)
+		defer caught.Catch()
 		work()
 	}()
 	select {
 	case <-done:
+		caught.Raise()
 	case <-ctx.Done():
 	}
 	if ctx.Err() == nil {

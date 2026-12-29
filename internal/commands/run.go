@@ -529,7 +529,7 @@ func (o runOptions) mode() string {
 }
 
 func internalReport(who string, v any, report, authMode string, asJSON bool, stdout, stderr io.Writer) int {
-	msg := safe("Proctor failed internally (a panic, recovered): " + fmt.Sprint(v))
+	msg := internalMessage(v)
 	fmt.Fprintln(stderr, who+": "+msg)
 	var doc any = map[string]any{"result": resultName(exitError), "exit_code": exitError, "mode": "local", "reason": runner.ReasonInternal, "errors": []string{msg}}
 	if authMode != "" {

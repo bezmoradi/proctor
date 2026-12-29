@@ -39,6 +39,20 @@ func refuseCommand(stdout, stderr io.Writer, command string, asJSON bool, code i
 	return writeJSON(stdout, stderr, command, errorDoc(code, msgs), code)
 }
 
+func internalMessage(v any) string {
+	return safe("Proctor failed internally (a panic, recovered): " + fmt.Sprint(v))
+}
+
+func panicked(root *cobra.Command, args []string, v any, stdout, stderr io.Writer) int {
+	cmd, _, err := root.Find(args)
+	if err != nil {
+		cmd = root
+	}
+	msg := internalMessage(v)
+	fmt.Fprintf(stderr, "%s: %s\n", cmd.CommandPath(), msg)
+	return refusedBeforeStart(cmd, exitError, msg, "Proctor failed", wantsJSON(cmd, args), stdout, stderr)
+}
+
 func wantsJSON(cmd *cobra.Command, args []string) bool {
 	f := cmd.Flags().Lookup("json")
 	if f == nil {
@@ -57,7 +71,7 @@ func wantsJSON(cmd *cobra.Command, args []string) bool {
 	return *asJSON
 }
 
-func refusedBeforeStart(cmd *cobra.Command, code int, msg string, asJSON bool, stdout, stderr io.Writer) int {
+func refusedBeforeStart(cmd *cobra.Command, code int, msg, early string, asJSON bool, stdout, stderr io.Writer) int {
 	path := cmd.CommandPath()
 	switch {
 	case path == "proctor run" || path == "proctor mutate" || path == "proctor discover" || path == proveCommand:
@@ -66,7 +80,7 @@ func refusedBeforeStart(cmd *cobra.Command, code int, msg string, asJSON bool, s
 		switch {
 		case f == nil || !f.Changed:
 		case code == exitError:
-			fmt.Fprintf(stderr, "%s: no report written: the interrupt came before the path was checked\n", path)
+			fmt.Fprintf(stderr, "%s: no report written: %s before the path was checked\n", path, early)
 		default:
 			ctx, stop := interruptContext()
 			defer stop()

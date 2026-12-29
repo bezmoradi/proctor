@@ -87,7 +87,7 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-func execute(args []string, stdout *output, stderr io.Writer) int {
+func execute(args []string, stdout *output, stderr io.Writer) (code int) {
 	if len(args) > 0 && args[0] == runner.WatchArg {
 		return runner.Watch(args[1:])
 	}
@@ -102,14 +102,19 @@ func execute(args []string, stdout *output, stderr io.Writer) int {
 		return flagValueError(err)
 	})
 	root.SetArgs(args)
+	defer func() {
+		if v := recover(); v != nil {
+			code = panicked(root, args, v, stdout, stderr)
+		}
+	}()
 	cmd, err := root.ExecuteC()
 	u.report(stderr)
-	var code exitCode
+	var exit exitCode
 	switch {
 	case err == nil:
 		return exitOK
-	case errors.As(err, &code):
-		return int(code)
+	case errors.As(err, &exit):
+		return int(exit)
 	case stdout.err != nil && errors.Is(err, stdout.err):
 		return exitError
 	default:
@@ -123,7 +128,7 @@ func execute(args []string, stdout *output, stderr io.Writer) int {
 		} else {
 			fmt.Fprintf(stderr, "%s: %s\nRun '%s --help' for usage.\n", path, safe(err.Error()), path)
 		}
-		return refusedBeforeStart(cmd, code, err.Error(), wantsJSON(cmd, args), stdout, stderr)
+		return refusedBeforeStart(cmd, code, err.Error(), "the interrupt came", wantsJSON(cmd, args), stdout, stderr)
 	}
 }
 
