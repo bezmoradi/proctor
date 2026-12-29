@@ -19,6 +19,8 @@ A proof of a Go function that reads a package-level variable is now UNKNOWN when
 
 A rule of a proof that holds more than 1,000 names, numbers and operators is now INVALID. Split it into several rules, which all have to hold ([PRF-03](../reference/rules.md#proofs-prf)).
 
+A scenario whose HTTP simulator couldn't build an answer, such as a `compaction` block for a request that asks for no compaction, is now ERROR FAKE-08, at the next step that reads the simulator or at its end. It could pass although the application got a 500 instead. Give the route an answer that fits the request ([HTTP simulator](../reference/drivers/fakes.md#http-simulator)).
+
 The line for a driver that stopped while its steps were checked now counts invariants and fixture steps too, which had a line each, and no longer counts steps that another copy of the driver had checked.
 
 A JSON answer with bytes that aren't UTF-8 text, or with an escape for half a character, such as `\ud800` without its other half, is no longer read as JSON: its text is `$.body_text`, `$.body_invalid` says at which byte, and every assertion on `$.body` fails (HTTP-10). Before, each became `\uFFFD` and the answer could pass. Correct how the application encodes its text. The same holds for JSON that the other drivers and the simulators read, such as a program's output or a message.

@@ -1,0 +1,8 @@
+version: 1
+routes:
+  - id: messages
+    match: { method: POST, path: /v1/messages }
+    respond: { anthropic: { text: Hello. } }
+  - id: compacted
+    match: { method: POST, path: /compacted/v1/messages }
+    respond: { anthropic: { content: [{ compaction: { content: A summary. } }] } }

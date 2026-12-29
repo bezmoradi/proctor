@@ -159,9 +159,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		s.routes.base(w.Header(), r)
 		payload, served, err := fault.Answer.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
 		if err != nil {
-			s.journal.answered(e, http.StatusInternalServerError, fault)
-			s.logf("%s 500 (%s could not be rendered: %v)", line, fault.describe(), err)
-			http.Error(w, SimName+": the answer could not be rendered", http.StatusInternalServerError)
+			s.unbuilt(w, e, line, fault.describe(), err, fault)
 			return
 		}
 		s.memory.remember(served)
@@ -202,9 +200,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	s.routes.base(w.Header(), r)
 	payload, served, err := route.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
 	if err != nil {
-		s.journal.answered(e, http.StatusInternalServerError, fault)
-		s.logf("%s 500 (the answer could not be rendered: %v)", line, err)
-		http.Error(w, SimName+": the route's answer could not be rendered", http.StatusInternalServerError)
+		s.unbuilt(w, e, line, "the route's own answer", err, fault)
 		return
 	}
 	s.memory.remember(served)
@@ -216,6 +212,12 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	s.logf("%s %d%s", line, route.status, suffix)
 	w.WriteHeader(route.status)
 	writeBody(w, r, route, payload)
+}
+
+func (s *Server) unbuilt(w http.ResponseWriter, e *Entry, line, which string, why error, fault *Fault) {
+	s.journal.unbuilt(e, which, why, fault)
+	s.logf("%s 500 (%s)", line, e.Unbuilt)
+	http.Error(w, SimName+": "+e.Unbuilt, http.StatusInternalServerError)
 }
 
 func (r *Route) streamNote() string {

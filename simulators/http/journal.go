@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -48,6 +49,7 @@ type Entry struct {
 	Fault         bool                `json:"fault"`
 	FaultID       string              `json:"fault_id"`
 	Refused       string              `json:"refused,omitempty"`
+	Unbuilt       string              `json:"unbuilt,omitempty"`
 
 	bodyHides bool
 	size      int64
@@ -91,6 +93,17 @@ func (j *Journal) add(e *Entry) uint64 {
 func (j *Journal) answered(e *Entry, status int, fault *Fault) {
 	j.mu.Lock()
 	e.Status, e.Fault, e.FaultID = status, fault != nil, fault.id()
+	j.mu.Unlock()
+}
+
+func (j *Journal) unbuilt(e *Entry, which string, why error, fault *Fault) {
+	j.mu.Lock()
+	reason := why.Error()
+	if bad, quotes := errors.AsType[badCallID](why); quotes && e.bodyHides {
+		reason = bad.hidden()
+	}
+	e.Unbuilt = fmt.Sprintf("%s could not be built: %s", which, reason)
+	e.Status, e.Fault, e.FaultID = http.StatusInternalServerError, fault != nil, fault.id()
 	j.mu.Unlock()
 }
 

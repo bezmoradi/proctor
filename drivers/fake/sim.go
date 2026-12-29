@@ -258,7 +258,7 @@ func (d *Driver) post(ctx context.Context, c control, req any, want string) (pro
 	}
 	res := controlResult{id: id, target: c.target(out), lastSeq: last}
 	res.expiresAt, _ = out["expires_at"].(string)
-	d.open[id] = opened{path: c.path, what: res.target, unasked: c.unasked}
+	d.open[id] = opened{path: c.path, what: res.target, unasked: c.unasked, answers: c.op == OpRespond, since: last}
 	excerpt := string(payload)
 	if len(excerpt) > 4000 {
 		excerpt = excerpt[:4000] + "..."

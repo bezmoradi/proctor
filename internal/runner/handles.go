@@ -8,6 +8,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"proctor/internal/model"
+	"proctor/internal/runlog"
 )
 
 const (
@@ -23,6 +24,8 @@ type HandleRecord struct {
 	Handle   string `json:"handle"`
 	Close    string `json:"close"`
 	Message  string `json:"message,omitempty"`
+
+	asked bool
 }
 
 type openHandle struct {
@@ -88,26 +91,36 @@ func noteFailedCloses(res *ScenarioResult) {
 	if res.Result != Pass {
 		return
 	}
-	var failed, gone, goneDrivers []string
+	var said, failed, gone, goneDrivers []string
 	for _, h := range res.Handles {
 		name := h.Name
 		if name == "" {
 			name = "(unnamed)"
 		}
 		what := fmt.Sprintf("%s (driver %s, opened by %s)", name, h.Driver, h.OpenedBy)
-		switch h.Close {
-		case HandleFailed:
+		switch {
+		case h.asked:
+			said = append(said, "closing the handle "+what+" showed a fault of the scenario: "+h.Message)
+		case h.Close == HandleFailed:
 			failed = append(failed, what)
-		case HandleGone:
+		case h.Close == HandleGone:
 			gone = append(gone, what)
 			if !slices.Contains(goneDrivers, h.Driver) {
 				goneDrivers = append(goneDrivers, h.Driver)
 			}
 		}
 	}
-	if len(failed)+len(gone) == 0 {
+	if len(failed)+len(gone) > 0 {
+		said = append(said, leftOpen(failed, gone, goneDrivers))
+	}
+	if len(said) == 0 {
 		return
 	}
+	res.Result, res.Reason, res.Cause = Error, ReasonHandleCloseFailed, ""
+	res.Message = "the scenario's steps passed, but " + strings.Join(said, "; and ")
+}
+
+func leftOpen(failed, gone, goneDrivers []string) string {
 	var parts []string
 	if len(failed) > 0 {
 		parts = append(parts, "closing "+handlesText(failed)+" failed")
@@ -126,8 +139,7 @@ func noteFailedCloses(res *ScenarioResult) {
 	if len(failed)+len(gone) > 1 {
 		opened, says = "they", "each handle's close message says why"
 	}
-	res.Result, res.Reason, res.Cause = Error, ReasonHandleCloseFailed, ""
-	res.Message = fmt.Sprintf("the scenario's steps passed, but %s; what %s opened, such as a process or a connection, may still be running and reach later scenarios, and %s", strings.Join(parts, ", and "), opened, says)
+	return fmt.Sprintf("%s; what %s opened, such as a process or a connection, may still be running and reach later scenarios, and %s", strings.Join(parts, ", and "), opened, says)
 }
 
 func handlesText(list []string) string {
@@ -145,6 +157,7 @@ func (r *Runner) closeHandles(ctx context.Context, hs *handleSet) []HandleRecord
 		rec := HandleRecord{Name: ref.name, Driver: ref.h.name, OpenedBy: ref.step, Handle: ref.id}
 		if ref.h.dead || ref.h.closed {
 			rec.Close, rec.Message = HandleGone, goneMessage(ref.h, brokeAt[ref.h])
+			rec.warn(ctx)
 			out = append(out, rec)
 			continue
 		}
@@ -161,12 +174,18 @@ func (r *Runner) closeHandles(ctx context.Context, hs *handleSet) []HandleRecord
 			}
 			pe := asProtocolError(err)
 			rec.Close, rec.Message = HandleFailed, pe.Data.Cause+": "+pe.Message
+			rec.asked = pe.Data.Cause == protocol.CauseInvalidRequest
+			rec.warn(ctx)
 		} else {
 			rec.Close = HandleClosed
 		}
 		out = append(out, rec)
 	}
 	return out
+}
+
+func (rec HandleRecord) warn(ctx context.Context) {
+	runlog.From(ctx).Warn("handle not closed", "name", rec.Name, "driver", rec.Driver, "opened_by", rec.OpenedBy, "close", rec.Close, "message", rec.Message)
 }
 
 func goneMessage(h *host, brokeAt string) string {

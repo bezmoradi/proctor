@@ -149,6 +149,14 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		}
 		where, detail := briefFailure(sc)
 		briefLine(w, string(sc.Result), id+where, detail)
+		if sc.Reason == runner.ReasonHandleCloseFailed {
+			continue
+		}
+		for _, h := range sc.Handles {
+			if h.Close != runner.HandleClosed {
+				briefLine(w, "NOTE", strings.TrimSpace(id+" close "+h.Name), h.Close+": "+h.Message)
+			}
+		}
 	}
 	for _, g := range notRun {
 		what := shortList(g.ids, 5)
