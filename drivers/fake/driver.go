@@ -304,8 +304,12 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	err := d.deleteControl(ctx, o, p.Handle)
 	if err != nil {
 		if known {
+			o = d.open[p.Handle]
 			o.left = true
 			d.open[p.Handle] = o
+		}
+		if failed, ok := errors.AsType[*protocol.Error](err); ok && unbuilt != nil {
+			failed.Message += fmt.Sprintf("; before that, %v", unbuilt)
 		}
 		return err
 	}

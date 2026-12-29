@@ -1346,9 +1346,9 @@ func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, *servedAnswer,
 			calls++
 			switch {
 			case !toolIDRE.MatchString(id):
-				return nil, nil, badCallID{call: b.name, id: id, from: b.id, why: "may hold only letters, digits, _ and -"}
+				return nil, nil, badCallID{call: b.name, from: b.id, why: "may hold only letters, digits, _ and -"}
 			case ids[id]:
-				return nil, nil, badCallID{call: b.name, id: id, from: b.id, why: "is another call's id in this answer"}
+				return nil, nil, badCallID{call: b.name, from: b.id, why: "is another call's id in this answer"}
 			}
 			ids[id] = true
 			blocks[i].id = id
@@ -1417,13 +1417,9 @@ type hdrSetter interface {
 	Set(string, string)
 }
 
-type badCallID struct{ call, id, from, why string }
+type badCallID struct{ call, from, why string }
 
 func (b badCallID) Error() string {
-	return fmt.Sprintf("tool call %s's id %q, from %q, %s", b.call, b.id, b.from, b.why)
-}
-
-func (b badCallID) hidden() string {
 	return fmt.Sprintf("tool call %s's id, from %q, %s", b.call, b.from, b.why)
 }
 

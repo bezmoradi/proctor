@@ -423,6 +423,12 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.received(w, r)
+	case p == fakerec.UnbuiltPath:
+		if !read {
+			notAllowed(w, "GET, HEAD")
+			return
+		}
+		s.unbuiltAnswers(w, r)
 	case p == FaultsPath:
 		switch {
 		case read:
@@ -455,7 +461,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		s.logf("reset: the request log and the faults were cleared (seq continues after %d)", s.journal.last())
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s, %s, %s and %s", SimName, p, RoutesPath, ReceivedPath, FaultsPath, ResetPath), Code: "unknown_endpoint"})
+		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s, %s, %s, %s and %s", SimName, p, RoutesPath, ReceivedPath, fakerec.UnbuiltPath, FaultsPath, ResetPath), Code: "unknown_endpoint"})
 	}
 }
 
@@ -495,6 +501,15 @@ func (s *Server) received(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a)
+}
+
+func (s *Server) unbuiltAnswers(w http.ResponseWriter, r *http.Request) {
+	sc, err := fakerec.ScopeFromValues(r.URL.Query())
+	if err != nil || sc.Where != nil || sc.Text != nil {
+		writeJSON(w, http.StatusBadRequest, controlError{Error: "the query takes after alone, a request's seq", Code: "bad_query"})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.journal.unbuiltAfter(sc.After))
 }
 
 func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {

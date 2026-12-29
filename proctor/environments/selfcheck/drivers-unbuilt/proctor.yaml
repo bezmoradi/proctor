@@ -8,6 +8,12 @@ drivers:
       reads:
         - { method: POST, path: /v1/messages }
         - { method: POST, path: /compacted/v1/messages }
+  client:
+    official: cli
+    policy:
+      commands:
+        many: { program: python3, args: [-I, -B, proctor/environments/selfcheck/drivers-unbuilt/environments/client.py, "${instance.dir}", many], kind: observe, timeout: 50s }
+        keyed: { program: python3, args: [-I, -B, proctor/environments/selfcheck/drivers-unbuilt/environments/client.py, "${instance.dir}", keyed], kind: observe }
   vendor:
     official: fake
     policy: { mode: http }

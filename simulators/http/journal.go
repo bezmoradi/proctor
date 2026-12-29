@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +25,7 @@ const (
 	MaxBodyKept  = 64 << 10
 	MaxBodyRead  = 16 << 20
 	entrySlack   = 1 << 10
+	unbuiltKept  = 100
 )
 
 type Entry struct {
@@ -68,6 +69,7 @@ type Journal struct {
 	bytes   int64
 	seq     uint64
 	dropped uint64
+	failed  []fakerec.UnbuiltAnswer
 }
 
 func (j *Journal) add(e *Entry) uint64 {
@@ -98,13 +100,26 @@ func (j *Journal) answered(e *Entry, status int, fault *Fault) {
 
 func (j *Journal) unbuilt(e *Entry, which string, why error, fault *Fault) {
 	j.mu.Lock()
-	reason := why.Error()
-	if bad, quotes := errors.AsType[badCallID](why); quotes && e.bodyHides {
-		reason = bad.hidden()
-	}
-	e.Unbuilt = fmt.Sprintf("%s could not be built: %s", which, reason)
+	e.Unbuilt = fmt.Sprintf("%s could not be built: %v", which, why)
 	e.Status, e.Fault, e.FaultID = http.StatusInternalServerError, fault != nil, fault.id()
+	j.failed = append(j.failed, fakerec.UnbuiltAnswer{Seq: e.Seq, Method: e.Method, Path: e.Path, Route: e.Route, Why: e.Unbuilt})
+	if len(j.failed) > unbuiltKept {
+		j.failed = slices.Delete(j.failed, 0, 1)
+	}
 	j.mu.Unlock()
+}
+
+func (j *Journal) unbuiltAfter(seq uint64) fakerec.UnbuiltReport {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	last := j.seq
+	out := fakerec.UnbuiltReport{LastSeq: &last}
+	for _, a := range j.failed {
+		if a.Seq > seq && (out.First == nil || a.Seq < out.First.Seq) {
+			out.First = &a
+		}
+	}
+	return out
 }
 
 func (j *Journal) last() uint64 {
