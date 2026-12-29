@@ -243,6 +243,24 @@ An implication says that whenever a step's fact matches `if`, `then` holds on th
 
 A `then` that FAILs is a counterexample (exit 1): the implication, `on`, the scenario or case id, the table, the generated row when it was one, the step and the failing assertion. The failures of the same assertion of one implication are one counterexample, with the other scenarios and cases under it. Each implication reports how many facts of `on` it saw, how many matched `if`, and how many of those held or failed; one whose `if` matched no fact is `unexercised`, and the run is inconclusive (exit 2), since a claim that never applied checked nothing.
 
+So an implication also says that an outcome must come up. Put the outcome under `if`, and what must be true of it under `then`:
+
+```yaml
+implications:
+  - id: REFUSED-SEEN
+    on: WITHDRAW-T01
+    if: { $.stdout_json.outcome: refused }
+    then: { equal: { $.stdout_json.balance: 100 } }
+```
+
+When the campaign's amounts never go over the balance, no withdrawal is refused, and the run is inconclusive:
+
+```text
+INCONCLUSIVE  implication REFUSED-SEEN: unexercised: its if matched none of the 20 facts of WITHDRAW-T01 that ran
+```
+
+Widen the domain, or add a row that reaches the outcome. For generated sequences, use [`must_see`](#outcomes-that-must-come-up).
+
 ## Sequences
 
 A sequence entry builds scenarios from the steps of a template scenario, `from`, in orders the generator picks, and runs each one prefix by prefix, with the invariants checked after each prefix. `operations` lists the template's steps a sequence is made of, by id, and `length` the fewest and most steps; each sequence keeps the template's setup and cleanup.
