@@ -203,15 +203,14 @@ fi
 `up` returns only when what it started is ready, or the first scenario fails against a half-started application. `docker compose up --wait` waits until every service with a health check is healthy, so give every long-running service one that passes only once it serves: the [MongoDB](#mongodb) and [Cassandra](#cassandra) checks below show how a check can pass too early. For a program on the host, try until it answers, with a deadline:
 
 ```sh
-tries=0
+deadline=$(($(date +%s) + 30))
 until curl -fs --noproxy '*' -o /dev/null --max-time 2 "http://127.0.0.1:$(port 1)/healthz"; do
-  tries=$((tries + 1))
-  if [ "$tries" -ge 30 ]; then
+  if [ "$(date +%s)" -ge "$deadline" ]; then
     echo "payments didn't answer within 30 s; its log:" >&2
     tail -n 20 "$PROCTOR_INSTANCE_DIR/payments.log" >&2
     exit 1
   fi
-  sleep 1
+  sleep 0.1
 done
 ```
 
