@@ -129,6 +129,13 @@ def tail():
     print("exit", done.returncode, "lines", len(shown), "of", [len(line) for line in shown], "starts", repr(shown[0][:20]))
 
 
+    for how, count in (("block", 4), ("block", 30), ("passed", 30)):
+        key = "\n".join(f"lg~key~{n:02}~{n * 7919:09}" for n in range(count))
+        done = proctor("run", "-c", FIXTURES + "logs-cut/proctor.yaml", "--no-progress", "--instances", "1", "--json", LOGS_CUT=how, LOGS_KEY_SECRET=key)
+        shown = json.loads(done.stdout)["instances"]["runs"][0]["up"]["log_tail"]
+        print("  a key of", count, "lines,", how, "exit", done.returncode, "lines of it left", str(shown).count("lg~key"), "shown", [line[:16] for line in shown])
+
+
 def unwritable():
     plain = run("LONG", "--log", "off")
     folder = os.path.join(home, ".proctor")

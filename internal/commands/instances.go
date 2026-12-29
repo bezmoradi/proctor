@@ -78,7 +78,7 @@ type scriptRun struct {
 	lifecycle.Script
 	Log     string   `json:"log"`
 	LogTail []string `json:"log_tail,omitempty"`
-	raw     scriptTail
+	raw     *scriptTail
 	hide    []string
 }
 
@@ -101,65 +101,56 @@ func (s *scriptRun) failure(what string, hide []string) string {
 }
 
 func (s *scriptRun) finish(sh *runner.SharedScrub) {
-	if s != nil && s.raw.lines != nil {
+	if s != nil && s.raw != nil {
 		s.LogTail = s.raw.shown([]*runner.SharedScrub{sh}, s.hide)
-		s.raw = scriptTail{}
+		s.raw = nil
 	}
 }
 
 type scriptTail struct {
-	lines   []string
-	midLine bool
+	text     string
+	startCut bool
 }
 
-func (t scriptTail) shown(scrubs []*runner.SharedScrub, hide []string) []string {
-	if t.lines == nil {
+func (t *scriptTail) shown(scrubs []*runner.SharedScrub, hide []string) []string {
+	if t == nil {
 		return nil
 	}
-	shown := make([]string, len(t.lines))
-	for i, line := range t.lines {
-		for _, sh := range scrubs {
-			if i == 0 && t.midLine {
-				line = sh.CleanRest(line, hide)
-			} else {
-				line = sh.CleanAlso(line, hide)
-			}
-		}
-		shown[i] = cutLine(line)
+	text := t.text
+	for _, sh := range scrubs {
+		text = sh.CleanOutput(text, t.startCut, hide)
 	}
-	return shown
+	text = strings.TrimRight(text, "\r\n")
+	if _, whole, found := strings.Cut(text, "\n"); found && t.startCut {
+		text = whole
+	}
+	if text == "" {
+		return []string{}
+	}
+	lines := strings.Split(text, "\n")
+	lines = lines[max(len(lines)-tailLines, 0):]
+	for i, line := range lines {
+		lines[i] = cutLine(strings.TrimRight(line, "\r"))
+	}
+	return lines
 }
 
-func logTail(path string) (t scriptTail) {
+func logTail(path string) *scriptTail {
 	f, err := os.OpenFile(path, os.O_RDONLY|noFollow, 0)
 	if err != nil {
-		return t
+		return nil
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || !fi.Mode().IsRegular() {
-		return t
+		return nil
 	}
 	from := max(fi.Size()-tailBytes, 0)
 	buf := make([]byte, fi.Size()-from)
 	n, _ := f.ReadAt(buf, from)
-	text := strings.TrimRight(string(buf[:n]), "\r\n")
-	if from > 0 {
-		_, whole, found := strings.Cut(text, "\n")
-		if t.midLine = !found; found {
-			text = whole
-		} else {
-			text = runlog.FromRune(text)
-		}
-	}
-	if text == "" {
-		t.lines = []string{}
-		return t
-	}
-	t.lines = strings.Split(text, "\n")
-	t.lines = t.lines[max(len(t.lines)-tailLines, 0):]
-	for i := range t.lines {
-		t.lines[i] = strings.TrimRight(t.lines[i], "\r")
+	t := &scriptTail{text: string(buf[:n]), startCut: from > 0}
+	if t.startCut {
+		t.text = runlog.FromRune(t.text)
 	}
 	return t
 }

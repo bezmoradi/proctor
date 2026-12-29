@@ -14,6 +14,13 @@ tail)
 	printf 'token %s' "$value"
 	filled "$((65536 - 9))"
 	;;
+block)
+	printf 'starting\nkey: %s\nafter\n' "$LOGS_KEY_SECRET"
+	;;
+passed)
+	printf 'key: %s\nafter ' "$LOGS_KEY_SECRET"
+	filled 65200
+	;;
 later)
 	if [ "$PROCTOR_INSTANCE" = 2 ]; then
 		n=0

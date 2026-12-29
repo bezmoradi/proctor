@@ -7,7 +7,6 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -74,24 +73,20 @@ func (sh *SharedScrub) CleanLogged(t string) string {
 	return sh.s.cleanCuts(t, start, end)
 }
 
-func (sh *SharedScrub) CleanRest(t string, values []string) string {
-	also := &scrubber{}
-	for _, v := range values {
-		also.add(v)
+func (sh *SharedScrub) CleanOutput(t string, startCut bool, also []string) string {
+	more := &scrubber{}
+	for _, v := range also {
+		more.add(v)
 	}
-	return sh.CleanAlso(sh.s.with(also).cleanCuts(t, 0, -1), values)
+	return sh.s.with(more).cleanOutput(t, startCut)
 }
 
-func (sh *SharedScrub) CleanAlso(t string, values []string) string {
-	t = sh.s.clean(t)
-	vs := append([]string(nil), values...)
-	sort.Slice(vs, func(i, j int) bool { return len(vs[i]) > len(vs[j]) })
-	for _, v := range vs {
-		if len(v) >= minScrubbed {
-			t = strings.ReplaceAll(t, v, redact.Mark)
-		}
+func (s *scrubber) cleanOutput(t string, startCut bool) string {
+	start := -1
+	if startCut {
+		start = 0
 	}
-	return t
+	return s.cleanCuts(t, start, -1)
 }
 
 func (s *scrubber) know(v, what string) {

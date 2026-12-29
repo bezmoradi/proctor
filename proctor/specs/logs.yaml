@@ -125,7 +125,7 @@ scenarios:
                 ends '[redacted],[redacted]'
 
   - id: LOG-010
-    name: "the last lines of a failed script that a report shows begin with a whole line, or with the end of the last one when it is longer than Proctor reads, with secrets hidden"
+    name: "the last lines of a failed script that a report shows begin with a whole line, or with the end of the last one when it is longer than Proctor reads, with secrets hidden, also one of several lines"
     steps:
       - id: tail
         do: cli.run
@@ -137,3 +137,6 @@ scenarios:
             $.stderr_text: ""
             $.stdout_text: |
               exit 2 lines 1 of [246] starts '[redacted]xxxxxxxxxx'
+                a key of 4 lines, block exit 2 lines of it left 0 shown ['starting', 'key: [redacted]', 'after']
+                a key of 30 lines, block exit 2 lines of it left 0 shown ['starting', 'key: [redacted]', 'after']
+                a key of 30 lines, passed exit 2 lines of it left 0 shown ['after xxxxxxxxxx']
