@@ -10,7 +10,10 @@ import (
 	"proctor/internal/integrity"
 )
 
+const worthSpeedingUp = 10 * time.Second
+
 type runTiming struct {
+	CheckingMS  int64 `json:"checking_ms"`
 	PrepareMS   int64 `json:"prepare_ms"`
 	UpMS        int64 `json:"up_ms"`
 	WaitedMS    int64 `json:"waited_ms"`
@@ -19,8 +22,8 @@ type runTiming struct {
 	downMS int64
 }
 
-func (doc *instancesDoc) time(waited time.Duration, scenarios []time.Duration) {
-	t := &runTiming{}
+func (doc *instancesDoc) time(checking, waited time.Duration, scenarios []time.Duration) {
+	t := &runTiming{CheckingMS: checking.Milliseconds()}
 	if doc.Prepare != nil {
 		t.PrepareMS = doc.Prepare.DurationMS
 		waited += doc.Prepare.waited
@@ -58,7 +61,7 @@ func (t *runTiming) write(w io.Writer) {
 	for _, p := range []struct {
 		ms   int64
 		what string
-	}{{t.PrepareMS, "preparing"}, {t.UpMS, "starting"}, {t.WaitedMS, "waiting for other runs"}} {
+	}{{t.CheckingMS, "checking the suite"}, {t.PrepareMS, "preparing"}, {t.UpMS, "starting"}, {t.WaitedMS, "waiting for other runs"}} {
 		if p.ms >= 50 {
 			parts = append(parts, shownMS(p.ms)+" "+p.what)
 		}
@@ -71,22 +74,27 @@ func (t *runTiming) write(w io.Writer) {
 	}
 }
 
+func (t *runTiming) longerThanScenarios(ms int64) bool {
+	return t.ScenariosMS > 0 && ms > t.ScenariosMS && ms > worthSpeedingUp.Milliseconds()
+}
+
+func (t *runTiming) slowStart() bool {
+	return t.longerThanScenarios(t.CheckingMS + t.PrepareMS + t.UpMS + t.WaitedMS)
+}
+
 func (doc *instancesDoc) sayWhatIsSlow(w io.Writer, rep *integrity.Report) {
 	t := doc.Timing
-	ready := time.Duration(t.PrepareMS+t.UpMS) * time.Millisecond
-	if t.ScenariosMS == 0 || ready < worthSharing || t.PrepareMS+t.UpMS <= t.ScenariosMS {
+	if !t.longerThanScenarios(t.PrepareMS + t.UpMS) {
 		return
 	}
 	prepare, up, down := rep.EnvironmentScripts()
-	var slow []string
-	for _, s := range []struct {
-		path string
-		ms   int64
-	}{{prepare, t.PrepareMS}, {down, t.downMS}, {up, t.UpMS - t.downMS}} {
-		if s.ms >= time.Second.Milliseconds() {
-			slow = append(slow, s.path+" took "+shownMS(s.ms))
-		}
+	upMS := t.UpMS - t.downMS
+	longest, fix := up, "let it start only what the scenarios need, or"
+	switch {
+	case t.PrepareMS >= max(upMS, t.downMS):
+		longest, fix = prepare, "let it build only what changed, or"
+	case t.downMS > upMS:
+		longest, fix = down+", which had an instance left to stop", "end each run with its down, and"
 	}
-	fmt.Fprintf(w, "proctor run: getting the environment ready took longer than the scenarios: %s, and the scenarios %s; let the script build only what changed and build separate parts side by side, or, while the application stays as it is, start an instance once with proctor env up and run against it with --reuse-instance (docs/guides/environments.md, \"When getting ready is the slow part\")\n",
-		safe(andList(slow)), shownMS(t.ScenariosMS))
+	fmt.Fprintf(w, "proctor run: getting the environment ready took longer than the scenarios, most of it in %s: %s, while the application stays as it is, keep the environment up with proctor env up and run with --reuse-instance (docs/guides/environments.md, \"When getting ready is the slow part\")\n", safe(longest), fix)
 }

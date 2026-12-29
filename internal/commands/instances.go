@@ -716,6 +716,7 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 	hidden := runner.SensitiveValues(os.Environ())
 	inputs := localInputs(o, rep.Config)
 	bound := make([][]bindingVariable, len(insts))
+	checking := time.Since(o.began) - slots.Waited
 	if o.reuse == 0 {
 		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden, waitingForPrepare("proctor run", stderr))
 	}
@@ -874,7 +875,7 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(treeChange))
 	}
 	doc.finish(opt.Scrub)
-	doc.time(slots.Waited, took)
+	doc.time(checking, slots.Waited, took)
 	if ctx.Err() != nil {
 		out.Aborted = true
 		if out.ExitCode == exitOK {

@@ -166,14 +166,39 @@ proctor env down                    # down for each instance this checkout keeps
 Above its result, a local run says where the time went, and its report has the same numbers as `instances.timing`:
 
 ```text
-Time: 1m12s preparing, 3s starting, 41s waiting for other runs, 9s on scenarios
+Time: 2.1s checking the suite, 1m12s preparing, 3s starting, 41s waiting for other runs, 9s on scenarios
 ```
 
-`starting` and `on scenarios` are those of the slowest instance, and a part that took no time is left out. When `prepare` and `up` together took longer than the scenarios, and 20 seconds or more, the run also says on stderr which script took how long, with `--brief` and `--json` too. `--brief` leaves out the `Time:` line itself, since the numbers matter only when something can be done about them. It is only a hint: the result and the exit code stay the same. Below 20 seconds it says nothing, since there is little to win. To make such a run shorter:
+- `checking the suite` is Proctor's own part: reading and checking every specification, and asking the drivers about their steps.
+- `preparing` is the `prepare` script. `starting` is the `up` script and `on scenarios` the scenarios with their drivers and fixtures, both of the slowest instance.
+- `waiting for other runs` is no script's fault: another run held `prepare` or the instance numbers.
 
-- **Build only what changed.** Give the build a cache that stays between runs: a compiler's own cache, a layer cache for an image, or a folder of your own beside the repository. `PROCTOR_SHARED_DIR` belongs to one checkout and stays too. The script must still notice every change, or the scenarios judge old code.
+A part that took no time or didn't run, such as `prepare` with `--reuse-instance`, is left out. With `--brief` the line appears only when everything before the scenarios took longer than they did, and more than 10 seconds.
+
+When `prepare` and `up` alone took that long, the run also names the slowest script on stderr, with `--brief` and `--json` too. It is only a hint: the result and the exit code stay the same. To make such a run shorter:
+
+- **Build only what changed.** Give the build a cache that stays between runs: a compiler's own cache, a layer cache for an image, or a folder of your own beside the repository. `PROCTOR_SHARED_DIR` belongs to one checkout and stays too. The script must still notice every change, or the scenarios judge old code. [Build only what changed](#build-only-what-changed) shows how.
 - **Build separate parts side by side** in `prepare`, with `&` and a `wait` for each process id, so a build that fails still fails the script.
 - **Keep an instance up** with `proctor env up` and run against it with `--reuse-instance` ([above](#keep-an-environment-up)), as long as only the specifications change. Such a run doesn't build the application again.
+
+### Build only what changed
+
+Let the build tool decide what changed, since it knows every input. A check of your own, such as comparing file times, misses a deleted file or a new version of a dependency, and the scenarios then judge old code.
+
+Go skips linking when the program at its `-o` path is already the one it would build. So build to the place where the program stays:
+
+```sh
+mkdir -p "$PROCTOR_SHARED_DIR/bin"
+go build -o "$PROCTOR_SHARED_DIR/bin/payments" ./cmd/payments
+```
+
+These make it link again each time, though nothing changed:
+
+- **`go build -o payments.part` and then `mv payments.part payments`:** Go looks for the program at the `-o` path and finds nothing there.
+- **`-ldflags` with a value that is new each time,** such as the time of the build.
+- **`-ldflags=-buildid=`:** the program no longer says what it was built from.
+
+While one run prepares, an instance of another run can still use the program. If your runs overlap, have `up` copy it into `$PROCTOR_INSTANCE_DIR` and start the copy.
 
 ## Processes on the host
 

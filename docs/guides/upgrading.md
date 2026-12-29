@@ -27,6 +27,8 @@ The line for a driver that stopped while its steps were checked now counts invar
 
 A JSON answer with bytes that aren't UTF-8 text, or with an escape for half a character, such as `\ud800` without its other half, is no longer read as JSON: its text is `$.body_text`, `$.body_invalid` says at which byte, and every assertion on `$.body` fails (HTTP-10). Before, each became `\uFFFD` and the answer could pass. Correct how the application encodes its text. The other drivers and the simulators no longer read such JSON either: a program's output, a message, an MCP server's answer, a column of type `json`, a line of a `custom` fake, a mail for the SES simulator and an OTLP/JSON request.
 
+A local `run` prints a `Time:` line above its last lines, and `run --brief` does too when getting ready took longer than the scenarios and more than 10 seconds. A script that compares either output whole takes the new text; one that reads the `RESULT` line needs no change.
+
 ## 0.30 to 0.31
 
 The [driver protocol](../reference/driver-protocol.md) is now version 3, and Proctor refuses a driver of version 2 (INT-24). In each repository driver, answer `hello` with `protocol` 3 and refuse another number; nothing else needs to change. A driver may now also answer `validate` with `changes`, when one act changes several things ([What `validate` answers](../reference/driver-protocol.md#what-validate-answers)).

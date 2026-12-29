@@ -6,7 +6,7 @@ suite() {
 	repo "$1"
 	prepare=yes config
 	passing
-	printf '#!/bin/sh\nsleep %s\nexit %s\n' "$2" "${5:-0}" >proctor/env/prepare.sh
+	printf '#!/bin/sh\n: >"%s/preparing-%s"\nsleep %s\nexit %s\n' "$tmp" "$1" "$2" "${5:-0}" >proctor/env/prepare.sh
 	sed -i.bak "2i\\
 sleep $3
 " proctor/env/up.sh && rm proctor/env/up.sh.bak
@@ -21,20 +21,34 @@ sleep $3
 }
 start() { TMPDIR=$tmp/t-$1 proctor run --no-progress $2 >"$tmp/$3.out" 2>"$tmp/$3.err"; echo $? >"$tmp/$3.code"; }
 
-suite prepare 19 2 0 && start prepare '' prepare &
-suite brief 21 0 0 && start brief --brief brief &
-suite json 1 21 0 && start json --json json &
-suite balanced 12 8 25s && start balanced '' balanced &
-suite broken 21 0 0 1 && start broken '' broken &
-suite quick 3 0 0 && { start quick '' quick & sleep 1; start quick '' second; wait; } &
+mkdir "$tmp/slow"
+printf '#!/bin/sh\nsleep 0.1\nexec %s "$@"\n' "$(command -v git)" >"$tmp/slow/git"
+chmod +x "$tmp/slow/git"
+suite prepare 9 2 0 && PATH=$tmp/slow:$PATH start prepare '' prepare &
+suite brief 11 0 0 && start brief --brief brief &
+suite json 1 11 0 && start json --json json &
+suite balanced 6 5 12s && start balanced --brief balanced &
+suite broken 11 0 0 1 && start broken '' broken &
+suite quick 3 0 0 && start quick --brief quick &
+suite shared 3 0 0 && {
+	start shared '' shared &
+	until_there "$tmp/preparing-shared"
+	start shared '' second
+	wait
+} &
+suite kept 1 1 0 && TMPDIR=$tmp/t-kept proctor env up >"$tmp/up.out" 2>&1 && start kept '--reuse-instance 1' kept && TMPDIR=$tmp/t-kept proctor env down >"$tmp/down.out" 2>&1 &
 wait
-for name in prepare brief json balanced broken quick second; do
+for name in prepare brief json balanced broken quick shared second kept; do
 	echo "$name: exit $(cat "$tmp/$name.code")"
-	grep -A1 "^Time:" "$tmp/$name.out" | sed "s/^/  /"
+	grep -A1 "^Time:" "$tmp/$name.out" | if [ "$name" = prepare ]; then
+		sed -E 's/^Time: [0-9.]+m?s checking/Time: PART checking/'
+	else
+		sed -E 's/^Time: [0-9.]+m?s checking the suite, /Time: /'
+	fi | sed 's/^/  /'
 	sed 's/^/  /' "$tmp/$name.err"
 done | sed -E 's/, [0-9]+ms starting//; s/[0-9]+ms/SHORT/g; s/ [0-9](\.[0-9])?s/ SECONDS/g; s/ [0-9]{2}s/ TIME/g; /log of this run/d'
 python3 - "$tmp/json.out" <<'P'
 import json, sys
 t = json.load(open(sys.argv[1]))["instances"]["timing"]
-print("report:", {k: v >= 1000 for k, v in t.items()})
+print("report:", {k: v >= 1000 for k, v in t.items() if k != "checking_ms"}, "checking measured:", t["checking_ms"] > 0)
 P

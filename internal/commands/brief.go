@@ -31,7 +31,8 @@ type briefDoc struct {
 		Findings []integrity.Finding `json:"findings"`
 	} `json:"report"`
 	Instances *struct {
-		PrepareProblem string `json:"prepare_problem"`
+		PrepareProblem string     `json:"prepare_problem"`
+		Timing         *runTiming `json:"timing"`
 		Runs           []struct {
 			Index   int    `json:"index"`
 			Name    string `json:"name"`
@@ -194,6 +195,9 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	}
 	if sel := d.Selection; sel != nil {
 		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, plural.Count(sel.Total, "scenario"))
+	}
+	if d.Instances != nil && d.Instances.Timing != nil && d.Instances.Timing.slowStart() {
+		d.Instances.Timing.write(w)
 	}
 	fmt.Fprintf(w, "RESULT: %s%s (exit %d, %s%s)\n", strings.ToUpper(result), counts, code, mode, downNote(d.Reason))
 }
