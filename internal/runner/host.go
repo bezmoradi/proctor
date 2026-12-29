@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"github.com/bezmoradi/proctor/protocol/schema"
 	"proctor/internal/applogs"
@@ -545,7 +547,14 @@ func (sess *session) start(ctx context.Context, h *host, policy, conn any, secre
 		log.Info("driver started", "version", h.hello.Version)
 		return
 	}
-	log.Warn("driver didn't start", "problems", sess.scrub.walk(slices.Clone(probs.msgs[before:])))
+	log.Warn("driver didn't start", "problems", sess.scrub.walk(slices.Clone(probs.msgs[before:])), "stderr", sess.lastWords(h))
+}
+
+func (sess *session) lastWords(h *host) string {
+	if h.client == nil {
+		return ""
+	}
+	return saidBy(h.client).cleaned(sess.scrub)
 }
 
 func (sess *session) launch(ctx context.Context, h *host, policy, conn any, secrets protocol.Secrets, probs *problems) {
@@ -567,6 +576,9 @@ func (sess *session) launch(ctx context.Context, h *host, policy, conn any, secr
 		return
 	}
 	h.client = c
+	if !h.repo && runlog.From(ctx).Enabled(ctx, slog.LevelWarn) {
+		c.ExplainSilence(sess.scrub.programsUnder, "the log of this run")
+	}
 	cctx, cancel := context.WithTimeout(ctx, sess.opt.StartTimeout+callMargin)
 	var hello json.RawMessage
 	err = c.Call(cctx, protocol.MethodHello, protocol.HelloParams{Protocol: protocol.Version, CoreVersion: CoreVersion}, &hello)
@@ -1015,12 +1027,29 @@ func (sess *session) describe(ctx context.Context, specs []SpecFile) (map[model.
 	}
 	out := map[model.StepRef]model.StepInfo{}
 	var probs problems
+	unchecked := map[*host]int{}
 	for _, q := range all {
-		if q.err != nil {
-			probs.add(ExitError, "%s: scenario %s %s[%d]: %v", q.at.Spec, q.at.Scenario, q.at.Phase, q.at.Index, q.err)
-			continue
+		if brokenClient(q.err) {
+			unchecked[sess.hostOf(q.step)]++
 		}
-		out[q.at] = q.info
+	}
+	said := map[*host]bool{}
+	for _, q := range all {
+		h := sess.hostOf(q.step)
+		switch {
+		case q.err == nil:
+			out[q.at] = q.info
+		case said[h]:
+		default:
+			rest := ""
+			if brokenClient(q.err) {
+				said[h] = true
+				if n := unchecked[h] - 1; n > 0 {
+					rest = "; " + plural.Count(n, "further step") + " of driver " + h.name + " couldn't be checked"
+				}
+			}
+			probs.add(ExitError, "%s: scenario %s %s[%d]: %v%s", q.at.Spec, q.at.Scenario, q.at.Phase, q.at.Index, q.err, rest)
+		}
 	}
 	if err := probs.err(sess.scrub); err != nil {
 		return nil, err

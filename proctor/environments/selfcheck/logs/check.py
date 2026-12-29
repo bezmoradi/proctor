@@ -231,7 +231,41 @@ def killed():
     print("logs", names() == [name], "from", said_[0], "to", said_[-1])
 
 
-cases = {f.__name__: f for f in (failed, passed, switch, commands, secrets, cut, tail, unwritable, cleaning, killed)}
+
+def many_steps():
+    project = os.path.join(top, "many")
+    shutil.copytree(FIXTURES + "logs", os.path.join(project, "proctor"))
+    step = "      - { id: s%d, do: cli.run, with: { command: code }, expect: { equal: { $.exit_code: 0 }, matches: { $.stdout_text: \"code=[^\\n]+\\n\" } } }"
+    with open(os.path.join(project, "proctor/specs/logs.yaml"), "w") as specs:
+        specs.write("scenarios:\n")
+        for part in range(40):
+            specs.write(f"  - id: MANY-{part}\n    name: many steps\n    steps:\n" + "\n".join(step % n for n in range(100)) + "\n")
+    for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=selfcheck", "-c", "user.email=selfcheck@example.invalid", "commit", "-qm", "many"]):
+        subprocess.run(["git", *args], cwd=project, env=env(), check=True)
+    return project
+
+
+def frozen():
+    run_ = subprocess.Popen(["proctor", "run", "--no-progress"], cwd=many_steps(), env=env(GOMAXPROCS="1"),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    while run_.poll() is None and not (names() and "driver started" in text(names()[0])):
+        time.sleep(0.005)
+    driver = subprocess.run(["pgrep", "-P", str(run_.pid), "-f", "proctor-driver-cli"], capture_output=True, text=True).stdout.split()
+    os.kill(int(driver[0]), signal.SIGSTOP)
+    said_ = [line for line in run_.communicate(timeout=50)[0].splitlines() if "scenario MANY-" in line]
+    print("exit", run_.returncode, "lines", len(said_), "the message names the log", "; the log of this run says what it was running and has its goroutine stacks" in said_[0])
+    words = [line["stderr"] for line in lines(names()[0]) if line["msg"] == "driver stopped while its steps were checked"]
+    parts = (r"^proctor: the driver didn't answer its \"validate\" request; it was pid \d+ in state T", "SIGQUIT: quit", r"main\.main\(\)")
+    print("in the log", len(words), [bool(re.search(part, "".join(words))) for part in parts])
+
+
+def silent():
+    done = proctor("validate", "-c", FIXTURES + "logs-silent/proctor.yaml")
+    said_ = [line for line in done.stdout.splitlines() if "scenario S-" in line]
+    print("exit", done.returncode, "lines", len(said_))
+    print(said_[0].partition("specs/")[2])
+
+cases = {f.__name__: f for f in (failed, passed, switch, commands, secrets, cut, tail, unwritable, cleaning, killed, frozen, silent)}
 try:
     cases[sys.argv[1]]()
 finally:

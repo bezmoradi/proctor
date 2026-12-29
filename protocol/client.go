@@ -43,6 +43,7 @@ type Client struct {
 	closed   bool
 	grace    time.Duration
 	running  func(pid int) string
+	savedIn  string
 }
 
 func Start(ctx context.Context, path string, args []string, env []string) (*Client, error) {
@@ -201,10 +202,10 @@ func (c *Client) answer(line []byte, id int, method string, result any) error {
 	return nil
 }
 
-func (c *Client) ExplainSilence(running func(pid int) string) {
+func (c *Client) ExplainSilence(running func(pid int) string, savedIn string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.running = running
+	c.running, c.savedIn = running, savedIn
 }
 
 func (c *Client) silence(method string) string {
@@ -221,9 +222,9 @@ func (c *Client) silence(method string) string {
 	}
 	if bytes.Count(c.stderr.bytes(), []byte(stacksStart)) == before {
 		c.stderr.note("proctor: the driver printed no goroutine stacks within " + duration.Format(stacksWait))
-		return "; drivers[].stderr in the report says what it was running"
+		return "; " + c.savedIn + " says what it was running"
 	}
-	return "; drivers[].stderr in the report says what it was running and has its goroutine stacks"
+	return "; " + c.savedIn + " says what it was running and has its goroutine stacks"
 }
 
 func (c *Client) expire(ctx context.Context, method string) error {

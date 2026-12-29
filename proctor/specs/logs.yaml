@@ -140,3 +140,29 @@ scenarios:
                 a key of 4 lines, block exit 2 lines of it left 0 shown ['starting', 'key: [redacted]', 'after']
                 a key of 30 lines, block exit 2 lines of it left 0 shown ['starting', 'key: [redacted]', 'after']
                 a key of 30 lines, passed exit 2 lines of it left 0 shown ['after xxxxxxxxxx']
+
+  - id: LOG-011
+    name: "an official driver that stops answering while a run checks its steps is reported once, for the first step it left without an answer, and the run's log gets its state and its goroutine stacks"
+    steps:
+      - id: frozen
+        do: cli.run
+        with: { command: logs, args: [frozen] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "exit 2 lines 1 the message names the log True\nin the log 1 [True, True, True]\n"
+
+  - id: LOG-012
+    name: "validate names the request and the deadline a driver missed at the first step it left without an answer, and counts the steps it couldn't check after it"
+    steps:
+      - id: silent
+        do: cli.run
+        with: { command: logs, args: [silent] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: "exit 2 lines 1\nsilent.yaml: scenario S-2 steps[0]: driver silent: validate failed: timeout: the driver didn't answer its \"validate\" request before the deadline and was stopped; 2 further steps of driver silent couldn't be checked\n"

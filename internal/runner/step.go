@@ -644,7 +644,7 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, cal
 	cctx, cancel := context.WithTimeout(ctx, callTimeout+callMargin)
 	defer cancel()
 	if !h.repo {
-		h.client.ExplainSilence(r.scrub.programsUnder)
+		h.client.ExplainSilence(r.scrub.programsUnder, "drivers[].stderr in the report")
 	}
 	var res protocol.CallResult
 	call.DeadlineMS = callTimeout.Milliseconds()

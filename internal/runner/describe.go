@@ -10,6 +10,7 @@ import (
 
 	"proctor/internal/model"
 	"proctor/internal/parallel"
+	"proctor/internal/runlog"
 )
 
 const (
@@ -32,6 +33,9 @@ func (q *stepQuestion) unanswered() bool {
 func (sess *session) ask(ctx context.Context, h *host, q *stepQuestion) {
 	q.info, q.err = sess.validateStep(ctx, h, q.step, q.setup)
 	q.asked = true
+	if brokenClient(q.err) {
+		runlog.From(ctx).Warn("driver stopped while its steps were checked", "driver", h.name, "problem", sess.scrub.clean(q.err.Error()), "stderr", sess.lastWords(h))
+	}
 }
 
 func driverCopies(h *host, steps, instances int) int {
@@ -46,6 +50,7 @@ func (sess *session) askDriver(ctx context.Context, h *host, questions []*stepQu
 	hosts := make([]*host, driverCopies(h, len(questions), sess.opt.Instances))
 	hosts[0] = h
 	failures := make([]string, len(hosts))
+	var stopped error
 	var next atomic.Int64
 	askInTurn := func(by *host) error {
 		for i := int(next.Add(1)) - 1; i < len(questions); i = int(next.Add(1)) - 1 {
@@ -58,7 +63,7 @@ func (sess *session) askDriver(ctx context.Context, h *host, questions []*stepQu
 	}
 	parallel.Each(len(hosts), func(i int) {
 		if i == 0 {
-			_ = askInTurn(h)
+			stopped = askInTurn(h)
 			return
 		}
 		by := &host{name: h.name, official: h.official, mode: h.mode, path: h.path}
@@ -74,7 +79,14 @@ func (sess *session) askDriver(ctx context.Context, h *host, questions []*stepQu
 	for i, q := range questions {
 		if q.unanswered() {
 			for _, rest := range questions[i:] {
+				if stopped != nil {
+					rest.asked, rest.err = true, stopped
+					continue
+				}
 				sess.ask(ctx, h, rest)
+				if rest.unanswered() {
+					stopped = rest.err
+				}
 			}
 			break
 		}
