@@ -533,3 +533,29 @@ scenarios:
             $.stdout_text: |
               exit 1
               response: body {"text":"xx… [cut at 4096 of 9016 bytes]
+  - id: RPR-027
+    name: "a run whose scenarios all pass and that doesn't pass itself says why, also with --brief, and keeps its log when its output can't be written"
+    steps:
+      - id: shown
+        do: cli.run
+        with: { command: reported-runs, args: [shown] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              nothing wrong: exit 0: Readiness:       ready|RESULT: PASSED (exit 0, local, non-authoritative)
+              nothing wrong --brief: exit 0: RESULT: PASSED: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 0, local, non-authoritative)
+              not ready: exit 2: Readiness:       instance 2 (shown-02): not ready: driver api: not ready after 1s, the --ready-timeout: GET /ok failed (unreachable): Get "http://127.0.0.1:1/ok": dial tcp 127.0.0.1:1: connect: connection refused|RESULT: ERROR (exit 2, local, non-authoritative)
+              not ready --brief: exit 2: PROCTOR ERROR: instance 2 (shown-02): not ready: driver api: not ready after 1s, the --ready-timeout: GET /ok failed (unreachable): Get "http://127.0.0.1:1/ok": dial tcp 127.0.0.1:1: connect: connection refused|RESULT: ERROR: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 2, local, non-authoritative)
+              invariant: exit 2: Readiness:       ready|ERROR    the environment invariants couldn't be checked before the first scenario, so the instance they errored on ran no scenario (invariant_error)|RESULT: ERROR (exit 2, local, non-authoritative)
+              invariant --brief: exit 2: PROCTOR ERROR: invariant clean (cause timeout): instance 2 (shown-02): GET /slow: request failed: Get "http://127.0.0.1:PORT/slow": context deadline exceeded|RESULT: ERROR: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 2, local, non-authoritative)
+              fixture: exit 2: Readiness:       ready|ERROR    fixtures  [instance 2]  (fixture_failed)|RESULT: ERROR (exit 2, local, non-authoritative)
+              fixture --brief: exit 2: PROCTOR ERROR: fixture seed (fixture_failed, cause unexpected_response) [instance 2]: equal $.status: value differs: expected 200, got 500|RESULT: ERROR: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 2, local, non-authoritative)
+              identity: exit 3: Readiness:       ready|INVALID  identity check: identity "one": GET /me answered 500, not 2xx; check the identity's token and identity_check.path (unexpected_status)|RESULT: INVALID (exit 3, local, non-authoritative)
+              identity --brief: exit 3: PROCTOR INVALID: identity check: identity "one": GET /me answered 500, not 2xx; check the identity's token and identity_check.path (unexpected_status)|RESULT: INVALID: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 3, local, non-authoritative)
+              log: exit 1: Readiness:       ready|FAIL     application log: instance 1 (shown-01): 1 line of the application's log holds the credential of identity "one" outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret; instance 2 (shown-02): 1 line of the application's log holds the credential of identity "one" outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret|RESULT: FAILED (exit 1, local, non-authoritative)
+              log --brief: exit 1: PROCTOR FAIL: application log: instance 1 (shown-01): 1 line of the application's log holds the credential of identity "one" outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret; instance 2 (shown-02): 1 line of the application's log holds the credential of identity "one" outside every scenario's window, such as at start-up, during an identity or invariant check, or before the value was known; the log must never hold a credential or secret|RESULT: FAILED: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 1, local, non-authoritative)
+              the output can't be written: exit 2
+              the log of this run
+              writing the output: write /dev/stdout: file too large

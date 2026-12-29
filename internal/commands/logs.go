@@ -48,6 +48,7 @@ var logName = regexp.MustCompile(`^\d{8}T\d{6}\.\d{3}Z-(run|prove|mutate|discove
 type runLog struct {
 	who, command string
 	keep         string
+	stdout       io.Writer
 	stderr       io.Writer
 	log          *runlog.Log
 	scrub        *runner.SharedScrub
@@ -75,11 +76,11 @@ func (c logChoice) problem() string {
 	return fmt.Sprintf("--%s takes failed, always or off, got %q", logFlag, c.keep)
 }
 
-func newRunLog(command string, c logChoice, stderr io.Writer) *runLog {
+func newRunLog(command string, c logChoice, stdout, stderr io.Writer) *runLog {
 	if !c.flag.Changed && ciVariable() != "" {
 		c.keep = logOff
 	}
-	return &runLog{who: "proctor " + command, command: command, keep: c.keep, stderr: stderr}
+	return &runLog{who: "proctor " + command, command: command, keep: c.keep, stdout: stdout, stderr: stderr}
 }
 
 func (r *runLog) start(ctx context.Context, repoDir, config string) context.Context {
@@ -149,6 +150,9 @@ func (r *runLog) noteLoad() {
 }
 
 func (r *runLog) end(code int) {
+	if unwritten(r.stdout) {
+		code = runner.WorseExit(code, exitError)
+	}
 	if r.log != nil {
 		r.stopLoad()
 		r.logger.Log(context.Background(), endLevel(code), "command ended", "exit_code", code, "duration_ms", time.Since(r.began).Milliseconds())

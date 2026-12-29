@@ -153,7 +153,7 @@ func merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 			targets = append(targets, o.Target)
 		}
 		checked = checked || o.Readiness != ""
-		if o.Readiness != "" && o.Readiness != "ready" && ready {
+		if o.Readiness != "" && o.Readiness != TargetReady && ready {
 			out.Readiness, ready = tag+o.Readiness, false
 		}
 		for _, v := range o.Violations {
@@ -189,7 +189,7 @@ func merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 		}
 	}
 	if ready && checked {
-		out.Readiness = "ready"
+		out.Readiness = TargetReady
 	}
 	if len(targets) == 0 {
 		for _, p := range parts {

@@ -160,7 +160,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	ctx, stop := interruptContext()
 	defer stop()
-	log := newRunLog("run", o.log, stderr)
+	log := newRunLog("run", o.log, stdout, stderr)
 	defer func() { log.end(code) }()
 	defer func() {
 		if v := recover(); v != nil {

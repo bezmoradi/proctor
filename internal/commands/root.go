@@ -77,6 +77,11 @@ func (o *output) Write(p []byte) (int, error) {
 	return n, err
 }
 
+func unwritten(w io.Writer) bool {
+	out, ok := w.(*output)
+	return ok && out.err != nil
+}
+
 func Execute(args []string, stdout, stderr io.Writer) int {
 	out := &output{w: stdout}
 	code := execute(args, out, stderr)

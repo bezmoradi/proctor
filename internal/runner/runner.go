@@ -480,6 +480,8 @@ type LogSecrets struct {
 	Note      string   `json:"note,omitempty"`
 }
 
+const TargetReady = "ready"
+
 const (
 	ExitError     = 2
 	ExitInvalid   = 3
@@ -1010,7 +1012,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 		log.Warn("drivers aren't ready", "problem", r.scrub.clean(msg))
 	} else {
 		log.Info("drivers are ready")
-		out.Readiness = "ready"
+		out.Readiness = TargetReady
 		v, msg := r.prove(ctx)
 		switch {
 		case msg != "":

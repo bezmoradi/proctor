@@ -81,7 +81,7 @@ func writeJSON(w, stderr io.Writer, command string, v any, code int) int {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(v); err != nil {
-		if o, ok := w.(*output); ok && o.err != nil {
+		if unwritten(w) {
 			return code
 		}
 		fmt.Fprintf(stderr, "%s: writing the JSON output: %s\n", command, safe(err.Error()))
@@ -523,20 +523,15 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	if len(out.Violations) > 0 && !anyStarted(out) {
 		fmt.Fprintln(w, "No scenario was run.")
 	}
-	if ic := out.Identity; ic != nil && (ic.Result == runner.Fail || ic.Result == runner.Error) {
-		for _, e := range ic.Identities {
-			if e.Result == runner.Fail || e.Result == runner.Error {
-				label := "INVALID "
-				if e.Result == runner.Error {
-					label = "ERROR   "
-				}
-				fmt.Fprintf(w, "%s identity check: identity %q: %s (%s)\n", label, safe(e.Identity), safe(e.Message), safe(e.Cause))
-			}
+	if lines := identityCheckLines(out.Identity); len(lines) > 0 {
+		for _, l := range lines {
+			fmt.Fprintf(w, "%-8s identity check: %s\n", l.label, safe(l.text))
 		}
-		if ic.Message != "" && len(ic.Identities) == 0 {
-			fmt.Fprintf(w, "INVALID  identity check: %s\n", safe(ic.Message))
+		stopped := "No scenario was run"
+		if anyStarted(out) {
+			stopped = "The instance whose check failed ran no scenario"
 		}
-		fmt.Fprintln(w, "No scenario was run (AUTH-04): fix each identity check line above, then run again.")
+		fmt.Fprintln(w, stopped+" (AUTH-04): fix each identity check line above, then run again.")
 	}
 	writeDirtyStart(w, out)
 	writeFixtures(w, out)
@@ -742,6 +737,30 @@ func writeIdentityCheck(w io.Writer, ic *runner.IdentityCheck) {
 	fmt.Fprintf(w, "Identity check:  %s\n", line)
 }
 
+type labelledLine struct{ label, text string }
+
+func identityCheckLines(ic *runner.IdentityCheck) []labelledLine {
+	if ic == nil || ic.Result != runner.Fail && ic.Result != runner.Error {
+		return nil
+	}
+	if len(ic.Identities) == 0 {
+		return []labelledLine{{"INVALID", ic.Message}}
+	}
+	var lines []labelledLine
+	for _, e := range ic.Identities {
+		label := "INVALID"
+		switch e.Result {
+		case runner.Fail:
+		case runner.Error:
+			label = "ERROR"
+		default:
+			continue
+		}
+		lines = append(lines, labelledLine{label, fmt.Sprintf("identity %q: %s (%s)", e.Identity, e.Message, e.Cause)})
+	}
+	return lines
+}
+
 func writeWaitNote(w io.Writer, out *runner.Outcome) {
 	n, total := 0, 0.0
 	for _, sc := range out.Scenarios {
@@ -770,7 +789,11 @@ func writeDirtyStart(w io.Writer, out *runner.Outcome) {
 		return
 	}
 	if invariantErrored(out.DirtyStart) {
-		fmt.Fprintln(w, "ERROR    the environment invariants couldn't be checked before the first scenario, so no scenario ran (invariant_error)")
+		stopped := "no scenario ran"
+		if anyStarted(out) {
+			stopped = "the instance they errored on ran no scenario"
+		}
+		fmt.Fprintf(w, "ERROR    the environment invariants couldn't be checked before the first scenario, so %s (invariant_error)\n", stopped)
 	} else {
 		fmt.Fprintln(w, "DIRTY    the environment invariants didn't hold before the first scenario; scenarios carry dirty_since until they hold again")
 	}

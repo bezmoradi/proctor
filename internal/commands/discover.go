@@ -94,7 +94,7 @@ func reuseRefusal(cmd *cobra.Command, n int) string {
 func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 	ctx, stop := interruptContext()
 	defer stop()
-	log := newRunLog("discover", o.log, stderr)
+	log := newRunLog("discover", o.log, stdout, stderr)
 	defer func() { log.end(code) }()
 	defer func() {
 		if v := recover(); v != nil {

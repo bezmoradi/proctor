@@ -86,7 +86,7 @@ See docs/reference/proofs.md.`,
 
 func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code int) {
 	var reader *proofReader
-	log := newRunLog("prove", o.log, stderr)
+	log := newRunLog("prove", o.log, stdout, stderr)
 	defer func() { log.end(code) }()
 	defer func() {
 		if v := recover(); v != nil {

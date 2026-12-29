@@ -77,7 +77,7 @@ checks that the specifications fail it.`,
 func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 	ctx, stop := interruptContext()
 	defer stop()
-	log := newRunLog("mutate", o.log, stderr)
+	log := newRunLog("mutate", o.log, stdout, stderr)
 	defer func() { log.end(code) }()
 	defer func() {
 		if v := recover(); v != nil {

@@ -40,6 +40,10 @@ A run whose `PROCTOR_ENV_FILE` can't be deleted after `down` now exits 2 and nam
 
 A response or a log line that a report cuts at 4096 bytes now says how long the whole text was; it gave the length after a first cut, such as `[cut at 4096 of 4124 bytes]` ([Reports](../reference/reports.md)).
 
+`proctor run --brief` now has a line for what stopped one instance while the others ran every scenario, such as a failed fixture, and for secrets in the application's log; it printed only a `RESULT` that wasn't PASSED ([Brief run output](../reference/cli.md#brief-run-output)).
+
+A command whose output can't be written, such as to a full disk, now keeps its log, as every command that doesn't pass does.
+
 With several instances, a log line that holds what another instance learned later is a secret now fails the run, as on one instance ([Application logs](specifications.md#application-logs)).
 
 A mutant that only scenarios outside its `killed_by` failed is now `error`, no longer `killed_elsewhere`, when a `killed_by` scenario ended ERROR or didn't run, so `proctor mutate` exits 2 instead of 1 if no other mutant survived ([Mutation testing](mutation-testing.md)).
