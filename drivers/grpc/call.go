@@ -10,14 +10,15 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	grpclib "google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -112,7 +113,8 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if limit <= 0 {
 		limit = MaxResponses
 	}
-	callCtx := metadata.NewOutgoingContext(ctx, out)
+	var answered atomic.Bool
+	callCtx := context.WithValue(metadata.NewOutgoingContext(ctx, out), answeredKey{}, &answered)
 	start := time.Now()
 	var o outcome
 	if !md.IsStreamingClient() && !md.IsStreamingServer() {
@@ -121,7 +123,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 		o = d.stream(callCtx, full, sent, md, limit)
 	}
 	took := time.Since(start)
-	if res, failed := d.transportFailure(ctx, full, o.err, o.header, o.trailer); failed {
+	if res, failed := d.transportFailure(ctx, full, o.err, answered.Load()); failed {
 		return protocol.CallResult{}, res
 	}
 	st := statusOf(o.err)
@@ -305,7 +307,32 @@ func (d *Driver) stream(ctx context.Context, full string, sent []*dynamicpb.Mess
 	return o
 }
 
-func (d *Driver) transportFailure(ctx context.Context, full string, err error, header, trailer metadata.MD) (error, bool) {
+const httpAnswer = "unexpected HTTP status code received from server"
+
+type answeredKey struct{}
+
+type answerWatch struct{}
+
+func (answerWatch) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context { return ctx }
+
+func (answerWatch) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context { return ctx }
+
+func (answerWatch) HandleConn(context.Context, stats.ConnStats) {}
+
+func (answerWatch) HandleRPC(ctx context.Context, s stats.RPCStats) {
+	answered, ok := ctx.Value(answeredKey{}).(*atomic.Bool)
+	if !ok {
+		return
+	}
+	switch s.(type) {
+	case *stats.Begin:
+		answered.Store(false)
+	case *stats.InTrailer:
+		answered.Store(true)
+	}
+}
+
+func (d *Driver) transportFailure(ctx context.Context, full string, err error, answered bool) (error, bool) {
 	if err == nil {
 		return nil, false
 	}
@@ -313,7 +340,7 @@ func (d *Driver) transportFailure(ctx context.Context, full string, err error, h
 	if ctx.Err() != nil && (st.Code() == codes.DeadlineExceeded || st.Code() == codes.Canceled) {
 		return protocol.Errorf(protocol.CauseTimeout, "%s: no answer before the step's deadline: %s%s", full, st.Message(), tlsHint(st.Message())), true
 	}
-	if st.Code() == codes.Unavailable && len(header) == 0 && len(trailer) == 0 && d.conn.GetState() != connectivity.Ready {
+	if st.Code() == codes.Unavailable && !answered && !strings.HasPrefix(st.Message(), httpAnswer) {
 		return protocol.Errorf(protocol.CauseUnreachable, "%s: %s can't be reached: %s%s", full, d.target, st.Message(), tlsHint(st.Message())), true
 	}
 	return nil, false

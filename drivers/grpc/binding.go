@@ -101,6 +101,7 @@ func (d *Driver) parseBinding(raw any, secrets protocol.Secrets) error {
 	conn, err := grpclib.NewClient("passthrough:///"+b.Target,
 		grpclib.WithTransportCredentials(creds),
 		grpclib.WithNoProxy(),
+		grpclib.WithStatsHandler(answerWatch{}),
 		grpclib.WithUserAgent(b.UserAgent),
 		grpclib.WithConnectParams(grpclib.ConnectParams{
 			Backoff:           backoff.Config{BaseDelay: 100 * time.Millisecond, Multiplier: 1.6, Jitter: 0.2, MaxDelay: time.Second},
