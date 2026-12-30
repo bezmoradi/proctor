@@ -39,7 +39,9 @@ func runOtel(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -51,4 +53,5 @@ func runOtel(args []string) {
 		fmt.Fprintf(os.Stderr, "proctor-sim otel: %v\n", err)
 		os.Exit(1)
 	}
+	<-done
 }
