@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -114,12 +115,14 @@ func relay(connect, server string) int {
 	}
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(relayReadLimit)
+	var stdinClosed atomic.Bool
 	go func() {
 		if err := pumpStdin(ctx, conn); err != nil {
 			fmt.Fprintf(os.Stderr, "proctor-sim mcp relay: %v\n", err)
 			_ = conn.Close(websocket.StatusInternalError, "the relay couldn't read its stdin")
 			return
 		}
+		stdinClosed.Store(true)
 		_ = conn.Close(websocket.StatusNormalClosure, "stdin closed")
 	}()
 	out := bufio.NewWriter(os.Stdout)
@@ -130,13 +133,16 @@ func relay(connect, server string) int {
 			if errors.As(err, &ce) && (ce.Code == websocket.StatusNormalClosure || ce.Code == websocket.StatusGoingAway) {
 				return 0
 			}
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || stdinClosed.Load() {
 				return 0
 			}
 			return fail("the connection to the sim ended: %v", err)
 		}
 		var channel [1]byte
 		if _, err := io.ReadFull(r, channel[:]); err != nil {
+			if stdinClosed.Load() {
+				return 0
+			}
 			return fail("reading from the sim: %v", err)
 		}
 		var w io.Writer
@@ -149,6 +155,9 @@ func relay(connect, server string) int {
 			return fail("the sim sent a message for channel %q, which the relay doesn't have", channel[0])
 		}
 		if _, err := io.Copy(w, r); err != nil {
+			if stdinClosed.Load() && errors.Is(err, net.ErrClosed) {
+				return 0
+			}
 			return fail("writing what the sim sent: %v", err)
 		}
 		if err := out.Flush(); err != nil {

@@ -47,6 +47,7 @@ type Sim struct {
 	ctx  context.Context
 	quit context.CancelFunc
 
+	arrival  sync.Mutex
 	mu       sync.Mutex
 	sessions map[string]*live
 	wg       sync.WaitGroup
@@ -354,6 +355,7 @@ func (s *Sim) initialize(w http.ResponseWriter, r *http.Request, srv *Server, ms
 		s.refuse(w, srv, "", rec, http.StatusBadRequest, -32600, "initialize starts a new session, so it is sent without Mcp-Session-Id")
 		return
 	}
+	s.arrival.Lock()
 	b, script := s.behaviour(srv)
 	var rule *Rule
 	if i := matchRule(b.OnMessage, msg); i >= 0 {
@@ -368,6 +370,7 @@ func (s *Sim) initialize(w http.ResponseWriter, r *http.Request, srv *Server, ms
 	}
 	rec.Server, rec.Session, rec.Transport, rec.Status = srv.ID, sessionIfOpen(l, opens), TransportHTTP, http.StatusOK
 	s.journal.addMessage(rec, 0)
+	s.arrival.Unlock()
 	s.answer(w, r, l, msg, rec, rule)
 	if !opens {
 		l.cancel()
@@ -536,7 +539,7 @@ func (s *Sim) listen(w http.ResponseWriter, r *http.Request, srv *Server) {
 	if err := rc.Flush(); err != nil {
 		return
 	}
-	for {
+	for ended := false; ; {
 		for {
 			m, ok := q.take()
 			if !ok {
@@ -550,10 +553,13 @@ func (s *Sim) listen(w http.ResponseWriter, r *http.Request, srv *Server) {
 				return
 			}
 		}
+		if ended {
+			return
+		}
 		select {
 		case <-q.wake:
 		case <-ctx.Done():
-			return
+			ended = true
 		}
 	}
 }
@@ -587,8 +593,10 @@ func (s *Sim) stdio(w http.ResponseWriter, r *http.Request) {
 	l := newLive(s.ctx, srv, TransportStdio)
 	out := &stdioOut{conn: conn}
 	l.bg = out
+	s.arrival.Lock()
 	_, script := s.behaviour(srv)
 	s.openSession(l, nil, nil, script)
+	s.arrival.Unlock()
 	stop := context.AfterFunc(l.ctx, func() {
 		if s.stopping() {
 			_ = conn.Close(websocket.StatusGoingAway, stopReason)
@@ -838,13 +846,16 @@ func (s *Sim) addScript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sc.Expires = time.Now().Add(ttl)
-	if conflict := s.scripts.add(sc); conflict != nil {
+	s.arrival.Lock()
+	conflict := s.scripts.add(sc)
+	last := s.journal.last()
+	s.arrival.Unlock()
+	if conflict != nil {
 		info := conflict.info()
 		writeJSON(w, http.StatusConflict, controlError{Error: fmt.Sprintf("server %s already has the active script %s, which expires at %s; a server takes one script at a time", sc.Server, conflict.ID, info.ExpiresAt), Code: "conflict", Script: &info})
 		return
 	}
 	info := sc.info()
-	last := s.journal.last()
 	s.logf("script %s set on %s until %s", sc.ID, sc.Server, info.ExpiresAt)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": sc.ID, "server": sc.Server, "expires_at": info.ExpiresAt, "last_seq": last})
 	if len(sc.Push) > 0 {
