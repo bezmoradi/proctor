@@ -315,28 +315,27 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 	switch typ {
 	case "notification", "response":
 		rec.Status = http.StatusAccepted
-		s.journal.addMessage(rec, len(raw))
+		b := s.arrive(srv, rec, len(raw))
 		w.WriteHeader(http.StatusAccepted)
 		if typ == "response" {
 			s.responseIn(l, msg, rec)
 			return
 		}
 		s.wg.Go(func() {
-			s.notification(l, msg, rec)
+			s.notification(l, msg, rec, b)
 		})
 		return
 	}
 	rec.Status = http.StatusOK
-	s.journal.addMessage(rec, len(raw))
-	b, _ := s.behaviour(srv)
+	b := s.arrive(srv, rec, len(raw))
 	var rule *Rule
 	if i := matchRule(b.OnMessage, msg); i >= 0 {
 		rule = &b.OnMessage[i]
 	}
-	s.answer(w, r, l, msg, rec, rule)
+	s.answer(w, r, l, msg, rec, b, rule)
 }
 
-func (s *Sim) answer(w http.ResponseWriter, r *http.Request, l *live, msg map[string]any, rec *Message, rule *Rule) {
+func (s *Sim) answer(w http.ResponseWriter, r *http.Request, l *live, msg map[string]any, rec *Message, b acting, rule *Rule) {
 	ctx, cancel := merged(r.Context(), l.ctx)
 	defer cancel()
 	ctx, cancelRequest := context.WithCancel(ctx)
@@ -344,7 +343,7 @@ func (s *Sim) answer(w http.ResponseWriter, r *http.Request, l *live, msg map[st
 	l.track(msg["id"], rec, cancelRequest)
 	defer l.untrack(msg["id"])
 	out := &postAnswer{w: w, sse: streams(rule)}
-	s.request(ctx, l, msg, rec, out)
+	s.request(ctx, l, msg, rec, b, out)
 	if !out.started {
 		panic(http.ErrAbortHandler)
 	}
@@ -371,7 +370,7 @@ func (s *Sim) initialize(w http.ResponseWriter, r *http.Request, srv *Server, ms
 	rec.Server, rec.Session, rec.Transport, rec.Status = srv.ID, sessionIfOpen(l, opens), TransportHTTP, http.StatusOK
 	s.journal.addMessage(rec, 0)
 	s.arrival.Unlock()
-	s.answer(w, r, l, msg, rec, rule)
+	s.answer(w, r, l, msg, rec, acting{b, script}, rule)
 	if !opens {
 		l.cancel()
 	}
@@ -651,12 +650,12 @@ func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 		s.journal.addMessage(rec, len(raw))
 		s.responseIn(l, msg, rec)
 	case "notification":
-		s.journal.addMessage(rec, len(raw))
+		b := s.arrive(l.srv, rec, len(raw))
 		s.wg.Go(func() {
-			s.notification(l, msg, rec)
+			s.notification(l, msg, rec, b)
 		})
 	case "request":
-		s.journal.addMessage(rec, len(raw))
+		b := s.arrive(l.srv, rec, len(raw))
 		l.mu.Lock()
 		opened := l.initialized
 		if rec.Method == "initialize" {
@@ -678,7 +677,7 @@ func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 		s.wg.Go(func() {
 			defer cancel()
 			defer l.untrack(msg["id"])
-			s.request(ctx, l, msg, rec, out)
+			s.request(ctx, l, msg, rec, b, out)
 		})
 	}
 }

@@ -222,6 +222,19 @@ func (s *Sim) behaviour(srv *Server) (Behaviour, string) {
 	return srv.Behaviour, ""
 }
 
+type acting struct {
+	Behaviour
+	script string
+}
+
+func (s *Sim) arrive(srv *Server, rec *Message, size int) acting {
+	s.arrival.Lock()
+	defer s.arrival.Unlock()
+	b, script := s.behaviour(srv)
+	s.journal.addMessage(rec, size)
+	return acting{b, script}
+}
+
 func matchRule(rules []Rule, msg map[string]any) int {
 	method, _ := msg["method"].(string)
 	for i, r := range rules {
@@ -253,7 +266,7 @@ func streams(r *Rule) bool {
 	return r.SSE || slices.ContainsFunc(r.Then, func(a Action) bool { return a.Kind == "notify" || a.Kind == "request" })
 }
 
-func (s *Sim) defaultAnswer(l *live, msg map[string]any) (map[string]any, bool) {
+func (s *Sim) defaultAnswer(l *live, msg map[string]any, b acting) (map[string]any, bool) {
 	method, _ := msg["method"].(string)
 	srv := l.srv
 	listOf := func(l []any) []any {
@@ -291,7 +304,6 @@ func (s *Sim) defaultAnswer(l *live, msg map[string]any) (map[string]any, bool) 
 	case "ping":
 		return map[string]any{}, true
 	case "tools/list":
-		b, _ := s.behaviour(srv)
 		return map[string]any{"tools": listOf(b.ToolSets[l.tools()])}, true
 	case "resources/list":
 		return map[string]any{"resources": listOf(srv.Resources)}, true
@@ -330,7 +342,7 @@ func (s *Sim) answerOrLog(ctx context.Context, l *live, out outbox, id any, key 
 	}
 }
 
-func (s *Sim) request(ctx context.Context, l *live, msg map[string]any, rec *Message, out outbox) {
+func (s *Sim) request(ctx context.Context, l *live, msg map[string]any, rec *Message, b acting, out outbox) {
 	method, _ := msg["method"].(string)
 	id := msg["id"]
 	if strings.HasPrefix(method, notifyPrefix) {
@@ -338,14 +350,13 @@ func (s *Sim) request(ctx context.Context, l *live, msg map[string]any, rec *Mes
 		s.answerOrLog(ctx, l, out, id, "error", rpcError(-32600, method+" is a notification, so it is sent without an id"))
 		return
 	}
-	b, script := s.behaviour(l.srv)
 	i := matchRule(b.OnMessage, msg)
-	s.journal.update(func() { rec.Rule, rec.Script = i, script })
+	s.journal.update(func() { rec.Rule, rec.Script = i, b.script })
 	if i >= 0 {
 		s.run(ctx, l, b.OnMessage[i].Then, map[string]any{"message": msg}, id, out)
 		return
 	}
-	if res, known := s.defaultAnswer(l, msg); known {
+	if res, known := s.defaultAnswer(l, msg, b); known {
 		if method == "initialize" {
 			s.negotiate(l, res)
 		}
@@ -356,7 +367,7 @@ func (s *Sim) request(ctx context.Context, l *live, msg map[string]any, rec *Mes
 	s.answerOrLog(ctx, l, out, id, "error", rpcError(-32601, "Method not found: "+method))
 }
 
-func (s *Sim) notification(l *live, msg map[string]any, rec *Message) {
+func (s *Sim) notification(l *live, msg map[string]any, rec *Message, b acting) {
 	method, _ := msg["method"].(string)
 	if method == "notifications/cancelled" {
 		params, _ := msg["params"].(map[string]any)
@@ -364,9 +375,8 @@ func (s *Sim) notification(l *live, msg map[string]any, rec *Message) {
 			s.journal.update(func() { target.Cancelled = true })
 		}
 	}
-	b, script := s.behaviour(l.srv)
 	i := matchRule(b.OnMessage, msg)
-	s.journal.update(func() { rec.Rule, rec.Script = i, script })
+	s.journal.update(func() { rec.Rule, rec.Script = i, b.script })
 	vars := map[string]any{"message": msg}
 	if i >= 0 {
 		if o := s.run(l.ctx, l, b.OnMessage[i].Then, vars, nil, l.bg); o.ended || o.stopped {
