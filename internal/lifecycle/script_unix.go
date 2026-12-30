@@ -190,9 +190,20 @@ func supervise(ctx context.Context, g *Group, cmd *exec.Cmd, limit Limit) Script
 		return killGroup(g.pgid, done)
 	}
 	var err error
+	ended := func() bool {
+		select {
+		case err = <-done:
+			return true
+		default:
+			return false
+		}
+	}
 	select {
 	case err = <-done:
 	case r := <-reached:
+		if ended() {
+			break
+		}
 		err = stop()
 		if r.err != nil {
 			s.Error = r.err.Error() + "; its process group was killed"
@@ -201,6 +212,9 @@ func supervise(ctx context.Context, g *Group, cmd *exec.Cmd, limit Limit) Script
 		s.TimedOut, s.After = true, r.after
 		s.Error = "timed out after " + r.after + "; its process group was killed"
 	case <-ctx.Done():
+		if ended() {
+			break
+		}
 		s.Stopped = true
 		err = stop()
 		s.Error = "interrupted; its process group was killed"

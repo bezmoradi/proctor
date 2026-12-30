@@ -349,9 +349,9 @@ func stopped(ctx context.Context, cmd *exec.Cmd, waited <-chan struct{}, grace t
 	select {
 	case <-waited:
 	case <-hard.C:
-		return false
+		return closed(waited) && !groupRunning(cmd)
 	case <-ctx.Done():
-		return false
+		return closed(waited) && !groupRunning(cmd)
 	}
 	poll := time.NewTicker(groupPoll)
 	defer poll.Stop()
