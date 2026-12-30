@@ -5,7 +5,7 @@ project symbols
 store() {
 	case $(go env GOARCH) in
 	arm64) printf 'TEXT %s(SB), NOSPLIT, $0\n\tMOVD $1000, R0\n\tMOVD R0, %s(SB)\n\tRET\n' "$1" "$2" ;;
-	amd64) printf 'TEXT %s(SB), NOSPLIT, $0\n\tMOVQ $1000, %s(SB)\n\tRET\n' "$1" "$2" ;;
+	amd64) printf 'TEXT %s(SB), NOSPLIT, $0\n\tMOVQ $1000, AX\n\tMOVQ AX, %s(SB)\n\tRET\n' "$1" "$2" ;;
 	*) exit 9 ;;
 	esac
 }

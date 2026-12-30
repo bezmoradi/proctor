@@ -46,7 +46,7 @@ rm -r loop nested
 mkdir -p areal
 case $(go env GOARCH) in
 arm64) move='MOVD $1000, R0\n\tMOVD R0, ·limit(SB)' ;;
-amd64) move='MOVQ $1000, ·limit(SB)' ;;
+amd64) move='MOVQ $1000, AX\n\tMOVQ AX, ·limit(SB)' ;;
 *) exit 9 ;;
 esac
 {
