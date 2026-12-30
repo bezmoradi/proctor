@@ -114,9 +114,12 @@ func (r *runLog) watch(ctx context.Context) {
 		for {
 			select {
 			case <-ended:
+				if interrupted != nil && ctx.Err() != nil {
+					r.noteInterrupt(ctx)
+				}
 				return
 			case <-interrupted:
-				r.logger.Warn("command interrupted", "why", context.Cause(ctx).Error())
+				r.noteInterrupt(ctx)
 				interrupted = nil
 			case <-tick.C:
 				r.noteLoad()
@@ -124,6 +127,10 @@ func (r *runLog) watch(ctx context.Context) {
 		}
 	})
 	r.stopLoad = func() { close(ended); wg.Wait() }
+}
+
+func (r *runLog) noteInterrupt(ctx context.Context) {
+	r.logger.Warn("command interrupted", "why", context.Cause(ctx).Error())
 }
 
 func (r *runLog) refused(why ...string) {
