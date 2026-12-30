@@ -74,8 +74,8 @@ func findDocker() (string, error) {
 	return abs, nil
 }
 
-func dockerOutput(ctx context.Context, docker string, timeout time.Duration, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+func dockerOutput(interrupted context.Context, docker string, timeout time.Duration, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(interrupted, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, docker, args...)
 	cmd.Env = dockerEnv()
@@ -85,6 +85,9 @@ func dockerOutput(ctx context.Context, docker string, timeout time.Duration, arg
 		msg := strings.TrimSpace(errOut.String())
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 			msg = msg[i+1:]
+		}
+		if interrupted.Err() != nil {
+			return nil, fmt.Errorf("docker %s was interrupted", args[0])
 		}
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("docker %s didn't finish within %s", args[0], duration.Format(timeout))
@@ -103,6 +106,9 @@ func ensureImage(ctx context.Context, docker, image string) (string, error) {
 	}
 	out, err := inspect()
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("looking for %s: %w", image, err)
+		}
 		if _, err := dockerOutput(ctx, docker, pullTimeout, "pull", "--quiet", image); err != nil {
 			return "", fmt.Errorf("cannot pull %s: %v", image, err)
 		}

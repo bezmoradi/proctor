@@ -1,6 +1,6 @@
 import os, signal, subprocess, sys, time
 
-started, how = sys.argv[1:]
+started, how, does = sys.argv[1:]
 if os.path.exists(started):
     os.remove(started)
 signal.signal(signal.SIGINT, signal.SIG_DFL)
@@ -15,4 +15,4 @@ try:
 except subprocess.TimeoutExpired:
     run.kill()
     said = "it went on for 15 seconds\n"
-print(f"{how} while docker {'reads the tag' if reading else 'never started'}: exit {run.returncode}: {said}", end="")
+print(f"{how} while docker {does if reading else 'never started'}: exit {run.returncode}: {said}", end="")

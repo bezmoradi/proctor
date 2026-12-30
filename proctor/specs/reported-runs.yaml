@@ -1098,7 +1098,7 @@ scenarios:
               == a log record for the telemetry receiver
               {"code":3,"message":"the body holds invalid UTF-8 at byte 76"}
   - id: RPR-045
-    name: "an interrupt while drivers pin has docker read a tag says that it was interrupted, not that docker failed, exit 2"
+    name: "an interrupt while drivers pin has docker read a tag, look for the image or pull it says that it was interrupted, not that docker failed or took too long, exit 2"
     steps:
       - id: pinned
         do: cli.run
@@ -1110,3 +1110,5 @@ scenarios:
             $.stdout_text: |
               SIGTERM while docker reads the tag: exit 2: proctor drivers pin: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE) while docker buildx imagetools inspect read registry.example.invalid/app:1 from its registry; nothing was written
               SIGINT while docker reads the tag: exit 2: proctor drivers pin: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE) while docker buildx imagetools inspect read registry.example.invalid/app:1 from its registry; nothing was written
+              SIGTERM while docker looks for the image: exit 2: proctor drivers pin: driver app in registry.example.invalid/app:1@sha256:ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356: driver app: looking for registry.example.invalid/app:1@sha256:ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356: docker image was interrupted; nothing was written
+              SIGTERM while docker pulls the image: exit 2: proctor drivers pin: driver app in registry.example.invalid/app:1@sha256:ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356: driver app: cannot pull registry.example.invalid/app:1@sha256:ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356: docker pull was interrupted; nothing was written
