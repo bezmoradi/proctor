@@ -2471,7 +2471,7 @@ scenarios:
               9   why: calc/calc.go:5: the package-level variable limit (go.mod names modules that Proctor can't list (go env: planted), so it could change it) isn't supported yet
               9 UNKNOWN  CAP  n
   - id: PRV-107
-    name: "a question that reaches the 1 GB Proctor allows Z3 doesn't settle its proof a second time, since that ends the same way, but where the system can refuse Z3 memory the proof is settled again alone"
+    name: "a question that reaches the 1 GB Proctor allows Z3 doesn't settle its proof a second time, since that ends the same way, but where the system can refuse Z3 memory, by a limit or in a Linux before 5.2, the proof is settled again alone"
     steps:
       - id: rounds
         do: cli.run
@@ -2480,4 +2480,4 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== Proctor's limit\n1 round: UNKNOWN\n== a limit of the system\n2 rounds: UNKNOWN UNKNOWN\n"
+            $.stdout_text: "== Proctor's limit\n1 round: UNKNOWN\n== a system that can refuse memory\n2 rounds: UNKNOWN UNKNOWN\n"

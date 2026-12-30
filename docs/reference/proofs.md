@@ -488,7 +488,7 @@ Proctor runs Z3 5.5.0 as a separate program, on Linux and macOS, for x64 and arm
 The verdicts don't depend on that number:
 
 - Your code never runs for two proofs at once, so an `init` that uses a port or a file isn't disturbed. Which proof's run comes first isn't fixed, so an `init` or a function whose behavior depends on what an earlier run left behind can change a verdict. A package is built once for all its proofs.
-- When a proof meets a lack of memory, processes, open files or disk space, or a program can't be started, Proctor lets the others end and settles it again alone. Only what happens then counts, also when the proof was PROVEN or BROKEN before, since the lack may have cost it an input to compare on. Z3 reaching its own 1 GB is no such lack: it happens at the same place on every machine, so the proof goes on without that answer and isn't settled again. Z3 says the same when the system refuses it memory, so where that can happen (a `ulimit` on memory, strict overcommit on Linux, or less than 1 GB in all) Proctor takes it for a lack.
+- When a proof meets a lack of memory, processes, open files or disk space, or a program can't be started, Proctor lets the others end and settles it again alone. Only what happens then counts, also when the proof was PROVEN or BROKEN before, since the lack may have cost it an input to compare on. Z3 reaching its own 1 GB is no such lack: it happens at the same place on every machine, so the proof goes on without that answer and isn't settled again. Z3 says the same when the system refuses it memory, so where that can happen (a `ulimit` on memory, strict overcommit on Linux, a Linux before 5.2, or less than 1 GB in all) Proctor takes it for a lack.
 
 ### Limits
 
