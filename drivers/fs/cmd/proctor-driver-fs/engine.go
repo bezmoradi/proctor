@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -25,7 +27,10 @@ const (
 	apiMaxResponse = 8 << 20
 )
 
-var errMissing = errors.New("not found")
+var (
+	errMissing    = errors.New("not found")
+	errSlowDocker = fmt.Errorf("Docker didn't answer within %s", duration.Format(apiTimeout))
+)
 
 type engine struct {
 	socket string
@@ -79,7 +84,7 @@ func (e *engine) send(ctx context.Context, method, p string, query url.Values) (
 func (e *engine) transportError(ctx context.Context, err error) error {
 	switch {
 	case ctx.Err() != nil:
-		return ctx.Err()
+		return context.Cause(ctx)
 	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
 		return fmt.Errorf("this user can't open the binding's container.socket %s; on Linux add it to the docker group", e.socket)
 	case errors.Is(err, syscall.ENOENT):
@@ -128,7 +133,7 @@ type inspected struct {
 
 func (e *engine) inspect(ctx context.Context, name string) (inspected, error) {
 	var out inspected
-	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, apiTimeout, errSlowDocker)
 	defer cancel()
 	resp, err := e.send(ctx, http.MethodGet, "/containers/"+url.PathEscape(name)+"/json", nil)
 	if err != nil {
@@ -154,7 +159,7 @@ type pathStat struct {
 
 func (e *engine) stat(ctx context.Context, id, p string) (pathStat, error) {
 	var out pathStat
-	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, apiTimeout, errSlowDocker)
 	defer cancel()
 	resp, err := e.send(ctx, http.MethodHead, "/containers/"+url.PathEscape(id)+"/archive", url.Values{"path": {p}})
 	if err != nil {
