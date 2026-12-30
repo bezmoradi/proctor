@@ -314,8 +314,17 @@ func (s *Server) goAway(conn *websocket.Conn, sess *Session) {
 	_ = conn.Close(websocket.StatusGoingAway, stopReason)
 }
 
+func (s *Server) cutShort(conn *websocket.Conn, sess *Session, err error, gone <-chan struct{}) bool {
+	if !errors.Is(err, errDelayEnded) || isGone(gone) {
+		return false
+	}
+	s.goAway(conn, sess)
+	return true
+}
+
 func (s *Server) closeWith(conn *websocket.Conn, sess *Session, c *CloseSpec, gone <-chan struct{}) {
 	if !s.pause(c.Delay, gone) {
+		s.cutShort(conn, sess, errDelayEnded, gone)
 		return
 	}
 	s.journal.update(func() {
@@ -450,6 +459,9 @@ func (s *Server) serve(conn *websocket.Conn, sess *Session, b Behaviour) {
 	}()
 	live := true
 	if err := s.send(conn, b.OnOpen, nil, in.gone); err != nil {
+		if s.cutShort(conn, sess, err, in.gone) {
+			return
+		}
 		_ = conn.CloseNow()
 		live = false
 	}
@@ -492,6 +504,9 @@ func (s *Server) serve(conn *websocket.Conn, sess *Session, b Behaviour) {
 				break
 			}
 			if err := s.send(conn, rl.Reply, m.parsed, in.gone); err != nil {
+				if s.cutShort(conn, sess, err, in.gone) {
+					return
+				}
 				_ = conn.CloseNow()
 				live = false
 				break

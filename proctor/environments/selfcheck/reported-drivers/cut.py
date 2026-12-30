@@ -1,6 +1,6 @@
-import base64, http.server, json, pathlib, re, shutil, signal, socket, socketserver, sys, threading
+import base64, http.server, json, pathlib, re, shutil, signal, socket, socketserver, sys, threading, time
 
-from sims import port, running
+from sims import port, running, upgrade
 from talk import Driver, message, serve
 
 TRIES = 10
@@ -171,6 +171,30 @@ def stopped(mode, path, body):
             print(f"{mode}, a request it is reading when it is stopped: {answer or 'no answer'}")
 
 
+LATER = [{"text": "late", "delay": "1m"}]
+WAITS = {
+    "while it waits for a message": {},
+    "during the delay of its first frame": {"on_open": LATER},
+    "during the delay of a reply": {"on_message": [{"match": {"text": "hi"}, "reply": LATER}]},
+    "during the delay of its close": {"close": {"code": 4000, "delay": "1m"}},
+}
+
+
+def closed(behaviour):
+    file, at = tmp / "ws.json", port()
+    file.write_text(json.dumps({"version": 1, "routes": [{"id": "a", "match": {"path": "/a"}, **behaviour}]}))
+    with running([shutil.which("proctor-sim"), "ws", "--file", str(file), "--addr", f"127.0.0.1:{at}"], tmp, "ws", at) as program:
+        with socket.create_connection(("127.0.0.1", at)) as client:
+            upgrade(client, at)
+            client.sendall(b"\x81\x82" + bytes(4) + b"hi")
+            time.sleep(0.1)
+            program.send_signal(signal.SIGTERM)
+            frame = client.recv(100)
+            client.sendall(b"\x88\x82" + bytes(4) + b"\x03\xe9")
+            return f"close code {int.from_bytes(frame[2:4], 'big')}" if frame[:1] == b"\x88" else "cut without a close"
+    return "the sim failed"
+
+
 def refused(at):
     try:
         socket.create_connection(("127.0.0.1", at)).close()
@@ -184,3 +208,5 @@ for part in grpc, mcp, aws, files:
 late.set()
 stopped("otel", "/v1/traces", b'{"resourceSpans": []}')
 stopped("ses", "/v2/email/outbound-emails", b"{}")
+for scripted, behaviour in WAITS.items():
+    outcomes(f"ws, stopped {scripted}", [closed(behaviour) for _ in range(TRIES)])
