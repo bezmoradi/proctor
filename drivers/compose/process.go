@@ -2,6 +2,7 @@ package compose
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -130,6 +131,9 @@ func (p *proc) running(ctx context.Context) (string, error) {
 			}
 			return st.image, nil
 		} else if ended {
+			if err != nil && !errors.Is(err, errNoContainer) {
+				return "", protocol.Errorf(protocol.CauseQueryError, "job %s: its container can't be inspected: %v", p.j.Name, err)
+			}
 			stderr, _ := p.stderr.result()
 			reason := "Docker gave no reason"
 			if err != nil {
@@ -170,7 +174,7 @@ func (d *Driver) callProcess(ctx context.Context, p protocol.CallParams) (protoc
 		state := "whose container had already exited, so nothing got it"
 		if running {
 			if err := quick(d.docker, "kill", "--signal", a.Signal, proc.name); err != nil {
-				if !proc.exited() {
+				if !proc.ended() {
 					return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "job %s: sending SIG%s to container %s failed: %v", proc.j.Name, a.Signal, proc.name, err)
 				}
 				running = false
