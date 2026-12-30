@@ -99,6 +99,9 @@ func failed(ctx context.Context, what string, err error) error {
 	if le, ok := errors.AsType[*chromedp.LoadError](err); ok {
 		return protocol.Errorf(protocol.CauseUnreachable, "%s: the page didn't load: %s", what, le.ErrorText)
 	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return protocol.Errorf(protocol.CauseUnreachable, "%s: the browser or its page ended first", what)
+	}
 	cause := errCause(ctx, err)
 	if cause == protocol.CauseTimeout && errors.Is(err, context.DeadlineExceeded) {
 		return protocol.Errorf(cause, "%s: the browser didn't finish before the deadline", what)
@@ -548,6 +551,9 @@ func (t *tab) awaitOne(wctx, ctx context.Context, what string, s selector) error
 }
 
 func (t *tab) waitFailed(wctx, ctx context.Context, what, why string, err error) error {
+	if errors.Is(wctx.Err(), context.Canceled) {
+		return failed(wctx, what, err)
+	}
 	if wctx.Err() != nil && ctx.Err() == nil {
 		return protocol.Errorf(protocol.CauseTimeout, "%s: %s before the deadline%s", what, why, t.state(ctx).note())
 	}

@@ -194,7 +194,7 @@ func (t *tab) addConsole(source, text, at string) {
 func (t *tab) onEvent(ev any) {
 	switch ev := ev.(type) {
 	case *fetch.EventRequestPaused:
-		go t.decide(ev)
+		go t.decide(ev, t.judge(ev))
 	case *network.EventRequestWillBeSent:
 		t.mu.Lock()
 		if len(t.requests) < 10*maxEntries {
@@ -340,30 +340,42 @@ func remoteText(a *runtime.RemoteObject) string {
 	return a.Description
 }
 
-func (t *tab) decide(ev *fetch.EventRequestPaused) {
-	ctx, cancel := context.WithTimeout(t.ctx, closeWait)
-	defer cancel()
+type verdict struct {
+	allowed bool
+	origin  string
+}
+
+func (t *tab) judge(ev *fetch.EventRequestPaused) verdict {
 	raw := ""
 	method := "GET"
 	if ev.Request != nil {
 		raw, method = ev.Request.URL, ev.Request.Method
 	}
 	ok, origin := t.d.allowedURL(raw)
-	if !ok {
-		t.mu.Lock()
-		seen := ev.NetworkID != "" && t.blocked[ev.NetworkID]
-		if ev.NetworkID != "" {
-			t.blocked[ev.NetworkID] = true
-		}
-		t.mu.Unlock()
-		if !seen {
-			t.addFailed(t.blockedEntry(raw, method, string(ev.ResourceType), origin))
-		}
+	if ok {
+		return verdict{allowed: true, origin: origin}
+	}
+	t.mu.Lock()
+	seen := ev.NetworkID != "" && t.blocked[ev.NetworkID]
+	if ev.NetworkID != "" {
+		t.blocked[ev.NetworkID] = true
+	}
+	t.mu.Unlock()
+	if !seen {
+		t.addFailed(t.blockedEntry(raw, method, string(ev.ResourceType), origin))
+	}
+	return verdict{origin: origin}
+}
+
+func (t *tab) decide(ev *fetch.EventRequestPaused, v verdict) {
+	ctx, cancel := context.WithTimeout(t.ctx, closeWait)
+	defer cancel()
+	if !v.allowed {
 		_, _ = chromedp.Call(ctx, fetch.FailRequest, fetch.FailRequestParams{RequestID: ev.RequestID, ErrorReason: network.ErrorReasonBlockedByClient})
 		return
 	}
 	params := fetch.ContinueRequestParams{RequestID: ev.RequestID}
-	if t.cred.header != "" && origin == t.d.baseOrigin && ev.Request != nil {
+	if t.cred.header != "" && v.origin == t.d.baseOrigin && ev.Request != nil {
 		var headers []*fetch.HeaderEntry
 		for _, name := range slices.Sorted(maps.Keys(ev.Request.Headers)) {
 			if strings.EqualFold(name, t.cred.header) {
