@@ -43,6 +43,7 @@ type Server struct {
 	logger  *log.Logger
 	version string
 
+	arrival sync.Mutex
 	mu      sync.Mutex
 	conns   map[*websocket.Conn]*Session
 	stopped bool
@@ -80,12 +81,7 @@ func (s *Server) Stop(wait time.Duration) {
 	maps.Copy(conns, s.conns)
 	s.mu.Unlock()
 	for c, sess := range conns {
-		s.journal.update(func() {
-			if sess.ClosedBy == "" {
-				sess.ClosedBy, sess.CloseCode, sess.CloseReason = "server", int(websocket.StatusGoingAway), stopReason
-			}
-		})
-		go func(c *websocket.Conn) { _ = c.Close(websocket.StatusGoingAway, stopReason) }(c)
+		go s.goAway(c, sess)
 	}
 	done := make(chan struct{})
 	go func() {
@@ -172,6 +168,7 @@ func (s *Server) handshake(w http.ResponseWriter, r *http.Request) {
 	}
 	var b Behaviour
 	name := "(unmatched)"
+	s.arrival.Lock()
 	if route != nil {
 		sess.Route, name, b = route.ID, route.ID, route.Behaviour
 		if sc := s.scripts.lookup(route.ID); sc != nil {
@@ -180,6 +177,7 @@ func (s *Server) handshake(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	seq := s.journal.add(sess)
+	s.arrival.Unlock()
 	line := fmt.Sprintf("session %d: GET %s -> %s", seq, escaped, name)
 	answer := func(status int, note, msg string) {
 		s.journal.update(func() { sess.Status = status })
@@ -305,6 +303,15 @@ func (s *Server) send(conn *websocket.Conn, frames []Frame, msg any, gone <-chan
 		}
 	}
 	return nil
+}
+
+func (s *Server) goAway(conn *websocket.Conn, sess *Session) {
+	s.journal.update(func() {
+		if sess.ClosedBy == "" {
+			sess.ClosedBy, sess.CloseCode, sess.CloseReason = "server", int(websocket.StatusGoingAway), stopReason
+		}
+	})
+	_ = conn.Close(websocket.StatusGoingAway, stopReason)
 }
 
 func (s *Server) closeWith(conn *websocket.Conn, sess *Session, c *CloseSpec, gone <-chan struct{}) {
@@ -443,9 +450,7 @@ func (s *Server) serve(conn *websocket.Conn, sess *Session, b Behaviour) {
 	}()
 	live := true
 	if err := s.send(conn, b.OnOpen, nil, in.gone); err != nil {
-		if !isGone(in.gone) {
-			return
-		}
+		_ = conn.CloseNow()
 		live = false
 	}
 	if live && b.Close != nil {
@@ -457,6 +462,9 @@ func (s *Server) serve(conn *websocket.Conn, sess *Session, b Behaviour) {
 	for {
 		m, ok := in.next(s.stop)
 		if !ok {
+			if !isGone(in.gone) {
+				s.goAway(conn, sess)
+			}
 			return
 		}
 		if m.binary {
@@ -484,9 +492,7 @@ func (s *Server) serve(conn *websocket.Conn, sess *Session, b Behaviour) {
 				break
 			}
 			if err := s.send(conn, rl.Reply, m.parsed, in.gone); err != nil {
-				if !isGone(in.gone) {
-					return
-				}
+				_ = conn.CloseNow()
 				live = false
 				break
 			}
@@ -623,7 +629,10 @@ func (s *Server) addScript(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("route %q is not in the route file (sha256 %s), so no session can match it; its routes are %s", route, s.routes.SHA256, s.routes.ids()), Code: "unknown_route"})
 		return
 	}
+	s.arrival.Lock()
 	sc, conflict := s.scripts.add(route, b, ttl)
+	last := s.journal.last()
+	s.arrival.Unlock()
 	if conflict != nil {
 		info := conflict.info()
 		writeJSON(w, http.StatusConflict, controlError{Error: fmt.Sprintf("route %s already has the active script %s, which expires at %s; a route takes one script at a time", route, conflict.ID, info.ExpiresAt), Code: "conflict", Script: &info})
@@ -631,7 +640,7 @@ func (s *Server) addScript(w http.ResponseWriter, r *http.Request) {
 	}
 	info := sc.info()
 	s.logf("script %s set on %s until %s", sc.ID, route, info.ExpiresAt)
-	writeJSON(w, http.StatusCreated, map[string]any{"id": sc.ID, "route": route, "expires_at": info.ExpiresAt, "last_seq": s.journal.last()})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": sc.ID, "route": route, "expires_at": info.ExpiresAt, "last_seq": last})
 }
 
 func forwarded(r *http.Request) bool {
