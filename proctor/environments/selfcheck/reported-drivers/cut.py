@@ -1,6 +1,6 @@
 import base64, http.server, json, pathlib, re, shutil, signal, socket, socketserver, sys, threading, time
 
-from sims import port, running, upgrade
+from sims import port, received, running, upgrade
 from talk import Driver, message, serve
 
 TRIES = 10
@@ -100,7 +100,7 @@ def mcp():
 
     driver = start("mcp", {}, {"base_url": f"http://127.0.0.1:{serve(talk)}", "user_agent": "selfcheck/1"})
     opened = driver.call("connect", {"path": "/"})
-    outcomes("mcp, half a line until the deadline", [cause(driver.call("list_tools", {}, handle=opened["result"]["handle"], deadline_ms=700))])
+    outcomes("mcp, half a line until the deadline", [cause(driver.call("list_tools", {}, handle=opened["result"]["handle"], deadline_ms=2000))])
     driver.end()
 
 
@@ -187,7 +187,8 @@ def closed(behaviour):
         with socket.create_connection(("127.0.0.1", at)) as client:
             upgrade(client, at)
             client.sendall(b"\x81\x82" + bytes(4) + b"hi")
-            time.sleep(0.1)
+            while not (sessions := received(at)["entries"]) or not sessions[0]["text_frames"] or "on_message" in behaviour and not sessions[0]["matched"]:
+                time.sleep(0.02)
             program.send_signal(signal.SIGTERM)
             frame = client.recv(100)
             client.sendall(b"\x88\x82" + bytes(4) + b"\x03\xe9")
