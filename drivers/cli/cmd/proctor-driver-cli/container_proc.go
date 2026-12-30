@@ -278,7 +278,7 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 }
 
 func (p *process) startedLate(ops *containerOps, pids started) error {
-	left := "; if Docker still starts it, the driver kills it"
+	left := "; if Docker still starts it, the driver kills it, unless the driver has ended by then"
 	if pids.program != 0 {
 		left = ""
 		p.pid, p.group, ops.group = pids.program, pids.group, pids.group
