@@ -182,7 +182,7 @@ func prove(ctx context.Context, o proveOptions, stdout, stderr io.Writer) (code 
 		if reader, err = newProofReader(rep, proofs, repo.Dir()); err != nil {
 			return refuse(exitError, err.Error())
 		}
-		doc = settleProofs(ctx, proofs, reader, solver, proofWorkers(len(proofs), stderr), o.another != "", shown)
+		doc = settleProofs(ctx, proofs, rep.Proofs, reader, solver, proofWorkers(len(proofs), stderr), o.another != "", shown)
 		if err := reader.Close(); err != nil {
 			doc.leaves(err, stderr)
 		}

@@ -31,6 +31,8 @@ type Reader struct {
 	mu        sync.Mutex
 	packages  map[string]*loaded
 	folder    string
+	sweeping  sync.Mutex
+	symbols   map[string][]symbolFile
 }
 
 type loaded struct {
@@ -42,6 +44,7 @@ type loaded struct {
 type source struct {
 	folder     string
 	version    string
+	goFlags    string
 	listed     listing
 	files      *token.FileSet
 	syntax     []*ast.File
@@ -105,7 +108,10 @@ func (r *Reader) Function(ctx context.Context, name string) (proof.Function, err
 	if err != nil {
 		return proof.Function{}, err
 	}
-	f, err := src.translate(decl)
+	var f translation
+	if short := src.translating(ctx, r, func() { f, err = src.translate(decl) }); short != nil {
+		return proof.Function{}, short
+	}
 	return f.Function, err
 }
 

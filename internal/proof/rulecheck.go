@@ -61,7 +61,8 @@ func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function,
 		t.Cases = append(t.Cases, free.padded(c, t.Cells))
 	}
 	var asked []Term
-	for i, part := range parts {
+	shared := newSharing()
+	for i, part := range slices.Backward(parts) {
 		names := free.before()
 		names.where, names.met = fmt.Sprintf("part %d", i), &met{}
 		b, err := bind(part, names)
@@ -70,7 +71,7 @@ func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function,
 		}
 		if kind := b.kind(); kind == truthKind || kind == numberKind || kind == nilableKind {
 			asked = append(asked, part)
-			t.want(b.expr)
+			shared.want(&t, b.expr)
 		}
 	}
 	table, err := q.table(ctx, t)
@@ -88,7 +89,7 @@ func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function,
 		for i, part := range asked {
 			vs := known(names)
 			exact, err := vs.calculate(part)
-			if _, outside := errors.AsType[*outsideError](err); outside || errors.Is(err, errTooMuch) || *vs.reach > int64(t.Cells) && len(free.Memories) > 0 {
+			if _, misused := errors.AsType[*misuseError](err); misused || errors.Is(err, errTooMuch) || *vs.reach > int64(t.Cells) && len(free.Memories) > 0 {
 				continue
 			}
 			if err != nil {

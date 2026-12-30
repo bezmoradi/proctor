@@ -161,6 +161,45 @@ proctor env down                    # down for each instance this checkout keeps
 - `env up`, `env down` and `env status` take `--json` for a script or an agent, which prints [the env report](../reference/reports.md#the-env-report) instead of these lines.
 - Proctor holds an instance's process group only while a command runs. A process `up` started with `&` that still runs when `env up` ends keeps running, and the `Instance:` line names it; `down` must stop it, since Proctor can't once it has let the group go. [Processes on the host](#processes-on-the-host) shows how.
 
+### When getting ready is the slow part
+
+Above its result, a local run says where the time went, and its report has the same numbers as `instances.timing`:
+
+```text
+Time: 2.1s checking the suite, 1m12s preparing, 3s starting, 41s waiting for other runs, 9s on scenarios
+```
+
+- `checking the suite` is Proctor's own part: reading and checking every specification, and asking the drivers about their steps.
+- `preparing` is the `prepare` script. `starting` is the `up` script and `on scenarios` the scenarios with their drivers and fixtures, both of the slowest instance.
+- `waiting for other runs` is no script's fault: another run held `prepare` or the instance numbers.
+
+A part that took no time or didn't run, such as `prepare` with `--reuse-instance`, is left out. With `--brief` the line appears only when everything before the scenarios took longer than they did, and more than 10 seconds.
+
+When `prepare` and `up` alone took that long, the run also names the slowest script on stderr, with `--brief` and `--json` too. It is only a hint: the result and the exit code stay the same. To make such a run shorter:
+
+- **Build only what changed.** Give the build a cache that stays between runs: a compiler's own cache, a layer cache for an image, or a folder of your own beside the repository. `PROCTOR_SHARED_DIR` belongs to one checkout and stays too. The script must still notice every change, or the scenarios judge old code. [Build only what changed](#build-only-what-changed) shows how.
+- **Build separate parts side by side** in `prepare`, with `&` and a `wait` for each process id, so a build that fails still fails the script.
+- **Keep an instance up** with `proctor env up` and run against it with `--reuse-instance` ([above](#keep-an-environment-up)), as long as only the specifications change. Such a run doesn't build the application again.
+
+### Build only what changed
+
+Let the build tool decide what changed, since it knows every input. A check of your own, such as comparing file times, misses a deleted file or a new version of a dependency, and the scenarios then judge old code.
+
+Go skips linking when the program at its `-o` path is already the one it would build. So build to the place where the program stays:
+
+```sh
+mkdir -p "$PROCTOR_SHARED_DIR/bin"
+go build -o "$PROCTOR_SHARED_DIR/bin/payments" ./cmd/payments
+```
+
+These make it link again each time, though nothing changed:
+
+- **`go build -o payments.part` and then `mv payments.part payments`:** Go looks for the program at the `-o` path and finds nothing there.
+- **`-ldflags` with a value that is new each time,** such as the time of the build.
+- **`-ldflags=-buildid=`:** the program no longer says what it was built from.
+
+While one run prepares, an instance of another run can still use the program. If your runs overlap, have `up` copy it into `$PROCTOR_INSTANCE_DIR` and start the copy.
+
 ## Processes on the host
 
 A program `up` starts on the host, such as the application itself or a [simulator](../concepts.md#drivers-fakes-and-simulators), runs in the background, with standard input from `/dev/null` and its output in a log of the instance's folder; `up` records its process ID there for `down`:
@@ -189,15 +228,14 @@ fi
 `up` returns only when what it started is ready, or the first scenario fails against a half-started application. `docker compose up --wait` waits until every service with a health check is healthy, so give every long-running service one that passes only once it serves: the [MongoDB](#mongodb) and [Cassandra](#cassandra) checks below show how a check can pass too early. For a program on the host, try until it answers, with a deadline:
 
 ```sh
-tries=0
+deadline=$(($(date +%s) + 30))
 until curl -fs --noproxy '*' -o /dev/null --max-time 2 "http://127.0.0.1:$(port 1)/healthz"; do
-  tries=$((tries + 1))
-  if [ "$tries" -ge 30 ]; then
+  if [ "$(date +%s)" -ge "$deadline" ]; then
     echo "payments didn't answer within 30 s; its log:" >&2
     tail -n 20 "$PROCTOR_INSTANCE_DIR/payments.log" >&2
     exit 1
   fi
-  sleep 1
+  sleep 0.1
 done
 ```
 

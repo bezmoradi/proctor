@@ -12,7 +12,7 @@ drivers:
     official: cli
     policy:
       commands:
-        beat: { program: sh, args: [-c, 'until [ -e "$tmp/stop" ]; do echo beat >>"$tmp/beats"; sleep 0.1; done'], kind: observe }
+        beat: { program: sh, args: [-c, 'echo \$\$ >"$tmp/beating"; until [ -e "$tmp/stop" ]; do echo beat >>"$tmp/beats"; sleep 0.1; done'], kind: observe }
 Y
 cat >proctor/specs/a.yaml <<'Y'
 scenarios:
@@ -37,9 +37,15 @@ done
 kill -TERM "$run"
 wait "$run"
 echo "interrupted: exit $?"
-sleep 1
-before=$(beats)
-sleep 1
-if [ "$(beats)" -eq "$before" ]; then echo "the command ended with the run"; else echo "the command still runs"; fi
-touch "$tmp/stop"
-sleep 1
+tries=0
+while kill -0 "$(cat "$tmp/beating")" 2>/dev/null && [ "$tries" -lt 30 ]; do
+	tries=$((tries + 1))
+	sleep 0.1
+done
+if [ "$tries" -lt 30 ]; then
+	echo "the command ended with the run"
+else
+	echo "the command still runs"
+	touch "$tmp/stop"
+	sleep 1
+fi

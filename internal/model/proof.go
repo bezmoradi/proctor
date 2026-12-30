@@ -1,5 +1,7 @@
 package model
 
+import "slices"
+
 type ProofFile struct {
 	Proofs []Proof `yaml:"proofs"`
 }
@@ -14,6 +16,14 @@ type Proof struct {
 	Loops    []ProofLoop   `yaml:"loops"`
 	Mutants  []ProofMutant `yaml:"mutants"`
 	File     string        `yaml:"-"`
+}
+
+func (p Proof) Rules() []string {
+	out := slices.Concat(p.Requires, p.Ensures, p.Refuses)
+	for _, l := range p.Loops {
+		out = append(append(out, l.Keeps...), l.Decreases)
+	}
+	return out
 }
 
 type ProofMutant struct {

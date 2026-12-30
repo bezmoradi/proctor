@@ -45,10 +45,43 @@ type met struct {
 }
 
 type access struct {
-	text, list string
-	guards     []Expr
-	bound      []Variable
-	outside    Expr
+	text    string
+	wrong   misuse
+	guards  []Expr
+	bound   []Variable
+	outside Expr
+}
+
+type misuse struct {
+	list, divisor string
+}
+
+func (m misuse) is() string {
+	if m.divisor != "" {
+		return "divides by zero"
+	}
+	return "reads outside " + m.list
+}
+
+func (m misuse) isNot() string {
+	if m.divisor != "" {
+		return "doesn't divide by zero"
+	}
+	return "doesn't read outside " + m.list
+}
+
+func (m misuse) in(text, reads, divides string) string {
+	if m.divisor != "" {
+		return divides + " by zero in " + text
+	}
+	return reads + " " + text + " outside " + m.list
+}
+
+func (m misuse) guard() string {
+	if m.divisor != "" {
+		return m.divisor + " != 0 &&"
+	}
+	return "len(" + m.list + ") > 0 &&"
 }
 
 func bindRule(t Term, names scope) (Expr, []access, error) {
@@ -89,6 +122,8 @@ func bind(t Term, names scope) (bound, error) {
 		args[i] = b
 	}
 	switch t.Op {
+	case NoOverflow:
+		return bound{}, at(t, "%s() stands alone in a rule of ensures", NoOverflow)
 	case "len", "index", "slice", "sorted", "sameItems", "apart", "count":
 		return bindOnLists(t, args, names)
 	case "!":
@@ -111,6 +146,11 @@ func bind(t Term, names scope) (bound, error) {
 			return bound{}, err
 		}
 		return arithmetic(t, args)
+	case "/", "%":
+		if err := want(t, args, false, "numbers"); err != nil {
+			return bound{}, err
+		}
+		return divide(t, args, names)
 	}
 	return bound{}, at(t, "%s isn't an operator of a rule", t.Op)
 }
@@ -143,7 +183,7 @@ func bindName(t Term, names scope) (bound, error) {
 		if v.Type.IsBool() {
 			return bound{expr: names.ruled(v, v.Within)}, nil
 		}
-		lo, hi := limits(v.Type)
+		lo, hi := Limits(v.Type)
 		return number(t, lo, hi, func(w Type) Expr { return widen(names.ruled(v, v.Within), w) })
 	}
 	switch t.Name {
@@ -182,19 +222,23 @@ func compare(t Term, args []bound, names scope) (bound, error) {
 		w := Type{Bits: max(x.Type.Bits, y.Type.Bits), Signed: true}
 		x, y = widen(x, w), widen(y, w)
 	}
-	switch t.Op {
+	return bound{expr: related(t.Op, x, y)}, nil
+}
+
+func related(op string, x, y Expr) Expr {
+	switch op {
 	case "==":
-		return bound{expr: Apply(OpEq, Bool, x, y)}, nil
+		return Apply(OpEq, Bool, x, y)
 	case "!=":
-		return bound{expr: Not(Apply(OpEq, Bool, x, y))}, nil
+		return Not(Apply(OpEq, Bool, x, y))
 	case "<":
-		return bound{expr: Apply(OpLt, Bool, x, y)}, nil
+		return Apply(OpLt, Bool, x, y)
 	case "<=":
-		return bound{expr: Apply(OpLe, Bool, x, y)}, nil
+		return Apply(OpLe, Bool, x, y)
 	case ">":
-		return bound{expr: Apply(OpLt, Bool, y, x)}, nil
+		return Apply(OpLt, Bool, y, x)
 	}
-	return bound{expr: Apply(OpLe, Bool, y, x)}, nil
+	return Apply(OpLe, Bool, y, x)
 }
 
 func arithmetic(t Term, args []bound) (bound, error) {
@@ -304,7 +348,7 @@ func signedBits(n *big.Int) int {
 	return n.BitLen() + 1
 }
 
-func limits(t Type) (lo, hi *big.Int) {
+func Limits(t Type) (lo, hi *big.Int) {
 	one := big.NewInt(1)
 	if t.Signed {
 		half := new(big.Int).Lsh(one, uint(t.Bits-1))

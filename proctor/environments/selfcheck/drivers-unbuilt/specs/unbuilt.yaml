@@ -1,0 +1,158 @@
+scenarios:
+  - id: UB-001
+    name: a respond step's second answer can't be built, and a later step reads the simulator
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with: { route: messages, answers: [{ anthropic: { text: First. } }, { anthropic: { content: [{ compaction: { content: A summary. } }] } }] }
+        expect: { equal: { $.active: true } }
+      - id: one
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "one-${run.id}" }] } }
+        expect: { equal: { $.status: 200, $.body.type: message } }
+      - id: two
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "two-${run.id}" }] } }
+        expect: { equal: { $.status: 500 } }
+      - id: read
+        do: vendor.received
+        with: { where: { $.route: compacted }, after: "${mark}" }
+        expect: { equal: { $.unmatched: 0 } }
+
+  - id: UB-002
+    name: a respond step's second answer can't be built, and no later step reads the simulator
+    steps:
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with: { route: messages, answers: [{ anthropic: { text: First. } }, { anthropic: { content: [{ compaction: { content: A summary. } }] } }] }
+        expect: { equal: { $.active: true } }
+      - id: one
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "one-${run.id}" }] } }
+        expect: { equal: { $.status: 200, $.body.type: message } }
+      - id: two
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "two-${run.id}" }] } }
+        expect: { equal: { $.status: 500 } }
+
+  - id: UB-003
+    name: a route's own answer can't be built, and a later step reads the simulator
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: ask
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /compacted/v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "own-${run.id}" }] } }
+        expect: { equal: { $.status: 500 } }
+      - id: read
+        do: vendor.received
+        with: { where: { $.route: messages }, after: "${mark}" }
+        expect: { equal: { $.unmatched: 0 } }
+
+  - id: UB-004
+    name: a respond step's second answer can't be built, and a later step fails
+    steps:
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with: { route: messages, answers: [{ anthropic: { text: First. } }, { anthropic: { content: [{ compaction: { content: A summary. } }] } }] }
+        expect: { equal: { $.active: true } }
+      - id: one
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "one-${run.id}" }] } }
+        expect: { equal: { $.status: 200, $.body.type: message } }
+      - id: two
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "two-${run.id}" }] } }
+        expect: { equal: { $.status: 200, $.body.type: message } }
+
+  - id: UB-005
+    name: the answers of a later scenario are built, and what an earlier one gave doesn't count
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: ask
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "fine-${run.id}" }] } }
+        expect: { equal: { $.status: 200, $.body.type: message } }
+      - id: read
+        do: vendor.received
+        with: { where: { $.route: messages }, after: "${mark}" }
+        expect: { equal: { $.unmatched: 0 } }
+
+  - id: UB-006
+    name: an answer can't be built, and the simulator's log drops the request before the scenario ends
+    steps:
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with: { route: messages, answers: [{ anthropic: { text: First. } }, { anthropic: { content: [{ compaction: { content: A summary. } }] } }] }
+        expect: { equal: { $.active: true } }
+      - id: one
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "one-${run.id}" }] } }
+        expect: { equal: { $.status: 200, $.body.type: message } }
+      - id: two
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "two-${run.id}" }] } }
+        expect: { equal: { $.status: 500 } }
+      - id: many
+        do: client.run
+        with: { command: many }
+        timeout: 50s
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "statuses [200]\n" } }
+
+  - id: UB-007
+    name: every answer is built, and the simulator's log drops the request before the scenario ends
+    steps:
+      - id: answer
+        do: vendor.respond
+        as: answer
+        with: { route: messages, answers: [{ anthropic: { text: First. } }] }
+        expect: { equal: { $.active: true } }
+      - id: one
+        do: app.request
+        identity: anonymous
+        with: { method: POST, path: /v1/messages, body: { model: m-fixture, max_tokens: 16, messages: [{ role: user, content: "one-${run.id}" }] } }
+        expect: { equal: { $.status: 200, $.body.type: message } }
+      - id: many
+        do: client.run
+        with: { command: many }
+        timeout: 50s
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "statuses [200]\n" } }
+
+  - id: UB-008
+    name: a tool call's id can't be built from a value that the route file hides
+    steps:
+      - id: mark
+        do: vendor.received
+        expect: { present: [$.last_seq] }
+        save: { mark: $.last_seq }
+      - id: ask
+        do: client.run
+        with: { command: keyed }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "status 500\n" } }
+      - id: read
+        do: vendor.received
+        with: { after: "${mark}" }
+        expect: { equal: { $.unmatched: 0 } }

@@ -48,6 +48,7 @@ type runOptions struct {
 	tree                                *treeState
 	reportTo                            reportTarget
 	log                                 logChoice
+	began                               time.Time
 }
 
 type treeState struct {
@@ -141,7 +142,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.BoolVar(&o.githubEvent, "github-event", false, "with --authoritative: take the base or pull request head from this GitHub Actions job's event (GITHUB_EVENT_NAME and GITHUB_EVENT_PATH); instead of --base and --pr-head")
 	f.StringVar(&o.report, "report", "", "where to write the JSON report: required with --authoritative; in local mode it gets the document --json prints, with mode 0600")
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each scenario finishes")
-	f.BoolVar(&o.brief, "brief", false, "print one line for each scenario that didn't pass, with its first failing or erroring step and that step's first failed assertion, expected and actual, then the RESULT line, and no progress lines; for agents and scripts; not with --json")
+	f.BoolVar(&o.brief, "brief", false, "print one line for each scenario that didn't pass, with its first failing or erroring step and that step's first failed assertion, expected and actual, then the RESULT line, and no progress lines; above RESULT a Time line, only when getting ready took longer than the scenarios and more than 10 seconds; for agents and scripts; not with --json")
 	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23), and the run take the environment from the tested commit")
 	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
@@ -156,6 +157,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 }
 
 func run(o runOptions, stdout, stderr io.Writer) (code int) {
+	o.began = time.Now()
 	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
 	log := newRunLog("run", o.log, stdout, stderr)

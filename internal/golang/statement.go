@@ -230,8 +230,7 @@ func (t *translator) assignment(s *ast.AssignStmt) error {
 			return err
 		}
 	}
-	t.put(s.Pos(), spots, values)
-	return nil
+	return t.put(s.Pos(), spots, values)
 }
 
 func (t *translator) appendsTo(s *ast.AssignStmt) (bool, error) {
@@ -280,7 +279,7 @@ func (t *translator) compound(s *ast.AssignStmt, op token.Token) error {
 		x, err = t.extended(x, s)
 	} else if _, plain := typeOf(of); plain {
 		var result proof.Expr
-		result, err = t.binary(op, s.TokPos, x.parts[0], s.Rhs[0])
+		result, err = t.binary(op, s, s.TokPos, x.parts[0], s.Rhs[0])
 		x = known(of, result)
 	} else {
 		err = t.unsupported(t.describe(s.Lhs[0]), s.Pos())
@@ -295,8 +294,7 @@ func (t *translator) keep(at token.Pos, e ast.Expr, target *spot, v value) error
 	if target == nil {
 		return t.store(e, v)
 	}
-	t.put(at, []*spot{target}, []value{v})
-	return nil
+	return t.put(at, []*spot{target}, []value{v})
 }
 
 func (t *translator) changesRead(targets []ast.Expr, spots []*spot) bool {
@@ -402,6 +400,12 @@ func (t *translator) store(e ast.Expr, v value) error {
 	if to.to != nil || !to.stored {
 		return t.unsupported("an assignment to "+t.describe(e), e.Pos())
 	}
+	if to.given != "" {
+		if err := t.overwrites(to.of, e.Pos()); err != nil {
+			return err
+		}
+		t.setsUnread(to.given, to.of)
+	}
 	t.assign(e.Pos(), to.vars, v.parts)
 	return nil
 }
@@ -438,7 +442,9 @@ func (t *translator) incDec(s *ast.IncDecStmt) error {
 	if s.Tok == token.DEC {
 		op = proof.OpSub
 	}
-	next := proof.Apply(op, x.Type, x, proof.Const(x.Type, big.NewInt(1)))
+	one := proof.Const(x.Type, big.NewInt(1))
+	t.mayWrap(op, s, s.TokPos, x, one)
+	next := proof.Apply(op, x.Type, x, one)
 	return t.keep(s.Pos(), s.X, target, known(t.src.info.TypeOf(s.X), next))
 }
 

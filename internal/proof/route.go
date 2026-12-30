@@ -72,7 +72,7 @@ func (q *inquiry) follow(ctx context.Context) (Verdict, error) {
 	case err != nil:
 		return Verdict{}, err
 	case failed == nil:
-		q.ruled = true
+		q.ruled, q.byRule = true, proven
 		return q.compareByRules(ctx, proven)
 	case failed.input != nil:
 		return q.confirmFollowed(ctx, *failed.input)
@@ -156,12 +156,12 @@ func (q *inquiry) checkAccess(ctx context.Context, free *view, i, k int) error {
 		if _, err := q.examine(c); err != nil {
 			return err
 		}
-		return fmt.Errorf("Z3 found that %s in %s reads outside %s for %s, but by exact arithmetic it doesn't; %s", a.text, q.requires[i].text, a.list, q.function.shown(c), ourMistake)
+		return fmt.Errorf("Z3 found that %s in %s %s for %s, but by exact arithmetic it doesn't; %s", a.text, q.requires[i].text, a.wrong.is(), q.function.shown(c), ourMistake)
 	}
 	if answer.Undecided != "" {
-		return fmt.Errorf("whether %s in %s reads outside %s: %s", a.text, q.requires[i].text, a.list, answer.Undecided)
+		return fmt.Errorf("whether %s in %s %s: %s", a.text, q.requires[i].text, a.wrong.is(), answer.Undecided)
 	}
-	return fmt.Errorf("%s in %s reads outside %s, but only for lists too long to show; put a condition before it", a.text, q.requires[i].text, a.list)
+	return fmt.Errorf("%s in %s %s, but only for an input Proctor can't show; put a condition before it", a.text, q.requires[i].text, a.wrong.is())
 }
 
 func (q *inquiry) examine(c Case) (*study, error) {
@@ -190,11 +190,11 @@ func (q *inquiry) examine(c Case) (*study, error) {
 }
 
 func (r rule) misread(err error, input string) error {
-	outside, ok := errors.AsType[*outsideError](err)
+	misused, ok := errors.AsType[*misuseError](err)
 	if !ok {
 		return err
 	}
-	return r.refusal(fmt.Errorf("%w for %s; put a condition before it, such as len(%s) > 0 &&", outside, input, outside.list))
+	return r.refusal(fmt.Errorf("%w for %s; put a condition before it, such as %s", misused, input, misused.wrong.guard()))
 }
 
 func (q *inquiry) studyAll() error {
@@ -262,7 +262,7 @@ func (q *inquiry) take(s *study, run followed) error {
 }
 
 func (q *inquiry) broken(s *study) (*doubt, error) {
-	if !s.allowed || s.run.Panic != "" && q.pastPanics {
+	if !s.allowed || s.run.Panic != "" && q.pastPanics && !isOverflow(s.run.Panic) {
 		return nil, nil
 	}
 	if s.run.Panic != "" {
@@ -690,7 +690,7 @@ func (q *inquiry) confirmFollowed(ctx context.Context, c Case) (Verdict, error) 
 	if s.breaks == nil {
 		return Verdict{}, fmt.Errorf("Z3 found that %s breaks a rule, but by exact arithmetic it doesn't; %s", q.function.shown(c), ourMistake)
 	}
-	v := Verdict{Result: Broken, Breaks: s.breaks.breaks, Panics: s.breaks.rule == nil, Input: q.function.shownGiven(c)}
+	v := Verdict{Result: Broken, Breaks: s.breaks.breaks, Panics: s.breaks.isPanic(), Input: q.function.shownGiven(c)}
 	if s.breaks.rule != nil {
 		v.Gives = q.function.toldResults(c, outcomes[0])
 	}

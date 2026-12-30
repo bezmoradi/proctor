@@ -168,7 +168,17 @@ for name in "$@"; do
 		sed 's/A-001/B-001/' proctor/s.yaml >proctor/t.yaml
 		echo '  - { id: t, path: t.yaml }' >>proctor/manifest.yaml
 		commit instances
-		echo "[ \"\$PROCTOR_INSTANCE\" != 2 ] || { sleep 2; echo two >app.txt; }" >.git/up
+		echo ': >.git/began' >.git/during
+		cat >.git/up <<'U'
+if [ "$PROCTOR_INSTANCE" = 2 ]; then
+	n=0
+	until [ -e .git/began ] || [ "$n" -ge 100 ]; do
+		n=$((n + 1))
+		sleep 0.1
+	done
+	echo two >app.txt
+fi
+U
 		set -- --instances 2
 		;;
 	reused)

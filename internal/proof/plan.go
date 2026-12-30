@@ -34,7 +34,7 @@ func parseLoops(entries []LoopRules, reader Reader) ([]plan, error) {
 			continue
 		}
 		r := rule{where: where + ".decreases", text: e.Decreases}
-		if r.term, err = reader.Rule(e.Decreases); err != nil {
+		if r.term, err = readTerm(e.Decreases, reader); err != nil {
 			return nil, r.refusal(err)
 		}
 		out[i].decreases = &r

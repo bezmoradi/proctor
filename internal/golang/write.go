@@ -13,6 +13,7 @@ import (
 
 const (
 	mostItems     = 256
+	largeBytes    = 1 << 30
 	makeLength    = "makeslice: len out of range"
 	makeCapacity  = "makeslice: cap out of range"
 	growLength    = "growslice: len out of range"
@@ -26,6 +27,7 @@ type spot struct {
 	memory *memory
 	index  proof.Expr
 	of     types.Type
+	field  string
 	leaves span
 	at     token.Pos
 }
@@ -98,6 +100,7 @@ func (t *translator) spot(e ast.Expr) (*spot, error) {
 			part := t.src.layoutOf(s.of).fields[i]
 			s.leaves = span{s.leaves.from + part.from, s.leaves.from + part.to}
 			s.of = fields.Field(i).Type()
+			s.field += "." + fields.Field(i).Name()
 		}
 		return s, nil
 	}
@@ -119,12 +122,15 @@ func (t *translator) held(s *spot) value {
 	return out
 }
 
-func (t *translator) put(at token.Pos, spots []*spot, values []value) {
+func (t *translator) put(at token.Pos, spots []*spot, values []value) error {
 	var w writes
 	place := map[string]int{}
 	for i, s := range spots {
 		if s == nil {
 			continue
+		}
+		if err := t.overwritesItem(s.memory, s.field, s.of, at); err != nil {
+			return err
 		}
 		for k, v := range s.memory.vars[s.leaves.from:s.leaves.to] {
 			n, written := place[v.Name]
@@ -137,6 +143,7 @@ func (t *translator) put(at token.Pos, spots []*spot, values []value) {
 		}
 	}
 	t.write(at, w)
+	return nil
 }
 
 func (t *translator) pin(s *spot) {
@@ -322,8 +329,16 @@ func (t *translator) made(e *ast.CallExpr, of types.Type) (value, error) {
 		capacity = asNumber(sizes[1])
 		t.unlessFits(e.Pos(), proof.Both(within(sizes[1], most, proof.OpLe), proof.Apply(proof.OpLe, proof.Bool, length, capacity)), makeCapacity)
 	}
+	t.large(e.Pos(), m, capacity)
 	start, _ := t.claim(e.Pos(), capacity, capacity)
 	return t.allocate(e.Pos(), of, m, start, length, capacity, true), nil
+}
+
+func (t *translator) large(at token.Pos, m *memory, items proof.Expr) {
+	fits := proof.Apply(proof.OpLe, proof.Bool, items, numberOf(largeBytes/m.size))
+	if !alwaysFits(fits) {
+		t.steps = append(t.steps, proof.Step{Kind: proof.StepLarge, Place: t.src.place(at), Condition: proof.Not(fits)})
+	}
 }
 
 func (t *translator) unlessFits(at token.Pos, fits proof.Expr, what string) {
@@ -357,6 +372,9 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	if err != nil {
 		return value{}, err
 	}
+	if err := t.overwritesItem(m, "", m.of, e.Pos()); err != nil {
+		return value{}, err
+	}
 	base, err := t.give(e.Args[0], of)
 	if err != nil {
 		return value{}, err
@@ -364,7 +382,9 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	x := listOf(base.parts)
 	var more piece
 	if size := t.addedByMake(e); size != nil {
-		more.blank, err = t.added(e.Pos(), size, x, mostBytes/m.size)
+		if more.blank, err = t.added(e.Pos(), size, x, mostBytes/m.size); err == nil {
+			t.large(e.Pos(), m, more.blank)
+		}
 	} else if e.Ellipsis.IsValid() {
 		more, err = t.piece(e.Args[1])
 	} else {
@@ -494,6 +514,9 @@ func (t *translator) copied(e *ast.CallExpr) (proof.Expr, error) {
 		if err != nil {
 			return err
 		}
+		if err := t.overwritesItem(into, "", into.of, e.Pos()); err != nil {
+			return err
+		}
 		source, err := t.memory(itemOf(y.of), e.Pos())
 		if err != nil {
 			return err
@@ -522,6 +545,9 @@ func (t *translator) cleared(e *ast.CallExpr) error {
 		}
 		m, err := t.memory(itemOf(of), e.Pos())
 		if err != nil {
+			return err
+		}
+		if err := t.overwritesItem(m, "", m.of, e.Pos()); err != nil {
 			return err
 		}
 		from := listOf(x.parts)

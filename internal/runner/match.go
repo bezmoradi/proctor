@@ -720,6 +720,21 @@ func absentParent(c check, fact any) (string, bool) {
 	return "", false
 }
 
+func likeAbsent(c check, fact any) string {
+	segs := c.path.Segments()
+	last := segs[len(segs)-1]
+	if last.IsIndex || len(segs) < 2 {
+		return ""
+	}
+	parent := c.path.Prefix(len(segs) - 1)
+	fields, _ := parent.Lookup(fact).Value.(map[string]any)
+	like := schema.Mistyped(last.Name, slices.Sorted(maps.Keys(fields)))
+	if like == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s has %s, which is written almost like %s, and absent passes for a mistyped path; if you meant that field, correct the path", parent, like, last.Name)
+}
+
 func parentKind(segs []expr.Segment) string {
 	if segs[len(segs)-1].IsIndex {
 		return "a list"
@@ -937,6 +952,8 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		} else if why, unjudged := absentParent(c, fact); unjudged {
 			a.unjudged = fmt.Sprintf("the field above %s isn't there as an object or list, so absent on it can't be judged", claimed)
 			fail(why)
+		} else if !r.hiddenTarget(c.target, red) {
+			a.Note = likeAbsent(c, fact)
 		}
 	case "keys":
 		want := c.want.([]string)

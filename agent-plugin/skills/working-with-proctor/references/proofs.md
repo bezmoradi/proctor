@@ -54,10 +54,12 @@ With `result <= limit` alone, a function that never charges anything is PROVEN. 
 
 ## Read the result
 
-- **PROVEN**: the rules hold. It isn't finished while a `note:` stands under it. No note doesn't mean the rules say enough, since Proctor looks for weak ones only [with a small amount of work](../../../../docs/reference/proofs.md#notes). And each promise after `trusts: callers keep to` is yours to check at the callers.
+- **PROVEN**: the rules hold. It isn't finished while a `note:` stands under it. No note doesn't mean the rules say enough, since Proctor looks for weak ones only [with a small amount of work](../../../../docs/reference/proofs.md#notes). And each promise after `trusts: callers keep to` is yours to check at the callers, as is each field that `the function may set` in the same line: no rule can read it, so read the code.
 - **BROKEN**: the input shown is real. Decide from the requirement whether the code or the rule is wrong. A `refuses` entry that breaks means the rules say too little.
 - **UNKNOWN**: nothing is shown, neither way. It is never a pass. The `why:` line says what is missing.
 - **INVALID**: the proof itself is wrong, and nothing was checked.
+
+**Arithmetic that must not wrap:** when the requirement speaks of amounts, sizes or positions, add `noOverflow()` alone as a rule of `ensures`: it finds a sum or a product that leaves the range of its type inside the function, also when the result happens to be right ([Arithmetic that wraps](../../../../docs/reference/proofs.md#arithmetic-that-wraps)).
 
 **Never weaken a rule to get PROVEN.** Don't remove a rule, a `refuses` entry or a mutant, don't loosen one, and don't add a `requires` that leaves out the input that failed, unless the requirement rules that input out. `proctor diff` lists each of these as a weakening. If the function can't meet the requirement, stop and tell the user.
 
@@ -67,11 +69,15 @@ With `result <= limit` alone, a function that never charges anything is PROVEN. 
 |---|---|---|
 | `note: "result == result" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be` | the rule checks nothing | what the result must be |
 | `note: "result <= limit \|\| result == 7" holds without "result == 7"; leave that part out, since it only lets wrong results pass` | a loophole the function never needs | the rule without that part |
+| `note: "err != nil \|\| result > 0" never asks for "result > 0", …` or `… never looks at an item, …` | the function always fails, or the list is always empty, so the rule checks nothing | whether the function is meant to do that; if so, a rule that says it |
 | `note: the proof holds without requires "amount <= 1000000"; leave it out, so callers needn't keep to it` | the proof covers less than it could | `requires` without that rule |
+| `note: the function can change a.seen, and no ensures of a proof of it names after(a.seen); say there what may become of it` | a change nobody agreed to can hide there | what the requirement says of the field, such as `err == nil \|\| after(a.seen) == a.seen`. If the requirement says nothing of it, ask |
+| `note: for x = 0, the call of calc.Half at calc/calc.go:7:9 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it` | a caller that doesn't keep to what a proof takes for granted | the call, if the requirement of the called function rules the input out; else a proof of that function for these inputs |
 | `breaks: refuses "…": the rules of ensures accept result = 4; make them ask for more` | the rules let a wrong result pass | a stricter rule, and keep the entry |
 | `survived` … `why: the proof is PROVEN with this edit too: make ensures ask for more, or, if the edit changes nothing the function does, remove the mutant` | no rule notices the defect | a rule about what the edit changes |
 | `killed_by_panic` | the edit makes the function panic, which breaks any proof, so no rule was tested | a mutant that returns a wrong result |
 | `breaks: it panics: invalid memory address or nil pointer dereference, at …` | nil is an allowed input | a check in the code, or `a != nil` under `requires` when no caller may pass nil |
 | `it needs a rule under loops to show result == 2 * n: …` | Proctor can't follow the loop to its end | what stays true after each turn, as `keeps` under [`loops`](../../../../docs/reference/proofs.md#rules-at-a-loop) |
 | `PRF-03: ensures[0] "…": prices[0] reads outside prices for prices = []; put a condition before it, such as len(prices) > 0 &&` | the rule itself reads outside the list | the condition, before the read |
+| `PRF-03: ensures[0] "…": total / people divides by zero for total = 0, people = 0; put a condition before it, such as people != 0 &&` | the rule itself divides by zero | the condition, before the division, or `people != 0` in `requires` if the function may take it for granted |
 | `PRF-04: no input meets requires, so any rule would hold; correct requires` | the rules of `requires` contradict each other | `requires` that a real call meets |

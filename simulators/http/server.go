@@ -159,9 +159,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 		s.routes.base(w.Header(), r)
 		payload, served, err := fault.Answer.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
 		if err != nil {
-			s.journal.answered(e, http.StatusInternalServerError, fault)
-			s.logf("%s 500 (%s could not be rendered: %v)", line, fault.describe(), err)
-			http.Error(w, SimName+": the answer could not be rendered", http.StatusInternalServerError)
+			s.unbuilt(w, e, line, fault.describe(), err, fault)
 			return
 		}
 		s.memory.remember(served)
@@ -202,9 +200,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	s.routes.base(w.Header(), r)
 	payload, served, err := route.render(w.Header(), answerInput{params: params, query: in.query, body: in.body, hasJSON: in.hasJSON, seq: seq})
 	if err != nil {
-		s.journal.answered(e, http.StatusInternalServerError, fault)
-		s.logf("%s 500 (the answer could not be rendered: %v)", line, err)
-		http.Error(w, SimName+": the route's answer could not be rendered", http.StatusInternalServerError)
+		s.unbuilt(w, e, line, "the route's own answer", err, fault)
 		return
 	}
 	s.memory.remember(served)
@@ -216,6 +212,12 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request, tunnel string)
 	s.logf("%s %d%s", line, route.status, suffix)
 	w.WriteHeader(route.status)
 	writeBody(w, r, route, payload)
+}
+
+func (s *Server) unbuilt(w http.ResponseWriter, e *Entry, line, which string, why error, fault *Fault) {
+	s.journal.unbuilt(e, which, why, fault)
+	s.logf("%s 500 (%s)", line, e.Unbuilt)
+	http.Error(w, SimName+": "+e.Unbuilt, http.StatusInternalServerError)
 }
 
 func (r *Route) streamNote() string {
@@ -421,6 +423,12 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.received(w, r)
+	case p == fakerec.UnbuiltPath:
+		if !read {
+			notAllowed(w, "GET, HEAD")
+			return
+		}
+		s.unbuiltAnswers(w, r)
 	case p == FaultsPath:
 		switch {
 		case read:
@@ -453,7 +461,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		s.logf("reset: the request log and the faults were cleared (seq continues after %d)", s.journal.last())
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s, %s, %s and %s", SimName, p, RoutesPath, ReceivedPath, FaultsPath, ResetPath), Code: "unknown_endpoint"})
+		writeJSON(w, http.StatusNotFound, controlError{Error: fmt.Sprintf("%s has no control endpoint %s; it has %s, %s, %s, %s and %s", SimName, p, RoutesPath, ReceivedPath, fakerec.UnbuiltPath, FaultsPath, ResetPath), Code: "unknown_endpoint"})
 	}
 }
 
@@ -493,6 +501,15 @@ func (s *Server) received(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a)
+}
+
+func (s *Server) unbuiltAnswers(w http.ResponseWriter, r *http.Request) {
+	sc, err := fakerec.ScopeFromValues(r.URL.Query())
+	if err != nil || sc.Where != nil || sc.Text != nil {
+		writeJSON(w, http.StatusBadRequest, controlError{Error: "the query takes after alone, a request's seq", Code: "bad_query"})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.journal.unbuiltAfter(sc.After))
 }
 
 func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {

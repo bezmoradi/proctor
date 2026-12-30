@@ -1,0 +1,8 @@
+project: logs-ready
+manifest: manifest.yaml
+drivers:
+  http: { official: http }
+identities:
+  anonymous: { type: none }
+time_limits: { max_call: 2s }
+environment: { up: env/up.sh, down: env/down.sh }

@@ -106,10 +106,15 @@ notices="$out/proctor-$version-NOTICES.txt"
 echo "wrote $notices"
 
 stage="$out/.stage"
-sumfile="$root/internal/runner/official.sum"
-linuxsum="$root/internal/commands/linux.sum"
-trap ': > "$sumfile"; : > "$linuxsum"; rm -rf "$stage"' EXIT
+linuxsum="$stage/linux.sum"
 ldflags="-s -w -buildid= -X main.Version=$version"
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage"
+
+json() {
+	local text=${1//\\/\\\\}
+	printf '"%s"' "${text//\"/\\\"}"
+}
 
 build_sims() {
 	local os=$1 arch=$2 dest=$3
@@ -123,26 +128,17 @@ build_sims() {
 		-ldflags "-s -w -buildid=" -o "$dest/proctor-spy" ./cmd/proctor-spy
 }
 
-: > "$linuxsum"
-for t in $targets; do
-	[ "${t%/*}" = linux ] || continue
-	build_sims linux "${t#*/}" "$stage/sims-${t#*/}"
-	(cd "$stage/sims-${t#*/}" && for f in proctor-sim proctor-spy; do printf '%s  linux/%s/%s\n' "$(sum "$f" | cut -d' ' -f1)" "${t#*/}" "$f"; done) >> "$linuxsum"
-done
-echo "pinned the linux programs:"
-cat "$linuxsum"
-
-for t in $targets; do
-	os=${t%/*}
-	arch=${t#*/}
-	name="proctor-$version-$os-$arch"
-	pkg="$stage/$name"
-	mkdir -p "$pkg"
+build_archive() {
+	local os=$1 arch=$2
+	local name="proctor-$version-$os-$arch"
+	local pkg="$stage/$name" pins="$stage/pins-$os-$arch"
+	mkdir -p "$pkg" "$pins"
 	(
 		cd "$root/drivers/cli"
 		CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
 			-ldflags "-s -w -buildid=" -o "$pkg/proctor-sandbox" ./cmd/proctor-sandbox
 	)
+	local sandbox_sum d extra
 	sandbox_sum=$(cd "$pkg" && sum proctor-sandbox | cut -d' ' -f1)
 	for d in $drivers; do
 		extra=""
@@ -159,22 +155,52 @@ for t in $targets; do
 	else
 		build_sims "$os" "$arch" "$pkg"
 	fi
-	(cd "$pkg" && for d in $drivers; do sum "proctor-driver-$d"; done) > "$sumfile"
+	(cd "$pkg" && for d in $drivers; do sum "proctor-driver-$d"; done) > "$pins/official.sum"
 	echo "pinned for $os/$arch:"
-	cat "$sumfile"
-	CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false \
+	cat "$pins/official.sum"
+	printf '{"Replace":{%s:%s,%s:%s}}\n' \
+		"$(json "$root/internal/runner/official.sum")" "$(json "$pins/official.sum")" \
+		"$(json "$root/internal/commands/linux.sum")" "$(json "$linuxsum")" > "$pins/overlay.json"
+	CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOWORK=off go build -trimpath -buildvcs=false -overlay "$pins/overlay.json" \
 		-ldflags "-s -w -buildid= -X proctor/internal/commands.Version=$version" \
 		-o "$pkg/proctor" ./cmd/proctor
-	: > "$sumfile"
 	cp LICENSE "$pkg/LICENSE"
 	cp "$notices" "$pkg/NOTICES.txt"
-	(cd "$pkg" && sum * > "$stage/SHA256SUMS" && mv "$stage/SHA256SUMS" SHA256SUMS)
+	(cd "$pkg" && sum * > "$pins/SHA256SUMS" && mv "$pins/SHA256SUMS" SHA256SUMS)
 	COPYFILE_DISABLE=1 tar -C "$stage" -czf "$out/$name.tar.gz" "$name"
 	echo "built $out/$name.tar.gz"
-done
+}
+
+side_by_side() {
+	local build=$1 t failed=""
+	shift
+	for t in "$@"; do
+		(
+			set -e
+			"$build" "${t%/*}" "${t#*/}"
+			echo passed > "$stage/$build-${t%/*}-${t#*/}.passed"
+		) > "$stage/$build-${t%/*}-${t#*/}.log" 2>&1 &
+	done
+	wait
+	for t in "$@"; do
+		cat "$stage/$build-${t%/*}-${t#*/}.log"
+		[ -e "$stage/$build-${t%/*}-${t#*/}.passed" ] || failed="$failed $t"
+	done
+	[ -z "$failed" ] || { echo "release: $build failed for$failed" >&2; exit 1; }
+}
+
+linux_sims() { build_sims "$1" "$2" "$stage/sims-$2"; }
+
+linux_targets=$(printf '%s\n' $targets | grep '^linux/')
+side_by_side linux_sims $linux_targets
+for t in $linux_targets; do
+	(cd "$stage/sims-${t#*/}" && for f in proctor-sim proctor-spy; do printf '%s  linux/%s/%s\n' "$(sum "$f" | cut -d' ' -f1)" "${t#*/}" "$f"; done)
+done > "$linuxsum"
+echo "pinned the linux programs:"
+cat "$linuxsum"
+
+side_by_side build_archive $targets
 rm -rf "$stage"
-: > "$sumfile"
-: > "$linuxsum"
 trap - EXIT
 
 (cd "$out" && sum proctor-"$version"-*.tar.gz > SHA256SUMS)

@@ -643,9 +643,6 @@ func (r *Runner) files(op protocol.Operation, with any) (map[string]protocol.Fil
 func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, call protocol.CallParams, checks []check, callTimeout time.Duration, window uint64) (sampleResult, *protocol.Error) {
 	cctx, cancel := context.WithTimeout(ctx, callTimeout+callMargin)
 	defer cancel()
-	if !h.repo {
-		h.client.ExplainSilence(r.scrub.programsUnder, "drivers[].stderr in the report")
-	}
 	var res protocol.CallResult
 	call.DeadlineMS = callTimeout.Milliseconds()
 	err := r.sess.withStderr(h.client, h.client.Call(cctx, protocol.MethodCall, call, &res))

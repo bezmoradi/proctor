@@ -31,7 +31,8 @@ type briefDoc struct {
 		Findings []integrity.Finding `json:"findings"`
 	} `json:"report"`
 	Instances *struct {
-		PrepareProblem string `json:"prepare_problem"`
+		PrepareProblem string     `json:"prepare_problem"`
+		Timing         *runTiming `json:"timing"`
 		Runs           []struct {
 			Index   int    `json:"index"`
 			Name    string `json:"name"`
@@ -149,6 +150,14 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		}
 		where, detail := briefFailure(sc)
 		briefLine(w, string(sc.Result), id+where, detail)
+		if sc.Reason == runner.ReasonHandleCloseFailed {
+			continue
+		}
+		for _, h := range sc.Handles {
+			if h.Close != runner.HandleClosed {
+				briefLine(w, "NOTE", strings.TrimSpace(id+" close "+h.Name), h.Close+": "+h.Message)
+			}
+		}
 	}
 	for _, g := range notRun {
 		what := shortList(g.ids, 5)
@@ -159,6 +168,9 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 			what += " (" + g.why + ")"
 		}
 		briefLine(w, string(runner.NotRun), what, g.text)
+	}
+	for _, n := range assertionNotes(d.Scenarios) {
+		briefLine(w, "NOTE", n.where, n.text)
 	}
 	if d.Aborted {
 		briefLine(w, "ABORTED", "", abortedWhy)
@@ -183,6 +195,9 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	}
 	if sel := d.Selection; sel != nil {
 		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, plural.Count(sel.Total, "scenario"))
+	}
+	if d.Instances != nil && d.Instances.Timing != nil && d.Instances.Timing.slowStart() {
+		d.Instances.Timing.write(w)
 	}
 	fmt.Fprintf(w, "RESULT: %s%s (exit %d, %s%s)\n", strings.ToUpper(result), counts, code, mode, downNote(d.Reason))
 }

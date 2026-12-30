@@ -18,6 +18,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -150,6 +152,9 @@ func hexIDsToBase64(b []byte, sig signal) ([]byte, *fault) {
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, badData("the body has data after its JSON value")
+	}
+	if at, why := onejson.NotText(b); why != "" {
+		return nil, badData("the body holds %s at byte %d", why, at)
 	}
 	top, ok := root.(map[string]any)
 	if !ok {

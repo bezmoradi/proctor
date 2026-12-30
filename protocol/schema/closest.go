@@ -1,5 +1,7 @@
 package schema
 
+import "strings"
+
 func Closest(name string, options []string) string {
 	limit := max(1, len([]rune(name))/3)
 	best, bestDistance := "", limit+1
@@ -9,6 +11,21 @@ func Closest(name string, options []string) string {
 		}
 	}
 	return best
+}
+
+const shortestMistypable = 4
+
+func Mistyped(name string, options []string) string {
+	plain := func(s string) string { return strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(s)) }
+	for _, o := range options {
+		if len([]rune(name)) < shortestMistypable || len([]rune(o)) < shortestMistypable {
+			continue
+		}
+		if plain(name) == plain(o) || distance(name, o) == 1 {
+			return o
+		}
+	}
+	return ""
 }
 
 func distance(a, b string) int {

@@ -173,7 +173,7 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 	case hung != nil:
 		return proof.HungWork, hungError{hung}
 	case complaint.String() == "(error \"out of memory\")\n":
-		return workLimit, proof.Scarcity{Err: errTooMuchMemory}
+		return workLimit, outOfMemory(ctx)
 	}
 	switch err = talkErr; {
 	case talkErr != nil && complaint.Len() > 0:
@@ -187,6 +187,15 @@ func (z Z3) converse(ctx context.Context, most int64, talk func(io.WriteCloser, 
 		err = proof.Scarcity{Err: err}
 	}
 	return work, proof.MarkScarcity(err)
+}
+
+func outOfMemory(ctx context.Context) error {
+	refused := lifecycle.NeverRefused(memoryLimit << 20)
+	if refused == nil {
+		return errTooMuchMemory
+	}
+	runlog.From(ctx).Info("Z3 ran out of memory, and the system may have refused it before Proctor's limit", "why", refused.Error())
+	return proof.Scarcity{Err: errTooMuchMemory}
 }
 
 func talk(in io.WriteCloser, out *bufio.Reader, text, ask string) (values string, found bool, work int64, err error) {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/control"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 type connectArgs struct {
@@ -571,7 +572,7 @@ func addJSON(fact map[string]any, texts []string) {
 		return
 	}
 	var parsed any
-	if json.Unmarshal([]byte(texts[0]), &parsed) == nil {
+	if onejson.Unmarshal([]byte(texts[0]), &parsed) == nil {
 		fact["json"] = parsed
 	}
 }

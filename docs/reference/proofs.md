@@ -44,7 +44,7 @@ The manifest may list proofs beside specifications, or proofs alone, as above. O
 | PROVEN | no allowed input breaks a rule or makes the function panic, and the formula and the compiled function agreed in the number of cases shown. For another language, it is worth as much as the review of its driver, and `assumes` shows what the translation takes for granted, also under BROKEN | 0 |
 | BROKEN | the input shown breaks the rule shown, or makes the function panic at the line shown; the compiled function did so when Proctor ran it with that input. Or the rules of `ensures` accept a wrong result that `refuses` names | 1 |
 | UNKNOWN | Proctor can't tell, and says why: the first thing in the function it doesn't translate with its file and line, a loop that needs a rule or whose rule doesn't hold ([Rules at a loop](#rules-at-a-loop)), a package that doesn't compile or can't be run, a question too hard for Z3 ([Limits](#limits)), `requires` that none of the inputs Proctor tries meets ([The comparison](#the-comparison)), or a formula that disagrees with the compiled function ([The comparison](#the-comparison)) | 2 |
-| INVALID | a rule can't be read or reads outside a list, an entry of `refuses` describes no wrong result, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
+| INVALID | a rule can't be read, is [too long](#limits), reads outside a list or divides by zero, an entry of `refuses` describes no wrong result, or an entry of `loops` names no loop (PRF-03), the function isn't there (PRF-02), or no input meets `requires` (PRF-04) | 3 |
 
 With several results, the exit code is 3 when one is INVALID, else 1 when one is BROKEN, else 2 when one is UNKNOWN. A mistake in the files themselves ends the command before any proof, with the exit code of its rule ([Rules](rules.md#proofs-prf)). `--json` prints the result as one JSON document, and `--report FILE` writes it ([The prove report](reports.md#the-prove-report)).
 
@@ -60,20 +60,27 @@ PROVEN   ROUTE-1  a route is never longer than its line
 
 | Text | Meaning |
 |---|---|
-| `callers keep to "len(line) > 0"` | the rules of `requires`: the proof says nothing about a call that breaks one, and Proctor doesn't look at the callers |
+| `callers keep to "len(line) > 0"` | the rules of `requires`: the proof says nothing about a call that breaks one, and Proctor doesn't look at the callers, apart from those with a proof of their own ([Notes](#notes)) |
 | `strings.Cut works as Go documents it` | the function, or one it calls, uses this function of Go's standard library. Proctor doesn't read its code, but uses its own description of what it does. [The comparison](#the-comparison) runs the real one |
+| `limit keeps its first value in your build, not changed by big.go, which this build leaves out` | the function reads the package-level variable `limit`. Nothing in this build writes it, but a file that a build tag or a platform leaves out names it, in Go, in assembly or as a compiled `.syso`. For a variable of type `string`, the line names `-ldflags -X`, with which the linker can set it. When `GOFLAGS` sets it that way, the result is UNKNOWN |
+| `there is memory for the list made at internal/box/box.go:12, which may take more than 1 GB` | `requires` lets a `make` there ask for more than 1 GB, or Proctor can't show that it doesn't. Go ends the program when the machine hasn't got it, and nothing can catch that. A size that depends only on the lengths of lists the caller gave counts as if each held at most 1,048,576 items. To end the line, keep the size small in `requires` or in the code |
+| `the function may set a.seen, which no rule can read yet` | the function, or one it calls, has an assignment to this field, whose type a rule can't read, such as a map or a float. Neither the proof nor the comparison looks at the value it leaves there. `r[i].tags` is the field of an item of the list `r` |
 
 What holds for every proof isn't repeated there. That `int` and `uint` count as 64 bits wide stands once, below the totals.
 
 ### Notes
 
-A line `note:` under PROVEN names a rule that checks nothing or that the proof doesn't need. It never changes a result or the exit code. How the rule is written makes no difference: Proctor asks whether any result at all could break it, and whether the proof still holds without it.
+A line `note:` under PROVEN names a rule that checks nothing or that the proof doesn't need, something the function changes that no rule speaks of, or a call that another proof doesn't cover. It never changes a result or the exit code. How the rule is written makes no difference: Proctor asks whether any result at all could break it, and whether the proof still holds without it.
 
 | Note | Meaning |
 |---|---|
 | `"result == result" holds for any result, …` | whatever the function returned, the rule would hold for every input `requires` allows. So does `true`, which is a fair way to say only that the function never panics |
-| `"result <= limit \|\| result == 7" holds without "result == 7"; …` | a part of an `\|\|` lets a result pass that the rest refuses, and the function never gives such a result. Without that part the rule asks for more, and still holds. A part that speaks of another result than the rest, such as `err != nil` in `err != nil \|\| result > 0`, gets no note |
+| `"result <= limit \|\| result == 7" holds without "result == 7"; …` | a part of an `\|\|` lets a result pass that the rest refuses, and the function never gives such a result. Without that part the rule asks for more, and still holds. A part that speaks of another result than the rest, such as `err != nil` in `err != nil \|\| result > 0`, gets no such note |
+| `"err != nil \|\| result > 0" never asks for "result > 0", …` | the function returns an error for every input `requires` allows, so the rule says nothing about `result`. The same goes for a truth, such as `!ok \|\| result > 0` of a function that never gives `ok` |
+| `"every(i, 0, len(result), result[i] > 0)" never looks at an item, …` | the list is empty for every input `requires` allows |
 | `the proof holds without requires "amount <= 1000000"; …` | every rule of `ensures` holds, and the function doesn't panic, for the inputs this rule leaves out too, so the proof can cover them. A rule that the others already say, such as `n <= 20` beside `n <= 10`, gets no note. With several notes, all the rules they name can go at once |
+| `the function can change a.seen, and no ensures of a proof of it names after(a.seen); …` | for an input Proctor ran it with, the function left another value in this field, or in the items of this list, and no proof of the same function says a word about it. So a proof that a refused charge keeps `a.spent` doesn't hide that it wipes `a.seen`. A rule in any proof of the function ends the note. A proof whose rules all hold for any result, such as `true`, gets no such note |
+| `for x = 0, the call of calc.Half at calc/calc.go:7:9 breaks the requires of every proof of calc.Half; …` | for this input, which `requires` allows, the function calls another one that has a proof with values that none of its proofs allows. This proof still holds, since it follows the call itself, but what `calc.Half` promises doesn't cover the call. Proctor ran the translated function with the input, so the call does happen |
 
 Proctor looks for them with a small amount of work for each proof, the same on every run, and gives a note only when Z3 is sure. So a rule without a note may still check little or be needless.
 
@@ -88,9 +95,11 @@ A rule is an expression in Go's syntax that is true or false. It takes:
 - `nil`, which an error, a pointer or a list is compared with: `err == nil`, `account != nil`, `x == nil`. A rule can't read an error's text, or compare two errors;
 - items of a list and bytes of a text, and the words for them ([Rules about lists and text](#rules-about-lists-and-text));
 - whole numbers, `true` and `false`;
-- `+`, `-`, `*`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!` and parentheses.
+- `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!` and parentheses.
 
 **Numbers in a rule are exact and never overflow**, and numbers of different types can be compared. Numbers in the Go code wrap at their width, as Go's do. So `result == a + b` is BROKEN for `return a + b` until `requires` keeps the sum in range. A value in a rule that can need more than 1024 bits is refused.
+
+**`/` and `%` cut toward zero, as Go's do**, in a rule about a function of any language: `-7 / 2` is `-3` and `-7 % 2` is `-1`. Since a rule is exact, the smallest `int64` divided by -1 is 2^63 there, while Go wraps it back to the smallest `int64`. So `result == a / b` is BROKEN for `return a / b` until `requires` keeps that input out, as `b != -1 || a > -9223372036854775808` does. A rule that can divide by zero is INVALID ([PRF-03](rules.md#proofs-prf)), and the message shows an input for which it does. Put a condition before it: `b == 0 || result == a / b`. An earlier rule of `requires`, such as `b != 0`, does as well.
 
 **A field read through a nil pointer is 0, `false`, a nil list or an empty text in a rule.** A function that reads such a field panics, so a method with a pointer receiver mostly needs `account != nil` under `requires`:
 
@@ -101,6 +110,30 @@ A rule is an expression in Go's syntax that is true or false. It takes:
     requires: ["account != nil"]
     ensures: ["err == nil || after(account.spent) == account.spent"]
 ```
+
+### Arithmetic that wraps
+
+A number that passes the end of its type wraps in Go, without an error. A rule about the result can miss that inside the function: `(lo + hi) / 2` wraps for large numbers. `noOverflow()`, alone in a rule of `ensures`, asks for more: no `+`, `-`, `*`, `/`, `++`, `--`, unary `-` or assignment such as `+=` of the function, or of one it calls, leaves the range of its type for any input `requires` allows.
+
+```yaml
+  - id: MIDDLE-001
+    name: the middle of two positions never wraps
+    function: internal/index.middle
+    requires: ["0 <= lo", "lo <= hi"]
+    ensures: ["noOverflow()", "lo <= result && result <= hi"]
+```
+
+```
+BROKEN   MIDDLE-001  the middle of two positions never wraps
+  breaks: noOverflow(): lo + hi leaves the range of int, at internal/index/middle.go:4
+  with: lo = 9223371968135299071, hi = 9223372036854775807
+```
+
+- It counts unsigned numbers too: `a - b` of two `uint8` leaves the range when `b` is larger.
+- **Shifts and conversions don't count**, since code uses them to drop bits on purpose: `int8(n)` and `n << 1` pass. Nor does arithmetic inside a function of Go's standard library.
+- Code that wraps on purpose, such as a hash, can't have this rule. Without it, a wrap is what Go says it is, and only the other rules judge it.
+- It works for a function in Go only. For another language it is INVALID, since the program that translates it doesn't say which numbers wrap.
+- For an input that wraps, there is nothing to compare: the compiled function goes on where the rule is already broken.
 
 ### Rules about lists and text
 
@@ -116,7 +149,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 | `sorted(x)` | no item is larger than a later one |
 | `count(x, v)` | how many items equal `v` |
 | `sameItems(x, y)` | both hold the same items, each as often, in any order |
-| `apart(x, y)` | the two lists share no memory |
+| `apart(x, y)` | the two lists share no memory. The room a slice has to spare counts too: `m[:1]` and `m[1:2]` have no item in common, but aren't apart, since `append` to the first writes the second. `m[:1:1]` has no room to spare |
 | `after(x)` | in `ensures` and `refuses`: the items of the parameter `x` when the function ends. `x` stays the list the caller gave |
 | `before(x)` | only in a [rule at a loop](#rules-at-a-loop): the parameter `x` as the caller gave it. There `x` is the list at that moment |
 | `'a'`, `"abc"` | a character is its number, and a text is compared with a constant by `==` and `!=` |
@@ -135,7 +168,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 
 **Two lists can share memory**, as in Go: `Copy(m[1:3], m[0:2])` gives a function two lists with one item in common. A proof covers such calls too, unless `requires` says `apart(x, y)`.
 
-A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, and `y = [0, 3] (y[0] is x[1])` shares memory with `x`. Proctor looks for short lists with small items first: up to 3 items or bytes each, or fewer when a function has many lists and texts. When that shows no break, it lets Z3 choose the lengths, with room for 64 items and bytes in all, and then looks for a shorter case. The input shown isn't always the shortest, and a break that only longer lists show can stay UNKNOWN.
+A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, `y = [0, 3] (y[0] is x[1])` shares memory with `x`, and `y = [6] (y[0] is the spare x[0])` with the room `x` has to spare. Proctor looks for short lists with small items first: up to 3 items or bytes each, or fewer when a function has many lists and texts. When that shows no break, it lets Z3 choose the lengths, with room for 64 items and bytes in all, and then looks for a shorter case. The input shown isn't always the shortest, and a break that only longer lists show can stay UNKNOWN.
 
 ### Wrong results
 
@@ -180,7 +213,7 @@ PROVEN   PAY-001  a payment stays under the limit
 It is a question for you, and no fault by itself: a rule may leave a choice open on purpose. So it changes neither the verdict nor the exit code. When the result is wrong, make `ensures` ask for more, or name it under [`refuses`](#wrong-results).
 
 - `with` is the input, `gives` what the function really returns for it, and `accepted too` only what the other result has different.
-- What no rule of `ensures` names is listed instead of shown, since any value passes there.
+- What no rule of `ensures` names is listed instead of shown, since any value passes there, and so is a field that no rule can read yet and that a result holds or the function sets. The answer is then `none in what the rules name`.
 - Proctor asks about at most 32 of the inputs it ran the function with, from the shortest to the longest, and stops at the first that has another result. `none` speaks of those inputs only.
 - An empty list and a nil one count as the same result.
 - `Proctor can't tell` gives the reason. It stops after three inputs it can't tell about.
@@ -326,6 +359,7 @@ A write to an item is seen by every slice that shares it, the caller's too, and 
 These give UNKNOWN:
 
 - slices of slices, slices of errors or pointers, slices of structs that hold a slice or an error, slices of `struct{}`, arrays, and pointers to an item;
+- a write of a whole struct that holds an array, when a slice the function takes could be a part of that array ([Structs](#structs));
 - a pointer beside a slice whose items hold the pointer's struct, such as `func Put(p *point, x []point)`: the pointer could point to an item;
 - `range` over a text, which gives characters and not bytes, `<` between texts, `[]rune(s)` and `string(r)` of a character;
 - a `range` loop that sets an item, such as `for _, x[0] = range y`;
@@ -350,6 +384,8 @@ Any other loop is settled by [rules at the loop](#rules-at-a-loop), those Procto
 
 A struct may hold fields of types Proctor doesn't translate, such as fractions, maps or pointers. They can be set from a constant and copied with the struct. Reading one, comparing it or naming it in a rule isn't possible, and the comparison with the compiled function gives it its zero value and doesn't look at it afterwards. The same holds for an unexported field of a type of another module. A struct with more than 256 values isn't translated.
 
+A caller can give a function a slice of an array that sits in a struct, such as `q.small[:1]`. Writing the whole struct then changes the items of that slice, and Proctor doesn't follow arrays. So such a write is UNKNOWN when it reaches the caller's memory, through the pointer or an item of a slice, with an assignment, `copy`, `append` or `clear`, and the items of the array have the type of the items of a slice the function takes. Write the fields that change one by one, as in `q.items = nil`, or leave the array out of the struct.
+
 ### Calls
 
 A called function counts as if it were written where it is called, and a panic in it is shown at its own line. A call of a function of another module or of the standard library, apart from those below, of a function that is recursive, generic or variadic, through an interface or of a function in a variable is UNKNOWN. So is a function that takes more than 2000 steps with all it calls.
@@ -370,9 +406,10 @@ A package-level variable counts as its first value when Proctor sees that nothin
 - its name is unexported, since any other package can write an exported one;
 - its first value is written out with constants: a number, a truth, a text, a struct of these, or a slice of any of them, such as `var closed = []string{"exec", "write"}`;
 - nothing in its package assigns to it or a part of it, or takes its address;
+- no file of the module can write it without Go's syntax: no assembly names it, in its package or another one, no `//go:linkname` gives it a second name or another package's name, and no `.syso` or C file holds its full name. Proctor compares names, so assembly that only reads the variable counts too, and assembly that doesn't name it doesn't count. A file it can't judge, such as assembly that includes a file that isn't there, counts as one that writes it;
 - a slice is only read: with an index, `range`, `len` or `cap`, copied with `copy` or `append(x, closed...)`, compared with `nil`, or given to `slices.Contains`, `slices.Equal` or a function of the module that only reads it in turn. Returning it, putting it in another variable or field, or a part such as `closed[1:]` is enough to refuse it, since that memory could be written later.
 
-Any other one is UNKNOWN, and the reason names the line that could change it. An error variable has [rules of its own](#errors).
+Any other one is UNKNOWN, and the reason names the line that could change it. "Nothing" means nothing in the build that `go build` makes here: `-tags`, another platform and `-ldflags -X` can change the variable without a trace in it, so PROVEN then has a line `trusts:` that says by what ([What a proof trusts](#what-a-proof-trusts)). Of the module's own files Proctor reads those that a build can take in: the ones in folders with Go code, and every C file and header too once a package uses cgo. That includes folders whose name starts with a dot, and the folder behind a link, since `go build` takes both when a package imports them. A folder you may not read is passed over. A folder with a `go.mod` of its own is another module, and counts only when `go.work` uses it or a `replace` names its folder, wherever that folder lies: the reason gives a file outside your module by its path from there, such as `../other/other.go:5`. The files of downloaded modules aren't read: one that names your module's variable in a `//go:linkname` or in assembly can change it unseen. To prove another build, set its flags in `GOFLAGS`, which Proctor passes on. An error variable has [rules of its own](#errors).
 
 ### Pointers
 
@@ -451,7 +488,7 @@ Proctor runs Z3 5.5.0 as a separate program, on Linux and macOS, for x64 and arm
 The verdicts don't depend on that number:
 
 - Your code never runs for two proofs at once, so an `init` that uses a port or a file isn't disturbed. Which proof's run comes first isn't fixed, so an `init` or a function whose behavior depends on what an earlier run left behind can change a verdict. A package is built once for all its proofs.
-- When a proof meets a lack of memory, processes, open files or disk space, or a program can't be started, Proctor lets the others end and settles it again alone. Only what happens then counts. It does the same when Z3 reaches its 1 GB, since Z3 doesn't tell the two apart.
+- When a proof meets a lack of memory, processes, open files or disk space, or a program can't be started, Proctor lets the others end and settles it again alone. Only what happens then counts, also when the proof was PROVEN or BROKEN before, since the lack may have cost it an input to compare on. Z3 reaching its own 1 GB is no such lack: it happens at the same place on every machine, so the proof goes on without that answer and isn't settled again. Z3 says the same when the system refuses it memory, so where that can happen (a `ulimit` on memory, strict overcommit on Linux, a Linux before 5.2, or less than 1 GB in all) Proctor takes it for a lack.
 
 ### Limits
 
@@ -459,9 +496,13 @@ Z3 stops after a fixed amount of work for each question, 20 million units of its
 
 **Numbers** go to Z3 as bits. In rules at a loop they go as whole numbers that wrap where Go's do, which means the same. A question that reaches the limit in one form is asked once more in the other, unless more than two unknown numbers are multiplied in it. That is often far less work: dividing by a large constant is hard in bits and easy in whole numbers. Whole numbers can't say what `^`, `|`, `&` with a number other than 0, 1, 3, 7 and so on, and a shift by a variable give. There Proctor lets the value be anything, so a rule about such a value can stay UNKNOWN although it holds.
 
+**Long rules:** a rule can hold 1,000 names, numbers and operators, and is INVALID above that ([PRF-03](rules.md#proofs-prf)). Split it: all rules of `ensures` have to hold, as the parts of an `&&` do.
+
+**Goroutines:** a proof takes for granted that nothing else writes the memory the function reads while it runs. Another goroutine that does so can make the function give what no rule allows; Go's race detector finds that, and Proctor doesn't look for it.
+
 **Rules about every item** go to Z3 only for the items the function and the rules name, unless the length is fixed. That can't make a wrong rule look proven, but a rule can stay UNKNOWN although it holds.
 
-**Memory:** a list takes at most 2^48 bytes, more than any machine gives a Go program, and one call never uses addresses beyond 2^55. Proctor relies on both, so `(lo + hi) / 2` can't overflow an `int` for two indexes of one list, and doesn't check them.
+**Memory:** a list takes at most 2^48 bytes, more than any machine gives a Go program, and one call never uses addresses beyond 2^55. PROVEN never says that the machine has enough memory: what a call allocates in all isn't checked, and only a large `make` is named under `trusts:`. Proctor relies on both limits, so `(lo + hi) / 2` can't overflow an `int` for two indexes of one list, and doesn't check them.
 
 A question longer than 8 MB isn't asked, and gives UNKNOWN too.
 

@@ -139,7 +139,7 @@ def answer(op, args):
 
 
 HELLO = {
-    "name": "python", "version": "0.1.0", "protocol": 3, "policy_schema": None, "connection_schema": None,
+    "name": "python", "version": "0.1.0", "protocol": 4, "policy_schema": None, "connection_schema": None,
     "operations": [{
         "name": name, "kind": "observe", "args_schema": {"type": "object"}, "fact_schema": {"type": "object"},
         "opens_handle": False, "uses_handle": False, "credential": "none",

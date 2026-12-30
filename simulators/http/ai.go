@@ -1346,9 +1346,9 @@ func (a *aiAnswer) render(hdr hdrSetter, in answerInput) ([]byte, *servedAnswer,
 			calls++
 			switch {
 			case !toolIDRE.MatchString(id):
-				return nil, nil, fmt.Errorf("tool call %s's id %q, from %q, may hold only letters, digits, _ and -", b.name, id, b.id)
+				return nil, nil, badCallID{call: b.name, from: b.id, why: "may hold only letters, digits, _ and -"}
 			case ids[id]:
-				return nil, nil, fmt.Errorf("tool call %s's id %q, from %q, is another call's id in this answer", b.name, id, b.id)
+				return nil, nil, badCallID{call: b.name, from: b.id, why: "is another call's id in this answer"}
 			}
 			ids[id] = true
 			blocks[i].id = id
@@ -1415,6 +1415,12 @@ func servedOf(blocks []aiBlock) *servedAnswer {
 type hdrSetter interface {
 	Get(string) string
 	Set(string, string)
+}
+
+type badCallID struct{ call, from, why string }
+
+func (b badCallID) Error() string {
+	return fmt.Sprintf("tool call %s's id, from %q, %s", b.call, b.from, b.why)
 }
 
 func (a *aiAnswer) renderAnthropic(hdr hdrSetter, in answerInput, model string, blocks []aiBlock) ([]byte, error) {

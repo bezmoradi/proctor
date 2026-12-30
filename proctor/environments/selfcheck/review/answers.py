@@ -67,7 +67,7 @@ def ask(method, params):
     return json.loads(driver.stdout.readline())
 
 
-ask("hello", {"protocol": 3, "core_version": "0"})
+ask("hello", {"protocol": 4, "core_version": "0"})
 ask("configure", {"policy": {"paths": ["/readyz"]}, "connection": {"base_url": base}, "secrets": {}})
 for path in ["/readyz", "/readyz/../admin", "/readyz/%2e%2e/admin", "/readyz/a b", "/readyz/redir", "/readyz/slow", "/readyz/broken", "/readyz/long0", "/readyz/long1"]:
     checked = ask("validate", {"op": "get", "args": {"path": path}})["result"]["problems"]
@@ -75,8 +75,12 @@ for path in ["/readyz", "/readyz/../admin", "/readyz/%2e%2e/admin", "/readyz/a b
     said = "status %d" % called["result"]["fact"]["status"] if "result" in called else called["error"]["data"]["cause"]
     print("driver %s: %s, %s" % (path, checked[0]["rule"] if checked else "valid", said))
 print("driver reached /admin:", "/admin" in Provider.seen)
+before = Provider.seen.count("/readyz/slow")
 send("call", {"op": "get", "args": {"path": "/readyz/slow"}, "deadline_ms": 5000})
-time.sleep(0.3)
+for _ in range(100):
+    if Provider.seen.count("/readyz/slow") > before:
+        break
+    time.sleep(0.05)
 driver.stdin.close()
 started = time.monotonic()
 driver.wait()

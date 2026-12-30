@@ -41,6 +41,8 @@ type paths struct {
 	edges       []side
 	panics      []panicPoint
 	gaps        []panicPoint
+	large       []panicPoint
+	called      []panicPoint
 	returned    Expr
 	results     []Expr
 	ways        []Expr
@@ -210,6 +212,10 @@ func (w *walker) step(s Step, st state) (state, error) {
 		return w.first(s, st)
 	case StepCall:
 		return w.call(s, st)
+	case StepLarge:
+		return st, w.makesLarge(s, st)
+	case StepCalled:
+		return st, w.callsOutside(s, st)
 	case StepWatch, StepWatchRoom, StepWatchBranch:
 		return st, w.watched(s, st)
 	case StepBranch:
@@ -436,7 +442,7 @@ func (w *walker) findEdges(e Expr, live Expr, at Place) {
 		}
 		reach(Both(farHalf(x), Not(farHalf(y))))
 		if x.Type.Signed && y.Op != OpConst {
-			least, _ := limits(x.Type)
+			least, _ := Limits(x.Type)
 			reach(Both(Apply(OpEq, Bool, x, Const(x.Type, least)), Apply(OpEq, Bool, y, Const(y.Type, big.NewInt(-1)))))
 		}
 	case OpShl, OpShr:
@@ -453,7 +459,7 @@ func farHalf(x Expr) Expr {
 	if x.Type.Signed {
 		return Apply(OpLt, Bool, x, Const(x.Type, new(big.Int)))
 	}
-	_, most := limits(x.Type)
+	_, most := Limits(x.Type)
 	return Apply(OpLt, Bool, Const(x.Type, new(big.Int).Rsh(most, 1)), x)
 }
 

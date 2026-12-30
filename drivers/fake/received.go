@@ -59,24 +59,12 @@ func (d *Driver) receivedSim(ctx context.Context, p protocol.CallParams) (protoc
 	if q := sc.Values(); len(q) > 0 {
 		target += "?" + q.Encode()
 	}
-	status, body, err := d.do(ctx, http.MethodGet, target, nil)
+	ans, err := d.read(ctx, target)
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
-	se := readSimError(body)
-	switch {
-	case status == http.StatusBadRequest && strings.HasPrefix(se.Code, "unknown_"):
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %s; name one the sim's settings file has, or add it there", RuleUnknown, se.Error)
-	case status == http.StatusBadRequest:
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: the sim refused the read: %s", RuleArgs, se.Error)
-	case status == http.StatusNotFound:
-		return protocol.CallResult{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered 404; the endpoint must be %s", ReceivedPath, d.simName())
-	case status != http.StatusOK:
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "GET %s answered %d: %s", ReceivedPath, status, se.Error)
-	}
-	ans, err := fakerec.DecodeAnswer(body)
-	if err != nil {
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseUnreadableResponse, "GET %s: the answer is not %s's record log: %v", ReceivedPath, d.simName(), err)
+	if err := d.unbuiltForRead(ctx, sc, a.After != nil); err != nil {
+		return protocol.CallResult{}, err
 	}
 	return protocol.CallResult{
 		Fact: ans.Fact(),
@@ -86,6 +74,29 @@ func (d *Driver) receivedSim(ctx context.Context, p protocol.CallParams) (protoc
 			DurationMS:     time.Since(start).Milliseconds(),
 		},
 	}, nil
+}
+
+func (d *Driver) read(ctx context.Context, target string) (fakerec.Answer, error) {
+	status, body, err := d.do(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return fakerec.Answer{}, err
+	}
+	se := readSimError(body)
+	switch {
+	case status == http.StatusBadRequest && strings.HasPrefix(se.Code, "unknown_"):
+		return fakerec.Answer{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %s; name one the sim's settings file has, or add it there", RuleUnknown, se.Error)
+	case status == http.StatusBadRequest:
+		return fakerec.Answer{}, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: the sim refused the read: %s", RuleArgs, se.Error)
+	case status == http.StatusNotFound:
+		return fakerec.Answer{}, protocol.Lastingf(protocol.CauseUnreadableResponse, "GET %s answered 404; the endpoint must be %s", ReceivedPath, d.simName())
+	case status != http.StatusOK:
+		return fakerec.Answer{}, protocol.Errorf(protocol.CauseUnreadableResponse, "GET %s answered %d: %s", ReceivedPath, status, se.Error)
+	}
+	ans, err := fakerec.DecodeAnswer(body)
+	if err != nil {
+		return fakerec.Answer{}, protocol.Errorf(protocol.CauseUnreadableResponse, "GET %s: the answer is not %s's record log: %v", ReceivedPath, d.simName(), err)
+	}
+	return ans, nil
 }
 
 func (d *Driver) summary(sc fakerec.Scope, a fakerec.Answer) string {

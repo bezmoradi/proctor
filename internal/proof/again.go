@@ -65,7 +65,7 @@ func (q *inquiry) freely() (*view, error) {
 func (q *inquiry) seenToFail() bool {
 	for _, s := range q.samples {
 		if allowed, err := allHold(q.requires, s.given); err != nil || !allowed {
-			if _, outside := errors.AsType[*outsideError](err); outside {
+			if _, misused := errors.AsType[*misuseError](err); misused {
 				return true
 			}
 			continue
@@ -74,7 +74,7 @@ func (q *inquiry) seenToFail() bool {
 			return true
 		}
 		held, err := allHold(q.ensures, s.after)
-		if _, outside := errors.AsType[*outsideError](err); outside || err == nil && !held {
+		if _, misused := errors.AsType[*misuseError](err); misused || err == nil && !held {
 			return true
 		}
 	}
@@ -97,7 +97,7 @@ func (q *inquiry) stillHolds(ctx context.Context, wider bool) (bool, error) {
 		return false, nil
 	}
 	switch {
-	case q.function.plain():
+	case !q.followed:
 		return q.plainHolds(ctx, wider)
 	case q.ruled:
 		return q.ruledHolds(ctx, wider)

@@ -1,7 +1,7 @@
 project: discover-log-secret
 manifest: manifest.yaml
 discovery: discovery.yaml
-app_logs: {}
+app_logs: { flush_wait: 10ms }
 secrets: [key]
 drivers:
   cli:

@@ -76,7 +76,7 @@ check "Secrets" "$clean" sh scripts/lint.sh secrets
 check "Go modules" "" sh scripts/check-go.sh modules
 check "Lint" "" sh scripts/lint.sh go
 check "Architecture" "" sh scripts/check-arch.sh
-check "Build" "" sh scripts/check-build.sh
+check "Build" "" sh scripts/check-build.sh "$tmp/bin"
 check "Data races" "$clean" go run -C scripts/measure . race
 check "Cross-builds" "" sh scripts/check-go.sh cross
 archives="the release archives weren't built"

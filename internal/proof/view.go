@@ -160,7 +160,7 @@ func (v *view) raiseDoubts(given map[string]Expr) error {
 			if err != nil {
 				return err
 			}
-			v.doubts = append(v.doubts, doubt{asks: "whether " + r.accesses[k].text + " in " + r.text + " reads outside " + r.accesses[k].list, reached: v.returned, rule: r, access: &r.accesses[k], broken: g.conditions[0], bound: g.bound})
+			v.doubts = append(v.doubts, doubt{asks: "whether " + r.accesses[k].text + " in " + r.text + " " + r.accesses[k].wrong.is(), reached: v.returned, rule: r, access: &r.accesses[k], broken: g.conditions[0], bound: g.bound})
 		}
 		held, err := v.expr(r.expr, values)
 		if err != nil {
@@ -435,12 +435,9 @@ func (v *view) settleAll(ctx context.Context, unshown []doubt) (broken *doubt, m
 }
 
 func (v *view) calm(ctx context.Context) bool {
-	if v.q.pastPanics {
-		return true
-	}
 	panics := Truth(false)
 	for _, d := range v.doubts {
-		if d.rule == nil {
+		if d.rule == nil && !(v.q.pastPanics && d.isPanic()) {
 			panics = shorterTruth(Either(panics, d.reached), panics, d.reached)
 		}
 	}

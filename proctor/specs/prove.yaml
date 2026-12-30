@@ -99,7 +99,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "INVALID  NONE-1  no number is both\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  NONE-2  no int is so large\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  TEXT-1  n\n  PRF-03: ensures[0] \"result =\": it isn't one expression in Go's syntax: expected '==', found '='\nINVALID  TEXT-2  n\n  PRF-03: ensures[0] \"result == a / 2\": character 13: / isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - *, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses\nINVALID  TEXT-3  n\n  PRF-03: ensures[0] \"result == b\": character 11: b names nothing here; the names are a, ok, result\nINVALID  TEXT-4  n\n  PRF-03: ensures[0] \"result\": it is a number, but a rule must be true or false\nINVALID  TEXT-5  n\n  PRF-03: ensures[0] \"ok < true\": character 1: < takes numbers, but ok is true or false\nINVALID  TEXT-6  n\n  PRF-03: ensures[0] \"0 <= a <= 5\": character 1: <= takes numbers, but 0 <= a is true or false\nINVALID  TEXT-7  n\n  PRF-03: ensures[0] \"ok == a\": character 1: == takes two numbers or two values that are true or false, not one of each\nINVALID  TEXT-8  n\n  PRF-03: ensures[0] \"result == 1.5\": character 11: 1.5 isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - *, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses\nINVALID  TEXT-9  n\n  PRF-03: ensures[0] \"result == int(a)\": character 11: int(a) isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - *, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b] and parentheses\nINVALID  TEXT-10  n\n  PRF-03: requires[0] \"result == a\": character 1: result names nothing here; the names are a, ok\nINVALID  TEXT-11  n\n  PRF-03: ensures[0] \"result == a // || true\": character 13: a rule can't hold a comment\nINVALID  TEXT-12  n\n  PRF-03: ensures[0] \"!a\": character 2: ! takes a value that is true or false, but a is a number\nINVALID  TEXT-13  n\n  PRF-03: ensures[0] \"a && ok\": character 1: && takes values that are true or false, but a is a number\nINVALID  TEXT-14  n\n  PRF-03: ensures[0] \"result == a\": character 1: result names nothing here; the names are a, total\nINVALID  TEXT-15  n\n  PRF-03: ensures[0] \"ok + 1 == 2\": character 1: + takes numbers, but ok is true or false\nINVALID  GONE-1  n\n  PRF-02: the package in calc has no function Missing on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-2  n\n  PRF-02: there is no folder calculator; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-3  n\n  PRF-02: Close in calc is a method; name it with its type, as calc.account.Close\nINVALID  GONE-4  n\n  PRF-02: the type account in calc has no method Open of its own on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-5  n\n  PRF-02: Held in calc is a variable, not a function; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-6  n\n  PRF-02: the folder proctor holds no Go package for SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\n\n23 proofs: 23 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
+            $.stdout_text: "INVALID  NONE-1  no number is both\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  NONE-2  no int is so large\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  TEXT-1  n\n  PRF-03: ensures[0] \"result =\": it isn't one expression in Go's syntax: expected '==', found '='\nINVALID  TEXT-2  n\n  PRF-03: ensures[0] \"result == a & 2\": character 13: & isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - * / %, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b], parentheses and, alone in ensures, noOverflow()\nINVALID  TEXT-3  n\n  PRF-03: ensures[0] \"result == b\": character 11: b names nothing here; the names are a, ok, result\nINVALID  TEXT-4  n\n  PRF-03: ensures[0] \"result\": it is a number, but a rule must be true or false\nINVALID  TEXT-5  n\n  PRF-03: ensures[0] \"ok < true\": character 1: < takes numbers, but ok is true or false\nINVALID  TEXT-6  n\n  PRF-03: ensures[0] \"0 <= a <= 5\": character 1: <= takes numbers, but 0 <= a is true or false\nINVALID  TEXT-7  n\n  PRF-03: ensures[0] \"ok == a\": character 1: == takes two numbers or two values that are true or false, not one of each\nINVALID  TEXT-8  n\n  PRF-03: ensures[0] \"result == 1.5\": character 11: 1.5 isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - * / %, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b], parentheses and, alone in ensures, noOverflow()\nINVALID  TEXT-9  n\n  PRF-03: ensures[0] \"result == int(a)\": character 11: int(a) isn't allowed; a rule takes parameters, results, their fields and items, after(a name) in ensures, nil, whole numbers, characters, text, true, false, + - * / %, == != < <= > >=, && || !, len, every, some, sorted, count, sameItems, apart, x[i], x[a:b], parentheses and, alone in ensures, noOverflow()\nINVALID  TEXT-10  n\n  PRF-03: requires[0] \"result == a\": character 1: result names nothing here; the names are a, ok\nINVALID  TEXT-11  n\n  PRF-03: ensures[0] \"result == a // || true\": character 13: a rule can't hold a comment\nINVALID  TEXT-12  n\n  PRF-03: ensures[0] \"!a\": character 2: ! takes a value that is true or false, but a is a number\nINVALID  TEXT-13  n\n  PRF-03: ensures[0] \"a && ok\": character 1: && takes values that are true or false, but a is a number\nINVALID  TEXT-14  n\n  PRF-03: ensures[0] \"result == a\": character 1: result names nothing here; the names are a, total\nINVALID  TEXT-15  n\n  PRF-03: ensures[0] \"ok + 1 == 2\": character 1: + takes numbers, but ok is true or false\nINVALID  GONE-1  n\n  PRF-02: the package in calc has no function Missing on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-2  n\n  PRF-02: there is no folder calculator; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-3  n\n  PRF-02: Close in calc is a method; name it with its type, as calc.account.Close\nINVALID  GONE-4  n\n  PRF-02: the type account in calc has no method Open of its own on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-5  n\n  PRF-02: Held in calc is a variable, not a function; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-6  n\n  PRF-02: the folder proctor holds no Go package for SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\n\n23 proofs: 23 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
   - id: PRV-008
     name: "validate and prove check the manifest's proofs and each proof file, a repository without proofs is as before, and a manifest that lists only proofs is for them and needs no environment, while run and discover refuse it"
     steps:
@@ -152,24 +152,24 @@ scenarios:
         as: first
         with: { command: prove-long, args: [limit] }
         expect: { equal: { $.started: true } }
-      - id: first-ended
-        do: cli.output
-        on: first
-        eventually: { within: 3m, every: 1s }
-        expect:
-          equal:
-            $.exited: true
-            $.exit_code: 0
-            $.stdout_text: "UNKNOWN  FACTORS  no two numbers have this product\n  why: whether result != 4611686018427387847 holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; two unknown numbers are multiplied, so let requires keep one of them small\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: again
         do: cli.start
         as: again
         with: { command: prove-long, args: [limit] }
         expect: { equal: { $.started: true } }
+      - id: first-ended
+        do: cli.output
+        on: first
+        eventually: { within: 3m, every: 200ms }
+        expect:
+          equal:
+            $.exited: true
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  FACTORS  no two numbers have this product\n  why: whether result != 4611686018427387847 holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; two unknown numbers are multiplied, so let requires keep one of them small\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: again-ended
         do: cli.output
         on: again
-        eventually: { within: 3m, every: 1s }
+        eventually: { within: 3m, every: 200ms }
         expect:
           equal:
             $.exited: true
@@ -216,7 +216,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== no-difference\nBROKEN   SAME  n\n  breaks: !result\n  with: a = 123456789012345, b = 987654321098765\n  gives: result = true\nPROVEN   NEVER  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   STOPS  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PUTS  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LONG  n\n  compared: the formula and the compiled function agree in N cases\n5 proofs: 4 proven, 1 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== an-early-end\nUNKNOWN  NEVER  n\n  why: Proctor's own steps and the compiled function disagree on what is calculated: for a = 7, b = 6364136223846793006 Proctor goes on with \"a\" at calc/calc.go:23, and the function ends there; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "== no-difference\nBROKEN   SAME  n\n  breaks: !result\n  with: a = 123456789012345, b = 987654321098765\n  gives: result = true\nPROVEN   NEVER  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   STOPS  n\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PUTS  n\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change list, and no ensures of a proof of it names after(list); say there what may become of it\nPROVEN   LONG  n\n  compared: the formula and the compiled function agree in N cases\n5 proofs: 4 proven, 1 broken\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== an-early-end\nUNKNOWN  NEVER  n\n  why: Proctor's own steps and the compiled function disagree on what is calculated: for a = 7, b = 6364136223846793006 Proctor goes on with \"a\" at calc/calc.go:23, and the function ends there; this is a mistake in Proctor, so report it with the function and its rules\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: middle-2
         do: cli.run
         with: { command: prove, args: [middle, 2/3] }
@@ -268,7 +268,7 @@ scenarios:
       - id: ended
         do: cli.output
         on: starts
-        eventually: { within: 3m, every: 1s }
+        eventually: { within: 3m, every: 200ms }
         expect:
           equal:
             $.exited: true
@@ -350,7 +350,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   HALF-1  a method of a number\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LEFT-1  the receiver has its own name\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LEFT-2  what is left is the limit\n  breaks: result == a.limit\n  with: a.limit = 9, a.spent = 2\n  gives: result = 7\nPROVEN   CHARGE-1  a charge changes what the pointer points to\n  compared: the formula and the compiled function agree in N cases\nBROKEN   CHARGE-2  a charge changes nothing\n  breaks: after(a.spent) == a.spent\n  with: a != nil, a.limit = 9, a.spent = 2, amount = 3\n  gives: result = true, after(a.limit) = 9, after(a.spent) = 5\nBROKEN   CHARGE-3  a nil receiver panics\n  breaks: it panics: invalid memory address or nil pointer dereference, at calc/calc.go:24\n  with: a = nil, amount = 3\nPROVEN   KNOWN-1  a nil receiver can be told\n  compared: the formula and the compiled function agree in N cases\nPROVEN   FORGET-1  a value receiver is a copy\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PEEK-1  a method with a value receiver leaves its caller's struct alone\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SETTLE-1  a field read in one branch says nothing about the other\n  breaks: it panics: invalid memory address or nil pointer dereference, at calc/calc.go:39\n  with: a = nil, paid = false\nPROVEN   SELL-1  a promoted method changes the embedded struct\n  compared: the formula and the compiled function agree in N cases\nPROVEN   BUY-1  a copy isn't changed through a pointer to the first one\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"limit >= 0\"; leave it out, so callers needn't keep to it\nBROKEN   BUY-2  the charge is forgotten\n  breaks: left == limit\n  with: limit = 9, price = 3\n  gives: left = 6, ok = true\nPROVEN   FILLED-1  a struct is set through a pointer\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  OPEN  Go leaves open whether the field is read first\n  why: calc/calc.go:69: a read of a.spent before a call that changes it in one statement, an order Go leaves open, isn't supported yet\nUNKNOWN  OPENED  the same in a called function\n  why: calc/calc.go:69: a read of a.spent before a call that changes it in one statement, an order Go leaves open, isn't supported yet\nBROKEN   TOUCH  a method that gives nothing on nil\n  breaks: a != nil\n  with: a = nil\n  gives: an ordinary return\nUNKNOWN  MOVE  two pointers could be one\n  why: calc/calc.go:80: a second pointer, which could point to the same value, isn't supported yet\nUNKNOWN  KEEP  a pointer in a variable\n  why: calc/calc.go:83: a variable of type *Account isn't supported yet\nUNKNOWN  THROUGH  a method of an interface\n  why: calc/calc.go:89: a parameter of type counter isn't supported yet\nUNKNOWN  HELD  a method in a variable\n  why: calc/calc.go:92: the method value a.Left isn't supported yet\nINVALID  GONE-1  a method that isn't there\n  PRF-02: the type Account in calc has no method Missing of its own on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-2  a promoted method\n  PRF-02: Shop in calc has the method Charge only through a type it embeds; name Account.Charge instead\nINVALID  GONE-3  a type that isn't there\n  PRF-02: the package in calc has no type Wallet on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\n\n24 proofs: 9 proven, 6 broken, 6 unknown, 3 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
+            $.stdout_text: "PROVEN   HALF-1  a method of a number\n  compared: the formula and the compiled function agree in N cases\nPROVEN   LEFT-1  the receiver has its own name\n  compared: the formula and the compiled function agree in N cases\nBROKEN   LEFT-2  what is left is the limit\n  breaks: result == a.limit\n  with: a.limit = 9, a.spent = 2\n  gives: result = 7\nPROVEN   CHARGE-1  a charge changes what the pointer points to\n  compared: the formula and the compiled function agree in N cases\n  note: for a != nil, a.limit = 0, a.spent = 1, amount = 0, the call of calc.Account.Left at calc/calc.go:24:34 breaks the requires of every proof of calc.Account.Left; correct the call, or let a proof of calc.Account.Left allow it\nBROKEN   CHARGE-2  a charge changes nothing\n  breaks: after(a.spent) == a.spent\n  with: a != nil, a.limit = 9, a.spent = 2, amount = 3\n  gives: result = true, after(a.limit) = 9, after(a.spent) = 5\nBROKEN   CHARGE-3  a nil receiver panics\n  breaks: it panics: invalid memory address or nil pointer dereference, at calc/calc.go:24\n  with: a = nil, amount = 3\nPROVEN   KNOWN-1  a nil receiver can be told\n  compared: the formula and the compiled function agree in N cases\nPROVEN   FORGET-1  a value receiver is a copy\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PEEK-1  a method with a value receiver leaves its caller's struct alone\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SETTLE-1  a field read in one branch says nothing about the other\n  breaks: it panics: invalid memory address or nil pointer dereference, at calc/calc.go:39\n  with: a = nil, paid = false\nPROVEN   SELL-1  a promoted method changes the embedded struct\n  compared: the formula and the compiled function agree in N cases\nPROVEN   BUY-1  a copy isn't changed through a pointer to the first one\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"limit >= 0\"; leave it out, so callers needn't keep to it\nBROKEN   BUY-2  the charge is forgotten\n  breaks: left == limit\n  with: limit = 9, price = 3\n  gives: left = 6, ok = true\nPROVEN   FILLED-1  a struct is set through a pointer\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  OPEN  Go leaves open whether the field is read first\n  why: calc/calc.go:69: a read of a.spent before a call that changes it in one statement, an order Go leaves open, isn't supported yet\nUNKNOWN  OPENED  the same in a called function\n  why: calc/calc.go:69: a read of a.spent before a call that changes it in one statement, an order Go leaves open, isn't supported yet\nBROKEN   TOUCH  a method that gives nothing on nil\n  breaks: a != nil\n  with: a = nil\n  gives: an ordinary return\nUNKNOWN  MOVE  two pointers could be one\n  why: calc/calc.go:80: a second pointer, which could point to the same value, isn't supported yet\nUNKNOWN  KEEP  a pointer in a variable\n  why: calc/calc.go:83: a variable of type *Account isn't supported yet\nUNKNOWN  THROUGH  a method of an interface\n  why: calc/calc.go:89: a parameter of type counter isn't supported yet\nUNKNOWN  HELD  a method in a variable\n  why: calc/calc.go:92: the method value a.Left isn't supported yet\nINVALID  GONE-1  a method that isn't there\n  PRF-02: the type Account in calc has no method Missing of its own on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\nINVALID  GONE-2  a promoted method\n  PRF-02: Shop in calc has the method Charge only through a type it embeds; name Account.Charge instead\nINVALID  GONE-3  a type that isn't there\n  PRF-02: the package in calc has no type Wallet on SYSTEM; give a function's folder from the repository's top level and its name, such as internal/billing.Charge\n\n24 proofs: 9 proven, 6 broken, 6 unknown, 3 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
   - id: PRV-024
     name: "an error is nil or not nil in rules, and one whose method would run or that other code can change is UNKNOWN"
     steps:
@@ -646,7 +646,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   TWICE-2  two lists that grew beyond the room have their own\n  compared: the formula and the compiled function agree in N cases\nPROVEN   JOIN-1  a list of any length behind another\n  compared: the formula and the compiled function agree in N cases\nBROKEN   JOIN-2  the wrong list comes first\n  breaks: result[0] == x[0]\n  with: x = [1], y = [2]\n  gives: result = [2, 1], after(x) = [1], after(y) = [2]\nPROVEN   THREE-1  a list that starts as nil\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-1  the new capacity is enough\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 4 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nUNKNOWN  SPOTS-1  whether two lists share memory depends on the room Go chose\n  why: for n = 0 it depends on the capacity Go picks for a longer list, which Go doesn't promise, so a rule may hold today and break with another Go release; let the rules hold for every capacity that is large enough\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "PROVEN   TWICE-2  two lists that grew beyond the room have their own\n  compared: the formula and the compiled function agree in N cases\nPROVEN   JOIN-1  a list of any length behind another\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change y, and no ensures of a proof of it names after(y); say there what may become of it\nBROKEN   JOIN-2  the wrong list comes first\n  breaks: result[0] == x[0]\n  with: x = [1], y = [2]\n  gives: result = [2, 1], after(x) = [1], after(y) = [2]\nPROVEN   THREE-1  a list that starts as nil\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-1  the new capacity is enough\n  compared: the formula and the compiled function agree in N cases\n\n5 proofs: 4 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\nUNKNOWN  SPOTS-1  whether two lists share memory depends on the room Go chose\n  why: for n = 0 it depends on the capacity Go picks for a longer list, which Go doesn't promise, so a rule may hold today and break with another Go release; let the rules hold for every capacity that is large enough\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-040
     name: "make, copy, clear and a list written out give what Go gives, an overlapping copy and the panics of make included, and a copy into a list that is too short, too early or behind zeros is BROKEN"
     steps:
@@ -703,7 +703,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   SECOND-1  a called function writes into a part of the list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SECOND-2  a called function writes into the wrong part\n  breaks: after(x)[1] == v\n  with: x = [1, 2], v = 9\n  gives: after(x) = [9, 2]\nBROKEN   SECOND-3  a panic of a called function is shown at its line\n  breaks: it panics: index out of range, at calc/calc.go:5\n  with: x = [1], v = 9\nPROVEN   TURN-1  two calls that swap\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TURN-2  the second swap takes the wrong item\n  breaks: after(x)[0] == x[1]\n  with: x = [1, 2, 3]\n  gives: after(x) = [3, 1, 2]\nPROVEN   ADD-1  a called function gives back the longer list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ADD-2  the length of the caller stays\n  breaks: len(result) == len(x) + 1\n  with: x = [1], v = 2\n  gives: result = [1], after(x) = [1]\nPROVEN   PUSH-1  a list behind a pointer grows\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PUSH-2  the longer list is not kept\n  breaks: len(after(s.items)) == len(s.items) + 1\n  with: s != nil, s.items = [1], v = 2\n  gives: after(s.items) = [1]\nPROVEN   KEEP-1  a write of a called function is read behind the call\n  compared: the formula and the compiled function agree in N cases\n\n10 proofs: 5 proven, 5 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   SECOND-1  a called function writes into a part of the list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SECOND-2  a called function writes into the wrong part\n  breaks: after(x)[1] == v\n  with: x = [1, 2], v = 9\n  gives: after(x) = [9, 2]\nBROKEN   SECOND-3  a panic of a called function is shown at its line\n  breaks: it panics: index out of range, at calc/calc.go:5\n  with: x = [1], v = 9\nPROVEN   TURN-1  two calls that swap\n  compared: the formula and the compiled function agree in N cases\nBROKEN   TURN-2  the second swap takes the wrong item\n  breaks: after(x)[0] == x[1]\n  with: x = [1, 2, 3]\n  gives: after(x) = [3, 1, 2]\nPROVEN   ADD-1  a called function gives back the longer list\n  compared: the formula and the compiled function agree in N cases\nBROKEN   ADD-2  the length of the caller stays\n  breaks: len(result) == len(x) + 1\n  with: x = [1], v = 2\n  gives: result = [1], after(x) = [1]\nPROVEN   PUSH-1  a list behind a pointer grows\n  compared: the formula and the compiled function agree in N cases\nBROKEN   PUSH-2  the longer list is not kept\n  breaks: len(after(s.items)) == len(s.items) + 1\n  with: s != nil, s.items = [1], v = 2\n  gives: after(s.items) = [1]\nPROVEN   KEEP-1  a write of a called function is read behind the call\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change x, and no ensures of a proof of it names after(x); say there what may become of it\n\n10 proofs: 5 proven, 5 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
   - id: PRV-043
     name: "with rules at the loop, filling and reversing a list and a filter with append are settled for a list of any length, and a loop that ends early, turns twice or reuses the list is BROKEN"
     steps:
@@ -749,7 +749,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   UNIQUE-1  a sorted list of any length loses its duplicates in place\n  compared: the formula and the compiled function agree in N cases\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "PROVEN   UNIQUE-1  a sorted list of any length loses its duplicates in place\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change x, and no ensures of a proof of it names after(x); say there what may become of it\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
       - id: sorts-5
         do: cli.run
         with: { command: prove, args: [sorts, 5/5] }
@@ -799,7 +799,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== no-difference\nPROVEN   CAT-1  a list behind another\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CAT-2  the same through a called function\n  compared: the formula and the compiled function agree in N cases\nPROVEN   CAT-3  the same before a loop of any length\n  compared: the formula and the compiled function agree in N cases\n3 proofs: 3 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "== no-difference\nPROVEN   CAT-1  a list behind another\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change y, and no ensures of a proof of it names after(y); say there what may become of it\nPROVEN   CAT-2  the same through a called function\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change y, and no ensures of a proof of it names after(y); say there what may become of it\nPROVEN   CAT-3  the same before a loop of any length\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change y, and no ensures of a proof of it names after(y); say there what may become of it\n3 proofs: 3 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
       - id: leaves-2
         do: cli.run
         with: { command: prove, args: [leaves, 2/3] }
@@ -918,7 +918,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   ROOM-10  a list that is filled in place and no rule at all\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\nPROVEN   ROOM-11  a list that is filled in place and a rule about how many\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ROOM-12  a list with room for a loop that counts down\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\n\n3 proofs: 3 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "PROVEN   ROOM-10  a list that is filled in place and no rule at all\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\nPROVEN   ROOM-11  a list that is filled in place and a rule about how many\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change x, and no ensures of a proof of it names after(x); say there what may become of it\nPROVEN   ROOM-12  a list with room for a loop that counts down\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\n\n3 proofs: 3 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
   - id: PRV-055
     name: "lists of text are settled like lists of numbers: two lists are compared in a loop, and texts made in a loop stay as they are in later turns"
     steps:
@@ -1376,7 +1376,7 @@ scenarios:
       - id: ended
         do: cli.output
         on: again
-        eventually: { within: 3m, every: 1s }
+        eventually: { within: 3m, every: 200ms }
         expect:
           equal:
             $.exited: true
@@ -1393,7 +1393,7 @@ scenarios:
       - id: ended
         do: cli.output
         on: slow
-        eventually: { within: 3m, every: 1s }
+        eventually: { within: 3m, every: 200ms }
         expect:
           equal:
             $.exited: true
@@ -1489,7 +1489,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   PAY-1  a payment stays under the limit\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"a.limit - a.spent <= 9\"; leave it out, so callers needn't keep to it\n  killed            LIMIT  the limit isn't checked\n    breaks: after(a.spent) <= a.limit\n    with: a != nil, a.spent = 15, a.limit = 16, a.seen = 0, amount = 6\n    gives: result = true, after(a.spent) = 21, after(a.limit) = 16, after(a.seen) = 0\n  survived          SEEN  seen isn't reset\n    why: the proof is PROVEN with this edit too: make ensures ask for more, or, if the edit changes nothing the function does, remove the mutant\n  invalid           TYPE  an edit that doesn't compile\n    why: the package in calc doesn't compile: calc/calc.go:10:13: undefined: total; correct the edit\nPROVEN   SUM-1  a sum of up to three small items is small\n  compared: the formula and the compiled function agree in N cases\n  killed_by_panic   PAST  the loop reads one item too many\n    breaks: it panics: index out of range, at calc/calc.go:17\n    with: x = []\n    why: no input breaks a rule of ensures, and a panic breaks every proof, whatever its rules say\n  unknown           ENDLESS  the loop never ends\n    why: calc/calc.go:16: the loop \"for i := 0; i < len(x); i += 0\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\n  killed            TWICE  each item counts twice\n    breaks: result <= 27\n    with: x = [8, 8]\n    gives: result = 32, after(x) = [8, 8]\n\n2 proofs: 2 proven\n6 mutants: 2 killed, 1 killed_by_panic, 1 survived, 1 unknown, 1 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\nthe working files are as they were\n"
+            $.stdout_text: "PROVEN   PAY-1  a payment stays under the limit\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change a.seen, and no ensures of a proof of it names after(a.seen); say there what may become of it\n  note: the proof holds without requires \"a.limit - a.spent <= 9\"; leave it out, so callers needn't keep to it\n  killed            LIMIT  the limit isn't checked\n    breaks: after(a.spent) <= a.limit\n    with: a != nil, a.spent = 15, a.limit = 16, a.seen = 0, amount = 6\n    gives: result = true, after(a.spent) = 21, after(a.limit) = 16, after(a.seen) = 0\n  survived          SEEN  seen isn't reset\n    why: the proof is PROVEN with this edit too: make ensures ask for more, or, if the edit changes nothing the function does, remove the mutant\n  invalid           TYPE  an edit that doesn't compile\n    why: the package in calc doesn't compile: calc/calc.go:10:13: undefined: total; correct the edit\nPROVEN   SUM-1  a sum of up to three small items is small\n  compared: the formula and the compiled function agree in N cases\n  killed_by_panic   PAST  the loop reads one item too many\n    breaks: it panics: index out of range, at calc/calc.go:17\n    with: x = []\n    why: no input breaks a rule of ensures, and a panic breaks every proof, whatever its rules say\n  unknown           ENDLESS  the loop never ends\n    why: calc/calc.go:16: the loop \"for i := 0; i < len(x); i += 0\": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it\n  killed            TWICE  each item counts twice\n    breaks: result <= 27\n    with: x = [8, 8]\n    gives: result = 32, after(x) = [8, 8]\n\n2 proofs: 2 proven\n6 mutants: 2 killed, 1 killed_by_panic, 1 survived, 1 unknown, 1 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\nthe working files are as they were\n"
       - id: mutants-2
         do: cli.run
         with: { command: prove, args: [mutants, 2/3] }
@@ -1546,7 +1546,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== LOOSE-2\nPROVEN   LOOSE-2  a payment stays under the limit\n  compared: the formula and the compiled function agree in N cases\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: a != nil, a.spent = 0, a.limit = 2, a.seen = 0, amount = 1\n    gives: result = nil, after(a.spent) = 1, after(a.limit) = 2, after(a.seen) = 0\n    accepted too: after(a.spent) = 0\n    no rule of ensures names result or after(a.limit) or after(a.seen), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-2\nPROVEN   TIGHT-2  the items come sorted\n  compared: the formula and the compiled function agree in N cases\n  another result: none; for the 32 inputs tried, the rules of ensures accept only what the function gives\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== NONE-1\nPROVEN   NONE-1  it never panics\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\n  another result: no rule of ensures names half or ok, so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "== LOOSE-2\nPROVEN   LOOSE-2  a payment stays under the limit\n  compared: the formula and the compiled function agree in N cases\n  note: the function can change a.seen, and no ensures of a proof of it names after(a.seen); say there what may become of it\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: a != nil, a.spent = 0, a.limit = 2, a.seen = 0, amount = 1\n    gives: result = nil, after(a.spent) = 1, after(a.limit) = 2, after(a.seen) = 0\n    accepted too: after(a.spent) = 0\n    no rule of ensures names result or after(a.limit) or after(a.seen), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-2\nPROVEN   TIGHT-2  the items come sorted\n  compared: the formula and the compiled function agree in N cases\n  another result: none; for the 32 inputs tried, the rules of ensures accept only what the function gives\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== NONE-1\nPROVEN   NONE-1  it never panics\n  compared: the formula and the compiled function agree in N cases\n  note: \"true\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\n  another result: no rule of ensures names half or ok, so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
       - id: another-3
         do: cli.run
         with: { command: prove, args: [another, 3/5] }
@@ -1554,7 +1554,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== LOOSE-3\nPROVEN   LOOSE-3  sorted items can still be other items\n  compared: the formula and the compiled function agree in N cases\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: x = [2]\n    gives: after(x) = [2]\n    accepted too: after(x) = [0]\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-3\nPROVEN   TIGHT-3  a copy of the list\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"len(x) <= 3\"; leave it out, so callers needn't keep to it\n  another result: none; for the 32 inputs tried, the rules of ensures accept only what the function gives\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== HARD-1\nPROVEN   HARD-1  a sorted copy told by counts\n  compared: the formula and the compiled function agree in N cases\n  another result: Proctor can't tell for x = []: Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+            $.stdout_text: "== LOOSE-3\nPROVEN   LOOSE-3  sorted items can still be other items\n  compared: the formula and the compiled function agree in N cases\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: x = [2]\n    gives: after(x) = [2]\n    accepted too: after(x) = [0]\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-3\nPROVEN   TIGHT-3  a copy of the list\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"len(x) <= 3\"; leave it out, so callers needn't keep to it\n  another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== HARD-1\nPROVEN   HARD-1  a sorted copy told by counts\n  compared: the formula and the compiled function agree in N cases\n  another result: Proctor can't tell for x = []: Z3 found values that could break it, but they may not meet every rule about all items of a list, which Z3 gets only for the items the question names\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
       - id: another-4
         do: cli.run
         with: { command: prove, args: [another, 4/5] }
@@ -1562,7 +1562,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "== LOOSE-4\nPROVEN   LOOSE-4  the same length isn't the same text\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"len(s) <= 4\"; leave it out, so callers needn't keep to it\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: s = \"2\"\n    gives: result = \"2\"\n    accepted too: result = \"\\xcd\"\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-4\nPROVEN   TIGHT-4  a sorted copy\n  compared: the formula and the compiled function agree in N cases\n  another result: none; for the 32 inputs tried, the rules of ensures accept only what the function gives\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== BROKEN-1\nBROKEN   BROKEN-1  a wrong rule\n  breaks: result > a\n  with: a = 4, b = 2\n  gives: result = 4\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "== LOOSE-4\nPROVEN   LOOSE-4  the same length isn't the same text\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"len(s) <= 4\"; leave it out, so callers needn't keep to it\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: s = \"2\"\n    gives: result = \"2\"\n    accepted too: result = \"\\xcd\"\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== TIGHT-4\nPROVEN   TIGHT-4  a sorted copy\n  compared: the formula and the compiled function agree in N cases\n  another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives\n    no rule of ensures names after(x), so any value passes there\n\n1 proof: 1 proven\nint and uint count as 64 bits wide.\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n== BROKEN-1\nBROKEN   BROKEN-1  a wrong rule\n  breaks: result > a\n  with: a = 4, b = 2\n  gives: result = 4\n\n1 proof: 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
       - id: another-5
         do: cli.run
         with: { command: prove, args: [another, 5/5] }
@@ -1675,3 +1675,809 @@ scenarios:
               proctor: writing the output: write /dev/stdout: broken pipe
               it didn't wait for the last proof
               left in TMPDIR: 0
+  - id: PRV-091
+    name: a write of a whole struct that holds an array is UNKNOWN when a list the function takes could be a part of that array, however it is written, and one that can't reach the caller's memory stays PROVEN
+    steps:
+      - id: overlaps
+        do: cli.run
+        with: { command: prove, args: [overlaps] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              UNKNOWN  QUEUE  the array in the struct that holds the list
+                why: calc/calc.go:10: a write of a whole Queue, whose array small the list q.items can be a part of, isn't supported yet
+              UNKNOWN  ONLY-ARRAY  a struct that holds nothing but an array
+                why: calc/calc.go:17: a write of a whole Small, whose array arr the list x can be a part of, isn't supported yet
+              UNKNOWN  KEPT  a list that nothing seems to write
+                why: calc/calc.go:17: a write of a whole Small, whose array arr the list x can be a part of, isn't supported yet
+              UNKNOWN  BY-CALL  a write in a function it calls
+                why: calc/calc.go:21: a write of a whole Small, whose array arr the list x can be a part of, isn't supported yet
+              UNKNOWN  BY-COPY  a write of another struct
+                why: calc/calc.go:29: a write of a whole Small, whose array arr the list x can be a part of, isn't supported yet
+              UNKNOWN  EMBEDDED  an embedded struct with an array of arrays
+                why: calc/calc.go:41: a write of a whole grid, whose array cells the list row can be a part of, isn't supported yet
+              UNKNOWN  STRUCTS  an array of structs
+                why: calc/calc.go:60: a write of a whole Sheet, whose array cells the list row can be a part of, isn't supported yet
+              UNKNOWN  ITEM  an item of a list
+                why: calc/calc.go:70: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  SWAP  two items that change places
+                why: calc/calc.go:75: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  COPY  a copy
+                why: calc/calc.go:80: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  CLEAR  a clear
+                why: calc/calc.go:85: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  APPEND  an append in place
+                why: calc/calc.go:90: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  LOOP  a loop over the items
+                why: calc/calc.go:96: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  ITEM-COPY  an item written over another
+                why: calc/calc.go:126: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  CALLEE-ITEM  an item written in a function it calls
+                why: calc/calc.go:135: a write of a whole Row, whose array nums the list x can be a part of, isn't supported yet
+              UNKNOWN  TWO-FIELDS  two lists in one struct
+                why: calc/calc.go:145: a write of a whole Row, whose array nums the list h.nums can be a part of, isn't supported yet
+              UNKNOWN  NAMED  an array of a named type
+                why: calc/calc.go:159: a write of a whole Named, whose array ids the list ids can be a part of, isn't supported yet
+              UNKNOWN  ALIAS  an array of an alias
+                why: calc/calc.go:164: a write of a whole Named, whose array numbers the list x can be a part of, isn't supported yet
+              UNKNOWN  LIST-IN-ITEM  a list in an item of a list
+                why: calc/calc.go:170: a parameter of type []Lists isn't supported yet
+              UNKNOWN  TO-NUMBER  a pointer to a number in an item
+                why: calc/calc.go:175: a parameter of type *int isn't supported yet
+              UNKNOWN  TO-ITEM  a pointer into an array of an item
+                why: calc/calc.go:180: a pointer that could point to an item of a list isn't supported yet
+              UNKNOWN  TWO-POINTERS  a pointer into the struct behind another one
+                why: calc/calc.go:185: a second pointer, which could point to the same value, isn't supported yet
+              UNKNOWN  ASSIGNED  a struct written from another pointer
+                why: calc/calc.go:190: a second pointer, which could point to the same value, isn't supported yet
+              UNKNOWN  SLICED  a list the function makes of the array itself
+                why: calc/calc.go:197: a slice of an array, q.small of type [4]int, isn't supported yet
+              PROVEN   PACKAGE  a list of the package stays proven
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   FIELD  a field beside the array stays proven
+                compared: the formula and the compiled function agree in N cases
+                note: the function can change r, and no ensures of a proof of it names after(r); say there what may become of it
+              PROVEN   OTHER-FIELD  a field of the struct behind the pointer stays proven
+                compared: the formula and the compiled function agree in N cases
+                note: the function can change b.turn, and no ensures of a proof of it names after(b.turn); say there what may become of it
+              PROVEN   OTHER-TYPE  a list of another type stays proven
+                compared: the formula and the compiled function agree in N cases
+                note: the function can change r, and no ensures of a proof of it names after(r); say there what may become of it
+              PROVEN   LOCAL  a struct of the function's own stays proven
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   MADE  a list of the function's own stays proven
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   PLAIN  a struct without an array stays proven
+                compared: the formula and the compiled function agree in N cases
+                note: the function can change p.n and p.items, and no ensures of a proof of it names after(p.n) or after(p.items); say there what may become of it
+              PROVEN   PLAINS  items without an array stay proven
+                compared: the formula and the compiled function agree in N cases
+                note: the function can change p, and no ensures of a proof of it names after(p); say there what may become of it
+
+              32 proofs: 8 proven, 24 unknown
+              int and uint count as 64 bits wide.
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              exit 2
+  - id: PRV-092
+    name: claims that are false for few inputs, for wrapped numbers, for loops that never end or run long, or for lists that share memory are never PROVEN
+    steps:
+      - id: attacks
+        do: cli.run
+        with: { command: prove, args: [attacks] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              BROKEN   RARE  one input of 2^128 breaks it
+                breaks: !result
+                with: a = 18364758544493064721, b = 17987489034372382719
+                gives: result = true
+              BROKEN   HALVES  low halves compare like the whole numbers
+                breaks: result == (price < offer)
+                with: price = 65534, offer = 65536
+                gives: result = false
+              BROKEN   NIBBLE  a shift in a narrow type loses nothing
+                breaks: result == x || x > 255
+                with: x = 64
+                gives: result = 0
+              BROKEN   QUOTIENT  a number divided by -1 is minus it
+                breaks: result == -a
+                with: a = -9223372036854775808, b = -1
+                gives: result = -9223372036854775808
+              BROKEN   LEFT  what is left is at most the stock
+                breaks: result <= stock
+                with: stock = 0, sold = 18446744073709551615
+                gives: result = 1
+              BROKEN   NEGATED  a number is negated before it is widened
+                breaks: result == -a
+                with: a = -128
+                gives: result = -128
+              UNKNOWN  TURNS  a loop in steps of two ends at the largest number
+                why: calc/calc.go:19: the loop "for ; i < n; i += 2": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it
+              UNKNOWN  INCLUSIVE  a loop up to and with the largest number ends
+                why: calc/calc.go:26: the loop "for i := 0; i <= n; i++": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it
+              UNKNOWN  DOWN  an unsigned number falls below zero
+                why: calc/calc.go:33: the loop "for i := n; i >= 0; i--": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it
+              BROKEN   LATER  what happens after more turns than are followed
+                breaks: result == 0
+                with: n = 71
+                gives: result = 1
+              BROKEN   TRIANGLE  an inner loop that first runs in the second turn
+                breaks: result == 0
+                with: x = [0, 0]
+                gives: result = 1, after(x) = [0, 0]
+              BROKEN   FILL  two lists never share memory
+                breaks: result == y[0]
+                with: x = [9], y = [9] (y[0] is x[0])
+                gives: result = 0, after(x) = [0], after(y) = [0]
+              BROKEN   ITEMS  a list in a struct never shares memory with a parameter
+                breaks: result == b.items[0]
+                with: b != nil, b.items = [9], b.count = 0, b.last.n = 0, x = [9] (x[0] is b.items[0])
+                gives: result = 0, after(b.items) = [0], after(b.count) = 0, after(b.last.n) = 0, after(x) = [0]
+              BROKEN   ADDS  a field written in a function it calls stays
+                breaks: after(b.last.n) == b.last.n
+                with: b != nil, b.items = [], b.count = 0, b.last.n = 0, x = [0]
+                gives: result = 1, after(b.items) = [], after(b.count) = 1, after(b.last.n) = 7, after(x) = [0]
+              BROKEN   SPARE  an append to a cut list leaves the list alone
+                breaks: result == 0
+                with: x = [0], n = 1
+                gives: result = 9, after(x) = [9]
+              BROKEN   ROOM  an append leaves another list alone
+                breaks: result == y[0]
+                with: x = [] (spare [6]), y = [6] (y[0] is the spare x[0])
+                gives: result = 5, after(x) = [], after(y) = [5]
+              BROKEN   MOVED  a copy item by item leaves its source alone
+                breaks: result == src[len(src)-1]
+                with: dst = [0, 0], src = [3, 0] (src[1] is dst[0])
+                gives: result = 3, after(dst) = [3, 3], after(src) = [3, 3]
+              BROKEN   SHADOWED  two fields of one name are one field
+                breaks: result == o.limit
+                with: o.limit = 0, o.inner.limit = -1
+                gives: result = -1
+              BROKEN   OF-NIL  a method on the value takes a nil pointer
+                breaks: it panics: invalid memory address or nil pointer dereference, at calc/calc.go:122
+                with: o = nil
+              BROKEN   AROUND  an empty text is never found
+                breaks: len(result) != len(s) || len(s) == 0 || part != s[0:len(part)]
+                with: s = "a", part = ""
+                gives: result = "a"
+
+              20 proofs: 17 broken, 3 unknown
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+  - id: PRV-093
+    name: a proof that reads a package-level variable says which other build could change it, and one whose linker flags set it is never PROVEN
+    steps:
+      - id: otherbuilds
+        do: cli.run
+        with: { command: prove, args: [otherbuilds] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   CAP  a number that a file behind a build tag changes
+                trusts: limit keeps its first value in your build, not changed by big.go, which this build leaves out
+              PROVEN   SAFE  a text that the linker can set
+                trusts: mode keeps its first value in your build, not changed by -ldflags -X
+              PROVEN   FIRST  texts in a list are out of the linker's reach
+              PROVEN   LATE  a file of tests is in no build
+                trusts: errors.New works as Go documents it
+              4 proofs: 4 proven
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              == the tag is set
+              UNKNOWN  CAP  a number that a file behind a build tag changes
+                why: calc/calc.go:15: the package-level variable limit (big.go:5 could change it) isn't supported yet
+              PROVEN   SAFE  a text that the linker can set
+                trusts: mode keeps its first value in your build, not changed by -ldflags -X
+              PROVEN   FIRST  texts in a list are out of the linker's reach
+              PROVEN   LATE  a file of tests is in no build
+                trusts: errors.New works as Go documents it
+              4 proofs: 3 proven, 1 unknown
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              == the linker sets it
+              PROVEN   CAP  a number that a file behind a build tag changes
+                trusts: limit keeps its first value in your build, not changed by big.go, which this build leaves out
+              UNKNOWN  SAFE  a text that the linker can set
+                why: calc/calc.go:17: the package-level variable mode (GOFLAGS sets it with -ldflags -X) isn't supported yet
+              PROVEN   FIRST  texts in a list are out of the linker's reach
+              PROVEN   LATE  a file of tests is in no build
+                trusts: errors.New works as Go documents it
+              4 proofs: 3 proven, 1 unknown
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              == the linker sets another one
+              PROVEN   CAP  a number that a file behind a build tag changes
+                trusts: limit keeps its first value in your build, not changed by big.go, which this build leaves out
+              PROVEN   SAFE  a text that the linker can set
+                trusts: mode keeps its first value in your build, not changed by -ldflags -X
+              PROVEN   FIRST  texts in a list are out of the linker's reach
+              PROVEN   LATE  a file of tests is in no build
+                trusts: errors.New works as Go documents it
+              4 proofs: 4 proven
+              RESULT: PASSED (exit 0, local, non-authoritative)
+  - id: PRV-094
+    name: prove notes a field or list the function can change that no proof of it names after the call, and says which fields it may set that no rule can read
+    steps:
+      - id: changes
+        do: cli.run
+        with: { command: prove, args: [changes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   RESET  a map is wiped too
+                trusts: callers keep to "a != nil"; the function may set a.Seen, which no rule can read yet
+              PROVEN   PAY  a refusal that changes the limit
+                trusts: callers keep to "a != nil"; errors.New works as Go documents it
+                note: the function can change a.limit, and no ensures of a proof of it names after(a.limit); say there what may become of it
+              PROVEN   PAY-2  another proof names the field
+                trusts: callers keep to "a != nil" and "n <= a.limit"; errors.New works as Go documents it
+              PROVEN   CLEAN  a whole struct
+                trusts: callers keep to "a != nil"; the function may set a.Seen and a.rate, which no rule can read yet
+                note: the function can change a.limit and a.lines, and no ensures of a proof of it names after(a.limit) or after(a.lines); say there what may become of it
+              PROVEN   PEEK  nothing changes
+                trusts: callers keep to "a != nil"
+              PROVEN   THROUGH  a function it calls sets a field
+                trusts: callers keep to "a != nil"; the function may set a.Seen, which no rule can read yet
+              PROVEN   MARK  an item of a list in the struct
+                trusts: callers keep to "a != nil"
+                note: the function can change a.lines, and no ensures of a proof of it names after(a.lines); say there what may become of it
+              PROVEN   LOCAL  a struct of its own
+              PROVEN   SWAP  fields move with their item
+                trusts: callers keep to "len(r) > 1"; the function may set r[i].tags, which no rule can read yet
+              PROVEN   DROP  one field of an item
+                trusts: callers keep to "len(r) > 0"; the function may set r[i].tags, which no rule can read yet
+              PROVEN   ROWS  a result with a field no rule can read
+              PROVEN   OPENED  a struct as a result
+              12 proofs: 12 proven
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              == RESET
+                another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives
+                  no rule of ensures names after(a.limit) or after(a.lines), so any value passes there
+                  a rule can't read a.Seen yet, so any value passes there
+
+              == CLEAN
+                another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives
+                  no rule of ensures names after(a.limit) or after(a.lines), so any value passes there
+                  a rule can't read a.Seen or a.rate yet, so any value passes there
+
+              == PEEK
+                another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives
+                  no rule of ensures names after(a.Spent) or after(a.limit) or after(a.lines), so any value passes there
+
+              == SWAP
+                another result: the rules of ensures accept this one too; if it is wrong, make them ask for more
+                  with: r = [{n: 1}, {n: 2}]
+                  gives: after(r) = [{n: 2}, {n: 1}]
+                  accepted too: after(r) = [{n: 2}, {n: 0}]
+                  a rule can't read r[i].tags yet, so any value passes there
+
+              == ROWS
+                another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives
+                  a rule can't read result[i].tags yet, so any value passes there
+
+              == OPENED
+                another result: none in what the rules name; for the 32 inputs tried, the rules of ensures accept only what the function gives
+                  a rule can't read result.Seen or result.rate yet, so any value passes there
+
+                    "another_result": {
+                      "found": false,
+                      "only_this": 32,
+                      "undecided": 0,
+                      "unread": [
+                        "result[i].tags"
+                      ]
+                    }
+              == fields a rule can't read
+                PRF-03: ensures[0] "after(a.Seen) == nil": character 1: after(a.Seen) is a value of type map[string]bool, which a rule can't read yet
+                PRF-03: ensures[0] "after(a.rate) == 0": character 1: after(a.rate) is a value of type float64, which a rule can't read yet
+                PRF-03: ensures[0] "a.Seen == nil": character 1: a.Seen is a value of type map[string]bool, which a rule can't read yet
+                PRF-03: ensures[0] "after(a) == 0": character 1: after(a) is a struct, and a rule reads its fields, such as after(a.Spent)
+  - id: PRV-095
+    name: prove says where the function makes a list that may take more than 1 GB, and nothing where requires keeps it small
+    steps:
+      - id: large
+        do: cli.run
+        with: { command: prove, args: [large] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   MAKE  a size the caller chooses
+                trusts: callers keep to "0 <= n && n <= 70368744177664"; there is memory for the list made at calc/calc.go:3, which may take more than 1 GB
+              PROVEN   MAKE-FEW  the same with a limit
+                trusts: callers keep to "0 <= n && n <= 1000"
+              PROVEN   ROOM  room for more than a gigabyte
+                trusts: callers keep to "0 <= n && n <= 268435457"; there is memory for the list made at calc/calc.go:5, which may take more than 1 GB
+              PROVEN   ROOM-FEW  room for a gigabyte
+                trusts: callers keep to "0 <= n && n <= 268435456"
+              PROVEN   COPY  no more than the caller has already
+              PROVEN   GROWN  an append of made items
+                trusts: callers keep to "0 <= n && n <= 70368744177664"; there is memory for the list made at calc/calc.go:14, which may take more than 1 GB
+              PROVEN   THROUGH  a function it calls makes the list
+                trusts: callers keep to "0 <= n && n <= 3000000000"; there is memory for the list made at calc/calc.go:24, which may take more than 1 GB
+              PROVEN   EACH  a list in each turn
+                trusts: callers keep to "0 <= n && n <= 3000000000"; there is memory for the list made at calc/calc.go:19, which may take more than 1 GB
+              8 proofs: 8 proven
+              RESULT: PASSED (exit 0, local, non-authoritative)
+  - id: PRV-096
+    name: prove notes a call that breaks the requires of every proof of the called function with an input that does it, and nothing for a call its caller guards, for one that several proofs cover together or for a function without a proof
+    steps:
+      - id: callers
+        do: cli.run
+        with: { command: prove, args: [callers] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   HALF  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   BELOW  n
+                compared: the formula and the compiled function agree in N cases
+                note: for x = 0, the call of calc.Half at calc/calc.go:7:32 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: the proof holds without requires "x > -100"; leave it out, so callers needn't keep to it
+              PROVEN   GUARDED  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   SIGN-LOW  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   SIGN-HIGH  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   ANY-SIGN  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   FREE  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   THROUGH  n
+                compared: the formula and the compiled function agree in N cases
+                note: for x = -1, the call of calc.Half at calc/calc.go:29:33 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+              PROVEN   TAKE  n
+                compared: the formula and the compiled function agree in N cases
+                note: the proof holds without requires "a.Balance <= 1000"; leave it out, so callers needn't keep to it
+              PROVEN   TAKE-TWICE  n
+                compared: the formula and the compiled function agree in N cases
+                note: for a != nil, a.Balance = 1, a.Limit = 0, n = 1, the call of calc.Account.Take at calc/calc.go:40:9 breaks the requires of every proof of calc.Account.Take; correct the call, or let a proof of calc.Account.Take allow it
+                note: the proof holds without requires "a.Balance <= 1"; leave it out, so callers needn't keep to it
+              PROVEN   FIRST  n
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   FIRSTS  n
+                compared: the formula and the compiled function agree in N cases
+                note: for x = [] (spare [0]), the call of calc.First at calc/calc.go:55:9 breaks the requires of every proof of calc.First; correct the call, or let a proof of calc.First allow it
+              PROVEN   GROWING  n
+                compared: the formula and the compiled function agree in N cases
+                note: for n = 999, the call of calc.Half at calc/calc.go:61:10 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: the proof holds without requires "n <= 1000"; leave it out, so callers needn't keep to it
+              PROVEN   BOTH  n
+                compared: the formula and the compiled function agree in N cases
+                note: for x = -99, the call of calc.Half at calc/calc.go:66:31 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: for x = -16, the call of calc.Half at calc/calc.go:66:41 breaks the requires of every proof of calc.Half; correct the call, or let a proof of calc.Half allow it
+                note: the proof holds without requires "x > -100"; leave it out, so callers needn't keep to it
+                note: the proof holds without requires "x < 100"; leave it out, so callers needn't keep to it
+
+              14 proofs: 14 proven
+              int and uint count as 64 bits wide.
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              exit 0
+  - id: PRV-097
+    name: a rule takes / and %, which cut toward zero as Go's do and are exact, so the smallest number divided by -1 does not wrap
+    steps:
+      - id: first
+        do: cli.run
+        with: { command: prove, args: [divide, 1/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              BROKEN   QUO  the smallest number by -1 does not wrap in a rule
+                breaks: result == a / b
+                with: a = -9223372036854775808, b = -1
+                gives: result = -9223372036854775808
+              PROVEN   QUO-KEPT  without that input it holds
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   QUO-8  the wrapped value beside the exact one
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   REM  a rest never wraps
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   TENTH  a rule cuts toward zero
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   TENTH-DOWN  a rule that expects rounding down
+                breaks: result * 10 <= n
+                with: n = -14
+                gives: result = -1
+
+              6 proofs: 4 proven, 2 broken
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+      - id: second
+        do: cli.run
+        with: { command: prove, args: [divide, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   EVEN  a rest in a rule about bits
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   PAGES  enough pages
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   MIDDLE  an item in the middle
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   FLOOR  rounding down
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   MIXED  numbers of two types
+                compared: the formula and the compiled function agree in N cases
+
+              5 proofs: 5 proven
+              int and uint count as 64 bits wide.
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              exit 0
+  - id: PRV-098
+    name: a rule that can divide by zero is refused with an input for which it does, unless a condition or an earlier promise keeps zero out
+    steps:
+      - id: zero
+        do: cli.run
+        with: { command: prove, args: [divide-zero] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   SHARE  a condition before the division
+                compared: the formula and the compiled function agree in N cases
+              INVALID  SHARE-ZERO  a rule that divides by zero
+                PRF-03: ensures[0] "each <= total / people": total / people divides by zero for total = 0, people = 0; put a condition before it, such as people != 0 &&
+              INVALID  ASKED-ZERO  a promise that divides by zero
+                PRF-03: requires[0] "100 / n > 1": 100 / n divides by zero for n = 0; put a condition before it, such as n != 0 &&
+              PROVEN   ASKED-LATER  an earlier promise keeps zero out
+                compared: the formula and the compiled function agree in N cases
+              INVALID  SUM-ZERO  a divisor in parentheses
+                PRF-03: requires[1] "a % (b - 1) == 0": a % (b - 1) divides by zero for a = 0, b = 1; put a condition before it, such as (b - 1) != 0 &&
+              INVALID  NEVER  a zero written out
+                PRF-03: ensures[0] "result == n / 0": character 11: it divides by zero
+              INVALID  NO-NUMBER  a list divided
+                PRF-03: ensures[0] "result == x / 2": character 11: / takes numbers, but x is a list
+              UNKNOWN  LOOP-ZERO  a rule at a loop that divides by zero
+                why: calc/calc.go:20: the loop "for at := 0; at < n; at += step": keeps "at % step == 0" may divide by zero in at % step: with n = 0, step = 0, c = 0, at = 0, turns = 0
+
+              8 proofs: 2 proven, 1 unknown, 5 invalid
+              int and uint count as 64 bits wide.
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              proofs.division
+  - id: PRV-099
+    name: noOverflow() breaks when a sum, difference, product, quotient, opposite or count leaves the range of its type, also inside a condition, a loop or a called function, and not for a shift or a conversion
+    steps:
+      - id: wraps
+        do: cli.run
+        with: { command: prove, args: [wraps] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              BROKEN   ADD  a sum
+                breaks: noOverflow(): a + b leaves the range of int, at calc/calc.go:5
+                with: a = 9223372036854775807, b = 1
+              PROVEN   ADD-FEW  a sum in range
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   MIDDLE  a right result does not hide it
+                breaks: noOverflow(): lo + hi leaves the range of int, at calc/calc.go:7
+                with: lo = 9223371968135299071, hi = 9223372036854775807
+              PROVEN   BETWEEN  the usual cure
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   TENFOLD  times a number written out
+                breaks: noOverflow(): n * 10 leaves the range of int8, at calc/calc.go:11
+                with: n = 13
+              PROVEN   TENFOLD-FEW  times a number in range
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   MINUS  the smallest number has no opposite
+                breaks: noOverflow(): -n leaves the range of int16, at calc/calc.go:13
+                with: n = -32768
+              BROKEN   LESS  below zero
+                breaks: noOverflow(): a - b leaves the range of uint8, at calc/calc.go:15
+                with: a = 1, b = 3
+              BROKEN   QUO  the smallest number by -1
+                breaks: noOverflow(): a / b leaves the range of int8, at calc/calc.go:17
+                with: a = -128, b = -1
+              PROVEN   WIDE  a wider type
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   NEXT  one more of a named type
+                breaks: noOverflow(): n++ leaves the range of Cents, at calc/calc.go:22
+                with: n = 2147483647
+              PROVEN   GUARDED  the left side keeps it out
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   UNGUARDED  the right side of a condition
+                breaks: noOverflow(): n*2 leaves the range of int8, at calc/calc.go:28
+                with: n = 64
+              BROKEN   THROUGH  in a function it calls
+                breaks: noOverflow(): a + b leaves the range of int, at calc/calc.go:30
+                with: a = 9223372036854775807
+              BROKEN   SUM  in a loop
+                breaks: noOverflow(): total += n leaves the range of int8, at calc/calc.go:37
+                with: x = [-113, -119]
+              PROVEN   COUNT  in a loop of any length
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   SHIFT  a shift and a conversion are left out
+                compared: the formula and the compiled function agree in N cases
+              INVALID  REQUIRED  not a promise
+                PRF-03: requires[0] "noOverflow()": character 1: noOverflow() stands alone in a rule of ensures
+              INVALID  PART  a part of a rule
+                PRF-03: ensures[0] "noOverflow() || a > b": character 1: noOverflow() stands alone in a rule of ensures
+
+              19 proofs: 7 proven, 10 broken, 2 invalid
+              int and uint count as 64 bits wide.
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+  - id: PRV-100
+    name: noOverflow() works with loop rules, mutants and --another-result, and a panic is still reported as one
+    steps:
+      - id: use
+        do: cli.run
+        with: { command: prove, args: [wraps-use] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   AVERAGE  the defect the rule is for
+                compared: the formula and the compiled function agree in N cases
+              UNKNOWN  DOUBLED  a loop that runs too long
+                why: calc/calc.go:7: the loop "for i := 0; i < n; i++": keeps isn't enough to show that noOverflow() holds (c += 2 leaves the range of int, at calc/calc.go:8): from n = 4611686018427387904, c = 9223372036854775806, i = 4611686018427387903, turns = 4611686018427387903, which the loop may never reach, it may not
+              BROKEN   ITEM  a panic is found too
+                breaks: it panics: index out of range, at calc/calc.go:13
+                with: x = [0], i = 8
+
+              3 proofs: 1 proven, 1 broken, 1 unknown
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+              PROVEN   AVERAGE  the defect the rule is for
+                compared: the formula and the compiled function agree in N cases
+                killed            SUM  adds first
+                  breaks: noOverflow(): a + b leaves the range of int, at calc/calc.go:3
+                  with: a = 9223371968135299071, b = 9223372036854775807
+                survived          LOW  always the low end
+                  why: the rules killed_by names hold with this edit: "noOverflow()". Make them ask for more, or correct killed_by
+
+              1 proof: 1 proven
+              2 mutants: 1 killed, 1 survived
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+                another result: the rules of ensures accept this one too; if it is wrong, make them ask for more
+                  with: a = 0, b = 2
+                  gives: result = 1
+                  accepted too: result = 0
+
+              proofs.no_overflow
+              == (noOverflow()): 1
+              == noOverflowing == result: 0
+  - id: PRV-101
+    name: "a package-level variable counts as its first value only when no assembly, //go:linkname or compiled file of the module names it, and a file that this build leaves out stands under trusts"
+    steps:
+      - id: symbols
+        do: cli.run
+        with: { command: prove, args: [symbols] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == what the program gives
+              1000
+              1000
+              1000
+              1000
+              1000
+              10
+              10
+              UNKNOWN  LIMIT  assembly of the package writes it
+                why: calc/calc.go:28: the package-level variable limit (set.s:6 could change it) isn't supported yet
+              UNKNOWN  PUSHED  another package has a second name for it
+                why: calc/calc.go:30: the package-level variable pushed (push/push.go:5 could change it) isn't supported yet
+              UNKNOWN  STORED  assembly of another package writes it
+                why: calc/calc.go:32: the package-level variable stored (push/set.s:5 could change it) isn't supported yet
+              UNKNOWN  INCLUDED  the name stands in a file that the assembly includes
+                why: calc/calc.go:34: the package-level variable included (set.s:2 could change it) isn't supported yet
+              UNKNOWN  RENAMED  another package holds it
+                why: calc/calc.go:40: the package-level variable renamed (calc.go:17 could change it) isn't supported yet
+              PROVEN   IGNORED  assembly that this build leaves out
+                trusts: ignored keeps its first value in your build, not changed by set_s390x.s, which this build leaves out
+              PROVEN   OBJECT  a compiled file that this build leaves out
+                trusts: object keeps its first value in your build, not changed by x_s390x.syso, which this build leaves out
+              PROVEN   PLAIN  assembly with only a comment about it
+              PROVEN   DOUBLE  a function with a body can not be replaced
+                trusts: callers keep to "n < 1000" and "n > 0"
+              == an include that is not there
+              PROVEN   PLAIN  assembly with only a comment about it
+                trusts: plain keeps its first value in your build, not changed by set_s390x.s, which this build leaves out
+              == a compiled file in the build
+              UNKNOWN  OBJECT  a compiled file that this build leaves out
+                why: calc/calc.go:38: the package-level variable object (x.syso could change it) isn't supported yet
+  - id: PRV-102
+    name: prove notes a rule that checks nothing because its condition, an error, a truth or an empty list, holds for every input that requires allows
+    steps:
+      - id: unasked
+        do: cli.run
+        with: { command: prove, args: [unasked] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   NEVER  a truth that is never given
+                compared: the formula and the compiled function agree in N cases
+                note: "!result2 || result1 > 1000" never asks for "result1 > 1000", since the rest of it holds for every input that requires allows; add a rule for what the function does give
+              PROVEN   FAILING  an error that always comes
+                compared: the formula and the compiled function agree in N cases
+                note: "result2 != nil || result1 > 1000" never asks for "result1 > 1000", since the rest of it holds for every input that requires allows; add a rule for what the function does give
+              PROVEN   OTHER-WAY  the condition stands last
+                compared: the formula and the compiled function agree in N cases
+                note: "n < 5 || (result1 > 1000 || result2 != nil)" never asks for "result1 > 1000", since the rest of it holds for every input that requires allows; add a rule for what the function does give
+              PROVEN   SOMETIMES  an error that comes for some inputs
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   ONLY-FAILS  requires leaves only the inputs that fail
+                compared: the formula and the compiled function agree in N cases
+                note: "result2 != nil || result1 > 1000" never asks for "result1 > 1000", since the rest of it holds for every input that requires allows; add a rule for what the function does give
+              PROVEN   NOTHING  a list that is always empty
+                compared: the formula and the compiled function agree in N cases
+                note: "every(i, 0, len(result), result[i] > 0)" never looks at an item, since len(result) is never more than 0; add a rule for what the function does give
+              PROVEN   POSITIVE  a list with items for some inputs
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   FINE  an error that never comes
+                compared: the formula and the compiled function agree in N cases
+
+              8 proofs: 8 proven
+              int and uint count as 64 bits wide.
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              exit 0
+  - id: PRV-103
+    name: a rule can hold 1,000 names, numbers and operators, one of sixty parts is settled in seconds, and a list that shares only the room another has to spare is shown so
+    steps:
+      - id: long
+        do: cli.run
+        with: { command: prove, args: [long] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   SIXTY  sixty parts
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   CHOICES  a table of inputs
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   DEEP  a hundred times not
+                compared: the formula and the compiled function agree in N cases
+              INVALID  TOO-LONG  one part too many
+                PRF-03: ensures[0] "result == a && result == a && result == a && result == a && result == a && result == a && result == a && result == a &&  …": it holds 1003 names, numbers and operators, and a rule can hold 1000; split it into several rules, which all have to hold
+              INVALID  TOO-DEEP  twenty thousand times not
+                PRF-03: ensures[0] "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! …": it holds 20003 names, numbers and operators, and a rule can hold 1000; split it into several rules, which all have to hold
+              BROKEN   SPARE  the room to spare is told apart from the items
+                breaks: result == 0
+                with: x = [] (spare [0]), y = [0] (y[0] is the spare x[0])
+                gives: result = 1, after(x) = [], after(y) = [0]
+
+              6 proofs: 3 proven, 1 broken, 2 invalid
+              int and uint count as 64 bits wide.
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+  - id: PRV-104
+    name: a file that no build takes in, such as one of a module nested in the module or in a folder without Go code, leaves a proof about a variable PROVEN, and one the build uses through replace, go.work or cgo doesn't, wherever its folder lies
+    steps:
+      - id: swept
+        do: cli.run
+        with: { command: prove, args: [swept] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == a module of its own that the build doesn't use
+              PROVEN   LIMIT  nothing changes it
+              == the same module, used through replace
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (nested/lib/a.s includes "gone.h", which Proctor can't read, so it could change it) isn't supported yet
+              == the same module, used through go.work
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (nested/lib/a.s includes "gone.h", which Proctor can't read, so it could change it) isn't supported yet
+              the program gives 1000
+              == a module in a folder outside, used through replace
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (../other/other.go:5 could change it) isn't supported yet
+              the program gives 1000
+              == the same module, used through go.work
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (../other/other.go:5 could change it) isn't supported yet
+              == the same module, through the replace of another module in go.work
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (../other/other.go:5 could change it) isn't supported yet
+              == the same module, which the build doesn't use
+              PROVEN   LIMIT  nothing changes it
+              == a header in a folder without Go code, and no cgo
+              PROVEN   LIMIT  nothing changes it
+              == the same header, and a package with cgo
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (web/include/names.h could change it) isn't supported yet
+              == a compiled file in a folder without Go code
+              PROVEN   LIMIT  nothing changes it
+              == the same file beside Go code
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (loose/x.syso could change it) isn't supported yet
+  - id: PRV-105
+    name: a variable that a package changes from a folder with a dot, in .git or behind a link, or that assembly there changes after a lone backtick, isn't PROVEN, and links in a circle and a file that the build leaves out don't matter
+    steps:
+      - id: linked
+        do: cli.run
+        with: { command: prove, args: [linked] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == a folder whose name starts with a dot
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (.other/other.go:5 could change it) isn't supported yet
+              the program gives 1000
+              == a folder in .git
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (.git/other/other.go:5 could change it) isn't supported yet
+              the program gives 1000
+              == a folder behind a link
+              UNKNOWN  LIMIT  nothing changes it
+                why: calc/calc.go:5: the package-level variable limit (linked/deep/other.go:5 could change it) isn't supported yet
+              the program gives 1000
+              == the same folder, with a file that the build leaves out
+              PROVEN   LIMIT  nothing changes it
+                trusts: limit keeps its first value in your build, not changed by linked/deep/left.go, which this build leaves out
+              == links in a circle, a broken one, and one to a module that the build doesn't use
+              PROVEN   LIMIT  nothing changes it
+              == assembly of a called package behind a link
+              UNKNOWN  LIMIT  nothing changes it
+                why: lib/areal.go:7: the package-level variable limit (raise.s:5 could change it) isn't supported yet
+              == the same assembly without the link, after a lone backtick
+              UNKNOWN  LIMIT  nothing changes it
+                why: areal/areal.go:7: the package-level variable limit (raise.s:8 could change it) isn't supported yet
+  - id: PRV-106
+    name: true proofs of one variable stay PROVEN when a file in another folder is left out of the build and when the go command fails once, and the reason names its error when it always fails
+    steps:
+      - id: passing
+        do: cli.run
+        with: { command: prove, args: [passing] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == a file that the build leaves out, in another folder
+              9   trusts: limit keeps its first value in your build, not changed by far/far.go, which this build leaves out
+              9 PROVEN   CAP  n
+              == the modules can't be listed once
+              9   trusts: limit keeps its first value in your build, not changed by far/far.go, which this build leaves out
+              9 PROVEN   CAP  n
+              == the files left out can't be listed once
+              9   trusts: limit keeps its first value in your build, not changed by far/far.go, which this build leaves out
+              9 PROVEN   CAP  n
+              == the files left out can never be listed
+              9   why: calc/calc.go:5: the package-level variable limit (far/far.go:7 could change it, unless the build leaves it out, which Proctor can't tell: go list: planted) isn't supported yet
+              9 UNKNOWN  CAP  n
+              == the modules can never be listed
+              9   why: calc/calc.go:5: the package-level variable limit (go.mod names modules that Proctor can't list (go env: planted), so it could change it) isn't supported yet
+              9 UNKNOWN  CAP  n
+  - id: PRV-107
+    name: "a question that reaches the 1 GB Proctor allows Z3 doesn't settle its proof a second time, since that ends the same way, but where the system can refuse Z3 memory, by a limit or in a Linux before 5.2, the proof is settled again alone"
+    steps:
+      - id: rounds
+        do: cli.run
+        with: { command: prove, args: [rounds] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "== Proctor's limit\n1 round: UNKNOWN\n== a system that can refuse memory\n2 rounds: UNKNOWN UNKNOWN\n"

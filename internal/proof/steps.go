@@ -60,6 +60,7 @@ type Variable struct {
 	Unnamed bool
 	Nilable bool
 	Within  string
+	Before  string
 	Aliases []string
 }
 
@@ -91,6 +92,9 @@ const (
 	StepBreak       StepKind = "break"
 	StepContinue    StepKind = "continue"
 	StepUnsupported StepKind = "unsupported"
+	StepLarge       StepKind = "large"
+	StepCalled      StepKind = "called"
+	StepWraps       StepKind = "wraps"
 	StepWatch       StepKind = "watch"
 	StepWatchRoom   StepKind = "watch room"
 	StepWatchBranch StepKind = "watch branch"
@@ -121,6 +125,9 @@ type Function struct {
 	Returned []List
 	Steps    []Step
 	Library  []string
+	Trusts   []string
+	Sets     []string
+	Hides    []string
 }
 
 func (v Variable) answersTo(name string) bool {

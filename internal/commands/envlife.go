@@ -72,21 +72,23 @@ func waitingForPrepare(who string, stderr io.Writer) func() {
 	}
 }
 
-func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout time.Duration, hidden []string, waiting func()) (*scriptRun, string) {
+func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout time.Duration, hidden []string, waiting func()) (run *scriptRun, waited time.Duration, problem string) {
 	if s.prepare == "" {
-		return nil, ""
+		return nil, 0, ""
 	}
+	began := time.Now()
 	release, err := lifecycle.Lock(ctx, filepath.Join(p.base, "prepare.lock"), waiting)
+	waited = time.Since(began)
 	if err != nil {
-		return nil, "the prepare script couldn't take its lock: " + err.Error()
+		return nil, waited, "the prepare script couldn't take its lock: " + err.Error()
 	}
 	defer release()
 	sr := runScript(ctx, nil, s.prepare, s.workDir, filepath.Join(p.here, "prepare.log"), upLimit(timeout),
 		s.env("PROCTOR_INSTANCES="+strconv.Itoa(count), lifecycle.SharedDirVar+"="+p.shared, lifecycle.CheckoutVar+"="+s.checkout))
 	if why := sr.failure("prepare", hidden); why != "" {
-		return sr, why + "; see " + sr.Log
+		return sr, waited, why + "; see " + sr.Log
 	}
-	return sr, ""
+	return sr, waited, ""
 }
 
 type instanceLife struct {
@@ -306,7 +308,8 @@ func takeSlots(ctx context.Context, base string, r slotRequest, notices io.Write
 			return nil, exitError, "instance slots: " + err.Error()
 		default:
 			if waited {
-				runlog.From(ctx).Info("instance numbers taken after a wait", "instances", slots.Indexes, "waited_ms", time.Since(began).Milliseconds())
+				slots.Waited = time.Since(began)
+				runlog.From(ctx).Info("instance numbers taken after a wait", "instances", slots.Indexes, "waited_ms", slots.Waited.Milliseconds())
 			}
 			return slots, exitOK, ""
 		}

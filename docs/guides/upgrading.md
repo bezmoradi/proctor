@@ -9,7 +9,25 @@ Proctor isn't backward compatible: each release series, such as 0.31, reads only
 - In CI, move the series the job installs, `setup-proctor`'s `version` or the variable the workflow gives it, such as `PROCTOR_SERIES`, in the same change ([In CI](install.md#in-ci)). `proctor diff` lists that edit as the weakening `workflow_changed`, since it decides which release judges the pull request: expect it, and say in the pull request that the move needs it. `report verdict --proctor-version` takes the release `setup-proctor` installed, its `version` output, not the series.
 - The pull request that moves the series can't pass with the base commit's environment, whose `proctor.yaml` names the old series (ENV-07): it always needs a code owner's approval and `--approved-head` ([When the base's environment is broken](ci-github.md#when-the-bases-environment-is-broken)).
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
-- The [driver protocol](../reference/driver-protocol.md) is version 3 since 0.31.0 and was version 2 from 0.8.0, so a repository driver needs no edit in a series that doesn't say so.
+- The [driver protocol](../reference/driver-protocol.md) is version 4 since 0.32.0, was version 3 in 0.31 and version 2 from 0.8.0, so a repository driver needs no edit in a series that doesn't say so.
+
+## 0.31 to 0.32
+
+The [driver protocol](../reference/driver-protocol.md) is now version 4, and Proctor refuses a driver of version 3 (INT-24). In each repository driver, answer `hello` with `protocol` 4 and refuse another number. `close` may now answer the cause `invalid_request`, which Proctor reads as a problem of the project's own files, so a driver that answered it for something else needs another cause ([Handles](../reference/driver-protocol.md#handles)).
+
+A proof of a Go function that writes a whole struct with an array in it, such as `*q = Queue{}`, is now UNKNOWN when a slice the function takes could be a part of that array. It could be PROVEN although the write changes that slice's items. Write the fields one by one, or leave the array out of the struct ([Structs](../reference/proofs.md#structs)).
+
+A proof of a Go function that reads a package-level variable is now UNKNOWN when assembly, a `//go:linkname` or a compiled file names that variable, in the module, also in a folder whose name starts with a dot or behind a link, or in another module the build takes from a folder of yours (`replace`, `go.work`), since any of them can change it. It could be PROVEN although the variable gets another value. Make the variable a constant if nothing changes it, or give the value to the function as a parameter ([Package-level variables](../reference/proofs.md#package-level-variables)).
+
+A rule of a proof that holds more than 1,000 names, numbers and operators is now INVALID. Split it into several rules, which all have to hold ([PRF-03](../reference/rules.md#proofs-prf)).
+
+A scenario whose HTTP simulator couldn't build an answer, such as a `compaction` block for a request that asks for no compaction, is now ERROR FAKE-08, at the next step that reads the simulator or at its end. It could pass although the application got a 500 instead. Give the route an answer that fits the request ([HTTP simulator](../reference/drivers/fakes.md#http-simulator)).
+
+The line for a driver that stopped while its steps were checked now counts invariants and fixture steps too, which had a line each, and no longer counts steps that another copy of the driver had checked.
+
+A JSON answer with bytes that aren't UTF-8 text, or with an escape for half a character, such as `\ud800` without its other half, is no longer read as JSON: its text is `$.body_text`, `$.body_invalid` says at which byte, and every assertion on `$.body` fails (HTTP-10). Before, each became `\uFFFD` and the answer could pass. Correct how the application encodes its text. The other drivers and the simulators no longer read such JSON either: a program's output, a message, an MCP server's answer, a column of type `json`, a line of a `custom` fake, a mail for the SES simulator and an OTLP/JSON request.
+
+A local `run` prints a `Time:` line above its last lines, and `run --brief` does too when getting ready took longer than the scenarios and more than 10 seconds. A script that compares either output whole takes the new text; one that reads the `RESULT` line needs no change.
 
 ## 0.30 to 0.31
 
@@ -52,7 +70,9 @@ Closing the terminal, or leaving the program that reads the output, such as `hea
 
 With several instances, a log line that holds what another instance learned later is a secret now fails the run, as on one instance ([Application logs](specifications.md#application-logs)).
 
-A secret of several lines, such as a private key, that the application writes to its log as it is, over several lines, now fails the scenario or the run, as a secret of one line does; a run that passed before can fail for it ([Application logs](specifications.md#application-logs)).
+A secret of several lines, such as a private key, that the application writes to its log as it is, over several lines, now fails the scenario or the run, as a secret of one line does; a run that passed before can fail for it ([Application logs](specifications.md#application-logs)). A secret whose value ends in a line break, as one read from a file often does, now also counts when the application logs it without that line break, with the same effect.
+
+A driver that stops while its steps are checked now gives one line, for the first step it left without an answer, with the number of its remaining steps; it gave a line for each. An expected text of your own that holds those lines needs the new one.
 
 Two or more lines in a row of such a secret now show as `[redacted]` wherever Proctor writes, also in a step's output, an excerpt, a script's last lines and a driver's stderr. An approved transcript that holds them has to be approved again ([What Proctor enforces](../security-model.md#what-proctor-enforces)).
 

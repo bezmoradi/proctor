@@ -1,5 +1,5 @@
 project: logs-silent
 manifest: manifest.yaml
 drivers:
-  silent: { command: [python3, driver.py], operations: { read: observe }, policy: {} }
+  silent: { command: [python3, driver.py, '2', '0'], operations: { read: observe }, policy: {} }
 environment: { up: env/up.sh, down: env/down.sh }

@@ -9,7 +9,7 @@ import time
 import urllib.parse
 import urllib.request
 
-PROTOCOL = 3
+PROTOCOL = 4
 VERSION = "0.1.0"
 MAX_BODY = 64 * 1024
 

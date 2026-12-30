@@ -7,10 +7,73 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 func Decode(b []byte) (any, error) {
+	v, err := decode(b)
+	if err == nil {
+		err = notText(b)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+func Unmarshal(b []byte, out any) error {
+	if err := json.Unmarshal(b, out); err != nil {
+		return err
+	}
+	return notText(b)
+}
+
+func notText(b []byte) error {
+	if at, why := NotText(b); why != "" {
+		return fmt.Errorf("%s at byte %d", why, at)
+	}
+	return nil
+}
+
+func NotText(validJSON []byte) (at int, why string) {
+	for at < len(validJSON) {
+		if validJSON[at] == '\\' {
+			unit, size := escaped(validJSON[at:])
+			if utf16.IsSurrogate(unit) {
+				low, more := escaped(validJSON[at+size:])
+				if utf16.DecodeRune(unit, low) == utf8.RuneError {
+					return at, "half a character (" + string(validJSON[at:at+size]) + ")"
+				}
+				size += more
+			}
+			at += size
+			continue
+		}
+		r, size := utf8.DecodeRune(validJSON[at:])
+		if r == utf8.RuneError && size == 1 {
+			return at, "invalid UTF-8"
+		}
+		at += size
+	}
+	return at, ""
+}
+
+func escaped(b []byte) (unit rune, size int) {
+	const short, long = len(`\n`), len(`\u0000`)
+	if len(b) < long || b[0] != '\\' || b[1] != 'u' {
+		return 0, short
+	}
+	n, err := strconv.ParseUint(string(b[2:long]), 16, 16)
+	if err != nil {
+		return 0, short
+	}
+	return rune(n), long
+}
+
+func decode(b []byte) (any, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	var v any
@@ -29,9 +92,12 @@ func AtEnd(dec *json.Decoder) bool {
 }
 
 func DecodeStrict(b []byte) (value any, reason string, syntaxOK bool) {
-	v, err := Decode(b)
+	v, err := decode(b)
 	if err != nil {
 		return nil, err.Error(), false
+	}
+	if why := notText(b); why != nil {
+		return nil, why.Error(), true
 	}
 	if k, dup := DuplicateKey(b); dup {
 		return nil, fmt.Sprintf("duplicate object key %q", k), true

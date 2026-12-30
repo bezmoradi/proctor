@@ -1,0 +1,28 @@
+project: drivers-unbuilt
+manifest: manifest.yaml
+drivers:
+  app:
+    official: http
+    policy:
+      sim_target: true
+      reads:
+        - { method: POST, path: /v1/messages }
+        - { method: POST, path: /compacted/v1/messages }
+  client:
+    official: cli
+    policy:
+      commands:
+        many: { program: python3, args: [-I, -B, proctor/environments/selfcheck/drivers-unbuilt/environments/client.py, "${instance.dir}", many], kind: observe, timeout: 50s }
+        keyed: { program: python3, args: [-I, -B, proctor/environments/selfcheck/drivers-unbuilt/environments/client.py, "${instance.dir}", keyed], kind: observe }
+  vendor:
+    official: fake
+    policy: { mode: http }
+relations:
+  - act: { driver: vendor, target: routes/messages }
+    shows:
+      - { driver: app, target: /v1/messages }
+environment:
+  up: env/up.sh
+  down: env/down.sh
+identities:
+  anonymous: { type: none }

@@ -24,8 +24,8 @@ import (
 )
 
 const (
-	listedFields = "Dir,ImportPath,GoFiles,CgoFiles,IgnoredGoFiles,TestGoFiles,XTestGoFiles,Module,Error"
-	otherFields  = "Dir,ImportPath,GoFiles,CgoFiles,Module,Export"
+	listedFields = "Dir,ImportPath,GoFiles,CgoFiles,IgnoredGoFiles,IgnoredOtherFiles,TestGoFiles,XTestGoFiles,Module,Error"
+	otherFields  = "Dir,ImportPath,GoFiles,CgoFiles,IgnoredGoFiles,IgnoredOtherFiles,Module,Export"
 )
 
 var sizes = types.SizesFor("gc", runtime.GOARCH)
@@ -33,11 +33,11 @@ var sizes = types.SizesFor("gc", runtime.GOARCH)
 var errInterrupted = errors.New("it was interrupted")
 
 type listing struct {
-	Dir, ImportPath                                              string
-	GoFiles, CgoFiles, IgnoredGoFiles, TestGoFiles, XTestGoFiles []string
-	Module                                                       *struct{ Path, GoVersion string }
-	Export                                                       string
-	Error                                                        *struct{ Err string }
+	Dir, ImportPath                                                                 string
+	GoFiles, CgoFiles, IgnoredGoFiles, IgnoredOtherFiles, TestGoFiles, XTestGoFiles []string
+	Module                                                                          *struct{ Path, Dir, GoVersion string }
+	Export                                                                          string
+	Error                                                                           *struct{ Err string }
 }
 
 func (r *Reader) loadPackage(ctx context.Context, folder string) (*source, error) {
@@ -47,6 +47,7 @@ func (r *Reader) loadPackage(ctx context.Context, folder string) (*source, error
 	if err != nil {
 		return nil, s.unread(err)
 	}
+	s.goFlags = tools.GOFLAGS
 	if err := s.list(ctx, r, dir); err != nil {
 		return nil, err
 	}
@@ -61,8 +62,24 @@ func (r *Reader) loadPackage(ctx context.Context, folder string) (*source, error
 	if err := s.check(); err != nil {
 		return nil, s.uncompiled(err, tools)
 	}
-	s.translateAll()
+	if err := s.translating(ctx, r, s.translateAll); err != nil {
+		return nil, err
+	}
 	return s, nil
+}
+
+func (s *source) translating(ctx context.Context, r *Reader, translate func()) error {
+	o := s.others
+	o.short = nil
+	o.writer = func(from *source, v *types.Var) writer {
+		w, err := r.writerOf(ctx, from, v)
+		if err != nil {
+			o.short = err
+		}
+		return w
+	}
+	translate()
+	return o.short
 }
 
 func newSource(folder string) *source {

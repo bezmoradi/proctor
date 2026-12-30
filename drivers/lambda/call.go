@@ -15,6 +15,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const (
@@ -226,7 +227,7 @@ func (d *Driver) send(ctx context.Context, e *endpoint, body []byte) (invocation
 		return invocation{}, protocol.Errorf(protocol.CauseResponseTooLarge, "invoking %s: the answer is over %d bytes, above Lambda's own 6 MiB limit", e.alias, MaxPayload)
 	}
 	inv := invocation{status: res.StatusCode, header: res.Header, sent: body, raw: raw}
-	if v, reason := strictJSON(raw); reason == "" {
+	if v, reason, _ := onejson.DecodeStrict(raw); reason == "" {
 		inv.json, inv.value = true, v
 	}
 	inv.err = functionError(inv)
@@ -261,66 +262,6 @@ func functionError(inv invocation) map[string]any {
 		return map[string]any{"type": UnhandledType, "message": text}
 	}
 	return nil
-}
-
-func strictJSON(b []byte) (any, string) {
-	if len(bytes.TrimSpace(b)) == 0 {
-		return nil, "the text is empty"
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	v, err := readValue(dec)
-	if err != nil {
-		return nil, err.Error()
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, "trailing data after the JSON value"
-	}
-	return v, ""
-}
-
-func readValue(dec *json.Decoder) (any, error) {
-	tok, err := dec.Token()
-	if err != nil {
-		return nil, err
-	}
-	delim, isDelim := tok.(json.Delim)
-	if !isDelim {
-		return tok, nil
-	}
-	switch delim {
-	case '{':
-		obj := map[string]any{}
-		for dec.More() {
-			kt, err := dec.Token()
-			if err != nil {
-				return nil, err
-			}
-			k, _ := kt.(string)
-			if _, dup := obj[k]; dup {
-				return nil, fmt.Errorf("duplicate key %q", k)
-			}
-			v, err := readValue(dec)
-			if err != nil {
-				return nil, err
-			}
-			obj[k] = v
-		}
-		_, err := dec.Token()
-		return obj, err
-	case '[':
-		arr := []any{}
-		for dec.More() {
-			v, err := readValue(dec)
-			if err != nil {
-				return nil, err
-			}
-			arr = append(arr, v)
-		}
-		_, err := dec.Token()
-		return arr, err
-	}
-	return nil, fmt.Errorf("unexpected %v", delim)
 }
 
 func excerpt(b []byte) string {

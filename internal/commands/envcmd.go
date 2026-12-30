@@ -309,7 +309,7 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 		fmt.Fprintf(stderr, "proctor env up: instance folder: %s\n", safe(err.Error()))
 		return pathErrorCode(err)
 	}
-	doc.Prepare, doc.PrepareProblem = site.place.prepare(ctx, site.scripts, 1, o.upTimeout, hidden, waitingForPrepare("proctor env up", o.notices))
+	doc.Prepare, _, doc.PrepareProblem = site.place.prepare(ctx, site.scripts, 1, o.upTimeout, hidden, waitingForPrepare("proctor env up", o.notices))
 	if doc.PrepareProblem != "" {
 		l.run.Problem = "not started, because the prepare script failed"
 		return show(exitError)

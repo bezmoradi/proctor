@@ -14,14 +14,17 @@ type inquiry struct {
 	function          Function
 	paths             paths
 	requires, ensures []rule
+	beside            []string
 	doubts            []doubt
 	studies           []*study
 	plans             map[int]*plan
 	pastPanics        bool
+	followed          bool
 	turned            bool
 	whole             bool
 	stopped           stopping
 	views             []*view
+	byRule            *view
 	ruled             bool
 	settled           int64
 	cases             []Case
@@ -39,7 +42,7 @@ func (q *inquiry) settle(ctx context.Context) (Verdict, error) {
 	}
 	var undecided error
 	for _, d := range q.doubts {
-		if d.rule == nil && q.pastPanics {
+		if d.isPanic() && q.pastPanics {
 			continue
 		}
 		q.doing = "finding out " + d.asks
@@ -139,6 +142,9 @@ func (q *inquiry) raiseDoubts() error {
 }
 
 func panicAt(what, or string, at Place) string {
+	if isOverflow(what) {
+		return fmt.Sprintf("%s, at %s", what, at)
+	}
 	return fmt.Sprintf("it panics: %s, at %s", panicText(what, or), at)
 }
 
@@ -150,7 +156,11 @@ func panicText(what, or string) string {
 }
 
 func (x panicPoint) doubt() doubt {
-	return doubt{breaks: panicAt(x.what, x.or, x.place), asks: fmt.Sprintf("whether it panics (%s, at %s)", panicText(x.what, x.or), x.place), panics: x.what, reached: x.reached}
+	asks := fmt.Sprintf("whether it panics (%s, at %s)", panicText(x.what, x.or), x.place)
+	if isOverflow(x.what) {
+		asks = "whether it breaks " + panicAt(x.what, x.or, x.place)
+	}
+	return doubt{breaks: panicAt(x.what, x.or, x.place), asks: asks, panics: x.what, reached: x.reached}
 }
 
 func merged(points []panicPoint, doubtOf func(panicPoint) doubt) []doubt {
@@ -229,7 +239,7 @@ func (q *inquiry) confirm(ctx context.Context, d doubt, input Case) (Verdict, er
 	if !slices.Contains(broken, d.name()) {
 		return Verdict{}, fmt.Errorf("Z3 found that %s breaks %s, but the function's own answer (%s) doesn't by exact arithmetic; %s", q.function.shown(input), d.name(), q.function.toldResults(input, outcomes[at]), ourMistake)
 	}
-	v := Verdict{Result: Broken, Breaks: d.breaks, Panics: d.rule == nil, Input: q.function.shownGiven(input)}
+	v := Verdict{Result: Broken, Breaks: d.breaks, Panics: d.isPanic(), Input: q.function.shownGiven(input)}
 	if d.rule != nil {
 		v.Gives = q.function.toldResults(input, outcomes[at])
 	}

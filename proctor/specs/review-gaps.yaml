@@ -344,7 +344,7 @@ scenarios:
               - "driver-folder .gitattributes at a commit: exit 4: INT-21|.gitattributes file|RESULT: INTEGRITY\n"
               - "driver-kind: exit 3: INT-21|RESULT: INVALID\n"
               - "driver-operation: exit 3: INT-21|RESULT: INVALID\n"
-              - "driver-protocol: exit 3: protocol 1|protocol 3|INT-24|RESULT: INVALID\n"
+              - "driver-protocol: exit 3: protocol 1|protocol 4|INT-24|RESULT: INVALID\n"
               - "driver-no-state-change: exit 3: INT-21|no_state_change|RESULT: INVALID\n"
               - "driver-from-base: exit 0: FROM BASE|PASS     D-1|RESULT: PASSED\n"
               - "driver-not-in-base: exit 2: driver_not_in_base|PASS     D-1|NOT_RUN  D-2|RESULT: ERROR\n"

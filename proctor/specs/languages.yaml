@@ -31,7 +31,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  stops  n\n  why: driver python: translate failed: the driver stopped before answering its \"call\" request (exit status 3); its stderr: the reader gave up\nPROVEN   more1  n\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\n  note: \"result == result\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\nUNKNOWN  hangs  n\n  why: driver python: translate failed: the driver didn't answer its \"call\" request before the deadline and was stopped\nPROVEN   more2  n\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\n  note: \"result == result\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\nUNKNOWN  fails  n\n  why: driver python: translate failed: line 7 has a decorator \\x1b[31m\\u202e@cache\nPROVEN   more3  n\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\n  note: \"result == result\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\n\n6 proofs: 3 proven, 3 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\nUNKNOWN  more  n\n  why: driver python: its command python3 reader.py speaks protocol 1, and this proctor (VERSION) speaks protocol 3, so Proctor can't use it; update the driver in proctor/drivers/python to protocol 3, as Proctor's docs/reference/driver-protocol.md describes (INT-24)\n\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\nUNKNOWN  more  n\n  why: driver python: hello failed: driver_failed: the driver stopped before answering its \"hello\" request (exit status 1); its stderr: ModuleNotFoundError: No module named 'nothing_there'\n\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  stops  n\n  why: driver python: translate failed: the driver stopped before answering its \"call\" request (exit status 3); its stderr: the reader gave up\nPROVEN   more1  n\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\n  note: \"result == result\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\nUNKNOWN  hangs  n\n  why: driver python: translate failed: the driver didn't answer its \"call\" request before the deadline and was stopped\nPROVEN   more2  n\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\n  note: \"result == result\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\nUNKNOWN  fails  n\n  why: driver python: translate failed: line 7 has a decorator \\x1b[31m\\u202e@cache\nPROVEN   more3  n\n  compared: the formula and the running function agree in N cases\n  assumes: price lies between -128 and 127\n  note: \"result == result\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\n\n6 proofs: 3 proven, 3 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\nUNKNOWN  more  n\n  why: driver python: its command python3 reader.py speaks protocol 1, and this proctor (VERSION) speaks protocol 4, so Proctor can't use it; update the driver in proctor/drivers/python to protocol 4, as Proctor's docs/reference/driver-protocol.md describes (INT-24)\n\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\nUNKNOWN  more  n\n  why: driver python: hello failed: driver_failed: the driver stopped before answering its \"hello\" request (exit status 1); its stderr: ModuleNotFoundError: No module named 'nothing_there'\n\n1 proof: 1 unknown\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: LNG-004
     name: "an answer that breaks the form in any way is UNKNOWN with the place and what is wrong"
     steps:
@@ -250,3 +250,33 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   OFF-1  a discount never passes the price\n  compared: the formula and the running function agree in N cases\n  assumes: the arguments lie between -128 and 127\n  another result: the rules of ensures accept this one too; if it is wrong, make them ask for more\n    with: price = 1, off = 1\n    gives: result = 0\n    accepted too: result = 1\n\n1 proof: 1 proven\nRESULT: PASSED (exit 0, local, non-authoritative)\nexit 0\n"
+
+  - id: LNG-020
+    name: / and % in a rule cut toward zero for a function of a language program too, whatever its own language does, and noOverflow() is refused for it
+    steps:
+      - id: division
+        do: cli.run
+        with: { command: languages, args: [division] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   CUT  a rule cuts toward zero in every language
+                compared: the formula and the running function agree in N cases
+                assumes: price lies between -128 and 127
+              BROKEN   CUT-DOWN  Python rounds down with //
+                breaks: price % 2 == 0 || result == price / 2 - 1
+                with: price = -127
+                gives: result = -63
+                assumes: price lies between -128 and 127
+
+              2 proofs: 1 proven, 1 broken
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+              INVALID  CUT-WRAP  a language whose numbers Proctor does not know
+                PRF-03: ensures[0] "noOverflow()": it works only for a function in Go, since the program that translates another language doesn't say which numbers wrap
+
+              1 proof: 1 invalid
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3

@@ -994,3 +994,106 @@ scenarios:
               lines left 01 02 03 04 05 06 07 08 09 10 11 12 13 [redacted]
               env up    0  0  0  0  0  0  0  0  0  0  0  0  0 shown
               env down  0  0  0  0  0  0  0  0  0  0  0  0  0 shown
+  - id: RPR-042
+    name: JSON with a byte that isn't UTF-8 text or with half a character fails every claim on the body, and an absent that passes beside a field written almost the same prints a note
+    steps:
+      - id: bytes
+        do: cli.run
+        with: { command: reported-runs, args: [bytes] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              FAIL     BROKEN     BROKEN
+                         cause: s failed first: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: invalid UTF-8 at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+                                  equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: invalid UTF-8 at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              PASS     WHOLE      WHOLE
+              FAIL     HALF       HALF
+                         cause: s failed first: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: half a character (\ud800) at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+                                  equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: half a character (\ud800) at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              FAIL     HALF-KEY   HALF-KEY
+                         cause: s failed first: equal $.body.name: expected "a", but the response body isn't valid JSON (body_invalid: half a character (\udc00) at byte 15), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+                                  equal $.body.name: expected "a", but the response body isn't valid JSON (body_invalid: half a character (\udc00) at byte 15), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              PASS     PAIR       PAIR
+              PASS     MISTYPED   MISTYPED
+              PASS     OTHER-CASE OTHER-CASE
+              PASS     UNLIKE     UNLIKE
+              NOTE     MISTYPED step s, absent $.body.errors: $.body has error, which is written almost like errors, and absent passes for a mistyped path; if you meant that field, correct the path
+              NOTE     OTHER-CASE step s, absent $.body.error_code: $.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              == --brief
+              PROCTOR FAIL: BROKEN step s: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: invalid UTF-8 at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              PROCTOR FAIL: HALF step s: equal $.body.name: expected "a�b", but the response body isn't valid JSON (body_invalid: half a character (\ud800) at byte 11), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              PROCTOR FAIL: HALF-KEY step s: equal $.body.name: expected "a", but the response body isn't valid JSON (body_invalid: half a character (\udc00) at byte 15), so equal on $.body.name can't be judged (HTTP-10); fix the application so the body it sends as JSON is valid JSON, or claim on its text, which is in $.body_text
+              PROCTOR NOTE: MISTYPED step s, absent $.body.errors: $.body has error, which is written almost like errors, and absent passes for a mistyped path; if you meant that field, correct the path
+              PROCTOR NOTE: OTHER-CASE step s, absent $.body.error_code: $.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path
+              RESULT: FAILED: 3 failed, 0 errors, 0 not run, 5 passed of 8 scenarios (exit 1, local, non-authoritative)
+              exit 1
+              == the JSON report
+                            "target": "$.body.errors",
+                            "note": "$.body has error, which is written almost like errors, and absent passes for a mistyped path; if you meant that field, correct the path"
+                            "target": "$.body.error_code",
+                            "note": "$.body has errorCode, which is written almost like error_code, and absent passes for a mistyped path; if you meant that field, correct the path"
+                            "target": "$.body.password",
+                            "target": "$.body.ids",
+  - id: RPR-043
+    name: a local run says how long checking the suite, preparing, starting, waiting for other runs and the scenarios took, without a part that did not run; with --brief only when all before the scenarios took longer than they did and more than 10 seconds, and then it names the slow script without another result
+    steps:
+      - id: timed
+        do: cli.run
+        with: { command: reported-runs, args: [timed] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              prepare: exit 0
+                Time: PART checking the suite, SECONDS preparing, SECONDS starting, SHORT on scenarios
+                Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
+                proctor run: getting the environment ready took longer than the scenarios, most of it in proctor/env/prepare.sh: let it build only what changed, or, while the application stays as it is, keep the environment up with proctor env up and run with --reuse-instance (docs/guides/environments.md, "When getting ready is the slow part")
+              brief: exit 0
+                Time: TIME preparing, SHORT on scenarios
+                RESULT: PASSED: 0 failed, 0 errors, 0 not run, 1 passed of 1 scenario (exit 0, local, non-authoritative)
+                proctor run: getting the environment ready took longer than the scenarios, most of it in proctor/env/prepare.sh: let it build only what changed, or, while the application stays as it is, keep the environment up with proctor env up and run with --reuse-instance (docs/guides/environments.md, "When getting ready is the slow part")
+              json: exit 0
+                proctor run: getting the environment ready took longer than the scenarios, most of it in proctor/env/up.sh: let it start only what the scenarios need, or, while the application stays as it is, keep the environment up with proctor env up and run with --reuse-instance (docs/guides/environments.md, "When getting ready is the slow part")
+              balanced: exit 0
+              broken: exit 2
+                Time: TIME preparing
+                Scenarios: 1   passed 0   failed 0   errors 0   not run 1   assertions 0
+              quick: exit 0
+              shared: exit 0
+                Time: SECONDS preparing, SHORT on scenarios
+                Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
+              second: exit 0
+                Time: SECONDS preparing, SECONDS waiting for other runs, SHORT on scenarios
+                Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
+                proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
+              kept: exit 0
+                Time: SHORT on scenarios
+                Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
+              stopped: exit 2
+              stopped while it waited: {'prepare_ms': False, 'up_ms': False, 'waited_ms': True, 'scenarios_ms': False}
+              report: {'prepare_ms': True, 'up_ms': True, 'waited_ms': False, 'scenarios_ms': False} checking measured: True
+  - id: RPR-044
+    name: JSON with half a character or a byte that isn't UTF-8 text is refused by the mcp driver, in a line of a custom fake, and by the SES simulator and the telemetry receiver
+    steps:
+      - id: characters
+        do: cli.run
+        with: { command: reported-runs, args: [characters] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == an MCP server's answers, and a message of a fake
+              HALF: ERROR tools/call: the server answered status 200 with application/json that isn't JSON-RPC: half a character (\ud800) at byte 78
+              BROKEN: ERROR tools/call: the server answered status 200 with application/json that isn't JSON-RPC: invalid UTF-8 at byte 78
+              TEXT: FAIL
+              MESSAGE: ERROR the file TMP/sms.log: line 1 holds half a character (\ud800) at byte 32; each line must be one JSON object of a mode custom entry, so what writes it needs fixing (FAKE-04)
+              WHOLE: PASS
+              == a mail for the SES simulator
+              {"message":"the request body is not a valid SendEmail JSON document: half a character (\\ud800) at byte 136"}
+              == a log record for the telemetry receiver
+              {"code":3,"message":"the body holds invalid UTF-8 at byte 76"}

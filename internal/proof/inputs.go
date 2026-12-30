@@ -80,14 +80,14 @@ func edgeNumbers(t Type) []*big.Int {
 	if t.IsBool() {
 		return []*big.Int{new(big.Int), big.NewInt(1)}
 	}
-	lo, hi := limits(t)
+	lo, hi := Limits(t)
 	return []*big.Int{new(big.Int), big.NewInt(1), big.NewInt(-1), big.NewInt(2), lo, hi, plus(lo, 1), plus(hi, -1)}
 }
 
 func fitting(t Type, numbers []*big.Int) []*big.Int {
 	lo, hi := new(big.Int), big.NewInt(1)
 	if !t.IsBool() {
-		lo, hi = limits(t)
+		lo, hi = Limits(t)
 	}
 	var out []*big.Int
 	seen := map[string]bool{}
@@ -175,7 +175,7 @@ func (c *chooser) everyInput(input []*big.Int) {
 	}
 	lo, hi := new(big.Int), big.NewInt(1)
 	if t := c.params[len(input)].Type; !t.IsBool() {
-		lo, hi = limits(t)
+		lo, hi = Limits(t)
 	}
 	for n := lo; n.Cmp(hi) <= 0; n = plus(n, 1) {
 		c.everyInput(append(slices.Clip(input), n))
@@ -221,7 +221,7 @@ func (c *chooser) number(t Type) *big.Int {
 	if !t.Signed {
 		return n
 	}
-	lo, hi := limits(t)
+	lo, hi := Limits(t)
 	if n.Cmp(hi) > 0 {
 		return n.Add(n, new(big.Int).Lsh(lo, 1))
 	}

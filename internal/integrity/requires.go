@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"maps"
 	"regexp"
 	"slices"
@@ -527,6 +529,12 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		if p.Mutants != nil {
 			u.note("proofs.mutants", p.File+" "+p.ID)
 		}
+		if slices.ContainsFunc(p.Rules(), divides) {
+			u.note("proofs.division", p.File+" "+p.ID)
+		}
+		if slices.ContainsFunc(p.Ensures, forbidsOverflow) {
+			u.note("proofs.no_overflow", p.File+" "+p.ID)
+		}
 	}
 	for i := range c.Invariants {
 		st := &c.Invariants[i]
@@ -547,6 +555,28 @@ func usedFeatures(c *model.Config, cfg string, specs []SpecFile, man *model.Mani
 		}
 	}
 	return u.used
+}
+
+func forbidsOverflow(rule string) bool {
+	return hasToken(rule, func(t token.Token, text string) bool { return t == token.IDENT && text == "noOverflow" })
+}
+
+func divides(rule string) bool {
+	return hasToken(rule, func(t token.Token, _ string) bool { return t == token.QUO || t == token.REM })
+}
+
+func hasToken(rule string, wanted func(token.Token, string) bool) bool {
+	var s scanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(rule)), []byte(rule), nil, 0)
+	for {
+		_, t, text := s.Scan()
+		if wanted(t, text) {
+			return true
+		}
+		if t == token.EOF {
+			return false
+		}
+	}
 }
 
 func (u *featureUses) spec(sf SpecFile) {

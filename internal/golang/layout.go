@@ -186,24 +186,39 @@ func (l layout) variables(name naming) []proof.Variable {
 	return out
 }
 
-func (l layout) unread(s *source, base string) []proof.Unread {
+func (l layout) unread(s *source, name naming) []proof.Unread {
 	var out []proof.Unread
 	for _, h := range l.hidden {
 		if !h.blank {
-			out = append(out, proof.Unread{Name: base + h.name, Is: unreadType(s, h.of)})
+			out = append(out, proof.Unread{Name: name(h.name), Is: unreadType(s, h.of)})
 		}
 	}
 	if len(l.fields) > 0 {
-		out = append(out, proof.Unread{Name: base, Is: "a struct, and a rule reads its fields, such as " + l.example(base)})
+		out = append(out, proof.Unread{Name: name(""), Is: "a struct, and a rule reads its fields, such as " + l.example(name)})
 	}
 	return out
 }
 
-func (l layout) example(base string) string {
-	if len(l.leaves) == 0 {
-		return base + ".field"
+func (l layout) hides(s *source, name string) []string {
+	var out []string
+	for _, h := range l.hidden {
+		if !h.blank {
+			out = append(out, name+h.name)
+		}
 	}
-	return base + l.leaves[0].names[0]
+	for _, list := range l.lists {
+		if !list.isText() {
+			out = append(out, s.layoutOf(list.item).hides(s, name+list.names[0]+"[i]")...)
+		}
+	}
+	return out
+}
+
+func (l layout) example(name naming) string {
+	if len(l.leaves) == 0 {
+		return name(".field")
+	}
+	return name(l.leaves[0].names[0])
 }
 
 func unreadType(s *source, t types.Type) string {

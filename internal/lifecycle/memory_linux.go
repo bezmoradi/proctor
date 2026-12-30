@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 type memoryFiles struct{ top, limit, used, cache string }
@@ -54,6 +55,61 @@ func AvailableMemory() (int64, error) {
 		}
 	}
 	return max(least, 0), nil
+}
+
+func NeverRefused(bytes int64) error {
+	if err := neverLimited(); err != nil {
+		return err
+	}
+	const policy, strict = "/proc/sys/vm/overcommit_memory", 2
+	text, err := os.ReadFile(policy)
+	if err != nil {
+		return err
+	}
+	set, err := count(text)
+	if err != nil {
+		return fmt.Errorf("%s: %w", policy, err)
+	}
+	if set == strict {
+		return fmt.Errorf("the system refuses memory it hasn't got (%s is %d)", policy, strict)
+	}
+	if err := guessesByWhole(); err != nil {
+		return err
+	}
+	var whole int64
+	for _, name := range []string{"MemTotal:", "SwapTotal:"} {
+		kilobytes, err := entry("/proc/meminfo", name)
+		if err != nil {
+			return err
+		}
+		whole += kilobytes * 1024
+	}
+	if whole < bytes {
+		return fmt.Errorf("the system has %d bytes of memory in all", whole)
+	}
+	return nil
+}
+
+func guessesByWhole() error {
+	var system syscall.Utsname
+	if err := syscall.Uname(&system); err != nil {
+		return fmt.Errorf("the system's release can't be read: %w", err)
+	}
+	var release []byte
+	for _, c := range system.Release {
+		if c == 0 {
+			break
+		}
+		release = append(release, byte(c))
+	}
+	var major, minor int
+	if _, err := fmt.Sscanf(string(release), "%d.%d", &major, &minor); err != nil {
+		return fmt.Errorf("the system's release %q isn't a version: %w", release, err)
+	}
+	if major < 5 || major == 5 && minor < 2 {
+		return fmt.Errorf("Linux before 5.2, here %s, refuses memory when little is free", release)
+	}
+	return nil
 }
 
 func (f memoryFiles) left(folder string) (left int64, limited bool, err error) {

@@ -19,6 +19,7 @@ type Another struct {
 	Why       string
 	Said      bool
 	Unsaid    []string
+	Unread    []string
 }
 
 type told struct {
@@ -29,7 +30,7 @@ type told struct {
 func (q *inquiry) another(ctx context.Context) *Another {
 	q.doing = "looking for another result that ensures accepts"
 	said, unsaid := q.outputs()
-	out := &Another{Said: len(said) > 0, Unsaid: unsaid}
+	out := &Another{Said: len(said) > 0, Unsaid: unsaid, Unread: slices.Concat(q.function.Hides, q.function.Sets)}
 	if len(said) == 0 {
 		return out
 	}
@@ -62,19 +63,16 @@ func (q *inquiry) another(ctx context.Context) *Another {
 }
 
 func (q *inquiry) outputs() (said, unsaid []string) {
-	var names []string
-	for _, r := range q.ensures {
-		names = append(names, q.function.resultsIn(r.term)...)
-	}
+	names := q.namedInEnsures()
 	sort := func(name string, aliases []string) {
-		if slices.ContainsFunc(names, func(n string) bool { return n == name || slices.Contains(aliases, n) }) {
+		if namedBy(names, name, aliases) {
 			said = append(said, name)
 		} else {
 			unsaid = append(unsaid, name)
 		}
 	}
 	for _, v := range q.function.Results {
-		if !v.Unnamed && !slices.ContainsFunc(q.function.lists(), func(l List) bool { return l.has(v.Name) }) {
+		if !v.Unnamed && !q.function.partOfList(v.Name) {
 			sort(v.Name, v.Aliases)
 		}
 	}
@@ -214,11 +212,13 @@ func (q *inquiry) unlike(s sample, said []string) (rule, error) {
 		same[i] = told{name, s.after[name]}.same()
 	}
 	text := strings.Join(parts, " && ") + " && !(" + strings.Join(same, " && ") + ")"
-	rules, err := parseRules("another", []string{text}, q.reader)
+	t, err := q.reader.Rule(text)
 	if err != nil {
 		return rule{}, err
 	}
-	return rules[0], bindRules(rules, q.function.afterwards())
+	rules := []rule{{where: "another", text: text, term: t}}
+	err = bindRules(rules, q.function.afterwards())
+	return rules[0], err
 }
 
 func (t told) is() string {

@@ -21,5 +21,9 @@ func (q *inquiry) trusts() []string {
 	default:
 		out = append(out, strings.Join(called, ", ")+" work as Go documents them")
 	}
+	out = append(out, q.function.Trusts...)
+	if sets := q.function.Sets; len(sets) > 0 {
+		out = append(out, "the function may set "+strings.Join(sets, " and ")+", which no rule can read yet")
+	}
 	return out
 }

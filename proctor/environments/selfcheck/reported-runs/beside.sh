@@ -48,7 +48,6 @@ commit base
 proctor run --instances 1 >"$tmp/stopped" 2>&1 &
 run=$!
 for d in first second; do until_there "$tmp/met/pid-$d"; done
-sleep 0.2
 kill -TERM "$run"
 wait "$run"
 echo "stopped while two drivers start: exit $?"

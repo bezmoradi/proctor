@@ -32,7 +32,7 @@ def hello(params):
     operation = dict(OPERATIONS[0])
     if FIRST:
         operation["redact"] = ["$.second" if os.path.exists(FIRST) else "$.first"]
-    return {"name": "lists", "version": "0.1.0", "protocol": 3, "operations": [operation],
+    return {"name": "lists", "version": "0.1.0", "protocol": 4, "operations": [operation],
             "policy_schema": {"type": "object", "additionalProperties": False},
             "connection_schema": {"type": ["object", "null"], "additionalProperties": False}}
 

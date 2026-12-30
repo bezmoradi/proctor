@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,7 @@ const (
 	MaxBodyKept  = 64 << 10
 	MaxBodyRead  = 16 << 20
 	entrySlack   = 1 << 10
+	unbuiltKept  = 100
 )
 
 type Entry struct {
@@ -48,6 +50,7 @@ type Entry struct {
 	Fault         bool                `json:"fault"`
 	FaultID       string              `json:"fault_id"`
 	Refused       string              `json:"refused,omitempty"`
+	Unbuilt       string              `json:"unbuilt,omitempty"`
 
 	bodyHides bool
 	size      int64
@@ -66,6 +69,7 @@ type Journal struct {
 	bytes   int64
 	seq     uint64
 	dropped uint64
+	failed  []fakerec.UnbuiltAnswer
 }
 
 func (j *Journal) add(e *Entry) uint64 {
@@ -92,6 +96,30 @@ func (j *Journal) answered(e *Entry, status int, fault *Fault) {
 	j.mu.Lock()
 	e.Status, e.Fault, e.FaultID = status, fault != nil, fault.id()
 	j.mu.Unlock()
+}
+
+func (j *Journal) unbuilt(e *Entry, which string, why error, fault *Fault) {
+	j.mu.Lock()
+	e.Unbuilt = fmt.Sprintf("%s could not be built: %v", which, why)
+	e.Status, e.Fault, e.FaultID = http.StatusInternalServerError, fault != nil, fault.id()
+	j.failed = append(j.failed, fakerec.UnbuiltAnswer{Seq: e.Seq, Method: e.Method, Path: e.Path, Route: e.Route, Why: e.Unbuilt})
+	if len(j.failed) > unbuiltKept {
+		j.failed = slices.Delete(j.failed, 0, 1)
+	}
+	j.mu.Unlock()
+}
+
+func (j *Journal) unbuiltAfter(seq uint64) fakerec.UnbuiltReport {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	last := j.seq
+	out := fakerec.UnbuiltReport{LastSeq: &last}
+	for _, a := range j.failed {
+		if a.Seq > seq && (out.First == nil || a.Seq < out.First.Seq) {
+			out.First = &a
+		}
+	}
+	return out
 }
 
 func (j *Journal) last() uint64 {
@@ -277,11 +305,18 @@ func (rs *Routes) keepBody(e *Entry, contentType string, body capture, k keptBod
 	switch {
 	case !k.hidden:
 		e.BodyInvalid = reason
+	case syntaxOK && holdsNoText(body.raw):
+		e.BodyInvalid = "the body holds a broken or half character"
 	case syntaxOK:
 		e.BodyInvalid = "an object holds a key twice"
 	default:
 		e.BodyInvalid = "the body doesn't parse as one JSON value"
 	}
+}
+
+func holdsNoText(validJSON []byte) bool {
+	_, why := onejson.NotText(validJSON)
+	return why != ""
 }
 
 func (rs *Routes) redactFormText(b []byte) []byte {

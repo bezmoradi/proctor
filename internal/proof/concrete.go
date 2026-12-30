@@ -287,5 +287,12 @@ func shared(o, l List, numbers map[string]*big.Int) string {
 	if !inside(o) || !inside(l) {
 		return ""
 	}
-	return fmt.Sprintf("%s[%s] is %s[%s]", l.Name, new(big.Int).Sub(first, from), o.Name, new(big.Int).Sub(first, other))
+	item := func(x List) string {
+		at := new(big.Int).Sub(first, numbers[x.Start])
+		if at.Cmp(numbers[x.Length]) >= 0 {
+			return fmt.Sprintf("the spare %s[%s]", x.Name, at)
+		}
+		return fmt.Sprintf("%s[%s]", x.Name, at)
+	}
+	return item(l) + " is " + item(o)
 }

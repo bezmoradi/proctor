@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
 const maxNesting = 1000
@@ -47,6 +49,9 @@ func parseJSON(b []byte) (any, error) {
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, &lineError{line: lineAt(b, dec.InputOffset()), msg: "more than one JSON value"}
+	}
+	if at, why := onejson.NotText(b); why != "" {
+		return nil, &lineError{line: lineAt(b, int64(at)), msg: why}
 	}
 	return v, nil
 }

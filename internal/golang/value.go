@@ -15,6 +15,7 @@ type value struct {
 	parts  []proof.Expr
 	vars   []proof.Variable
 	stored bool
+	given  string
 	null   bool
 	text   *string
 	to     *pointer
@@ -164,7 +165,7 @@ func (t *translator) named(name *ast.Ident, whole ast.Expr) (value, error) {
 	if !ok || global.Pkg() == nil || global.Parent() != global.Pkg().Scope() {
 		return value{}, t.unsupported("the name "+types.ExprString(whole), name.Pos())
 	}
-	first, why := t.src.fixed(global)
+	first, why := t.firstValue(global)
 	if why != "" {
 		return value{}, t.unsupported("the package-level variable "+types.ExprString(whole)+" ("+why+")", whole.Pos())
 	}
@@ -208,6 +209,9 @@ func (t *translator) follow(v value, path []int, e ast.Expr) (value, error) {
 		}
 		at := l.fields[i]
 		out := value{of: fields.Field(i).Type(), parts: v.parts[at.from:at.to], stored: v.stored}
+		if v.given != "" {
+			out.given = v.given + "." + fields.Field(i).Name()
+		}
 		if v.stored {
 			out.vars = v.vars[at.from:at.to]
 		}

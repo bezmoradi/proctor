@@ -817,7 +817,7 @@ func scrubAssertions(s *scrubber, as []Assertion) {
 				a.Redacted[i] = s.clean(a.Redacted[i])
 			}
 		}
-		a.Expected, a.Actual, a.Message, a.Target = s.walk(a.Expected), s.walk(a.Actual), s.clean(a.Message), s.clean(a.Target)
+		a.Expected, a.Actual, a.Message, a.Note, a.Target = s.walk(a.Expected), s.walk(a.Actual), s.clean(a.Message), s.clean(a.Note), s.clean(a.Target)
 		if a.Response != "" {
 			a.Response = s.response(a.Response, a.responseBytes)
 		}

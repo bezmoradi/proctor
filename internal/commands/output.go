@@ -479,7 +479,7 @@ func writeRun(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode stri
 	writeRunWith(w, rep, out, mode, nil)
 }
 
-func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode string, extra func(io.Writer)) {
+func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode string, doc *instancesDoc) {
 	if mode != authoritativeMode && mode != rehearsalLabel {
 		fmt.Fprintf(w, "PROCTOR RUN  (%s)\n\n", mode)
 	}
@@ -490,8 +490,8 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	fmt.Fprintf(w, "Target:          %s\n", safe(target))
 	fmt.Fprintf(w, "Configuration:   %s\n", safe(rep.ConfigPath))
 	fmt.Fprintf(w, "Platform:        %s\n", thisPlatform())
-	if extra != nil {
-		extra(w)
+	if doc != nil {
+		writeInstanceLines(w, doc)
 	}
 	if out.Readiness != "" {
 		fmt.Fprintf(w, "Readiness:       %s\n", safe(out.Readiness))
@@ -574,6 +574,9 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		writeHandles(w, sc)
 		writeAppLogs(w, sc.AppLogs)
 	}
+	for _, n := range assertionNotes(out.Scenarios) {
+		fmt.Fprintf(w, "NOTE     %s: %s\n", safe(n.where), safe(n.text))
+	}
 	writeWaitNote(w, out)
 	writeLogSecrets(w, out.LogSecrets)
 	s := out.Summary
@@ -582,7 +585,11 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	}
 	writeRestarts(w, out)
 	writeShutdownProblems(w, out.Drivers)
-	fmt.Fprintf(w, "\nScenarios: %d   passed %d   failed %d   errors %d   not run %d   assertions %d\n",
+	fmt.Fprintln(w)
+	if doc != nil && doc.Timing != nil {
+		doc.Timing.write(w)
+	}
+	fmt.Fprintf(w, "Scenarios: %d   passed %d   failed %d   errors %d   not run %d   assertions %d\n",
 		s.Scenarios, s.Passed, s.Failed, s.Errors, s.NotRun, s.Assertions)
 	sel := out.Selection
 	switch {
@@ -596,6 +603,27 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		fmt.Fprintf(w, "RESULT: %s (exit %d, %s%s)\n", strings.ToUpper(out.Result), out.ExitCode, mode, resultNote(out))
 	}
 	writePassesWithHelp(w, out.Summary.PassesWithHelp)
+}
+
+type assertionNote struct{ where, text string }
+
+func assertionNotes(scenarios []runner.ScenarioResult) []assertionNote {
+	var out []assertionNote
+	for _, sc := range scenarios {
+		id := sc.ID
+		if sc.Table != "" {
+			id = sc.Table
+		}
+		for _, st := range sc.Steps {
+			for _, a := range st.Assertions {
+				n := assertionNote{fmt.Sprintf("%s step %s, %s %s", id, st.ID, a.Kind, a.Target), a.Note}
+				if a.Note != "" && !slices.Contains(out, n) {
+					out = append(out, n)
+				}
+			}
+		}
+	}
+	return out
 }
 
 func resultNote(out *runner.Outcome) string {

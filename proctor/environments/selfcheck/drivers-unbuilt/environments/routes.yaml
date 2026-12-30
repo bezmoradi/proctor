@@ -1,0 +1,12 @@
+version: 1
+redact: { query: [token] }
+routes:
+  - id: messages
+    match: { method: POST, path: /v1/messages }
+    respond: { anthropic: { text: Hello. } }
+  - id: compacted
+    match: { method: POST, path: /compacted/v1/messages }
+    respond: { anthropic: { content: [{ compaction: { content: A summary. } }] } }
+  - id: keyed
+    match: { method: POST, path: /keyed/v1/messages }
+    respond: { anthropic: { content: [{ tool_use: { id: "call_{{query.token}}", name: lookup, input: {} } }] } }

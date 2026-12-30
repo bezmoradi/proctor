@@ -74,7 +74,7 @@ func mutateProofs(ctx context.Context, rep *integrity.Report, proofs []model.Pro
 	}
 	p := planter{rep: rep, source: source, copy: filepath.Join(place, "tree"), solver: solver}
 	err = p.within(proofs, nil, func(reader *proofReader) {
-		doc = settleProofs(ctx, proofs, reader, solver, proofWorkers(len(proofs), stderr), false, func(proofResult) {})
+		doc = settleProofs(ctx, proofs, rep.Proofs, reader, solver, proofWorkers(len(proofs), stderr), false, func(proofResult) {})
 	})
 	if err != nil {
 		return nil, err

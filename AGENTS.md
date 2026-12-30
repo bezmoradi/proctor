@@ -39,6 +39,8 @@ When renaming, removing or reshaping a command, flag, configuration key, specifi
 
 - No comments and no lint or type suppressions, in any language, docstrings and `//nolint` included. Fix a warning in the code, never in a linter's configuration. [Comments](docs/development.md#comments) lists the few lines that stay and the two false alarms that are switched off.
 - No `*_test.go` files and no `testdata`.
+- Never copy code from someone else's project, whatever its license: no paste, no snippet from memory, no line-by-line port. Take the idea and write your own. Code of the owner's other projects may be copied.
+- Add no dependency, in any language or workflow, without the owner's OK. Updates of those that are there need none.
 
 ## Every change
 

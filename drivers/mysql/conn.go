@@ -20,6 +20,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/onejson"
 	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
@@ -387,13 +388,7 @@ func convertText(dbType string, b []byte) (any, error) {
 		}
 		return json.Number(strconv.FormatUint(n, 10)), nil
 	case "JSON":
-		dec := json.NewDecoder(strings.NewReader(s))
-		dec.UseNumber()
-		var v any
-		if err := dec.Decode(&v); err != nil {
-			return nil, err
-		}
-		return v, nil
+		return onejson.Decode(b)
 	case "BINARY", "VARBINARY", "BLOB", "TINYBLOB", "MEDIUMBLOB", "LONGBLOB", "GEOMETRY":
 		return nil, fmt.Errorf("%s can't be compared; select HEX(column) or TO_BASE64(column) instead", dbType)
 	}

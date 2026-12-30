@@ -31,6 +31,7 @@ const (
 	RuleBinding   = "FAKE-05"
 	RuleFile      = "FAKE-06"
 	RuleExpired   = "FAKE-07"
+	RuleUnbuilt   = "FAKE-08"
 	RuleSimFile   = "SIM-01"
 	CallTimeout   = 10 * time.Second
 	ReadyAttempt  = 3 * time.Second
@@ -41,6 +42,8 @@ type opened struct {
 	path    string
 	what    string
 	left    bool
+	answers bool
+	since   uint64
 	unasked bool
 }
 
@@ -297,16 +300,21 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
 	defer cancel()
+	unbuilt := d.unbuiltSinceOpen(ctx, o)
 	err := d.deleteControl(ctx, o, p.Handle)
 	if err != nil {
 		if known {
+			o = d.open[p.Handle]
 			o.left = true
 			d.open[p.Handle] = o
+		}
+		if failed, ok := errors.AsType[*protocol.Error](err); ok && unbuilt != nil {
+			failed.Message += fmt.Sprintf("; before that, %v", unbuilt)
 		}
 		return err
 	}
 	delete(d.open, p.Handle)
-	return nil
+	return unbuilt
 }
 
 func (d *Driver) controlPath() string {

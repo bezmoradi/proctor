@@ -1316,3 +1316,66 @@ scenarios:
               sqs, nothing: "no JSON"
               sqs, a number: 42
               sqs, words: "no JSON"
+
+  - id: DRV-039
+    name: an answer the HTTP simulator can't build for a request, from a respond step or from the route, makes the next step that reads the simulator ERROR FAKE-08 with the request, the route, which answer and why, or the scenario at its end when no step does; a scenario that fails first shows it too, and a later scenario isn't blamed
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-unbuilt/proctor.yaml, --json, --only, "UB-001,UB-002,UB-003,UB-004,UB-005"] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 1
+            $.stdout_json.scenarios[0].id: UB-001
+            $.stdout_json.scenarios[0].result: ERROR
+            $.stdout_json.scenarios[0].steps[4].id: read
+            $.stdout_json.scenarios[0].steps[4].result: ERROR
+            $.stdout_json.scenarios[0].steps[4].cause: invalid_request
+            $.stdout_json.scenarios[0].steps[4].message: "FAKE-08: the sim couldn't answer POST /v1/messages (request 2, route messages) as told, and sent 500 instead: answer 2 of 2 could not be built: the answer has a compaction block, and the request asks for no compaction: it has neither a top-level compaction parameter nor a compact_20260112 edit in context_management"
+            $.stdout_json.scenarios[0].handles[0].close: closed
+            $.stdout_json.scenarios[1].id: UB-002
+            $.stdout_json.scenarios[1].result: ERROR
+            $.stdout_json.scenarios[1].reason: handle_close_failed
+            $.stdout_json.scenarios[1].message: "the scenario's steps passed, but closing the handle answer (driver vendor, opened by answer) showed a fault of the scenario: invalid_request: FAKE-08: the sim couldn't answer POST /v1/messages (request 4, route messages) as told, and sent 500 instead: answer 2 of 2 could not be built: the answer has a compaction block, and the request asks for no compaction: it has neither a top-level compaction parameter nor a compact_20260112 edit in context_management"
+            $.stdout_json.scenarios[1].handles[0].close: failed
+            $.stdout_json.scenarios[2].id: UB-003
+            $.stdout_json.scenarios[2].result: ERROR
+            $.stdout_json.scenarios[2].steps[0].result: PASS
+            $.stdout_json.scenarios[2].steps[2].message: "FAKE-08: the sim couldn't answer POST /compacted/v1/messages (request 5, route compacted) as told, and sent 500 instead: the route's own answer could not be built: the answer has a compaction block, and the request asks for no compaction: it has neither a top-level compaction parameter nor a compact_20260112 edit in context_management"
+            $.stdout_json.scenarios[3].id: UB-004
+            $.stdout_json.scenarios[3].result: FAIL
+            $.stdout_json.scenarios[3].first_failure: two
+            $.stdout_json.scenarios[3].handles[0].message: "invalid_request: FAKE-08: the sim couldn't answer POST /v1/messages (request 7, route messages) as told, and sent 500 instead: answer 2 of 2 could not be built: the answer has a compaction block, and the request asks for no compaction: it has neither a top-level compaction parameter nor a compact_20260112 edit in context_management"
+            $.stdout_json.scenarios[4].id: UB-005
+            $.stdout_json.scenarios[4].result: PASS
+      - id: brief
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-unbuilt/proctor.yaml, --brief, --only, UB-004] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 1 }
+          contains:
+            $.stdout_text: "PROCTOR FAIL: UB-004 step two: equal $.status: value differs: expected 200, got 500\nPROCTOR NOTE: UB-004 close answer: failed: invalid_request: FAKE-08: the sim couldn't answer POST /v1/messages (request 2, route messages) as told"
+  - id: DRV-040
+    name: an answer the HTTP simulator can't build counts also after its log dropped the request, a long scenario whose answers were all built passes, and the reason never shows a query value that the route file hides
+    steps:
+      - id: run
+        do: cli.run
+        with: { command: commands-run, args: [-c, proctor/environments/selfcheck/drivers-unbuilt/proctor.yaml, --json, --only, "UB-006,UB-007,UB-008"] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 2
+            $.stdout_json.scenarios[0].id: UB-006
+            $.stdout_json.scenarios[0].result: ERROR
+            $.stdout_json.scenarios[0].reason: handle_close_failed
+            $.stdout_json.scenarios[0].handles[0].message: "invalid_request: FAKE-08: the sim couldn't answer POST /v1/messages (request 2, route messages) as told, and sent 500 instead: answer 2 of 2 could not be built: the answer has a compaction block, and the request asks for no compaction: it has neither a top-level compaction parameter nor a compact_20260112 edit in context_management"
+            $.stdout_json.scenarios[1].id: UB-007
+            $.stdout_json.scenarios[1].result: PASS
+            $.stdout_json.scenarios[2].id: UB-008
+            $.stdout_json.scenarios[2].result: ERROR
+          contains:
+            $.stdout_json.scenarios[2].steps[2].message: "could not be built: tool call lookup's id, from \"call_{{query.token}}\", may hold only letters, digits, _ and -"
+          excludes:
+            $.stdout_text: HIDDEN.value

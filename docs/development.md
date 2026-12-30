@@ -1,6 +1,6 @@
 # Development
 
-To build from source, with Go 1.27.5 or later: in Proctor's checkout, `scripts/build.sh <dir>` builds `proctor`, its drivers, the simulator program [`proctor-sim`](reference/drivers/fakes.md#the-simulator-program) from the one `simulators/` module, [`proctor-sandbox`](reference/drivers/programs.md#proctor-sandbox) and [`proctor-spy`](reference/drivers/fakes.md#programs-the-application-starts) into `<dir>` (`bin/` by default), with the Linux `proctor-sim` and `proctor-spy` of `linux/amd64` and `linux/arm64` in `proctor-sims-linux-<arch>/` for containers, whose SHA-256 it builds into `proctor` ([Simulators in containers](reference/drivers/fakes.md#simulators-in-containers)), and `--install` also copies them into `$(go env GOPATH)/bin`. It also builds `proctor-driver-golang` into `<dir>`, which only the [self-check](#self-check) uses and `--install` leaves out. `scripts/release.sh <version> <dir>` builds a release folder from a clean checkout: the four archives, the notices, `install.sh` and `SHA256SUMS`.
+To build from source, with Go 1.27.5 or later: in Proctor's checkout, `scripts/build.sh <dir>` builds `proctor`, its drivers, the simulator program [`proctor-sim`](reference/drivers/fakes.md#the-simulator-program) from the one `simulators/` module, [`proctor-sandbox`](reference/drivers/programs.md#proctor-sandbox) and [`proctor-spy`](reference/drivers/fakes.md#programs-the-application-starts) into `<dir>` (`bin/` by default), with the Linux `proctor-sim` and `proctor-spy` of `linux/amd64` and `linux/arm64` in `proctor-sims-linux-<arch>/` for containers, whose SHA-256 it builds into `proctor` ([Simulators in containers](reference/drivers/fakes.md#simulators-in-containers)), and `--install` also copies them into `$(go env GOPATH)/bin`. It also builds `proctor-driver-golang` into `<dir>`, which only the [self-check](#self-check) uses and `--install` leaves out. Only `proctor` gets the version of the checkout, which names the commit and any uncommitted change; it holds the SHA-256 of the drivers and the Linux simulators, which say `0.0.0-dev`. So after an edit Go links again only `proctor` and the programs whose own source changed. `scripts/release.sh <version> <dir>` builds a release folder from a clean checkout: the four archives, the notices, `install.sh` and `SHA256SUMS`.
 
 ```sh
 go build ./... && go vet ./... && test -z "$(gofmt -l .)"
@@ -8,7 +8,7 @@ sh scripts/check-arch.sh
 sh scripts/check-build.sh
 ```
 
-`scripts/check-build.sh` builds Proctor into a temporary folder, runs `proctor version` and `proctor version --features`, runs `scripts/check-docs.sh` against that build, and fails when the build changed a file in the checkout.
+`scripts/check-build.sh` builds Proctor into a temporary folder, or the one it is given, runs `proctor version` and `proctor version --features`, runs `scripts/check-docs.sh` against that build, and fails when the build changed a file in the checkout.
 
 `scripts/check-docs.sh` checks that the reference pages list what the code defines, and prints every difference with where to fix it. It asks the `proctor` you give it, or the one on `PATH`:
 
