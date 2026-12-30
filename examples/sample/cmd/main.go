@@ -75,24 +75,23 @@ func run(ctx context.Context, logger shared.Logger) error {
 
 	service := services.NewUserService(db).WithPublisher(events.NewPublisher(broker))
 
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var consumeErr error
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		if err := broker.Consume(ctx, handleEvent(logger)); err != nil {
-			cancel(fmt.Errorf("event consumer: %w", err))
+			consumeErr = fmt.Errorf("event consumer: %w", err)
+			cancel()
 		}
 	})
 
 	users, patterns := http.NewRouter(service, avatarSource, logger)
 	serveErr := server.Serve(ctx, users, patterns, logger, health.Check{Name: "database", Probe: db.Ping})
 
-	cancel(nil)
+	cancel()
 	wg.Wait()
-	if cause := context.Cause(ctx); serveErr == nil && !errors.Is(cause, context.Canceled) {
-		return cause
-	}
-	return serveErr
+	return errors.Join(serveErr, consumeErr)
 }
 
 func handleEvent(logger shared.Logger) func(context.Context, []byte) error {

@@ -66,6 +66,7 @@ type process struct {
 	phaseAt   time.Time
 
 	mu       sync.Mutex
+	over     bool
 	end      time.Time
 	exitCode int
 	signal   string
@@ -270,6 +271,7 @@ func startProcess(r run, c *command, k *keeper) (*process, error) {
 	go func() {
 		_ = cmd.Wait()
 		end := time.Now()
+		p.programEnded()
 		settle(ends...)
 		var used *usage
 		if !r.wrapped {
@@ -290,6 +292,7 @@ func newProcess(c *command, ops processOps) *process {
 
 func (p *process) exit(end time.Time, code int, sig string, used *usage) {
 	p.mu.Lock()
+	p.over = true
 	p.end = end
 	p.exitCode = code
 	p.signal = sig
@@ -326,13 +329,10 @@ func (p *process) deadline(limit, grace time.Duration) {
 		return
 	case <-timer.C:
 	}
-	p.mu.Lock()
-	p.timedOut, p.grace = true, termGrace
-	p.mu.Unlock()
+	if !p.overLimit(func() { p.timedOut, p.termed, p.grace = true, termGrace > 0, termGrace }) {
+		return
+	}
 	if termGrace > 0 {
-		p.mu.Lock()
-		p.termed = true
-		p.mu.Unlock()
 		_ = p.terminate()
 		hard := time.NewTimer(termGrace)
 		defer hard.Stop()
@@ -344,10 +344,31 @@ func (p *process) deadline(limit, grace time.Duration) {
 		case <-hard.C:
 		}
 	}
+	if p.overLimit(func() { p.killed = true }) {
+		_ = p.kill()
+	}
+}
+
+func (p *process) programEnded() {
 	p.mu.Lock()
-	p.killed = true
+	p.over = true
 	p.mu.Unlock()
-	_ = p.kill()
+}
+
+func (p *process) hasEnded() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.over
+}
+
+func (p *process) overLimit(record func()) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.over {
+		return false
+	}
+	record()
+	return true
 }
 
 func (p *process) kill() error {
@@ -456,19 +477,10 @@ func (p *process) halt(grace time.Duration) (failed, others []string) {
 		p.sigMu.Unlock()
 	}
 	p.setPhase("waiting for its stdout and stderr to close")
-	drained := time.NewTimer(drainGrace)
-	defer drained.Stop()
-	held := false
-	for _, c := range []*capture{p.stdout, p.stderr} {
-		select {
-		case <-c.done:
-		case <-drained.C:
-			held = true
-			p.ops.closeOutput()
-			<-c.done
-		}
-	}
+	held := !closedWithin(drainGrace, p.stdout, p.stderr)
 	p.ops.closeOutput()
+	<-p.stdout.done
+	<-p.stderr.done
 	if held {
 		others = append(others, fmt.Sprintf("after its process group was killed, something%s still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it; keep the started program and what it starts in its process group", p.where))
 	}

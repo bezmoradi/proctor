@@ -27,6 +27,10 @@ The line for a driver that stopped while its steps were checked now counts invar
 
 A JSON answer with bytes that aren't UTF-8 text, or with an escape for half a character, such as `\ud800` without its other half, is no longer read as JSON: its text is `$.body_text`, `$.body_invalid` says at which byte, and every assertion on `$.body` fails (HTTP-10). Before, each became `\uFFFD` and the answer could pass. Correct how the application encodes its text. The other drivers and the simulators no longer read such JSON either: a program's output, a message, an MCP server's answer, a column of type `json`, a line of a `custom` fake, a mail for the SES simulator and an OTLP/JSON request.
 
+A gRPC call to a server that ended the connection before it sent its status is now ERROR `unreachable`, also when the server had sent its headers. It could be the fact `UNAVAILABLE`, so a step that expected that status passed on a server that had died. Such a step now needs a server that answers with the status itself; one that means to see the server gone checks that another way ([gRPC](../reference/drivers/apis.md#grpc)).
+
+In the cli, compose, mcp, lambda and fs drivers, an answer, a copy or a program's start that ran out of time is now ERROR `timeout`, where some were `invalid_request`, `unreachable`, `query_error` or `unreadable_response`; and `timed_out` and `killed` are false for a program that ended by itself. A script that reads these causes from a report takes the new ones.
+
 A local `run` prints a `Time:` line above its last lines, and `run --brief` does too when getting ready took longer than the scenarios and more than 10 seconds. A script that compares either output whole takes the new text; one that reads the `RESULT` line needs no change.
 
 ## 0.30 to 0.31

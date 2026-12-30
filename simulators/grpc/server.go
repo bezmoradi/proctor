@@ -432,7 +432,10 @@ func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, controlError{Error: s.unknownMethod(spec.Method), Code: "unknown_method"})
 		return
 	}
+	s.arrival.Lock()
 	f, conflict := s.faults.add(spec)
+	last := s.journal.last()
+	s.arrival.Unlock()
 	if conflict != nil {
 		info := conflict.info()
 		writeJSON(w, http.StatusConflict, controlError{Error: fmt.Sprintf("a fault on %s would overlap the active fault %s on %s, which expires at %s; a method takes one fault at a time, and * overlaps every method", spec.Method, conflict.ID, conflict.Spec.Method, info.ExpiresAt), Code: "conflict", Fault: &info})
@@ -440,5 +443,5 @@ func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
 	}
 	info := f.info()
 	s.logf("fault %s set on %s (%s, until %s)", f.ID, spec.Method, f.describe(), info.ExpiresAt)
-	writeJSON(w, http.StatusCreated, map[string]any{"id": f.ID, "method": spec.Method, "expires_at": info.ExpiresAt, "last_seq": s.journal.last()})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": f.ID, "method": spec.Method, "expires_at": info.ExpiresAt, "last_seq": last})
 }

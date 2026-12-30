@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"proctor/internal/gitrepo"
 	"proctor/internal/integrity"
 	"proctor/internal/model"
@@ -297,13 +298,19 @@ func pinRun(o pinOptions, names []string, res *pinResult, stderr io.Writer) erro
 	return nil
 }
 
-func resolveTag(ctx context.Context, docker string, d *pinDriver) error {
-	ctx, cancel := context.WithTimeout(ctx, pinResolveTimeout)
+func resolveTag(interrupted context.Context, docker string, d *pinDriver) error {
+	ctx, cancel := context.WithTimeout(interrupted, pinResolveTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, docker, "buildx", "imagetools", "inspect", "--raw", d.reference)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
+		switch {
+		case interrupted.Err() != nil:
+			return pinFail(exitError, "%s while docker buildx imagetools inspect read %s from its registry; nothing was written", interruptedMsg, d.reference)
+		case ctx.Err() != nil:
+			return pinFail(exitError, "driver %s: docker buildx imagetools inspect didn't read %s from its registry within %s; nothing was written", d.Name, d.reference, duration.Format(pinResolveTimeout))
+		}
 		msg := strings.TrimSpace(errOut.String())
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 			msg = msg[i+1:]

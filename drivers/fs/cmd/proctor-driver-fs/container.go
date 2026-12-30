@@ -202,6 +202,8 @@ func (d *driver) locateContainer(ctx context.Context, r *root, rel string) (cent
 		at.WriteString("/" + name)
 		st, err := t.api.stat(ctx, id, at.String())
 		switch {
+		case err != nil && ctx.Err() != nil:
+			return centry{}, ctx.Err()
 		case err == nil && st.Mode.IsDir() && st.Mode&fs.ModeSymlink == 0:
 			continue
 		case err != nil && !errors.Is(err, errMissing):
@@ -212,6 +214,9 @@ func (d *driver) locateContainer(ctx context.Context, r *root, rel string) (cent
 	if rel == "" {
 		st, err := t.api.stat(ctx, id, r.real)
 		if err != nil {
+			if ctx.Err() != nil {
+				return centry{}, ctx.Err()
+			}
 			return centry{}, failf(protocol.CauseQueryError, "root %s: cannot read %s in %s: %v", r.name, r.real, t.describe(), err)
 		}
 		return centry{exists: true, mode: st.Mode, size: st.Size}, nil
@@ -221,6 +226,8 @@ func (d *driver) locateContainer(ctx context.Context, r *root, rel string) (cent
 		sub := strings.Join(parts[:i+1], "/")
 		st, err := t.api.stat(ctx, id, joinPath(r.real, sub))
 		switch {
+		case err != nil && ctx.Err() != nil:
+			return centry{}, ctx.Err()
 		case errors.Is(err, errMissing):
 			return centry{}, nil
 		case err != nil:
@@ -264,6 +271,9 @@ func (d *driver) openArchive(ctx context.Context, r *root, rel string) (io.ReadC
 	h, err := tr.Next()
 	if err != nil {
 		body.Close()
+		if ctx.Err() != nil {
+			return nil, nil, nil, ctx.Err()
+		}
 		return nil, nil, nil, fmt.Errorf("Docker's archive of %s can't be read: %v", shown(r, rel), err)
 	}
 	return body, tr, h, nil

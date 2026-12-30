@@ -259,10 +259,10 @@ func (c *conn) open(ctx context.Context) error {
 	case m := <-done:
 		if m.err != nil {
 			what := fmt.Sprintf("connection %s to %s", c.name, c.bind.hostsText())
+			e := c.classify(ctx, m.err, what)
 			if errors.Is(m.err, gocql.ErrNoConnectionsStarted) && c.keyspaceMissing(ctx) {
 				return protocol.Errorf(protocol.CauseUnreachable, "%s: keyspace %s doesn't exist (yet), so the driver can't open a session in it", what, c.keyspace)
 			}
-			e := c.classify(ctx, m.err, what)
 			if e.Data.Cause != protocol.CauseTimeout {
 				e.Data.Cause = protocol.CauseUnreachable
 			}

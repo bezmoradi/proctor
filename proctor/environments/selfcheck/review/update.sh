@@ -32,3 +32,22 @@ case $version in
 *) want=nothing ;;
 esac
 [ "$(told the-release-this-build-came-after '' | sed 1d)" = "$want" ] && echo "== the-release-this-build-came-after: as it should"
+
+slow=$tmp/slow
+mkdir "$slow" || exit 9
+git=$(command -v git)
+cat >"$slow/git" <<S
+#!/bin/sh
+for arg; do
+	[ "\$arg" = ls-files ] && sleep 2.2
+done
+exec "$git" "\$@"
+S
+chmod +x "$slow/git"
+answered v99.2.0
+printf 'project: update\nmanifest: manifest.yaml\n' >proctor/proctor.yaml
+for i in 1 2 3 4 5 6 7 8 9 10; do
+	PATH=$slow:$PATH proctor validate >"$tmp/slow-$i" 2>&1 &
+done
+wait
+echo "== told by $(cat "$tmp"/slow-* | grep -c '^proctor 99.2.0 is available') of 10 commands that took longer than the check waits"

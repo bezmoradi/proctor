@@ -12,9 +12,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol"
 )
 
 const (
@@ -27,7 +30,17 @@ const (
 	scriptLimit    = 1 << 20
 )
 
-var errNoContainer = errors.New("no such container")
+var (
+	errNoContainer = errors.New("no such container")
+	errNoAnswer    = errors.New("Docker didn't answer in time")
+)
+
+func dockerCause(err error, otherwise string) string {
+	if errors.Is(err, errNoAnswer) {
+		return protocol.CauseTimeout
+	}
+	return otherwise
+}
 
 type engine struct {
 	socket string
@@ -98,8 +111,8 @@ func (e *engine) call(ctx context.Context, method, p string, body, out any) erro
 
 func (e *engine) transportError(err error) error {
 	switch {
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-		return errors.New("Docker didn't answer in time")
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled), errors.Is(err, os.ErrDeadlineExceeded):
+		return errNoAnswer
 	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
 		return fmt.Errorf("this user can't open the binding's container.socket %s; on Linux add it to the docker group", e.socket)
 	case errors.Is(err, syscall.ENOENT):
@@ -256,7 +269,7 @@ func (e *engine) resize(ctx context.Context, id string, cols, rows int) error {
 	return e.call(ctx, http.MethodPost, fmt.Sprintf("/exec/%s/resize?h=%d&w=%d", url.PathEscape(id), rows, cols), nil, nil)
 }
 
-func (e *engine) attach(ctx context.Context, id string, tty bool) (*attached, error) {
+func (e *engine) attach(ctx context.Context, id string, tty bool, wait time.Duration) (*attached, error) {
 	dialer := &net.Dialer{Timeout: apiDial}
 	conn, err := dialer.DialContext(ctx, "unix", e.socket)
 	if err != nil {
@@ -264,7 +277,7 @@ func (e *engine) attach(ctx context.Context, id string, tty bool) (*attached, er
 	}
 	body := fmt.Sprintf(`{"Detach":false,"Tty":%t}`, tty)
 	req := fmt.Sprintf("POST %s/exec/%s/start HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: %d\r\n\r\n%s", apiPrefix, url.PathEscape(id), apiHost, len(body), body)
-	_ = conn.SetDeadline(time.Now().Add(apiTimeout))
+	_ = conn.SetDeadline(time.Now().Add(wait))
 	if _, err := io.WriteString(conn, req); err != nil {
 		_ = conn.Close()
 		return nil, e.transportError(err)
@@ -330,7 +343,7 @@ func (e *engine) script(ctx context.Context, container string, cmd []string, std
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	a, err := e.attach(ctx, id, false)
+	a, err := e.attach(ctx, id, false, apiTimeout)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -346,7 +359,7 @@ func (e *engine) script(ctx context.Context, container string, cmd []string, std
 		return nil, nil, 0, err
 	}
 	if ctx.Err() != nil {
-		return nil, nil, 0, errors.New("Docker didn't answer in time")
+		return nil, nil, 0, errNoAnswer
 	}
 	for {
 		st, err := e.state(ctx, id)
@@ -358,7 +371,7 @@ func (e *engine) script(ctx context.Context, container string, cmd []string, std
 		}
 		select {
 		case <-ctx.Done():
-			return nil, nil, 0, errors.New("Docker didn't answer in time")
+			return nil, nil, 0, errNoAnswer
 		case <-time.After(20 * time.Millisecond):
 		}
 	}

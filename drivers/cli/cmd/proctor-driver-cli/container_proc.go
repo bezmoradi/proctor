@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -25,6 +26,9 @@ const (
 	answerMargin       = 500 * time.Millisecond
 	markedStatePoll    = time.Second
 	deliveryWait       = 10 * time.Second
+	lateWait           = 30 * time.Second
+	lateStopWait       = time.Second
+	noCode             = -1
 )
 
 type containerOps struct {
@@ -158,9 +162,41 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 	p.useRPC(r)
 	p.where = " in " + t.describe()
 	p.start = time.Now()
-	a, err := t.api.attach(cctx, execID, r.tty != nil)
-	if err != nil {
-		return nil, err
+	type opened struct {
+		a   *attached
+		err error
+	}
+	opening := make(chan opened, 1)
+	go func() {
+		a, err := t.api.attach(context.WithoutCancel(ctx), execID, r.tty != nil, startWait+lateWait)
+		opening <- opened{a, err}
+	}()
+	var a *attached
+	select {
+	case o := <-opening:
+		if o.err != nil {
+			return nil, o.err
+		}
+		a = o.a
+	case <-cctx.Done():
+		t.late.Go(func() {
+			o := <-opening
+			if o.err != nil {
+				return
+			}
+			ops.a = o.a
+			split := &pidSplit{out: io.Discard, pids: make(chan started, 1)}
+			go func() {
+				if r.tty != nil {
+					_, _ = io.Copy(split, o.a.rd)
+				} else {
+					_ = o.a.demux(split, io.Discard)
+				}
+				split.finish()
+			}()
+			p.stopLate(ops, split.pids)
+		})
+		return nil, p.startedLate(ops, started{})
 	}
 	ops.a = a
 	p.in = &stdinConn{a: a}
@@ -197,12 +233,23 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 	case pids = <-split.pids:
 	case <-cctx.Done():
 	}
-	if pids.program == 0 {
+	late := cctx.Err() != nil
+	if late && pids.program == 0 {
+		if p.tty != nil {
+			p.tty.close()
+		}
+		t.late.Go(func() { p.stopLate(ops, split.pids) })
+		return nil, p.startedLate(ops, pids)
+	}
+	if late || pids.program == 0 {
 		if p.tty != nil {
 			p.tty.close()
 		}
 		_ = a.conn.Close()
 		<-ended
+		if late {
+			return nil, p.startedLate(ops, pids)
+		}
 		said, _, _ := p.stderr.snapshot()
 		if r.tty != nil {
 			said, _, _ = p.stdout.snapshot()
@@ -230,51 +277,117 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 	return p, nil
 }
 
+func (p *process) startedLate(ops *containerOps, pids started) error {
+	left := "; if Docker still starts it, the driver kills it, unless the driver has ended by then"
+	if pids.program != 0 {
+		left = ""
+		p.pid, p.group, ops.group = pids.program, pids.group, pids.group
+		if err := ops.kill(); err != nil && !errors.Is(err, errContainerEnded) {
+			left = fmt.Sprintf("; it had just started, and stopping it failed: %v", err)
+		}
+	}
+	return protocol.Errorf(protocol.CauseTimeout, "command %s: the program hadn't started%s by the step's deadline, or within %s%s", p.c.Name, p.where, duration.Format(startWait), left)
+}
+
+func (p *process) stopLate(ops *containerOps, coming <-chan started) {
+	_ = ops.a.conn.SetDeadline(time.Now().Add(lateWait))
+	if pids := <-coming; pids.program != 0 {
+		p.pid, p.group, ops.group = pids.program, pids.group, pids.group
+		if err := ops.kill(); err != nil && !errors.Is(err, errContainerEnded) {
+			fmt.Fprintf(os.Stderr, "cli driver: command %s started after its step had ended, and stopping it failed: %v\n", p.c.Name, err)
+		}
+	}
+	_ = ops.a.conn.Close()
+}
+
+func (t *containerTarget) stopLateStarts() {
+	done := make(chan struct{})
+	go func() {
+		t.late.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(lateStopWait):
+		fmt.Fprintf(os.Stderr, "cli driver: Docker hasn't answered yet whether it started a program in %s after its step had ended, so one may still run there\n", t.describe())
+	}
+}
+
+type execAnswer struct {
+	at    time.Time
+	state execState
+	err   error
+}
+
 func (p *process) waitExec(t *containerTarget, execID string, poll time.Duration, codes <-chan int, ended <-chan struct{}) {
 	tick := time.NewTicker(poll)
 	defer tick.Stop()
-	marks := 0
+	answers := make(chan execAnswer, 1)
+	asking := false
+	marks, own := 0, noCode
 	closed := ended
 	for {
+		var answer execAnswer
 		select {
-		case code := <-codes:
+		case own = <-codes:
+			p.programEnded()
 			if marks++; marks == 2 {
-				p.exit(time.Now(), code, "", nil)
+				p.exit(time.Now(), own, "", nil)
 				return
 			}
 			continue
+		case answer = <-answers:
+			asking = false
 		case <-tick.C:
 		case <-closed:
 			closed = nil
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
-		st, err := t.api.state(ctx, execID)
-		cancel()
 		switch {
-		case err == nil && !st.Running && st.ExitCode != nil:
-			end := time.Now()
-			p.awaitOutputEnd(2-marks, codes, ended)
-			p.exit(end, *st.ExitCode, "", nil)
+		case answer.at.IsZero():
+			if !asking {
+				asking = true
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
+					defer cancel()
+					st, err := t.api.state(ctx, execID)
+					answers <- execAnswer{time.Now(), st, err}
+				}()
+			}
+		case answer.err == nil && !answer.state.Running && answer.state.ExitCode != nil:
+			p.programEnded()
+			own = p.awaitOutputEnd(2-marks, own, codes, ended)
+			if own == noCode {
+				own = *answer.state.ExitCode
+			}
+			p.exit(answer.at, own, "", nil)
 			return
-		case errors.Is(err, errNoContainer):
-			p.exit(time.Now(), -1, "", nil)
+		case errors.Is(answer.err, errNoContainer):
+			select {
+			case own = <-codes:
+			default:
+			}
+			p.exit(answer.at, own, "", nil)
 			return
 		}
 	}
 }
 
-func (p *process) awaitOutputEnd(marks int, codes <-chan int, ended <-chan struct{}) {
+func (p *process) awaitOutputEnd(marks, own int, codes <-chan int, ended <-chan struct{}) int {
 	limit := time.NewTimer(deliveryWait)
 	defer limit.Stop()
 	var killed <-chan time.Time
 	sent := p.killed9
 	for marks > 0 {
 		select {
-		case <-codes:
+		case own = <-codes:
 			marks--
 			continue
 		case <-ended:
-			return
+			select {
+			case own = <-codes:
+			default:
+			}
+			return own
 		case <-sent:
 			sent = nil
 			t := time.NewTimer(drainGrace)
@@ -287,8 +400,9 @@ func (p *process) awaitOutputEnd(marks int, codes <-chan int, ended <-chan struc
 		p.mu.Lock()
 		p.late = true
 		p.mu.Unlock()
-		return
+		return own
 	}
+	return own
 }
 
 func (p *process) endText() string {
@@ -309,9 +423,7 @@ func (d *driver) runInContainer(ctx context.Context, r run, c *command, began ti
 	select {
 	case <-p.waited:
 	case <-ctx.Done():
-		p.mu.Lock()
-		p.timedOut, p.killed = true, true
-		p.mu.Unlock()
+		p.overLimit(func() { p.timedOut, p.killed = true, true })
 	}
 	stopping := time.Now()
 	answerBy := stopping.Add(signalTimeout)

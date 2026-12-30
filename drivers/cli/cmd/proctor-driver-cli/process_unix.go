@@ -108,10 +108,7 @@ func signalProcess(p *os.Process, name string) error {
 	if !ok {
 		return fmt.Errorf("unknown signal %s", name)
 	}
-	if err := p.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		return err
-	}
-	return nil
+	return p.Signal(sig)
 }
 
 func exitSignal(ps *os.ProcessState) string {

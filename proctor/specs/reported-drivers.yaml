@@ -382,3 +382,28 @@ scenarios:
               with-bodies: exit 3: RESULT: INVALID
               same-request: exit 0: RESULT: PASSED
               same-request: exit 0: RESULT: NO COUNTEREXAMPLE
+  - id: RPD-021
+    name: "an answer cut off by a dead server is unreachable, never the server's own UNAVAILABLE; one cut off by the deadline is a timeout, never blamed on the server; a stopped sim still answers the request it was reading; and a stopped WebSocket fake closes each session with 1001, also during a scripted delay"
+    steps:
+      - id: cut
+        do: cli.run
+        with: { command: reported-drivers, args: [cut] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              grpc, a server that dies unanswered: 10x unreachable, /n.v1.Notes/Add
+              grpc, a server that dies after its headers: 10x unreachable, /n.v1.Notes/Add
+              grpc, a server that answers UNAVAILABLE: 10x answered UNAVAILABLE, closed
+              grpc, a server that answers UNAVAILABLE after its headers: 10x answered UNAVAILABLE, closed
+              grpc, a server that is a proxy that answers 503: 10x answered UNAVAILABLE, unexpected HTTP status code received from server: 503 (Service Unavailable)
+              mcp, half a line until the deadline: timeout, tools/list: reading the server's event stream: context deadline exceeded
+              lambda, half an answer until the function's timeout: timeout, invoking pay: no whole answer within the function's timeout and 2s
+              fs, a Docker that doesn't answer until the deadline: timeout, fs.read of home/a stopped at the step's deadline
+              otel, a request it is reading when it is stopped: HTTP/1.1 200 OK
+              ses, a request it is reading when it is stopped: HTTP/1.1 400 Bad Request
+              ws, stopped while it waits for a message: 10x close code 1001
+              ws, stopped during the delay of its first frame: 10x close code 1001
+              ws, stopped during the delay of a reply: 10x close code 1001
+              ws, stopped during the delay of its close: 10x close code 1001

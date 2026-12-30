@@ -90,6 +90,7 @@ type containerTarget struct {
 	info    inspected
 	volumes map[string]volume
 	keeper  keeper
+	late    sync.WaitGroup
 }
 
 func (t *containerTarget) id() string {
@@ -202,7 +203,7 @@ func (t *containerTarget) current(ctx context.Context) error {
 	case errors.Is(err, errNoContainer):
 		return protocol.Errorf(protocol.CauseUnreachable, "%s, which the driver became ready with, is gone; keep the container in place while Proctor runs (%s)", t.describe(), connectionRule)
 	case err != nil:
-		return protocol.Errorf(protocol.CauseUnreachable, "%s: %v", t.describe(), err)
+		return protocol.Errorf(dockerCause(err, protocol.CauseUnreachable), "%s: %v", t.describe(), err)
 	case !info.State.Running:
 		return protocol.Errorf(protocol.CauseUnreachable, "%s is %s, not running (%s)", t.describe(), info.State.Status, connectionRule)
 	}
@@ -445,7 +446,7 @@ func (d *driver) prepareContainer(ctx context.Context, c *command, a callArgs, a
 	}
 	res, err := d.target.checkCommand(cctx, c, list)
 	if err != nil {
-		return "", protocol.Errorf(protocol.CauseUnreachable, "command %s: %s: %v", c.Name, d.target.describe(), err)
+		return "", protocol.Errorf(dockerCause(err, protocol.CauseUnreachable), "command %s: %s: %v", c.Name, d.target.describe(), err)
 	}
 	if err := res.problem(c, d.target.describe()); err != nil {
 		return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)

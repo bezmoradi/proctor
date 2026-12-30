@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -59,6 +61,8 @@ func probeNetwork(ctx context.Context) error {
 	switch {
 	case err == nil:
 		return nil
+	case pctx.Err() != nil:
+		return fmt.Errorf("the probe started without network didn't end by the step's deadline, or within %s", duration.Format(probeTimeout))
 	case errors.As(err, &exit) && exit.ExitCode() == probeReached:
 		return fmt.Errorf("a probe started without network connected to %s, where the driver listens, anyway", addr)
 	case errors.As(err, &exit):

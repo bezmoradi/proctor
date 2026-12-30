@@ -60,7 +60,7 @@ def running(command, folder, mode, reads):
                 break
             except OSError:
                 time.sleep(0.1)
-        yield
+        yield program
     except Exception as e:
         with open(f"{folder}/{mode}.log") as log:
             print(f"{mode}: {type(e).__name__}: {e}: {log.read()}")

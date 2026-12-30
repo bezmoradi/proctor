@@ -270,6 +270,9 @@ func execute(ctx context.Context, r run, k *keeper) (outcome, error) {
 	select {
 	case <-waited:
 	case <-timer.C:
+		if closed(waited) {
+			break
+		}
 		timedOut = true
 		if termGrace > 0 {
 			termed = true
@@ -279,7 +282,9 @@ func execute(ctx context.Context, r run, k *keeper) (outcome, error) {
 			killed = true
 		}
 	case <-ctx.Done():
-		timedOut, killed = true, true
+		if !closed(waited) {
+			timedOut, killed = true, true
+		}
 	}
 	killGroup(cmd)
 	<-waited
@@ -312,14 +317,25 @@ func execute(ctx context.Context, r run, k *keeper) (outcome, error) {
 	}, nil
 }
 
+func closed(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *capture) ended() bool { return closed(c.done) }
+
 func closedWithin(limit time.Duration, streams ...*capture) bool {
 	t := time.NewTimer(limit)
 	defer t.Stop()
-	for _, c := range streams {
+	for i, c := range streams {
 		select {
 		case <-c.done:
 		case <-t.C:
-			return false
+			return !slices.ContainsFunc(streams[i:], func(c *capture) bool { return !c.ended() })
 		}
 	}
 	return true
@@ -331,9 +347,9 @@ func stopped(ctx context.Context, cmd *exec.Cmd, waited <-chan struct{}, grace t
 	select {
 	case <-waited:
 	case <-hard.C:
-		return false
+		return closed(waited) && !groupRunning(cmd)
 	case <-ctx.Done():
-		return false
+		return closed(waited) && !groupRunning(cmd)
 	}
 	poll := time.NewTicker(groupPoll)
 	defer poll.Stop()

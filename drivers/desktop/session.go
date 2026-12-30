@@ -22,6 +22,7 @@ const (
 	pingTimeout   = 5 * time.Second
 	defaultBudget = time.Minute
 	stopGrace     = time.Second
+	drainGrace    = 200 * time.Millisecond
 	answerMargin  = 300 * time.Millisecond
 	minHelperMS   = 50
 	maxAnswer     = protocol.MaxMessage
@@ -76,18 +77,31 @@ func startSession(ctx context.Context, w *wrapper, helper []byte) (*session, err
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	stdout, written, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
+	cmd.Stdout = written
 	s := &session{cmd: cmd, stdin: stdin, answers: make(chan answer, 1), exited: make(chan struct{}), tail: &tailBuffer{}}
 	cmd.Stderr = s.tail
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	_ = written.Close()
+	if err != nil {
+		_ = stdout.Close()
 		return nil, protocol.Errorf(protocol.CauseUnreachable, "the wrapper %s can't start: %v; check that the wrapper is there and executable (%s)", w.path, err, SessionRule)
 	}
-	go s.read(stdout)
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		s.read(stdout)
+	}()
 	go func() {
 		_ = cmd.Wait()
+		select {
+		case <-drained:
+		case <-time.After(drainGrace):
+		}
+		_ = stdout.Close()
 		close(s.exited)
 	}()
 	payload := append([]byte(fmt.Sprintf("%d\n", len(helper))), helper...)
@@ -124,7 +138,7 @@ func (s *session) read(r io.Reader) {
 	for {
 		line, err := readLine(br)
 		if err != nil {
-			if !errors.Is(err, io.EOF) {
+			if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {
 				s.answers <- answer{err: err}
 			}
 			return

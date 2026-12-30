@@ -133,37 +133,36 @@ func (d *Driver) subscribe(ctx context.Context, p protocol.CallParams, start tim
 	}, nil
 }
 
+const consumerCancelled = "RabbitMQ cancelled the consumer, as it does when the queue is deleted"
+
 func (s *subscription) read(deliveries <-chan amqp.Delivery, closes chan *amqp.Error, cancels chan string) {
 	defer close(s.done)
 	for {
 		select {
 		case m, ok := <-deliveries:
-			if !ok {
-				s.lost(closes, "")
-				return
+			if ok {
+				s.keep(m)
+				continue
 			}
-			s.keep(m)
+			select {
+			case _, cancelled := <-cancels:
+				if cancelled {
+					s.lost(closes, consumerCancelled)
+					return
+				}
+			default:
+			}
+			s.lost(closes, "")
+			return
 		case _, ok := <-cancels:
 			if ok {
-				s.drain(deliveries)
-				s.lost(closes, "RabbitMQ cancelled the consumer, as it does when the queue is deleted")
+				for m := range deliveries {
+					s.keep(m)
+				}
+				s.lost(closes, consumerCancelled)
 				return
 			}
 			cancels = nil
-		}
-	}
-}
-
-func (s *subscription) drain(deliveries <-chan amqp.Delivery) {
-	for {
-		select {
-		case m, ok := <-deliveries:
-			if !ok {
-				return
-			}
-			s.keep(m)
-		default:
-			return
 		}
 	}
 }

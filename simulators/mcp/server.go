@@ -47,6 +47,7 @@ type Sim struct {
 	ctx  context.Context
 	quit context.CancelFunc
 
+	arrival  sync.Mutex
 	mu       sync.Mutex
 	sessions map[string]*live
 	wg       sync.WaitGroup
@@ -314,28 +315,27 @@ func (s *Sim) post(w http.ResponseWriter, r *http.Request, srv *Server) {
 	switch typ {
 	case "notification", "response":
 		rec.Status = http.StatusAccepted
-		s.journal.addMessage(rec, len(raw))
+		b := s.arrive(srv, rec, len(raw))
 		w.WriteHeader(http.StatusAccepted)
 		if typ == "response" {
 			s.responseIn(l, msg, rec)
 			return
 		}
 		s.wg.Go(func() {
-			s.notification(l, msg, rec)
+			s.notification(l, msg, rec, b)
 		})
 		return
 	}
 	rec.Status = http.StatusOK
-	s.journal.addMessage(rec, len(raw))
-	b, _ := s.behaviour(srv)
+	b := s.arrive(srv, rec, len(raw))
 	var rule *Rule
 	if i := matchRule(b.OnMessage, msg); i >= 0 {
 		rule = &b.OnMessage[i]
 	}
-	s.answer(w, r, l, msg, rec, rule)
+	s.answer(w, r, l, msg, rec, b, rule)
 }
 
-func (s *Sim) answer(w http.ResponseWriter, r *http.Request, l *live, msg map[string]any, rec *Message, rule *Rule) {
+func (s *Sim) answer(w http.ResponseWriter, r *http.Request, l *live, msg map[string]any, rec *Message, b acting, rule *Rule) {
 	ctx, cancel := merged(r.Context(), l.ctx)
 	defer cancel()
 	ctx, cancelRequest := context.WithCancel(ctx)
@@ -343,7 +343,7 @@ func (s *Sim) answer(w http.ResponseWriter, r *http.Request, l *live, msg map[st
 	l.track(msg["id"], rec, cancelRequest)
 	defer l.untrack(msg["id"])
 	out := &postAnswer{w: w, sse: streams(rule)}
-	s.request(ctx, l, msg, rec, out)
+	s.request(ctx, l, msg, rec, b, out)
 	if !out.started {
 		panic(http.ErrAbortHandler)
 	}
@@ -354,6 +354,7 @@ func (s *Sim) initialize(w http.ResponseWriter, r *http.Request, srv *Server, ms
 		s.refuse(w, srv, "", rec, http.StatusBadRequest, -32600, "initialize starts a new session, so it is sent without Mcp-Session-Id")
 		return
 	}
+	s.arrival.Lock()
 	b, script := s.behaviour(srv)
 	var rule *Rule
 	if i := matchRule(b.OnMessage, msg); i >= 0 {
@@ -368,7 +369,8 @@ func (s *Sim) initialize(w http.ResponseWriter, r *http.Request, srv *Server, ms
 	}
 	rec.Server, rec.Session, rec.Transport, rec.Status = srv.ID, sessionIfOpen(l, opens), TransportHTTP, http.StatusOK
 	s.journal.addMessage(rec, 0)
-	s.answer(w, r, l, msg, rec, rule)
+	s.arrival.Unlock()
+	s.answer(w, r, l, msg, rec, acting{b, script}, rule)
 	if !opens {
 		l.cancel()
 	}
@@ -536,8 +538,11 @@ func (s *Sim) listen(w http.ResponseWriter, r *http.Request, srv *Server) {
 	if err := rc.Flush(); err != nil {
 		return
 	}
-	for {
+	for ended := false; ; {
 		for {
+			if r.Context().Err() != nil {
+				return
+			}
 			m, ok := q.take()
 			if !ok {
 				break
@@ -550,10 +555,13 @@ func (s *Sim) listen(w http.ResponseWriter, r *http.Request, srv *Server) {
 				return
 			}
 		}
+		if ended {
+			return
+		}
 		select {
 		case <-q.wake:
 		case <-ctx.Done():
-			return
+			ended = true
 		}
 	}
 }
@@ -587,8 +595,10 @@ func (s *Sim) stdio(w http.ResponseWriter, r *http.Request) {
 	l := newLive(s.ctx, srv, TransportStdio)
 	out := &stdioOut{conn: conn}
 	l.bg = out
+	s.arrival.Lock()
 	_, script := s.behaviour(srv)
 	s.openSession(l, nil, nil, script)
+	s.arrival.Unlock()
 	stop := context.AfterFunc(l.ctx, func() {
 		if s.stopping() {
 			_ = conn.Close(websocket.StatusGoingAway, stopReason)
@@ -643,12 +653,12 @@ func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 		s.journal.addMessage(rec, len(raw))
 		s.responseIn(l, msg, rec)
 	case "notification":
-		s.journal.addMessage(rec, len(raw))
+		b := s.arrive(l.srv, rec, len(raw))
 		s.wg.Go(func() {
-			s.notification(l, msg, rec)
+			s.notification(l, msg, rec, b)
 		})
 	case "request":
-		s.journal.addMessage(rec, len(raw))
+		b := s.arrive(l.srv, rec, len(raw))
 		l.mu.Lock()
 		opened := l.initialized
 		if rec.Method == "initialize" {
@@ -670,7 +680,7 @@ func (s *Sim) stdioMessage(l *live, raw []byte, out *stdioOut) {
 		s.wg.Go(func() {
 			defer cancel()
 			defer l.untrack(msg["id"])
-			s.request(ctx, l, msg, rec, out)
+			s.request(ctx, l, msg, rec, b, out)
 		})
 	}
 }
@@ -838,13 +848,16 @@ func (s *Sim) addScript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sc.Expires = time.Now().Add(ttl)
-	if conflict := s.scripts.add(sc); conflict != nil {
+	s.arrival.Lock()
+	conflict := s.scripts.add(sc)
+	last := s.journal.last()
+	s.arrival.Unlock()
+	if conflict != nil {
 		info := conflict.info()
 		writeJSON(w, http.StatusConflict, controlError{Error: fmt.Sprintf("server %s already has the active script %s, which expires at %s; a server takes one script at a time", sc.Server, conflict.ID, info.ExpiresAt), Code: "conflict", Script: &info})
 		return
 	}
 	info := sc.info()
-	last := s.journal.last()
 	s.logf("script %s set on %s until %s", sc.ID, sc.Server, info.ExpiresAt)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": sc.ID, "server": sc.Server, "expires_at": info.ExpiresAt, "last_seq": last})
 	if len(sc.Push) > 0 {

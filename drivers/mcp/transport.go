@@ -244,7 +244,7 @@ func (d *Driver) readEvents(ctx context.Context, s *session, body io.Reader, wan
 		}
 	}
 	a.raw = kept.Bytes()
-	if a.response == nil {
+	if a.response == nil && sc.Err() == nil {
 		if err := dispatch(); err != nil {
 			return err
 		}

@@ -722,6 +722,11 @@ func (s *rpcSession) send(ctx context.Context, msg map[string]any) (string, erro
 	case err := <-done:
 		return strings.TrimSuffix(line, "\n"), err
 	case <-ctx.Done():
+		select {
+		case err := <-done:
+			return strings.TrimSuffix(line, "\n"), err
+		default:
+		}
 		return strings.TrimSuffix(line, "\n"), ctx.Err()
 	}
 }
@@ -895,7 +900,7 @@ func (s *rpcSession) writeFailed(ctx context.Context, what string, err error) er
 	switch {
 	case errors.Is(err, errStdinClosed):
 		return protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %s can't be sent: %v (%s)", p.c.Name, what, err, processRule)
-	case ctx.Err() != nil:
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return protocol.Errorf(protocol.CauseTimeout, "command %s didn't read %s from its stdin before the step's deadline; the rest is written as it reads", p.c.Name, what)
 	}
 	return protocol.Errorf(protocol.CauseQueryError, "command %s: writing %s to its stdin failed, as when the program has closed its stdin or exited: %v", p.c.Name, what, err)
@@ -947,7 +952,7 @@ func (s *rpcSession) request(ctx context.Context, call rpcCall, began time.Time)
 		}
 	}
 	forget()
-	if seq == 0 && ctx.Err() != nil {
+	if seq == 0 && ctx.Err() != nil && !p.hasEnded() {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseTimeout, "command %s didn't answer %s before the step's deadline; a reply that comes later shows in cli.messages", p.c.Name, what)
 	}
 	if seq == 0 {

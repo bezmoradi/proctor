@@ -89,12 +89,18 @@ func (p *proc) copyOutputs(ctx context.Context) (string, []map[string]any, error
 	for _, out := range p.j.Outputs {
 		c, err := copyOut(ctx, p.d.docker, p.name, out, root, b)
 		if err != nil {
+			err = errors.Join(err, os.RemoveAll(root))
+			if errors.Is(err, errCopyCut) {
+				return "", nil, protocol.Errorf(protocol.CauseTimeout, "job %s: copying %s out of its container: %v", p.j.Name, out, err)
+			}
 			return "", nil, protocol.Errorf(protocol.CauseQueryError, "job %s: copying %s out of its container failed: %v", p.j.Name, out, err)
 		}
 		list = append(list, c.fact())
 	}
 	return folder, list, nil
 }
+
+var errCopyCut = errors.New("docker cp didn't finish in time")
 
 func copyOut(ctx context.Context, docker, container, from, root string, b *budget) (*copied, error) {
 	c := &copied{path: from}
@@ -108,16 +114,19 @@ func copyOut(ctx context.Context, docker, container, from, root string, b *budge
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
+		if ctx.Err() != nil {
+			return nil, errCopyCut
+		}
 		return nil, err
 	}
 	readErr := c.unpack(tar.NewReader(stream), from, root, b)
 	_, _ = io.Copy(io.Discard, stream)
 	waitErr := cmd.Wait()
 	switch {
+	case ctx.Err() != nil && waitErr != nil:
+		return nil, errCopyCut
 	case readErr != nil:
 		return nil, readErr
-	case ctx.Err() != nil:
-		return nil, errors.New("docker cp didn't finish in time")
 	case waitErr != nil && !c.exists && strings.Contains(errOut.String(), missingFile):
 		return c, nil
 	case waitErr != nil:

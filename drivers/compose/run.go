@@ -51,6 +51,7 @@ type proc struct {
 	timedOut bool
 	termed   bool
 	killed   bool
+	killErr  error
 	grace    time.Duration
 
 	finishMu sync.Mutex
@@ -67,6 +68,7 @@ type callArgs struct {
 type outcome struct {
 	folder      string
 	outputs     []map[string]any
+	uncopied    bool
 	exitCode    int
 	image       string
 	duration    time.Duration
@@ -245,14 +247,14 @@ func (p *proc) deadline(limit, grace time.Duration) {
 		return
 	case <-timer.C:
 	}
-	p.mu.Lock()
-	p.timedOut, p.grace = true, termGrace
-	p.mu.Unlock()
 	if termGrace > 0 {
+		if err := quick(p.d.docker, "kill", "--signal", p.stopSignal(), p.name); err != nil && p.ended() {
+			p.reap()
+			return
+		}
 		p.mu.Lock()
-		p.termed = true
+		p.timedOut, p.termed, p.grace = true, true, termGrace
 		p.mu.Unlock()
-		_ = quick(p.d.docker, "kill", "--signal", p.stopSignal(), p.name)
 		hard := time.NewTimer(termGrace)
 		defer hard.Stop()
 		select {
@@ -266,10 +268,13 @@ func (p *proc) deadline(limit, grace time.Duration) {
 	if p.exited() {
 		return
 	}
-	killed := quick(p.d.docker, "kill", p.name) == nil
-	p.mu.Lock()
-	p.killed = killed
-	p.mu.Unlock()
+	err := quick(p.d.docker, "kill", p.name)
+	if err == nil || !p.ended() {
+		p.mu.Lock()
+		p.timedOut, p.grace = true, termGrace
+		p.killed, p.killErr = err == nil, err
+		p.mu.Unlock()
+	}
 	p.reap()
 }
 
@@ -308,6 +313,14 @@ func (p *proc) exited() bool {
 	}
 }
 
+func (p *proc) ended() bool {
+	if p.exited() {
+		return true
+	}
+	st, err := inspect(p.d.docker, p.name)
+	return err == nil && !st.running && !st.finished.IsZero()
+}
+
 func (p *proc) finish(ctx context.Context) (outcome, error) {
 	p.finishMu.Lock()
 	defer p.finishMu.Unlock()
@@ -315,10 +328,11 @@ func (p *proc) finish(ctx context.Context) (outcome, error) {
 		return p.result()
 	}
 	o, err := p.settle(ctx)
-	if err != nil {
-		p.failed = err
-	} else {
+	switch {
+	case err == nil:
 		p.done = &o
+	case ctx.Err() == nil:
+		p.failed = err
 	}
 	return o, err
 }
@@ -337,12 +351,20 @@ func (p *proc) settle(ctx context.Context) (outcome, error) {
 	}
 	p.mu.Lock()
 	o := outcome{timedOut: p.timedOut, termed: p.termed, killed: p.killed, grace: p.grace}
+	killErr := p.killErr
 	p.mu.Unlock()
 	o.stdout, o.stdoutTotal = p.stdout.result()
 	o.stderr, o.stderrTotal = p.stderr.result()
 	st, err := inspect(p.d.docker, p.name)
-	if err != nil {
+	switch {
+	case errors.Is(err, errNoContainer):
 		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: docker compose run started no container: %s", p.j.Name, lastLine(string(o.stderr), err.Error()))
+	case err != nil:
+		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: its container can't be inspected: %v", p.j.Name, err)
+	case st.running && killErr != nil:
+		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: its container still runs at its limit, since it couldn't be killed: %v", p.j.Name, killErr)
+	case st.running:
+		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: its docker compose run client ended, but its container still runs", p.j.Name)
 	}
 	if st.started.IsZero() {
 		return outcome{}, protocol.Errorf(protocol.CauseQueryError, "job %s: its container was created but never started: %s", p.j.Name, lastLine(st.err+"\n"+string(o.stderr), "Docker gave no reason"))
@@ -357,6 +379,10 @@ func (p *proc) settle(ctx context.Context) (outcome, error) {
 	o.duration = time.Since(p.began)
 	if !st.finished.IsZero() && st.finished.After(st.started) {
 		o.duration = st.finished.Sub(st.started)
+	}
+	if o.timedOut && ctx.Err() != nil {
+		o.uncopied = len(p.j.Outputs) > 0
+		return o, nil
 	}
 	if o.folder, o.outputs, err = p.copyOutputs(ctx); err != nil {
 		return outcome{}, err
@@ -379,16 +405,24 @@ type state struct {
 	exitCode int
 	image    string
 	oom      bool
+	running  bool
 	err      string
 	started  time.Time
 	finished time.Time
 }
+
+const noSuchContainer = "No such container"
+
+var errNoContainer = errors.New("there is no such container")
 
 func inspect(docker, name string) (state, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), dockerTimeout)
 	defer cancel()
 	out, err := dockerRun(ctx, docker, dockerEnv(docker), "container", "inspect", "--format", "{{json .State}} {{json .Image}}", name)
 	if err != nil {
+		if strings.Contains(err.Error(), noSuchContainer) {
+			return state{}, fmt.Errorf("%w: %v", errNoContainer, err)
+		}
 		return state{}, err
 	}
 	raw, img, ok := strings.Cut(strings.TrimSpace(string(out)), "} ")
@@ -397,6 +431,7 @@ func inspect(docker, name string) (state, error) {
 	}
 	var s struct {
 		ExitCode   int    `json:"ExitCode"`
+		Running    bool   `json:"Running"`
 		OOMKilled  bool   `json:"OOMKilled"`
 		Error      string `json:"Error"`
 		StartedAt  string `json:"StartedAt"`
@@ -409,7 +444,7 @@ func inspect(docker, name string) (state, error) {
 	if err := json.Unmarshal([]byte(img), &image); err != nil {
 		return state{}, err
 	}
-	st := state{exitCode: s.ExitCode, image: image, oom: s.OOMKilled, err: s.Error}
+	st := state{exitCode: s.ExitCode, image: image, oom: s.OOMKilled, running: s.Running, err: s.Error}
 	st.started = dockerTime(s.StartedAt)
 	st.finished = dockerTime(s.FinishedAt)
 	return st, nil
@@ -470,6 +505,9 @@ func summary(j *job, o outcome, deadline time.Duration) string {
 			how = fmt.Sprintf("got its stop signal %s before %s, its grace, and ended within it, exit code %d", duration.Format(o.grace.Round(time.Millisecond)), limit, o.exitCode)
 		}
 		s = fmt.Sprintf("job %s %s, after %d ms; its container was removed; to give it longer, %s", j.Name, how, o.duration.Milliseconds(), advice)
+	}
+	if o.uncopied {
+		s += "; the deadline left no time to copy its outputs"
 	}
 	if o.stdoutTotal > streamLimit || o.stderrTotal > streamLimit {
 		s += "; output past 1 MiB was cut"

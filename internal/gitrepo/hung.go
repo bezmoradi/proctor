@@ -104,16 +104,17 @@ func (i *interrupt) watch(git *os.Process, command string) (killed <-chan struct
 
 func (i *interrupt) wait(cmd *exec.Cmd, command string) error {
 	killed, ended := i.watch(cmd.Process, command)
-	defer ended()
 	waited := make(chan error, 1)
 	go func() { waited <- cmd.Wait() }()
 	select {
 	case err := <-waited:
+		ended()
 		if hung := i.stopped(); err != nil && hung != nil {
 			return hung
 		}
 		return err
 	case <-killed:
+		ended()
 		return i.stopped()
 	}
 }
