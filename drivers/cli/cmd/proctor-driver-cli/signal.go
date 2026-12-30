@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -112,20 +114,23 @@ func (d *driver) signal(ctx context.Context, proc *process, p protocol.CallParam
 		matched = at
 		waited = fmt.Sprintf(" once its %s matched %q", proc.watched(), re.String())
 	}
-	running := !proc.exited()
+	running := !proc.hasEnded()
 	state := "which was still running"
-	switch {
-	case running:
-	case whole:
+	if !running {
 		state = "whose program had already exited, so only what it left in the group got it"
-	default:
+	}
+	var err error
+	if whole || running {
+		err = proc.send(a.Signal, whole)
+	}
+	if !whole && (!running || errors.Is(err, os.ErrProcessDone)) {
 		fact["running"] = false
 		return protocol.CallResult{
 			Fact:     fact,
 			Evidence: protocol.Evidence{Summary: fmt.Sprintf("didn't send SIG%s to %s, which had already exited", a.Signal, target), DurationMS: time.Since(began).Milliseconds()},
 		}, nil
 	}
-	if err := proc.send(a.Signal, whole); err != nil {
+	if err != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseQueryError, "sending SIG%s to %s failed: %v", a.Signal, target, err)
 	}
 	fact["running"] = running

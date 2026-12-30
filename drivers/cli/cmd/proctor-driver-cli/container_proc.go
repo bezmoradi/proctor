@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
 const (
@@ -197,12 +198,19 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 	case pids = <-split.pids:
 	case <-cctx.Done():
 	}
-	if pids.program == 0 {
+	late := cctx.Err() != nil
+	if late || pids.program == 0 {
 		if p.tty != nil {
 			p.tty.close()
 		}
 		_ = a.conn.Close()
 		<-ended
+		if late {
+			if pids.program == 0 {
+				pids = <-split.pids
+			}
+			return nil, p.startedLate(ops, pids)
+		}
 		said, _, _ := p.stderr.snapshot()
 		if r.tty != nil {
 			said, _, _ = p.stdout.snapshot()
@@ -230,6 +238,17 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 	return p, nil
 }
 
+func (p *process) startedLate(ops *containerOps, pids started) error {
+	left := ""
+	if pids.program != 0 {
+		p.pid, p.group, ops.group = pids.program, pids.group, pids.group
+		if err := ops.kill(); err != nil && !errors.Is(err, errContainerEnded) {
+			left = fmt.Sprintf("; it had just started, and stopping it failed: %v", err)
+		}
+	}
+	return protocol.Errorf(protocol.CauseTimeout, "command %s: the program hadn't started%s by the step's deadline, or within %s%s", p.c.Name, p.where, duration.Format(startWait), left)
+}
+
 func (p *process) waitExec(t *containerTarget, execID string, poll time.Duration, codes <-chan int, ended <-chan struct{}) {
 	tick := time.NewTicker(poll)
 	defer tick.Stop()
@@ -238,6 +257,7 @@ func (p *process) waitExec(t *containerTarget, execID string, poll time.Duration
 	for {
 		select {
 		case code := <-codes:
+			p.programEnded()
 			if marks++; marks == 2 {
 				p.exit(time.Now(), code, "", nil)
 				return
@@ -253,11 +273,17 @@ func (p *process) waitExec(t *containerTarget, execID string, poll time.Duration
 		switch {
 		case err == nil && !st.Running && st.ExitCode != nil:
 			end := time.Now()
+			p.programEnded()
 			p.awaitOutputEnd(2-marks, codes, ended)
 			p.exit(end, *st.ExitCode, "", nil)
 			return
 		case errors.Is(err, errNoContainer):
-			p.exit(time.Now(), -1, "", nil)
+			code := -1
+			select {
+			case code = <-codes:
+			default:
+			}
+			p.exit(time.Now(), code, "", nil)
 			return
 		}
 	}
@@ -309,9 +335,7 @@ func (d *driver) runInContainer(ctx context.Context, r run, c *command, began ti
 	select {
 	case <-p.waited:
 	case <-ctx.Done():
-		p.mu.Lock()
-		p.timedOut, p.killed = true, true
-		p.mu.Unlock()
+		p.overLimit(func() { p.timedOut, p.killed = true, true })
 	}
 	stopping := time.Now()
 	answerBy := stopping.Add(signalTimeout)

@@ -223,6 +223,9 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 	} else {
 		proc, err = startProcess(pr.r, c, &d.keeper)
 	}
+	if _, ok := errors.AsType[*protocol.Error](err); ok {
+		return protocol.CallResult{}, err
+	}
 	if err != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "command %s: cannot start %s: %v", c.Name, pr.started, err)
 	}
