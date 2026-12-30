@@ -115,7 +115,11 @@ func (st *Store) consumeCode(value string) bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	c := st.codes[tokenKey(value)]
-	if c == nil || c.used {
+	switch {
+	case c == nil:
+		return false
+	case c.used:
+		c.G.revoked = true
 		return false
 	}
 	c.used = true

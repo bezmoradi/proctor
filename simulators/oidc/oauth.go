@@ -393,6 +393,11 @@ func (s *Server) exchangeCode(x *exchange, cl *Client, form url.Values) {
 	}
 }
 
+const (
+	reusedRefresh  = "refresh_token was already used once; the sim revoked every token of its login, as it does on refresh token reuse"
+	revokedRefresh = "refresh_token was revoked"
+)
+
 func (s *Server) refresh(x *exchange, cl *Client, form url.Values) {
 	rt := form.Get("refresh_token")
 	if rt == "" {
@@ -414,17 +419,22 @@ func (s *Server) refresh(x *exchange, cl *Client, form url.Values) {
 		x.oauthError(http.StatusBadRequest, "invalid_grant", "refresh_token was issued to another client")
 	case st == TokenRotated:
 		s.store.rotate(rt)
-		x.oauthError(http.StatusBadRequest, "invalid_grant", "refresh_token was already used once; the sim revoked every token of its login, as it does on refresh token reuse")
+		x.oauthError(http.StatusBadRequest, "invalid_grant", reusedRefresh)
 	case st == TokenRevoked:
-		x.oauthError(http.StatusBadRequest, "invalid_grant", "refresh_token was revoked")
+		x.oauthError(http.StatusBadRequest, "invalid_grant", revokedRefresh)
 	case st == TokenExpired:
 		x.oauthError(http.StatusBadRequest, "invalid_grant", fmt.Sprintf("refresh_token expired at %s; it lasted %s", t.Expires.UTC().Format(time.RFC3339), duration.Format(t.G.Lifetimes.RefreshToken)))
 	case !allIn(scope, t.Scope):
 		x.oauthError(http.StatusBadRequest, "invalid_scope", fmt.Sprintf("scope may only narrow the original %q", strings.Join(t.Scope, " ")))
-	case s.store.rotate(rt) != TokenActive:
-		x.oauthError(http.StatusBadRequest, "invalid_grant", "refresh_token was already used once; the sim revoked every token of its login, as it does on refresh token reuse")
 	default:
-		s.issue(x, t.G, scope, false)
+		switch s.store.rotate(rt) {
+		case TokenActive:
+			s.issue(x, t.G, scope, false)
+		case TokenRotated:
+			x.oauthError(http.StatusBadRequest, "invalid_grant", reusedRefresh)
+		default:
+			x.oauthError(http.StatusBadRequest, "invalid_grant", revokedRefresh)
+		}
 	}
 }
 
