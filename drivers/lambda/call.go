@@ -204,6 +204,13 @@ func (d *Driver) invoke(ctx context.Context, alias string, event any, what strin
 	}
 }
 
+func (e *endpoint) unanswered(ctx context.Context) error {
+	if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil
+	}
+	return protocol.Errorf(protocol.CauseTimeout, "invoking %s: no whole answer within the function's timeout and %s", e.alias, duration.Format(AnswerMargin))
+}
+
 func (d *Driver) send(ctx context.Context, e *endpoint, body []byte) (invocation, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.invoke, bytes.NewReader(body))
 	if err != nil {
@@ -213,14 +220,17 @@ func (d *Driver) send(ctx context.Context, e *endpoint, body []byte) (invocation
 	req.Header.Set("User-Agent", "proctor-driver-lambda/"+Version)
 	res, err := d.client.Do(req)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return invocation{}, protocol.Errorf(protocol.CauseTimeout, "invoking %s: no answer within the function's timeout and %s", e.alias, duration.Format(AnswerMargin))
+		if late := e.unanswered(ctx); late != nil {
+			return invocation{}, late
 		}
 		return invocation{}, protocol.Errorf(protocol.CauseUnreachable, "invoking %s at %s: %v", e.alias, e.addr, err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, MaxPayload+1))
 	if err != nil {
+		if late := e.unanswered(ctx); late != nil {
+			return invocation{}, late
+		}
 		return invocation{}, protocol.Errorf(protocol.CauseUnreadableResponse, "invoking %s: the answer can't be read: %v", e.alias, err)
 	}
 	if len(raw) > MaxPayload {
