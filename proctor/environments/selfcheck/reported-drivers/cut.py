@@ -82,7 +82,7 @@ def grpc():
 
 def mcp():
     def talk(connection, stream):
-        while line := stream.readline():
+        while stream.readline():
             size = 0
             while (field := stream.readline()) not in (b"\r\n", b""):
                 if field.lower().startswith(b"content-length:"):
@@ -117,8 +117,6 @@ def aws():
 
 
 def files():
-    asked = []
-
     class Docker(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             body = json.dumps({"Id": "a" * 64, "Name": "/shop", "State": {"Running": True, "Status": "running"}, "Config": {"Image": "shop"}, "Mounts": []}).encode()
@@ -128,7 +126,6 @@ def files():
             self.wfile.write(body)
 
         def do_HEAD(self):
-            asked.append(self.path)
             if ready.is_set():
                 late.wait(10)
             self.send_response(200)
