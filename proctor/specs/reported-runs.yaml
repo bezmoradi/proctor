@@ -1073,6 +1073,8 @@ scenarios:
               kept: exit 0
                 Time: SHORT on scenarios
                 Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
+              stopped: exit 2
+              stopped while it waited: {'prepare_ms': False, 'up_ms': False, 'waited_ms': True, 'scenarios_ms': False}
               report: {'prepare_ms': True, 'up_ms': True, 'waited_ms': False, 'scenarios_ms': False} checking measured: True
   - id: RPR-044
     name: JSON with half a character or a byte that isn't UTF-8 text is refused by the mcp driver, in a line of a custom fake, and by the SES simulator and the telemetry receiver

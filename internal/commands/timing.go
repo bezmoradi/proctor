@@ -26,7 +26,6 @@ func (doc *instancesDoc) time(checking, waited time.Duration, scenarios []time.D
 	t := &runTiming{CheckingMS: checking.Milliseconds()}
 	if doc.Prepare != nil {
 		t.PrepareMS = doc.Prepare.DurationMS
-		waited += doc.Prepare.waited
 	}
 	for k, r := range doc.Runs {
 		down, up := int64(0), int64(0)

@@ -80,7 +80,6 @@ type scriptRun struct {
 	Log     string   `json:"log"`
 	LogTail []string `json:"log_tail,omitempty"`
 	raw     *scriptTail
-	waited  time.Duration
 	hide    []string
 }
 
@@ -717,8 +716,11 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 	inputs := localInputs(o, rep.Config)
 	bound := make([][]bindingVariable, len(insts))
 	checking := time.Since(o.began) - slots.Waited
+	waited := slots.Waited
 	if o.reuse == 0 {
-		doc.Prepare, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden, waitingForPrepare("proctor run", stderr))
+		var locked time.Duration
+		doc.Prepare, locked, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden, waitingForPrepare("proctor run", stderr))
+		waited += locked
 	}
 	progressMu := &sync.Mutex{}
 	var wg sync.WaitGroup
@@ -875,7 +877,7 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(treeChange))
 	}
 	doc.finish(opt.Scrub)
-	doc.time(checking, slots.Waited, took)
+	doc.time(checking, waited, took)
 	if ctx.Err() != nil {
 		out.Aborted = true
 		if out.ExitCode == exitOK {
