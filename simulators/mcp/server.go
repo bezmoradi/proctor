@@ -540,6 +540,9 @@ func (s *Sim) listen(w http.ResponseWriter, r *http.Request, srv *Server) {
 	}
 	for ended := false; ; {
 		for {
+			if r.Context().Err() != nil {
+				return
+			}
 			m, ok := q.take()
 			if !ok {
 				break
