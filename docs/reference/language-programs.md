@@ -41,7 +41,7 @@ proofs:
 project: shop
 manifest: manifest.yaml
 environment: { up: env/up.sh, down: env/down.sh }
-requires: { proctor: "0.31" }
+requires: { proctor: "0.32" }
 ```
 
 The two scripts must exist and be executable, but `proctor prove` never runs them. With [specifications](#test-the-program), the manifest also lists those.
