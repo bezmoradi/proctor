@@ -477,22 +477,10 @@ func (p *process) halt(grace time.Duration) (failed, others []string) {
 		p.sigMu.Unlock()
 	}
 	p.setPhase("waiting for its stdout and stderr to close")
-	drained := time.NewTimer(drainGrace)
-	defer drained.Stop()
-	held := false
-	for _, c := range []*capture{p.stdout, p.stderr} {
-		select {
-		case <-c.done:
-		case <-drained.C:
-			if c.ended() {
-				continue
-			}
-			held = true
-			p.ops.closeOutput()
-			<-c.done
-		}
-	}
+	held := !closedWithin(drainGrace, p.stdout, p.stderr)
 	p.ops.closeOutput()
+	<-p.stdout.done
+	<-p.stderr.done
 	if held {
 		others = append(others, fmt.Sprintf("after its process group was killed, something%s still held its stdout or stderr open: a process that left the group, as setsid does, may still run, and the driver can't stop it; keep the started program and what it starts in its process group", p.where))
 	}

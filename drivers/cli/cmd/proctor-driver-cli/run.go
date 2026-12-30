@@ -331,13 +331,11 @@ func (c *capture) ended() bool { return closed(c.done) }
 func closedWithin(limit time.Duration, streams ...*capture) bool {
 	t := time.NewTimer(limit)
 	defer t.Stop()
-	for _, c := range streams {
+	for i, c := range streams {
 		select {
 		case <-c.done:
 		case <-t.C:
-			if !c.ended() {
-				return false
-			}
+			return !slices.ContainsFunc(streams[i:], func(c *capture) bool { return !c.ended() })
 		}
 	}
 	return true
