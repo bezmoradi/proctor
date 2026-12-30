@@ -56,6 +56,10 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request, h InterceptHost,
 	tc := tls.Server(raw, cfg)
 	_ = tc.SetDeadline(time.Now().Add(HandshakeTimeout))
 	if err := tc.HandshakeContext(r.Context()); err != nil {
+		if r.Context().Err() != nil {
+			s.logf("%s: the sim stopped before the TLS handshake ended", line)
+			return
+		}
 		s.logf("%s: the TLS handshake failed: %v; the client must trust the CA in the sim's --ca-out file", line, err)
 		return
 	}

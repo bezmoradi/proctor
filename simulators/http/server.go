@@ -545,7 +545,10 @@ func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.arrival.Lock()
 	f, conflict := s.faults.add(spec, answers)
+	last := s.journal.last()
+	s.arrival.Unlock()
 	if conflict != nil {
 		info := conflict.info()
 		writeJSON(w, http.StatusConflict, controlError{Error: fmt.Sprintf("a fault on route %s would overlap the active fault %s on route %s, which expires at %s; a route takes one fault at a time, and * overlaps every route", spec.Route, conflict.ID, conflict.Spec.Route, info.ExpiresAt), Code: "conflict", Fault: &info})
@@ -557,7 +560,7 @@ func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
 		what = "answers"
 	}
 	s.logf("%s %s set on %s (%s, until %s)", what, f.ID, spec.Route, f.describe(), info.ExpiresAt)
-	writeJSON(w, http.StatusCreated, map[string]any{"id": f.ID, "route": spec.Route, "expires_at": info.ExpiresAt, "last_seq": s.journal.last()})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": f.ID, "route": spec.Route, "expires_at": info.ExpiresAt, "last_seq": last})
 }
 
 func forwarded(r *http.Request) bool {
