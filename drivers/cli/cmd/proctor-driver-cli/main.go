@@ -647,6 +647,9 @@ func main() {
 	d := &driver{keeper: keeper{args: []string{keeperArg}}}
 	err := protocol.Serve(d)
 	d.procs.stopAll()
+	if d.target != nil {
+		d.target.stopLateStarts()
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

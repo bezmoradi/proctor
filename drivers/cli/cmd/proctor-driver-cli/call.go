@@ -189,7 +189,7 @@ func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.C
 		return protocol.CallResult{}, err
 	}
 	if err != nil {
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "command %s: cannot start %s: %v", c.Name, pr.started, err)
+		return protocol.CallResult{}, protocol.Errorf(dockerCause(err, protocol.CauseInvalidRequest), "command %s: cannot start %s: %v", c.Name, pr.started, err)
 	}
 	fact := out.fact(c.Name)
 	return protocol.CallResult{Fact: fact, Evidence: protocol.Evidence{
@@ -227,7 +227,7 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 		return protocol.CallResult{}, err
 	}
 	if err != nil {
-		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "command %s: cannot start %s: %v", c.Name, pr.started, err)
+		return protocol.CallResult{}, protocol.Errorf(dockerCause(err, protocol.CauseInvalidRequest), "command %s: cannot start %s: %v", c.Name, pr.started, err)
 	}
 	d.procs.add(proc)
 	pid := proc.pid
