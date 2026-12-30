@@ -26,6 +26,7 @@ const (
 	mostSnapshots  = 120
 	defaultRepeats = 100
 	forever        = 1 << 40
+	ownSignalWait  = time.Second
 )
 
 type repeated struct {
@@ -359,6 +360,7 @@ func record() error {
 	if status.Signaled() {
 		signal.Reset(status.Signal())
 		signalOne(os.Getpid(), status.Signal())
+		time.Sleep(ownSignalWait)
 	}
 	os.Exit(status.ExitStatus())
 	return nil

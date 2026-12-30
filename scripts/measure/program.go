@@ -91,12 +91,13 @@ func (p program) run(ctx context.Context) (e ended, err error) {
 		defer timer.Stop()
 		limit = timer.C
 	}
-	var over bool
+	var over, stopped bool
 	var wall time.Duration
 	select {
 	case err = <-waited:
 		wall = time.Since(began)
 	case <-ctx.Done():
+		stopped = true
 		err = end(cmd.Process.Pid, waited, p.longestEnd(0))
 	case <-limit:
 		over, wall = true, time.Since(began)
@@ -108,8 +109,8 @@ func (p program) run(ctx context.Context) (e ended, err error) {
 	}
 	stopWatching()
 	<-watched
-	if stopped := ctx.Err(); stopped != nil {
-		return ended{}, stopped
+	if stopped {
+		return ended{}, ctx.Err()
 	}
 	if _, isExit := errors.AsType[*exec.ExitError](err); err != nil && !isExit {
 		return ended{}, err
