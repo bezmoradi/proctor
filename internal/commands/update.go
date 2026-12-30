@@ -100,12 +100,7 @@ func (u *updateCheck) report(w io.Writer) {
 	if u.problem != "" {
 		fmt.Fprintf(w, "\nproctor: the update check doesn't keep its answer, so it asks GitHub on each command: %s. Remove it, or set PROCTOR_NO_UPDATE_CHECK=1.\n", safe(u.problem))
 	}
-	wait := max(updateWait-time.Since(u.started), 0)
-	select {
-	case latest := <-u.result:
-		if latest == "" {
-			break
-		}
+	if latest := u.latest(); latest != "" {
 		to := integrity.SeriesOf(latest).From
 		project, declared := u.declaredSeries()
 		switch {
@@ -117,7 +112,20 @@ func (u *updateCheck) report(w io.Writer) {
 			fmt.Fprintf(w, "\nproctor %s is available (you have %s). To update:\n", latest, Version)
 		}
 		fmt.Fprintf(w, "  curl -fsSL https://github.com/%s/releases/latest/download/install.sh | %ssh\nSet PROCTOR_NO_UPDATE_CHECK=1 to stop this check.\n", proctorRepo, installDirPrefix())
-	case <-time.After(wait):
+	}
+}
+
+func (u *updateCheck) latest() string {
+	select {
+	case latest := <-u.result:
+		return latest
+	case <-time.After(updateWait - time.Since(u.started)):
+	}
+	select {
+	case latest := <-u.result:
+		return latest
+	default:
+		return ""
 	}
 }
 

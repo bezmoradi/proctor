@@ -1916,7 +1916,7 @@ scenarios:
               approve exit 0
 
   - id: CMD-053
-    name: "the note about a newer proctor says when it refuses the project's requires.proctor and where the edits are listed, and stays away when the project needs a newer one still or this build came after that release"
+    name: "the note about a newer proctor says when it refuses the project's requires.proctor and where the edits are listed, and stays away when the project needs a newer one still or this build came after that release, also after a command that took longer than the check waits"
     steps:
       - id: update
         do: cli.run
@@ -1939,3 +1939,4 @@ scenarios:
               == project-names-no-series
               proctor 99.2.0 is available (you have VERSION). To update:
               == the-release-this-build-came-after: as it should
+              == told by 10 of 10 commands that took longer than the check waits
