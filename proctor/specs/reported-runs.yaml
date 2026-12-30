@@ -1097,3 +1097,16 @@ scenarios:
               {"message":"the request body is not a valid SendEmail JSON document: half a character (\\ud800) at byte 136"}
               == a log record for the telemetry receiver
               {"code":3,"message":"the body holds invalid UTF-8 at byte 76"}
+  - id: RPR-045
+    name: "an interrupt while drivers pin has docker read a tag says that it was interrupted, not that docker failed, exit 2"
+    steps:
+      - id: pinned
+        do: cli.run
+        with: { command: reported-runs, args: [pinned] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              SIGTERM while docker reads the tag: exit 2: proctor drivers pin: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE) while docker buildx imagetools inspect read registry.example.invalid/app:1 from its registry; nothing was written
+              SIGINT while docker reads the tag: exit 2: proctor drivers pin: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE) while docker buildx imagetools inspect read registry.example.invalid/app:1 from its registry; nothing was written
