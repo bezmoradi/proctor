@@ -168,6 +168,9 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 	opening := make(chan opened, 1)
 	if e.a != nil {
 		if err := e.launch(r.path); err != nil {
+			if gone := t.current(cctx); gone != nil {
+				return nil, gone
+			}
 			return nil, t.api.transportError(err)
 		}
 		opening <- opened{a: e.a}
@@ -255,6 +258,9 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 		<-ended
 		if late {
 			return nil, p.startedLate(ops, pids)
+		}
+		if gone := t.current(cctx); gone != nil {
+			return nil, gone
 		}
 		said, _, _ := p.stderr.snapshot()
 		if r.tty != nil {
