@@ -35,12 +35,19 @@ const checkScript = `real() {
   case $1 in */*) d=${1%/*}; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
   if q=$(cd -P "$d" 2>/dev/null && pwd -P); then printf '%s/%s' "${q%/}" "${1##*/}"; else printf '%s' "$1"; fi
 }
+found() {
+  list=$PATH:
+  while [ -n "$list" ]; do
+    at=${list%%:*}; at=${at:-.}/$1; list=${list#*:}
+    if [ -f "$at" ] && [ -x "$at" ]; then p=$at; return; fi
+  done
+}
 prog() {
   if [ -n "$1" ] && ! cd "$1" 2>/dev/null; then printf 'nodir\000\000\000'; return 1; fi
   p=$2
   case $p in
   /*) ;;
-  *) p=$(command -v "$p" 2>/dev/null) || p=
+  *) p=; found "$2"
      case $p in /*) ;; *) printf 'notfound\000\000\000'; return 1 ;; esac ;;
   esac
   if [ ! -e "$p" ]; then s=missing; elif [ ! -f "$p" ]; then s=notfile; elif [ ! -x "$p" ]; then s=notexec; else s=ok; fi
