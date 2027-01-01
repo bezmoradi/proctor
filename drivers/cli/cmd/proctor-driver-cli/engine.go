@@ -165,9 +165,10 @@ type inspected struct {
 		Status  string `json:"Status"`
 	} `json:"State"`
 	Config struct {
-		User       string `json:"User"`
-		WorkingDir string `json:"WorkingDir"`
-		Image      string `json:"Image"`
+		User       string   `json:"User"`
+		WorkingDir string   `json:"WorkingDir"`
+		Image      string   `json:"Image"`
+		Env        []string `json:"Env"`
 	} `json:"Config"`
 	HostConfig struct {
 		Privileged     bool     `json:"Privileged"`
@@ -304,26 +305,32 @@ func (e *engine) attach(ctx context.Context, id string, tty bool, wait time.Dura
 }
 
 func (a *attached) demux(stdout, stderr io.Writer) error {
-	var head [8]byte
 	for {
-		if _, err := io.ReadFull(a.rd, head[:]); err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			return err
-		}
-		n := int64(binary.BigEndian.Uint32(head[4:]))
-		w := io.Discard
-		switch head[0] {
-		case 1:
-			w = stdout
-		case 2:
-			w = stderr
-		}
-		if _, err := io.CopyN(w, a.rd, n); err != nil {
+		if err := a.frame(stdout, stderr); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
 			return err
 		}
 	}
+}
+
+func (a *attached) frame(stdout, stderr io.Writer) error {
+	var head [8]byte
+	if _, err := io.ReadFull(a.rd, head[:]); err != nil {
+		return err
+	}
+	w := io.Discard
+	switch head[0] {
+	case 1:
+		w = stdout
+	case 2:
+		w = stderr
+	}
+	_, err := io.CopyN(w, a.rd, int64(binary.BigEndian.Uint32(head[4:])))
+	if errors.Is(err, io.EOF) {
+		return io.ErrUnexpectedEOF
+	}
+	return err
 }
 
 func (a *attached) CloseWrite() error {
@@ -344,8 +351,8 @@ func (l *limited) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func (e *engine) script(ctx context.Context, container string, cmd []string, stdin string) ([]byte, []byte, int, error) {
-	id, err := e.create(ctx, container, cmd, nil, "", nil)
+func (e *engine) script(ctx context.Context, container string, cmd, env []string) ([]byte, []byte, int, error) {
+	id, err := e.create(ctx, container, cmd, env, "", nil)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -356,10 +363,7 @@ func (e *engine) script(ctx context.Context, container string, cmd []string, std
 	defer func() { _ = a.conn.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = a.conn.Close() })
 	defer stop()
-	go func() {
-		_, _ = io.WriteString(a.conn, stdin)
-		_ = a.CloseWrite()
-	}()
+	_ = a.CloseWrite()
 	var out, errOut limited
 	if err := a.demux(&out, &errOut); err != nil && ctx.Err() == nil {
 		return nil, nil, 0, err
