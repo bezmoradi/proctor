@@ -30,6 +30,7 @@ const (
 var containerNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
 
 const checkScript = `real() {
+  case $1 in /*) ;; *) set -- "./$1" ;; esac
   if r=$(readlink -f "$1" 2>/dev/null) && [ -n "$r" ]; then printf '%s' "$r"; return; fi
   case $1 in */*) d=${1%/*}; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
   if q=$(cd -P "$d" 2>/dev/null && pwd -P); then printf '%s/%s' "${q%/}" "${1##*/}"; else printf '%s' "$1"; fi
