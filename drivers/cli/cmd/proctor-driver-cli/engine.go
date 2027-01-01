@@ -278,6 +278,8 @@ func (e *engine) attach(ctx context.Context, id string, tty bool, wait time.Dura
 	body := fmt.Sprintf(`{"Detach":false,"Tty":%t}`, tty)
 	req := fmt.Sprintf("POST %s/exec/%s/start HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: %d\r\n\r\n%s", apiPrefix, url.PathEscape(id), apiHost, len(body), body)
 	_ = conn.SetDeadline(time.Now().Add(wait))
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
 	if _, err := io.WriteString(conn, req); err != nil {
 		_ = conn.Close()
 		return nil, e.transportError(err)
@@ -292,6 +294,10 @@ func (e *engine) attach(ctx context.Context, id string, tty bool, wait time.Dura
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		_ = conn.Close()
 		return nil, fmt.Errorf("Docker answered %d: %s", resp.StatusCode, dockerMessage(data))
+	}
+	if !stop() {
+		_ = conn.Close()
+		return nil, errNoAnswer
 	}
 	_ = conn.SetDeadline(time.Time{})
 	return &attached{conn: conn, rd: rd}, nil

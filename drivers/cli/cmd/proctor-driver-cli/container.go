@@ -25,6 +25,7 @@ import (
 const (
 	containerShell = "/bin/sh"
 	checkTimeout   = 30 * time.Second
+	readyTimeout   = 10 * time.Second
 )
 
 var containerNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
@@ -288,6 +289,8 @@ func (t *containerTarget) checkCommand(ctx context.Context, c *command, files []
 	return res, nil
 }
 
+type failedCheck struct{ error }
+
 func shellProblem(code int, errOut []byte) error {
 	msg := strings.Join(strings.Fields(string(bytes.ToValidUTF8(errOut, []byte("?")))), " ")
 	if len(msg) > 300 {
@@ -296,7 +299,7 @@ func shellProblem(code int, errOut []byte) error {
 	if msg == "" {
 		msg = "no message"
 	}
-	return fmt.Errorf("the driver's check in the container exited %d (%s); the driver needs %s in the container, a POSIX shell, to check a program and to start, signal and stop a command", code, msg, containerShell)
+	return failedCheck{fmt.Errorf("the driver's check in the container exited %d (%s); the driver needs %s in the container, a POSIX shell, to check a program and to start, signal and stop a command", code, msg, containerShell)}
 }
 
 func (r checked) problem(c *command, where string) error {
@@ -487,6 +490,8 @@ func (d *driver) prepareContainer(ctx context.Context, c *command, a callArgs, a
 }
 
 func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
 	msg, lasting := d.target.settle(ctx)
 	if msg != "" {
 		return protocol.ReadyResult{Detail: msg, Lasting: lasting}
@@ -496,11 +501,10 @@ func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
 	for i, name := range names {
 		cs[i] = d.commands[name]
 	}
-	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
-	defer cancel()
-	res, err := d.target.checkPrograms(cctx, cs)
+	res, err := d.target.checkPrograms(ctx, cs)
 	if err != nil {
-		return protocol.ReadyResult{Detail: fmt.Sprintf("%s: %v", d.target.describe(), err), Lasting: true}
+		_, failed := errors.AsType[failedCheck](err)
+		return protocol.ReadyResult{Detail: fmt.Sprintf("%s: %v", d.target.describe(), err), Lasting: failed}
 	}
 	for i, c := range cs {
 		if err := res[i].problem(c, d.target.describe()); err != nil {
