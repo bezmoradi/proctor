@@ -993,11 +993,12 @@ func Describe(ctx context.Context, cfg *model.Config, specs []SpecFile, b *model
 		return Description{}, nil, startError(ctx, err)
 	}
 	infos, err := sess.describe(ctx, cfg, specs)
+	files := sess.filesOnly(opt.NotAsked)
 	sess.close()
 	if err != nil {
 		return Description{}, nil, startError(ctx, err)
 	}
-	return Description{Steps: infos, Entries: sess.entries()}, sess.infos(), nil
+	return Description{Steps: infos, NotAsked: files, Entries: sess.entries()}, sess.infos(), nil
 }
 
 func asSetup(err error) *SetupError {
@@ -1008,8 +1009,35 @@ func asSetup(err error) *SetupError {
 }
 
 type Description struct {
-	Steps   map[model.StepRef]model.StepInfo
-	Entries map[string][]model.PolicyEntry
+	Steps    map[model.StepRef]model.StepInfo
+	NotAsked map[model.StepRef]model.StepInfo
+	Entries  map[string][]model.PolicyEntry
+}
+
+func (sess *session) filesOnly(specs []SpecFile) map[model.StepRef]model.StepInfo {
+	out := map[model.StepRef]model.StepInfo{}
+	for _, q := range sess.questions(&model.Config{}, specs) {
+		_, opName, _ := model.SplitDo(q.step.Do)
+		files, problems := sess.readFiles(sess.hostOf(q.step).ops[opName], q.step.With)
+		if len(files)+len(problems) == 0 {
+			continue
+		}
+		info := model.StepInfo{Files: fileRefs(files)}
+		for _, p := range problems {
+			p.Message = sess.scrub.clean(p.Message)
+			info.Problems = append(info.Problems, p)
+		}
+		out[q.at] = info
+	}
+	return out
+}
+
+func fileRefs(files map[string]protocol.File) map[string]model.FileRef {
+	out := map[string]model.FileRef{}
+	for at, f := range files {
+		out[at] = model.FileRef{Path: f.Path, SHA256: f.SHA256}
+	}
+	return out
 }
 
 func (sess *session) describe(ctx context.Context, cfg *model.Config, specs []SpecFile) (map[model.StepRef]model.StepInfo, error) {
@@ -1148,10 +1176,9 @@ func (sess *session) validateStep(ctx context.Context, h *host, st model.Step, s
 	}
 	var sent map[string]protocol.FileInfo
 	if len(files) > 0 {
-		info.Files = map[string]model.FileRef{}
+		info.Files = fileRefs(files)
 		sent = map[string]protocol.FileInfo{}
 		for at, f := range files {
-			info.Files[at] = model.FileRef{Path: f.Path, SHA256: f.SHA256}
 			sent[at] = f.FileInfo
 		}
 	}

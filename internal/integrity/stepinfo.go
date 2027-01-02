@@ -75,13 +75,7 @@ func (r *Report) ApplyStepInfo(ctx context.Context, info map[model.StepRef]model
 	if c == nil {
 		return nil
 	}
-	for _, in := range info {
-		for _, f := range in.Files {
-			if r.Hashes != nil {
-				r.Hashes[f.Path] = f.SHA256
-			}
-		}
-	}
+	r.noteFiles(info)
 	checked := map[model.StepRef]bool{}
 	used := map[string]map[string]bool{}
 	relUsed := map[relationKey]bool{}
@@ -171,6 +165,33 @@ func (r *Report) ApplyStepInfo(ctx context.Context, info map[model.StepRef]model
 	r.checkEntriesUsed(entries, used, c)
 	r.checkRelationsUsed(c, seen, relUsed)
 	return ctx.Err()
+}
+
+func (r *Report) noteFiles(info map[model.StepRef]model.StepInfo) {
+	if r.Hashes == nil {
+		return
+	}
+	for _, in := range info {
+		for _, f := range in.Files {
+			r.Hashes[f.Path] = f.SHA256
+		}
+	}
+}
+
+func (r *Report) ApplyNotAsked(files map[model.StepRef]model.StepInfo) {
+	r.noteFiles(files)
+	for _, sf := range r.NotAsked {
+		for i := range sf.Spec.Scenarios {
+			for _, at := range stepsOf(sf.Path, &sf.Spec.Scenarios[i]) {
+				if at.quiet {
+					continue
+				}
+				for _, pr := range files[at.ref].Problems {
+					r.addShared(Invalid, pr.Rule, sf.Path, fmt.Sprintf("%s (%s): %s", at.label, at.step.ID, pr.Path), pr.Message)
+				}
+			}
+		}
+	}
 }
 
 type tableTeardown struct {

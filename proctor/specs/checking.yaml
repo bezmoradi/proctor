@@ -213,46 +213,56 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: |
               == a mistake that only the driver finds, in a scenario that isn't chosen
+              Selection: 1 of 4 scenarios (--only good): a partial run, never a full pass
               PASS good       chosen
               RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 4 scenarios selected)
               exit 0
               == the same with the failed ones of a report
+              Selection: 1 of 4 scenarios (--rerun-failed REPO/proctor/environments/selfcheck/checking/chosen.json): a partial run, never a full pass
               PASS good       chosen
               RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 4 scenarios selected)
               exit 0
               == the same with a row of a table
+              Selection: 1 of 4 scenarios (--only words/short): a partial run, never a full pass
               PASS words      words  (table)
               RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 4 scenarios selected)
               exit 0
               == the same scenario, chosen
+              Selection: 2 of 4 scenarios (--only good,other): the drivers checked only these, with the other rows of their tables
               INVALID CLI-03  proctor/specs/other.yaml: scenario other steps[0] (see): $.with.args: command say takes at most 1 argument from a step (extra_args), not 2
-              RESULT: INVALID (exit 3, local, non-authoritative)
+              RESULT: INVALID (exit 3, local, non-authoritative; 2 of 4 scenarios selected)
               exit 3
               == every scenario
               INVALID CLI-03  proctor/specs/other.yaml: scenario other steps[0] (see): $.with.args: command say takes at most 1 argument from a step (extra_args), not 2
               RESULT: INVALID (exit 3, local, non-authoritative)
               exit 3
               == the mistake in the setup of the chosen one
+              Selection: 1 of 4 scenarios (--only good): the drivers checked only these, with the other rows of their tables
               INVALID CLI-03  proctor/specs/good.yaml: scenario good setup[0] (before): $.with.args: command put takes at most 1 argument from a step (extra_args), not 2
-              RESULT: INVALID (exit 3, local, non-authoritative)
+              RESULT: INVALID (exit 3, local, non-authoritative; 1 of 4 scenarios selected)
               exit 3
               == the mistake in its cleanup
+              Selection: 1 of 4 scenarios (--only good): the drivers checked only these, with the other rows of their tables
               INVALID CLI-03  proctor/specs/good.yaml: scenario good cleanup[0] (after): $.with.args: command put takes at most 1 argument from a step (extra_args), not 2
-              RESULT: INVALID (exit 3, local, non-authoritative)
+              RESULT: INVALID (exit 3, local, non-authoritative; 1 of 4 scenarios selected)
               exit 3
               == the mistake in another row of the chosen one's table
+              Selection: 1 of 4 scenarios (--only words/short): the drivers checked only these, with the other rows of their tables
               INVALID CLI-03  proctor/specs/rows.yaml: table words case long steps[0] (see): $.with.args: command say takes at most 1 argument from a step (extra_args), not 2
-              RESULT: INVALID (exit 3, local, non-authoritative)
+              RESULT: INVALID (exit 3, local, non-authoritative; 1 of 4 scenarios selected)
               exit 3
               == the mistake in an invariant
+              Selection: 1 of 4 scenarios (--only good): the drivers checked only these, with the other rows of their tables
               INVALID CLI-03  proctor/proctor.yaml: invariants[0] (still): $.with.args: command say takes at most 1 argument from a step (extra_args), not 2
-              RESULT: INVALID (exit 3, local, non-authoritative)
+              RESULT: INVALID (exit 3, local, non-authoritative; 1 of 4 scenarios selected)
               exit 3
               == the mistake in a fixture
+              Selection: 1 of 4 scenarios (--only good): the drivers checked only these, with the other rows of their tables
               INVALID CLI-03  proctor/proctor.yaml: fixtures.steps[0] (made): $.with.args: command put takes at most 1 argument from a step (extra_args), not 2
-              RESULT: INVALID (exit 3, local, non-authoritative)
+              RESULT: INVALID (exit 3, local, non-authoritative; 1 of 4 scenarios selected)
               exit 3
               == an entry of the policy that no step uses
+              Selection: 1 of 4 scenarios (--only good): a partial run, never a full pass
               PASS good       chosen
               RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 4 scenarios selected)
               exit 0

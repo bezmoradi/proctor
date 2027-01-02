@@ -1,6 +1,7 @@
 #!/bin/sh
 tmp=$(mktemp -d) || exit 9
 . proctor/environments/selfcheck/review/lib.sh
+from=$PWD
 repo chosen
 export HOME="$tmp"
 say='{ program: echo, args: [], kind: observe, extra_args: 1 }'
@@ -35,7 +36,7 @@ shown() {
 	shift
 	proctor "$@" >"$tmp/said" 2>&1
 	code=$?
-	sed -nE 's/^(INVALID|RESULT:|PASS|FAIL|ERROR) +/\1 /p' "$tmp/said" | sed -E 's/ +\([0-9.]+m?s\)$//' | cut -c 1-190
+	sed -nE 's/^(INVALID|RESULT:|Selection:|PASS|FAIL|ERROR) +/\1 /p' "$tmp/said" | sed -E 's/ +\([0-9.]+m?s\)$//' | sed "s#$from#REPO#" | cut -c 1-190
 	echo "exit $code"
 }
 run() {
@@ -48,7 +49,7 @@ chosen a a a
 rows b
 other "$(check see "one, two")"
 run "a mistake that only the driver finds, in a scenario that isn't chosen" --only good
-run "the same with the failed ones of a report" --rerun-failed "$OLDPWD/proctor/environments/selfcheck/checking/chosen.json"
+run "the same with the failed ones of a report" --rerun-failed "$from/proctor/environments/selfcheck/checking/chosen.json"
 run "the same with a row of a table" --only words/short
 run "the same scenario, chosen" --only good,other
 run "every scenario"

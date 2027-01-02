@@ -146,7 +146,7 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.BoolVar(&o.brief, "brief", false, "print one line for each scenario that didn't pass, with its first failing or erroring step and that step's first failed assertion, expected and actual, then the RESULT line, and no progress lines; above RESULT a Time line, only when getting ready took longer than the scenarios and more than 10 seconds; for agents and scripts; not with --json")
 	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23), and the run take the environment from the tested commit")
 	f.StringSliceVar(&o.only, onlyFlag, nil, "local mode only: run just these scenarios, tables, table cases, or whole specifications by id or file (comma-separated or repeated); the drivers check only their steps, everything that needs no driver is checked for the whole suite, and the run is reported as partial")
-	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
+	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the drivers check only their steps, as with --only, and the run is reported as partial")
 	f.IntVar(&o.instances, "instances", 0, "start this many instances of the environment, each taking the next specification from one shared queue, largest first, when it finishes one, and report them as one run; at most environment.instances.max, in an authoritative run the base commit's (default: chosen from that maximum, what the selection has to share out, the free instance numbers, and this computer's cores and available memory; 1 without a maximum)")
 	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode: run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --authoritative: NAME=VALUE, or NAME to pass on Proctor's own value, given to the environment scripts the run starts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG, LC_ALL and Docker's variables, such as DOCKER_HOST; repeat it for each variable")
@@ -296,7 +296,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 		return stopped(exitError, err.Error())
 	}
 	if code := rep.ExitCode(); code != exitOK {
-		dc := &driverCheck{stopped: stoppedOutcome(rep, code, false, nil)}
+		dc := &driverCheck{stopped: stoppedOutcome(rep, specFiles(rep), code, false, nil)}
 		return emit(func(w io.Writer, asJSON bool) int {
 			return write(w, stderr, asJSON, "RUN", rep, dc, code, resultName(code))
 		})
@@ -641,9 +641,11 @@ func readBinding(p string) (*model.Binding, error) {
 	return &b, nil
 }
 
-func specFiles(rep *integrity.Report) []runner.SpecFile {
-	out := make([]runner.SpecFile, 0, len(rep.Specs))
-	for _, s := range rep.Specs {
+func specFiles(rep *integrity.Report) []runner.SpecFile { return runnable(rep.Specs) }
+
+func runnable(specs []integrity.SpecFile) []runner.SpecFile {
+	out := make([]runner.SpecFile, 0, len(specs))
+	for _, s := range specs {
 		out = append(out, runner.SpecFile{Path: s.Path, Spec: s.Spec})
 	}
 	return out
@@ -651,6 +653,7 @@ func specFiles(rep *integrity.Report) []runner.SpecFile {
 
 func describeSteps(ctx context.Context, rep *integrity.Report, b *model.Binding, opt runner.Options) (map[model.StepRef]model.StepInfo, []runner.DriverInfo, *runner.SetupError) {
 	held := holdRepositoryDrivers(rep, &opt)
+	opt.NotAsked = runnable(rep.NotAsked)
 	d, drivers, err := runner.Describe(ctx, rep.Config, specFiles(rep), b, opt)
 	if err != nil {
 		return nil, nil, withHeld(asSetupError(err), held, rep)
@@ -658,6 +661,7 @@ func describeSteps(ctx context.Context, rep *integrity.Report, b *model.Binding,
 	if rep.ApplyStepInfo(ctx, d.Steps, d.Entries) != nil {
 		return nil, nil, runner.InterruptedChecking()
 	}
+	rep.ApplyNotAsked(d.NotAsked)
 	if drivers == nil {
 		drivers = []runner.DriverInfo{}
 	}
@@ -727,7 +731,7 @@ func asSetupError(err error) *runner.SetupError {
 	return &runner.SetupError{ExitCode: exitError, Msgs: []string{err.Error()}}
 }
 
-func setupFailed(stdout, stderr io.Writer, asJSON bool, rep *integrity.Report, se *runner.SetupError, aborted bool) int {
+func setupFailed(stdout, stderr io.Writer, asJSON bool, rep *integrity.Report, files []runner.SpecFile, sel *runner.Selection, se *runner.SetupError, aborted bool) int {
 	code := runner.WorseExit(se.ExitCode, exitError)
 	if asJSON {
 		doc := map[string]any{"result": resultName(code), "exit_code": code, "mode": "local", "errors": se.Msgs}
@@ -738,7 +742,10 @@ func setupFailed(stdout, stderr io.Writer, asJSON bool, rep *integrity.Report, s
 		if code == exitIntegrity {
 			violations = se.Msgs
 		}
-		addStopped(doc, stoppedOutcome(rep, code, aborted, violations))
+		if sel != nil {
+			doc["selection"] = sel
+		}
+		addStopped(doc, stoppedOutcome(rep, files, code, aborted, violations))
 		return writeJSON(stdout, stderr, "proctor run", doc, code)
 	}
 	fmt.Fprintf(stdout, "PROCTOR RUN  (local, non-authoritative)\n\nConfiguration:   %s\n\n", safe(rep.ConfigPath))
@@ -748,18 +755,14 @@ func setupFailed(stdout, stderr io.Writer, asJSON bool, rep *integrity.Report, s
 	if aborted {
 		fmt.Fprintln(stdout, abortedNote)
 	}
-	fmt.Fprintf(stdout, "\nNothing was sent to the application.\nRESULT: %s (exit %d, %s)\n", strings.ToUpper(resultName(code)), code, localMode)
+	fmt.Fprintf(stdout, "\nNothing was sent to the application.\nRESULT: %s (exit %d, %s%s)\n", strings.ToUpper(resultName(code)), code, localMode, selectedNote(sel))
 	return code
 }
 
-func stoppedOutcome(rep *integrity.Report, code int, aborted bool, violations []string) *runner.Outcome {
-	var specs []runner.SpecFile
-	if rep != nil {
-		specs = specFiles(rep)
-		for _, f := range rep.Findings {
-			if f.Kind == integrity.Violation {
-				violations = append(violations, f.Rule+": "+strings.TrimPrefix(f.Path+": ", ": ")+f.Message)
-			}
+func stoppedOutcome(rep *integrity.Report, files []runner.SpecFile, code int, aborted bool, violations []string) *runner.Outcome {
+	for _, f := range rep.Findings {
+		if f.Kind == integrity.Violation {
+			violations = append(violations, f.Rule+": "+strings.TrimPrefix(f.Path+": ", ": ")+f.Message)
 		}
 	}
 	reason := ""
@@ -769,7 +772,7 @@ func stoppedOutcome(rep *integrity.Report, code int, aborted bool, violations []
 	case code == exitError && aborted:
 		reason = runner.ReasonAborted
 	}
-	return runner.NotStarted(specs, reason, violations)
+	return runner.NotStarted(files, reason, violations)
 }
 
 const partialResult = "partial"

@@ -209,9 +209,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	case rehearsalMode:
 		mode = rehearsalLabel
 	}
-	if sel := d.Selection; sel != nil {
-		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, plural.Count(sel.Total, "scenario"))
-	}
+	mode += selectedNote(d.Selection)
 	if d.Instances != nil && d.Instances.Timing != nil && d.Instances.Timing.slowStart() {
 		d.Instances.Timing.write(w)
 	}
