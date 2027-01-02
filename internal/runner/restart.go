@@ -98,25 +98,32 @@ func (r *Runner) reviveHosts(ctx context.Context, before string, hosts []*host) 
 	}
 }
 
-func (r *Runner) restart(ctx context.Context, h *host) string {
+func (sess *session) startAgain(ctx context.Context, h *host) string {
 	old := h.client
 	h.closeClient()
 	h.saidBefore = append(h.saidBefore, saidBy(old))
 	h.client = nil
-	hello, ops, entries := h.hello, h.ops, h.entries
+	first := h.answers()
 	var probs problems
-	r.sess.start(ctx, h, h.policy, h.conn, h.secrets, &probs)
+	sess.start(ctx, h, h.policy, h.conn, h.secrets, &probs)
 	if len(probs.msgs) > 0 {
 		h.closeKeepingStderr()
 		return strings.Join(probs.msgs, "; ")
 	}
 	switch {
-	case !reflect.DeepEqual(hello, h.hello) || !reflect.DeepEqual(ops, h.ops):
+	case !reflect.DeepEqual(first.hello, h.hello) || !reflect.DeepEqual(first.ops, h.ops):
 		h.closeKeepingStderr()
 		return "the driver started again, but its hello or operations differ from the first start's"
-	case !reflect.DeepEqual(entries, h.entries):
+	case !reflect.DeepEqual(first.entries, h.entries):
 		h.closeKeepingStderr()
 		return "the driver started again, but its policy entries differ from the first start's"
+	}
+	return ""
+}
+
+func (r *Runner) restart(ctx context.Context, h *host) string {
+	if msg := r.sess.startAgain(ctx, h); msg != "" {
+		return msg
 	}
 	if msg := r.readyHost(ctx, h); msg != "" {
 		h.closeKeepingStderr()

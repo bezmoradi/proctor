@@ -11,9 +11,14 @@ import (
 type Slots struct {
 	Indexes []int
 	Waited  time.Duration
+	Yielded bool
 }
 
-func AcquireSlots(ctx context.Context, dir string, most, least, limit int, keptUp func(int) bool) (*Slots, error) {
+func AcquireSlots(ctx context.Context, dir string, most, least, limit int, keptUp func(int) bool, turn *Turn) (*Slots, error) {
+	return nil, Supported()
+}
+
+func AcquireMore(ctx context.Context, dir string, limit int, keptUp func(int) bool, turn *Turn) (*Slots, error) {
 	return nil, Supported()
 }
 

@@ -471,7 +471,7 @@ func (d *driver) burst(ctx context.Context, p protocol.CallParams) (protocol.Cal
 			<-gate
 			resp, err := client.Do(outs[i].req)
 			if err != nil {
-				answers[i].err = protocol.Errorf(requestCause(err), "request failed: %v%s", err, tlsHint(err))
+				answers[i].err = failed(requestCause(err), err, "request failed")
 				return
 			}
 			defer resp.Body.Close()

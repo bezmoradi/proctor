@@ -73,7 +73,7 @@ func (s sight) seen(o Seen, vars []Variable, lists []List) Seen {
 	}
 	at := 0
 	for _, l := range lists {
-		for range l.entries() {
+		for range l.Entries() {
 			if s.hides(l.Within) {
 				o.Items[at] = Memory{}
 			}

@@ -260,6 +260,13 @@ func (s *server) handle(ctx context.Context, line []byte) (Response, bool) {
 	}
 }
 
+func CallContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, given := ctx.Deadline(); given {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, CallTimeout)
+}
+
 func decodeParams(raw json.RawMessage, out any) error {
 	if !present(raw) {
 		return nil

@@ -136,7 +136,6 @@ func (m *management) get(ctx context.Context, path, user, password string, out a
 func (b *binding) mgmtClassify(ctx context.Context, err error, what string) *protocol.Error {
 	var me *mgmtError
 	var ne net.Error
-	var verify *tls.CertificateVerificationError
 	switch {
 	case errors.As(err, &me):
 		reason := cut(b.scrub(me.reason), 200)
@@ -146,8 +145,8 @@ func (b *binding) mgmtClassify(ctx context.Context, err error, what string) *pro
 		return protocol.Errorf(protocol.CauseQueryError, "%s: the management API answered %d %s", what, me.status, reason)
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: the management API at %s didn't answer in time", what, b.mgmt.where())
-	case errors.As(err, &verify):
-		return protocol.Lastingf(protocol.CauseUnreachable, "%s: the management API's TLS certificate isn't trusted (set ca_bundle to the CA that signed it)", what)
+	case certificateAdvice(err) != "":
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s: the management API at %s: %s; %s", what, b.mgmt.where(), b.scrub(err.Error()), certificateAdvice(err))
 	}
 	return protocol.Errorf(protocol.CauseUnreachable, "%s: the management API at %s: %s", what, b.mgmt.where(), b.scrub(err.Error()))
 }

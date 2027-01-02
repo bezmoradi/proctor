@@ -60,12 +60,12 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: |
-              alone: exit 0: 0 of the notice
-              run: exit 0: 1 of the notice
+              alone: exit 0: 0 of the notice, 0 of its end
+              run: exit 0: 1 of the notice, 1 of its end
               proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
-              brief: exit 0: 1 of the notice
+              brief: exit 0: 1 of the notice, 1 of its end
               proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
-              up: exit 0: 1 of the notice
+              up: exit 0: 1 of the notice, 1 of its end
               proctor env up: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
   - id: RPR-004
     name: "a run removes the folder of a checkout unused for more than 14 days, and keeps one that is in use, kept, left up, used 13 days ago, without a record, with a broken record, or not made by proctor"
@@ -334,12 +334,17 @@ scenarios:
               on 8: 1, in the order a
               on 8: 2
               on 8: 3
+              the log says why:
+              --only a: since the selection holds 1 file to share out, and a file runs whole on one instance
+              --instances 2: as asked for
               two of three numbers are kept up:
               on 8: 1, since no more of the instance numbers 1 to 3 are free, in the order a b c d
               on 8: 1, in the order a b c d
+              --reuse-instance 1: as asked for
               all are kept up: exit 3: this run needs 1 free instance number, and none of 1 to 3 is free
               without a maximum:
               on 8: 1, in the order a b c d
+              --brief: since proctor/proctor.yaml sets no environment.instances.max
   - id: RPR-018
     name: "a passing run without instances.max whose scenarios take 20 seconds or more says how to allow several instances, unless the maximum is set, --instances is given or --brief"
     steps:
@@ -502,25 +507,25 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: |
               proctor run: waiting: this run needs 1 free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
-              proctor run: waiting: this run needs 1 free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
-              proctor mutate: waiting: this copy of the working tree needs a free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
-              proctor discover: waiting: this copy of the working tree and the reference's need 2 free instance numbers, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends
+              proctor run: waiting: this run needs 1 free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends; 1 other run has waited longer
+              proctor mutate: waiting: this copy of the working tree needs a free instance number, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends; 2 other runs have waited longer
+              proctor discover: waiting: this copy of the working tree and the reference's need 2 free instance numbers, and none of 1 to 2 is free: instances 1 and 2 are held by another run of this project on this machine until it ends; 3 other runs have waited longer
               who asked for a number is refused:
               run --instances 1: exit 3: none of 1 to 2 is free
               env up: exit 3: none of 1 to 2 is free
-              stopped-INT: exit 2, said 1 times that it waits, RESULT: ERROR
+              stopped-INT: exit 2, said 1 times that it waits and 0 that it is over, RESULT: ERROR
               ERROR     the wait for a free instance number was interrupted
-              stopped-TERM: exit 2, said 1 times that it waits, RESULT: ERROR
+              stopped-TERM: exit 2, said 1 times that it waits and 0 that it is over, RESULT: ERROR
               ERROR     the wait for a free instance number was interrupted
               once the first one ended:
-              first: exit 0, said 0 times that it waits, RESULT: PASSED
-              second: exit 0, said 1 times that it waits, RESULT: PASSED
-              rehearsed: exit 0, said 1 times that it waits, RESULT: PASSED
-              mutants: exit 0, said 1 times that it waits, RESULT: PASSED
-              campaign: exit 0, said 1 times that it waits, RESULT: NO COUNTEREXAMPLE
+              first: exit 0, said 0 times that it waits and 0 that it is over, RESULT: PASSED
+              second: exit 0, said 1 times that it waits and 1 that it is over, RESULT: PASSED
+              rehearsed: exit 0, said 1 times that it waits and 1 that it is over, RESULT: PASSED
+              mutants: exit 0, said 1 times that it waits and 1 that it is over, RESULT: PASSED
+              campaign: exit 0, said 1 times that it waits and 1 that it is over, RESULT: NO COUNTEREXAMPLE
               one is kept up, and one becomes so:
               proctor run: waiting: this run needs 1 free instance number, and none of 1 to 2 is free: instance 1 is kept up (proctor run --reuse-instance 1 runs against it, and proctor env down --instance 1 stops it) and instance 2 is held by another run of this project on this machine until it ends
-              third: exit 3, said 1 times that it waits, RESULT: INVALID
+              third: exit 3, said 1 times that it waits and 0 that it is over, RESULT: INVALID
               none of 1 to 2 is free
               instances 1 and 2 are kept up
   - id: RPR-026
@@ -1070,6 +1075,7 @@ scenarios:
                 Time: SECONDS preparing, SECONDS waiting for other runs, SHORT on scenarios
                 Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
                 proctor run: waiting for another run of this project to end its prepare script, since only one runs prepare at a time
+                proctor run: the wait is over, after SECONDS
               kept: exit 0
                 Time: SHORT on scenarios
                 Scenarios: 1   passed 1   failed 0   errors 0   not run 0   assertions 2
@@ -1112,3 +1118,359 @@ scenarios:
               SIGINT while docker reads the tag: exit 2: proctor drivers pin: interrupted (SIGINT, SIGTERM, SIGHUP or SIGPIPE) while docker buildx imagetools inspect read registry.example.invalid/app:1 from its registry; nothing was written
               SIGTERM while docker looks for the image: exit 2: proctor drivers pin: driver app in registry.example.invalid/app:1@sha256:ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356: driver app: looking for registry.example.invalid/app:1@sha256:ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356: docker image was interrupted; nothing was written
               SIGTERM while docker pulls the image: exit 2: proctor drivers pin: driver app in registry.example.invalid/app:1@sha256:ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356: driver app: cannot pull registry.example.invalid/app:1@sha256:ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356: docker pull was interrupted; nothing was written
+  - id: RPR-046
+    name: "runs that wait for an instance number, or for another run's prepare script, go in the order they came and leave no file of their turn behind"
+    steps:
+      - id: turns
+        do: cli.run
+        with: { command: reported-runs, args: [in-line] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              numbers: a b c d e f
+              4 other runs have waited longer
+              turns left: 0
+              prepare: a b c d e f
+              turns left: 0
+  - id: RPR-047
+    name: "the log of a run that has no room left for every answer still says every 10 seconds how far the run is and what it is running, and how the run ended"
+    steps:
+      - id: long
+        do: cli.run
+        with: { command: reported-runs, args: [long] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              this log is half full, so from here it holds only what didn't pass and how far the run is
+              this log is nearly full, so from here it holds only how far the run is and how it ends
+              lines about the slow scenario after that: some
+              INFO 10 of 11 done, 10 failed, 0 errors, instance 1 for 0 to 20 s: True
+              the last line: WARN command ended
+      - id: four-instances
+        do: cli.run
+        with: { command: reported-runs, args: [long-four] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              this log is half full, so from here it holds only what didn't pass and how far the run is
+              this log is nearly full, so from here it holds only how far the run is and how it ends
+              the last line: WARN command ended
+  - id: RPR-048
+    name: "a run with --brief says from time to time how far it is, and none of it with --no-progress"
+    steps:
+      - id: far
+        do: cli.run
+        with: { command: reported-runs, args: [far] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              with --brief:
+              proctor run: 1 of 2 scenarios done, 1 failed, after N s
+              RESULT: FAILED: 1 failed, 0 errors, 0 not run, 1 passed of 2 scenarios
+              with --brief and --no-progress:
+              RESULT: FAILED: 1 failed, 0 errors, 0 not run, 1 passed of 2 scenarios
+  - id: RPR-049
+    name: "a failed step says where the nearest text is, how a program's output ended and that Proctor stopped it, the RESULT line names the errors' reasons, and the log holds the answer that ended a passed eventually"
+    steps:
+      - id: nearest
+        do: cli.run
+        with: { command: reported-runs, args: [nearest] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              exit 1
+              PROCTOR FAIL: NEAR step see: contains $.stdout_text: doesn't contain the expected text: expected "was cancelled by", got "row 1: nothing happened here\nrow 2: nothing happened here\nrow 3: nothing happened here\nrow 4: not…; the longest part of it there is "ancelled by", at line 40, column 24 (byte 1184 of 1805), in …"row 39: nothing happened here\nrow 40: the order was Cancelled by the shop\nrow 41: nothing happened here\n"…
+              PROCTOR FAIL: NOWHERE step see: contains $.stdout_text: doesn't contain the expected text: expected "ZZQQ", got "row 1: nothing happened here\nrow 2: nothing happened here\nrow 3: nothing happened here\nrow 4: nothing happened her…; no 3 characters in a row of the expected text are in it, and it ends with …"row 57: nothing happened here\nrow 58: nothing happened here\nrow 59: nothing happened here\nrow 60: nothing happened here"
+              PROCTOR FAIL: CODE step see: equal $.exit_code: value differs: expected 0, got 3; $.stderr_text ends with "no such table: orders"; $.stdout_text ends with "reading"
+              PROCTOR FAIL: KILLED step see: equal $.exit_code: value differs; Proctor stopped the program after N s, for its time limit: expected 0, got -1; $.stdout_text ends with "waiting for the lock"
+              PROCTOR FAIL: WAITS step ended: equal $.exit_code: expected 0, but not present in the fact; $.stdout_text ends with "starting\nlistening"
+              PROCTOR FAIL: FLOODS step see: equal $.exit_code: value differs: expected 0, got 3; $.stdout_text was cut, so its real end isn't known; what was kept ends with …"rogress progress progress progress progress progress progress progress progress progress progress progress progress prog"
+              PROCTOR FAIL: WIDE step see: contains $.stdout_text: doesn't contain the expected text: expected "WHAT COMES FIRST IS NOWHERE, UNLIKE WHAT COMES NEXT: the end of a sentence that is here", …; the longest part of it there is "the end of a sentence that is here", at line 1, column 900001 (byte 900000 of 900035), in …"~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~the end of a…
+              PROCTOR FAIL: SECRETEND step see: equal $.exit_code: value differs: expected 0, got 4; $.stdout_text ends with …"line 6 of the output\nline 7 of the output\nline 8 of the output\nline 9 of the output\ntoken=[redacted]"
+              PROCTOR FAIL: SECRETNEAR step see: contains $.stdout_text: doesn't contain the expected text: expected "token=hidden-w0rd", got "line 1 of the output\nline 2 of the output\nline 3 of the output\nline 4 of the output\nline 5 of the output\nline 6 of the output\nline 7 of the output\nline 8 of the output\nline 9 of the output\ntoken=[reda"… (206 bytes); it holds the se…; the nearest text reaches into a hidden value, so it isn't shown
+              PROCTOR FAIL: SECRETASKED step see: contains $.stdout_text: doesn't contain the expected text: expected "token:[redacted]", got "line 1 of the output\nline 2 of the output\nline 3 of the output\nline 4 of the output\nline 5 of the output\nline 6 of the output\nline 7 of the output\nline 8 of the output\nline…; the expected text holds a hidden value, so the nearest text isn't shown: it would tell how much of the hidden value is there
+              PROCTOR FAIL: SECRETFOUND step see: excludes $.stdout_text: contains text the excluded pattern matches, at byte 189 of 212: {"pattern":"token=[a-z]+"}; it holds the secret saved as "word", shown as [redacted]; what the pattern matches reaches into a hidden value, so it isn't shown
+              PROCTOR ERROR: CLOSED step write (cause invalid_request): command serves: its stdin is already closed, by an earlier cli.stdin with close: true or by cli.start with close_stdin: true; write all its text before the step that closes it (CLI-07)
+              RESULT: FAILED: 11 failed, 1 error (invalid_request), 0 not run, 0 passed of 12 scenarios (exit 1, local, non-authoritative)
+              in the log: INFO up "starting\nlistening\n"
+              the secret is shown 0 times
+  - id: RPR-050
+    name: "excludes takes a pattern that no text may match, diff counts a changed pattern as weaker, wrong patterns are refused, and a whole run lists the excluded texts that no answer held"
+    steps:
+      - id: patterns
+        do: cli.run
+        with: { command: reported-runs, args: [never-there] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROCTOR FAIL: TEXT step see: excludes $.stdout_text claim[1]: contains text the excluded pattern matches, at byte 31 of 75: {"pattern":"line [0-9]+"}; the pattern matches "line 12", at line 1, column 32 (byte 31 of 75), in "{\"note\": \"ready\", \"trace\": \"at line 12 of main.go\", \"tags\": [\"a\", \"b-77\"]}\n"
+              PROCTOR FAIL: INSIDE step see: excludes $.stdout_json: $.stdout_json.tags[1] contains text the excluded pattern matches, at byte 1 of 4: {"pattern":"-[0-9]+$"}; the pattern matches "-77", at line 1, column 2 (byte 1 of 4), in "b-77"
+              PROCTOR FAIL: SAVED step see: excludes $.stdout_json: $.stdout_json.note contains text the excluded pattern matches, at byte 0 of 5: {"pattern":"^(?:ready)$"}; the pattern matches "ready", at line 1, column 1 (byte 0 of 5), in "ready"
+              RESULT: FAILED: 3 failed, 0 errors, 0 not run, 1 passed of 4 scenarios (exit 1, local, non-authoritative)
+              exit 1
+              --- diff
+              PROCTOR WEAKENING: CLEAN see: assertion_weakened: excludes $.stdout_text no longer excludes {"pattern":"[0-9a-f]{8}-[0-9a-f]{4}"}: ["Traceback",{"pattern":"[0-9a-f]{8}-[0-9a-f]{4}"}] became ["Traceback"]. If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it.
+              PROCTOR WEAKENING: TEXT see: assertion_weakened: excludes $.stdout_text no longer excludes {"pattern":"line [0-9]+"}: ["Traceback",{"pattern":"line [0-9]+"}] became ["Traceback",{"pattern":"lines? [0-9]+"}]. If the change wasn't meant, restore it; if it was, say why in the pull request: a code owner must approve it.
+              PROCTOR: 2 weakenings, 0 changed actions or expectations, 0 added steps, 0 other additions, 1 protected file changed in HEAD against BASE; a code owner must approve each, and proctor diff without --brief lists every change.
+              exit 0
+              --- a whole run that passes
+              Note: no answer of this run held 3 texts or patterns that excludes rules out, so nothing in it shows that a wrong application would be caught; check the spelling: "Tracebak" (ALL see and 1 other step), {"pattern":"x{3}"} (ALL see), "Panik" (ALL after)
+
+              [{"excludes": "Tracebak", "steps": ["ALL see", "ALL again"]}, {"excludes": {"pattern": "x{3}"}, "steps": ["ALL see"]}, {"excludes": "Panik", "steps": ["ALL after"]}]
+              one scenario: 0
+              --- refused
+              INVALID   EXE-12  proctor/specs/a.yaml: scenario WRONG steps[0] (empty): excludes $.stdout_text: pattern "x*" matches empty text, so every text holds a match and the claim can never hold; require at least one character (for example + instead of *)
+              INVALID   EXE-12  proctor/specs/a.yaml: scenario WRONG steps[1] (open): excludes $.stdout_text: pattern "(x" isn't a valid RE2 regular expression: error parsing regexp: missing closing ): `(x`; correct it, without lookarounds or backreferences, which RE2 doesn't have
+              INVALID   EXE-12  proctor/specs/a.yaml: scenario WRONG steps[2] (key): excludes: each entry for $.stdout_text must be text or { pattern: <RE2 pattern> }, alone or in a list
+              INVALID   EXE-12  proctor/specs/a.yaml: scenario WRONG steps[3] (twice): excludes of $.stdout_text lists "x" twice; list it once
+              INVALID   EXE-03  proctor/specs/a.yaml: scenario WRONG steps[4] (pinned): equal fixes $.stdout_json.note to ready, which fails excludes of $.stdout_json.note ({"pattern":"r.ady"}), so the step can never pass; correct the value or the claim
+              INVALID   AUTH-07 proctor/specs/a.yaml: scenario WRONG steps[5] (secret): excludes $.stdout_text: a pattern can't hold $${secret.<name>}; give the secret as a text of its own in the list
+              INVALID   AUTH-07 proctor/specs/a.yaml: scenario WRONG steps[5] (secret): expect: secret "key" is not declared in proctor.yaml; declare it under secrets
+              exit 3
+  - id: RPR-051
+    name: "env status lists the folder each checkout keeps, and env clean removes those of checkouts that are gone or unused, but never the one it runs in, one of an instance still up or one proctor didn't make"
+    steps:
+      - id: clean
+        do: cli.run
+        with: { command: reported-runs, args: [clean] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              --- status: exit 0
+              Checkout:        3.0 MiB of TMP/gone, last used WHEN, which no longer exists
+              Checkout:        3.0 MiB of TMP/here, last used WHEN, this checkout
+              Checkout:        3.0 MiB of TMP/kept, last used WHEN
+              Checkout:        3.0 MiB of TMP/left, last used WHEN, which no longer exists
+              Checkout:        3.0 MiB of TMP/old, last used WHEN, larger than that by what can't be read: open TMP/t/proctor-instances/reported-runs/checkouts/KEY/shared/closed: permission denied
+              Checkout:        3.0 MiB of TMP/recent, last used WHEN
+              Checkout:        under 0.1 MiB of TMP/t/proctor-instances/reported-runs/checkouts/mine, whose checkout can't be told, so Proctor never removes it: open TMP/t/proctor-instances/reported-runs/checkouts/mine/checkout: no such file or directory
+              Checkout:        under 0.1 MiB of TMP/t/proctor-instances/reported-runs/checkouts/removing-KEY, whose removal hasn't finished
+              --- clean for 120h: exit 0
+              Freed 3.0 MiB from 2 checkouts.
+              Removed:         3.0 MiB of TMP/gone, last used WHEN, which no longer exists
+              Removed:         under 0.1 MiB of TMP/t/proctor-instances/reported-runs/checkouts/removing-KEY, whose removal hasn't finished
+              --- clean: exit 0
+              Freed 3.0 MiB from 1 checkout.
+              Removed:         3.0 MiB of TMP/old, last used WHEN, larger than that by what can't be read: open TMP/t/proctor-instances/reported-runs/checkouts/removing-KEY/shared/closed: permission denied
+              --- clean again: exit 0
+              Nothing to remove: no checkout's folder that could go was unused for 72h.
+              --- no time: exit 3
+              proctor env clean: --unused-for must be a positive duration, got 0s
+              --- clean now: exit 0
+              Freed 3.0 MiB from 1 checkout.
+              Removed:         3.0 MiB of TMP/recent, last used WHEN
+              --- json
+              {"command":"envclean","result":"passed","exit_code":0,"removed":[]}
+              KEY
+              KEY
+              KEY
+              mine
+  - id: RPR-052
+    name: "a run starts one more instance when there is room, an older run before a newer one"
+    steps:
+      - id: room
+        do: cli.run
+        with: { command: reported-runs, args: [room] }
+        eventually: { within: 3m, every: 1s }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "2.2 GB of memory is available, so a run can add an instance\n" } }
+      - id: grows
+        do: cli.run
+        with: { command: reported-runs, args: [grows] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              grows: exit 0
+              proctor run: 1 instance
+              proctor run: instance 2 starts too, since there is room for it: N of 37 scenarios done
+              Instance:        instance 1 (grows-01): first, all; up ok N s, down ok N s
+              Instance:        instance 2 (grows-02): first, all; added after N s; up ok N s, down ok N s
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              instances [1, 2] added [2] scenarios 37 passed 37
+              each instance ran True and FIRST ran 2 times
+      - id: fails
+        do: cli.run
+        with: { command: reported-runs, args: [grows-fails] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              fails: exit 0
+              proctor run: 1 instance
+              proctor run: instance 2 starts too, since there is room for it: N of 37 scenarios done
+              proctor run: instance 2 didn't start, so the run goes on without it, and its result doesn't change: the up script exited 4; see up.log
+              Instance:        instance 1 (fails-01): first, all; up ok N s, down ok N s
+              Instance:        instance 2 (fails-02); added after N s; up exited 4, down ok N s
+              NOTE             instance 2: the up script exited 4; see up.log
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              instances [1, 2] added [2] scenarios 37 passed 37
+              each instance ran False and FIRST ran 1 times
+      - id: older
+        do: cli.run
+        with: { command: reported-runs, args: [grows-older] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              newer, which waited: proctor run: 1 instance RESULT: PARTIAL
+              older: 2 instances added, RESULT: PASSED
+  - id: RPR-053
+    name: "a selection repeated on one start, where one failed round fails the scenario"
+    steps:
+      - id: repeated
+        do: cli.run
+        with: { command: reported-runs, args: [repeated] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == proctor run --instances 1 --repeat 4 --report TMP/four.json
+              exit 1
+              PROCTOR RUN  (local, non-authoritative)
+              PASS     THIRD      fails the third time [round 1]
+              PASS     STEADY     always passes [round 1]
+              PASS     T          rows after a setup  (table, round 1)
+              PASS     THIRD      fails the third time [round 2]
+              PASS     STEADY     always passes [round 2]
+              PASS     T          rows after a setup  (table, round 2)
+              FAIL     THIRD      fails the third time [round 3]
+              PASS     STEADY     always passes [round 3]
+              PASS     T          rows after a setup  (table, round 3)
+              PASS     THIRD      fails the third time [round 4]
+              PASS     STEADY     always passes [round 4]
+              PASS     T          rows after a setup  (table, round 4)
+              Repeated: in 4 rounds, THIRD: 1 failed of 4
+              Scenarios: 4   passed 3   failed 1   errors 0   not run 0   assertions 36
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              THIRD in each round: [(1, 'PASS'), (2, 'PASS'), (3, 'FAIL'), (4, 'PASS')]
+              rounds of the table: [(1, ['one', 'two']), (2, ['one', 'two']), (3, ['one', 'two']), (4, ['one', 'two'])]
+              counted once: 4 scenarios, ['THIRD'] failed
+              THIRD had 4 run ids of 1 length in 4 rounds, and the table was set up 4 times
+              == proctor run --instances 2 --repeat 3 --brief --only STEADY,T
+              exit 0
+              Repeated: every scenario passed in each of 3 rounds
+              RESULT: PARTIAL: 0 failed, 0 errors, 0 not run, 3 passed of 3 scenarios (exit 0, local, non-authoritative; 3 of 4 scenarios selected)
+              == proctor run --instances 1 --repeat 3 --brief --only THIRD
+              exit 1
+              PROCTOR FAIL: THIRD [round 3] step see: equal $.exit_code: value differs: expected 0, got 1
+              Repeated: in 3 rounds, THIRD: 1 failed of 3
+              RESULT: FAILED: 1 failed, 0 errors, 0 not run, 0 passed of 1 scenario (exit 1, local, non-authoritative; 1 of 4 scenarios selected)
+              == proctor run --repeat 1
+              exit 3
+              proctor run: --repeat must be from 2 to 1000
+              == proctor run --repeat 1001
+              exit 3
+              proctor run: --repeat must be from 2 to 1000
+              == proctor run --repeat 3 --received TMP/received
+              exit 3
+              proctor run: --repeat and --received don't go together: every round receives a transcript or log of its own, and only one can be approved
+              == proctor run --repeat 3 --authoritative --rehearse --base HEAD
+              exit 3
+              proctor run: --repeat is for local runs; an authoritative run always runs every listed scenario once
+              == proctor run --repeat 2 --brief
+              exit 1
+              PROCTOR FAIL: MIXED [round 1] step see: equal $.exit_code: value differs: expected 0, got 1
+              PROCTOR ERROR: MIXED [round 2] step see (cause invalid_request): command once: program TMP/once.sh can't be run: no such file or directory (CLI-01)
+              Repeated: in 2 rounds, MIXED: 1 failed and 1 ended in an error of 2
+              RESULT: FAILED: 1 failed, 0 errors, 0 not run, 0 passed of 1 scenario (exit 1, local, non-authoritative)
+  - id: RPR-054
+    name: "a run keeps the program it prepared in a folder of its own while a later run of the checkout prepares a newer one"
+    steps:
+      - id: overlapping
+        do: cli.run
+        with: { command: reported-runs, args: [own-folder] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              second run: exit 0
+              first run: exit 0
+              env up on the first number, whose folder held a read-only one: exit 0, and it holds two
+              env down: exit 0
+              a campaign with a reference, on an instance kept up: exit 0
+              instance 1, BUILD=none, finds built
+              instance 2, BUILD=other, finds built
+              3 down gets: nothing
+              3 the run's folder starts empty
+  - id: RPR-055
+    name: "a run adds no instance once the working tree changed, before the instance starts or while it does"
+    steps:
+      - id: room
+        do: cli.run
+        with: { command: reported-runs, args: [room] }
+        eventually: { within: 3m, every: 1s }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "2.2 GB of memory is available, so a run can add an instance\n" } }
+      - id: edited
+        do: cli.run
+        with: { command: reported-runs, args: [grows-edited] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              proctor run: it keeps the 1 instance it has, since the working tree changed after the run began, and another instance could test other code than the first
+              before: exit 0
+              proctor run: 1 instance
+              Instance:        instance 1 (before-01): first, all; up ok N s, down ok N s
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              instances [1] added [] scenarios 37 passed 37
+              each instance ran True and FIRST ran 1 times
+              during: exit 0
+              proctor run: 1 instance
+              proctor run: instance 2 starts too, since there is room for it: N of 37 scenarios done
+              proctor run: instance 2 didn't start, so the run goes on without it, and its result doesn't change: the working tree changed after the run began, and another instance could test other code than the first
+              Instance:        instance 1 (during-01): first, all; up ok N s, down ok N s
+              Instance:        instance 2 (during-02); added after N s; up ok N s, down ok N s
+              NOTE             instance 2: the working tree changed after the run began, and another instance could test other code than the first
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              instances [1, 2] added [2] scenarios 37 passed 37
+              each instance ran False and FIRST ran 1 times
+  - id: RPR-056
+    name: "a run goes on without an instance that never gets ready, and counts nothing of it"
+    steps:
+      - id: room
+        do: cli.run
+        with: { command: reported-runs, args: [room] }
+        eventually: { within: 3m, every: 1s }
+        expect: { equal: { $.exit_code: 0, $.stdout_text: "2.2 GB of memory is available, so a run can add an instance\n" } }
+      - id: unready
+        do: cli.run
+        with: { command: reported-runs, args: [grows-unready] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              unready: exit 0
+              proctor run: 1 instance
+              proctor run: instance 2 starts too, since there is room for it: N of 37 scenarios done
+              proctor run: instance 2 didn't start, so the run goes on without it, and its result doesn't change: not ready: driver http: not ready after 2s
+              Instance:        instance 1 (unready-01): first, all; up ok N s, down ok N s
+              Instance:        instance 2 (unready-02); added after N s; up ok N s, down ok N s
+              NOTE             instance 2: not ready: driver http: not ready after 2s
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              instances [1, 2] added [2] scenarios 37 passed 37
+              each instance ran False and FIRST ran 1 times
+              lines of scenarios that didn't run: 0
+              [instance 1] [37/37]

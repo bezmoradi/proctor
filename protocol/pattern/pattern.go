@@ -13,6 +13,8 @@ func Whole(source string) (*regexp.Regexp, error) {
 	return regexp.Compile(`\A(?:` + source + `)\z`)
 }
 
+func Inside(source string) (*regexp.Regexp, error) { return regexp.Compile(source) }
+
 var written sync.Map
 
 func Written(source string) (*regexp.Regexp, error) {

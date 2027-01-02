@@ -11,7 +11,10 @@ import (
 	"proctor/internal/proof"
 )
 
-const writtenOut = 64
+const (
+	writtenOut  = 64
+	mostWritten = writtenOut * writtenOut
+)
 
 type side int
 
@@ -65,22 +68,26 @@ func (s *script) every(e proof.Expr, at side) (string, error) {
 		}
 		first, fixed := from.constant()
 		end, alsoFixed := to.constant()
-		if fixed && alsoFixed && (first >= end || uint64(end)-uint64(first) <= uint64(max(writtenOut, s.cells))) {
+		if fixed && alsoFixed && (first >= end || s.fewTurns(uint64(end)-uint64(first))) {
 			return s.written(e, at, first, end, false)
 		}
 	}
 	if s.table {
 		return s.written(e, at, 0, int64(s.cells), true)
 	}
-	if v.Type == number && s.cells > 0 && at != asked {
+	if v.Type == number && s.cells > 0 && at != asked && s.fewTurns(uint64(s.cells)) {
 		return s.shown(e, at)
 	}
 	return s.chosen(e, at)
 }
 
+func (s *script) fewTurns(n uint64) bool {
+	return n <= uint64(max(writtenOut, s.cells)) && (s.table || s.around <= 1 || n*s.around <= mostWritten)
+}
+
 func (s *script) alike(a, b proof.Expr) bool {
 	a, b = s.renamed(a), s.renamed(b)
-	if a.Op != b.Op || a.Type != b.Type || a.Name != b.Name || a.Op == proof.OpConst && (a.Number == nil || b.Number == nil || a.Number.Cmp(b.Number) != 0) {
+	if a.Op == "" || a.Op != b.Op || a.Type != b.Type || a.Name != b.Name || a.Op == proof.OpConst && (a.Number == nil || b.Number == nil || a.Number.Cmp(b.Number) != 0) {
 		return false
 	}
 	return slices.EqualFunc(a.Args, b.Args, s.alike)
@@ -116,7 +123,9 @@ func (s *script) ends(e proof.Expr) (from, to linear, err error) {
 }
 
 func (s *script) written(e proof.Expr, at side, first, end int64, guarded bool) (string, error) {
-	parts := []string{"(and true"}
+	parts, around := []string{"(and true"}, s.around
+	defer func() { s.around = around }()
+	s.around = max(around, 1) * uint64(max(end-first, 1))
 	for k := first; k < end; k++ {
 		value, err := s.known(e.Args[0].Type, big.NewInt(k))
 		if err != nil {

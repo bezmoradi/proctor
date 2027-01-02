@@ -2,6 +2,7 @@ package language
 
 import (
 	"fmt"
+	"maps"
 	"math/big"
 	"path"
 	"regexp"
@@ -16,13 +17,16 @@ const (
 	mostBits     = 128
 	mostDeep     = 1_000
 	mostListSize = 1 << 48
+	mostInside   = 8
 	givenWhere   = "params"
+	notAField    = "%q isn't a field's name after a dot, such as .price"
 )
 
 var (
-	address  = proof.Type{Bits: 64, Signed: true}
-	typeText = regexp.MustCompile(`^(u?int)([1-9][0-9]{0,2})$`)
-	decimal  = regexp.MustCompile(`^(0|-?[1-9][0-9]{0,39})$`)
+	address   = proof.Type{Bits: 64, Signed: true}
+	typeText  = regexp.MustCompile(`^(u?int)([1-9][0-9]{0,2})$`)
+	fieldName = regexp.MustCompile(`^(\.[^.\[\]]+|\[[0-9]+\])+$`)
+	decimal   = regexp.MustCompile(`^(0|-?[1-9][0-9]{0,39})$`)
 )
 
 type fault struct{ error }
@@ -30,6 +34,7 @@ type fault struct{ error }
 type reader struct {
 	types   map[string]proof.Type
 	named   map[string]string
+	roles   map[string]string
 	free    proof.Variable
 	nilable []proof.Variable
 	loops   int
@@ -61,7 +66,7 @@ func read(f *function) (out proof.Function, err error) {
 	if strings.TrimSpace(f.Assumes) == "" {
 		fail("function.assumes", "it is missing; say what the translation takes for granted, such as how wide a number is")
 	}
-	r := &reader{types: map[string]proof.Type{}, named: map[string]string{}}
+	r := &reader{types: map[string]proof.Type{}, named: map[string]string{}, roles: map[string]string{}}
 	out.Params = r.fresh("function.params", f.Params, false)
 	r.allWithin("function.params", out.Params, out.Params)
 	out.Results = r.fresh("function.results", f.Results, false)
@@ -240,39 +245,124 @@ func (r *reader) list(at string, l list, among []proof.Variable, where string) p
 		part(".capacity", l.Capacity, address)
 		part(".set", l.Set, proof.Bool)
 	}
-	if l.Most < 1 || l.Most > mostListSize {
-		fail(at+".most", "%d isn't from 1 to %d", l.Most, int64(mostListSize))
-	}
-	if len(l.Items) == 0 {
-		fail(at+".items", "it is empty; a list names the memory of its items")
-	}
+	r.most(at, l.Most)
 	pointers := r.nilable
 	if where == givenWhere {
 		pointers = among
 	}
 	within(at, l.Set, l.Within, pointers)
-	out := proof.List{Name: l.Name, Aliases: l.Aliases, Unnamed: l.Unnamed, Within: l.Within, Start: l.Start, Length: l.Length, Capacity: l.Capacity, Set: l.Set, Most: l.Most}
+	out := proof.List{Name: l.Name, Aliases: l.Aliases, Unnamed: l.Unnamed, Within: l.Within, Start: l.Start, Length: l.Length, Capacity: l.Capacity, Set: l.Set, Most: l.Most, Unread: l.Unread}
+	out.Items = r.items(at, l.Items, l.Unread, 0)
+	return out
+}
+
+func (r *reader) most(at string, n int64) {
+	if n < 1 || n > mostListSize {
+		fail(at+".most", "%d isn't from 1 to %d", n, int64(mostListSize))
+	}
+}
+
+func (r *reader) items(at string, list []item, unread []string, depth int) []proof.Item {
+	if len(list) == 0 {
+		fail(at+".items", "it is empty; a list names the memory of its items")
+	}
+	if depth > mostInside {
+		fail(at+".items", "lists lie more than %d deep in lists", mostInside)
+	}
+	var out []proof.Item
 	fields := map[string]bool{}
-	for i, it := range l.Items {
-		at := index(at+".items", i)
-		if fields[it.Name] {
-			fail(at, "another item of the list has the name %q", it.Name)
+	once := func(at, name string) {
+		if fields[name] {
+			fail(at, "another field of the list has the name %q", name)
 		}
-		fields[it.Name] = true
+		fields[name] = true
+	}
+	for i, it := range list {
+		at := index(at+".items", i)
+		for _, name := range append([]string{it.Name}, it.Aliases...) {
+			if (len(list) > 1 || len(it.Aliases) > 0 || name != "") && !fieldName.MatchString(name) {
+				fail(at, notAField, name)
+			}
+			once(at, name)
+		}
 		if !r.known(at+".memory", it.Memory).Memory {
 			fail(at+".memory", "%q isn't a memory", it.Memory)
 		}
-		if (it.Length == "") != (it.Text == "") {
-			fail(at, "an item that is text has both length and text, and another has neither")
+		out = append(out, r.item(at, it, depth))
+	}
+	if len(unread) > 0 && fields[""] {
+		fail(at+".unread", "the list's items are single values, which have no other fields")
+	}
+	for i, name := range unread {
+		at := index(at+".unread", i)
+		if !fieldName.MatchString(name) {
+			fail(at, notAField, name)
 		}
-		if it.Text != "" {
-			r.holds(at+".memory", it.Memory, memoryOf(address))
-			r.holds(at+".length", it.Length, memoryOf(address))
-			r.holds(at+".text", it.Text, memoryOf(proof.Type{Bits: 8}))
+		once(at, name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(fields)) {
+		for end := strings.LastIndexAny(name, ".["); end > 0; end = strings.LastIndexAny(name[:end], ".[") {
+			if fields[name[:end]] {
+				fail(at+".items", "%q is a field of %q, which is a field with a value of its own", name, name[:end])
+			}
 		}
-		out.Items = append(out.Items, proof.Item(it))
 	}
 	return out
+}
+
+func (r *reader) item(at string, it item, depth int) proof.Item {
+	out := proof.Item{Name: it.Name, Aliases: it.Aliases, Memory: it.Memory, Length: it.Length, Text: it.Text, Capacity: it.Capacity, Set: it.Set, Most: it.Most, Unread: it.Unread}
+	isList := it.Capacity != "" && it.Set != "" && it.Length != "" && it.Text == ""
+	isText := it.Capacity == "" && it.Set == "" && it.Length != "" && it.Text != ""
+	if !isList && (it.Most != 0 || len(it.Items) > 0 || len(it.Unread) > 0) || !isList && !isText && (it.Length != "" || it.Text != "" || it.Capacity != "" || it.Set != "") {
+		fail(at, "an item that is text has length and text, one that is a list has length, capacity, set, most and items, and another has none of them")
+	}
+	if isText || isList {
+		r.holds(at+".memory", it.Memory, memoryOf(address))
+		r.holds(at+".length", it.Length, memoryOf(address))
+	}
+	switch {
+	case isText:
+		r.holds(at+".text", it.Text, memoryOf(proof.Type{Bits: 8}))
+	case isList:
+		r.holds(at+".capacity", it.Capacity, memoryOf(address))
+		r.holds(at+".set", it.Set, memoryOf(proof.Bool))
+		r.most(at, it.Most)
+		out.Items = r.items(at, it.Items, it.Unread, depth+1)
+	}
+	r.play(at+".memory", it.Memory, roleOf(it))
+	if isText {
+		r.play(at+".text", it.Text, plainItems)
+	}
+	for _, part := range []struct{ member, memory, what string }{{".length", it.Length, "lengths"}, {".capacity", it.Capacity, "capacities"}, {".set", it.Set, "nil marks"}} {
+		if part.memory != "" {
+			r.play(at+part.member, part.memory, fmt.Sprintf("the %s of the lists or texts that start in %q", part.what, it.Memory))
+		}
+	}
+	return out
+}
+
+const plainItems = "items that are single values"
+
+func roleOf(i item) string {
+	switch {
+	case i.Text != "":
+		return fmt.Sprintf("starts of texts in %q with their lengths in %q", i.Text, i.Length)
+	case i.Capacity != "":
+		inside := make([]string, len(i.Items))
+		for k, held := range i.Items {
+			inside[k] = strconv.Quote(held.Memory)
+		}
+		return fmt.Sprintf("starts of lists in %s with their lengths in %q, their capacities in %q, their nil marks in %q and at most %d items", strings.Join(inside, ", "), i.Length, i.Capacity, i.Set, i.Most)
+	}
+	return plainItems
+}
+
+func (r *reader) play(at, memory, role string) {
+	if before, played := r.roles[memory]; played && before != role {
+		fail(at, "%q holds %s here and %s elsewhere; a memory holds one kind of value", memory, role, before)
+	}
+	r.roles[memory] = role
 }
 
 func memoryOf(t proof.Type) proof.Type {

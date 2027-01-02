@@ -81,33 +81,46 @@ func readSeen(at string, f proof.Function, c proof.Case, variables []proof.Varia
 	next := func() (string, []string) {
 		where := index(at+".items", len(out.Items))
 		if len(out.Items) >= len(s.Items) {
-			fail(at+".items", "it has %d entries, and there is one for each item of each list, and two for a text", len(s.Items))
+			fail(at+".items", "it has %d entries, and there is one for each item of each list, two for a text, and two more than its own items have for a list", len(s.Items))
 		}
 		return where, s.Items[len(out.Items)]
+	}
+	sum := func(where string, lengths proof.Memory) *big.Int {
+		total := new(big.Int)
+		for _, n := range lengths {
+			if n.Sign() < 0 {
+				fail(where, "an item has the length %s", n)
+			}
+			total.Add(total, n)
+		}
+		return total
+	}
+	var readItems func([]proof.Item, *big.Int)
+	readItems = func(items []proof.Item, count *big.Int) {
+		for _, i := range items {
+			where, texts := next()
+			if i.Length == "" {
+				out.Items = append(out.Items, readMemory(where, texts, itemOf(memories[i.Memory]), count))
+				continue
+			}
+			lengths := readMemory(where, texts, address, count)
+			out.Items = append(out.Items, lengths)
+			total := sum(where, lengths)
+			where, texts = next()
+			if i.Text != "" {
+				out.Items = append(out.Items, readMemory(where, texts, proof.Type{Bits: 8}, total))
+				continue
+			}
+			out.Items = append(out.Items, readMemory(where, texts, proof.Bool, count))
+			readItems(i.Items, total)
+		}
 	}
 	for _, l := range lists {
 		length, ok := values[l.Length]
 		if !ok || !length.IsInt64() {
 			fail(at, "the length %q of the list %q isn't among its values", l.Length, l.Name)
 		}
-		for _, i := range l.Items {
-			where, texts := next()
-			if i.Text == "" {
-				out.Items = append(out.Items, readMemory(where, texts, itemOf(memories[i.Memory]), length))
-				continue
-			}
-			lengths := readMemory(where, texts, address, length)
-			out.Items = append(out.Items, lengths)
-			total := new(big.Int)
-			for _, n := range lengths {
-				if n.Sign() < 0 {
-					fail(where, "a text has the length %s", n)
-				}
-				total.Add(total, n)
-			}
-			where, texts = next()
-			out.Items = append(out.Items, readMemory(where, texts, proof.Type{Bits: 8}, total))
-		}
+		readItems(l.Items, length)
 	}
 	exactly(at+".items", len(s.Items), len(out.Items))
 	exactly(at+".memories", len(s.Memories), len(f.Memories))

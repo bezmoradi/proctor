@@ -122,7 +122,7 @@ func (f Function) plainSpots() []spot {
 func (f Function) itemSpots(c Case) []spot {
 	var out []spot
 	for i, m := range f.Memories {
-		if slices.ContainsFunc(f.textItems(), func(t Item) bool { return t.Memory == m.Name || t.Length == m.Name }) {
+		if partOf(f.heldItems(), m.Name) {
 			continue
 		}
 		for at := range c.Memories[i] {

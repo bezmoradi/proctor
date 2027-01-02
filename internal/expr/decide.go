@@ -64,10 +64,10 @@ func Decide(kind string, want, v any, pattern *regexp.Regexp) Verdict {
 		return Fails
 	case "excludes":
 		w, ok := want.(string)
-		if !ok {
+		if !ok && pattern == nil {
 			return Undecided
 		}
-		_, held, found := Excluded("$", w, v)
+		_, held, found := Excluded("$", w, pattern, v)
 		switch {
 		case found:
 			return Fails
@@ -114,10 +114,19 @@ type ExcludedHit struct {
 	Path, Text string
 	Value      any
 	Key        bool
-	At         int
+	At, Len    int
 }
 
-func Excluded(target, want string, v any) (ExcludedHit, int, bool) {
+func Excluded(target, want string, pattern *regexp.Regexp, v any) (ExcludedHit, int, bool) {
+	find := func(text string) (int, int) { return strings.Index(text, want), len(want) }
+	if pattern != nil {
+		find = func(text string) (int, int) {
+			if at := pattern.FindStringIndex(text); at != nil {
+				return at[0], at[1] - at[0]
+			}
+			return -1, 0
+		}
+	}
 	held := 0
 	var hit ExcludedHit
 	found := false
@@ -136,8 +145,8 @@ func Excluded(target, want string, v any) (ExcludedHit, int, bool) {
 			for _, k := range slices.Sorted(maps.Keys(x)) {
 				child := Child(p, k)
 				held++
-				if at := strings.Index(k, want); at >= 0 {
-					hit, found = ExcludedHit{Path: child, Text: k, Value: k, Key: true, At: at}, true
+				if at, n := find(k); at >= 0 {
+					hit, found = ExcludedHit{Path: child, Text: k, Value: k, Key: true, At: at, Len: n}, true
 					return
 				}
 				walk(child, x[k])
@@ -158,8 +167,8 @@ func Excluded(target, want string, v any) (ExcludedHit, int, bool) {
 			return
 		}
 		held++
-		if at := strings.Index(text, want); at >= 0 {
-			hit, found = ExcludedHit{Path: p, Text: text, Value: v, At: at}, true
+		if at, n := find(text); at >= 0 {
+			hit, found = ExcludedHit{Path: p, Text: text, Value: v, At: at, Len: n}, true
 		}
 	}
 	walk(target, v)

@@ -35,7 +35,7 @@ func (doc *instancesDoc) time(checking, waited time.Duration, scenarios []time.D
 		if r.Up != nil {
 			up = r.Up.DurationMS
 		}
-		if down+up > t.UpMS {
+		if r.AddedAfterMS == 0 && down+up > t.UpMS {
 			t.UpMS, t.downMS = down+up, down
 		}
 		t.ScenariosMS = max(t.ScenariosMS, scenarios[k].Milliseconds())

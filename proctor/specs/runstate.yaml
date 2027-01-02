@@ -637,7 +637,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR ERROR: instance 2 \\(interrupted-up-02\\): the up script was interrupted; see [^\n]*/interrupted-up/02/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR ERROR: instance 2 \\(interrupted-up-02\\): the up script was interrupted; see [^\n]*/interrupted-up/02/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run \\(aborted\\), 0 passed of 3 scenarios \\(exit 2, local, non-authoritative\\)\n$"
       - id: json
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-up/proctor.yaml, --instances, "1", --json] }
@@ -659,7 +659,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, rehearsal, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR ERROR: instance 1 \\(interrupted-up-01\\): the up script was interrupted; see [^\n]*/interrupted-up/01/up\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 3 not run \\(aborted\\), 0 passed of 3 scenarios \\(exit 2, rehearsal, non-authoritative\\)\n$"
       - id: env-up
         do: cli.run
         with: { command: commands-proctor, args: [env, up, --config=proctor/environments/selfcheck/interrupted-up/proctor.yaml, --json] }
@@ -681,7 +681,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR ERROR: prepare: the prepare script was interrupted; see [^\n]*/prepare\\.log\nPROCTOR NOT_RUN: all 2 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 2 not run, 0 passed of 2 scenarios \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR ERROR: prepare: the prepare script was interrupted; see [^\n]*/prepare\\.log\nPROCTOR NOT_RUN: all 2 scenarios \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 2 not run \\(aborted\\), 0 passed of 2 scenarios \\(exit 2, local, non-authoritative\\)\n$"
       - id: json
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/interrupted-prepare/proctor.yaml, --json] }
@@ -704,7 +704,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR NOT_RUN: N-001 \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 1 not run, 0 passed of 1 scenario \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR NOT_RUN: N-001 \\(aborted\\)\nPROCTOR ABORTED: the run was interrupted \\(SIGINT, SIGTERM, SIGHUP or SIGPIPE\\); no scenario started after it\nRESULT: ERROR: 0 failed, 0 errors, 1 not run \\(aborted\\), 0 passed of 1 scenario \\(exit 2, local, non-authoritative\\)\n$"
 
   - id: RST-024
     name: a working tree that differs from its commit is refused by proctor report verdict --mode local although git status shows nothing, whether the file is under skip-worktree or assume-unchanged, deleted, left out by a sparse checkout, listed in .git/info/exclude, or hidden by core.fileMode or a filter in .git/config, while a clean clone and one with a file the committed .gitignore ignores are accepted
@@ -838,9 +838,9 @@ scenarios:
             $.exit_code: 2
             $.stdout_json.drivers[0].name: cli
             $.stdout_json.drivers[1].name: stuck
-            $.stdout_json.scenarios[1].steps[0].message: "the driver didn't answer its \"call\" request before the deadline and was stopped; drivers[].stderr in the report says what it was running and has its goroutine stacks; Proctor started driver cli again before S-T01/next"
             $.stdout_json.scenarios[4].steps[0].message: "the driver didn't answer its \"call\" request before the deadline and was stopped; Proctor started driver stuck again before S-001"
           matches:
+            $.stdout_json.scenarios[1].steps[0].message: "^the driver didn't answer its \"call\" request before the deadline and was stopped; this computer's load was [0-9]+ on [0-9]+ processors?; drivers\\[\\]\\.stderr in the report says what it was running and has its goroutine stacks; Proctor started driver cli again before S-T01/next$"
             $.stdout_json.drivers[0].stderr: "(?s)^proctor: the driver didn't answer its \"call\" request; it was pid [0-9]+ in state T[^ ]*, running these programs:\n.*  sleep \\(pid [0-9]+, started by [0-9]+, state [^ ]+, running for [0-9:-]+\\)\n.*SIGQUIT: quit\n.*goroutine 1 .*\nmain\\.main\\(\\)\n.*"
           absent: ["$.stdout_json.drivers[1].stderr"]
       - id: features

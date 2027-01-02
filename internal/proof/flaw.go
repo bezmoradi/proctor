@@ -64,8 +64,16 @@ func (f Function) unfinished(why string) error {
 	return fmt.Errorf("not proven: the rules hold in Proctor's formulas, but it couldn't finish comparing the formulas with the %s, and without that they show nothing: %s", f.real(), why)
 }
 
+func tooManySteps() string {
+	return fmt.Sprintf("takes more than %d steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function", mostRun)
+}
+
 func (f Function) uncompared() error {
-	return fmt.Errorf("no input that meets requires could be compared with the %s: each one that Proctor tried takes more than %d steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function", f.real(), mostRun)
+	return fmt.Errorf("no input that meets requires could be compared with the %s: each one that Proctor tried %s", f.real(), tooManySteps())
+}
+
+func (f Function) unconfirmed(c Case) error {
+	return fmt.Errorf("Z3 found that %s may break a rule or panic, but Proctor can't check it: it %s", f.shown(c), tooManySteps())
 }
 
 func (f Function) unmatched(input, real string) error {

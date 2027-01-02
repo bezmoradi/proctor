@@ -180,7 +180,7 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 		opt := runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true)}
 		_, dc.drivers, dc.setup = describeSteps(ctx, rep, nil, opt)
 		if dc.setup == nil && o.replay == "" {
-			checkSamples(ctx, rep, src, nil, opt)
+			dc.drivers = runner.WithCheck(dc.drivers, checkSamples(ctx, rep, src, nil, opt))
 		}
 	}
 	code = rep.ExitCode()
@@ -195,6 +195,8 @@ func discoverRun(o discoverOptions, stdout, stderr io.Writer) (code int) {
 			return write(w, stderr, asJSON, "DISCOVER", rep, dc, code, resultName(code))
 		})
 	}
+	writeDriverRestarts(stderr, dc.drivers)
+	writeShutdownProblems(stderr, dc.drivers)
 	diff := rep.Discovery.Differential
 	if len(replay.Differences) > 0 && diff == nil {
 		return refuse("--replay " + o.replay + " holds differences from a reference, but " + rep.DiscoveryPath + " has no differential, so there is no reference to start")

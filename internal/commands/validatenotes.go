@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bezmoradi/proctor/protocol/clipolicy"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/expr"
 	"proctor/internal/gitrepo"
@@ -19,7 +20,7 @@ const notedSteps = 5
 var hostOnlyFields = []string{"signal", "cpu_user_ms", "cpu_system_ms", "max_rss_kib"}
 
 func validateNotes(r *integrity.Report, steps map[model.StepRef]model.StepInfo, repo *gitrepo.Repo, inGit bool, commit string) ([]string, error) {
-	notes := []string{fixedWaitNote(r, steps), hostFieldsNote(r), proofsNote(r, commit), proofsAloneNote(r)}
+	notes := []string{fixedWaitNote(r, steps), waitAfterNote(r, steps), hostFieldsNote(r), commandsNote(r), proofsNote(r, commit), proofsAloneNote(r)}
 	if inGit {
 		owners, err := ownerNote(r, repo, commit)
 		if err != nil {
@@ -42,6 +43,25 @@ func fixedWaitNote(r *integrity.Report, steps map[model.StepRef]model.StepInfo) 
 	}
 	return fmt.Sprintf("%s for a fixed time and then %s once: %s. On a slower machine that look can come too early: use eventually when the step waits for something to happen, and keep wait only when the time itself is what the application measures.",
 		plural.Count(len(found), "step")+" "+plural.Word(len(found), "waits", "wait"), plural.Word(len(found), "looks", "look"), shortList(found, notedSteps))
+}
+
+func waitAfterNote(r *integrity.Report, steps map[model.StepRef]model.StepInfo) string {
+	var found []string
+	var before model.StepRef
+	var earlier *model.Step
+	eachStep(r, func(ref model.StepRef, name string, st *model.Step) {
+		next := before
+		next.Index++
+		if st.Wait != "" && steps[ref].Kind == "act" && next == ref && earlier.Eventually != nil {
+			found = append(found, name+" ("+st.Wait+")")
+		}
+		before, earlier = ref, st
+	})
+	if len(found) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s a fixed time after a step that waited with eventually: %s. When something else has to happen in between, a slower machine can need longer: look for it with that eventually, and keep wait only when the time itself matters, such as for a program that drops a key pressed too early and shows nothing when it is ready.",
+		plural.Count(len(found), "step")+" "+plural.Word(len(found), "acts", "act"), shortList(found, notedSteps))
 }
 
 func hostFieldsNote(r *integrity.Report) string {
@@ -71,6 +91,22 @@ func hostFieldsNote(r *integrity.Report) string {
 	}
 	return fmt.Sprintf("%s what a cli driver gives only on the machine Proctor runs on, never in a container: %s. Where the binding runs the commands in a container, such as in a pipeline, the fields are missing, so such a claim fails, or passes without showing anything when it is absent.",
 		plural.Count(len(found), "step")+" "+plural.Word(len(found), "reads", "read"), shortList(found, notedSteps))
+}
+
+func commandsNote(r *integrity.Report) string {
+	var near []string
+	for _, name := range slices.Sorted(maps.Keys(r.Config.Drivers)) {
+		d := r.Config.Drivers[name]
+		policy, _ := d.Policy.(map[string]any)
+		commands, _ := policy[clipolicy.CommandsKey].(map[string]any)
+		if d.Official == "cli" && len(commands)*10 >= clipolicy.MaxCommands*9 {
+			near = append(near, fmt.Sprintf("driver %s declares %d of the %d commands a cli driver may declare", name, len(commands), clipolicy.MaxCommands))
+		}
+	}
+	if len(near) == 0 {
+		return ""
+	}
+	return strings.Join(near, "; ") + ". When more are to come, move some that belong together to a second driver with official: cli."
 }
 
 func proofsNote(r *integrity.Report, commit string) string {

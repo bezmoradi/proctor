@@ -9,36 +9,70 @@ import (
 
 type leaf struct {
 	numbers Memory
-	isText  bool
 	texts   []Memory
+	lists   []heldList
 }
+
+type heldList struct {
+	start, room *big.Int
+	length      int64
+	set         bool
+	items       []leaf
+}
+
+const mostSeenItems = 1 << 32
 
 var errUncounted = errors.New("not a number that Proctor can show")
 
 type reader func(memory string, at int64) (*big.Int, error)
 
+func (i Item) isText() bool { return i.Text != "" }
+
+func (i Item) isList() bool { return i.Capacity != "" }
+
+func (i Item) isPlain() bool { return !i.isText() && !i.isList() }
+
+func (i Item) parts() []string {
+	switch {
+	case i.isText():
+		return []string{i.Memory, i.Length}
+	case i.isList():
+		return []string{i.Memory, i.Length, i.Capacity, i.Set}
+	}
+	return []string{i.Memory}
+}
+
 func (i Item) entries() int {
-	if i.Text != "" {
+	switch {
+	case i.isText():
 		return 2
+	case i.isList():
+		return 2 + entriesOf(i.Items)
 	}
 	return 1
 }
 
-func (l List) entries() int {
+func entriesOf(items []Item) int {
 	n := 0
-	for _, i := range l.Items {
+	for _, i := range items {
 		n += i.entries()
 	}
 	return n
 }
 
+func (l List) Entries() int { return entriesOf(l.Items) }
+
 func (l List) leaves(start, length int64, read reader) ([]leaf, error) {
+	return leavesOf(l.Name, l.Items, start, length, read)
+}
+
+func leavesOf(name string, items []Item, start, length int64, read reader) ([]leaf, error) {
 	if length < 0 || length > mostRun {
-		return nil, flawed("%s holds %d items, %w", l.Name, length, errUncounted)
+		return nil, flawed("%s holds %d items, %w", name, length, errUncounted)
 	}
 	between := func(memory string, from, count int64) (Memory, error) {
 		if count < 0 || count > mostRun {
-			return nil, flawed("a text in %s holds %d bytes, %w", l.Name, count, errUncounted)
+			return nil, flawed("a text in %s holds %d bytes, %w", name, count, errUncounted)
 		}
 		out := make(Memory, count)
 		for i := range out {
@@ -49,63 +83,130 @@ func (l List) leaves(start, length int64, read reader) ([]leaf, error) {
 		}
 		return out, nil
 	}
-	out := make([]leaf, len(l.Items))
-	for k, item := range l.Items {
-		numbers, err := between(item.Memory, start, length)
-		if err != nil {
-			return nil, err
-		}
-		if item.Text == "" {
-			out[k].numbers = numbers
-			continue
-		}
-		lengths, err := between(item.Length, start, length)
-		if err != nil {
-			return nil, err
-		}
-		out[k].isText = true
-		for i, from := range numbers {
-			if !from.IsInt64() || !lengths[i].IsInt64() {
-				return nil, flawed("a text in %s lies outside every memory", l.Name)
-			}
-			text, err := between(item.Text, from.Int64(), lengths[i].Int64())
+	out := make([]leaf, len(items))
+	for k, item := range items {
+		var parts []Memory
+		for _, memory := range item.parts() {
+			numbers, err := between(memory, start, length)
 			if err != nil {
 				return nil, err
 			}
-			out[k].texts = append(out[k].texts, text)
+			parts = append(parts, numbers)
+		}
+		if item.isPlain() {
+			out[k].numbers = parts[0]
+			continue
+		}
+		for i, from := range parts[0] {
+			count := parts[1][i]
+			if !from.IsInt64() || !count.IsInt64() {
+				return nil, flawed("an item of %s lies outside every memory", name)
+			}
+			if item.isText() {
+				text, err := between(item.Text, from.Int64(), count.Int64())
+				if err != nil {
+					return nil, err
+				}
+				out[k].texts = append(out[k].texts, text)
+				continue
+			}
+			inner, err := leavesOf(name+"[i]"+item.Name, item.Items, from.Int64(), count.Int64(), read)
+			if err != nil {
+				return nil, err
+			}
+			out[k].lists = append(out[k].lists, heldList{start: from, room: parts[2][i], length: count.Int64(), set: parts[3][i].Sign() != 0, items: inner})
 		}
 	}
 	return out, nil
 }
 
-func (x leaf) seen() []Memory {
-	if !x.isText {
-		return []Memory{x.numbers}
+func (x leaf) between(from, to int64) leaf {
+	switch {
+	case x.texts != nil:
+		x.texts = x.texts[from:to]
+	case x.lists != nil:
+		x.lists = x.lists[from:to]
+	case x.numbers != nil:
+		x.numbers = x.numbers[from:to]
 	}
-	lengths, bytes := Memory{}, Memory{}
-	for _, t := range x.texts {
-		lengths, bytes = append(lengths, big.NewInt(int64(len(t)))), append(bytes, t...)
-	}
-	return []Memory{lengths, bytes}
+	return x
 }
 
-func (l List) seenLeaves(items []Memory) ([]leaf, error) {
-	out := make([]leaf, len(l.Items))
-	for k, item := range l.Items {
-		if item.Text == "" {
-			out[k].numbers, items = items[0], items[1:]
+func (x leaf) seen(item Item) []Memory {
+	if item.isPlain() {
+		return []Memory{x.numbers}
+	}
+	lengths, rest := Memory{}, Memory{}
+	if item.isText() {
+		for _, t := range x.texts {
+			lengths, rest = append(lengths, big.NewInt(int64(len(t)))), append(rest, t...)
+		}
+		return []Memory{lengths, rest}
+	}
+	for _, l := range x.lists {
+		lengths, rest = append(lengths, big.NewInt(l.length)), append(rest, Truth(l.set).Number)
+	}
+	out := []Memory{lengths, rest}
+	for k, inner := range item.Items {
+		var all leaf
+		for _, l := range x.lists {
+			of := l.items[k]
+			all.numbers, all.texts, all.lists = append(all.numbers, of.numbers...), append(all.texts, of.texts...), append(all.lists, of.lists...)
+		}
+		out = append(out, all.seen(inner)...)
+	}
+	return out
+}
+
+func (l List) seenLeaves(length *big.Int, items []Memory) ([]leaf, error) {
+	if length == nil || !length.IsInt64() {
+		return nil, fmt.Errorf("the compiled function gave %s a length of %v", l.Name, length)
+	}
+	return seenOf(l.Name, l.Items, length.Int64(), items)
+}
+
+func seenOf(name string, fields []Item, count int64, items []Memory) ([]leaf, error) {
+	out := make([]leaf, len(fields))
+	for k, item := range fields {
+		own := items[:item.entries()]
+		items = items[item.entries():]
+		if int64(len(own[0])) != count {
+			return nil, fmt.Errorf("the compiled function gave %d items of %s%s, whose length is %d", len(own[0]), name, item.Name, count)
+		}
+		if item.isPlain() {
+			out[k].numbers = own[0]
 			continue
 		}
-		lengths, bytes := items[0], items[1]
-		out[k].isText, items = true, items[2:]
-		for _, n := range lengths {
-			if n == nil || n.Sign() < 0 || n.Cmp(big.NewInt(int64(len(bytes)))) > 0 {
-				return nil, fmt.Errorf("the compiled function gave a text of %v bytes where %d are left in %s", n, len(bytes), l.Name)
+		total, ends := int64(0), []int64{0}
+		for _, n := range own[0] {
+			if n == nil || n.Sign() < 0 || !n.IsInt64() || n.Int64() > mostSeenItems {
+				return nil, fmt.Errorf("the compiled function gave an item of %s%s the length %v", name, item.Name, n)
 			}
-			out[k].texts, bytes = append(out[k].texts, bytes[:n.Int64()]), bytes[n.Int64():]
+			total += n.Int64()
+			ends = append(ends, total)
 		}
-		if len(bytes) > 0 {
-			return nil, fmt.Errorf("the compiled function gave %d bytes more than the texts of %s hold", len(bytes), l.Name)
+		if item.isText() {
+			if int64(len(own[1])) != total {
+				return nil, fmt.Errorf("the compiled function gave %d bytes for the texts of %s, which hold %d", len(own[1]), name, total)
+			}
+			for i := range own[0] {
+				out[k].texts = append(out[k].texts, own[1][ends[i]:ends[i+1]])
+			}
+			continue
+		}
+		if int64(len(own[1])) != count {
+			return nil, fmt.Errorf("the compiled function told of %d lists in %s%s whether they are nil, and there are %d", len(own[1]), name, item.Name, count)
+		}
+		inner, err := seenOf(name+"[i]"+item.Name, item.Items, total, own[2:])
+		if err != nil {
+			return nil, err
+		}
+		for i, n := range own[0] {
+			held := heldList{length: n.Int64(), set: own[1][i].Sign() != 0}
+			for _, x := range inner {
+				held.items = append(held.items, x.between(ends[i], ends[i+1]))
+			}
+			out[k].lists = append(out[k].lists, held)
 		}
 	}
 	return out, nil
@@ -134,26 +235,35 @@ func (f Function) everyList() []List {
 	return out
 }
 
-func (f Function) textStarts() map[string]bool {
-	out := map[string]bool{}
-	for _, l := range f.everyList() {
-		for _, i := range l.Items {
-			if i.Text != "" {
-				out[i.Memory] = true
-			}
+func (f Function) addressed() []Item {
+	out := f.heldItems()
+	for _, i := range heldIn(f.everyList()) {
+		if i.isText() && !partOf(out, i.Memory) {
+			out = append(out, i)
 		}
 	}
 	return out
 }
 
-func (f Function) textItems() []Item {
+func (f Function) heldItems() []Item { return heldIn(f.Given) }
+
+func heldIn(lists []List) []Item {
 	var out []Item
-	for _, l := range f.Given {
-		for _, i := range l.Items {
-			if i.Text != "" && !slices.ContainsFunc(out, func(o Item) bool { return o.Memory == i.Memory }) {
+	var gather func([]Item)
+	gather = func(items []Item) {
+		for _, i := range items {
+			if !i.isPlain() && !slices.ContainsFunc(out, func(o Item) bool { return o.Memory == i.Memory }) {
 				out = append(out, i)
+				gather(i.Items)
 			}
 		}
 	}
+	for _, l := range lists {
+		gather(l.Items)
+	}
 	return out
+}
+
+func partOf(items []Item, memory string) bool {
+	return slices.ContainsFunc(items, func(i Item) bool { return slices.Contains(i.parts(), memory) })
 }

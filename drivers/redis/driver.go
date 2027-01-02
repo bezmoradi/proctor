@@ -29,7 +29,6 @@ const (
 	MaxOpen      = 16
 	MaxMessages  = 10000
 	MaxKept      = 12 << 20
-	CallTimeout  = 10 * time.Second
 	ReadyAttempt = 3 * time.Second
 	ruleArgs     = "REDIS-01"
 	ruleScope    = "REDIS-02"
@@ -481,11 +480,4 @@ func (d *Driver) Shutdown() {
 	if d.client != nil {
 		_ = d.client.Close()
 	}
-}
-
-func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if _, ok := ctx.Deadline(); ok {
-		return context.WithCancel(ctx)
-	}
-	return context.WithTimeout(ctx, CallTimeout)
 }

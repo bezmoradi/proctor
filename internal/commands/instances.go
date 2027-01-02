@@ -29,20 +29,20 @@ import (
 )
 
 const (
-	instancesBase      = "proctor-instances"
-	upMarker           = "up.started"
-	recoverLog         = "recover.log"
-	instancesRule      = "ENV-02"
-	checkoutsDir       = "checkouts"
-	checkoutRecord     = "checkout"
-	checkoutsLock      = "checkouts.lock"
-	checkoutUse        = "in-use.lock"
-	checkoutLastUsed   = "last-used"
-	checkoutUnusedDays = 14
-	removingPrefix     = "removing-"
-	maxRecord          = 4 << 10
-	checkoutKey        = 16
-	sharedDir          = "shared"
+	instancesBase     = "proctor-instances"
+	upMarker          = "up.started"
+	recoverLog        = "recover.log"
+	instancesRule     = "ENV-02"
+	checkoutsDir      = "checkouts"
+	checkoutRecord    = "checkout"
+	checkoutsLock     = "checkouts.lock"
+	checkoutUse       = "in-use.lock"
+	checkoutLastUsed  = "last-used"
+	checkoutUnusedFor = 14 * 24 * time.Hour
+	removingPrefix    = "removing-"
+	maxRecord         = 4 << 10
+	checkoutKey       = 16
+	sharedDir         = "shared"
 )
 
 var removingName = regexp.MustCompile(fmt.Sprintf("^%s[0-9a-f]{%d}$", removingPrefix, checkoutKey))
@@ -62,6 +62,8 @@ type instanceRun struct {
 	Down           *scriptRun `json:"down,omitempty"`
 	LeftRunning    []string   `json:"left_running,omitempty"`
 	Kept           bool       `json:"kept"`
+	AddedAfterMS   int64      `json:"added_after_ms,omitempty"`
+	GoneWithout    bool       `json:"gone_on_without,omitempty"`
 	Problem        string     `json:"problem,omitempty"`
 	code           int
 	bound          bool
@@ -370,7 +372,7 @@ func recordedCheckout(here string) (string, error) {
 	return path, nil
 }
 
-func checkoutUnused(here string) (bool, error) {
+func checkoutUnused(here string, longer time.Duration) (bool, error) {
 	text, err := recordedLine(filepath.Join(here, checkoutLastUsed))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, recordUse(here)
@@ -382,7 +384,7 @@ func checkoutUnused(here string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return time.Since(used) > checkoutUnusedDays*24*time.Hour, nil
+	return time.Since(used) > longer, nil
 }
 
 func leftUpFrom(base, path string) bool {
@@ -426,7 +428,17 @@ func setAside(base, here, path string) (string, error) {
 	return aside, os.Rename(here, aside)
 }
 
-func unneededCheckouts(ctx context.Context, base string, warn func(string, error)) []string {
+type unneeded struct {
+	aside string
+	entry checkoutEntry
+}
+
+type checkoutRule struct {
+	unusedFor      time.Duration
+	sparesGoneIfUp bool
+}
+
+func unneededCheckouts(ctx context.Context, base string, rule checkoutRule, warn func(string, error)) []unneeded {
 	release, err := lifecycle.Lock(ctx, filepath.Join(base, checkoutsLock), nil)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -441,14 +453,14 @@ func unneededCheckouts(ctx context.Context, base string, warn func(string, error
 		warn(dir, err)
 		return nil
 	}
-	var out []string
+	var out []unneeded
 	for _, e := range entries {
 		here := filepath.Join(dir, e.Name())
 		if !e.IsDir() {
 			continue
 		}
 		if removingName.MatchString(e.Name()) {
-			out = append(out, here)
+			out = append(out, unneeded{here, checkoutEntry{Folder: lifecycle.ShownPath(here), Problem: removalUnfinished}})
 			continue
 		}
 		path, err := recordedCheckout(here)
@@ -456,11 +468,15 @@ func unneededCheckouts(ctx context.Context, base string, warn func(string, error
 			continue
 		}
 		_, gone := os.Lstat(path)
-		if !errors.Is(gone, fs.ErrNotExist) {
-			if gone != nil || leftUpFrom(base, path) {
+		isGone := errors.Is(gone, fs.ErrNotExist)
+		if (!isGone || rule.sparesGoneIfUp) && leftUpFrom(base, path) {
+			continue
+		}
+		if !isGone {
+			if gone != nil {
 				continue
 			}
-			unused, err := checkoutUnused(here)
+			unused, err := checkoutUnused(here, rule.unusedFor)
 			if err != nil {
 				warn(here, err)
 			}
@@ -468,12 +484,16 @@ func unneededCheckouts(ctx context.Context, base string, warn func(string, error
 				continue
 			}
 		}
+		entry := checkoutEntry{Checkout: lifecycle.ShownPath(path), Folder: lifecycle.ShownPath(here), Gone: isGone}
+		if used, err := recordedLine(filepath.Join(here, checkoutLastUsed)); err == nil {
+			entry.LastUsed = used
+		}
 		aside, err := setAside(base, here, path)
 		switch {
 		case err != nil:
 			warn(here, err)
 		case aside != "":
-			out = append(out, aside)
+			out = append(out, unneeded{aside, entry})
 		}
 	}
 	return out
@@ -483,11 +503,12 @@ func pruneCheckouts(ctx context.Context, base string, notices io.Writer) {
 	warn := func(path string, err error) {
 		fmt.Fprintf(notices, "proctor: clearing away what unused checkouts left in %s: %s\n", safe(lifecycle.ShownPath(path)), safe(err.Error()))
 	}
-	for _, aside := range unneededCheckouts(ctx, base, warn) {
-		if err := workcopy.RemoveTree(aside); err != nil {
-			warn(aside, fmt.Errorf("%w; no run uses this folder, so remove it by hand", err))
+	for _, u := range unneededCheckouts(ctx, base, checkoutRule{unusedFor: checkoutUnusedFor}, warn) {
+		if err := workcopy.RemoveTree(u.aside); err != nil {
+			warn(u.aside, fmt.Errorf("%w; no run uses this folder, so remove it by hand", err))
 		}
 	}
+	warnLittleSpace(base, notices)
 }
 
 func freshFolder(p string) error {
@@ -497,9 +518,9 @@ func freshFolder(p string) error {
 	case err != nil:
 		return err
 	case fi.Mode()&fs.ModeSymlink != 0 || !fi.IsDir():
-		return invalidPath("%s isn't a real folder; remove it, so Proctor can make the instance's folder there", p)
+		return invalidPath("%s isn't a real folder; remove it, so Proctor can make its own folder there", p)
 	default:
-		if err := os.RemoveAll(p); err != nil {
+		if err := workcopy.RemoveTree(p); err != nil {
 			return err
 		}
 	}
@@ -555,7 +576,7 @@ func heldCounts(files []runner.SpecFile, pieces []planPiece, weighed []lifecycle
 	return held
 }
 
-func sharedWhy(plan lifecycle.Plan, held shareCounts) string {
+func sharedWhy(plan lifecycle.Plan, held shareCounts, repeat int) string {
 	switch {
 	case len(plan.Units) == 0 && len(plan.First)+len(plan.Last) > 0:
 		return "every selected file is placed on every instance, so there is nothing to share out"
@@ -579,7 +600,11 @@ func sharedWhy(plan lifecycle.Plan, held shareCounts) string {
 		parts = append(parts, splitCount(held.split))
 		rules = append(rules, "a split file's scenario runs on one instance, and its table with the tables that share its setup")
 	}
-	return fmt.Sprintf("the selection holds %s to share out, and %s", andList(parts), strings.Join(rules, "; "))
+	times := ""
+	if repeat > 1 {
+		times = fmt.Sprintf(" %d times", repeat)
+	}
+	return fmt.Sprintf("the selection holds %s to share out%s, and %s", andList(parts), times, strings.Join(rules, "; "))
 }
 
 func splitCount(n int) string {
@@ -630,12 +655,20 @@ func manifestOrder(rep *integrity.Report) map[string]int {
 	return order
 }
 
-func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity.Report, repoDir string, opt runner.Options, progressOff bool, stderr io.Writer,
+func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity.Report, repoDir string, opt runner.Options, progressOff bool, farOut, stderr io.Writer,
 	emit func(func(io.Writer, bool) int) int) int {
 	setup := func(code int, msg string) int {
 		log.refused(msg)
 		se := &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })
+	}
+	var files []runner.SpecFile
+	var sel *runner.Selection
+	if rep.ExitCode() == exitOK {
+		var err error
+		if files, sel, err = selectScenarios(rep, o.only, o.rerunFailed); err != nil {
+			return setup(exitInvalid, err.Error())
+		}
 	}
 	opt.Withheld = withOSHeld(opt.Withheld, rep)
 	_, drivers, se := describeSteps(ctx, rep, nil, opt)
@@ -649,16 +682,12 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 			return write(w, stderr, asJSON, "RUN", rep, dc, code, resultName(code))
 		})
 	}
-	files, sel, err := selectScenarios(rep, o.only, o.rerunFailed)
-	if err != nil {
-		return setup(exitInvalid, err.Error())
-	}
 	place, what, err := openEnvPlace(ctx, rep.Config.InstancePrefix(), repoDir)
 	if err != nil {
 		return setup(pathErrorCode(err), what+err.Error())
 	}
 	base := place.base
-	share := shareOut(rep, files, rep.Config.Environment, rep.ConfigPath)
+	share := shareOut(rep, files, rep.Config.Environment, rep.ConfigPath, o.repeat)
 	count := share.count(o.instances)
 	var slots *lifecycle.Slots
 	if o.reuse > 0 {
@@ -678,31 +707,41 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 	used := len(slots.Indexes)
 	queue, placed := share.queue(used)
 	scripts := localScripts(rep, repoDir)
-	doc := &instancesDoc{Runs: make([]instanceRun, used)}
-	lives := make([]*instanceLife, used)
-	insts := make([]model.Instance, used)
-	stale := make([]bool, used)
+	if o.reuse == 0 {
+		if err := place.startRun(slots); err != nil {
+			return setup(pathErrorCode(err), "the run's folder: "+err.Error())
+		}
+	}
+	room := used
+	if o.reuse == 0 {
+		room = share.room(count, used)
+	}
+	doc := &instancesDoc{Runs: make([]instanceRun, room)}
+	lives := make([]*instanceLife, room)
+	stale := make([]bool, room)
 	for k, slot := range slots.Indexes {
 		lives[k] = place.life(scripts, slot, used, &doc.Runs[k])
-		insts[k] = lives[k].in
 		if o.reuse > 0 {
 			continue
 		}
 		if stale[k] = leftUp(lives[k].home); stale[k] {
 			continue
 		}
-		if err := homeFolder(lives[k].home, insts[k].Dir, ""); err != nil {
+		if err := homeFolder(lives[k].home, lives[k].in.Dir, ""); err != nil {
 			return setup(pathErrorCode(err), "instance folder: "+err.Error())
 		}
 	}
-	share.say(stderr, o.brief, count, o.instances, used)
+	share.say(stderr, o.brief, count, o.instances, slots)
 	opt.RunID = runner.NewRunID()
-	runlog.From(ctx).Info("instances chosen", "instances", slots.Indexes, "why", count.why, "most", count.most, "least", count.least, "run_id", opt.RunID)
-	opt.Subset = sel != nil || len(insts) > 1
+	runlog.From(ctx).Info("instances chosen", "instances", slots.Indexes, "why", share.reason(count, o.instances, slots), "most", count.most, "least", count.least, "run_id", opt.RunID)
+	opt.Subset = sel != nil || used > 1
 	opt.Whole = specFiles(rep)
 	opt.Described = nil
 	opt.Scrub = log.runScrub()
-	rd, err := prepareReceived(ctx, o.received, repoDir, rep, opt.RunID)
+	var rd *receivedDir
+	if o.repeat < 2 {
+		rd, err = prepareReceived(ctx, o.received, repoDir, rep, opt.RunID)
+	}
 	if err != nil {
 		return setup(pathErrorCode(err), "received transcripts: "+err.Error())
 	}
@@ -710,42 +749,51 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 	if rd != nil {
 		shared = &sharedReceived{dir: rd, sums: map[string][32]byte{}}
 	}
-	parts := make([]runner.Part, len(insts))
+	parts := make([]runner.Part, room)
 	placedFiles := append(append([]runner.SpecFile{}, queue.First...), queue.Last...)
 	hidden := runner.SensitiveValues(os.Environ())
 	inputs := localInputs(o, rep.Config)
-	bound := make([][]bindingVariable, len(insts))
+	bound := make([][]bindingVariable, room)
 	checking := time.Since(o.began) - slots.Waited
 	waited := slots.Waited
 	if o.reuse == 0 {
 		var locked time.Duration
-		doc.Prepare, locked, doc.PrepareProblem = place.prepare(ctx, scripts, len(insts), o.upTimeout, hidden, waitingForPrepare("proctor run", stderr))
+		doc.Prepare, locked, doc.PrepareProblem = place.prepare(ctx, scripts, used, o.upTimeout, hidden, waitingForPrepare("proctor run", stderr))
 		waited += locked
 	}
 	progressMu := &sync.Mutex{}
+	far := newTally()
+	log.tally.Store(far)
+	stopTelling := far.tell(farOut)
 	var wg sync.WaitGroup
 	var caught parallel.FirstPanic
-	var testing atomic.Int64
 	var downFailed atomic.Bool
-	testing.Store(int64(len(insts)))
+	testing := newTesting(used, room, queue)
 	treeChange := ""
-	tested := &instancesDoc{Prepare: doc.Prepare, PrepareProblem: doc.PrepareProblem, Runs: make([]instanceRun, len(insts))}
-	testedParts := make([]runner.Part, len(insts))
-	ran := make([]*runner.Runner, len(insts))
-	took := make([]time.Duration, len(insts))
+	tested := &instancesDoc{Prepare: doc.Prepare, PrepareProblem: doc.PrepareProblem}
+	var testedParts []runner.Part
+	testedRuns := make([]instanceRun, room)
+	runners := make([]*runner.Runner, room)
+	took := make([]time.Duration, room)
 	var out *runner.Outcome
 	judge := func() {
 		treeChange = o.tree.readAgain()
-		for _, vars := range bound {
-			inputs.BindingVariables = append(inputs.BindingVariables, vars...)
+		var ran []*runner.Runner
+		for k := range room {
+			if !testing.took[k] {
+				continue
+			}
+			inputs.BindingVariables = append(inputs.BindingVariables, bound[k]...)
+			tested.Runs = append(tested.Runs, testedRuns[k])
+			testedParts, ran = append(testedParts, parts[k]), append(ran, runners[k])
 		}
-		out = runner.Judging{RunID: opt.RunID, Queue: queue, Want: files, Placed: placed, Order: manifestOrder(rep), Scrub: opt.Scrub}.Merge(ran, testedParts)
+		out = runner.Judging{RunID: opt.RunID, Queue: queue, Want: files, Placed: placed, Rounds: o.repeat, Order: manifestOrder(rep), Scrub: opt.Scrub}.Merge(ran, testedParts)
 		tested.finish(opt.Scrub)
 		if out.OnlyOSNotListed(testedParts) {
 			out.ExitCode, out.Result = exitOK, partialResult
 		}
 		if sel != nil {
-			out.Selection = sel
+			out.Selection, out.Unseen = sel, nil
 			if out.ExitCode == exitOK {
 				out.Result = partialResult
 			}
@@ -765,9 +813,15 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 			writeUnfinished(o.reportTo.path, func(w io.Writer) { writeLocalRunDoc(w, stderr, rep, &unfinished, o.tree, inputs, tested) })
 		}
 	}
-	for k := range insts {
+	var grow *growth
+	var code *codeMark
+	if room > used && doc.PrepareProblem == "" {
+		code = markCode(o.tree.repo)
+	}
+	start := func(k int, extra *extraInstance) {
 		wg.Go(func() {
 			defer caught.Catch()
+			defer extra.end()
 			l := lives[k]
 			in := l.in
 			ctx := runlog.With(ctx, "instance", in.Index)
@@ -777,13 +831,13 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 					return
 				}
 				if why := l.stopDown(ctx, o.downTimeout, hidden); why != "" {
-					run.Problem = strings.TrimPrefix(run.Problem+"; "+why, "; ")
+					run.Problem, run.GoneWithout = strings.TrimPrefix(run.Problem+"; "+why, "; "), false
 					downFailed.Store(true)
 				}
 			}()
 			defer func() {
-				tested.Runs[k], testedParts[k] = *run, parts[k]
-				if testing.Add(-1) == 0 {
+				testedRuns[k] = *run
+				if testing.leave(k) {
 					judge()
 				}
 			}()
@@ -791,6 +845,13 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 			fail := func(code int, why string) {
 				runlog.From(ctx).Warn("instance didn't run", "problem", why)
 				run.Problem, run.code = why, code
+				if extra != nil {
+					if ctx.Err() == nil {
+						run.GoneWithout = true
+						fmt.Fprintf(stderr, "proctor run: instance %d didn't start, so the run goes on without it, and its result doesn't change: %s\n", in.Index, safe(opt.Scrub.Clean(why)))
+					}
+					return
+				}
 				parts[k].Code, parts[k].Problem = code, why
 				parts[k].Outcome = runner.InstanceNotStarted(placedFiles, in)
 				run.Specifications = ranIDs(rep, placedFiles)
@@ -809,9 +870,10 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 				return
 			}
 			prefix := ""
-			if len(insts) > 1 {
+			if room > 1 {
 				prefix = fmt.Sprintf("[instance %d] ", in.Index)
 			}
+			starting := time.Now()
 			p, stop := newInstanceProgress(stderr, progressOff, prefix, progressMu)
 			defer stop()
 			if o.reuse > 0 {
@@ -822,11 +884,27 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 						fail(pathErrorCode(err), "instance folder: "+err.Error())
 						return
 					}
+				} else if extra != nil {
+					if err := homeFolder(l.home, in.Dir, ""); err != nil {
+						fail(pathErrorCode(err), "instance folder: "+err.Error())
+						return
+					}
 				}
-				code, why := l.startUp(ctx, o.upTimeout, hidden)
-				if why != "" {
-					fail(code, why)
+				upCtx, upEnds := extra.whileNeeded(ctx, queue)
+				status, why := l.startUp(upCtx, o.upTimeout, hidden)
+				upEnds()
+				if extra != nil && queue.Left() == 0 {
 					return
+				}
+				if why != "" {
+					fail(status, why)
+					return
+				}
+				if extra != nil {
+					if why := code.changed(); why != "" {
+						fail(exitError, why)
+						return
+					}
 				}
 			}
 			written, err := lifecycle.ReadEnvFile(l.envFile)
@@ -845,10 +923,14 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 			bound[k] = bindingVariables(in.Index, b, env)
 			iopt := opt
 			iopt.Instance = &in
-			iopt.Progress = p
-			iopt.Placed, iopt.Instances = placed, len(insts)
+			iopt.Progress = far.following(in.Index, p)
+			if extra != nil {
+				iopt.Progress = onceReady(queue, iopt.Progress)
+			}
+			iopt.Placed, iopt.Instances = placed, max(used, k+1)
 			iopt.Queue = queue
 			iopt.Env = env
+			iopt.Subset = iopt.Subset || extra != nil
 			began := time.Now()
 			rn, err := runner.New(ctx, rep.Config, queue.Files(), b, iopt)
 			if err != nil {
@@ -864,19 +946,54 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 			if shared != nil {
 				rn.SetReceived(shared.writer(in))
 			}
+			if extra != nil && !testing.enter(k) {
+				return
+			}
+			grow.ready(time.Since(starting))
+			extra.join()
 			parts[k].Outcome = rn.Run(ctx)
 			took[k] = time.Since(began)
-			ran[k] = rn
+			runners[k] = rn
+			if extra != nil && ctx.Err() == nil && parts[k].Outcome.NeverReady() {
+				testing.drop(k)
+				fail(exitError, parts[k].Outcome.Readiness)
+				return
+			}
 			run.Specifications = ranIDs(rep, rn.Ran())
 			stoppedPart(&parts[k], rn)
 		})
 	}
+	if code != nil {
+		grow = &growth{code: code, base: base, share: share, queue: queue, testing: testing, far: far, says: stderr, brief: o.brief, room: room, used: used}
+		wg.Go(func() {
+			defer caught.Catch()
+			grow.watch(ctx, func(slots *lifecycle.Slots) *extraInstance {
+				k := grow.used
+				extra := &extraInstance{slots: slots, settled: make(chan struct{})}
+				lives[k] = place.life(scripts, slots.Indexes[0], k+1, &doc.Runs[k])
+				stale[k] = leftUp(lives[k].home)
+				doc.Runs[k].AddedAfterMS = max(time.Since(o.began).Milliseconds(), 1)
+				grow.used++
+				start(k, extra)
+				return extra
+			})
+		})
+	}
+	for k := range used {
+		start(k, nil)
+	}
 	wg.Wait()
+	stopTelling()
 	caught.Raise()
 	if treeChange != "" {
 		fmt.Fprintf(stderr, "proctor run: %s\n", safe(treeChange))
 	}
+	if grow != nil {
+		used = grow.used
+	}
+	doc.Runs, took = doc.Runs[:used], took[:used]
 	doc.finish(opt.Scrub)
+	out.Drivers = runner.WithCheck(out.Drivers, drivers)
 	doc.time(checking, waited, took)
 	if ctx.Err() != nil {
 		out.Aborted = true
@@ -917,19 +1034,26 @@ func logJudged(ctx context.Context, out *runner.Outcome, treeChange string) {
 	log.Warn("run judged", "result", out.Result, "reason", out.Reason, "readiness", out.Readiness, "violations", out.Violations, "tree_change", treeChange)
 }
 
-func planQueue(units []runner.SpecFile, plan lifecycle.Plan, instances int) *runner.Queue {
-	pick := func(idx []int) []runner.SpecFile {
-		out := make([]runner.SpecFile, len(idx))
-		for i, k := range idx {
-			out[i] = units[k]
+func planQueue(units []runner.SpecFile, plan lifecycle.Plan, instances, repeat int) *runner.Queue {
+	var first, last []runner.SpecFile
+	var queued [][]runner.SpecFile
+	for round := range repeat {
+		pick := func(idx []int) []runner.SpecFile {
+			out := make([]runner.SpecFile, len(idx))
+			for i, k := range idx {
+				out[i] = units[k]
+				if repeat > 1 {
+					out[i].Round = round + 1
+				}
+			}
+			return out
 		}
-		return out
+		first, last = append(first, pick(plan.First)...), append(last, pick(plan.Last)...)
+		for _, u := range plan.Units {
+			queued = append(queued, pick(u))
+		}
 	}
-	queued := make([][]runner.SpecFile, len(plan.Units))
-	for i, u := range plan.Units {
-		queued[i] = pick(u)
-	}
-	return runner.NewQueue(pick(plan.First), queued, pick(plan.Last), instances)
+	return runner.NewQueue(first, queued, last, instances)
 }
 
 func ranIDs(rep *integrity.Report, ran []runner.SpecFile) []string {
@@ -1003,6 +1127,12 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 		if len(r.Specifications) > 0 {
 			line += ": " + safe(strings.Join(r.Specifications, ", "))
 		}
+		if r.AddedAfterMS > 0 {
+			line += "; added after " + duration.Format((time.Duration(r.AddedAfterMS) * time.Millisecond).Round(time.Second))
+			if len(r.Specifications) == 0 && r.Problem == "" {
+				line += ", and ran nothing, since no work was left when it was ready"
+			}
+		}
 		if r.Recovered != nil {
 			line += "; the last run here never ran down, so down ran first: " + scriptLine(&r.Recovered.Script)
 		}
@@ -1032,7 +1162,11 @@ func writeInstanceLines(w io.Writer, doc *instancesDoc) {
 		}
 		fmt.Fprintf(w, "Instance:        %s\n", line)
 		if r.Problem != "" && (r.Up != nil || doc.PrepareProblem == "") {
-			fmt.Fprintf(w, "%-17sinstance %d: %s\n", problemLabel(r.code), r.Index, safe(r.Problem))
+			label := problemLabel(r.code)
+			if r.GoneWithout {
+				label = "NOTE"
+			}
+			fmt.Fprintf(w, "%-17sinstance %d: %s\n", label, r.Index, safe(r.Problem))
 		}
 		for _, sr := range []*scriptRun{r.Recovered, r.Up, r.Down} {
 			writeLogTail(w, sr)

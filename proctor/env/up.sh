@@ -37,7 +37,7 @@ mkdir "$work"
 {
 	printf 'environment: github-actions\n'
 	printf 'drivers:\n  cli:\n    PROCTOR_NO_UPDATE_CHECK_env: PROCTOR_NO_UPDATE_CHECK\n'
-	printf '    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --env, PROCTOR_NO_UPDATE_CHECK, --env, SELFCHECK_BINDING, --env, SELFCHECK_ENV_FILE, --]\n' \
+	printf '    wrapper: ["%s", --image, "%s", --ro, "%s", --ro, "%s", --rw, "%s", --env, PROCTOR_NO_UPDATE_CHECK, --env, SELFCHECK_BINDING, --env, SELFCHECK_ENV_FILE, --memory, 3g, --]\n' \
 		"$PROCTOR_SELF_SANDBOX" "$PROCTOR_SELF_IMAGE" "$PROCTOR_CHECKOUT" "$PROCTOR_SELF_PROGRAMS" "$work"
 	printf 'image: { built_digest: "%s", running_digest: "%s" }\n' "$PROCTOR_SELF_BUILT" "$PROCTOR_SELF_IMAGE"
 } >"$binding"

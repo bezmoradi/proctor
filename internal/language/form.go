@@ -47,14 +47,20 @@ type list struct {
 	Set      string   `json:"set,omitempty"`
 	Most     int64    `json:"most"`
 	Items    []item   `json:"items"`
+	Unread   []string `json:"unread,omitempty"`
 }
 
 type item struct {
-	Name    string   `json:"name,omitempty"`
-	Aliases []string `json:"aliases,omitempty"`
-	Memory  string   `json:"memory"`
-	Length  string   `json:"length,omitempty"`
-	Text    string   `json:"text,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Aliases  []string `json:"aliases,omitempty"`
+	Memory   string   `json:"memory"`
+	Length   string   `json:"length,omitempty"`
+	Text     string   `json:"text,omitempty"`
+	Capacity string   `json:"capacity,omitempty"`
+	Set      string   `json:"set,omitempty"`
+	Most     int64    `json:"most,omitempty"`
+	Items    []item   `json:"items,omitempty"`
+	Unread   []string `json:"unread,omitempty"`
 }
 
 type step struct {

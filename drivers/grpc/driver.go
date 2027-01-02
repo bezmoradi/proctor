@@ -201,7 +201,7 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 		if st.Code() == codes.Unimplemented {
 			return protocol.ReadyResult{Detail: fmt.Sprintf("%s: the server doesn't serve the gRPC health service (UNIMPLEMENTED); serve grpc.health.v1, or remove health from the grpc driver's policy", what), Lasting: true}, nil
 		}
-		return protocol.ReadyResult{Detail: fmt.Sprintf("%s failed: %s: %s%s", what, codeName(st.Code()), st.Message(), tlsHint(st.Message()))}, nil
+		return protocol.ReadyResult{Detail: fmt.Sprintf("%s failed: %s: %s%s", what, codeName(st.Code()), st.Message(), tlsHint(st.Message())), Lasting: untrusted(st.Message())}, nil
 	}
 	state := resp.GetStatus().String()
 	return protocol.ReadyResult{Ready: resp.GetStatus() == grpc_health_v1.HealthCheckResponse_SERVING, Detail: fmt.Sprintf("%s answered %s", what, state)}, nil

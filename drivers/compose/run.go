@@ -19,6 +19,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/duration"
+	"github.com/bezmoradi/proctor/protocol/plural"
 )
 
 const (
@@ -122,7 +123,7 @@ func (d *Driver) prepare(p protocol.CallParams) (prepared, error) {
 	case j == nil:
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "job %q isn't declared in the compose driver's policy (%s)", a.Job, argsRule)
 	case len(a.Args) > j.ExtraArgs:
-		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "job %s takes at most %d arguments from a step, not %d (%s)", j.Name, j.ExtraArgs, len(a.Args), argsRule)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "job %s takes at most %s from a step, not %d (%s)", j.Name, plural.Count(j.ExtraArgs, "argument"), len(a.Args), argsRule)
 	case a.Stdin != nil && len(*a.Stdin) > stdinLimit:
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "stdin holds %d bytes; at most %d are allowed (%s)", len(*a.Stdin), stdinLimit, argsRule)
 	}
@@ -210,12 +211,14 @@ func (d *Driver) launch(pr prepared) (*proc, error) {
 	if err != nil {
 		return nil, protocol.Errorf(protocol.CauseDriverFailed, "cannot write the job's Compose file: %v", errors.Join(err, os.RemoveAll(dir)))
 	}
-	argv := []string{"compose", "--project-name", d.conn.project, "--file", filepath.Join(dir, "job.json"), "--project-directory", d.conn.dir, "--progress", "quiet", "run", "-T", "--no-deps", "--name", name, svc.name}
+	argv := []string{"compose", "--project-name", d.conn.project, "--file", filepath.Join(dir, "job.json"), "--project-directory", d.conn.dir, "--progress", "quiet", "run", "-T", "--interactive=" + strconv.FormatBool(pr.stdin != ""), "--no-deps", "--name", name, svc.name}
 	argv = append(argv, pr.args...)
 	cmd := exec.Command(d.docker, argv...)
 	cmd.Env = d.conn.configEnv(d.docker)
 	cmd.Dir = "/"
-	cmd.Stdin = strings.NewReader(pr.stdin)
+	if pr.stdin != "" {
+		cmd.Stdin = strings.NewReader(pr.stdin)
+	}
 	cmd.WaitDelay = time.Second
 	ownGroup(cmd)
 	p := &proc{d: d, j: j, svc: svc, name: name, dir: dir, cmd: cmd, stdout: &capture{}, stderr: &capture{}, waited: make(chan struct{}), stopped: make(chan struct{}), timer: make(chan struct{})}

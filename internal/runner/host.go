@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"proctor/internal/applogs"
 	"proctor/internal/expr"
 	"proctor/internal/integrity"
+	"proctor/internal/lifecycle"
 	"proctor/internal/model"
 	"proctor/internal/parallel"
 	"proctor/internal/runlog"
@@ -569,6 +571,15 @@ func (sess *session) savesStderrIn(h *host, method string, logged bool) string {
 	return ""
 }
 
+func loadNow() string {
+	processors := plural.Count(runtime.NumCPU(), "processor")
+	load, err := lifecycle.LoadAverage()
+	if err != nil {
+		return fmt.Sprintf("; how busy this computer with its %s was can't be told (%v)", processors, err)
+	}
+	return fmt.Sprintf("; this computer's load was %.0f on %s", load, processors)
+}
+
 func (sess *session) launch(ctx context.Context, h *host, policy, conn any, secrets protocol.Secrets, probs *problems) {
 	h.policy, h.conn, h.secrets = policy, conn, secrets
 	var c *protocol.Client
@@ -590,7 +601,7 @@ func (sess *session) launch(ctx context.Context, h *host, policy, conn any, secr
 	h.client = c
 	if !h.repo {
 		logged := runlog.From(ctx).Enabled(ctx, slog.LevelWarn)
-		c.ExplainSilence(sess.scrub.programsUnder, func(method string) string { return sess.savesStderrIn(h, method, logged) })
+		c.ExplainSilence(sess.scrub.programsUnder, func(method string) string { return sess.savesStderrIn(h, method, logged) }, loadNow)
 	}
 	cctx, cancel := context.WithTimeout(ctx, sess.opt.StartTimeout+callMargin)
 	var hello json.RawMessage

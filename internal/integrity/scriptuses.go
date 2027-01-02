@@ -20,6 +20,7 @@ var (
 		feature string
 	}{
 		{regexp.MustCompile(`\bPROCTOR_SHARED_DIR\b`), "environment.shared_dir"},
+		{regexp.MustCompile(`\bPROCTOR_RUN_DIR\b`), "environment.run_dir"},
 		{regexp.MustCompile(`\bPROCTOR_CHECKOUT\b`), "environment.checkout"},
 		{regexp.MustCompile(`\bproctor-spy\b`), "spy"},
 		{regexp.MustCompile(`\bPROCTOR_SPY_FILE\b`), "spy.jsonl"},

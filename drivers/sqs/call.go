@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -26,6 +25,7 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
@@ -588,15 +588,12 @@ var (
 
 func (d *Driver) classify(ctx context.Context, err error, what string) *protocol.Error {
 	var (
-		ae      smithy.APIError
-		ne      net.Error
-		de      *smithy.DeserializationError
-		verify  *tls.CertificateVerificationError
-		unknown x509.UnknownAuthorityError
-		host    x509.HostnameError
-		invalid x509.CertificateInvalidError
-		record  tls.RecordHeaderError
+		ae     smithy.APIError
+		ne     net.Error
+		de     *smithy.DeserializationError
+		record tls.RecordHeaderError
 	)
+	advice := cabundle.Advice(err, cabundle.Setting("ca_bundle in the binding"), "endpoint")
 	switch {
 	case errors.As(err, &ae):
 		code, msg := ae.ErrorCode(), d.scrub(ae.ErrorMessage())
@@ -615,8 +612,8 @@ func (d *Driver) classify(ctx context.Context, err error, what string) *protocol
 		return protocol.Errorf(protocol.CauseQueryError, "%s", detail)
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out", what)
-	case errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &host) || errors.As(err, &invalid):
-		return protocol.Lastingf(protocol.CauseUnreachable, "%s: the endpoint's TLS certificate isn't trusted (set ca_bundle to the CA that signed it): %s", what, d.scrub(rootCause(err)))
+	case advice != "":
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s: %s; %s", what, d.scrub(rootCause(err)), advice)
 	case errors.As(err, &record):
 		return protocol.Lastingf(protocol.CauseUnreachable, "%s: the endpoint doesn't speak TLS; check the endpoint's scheme: %s", what, d.scrub(rootCause(err)))
 	case errors.As(err, &de):

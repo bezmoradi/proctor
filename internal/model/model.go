@@ -624,6 +624,19 @@ const MaxPatternBytes = 1 << 10
 func QuoteRef(value string) string { return "(?:" + regexp.QuoteMeta(value) + ")" }
 
 func MatchPattern(source string) (*regexp.Regexp, error) {
+	return checkPattern(source, pattern.Written, passesEmpty)
+}
+
+func ExcludedPattern(source string) (*regexp.Regexp, error) {
+	return checkPattern(source, pattern.Inside, matchesAlways)
+}
+
+const (
+	passesEmpty   = "it would pass an empty value"
+	matchesAlways = "every text holds a match and the claim can never hold"
+)
+
+func checkPattern(source string, compile func(string) (*regexp.Regexp, error), ifEmpty string) (*regexp.Regexp, error) {
 	if len(source) > MaxPatternBytes {
 		return nil, fmt.Errorf("the pattern is %d bytes, longer than %d; shorten it", len(source), MaxPatternBytes)
 	}
@@ -644,7 +657,7 @@ func MatchPattern(source string) (*regexp.Regexp, error) {
 			return nil, fmt.Errorf("pattern %q has ${%s} inside [...] or \\Q...\\E or right after a backslash, where its value can't be matched as text; move it out", source, names[i])
 		}
 	}
-	return compilePattern(pattern.Written, fmt.Sprintf("%q", source), refs.Resolve(source, func(string) (string, bool) { return QuoteRef("x"), true }))
+	return compilePattern(compile, fmt.Sprintf("%q", source), refs.Resolve(source, func(string) (string, bool) { return QuoteRef("x"), true }), ifEmpty)
 }
 
 const (
@@ -654,18 +667,30 @@ const (
 
 func CompilePattern(written, source string) (*regexp.Regexp, error) {
 	if source == written {
-		return compilePattern(pattern.Written, fmt.Sprintf("%q", written), source)
+		return compilePattern(pattern.Written, fmt.Sprintf("%q", written), source, passesEmpty)
 	}
-	return compilePattern(pattern.Whole, fmt.Sprintf("%q, with its references replaced (%q),", written, source), source)
+	return compilePattern(pattern.Whole, replacedPattern(written, source), source, passesEmpty)
 }
 
-func compilePattern(compile func(string) (*regexp.Regexp, error), shown, source string) (*regexp.Regexp, error) {
+func CompileExcluded(written, source string) (*regexp.Regexp, error) {
+	shown := fmt.Sprintf("%q", written)
+	if source != written {
+		shown = replacedPattern(written, source)
+	}
+	return compilePattern(pattern.Inside, shown, source, matchesAlways)
+}
+
+func replacedPattern(written, source string) string {
+	return fmt.Sprintf("%q, with its references replaced (%q),", written, source)
+}
+
+func compilePattern(compile func(string) (*regexp.Regexp, error), shown, source, ifEmpty string) (*regexp.Regexp, error) {
 	re, err := compile(source)
 	if err != nil {
 		return nil, fmt.Errorf("pattern %s isn't a valid RE2 regular expression: %v; correct it, without lookarounds or backreferences, which RE2 doesn't have", shown, err)
 	}
 	if re.MatchString("") {
-		return nil, fmt.Errorf("pattern %s matches empty text, so it would pass an empty value; require at least one character (for example + instead of *)", shown)
+		return nil, fmt.Errorf("pattern %s matches empty text, so %s; require at least one character (for example + instead of *)", shown, ifEmpty)
 	}
 	return re, nil
 }
@@ -710,6 +735,44 @@ func TextList(v any) ([]string, bool, bool) {
 		return out, true, true
 	}
 	return nil, false, false
+}
+
+const ExcludesPattern = "pattern"
+
+type Exclusion struct {
+	Text    string
+	Pattern bool
+}
+
+func (e Exclusion) Value() any {
+	if e.Pattern {
+		return map[string]any{ExcludesPattern: e.Text}
+	}
+	return e.Text
+}
+
+func exclusion(v any) (Exclusion, bool) {
+	if text, isText := v.(string); isText {
+		return Exclusion{Text: text}, true
+	}
+	m, _ := v.(map[string]any)
+	source, isText := m[ExcludesPattern].(string)
+	return Exclusion{Text: source, Pattern: true}, isText && len(m) == 1
+}
+
+func Exclusions(v any) (list []Exclusion, multi, ok bool) {
+	elems, multi := v.([]any)
+	if !multi {
+		elems = []any{v}
+	}
+	for _, e := range elems {
+		x, ok := exclusion(e)
+		if !ok {
+			return nil, multi, false
+		}
+		list = append(list, x)
+	}
+	return list, multi, true
 }
 
 type CountMatch struct {
@@ -867,7 +930,7 @@ func (e *Expect) Count() int {
 		}
 	}
 	for _, v := range e.Excludes {
-		if texts, _, ok := TextList(v); ok {
+		if texts, _, ok := Exclusions(v); ok {
 			n += len(texts)
 		} else {
 			n++

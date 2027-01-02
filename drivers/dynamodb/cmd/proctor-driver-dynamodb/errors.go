@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -14,6 +13,7 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/redact"
 )
 
@@ -40,12 +40,9 @@ var validationCodes = map[string]bool{
 func (d *driver) classify(ctx context.Context, err error, what string) *protocol.Error {
 	var api smithy.APIError
 	var de *smithy.DeserializationError
-	var unknownCA x509.UnknownAuthorityError
-	var hostErr x509.HostnameError
-	var invalidCert x509.CertificateInvalidError
-	var verify *tls.CertificateVerificationError
 	var netErr net.Error
 	var send *smithyhttp.RequestSendError
+	advice := cabundle.Advice(err, cabundle.Setting("ca_bundle in the binding"), "endpoint")
 	switch {
 	case errors.As(err, &api):
 		code := api.ErrorCode()
@@ -59,8 +56,8 @@ func (d *driver) classify(ctx context.Context, err error, what string) *protocol
 		return protocol.Errorf(protocol.CauseQueryError, "%s", msg)
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil:
 		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out", what)
-	case errors.As(err, &verify) || errors.As(err, &unknownCA) || errors.As(err, &hostErr) || errors.As(err, &invalidCert):
-		return protocol.Lastingf(protocol.CauseUnreachable, "%s: the endpoint's TLS certificate isn't trusted (check ca_bundle): %s", what, d.scrub(err.Error()))
+	case advice != "":
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s: %s; %s", what, d.scrub(err.Error()), advice)
 	case errors.As(err, &netErr) && netErr.Timeout():
 		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out: %s", what, d.scrub(err.Error()))
 	case errors.As(err, &de):

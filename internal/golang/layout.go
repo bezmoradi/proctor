@@ -1,6 +1,7 @@
 package golang
 
 import (
+	"fmt"
 	"go/types"
 	"slices"
 	"strings"
@@ -46,9 +47,14 @@ func (k leafKind) part(name string) string {
 }
 
 type hiddenField struct {
-	name  string
+	names []string
 	of    types.Type
 	blank bool
+}
+
+type arrayField struct {
+	names  []string
+	length int64
 }
 
 type span struct{ from, to int }
@@ -58,6 +64,7 @@ type layout struct {
 	leaves []leaf
 	lists  []listField
 	hidden []hiddenField
+	arrays []arrayField
 	fields []span
 }
 
@@ -96,8 +103,11 @@ func (s *source) newLayout(t types.Type) layout {
 	if isText(t) {
 		return layout{known: true, leaves: textLeaves, lists: []listField{{names: []string{""}}}}
 	}
-	if list, ok := t.Underlying().(*types.Slice); ok && s.fitsList(list.Elem()) {
-		return layout{known: true, leaves: listLeaves, lists: []listField{{names: []string{""}, item: list.Elem()}}}
+	if isList(t) && s.fitsItem(t) {
+		return layout{known: true, leaves: listLeaves, lists: []listField{{names: []string{""}, item: itemOf(t)}}}
+	}
+	if array, ok := t.Underlying().(*types.Array); ok {
+		return s.newArray(array)
 	}
 	fields, ok := t.Underlying().(*types.Struct)
 	if !ok {
@@ -107,23 +117,9 @@ func (s *source) newLayout(t types.Type) layout {
 	for i := range fields.NumFields() {
 		f, from := fields.Field(i), len(out.leaves)
 		if inner := s.layoutOf(f.Type()); inner.known && s.reaches(f) {
-			for _, l := range inner.leaves {
-				l.path = append([]int{i}, l.path...)
-				l.names = s.fieldNames(t, f, i, l.names)
-				out.leaves = append(out.leaves, l)
-			}
-			for _, list := range inner.lists {
-				list.first += from
-				list.path = append([]int{i}, list.path...)
-				list.names = s.fieldNames(t, f, i, list.names)
-				out.lists = append(out.lists, list)
-			}
-			for _, h := range inner.hidden {
-				h.name = "." + f.Name() + h.name
-				out.hidden = append(out.hidden, h)
-			}
+			out.add(inner, i, func(names []string) []string { return s.fieldNames(t, f, i, names) })
 		} else {
-			out.hidden = append(out.hidden, hiddenField{"." + f.Name(), f.Type(), f.Name() == "_"})
+			out.hidden = append(out.hidden, hiddenField{[]string{"." + f.Name()}, f.Type(), f.Name() == "_"})
 		}
 		out.fields = append(out.fields, span{from, len(out.leaves)})
 		if len(out.leaves) > mostLeaves {
@@ -133,25 +129,70 @@ func (s *source) newLayout(t types.Type) layout {
 	return out
 }
 
+func (s *source) newArray(t *types.Array) layout {
+	item := s.layoutOf(t.Elem())
+	if !item.known || !s.fitsItem(t.Elem()) || t.Len() > mostLeaves || t.Len()*int64(len(item.leaves)) > mostLeaves {
+		return layout{}
+	}
+	out := layout{known: true, arrays: []arrayField{{names: []string{""}, length: t.Len()}}}
+	for i := range int(t.Len()) {
+		from := len(out.leaves)
+		out.add(item, i, func(names []string) []string { return prefixed(indexName(i), names) })
+		out.fields = append(out.fields, span{from, len(out.leaves)})
+	}
+	return out
+}
+
+func (l *layout) add(inner layout, at int, named func([]string) []string) {
+	from := len(l.leaves)
+	for _, leaf := range inner.leaves {
+		leaf.path, leaf.names = append([]int{at}, leaf.path...), named(leaf.names)
+		l.leaves = append(l.leaves, leaf)
+	}
+	for _, list := range inner.lists {
+		list.first += from
+		list.path, list.names = append([]int{at}, list.path...), named(list.names)
+		l.lists = append(l.lists, list)
+	}
+	for _, h := range inner.hidden {
+		h.names = named(h.names)
+		l.hidden = append(l.hidden, h)
+	}
+	for _, a := range inner.arrays {
+		a.names = named(a.names)
+		l.arrays = append(l.arrays, a)
+	}
+}
+
+func indexName(i int) string { return fmt.Sprintf("[%d]", i) }
+
+func prefixed(prefix string, names []string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = prefix + name
+	}
+	return out
+}
+
 func (s *source) reaches(f *types.Var) bool {
 	return f.Name() != "_" && (f.Exported() || s.inModule(f.Pkg().Path()))
 }
 
 func (s *source) fieldNames(t types.Type, f *types.Var, i int, inner []string) []string {
-	var out []string
-	for _, name := range inner {
-		out = append(out, "."+f.Name()+name)
-	}
+	out := prefixed("."+f.Name(), inner)
 	if !f.Embedded() {
 		return out
 	}
 	for _, name := range inner {
-		first, _, _ := strings.Cut(strings.TrimPrefix(name, "."), ".")
+		first := strings.TrimPrefix(name, ".")
+		if end := strings.IndexAny(first, ".["); end >= 0 {
+			first = first[:end]
+		}
 		if first == "" {
 			continue
 		}
 		o, index, _ := types.LookupFieldOrMethod(t, true, s.types, first)
-		if _, field := o.(*types.Var); field && index[0] == i {
+		if _, field := o.(*types.Var); field && len(index) > 1 && index[0] == i {
 			out = append(out, name)
 		}
 	}
@@ -190,7 +231,12 @@ func (l layout) unread(s *source, name naming) []proof.Unread {
 	var out []proof.Unread
 	for _, h := range l.hidden {
 		if !h.blank {
-			out = append(out, proof.Unread{Name: name(h.name), Is: unreadType(s, h.of)})
+			out = append(out, proof.Unread{Name: name(h.names[0]), Is: unreadType(s, h.of)})
+		}
+	}
+	for _, a := range l.arrays {
+		for _, field := range a.names {
+			out = append(out, proof.Unread{Name: name(field), Is: a.described(name(field))})
 		}
 	}
 	if len(l.fields) > 0 {
@@ -199,11 +245,18 @@ func (l layout) unread(s *source, name naming) []proof.Unread {
 	return out
 }
 
+func (a arrayField) described(name string) string {
+	if a.length == 0 {
+		return "an array without items"
+	}
+	return fmt.Sprintf("an array, and a rule reads its items with a whole number from 0 to %d, such as %s[0]", a.length-1, name)
+}
+
 func (l layout) hides(s *source, name string) []string {
 	var out []string
 	for _, h := range l.hidden {
 		if !h.blank {
-			out = append(out, name+h.name)
+			out = append(out, name+h.names[0])
 		}
 	}
 	for _, list := range l.lists {

@@ -83,7 +83,7 @@ func (s *source) translating(ctx context.Context, r *Reader, translate func()) e
 }
 
 func newSource(folder string) *source {
-	return &source{folder: folder, files: token.NewFileSet(), layouts: map[types.Type]layout{}, texts: map[string][]byte{}, declared: map[string]*ast.FuncDecl{}}
+	return &source{folder: folder, files: token.NewFileSet(), layouts: map[types.Type]layout{}, fitting: map[types.Type]bool{}, texts: map[string][]byte{}, declared: map[string]*ast.FuncDecl{}}
 }
 
 func (s *source) parse() error {

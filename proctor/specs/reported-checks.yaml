@@ -92,7 +92,7 @@ scenarios:
               - "no-run: exit 1: the pattern stops matching\n"
               - "matches: exit 0: RESULT: PASSED\n"
   - id: RPC-005
-    name: "the refusal of more than 200 commands says that a second driver with official: cli takes the rest, and such a driver does"
+    name: "a cli policy with 500 commands validates and runs, one with 501 is refused with the way out, and validate notes a policy with 450 or more"
     steps:
       - id: commands
         do: cli.run
@@ -101,10 +101,12 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-          contains:
-            $.stdout_text:
-              - "too-many: exit 3: commands declares 201 commands; at most 200 are allowed, so declare the rest under a second driver with official: cli (CLI-01)|RESULT: INVALID\n"
-              - "two-drivers: exit 0: RESULT: PASSED\n"
+            $.stdout_text: |
+              too-many: exit 3: commands declares 501 commands; at most 500 are allowed, so declare the rest under a second driver with official: cli (CLI-01)|RESULT: INVALID
+              below-the-note: exit 0: RESULT: PASSED
+              near: exit 0: driver cli declares 450 of the 500 commands a cli driver may declare. When more are to come, move some that belong together to a second driver with official: cli.|RESULT: PASSED
+              full: exit 0: driver cli declares 500 of the 500 commands a cli driver may declare. When more are to come, move some that belong together to a second driver with official: cli.|RESULT: PASSED
+              run: exit 0: RESULT: PASSED: 0 failed, 0 errors, 0 not run, 1 passed of 1 scenario (exit 0, local, non-authoritative)
   - id: RPC-006
     name: "an invariant on files.tree blames the scenario that left a file in a shared folder, and names the file"
     steps:
@@ -524,3 +526,93 @@ scenarios:
               copies: baseline M-07 M-07 baseline
               == contradictions
               INVALID   MUT-01  proctor/mutants.yaml: mutant M-01: harmless and killed_by contradict each other, since nothing may catch a harmless edit; keep one of them
+  - id: RPC-027
+    name: "proctor diff takes every operation of every official driver as the driver itself declares it: as an act, as a read, or as one that depends on its arguments"
+    steps:
+      - id: kinds
+        do: cli.run
+        with: { command: reported-checks, args: [kinds] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              diff and the drivers differ about 0 operations
+              every kind was compared: True
+  - id: RPC-028
+    name: "an item inserted into a list moves the assertions behind it, those with equal values and presence beside a value too, and no lost, loosened or swapped assertion passes as moved"
+    steps:
+      - id: inserted
+        do: cli.run
+        with: { command: reported-checks, args: [inserted] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |2
+                assertion_weakened   ALONE get: contains $.i[0].t now looks for less of the text: "refused" became "e"
+                assertion_removed    BEFORE get: present $.i[2].id is no longer asserted (1 assertion lost)
+                assertion_weakened   DROPPED get: excludes $.s[0].n no longer excludes "bar": ["foo","bar"] became ["foo"]
+                assertion_removed    EQUALS get: equal $.s[0].ok is no longer asserted (1 assertion lost)
+                assertion_removed    EQUALS get: equal $.s[1].ok is no longer asserted (1 assertion lost)
+                assertion_weakened   FEWER get: any $.s[0].l now matches an element on fewer fields: {"a":1,"b":2} became {"a":1}
+                assertion_weakened   LESS get: contains $.s[0].n now looks for less of the text: "id=7" became "id="
+                assertion_removed    LONGER get: absent $.i[2] is no longer asserted (1 assertion lost)
+                assertion_weakened   LONGTEXT get: excludes $.s[0].n no longer excludes "err": "err" became "err: fatal"
+                assertion_weakened   LOOSER get: at_least $.s[0].n 5 became 1; a smaller value now passes
+                assertion_removed    LOST get: equal $.i[2].n is no longer asserted; equal $.i[2].n "b", on a value holding it, doesn't fix it to what it asserted (1 assertion lost)
+                assertion_removed    ONLY get: present $.i[0].id is no longer asserted (1 assertion lost)
+                assertion_removed    SWAPPED get: present $.i[0].id is no longer asserted (1 assertion lost)
+                assertion_removed    SWAPPED get: present $.i[1].name is no longer asserted (1 assertion lost)
+                assertion_weakened   TOLD get: at_least $.s[0].n 5 became 1; a smaller value now passes
+                assertion_weakened   WEAKER get: at_least $.i[1].q 5 became 1; a smaller value now passes
+                assertion_weakened   WIDER get: matches $.s[0].n's pattern "a+" became ".+"; Proctor can't tell whether the new pattern accepts more, so any change counts as weaker
+                assertion_removed    WIDER get: matches $.s[2].n is no longer asserted (1 assertion lost)
+                ALONE get contains $.i[1].t: (not asserted) -> "refused"
+                BEFORE get equal $.i[2].n: "b" -> "b" at $.i[1].n
+                BEFORE get present $.i[1].id: (not asserted) -> (asserted)
+                DROPPED get equal $.s[1].t: "b" -> "b" at $.s[2].t
+                DROPPED get excludes $.s[2].n: (not asserted) -> ["foo","bar"]
+                EQUALS get equal $.s[3].ok: (not asserted) -> true
+                EQUALS get equal $.s[4].ok: (not asserted) -> true
+                FEWER get any $.s[2].l: (not asserted) -> {"a":1,"b":2}
+                FEWER get equal $.s[1].t: "b" -> "b" at $.s[2].t
+                FIRST get equal $.i[0].n: "a" -> "a" at $.i[1].n
+                FIRST get equal $.i[0].n: (not asserted) -> "new"
+                FIRST get equal $.i[1].n: "b" -> "b" at $.i[2].n
+                LESS get contains $.s[2].n: (not asserted) -> "id=7"
+                LESS get equal $.s[1].t: "b" -> "b" at $.s[2].t
+                LONGER get absent $.i[3]: (not asserted) -> (asserted)
+                LONGER get equal $.i[1].n: "b" -> "b" at $.i[2].n
+                LONGTEXT get equal $.s[1].t: "b" -> "b" at $.s[2].t
+                LONGTEXT get excludes $.s[2].n: (not asserted) -> "err"
+                LOOSER get at_least $.s[2].n: (not asserted) -> 5
+                LOST get equal $.i[1].n: "b" -> "b" at $.i[2].n
+                NESTED get equal $.g[1].i[0].n: "a" -> "a" at $.g[2].i[0].n
+                NESTED get equal $.g[1].i[3].n: "b" -> "b" at $.g[2].i[3].n
+                ONLY get present $.i[2].id: (not asserted) -> (asserted)
+                OTHER get equal $.s[1].t: "b" -> "b" at $.s[2].t
+                OTHER get matches $.s[0].n: "a+" -> "a+" at $.s[1].n
+                OTHER get matches $.s[0].n: (not asserted) -> "c+"
+                OTHER get matches $.s[1].n: "b+" -> "b+" at $.s[2].n
+                PRESENT get equal $.i[1].n: "b" -> "b" at $.i[2].n
+                PRESENT get present $.i[1].id: (asserted) -> (asserted) at $.i[2].id
+                REPEATED get equal $.i[2].r: "u" -> "u" at $.i[3].r
+                REPEATED get equal $.i[4].r: "u" -> "u" at $.i[5].r
+                SWAPPED get present $.i[0].name: (not asserted) -> (asserted)
+                SWAPPED get present $.i[1].id: (not asserted) -> (asserted)
+                TEXT get contains $.i[1].t: "foo" -> "foo" at $.i[2].t
+                TEXT get contains $.i[1].t: (not asserted) -> "new"
+                TEXT get equal $.i[1].r: "u" -> "u" at $.i[2].r
+                TEXT get equal $.i[1].r: (not asserted) -> "x"
+                TOLD get at_least $.s[2].n: (not asserted) -> 5
+                TOLD get equal $.s[1].t: "b" -> "b" at $.s[2].t
+                TWO get equal $.i[1].n: "b" -> "b" at $.i[2].n
+                TWO get equal $.i[1].n: (not asserted) -> "x"
+                TWO get equal $.i[2].n: "c" -> "c" at $.i[4].n
+                TWO get equal $.i[3].n: (not asserted) -> "y"
+                WEAKER get at_least $.i[2].q: (not asserted) -> 4
+                WEAKER get equal $.i[1].n: "b" -> "b" at $.i[2].n
+                WIDER get equal $.s[2].t: "b" -> "b" at $.s[3].t
+                WIDER get matches $.s[1].n: (not asserted) -> "a+"
+                WIDER get matches $.s[3].n: (not asserted) -> "a+"

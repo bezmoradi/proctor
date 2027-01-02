@@ -40,7 +40,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 3
-            $.stdout_json.errors: ["--only names r-001, NOPE, but no scenario, table, table case or specification has that id; did you mean R-001?"]
+            $.stdout_json.errors: ["--only names r-001, NOPE, but no scenario, table, table case or specification has that id or file; r-001: did you mean R-001?"]
   - id: AUD-005
     name: a command that reads the working tree refuses a -c that names no file, and a repository with no proctor/proctor.yaml, as a usage error (exit 3, MODE-01), not as an integrity violation
     steps:

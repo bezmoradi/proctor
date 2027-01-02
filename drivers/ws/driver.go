@@ -301,7 +301,8 @@ func (d *Driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	}
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return protocol.ReadyResult{Detail: fmt.Sprintf("GET %s failed (%s): %v%s", d.readyPath, dialCause(err), err, tlsHint(err))}, nil
+		e := failed(err, fmt.Sprintf("GET %s failed (%s)", d.readyPath, dialCause(err)), err.Error())
+		return protocol.ReadyResult{Detail: e.Message, Lasting: e.Data.Lasting}, nil
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	resp.Body.Close()

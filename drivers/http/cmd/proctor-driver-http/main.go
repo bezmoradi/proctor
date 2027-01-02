@@ -387,7 +387,8 @@ func (d *driver) Ready(ctx context.Context) (protocol.ReadyResult, error) {
 	req.Header.Set("User-Agent", d.userAgent)
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return protocol.ReadyResult{Detail: fmt.Sprintf("GET %s failed (%s): %v%s", d.readyPath, requestCause(err), err, tlsHint(err))}, nil
+		e := failed(requestCause(err), err, fmt.Sprintf("GET %s failed (%s)", d.readyPath, requestCause(err)))
+		return protocol.ReadyResult{Detail: e.Message, Lasting: e.Data.Lasting}, nil
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyBytes))
 	resp.Body.Close()

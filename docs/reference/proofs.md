@@ -93,6 +93,7 @@ A rule is an expression in Go's syntax that is true or false. It takes:
 - a field of a struct, as `account.limit` or `result.spent`, unexported ones too. A field of an embedded struct has its short name and its full one, as in Go: `shop.limit` and `shop.Account.limit`;
 - in `ensures` and `refuses`, `after(account.spent)`: a field of the struct a pointer parameter or receiver points to, as the function leaves it. `account.spent` stays the value before the call;
 - `nil`, which an error, a pointer or a list is compared with: `err == nil`, `account != nil`, `x == nil`. A rule can't read an error's text, or compare two errors;
+- an item that is a struct, or a struct in one, compared with another by `==` or `!=`, as in `after(p)[0] == p[1]`. As in Go, they are equal when every field is, so the rule is INVALID when a rule can't read one of the fields, such as a fraction, or when one is a list, for which Go has no `==`. Compare the other fields one by one then. A parameter or result that is a struct itself has no `==` in a rule: compare its fields, as in `door.kind == doors[0].kind && door.target == doors[0].target`;
 - items of a list and bytes of a text, and the words for them ([Rules about lists and text](#rules-about-lists-and-text));
 - whole numbers, `true` and `false`;
 - `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!` and parentheses.
@@ -149,7 +150,7 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 | `sorted(x)` | no item is larger than a later one |
 | `count(x, v)` | how many items equal `v` |
 | `sameItems(x, y)` | both hold the same items, each as often, in any order |
-| `apart(x, y)` | the two lists share no memory. The room a slice has to spare counts too: `m[:1]` and `m[1:2]` have no item in common, but aren't apart, since `append` to the first writes the second. `m[:1:1]` has no room to spare |
+| `apart(x, y)` | the two lists share no memory. The room a slice has to spare counts too: `m[:1]` and `m[1:2]` have no item in common, but aren't apart, since `append` to the first writes the second. `m[:1:1]` has no room to spare. Both are parameters, results or fields of one, not lists that an item holds, such as `rules[0].words` |
 | `after(x)` | in `ensures` and `refuses`: the items of the parameter `x` when the function ends. `x` stays the list the caller gave |
 | `before(x)` | only in a [rule at a loop](#rules-at-a-loop): the parameter `x` as the caller gave it. There `x` is the list at that moment |
 | `'a'`, `"abc"` | a character is its number, and a text is compared with a constant by `==` and `!=` |
@@ -166,9 +167,9 @@ A list is a Go slice. These words work on a list, on a list in a struct, such as
 
 **A rule that can read outside a list is INVALID** ([PRF-03](rules.md#proofs-prf)), and the message shows a list for which it does. When Proctor first finds an input that breaks a rule or makes the function panic, it answers BROKEN with that input instead. Put a condition before the read: `len(x) > 0 && x[0] > 0` or `len(x) == 0 || x[0] > 0`. An earlier rule of `requires` guards the later ones, all of `requires` guards `ensures`, and the ends of `every` and `some` guard the rule in them.
 
-**Two lists can share memory**, as in Go: `Copy(m[1:3], m[0:2])` gives a function two lists with one item in common. A proof covers such calls too, unless `requires` says `apart(x, y)`.
+**Two lists can share memory**, as in Go: `Copy(m[1:3], m[0:2])` gives a function two lists with one item in common. A proof covers such calls too, unless `requires` says `apart(x, y)`. So can two lists that items hold, such as `rules[0].words` and `rules[1].words`, and no rule can rule that out: say under `requires` what you need to know of their items instead.
 
-A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, `y = [0, 3] (y[0] is x[1])` shares memory with `x`, and `y = [6] (y[0] is the spare x[0])` with the room `x` has to spare. Proctor looks for short lists with small items first: up to 3 items or bytes each, or fewer when a function has many lists and texts. When that shows no break, it lets Z3 choose the lengths, with room for 64 items and bytes in all, and then looks for a shorter case. The input shown isn't always the shortest, and a break that only longer lists show can stay UNKNOWN.
+A list that breaks a rule is shown as `x = [1, 0]`, one of structs as `x = [{Price: 1, Paid: true}]`, and a text quoted, as `s = "a\xff"`. `x = nil` is a nil list and `x = []` an empty one that isn't nil. What Go code can't see from the items is said behind them: `x = [1, 0] (spare [7])` has room for one more item, which holds 7, `y = [0, 3] (y[0] is x[1])` shares memory with `x`, and `y = [6] (y[0] is the spare x[0])` with the room `x` has to spare. Proctor looks for short lists with small items first: up to 3 items or bytes each, or fewer when a function has many lists and texts. When that shows no break, it lets Z3 choose the lengths, with room for 64 items and bytes in all, and then looks for a shorter case. The input shown isn't always the shortest, and a break that only longer lists show can stay UNKNOWN. The same is said of lists that items hold, as in `rules = [{words: ["a"]}, {words: ["a"]}] (rules[1].words[0] is rules[0].words[0])`, for the first three of them.
 
 ### Wrong results
 
@@ -321,7 +322,7 @@ An entry whose line no loop of the function has is INVALID ([PRF-03](rules.md#pr
 
 What another language's driver translates is up to that driver.
 
-- functions and methods with any number of parameters and results, of the types `bool`, `int`, `uint`, their sized forms such as `int8` and `uint64`, `string`, slices, types declared over them, structs, and `error`. A function without results is translated when a pointer or a slice parameter lets its caller see what it did;
+- functions and methods with any number of parameters and results, of the types `bool`, `int`, `uint`, their sized forms such as `int8` and `uint64`, `string`, slices, arrays, types declared over them, structs, and `error`. A function without results is translated when a pointer or a slice parameter lets its caller see what it did;
 - constants, also of other packages;
 - local variables, assignments, `++` and `--`, `if` and `else`, `switch` with `fallthrough`, `return`, blocks, and `panic` with a constant or a translated value;
 - the operators on whole numbers and truth values, and conversions between whole-number types;
@@ -333,7 +334,8 @@ What another language's driver translates is up to that driver.
 - one pointer to a struct as a parameter or receiver, and the address of a local struct passed to a call ([Pointers](#pointers));
 - errors made by `errors.New` and `fmt.Errorf`, and `nil` ([Errors](#errors));
 - slices and text: `len`, `cap`, indexes, slicing, writing an item or a field of one, `append`, `copy`, `make`, `clear`, slices written out, `+` and `+=` between texts, conversions between a text and `[]byte`, and `==` of a slice with `nil` and of a text with a text ([Lists and text](#lists-and-text));
-- `for` loops, `range` over a number or a slice, `break` and `continue` ([Loops](#loops)).
+- arrays ([Arrays](#arrays));
+- `for` loops, with a condition or without one, `range` over a number, a slice or an array, `break` and `continue` ([Loops](#loops)).
 
 A division by zero, a negative shift count, a field read or written through a nil pointer, an index or a slice outside its bounds, a length or capacity `make` can't take and a reached `panic` make the function panic. Anything else, such as a map, a label, `defer`, or an interface other than `error`, gives UNKNOWN, also in a branch that no input reaches.
 
@@ -343,7 +345,7 @@ Go leaves open whether a value is read before or after a call in the same statem
 
 ### Lists and text
 
-A slice or a text can have any length: a function that reads its items without a loop is settled for all of them. nil and an empty slice are told apart, and slices that share memory share it in the formula too.
+A slice or a text can have any length: a function that reads its items without a loop is settled for all of them. nil and an empty slice are told apart, and slices that share memory share it in the formula too. The items of a slice can be slices, or structs that hold some, as deep as you like: `grid[0][1]` and `rules[0].words[1]` are items too.
 
 A write to an item is seen by every slice that shares it, the caller's too, and `after(x)` shows it to a rule. `append` works as in Go:
 
@@ -358,7 +360,7 @@ A write to an item is seen by every slice that shares it, the caller's too, and 
 
 These give UNKNOWN:
 
-- slices of slices, slices of errors or pointers, slices of structs that hold a slice or an error, slices of `struct{}`, arrays, and pointers to an item;
+- slices of errors or pointers, slices of structs that hold an error, slices of a generic struct, such as `[]Box[int]`, a slice whose items hold more of itself, such as `[]Tree` for `type Tree struct{ Kids []Tree }`, slices of `struct{}`, and pointers to an item;
 - a write of a whole struct that holds an array, when a slice the function takes could be a part of that array ([Structs](#structs));
 - a pointer beside a slice whose items hold the pointer's struct, such as `func Put(p *point, x []point)`: the pointer could point to an item;
 - `range` over a text, which gives characters and not bytes, `<` between texts, `[]rune(s)` and `string(r)` of a character;
@@ -384,7 +386,7 @@ Any other loop is settled by [rules at the loop](#rules-at-a-loop), those Procto
 
 A struct may hold fields of types Proctor doesn't translate, such as fractions, maps or pointers. They can be set from a constant and copied with the struct. Reading one, comparing it or naming it in a rule isn't possible, and the comparison with the compiled function gives it its zero value and doesn't look at it afterwards. The same holds for an unexported field of a type of another module. A struct with more than 256 values isn't translated.
 
-A caller can give a function a slice of an array that sits in a struct, such as `q.small[:1]`. Writing the whole struct then changes the items of that slice, and Proctor doesn't follow arrays. So such a write is UNKNOWN when it reaches the caller's memory, through the pointer or an item of a slice, with an assignment, `copy`, `append` or `clear`, and the items of the array have the type of the items of a slice the function takes. Write the fields that change one by one, as in `q.items = nil`, or leave the array out of the struct.
+A caller can give a function a slice of an array that sits in a struct, such as `q.small[:1]`. Writing the whole struct then changes the items of that slice, and Proctor doesn't follow a slice into the array it is a part of. So such a write is UNKNOWN when it reaches the caller's memory, through the pointer or an item of a slice, with an assignment, `copy`, `append` or `clear`, and the items of the array have the type of the items of a slice the function takes. Write the fields that change one by one, as in `q.items = nil`, or leave the array out of the struct.
 
 ### Calls
 
@@ -404,12 +406,28 @@ It doesn't read their source: it holds its own meaning of each, which the [compa
 A package-level variable counts as its first value when Proctor sees that nothing can change it:
 
 - its name is unexported, since any other package can write an exported one;
-- its first value is written out with constants: a number, a truth, a text, a struct of these, or a slice of any of them, such as `var closed = []string{"exec", "write"}`;
+- its first value is written out with constants: a number, a truth, a text, a struct of these, or a slice or an array of any of them, such as `var closed = []string{"exec", "write"}`;
 - nothing in its package assigns to it or a part of it, or takes its address;
 - no file of the module can write it without Go's syntax: no assembly names it, in its package or another one, no `//go:linkname` gives it a second name or another package's name, and no `.syso` or C file holds its full name. Proctor compares names, so assembly that only reads the variable counts too, and assembly that doesn't name it doesn't count. A file it can't judge, such as assembly that includes a file that isn't there, counts as one that writes it;
-- a slice is only read: with an index, `range`, `len` or `cap`, copied with `copy` or `append(x, closed...)`, compared with `nil`, or given to `slices.Contains`, `slices.Equal` or a function of the module that only reads it in turn. Returning it, putting it in another variable or field, or a part such as `closed[1:]` is enough to refuse it, since that memory could be written later.
+- a slice is only read: with an index, `range`, `len` or `cap`, copied with `copy` or `append(x, closed...)`, compared with `nil`, or given to a function of the module that only reads it in turn, to `slices.Contains`, `slices.Equal`, `BinarySearch`, `Clone`, `Compare`, `Concat`, `Index`, `IsSorted`, `Max`, `Min` or `Repeat`, or to `strings.Join`. Returning it, putting it in another variable or field, or a part such as `closed[1:]` is enough to refuse it, since that memory could be written later.
 
 Any other one is UNKNOWN, and the reason names the line that could change it. "Nothing" means nothing in the build that `go build` makes here: `-tags`, another platform and `-ldflags -X` can change the variable without a trace in it, so PROVEN then has a line `trusts:` that says by what ([What a proof trusts](#what-a-proof-trusts)). Of the module's own files Proctor reads those that a build can take in: the ones in folders with Go code, and every C file and header too once a package uses cgo. That includes folders whose name starts with a dot, and the folder behind a link, since `go build` takes both when a package imports them. A folder you may not read is passed over. A folder with a `go.mod` of its own is another module, and counts only when `go.work` uses it or a `replace` names its folder, wherever that folder lies: the reason gives a file outside your module by its path from there, such as `../other/other.go:5`. The files of downloaded modules aren't read: one that names your module's variable in a `//go:linkname` or in assembly can change it unseen. To prove another build, set its flags in `GOFLAGS`, which Proctor passes on. An error variable has [rules of its own](#errors).
+
+### Arrays
+
+An array counts as one value for each of its items, and a rule names them one by one with a whole number: `rates[0]`, `tiers[0].rates[1]`, `after(house.doors[1].kind)`. A rule can't read `rates[i]`, `len(rates)` or a whole array by its name, except that items of a list compare their arrays with `==`, as in `tiers[0].rates == tiers[1].rates`.
+
+The function may read an item at any index, write one at a constant index, go through an array with `range`, which reads none of it, as in Go, when the loop takes only the index and no call stands in the array's expression, write one out, and compare two. These give UNKNOWN:
+
+- a write at an index that isn't a constant;
+- a part of an array, such as `rates[1:]`, and a pointer to an array;
+- an array with more than 256 values, or whose items a slice couldn't hold, such as errors;
+- a loop over an array of more than about 50 items, since comparing each of its turns with the compiled function would take too much memory. A proof with a loop over 48 items takes about 2.5 GB;
+- a write to an array in an item of a list or behind a pointer while the function also takes a list that could be a part of that array, and a write to such a list. Given `tiers[0].rates[:]` for that list, one write changes both.
+
+### Numbers with fractions
+
+`float32`, `float64` and complex numbers aren't translated, so a function that calculates with them is UNKNOWN. This is on purpose. They round at every step, and the solver then has to follow each bit of every rounding: for three amounts, it couldn't decide in 20 seconds that their mean is at most the largest amount allowed, or that a higher price never makes a product smaller. Nearly every such proof would end UNKNOWN after a long wait. Count in whole numbers instead, such as cents, or check the function with a [table](../guides/specifications.md#tables).
 
 ### Pointers
 
@@ -465,7 +483,7 @@ PROVEN also needs one real input that meets `requires` by exact numbers, without
 
 When Proctor can't finish the comparison, for example because Z3 finds no input that takes a branch, the result is UNKNOWN. The reason starts with `not proven: the rules hold in Proctor's formulas, but it couldn't finish comparing the formulas with the compiled function`, and names what is missing. That is no weaker kind of PROVEN: a wrong formula would say the same.
 
-An input that takes more than 50,000 steps, where every item written counts as one, isn't compared. Nor is one that needs over 100 items and bytes more than the shortest that `requires` allows, unless the function was settled by rules at its loops. When every input Proctor tries takes too many steps, the result is UNKNOWN.
+An input that takes more than 50,000 steps, where every item written counts as one, isn't compared. Nor is one that needs over 100 items and bytes more than the shortest that `requires` allows, unless the function was settled by rules at its loops. When every input Proctor tries takes too many steps, or every one that takes some branch, the result is UNKNOWN. So it is when Z3 finds an input that may break a rule and that input takes too many steps to check.
 
 When a comparison fails, the result is UNKNOWN, with the input and both outcomes: that is a mistake in Proctor, so please report it. For a function a [language driver](language-programs.md) translates, it is one in the driver, and the message names it.
 

@@ -664,6 +664,6 @@ scenarios:
           equal: { $.exit_code: 0 }
           contains:
             $.stdout_text:
-              - "\n           cause: no failed first: equal $.exit_code: value differs: expected 0, got 1\n"
-              - "\nrun: exit 1\nPROCTOR FAIL: R-002 step no: equal $.exit_code: value differs: expected 0, got 1\n"
+              - "\n           cause: no failed first: equal $.exit_code: value differs: expected 0, got 1; $.std"
+              - "\nrun: exit 1\nPROCTOR FAIL: R-002 step no: equal $.exit_code: value differs: expected 0, got 1; $.stdout_text ends with \"no\"\n"
               - "\nbrief: exit 1\n"

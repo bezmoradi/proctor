@@ -41,8 +41,10 @@ proofs:
 project: shop
 manifest: manifest.yaml
 environment: { up: env/up.sh, down: env/down.sh }
-requires: { proctor: "0.32" }
+requires: { proctor: "<series>" }
 ```
+
+`<series>` is the release series of your `proctor`, such as `"0.32"` ([Requirements](../guides/install.md#requirements)).
 
 The two scripts must exist and be executable, but `proctor prove` never runs them. With [specifications](#test-the-program), the manifest also lists those.
 
@@ -246,12 +248,14 @@ A list is a stretch of a memory. Its item `i` is at the address `start` + `i`. T
 | `start`, `length`, `capacity` | the names of `int64` variables: where it starts, how many items it has, and for how many it has room, which is `length` or more. A list in `given` has them among `params`, one in `returned` among `params` or `results`, and one at a loop among the loop's `variables` |
 | `set` | the name of a `bool` variable: 0 when the list is nil. Then the other three are 0. It may have the name of its list, which a rule then reads as the list |
 | `most` | required: the greatest capacity the list can have, from 1 to 281474976710656 (2^48) |
-| `items` | required: one entry for a list of plain values, `{"memory": "numbers"}`. For a list of objects, one for each field, with the field's `name` after a dot, as `.price`, and a memory of its own |
+| `items` | required: one entry for a list of plain values, `{"memory": "numbers"}`. For a list of objects, one for each field, with the field's `name` after a dot, as `.price`, and a memory of its own. An item of an array in such an object is a field too, with its index in brackets, as `.rates[0]` |
+| `unread` | for a list of objects: the names of the fields that `items` leaves out, such as `[".price"]`, so that no rule compares two objects with `==` as if those fields weren't there. It can't stand beside items that are single values. Give every name a rule could use for such a field |
 | `aliases`, `unnamed`, `within` | as for a variable |
 
 - **A list without spare room**, as in most languages, still needs a `capacity`. For a parameter, take it as a value of its own and ignore the items behind the list. For a new list, make it equal to the length.
 - **A text** is a list of its bytes, in a `uint8[]` memory, without `capacity` and `set`.
 - **An item that is text** has three memories: `memory` for where each text starts and `length` for how long it is, both `int64[]`, and `text` for the bytes, `uint8[]`.
+- **An item that is a list** has `memory` for where each list starts, `length` and `capacity`, all three `int64[]`, `set`, a `bool[]`, and `most` and `items`, with the meaning they have for a list. `unread` may stand there too. `items` can hold lists in turn, up to 8 deep. Lists that items hold and that share a type share its memory, with the other lists of that type too. A memory holds one kind of value in the whole answer: single values, the starts of texts or lists, lengths, capacities or nil marks. Wherever a memory of starts is named, the same `length`, `text`, `capacity`, `set`, `most` and memories of `items` go with it.
 - **To write an item**, assign the memory: `numbers` becomes `put(numbers, address, item)`.
 - **To make a new list**, take its `start` and `capacity` from a `room` step, then write its items from `start` on. When the language gives no spare room, both `values` of `room` are the length. Use `room` for the memory a new list takes, and `any` for every other number the language leaves open.
 
@@ -283,14 +287,14 @@ Call the real function with exactly that input and report what it did. **Never c
 | Member of an outcome | Meaning |
 |---|---|
 | `values` | one for each of `results`. One `within` a nil pointer isn't compared |
-| `items` | for each list of `returned`, and each entry of its `items`, the list's items now. An item that is text gives two entries: the lengths, then the bytes of all texts in one list |
+| `items` | for each list of `returned`, and each entry of its `items`, the list's items now. An item that is text gives two entries: the lengths, then the bytes of all texts in one list. An item that is a list gives the lengths, then 1 or 0 for whether each is set, then the entries of its own `items`, each with the items of all these lists one after another |
 | `memories` | for each of `memories`, the caller's items after the call, as many as the case gave |
 | `panic` | instead of these three, when the function failed: the `what` of the `panic` step it corresponds to |
 | `turns` | for each turn of each loop without `called`, in the order they ran, at most the first 64: `loop`, and `values`, `items` and `memories` as above, for the loop's `variables` and `lists`. They are taken after `test`, when the condition holds and before `body` starts. A function that panics still reports the turns before |
 
 `loop` is the loop's number. Loops count from 0 in the order of the steps: a loop comes before those in its `test`, then its `body`, then its `after`.
 
-For the variable a list names as its `start`, report the address the case gave, or `"-1"` when the list lies in new memory, has no room or is a text. Report a list's `capacity` as the case gave it, too; for new memory it isn't compared.
+For the variable a list names as its `start`, report the address the case gave, or `"-1"` when the list lies in new memory, has no room or is a text. Report a list's `capacity` as the case gave it, too; for new memory it isn't compared. The same holds for the start and the capacity of a list that an item holds, in `memories`.
 
 **To observe the turns,** use what a debugger uses, such as `sys.settrace` in Python or `debug.sethook` in Lua, which call you at each line with the local variables. Or run a copy of the source with a call added at the start of the loop's body. A program that can't observe the turns must answer `unsupported` for the loop.
 

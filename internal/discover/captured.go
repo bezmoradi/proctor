@@ -101,7 +101,7 @@ func claimsIn(ex *model.Expect, kind, target string, claim *int) bool {
 		return ok && isText && claimAt(claim, multi, len(texts))
 	case "excludes":
 		v, ok := ex.Excludes[target]
-		texts, multi, isText := model.TextList(v)
+		texts, multi, isText := model.Exclusions(v)
 		return ok && isText && claimAt(claim, multi, len(texts))
 	case "keys":
 		return holdsPath(ex.Keys, target, claim)

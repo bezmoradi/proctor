@@ -16,6 +16,7 @@ type value struct {
 	vars   []proof.Variable
 	stored bool
 	given  string
+	array  types.Type
 	null   bool
 	text   *string
 	to     *pointer
@@ -208,7 +209,7 @@ func (t *translator) follow(v value, path []int, e ast.Expr) (value, error) {
 			return value{}, t.unsupported("a value of type "+t.src.typeName(v.of), e.Pos())
 		}
 		at := l.fields[i]
-		out := value{of: fields.Field(i).Type(), parts: v.parts[at.from:at.to], stored: v.stored}
+		out := value{of: fields.Field(i).Type(), parts: v.parts[at.from:at.to], stored: v.stored, array: v.array}
 		if v.given != "" {
 			out.given = v.given + "." + fields.Field(i).Name()
 		}
@@ -248,6 +249,9 @@ func (t *translator) address(e *ast.UnaryExpr, of types.Type) (value, error) {
 func (t *translator) literal(e *ast.CompositeLit, of types.Type) (value, error) {
 	if isList(of) {
 		return t.listed(e, of)
+	}
+	if isArray(of) {
+		return t.arrayLiteral(e, of)
 	}
 	fields, ok := of.Underlying().(*types.Struct)
 	l := t.src.layoutOf(of)

@@ -69,6 +69,7 @@ type Judging struct {
 	Queue  *Queue
 	Want   []SpecFile
 	Placed map[string]bool
+	Rounds int
 	Order  map[string]int
 	Scrub  *SharedScrub
 }
@@ -81,7 +82,7 @@ func (j Judging) Combine(runners []*Runner, parts []Part) *Outcome {
 	return j.judge(runners, parts, combine)
 }
 
-func (j Judging) judge(runners []*Runner, parts []Part, join func(string, []Part, []SpecFile, map[string]bool, map[string]int) *Outcome) *Outcome {
+func (j Judging) judge(runners []*Runner, parts []Part, join func(Judging, []Part) *Outcome) *Outcome {
 	for k, rn := range runners {
 		if rn != nil {
 			rn.scanLogAgain(parts[k].Outcome)
@@ -93,10 +94,17 @@ func (j Judging) judge(runners []*Runner, parts []Part, join func(string, []Part
 		}
 	}
 	addLeftOver(j.Queue, parts)
-	out := join(j.RunID, parts, j.Want, j.Placed, j.Order)
+	out := join(j, parts)
+	if out.Summary.NotRun == 0 {
+		out.Unseen = unseenBy(runners, j.Want)
+	}
 	(&Runner{scrub: j.Scrub.s}).scrubOutcome(out)
 	out.Summary.IntegrityViolations = append([]string{}, out.Violations...)
 	return out
+}
+
+func (o *Outcome) NeverReady() bool {
+	return o.Readiness != TargetReady && len(o.Violations) == 0
 }
 
 func addLeftOver(queue *Queue, parts []Part) {
@@ -131,13 +139,13 @@ func AddNotRun(o *Outcome, specs []SpecFile, reason, message string) {
 		for _, sc := range f.Spec.Scenarios {
 			res := notRunScenario(f.Path, sc, reason)
 			res.Message = message
-			o.add(f.Path, sc, res)
+			o.add(f, sc, res)
 		}
 	}
 }
 
-func merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, order map[string]int) *Outcome {
-	out := &Outcome{RunID: runID, Scenarios: []ScenarioResult{}}
+func merge(j Judging, parts []Part) *Outcome {
+	out := &Outcome{RunID: j.RunID, Scenarios: []ScenarioResult{}}
 	var targets []string
 	setupCode := 0
 	ready, checked := true, false
@@ -204,8 +212,8 @@ func merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 		}
 	}
 	out.Target = strings.Join(targets, ", ")
-	out.sortResults(want, placed, order)
-	out.checkCoverage(want, placed, parts)
+	out.sortResults(j.Want, j.Placed, j.Order)
+	out.checkCoverage(j.Want, j.Placed, parts, max(j.Rounds, 1))
 	out.summarizeOnce()
 	s := &out.Summary
 	switch {
@@ -225,14 +233,14 @@ func merge(runID string, parts []Part, want []SpecFile, placed map[string]bool, 
 
 var resultNames = map[int]string{0: "passed", 1: "failed", ExitError: "error", ExitInvalid: "invalid", ExitIntegrity: "integrity_violation"}
 
-func combine(runID string, parts []Part, want []SpecFile, placed map[string]bool, order map[string]int) *Outcome {
+func combine(j Judging, parts []Part) *Outcome {
 	if len(parts) != 1 || parts[0].Outcome == nil {
-		return merge(runID, parts, want, placed, order)
+		return merge(j, parts)
 	}
 	p := parts[0]
 	out := p.Outcome
-	out.sortResults(want, nil, order)
-	out.checkCoverage(want, nil, parts)
+	out.sortResults(j.Want, nil, j.Order)
+	out.checkCoverage(j.Want, nil, parts, 1)
 	out.Summary = Summary{}
 	out.finish()
 	out.ExitCode = WorseExit(out.ExitCode, p.Code)
@@ -254,10 +262,12 @@ func (o *Outcome) sortResults(want []SpecFile, placed map[string]bool, order map
 			pos[resultKey(f.Path, table, sc.ID)] = i
 		}
 	}
-	before := func(specA, specB, keyA, keyB string, inA, inB int) bool {
+	before := func(specA, specB, keyA, keyB string, roundA, roundB, inA, inB int) bool {
 		switch {
 		case order[specA] != order[specB]:
 			return order[specA] < order[specB]
+		case roundA != roundB:
+			return roundA < roundB
 		case placed[specA] && inA != inB:
 			return inA < inB
 		}
@@ -265,7 +275,7 @@ func (o *Outcome) sortResults(want []SpecFile, placed map[string]bool, order map
 	}
 	sort.SliceStable(o.Scenarios, func(i, j int) bool {
 		a, b := o.Scenarios[i], o.Scenarios[j]
-		return before(a.Spec, b.Spec, resultKey(a.Spec, a.tableKey, a.ID), resultKey(b.Spec, b.tableKey, b.ID), a.Instance, b.Instance)
+		return before(a.Spec, b.Spec, resultKey(a.Spec, a.tableKey, a.ID), resultKey(b.Spec, b.tableKey, b.ID), a.Round, b.Round, a.Instance, b.Instance)
 	})
 	firstRow := func(t TableResult) string {
 		if len(t.Rows) == 0 {
@@ -275,11 +285,11 @@ func (o *Outcome) sortResults(want []SpecFile, placed map[string]bool, order map
 	}
 	sort.SliceStable(o.Tables, func(i, j int) bool {
 		a, b := o.Tables[i], o.Tables[j]
-		return before(a.Spec, b.Spec, firstRow(a), firstRow(b), a.Instance, b.Instance)
+		return before(a.Spec, b.Spec, firstRow(a), firstRow(b), a.Round, b.Round, a.Instance, b.Instance)
 	})
 }
 
-func (o *Outcome) checkCoverage(want []SpecFile, placed map[string]bool, parts []Part) {
+func (o *Outcome) checkCoverage(want []SpecFile, placed map[string]bool, parts []Part, rounds int) {
 	ran := 0
 	for _, p := range parts {
 		if p.Outcome != nil {
@@ -295,9 +305,9 @@ func (o *Outcome) checkCoverage(want []SpecFile, placed map[string]bool, parts [
 		if f.Spec == nil {
 			continue
 		}
-		expect := 1
+		expect := rounds
 		if placed[f.Path] {
-			expect = ran
+			expect = ran * rounds
 		}
 		for _, sc := range f.Spec.Scenarios {
 			table, name := "", sc.ID
@@ -309,7 +319,7 @@ func (o *Outcome) checkCoverage(want []SpecFile, placed map[string]bool, parts [
 			case n < expect:
 				missing = append(missing, f.Path+": "+name)
 				if n == 0 {
-					o.add(f.Path, sc, notRunScenario(f.Path, sc, ReasonNotStarted))
+					o.add(f, sc, notRunScenario(f.Path, sc, ReasonNotStarted))
 				}
 			case n > expect:
 				twice = append(twice, f.Path+": "+name)
@@ -357,7 +367,7 @@ func (o *Outcome) summarizeOnce() {
 			keys = append(keys, k)
 			continue
 		}
-		if onceRank[sc.Result] > onceRank[e.res] {
+		if CountsBefore(sc.Result, e.res) {
 			e.res = sc.Result
 		}
 	}
@@ -386,6 +396,8 @@ func (o *Outcome) summarizeOnce() {
 		return seen[resultKey(sc.Spec, sc.tableKey, sc.ID)].res == Pass
 	})
 }
+
+func CountsBefore(a, b Result) bool { return onceRank[a] > onceRank[b] }
 
 func (o *Outcome) DownFailed() {
 	if o.ExitCode == 0 && o.Summary.Passed == o.Summary.Scenarios {

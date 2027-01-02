@@ -18,7 +18,7 @@ const (
 
 var officialActs = map[string][]string{
 	"browser":  {"open", "fill", "click", "hover", "navigate", "authenticator", "clock"},
-	"cli":      {"start", "signal", "stdin"},
+	"cli":      {"start", "signal", "stdin", "resize", "rpc"},
 	"compose":  {"run", "start", "signal"},
 	"desktop":  {"keys", "type", "audio", "set_clipboard"},
 	"dynamodb": {"put", "update", "delete"},

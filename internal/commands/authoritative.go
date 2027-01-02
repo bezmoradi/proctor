@@ -46,6 +46,7 @@ type authOptions struct {
 	progress                  func(runner.Progress)
 	progressOut               io.Writer
 	progressOff               bool
+	farOut                    io.Writer
 	rehearse                  bool
 	approved                  string
 	event, brief              bool
@@ -99,6 +100,7 @@ type authReport struct {
 	DirtyStart       []runner.StepResult     `json:"dirty_at_start,omitempty"`
 	Fixtures         []runner.FixtureRun     `json:"fixtures,omitempty"`
 	LogSecrets       *runner.LogSecrets      `json:"app_log_secrets,omitempty"`
+	Unseen           []runner.Unseen         `json:"excludes_never_seen,omitempty"`
 	IdentityCheck    *runner.IdentityCheck   `json:"identity_check,omitempty"`
 	Summary          *runner.Summary         `json:"summary,omitempty"`
 	Scenarios        []runner.ScenarioResult `json:"scenarios"`
@@ -747,6 +749,8 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 			}
 		}
 	}()
+	far := newTally()
+	stops = append(stops, far.tell(o.farOut))
 	refusals := make([]error, len(runs))
 	var starting sync.WaitGroup
 	var startCaught parallel.FirstPanic
@@ -760,6 +764,7 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 		if len(runs) > 1 {
 			iopt.Progress, stops[k] = newInstanceProgress(o.progressOut, o.progressOff, fmt.Sprintf("[instance %d] ", r.life.in.Index), progressMu)
 		}
+		iopt.Progress = far.following(r.life.in.Index, iopt.Progress)
 		starting.Go(func() {
 			defer startCaught.Catch()
 			rns[k], refusals[k] = runner.New(ctx, rep.Config, queue.Files(), r.b, iopt)
@@ -808,11 +813,10 @@ func authRun(ctx context.Context, o authOptions, ar *authReport, rep *integrity.
 	ar.runViolationsFrom = len(ar.Violations)
 	ar.Violations = append(ar.Violations, out.Violations...)
 	ar.Target, ar.Readiness, ar.Scenarios, ar.Tables, ar.Summary = out.Target, out.Readiness, out.Scenarios, out.Tables, &out.Summary
-	ar.IdentityCheck, ar.DirtyStart, ar.LogSecrets, ar.Fixtures = out.Identity, out.DirtyStart, out.LogSecrets, out.Fixtures
+	ar.IdentityCheck, ar.DirtyStart, ar.LogSecrets, ar.Fixtures, ar.Unseen = out.Identity, out.DirtyStart, out.LogSecrets, out.Fixtures, out.Unseen
 	ar.Provenance.RunID = out.RunID
 	if out.Drivers != nil {
-		runner.KeepSlowestStart(out.Drivers, drivers)
-		ar.Drivers = out.Drivers
+		ar.Drivers = runner.WithCheck(out.Drivers, drivers)
 	}
 	watch.look()
 	watch.mark(ar.Drivers)

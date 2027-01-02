@@ -225,5 +225,8 @@ func (b *binding) classify(ctx context.Context, err error, what string) *protoco
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out", what)
 	}
+	if advice := cabundle.Advice(err, cabundle.Setting("ca_bundle in the binding"), "address"); advice != "" {
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s: %s; %s", what, b.scrub(err.Error()), advice)
+	}
 	return protocol.Errorf(protocol.CauseUnreachable, "%s: %s", what, b.scrub(err.Error()))
 }

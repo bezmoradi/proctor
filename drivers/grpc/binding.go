@@ -305,12 +305,15 @@ func (d *Driver) hiddenKey(key string) bool {
 	return false
 }
 
+func untrusted(msg string) bool {
+	return strings.Contains(msg, "authentication handshake failed: "+cabundle.Failed)
+}
+
 func tlsHint(msg string) string {
+	if untrusted(msg) {
+		return "; " + cabundle.AdviceFromText(msg, cabundle.Setting("ca_bundle in the binding"), "the binding's server_name, or else its target,")
+	}
 	switch {
-	case strings.Contains(msg, "certificate is valid for"), strings.Contains(msg, "certificate is not valid for any names"):
-		return "; the certificate doesn't hold the host name the driver checks, so set server_name in the binding to one it holds"
-	case strings.Contains(msg, "certificate signed by unknown authority"), strings.Contains(msg, "x509:"):
-		return "; set ca_bundle in the binding to the CA certificate that signs the server's certificate"
 	case strings.Contains(msg, "first record does not look like a TLS handshake"), strings.Contains(msg, "tls: "):
 		return "; the server may not speak TLS: set plaintext: true in the binding for a server without it"
 	case strings.Contains(msg, "looked like an HTTP/1.1 header"):

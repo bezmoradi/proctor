@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/onejson"
@@ -68,6 +69,9 @@ func (c *conn) classify(ctx context.Context, err error, what string) *protocol.E
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || pgconn.Timeout(err):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out", what)
 	}
+	if advice := cabundle.Advice(err, cabundle.Setting("sslrootcert in the connection's URI"), "the connection's URI"); advice != "" {
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s: %s; %s", what, c.scrub(err.Error()), advice)
+	}
 	return protocol.Errorf(protocol.CauseUnreachable, "%s: %s", what, c.scrub(err.Error()))
 }
 
@@ -90,7 +94,7 @@ func (c *conn) open(ctx context.Context) error {
 		if e.Data.Cause != protocol.CauseTimeout {
 			e.Data.Cause = protocol.CauseUnreachable
 		}
-		e.Data.Lasting = lastingState(sqlState(err))
+		e.Data.Lasting = e.Data.Lasting || lastingState(sqlState(err))
 		return e
 	}
 	quoted := make([]string, len(c.schemas))

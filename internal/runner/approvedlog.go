@@ -78,7 +78,7 @@ func newLogRecord(al *AppLogResult) *logRecord {
 func (o *Outcome) keepTableLog(p, key string, rows []int, al *AppLogResult) {
 	for i := range o.Tables {
 		t := &o.Tables[i]
-		if t.key != key || t.Spec != p {
+		if t.key != key || t.Spec != p || t.Round != o.Scenarios[rows[0]].Round {
 			continue
 		}
 		rec := newLogRecord(al)

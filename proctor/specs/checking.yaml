@@ -52,3 +52,152 @@ scenarios:
               large on 2: exit 3, 2 drivers, 0 left, 3 steps refused
               large on 8: exit 3, 4 drivers, 0 left, 3 steps refused
               the same report each time
+  - id: CHK-005
+    name: "an official driver that falls silent while its steps are checked is started again and asked once more, which a run and its report say too, and one that stays silent ends the command with the computer's load in the message"
+    steps:
+      - id: silent
+        do: cli.run
+        with: { command: checking, args: [silent] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              silent once, validate: exit 0
+              Driver cli stopped at checking proctor/specs/a.yaml: scenario SEEN steps[0] and was started again before checking it once more.
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              silent once, run: exit 0
+              Driver cli stopped at checking proctor/specs/a.yaml: scenario SEEN steps[0] and was started again before checking it once more.
+              RESULT: PASSED (exit 0, local, non-authoritative)
+              the report: [('cli', 'checking proctor/specs/a.yaml: scenario SEEN steps[0]', 'restarted')]
+              silent always, validate: exit 2
+              ERROR     proctor/specs/a.yaml: scenario SEEN steps[0]: driver cli: validate failed: timeout: the driver didn't answer its "validate" request before the deadline and was stopped; this computer's load was N on N processors
+              RESULT: ERROR (exit 2, local, non-authoritative)
+  - id: CHK-006
+    name: "validate warns, without failing, about a contains that looks for a word of the scenario's own id after the scenario sent ${run.id} (EXE-20)"
+    steps:
+      - id: hints
+        do: cli.run
+        with: { command: checking, args: [hints] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == a word of the scenario's own id
+              EXE-20  scenario READ-cancelled-while-reading steps[1] (echoes): contains of $.stdout_text looks for "cancelled", which is part of the id READ-cancelled-while-reading, and the scenario sends $${run.id}, which ends with that id; where what it sent is shown, such as on a screen that echoes it, the text is there before the application says anything, so this passes at once; look for a text that the id doesn't hold, give the scenario another id, or send a $${uuid.<label>} instead
+              EXE-20  scenario READ-cancelled-while-reading steps[2] (later): contains of $.stdout_text looks for "while", which is part of the id READ-cancelled-while-reading, and the scenario sends $${run.id}, which ends with that id; where what it sent is shown, such as on a screen that echoes it, the text is there before the application says anything, so this passes at once; look for a text that the id doesn't hold, give the scenario another id, or send a $${uuid.<label>} instead
+              EXE-20  table ROWS-T01 case ROW-second steps[0] (see): contains of $.stdout_text looks for "stopped", which is part of the id ROW-stopped, and the scenario sends $${run.id}, which ends with that id; where what it sent is shown, such as on a screen that echoes it, the text is there before the application says anything, so this passes at once; look for a text that the id doesn't hold, give the scenario another id, or send a $${uuid.<label>} instead
+              exit 0
+  - id: CHK-007
+    name: "validate --only lets the drivers check the chosen scenarios only, says that it did and still checks the rest without them; an unknown id gets those that start with it, hold it or come closest, and a file is a value too"
+    steps:
+      - id: only
+        do: cli.run
+        with: { command: checking, args: [only] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == one scenario
+              Selection: 1 of 5 scenarios (--only login-01-opens): the drivers checked the steps of no other one
+              RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 5 scenarios selected)
+              exit 0
+              == one row, whose whole table is checked
+              Selection: 2 of 5 scenarios (--only login-T01/word-b): the drivers checked the steps of no other one
+              RESULT: PARTIAL (exit 0, local, non-authoritative; 2 of 5 scenarios selected)
+              exit 0
+              == a file and an id
+              Selection: 4 of 5 scenarios (--only ./proctor/specs/login.yaml,login): the drivers checked the steps of no other one
+              RESULT: PARTIAL (exit 0, local, non-authoritative; 4 of 5 scenarios selected)
+              exit 0
+              == the scenario that the driver refuses
+              Selection: 1 of 5 scenarios (--only cart): the drivers checked the steps of no other one
+              WARNING EXE-19  proctor/specs/cart.yaml: scenario cart-01-fills steps[0] (see): contains of $.stdout_text looks for "fills this cart with the things you asked for", 9 words that don't start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lo
+              INVALID CLI-03  proctor/specs/cart.yaml: scenario cart-01-fills steps[0] (see): $.with.args: command say takes at most 1 argument from a step (extra_args), not 2
+              RESULT: INVALID (exit 3, local, non-authoritative; 1 of 5 scenarios selected)
+              exit 3
+              == the whole suite
+              WARNING EXE-19  proctor/specs/cart.yaml: scenario cart-01-fills steps[0] (see): contains of $.stdout_text looks for "fills this cart with the things you asked for", 9 words that don't start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lo
+              INVALID CLI-03  proctor/specs/cart.yaml: scenario cart-01-fills steps[0] (see): $.with.args: command say takes at most 1 argument from a step (extra_args), not 2
+              INVALID CLI-01  proctor/proctor.yaml: drivers.cli.policy: commands.rest: no step of the listed specifications uses this entry, which needs a step that runs it, cli.run with command: rest; an entry nothing uses declares nothing today and would silently apply to a step added later, so remove it, or add the step it was written for.
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              == in JSON
+              partial 0 {'only': ['login-T01'], 'selected': 2, 'total': 5}
+              == 'login-'
+              proctor validate: --only names login-, but no scenario, table, table case or specification has that id or file; 5 ids start with login-: login-01-opens, login-02-stays, login-T01, login-T01/word-a, login-T01/word-b
+              exit 3
+              == 'LOGIN-T01'
+              proctor validate: --only names LOGIN-T01, but no scenario, table, table case or specification has that id or file; did you mean login-T01?
+              exit 3
+              == 'login-01'
+              proctor validate: --only names login-01, but no scenario, table, table case or specification has that id or file; did you mean login-01-opens?
+              exit 3
+              == 'stays'
+              proctor validate: --only names stays, but no scenario, table, table case or specification has that id or file; did you mean login-02-stays?
+              exit 3
+              == 'login-02-stay'
+              proctor validate: --only names login-02-stay, but no scenario, table, table case or specification has that id or file; did you mean login-02-stays?
+              exit 3
+              == 'specs/cart.yaml'
+              proctor validate: --only names specs/cart.yaml, but no scenario, table, table case or specification has that id or file; did you mean proctor/specs/cart.yaml?
+              exit 3
+              == 'nothing-like-it'
+              proctor validate: --only names nothing-like-it, but no scenario, table, table case or specification has that id or file
+              exit 3
+              == 'login-,carrt'
+              proctor validate: --only names login-, carrt, but no scenario, table, table case or specification has that id or file; 5 ids start with login-: login-01-opens, login-02-stays, login-T01, login-T01/word-a, login-T01/word-b; carrt: did you mean cart?
+              exit 3
+              == ''
+              proctor validate: --only needs a value, got "", so nothing was checked or run; name at least one scenario, or leave --only out to take them all
+              exit 3
+              == run with a part of an id
+              PROCTOR INVALID: --only names login-, but no scenario, table, table case or specification has that id or file; 5 ids start with login-: login-01-opens, login-02-stays, login-T01, login-T01/word-a, login-T01/word-b
+              RESULT: INVALID: 0 failed, 0 errors, 5 not run (configuration_error), 0 passed of 5 scenarios (exit 3, local, non-authoritative)
+              exit 3
+              == run with a file
+              RESULT: PARTIAL: 0 failed, 0 errors, 0 not run, 4 passed of 4 scenarios (exit 0, local, non-authoritative; 4 of 5 scenarios selected)
+              exit 0
+              == a mistake elsewhere that needs no driver
+              Selection: 4 of 6 scenarios (--only login): the drivers checked the steps of no other one
+              INVALID EXE-01  proctor/specs/cart.yaml: scenario cart-02: at least one verification step is required
+              RESULT: INVALID (exit 3, local, non-authoritative; 4 of 6 scenarios selected)
+              exit 3
+              == a warning in the setup of a table that isn't selected
+              Selection: 4 of 8 scenarios (--only login): the drivers checked the steps of no other one
+              INVALID EXE-01  proctor/specs/cart.yaml: scenario cart-02: at least one verification step is required
+              RESULT: INVALID (exit 3, local, non-authoritative; 4 of 8 scenarios selected)
+              exit 3
+              == the same table, selected
+              Selection: 2 of 8 scenarios (--only cart-T01): the drivers checked the steps of no other one
+              WARNING EXE-19  proctor/specs/cart.yaml: table cart-T01 setup[0] (before): contains of $.stdout_text looks for "sets this cart up with the things you asked for", 10 words that don't start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lowe
+              INVALID EXE-01  proctor/specs/cart.yaml: scenario cart-02: at least one verification step is required
+              INVALID FIX-03  proctor/specs/cart.yaml: table cart-T01 setup[0] (before): $.do: command say observes, so it's a verification step; setup goes through an act command or the application, so move this read into a scenario's steps
+              RESULT: INVALID (exit 3, local, non-authoritative; 2 of 8 scenarios selected)
+              exit 3
+              == an unknown id beside another mistake
+              WARNING EXE-19  proctor/specs/cart.yaml: scenario cart-01-fills steps[0] (see): contains of $.stdout_text looks for "fills this cart with the things you asked for", 9 words that don't start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lo
+              WARNING EXE-19  proctor/specs/cart.yaml: table cart-T01 setup[0] (before): contains of $.stdout_text looks for "sets this cart up with the things you asked for", 10 words that don't start with a capital letter and end with ., ! or ?, so EXE-19 takes them for part of a sentence, as it does a whole sentence that starts with a lowe
+              INVALID EXE-01  proctor/specs/cart.yaml: scenario cart-02: at least one verification step is required
+              INVALID --only names logn, but no scenario, table, table case or specification has that id or file; did you mean login?
+              INVALID FIX-03  proctor/specs/cart.yaml: table cart-T01 setup[0] (before): $.do: command say observes, so it's a verification step; setup goes through an act command or the application, so move this read into a scenario's steps
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+  - id: CHK-008
+    name: "validate warns, without failing, about an eventually that looks for what the screen already showed (EXE-21) and about the count of all a simulator received (EXE-22), and names acts that wait a fixed time behind an eventually"
+    steps:
+      - id: sure
+        do: cli.run
+        with: { command: checking, args: [sure] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              EXE-21  scenario SHOWN steps[3] (same): waits until the screen shows what step ready already found there, so it can pass at once, on the screen from before the steps in between; look also for something only they bring about, or claim that something from before is gone (excludes)
+              EXE-22  scenario COUNTS steps[0] (mark): claims $.count of everything api received since it started; after other scenarios on the same instance, too many entries, or one that was cut short, can keep the count from being judged, and the step then fails: this step only marks where the scenario starts, so claim present: [$.last_seq], which always holds
+              EXE-22  scenario COUNTS steps[1] (whole): claims $.count of everything api received since it started; after other scenarios on the same instance, too many entries, or one that was cut short, can keep the count from being judged, and the step then fails: save $.last_seq in a received step before the act, and give it as after
+              Note: 1 step acts a fixed time after a step that waited with eventually: SHOWN types (300ms). When something else has to happen in between, a slower machine can need longer: look for it with that eventually, and keep wait only when the time itself matters, such as for a program that drops a key pressed too early and shows nothing when it is ready.
+              RESULT: PASSED (exit 0, local, non-authoritative)

@@ -197,21 +197,30 @@ func (r *Runner) prepareChecks(ex *model.Expect, vars expr.Vars) ([]check, error
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(ex.Excludes)) {
-		texts, multi, ok := model.TextList(ex.Excludes[key])
+		texts, multi, ok := model.Exclusions(ex.Excludes[key])
 		if !ok {
-			return nil, fmt.Errorf("excludes %s: the text must be text or a list of texts", key)
+			return nil, fmt.Errorf("excludes %s: each entry must be text or { pattern: <RE2 pattern> }, alone or in a list", key)
 		}
 		for i, text := range texts {
 			c := newCheck("excludes", key)
 			c.claim = claimIndex(multi, i)
-			want, err := vars.Text(text, nil)
+			var escape func(string) string
+			if text.Pattern {
+				escape = model.QuoteRef
+			}
+			want, err := vars.Text(text.Text, escape)
 			if err != nil {
 				return nil, fmt.Errorf("excludes %s%s: %v", key, claimLabel(c.claim), err)
 			}
 			if want == "" {
 				return nil, fmt.Errorf("excludes %s%s: the text is empty, and every text contains it", key, claimLabel(c.claim))
 			}
-			c.want = want
+			c.want = model.Exclusion{Text: want, Pattern: text.Pattern}.Value()
+			if text.Pattern {
+				if c.pattern, err = model.CompileExcluded(text.Text, want); err != nil {
+					return nil, fmt.Errorf("excludes %s%s: %v", key, claimLabel(c.claim), err)
+				}
+			}
 			out = append(out, c)
 		}
 	}
@@ -751,16 +760,16 @@ func textsOnly(list []any) bool {
 	return true
 }
 
-func excludedMessage(target string, hit expr.ExcludedHit) string {
+func excludedMessage(target, what string, hit expr.ExcludedHit) string {
 	where := hit.Path
 	if strings.HasPrefix(hit.Path, target+"[") && !strings.ContainsAny(hit.Path[len(target)+1:], ".[") {
 		where = "element " + hit.Path[len(target):]
 	}
 	if hit.Key {
 		parent := strings.TrimSuffix(hit.Path, expr.Child("", hit.Text))
-		return fmt.Sprintf("a key of %s contains the excluded text at byte %d of %d", parent, hit.At, len(hit.Text))
+		return fmt.Sprintf("a key of %s contains %s at byte %d of %d", parent, what, hit.At, len(hit.Text))
 	}
-	return fmt.Sprintf("%s contains the excluded text at byte %d of %d", where, hit.At, len(hit.Text))
+	return fmt.Sprintf("%s contains %s at byte %d of %d", where, what, hit.At, len(hit.Text))
 }
 
 func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
@@ -861,14 +870,14 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			fail("the value is the one it must differ from")
 		}
 	case "excludes":
-		want := c.want.(string)
-		a.Expected = want
+		want, _ := c.want.(string)
+		a.Expected = c.want
 		if !ok {
 			fail(notPresent)
 			break
 		}
 		a.Present = true
-		hit, held, found := expr.Excluded(c.target, want, got)
+		hit, held, found := expr.Excluded(c.target, want, c.pattern, got)
 		_, isText := got.(string)
 		_, isNumber := got.(json.Number)
 		list, isList := got.([]any)
@@ -876,11 +885,18 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 		switch {
 		case found:
 			a.Actual = hit.Value
+			what := "the excluded text"
+			if c.pattern != nil {
+				what = "text the excluded pattern matches,"
+			}
 			if isText {
-				fail(fmt.Sprintf("contains the excluded text at byte %d of %d", hit.At, len(hit.Text)))
+				fail(fmt.Sprintf("contains %s at byte %d of %d", what, hit.At, len(hit.Text)))
 			} else {
-				fail(excludedMessage(c.target, hit))
+				fail(excludedMessage(c.target, what, hit))
 				c.target, a.InnerActual = hit.Path, true
+			}
+			if c.pattern != nil {
+				a.explain = r.explainFound(c.target, hit, red)
 			}
 		case isList && len(list) == 0:
 			a.Actual, a.unjudged = list, fmt.Sprintf("%s is an empty list, so excludes on it can't be judged", claimed)
@@ -1029,6 +1045,7 @@ func (r *Runner) judge(c check, fact any, op protocol.Operation) Assertion {
 			a.Present, a.Actual = true, text
 			if !holds() {
 				fail("doesn't contain the expected text")
+				a.explain = r.explainContains(c.target, want, text, red)
 			}
 		}
 	case "count":
@@ -1321,7 +1338,7 @@ func cutRecord(c check, fact, got any, op protocol.Operation) (string, bool) {
 	if where == "" {
 		return "", false
 	}
-	return fmt.Sprintf("%s (%s: true), so %s on %s can't be judged: a part that was cut could change it. Where a record was cut, only any, present, length, $.count and checks on what wasn't cut are judged; narrow the read so that no cut record matches", where, cutRecordMarkName, c.kind, c.target), true
+	return fmt.Sprintf("over the size limit: %s (%s: true), so %s on %s can't be judged: a part that was cut could change it. Where a record was cut, only any, present, length, $.count and checks on what wasn't cut are judged; narrow the read so that no cut record matches", where, cutRecordMarkName, c.kind, c.target), true
 }
 
 func (c check) perEntry(fact any) []check {

@@ -155,7 +155,7 @@ scenarios:
             $.stdout_text: |
               exit 2 lines 1 the message names the log True
               further steps counted True
-              in the log 1 [True, True, True]
+              in the log 2 [True, True, True]
 
   - id: LOG-012
     name: "validate names the request and the deadline a driver missed at the first step it left without an answer, and counts the steps it couldn't check after it, invariants and fixture steps too; an answer it can't read is an error of that step alone"

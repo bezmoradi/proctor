@@ -267,7 +267,7 @@ func (t *translator) rangeLoop(s *ast.RangeStmt) error {
 	switch {
 	case isText(of):
 		return t.unsupported("a range loop over text", s.Pos())
-	case !whole && !isList(of):
+	case !whole && !isList(of) && !isArray(of):
 		return t.unsupported("a range loop over a value of type "+t.src.typeName(of), s.Pos())
 	}
 	for _, e := range []ast.Expr{s.Key, s.Value} {
@@ -275,19 +275,27 @@ func (t *translator) rangeLoop(s *ast.RangeStmt) error {
 			return t.unsupported("a range loop that sets something other than a variable", e.Pos())
 		}
 	}
-	x, err := t.expr(s.X)
-	if err != nil {
-		return err
+	var once value
+	if !isArray(of) || s.Value != nil || t.src.calls(s.X) {
+		x, err := t.expr(s.X)
+		if err != nil {
+			return err
+		}
+		once = t.fresh(rangedName, of)
+		t.assign(s.X.Pos(), once.vars, x.parts)
 	}
-	once := t.fresh(rangedName, of)
-	t.assign(s.X.Pos(), once.vars, x.parts)
 	l, turns, err := t.newLoop(s, s.Body, s)
 	if err != nil {
 		return err
 	}
-	index, end := proof.Read(turns), once.parts[0]
-	if isList(of) {
+	index, end := proof.Read(turns), proof.Expr{}
+	switch {
+	case isList(of):
 		end = listOf(once.parts).length
+	case isArray(of):
+		end = numberOf(of.Underlying().(*types.Array).Len())
+	default:
+		end = once.parts[0]
 	}
 	cond := proof.Apply(proof.OpLt, proof.Bool, index, end)
 	switch {
@@ -304,6 +312,16 @@ func (t *translator) rangeLoop(s *ast.RangeStmt) error {
 		}
 		t.block(s.Body.List)
 	}, nil)
+}
+
+func (s *source) calls(e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		found = found || ok && !s.info.Types[call.Fun].IsType() && s.info.Types[call].Value == nil
+		return !found
+	})
+	return found
 }
 
 func (t *translator) nextItem(s *ast.RangeStmt, once value, turns proof.Expr) error {
@@ -323,6 +341,9 @@ func (t *translator) nextItem(s *ast.RangeStmt, once value, turns proof.Expr) er
 	}
 	if s.Value == nil || isBlank(s.Value) {
 		return nil
+	}
+	if isArray(once.of) {
+		return t.store(s.Value, t.anyOfArray(once, turns))
 	}
 	v, err := t.item(listOf(once.parts), itemOf(once.of), turns, s.Value.Pos())
 	if err != nil {

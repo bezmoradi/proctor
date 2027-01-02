@@ -134,7 +134,10 @@ func approve(o approveOptions, ids []string, stdin io.Reader, stdout, stderr io.
 	}
 	ctx, stop := interruptContext(stdout, stderr)
 	defer stop()
-	if _, _, se := describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, InImages: o.inImages, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout}); se != nil || rep.ExitCode() != exitOK {
+	_, drivers, se := describeSteps(ctx, rep, nil, runner.Options{RepoDir: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, InImages: o.inImages, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout})
+	writeDriverRestarts(stderr, drivers)
+	writeShutdownProblems(stderr, drivers)
+	if se != nil || rep.ExitCode() != exitOK {
 		if se != nil {
 			for _, m := range se.Msgs {
 				fmt.Fprintf(stderr, "proctor approve: %s\n", safe(m))

@@ -10,6 +10,7 @@ import (
 
 const (
 	CommandsKey = "commands"
+	MaxCommands = 500
 	DefaultsKey = "defaults"
 	Dir         = "dir"
 	Env         = "env"

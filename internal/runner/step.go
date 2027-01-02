@@ -139,7 +139,7 @@ func (r *Runner) once(ctx context.Context, ref model.StepRef, st model.Step, sr 
 		if sampled && !saving {
 			out.Assertions = append(out.Assertions, unsavedSecrets(r.heldSecrets(st, lastFact, vars))...)
 		}
-		if sampled && out.Result != Pass {
+		if sampled && (out.Result != Pass || st.Eventually != nil) {
 			r.logAnswer(ctx, out, sent, lastFact, asked)
 		}
 	}()
@@ -664,10 +664,12 @@ func (r *Runner) sample(ctx context.Context, h *host, op protocol.Operation, cal
 	r.scrubHeaders(res.Fact)
 	s := sampleResult{handle: res.Handle, fact: res.Fact, ev: res.Evidence, pass: true, leaks: r.scanFact(h, window, op.Scan, res.Fact), local: local}
 	r.scrub.with(local).trimCuts(res.Fact, factShape(op.FactSchema))
+	r.unseen.read(res.Fact)
 	for _, c := range checks {
 		a := r.judge(c, res.Fact, op)
 		if a.Result != Pass {
 			s.pass = false
+			a = r.aboutProgram(a, res.Fact, op.Redact)
 		}
 		if a.unjudged != "" {
 			s.vacuous = true
@@ -860,6 +862,7 @@ func (r *Runner) chooseAlternative(s *sampleResult, alts [][]check, op protocol.
 			a := r.judge(c, s.fact, op)
 			if a.Result != Pass {
 				pass = false
+				a = r.aboutProgram(a, s.fact, op.Redact)
 			}
 			vacuous = vacuous || a.unjudged != ""
 			asserts = append(asserts, a)

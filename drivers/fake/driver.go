@@ -33,7 +33,6 @@ const (
 	RuleExpired   = "FAKE-07"
 	RuleUnbuilt   = "FAKE-08"
 	RuleSimFile   = "SIM-01"
-	CallTimeout   = 10 * time.Second
 	ReadyAttempt  = 3 * time.Second
 	CleanupBudget = 1500 * time.Millisecond
 )
@@ -182,7 +181,7 @@ func (d *Driver) Prove(ctx context.Context) (protocol.ProveResult, error) {
 	switch {
 	case d.spec.sim && d.client != nil && d.spec.settings:
 		return proveSimFile(ctx, d.named, d.want, func(ctx context.Context) (string, map[string]string, bool, error) {
-			ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+			ctx, cancel := protocol.CallContext(ctx)
 			defer cancel()
 			rs, err := d.routes(ctx)
 			if err != nil {
@@ -262,7 +261,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if d.client == nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the fake driver has no connection")
 	}
-	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	ctx, cancel := protocol.CallContext(ctx)
 	defer cancel()
 	switch p.Op {
 	case OpReceived:
@@ -298,7 +297,7 @@ func (d *Driver) Close(ctx context.Context, p protocol.CloseParams) error {
 	if !known {
 		o = opened{path: d.controlPath()}
 	}
-	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	ctx, cancel := protocol.CallContext(ctx)
 	defer cancel()
 	unbuilt := d.unbuiltSinceOpen(ctx, o)
 	err := d.deleteControl(ctx, o, p.Handle)

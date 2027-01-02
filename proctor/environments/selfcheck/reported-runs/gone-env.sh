@@ -4,6 +4,6 @@ tmp=$(mktemp -d) || exit 9
 
 closes 'env up' hang-up env up
 leaves 'the reader of env up leaves' true env up
-proctor env status | sed 's/^/  /'
+proctor env status | grep -v '^Checkout:' | sed 's/^/  /'
 leaves 'the reader of env up --json leaves' true env up --json
-proctor env status | sed 's/^/  /'
+proctor env status | grep -v '^Checkout:' | sed 's/^/  /'

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,7 +16,9 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/plural"
+	"github.com/bezmoradi/proctor/protocol/simwait"
 )
 
 type refused struct {
@@ -204,7 +205,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if err != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "%s: the filter can't be written as JSON: %v", p.Op, err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, CallTimeout)
+	ctx, cancel := protocol.CallContext(ctx)
 	defer cancel()
 	path := SpansPath
 	if p.Op == OpLogs {
@@ -428,7 +429,11 @@ func (d *Driver) do(ctx context.Context, method, path string, body []byte) ([]by
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, d.base.Scheme+"://"+d.base.Host+strings.TrimSuffix(d.base.EscapedPath(), "/")+path, rd)
+	if ctx.Err() != nil {
+		return nil, protocol.Errorf(protocol.CauseTimeout, "%s %s wasn't sent, since this call was already over", method, path)
+	}
+	var at simwait.Request
+	req, err := http.NewRequestWithContext(at.Watch(ctx), method, d.origin()+path, rd)
 	if err != nil {
 		return nil, protocol.Lastingf(protocol.CauseInvalidRequest, "%s %s: %v", method, path, err)
 	}
@@ -438,12 +443,12 @@ func (d *Driver) do(ctx context.Context, method, path string, body []byte) ([]by
 	}
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return nil, requestError(ctx, method, path, err)
+		return nil, d.requestError(ctx, method, path, &at, err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponse+1))
 	if err != nil {
-		return nil, requestError(ctx, method, path, err)
+		return nil, d.requestError(ctx, method, path, &at, err)
 	}
 	if len(raw) > MaxResponse {
 		return nil, protocol.Errorf(protocol.CauseResponseTooLarge, "%s %s returned more than %d bytes; filter more narrowly", method, path, MaxResponse)
@@ -466,13 +471,23 @@ func (d *Driver) do(ctx context.Context, method, path string, body []byte) ([]by
 	return raw, nil
 }
 
-func requestError(ctx context.Context, method, path string, err error) *protocol.Error {
-	var ne net.Error
-	if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()) {
-		return protocol.Errorf(protocol.CauseTimeout, "%s %s timed out", method, path)
+func (d *Driver) origin() string {
+	return d.base.Scheme + "://" + d.base.Host + strings.TrimSuffix(d.base.EscapedPath(), "/")
+}
+
+func (d *Driver) requestError(ctx context.Context, method, path string, at *simwait.Request, err error) *protocol.Error {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return protocol.Errorf(protocol.CauseTimeout, "%s %s was cancelled: %s", method, path, at.Reached())
+	}
+	if ctx.Err() != nil || simwait.TimedOut(err) {
+		sim := simwait.Simulator{Client: d.client, Origin: d.origin(), Path: StatsPath}
+		return protocol.Errorf(protocol.CauseTimeout, "%s %s timed out: %s", method, path, sim.Silence(at))
 	}
 	if ue, ok := errors.AsType[*url.Error](err); ok {
 		err = ue.Err
+	}
+	if advice := cabundle.Advice(err, "this driver trusts only the system's certificates, so add the CA certificate that signs the server's certificate to them, or use http", "endpoint"); advice != "" {
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s %s failed: %v; %s", method, path, err, advice)
 	}
 	return protocol.Errorf(protocol.CauseUnreachable, "%s %s failed: %v", method, path, err)
 }

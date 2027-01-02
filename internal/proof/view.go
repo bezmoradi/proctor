@@ -11,7 +11,7 @@ const (
 	mostCells = 64
 	smallMost = 9
 
-	textItemRoom = 3
+	heldItemRoom = 3
 	mostPaths    = 64
 	mostForks    = 16
 )
@@ -46,12 +46,12 @@ func (s shape) total() (n int64) {
 
 func (s shape) roomy() int64 { return 2*s.total() + 8 }
 
-func (q *inquiry) textRoom() int64 {
-	items := q.function.textItems()
+func (q *inquiry) heldRoom() int64 {
+	items := q.function.heldItems()
 	if len(items) == 0 {
 		return 0
 	}
-	room := int64(len(items) * textItemRoom)
+	room := int64(len(items) * heldItemRoom)
 	for _, r := range slices.Concat(q.requires, q.ensures) {
 		anyTerm(r.term, func(t Term) bool {
 			if t.Op == "text" {
@@ -88,7 +88,7 @@ func (q *inquiry) ground(s shape) (fixed map[string]Expr, cells int64) {
 		}
 		cells += s[i]
 	}
-	cells = max(cells, 1) + q.textRoom()
+	cells = max(cells, 1) + q.heldRoom()
 	if q.function.Free.Name != "" {
 		fixed[q.function.Free.Name] = numberOf(cells)
 	}
@@ -106,7 +106,7 @@ func (q *inquiry) view(s shape, how following, cells int64) (*view, error) {
 	}
 	v.stores.stopped = q.stopped
 	given := v.how.given(q.function)
-	facts := append(q.function.facts(), q.function.textFacts(cells)...)
+	facts := append(q.function.facts(), q.function.heldFacts(cells)...)
 	if cells > 0 && q.function.Free.Name != "" {
 		facts = append(facts, Apply(OpLe, Bool, Read(q.function.Free), numberOf(cells)))
 	}
@@ -471,12 +471,12 @@ func (q *inquiry) within(cells, least, most int64) []Expr {
 			within(Read(p), least, most)
 		}
 	}
-	texts := f.textItems()
+	held := f.heldItems()
 	for _, m := range f.Memories {
-		if slices.ContainsFunc(texts, func(i Item) bool { return i.Memory == m.Name || i.Length == m.Name }) {
+		if partOf(held, m.Name) {
 			continue
 		}
-		isText := slices.ContainsFunc(texts, func(i Item) bool { return i.Text == m.Name }) ||
+		isText := slices.ContainsFunc(held, func(i Item) bool { return i.Text == m.Name }) ||
 			slices.ContainsFunc(f.Given, func(l List) bool { return l.isText() && l.Items[0].Memory == m.Name })
 		for i := range cells {
 			item := Apply(OpItem, m.Type.item(), Read(m), numberOf(i))
@@ -511,7 +511,7 @@ func (q *inquiry) example(ctx context.Context, s shape, each int, want func(*vie
 		a := v.find(ctx, g, quick)
 		return a.Case, a.Found, nil
 	}
-	loose, found, err := try(q.lengths(s), s.roomy()+q.textRoom(), nil, false)
+	loose, found, err := try(q.lengths(s), s.roomy()+q.heldRoom(), nil, false)
 	if err != nil || !found {
 		return Case{}, false, err
 	}

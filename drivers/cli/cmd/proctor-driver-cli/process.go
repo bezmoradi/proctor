@@ -233,6 +233,9 @@ func startProcess(r run, c *command, k *keeper) (*process, error) {
 			return fail(err)
 		}
 	}
+	if r.givesNoInput() {
+		_ = inW.Close()
+	}
 	p.start = time.Now()
 	if err := cmd.Start(); err != nil {
 		return fail(err)
@@ -301,12 +304,16 @@ func (p *process) exit(end time.Time, code int, sig string, used *usage) {
 	close(p.waited)
 }
 
+func (r run) givesNoInput() bool {
+	return r.stdin == "" && r.closeStdin
+}
+
 func (p *process) feed(r run) {
-	if r.stdin == "" && !r.closeStdin {
+	p.inClosed = r.closeStdin
+	if r.stdin == "" {
 		return
 	}
 	p.inBusy = true
-	p.inClosed = r.closeStdin
 	go func() {
 		_, _ = io.WriteString(p.in, r.stdin)
 		if r.closeStdin {

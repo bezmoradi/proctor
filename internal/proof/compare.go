@@ -2,6 +2,7 @@ package proof
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -95,7 +96,7 @@ func (q *inquiry) oneText(c Case, real *Outcome) error {
 }
 
 func (q *inquiry) evaluate(ctx context.Context, cases []Case) ([]row, error) {
-	t := Table{Inputs: q.function.Params, Definitions: slices.Clone(q.paths.definitions), Cases: cases}
+	t := Table{Inputs: q.function.Params, Definitions: slices.Clone(q.paths.definitions), Cases: cases, Cells: middleCells}
 	want := func(e Expr) {
 		v := Variable{Name: fmt.Sprintf("wanted@%d", len(t.Definitions)), Type: e.Type}
 		t.Definitions = append(t.Definitions, Definition{v, e})
@@ -189,7 +190,7 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 	where := q.function.shown(input)
 	allowed := true
 	for i, rule := range q.requires {
-		held, err := checkRule(rule, values, where, r.requires[i])
+		held, err := checkRule(rule, values, where, r.requires[i], middleCells)
 		if err != nil {
 			return nil, err
 		}
@@ -206,7 +207,10 @@ func (q *inquiry) check(input Case, r row, real Outcome) ([]string, error) {
 		}
 		where += ", " + q.function.toldResults(input, real)
 		for i, rule := range q.ensures {
-			held, err := checkRule(rule, values, where, !r.broken[i])
+			held, err := checkRule(rule, values, where, !r.broken[i], middleCells)
+			if !allowed && errors.Is(err, errTooMuch) {
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}

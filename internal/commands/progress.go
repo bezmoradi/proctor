@@ -87,10 +87,11 @@ func (p *progressLog) watch(ev runner.Progress, began time.Time, stop chan struc
 }
 
 func progressName(ev runner.Progress) string {
-	if ev.Table == "" {
-		return ev.ID
+	name := ev.ID
+	if ev.Table != "" {
+		name = ev.Table + "/" + ev.ID
 	}
-	return ev.Table + "/" + ev.ID
+	return name + roundNote(ev.Round)
 }
 
 func (p *progressLog) halt() {

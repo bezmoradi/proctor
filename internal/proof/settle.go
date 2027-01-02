@@ -17,6 +17,7 @@ type inquiry struct {
 	beside            []string
 	doubts            []doubt
 	studies           []*study
+	kept              int
 	plans             map[int]*plan
 	pastPanics        bool
 	followed          bool
