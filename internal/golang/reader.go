@@ -52,6 +52,7 @@ type source struct {
 	info       *types.Info
 	types      *types.Package
 	layouts    map[types.Type]layout
+	fitting    map[types.Type]bool
 	declared   map[string]*ast.FuncDecl
 	keeps      map[types.Object]string
 	others     *others

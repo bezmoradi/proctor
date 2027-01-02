@@ -683,6 +683,9 @@ func (r *Runner) scrubOutcome(out *Outcome) {
 			e.Message, e.Expected, e.Actual = s.clean(e.Message), s.clean(e.Expected), s.clean(e.Actual)
 		}
 	}
+	for i := range out.Unseen {
+		out.Unseen[i].Excludes = s.walk(out.Unseen[i].Excludes)
+	}
 	for i := range out.Drivers {
 		d := &out.Drivers[i]
 		d.Stderr = s.clean(d.Stderr)

@@ -260,17 +260,48 @@ def many_steps():
     return commit(project)
 
 
-def freeze(cwd, ready, *args, **more):
+def own_programs():
+    programs = os.path.join(top, "programs")
+    os.mkdir(programs)
+    for name in ("proctor", "proctor-driver-cli"):
+        shutil.copy2(shutil.which(name), programs)
+    shutil.copy2(FIXTURES + "logs/freezes.py", programs)
+    return programs
+
+
+def drivers_of(run_):
+    return sorted(map(int, subprocess.run(["pgrep", "-P", str(run_.pid), "-f", "proctor-driver-"], capture_output=True, text=True).stdout.split()))
+
+
+def silence_for_good(cwd, copies):
+    programs = own_programs()
+    driver = os.path.join(programs, "proctor-driver-cli")
+
+    def replace(run_):
+        while run_.poll() is None and len(drivers_of(run_)) < copies:
+            time.sleep(0.005)
+        os.link(driver, os.path.join(programs, "real"))
+        freezes = os.path.join(programs, "freezes")
+        with open(freezes, "w") as script:
+            script.write(f"#!/bin/sh\nexec python3 -I '{programs}/freezes.py' '{programs}/real'\n")
+        os.chmod(freezes, 0o755)
+        os.replace(freezes, driver)
+
+    return freeze(cwd, "driver started", then=replace, PATH=programs + os.pathsep + os.environ["PATH"], GOMAXPROCS=str(copies))
+
+
+def freeze(cwd, ready, *args, then=None, **more):
     seen = len(names())
     run_ = subprocess.Popen(["proctor", "run", "--no-progress", *args], cwd=cwd, env=env(**more),
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     while run_.poll() is None and not (len(names()) > seen and ready in text(names()[-1])):
         time.sleep(0.005)
-    drivers = subprocess.run(["pgrep", "-P", str(run_.pid), "-f", "proctor-driver-"], capture_output=True, text=True).stdout.split()
     try:
-        os.kill(min(map(int, drivers)), signal.SIGSTOP)
+        os.kill(min(drivers_of(run_)), signal.SIGSTOP)
     except (ValueError, ProcessLookupError):
         raise SystemExit("no driver left to freeze: " + run_.communicate(timeout=50)[0])
+    if then:
+        then(run_)
     return run_.communicate(timeout=50)[0], run_.returncode
 
 
@@ -278,16 +309,16 @@ STATE = (r"^proctor: the driver didn't answer its \"%s\" request; it was pid \d+
 
 
 def frozen():
-    said_, code = freeze(many_steps(), "driver started", GOMAXPROCS="1")
+    said_, code = silence_for_good(many_steps(), 1)
     said_ = [line for line in said_.splitlines() if "scenario MANY-" in line]
     print("exit", code, "lines", len(said_), "the message names the log", "; the log of this run says what it was running and has its goroutine stacks" in said_[0])
     print("further steps counted", "further steps of driver cli couldn't be checked" in said_[0])
     words = [line["stderr"] for line in lines(names()[0]) if line["msg"] == "driver stopped while its steps were checked"]
-    print("in the log", len(words), [bool(re.search(part.replace("%s", "validate"), "".join(words))) for part in STATE])
+    print("in the log", len(words), [all(re.search(part.replace("%s", "validate"), word, re.M) for word in words) for part in STATE])
 
 
 def beside():
-    said_, code = freeze(many_steps(), "driver started", GOMAXPROCS="2")
+    said_, code = silence_for_good(many_steps(), 2)
     said_ = [line for line in said_.splitlines() if "scenario MANY-" in line]
     print("exit", code, "lines", len(said_), "further steps counted", "further step" in said_[0])
 

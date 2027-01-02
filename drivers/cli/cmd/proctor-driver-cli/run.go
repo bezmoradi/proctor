@@ -234,6 +234,9 @@ func execute(ctx context.Context, r run, k *keeper) (outcome, error) {
 			return outcome{}, protocol.Errorf(protocol.CauseDriverFailed, "%s: %v", noKeeper, err)
 		}
 	}
+	if r.stdin == "" {
+		_ = inW.Close()
+	}
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
 		closeAll()
@@ -249,10 +252,12 @@ func execute(ctx context.Context, r run, k *keeper) (outcome, error) {
 	_ = outW.Close()
 	_ = errW.Close()
 	_ = inR.Close()
-	go func() {
-		_, _ = io.WriteString(inW, r.stdin)
-		_ = inW.Close()
-	}()
+	if r.stdin != "" {
+		go func() {
+			_, _ = io.WriteString(inW, r.stdin)
+			_ = inW.Close()
+		}()
+	}
 	stdout, stderr := newCapture(), newCapture()
 	outEnd, errEnd := newOutputEnd(outR), newOutputEnd(errR)
 	go stdout.drain(outEnd)

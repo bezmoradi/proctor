@@ -9,10 +9,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/plural"
 	"proctor/internal/integrity"
 	"proctor/internal/lifecycle"
@@ -25,10 +27,14 @@ const (
 	keptRule     = "ENV-06"
 	maxKeptBytes = 64 << 10
 	slotPoll     = 250 * time.Millisecond
+	waitShown    = 100 * time.Millisecond
+	prepareLock  = "prepare.lock"
+	runDirEnd    = ".run"
+	slotsProblem = "instance slots: "
 )
 
 type envPlace struct {
-	base, here, shared string
+	base, here, shared, run string
 }
 
 func openEnvPlace(ctx context.Context, prefix, repoDir string) (envPlace, string, error) {
@@ -45,6 +51,15 @@ func openEnvPlace(ctx context.Context, prefix, repoDir string) (envPlace, string
 		return p, "the shared folder: ", err
 	}
 	return p, "", nil
+}
+
+func (p *envPlace) startRun(slots *lifecycle.Slots) error {
+	p.run = runFolder(p.base, slots.Indexes[0])
+	return freshFolder(p.run)
+}
+
+func runFolder(base string, number int) string {
+	return filepath.Join(base, model.InstanceNumber(number)+runDirEnd)
 }
 
 type envScripts struct {
@@ -66,25 +81,32 @@ func localScripts(rep *integrity.Report, repoDir string) envScripts {
 		binding: model.InstanceBinding, prefix: rep.Config.InstancePrefix(), env: lifecycle.ScriptEnv}
 }
 
-func waitingForPrepare(who string, stderr io.Writer) func() {
-	return func() {
-		fmt.Fprintf(stderr, "%s: waiting for another run of this project to end its prepare script, since only one runs prepare at a time\n", who)
+func waitingForPrepare(who string, stderr io.Writer) lifecycle.Notice {
+	return lifecycle.Notice{
+		Waiting: func() {
+			fmt.Fprintf(stderr, "%s: waiting for another run of this project to end its prepare script, since only one runs prepare at a time\n", who)
+		},
+		Over: func(waited time.Duration) { sayWaitOver(who, stderr, waited) },
 	}
 }
 
-func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout time.Duration, hidden []string, waiting func()) (run *scriptRun, waited time.Duration, problem string) {
+func sayWaitOver(who string, stderr io.Writer, waited time.Duration) {
+	fmt.Fprintf(stderr, "%s: the wait is over, after %s\n", who, duration.Format(waited.Round(waitShown)))
+}
+
+func (p envPlace) prepare(ctx context.Context, s envScripts, count int, timeout time.Duration, hidden []string, notice lifecycle.Notice) (run *scriptRun, waited time.Duration, problem string) {
 	if s.prepare == "" {
 		return nil, 0, ""
 	}
 	began := time.Now()
-	release, err := lifecycle.Lock(ctx, filepath.Join(p.base, "prepare.lock"), waiting)
+	release, err := lifecycle.LockInTurn(ctx, filepath.Join(p.base, prepareLock), notice)
 	waited = time.Since(began)
 	if err != nil {
 		return nil, waited, "the prepare script couldn't take its lock: " + err.Error()
 	}
 	defer release()
 	sr := runScript(ctx, nil, s.prepare, s.workDir, filepath.Join(p.here, "prepare.log"), upLimit(timeout),
-		s.env("PROCTOR_INSTANCES="+strconv.Itoa(count), lifecycle.SharedDirVar+"="+p.shared, lifecycle.CheckoutVar+"="+s.checkout))
+		s.env("PROCTOR_INSTANCES="+strconv.Itoa(count), lifecycle.SharedDirVar+"="+p.shared, lifecycle.RunDirVar+"="+p.run, lifecycle.CheckoutVar+"="+s.checkout))
 	if why := sr.failure("prepare", hidden); why != "" {
 		return sr, waited, why + "; see " + sr.Log
 	}
@@ -137,7 +159,7 @@ func (l *instanceLife) startUp(ctx context.Context, timeout time.Duration, hidde
 		return exitError, withLeft(err, l.dropEnvFile()).Error()
 	}
 	l.group = group
-	l.run.Up = runScript(ctx, group, l.s.up, l.s.workDir, filepath.Join(l.home, "up.log"), upLimit(timeout), l.vars)
+	l.run.Up = runScript(ctx, group, l.s.up, l.s.workDir, filepath.Join(l.home, "up.log"), upLimit(timeout), slices.Concat(l.vars, []string{lifecycle.RunDirVar + "=" + l.p.run}))
 	if why := l.run.Up.failure("up", append(lifecycle.EnvFileSecrets(l.envFile), hidden...)); why != "" {
 		return exitError, why + "; see " + l.run.Up.Log
 	}
@@ -277,7 +299,7 @@ func takeKept(ctx context.Context, base string, n int, notices io.Writer) (*life
 	slots, busy, err := acquireSlot(ctx, base, n, notices)
 	switch {
 	case err != nil:
-		return nil, exitError, "instance slots: " + err.Error()
+		return nil, exitError, slotsProblem + err.Error()
 	case busy:
 		return nil, exitError, fmt.Sprintf("instance %d is in use by another run of this project; wait for it to finish", n)
 	}
@@ -295,21 +317,35 @@ type slotRequest struct {
 	waits             bool
 }
 
-func takeSlots(ctx context.Context, base string, r slotRequest, notices io.Writer) (*lifecycle.Slots, int, string) {
+func takeSlots(ctx context.Context, base string, r slotRequest, notices io.Writer) (slots *lifecycle.Slots, code int, problem string) {
 	pruneCheckouts(ctx, base, notices)
+	var turn *lifecycle.Turn
+	if r.waits {
+		var err error
+		if turn, err = lifecycle.TakeTurn(ctx, filepath.Join(base, lifecycle.NumbersTurn)); err != nil {
+			return nil, exitError, slotsProblem + err.Error()
+		}
+		defer func() {
+			if err := turn.Leave(); err != nil && slots != nil {
+				slots.Release()
+				slots, code, problem = nil, exitError, slotsProblem+err.Error()
+			}
+		}()
+	}
 	began, waited := time.Now(), false
 	for {
 		most, least := r.count()
-		slots, err := lifecycle.AcquireSlots(ctx, base, most, least, r.limit, keptAt(base))
+		slots, err := lifecycle.AcquireSlots(ctx, base, most, least, r.limit, keptAt(base), turn)
 		var short *lifecycle.Shortage
 		switch {
 		case errors.As(err, &short):
 		case err != nil:
-			return nil, exitError, "instance slots: " + err.Error()
+			return nil, exitError, slotsProblem + err.Error()
 		default:
 			if waited {
 				slots.Waited = time.Since(began)
 				runlog.From(ctx).Info("instance numbers taken after a wait", "instances", slots.Indexes, "waited_ms", slots.Waited.Milliseconds())
+				sayWaitOver(r.who, notices, slots.Waited)
 			}
 			return slots, exitOK, ""
 		}
@@ -318,8 +354,15 @@ func takeSlots(ctx context.Context, base string, r slotRequest, notices io.Write
 		}
 		if !waited {
 			waited = true
-			runlog.From(ctx).Info("waiting for instance numbers", "held_by_runs", short.Busy, "kept_up", short.Kept)
-			fmt.Fprintf(notices, "%s: waiting: %s, and %s: %s\n", r.who, r.need, freeNumbers(short), safe(andList(holders(short))))
+			runlog.From(ctx).Info("waiting for instance numbers", "held_by_runs", short.Busy, "kept_up", short.Kept, "ahead", short.Ahead)
+			why := []string{}
+			if held := holders(short); len(held) > 0 {
+				why = append(why, andList(held))
+			}
+			if short.Ahead > 0 {
+				why = append(why, fmt.Sprintf("%s %s waited longer", plural.Count(short.Ahead, "other run"), plural.Word(short.Ahead, "has", "have")))
+			}
+			fmt.Fprintf(notices, "%s: waiting: %s, and %s: %s\n", r.who, r.need, freeNumbers(short), safe(strings.Join(why, "; ")))
 		}
 		select {
 		case <-ctx.Done():

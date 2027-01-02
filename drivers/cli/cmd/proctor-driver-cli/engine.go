@@ -230,16 +230,17 @@ type execConfig struct {
 	WorkingDir   string   `json:"WorkingDir,omitempty"`
 }
 
-func (e *engine) create(ctx context.Context, container string, cmd, env []string, dir string, tty *ttySpec) (string, error) {
+func (e *engine) create(ctx context.Context, container string, cmd []string, r run) (string, error) {
+	env := r.env
 	if env == nil {
 		env = []string{}
 	}
 	var out struct {
 		ID string `json:"Id"`
 	}
-	cfg := execConfig{AttachStdin: true, AttachStdout: true, AttachStderr: true, Env: env, Cmd: cmd, WorkingDir: dir}
-	if tty != nil {
-		cfg.Tty, cfg.ConsoleSize = true, &[2]int{tty.rows, tty.cols}
+	cfg := execConfig{AttachStdin: !r.givesNoInput(), AttachStdout: true, AttachStderr: true, Env: env, Cmd: cmd, WorkingDir: r.dir}
+	if r.tty != nil {
+		cfg.Tty, cfg.ConsoleSize = true, &[2]int{r.tty.rows, r.tty.cols}
 	}
 	if err := e.call(ctx, http.MethodPost, "/containers/"+url.PathEscape(container)+"/exec", cfg, &out); err != nil {
 		return "", err
@@ -352,7 +353,7 @@ func (l *limited) Write(b []byte) (int, error) {
 }
 
 func (e *engine) script(ctx context.Context, container string, cmd, env []string) ([]byte, []byte, int, error) {
-	id, err := e.create(ctx, container, cmd, env, "", nil)
+	id, err := e.create(ctx, container, cmd, run{env: env})
 	if err != nil {
 		return nil, nil, 0, err
 	}

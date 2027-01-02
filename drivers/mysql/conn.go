@@ -2,8 +2,6 @@ package mysql
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -18,6 +16,7 @@ import (
 	gomysql "github.com/go-sql-driver/mysql"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/dbtimeout"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/onejson"
@@ -86,14 +85,6 @@ func (c *conn) classify(ctx context.Context, err error, what string) *protocol.E
 	return protocol.Errorf(protocol.CauseUnreachable, "%s: %s", what, c.scrub(err.Error()))
 }
 
-func certProblem(err error) bool {
-	var ua x509.UnknownAuthorityError
-	var ci x509.CertificateInvalidError
-	var he x509.HostnameError
-	var ve *tls.CertificateVerificationError
-	return errors.As(err, &ve) || errors.As(err, &ua) || errors.As(err, &ci) || errors.As(err, &he) || errors.Is(err, gomysql.ErrNoTLS)
-}
-
 func (c *conn) open(ctx context.Context) error {
 	if c.sc != nil {
 		return nil
@@ -121,10 +112,12 @@ func (c *conn) open(ctx context.Context) error {
 		switch {
 		case errors.As(err, &me):
 			e.Data.Lasting = lastingNumber(me.Number)
-		case certProblem(err):
+		case errors.Is(err, gomysql.ErrNoTLS):
 			e.Data.Lasting = true
-			if !c.caBundle {
-				e.Message += fmt.Sprintf("; set %s%s in the binding to the CA certificate that signs the server's certificate", c.name, caSuffix)
+		default:
+			if advice := cabundle.Advice(err, cabundle.Setting(c.name+caSuffix+" in the binding"), "the connection's DSN"); advice != "" {
+				e.Data.Lasting = true
+				e.Message += "; " + advice
 			}
 		}
 		return e

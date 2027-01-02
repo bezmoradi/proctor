@@ -81,9 +81,8 @@ func (r ruleText) term(e ast.Expr) (proof.Term, error) {
 		}
 		return r.field(t, e)
 	case *ast.CallExpr:
-		if name, ok := namedCall(e); ok {
-			t.Name = name
-			return t, nil
+		if word, ok := namedCall(e); ok {
+			return r.within(word, e.Args[0], t)
 		}
 		if word, ok := e.Fun.(*ast.Ident); ok && !e.Ellipsis.IsValid() && takes(word.Name, len(e.Args)) {
 			return r.call(t, word.Name, e.Args)
@@ -123,13 +122,46 @@ func fieldName(e ast.Expr) (string, bool) {
 	return "", false
 }
 
-func namedCall(e *ast.CallExpr) (string, bool) {
-	word, ok := e.Fun.(*ast.Ident)
-	if !ok || word.Name != afterWord && word.Name != beforeWord || len(e.Args) != 1 || e.Ellipsis.IsValid() {
+func namedCall(e *ast.CallExpr) (word string, ok bool) {
+	name, ok := e.Fun.(*ast.Ident)
+	if !ok || name.Name != afterWord && name.Name != beforeWord || len(e.Args) != 1 || e.Ellipsis.IsValid() {
 		return "", false
 	}
-	field, ok := fieldName(e.Args[0])
-	return word.Name + "(" + field + ")", ok
+	return name.Name, isPath(e.Args[0])
+}
+
+func isPath(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return isPath(e.X)
+	case *ast.IndexExpr:
+		at, ok := e.Index.(*ast.BasicLit)
+		return ok && at.Kind == token.INT && isPath(e.X)
+	}
+	return false
+}
+
+func (r ruleText) within(word string, e ast.Expr, whole proof.Term) (proof.Term, error) {
+	t, err := r.term(e)
+	if err != nil {
+		return t, err
+	}
+	var wrap func(*proof.Term)
+	wrap = func(t *proof.Term) {
+		t.Column = whole.Column
+		if t.Name == "" {
+			wrap(&t.Args[0])
+			t.Text = word + "(" + t.Text + ")"
+			return
+		}
+		t.Name = word + "(" + t.Name + ")"
+		t.Text = t.Name
+	}
+	wrap(&t)
+	t.Text = whole.Text
+	return t, nil
 }
 
 func literal(t *proof.Term, e *ast.BasicLit) bool {

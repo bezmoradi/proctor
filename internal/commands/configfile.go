@@ -25,6 +25,7 @@ var worktreeConfig = map[string]string{
 	"proctor env up":      "",
 	"proctor env down":    "",
 	"proctor env status":  "",
+	"proctor env clean":   "",
 }
 
 func configFileRefusal(cmd *cobra.Command, top string) string {

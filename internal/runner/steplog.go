@@ -54,14 +54,18 @@ func (r *Runner) logStep(ctx context.Context, st model.Step, sr StepResult) {
 
 func (r *Runner) logAnswer(ctx context.Context, sr StepResult, args, fact any, op protocol.Operation) {
 	log := runlog.From(ctx)
-	if !log.Enabled(ctx, slog.LevelWarn) {
+	level := logLevel(sr.Result)
+	if !log.Enabled(ctx, level) {
 		return
 	}
 	s := r.scrub.with(sr.local)
 	shown := r.redactTranscript(r.redactValue("$", fact, op.Redact))
 	s.trimCuts(shown, factShape(op.FactSchema))
 	sent := s.walk(r.redactTranscript(r.redactValue("$", args, nil)))
-	log.Warn("step answer", "step", sr.ID, "phase", sr.Phase, "claims", failedClaims(s, sr.Assertions), "sent", limited(sent), "answer", limited(s.walk(shown)))
+	if sr.Result != Pass {
+		log = log.With("claims", failedClaims(s, sr.Assertions))
+	}
+	log.Log(ctx, level, "step answer", "step", sr.ID, "phase", sr.Phase, "sent", limited(sent), "answer", limited(s.walk(shown)))
 }
 
 type failedClaim struct {

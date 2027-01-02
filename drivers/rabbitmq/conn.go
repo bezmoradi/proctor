@@ -3,7 +3,6 @@ package rabbitmq
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"maps"
@@ -226,13 +225,9 @@ func code(err error) int {
 
 func (b *binding) classify(ctx context.Context, err error, what string) *protocol.Error {
 	var (
-		ae      *amqp.Error
-		ne      net.Error
-		verify  *tls.CertificateVerificationError
-		unknown x509.UnknownAuthorityError
-		host    x509.HostnameError
-		invalid x509.CertificateInvalidError
-		record  tls.RecordHeaderError
+		ae     *amqp.Error
+		ne     net.Error
+		record tls.RecordHeaderError
 	)
 	switch {
 	case errors.Is(err, amqp.ErrCredentials):
@@ -257,10 +252,14 @@ func (b *binding) classify(ctx context.Context, err error, what string) *protoco
 		return protocol.Errorf(protocol.CauseQueryError, "%s: RabbitMQ answered %d %s", what, ae.Code, msg)
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out", what)
-	case errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &host) || errors.As(err, &invalid):
-		return protocol.Lastingf(protocol.CauseUnreachable, "%s: the server's TLS certificate isn't trusted (set ca_bundle to the CA that signed it): %s", what, b.scrub(err.Error()))
+	case certificateAdvice(err) != "":
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s: %s; %s", what, b.scrub(err.Error()), certificateAdvice(err))
 	case errors.As(err, &record):
 		return protocol.Lastingf(protocol.CauseUnreachable, "%s: the server doesn't speak TLS; use amqp:// for a plain port", what)
 	}
 	return protocol.Errorf(protocol.CauseUnreachable, "%s: %s", what, b.scrub(err.Error()))
+}
+
+func certificateAdvice(err error) string {
+	return cabundle.Advice(err, cabundle.Setting("ca_bundle in the binding"), "the URL")
 }

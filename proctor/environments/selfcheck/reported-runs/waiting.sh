@@ -14,7 +14,7 @@ chmod +x proctor/env/prepare.sh
 commit base
 
 notices() {
-	echo "$1: exit $2: $(grep -c 'waiting for another run' "$3") of the notice"
+	echo "$1: exit $2: $(grep -c 'waiting for another run' "$3") of the notice, $(grep -c 'the wait is over, after [0-9]' "$3") of its end"
 	grep -o 'proctor [a-z ]*: waiting for another run.*' "$3" | head -n 1
 }
 

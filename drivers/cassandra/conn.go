@@ -353,6 +353,9 @@ func (c *conn) classify(ctx context.Context, err error, what string) *protocol.E
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || errors.Is(err, gocql.ErrTimeoutNoResponse):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out; the driver stops a query at connection %s's timeout of %s, or sooner when the step's deadline comes first, so give a slower query a longer timeout in the cassandra driver's policy in proctor.yaml", what, c.name, duration.Format(c.timeout))
 	}
+	if advice := cabundle.AdviceFromText(err.Error(), cabundle.Setting("ca_bundle in the binding"), "an entry of hosts"); advice != "" {
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s: %s; %s", what, c.bind.scrub(err.Error()), advice)
+	}
 	return protocol.Errorf(protocol.CauseUnreachable, "%s: %s", what, c.bind.scrub(err.Error()))
 }
 

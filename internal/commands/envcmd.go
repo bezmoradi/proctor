@@ -25,6 +25,7 @@ type envOptions struct {
 	json                   bool
 	instance               int
 	upTimeout, downTimeout time.Duration
+	unusedFor              time.Duration
 	set                    func(name string) bool
 	badFlags               string
 	notices                io.Writer
@@ -41,7 +42,7 @@ logs and recovery of an instance whose last run never ran down. See docs/guides/
 		Args: noArgs,
 		RunE: parentHelp(stderr),
 	}
-	cmd.AddCommand(newEnvUpCmd(stdout, stderr), newEnvDownCmd(stdout, stderr), newEnvStatusCmd(stdout, stderr))
+	cmd.AddCommand(newEnvUpCmd(stdout, stderr), newEnvDownCmd(stdout, stderr), newEnvStatusCmd(stdout, stderr), newEnvCleanCmd(stdout, stderr))
 	return cmd
 }
 
@@ -60,6 +61,8 @@ type envReport struct {
 	Errors    []string          `json:"errors,omitempty"`
 	Instances *instancesDoc     `json:"instances,omitempty"`
 	Status    *[]envStatusEntry `json:"status,omitempty"`
+	Checkouts *[]checkoutEntry  `json:"checkouts,omitempty"`
+	Removed   *[]checkoutEntry  `json:"removed,omitempty"`
 }
 
 type envStatusEntry struct {
@@ -160,9 +163,11 @@ func newEnvStatusCmd(stdout, stderr io.Writer) *cobra.Command {
 	var o envOptions
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "List the project's instances that are kept up, left up or held by a run",
+		Short: "List the project's instances that are up, and what its checkouts keep on disk",
 		Long: `Lists the project's instances that are kept up, left up by a run that never ran its down, or
-held by a run.`,
+held by a run, and the folder each checkout of the project keeps under
+$TMPDIR/proctor-instances, with its size and when it was last used. proctor env clean removes
+the unused ones.`,
 		Args:        noArgs,
 		Annotations: map[string]string{refusesFlagValuesItself: "env status"},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -290,6 +295,10 @@ func envUpIn(ctx context.Context, o envOptions, rep *envReport, stdout, stderr i
 		}
 	}
 	defer slots.Release()
+	if err := site.place.startRun(slots); err != nil {
+		fmt.Fprintf(stderr, "proctor env up: the run's folder: %s\n", safe(err.Error()))
+		return pathErrorCode(err)
+	}
 	doc := &instancesDoc{Runs: make([]instanceRun, 1)}
 	rep.Instances = doc
 	l := site.place.life(site.scripts, slots.Indexes[0], 1, &doc.Runs[0])
@@ -504,6 +513,14 @@ func envStatus(o envOptions, rep *envReport, stdout, stderr io.Writer) int {
 	}
 	if n == 0 && code == exitOK {
 		fmt.Fprintf(stdout, "No instance of %s is up.\n", safe(site.scripts.prefix))
+	}
+	folders := checkoutEntries(base, site.repoDir, func(path string, err error) {
+		code = exitError
+		fmt.Fprintf(stderr, "proctor env status: %s: %s\n", safe(lifecycle.ShownPath(path)), safe(err.Error()))
+	})
+	rep.Checkouts = &folders
+	for _, e := range folders {
+		fmt.Fprintf(stdout, "Checkout:        %s of %s\n", sizeText(e.Bytes), safe(e.text()))
 	}
 	return code
 }

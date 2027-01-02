@@ -19,6 +19,10 @@ const (
 
 const noInputSeen = "no input that meets requires was found by exact arithmetic, so PROVEN could rest on rules that contradict each other; make requires simpler, or check that some input meets it"
 
+const mostKept = 16_000_000
+
+var errTooWide = errors.New("its loops go over so many values that comparing every turn with the compiled function takes more memory than Proctor gives one proof; use a shorter array, or let requires limit the turns")
+
 type study struct {
 	input    Case
 	run      followed
@@ -199,6 +203,7 @@ func (r rule) misread(err error, input string) error {
 
 func (q *inquiry) studyAll() error {
 	long := 0
+	var cut []*study
 	for _, s := range q.studies {
 		most := mostRun
 		if long >= patience {
@@ -207,7 +212,18 @@ func (q *inquiry) studyAll() error {
 		err := q.study(s, most)
 		if errors.Is(err, errTooLong) {
 			long++
+			if most == fewRun && s.allowed {
+				cut = append(cut, s)
+			}
 		} else if err != nil {
+			return err
+		}
+	}
+	if _, met := q.mostTop(); met {
+		return nil
+	}
+	for _, s := range cut {
+		if err := q.study(s, mostRun); !errors.Is(err, errTooLong) {
 			return err
 		}
 	}
@@ -251,6 +267,15 @@ func (q *inquiry) picked(s *study, pickers []picker) ([]*study, error) {
 
 func (q *inquiry) take(s *study, run followed) error {
 	s.run, s.after = run, nil
+	for _, t := range run.Turns {
+		q.kept += len(t.Values)
+		for _, m := range slices.Concat(t.Items, t.Memories) {
+			q.kept += len(m)
+		}
+	}
+	if q.kept > mostKept {
+		return errTooWide
+	}
 	var err error
 	if run.Panic == "" {
 		if s.after, err = q.function.allAmounts(s.input, run.Seen); err != nil {
@@ -626,7 +651,7 @@ func (q *inquiry) searchLonger(ctx context.Context, only []doubt) (found *Case, 
 		return nil, nil, nil
 	}
 	for _, cells := range []int64{fewCells, middleCells, mostCells} {
-		v, err := q.view(nil, following{each: searchTurns, fixed: q.lengths(nil)}, cells+q.textRoom())
+		v, err := q.view(nil, following{each: searchTurns, fixed: q.lengths(nil)}, cells+q.heldRoom())
 		if err != nil {
 			return nil, nil, err
 		}
@@ -708,7 +733,9 @@ func (q *inquiry) examineBare(c Case) (*study, error) {
 		if s, err = q.examine(c); err != nil {
 			return nil, err
 		}
-		if err := q.study(s, mostRun); err != nil {
+		if err := q.study(s, mostRun); errors.Is(err, errTooLong) {
+			return nil, q.function.unconfirmed(c)
+		} else if err != nil {
 			return nil, err
 		}
 		if s.breaks != nil {

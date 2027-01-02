@@ -430,7 +430,6 @@ func (p *process) endText() string {
 }
 
 func (d *driver) runInContainer(ctx context.Context, r run, c *command, began time.Time) (outcome, error) {
-	r.closeStdin = true
 	p, err := d.startContainer(ctx, r, c)
 	if err != nil {
 		return outcome{}, err

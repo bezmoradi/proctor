@@ -17,6 +17,7 @@ type outer struct {
 	run   func(int) int
 	from  reader
 	row   [3]int
+	errs  [2]error
 }
 
 var twice = func(a int) int { return 2 * a }
@@ -37,7 +38,7 @@ func Generic(a int) int { return same[int](a) }
 
 func InMap(o *outer) int { return o.names["a"] }
 
-func InArray(o *outer) int { return o.row[1] }
+func InArray(o *outer) bool { return o.errs[1] == nil }
 
 func OfArray(o *outer) []int { return o.row[:2] }
 

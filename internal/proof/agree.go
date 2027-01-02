@@ -106,6 +106,14 @@ func (v *view) expressions() []Expr {
 }
 
 func (q *inquiry) learn(c Case) error {
+	err := q.tryLearning(c)
+	if errors.Is(err, errTooLong) {
+		return q.function.unfinished(q.function.shown(c) + " " + tooManySteps())
+	}
+	return err
+}
+
+func (q *inquiry) tryLearning(c Case) error {
 	s, err := q.examine(c)
 	if err != nil {
 		return err
@@ -120,7 +128,7 @@ func (q *inquiry) addSides(ctx context.Context, views []*view) error {
 	met := map[visit]bool{}
 	for _, x := range q.studies {
 		for _, s := range x.all() {
-			for side := range s.run.visits {
+			for _, side := range s.run.visits {
 				met[side] = met[side] || s.allowed
 			}
 		}
@@ -172,13 +180,13 @@ func (q *inquiry) learnSide(ctx context.Context, v *view, s side) (bool, error) 
 
 func (v *view) roomy() int64 {
 	if v.shape != nil {
-		return v.shape.roomy() + v.q.textRoom()
+		return v.shape.roomy() + v.q.heldRoom()
 	}
-	return mostCells + v.q.textRoom()
+	return mostCells + v.q.heldRoom()
 }
 
 func (v *view) rooms() []int64 {
-	if few := fewCells + v.q.textRoom(); few < v.roomy() && len(v.q.function.Memories) > 0 {
+	if few := fewCells + v.q.heldRoom(); few < v.roomy() && len(v.q.function.Memories) > 0 {
 		return []int64{few, v.roomy()}
 	}
 	return []int64{v.roomy()}
@@ -262,7 +270,7 @@ func (v *view) agree(ctx context.Context, most int64) error {
 			switch top := o.run.top; {
 			case top > most:
 				continue
-			case top <= fewCells+v.q.textRoom():
+			case top <= fewCells+v.q.heldRoom():
 				short = append(short, o)
 			case top <= middleCells:
 				middle = append(middle, o)
@@ -414,28 +422,42 @@ func (v *view) outcomes() []column {
 }
 
 func (v *view) itemColumns(l List, item Item, start Expr, at int) []column {
+	return v.columnsAt(l.Name, item, start, at, func(s *study) int64 { return int64(len(s.run.Items[at])) })
+}
+
+func (v *view) columnsAt(name string, item Item, start Expr, at int, count func(*study) int64) []column {
 	var out []column
-	ask := func(what string, e Expr, entry, k int, known func(*study) bool) {
-		out = append(out, column{simplify(e, v.stores), func(s *study, n *big.Int) error {
-			if s.run.Panic != "" || k >= len(s.run.Items[entry]) || !known(s) || n.Cmp(s.run.Items[entry][k]) == 0 {
-				return nil
-			}
-			return v.disagree(s, fmt.Sprintf(what, l.Name, k, item.Name), n, s.run.Items[entry][k])
-		}})
-	}
-	memory := item.Memory
-	if item.Text != "" {
-		memory = item.Length
-		first := itemAt(v.ends[item.Memory], start, numberOf(0))
+	ask := func(what string, memory string, from Expr, entry int, count func(*study) int64) {
 		for k := range itemsAsked {
-			ask("byte %[2]d of the texts%[3]s of %[1]s", itemAt(v.ends[item.Text], first, numberOf(int64(k))), at+1, k, func(s *study) bool {
-				lengths := s.run.Items[at]
-				return len(lengths) > 0 && lengths[0].Cmp(big.NewInt(int64(k))) > 0
-			})
+			out = append(out, column{simplify(itemAt(v.ends[memory], from, numberOf(int64(k))), v.stores), func(s *study, n *big.Int) error {
+				if s.run.Panic != "" || int64(k) >= count(s) || n.Cmp(s.run.Items[entry][k]) == 0 {
+					return nil
+				}
+				return v.disagree(s, fmt.Sprintf(what, name, k, item.Name), n, s.run.Items[entry][k])
+			}})
 		}
 	}
-	for k := range itemsAsked {
-		ask("%s[%d]%s", itemAt(v.ends[memory], start, numberOf(int64(k))), at, k, func(*study) bool { return true })
+	if item.isPlain() {
+		ask("%s[%d]%s", item.Memory, start, at, count)
+		return out
+	}
+	ask("len(%s[%d]%s)", item.Length, start, at, count)
+	first := itemAt(v.ends[item.Memory], start, numberOf(0))
+	inFirst := func(s *study) int64 {
+		if count(s) == 0 {
+			return 0
+		}
+		return s.run.Items[at][0].Int64()
+	}
+	if item.isText() {
+		ask("byte %[2]d of the texts%[3]s of %[1]s", item.Text, first, at+1, inFirst)
+		return out
+	}
+	ask("whether %s[%d]%s isn't nil", item.Set, start, at+1, count)
+	entry := at + 2
+	for _, inner := range item.Items {
+		out = append(out, v.columnsAt(name+"[0]"+item.Name, inner, first, entry, inFirst)...)
+		entry += inner.entries()
 	}
 	return out
 }

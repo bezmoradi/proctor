@@ -37,6 +37,32 @@ plain='{"memory": "m"}'
 says listagain "$(lists "$(list t "$plain"), $(list t "$plain")")"
 says listasalias "$(lists "$(list size "$plain")")"
 says fieldagain "$(lists "$(list t '{"name": ".a", "memory": "m"}, {"name": ".a", "memory": "m"}')")"
+unread() { lists "{\"name\": \"t\", \"start\": \"s\", \"length\": \"n\", \"most\": 9, \"items\": [{\"name\": \".a\", \"memory\": \"m\"}], \"unread\": [\"$1\"]}"; }
+says unreaditem "$(unread .a)"
+says unreadname "$(unread price)"
+fields() { lists "$(list t "$1")"; }
+says aliasagain "$(fields '{"name": ".a", "memory": "m"}, {"name": ".b", "aliases": [".a"], "memory": "m"}')"
+says fieldform "$(fields '{"name": ".a", "memory": "m"}, {"name": "..b", "memory": "m"}')"
+says fieldinside "$(fields '{"name": ".a", "memory": "m"}, {"name": ".a.b", "memory": "m"}')"
+held() {
+	item="{\"name\": \".a\", \"memory\": \"i\", $1}"
+	printf '{"function": {"assumes": "x", "params": [{"name": "s", "type": "int64"}, {"name": "n", "type": "int64"}], "memories": [{"name": "i", "type": "int64[]"}, {"name": "k", "type": "bool[]"}], "free": "f", "given": [%s]}}' "$(list t "$item")"
+}
+says heldhalf "$(held '"length": "i", "capacity": "i"')"
+says heldmost "$(held '"length": "i", "capacity": "i", "set": "k", "items": [{"memory": "i"}]')"
+says heldempty "$(held '"length": "i", "capacity": "i", "set": "k", "most": 9')"
+says heldtext "$(held '"most": 9')"
+two() {
+	printf '{"function": {"assumes": "x", "params": [{"name": "s", "type": "int64"}, {"name": "n", "type": "int64"}, {"name": "z", "type": "int64"}, {"name": "y", "type": "int64"}], "memories": [{"name": "i", "type": "int64[]"}, {"name": "l", "type": "int64[]"}, {"name": "o", "type": "int64[]"}, {"name": "b", "type": "uint8[]"}], "free": "f", "given": [{"name": "t", "start": "s", "length": "n", "most": 9, "items": [%s]%s}, {"name": "u", "start": "z", "length": "y", "most": 9, "items": [%s]}]}}' "$1" "$3" "$2"
+}
+text='{"memory": "i", "length": "l", "text": "b"}'
+whole='{"memory": "i"}'
+shifted='{"memory": "i", "length": "o", "text": "b"}'
+own='{"memory": "i", "length": "i", "text": "b"}'
+says unreadvalues "$(two "$whole" "$whole" ', "unread": [".price"]')"
+says startsasnumbers "$(two "$text" "$whole" '')"
+says otherlengths "$(two "$text" "$shifted" '')"
+says startsaslengths "$(two "$own" "$whole" '')"
 gives operator "{\"op\": \"pow\", \"args\": [$a, $a]}"
 gives counts "{\"op\": \"count\", \"args\": [$a, $a, $a, $a]}"
 gives alone "{\"op\": \"add\", \"args\": [$a]}"

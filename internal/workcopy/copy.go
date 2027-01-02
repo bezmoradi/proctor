@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"proctor/internal/lifecycle"
 )
@@ -23,10 +24,11 @@ type Env struct {
 	Checkout    string
 	InstanceDir string
 	KeptEnv     string
+	RunDir      string
 	Env         []string
 	UpLimit     lifecycle.Limit
 	DownLimit   lifecycle.Limit
-	Waiting     func()
+	Wait        lifecycle.Notice
 }
 
 type Copy struct {
@@ -41,12 +43,12 @@ type Copy struct {
 
 func (e Env) Prepare(ctx context.Context, path, lock, repoDir, sharedDir string) *Script {
 	logPath := filepath.Join(e.LogDir, "prepare.log")
-	release, err := lifecycle.Lock(ctx, lock, e.Waiting)
+	release, err := lifecycle.LockInTurn(ctx, lock, e.Wait)
 	if err != nil {
 		return &Script{Path: path, ExitCode: -1, Error: "couldn't take its lock: " + err.Error(), Log: lifecycle.ShownPath(logPath)}
 	}
 	defer release()
-	s := e.script(ctx, nil, path, repoDir, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+sharedDir, lifecycle.CheckoutVar+"="+repoDir), e.UpLimit, logPath)
+	s := e.script(ctx, nil, path, repoDir, lifecycle.ScriptEnv("PROCTOR_INSTANCES=1", lifecycle.SharedDirVar+"="+sharedDir, lifecycle.RunDirVar+"="+e.RunDir, lifecycle.CheckoutVar+"="+repoDir), e.UpLimit, logPath)
 	return &s
 }
 
@@ -158,7 +160,7 @@ func (e Env) StartIn(ctx context.Context, dir, label string, vars func(dir strin
 			c.Hidden = lifecycle.EnvFileSecrets(envFile)
 		}
 	}()
-	c.Up = new(e.script(ctx, group, up, dir, env, e.UpLimit, filepath.Join(e.LogDir, label+".up.log")))
+	c.Up = new(e.script(ctx, group, up, dir, slices.Concat(env, []string{lifecycle.RunDirVar + "=" + e.RunDir}), e.UpLimit, filepath.Join(e.LogDir, label+".up.log")))
 	c.Interrupted = ctx.Err() != nil
 	if c.Up.OK() {
 		vars, err := lifecycle.ReadEnvFile(envFile)

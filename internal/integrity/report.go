@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"proctor/internal/model"
@@ -76,6 +77,7 @@ type Warning struct {
 	Path    string `json:"path,omitempty"`
 	Message string `json:"message"`
 	key     string
+	where   string
 }
 
 type SpecFile struct {
@@ -237,4 +239,42 @@ func (r *Report) unreadFirst(mark int) {
 		}
 	}
 	r.Findings = append(append(r.Findings[:mark], first...), rest...)
+}
+
+func (r *Report) Narrow(keep func(p string, sc *model.Scenario) bool) int {
+	kept, stay, left := 0, map[string]bool{}, map[string]bool{}
+	for i := range r.Specs {
+		spec := *r.Specs[i].Spec
+		spec.Scenarios = nil
+		for j := range r.Specs[i].Spec.Scenarios {
+			sc := &r.Specs[i].Spec.Scenarios[j]
+			where := left
+			if keep(r.Specs[i].Path, sc) {
+				where = stay
+			}
+			where[scenarioWhere(sc)+" "] = true
+			for _, st := range stepsOf(r.Specs[i].Path, sc) {
+				where[st.label+" "] = true
+			}
+			if keep(r.Specs[i].Path, sc) {
+				spec.Scenarios = append(spec.Scenarios, *sc)
+				kept++
+				continue
+			}
+		}
+		r.Specs[i].Spec = &spec
+	}
+	r.Warnings = slices.DeleteFunc(r.Warnings, func(w Warning) bool {
+		at := func(list map[string]bool) bool {
+			for where := range list {
+				if strings.HasPrefix(w.where+" ", where) {
+					return true
+				}
+			}
+			return false
+		}
+		return at(left) && !at(stay)
+	})
+	r.Subset = true
+	return kept
 }

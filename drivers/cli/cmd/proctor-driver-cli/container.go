@@ -34,9 +34,12 @@ var containerNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
 
 const checkFunctions = `real() {
   case $1 in /*) ;; *) set -- "./$1" ;; esac
-  if r=$(readlink -f "$1" 2>/dev/null) && [ -n "$r" ]; then printf '%s' "$r"; return; fi
-  case $1 in */*) d=${1%/*}; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
-  if q=$(cd -P "$d" 2>/dev/null && pwd -P); then printf '%s/%s' "${q%/}" "${1##*/}"; else printf '%s' "$1"; fi
+  if [ -h "$1" ]; then r=$(readlink -f "$1" 2>/dev/null) || r=
+  else
+    r=$(cd -P "${1%/*}/" 2>/dev/null && pwd -P 2>/dev/null)
+    case $r in /*) r=${r%/}/${1##*/} ;; esac
+  fi
+  case $r in /*) printf '%s' "$r" ;; esac
 }
 found() {
   list=$PATH:
@@ -222,13 +225,25 @@ func (t *containerTarget) current(ctx context.Context) error {
 	return nil
 }
 
+type checkedFile struct {
+	there  bool
+	folder bool
+	real   string
+}
+
 type checked struct {
-	status  string
-	path    string
-	real    string
-	wd      string
-	files   []string
-	folders []bool
+	status string
+	path   string
+	real   string
+	wd     string
+	files  []checkedFile
+}
+
+func cleanPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	return path.Clean(p)
 }
 
 func splitNUL(b []byte) []string {
@@ -254,7 +269,7 @@ func (t *containerTarget) checkPrograms(ctx context.Context, cs []*command) ([]c
 	}
 	res := make([]checked, len(cs))
 	for i := range cs {
-		res[i] = checked{status: parts[3*i], path: parts[3*i+1], real: parts[3*i+2]}
+		res[i] = checked{status: parts[3*i], path: parts[3*i+1], real: cleanPath(parts[3*i+2])}
 	}
 	return res, nil
 }
@@ -302,7 +317,7 @@ func (f checkFiles) read(out []byte) (checked, error) {
 	if len(parts) < 3 {
 		return checked{}, errCheckAnswer
 	}
-	res := checked{status: parts[0], path: parts[1], real: parts[2]}
+	res := checked{status: parts[0], path: parts[1], real: cleanPath(parts[2])}
 	if res.status != "ok" {
 		return res, nil
 	}
@@ -315,13 +330,8 @@ func (f checkFiles) read(out []byte) (checked, error) {
 		return checked{}, errCheckAnswer
 	}
 	for i := range files {
-		real := ""
 		kind := parts[4+2*i]
-		if kind == "file" || kind == "dir" {
-			real = parts[5+2*i]
-		}
-		res.files = append(res.files, real)
-		res.folders = append(res.folders, kind == "dir")
+		res.files = append(res.files, checkedFile{there: kind != "none", folder: kind == "dir", real: cleanPath(parts[5+2*i])})
 	}
 	return res, nil
 }
@@ -357,6 +367,21 @@ func (r checked) problem(c *command, where string) error {
 	return fmt.Errorf("program %s: the driver's check in %s answered %q", c.Program, where, r.status)
 }
 
+func (d *driver) checkContainerProgram(c *command, res checked) error {
+	if res.real == "" {
+		what := "program " + c.Program
+		if res.path != c.Program {
+			what += " (" + res.path + ")"
+		}
+		return d.linksUnread(what, "")
+	}
+	return d.checkContainerObserved([]string{res.path, res.real}, "program "+c.Program, "")
+}
+
+func (d *driver) linksUnread(what, hint string) error {
+	return fmt.Errorf("readlink -f in %s can't tell where %s leads, so it may lie in the repository's unprotected tree; to follow a link, an observe command needs a readlink there that is on the PATH, takes -f, may search the folders on the way, and has room for its arguments beside the container's and the step's variables%s (%s)", d.target.describe(), what, hint, locationRule)
+}
+
 func (t *containerTarget) repositoryMount(p string) (mount, string, bool) {
 	t.mu.Lock()
 	mounts := t.info.Mounts
@@ -386,7 +411,7 @@ func (d *driver) checkContainerObserved(paths []string, what, hint string) error
 func (d *driver) checkContainerObservedAs(paths []string, what, hint, outside string) error {
 	seen := map[string]bool{}
 	for _, p := range paths {
-		if p == "" || !strings.HasPrefix(p, "/") || seen[p] {
+		if !strings.HasPrefix(p, "/") || seen[p] {
 			continue
 		}
 		seen[p] = true
@@ -512,20 +537,24 @@ func (d *driver) judgeContainer(c *command, argv []string, files []argFile, res 
 	if c.Kind != protocol.KindObserve {
 		return nil
 	}
-	if err := d.checkContainerObserved([]string{res.path, res.real}, "program "+c.Program, ""); err != nil {
+	if err := d.checkContainerProgram(c, res); err != nil {
 		return err
 	}
 	for i, f := range files {
-		if res.files[i] == "" {
+		at := res.files[i]
+		if !at.there {
 			continue
+		}
+		if at.real == "" {
+			return d.linksUnread(f.what, f.hint)
 		}
 		p := f.path
 		if !strings.HasPrefix(p, "/") {
-			p = res.files[i]
+			p = at.real
 		}
-		check := d.checkContainerObserved([]string{p, res.files[i]}, f.what, f.hint)
-		if res.folders[i] {
-			check = d.checkContainerFolder([]string{p, res.files[i]}, f.what, f.hint)
+		check := d.checkContainerObserved([]string{p, at.real}, f.what, f.hint)
+		if at.folder {
+			check = d.checkContainerFolder([]string{p, at.real}, f.what, f.hint)
 		}
 		if check != nil {
 			return check
@@ -556,7 +585,7 @@ func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
 			return protocol.ReadyResult{Detail: fmt.Sprintf("command %s: %v", c.Name, err), Lasting: c.Kind == protocol.KindObserve}
 		}
 		if c.Kind == protocol.KindObserve {
-			if err := d.checkContainerObserved([]string{res[i].path, res[i].real}, "program "+c.Program, ""); err != nil {
+			if err := d.checkContainerProgram(c, res[i]); err != nil {
 				return protocol.ReadyResult{Detail: fmt.Sprintf("command %s: %v", c.Name, err), Lasting: true}
 			}
 		}

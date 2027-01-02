@@ -204,8 +204,13 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, firstIn map[string]s
 				}
 			}
 		}
+		sent := false
 		for _, at := range stepsOf(p, sc) {
+			sent = sent || sendsRunID(at.step)
 			r.quietly(at.quiet, func() {
+				if sent {
+					r.checkOwnID(p, at, sc)
+				}
 				r.validateStep(p, at, sc, c, ids, saved, laterRow && !at.setup && !at.teardown || at.teardown && !sc.Case.Last)
 				r.checkHandles(p, at, sc, c, hs)
 			})
@@ -219,6 +224,9 @@ func (r *Report) validateSpec(sf SpecFile, c *model.Config, firstIn map[string]s
 		case !logRefTables[sc.Case.Key]:
 			logRefTables[sc.Case.Key] = true
 			r.checkLogRefs(p, "table "+sc.Case.Label(), sc, c, sc.Setup)
+		}
+		if !laterRow {
+			r.checkHints(p, sc, c)
 		}
 		r.checkControlOverlaps(p, sc, c)
 		r.checkMinted(p, sc, c)
@@ -840,21 +848,23 @@ func (r *Report) checkExpect(p, where, never string, required bool, ex *model.Ex
 	}
 	for _, k := range slices.Sorted(maps.Keys(ex.Excludes)) {
 		note("excludes", k)
-		texts, multi, ok := model.TextList(ex.Excludes[k])
+		texts, multi, ok := model.Exclusions(ex.Excludes[k])
 		switch {
 		case !ok:
-			r.add(Invalid, "EXE-12", p, "%s: excludes: the text for %s must be text or a list of texts", where, k)
+			r.add(Invalid, "EXE-12", p, "%s: excludes: each entry for %s must be text or { pattern: <RE2 pattern> }, alone or in a list", where, k)
 			continue
 		case multi && len(texts) == 0:
 			r.add(Invalid, "EXE-12", p, "%s: excludes of %s lists no texts; list at least one, or remove it", where, k)
 		}
-		seen := map[string]bool{}
+		seen := map[model.Exclusion]bool{}
 		for _, t := range texts {
 			switch {
-			case t == "":
+			case t.Text == "":
 				r.add(Invalid, "EXE-12", p, "%s: excludes of %s has an empty text, which every text contains, so %s; give the text that must not appear", where, k, never)
 			case seen[t]:
-				r.add(Invalid, "EXE-12", p, "%s: excludes of %s lists %q twice; list it once", where, k, t)
+				r.add(Invalid, "EXE-12", p, "%s: excludes of %s lists %q twice; list it once", where, k, t.Text)
+			case t.Pattern:
+				r.checkExcludedPattern(p, where, k, t.Text)
 			}
 			seen[t] = true
 		}
@@ -1232,6 +1242,17 @@ func splitExpectValues(ex *model.Expect) (out, negative []any) {
 		negative = append(negative, ex.Differs[k])
 	}
 	return out, negative
+}
+
+func (r *Report) checkExcludedPattern(p, where, k, source string) {
+	names, _ := refs.Names(source)
+	if slices.ContainsFunc(names, refs.ValidSecret) {
+		r.add(Invalid, "AUTH-07", p, "%s: excludes %s: a pattern can't hold ${secret.<name>}; give the secret as a text of its own in the list", where, k)
+		return
+	}
+	if _, err := model.ExcludedPattern(source); err != nil {
+		r.add(Invalid, "EXE-12", p, "%s: excludes %s: %v", where, k, err)
+	}
 }
 
 func claimLabel(multi bool, i int) string {
@@ -1678,13 +1699,22 @@ func claimsOf(ex *model.Expect) (out []claimOn, whole bool) {
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(ex.Excludes)) {
-		texts, _, ok := model.TextList(ex.Excludes[k])
+		texts, _, ok := model.Exclusions(ex.Excludes[k])
 		if !ok {
 			whole = false
 			continue
 		}
 		for _, t := range texts {
-			add("excludes", k, t)
+			if !t.Pattern || hasRef(t.Text) {
+				add("excludes", k, t.Value())
+				continue
+			}
+			re, err := model.CompileExcluded(t.Text, t.Text)
+			if err != nil {
+				whole = false
+				continue
+			}
+			out = append(out, claimOn{kind: "excludes", key: k, want: t.Value(), pattern: re})
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(ex.Matches)) {

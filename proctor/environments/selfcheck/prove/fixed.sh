@@ -36,6 +36,40 @@ func Asks(d door) bool { return slices.Contains(closed, d) }
 
 func Cost(n int) int { return limit + cheapest.N + look(looked) }
 G
+code calc/joined.go <<'G'
+import (
+	"slices"
+	"strings"
+)
+
+var risky = []string{"push", "send"}
+
+var every = slices.Concat(risky, []string{"rm"})
+
+var shown = strings.Join(risky, ", ")
+
+var rates = [2]int{3, 4}
+
+var sliced = [2]int{3, 4}
+
+var ordered = []int{1, 2}
+
+func order() { slices.Sort(ordered) }
+
+func part() []int { return sliced[:] }
+
+func Risky(word string) bool { return word == risky[0] || word == risky[1] }
+
+func Safe(word string) bool { return word == risky[0] }
+
+func Rate() int { return rates[1] }
+
+func Sliced() int { return sliced[1] }
+
+func Ordered() int { return ordered[0] }
+
+func Every() int { return len(every) }
+G
 code calc/changed.go <<'G'
 var Open = 1
 
@@ -95,5 +129,11 @@ rules <<'Y'
   - { id: INNER-1, name: a list of lists, function: calc.Inner, ensures: ["result == 1"] }
   - { id: MADE-1, name: a first value that is calculated, function: calc.Made, ensures: ["result == 0"] }
   - { id: DOOR-4, name: a closed door is among them, function: calc.Doors, ensures: ['!on || some(i, 0, len(result), result[i] == "write")'] }
+  - { id: RISKY-1, name: given only to functions that read it, function: calc.Risky, ensures: ['result == (word == "push" || word == "send")'] }
+  - { id: RISKY-2, name: a bug in the function, function: calc.Safe, ensures: ['result == (word == "push" || word == "send")'] }
+  - { id: RATE-1, name: an array, function: calc.Rate, ensures: ["result == 4"] }
+  - { id: SLICE-1, name: a part of an array can change it, function: calc.Sliced, ensures: ["result == 4"] }
+  - { id: ORDER-1, name: a library function can change it, function: calc.Ordered, ensures: ["result == 1"] }
+  - { id: EVERY-1, name: a first value that a library function makes, function: calc.Every, ensures: ["result == 3"] }
 Y
 prove

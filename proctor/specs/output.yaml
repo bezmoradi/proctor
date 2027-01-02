@@ -94,7 +94,7 @@ scenarios:
         timeout: 60s
         expect:
           equal: { $.exit_code: 2 }
-          contains: { $.stdout_text: "\n           cause: setup prepare errored first (cause unexpected_response): equal $.exit_code: value differs: expected 0, got 1\n" }
+          contains: { $.stdout_text: "\n           cause: setup prepare errored first (cause unexpected_response): equal $.exit_code: value differs: expected 0, got 1; $.std" }
 
   - id: OUT-005
     name: a local run whose --report can't be written at the end prints an ERROR line and a RESULT line for the exit it ends with, not the run's PASSED
@@ -124,7 +124,7 @@ scenarios:
         with: { command: commands-proctor, args: [env, status, --config=proctor/environments/selfcheck/output-kept/proctor.yaml] }
         expect:
           equal: { $.exit_code: 0 }
-          matches: { $.stdout_text: "^Instance:        instance 1 \\(output-kept-01\\); kept up since [^\n]+\n$" }
+          matches: { $.stdout_text: "^Instance:        instance 1 \\(output-kept-01\\); kept up since [^\n]+\nCheckout:        [^\n]+, this checkout\n$" }
       - id: brief
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/output-kept/proctor.yaml, --brief] }

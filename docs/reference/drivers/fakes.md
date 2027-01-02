@@ -61,7 +61,7 @@ steps:
       contains: { "$.entries[0].text": "Total: 42.00 EUR" }
 ```
 
-A scenario whose entry holds `${run.id}` needs no mark: `with: { text_contains: "INV-${run.id}" }`.
+A scenario whose entry holds `${run.id}` needs no mark, `with: { text_contains: "INV-${run.id}" }`, while the fake's entries stay short: one of an earlier scenario that was cut can keep a count from being judged, so `validate` warns about a claim on `$.count` without `after` on a simulator of mode `http`, `ws` or `mcp` (EXE-22).
 
 - `received` takes, all optional:
   - `after`: a whole number, or a saved `"${mark}"` written as the whole value; only entries with a larger `seq` are in scope.

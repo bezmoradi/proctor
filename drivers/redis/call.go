@@ -57,7 +57,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if d.client == nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the redis driver has no connection")
 	}
-	ctx, cancel := callContext(ctx)
+	ctx, cancel := protocol.CallContext(ctx)
 	defer cancel()
 	switch p.Op {
 	case OpSubscribe:
@@ -437,7 +437,7 @@ func score(f float64) any {
 }
 
 func (d *Driver) scanKeys(ctx context.Context, match string) (map[string]any, int, error) {
-	stopAt := time.Now().Add(CallTimeout)
+	stopAt := time.Now().Add(protocol.CallTimeout)
 	if dl, ok := ctx.Deadline(); ok {
 		stopAt = dl.Add(-deadlineMargin)
 	}

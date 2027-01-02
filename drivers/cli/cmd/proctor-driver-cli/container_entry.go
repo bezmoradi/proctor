@@ -28,8 +28,10 @@ printf '%s0\n' "$proctor_entry_mark" >&2
 	entryWait = `shift "$(($1 + 3))"
 IFS= TMOUT=0 read -r proctor_entry_path || exit 0
 `
-	entryLaunch = `exec ` + containerShell + ` -c "$proctor_entry_launch" proctor-launch "$proctor_entry_mark" "$proctor_entry_path" "$@"
-`
+	entryLaunch = `set -- "$proctor_entry_launch" proctor-launch "$proctor_entry_mark" "$proctor_entry_path" "$@"
+unset proctor_entry_launch proctor_entry_mark proctor_entry_path
+exec ` + containerShell + ` -c "$@"`
+	entryNoInput = ` </dev/null`
 )
 
 var (
@@ -74,7 +76,7 @@ func carried(format, prefix string, n int) string {
 	return b.String()
 }
 
-func entryScript(files, env int) string {
+func entryScript(files, env int, noInput bool) string {
 	hide, try, set := "", "", ""
 	if env > 0 {
 		export := "export" + carried(` "$%s"`, entryEnv, env)
@@ -82,7 +84,11 @@ func entryScript(files, env int) string {
 		try, set = "("+export+") 2>/dev/null || exit\n", export+" 2>/dev/null\n"
 	}
 	forget := "unset SHLVL" + carried(" %s", entryFile, files) + carried(" %s", entryEnv, env) + "\n"
-	return entryCheck + hide + commandCheck(files) + entryChecked + try + entryAnswer + entryWait + set + forget + entryLaunch
+	launch := entryLaunch
+	if noInput {
+		launch += entryNoInput
+	}
+	return entryCheck + hide + commandCheck(files) + entryChecked + try + entryAnswer + entryWait + set + forget + launch + "\n"
 }
 
 func (t *containerTarget) oneEntry(r run) bool {
@@ -97,9 +103,9 @@ func (t *containerTarget) enter(ctx context.Context, c *command, r run, files ch
 	if err != nil {
 		return checked{}, nil, err
 	}
-	cmd := []string{containerShell, "-c", entryScript(len(files.values), len(r.env)), "proctor-check", mark, launchScript + r.then}
+	cmd := []string{containerShell, "-c", entryScript(len(files.values), len(r.env), r.givesNoInput()), "proctor-check", mark, launchScript + r.then}
 	cmd = append(append(cmd, files.args(c)...), r.argv[1:]...)
-	id, err := t.api.create(ctx, t.id(), cmd, append(carry(entryFile, files.values), carry(entryEnv, r.env)...), r.dir, nil)
+	id, err := t.api.create(ctx, t.id(), cmd, run{env: append(carry(entryFile, files.values), carry(entryEnv, r.env)...), dir: r.dir})
 	if err != nil {
 		return checked{}, nil, err
 	}
@@ -137,7 +143,7 @@ func (t *containerTarget) secondEntry(ctx context.Context, r run) (*entry, error
 		}
 		e.mark, cmd = mark, []string{containerShell, "-c", launchScript + r.then, "proctor-launch", mark}
 	}
-	id, err := t.api.create(ctx, t.id(), append(append(cmd, r.path), r.argv[1:]...), r.env, r.dir, r.tty)
+	id, err := t.api.create(ctx, t.id(), append(append(cmd, r.path), r.argv[1:]...), r)
 	e.execID = id
 	return e, err
 }

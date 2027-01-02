@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 )
@@ -124,12 +125,23 @@ func CleanHomeCache() (root string, found bool, err error) {
 	return root, true, nil
 }
 
-func KeepSlowestStart(drivers, earlier []DriverInfo) {
-	for i := range drivers {
-		for _, e := range earlier {
-			if e.Name == drivers[i].Name && e.Instance == drivers[i].Instance && e.StartMS > drivers[i].StartMS {
-				drivers[i].StartMS = e.StartMS
+func WithCheck(drivers, checked []DriverInfo) []DriverInfo {
+	for _, c := range checked {
+		at := slices.IndexFunc(drivers, func(d DriverInfo) bool { return d.Name == c.Name })
+		if at < 0 {
+			if len(c.Restarts) > 0 || len(c.ShutdownProblems) > 0 {
+				drivers = append(drivers, c)
+			}
+			continue
+		}
+		d := &drivers[at]
+		d.StartMS = max(d.StartMS, c.StartMS)
+		d.Restarts = append(slices.Clone(c.Restarts), d.Restarts...)
+		for _, problem := range c.ShutdownProblems {
+			if !slices.Contains(d.ShutdownProblems, problem) {
+				d.ShutdownProblems = append(d.ShutdownProblems, problem)
 			}
 		}
 	}
+	return drivers
 }

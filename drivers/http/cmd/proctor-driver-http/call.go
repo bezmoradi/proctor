@@ -136,7 +136,7 @@ func (d *driver) request(ctx context.Context, p protocol.CallParams, client *htt
 	start := time.Now()
 	resp, err := client.Do(out.req)
 	if err != nil {
-		return protocol.CallResult{}, protocol.Errorf(requestCause(err), "%s %s: request failed: %v%s", a.Method, out.target, err, tlsHint(err))
+		return protocol.CallResult{}, failed(requestCause(err), err, fmt.Sprintf("%s %s: request failed", a.Method, out.target))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
 	took := time.Since(start)

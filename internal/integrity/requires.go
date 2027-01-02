@@ -1091,6 +1091,12 @@ func (u *featureUses) step(st *model.Step, where string, cleanup bool) {
 		if len(ex.Excludes) > 0 {
 			u.note("matchers.excludes", where)
 		}
+		for _, k := range slices.Sorted(maps.Keys(ex.Excludes)) {
+			texts, _, _ := model.Exclusions(ex.Excludes[k])
+			if slices.ContainsFunc(texts, func(t model.Exclusion) bool { return t.Pattern }) {
+				u.note("matchers.excludes_patterns", where)
+			}
+		}
 		if len(ex.Differs) > 0 {
 			u.note("matchers.differs", where)
 		}

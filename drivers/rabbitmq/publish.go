@@ -56,7 +56,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if p.Credential != nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseInvalidRequest, "rabbitmq operations take no credential")
 	}
-	ctx, cancel := callContext(ctx)
+	ctx, cancel := protocol.CallContext(ctx)
 	defer cancel()
 	switch p.Op {
 	case OpPublish:

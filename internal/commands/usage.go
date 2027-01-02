@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -59,21 +58,9 @@ func didYouMean(s []string) string {
 	case 0:
 		return ""
 	case 1:
-		return "did you mean " + s[0] + "?"
+		return meant + s[0] + "?"
 	}
-	return "did you mean " + strings.Join(s[:len(s)-1], ", ") + " or " + s[len(s)-1] + "?"
-}
-
-func otherCase(ids, known []string) []string {
-	var out []string
-	for _, k := range known {
-		for _, id := range ids {
-			if k != id && strings.EqualFold(k, id) && !slices.Contains(out, k) {
-				out = append(out, k)
-			}
-		}
-	}
-	return out
+	return meant + strings.Join(s[:len(s)-1], ", ") + " or " + s[len(s)-1] + "?"
 }
 
 func quotedArgs(args []string) string {
@@ -83,8 +70,6 @@ func quotedArgs(args []string) string {
 	}
 	return strings.Join(q, " ")
 }
-
-const typosPerLetters = 3
 
 func checkArgs(root *cobra.Command, stderr io.Writer) {
 	root.InitDefaultCompletionCmd()

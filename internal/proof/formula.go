@@ -27,7 +27,7 @@ type evaluated struct {
 	run *exactRun
 }
 
-func (v *view) evaluated(c Case, latest map[int]environment, picks []pick) (*evaluated, error) {
+func (v *view) evaluated(c Case, latest map[int]kept, picks []pick) (*evaluated, error) {
 	env := environment{}
 	for i, p := range v.q.function.Params {
 		env[p.Name] = exactValue{number: c.Values[i]}
@@ -40,7 +40,7 @@ func (v *view) evaluated(c Case, latest map[int]environment, picks []pick) (*eva
 	}
 	for _, p := range v.points {
 		for _, u := range p.changed {
-			if now, ok := latest[p.loop.Number][u.Name]; ok {
+			if now, ok := latest[p.loop.Number].value(u.Name); ok {
 				env[p.head[u.Name].Name] = now
 			}
 		}
@@ -123,16 +123,16 @@ func (v *view) retrace(s *study) error {
 		if !held {
 			return wrong(place + " the formula doesn't get there")
 		}
-		if err := before.sameState(vars, h.env, h.top); err != nil {
+		if err := before.sameState(vars, h.whole(), h.top); err != nil {
 			return wrong(place + " " + err.Error())
 		}
-		latest := maps.Clone(h.latest)
-		latest[h.loop] = h.env
+		env, latest := h.whole(), maps.Clone(h.latest)
+		latest[h.loop] = h.kept
 		now, err := v.evaluated(s.input, latest, s.run.picks[:h.picks])
 		if err != nil {
 			return err
 		}
-		if err := now.sameState(p.head, h.env, h.top); err != nil {
+		if err := now.sameState(p.head, env, h.top); err != nil {
 			return wrong(place + " " + err.Error())
 		}
 		if s.allowed {

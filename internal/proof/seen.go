@@ -35,7 +35,8 @@ func (q *inquiry) falseAt(s *study, h head) error {
 		return err
 	}
 	f := q.function.atLoop(p.loop, p.keeps)
-	env := q.function.withGiven(h.env, s.input)
+	now := h.whole()
+	env := q.function.withGiven(now, s.input)
 	names, err := f.amounts(env.numbers(), env.item)
 	if err != nil {
 		return err
@@ -55,7 +56,7 @@ func (q *inquiry) falseAt(s *study, h head) error {
 			continue
 		}
 		at := &point{plan: p, changed: p.assigned}
-		there, err := at.shownHead(q.function, h.env, false)
+		there, err := at.shownHead(q.function, now, false)
 		if err != nil {
 			return err
 		}
@@ -103,7 +104,7 @@ func (q *inquiry) compareByRules(ctx context.Context, v *view) (Verdict, error) 
 	if err := q.seenFalse(); err != nil {
 		return Verdict{}, err
 	}
-	agreed, allowed := 0, false
+	agreed := 0
 	for _, s := range q.studies {
 		if s.breaks != nil {
 			return Verdict{}, fmt.Errorf("the rules at the loops were proven to rule out that %s breaks, but %s does it; %s", s.breaks.name(), q.function.shown(s.input), ourMistake)
@@ -117,10 +118,6 @@ func (q *inquiry) compareByRules(ctx context.Context, v *view) (Verdict, error) 
 			}
 		}
 		agreed++
-		allowed = allowed || s.allowed
-	}
-	if !allowed {
-		return Verdict{}, q.function.uncompared()
 	}
 	return Verdict{Result: Proven, Cases: agreed}, nil
 }
@@ -162,15 +159,13 @@ func (f followed) covers(c cover) bool {
 	if c.loop != nil {
 		return f.turns[c.loop.loop.Number] >= c.turns
 	}
-	for v := range f.visits {
-		if v.sameSide(c.visit) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(f.visits, c.sameSide)
 }
 
 func (q *inquiry) coverLoops(ctx context.Context, v *view) error {
+	if !slices.ContainsFunc(q.studies, func(s *study) bool { return s.allowed && s.ran }) {
+		return q.function.uncompared()
+	}
 	for _, s := range v.sides {
 		c := cover{place: s.place, yes: s.yes, of: s.of}
 		if q.covered(c) {
@@ -226,7 +221,7 @@ func (q *inquiry) coverLoops(ctx context.Context, v *view) error {
 }
 
 func (q *inquiry) learnShort(c Case) error {
-	if err := q.learn(c); !errors.Is(err, errTooLong) {
+	if err := q.tryLearning(c); !errors.Is(err, errTooLong) {
 		return err
 	}
 	return nil

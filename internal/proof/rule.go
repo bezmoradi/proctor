@@ -159,6 +159,9 @@ func bindName(t Term, names scope) (bound, error) {
 	if b, ok := names.names[t.Name]; ok {
 		return b, nil
 	}
+	if holder := holderOf(t.Name); names.hides(holder) {
+		return bound{}, at(t, "%s is the number that every or some counts here, so %s names nothing; give that number another name", holder, t.Name)
+	}
 	if l, ok := names.list(t.Name); ok {
 		return names.view(l)
 	}
@@ -207,6 +210,8 @@ func compare(t Term, args []bound, names scope) (bound, error) {
 	switch {
 	case a.isList() || b.isList():
 		return compareLists(t, a, b, names)
+	case equality && (a.item != nil || b.item != nil):
+		return compareItems(t, a, b, names)
 	case equality && slices.Contains(nils, nilKind) && slices.Contains(nils, nilableKind):
 	case slices.Contains(nils, nilKind) || slices.Contains(nils, nilableKind):
 		return bound{}, at(t, "%s compares %s with %s, and a rule compares an error or a pointer only with nil, by == or !=", t.Op, nils[0], nils[1])

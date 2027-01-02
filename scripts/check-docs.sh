@@ -268,6 +268,15 @@ comm -13 "$tmp/official-go" "$tmp/official-dirs" | while IFS= read -r d; do
 	printf '%s: drivers/%s is a driver module, but OfficialDrivers doesn'\''t name %s; add it in byte order, or remove the folder\n' "$official_go" "$d" "$d"
 done >>"$tmp/problems"
 
+listed README.md docs agent-plugin examples | grep -E '\.md$' | grep -vx 'docs/guides/upgrading.md' | while IFS= read -r f; do
+	awk -v file="$f" '
+		/^[ \t]*```/ { block = !block; next }
+		block && /^[ \t-]*(requires: *\{ *)?(proctor|version|PROCTOR_SERIES): *"?[0-9]+\.[0-9]/ {
+			printf "%s:%s: a block a reader copies names a release series, which is wrong for the next one; write <series> instead\n", file, FNR
+		}
+	' "$f"
+done >>"$tmp/problems"
+
 if [ -s "$tmp/problems" ]; then
 	cat "$tmp/problems"
 	n=$(wc -l <"$tmp/problems" | tr -d ' ')

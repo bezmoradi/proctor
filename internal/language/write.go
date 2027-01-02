@@ -48,7 +48,14 @@ func writeVariable(v proof.Variable) variable {
 func writeList(l proof.List) list {
 	return list{
 		Name: l.Name, Aliases: l.Aliases, Unnamed: l.Unnamed, Within: l.Within, Start: l.Start, Length: l.Length,
-		Capacity: l.Capacity, Set: l.Set, Most: l.Most, Items: each(l.Items, func(i proof.Item) item { return item(i) }),
+		Capacity: l.Capacity, Set: l.Set, Most: l.Most, Items: each(l.Items, writeItem), Unread: l.Unread,
+	}
+}
+
+func writeItem(i proof.Item) item {
+	return item{
+		Name: i.Name, Aliases: i.Aliases, Memory: i.Memory, Length: i.Length, Text: i.Text,
+		Capacity: i.Capacity, Set: i.Set, Most: i.Most, Items: each(i.Items, writeItem), Unread: i.Unread,
 	}
 }
 

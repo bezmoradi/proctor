@@ -32,7 +32,7 @@ Without `--instances`, `proctor run` chooses the number itself, locally, in a re
 - `instances.max`, in an authoritative run the base commit's; 1 when it isn't set, since the project hasn't said that each instance has its own state
 - the entries of the queue, since an instance without one would do nothing ([Run](#run))
 - one for every two cores Proctor may use, which in a Linux container are the cores the container is limited to; at least 1
-- what fits in the available memory, counting 1 GB for each instance and leaving 1 GB free, in a Linux container within the container's own limit; at least 1, and 1 where Proctor can't tell how much is available
+- what fits in the available memory, counting 1 GB for each instance and leaving 1 GB free, in a Linux container within the container's own limit; at least 1, and 1 where Proctor can't tell how much is available. On macOS, available is what Activity Monitor doesn't count as used: free memory and cached files
 - the instance numbers that are free
 
 When there was something to choose, it says the number, what decided it and how to get the same number again, on stderr before anything starts:
@@ -44,11 +44,23 @@ proctor run: 2 instances, since 3.4 GB of memory is available, and Proctor count
 
 The report has the number as the length of `instances.runs`, also with `--brief`, which doesn't print the line. The number never changes what a scenario is judged by, only how long the run takes.
 
+A local run looks again every 5 seconds while work waits in its queue, and starts one more instance when there is room (feature `run.grows`): a number up to `instances.max` is free, one more fits in the cores and the available memory as above, the computer's load is below the number of cores Proctor may use, and the work that is left takes at least 10 seconds and three times as long as an instance took to start. It says so, `proctor run: instance 2 starts too, since there is room for it: 5 of 31 scenarios done, after 5s`, and the report has `added_after_ms` on that instance. Know this about an instance added later:
+
+- Its `up` gets in `PROCTOR_INSTANCES` how many instances the run has started, this one included, and `prepare` doesn't run again: it got the number of instances the run began with. So don't let `prepare` make something for each instance; do that in `up`.
+- It runs the files placed on every instance too.
+- When it doesn't start or never gets ready, the run says why on stderr and in the report, goes on with the instances it has, and its result doesn't change. A `down` that fails is an error of the run, as for any instance (exit 2).
+- When the queue is empty before it is ready, its `up` is ended and its `down` runs.
+
+The run adds none once a file of the working tree changed after its first `up` began, and says so: an `up` that builds the application would build other code than the first instance tests. It compares the files `git status` looks at, by size and time, so it doesn't see a change to an ignored file, and one that `up` itself writes counts too.
+
+An authoritative run and a rehearsal keep the number they began with, and so does a run with `--instances` or `--reuse-instance`.
+
 `--instances N` always wins. Give it when:
 
 - **the suite mostly waits**, for the application or for time to pass: it gains from more instances than Proctor chooses, also from more than there are cores. Proctor can't tell that beforehand. An instance keeps a driver, the application and Proctor itself busy, so a suite that hardly waits gets slower, not faster, with an instance for each core, and its steps could miss their time limits.
 - **`up` takes longer than the scenarios**: one instance can end sooner, since Proctor doesn't know how long `up` takes.
 - **one instance of the application needs much more than 1 GB, or much less**: Proctor doesn't know how much it needs.
+- **`prepare` makes something for each instance**: an instance added later wouldn't have it.
 - **another run of the project shall go on beside it**: a run that chooses can take every free number, and the other one then [waits or is refused](#when-no-number-is-free).
 - **you repeat what one instance ran**: `--instances 1` ([Repeat what one instance ran](#repeat-what-one-instance-ran)).
 
@@ -60,12 +72,13 @@ When a run without `instances.max` passes, could have shared its files or split 
 
 Other runs of the project and kept-up instances can hold so many numbers that too few are left. Then:
 
-- A `proctor run` without `--instances`, also a rehearsal or an authoritative one, `proctor mutate` and `proctor discover` wait until other runs end and enough numbers are free, and say so once on stderr. A run chooses its number again when it gets one. [An interrupt](../reference/cli.md#how-an-interrupt-ends-a-command) ends the wait at once (exit 2).
+- A `proctor run` without `--instances`, also a rehearsal or an authoritative one, `proctor mutate` and `proctor discover` wait until other runs end and enough numbers are free, and say so once on stderr, and again when the wait is over, with how long it took (feature `run.wait_over`). They get them in the order they came, so a run that needs two free numbers isn't passed by later ones that need one (feature `run.turns`). Only `proctor run --instances N` and `proctor env up` take no turn: they never wait, so they can take a free number that a waiting run hoped for. A run chooses how many it takes again when its turn comes. Free numbers go to waiting runs first, then to the running ones that [want one more](#how-many-instances), one each, in the order they asked; while one of those asks, a run that starts takes only the number it needs. [An interrupt](../reference/cli.md#how-an-interrupt-ends-a-command) ends the wait at once (exit 2).
 - They are refused (exit 3, ENV-02) when kept-up instances hold so many numbers that waiting can't help, since those don't end by themselves, also when the last run ends and leaves only them.
 - `proctor run --instances N` is refused at once (exit 3, ENV-02): it asks for that many now. So is `proctor env up`, since the instance it starts takes its number from every later run until someone stops it, which shouldn't happen unseen after a long wait.
 
 ```text
 proctor run: waiting: this run needs 1 free instance number, and none of 1 to 4 is free: instances 1, 2, 3 and 4 are held by another run of this project on this machine until it ends
+proctor run: the wait is over, after 41.2s
 ```
 
 Both messages name what holds the numbers. `proctor env down --instance N` stops a kept-up instance, and `proctor run --reuse-instance N` runs against it instead. A scenario must not start a run of its own project with the same `TMPDIR`: it could wait for the run it is part of.

@@ -9,7 +9,7 @@ func (q *inquiry) addWritten(ctx context.Context, v *view, learn func(Case) erro
 		return nil
 	}
 	rooms := v.rooms()
-	if len(q.function.textItems()) > 0 {
+	if len(q.function.heldItems()) > 0 {
 		rooms = rooms[:1]
 	}
 	var shown []*view
@@ -84,7 +84,7 @@ func (v *view) changed(l List, i Item) (g goal, possible bool, err error) {
 }
 
 func (v *view) writesTo(i Item) bool {
-	for _, name := range []string{i.Memory, i.Length} {
+	for _, name := range i.parts() {
 		if e, ends := v.ends[name]; ends && !sameValue(e, v.how.given(v.q.function)[name]) {
 			return true
 		}
@@ -98,8 +98,12 @@ func (f Function) differs(before, after Item, at Expr) Expr {
 		return Apply(OpItem, of.item(), Read(Variable{Name: memory, Type: of}), at)
 	}
 	unlike := func(a, b Expr) Expr { return Not(Apply(OpEq, Bool, a, b)) }
-	if before.Text == "" {
-		return unlike(item(before.Memory, at), item(after.Memory, at))
+	if !before.isText() {
+		out := Truth(false)
+		for k, memory := range before.parts() {
+			out = Either(out, unlike(item(memory, at), item(after.parts()[k], at)))
+		}
+		return out
 	}
 	was, is := item(before.Length, at), item(after.Length, at)
 	first := unlike(item(before.Text, item(before.Memory, at)), item(after.Text, item(after.Memory, at)))

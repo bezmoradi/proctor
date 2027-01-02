@@ -17,6 +17,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -56,6 +57,7 @@ type runLog struct {
 	began        time.Time
 	problem      error
 	stopLoad     func()
+	tally        atomic.Pointer[tally]
 }
 
 type logChoice struct {
@@ -153,6 +155,9 @@ func (r *runLog) noteLoad() {
 		log = log.With("error", err.Error())
 	}
 	log.Info("computer", "load", load, "available_mb", available>>20)
+	if t := r.tally.Load(); t != nil {
+		r.logger.Log(context.Background(), runlog.Kept(slog.LevelInfo), "progress", t.fields()...)
+	}
 }
 
 func (r *runLog) end(code int) {
@@ -162,7 +167,7 @@ func (r *runLog) end(code int) {
 	}
 	if r.log != nil {
 		r.stopLoad()
-		r.logger.Log(context.Background(), endLevel(code), "command ended", "exit_code", code, "output_not_written", notWritten, "duration_ms", time.Since(r.began).Milliseconds())
+		r.logger.Log(context.Background(), runlog.Kept(endLevel(code)), "command ended", "exit_code", code, "output_not_written", notWritten, "duration_ms", time.Since(r.began).Milliseconds())
 	}
 	wanted, kept := r.keep == logAlways || r.keep == logFailed && code != exitOK, false
 	if r.log != nil {

@@ -25,7 +25,6 @@ const (
 	opRun       = "run"
 	streamLimit = 1 << 20
 	stdinLimit  = 1 << 20
-	maxCommands = 200
 	maxArgs     = 256
 	maxExtra    = 64
 	maxTargets  = 16

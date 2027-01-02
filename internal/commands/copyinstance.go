@@ -43,23 +43,39 @@ func openCopyInstance(ctx context.Context, log *runLog, rep *integrity.Report, r
 	if numbers > 1 {
 		need = fmt.Sprintf("this copy of the working tree and the reference's need %d free instance numbers", numbers)
 	}
-	slots, code, msg := takeSlots(ctx, place.base, slotRequest{who: log.who, need: need, config: rep.ConfigPath, limit: rep.Config.Environment.MaxInstances(), waits: true, count: exactly(numbers)}, stderr)
+	slots, code, msg := takeCopySlots(ctx, log, place, rep, need, numbers, stderr)
 	if slots == nil {
 		return nil, code, msg
+	}
+	if err := place.startRun(slots); err != nil {
+		slots.Release()
+		return nil, pathErrorCode(err), "the run's folder: " + err.Error()
 	}
 	return numberedCopyInstance(ctx, log, place, slots, slots.Indexes[0], prefix, rep, repoDir, t, stderr)
 }
 
+func takeCopySlots(ctx context.Context, log *runLog, place envPlace, rep *integrity.Report, need string, numbers int, stderr io.Writer) (*lifecycle.Slots, int, string) {
+	return takeSlots(ctx, place.base, slotRequest{who: log.who, need: need, config: rep.ConfigPath, limit: rep.Config.Environment.MaxInstances(), waits: true, count: exactly(numbers)}, stderr)
+}
+
 func openReference(ctx context.Context, log *runLog, beside *copyInstance, rep *integrity.Report, repoDir, prefix string, t copyTimes, stderr io.Writer) (*copyInstance, int, string) {
-	if t.reuse > 0 {
-		t.reuse = 0
-		return openCopyInstance(ctx, log, rep, repoDir, prefix, t, 1, stderr)
-	}
 	place, what, err := openEnvPlace(ctx, rep.Config.InstancePrefix(), repoDir)
 	if err != nil {
 		return nil, pathErrorCode(err), what + err.Error()
 	}
-	return numberedCopyInstance(ctx, log, place, beside.slots, beside.slots.Indexes[1], prefix, rep, repoDir, t, stderr)
+	place.run = beside.env.RunDir
+	slots, number := beside.slots, 0
+	if t.reuse > 0 {
+		var code int
+		var msg string
+		if slots, code, msg = takeCopySlots(ctx, log, place, rep, "the reference's copy of the working tree needs a free instance number", 1, stderr); slots == nil {
+			return nil, code, msg
+		}
+		number = slots.Indexes[0]
+	} else {
+		number = slots.Indexes[1]
+	}
+	return numberedCopyInstance(ctx, log, place, slots, number, prefix, rep, repoDir, t, stderr)
 }
 
 func numberedCopyInstance(ctx context.Context, log *runLog, place envPlace, slots *lifecycle.Slots, number int, prefix string, rep *integrity.Report, repoDir string, t copyTimes, stderr io.Writer) (*copyInstance, int, string) {
@@ -87,9 +103,10 @@ func numberedCopyInstance(ctx context.Context, log *runLog, place envPlace, slot
 	}
 	ci := newCopyInstance(log, inst, shared, prefix, slots, rep, repoDir, t)
 	ci.env.Up, ci.env.Down, ci.env.LogDir, ci.env.Marker, ci.env.Checkout = envUp, envDown, home, filepath.Join(home, upMarker), repoDir
+	ci.env.RunDir = place.run
 	if envPrepare != "" {
-		ci.env.Waiting = waitingForPrepare(log.who, stderr)
-		ci.prepare, ci.prepareLock = filepath.Join(repoDir, filepath.FromSlash(envPrepare)), filepath.Join(base, "prepare.lock")
+		ci.env.Wait = waitingForPrepare(log.who, stderr)
+		ci.prepare, ci.prepareLock = filepath.Join(repoDir, filepath.FromSlash(envPrepare)), filepath.Join(base, prepareLock)
 	}
 	return ci, exitOK, ""
 }
@@ -113,7 +130,7 @@ func keptCopyInstance(ctx context.Context, log *runLog, base, shared, prefix str
 	inst := model.NewInstance(rep.Config.InstancePrefix(), t.reuse)
 	inst.Dir = filepath.Join(home, "state")
 	ci := newCopyInstance(log, inst, shared, prefix, slots, rep, repoDir, t)
-	ci.env.LogDir, ci.env.KeptEnv = home, filepath.Join(home, "env")
+	ci.env.LogDir, ci.env.KeptEnv, ci.env.RunDir = home, filepath.Join(home, "env"), runFolder(base, t.reuse)
 	return ci, exitOK, ""
 }
 
@@ -133,7 +150,7 @@ func (ci *copyInstance) run(ctx context.Context, rep *integrity.Report, specs []
 	opt.Env = &runner.BindingEnv{Written: written}
 	opt.Checkout = copyDir
 	opt.Subset, opt.Derived, opt.Whole = subset, derived, specFiles(rep)
-	opt.Queue, opt.Placed = shareOut(rep, specs, rep.Config.Environment, rep.ConfigPath).queue(1)
+	opt.Queue, opt.Placed = shareOut(rep, specs, rep.Config.Environment, rep.ConfigPath, 1).queue(1)
 	rn, err := runner.New(ctx, rep.Config, specs, b, opt)
 	if err != nil {
 		return nil, err

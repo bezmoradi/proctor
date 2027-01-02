@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"slices"
 	"sync"
 
 	"proctor/internal/model"
@@ -15,10 +16,14 @@ type Queue struct {
 	total       int
 	gather      sync.Once
 	used        *usage
+	emptied     chan struct{}
 }
 
 func NewQueue(first []SpecFile, units [][]SpecFile, last []SpecFile, instances int) *Queue {
-	q := &Queue{First: first, Last: last, units: units}
+	q := &Queue{First: first, Last: last, units: units, emptied: make(chan struct{})}
+	if len(units) == 0 {
+		close(q.emptied)
+	}
 	for _, f := range first {
 		q.total += instances * scenarioCount(f)
 	}
@@ -41,11 +46,20 @@ func scenarioCount(f SpecFile) int {
 }
 
 func (q *Queue) Files() []SpecFile {
-	out := append([]SpecFile{}, q.First...)
-	for _, u := range q.units {
-		out = append(out, u...)
+	var out []SpecFile
+	add := func(files []SpecFile) {
+		for _, f := range files {
+			if f.Round < 2 {
+				out = append(out, f)
+			}
+		}
 	}
-	return append(out, q.Last...)
+	add(q.First)
+	for _, u := range q.units {
+		add(u)
+	}
+	add(q.Last)
+	return out
 }
 
 func (q *Queue) usage(cfg *model.Config) *usage {
@@ -61,7 +75,36 @@ func (q *Queue) take() ([]SpecFile, bool) {
 	}
 	u := q.units[q.next]
 	q.next++
+	if q.next == len(q.units) {
+		close(q.emptied)
+	}
 	return u, true
+}
+
+func (q *Queue) Emptied() <-chan struct{} { return q.emptied }
+
+func (q *Queue) Left() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	left := 0
+	for _, u := range q.units[q.next:] {
+		for _, f := range u {
+			left += scenarioCount(f)
+		}
+	}
+	return left
+}
+
+func (q *Queue) AddInstance() { q.countPlaced(1) }
+
+func (q *Queue) DropInstance() { q.countPlaced(-1) }
+
+func (q *Queue) countPlaced(instances int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, f := range slices.Concat(q.First, q.Last) {
+		q.total += instances * scenarioCount(f)
+	}
 }
 
 func (q *Queue) Rest() []SpecFile {
@@ -71,7 +114,10 @@ func (q *Queue) Rest() []SpecFile {
 	for _, u := range q.units[q.next:] {
 		out = append(out, u...)
 	}
-	q.next = len(q.units)
+	if q.next < len(q.units) {
+		q.next = len(q.units)
+		close(q.emptied)
+	}
 	return out
 }
 
@@ -82,4 +128,14 @@ func (q *Queue) start() int {
 	return q.started
 }
 
-func (q *Queue) Total() int { return q.total }
+func (q *Queue) TakeBackStart() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.started--
+}
+
+func (q *Queue) Total() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.total
+}

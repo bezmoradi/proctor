@@ -165,7 +165,7 @@ func (b *binding) options(extra ...kgo.Opt) []kgo.Opt {
 		kgo.ClientID(clientID),
 		kgo.DialTimeout(DialTimeout),
 		kgo.DisableClientMetrics(),
-		kgo.RetryTimeout(CallTimeout),
+		kgo.RetryTimeout(0),
 	}
 	if b.tls != nil {
 		opts = append(opts, kgo.DialTLSConfig(b.tls.Clone()))
@@ -204,6 +204,9 @@ func (b *binding) classify(ctx context.Context, err error, what string) *protoco
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()):
 		return protocol.Errorf(protocol.CauseTimeout, "%s: timed out", what)
+	}
+	if advice := cabundle.Advice(err, cabundle.Setting("ca_bundle in the binding"), "an entry of bootstrap_servers"); advice != "" {
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s: %s; %s", what, b.scrub(err.Error()), advice)
 	}
 	return protocol.Errorf(protocol.CauseUnreachable, "%s: %s", what, b.scrub(err.Error()))
 }

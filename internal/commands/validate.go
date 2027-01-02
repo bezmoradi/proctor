@@ -27,6 +27,7 @@ type validateOptions struct {
 	instance     int
 	inImages     bool
 	startTimeout time.Duration
+	only         []string
 	set          func(name string) bool
 }
 
@@ -38,6 +39,7 @@ func newValidateCmd(stdout, stderr io.Writer) *cobra.Command {
 		Long: `Checks the configuration, manifest and specifications, with each driver's own checks, without
 contacting the application.`,
 		Example: `  proctor validate
+  proctor validate --only USR-001,proctor/specs/orders.yaml
   proctor validate --reuse-instance 1
   proctor validate --commit HEAD~1 --json`,
 		Args: noArgs,
@@ -49,6 +51,7 @@ contacting the application.`,
 	addCommon(cmd, &o.common)
 	cmd.Flags().StringVar(&o.commit, "commit", "", "read files from this commit instead of the working tree")
 	cmd.Flags().IntVar(&o.instance, "reuse-instance", 0, "start the drivers with the binding and PROCTOR_ENV_FILE of instance N, which proctor env up left up, and that instance's ${instance.*} values, as run --reuse-instance does before it sends anything, without contacting the application")
+	cmd.Flags().StringSliceVar(&o.only, onlyFlag, nil, "let the drivers check only the steps of these scenarios, tables, table cases, or whole specifications by id or file, as run --only takes them (comma-separated or repeated); everything that needs no driver is checked for the whole suite, and the result is reported as partial")
 	addDriverFlags(cmd, &o.inImages, &o.startTimeout)
 	return cmd
 }
@@ -99,6 +102,20 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		return refuse("--commit: " + commitErr.Error())
 	}
 	dc := &driverCheck{outsideGit: !inGit}
+	if len(o.only) > 0 && r.Config != nil && r.Manifest != nil {
+		sel, err := narrow(r, o.only)
+		if err != nil && r.ExitCode() == exitOK {
+			return refuse(err.Error())
+		}
+		if err != nil {
+			why := err.Error()
+			if r.Incomplete() {
+				why += "; a file with a mistake above may hold it"
+			}
+			r.AddInvalid("", "", why)
+		}
+		dc.selection = sel
+	}
 	var steps map[model.StepRef]model.StepInfo
 	if r.Config != nil {
 		opt := runner.Options{RepoDir: repoDir, ProtectedRoot: r.ProtectedRoot, InImages: o.inImages, Homes: runner.NewDriverHomes(true), StartTimeout: o.startTimeout}
@@ -115,7 +132,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 		if b != nil || !o.set("reuse-instance") {
 			steps, dc.drivers, dc.setup = describeSteps(ctx, r, b, opt)
 			if dc.setup == nil {
-				checkSamples(ctx, r, src, b, opt)
+				dc.drivers = runner.WithCheck(dc.drivers, checkSamples(ctx, r, src, b, opt))
 			}
 		}
 		dc.setup = joinSetup(bound, dc.setup)
@@ -137,11 +154,36 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 			return refuse(notesErr.Error())
 		}
 	}
-	if v, missing := r.MissingRequires(); missing && code == exitOK {
+	if v, missing := r.MissingRequires(); missing && code == exitOK && dc.selection == nil {
 		dc.requiresNote = true
 		r.RequiresProctor = v
 	}
-	return write(stdout, stderr, c.json, "VALIDATE", r, dc, code, resultName(code))
+	result := resultName(code)
+	if code == exitOK && dc.selection != nil {
+		result = partialResult
+	}
+	return write(stdout, stderr, c.json, "VALIDATE", r, dc, code, result)
+}
+
+func narrow(r *integrity.Report, only []string) (*runner.Selection, error) {
+	files, sel, err := selectScenarios(r, only, "")
+	if err != nil {
+		return nil, err
+	}
+	type part struct{ path, scenario, table string }
+	picked := map[part]bool{}
+	for _, f := range files {
+		for _, sc := range f.Spec.Scenarios {
+			picked[part{path: f.Path, scenario: sc.ID}] = true
+			if sc.Case != nil {
+				picked[part{path: f.Path, table: sc.Case.GroupKey}] = true
+			}
+		}
+	}
+	sel.Selected = r.Narrow(func(p string, sc *model.Scenario) bool {
+		return picked[part{path: p, scenario: sc.ID}] || sc.Case != nil && picked[part{path: p, table: sc.Case.GroupKey}]
+	})
+	return sel, nil
 }
 
 func loadChecked(repo *gitrepo.Repo, repoDir, config, commit string) (*integrity.Report, integrity.Source, error) {

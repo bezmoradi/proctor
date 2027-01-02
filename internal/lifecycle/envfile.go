@@ -42,6 +42,7 @@ const (
 	EnvFileVar   = "PROCTOR_ENV_FILE"
 	CheckoutVar  = "PROCTOR_CHECKOUT"
 	SharedDirVar = "PROCTOR_SHARED_DIR"
+	RunDirVar    = "PROCTOR_RUN_DIR"
 	maxEnvFile   = 1 << 20
 	envNameChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789"
 )
@@ -55,7 +56,7 @@ func ScriptEnv(set ...string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if !names[name] && !strings.HasPrefix(name, "PROCTOR_INSTANCE") && !strings.HasPrefix(name, "PROCTOR_MUTANT") && name != EnvFileVar {
+		if !names[name] && !strings.HasPrefix(name, "PROCTOR_INSTANCE") && !strings.HasPrefix(name, "PROCTOR_MUTANT") && name != EnvFileVar && name != RunDirVar {
 			env = append(env, kv)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/refs"
 )
 
@@ -120,7 +121,7 @@ func (v *validation) checkExtra(args map[string]any, j *job) []string {
 		v.add(argsRule, "$.with.args", "job %s takes no arguments from a step (extra_args is 0); its fixed args are %s", j.Name, show(j.Args))
 		return nil
 	case len(list) > j.ExtraArgs:
-		v.add(argsRule, "$.with.args", "job %s takes at most %d arguments from a step (extra_args), not %d", j.Name, j.ExtraArgs, len(list))
+		v.add(argsRule, "$.with.args", "job %s takes at most %s from a step (extra_args), not %d", j.Name, plural.Count(j.ExtraArgs, "argument"), len(list))
 		return nil
 	}
 	var out []string

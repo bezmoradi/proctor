@@ -20,15 +20,21 @@ type List struct {
 	Capacity string
 	Set      string
 	Items    []Item
+	Unread   []string
 	Most     int64
 }
 
 type Item struct {
-	Name    string
-	Aliases []string
-	Memory  string
-	Length  string
-	Text    string
+	Name     string
+	Aliases  []string
+	Memory   string
+	Length   string
+	Text     string
+	Capacity string
+	Set      string
+	Items    []Item
+	Unread   []string
+	Most     int64
 }
 
 type Seen struct {

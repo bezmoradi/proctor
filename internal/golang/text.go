@@ -92,7 +92,7 @@ func (t *translator) places(l layout, from ...int) []place {
 	}
 	for _, f := range l.lists {
 		for i := f.first; i < f.end(); i++ {
-			out[i].group = t.memories[f.key()].group
+			out[i].into = t.memories[f.key()].group
 		}
 	}
 	return out
@@ -101,7 +101,7 @@ func (t *translator) places(l layout, from ...int) []place {
 func (t *translator) listPlaces(l layout, from ...int) []place {
 	var out []place
 	for _, f := range l.lists {
-		out = append(out, place{path: slices.Concat(from, f.path), kind: listLeaf, group: t.memories[f.key()].group})
+		out = append(out, place{path: slices.Concat(from, f.path), kind: listLeaf, into: t.memories[f.key()].group})
 	}
 	return out
 }

@@ -11,6 +11,42 @@ Proctor isn't backward compatible: each release series, such as 0.32, reads only
 - Approve transcripts and logs again where a step's result or a log line changed ([Approved transcripts and logs](approvals.md)).
 - The [driver protocol](../reference/driver-protocol.md) is version 4 since 0.32.0, was version 3 in 0.31 and version 2 from 0.8.0, so a repository driver needs no edit in a series that doesn't say so.
 
+## 0.32 to 0.33
+
+**Run `proctor prove` again when a rule compares two items that are structs**, such as `a[0] == b[0]` or `every(i, 0, len(x), after(x)[i] == x[i])`. Proctor took any two such items as equal, so a proof with `==` between them inside `every` could be PROVEN although the function breaks the rule, and one with `!=` could be BROKEN although it holds. Now every field is compared. A rule that compares items with a field it can't read, such as a fraction, is INVALID: compare the other fields one by one ([Rules](../reference/proofs.md#rules)). `==` between structs in the Go code itself was right.
+
+**Run it again, too, when a rule names a field of a struct whose embedded struct holds a field with the embedded struct's own name**, as in `type S struct { S Inner; X int }` and `type T struct{ S }`. A rule's `t.S.X` then read the field of `Inner`, and a wrong rule about an item of a list could be PROVEN. It now means what it means in Go.
+
+`proctor prove` now translates slices whose items hold slices, such as `[]Rule` with a field `Words []string`, and `[][]int` ([Lists and text](../reference/proofs.md#lists-and-text)), arrays ([Arrays](../reference/proofs.md#arrays)), and a `for` without a condition under a rule at the loop.
+
+`proctor prove` now settles a function whose inputs all take between 2,000 and 50,000 steps, also when it has several parameters; it could say that they take more than 50,000. When an input takes too many, the reason names it and says what to change.
+
+A step's `timeout` now also holds for the `otel` driver, for the `fake` driver and for `kafka.produce`, which gave up after 10 seconds even when the step allowed more. A step without a `timeout` still ends after 10 seconds.
+
+`proctor diff` no longer lists a changed `cli.rpc` or `cli.resize` as `observation_changed`: both act. And an item inserted into a list no longer makes the assertions behind it count as removed or weakened ([Assertions that moved to another index](../reference/diff.md#assertions-that-moved-to-another-index)).
+
+A repository driver that translates functions of another language names the fields of a list's objects that its `items` leave out in the list's new member `unread`, so that no rule compares such objects as if the fields weren't there. The names and aliases of a list's fields must all differ, and none may lie under another ([Lists and text](../reference/language-programs.md#lists-and-text)).
+
+A run no longer waits for the whole `--ready-timeout` when a server's TLS certificate isn't trusted, has expired or names another host: every driver that speaks TLS now ends the wait at once and says what to set, such as `ca_bundle`. An application whose server gets its certificate only after it starts must wait for that in its `up` script.
+
+An official driver that doesn't answer in time while the steps are checked no longer ends the command at once: it is started again and asked once more, and the output says so.
+
+Runs of one project that wait for a free instance number or for another run's `prepare` now go in the order they came. Before, any of them could be next, so one could wait much longer than runs that started after it.
+
+**If `prepare` builds your application into `PROCTOR_SHARED_DIR`, hand the program to `up` through the new `PROCTOR_RUN_DIR`**, a folder of the run's own. Another run of the same checkout can build a newer program in the shared folder while the first run goes on, and its `up` scripts then start that one ([Build only what changed](environments.md#build-only-what-changed)).
+
+A local `proctor run` that chose its number of instances itself may start one more while it runs, when there is room and enough work is left ([How many instances](parallel-instances.md#how-many-instances)). Give it `--instances N` when your `prepare` script makes something for each of `PROCTOR_INSTANCES`, or move that to `up`.
+
+`proctor run --brief` now writes a line on stderr now and then that says how far a long run is. Add `--no-progress` when nothing may be written there.
+
+Its `RESULT` line names the reasons of errors and of scenarios that weren't run, such as `1 error (timeout), 0 not run`. A script that reads the counts from that line must allow for the text in brackets, or read the JSON report instead.
+
+An `observe` command in a [container](../reference/drivers/programs.md#commands-in-a-container) whose program, or a file or folder it is given, is a link there now needs a `readlink` that takes `-f` on the container's `PATH`. Without one, the driver isn't ready, or the step is an ERROR, and the message names `readlink`. Install it in the image, such as with `coreutils`, correct the container's `PATH`, or name what the link leads to.
+
+A command in a container that is given no `stdin` now has `/dev/null` as its input, where it had a pipe that ended a moment later. A program there that asks whether its input is a pipe now takes the other way.
+
+A cli driver's policy may declare 500 commands instead of 200. In `requires.features`, write `cli.max_commands_500` for `cli.max_commands_200`, which is gone.
+
 ## 0.31 to 0.32
 
 The [driver protocol](../reference/driver-protocol.md) is now version 4, and Proctor refuses a driver of version 3 (INT-24). In each repository driver, answer `hello` with `protocol` 4 and refuse another number. `close` may now answer the cause `invalid_request`, which Proctor reads as a problem of the project's own files, so a driver that answered it for something else needs another cause ([Handles](../reference/driver-protocol.md#handles)).
@@ -30,6 +66,8 @@ A JSON answer with bytes that aren't UTF-8 text, or with an escape for half a ch
 A gRPC call to a server that ended the connection before it sent its status is now ERROR `unreachable`, also when the server had sent its headers. It could be the fact `UNAVAILABLE`, so a step that expected that status passed on a server that had died. Such a step now needs a server that answers with the status itself; one that means to see the server gone checks that another way ([gRPC](../reference/drivers/apis.md#grpc)).
 
 In the cli, compose, mcp, lambda and fs drivers, an answer, a copy or a program's start that ran out of time is now ERROR `timeout`, where some were `invalid_request`, `unreachable`, `query_error` or `unreadable_response`; and `timed_out` and `killed` are false for a program that ended by itself. A script that reads these causes from a report takes the new ones.
+
+A browser or desktop step whose session ended is now ERROR `unreachable`: when Chrome or its page ended during the step, where it could be `timeout`, and when the desktop session ended and its output was closed before it was read, where it could be `unreadable_response`; the message of the second gives the session's exit code. A script that reads these causes takes `unreachable` too.
 
 A local `run` prints a `Time:` line above its last lines, and `run --brief` does too when getting ready took longer than the scenarios and more than 10 seconds. A script that compares either output whole takes the new text; one that reads the `RESULT` line needs no change.
 

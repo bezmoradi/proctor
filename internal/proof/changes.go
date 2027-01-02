@@ -10,7 +10,7 @@ func (q *inquiry) unruledChanges() []string {
 	names := q.namedInEnsures()
 	for _, text := range q.beside {
 		if t, err := q.reader.Rule(text); err == nil {
-			names = append(names, q.function.resultsIn(t)...)
+			names = append(names, q.function.resultsIn(q.function.afterwards().settled(t))...)
 		}
 	}
 	var changed, named []string

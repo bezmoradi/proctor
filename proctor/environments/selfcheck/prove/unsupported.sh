@@ -42,8 +42,11 @@ func Map(a int) int {
 }
 
 func Slice(a int) int {
-	s := [1]int{a}
-	return s[0]
+	s := [1]error{}
+	if s[0] != nil {
+		return 0
+	}
+	return a
 }
 
 func Goto(a int) int {

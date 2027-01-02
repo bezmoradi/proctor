@@ -289,12 +289,11 @@ func (t *translator) addMemories(f *translation) {
 	f.Free = t.free
 	for _, m := range t.memoryOrder {
 		f.Memories = append(f.Memories, m.vars...)
-		for i := range m.vars {
-			leaf := m.item.leaves[i]
-			if m.of == nil {
-				leaf.kind = bytesLeaf
+		for _, p := range t.places(m.item) {
+			if p.group = m.group; m.of == nil {
+				p.kind = bytesLeaf
 			}
-			f.cells = append(f.cells, place{path: leaf.path, kind: leaf.kind, group: m.group})
+			f.cells = append(f.cells, p)
 		}
 	}
 }

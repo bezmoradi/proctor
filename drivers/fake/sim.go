@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,8 +15,10 @@ import (
 	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/duration"
 	"github.com/bezmoradi/proctor/protocol/fakerec"
+	"github.com/bezmoradi/proctor/protocol/simwait"
 )
 
 const (
@@ -130,7 +130,11 @@ func (d *Driver) do(ctx context.Context, method, path string, payload []byte) (i
 	if payload != nil {
 		rd = bytes.NewReader(payload)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, d.base.Scheme+"://"+d.base.Host+strings.TrimSuffix(d.base.EscapedPath(), "/")+path, rd)
+	if ctx.Err() != nil {
+		return 0, nil, protocol.Errorf(protocol.CauseTimeout, "%s wasn't sent, since this call was already over", what)
+	}
+	var at simwait.Request
+	req, err := http.NewRequestWithContext(at.Watch(ctx), method, d.controlOrigin()+path, rd)
 	if err != nil {
 		return 0, nil, protocol.Lastingf(protocol.CauseInvalidRequest, "%s: %v", what, err)
 	}
@@ -140,12 +144,12 @@ func (d *Driver) do(ctx context.Context, method, path string, payload []byte) (i
 	}
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return 0, nil, d.requestError(ctx, what, err)
+		return 0, nil, d.requestError(ctx, what, &at, err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponse+1))
 	if err != nil {
-		return 0, nil, d.requestError(ctx, what, err)
+		return 0, nil, d.requestError(ctx, what, &at, err)
 	}
 	if len(body) > MaxResponse {
 		return 0, nil, protocol.Errorf(protocol.CauseResponseTooLarge, "%s returned more than %d bytes", what, MaxResponse)
@@ -153,26 +157,30 @@ func (d *Driver) do(ctx context.Context, method, path string, payload []byte) (i
 	return resp.StatusCode, body, nil
 }
 
-func (d *Driver) requestError(ctx context.Context, what string, err error) *protocol.Error {
-	var ne net.Error
-	if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || (errors.As(err, &ne) && ne.Timeout()) {
-		return protocol.Errorf(protocol.CauseTimeout, "%s timed out", what)
+func (d *Driver) controlOrigin() string {
+	return d.base.Scheme + "://" + d.base.Host + strings.TrimSuffix(d.base.EscapedPath(), "/")
+}
+
+func (d *Driver) requestError(ctx context.Context, what string, at *simwait.Request, err error) *protocol.Error {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return protocol.Errorf(protocol.CauseTimeout, "%s was cancelled: %s", what, at.Reached())
+	}
+	if ctx.Err() != nil || simwait.TimedOut(err) {
+		sim := simwait.Simulator{Client: d.client, Origin: d.controlOrigin(), Path: RoutesPath}
+		return protocol.Errorf(protocol.CauseTimeout, "%s timed out: %s", what, sim.Silence(at))
 	}
 	if ue, ok := errors.AsType[*url.Error](err); ok {
 		err = ue.Err
 	}
 	var rh tls.RecordHeaderError
-	var cv *tls.CertificateVerificationError
-	var ua x509.UnknownAuthorityError
-	var he x509.HostnameError
-	var ci x509.CertificateInvalidError
+	advice := cabundle.Advice(err, "give the CA that signs the sim's certificate (its --ca-out file) as ca_bundle", "endpoint")
 	switch {
 	case strings.Contains(err.Error(), "server gave HTTP response to HTTPS client"):
 		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: the endpoint answered plain HTTP, and the binding's endpoint is https://, so it isn't %s serving TLS; write it as http://, or start the sim with --tls-name or --cert", what, d.simName())
 	case errors.As(err, &rh):
 		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: the endpoint doesn't speak TLS (%v), so it isn't %s serving HTTPS; check the endpoint's port and scheme", what, err, d.simName())
-	case errors.As(err, &cv), errors.As(err, &ua), errors.As(err, &he), errors.As(err, &ci):
-		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: %v; give the CA that signs the sim's certificate (its --ca-out file) as ca_bundle, and name the endpoint by a host name the certificate holds", what, err)
+	case advice != "":
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: %v; %s", what, err, advice)
 	case strings.Contains(err.Error(), "malformed HTTP"):
 		return protocol.Lastingf(protocol.CauseUnreachable, "%s failed: the endpoint doesn't answer HTTP (%v), so it isn't %s; if it serves HTTPS, write the endpoint as https://", what, err, d.simName())
 	}

@@ -10,8 +10,13 @@ rounds() {
 echo "== Proctor's limit"
 rounds env
 echo "== a system that can refuse memory"
+least_limit_macos_accepts=500000000
 {
-	[ "$(uname -s)" != Linux ] || rounds setarch "$(uname -m)" --uname-2.6
-	ulimit -d 300000
+	if [ "$(uname -s)" = Linux ]; then
+		rounds setarch "$(uname -m)" --uname-2.6
+		ulimit -d 300000 || exit 9
+	else
+		ulimit -d $least_limit_macos_accepts || exit 9
+	fi
 	rounds env
 } | sort -u

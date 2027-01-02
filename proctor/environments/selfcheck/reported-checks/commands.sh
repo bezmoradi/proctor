@@ -27,7 +27,12 @@ suite() {
 	} >proctor/specs/a.yaml
 }
 
-suite cli:201
+suite cli:501
 lines=2 say too-many 'commands declares .*|RESULT: [A-Z]+' proctor validate
-suite cli:200 more:1
-lines=2 say two-drivers 'commands declares .*|RESULT: [A-Z]+' proctor validate
+suite cli:449
+lines=2 say below-the-note 'driver .* declares .*|RESULT: [A-Z]+' proctor validate
+suite cli:450 more:1
+lines=2 say near 'driver .* declares .*|RESULT: [A-Z]+' proctor validate
+suite cli:500
+lines=2 say full 'driver .* declares .*|RESULT: [A-Z]+' proctor validate
+HOME=$tmp say run 'RESULT: .*' proctor run --brief --no-progress

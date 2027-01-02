@@ -57,6 +57,9 @@ func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function,
 	for _, c := range cases {
 		t.Cells = max(t.Cells, int(c.cells()))
 	}
+	if len(free.Memories) == 0 {
+		t.Cells = middleCells
+	}
 	for _, c := range cases {
 		t.Cases = append(t.Cases, free.padded(c, t.Cells))
 	}
@@ -89,7 +92,7 @@ func (q *inquiry) compareParts(ctx context.Context, parts []Term, free Function,
 		for i, part := range asked {
 			vs := known(names)
 			exact, err := vs.calculate(part)
-			if _, misused := errors.AsType[*misuseError](err); misused || errors.Is(err, errTooMuch) || *vs.reach > int64(t.Cells) && len(free.Memories) > 0 {
+			if _, misused := errors.AsType[*misuseError](err); misused || errors.Is(err, errTooMuch) || *vs.reach > int64(t.Cells) {
 				continue
 			}
 			if err != nil {
@@ -135,12 +138,12 @@ func (q *inquiry) table(ctx context.Context, t Table) ([][]*big.Int, error) {
 	return table, nil
 }
 
-func checkRule(r rule, values map[string]amount, input string, formula bool) (bool, error) {
-	held, err := holds(r, values)
+func checkRule(r rule, values map[string]amount, input string, formula bool, cells int64) (bool, error) {
+	held, reach, err := measured(r, values)
 	if err != nil {
 		return false, err
 	}
-	if held != formula {
+	if held != formula && reach <= cells {
 		return false, disagree(r.text, input, amount{truth: formula}, amount{truth: held})
 	}
 	return held, nil
