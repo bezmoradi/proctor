@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/bezmoradi/proctor/protocol v0.0.0
-	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jackc/pgx/v5 v5.14.0
 )
 
 require (
