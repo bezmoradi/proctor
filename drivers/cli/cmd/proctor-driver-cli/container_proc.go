@@ -262,6 +262,9 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command) (*proces
 		if gone := t.current(cctx); gone != nil {
 			return nil, gone
 		}
+		if r.entry != nil {
+			return nil, protocol.Errorf(protocol.CauseUnreachable, "%s in %s, which had checked the program, ended before it started it; the container may have stopped or be restarting, so keep it running while Proctor runs (%s)", containerShell, t.describe(), connectionRule)
+		}
 		said, _, _ := p.stderr.snapshot()
 		if r.tty != nil {
 			said, _, _ = p.stdout.snapshot()
