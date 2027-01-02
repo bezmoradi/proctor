@@ -25,40 +25,52 @@ import (
 const (
 	containerShell = "/bin/sh"
 	checkTimeout   = 30 * time.Second
+	readyTimeout   = 10 * time.Second
+
+	containerPathMax = 4096
 )
 
 var containerNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
 
-const checkScript = `real() {
+const checkFunctions = `real() {
+  case $1 in /*) ;; *) set -- "./$1" ;; esac
   if r=$(readlink -f "$1" 2>/dev/null) && [ -n "$r" ]; then printf '%s' "$r"; return; fi
   case $1 in */*) d=${1%/*}; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
   if q=$(cd -P "$d" 2>/dev/null && pwd -P); then printf '%s/%s' "${q%/}" "${1##*/}"; else printf '%s' "$1"; fi
+}
+found() {
+  list=$PATH:
+  while [ -n "$list" ]; do
+    at=${list%%:*}; at=${at:-.}/$1; list=${list#*:}
+    if [ -f "$at" ] && [ -x "$at" ]; then p=$at; return; fi
+  done
 }
 prog() {
   if [ -n "$1" ] && ! cd "$1" 2>/dev/null; then printf 'nodir\000\000\000'; return 1; fi
   p=$2
   case $p in
   /*) ;;
-  *) p=$(command -v "$p" 2>/dev/null) || p=
+  *) p=; found "$2"
      case $p in /*) ;; *) printf 'notfound\000\000\000'; return 1 ;; esac ;;
   esac
   if [ ! -e "$p" ]; then s=missing; elif [ ! -f "$p" ]; then s=notfile; elif [ ! -x "$p" ]; then s=notexec; else s=ok; fi
   printf '%s\000%s\000' "$s" "$p"; real "$p"; printf '\000'
   [ "$s" = ok ]
 }
-mode=$1; shift
-case $mode in
-programs)
-  while [ $# -gt 1 ]; do (prog "$1" "$2"); shift 2; done ;;
-command)
-  prog "$1" "$2" || exit 0
-  pwd -P; printf '\000'
-  shift 2
-  for f in "$@"; do
-    if [ -f "$f" ]; then printf 'file\000'; real "$f"; printf '\000'; elif [ -d "$f" ]; then printf 'dir\000'; real "$f"; printf '\000'; else printf 'none\000\000'; fi
-  done ;;
-esac
+look() {
+  if [ -f "$1" ]; then printf 'file\000'; real "$1"; printf '\000'; elif [ -d "$1" ]; then printf 'dir\000'; real "$1"; printf '\000'; else printf 'none\000\000'; fi
+}
 `
+
+const (
+	programsCheck = checkFunctions + `while [ $# -gt 1 ]; do (prog "$1" "$2"); shift 2; done
+`
+	filesCheck = checkFunctions + `prog "$2" "$3" || exit 0
+pwd -P; printf '\000'
+n=$1; shift 3
+while [ "$n" -gt 0 ]; do look "$1"; shift; n=$((n-1)); done
+`
+)
 
 const (
 	terminalLaunchScript = `printf '%s %s\n' "$$" "$$"; exec "$@"`
@@ -228,11 +240,11 @@ func splitNUL(b []byte) []string {
 }
 
 func (t *containerTarget) checkPrograms(ctx context.Context, cs []*command) ([]checked, error) {
-	args := []string{containerShell, "-c", checkScript, "proctor-check", "programs"}
+	args := []string{containerShell, "-c", programsCheck, "proctor-check"}
 	for _, c := range cs {
 		args = append(args, c.Dir, c.Program)
 	}
-	out, errOut, code, err := t.api.script(ctx, t.id(), args, "")
+	out, errOut, code, err := t.api.script(ctx, t.id(), args, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -247,26 +259,56 @@ func (t *containerTarget) checkPrograms(ctx context.Context, cs []*command) ([]c
 	return res, nil
 }
 
-func (t *containerTarget) checkCommand(ctx context.Context, c *command, files []string) (checked, error) {
-	args := append([]string{containerShell, "-c", checkScript, "proctor-check", "command", c.Dir, c.Program}, files...)
-	out, errOut, code, err := t.api.script(ctx, t.id(), args, "")
-	if err != nil {
-		return checked{}, err
+type checkFiles struct {
+	given  []string
+	values []string
+}
+
+func commandCheck(values int) string {
+	return filesCheck + carried("look \"$%s\"\n", entryFile, values)
+}
+
+func (f checkFiles) args(c *command) []string {
+	return append([]string{strconv.Itoa(len(f.given)), c.Dir, c.Program}, f.given...)
+}
+
+func (t *containerTarget) checkCommand(ctx context.Context, c *command, r run, files checkFiles) (checked, *entry, error) {
+	if t.oneEntry(r) {
+		res, e, err := t.enter(ctx, c, r, files)
+		if err == nil || errors.Is(err, errNoAnswer) {
+			return res, e, err
+		}
 	}
+	args := append([]string{containerShell, "-c", commandCheck(len(files.values)), "proctor-check"}, files.args(c)...)
+	out, errOut, code, err := t.api.script(ctx, t.id(), args, carry(entryFile, files.values))
+	if err != nil {
+		return checked{}, nil, err
+	}
+	res, err := files.read(out)
+	if code != 0 || err != nil {
+		return checked{}, nil, shellProblem(code, errOut)
+	}
+	return res, nil, nil
+}
+
+var errCheckAnswer = errors.New("the check's answer isn't whole")
+
+func (f checkFiles) read(out []byte) (checked, error) {
 	parts := splitNUL(out)
-	if code != 0 || len(parts) < 3 {
-		return checked{}, shellProblem(code, errOut)
+	if len(parts) < 3 {
+		return checked{}, errCheckAnswer
 	}
 	res := checked{status: parts[0], path: parts[1], real: parts[2]}
 	if res.status != "ok" {
 		return res, nil
 	}
-	if len(parts) != 4+2*len(files) {
-		return checked{}, shellProblem(code, errOut)
+	files := len(f.given) + len(f.values)
+	if len(parts) != 4+2*files {
+		return checked{}, errCheckAnswer
 	}
 	res.wd = strings.TrimSuffix(parts[3], "\n")
 	if !strings.HasPrefix(res.wd, "/") {
-		return checked{}, shellProblem(code, errOut)
+		return checked{}, errCheckAnswer
 	}
 	for i := range files {
 		real := ""
@@ -280,6 +322,8 @@ func (t *containerTarget) checkCommand(ctx context.Context, c *command, files []
 	return res, nil
 }
 
+type failedCheck struct{ error }
+
 func shellProblem(code int, errOut []byte) error {
 	msg := strings.Join(strings.Fields(string(bytes.ToValidUTF8(errOut, []byte("?")))), " ")
 	if len(msg) > 300 {
@@ -288,7 +332,7 @@ func shellProblem(code int, errOut []byte) error {
 	if msg == "" {
 		msg = "no message"
 	}
-	return fmt.Errorf("the driver's check in the container exited %d (%s); the driver needs %s in the container, a POSIX shell, to check a program and to start, signal and stop a command", code, msg, containerShell)
+	return failedCheck{fmt.Errorf("the driver's check in the container exited %d (%s); the driver needs %s in the container, a POSIX shell, to check a program and to start, signal and stop a command", code, msg, containerShell)}
 }
 
 func (r checked) problem(c *command, where string) error {
@@ -425,60 +469,70 @@ func (d *driver) containerViews(wd string) []folderView {
 	}
 }
 
-func (d *driver) prepareContainer(ctx context.Context, c *command, a callArgs, argv []string) (string, error) {
+func (d *driver) prepareContainer(ctx context.Context, c *command, a callArgs, r run) (run, error) {
 	if err := d.target.current(ctx); err != nil {
-		return "", err
+		return run{}, err
 	}
 	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	var files []argFile
+	var asked checkFiles
 	if c.Kind == protocol.KindObserve {
-		files = argFiles(c, argv[1:], "the container's working folder")
+		files = argFiles(c, r.argv[1:], "the container's working folder")
+		for _, f := range files {
+			asked.given = append(asked.given, f.path)
+		}
 		for _, name := range slices.Sorted(maps.Keys(a.Env)) {
-			if v := a.Env[name]; v != "" {
+			if v := a.Env[name]; v != "" && len(v) < containerPathMax {
 				files = append(files, argFile{path: v, what: fmt.Sprintf("the step's env %s (%s)", name, v)})
+				asked.values = append(asked.values, v)
 			}
 		}
 	}
-	list := make([]string, len(files))
-	for i, f := range files {
-		list[i] = f.path
-	}
-	res, err := d.target.checkCommand(cctx, c, list)
+	res, e, err := d.target.checkCommand(cctx, c, r, asked)
 	if err != nil {
-		return "", protocol.Errorf(dockerCause(err, protocol.CauseUnreachable), "command %s: %s: %v", c.Name, d.target.describe(), err)
+		return run{}, protocol.Errorf(dockerCause(err, protocol.CauseUnreachable), "command %s: %s: %v", c.Name, d.target.describe(), err)
 	}
+	if err := d.judgeContainer(c, r.argv, files, res); err != nil {
+		e.leave()
+		return run{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+	}
+	r.path, r.entry = res.path, e
+	return r, nil
+}
+
+func (d *driver) judgeContainer(c *command, argv []string, files []argFile, res checked) error {
 	if err := res.problem(c, d.target.describe()); err != nil {
-		return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+		return err
 	}
-	if c.Kind == protocol.KindObserve {
-		if err := d.checkContainerObserved([]string{res.path, res.real}, "program "+c.Program, ""); err != nil {
-			return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+	if c.Kind != protocol.KindObserve {
+		return nil
+	}
+	if err := d.checkContainerObserved([]string{res.path, res.real}, "program "+c.Program, ""); err != nil {
+		return err
+	}
+	for i, f := range files {
+		if res.files[i] == "" {
+			continue
 		}
-		for i, f := range files {
-			if res.files[i] == "" {
-				continue
-			}
-			p := f.path
-			if !strings.HasPrefix(p, "/") {
-				p = res.files[i]
-			}
-			check := d.checkContainerObserved([]string{p, res.files[i]}, f.what, f.hint)
-			if res.folders[i] {
-				check = d.checkContainerFolder([]string{p, res.files[i]}, f.what, f.hint)
-			}
-			if check != nil {
-				return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, check)
-			}
+		p := f.path
+		if !strings.HasPrefix(p, "/") {
+			p = res.files[i]
 		}
-		if err := d.repo.runnerProblem(c, argv[1:], true, d.containerViews(res.wd)); err != nil {
-			return "", protocol.Lastingf(protocol.CauseInvalidRequest, "command %s: %v", c.Name, err)
+		check := d.checkContainerObserved([]string{p, res.files[i]}, f.what, f.hint)
+		if res.folders[i] {
+			check = d.checkContainerFolder([]string{p, res.files[i]}, f.what, f.hint)
+		}
+		if check != nil {
+			return check
 		}
 	}
-	return res.path, nil
+	return d.repo.runnerProblem(c, argv[1:], true, d.containerViews(res.wd))
 }
 
 func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
 	msg, lasting := d.target.settle(ctx)
 	if msg != "" {
 		return protocol.ReadyResult{Detail: msg, Lasting: lasting}
@@ -488,11 +542,10 @@ func (d *driver) readyContainer(ctx context.Context) protocol.ReadyResult {
 	for i, name := range names {
 		cs[i] = d.commands[name]
 	}
-	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
-	defer cancel()
-	res, err := d.target.checkPrograms(cctx, cs)
+	res, err := d.target.checkPrograms(ctx, cs)
 	if err != nil {
-		return protocol.ReadyResult{Detail: fmt.Sprintf("%s: %v", d.target.describe(), err), Lasting: true}
+		_, failed := errors.AsType[failedCheck](err)
+		return protocol.ReadyResult{Detail: fmt.Sprintf("%s: %v", d.target.describe(), err), Lasting: failed}
 	}
 	for i, c := range cs {
 		if err := res[i].problem(c, d.target.describe()); err != nil {
@@ -616,7 +669,7 @@ func (d *driver) containerProofs(observe int) []protocol.Proof {
 	proofs := []protocol.Proof{{
 		Name:   "observe_files",
 		Status: protocol.ProofProven,
-		Detail: fmt.Sprintf("each of the %d observe commands runs a program file in %s, and is given argument files and folders, and files and folders a step's env values name there, none of which is in, or is a folder that holds, a folder the container mounts from the repository's unprotected tree, followed through links in the container and on this machine; a runner, such as make, npm, go or python -m, finds the project files it reads from its working folder, such as a Makefile, package.json or go.mod, in no such folder; the driver checks it again in the container before every run (%s). The container's own files are the environment's, as the application's are: it doesn't prove what the container's image holds, which may come from the tested commit, nor what the program reads or runs beyond those files", observe, where, locationRule),
+		Detail: fmt.Sprintf("each of the %d observe commands runs a program file in %s, and is given argument files and folders, and files and folders a step's env values name there, none of which is in, or is a folder that holds, a folder the container mounts from the repository's unprotected tree, followed through links in the container and on this machine; a runner, such as make, npm, go or python -m, finds the project files it reads from its working folder, such as a Makefile, package.json or go.mod, in no such folder; the driver checks it again in the container before every run (%s). The container's own files are the environment's, as the application's are: it doesn't prove what the container's image holds, which may come from the tested commit, nor what the program reads or runs beyond those files, nor that no other process of the same user in the container changes a command's result", observe, where, locationRule),
 	}}
 	ok, facts := t.isolation()
 	isolated := protocol.Proof{Name: "sandbox", Status: protocol.ProofUnproven, Detail: "every command runs in " + where + " through Docker's API at " + t.socket + ", never on this machine, with only the container's own variables and the ones its command's env, fixed_env and step_env give; " + facts}
@@ -677,7 +730,7 @@ func (t *containerTarget) kill(ctx context.Context, script, name string, pids ..
 	for _, pid := range pids {
 		cmd = append(cmd, strconv.Itoa(pid))
 	}
-	_, errOut, code, err := t.api.script(ctx, t.id(), cmd, "")
+	_, errOut, code, err := t.api.script(ctx, t.id(), cmd, nil)
 	if err != nil {
 		return err
 	}

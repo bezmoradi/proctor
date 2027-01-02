@@ -122,12 +122,15 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		stdin = *a.Stdin
 	}
 	if d.target != nil {
-		prog, err := d.prepareContainer(ctx, c, a, argv)
+		then := exitWithProgram
+		if p.Op == opStart {
+			then = keepOutputOpen
+		}
+		r, err := d.prepareContainer(ctx, c, a, run{argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin, tty: tty, answers: answers, then: then})
 		if err != nil {
 			return prepared{}, err
 		}
-		r := run{path: prog, argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin, tty: tty, answers: answers}
-		return prepared{c: c, a: a, r: r, started: prog + " in " + d.target.describe()}, nil
+		return prepared{c: c, a: a, r: r, started: r.path + " in " + d.target.describe()}, nil
 	}
 	prog, err := d.repo.resolve(c)
 	if err != nil {
@@ -163,6 +166,7 @@ func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.C
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
+	defer pr.r.entry.leave()
 	c := pr.c
 	limit, deadline := defaultDeadline, defaultDeadline
 	if p.DeadlineMS > 0 {
@@ -206,6 +210,7 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
+	defer pr.r.entry.leave()
 	c := pr.c
 	switch {
 	case !c.Start:
@@ -219,7 +224,7 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 	}
 	var proc *process
 	if d.target != nil {
-		proc, err = d.startContainer(ctx, pr.r, c, keepOutputOpen)
+		proc, err = d.startContainer(ctx, pr.r, c)
 	} else {
 		proc, err = startProcess(pr.r, c, &d.keeper)
 	}

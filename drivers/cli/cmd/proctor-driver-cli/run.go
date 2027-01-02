@@ -38,6 +38,8 @@ type run struct {
 	closeStdin bool
 	closeOut   []string
 	answers    []answerRule
+	then       string
+	entry      *entry
 }
 
 type outcome struct {

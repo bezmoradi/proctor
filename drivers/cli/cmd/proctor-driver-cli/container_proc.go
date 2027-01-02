@@ -134,27 +134,26 @@ func (s *pidSplit) finish() {
 	}
 }
 
-func (d *driver) startContainer(ctx context.Context, r run, c *command, then string) (*process, error) {
+func (d *driver) startContainer(ctx context.Context, r run, c *command) (*process, error) {
 	t := d.target
 	if err := t.keeper.start(); err != nil {
 		return nil, fmt.Errorf("the driver can't start the keeper that stops what it started in the container if the driver ends: %v", err)
 	}
 	cctx, cancel := context.WithTimeout(ctx, startWait)
 	defer cancel()
-	mark, err := newEndMark()
-	if err != nil {
-		return nil, err
+	e := r.entry
+	if e == nil {
+		var err error
+		if e, err = t.secondEntry(cctx, r); err != nil {
+			return nil, err
+		}
+	} else if cctx.Err() != nil {
+		return nil, errNoAnswer
 	}
-	launch := []string{containerShell, "-c", launchScript + then, "proctor-launch", mark}
-	marked := []byte(mark)
-	poll := markedStatePoll
-	if r.tty != nil {
-		launch, marked, poll = []string{containerShell, "-c", terminalLaunchScript, "proctor-launch"}, nil, statePoll
-	}
-	cmd := append(append(launch, r.path), r.argv[1:]...)
-	execID, err := t.api.create(cctx, t.id(), cmd, r.env, r.dir, r.tty)
-	if err != nil {
-		return nil, err
+	var marked []byte
+	poll := statePoll
+	if r.tty == nil {
+		marked, poll = []byte(e.mark), markedStatePoll
 	}
 	ops := &containerOps{t: t}
 	p := newProcess(c, ops)
@@ -167,10 +166,20 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 		err error
 	}
 	opening := make(chan opened, 1)
-	go func() {
-		a, err := t.api.attach(context.WithoutCancel(ctx), execID, r.tty != nil, startWait+lateWait)
-		opening <- opened{a, err}
-	}()
+	if e.a != nil {
+		if err := e.launch(r.path); err != nil {
+			if gone := t.current(cctx); gone != nil {
+				return nil, gone
+			}
+			return nil, t.api.transportError(err)
+		}
+		opening <- opened{a: e.a}
+	} else {
+		go func() {
+			a, err := t.api.attach(context.WithoutCancel(ctx), e.execID, r.tty != nil, startWait+lateWait)
+			opening <- opened{a, err}
+		}()
+	}
 	var a *attached
 	select {
 	case o := <-opening:
@@ -206,7 +215,7 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 		tt.resize = func(cols, rows int) error {
 			ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
 			defer cancel()
-			return t.api.resize(ctx, execID, cols, rows)
+			return t.api.resize(ctx, e.execID, cols, rows)
 		}
 		p.tty, ops.tty, p.in, sink = tt, tt, ttyInput{tt}, tt
 	}
@@ -250,6 +259,9 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 		if late {
 			return nil, p.startedLate(ops, pids)
 		}
+		if gone := t.current(cctx); gone != nil {
+			return nil, gone
+		}
 		said, _, _ := p.stderr.snapshot()
 		if r.tty != nil {
 			said, _, _ = p.stdout.snapshot()
@@ -257,6 +269,9 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 		msg := strings.Join(strings.Fields(strings.ToValidUTF8(string(said), "?")), " ")
 		if len(msg) > 300 {
 			msg = msg[:300] + "..."
+		}
+		if msg == "" && r.entry != nil {
+			return nil, protocol.Errorf(protocol.CauseUnreachable, "%s in %s, which had checked the program, ended before it started it; the container may have stopped or be restarting, so keep it running while Proctor runs (%s)", containerShell, t.describe(), connectionRule)
 		}
 		if msg == "" {
 			msg = "no message"
@@ -269,7 +284,7 @@ func (d *driver) startContainer(ctx context.Context, r run, c *command, then str
 		_ = a.conn.Close()
 		return nil, fmt.Errorf("%s: %v", keeperLost, err)
 	}
-	go p.waitExec(t, execID, poll, codes, ended)
+	go p.waitExec(t, e.execID, poll, codes, ended)
 	p.feed(r)
 	if r.limit > 0 {
 		go p.deadline(r.limit, r.grace)
@@ -416,7 +431,7 @@ func (p *process) endText() string {
 
 func (d *driver) runInContainer(ctx context.Context, r run, c *command, began time.Time) (outcome, error) {
 	r.closeStdin = true
-	p, err := d.startContainer(ctx, r, c, exitWithProgram)
+	p, err := d.startContainer(ctx, r, c)
 	if err != nil {
 		return outcome{}, err
 	}
