@@ -61,12 +61,17 @@ def close(at, before):
     print("  before Proctor gives up on it:", took < 10.9)
 
 
+def halt(sim):
+    os.kill(sim.pid, signal.SIGSTOP)
+    os.waitpid(sim.pid, os.WUNTRACED)
+
+
 def stopped(mode, options, check):
     at = port()
     sim = subprocess.Popen([shutil.which("proctor-sim"), mode, *options, "--addr", f"127.0.0.1:{at}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1)
     try:
-        check(at, lambda: os.kill(sim.pid, signal.SIGSTOP))
+        check(at, lambda: halt(sim))
     finally:
         sim.kill()
         sim.wait()
