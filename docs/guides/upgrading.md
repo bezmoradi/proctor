@@ -45,7 +45,7 @@ An `observe` command in a [container](../reference/drivers/programs.md#commands-
 
 A command in a container that is given no `stdin` now has `/dev/null` as its input, where it had a pipe that ended a moment later. A program there that asks whether its input is a pipe now takes the other way.
 
-A cli driver's policy may declare 500 commands instead of 200. In `requires.features`, write `cli.max_commands_500` for `cli.max_commands_200`, which is gone.
+A cli driver's policy may declare 500 commands instead of 200.
 
 ## 0.31 to 0.32
 

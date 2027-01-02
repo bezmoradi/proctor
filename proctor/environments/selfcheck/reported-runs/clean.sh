@@ -43,7 +43,8 @@ shown 'clean for 120h' proctor env clean --unused-for 120h
 shown clean proctor env clean
 shown 'clean again' proctor env clean
 shown 'no time' proctor env clean --unused-for 0s
-shown 'clean now' proctor env clean --unused-for 1s
+days_ago 1 >"$(folder recent)/last-used"
+shown 'clean now' proctor env clean --unused-for 1h
 echo "--- json"
 proctor env clean --json | tr -d ' \n'
 echo
