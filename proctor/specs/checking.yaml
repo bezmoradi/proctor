@@ -201,3 +201,66 @@ scenarios:
               EXE-22  scenario COUNTS steps[1] (whole): claims $.count of everything api received since it started; after other scenarios on the same instance, too many entries, or one that was cut short, can keep the count from being judged, and the step then fails: save $.last_seq in a received step before the act, and give it as after
               Note: 1 step acts a fixed time after a step that waited with eventually: SHOWN types (300ms). When something else has to happen in between, a slower machine can need longer: look for it with that eventually, and keep wait only when the time itself matters, such as for a program that drops a key pressed too early and shows nothing when it is ready.
               RESULT: PASSED (exit 0, local, non-authoritative)
+  - id: CHK-009
+    name: "run --only and --rerun-failed let the drivers check the chosen scenarios only, with their tables, setup, cleanup, invariants and fixtures, so a mistake only a driver finds elsewhere doesn't stop them; one that needs no driver does"
+    steps:
+      - id: chosen
+        do: cli.run
+        with: { command: checking, args: [chosen] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == a mistake that only the driver finds, in a scenario that isn't chosen
+              PASS good       chosen
+              RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 4 scenarios selected)
+              exit 0
+              == the same with the failed ones of a report
+              PASS good       chosen
+              RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 4 scenarios selected)
+              exit 0
+              == the same with a row of a table
+              PASS words      words  (table)
+              RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 4 scenarios selected)
+              exit 0
+              == the same scenario, chosen
+              INVALID CLI-03  proctor/specs/other.yaml: scenario other steps[0] (see): $.with.args: command say takes at most 1 argument from a step (extra_args), not 2
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              == every scenario
+              INVALID CLI-03  proctor/specs/other.yaml: scenario other steps[0] (see): $.with.args: command say takes at most 1 argument from a step (extra_args), not 2
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              == the mistake in the setup of the chosen one
+              INVALID CLI-03  proctor/specs/good.yaml: scenario good setup[0] (before): $.with.args: command put takes at most 1 argument from a step (extra_args), not 2
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              == the mistake in its cleanup
+              INVALID CLI-03  proctor/specs/good.yaml: scenario good cleanup[0] (after): $.with.args: command put takes at most 1 argument from a step (extra_args), not 2
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              == the mistake in another row of the chosen one's table
+              INVALID CLI-03  proctor/specs/rows.yaml: table words case long steps[0] (see): $.with.args: command say takes at most 1 argument from a step (extra_args), not 2
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              == the mistake in an invariant
+              INVALID CLI-03  proctor/proctor.yaml: invariants[0] (still): $.with.args: command say takes at most 1 argument from a step (extra_args), not 2
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              == the mistake in a fixture
+              INVALID CLI-03  proctor/proctor.yaml: fixtures.steps[0] (made): $.with.args: command put takes at most 1 argument from a step (extra_args), not 2
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              == an entry of the policy that no step uses
+              PASS good       chosen
+              RESULT: PARTIAL (exit 0, local, non-authoritative; 1 of 4 scenarios selected)
+              exit 0
+              == the same with every scenario
+              INVALID CLI-01  proctor/proctor.yaml: drivers.cli.policy: commands.rest: no step of the listed specifications uses this entry, which needs a step that runs it, cli.run with command: rest; an
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+              == a mistake that needs no driver, in a scenario that isn't chosen
+              INVALID EXE-01  proctor/specs/other.yaml: scenario other: at least one verification step is required
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3

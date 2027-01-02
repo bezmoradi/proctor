@@ -662,16 +662,17 @@ func runInstances(ctx context.Context, o runOptions, log *runLog, rep *integrity
 		se := &runner.SetupError{ExitCode: code, Msgs: []string{msg}}
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })
 	}
-	var files []runner.SpecFile
-	var sel *runner.Selection
-	if rep.ExitCode() == exitOK {
-		var err error
-		if files, sel, err = selectScenarios(rep, o.only, o.rerunFailed); err != nil {
-			return setup(exitInvalid, err.Error())
-		}
+	files, sel, err := selectScenarios(rep, o.only, o.rerunFailed)
+	if err != nil {
+		return setup(exitInvalid, err.Error())
 	}
 	opt.Withheld = withOSHeld(opt.Withheld, rep)
+	whole := rep.Specs
+	if sel != nil {
+		narrow(rep, files)
+	}
 	_, drivers, se := describeSteps(ctx, rep, nil, opt)
+	rep.Specs = whole
 	if se != nil {
 		log.refused(se.Msgs...)
 		return emit(func(w io.Writer, asJSON bool) int { return setupFailed(w, stderr, asJSON, rep, se, ctx.Err() != nil) })

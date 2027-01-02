@@ -648,6 +648,7 @@ var features = []feature{
 	{"run.log_progress", "0.33.0"},
 	{"run.log_wait_answer", "0.33.0"},
 	{"run.only", "0.5.0"},
+	{"run.only_chosen", "0.33.1"},
 	{"run.only_file", "0.33.0"},
 	{"run.only_hint", "0.33.0"},
 	{"run.only_order", "0.29.0"},

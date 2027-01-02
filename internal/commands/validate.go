@@ -103,11 +103,13 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	}
 	dc := &driverCheck{outsideGit: !inGit}
 	if len(o.only) > 0 && r.Config != nil && r.Manifest != nil {
-		sel, err := narrow(r, o.only)
+		files, sel, err := selectScenarios(r, o.only, "")
 		if err != nil && r.ExitCode() == exitOK {
 			return refuse(err.Error())
 		}
-		if err != nil {
+		if err == nil {
+			sel.Selected = narrow(r, files)
+		} else {
 			why := err.Error()
 			if r.Incomplete() {
 				why += "; a file with a mistake above may hold it"
@@ -165,11 +167,7 @@ func validate(o validateOptions, stdout, stderr io.Writer) int {
 	return write(stdout, stderr, c.json, "VALIDATE", r, dc, code, result)
 }
 
-func narrow(r *integrity.Report, only []string) (*runner.Selection, error) {
-	files, sel, err := selectScenarios(r, only, "")
-	if err != nil {
-		return nil, err
-	}
+func narrow(r *integrity.Report, files []runner.SpecFile) int {
 	type part struct{ path, scenario, table string }
 	picked := map[part]bool{}
 	for _, f := range files {
@@ -180,10 +178,9 @@ func narrow(r *integrity.Report, only []string) (*runner.Selection, error) {
 			}
 		}
 	}
-	sel.Selected = r.Narrow(func(p string, sc *model.Scenario) bool {
+	return r.Narrow(func(p string, sc *model.Scenario) bool {
 		return picked[part{path: p, scenario: sc.ID}] || sc.Case != nil && picked[part{path: p, table: sc.Case.GroupKey}]
 	})
-	return sel, nil
 }
 
 func loadChecked(repo *gitrepo.Repo, repoDir, config, commit string) (*integrity.Report, integrity.Source, error) {

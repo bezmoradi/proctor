@@ -242,6 +242,7 @@ func (r *Report) unreadFirst(mark int) {
 }
 
 func (r *Report) Narrow(keep func(p string, sc *model.Scenario) bool) int {
+	r.Specs = slices.Clone(r.Specs)
 	kept, stay, left := 0, map[string]bool{}, map[string]bool{}
 	for i := range r.Specs {
 		spec := *r.Specs[i].Spec

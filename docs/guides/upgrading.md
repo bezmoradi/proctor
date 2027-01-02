@@ -37,6 +37,8 @@ Runs of one project that wait for a free instance number or for another run's `p
 
 A local `proctor run` that chose its number of instances itself may start one more while it runs, when there is room and enough work is left ([How many instances](parallel-instances.md#how-many-instances)). Give it `--instances N` when your `prepare` script makes something for each of `PROCTOR_INSTANCES`, or move that to `up`.
 
+Since 0.33.1, `proctor run --only` and `--rerun-failed` let the drivers check only the selected scenarios and what those need, which starts such a run of a large suite sooner. A mistake that only a driver finds in another scenario, and a policy entry, relation or setup operation that nothing uses, no longer stop it ([Commands](../reference/cli.md#commands)). No project needs an edit, but a script that relied on `run --only` to check the whole suite runs `proctor validate` as well.
+
 `proctor run --brief` now writes a line on stderr now and then that says how far a long run is. Add `--no-progress` when nothing may be written there.
 
 Its `RESULT` line names the reasons of errors and of scenarios that weren't run, such as `1 error (timeout), 0 not run`. A script that reads the counts from that line must allow for the text in brackets, or read the JSON report instead.

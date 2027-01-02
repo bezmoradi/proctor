@@ -651,6 +651,7 @@ The INT-22 column says whether validation sees a use of the feature, so that it 
 | `run.log_progress` | A run's log says every 10 seconds how many scenarios are done and failed and what each instance is running, also once the log is half full or nearly full, and ends with how the run ended ([Logs](cli.md#the-log-of-a-run)) | No |
 | `run.log_wait_answer` | A run's log holds the answer that ended a passed `eventually` ([The log of a run](cli.md#the-log-of-a-run)) | No |
 | `run.only` | `proctor run --only` | No: a flag |
+| `run.only_chosen` | `run --only` and `--rerun-failed` let the drivers check only the steps of the selected scenarios and what those need ([Commands](cli.md#commands)) | No |
 | `run.only_file` | `--only` also takes a specification's file ([Commands](cli.md#commands)) | No |
 | `run.only_hint` | `--only` with an unknown id names the ids that start with it, hold it or come closest ([Commands](cli.md#commands)) | No |
 | `run.only_order` | `run --only` runs the files in the order it names them, so what one instance ran can be run again ([Repeat what one instance ran](../guides/parallel-instances.md#repeat-what-one-instance-ran)) | No |
