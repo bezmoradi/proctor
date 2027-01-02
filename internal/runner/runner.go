@@ -571,6 +571,7 @@ type Options struct {
 	Checkout      string
 	ProtectedRoot string
 	Withheld      map[string]string
+	NotAsked      []SpecFile
 	Described     map[model.StepRef]model.StepInfo
 	Subset        bool
 	Whole         []SpecFile

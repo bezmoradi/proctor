@@ -137,7 +137,7 @@ In the tables below, a field is always there unless its "When" column says other
 Every local report, one that stops early included, has `trust` and `summary`.
 
 - A `run` refused before it reads the configuration, for a flag or a `--report` path it can't use (exit 3), reports `result`, `exit_code`, `mode`, `errors`, `trust` and `summary`, with the authoritative report's fields in authoritative mode: on stdout with `--json`, and in `--report` by the rules of [`--report`](cli.md#commands-and-flags).
-- A run stopped by an invalid configuration or specification (exit 3) reports every scenario and table case as NOT_RUN `configuration_error`, beside the validate report's `report`. A scenario or case left without a result is NOT_RUN `not_started` and an integrity violation (exit 4, INT-03).
+- A run stopped by an invalid configuration or specification (exit 3) reports every scenario and table case as NOT_RUN `configuration_error`, or only the selected ones when the drivers refused a run with `--only` or `--rerun-failed`, beside the validate report's `report`. A scenario or case left without a result is NOT_RUN `not_started` and an integrity violation (exit 4, INT-03).
 - An ERROR the interrupt caused has cause `interrupted`; its reason is `aborted`, or `setup_failed` for a setup step.
 
 | Field | Type | When | Meaning |

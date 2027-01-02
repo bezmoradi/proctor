@@ -123,6 +123,8 @@ type Report struct {
 
 	Subset bool `json:"-"`
 
+	NotAsked []SpecFile `json:"-"`
+
 	CleanupGuards map[model.StepRef][][]model.StepRef `json:"-"`
 
 	listed          map[string]bool
@@ -242,36 +244,40 @@ func (r *Report) unreadFirst(mark int) {
 }
 
 func (r *Report) Narrow(keep func(p string, sc *model.Scenario) bool) int {
+	r.Specs = slices.Clone(r.Specs)
+	r.NotAsked = nil
 	kept, stay, left := 0, map[string]bool{}, map[string]bool{}
 	for i := range r.Specs {
-		spec := *r.Specs[i].Spec
-		spec.Scenarios = nil
+		spec, rest := *r.Specs[i].Spec, *r.Specs[i].Spec
+		spec.Scenarios, rest.Scenarios = nil, nil
 		for j := range r.Specs[i].Spec.Scenarios {
 			sc := &r.Specs[i].Spec.Scenarios[j]
 			where := left
 			if keep(r.Specs[i].Path, sc) {
 				where = stay
-			}
-			where[scenarioWhere(sc)+" "] = true
-			for _, st := range stepsOf(r.Specs[i].Path, sc) {
-				where[st.label+" "] = true
-			}
-			if keep(r.Specs[i].Path, sc) {
 				spec.Scenarios = append(spec.Scenarios, *sc)
 				kept++
-				continue
+			} else {
+				rest.Scenarios = append(rest.Scenarios, *sc)
+			}
+			where[scenarioWhere(sc)] = true
+			for _, st := range stepsOf(r.Specs[i].Path, sc) {
+				where[st.label] = true
 			}
 		}
 		r.Specs[i].Spec = &spec
+		if len(rest.Scenarios) > 0 {
+			r.NotAsked = append(r.NotAsked, SpecFile{Path: r.Specs[i].Path, Spec: &rest})
+		}
 	}
 	r.Warnings = slices.DeleteFunc(r.Warnings, func(w Warning) bool {
 		at := func(list map[string]bool) bool {
-			for where := range list {
-				if strings.HasPrefix(w.where+" ", where) {
+			for i, c := range w.where {
+				if c == ' ' && list[w.where[:i]] {
 					return true
 				}
 			}
-			return false
+			return list[w.where]
 		}
 		return at(left) && !at(stay)
 	})

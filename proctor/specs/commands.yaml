@@ -1915,6 +1915,37 @@ scenarios:
               0 of 1 written; nothing changed under approved/.
               approve exit 0
 
+  - id: CMD-054
+    name: "proctor approve takes what run --only and --rerun-failed received while a scenario they left out names a file, refuses once that file changes, and such a run refuses when the file is gone"
+    steps:
+      - id: partial
+        do: cli.run
+        with: { command: approving, args: [partial] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == only the scenario with a transcript
+              run exit 1
+              RESULT: FAILED (exit 1, local, non-authoritative; 1 of 4 scenarios selected)
+              Approve proctor/approved/a/ONE.transcript.yaml? [y/N] n
+              Approve proctor/approved/a/ONE.log? [y/N] none
+              approve exit 0
+              == the failed one of that report
+              run exit 1
+              RESULT: FAILED (exit 1, local, non-authoritative; 1 of 4 scenarios selected)
+              Approve proctor/approved/a/ONE.transcript.yaml? [y/N] n
+              Approve proctor/approved/a/ONE.log? [y/N] none
+              approve exit 0
+              == the file of the other scenario changed after the run
+              proctor approve: proctor/fixtures/body.bin changed since the run
+              proctor approve: the specifications or configuration changed since run ID made these transcripts; run again, then approve
+              approve exit 3
+              == the file of the other scenario is gone
+              run exit 3
+              INVALID INT-13  proctor/specs/b.yaml: scenario OTHER steps[0] (send): with.body_file: proctor/fixtures/body.bin doesn't exist (the path is relative to proctor/ and must match byte for byte); fix the path, or add the file
+              RESULT: INVALID (exit 3, local, non-authoritative; 1 of 4 scenarios selected)
   - id: CMD-053
     name: "the note about a newer proctor says when it refuses the project's requires.proctor and where the edits are listed, and stays away when the project needs a newer one still or this build came after that release, also after a command that took longer than the check waits"
     steps:

@@ -135,10 +135,13 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	}
 	writeDrivers(w, dc.drivers)
 	fmt.Fprintf(w, "Specifications:  %d   Scenarios: %d   Unlisted: %d\n", len(r.Specs), len(r.ScenarioIDs), len(r.Unlisted))
-	mode := localMode
-	if sel := dc.selection; sel != nil {
-		fmt.Fprintf(w, "Selection:       %d of %s (--only %s): the drivers checked the steps of no other one\n", sel.Selected, plural.Count(sel.Total, "scenario"), safe(strings.Join(sel.Only, ",")))
-		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, plural.Count(sel.Total, "scenario"))
+	mode := localMode + selectedNote(dc.selection)
+	if dc.selection != nil {
+		what := "the drivers checked the steps of no other one"
+		if title == "RUN" {
+			what = "the drivers checked only these, with the other rows of their tables"
+		}
+		writeSelection(w, dc.selection, what)
 	}
 	warnings := r.Warnings
 	if title != "VALIDATE" {
@@ -181,6 +184,24 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	}
 	fmt.Fprintf(w, "\nRESULT: %s (exit %d, %s)\n", strings.ToUpper(result), code, mode)
 	return code
+}
+
+func writeSelection(w io.Writer, sel *runner.Selection, what string) {
+	var how []string
+	if len(sel.Only) > 0 {
+		how = append(how, "--only "+safe(strings.Join(sel.Only, ",")))
+	}
+	if sel.RerunFailed != "" {
+		how = append(how, "--rerun-failed "+safe(sel.RerunFailed))
+	}
+	fmt.Fprintf(w, "Selection:       %d of %s (%s): %s\n", sel.Selected, plural.Count(sel.Total, "scenario"), strings.Join(how, ", "), what)
+}
+
+func selectedNote(sel *runner.Selection) string {
+	if sel == nil {
+		return ""
+	}
+	return fmt.Sprintf("; %d of %s selected", sel.Selected, plural.Count(sel.Total, "scenario"))
 }
 
 func writeFindings(w io.Writer, findings []integrity.Finding) []string {
@@ -530,15 +551,8 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		writeDrivers(w, out.Drivers)
 	}
 	fmt.Fprintf(w, "Specifications:  %d   Scenarios: %d\n", len(rep.Specs), out.Summary.Scenarios)
-	if sel := out.Selection; sel != nil {
-		var how []string
-		if len(sel.Only) > 0 {
-			how = append(how, "--only "+safe(strings.Join(sel.Only, ",")))
-		}
-		if sel.RerunFailed != "" {
-			how = append(how, "--rerun-failed "+safe(sel.RerunFailed))
-		}
-		fmt.Fprintf(w, "Selection:       %d of %s (%s): a partial run, never a full pass\n", sel.Selected, plural.Count(sel.Total, "scenario"), strings.Join(how, ", "))
+	if out.Selection != nil {
+		writeSelection(w, out.Selection, "a partial run, never a full pass")
 	}
 	fmt.Fprintln(w)
 	for _, v := range out.Violations {

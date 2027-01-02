@@ -82,7 +82,7 @@ def serve_http(answer):
 
     class Server(http.server.ThreadingHTTPServer):
         def handle_error(self, request, client_address):
-            if not isinstance(sys.exception(), ConnectionError):
+            if not isinstance(sys.exc_info()[1], ConnectionError):
                 super().handle_error(request, client_address)
 
     server = Server(("127.0.0.1", 0), Handler)
