@@ -265,7 +265,11 @@ type checkFiles struct {
 }
 
 func commandCheck(values int) string {
-	return filesCheck + carried("look \"$%s\"\n", entryFile, values)
+	var own strings.Builder
+	for i := range values {
+		fmt.Fprintf(&own, "%[1]s%[3]d=$%[2]s%[3]d\nunset %[2]s%[3]d\n", entryValue, entryFile, i)
+	}
+	return own.String() + filesCheck + carried("look \"$%s\"\n", entryValue, values)
 }
 
 func (f checkFiles) args(c *command) []string {
