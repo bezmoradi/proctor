@@ -15,6 +15,7 @@ const (
 	entryPrefix = "proctor_entry_"
 	entryFile   = entryPrefix + "file_"
 	entryEnv    = entryPrefix + "env_"
+	entryValue  = entryPrefix + "value_"
 
 	entryCheck = `proctor_entry_mark=$1 proctor_entry_launch=$2; shift 2
 (
