@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 )
 
 const (
@@ -13,6 +14,8 @@ const (
 	JSONRPC    = "2.0"
 	MaxMessage = 16 << 20
 )
+
+const CallTimeout = 10 * time.Second
 
 const (
 	MethodHello     = "hello"

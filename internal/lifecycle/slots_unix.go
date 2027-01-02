@@ -19,6 +19,7 @@ import (
 type Slots struct {
 	Indexes []int
 	Waited  time.Duration
+	Yielded bool
 	files   []*os.File
 }
 
@@ -34,7 +35,7 @@ func lockSlots(ctx context.Context, dir string) (func(), error) {
 	return release, nil
 }
 
-func AcquireSlots(ctx context.Context, dir string, most, least, limit int, keptUp func(int) bool) (*Slots, error) {
+func AcquireSlots(ctx context.Context, dir string, most, least, limit int, keptUp func(int) bool, turn *Turn) (*Slots, error) {
 	release, err := lockSlots(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -42,6 +43,22 @@ func AcquireSlots(ctx context.Context, dir string, most, least, limit int, keptU
 	defer release()
 	s := &Slots{}
 	short := &Shortage{Asked: least, Limit: limit}
+	if turn != nil {
+		if short.Ahead, err = turn.ahead(); err != nil {
+			return nil, err
+		}
+	}
+	if short.Ahead > 0 {
+		most = limit
+	} else if most > least {
+		wanting, err := standingTurns(filepath.Join(dir, MoreTurn))
+		if err != nil {
+			return nil, err
+		}
+		if len(wanting) > 0 {
+			most, s.Yielded = least, true
+		}
+	}
 	for i := 1; i <= limit && len(s.Indexes) < most; i++ {
 		f, busy, err := lockSlot(dir, i)
 		if err != nil {
@@ -61,11 +78,39 @@ func AcquireSlots(ctx context.Context, dir string, most, least, limit int, keptU
 			s.files = append(s.files, f)
 		}
 	}
-	if len(s.Indexes) < least {
+	if len(s.Indexes) < least || short.Ahead > 0 {
 		s.Release()
 		return nil, short
 	}
 	return s, nil
+}
+
+func AcquireMore(ctx context.Context, dir string, limit int, keptUp func(int) bool, turn *Turn) (*Slots, error) {
+	release, err := lockSlots(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	waiting, err := standingTurns(filepath.Join(dir, NumbersTurn))
+	if err != nil || len(waiting) > 0 {
+		return nil, err
+	}
+	if ahead, err := turn.ahead(); err != nil || ahead > 0 {
+		return nil, err
+	}
+	for i := 1; i <= limit; i++ {
+		f, busy, err := lockSlot(dir, i)
+		switch {
+		case err != nil:
+			return nil, err
+		case busy:
+		case keptUp(i):
+			f.Close()
+		default:
+			return &Slots{Indexes: []int{i}, files: []*os.File{f}}, nil
+		}
+	}
+	return nil, nil
 }
 
 func AcquireSlot(ctx context.Context, dir string, i int) (*Slots, bool, error) {
@@ -228,14 +273,9 @@ func Lock(ctx context.Context, path string, waiting func()) (func(), error) {
 			waiting()
 			waiting = nil
 		}
-		select {
-		case <-ctx.Done():
+		if err := pause(ctx); err != nil {
 			f.Close()
-			if errors.Is(ctx.Err(), context.Canceled) {
-				return nil, errWaitInterrupted
-			}
-			return nil, ctx.Err()
-		case <-time.After(250 * time.Millisecond):
+			return nil, err
 		}
 	}
 }

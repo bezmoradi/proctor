@@ -302,7 +302,7 @@ func parseRules(where string, texts []string, reader Reader) ([]rule, error) {
 func bindRules(rules []rule, names scope) error {
 	for i := range rules {
 		var err error
-		names.where = rules[i].where
+		names.where, rules[i].term = rules[i].where, names.settled(rules[i].term)
 		if rules[i].expr, rules[i].accesses, err = bindRule(rules[i].term, names); err != nil {
 			return rules[i].refusal(err)
 		}

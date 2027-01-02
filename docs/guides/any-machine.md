@@ -68,6 +68,15 @@ Before you call a suite done, run it once with something slowed down on purpose,
 - **The application:** give its container less CPU, such as `docker update --cpus 0.2 <container>` while `proctor env up` keeps the environment there, then `proctor run --reuse-instance <n>`. An application that mostly waits barely notices that, so make its own work take longer instead, through its input or a setting it has.
 - **What it calls:** give a simulator's route a `delay` ([HTTP simulator](../reference/drivers/fakes.md#http-simulator)).
 - **A program it starts:** put a script of the same name before it on the application's `PATH`, which sleeps a second or two and then runs the real one.
+- **A command on this machine:** have `up` write a script such as this one outside the checkout, and name it in the binding as the cli driver's [`wrapper`](../reference/drivers/programs.md#cli-checks), so each command is stopped most of the time and work for the processor takes several times as long:
+
+  ```sh
+  #!/bin/sh
+  (while kill -STOP $$; do sleep 0.19; kill -CONT $$; sleep 0.01; done) </dev/null >/dev/null 2>&1 &
+  exec "$@"
+  ```
+
+- **A file that never answers:** have `up` make a named pipe with `mkfifo` where the application expects the file. Nothing writes to it, so opening it waits without end, as on a network folder that has gone. A whole folder that never answers needs a mount of its own, which Proctor doesn't make.
 
 Undo it afterwards: a slowed copy of the environment isn't part of the suite.
 

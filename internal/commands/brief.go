@@ -2,9 +2,11 @@ package commands
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -34,10 +36,11 @@ type briefDoc struct {
 		PrepareProblem string     `json:"prepare_problem"`
 		Timing         *runTiming `json:"timing"`
 		Runs           []struct {
-			Index   int    `json:"index"`
-			Name    string `json:"name"`
-			Problem string `json:"problem"`
-			Kept    bool   `json:"kept"`
+			Index       int    `json:"index"`
+			Name        string `json:"name"`
+			Problem     string `json:"problem"`
+			GoneWithout bool   `json:"gone_on_without"`
+			Kept        bool   `json:"kept"`
 		} `json:"runs"`
 	} `json:"instances"`
 	Readiness  string                  `json:"readiness"`
@@ -75,6 +78,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		return
 	}
 	if d.Report != nil {
+		var notes []string
 		for _, f := range d.Report.Findings {
 			label := "INVALID"
 			if f.Kind == integrity.Violation {
@@ -84,7 +88,14 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 			if f.Path != "" {
 				loc += " " + f.Path
 			}
-			briefFull(w, label, loc, f.Message)
+			message, note := f.WithoutNote()
+			if note != "" && !slices.Contains(notes, note) {
+				notes = append(notes, note)
+			}
+			briefFull(w, label, loc, message)
+		}
+		for _, note := range notes {
+			briefFull(w, "NOTE", "", note)
 		}
 	}
 	if d.ApprovalNeeded != "" {
@@ -109,7 +120,11 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 				briefFull(w, "NOTE", fmt.Sprintf("instance %d (%s)", r.Index, r.Name), reusedNote)
 			}
 			if r.Problem != "" && in.PrepareProblem == "" {
-				briefFull(w, errLabel, fmt.Sprintf("instance %d (%s)", r.Index, r.Name), r.Problem)
+				label := errLabel
+				if r.GoneWithout {
+					label = "NOTE"
+				}
+				briefFull(w, label, fmt.Sprintf("instance %d (%s)", r.Index, r.Name), r.Problem)
 			}
 		}
 	}
@@ -133,6 +148,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 		if len(several) > 1 {
 			id += fmt.Sprintf(" [instance %d]", sc.Instance)
 		}
+		id += roundNote(sc.Round)
 		switch sc.Result {
 		case runner.Pass:
 			continue
@@ -184,7 +200,7 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	case s == nil || s.Scenarios == 0:
 		counts = ": no scenario was run"
 	default:
-		counts = fmt.Sprintf(": %d failed, %s, %d not run, %d passed of %s", s.Failed, plural.Count(s.Errors, "error"), s.NotRun, s.Passed, plural.Count(s.Scenarios, "scenario"))
+		counts = fmt.Sprintf(": %d failed, %s%s, %d not run%s, %d passed of %s", s.Failed, plural.Count(s.Errors, "error"), reasonsOf(d.Scenarios, runner.Error), s.NotRun, reasonsOf(d.Scenarios, runner.NotRun), s.Passed, plural.Count(s.Scenarios, "scenario"))
 	}
 	mode := localMode
 	switch d.Mode {
@@ -199,7 +215,46 @@ func writeRunBrief(w io.Writer, data []byte, code int) {
 	if d.Instances != nil && d.Instances.Timing != nil && d.Instances.Timing.slowStart() {
 		d.Instances.Timing.write(w)
 	}
+	writeRepeated(w, d.Scenarios)
 	fmt.Fprintf(w, "RESULT: %s%s (exit %d, %s%s)\n", strings.ToUpper(result), counts, code, mode, downNote(d.Reason))
+}
+
+func countedOnce(scenarios []runner.ScenarioResult) []runner.ScenarioResult {
+	at := map[string]int{}
+	var out []runner.ScenarioResult
+	for _, sc := range scenarios {
+		id := sc.Table + "/" + sc.ID
+		i, seen := at[id]
+		switch {
+		case !seen:
+			at[id] = len(out)
+			out = append(out, sc)
+		case runner.CountsBefore(sc.Result, out[i].Result):
+			out[i] = sc
+		}
+	}
+	return out
+}
+
+func reasonsOf(scenarios []runner.ScenarioResult, result runner.Result) string {
+	times := map[string]int{}
+	for _, sc := range countedOnce(scenarios) {
+		if reason := cmp.Or(sc.Reason, sc.Cause); sc.Result == result && reason != "" {
+			times[reason]++
+		}
+	}
+	reasons := slices.SortedFunc(maps.Keys(times), func(a, b string) int {
+		return cmp.Or(cmp.Compare(times[b], times[a]), cmp.Compare(a, b))
+	})
+	if len(reasons) == 0 {
+		return ""
+	}
+	if len(reasons) > 1 {
+		for i, reason := range reasons {
+			reasons[i] = fmt.Sprintf("%d %s", times[reason], reason)
+		}
+	}
+	return " (" + shortList(reasons, 3) + ")"
 }
 
 func writeBriefChecks(w io.Writer, d briefDoc) {
@@ -326,13 +381,21 @@ func shortLine(s string) string {
 	return string(d[:kept]) + "…" + string(d[len(d)-kept:])
 }
 
+func isPlain(v any) bool {
+	switch v.(type) {
+	case string, []any, map[string]any:
+		return false
+	}
+	return true
+}
+
 func assertionLine(a runner.Assertion) string {
 	label := strings.TrimSpace(a.Kind + " " + a.Target)
 	if a.Claim != nil {
 		label += fmt.Sprintf(" claim[%d]", *a.Claim)
 	}
 	head := []rune(label + ": " + assertionText(a))
-	if len(a.Differences) == 0 || shownWhole(a) {
+	if len(a.Differences) == 0 || shownWhole(a) && a.Kind != "excludes" && !isPlain(a.Expected) {
 		return string(head)
 	}
 	tail := []rune("; " + a.Differences[0])

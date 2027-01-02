@@ -1,6 +1,6 @@
 project: drivers-refused
 requires:
-  proctor: "0.32"
+  proctor: "0.33"
 manifest: manifest.yaml
 drivers:
   postgres:

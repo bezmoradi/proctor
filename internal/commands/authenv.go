@@ -84,7 +84,7 @@ func environmentVars(list []string) ([]string, error) {
 
 func proctorSets(name string) bool {
 	switch name {
-	case lifecycle.EnvFileVar, lifecycle.SharedDirVar, lifecycle.CheckoutVar:
+	case lifecycle.EnvFileVar, lifecycle.SharedDirVar, lifecycle.RunDirVar, lifecycle.CheckoutVar:
 		return true
 	}
 	return strings.HasPrefix(name, "PROCTOR_INSTANCE") || strings.HasPrefix(name, "PROCTOR_MUTANT")
@@ -272,7 +272,7 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	s := envScripts{prepare: abs(e.Prepare), up: abs(e.Up), down: abs(e.Down), workDir: dir, checkout: o.repoDir, binding: model.InstanceBinding, prefix: be.cfg.InstancePrefix(),
 		env: func(set ...string) []string { return lifecycle.MinimalScriptEnv(o.envVars, set...) }}
 	files := specFiles(rep)
-	share := shareOut(rep, files, e, be.origin.what+"'s proctor.yaml")
+	share := shareOut(rep, files, e, be.origin.what+"'s proctor.yaml", 1)
 	count := share.count(o.instances)
 	slots, code, msg := takeSlots(ctx, place.base, share.request(o.instances, &count), o.progressOut)
 	if slots == nil {
@@ -280,7 +280,10 @@ func authEnvRun(ctx context.Context, o authOptions, ar *authReport, rep *integri
 	}
 	defer slots.Release()
 	used := len(slots.Indexes)
-	share.say(o.progressOut, o.brief, count, o.instances, used)
+	if err := place.startRun(slots); err != nil {
+		return stopped(pathErrorCode(err), "the run's folder: "+err.Error())
+	}
+	share.say(o.progressOut, o.brief, count, o.instances, slots)
 	doc := &instancesDoc{Runs: make([]instanceRun, used)}
 	ar.Instances = doc
 	lives := make([]*instanceLife, used)

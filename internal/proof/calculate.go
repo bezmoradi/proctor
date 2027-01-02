@@ -31,7 +31,7 @@ type listed struct {
 	truths   []bool
 	items    []leaf
 	length   int64
-	memories []string
+	memories []Variable
 }
 
 type picked struct {
@@ -117,14 +117,20 @@ func allHold(rules []rule, names map[string]amount) (bool, error) {
 }
 
 func holds(r rule, names map[string]amount) (bool, error) {
-	v, err := known(names).calculate(r.term)
+	held, _, err := measured(r, names)
+	return held, err
+}
+
+func measured(r rule, names map[string]amount) (held bool, reach int64, err error) {
+	vs := known(names)
+	v, err := vs.calculate(r.term)
 	if err == nil && (v.number != nil || v.nilable || v.list != nil || v.item != nil) {
 		err = fmt.Errorf("%s isn't true or false", r.text)
 	}
 	if err != nil {
-		return false, r.unknown(err)
+		return false, 0, r.unknown(err)
 	}
-	return v.truth, nil
+	return v.truth, *vs.reach, nil
 }
 
 func (vs values) calculate(t Term) (amount, error) {
@@ -160,8 +166,14 @@ func (vs values) calculate(t Term) (amount, error) {
 		}
 		args[i] = v
 	}
+	if t.Op == "index" && args[0].item != nil && args[1].number != nil {
+		return args[0].item.list.pick(t, args[0].item.at, args[0].item.path+"["+args[1].number.String()+"]")
+	}
 	if slices.ContainsFunc(args, func(a amount) bool { return a.list != nil }) {
 		return vs.onLists(t, args)
+	}
+	if slices.ContainsFunc(args, func(a amount) bool { return a.item != nil }) {
+		return onItems(t, args)
 	}
 	return onPlain(t, args)
 }
@@ -327,8 +339,10 @@ func (l *listed) pick(t Term, i int64, path string) (amount, error) {
 func (l *listed) at(k int, i int64) amount {
 	x := l.items[k]
 	switch {
-	case x.isText:
+	case l.fields[k].isText():
 		return amount{list: textOf(x.texts[i])}
+	case l.fields[k].isList():
+		return l.fields[k].amount(x.lists[i], l.memories)
 	case l.truths[k]:
 		return amount{truth: x.numbers[i].Sign() != 0}
 	}
@@ -391,8 +405,45 @@ func onListEquality(t Term, args []amount) (amount, error) {
 	case a.list == nil || b.list == nil || !a.list.text || !b.list.text:
 		return amount{}, unfit(t)
 	}
-	same := slices.EqualFunc(a.list.items[0].numbers, b.list.items[0].numbers, func(m, n *big.Int) bool { return m.Cmp(n) == 0 })
+	return amount{truth: a.list.sameText(b.list) == (t.Op == "==")}, nil
+}
+
+func (p picked) values() map[string]amount {
+	out := map[string]amount{}
+	for k, f := range p.list.fields {
+		if name, inside := f.partOf(p.path); inside {
+			out[name] = p.list.at(k, p.at)
+		}
+	}
+	return out
+}
+
+func onItems(t Term, args []amount) (amount, error) {
+	if len(args) != 2 || args[0].item == nil || args[1].item == nil || t.Op != "==" && t.Op != "!=" {
+		return amount{}, unfit(t)
+	}
+	x, y := args[0].item.values(), args[1].item.values()
+	if len(x) != len(y) || len(x) == 0 {
+		return amount{}, unfit(t)
+	}
+	same := true
+	for name, a := range x {
+		b, found := y[name]
+		isText := found && a.list != nil && b.list != nil && a.list.text && b.list.text
+		switch {
+		case isText:
+			same = same && a.list.sameText(b.list)
+		case !found || a.list != nil || b.list != nil || a.isTruth() != b.isTruth():
+			return amount{}, unfit(t)
+		default:
+			same = same && a.equals(b)
+		}
+	}
 	return amount{truth: same == (t.Op == "==")}, nil
+}
+
+func (l *listed) sameText(other *listed) bool {
+	return slices.EqualFunc(l.items[0].numbers, other.items[0].numbers, func(m, n *big.Int) bool { return m.Cmp(n) == 0 })
 }
 
 func (l *listed) slice(t Term, from, to *big.Int) (amount, error) {
@@ -406,12 +457,7 @@ func (l *listed) slice(t Term, from, to *big.Int) (amount, error) {
 	out.start, out.room = new(big.Int).Add(l.start, from), new(big.Int).Sub(to, from)
 	out.length, out.items = out.room.Int64(), nil
 	for _, x := range l.items {
-		if x.isText {
-			x.texts = x.texts[from.Int64():to.Int64()]
-		} else {
-			x.numbers = x.numbers[from.Int64():to.Int64()]
-		}
-		out.items = append(out.items, x)
+		out.items = append(out.items, x.between(from.Int64(), to.Int64()))
 	}
 	return amount{list: &out}, nil
 }
@@ -422,8 +468,8 @@ func sameItems(x, y Memory) bool {
 }
 
 func (l *listed) apart(other *listed) bool {
-	sameMemory := func(a, b string) bool { return memoryName(a) == memoryName(b) }
-	if l.room.Sign() == 0 || other.room.Sign() == 0 || !slices.EqualFunc(l.memories, other.memories, sameMemory) {
+	sameMemory := func(a, b Item) bool { return memoryName(a.Memory) == memoryName(b.Memory) }
+	if l.room.Sign() == 0 || other.room.Sign() == 0 || !slices.EqualFunc(l.fields, other.fields, sameMemory) {
 		return true
 	}
 	end := func(o *listed) *big.Int { return new(big.Int).Add(o.start, o.room) }

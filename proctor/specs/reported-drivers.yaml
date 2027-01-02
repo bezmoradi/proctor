@@ -407,3 +407,115 @@ scenarios:
               ws, stopped during the delay of its first frame: 10x close code 1001
               ws, stopped during the delay of a reply: 10x close code 1001
               ws, stopped during the delay of its close: 10x close code 1001
+  - id: RPD-022
+    name: "a step's own timeout is how long otel, fake and kafka wait for a slow server, and a step without one still ends after 10 s"
+    steps:
+      - id: slow
+        do: cli.run
+        with: { command: reported-drivers, args: [slow] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: |
+              fake with a timeout of 14 s: answered, after 11 s
+              fake with no timeout: GET /__proctor/received timed out, after 10 s
+              kafka with a timeout of 14 s: no acknowledgement came before the step's deadline, so the message may or may not have been written, after 14 s
+              kafka with no timeout: no acknowledgement came before the step's deadline, so the message may or may not have been written, after 10 s
+              otel with a timeout of 14 s: answered, after 11 s
+              otel with no timeout: POST /__proctor/spans timed out, after 10 s
+  - id: RPD-023
+    name: "every driver that speaks TLS stops waiting at once for a server whose certificate it can't trust, and says what to set, and still waits for a server that isn't up"
+    steps:
+      - id: untrusted
+        do: cli.run
+        with: { command: reported-drivers, args: [untrusted] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stderr_text: ""
+            $.stdout_text: |
+              cassandra, a client's certificate, isn't retried: connection app to HOST: gocql: unable to create session: unable to discover protocol version: tls: failed to verify certificate: x509: WHY; the certificate isn't made for a server, so issue it with serverAuth in its extended key usage
+              grpc, a client's certificate, isn't retried: grpc.health.v1.Health/Check for the whole server failed: UNAVAILABLE: connection error: desc = "transport: authentication handshake failed: tls: failed to verify certificate: x509: WHY"; the certificate isn't made for a server, so issue it with serverAuth in its extended key usage
+              http, a client's certificate, isn't retried: GET /ready failed (unreachable): Get "https://HOST/ready": tls: failed to verify certificate: x509: WHY; the certificate isn't made for a server, so issue it with serverAuth in its extended key usage
+              cassandra, a common name only, isn't retried: connection app to HOST: gocql: unable to create session: unable to discover protocol version: tls: failed to verify certificate: x509: WHY; the certificate gives the server's name only as its common name, which no current program reads, so issue it with the name as a subject alternative name
+              grpc, a common name only, isn't retried: grpc.health.v1.Health/Check for the whole server failed: UNAVAILABLE: connection error: desc = "transport: authentication handshake failed: tls: failed to verify certificate: x509: WHY"; the certificate gives the server's name only as its common name, which no current program reads, so issue it with the name as a subject alternative name
+              http, a common name only, isn't retried: GET /ready failed (unreachable): Get "https://HOST/ready": tls: failed to verify certificate: x509: WHY; the certificate gives the server's name only as its common name, which no current program reads, so issue it with the name as a subject alternative name
+              cassandra, an unknown authority, isn't retried: connection app to HOST: gocql: unable to create session: unable to discover protocol version: tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              dynamodb, an unknown authority, isn't retried: unreachable: table orders (shop-orders): operation error DynamoDB: DescribeTable, exceeded maximum number of attempts, 2, https response error StatusCode: 0, RequestID: , request send failed, Post "https://HOST/": tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              fake, an unknown authority, isn't retried: GET /__proctor/routes failed: tls: failed to verify certificate: x509: WHY; give the CA that signs the sim's certificate (its --ca-out file) as ca_bundle
+              grpc, an unknown authority, isn't retried: grpc.health.v1.Health/Check for the whole server failed: UNAVAILABLE: connection error: desc = "transport: authentication handshake failed: tls: failed to verify certificate: x509: WHY"; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              http, an unknown authority, isn't retried: GET /ready failed (unreachable): Get "https://HOST/ready": tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              kafka, an unknown authority, isn't retried: metadata from HOST: unable to dial: tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              mcp, an unknown authority, isn't retried: GET https://HOST: tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              mongodb, an unknown authority, isn't retried: connection app: tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              mysql, an unknown authority, isn't retried: connection app: tls: failed to verify certificate: x509: WHY; set app_ca_bundle in the binding to the CA certificate that signs the server's certificate
+              otel, an unknown authority, isn't retried: GET /__proctor/stats failed: tls: failed to verify certificate: x509: WHY; this driver trusts only the system's certificates, so add the CA certificate that signs the server's certificate to them, or use http
+              postgres, an unknown authority, isn't retried: connection app: failed to connect to `user=shop database=shop`: HOST (127.0.0.1): failed to write startup message: write failed: tls: failed to verify certificate: x509: WHY; set sslrootcert in the connection's URI to the CA certificate that signs the server's certificate
+              rabbitmq, an unknown authority, isn't retried: connecting to amqps://HOST/shop: tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              redis, an unknown authority, isn't retried: HELLO on HOST: tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              sqs, an unknown authority, isn't retried: queue jobs (shop-jobs): resolving its URL: tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              ws, an unknown authority, isn't retried: GET /ready failed (unreachable): Get "https://HOST/ready": tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              cassandra, another name, isn't retried: connection app to HOST: gocql: unable to create session: unable to discover protocol version: tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that an entry of hosts gives, so name the server by one it holds
+              dynamodb, another name, isn't retried: unreachable: table orders (shop-orders): operation error DynamoDB: DescribeTable, exceeded maximum number of attempts, 2, https response error StatusCode: 0, RequestID: , request send failed, Post "https://HOST/": tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that endpoint gives, so name the server by one it holds
+              fake, another name, isn't retried: GET /__proctor/routes failed: tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that endpoint gives, so name the server by one it holds
+              grpc, another name, isn't retried: grpc.health.v1.Health/Check for the whole server failed: UNAVAILABLE: connection error: desc = "transport: authentication handshake failed: tls: failed to verify certificate: x509: WHY"; the certificate doesn't hold the host name that the binding's server_name, or else its target, gives, so name the server by one it holds
+              http, another name, isn't retried: GET /ready failed (unreachable): Get "https://HOST/ready": tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that the request gives, so name the server by one it holds
+              kafka, another name, isn't retried: metadata from HOST: unable to dial: tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that an entry of bootstrap_servers gives, so name the server by one it holds
+              mcp, another name, isn't retried: GET https://HOST: tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that base_url gives, so name the server by one it holds
+              mongodb, another name, isn't retried: connection app: tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that the connection's URI gives, so name the server by one it holds
+              mysql, another name, isn't retried: connection app: tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that the connection's DSN gives, so name the server by one it holds
+              postgres, another name, isn't retried: connection app: failed to connect to `user=shop database=shop`: HOST (127.0.0.1): failed to write startup message: write failed: tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that the connection's URI gives, so name the server by one it holds
+              rabbitmq, another name, isn't retried: connecting to amqps://HOST/shop: tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that the URL gives, so name the server by one it holds
+              redis, another name, isn't retried: HELLO on HOST: tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that address gives, so name the server by one it holds
+              sqs, another name, isn't retried: queue jobs (shop-jobs): resolving its URL: tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that endpoint gives, so name the server by one it holds
+              ws, another name, isn't retried: GET /ready failed (unreachable): Get "https://HOST/ready": tls: failed to verify certificate: x509: WHY; the certificate doesn't hold the host name that base_url gives, so name the server by one it holds
+              cassandra, no server yet, is retried: connection app to HOST: gocql: unable to create session: unable to discover protocol version: dial tcp HOST: connect: connection refused
+              dynamodb, no server yet, is retried: unreachable: table orders (shop-orders): operation error DynamoDB: DescribeTable, exceeded maximum number of attempts, 2, https response error StatusCode: 0, RequestID: , request send failed, Post "https://HOST/": dial tcp HOST: connect: connection refused
+              fake, no server yet, is retried: GET /__proctor/routes failed: dial tcp HOST: connect: connection refused
+              grpc, no server yet, is retried: grpc.health.v1.Health/Check for the whole server failed: UNAVAILABLE: connection error: desc = "transport: Error while dialing: dial tcp HOST: connect: connection refused"
+              http, no server yet, is retried: GET /ready failed (unreachable): Get "https://HOST/ready": dial tcp HOST: connect: connection refused
+              kafka, no server yet, is retried: metadata from HOST: unable to dial: dial tcp HOST: connect: connection refused
+              mcp, no server yet, is retried: GET https://HOST: dial tcp HOST: connect: connection refused
+              mongodb, no server yet, is retried: connection app: timed out; the last answer of a server was: dial tcp HOST: connect: connection refused
+              mysql, no server yet, is retried: connection app: dial tcp HOST: connect: connection refused
+              otel, no server yet, is retried: GET /__proctor/stats failed: dial tcp HOST: connect: connection refused
+              postgres, no server yet, is retried: connection app: failed to connect to `user=shop database=shop`: HOST (127.0.0.1): dial error: dial tcp HOST: connect: connection refused
+              rabbitmq, no server yet, is retried: connecting to amqps://HOST/shop: dial tcp HOST: connect: connection refused
+              redis, no server yet, is retried: HELLO on HOST: dial tcp HOST: connect: connection refused
+              sqs, no server yet, is retried: queue jobs (shop-jobs): resolving its URL: dial tcp HOST: connect: connection refused
+              ws, no server yet, is retried: GET /ready failed (unreachable): Get "https://HOST/ready": dial tcp HOST: connect: connection refused
+              mongodb, one of two servers up, isn't retried: connection app: tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+              mongodb, the other of two up, isn't retried: connection app: tls: failed to verify certificate: x509: WHY; set ca_bundle in the binding to the CA certificate that signs the server's certificate
+  - id: RPD-024
+    name: "the fake and otel drivers say, when a simulator doesn't answer in time, how far the request got, and whether the whole simulator stood still, only this request was slow or it can't be reached any more, and closing a handle then ends in time"
+    steps:
+      - id: stood
+        do: cli.run
+        with: { command: reported-drivers, args: [stood] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              a stopped simulator: GET /__proctor/received timed out: it had the request and had answered nothing; a second request, GET /__proctor/routes on a new connection, got no answer within N ms either, so the whole simulator stood still, not only this request
+                in time: True
+              a stopped receiver: POST /__proctor/spans timed out: it had the request and had answered nothing; a second request, GET /__proctor/stats on a new connection, got no answer within N ms either, so the whole simulator stood still, not only this request
+                in time: True
+              closing a handle of a stopped simulator: DELETE /__proctor/faults/X wasn't sent, since this call was already over; before that, timeout: GET /__proctor/unbuilt timed out: it had the request and had answered nothing; a second request, GET /__proctor/routes on a new connection, got no answer within N ms either, so the whole simulator stood still, not only this request
+                before Proctor gives up on it: True
+              one slow request: GET /__proctor/received timed out: it had the request and had answered nothing; a second request, GET /__proctor/routes on a new connection, was answered in N ms, so only this request was slow
+                in time: True
+              a simulator that ended: GET /__proctor/received timed out: it had the request and had answered nothing; a second request, GET /__proctor/routes on a new connection, failed: dial tcp 127.0.0.1:X: connect: connection refused, so the simulator can't be reached any more
+                in time: True
+  - id: RPD-025
+    name: "a program that a cli step gives no stdin reads the end of its input at once, also when the driver stands still while it starts the program"
+    steps:
+      - id: input
+        do: cli.run
+        with: { command: reported-drivers, args: [input] }
+        timeout: 60s
+        expect:
+          equal: { $.exit_code: 0, $.stdout_text: "300 of 300 programs ran: its input ended at once\n300 of 300 programs started: its input ended at once\n" }

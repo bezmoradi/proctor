@@ -201,7 +201,7 @@ scenarios:
             $.stdout_json.exit_code: 3
             $.stdout_json.scenarios[0].result: NOT_RUN
             $.stdout_json.scenarios[0].reason: configuration_error
-            $.stdout_json.errors: ["--only names NOPE, but no scenario, table, table case or specification has that id"]
+            $.stdout_json.errors: ["--only names NOPE, but no scenario, table, table case or specification has that id or file"]
       - id: rerun
         do: cli.run
         with:
@@ -624,7 +624,7 @@ scenarios:
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, ""] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only needs a value, got \"\"\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only needs a value, got \"\", so nothing was checked or run; name at least one scenario, or leave --only out to take them all\n" }
       - id: run-only-item
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, "R-001,,R-002"] }
@@ -634,7 +634,7 @@ scenarios:
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --only, R-001, --only, " "] }
         expect:
-          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only needs a value, got \" \"\n" }
+          equal: { $.exit_code: 3, $.stdout_text: "", $.stderr_text: "proctor run: --only needs a value, got \" \", so nothing was checked or run; name at least one scenario, or leave --only out to take them all\n" }
       - id: run-json
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/run/proctor.yaml, --json, --start-timeout, "0", --up-timeout, -1s] }
@@ -1108,13 +1108,13 @@ scenarios:
         with: { command: commands-proctor, args: [env, --help] }
         expect:
           equal: { $.exit_code: 0, $.stderr_text: "" }
-          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\n)+Usage:(?s:.*)\n  status +List the project's instances that are kept up, left up or held by a run\n  up (?s:.*)" }
+          matches: { $.stdout_text: "\\A(?:[^\\n]{0,96}\n)+Usage:(?s:.*)\n  clean +Remove what the project's unused checkouts keep in the temporary folder\n(?s:.*)\n  status +List the project's instances that are up, and what its checkouts keep on disk\n  up (?s:.*)" }
       - id: env-status
         do: cli.run
         with: { command: commands-proctor, args: [env, status, --help] }
         expect:
           equal: { $.exit_code: 0, $.stderr_text: "" }
-          matches: { $.stdout_text: "\\ALists the project's instances that are kept up, left up by a run that never ran its down, or\nheld by a run\\.\n\nUsage:\n(?s:.*)" }
+          matches: { $.stdout_text: "\\ALists the project's instances that are kept up, left up by a run that never ran its down, or\nheld by a run, and the folder each checkout of the project keeps under\n\\$TMPDIR/proctor-instances, with its size and when it was last used\\. proctor env clean removes\nthe unused ones\\.\n\nUsage:\n(?s:.*)" }
 
   - id: CMD-035
     name: proctor-sim prints its usage on stdout with exit 0 when asked for it, names what is wrong before the usage line otherwise, and refuses an argument its otel and ses modes don't take instead of starting
@@ -1454,7 +1454,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR ERROR: prepare: the prepare script exited 1; see [^\n]*/prepare\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(instance_not_started\\): no instance started, because the prepare script failed; why is given once, on the prepare line above \\(instances\\.prepare_problem in JSON\\)\nRESULT: ERROR: 0 failed, 0 errors, 3 not run, 0 passed of 3 scenarios \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR ERROR: prepare: the prepare script exited 1; see [^\n]*/prepare\\.log\nPROCTOR NOT_RUN: all 3 scenarios \\(instance_not_started\\): no instance started, because the prepare script failed; why is given once, on the prepare line above \\(instances\\.prepare_problem in JSON\\)\nRESULT: ERROR: 0 failed, 0 errors, 3 not run \\(instance_not_started\\), 0 passed of 3 scenarios \\(exit 2, local, non-authoritative\\)\n$"
       - id: terminal
         do: cli.run
         with: { command: commands-run, args: [-c, proctor/environments/selfcheck/prepare-fails/proctor.yaml, --instances, "2"] }
@@ -1474,7 +1474,7 @@ scenarios:
         expect:
           equal: { $.exit_code: 2 }
           matches:
-            $.stdout_text: "^PROCTOR NOT_RUN: N-001 \\(environment_not_ready\\): not ready: driver http: not ready after 1s, the --ready-timeout: [^\n]*connection refused\nRESULT: ERROR: 0 failed, 0 errors, 1 not run, 0 passed of 1 scenario \\(exit 2, local, non-authoritative\\)\n$"
+            $.stdout_text: "^PROCTOR NOT_RUN: N-001 \\(environment_not_ready\\): not ready: driver http: not ready after 1s, the --ready-timeout: [^\n]*connection refused\nRESULT: ERROR: 0 failed, 0 errors, 1 not run \\(environment_not_ready\\), 0 passed of 1 scenario \\(exit 2, local, non-authoritative\\)\n$"
       - id: mutate
         do: cli.run
         with: { command: commands-proctor, args: [mutate, --config=proctor/environments/selfcheck/campaigns-not-ready/proctor.yaml, --ready-timeout=1s, --no-progress] }

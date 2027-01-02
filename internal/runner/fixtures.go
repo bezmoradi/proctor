@@ -82,7 +82,7 @@ func (r *Runner) instanceNote() string {
 	return fmt.Sprintf(" on instance %d", r.opt.Instance.Index)
 }
 
-func (r *Runner) runFixtures(ctx context.Context, runID string, total int, stopAll string) string {
+func (r *Runner) runFixtures(ctx context.Context, runID, stopAll string) string {
 	steps := r.cfg.Fixtures.List()
 	if len(steps) == 0 {
 		return stopAll
@@ -114,7 +114,7 @@ func (r *Runner) runFixtures(ctx context.Context, runID string, total int, stopA
 			return notRun(reason, fs.notice)
 		}
 	}
-	r.progress(Progress{Index: 0, Total: total, ID: model.FixturesPhase})
+	r.progress(Progress{Index: 0, ID: model.FixturesPhase})
 	r.at, r.atStep = model.FixturesPhase, ""
 	began := time.Now()
 	vars := r.fixtureBase(fs)
@@ -151,7 +151,7 @@ func (r *Runner) runFixtures(ctx context.Context, runID string, total int, stopA
 	r.closeHandles(ctx, hs)
 	fs.run.DurationMS = millis(time.Since(began))
 	fs.run.Credentials = r.fixtureCredentials()
-	r.progress(Progress{Index: 0, Total: total, ID: model.FixturesPhase, Done: true, Result: fs.run.Result, Reason: fs.run.Reason, Elapsed: time.Since(began)})
+	r.progress(Progress{Index: 0, ID: model.FixturesPhase, Done: true, Result: fs.run.Result, Reason: fs.run.Reason, Elapsed: time.Since(began)})
 	if r.logs != nil {
 		r.flushLogs(ctx)
 	}
@@ -194,7 +194,7 @@ func (r *Runner) fixtureCredentials() []FixtureCredential {
 	return out
 }
 
-func (r *Runner) refreshFixtures(ctx context.Context, before string, done, total int, table *tableWindow) string {
+func (r *Runner) refreshFixtures(ctx context.Context, before string, done int, table *tableWindow) string {
 	fs := r.fix
 	if fs == nil || fs.margin == 0 || fs.run.Result != Pass {
 		return ""
@@ -223,7 +223,7 @@ func (r *Runner) refreshFixtures(ctx context.Context, before string, done, total
 		r.pauseLogs(ctx, table.w)
 	}
 	r.revive(ctx, RefreshProgress+" before "+before)
-	r.progress(Progress{Index: done, Total: total, ID: RefreshProgress})
+	r.progress(Progress{Index: done, ID: RefreshProgress})
 	r.at, r.atStep = RefreshProgress, ""
 	began := time.Now()
 	rf := FixtureRefresh{Before: before, Result: Pass, Steps: []StepResult{}}
@@ -271,7 +271,7 @@ func (r *Runner) refreshFixtures(ctx context.Context, before string, done, total
 	rf.DurationMS = millis(time.Since(began))
 	fs.run.Refreshes = append(fs.run.Refreshes, rf)
 	fs.run.Credentials = r.fixtureCredentials()
-	r.progress(Progress{Index: done, Total: total, ID: RefreshProgress, Done: true, Result: rf.Result, Reason: rf.Reason, Elapsed: time.Since(began)})
+	r.progress(Progress{Index: done, ID: RefreshProgress, Done: true, Result: rf.Result, Reason: rf.Reason, Elapsed: time.Since(began)})
 	switch {
 	case table != nil:
 		r.resumeLogs(ctx, table.w)

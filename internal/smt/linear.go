@@ -3,6 +3,7 @@ package smt
 import (
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
 
 	"proctor/internal/proof"
@@ -80,6 +81,10 @@ func (s *script) linear(e proof.Expr) (linear, error) {
 			if e.Number != nil {
 				return s.known(e.Type, e.Number)
 			}
+		case proof.OpConvert:
+			if n := e.Args[0]; n.Op == proof.OpConst && n.Number != nil && fitsIn(n.Number, n.Type) && fitsIn(n.Number, e.Type) {
+				return s.known(e.Type, n.Number)
+			}
 		case proof.OpVar:
 			if v, ok := s.symbol(e.Name); ok && v.t == e.Type {
 				return v.linear(), nil
@@ -91,6 +96,11 @@ func (s *script) linear(e proof.Expr) (linear, error) {
 	}
 	text, err := s.expr(e)
 	return atom(text), err
+}
+
+func fitsIn(n *big.Int, t proof.Type) bool {
+	lo, hi := proof.Limits(t)
+	return lo.Cmp(n) <= 0 && n.Cmp(hi) <= 0
 }
 
 func adds(op proof.Op) bool { return op == proof.OpAdd || op == proof.OpSub || op == proof.OpNeg }

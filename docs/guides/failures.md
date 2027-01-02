@@ -22,7 +22,8 @@ The `RESULT` line, the last, ends with the exit code ([Exit codes](../reference/
 - **2:** the check couldn't be completed: the environment didn't start or become ready, a driver failed or timed out, or a scenario errored. Nothing shows the application is wrong yet. Look where it happened:
   - a failed `prepare`, `up` or `down` script prints its log's path and last 20 lines, scrubbed; the logs stay in the instance's folder under `$TMPDIR/proctor-instances/<name>/`, which the report names as `instances.runs[].logs` ([Logs, numbers and what is left running](environments.md#logs-numbers-and-what-is-left-running));
   - `Readiness:` names the target that didn't report ready, and every scenario is NOT_RUN `environment_not_ready`;
-  - a driver's own messages are in the report's `drivers[].stderr`, with the programs it was running and its goroutine stacks when an official driver didn't answer in time, and a driver that stopped and was started again is named at the end of the output and in `drivers[].restarts` ([Step timeouts](specifications.md#step-timeouts)).
+  - a driver's own messages are in the report's `drivers[].stderr`, with the programs it was running and its goroutine stacks when an official driver didn't answer in time, and a driver that stopped and was started again is named at the end of the output and in `drivers[].restarts` ([Step timeouts](specifications.md#step-timeouts));
+  - a `received` or otel `spans` step, or another step that asks a simulator, that timed out says how far its request got, and whether a second request was answered: when it wasn't, the whole simulator stood still, as on a computer with too much to do, and the scenario isn't at fault (feature `fake.silence`).
 - **1:** a scenario FAILed: the application didn't do what the specification says. Go on to step 2.
 
 ## 2. Find the first failing step
@@ -76,15 +77,26 @@ proctor run --rerun-failed /tmp/report.json --report /tmp/report-2.json
 
 runs only what didn't pass in that report, reported as partial ([Commands](../reference/cli.md#commands)). Run it once to tell a lasting failure from a passing accident, not until it passes: a scenario that fails only sometimes is a race or a leak, in the application or the environment, and is worth an issue of its own. In CI a re-run that passes replaces the failure in the merge check ([What it doesn't guarantee](../security-model.md#what-it-doesnt-guarantee)), so find the cause instead.
 
-To catch a scenario that fails only sometimes, keep an instance up and repeat the scenario against it until it fails:
+After you change a text the application shows, run every specification that quotes it:
 
 ```sh
-proctor env up
-while proctor run --reuse-instance 1 --only USR-001 --report /tmp/repeat.json; do :; done
-proctor env down
+proctor run --brief --only "$(grep -rlF 'Saved to disk' proctor/specs | paste -sd, -)"
 ```
 
-`env up` prints the number it kept; give that one to `--reuse-instance`. The loop has no end of its own, so stop it with Ctrl-C when you have seen enough passes. Every run uses the same instance, so data one run leaves is there for the next, and a failure can come from that ([Keep an environment up](environments.md#keep-an-environment-up)).
+`grep` reads the files as they are written, so it misses a text a specification breaks over several lines. Search for a few words of it then.
+
+To see whether a scenario fails only sometimes, and how often, repeat it on one start of the environment:
+
+```sh
+proctor run --only USR-001 --repeat 20 --instances 1 --report /tmp/repeat.json
+```
+
+```text
+PROCTOR FAIL: USR-001 [round 7] step read: equal $.status: value differs: expected 200, got 503
+Repeated: in 20 rounds, USR-001: 1 failed of 20
+```
+
+Every round runs, and the scenario counts once, with its worst result: one round that fails fails the run (exit 1), however many pass. Each round has its own [`${run.id}`](../reference/specifications.md#the-run-id), and a table its own setup. All rounds use the same instance, so data one round leaves is there for the next, and a failure can come from that. Without `--instances 1`, a run with more than one instance shares the rounds out, so a scenario can run beside itself, which finds other failures.
 
 Each run that failed leaves its log in `~/.proctor/logs/`. When the cause of a rare failure isn't in it, compare it with the log of a run that passed, which `--log always` keeps.
 

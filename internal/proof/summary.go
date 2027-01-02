@@ -99,12 +99,16 @@ func (w *walker) summary(s Step, st state) (state, error) {
 		return state{}, err
 	}
 	met := w.name("met", cond)
-	taken, skipped := w.fork(met, head, s.Place)
-	p.inside = taken
+	var ends []state
+	if p.inside = *head.live; !isTrue(met) {
+		var skipped Expr
+		p.inside, skipped = w.fork(met, head, s.Place)
+		ends = append(ends, head.on(skipped))
+	}
 	left := &exits{}
 	w.exits = left
 	p.sides[0] = len(w.sides)
-	body, err := w.steps(s.Body, head.on(taken))
+	body, err := w.steps(s.Body, head.on(p.inside))
 	if err != nil {
 		return state{}, err
 	}
@@ -114,7 +118,7 @@ func (w *walker) summary(s Step, st state) (state, error) {
 		return state{}, err
 	}
 	p.through = len(w.assumed)
-	out := w.mergeAll(append([]state{head.on(skipped)}, left.breaks...))
+	out := w.mergeAll(append(ends, left.breaks...))
 	if out.live != nil {
 		out.loop = laterLoop(out.loop, p)
 	}

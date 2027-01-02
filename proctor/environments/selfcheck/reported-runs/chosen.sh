@@ -31,14 +31,23 @@ echo 'nothing is said:'
 chosen 1 '' 8 --json --only a
 chosen 2 '' 8 --json --instances 2
 chosen 3 '' 8 --brief --report "$tmp/brief.json"
+echo 'the log says why:'
+logged() {
+	echo "$*: $(HOME=$tmp GOMAXPROCS=8 proctor run --no-progress --log always "$@" 2>/dev/null >"$tmp/logged" && cat "$tmp"/.proctor/logs/*.jsonl | sed -n 's/.*"msg":"instances chosen".*"why":"\([^"]*\)".*/\1/p')"
+	rm -r "$tmp/.proctor"
+}
+logged --only a
+logged --instances 2
 proctor env up >/dev/null 2>&1 || exit 9
 proctor env up >/dev/null 2>&1 || exit 9
 echo 'two of three numbers are kept up:'
 chosen 1 'since no more of the instance numbers 1 to 3 are free' 8 --json
 chosen 1 '' 8 --json --reuse-instance 1
+logged --reuse-instance 1
 proctor env up >/dev/null 2>&1 || exit 9
 say 'all are kept up' 'this run needs 1 free instance number, and none of 1 to 3 is free' env GOMAXPROCS=8 proctor run --no-progress
 for i in 1 2 3; do proctor env down --instance "$i" >/dev/null 2>&1; done
 sed -i.bak 's/, instances: { max: 3 }//' proctor/proctor.yaml && rm proctor/proctor.yaml.bak
 echo 'without a maximum:'
 chosen 1 '' 8 --json
+logged --brief

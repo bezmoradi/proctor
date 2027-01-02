@@ -13,8 +13,8 @@ const (
 	longDraw      = 40
 	beyondTurns   = mostTurns + 6
 
-	leastTextCells  = 4
-	longestItemText = 3
+	leastHeldCells = 4
+	longestHeld    = 3
 )
 
 type style int
@@ -191,7 +191,7 @@ func (d *drawer) addWord(word []*big.Int) {
 	}
 	for i, l := range d.slots {
 		for _, item := range l.Items {
-			if item.Text == "" {
+			if !item.isText() {
 				continue
 			}
 			lengths := d.lengths(func() int { return 1 + d.below(2) })
@@ -205,6 +205,31 @@ func (d *drawer) addWord(word []*big.Int) {
 			d.memory(c, item.Memory)[n], d.memory(c, item.Length)[n] = big.NewInt(int64(from)), big.NewInt(int64(len(word)))
 			d.add(c)
 		}
+	}
+	for _, item := range d.function.heldItems() {
+		if item.isText() && !slices.ContainsFunc(d.slots, func(l List) bool {
+			return slices.ContainsFunc(l.Items, func(i Item) bool { return i.Memory == item.Memory })
+		}) {
+			d.addInnerWord(item, word)
+		}
+	}
+}
+
+func (d *drawer) addInnerWord(item Item, word []*big.Int) {
+	for range drawsOfMiddle {
+		c, _ := d.place(d.lengths(func() int { return 1 + d.below(2) }), smallItems)
+		from := len(c.Memories[0])
+		for k, more := range blank(d.function, int64(len(word))) {
+			c.Memories[k] = append(c.Memories[k], more...)
+		}
+		copy(d.memory(c, item.Text)[from:], word)
+		starts, lengths := d.memory(c, item.Memory), d.memory(c, item.Length)
+		for n := range from {
+			if d.below(2) == 0 {
+				starts[n], lengths[n] = big.NewInt(int64(from)), big.NewInt(int64(len(word)))
+			}
+		}
+		d.add(c)
 	}
 }
 
@@ -226,7 +251,7 @@ func (d *drawer) addLists(lengths []int, s style, null bool) {
 
 func (d *drawer) sort(c Case, starts, lengths []int) {
 	for i, l := range d.slots {
-		if len(l.Items) == 1 && l.Items[0].Text == "" {
+		if len(l.Items) == 1 && l.Items[0].isPlain() {
 			slices.SortFunc(d.memory(c, l.Items[0].Memory)[starts[i]:starts[i]+lengths[i]], (*big.Int).Cmp)
 		}
 	}
@@ -254,6 +279,9 @@ func (d *drawer) place(lengths []int, s style) (Case, []int) {
 		if i > 0 && d.slots[i-1].Items[0].Memory == kind && d.below(4) == 0 {
 			starts[i] = starts[i-1] + d.below(lengths[i-1]+1)
 		}
+		if d.function.sharedInside(l) {
+			starts[i] += d.below(longestHeld)
+		}
 		free[kind] = max(free[kind], starts[i]+room)
 		set(l.Start, starts[i])
 		set(l.Length, lengths[i])
@@ -262,10 +290,10 @@ func (d *drawer) place(lengths []int, s style) (Case, []int) {
 			set(l.Set, 1)
 		}
 	}
-	texts := d.function.textItems()
+	held := d.function.heldItems()
 	cells := int64(max(1, slices.Max(slices.Collect(maps.Values(free)))))
-	if len(texts) > 0 {
-		cells = max(cells, leastTextCells)
+	if len(held) > 0 {
+		cells = max(cells, leastHeldCells)
 	}
 	c.Memories = blank(d.function, cells)
 	for i, m := range d.function.Memories {
@@ -273,11 +301,22 @@ func (d *drawer) place(lengths []int, s style) (Case, []int) {
 			c.Memories[i][n] = d.item(m.Type.item(), s)
 		}
 	}
-	for _, i := range texts {
+	for _, i := range held {
 		start, length := d.memory(c, i.Memory), d.memory(c, i.Length)
 		for n := range start {
 			from := d.below(len(start) + 1)
-			start[n], length[n] = big.NewInt(int64(from)), big.NewInt(int64(d.below(min(len(start)-from, longestItemText)+1)))
+			count := d.below(min(len(start)-from, longestHeld) + 1)
+			if i.isList() {
+				room, set := count, d.below(6) > 0
+				if set && d.below(4) == 0 {
+					room += d.below(len(start) - from - count + 1)
+				}
+				if !set {
+					from, count, room = 0, 0, 0
+				}
+				d.memory(c, i.Capacity)[n], d.memory(c, i.Set)[n] = big.NewInt(int64(room)), Truth(set).Number
+			}
+			start[n], length[n] = big.NewInt(int64(from)), big.NewInt(int64(count))
 		}
 	}
 	return c, starts

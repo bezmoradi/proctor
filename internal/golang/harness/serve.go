@@ -50,6 +50,7 @@ type place struct {
 	path  []int
 	kind  string
 	group int
+	into  int
 }
 
 type view struct{ values, lists []place }
@@ -153,11 +154,11 @@ func (r *reading) places(text string) []place {
 	var out []place
 	for word := range strings.FieldsSeq(text) {
 		parts := strings.Split(word, "/")
-		if len(parts) != 3 {
+		if len(parts) != 4 {
 			r.err = fmt.Errorf("%q names no place", word)
 			return nil
 		}
-		p := place{kind: parts[1], group: r.number(parts[2])}
+		p := place{kind: parts[1], group: r.number(parts[2]), into: r.number(parts[3])}
 		if parts[0] != "" {
 			for step := range strings.SplitSeq(parts[0], ".") {
 				p.path = append(p.path, r.number(step))
@@ -295,8 +296,8 @@ func (f function) fill(count int, words []string) (*cells, error) {
 			continue
 		}
 		of := typeAt(f.call.Type().In(p.path[0]), p.path[1:])
-		if _, made := out.groups[p.group]; !made && of.Kind() == reflect.Slice {
-			out.groups[p.group] = reflect.MakeSlice(reflect.SliceOf(of.Elem()), count, count)
+		if of.Kind() == reflect.Slice {
+			out.hold(p.into, of.Elem())
 		}
 	}
 	for m, p := range f.cells {
@@ -320,7 +321,11 @@ func (f function) fill(count int, words []string) (*cells, error) {
 			case "":
 				err = set(open(v), items[i])
 			case "start":
-				err = out.write(open(v), items[i], words[(m+1)*count+i])
+				given := []string{items[i], words[(m+1)*count+i]}
+				if v.Kind() == reflect.Slice {
+					given = append(given, words[(m+2)*count+i], words[(m+3)*count+i])
+				}
+				err = out.lend(open(v), p.into, given)
 			}
 			if err != nil {
 				return nil, fmt.Errorf("item %d of memory %d: %w", i, m, err)
@@ -330,7 +335,22 @@ func (f function) fill(count int, words []string) (*cells, error) {
 	return out, nil
 }
 
-func (c *cells) write(v reflect.Value, words ...string) error {
+func (c *cells) hold(group int, item reflect.Type) {
+	if _, made := c.groups[group]; made {
+		return
+	}
+	c.groups[group] = reflect.MakeSlice(reflect.SliceOf(item), c.count, c.count)
+	for _, p := range c.places {
+		if p.group != group || p.kind != "start" {
+			continue
+		}
+		if of := typeAt(item, p.path); of.Kind() == reflect.Slice {
+			c.hold(p.into, of.Elem())
+		}
+	}
+}
+
+func (c *cells) write(v reflect.Value, words []string) error {
 	read := &reading{}
 	start, length := read.number(words[0]), read.number(words[1])
 	if read.err != nil {
@@ -357,8 +377,12 @@ func (c *cells) give(args []reflect.Value, p place, words []string) error {
 	if p.kind != "start" {
 		return set(v, words[0])
 	}
+	return c.lend(v, p.into, words)
+}
+
+func (c *cells) lend(v reflect.Value, group int, words []string) error {
 	if v.Kind() == reflect.String {
-		return c.write(v, words...)
+		return c.write(v, words)
 	}
 	read := &reading{}
 	start, length, capacity := read.number(words[0]), read.number(words[1]), read.number(words[2])
@@ -374,7 +398,7 @@ func (c *cells) give(args []reflect.Value, p place, words []string) error {
 		}
 		return nil
 	}
-	v.Set(c.groups[p.group].Slice3(start, start+length, start+capacity).Convert(v.Type()))
+	v.Set(c.groups[group].Slice3(start, start+length, start+capacity).Convert(v.Type()))
 	return nil
 }
 
@@ -390,7 +414,11 @@ func part(v reflect.Value, path []int) (reflect.Value, bool) {
 			}
 			v = v.Elem()
 		}
-		v = v.Field(field)
+		if v.Kind() == reflect.Array {
+			v = v.Index(field)
+		} else {
+			v = v.Field(field)
+		}
 	}
 	return v, true
 }
@@ -400,7 +428,11 @@ func typeAt(t reflect.Type, path []int) reflect.Type {
 		if t.Kind() == reflect.Pointer {
 			t = t.Elem()
 		}
-		t = t.Field(field).Type
+		if t.Kind() == reflect.Array {
+			t = t.Elem()
+		} else {
+			t = t.Field(field).Type
+		}
 	}
 	return t
 }
@@ -452,7 +484,8 @@ func (c *cells) seen(what view, roots []reflect.Value, turns int) []string {
 		words = append(words, c.shown(partOrZero(roots, p.path), p)...)
 	}
 	for _, p := range what.lists {
-		words = append(words, c.items(partOrZero(roots, p.path), p.group)...)
+		list := partOrZero(roots, p.path)
+		words = append(words, c.items(itemType(list.Type()), all(list), p.into)...)
 	}
 	return append(words, c.now()...)
 }
@@ -460,11 +493,11 @@ func (c *cells) seen(what view, roots []reflect.Value, turns int) []string {
 func (c *cells) shown(v reflect.Value, p place) []string {
 	switch p.kind {
 	case "start":
-		return []string{"int64", strconv.Itoa(c.address(v, p.group))}
+		return []string{"int64", strconv.Itoa(c.address(v, p.into))}
 	case "length":
 		return []string{"int64", strconv.Itoa(v.Len())}
 	case "capacity":
-		if v.Cap() > 0 && c.address(v, p.group) == outside {
+		if v.Cap() > 0 && c.address(v, p.into) == outside {
 			return []string{"int64", strconv.Itoa(outside)}
 		}
 		return []string{"int64", strconv.Itoa(v.Cap())}
@@ -485,36 +518,54 @@ func (c *cells) address(v reflect.Value, group int) int {
 	return int((from - first) / size)
 }
 
-func (c *cells) items(v reflect.Value, group int) []string {
+func itemType(list reflect.Type) reflect.Type {
+	if list.Kind() == reflect.String {
+		return reflect.TypeFor[byte]()
+	}
+	return list.Elem()
+}
+
+func all(v reflect.Value) []reflect.Value {
+	out := make([]reflect.Value, v.Len())
+	for i := range out {
+		out[i] = v.Index(i)
+	}
+	return out
+}
+
+func (c *cells) items(of reflect.Type, list []reflect.Value, group int) []string {
 	var words []string
 	for _, p := range c.places {
-		if p.group != group {
+		if p.group != group || p.kind != "" && p.kind != "start" && p.kind != "bytes" {
 			continue
 		}
-		if p.kind == "length" {
-			continue
-		}
-		words = append(words, strconv.Itoa(v.Len()))
-		bytes := 0
-		for i := range v.Len() {
-			item, _ := part(v.Index(i), p.path)
-			if p.kind == "start" {
-				bytes += item.Len()
-				words = append(words, "int64", strconv.Itoa(item.Len()))
-				continue
-			}
-			words = append(words, scalar(item)...)
+		fields := make([]reflect.Value, len(list))
+		for i, v := range list {
+			fields[i], _ = part(v, p.path)
 		}
 		if p.kind != "start" {
+			words = append(words, counted(fields, scalar)...)
 			continue
 		}
-		words = append(words, strconv.Itoa(bytes))
-		for i := range v.Len() {
-			item, _ := part(v.Index(i), p.path)
-			for k := range item.Len() {
-				words = append(words, scalar(item.Index(k))...)
-			}
+		words = append(words, counted(fields, func(v reflect.Value) []string { return []string{"int64", strconv.Itoa(v.Len())} })...)
+		var inner []reflect.Value
+		for _, v := range fields {
+			inner = append(inner, all(v)...)
 		}
+		if field := typeAt(of, p.path); field.Kind() == reflect.Slice {
+			words = append(words, counted(fields, isSet)...)
+			words = append(words, c.items(field.Elem(), inner, p.into)...)
+		} else {
+			words = append(words, counted(inner, scalar)...)
+		}
+	}
+	return words
+}
+
+func counted(list []reflect.Value, told func(reflect.Value) []string) []string {
+	words := []string{strconv.Itoa(len(list))}
+	for _, v := range list {
+		words = append(words, told(v)...)
 	}
 	return words
 }
@@ -524,23 +575,22 @@ func (c *cells) now() []string {
 	for m, p := range c.places {
 		list, held := c.groups[p.group]
 		for i := range c.count {
-			if held {
-				item, _ := part(list.Index(i), p.path)
-				switch p.kind {
-				case "start":
-					words = append(words, "int64", strconv.Itoa(outside))
-				case "length":
-					words = append(words, "int64", strconv.Itoa(item.Len()))
-				default:
-					words = append(words, scalar(item)...)
-				}
-			} else {
+			switch {
+			case !held:
 				words = append(words, "given", c.given[m*c.count+i])
+			case p.kind == "list":
+				item, _ := part(list.Index(i), p.path)
+				words = append(words, isSet(item)...)
+			default:
+				item, _ := part(list.Index(i), p.path)
+				words = append(words, c.shown(item, p)...)
 			}
 		}
 	}
 	return words
 }
+
+func isSet(v reflect.Value) []string { return []string{"bool", strconv.FormatBool(!v.IsNil())} }
 
 func scalar(v reflect.Value) []string {
 	kind, text := v.Kind().String(), "unread"

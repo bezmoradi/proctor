@@ -73,9 +73,17 @@ func isList(t types.Type) bool {
 	return ok
 }
 
+func isArray(t types.Type) bool {
+	_, ok := t.Underlying().(*types.Array)
+	return ok
+}
+
 func sameKind(from, to types.Type) bool {
 	_, fromFields := from.Underlying().(*types.Struct)
 	_, toFields := to.Underlying().(*types.Struct)
+	if isArray(from) && isArray(to) {
+		return true
+	}
 	return isText(from) && isText(to) || isList(from) && isList(to) || fromFields && toFields
 }
 
@@ -86,6 +94,17 @@ func (s *source) fitsList(item types.Type) bool {
 func (s *source) fitsItem(t types.Type) bool {
 	if _, plain := typeOf(t); plain || isText(t) {
 		return true
+	}
+	if s.fitting[t] {
+		return false
+	}
+	s.fitting[t] = true
+	defer delete(s.fitting, t)
+	if isList(t) {
+		return s.fitsList(itemOf(t))
+	}
+	if array, ok := t.Underlying().(*types.Array); ok {
+		return s.fitsItem(array.Elem()) && s.layoutOf(t).known
 	}
 	fields, ok := t.Underlying().(*types.Struct)
 	if !ok {
@@ -102,12 +121,38 @@ func (s *source) fitsItem(t types.Type) bool {
 		if !s.reaches(f) {
 			continue
 		}
+		if isArray(f.Type()) && s.leadsBack(f.Type(), map[types.Type]bool{}) {
+			return false
+		}
 		_, nested := f.Type().Underlying().(*types.Struct)
 		if (nested || isList(f.Type()) || isError(f.Type())) && !s.fitsItem(f.Type()) {
 			return false
 		}
 	}
 	return s.layoutOf(t).known
+}
+
+func (s *source) leadsBack(t types.Type, seen map[types.Type]bool) bool {
+	if s.fitting[t] {
+		return true
+	}
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		return s.leadsBack(u.Elem(), seen)
+	case *types.Array:
+		return s.leadsBack(u.Elem(), seen)
+	case *types.Struct:
+		for f := range u.Fields() {
+			if s.reaches(f) && s.leadsBack(f.Type(), seen) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *source) sizeOf(t types.Type) int64 { return sizes.Sizeof(t) }
@@ -126,14 +171,14 @@ func (t *translator) memory(item types.Type, at token.Pos) (*memory, error) {
 	if len(t.memoryOrder) == 0 {
 		t.free = t.variable(firstFreeName, number)
 	}
-	if len(l.lists) > 0 {
-		if _, err := t.memory(nil, at); err != nil {
+	for _, inner := range l.lists {
+		if _, err := t.memory(inner.item, at); err != nil {
 			return nil, err
 		}
 	}
 	m := &memory{group: len(t.memoryOrder), size: size, of: item, item: l, vars: l.variables(called(t.unique(memoryOf + shown)))}
 	for i := range m.vars {
-		m.vars[i].Type.Memory, m.vars[i].Aliases = true, nil
+		m.vars[i].Type.Memory, m.vars[i].Aliases, m.vars[i].Nilable = true, nil, false
 	}
 	t.memories[key], t.memoryOrder = m, append(t.memoryOrder, m)
 	return m, nil
@@ -176,6 +221,12 @@ func itemKey(t types.Type) string {
 		}
 		return fmt.Sprintf("%s@%d", types.TypeString(n, (*types.Package).Path), o.Pos())
 	}
+	if list, ok := t.(*types.Slice); ok {
+		return "[]" + itemKey(list.Elem())
+	}
+	if array, ok := t.(*types.Array); ok {
+		return fmt.Sprintf("[%d]%s", array.Len(), itemKey(array.Elem()))
+	}
 	fields, ok := t.(*types.Struct)
 	if !ok {
 		return types.Typ[t.(*types.Basic).Kind()].Name()
@@ -203,23 +254,43 @@ func (t *translator) lists(l layout, vars []proof.Variable, name naming, at toke
 		if !f.isText() {
 			own.Capacity, own.Set = vars[f.first+2].Name, vars[f.first+3].Name
 		}
-		for i, leaf := range m.item.leaves {
-			if leaf.kind == lengthLeaf {
-				continue
-			}
-			item := proof.Item{Name: leaf.names[0], Aliases: leaf.names[1:], Memory: m.vars[i].Name}
-			if leaf.kind == startLeaf {
-				item.Length, item.Text = m.vars[i+1].Name, t.memories[""].vars[0].Name
-			}
-			own.Items = append(own.Items, item)
-		}
+		own.Items, own.Unread = t.heldBy(m)
 		out = append(out, own)
 	}
 	return out, nil
 }
 
+func (t *translator) heldBy(m *memory) (items []proof.Item, unread []string) {
+	for i := 0; i < len(m.item.leaves); i++ {
+		leaf := m.item.leaves[i]
+		item := proof.Item{Name: leaf.names[0], Aliases: leaf.names[1:], Memory: m.vars[i].Name}
+		if leaf.kind == startLeaf {
+			f := m.item.lists[slices.IndexFunc(m.item.lists, func(f listField) bool { return f.first == i })]
+			inner := t.memories[f.key()]
+			item.Length = m.vars[i+1].Name
+			if f.isText() {
+				item.Text = inner.vars[0].Name
+			} else {
+				item.Capacity, item.Set, item.Most = m.vars[i+2].Name, m.vars[i+3].Name, mostBytes/inner.size
+				item.Items, item.Unread = t.heldBy(inner)
+			}
+			i = f.end() - 1
+		}
+		items = append(items, item)
+	}
+	for _, h := range m.item.hidden {
+		if !h.blank {
+			unread = append(unread, h.names...)
+		}
+	}
+	return items, unread
+}
+
 func (t *translator) indexed(e *ast.IndexExpr) (value, error) {
 	of := t.src.info.TypeOf(e.X)
+	if isArray(of) {
+		return t.indexedArray(e)
+	}
 	if !isText(of) && !isList(of) {
 		return value{}, t.unsupported(t.describe(e), e.Pos())
 	}

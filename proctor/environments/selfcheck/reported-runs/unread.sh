@@ -23,7 +23,7 @@ without() {
 without env status
 without env status --json
 without env down --json
-proctor env status
+proctor env status | grep -v '^Checkout:'
 without diff --base HEAD --working-tree
 without diff --base HEAD --working-tree --json
 without report show A-1 "$tmp/run.json"

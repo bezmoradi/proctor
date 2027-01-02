@@ -2618,7 +2618,7 @@ scenarios:
           equal:
             $.exit_code: 2
             $.stdout_json.replayed[0].status: discarded
-          contains: { "$.stdout_json.replayed[0].runs[0].reason": "the application logged another message at the same level" }
+          contains: { "$.stdout_json.replayed[0].runs[0].reason": "the application logged another message at the same level, so whether it is the same failure can't be told: " }
 
   - id: DSC-179
     name: a counterexample says which cases failed the same assertion with other values, a table's own row that fails too, how many rows hit a required class and what they saw, long values from where they differ, how many elements a none looked at, and each row that ran; shrinking tries every column at its simplest before one column spends the budget

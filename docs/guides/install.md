@@ -76,7 +76,7 @@ In GitHub Actions, the `setup-proctor` action installs a release for the runner'
 - id: proctor
   uses: bezmoradi/proctor/actions/setup-proctor@<commit>
   with:
-    version: "0.32"
+    version: "<series>"
 - run: proctor validate
 ```
 
@@ -95,7 +95,7 @@ It installs nothing unless every check passes:
 
 Its outputs are `version`, the release it installed (`0.8.1`), `tag` (`v0.8.1`) and `bin`, the folder. It needs `bash`, `gh`, `curl` and `tar`, which GitHub-hosted runners have, and uses only the job's token, which needs no permissions, since the release and its attestations are public.
 
-Give `version` the series your `requires.proctor` names, in quotes as there, since YAML reads `0.10` unquoted as the number 0.1, and move both together in the change that moves the specifications ([Requirements](#requirements)). Each job then installs the newest patch of that series, which reads the same specifications, and never a release of another series, which refuses them (INT-22): `latest` breaks the suite the day a new series ships, and a release's version needs a change for every patch.
+Give `version` the series your `requires.proctor` names, such as `"0.32"`, in quotes as there, since YAML reads `0.10` unquoted as the number 0.1, and move both together in the change that moves the specifications ([Requirements](#requirements)). Each job then installs the newest patch of that series, which reads the same specifications, and never a release of another series, which refuses them (INT-22): `latest` breaks the suite the day a new series ships, and a release's version needs a change for every patch.
 
 The strictest pin is a release's version of that series with `sha256`, as the [reference workflows](../../examples/github/README.md) use for their required check: a new release then can't change the verdict on an unchanged commit, the upgrade is a reviewed change, and the pin still holds if a tag were ever moved. With a series or `latest`, each job asks for the newest release when it starts, so a release published during a run can give its jobs different versions; a later step that needs the version, such as `proctor report verdict --proctor-version`, takes the `version` output, not the input.
 
@@ -107,10 +107,10 @@ Elsewhere, download and check an archive as [Other ways to install](#other-ways-
 
 ```yaml
 requires:
-  proctor: "0.32"
+  proctor: "<series>"
 ```
 
-A series is a release's major and minor version, in quotes: `"0.32"` covers 0.32.0 and every later 0.32 patch. A release's version, such as `"0.32.2"`, names the same series from that release on: 0.32.2 and later 0.32 patches run the specifications, and 0.32.0 and 0.32.1 refuse them. Before 1.0, any minor release can change which keys a specification takes or what one means, so a release reads only specifications of its own series, and a patch release changes nothing a specification relies on but can add a feature. Every command that reads the configuration checks `requires` first and exits 3 (INT-22) when:
+`<series>` is a release's major and minor version, as `proctor version` begins, in quotes: `"0.32"` covers 0.32.0 and every later 0.32 patch. A release's version, such as `"0.32.2"`, names the same series from that release on: 0.32.2 and later 0.32 patches run the specifications, and 0.32.0 and 0.32.1 refuse them. Before 1.0, any minor release can change which keys a specification takes or what one means, so a release reads only specifications of its own series, and a patch release changes nothing a specification relies on but can add a feature. Every command that reads the configuration checks `requires` first and exits 3 (INT-22) when:
 
 - `proctor` is neither a series nor a release's version, such as `">=0.7.0"`;
 - `requires` has no `proctor`;
@@ -123,7 +123,7 @@ To move a suite to a newer series, make the edits [Upgrading](upgrading.md) list
 
 Each feature records the release that brought it, which `proctor version --features` prints beside its name. Validation finds only the uses the specification set shows, and [Features](../reference/features.md) says for each feature whether it does; for one it doesn't find, such as a check Proctor makes, a flag or a binding key, name a release that has it by hand. Besides `proctor.yaml`, the manifest and the specifications, it reads:
 
-- the `environment` scripts, and every `.sh` or `.bash` file under `proctor/` they name, again and again up to 64 files, for `PROCTOR_SHARED_DIR`, `PROCTOR_CHECKOUT` and the programs `proctor-spy` and `proctor-sim` and the variable `PROCTOR_SPY_FILE`. A name in a comment counts too. It doesn't see a script reached any other way, such as through a variable or from a Compose file, or a simulator's flags, such as `proctor-sim http --proxy`;
+- the `environment` scripts, and every `.sh` or `.bash` file under `proctor/` they name, again and again up to 64 files, for `PROCTOR_SHARED_DIR`, `PROCTOR_RUN_DIR`, `PROCTOR_CHECKOUT` and the programs `proctor-spy` and `proctor-sim` and the variable `PROCTOR_SPY_FILE`. A name in a comment counts too. It doesn't see a script reached any other way, such as through a variable or from a Compose file, or a simulator's flags, such as `proctor-sim http --proxy`;
 - a fake's `mode`: a simulator mode counts as using `sim.modes`, and modes `custom` and `spy` as using `fake.file`, mode `spy` also `spy.jsonl`.
 
 `validate --json` gives the lowest release with every feature the specifications use as `report.lowest_release`. Without `requires`, nothing is refused, and a `validate` that finds nothing else wrong ends with a note, the block to add, and that lowest release with the feature that sets it. The block names the lowest release with every feature used, or this build's series when that release is of an earlier series, since a project names the series it is written for; `"0.32"` when the newest feature used came in 0.32.0, `"0.32.2"` when one came in 0.32.2. `report.requires_proctor` gives the value with `--json`. `proctor init` writes `requires` the same way.

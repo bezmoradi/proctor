@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
+	"slices"
 )
 
 const (
@@ -34,24 +35,53 @@ type exactRun struct {
 	turn     int
 	at       Place
 	heads    []head
-	latest   map[int]environment
+	latest   map[int]kept
 	repeated map[int]int
 	defined  map[string]Expr
 	known    environment
 	picker   picker
 	picks    []pick
-	texts    map[string]bool
+	held     []Item
 	top      int64
 	outside  []calledAt
+}
+
+type kept struct {
+	entry   environment
+	changed environment
+}
+
+func (env environment) since(entry environment) kept {
+	k := kept{entry: entry, changed: environment{}}
+	for name, v := range env {
+		if before, ok := entry[name]; !ok || before != v {
+			k.changed[name] = v
+		}
+	}
+	return k
+}
+
+func (k kept) value(name string) (exactValue, bool) {
+	if v, ok := k.changed[name]; ok {
+		return v, true
+	}
+	v, ok := k.entry[name]
+	return v, ok
+}
+
+func (k kept) whole() environment {
+	out := maps.Clone(k.entry)
+	maps.Copy(out, k.changed)
+	return out
 }
 
 type head struct {
 	loop, turn int
 	ran        bool
-	env, entry environment
-	latest     map[int]environment
-	picks      int
-	top        int64
+	kept
+	latest map[int]kept
+	picks  int
+	top    int64
 }
 
 type ending struct {
@@ -68,9 +98,9 @@ type followed struct {
 	or      string
 	at      Place
 	longest int
-	visits  map[visit]bool
+	visits  []visit
 	heads   []head
-	latest  map[int]environment
+	latest  map[int]kept
 	turns   map[int]int
 	picks   []pick
 	top     int64
@@ -90,12 +120,12 @@ func (f Function) follow(stopped stopping, c Case, most int, picker picker) (fol
 	if f.Free.Name != "" {
 		env[f.Free.Name] = exactValue{number: big.NewInt(size)}
 	}
-	r := &exactRun{stopped: stopped, left: most, memories: f.Memories, size: size, visits: map[visit]bool{}, latest: map[int]environment{}, repeated: map[int]int{}, picker: picker, texts: f.textStarts(), top: size}
+	r := &exactRun{stopped: stopped, left: most, memories: f.Memories, size: size, visits: map[visit]bool{}, latest: map[int]kept{}, repeated: map[int]int{}, picker: picker, held: f.addressed(), top: size}
 	end, err := r.steps(f.Steps, env)
 	if err != nil {
 		return followed{}, err
 	}
-	out := followed{Turns: r.turns, Watched: r.watched, longest: r.longest, visits: r.visits, heads: r.heads, latest: r.latest, turns: r.repeated, picks: r.picks, top: r.top, outside: r.outside}
+	out := followed{Turns: r.turns, Watched: r.watched, longest: r.longest, visits: slices.AppendSeq(make([]visit, 0, len(r.visits)), maps.Keys(r.visits)), heads: r.heads, latest: r.latest, turns: r.repeated, picks: r.picks, top: r.top, outside: r.outside}
 	switch end.kind {
 	case StepPanic:
 		out.Panic, out.or, out.at = end.what, end.or, end.at
@@ -158,20 +188,36 @@ func (r *exactRun) seen(env environment, vars []Variable, lists []List) (Seen, e
 		if err != nil {
 			return Seen{}, err
 		}
-		for _, x := range leaves {
-			out.Items = append(out.Items, x.seen()...)
+		for k, x := range leaves {
+			out.Items = append(out.Items, x.seen(l.Items[k])...)
 		}
 	}
 	for _, m := range r.memories {
 		cells := make(Memory, r.size)
 		for i := range cells {
-			if cells[i] = env[m.Name].memory.item(int64(i)); r.texts[m.Name] {
-				cells[i] = nil
-			}
+			cells[i] = env[m.Name].memory.item(int64(i))
 		}
 		out.Memories = append(out.Memories, cells)
 	}
+	r.hideAddresses(out.Memories)
 	return out, nil
+}
+
+func (r *exactRun) hideAddresses(memories []Memory) {
+	cells := func(name string) Memory {
+		return memories[slices.IndexFunc(r.memories, func(m Variable) bool { return m.Name == name })]
+	}
+	for _, item := range r.held {
+		starts := cells(item.Memory)
+		for i, start := range starts {
+			switch {
+			case item.isText() || start == nil || cells(item.Capacity)[i].Sign() == 0:
+				starts[i] = nil
+			case start.Cmp(big.NewInt(r.size)) >= 0:
+				starts[i], cells(item.Capacity)[i] = big.NewInt(-1), nil
+			}
+		}
+	}
 }
 
 func (env environment) item(memory string, at int64) (*big.Int, error) {
@@ -266,8 +312,13 @@ func (r *exactRun) met(condition Expr, at Place, env environment) (bool, error) 
 		return false, err
 	}
 	met := v.number.Sign() != 0
-	r.visits[visit{place: at, yes: met, turn: r.turn}] = true
+	r.visited(visit{place: at, yes: met})
 	return met, nil
+}
+
+func (r *exactRun) visited(v visit) {
+	v.turn = min(r.turn, sidedTurns+1)
+	r.visits[v] = true
 }
 
 func (r *exactRun) call(s Step, env environment) (ending, error) {
@@ -331,9 +382,9 @@ func (r *exactRun) loop(s Step, env environment) (ending, error) {
 }
 
 func (r *exactRun) reach(loop, turn int, env, entry environment) int {
-	now, at := maps.Clone(env), len(r.heads)
+	now, at := env.since(entry), len(r.heads)
 	if len(r.heads) < mostHeads {
-		r.heads = append(r.heads, head{loop, turn, false, now, entry, maps.Clone(r.latest), len(r.picks), r.top})
+		r.heads = append(r.heads, head{loop, turn, false, now, maps.Clone(r.latest), len(r.picks), r.top})
 	}
 	r.latest[loop] = now
 	return at
@@ -448,7 +499,7 @@ func (r *exactRun) lazily(e Expr, env environment) (v exactValue, decided bool, 
 	}
 	met := first.number.Sign() != 0
 	if e.Op == OpChoose && r.visits != nil {
-		r.visits[visit{r.at, met, r.turn, &e.Args[0]}] = true
+		r.visited(visit{place: r.at, yes: met, of: &e.Args[0]})
 	}
 	switch {
 	case isTruth && met == (e.Op == OpOr):

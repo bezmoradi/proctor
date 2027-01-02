@@ -106,7 +106,7 @@ func (d *driver) open(ctx context.Context, p protocol.CallParams) (protocol.Call
 			cause = protocol.CauseTimeout
 			return protocol.CallResult{}, protocol.Errorf(cause, "open %s %s: no response headers arrived within the step's timeout", method, out.target)
 		}
-		return protocol.CallResult{}, protocol.Errorf(cause, "open %s %s: request failed: %v%s", method, out.target, err, tlsHint(err))
+		return protocol.CallResult{}, failed(cause, err, fmt.Sprintf("open %s %s: request failed", method, out.target))
 	}
 	if out.raw != nil {
 		if out.rawNote, err = out.raw.describe(ctx); err != nil {

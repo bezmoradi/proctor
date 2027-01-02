@@ -34,7 +34,6 @@ const (
 	MaxMessages   = 10000
 	MaxKept       = 12 << 20
 	MaxBody       = 8 << 20
-	CallTimeout   = 10 * time.Second
 	ReadyAttempt  = 3 * time.Second
 	ruleArgs      = "RABBITMQ-01"
 	rulePolicy    = "RABBITMQ-02"
@@ -510,11 +509,4 @@ func (d *Driver) Shutdown() {
 	if c != nil {
 		_ = c.CloseDeadline(time.Now().Add(shutWait))
 	}
-}
-
-func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if _, ok := ctx.Deadline(); ok {
-		return context.WithCancel(ctx)
-	}
-	return context.WithTimeout(ctx, CallTimeout)
 }

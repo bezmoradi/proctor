@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -271,6 +273,7 @@ type StepResult struct {
 
 type ScenarioResult struct {
 	Instance   int            `json:"instance,omitempty"`
+	Round      int            `json:"round,omitempty"`
 	ID         string         `json:"id"`
 	Name       string         `json:"name"`
 	Spec       string         `json:"specification"`
@@ -355,6 +358,7 @@ type TableRow struct {
 
 type TableResult struct {
 	Instance    int               `json:"instance,omitempty"`
+	Round       int               `json:"round,omitempty"`
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
 	Spec        string            `json:"specification"`
@@ -472,6 +476,7 @@ type Outcome struct {
 	DirtyStart []StepResult     `json:"dirty_at_start,omitempty"`
 	LogSecrets *LogSecrets      `json:"app_log_secrets,omitempty"`
 	Fixtures   []FixtureRun     `json:"fixtures,omitempty"`
+	Unseen     []Unseen         `json:"excludes_never_seen,omitempty"`
 }
 
 type LogSecrets struct {
@@ -545,8 +550,9 @@ func (p *problems) err(s *scrubber) error {
 }
 
 type SpecFile struct {
-	Path string
-	Spec *model.Spec
+	Path  string
+	Spec  *model.Spec
+	Round int
 }
 
 type Options struct {
@@ -587,6 +593,7 @@ type Progress struct {
 	Index, Total int
 	ID           string
 	Table        string
+	Round        int
 	Done         bool
 	Result       Result
 	Cleanup      Result
@@ -674,6 +681,7 @@ type Runner struct {
 	fix        *fixtureState
 	fixCreds   map[string]model.CredentialSource
 	implying   []model.Implication
+	unseen     sightings
 }
 
 func credKey(identity, variant string) string { return identity + "\x00" + variant }
@@ -700,7 +708,7 @@ func newRunner(ctx context.Context, cfg *model.Config, specs []SpecFile, b *mode
 		q = NewQueue(nil, units, nil, 1)
 	}
 	r := &Runner{cfg: cfg, specs: specs, queue: q, used: q.usage(cfg), b: b, opt: opt, creds: map[string]protocol.Credential{}, secrets: map[string]string{},
-		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials()}
+		values: map[string]string{}, redactJS: jsonPathSet(cfg.Redaction), scrub: &scrubber{}, fixCreds: cfg.FixtureCredentials(), unseen: soughtIn(cfg, specs)}
 	if opt.Scrub != nil {
 		r.scrub = opt.Scrub.s
 	}
@@ -1028,8 +1036,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			}
 		}
 	}
-	total := r.queue.Total()
-	stopAll = r.runFixtures(ctx, out.RunID, total, stopAll)
+	stopAll = r.runFixtures(ctx, out.RunID, stopAll)
 	dirty := ""
 	if stopAll == "" && ctx.Err() == nil {
 		failed, errored := r.checkInvariants(ctx, out.RunID)
@@ -1052,7 +1059,8 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 		if f.Spec == nil {
 			continue
 		}
-		p := f.Path
+		p, runID := f.Path, roundID(out.RunID, f.Round)
+		r.runID = runID
 		var table *tableWindow
 		lastOfGroup := map[string]int{}
 		for i, sc := range f.Spec.Scenarios {
@@ -1071,12 +1079,15 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				at = tableLabel + "/" + sc.ID
 			}
 			if stopAll == "" && ctx.Err() == nil {
-				stopAll = r.refreshFixtures(ctx, at, n-1, total, table)
+				stopAll = r.refreshFixtures(ctx, at, n-1, table)
 			}
 			began := time.Now()
-			r.progress(Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel})
+			r.progress(Progress{Index: n, ID: sc.ID, Table: tableLabel, Round: f.Round})
 			r.at, r.atStep = at, ""
 			ctx := runlog.With(ctx, "scenario", at)
+			if f.Round > 0 {
+				ctx = runlog.With(ctx, "round", f.Round)
+			}
 			runlog.From(ctx).Info("scenario started", "specification", p)
 			r.implying = r.implicationsFor(sc)
 			switch {
@@ -1107,18 +1118,18 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 						res.Steps[k].Message = stoppedMessage(r.stoppedDriver(sc))
 					}
 				case sc.Case != nil:
-					key := p + "\x00" + sc.Case.GroupKey
+					key := groupKey(f, sc)
 					if groups[key] == nil {
 						groups[key] = &tableGroup{}
 					}
 					if table == nil && r.logs != nil {
 						table = &tableWindow{w: r.openLogs(ctx)}
 					}
-					res = r.tableCase(ctx, p, sc, out.RunID, groups[key], lastOfGroup[sc.Case.GroupKey] == i)
+					res = r.tableCase(ctx, p, sc, runID, groups[key], lastOfGroup[sc.Case.GroupKey] == i)
 					ran = true
 				default:
 					w := r.openLogs(ctx)
-					res = r.scenario(ctx, p, sc, out.RunID)
+					res = r.scenario(ctx, p, sc, runID)
 					if w != nil {
 						res.AppLogs = r.closeLogs(ctx, w, sc.ExpectLogs, res.vars, unranStep([]ScenarioResult{res}), sc.ApprovedLogWanted())
 						applyLogs(res.AppLogs, &res.Result, &res.Reason, &res.Cause)
@@ -1133,7 +1144,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 			})
 			r.fixtureNotice(&res)
 			if sc.Case != nil && !ran && lastOfGroup[sc.Case.GroupKey] == i && len(sc.Teardown) > 0 {
-				r.unranTeardown(ctx, p, sc, &res, groups[p+"\x00"+sc.Case.GroupKey], stopAll == "" || stopAll == ReasonFixtureRefreshFailed)
+				r.unranTeardown(ctx, p, sc, &res, groups[groupKey(f, sc)], stopAll == "" || stopAll == ReasonFixtureRefreshFailed)
 			}
 			if ran && ctx.Err() == nil && len(r.cfg.Invariants) > 0 {
 				if sameTable(f.Spec.Scenarios, i, i+1) {
@@ -1144,7 +1155,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				if table != nil && !r.invOutside {
 					r.pauseLogs(ctx, table.w)
 				}
-				dirty = r.afterScenario(ctx, &res, out.RunID, dirty)
+				dirty = r.afterScenario(ctx, &res, runID, dirty)
 				switch {
 				case r.invOutside:
 				case table != nil:
@@ -1158,8 +1169,8 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				res.DurationMS = millis(elapsed)
 			}
 			logScenario(ctx, res)
-			out.add(p, sc, res)
-			done := Progress{Index: n, Total: total, ID: sc.ID, Table: tableLabel, Done: true, Result: res.Result, Cleanup: res.Cleanup, Elapsed: elapsed, Scenario: r.failure(res)}
+			out.add(f, sc, res)
+			done := Progress{Index: n, ID: sc.ID, Table: tableLabel, Round: f.Round, Done: true, Result: res.Result, Cleanup: res.Cleanup, Elapsed: elapsed, Scenario: r.failure(res)}
 			if res.Result == NotRun {
 				done.Reason = res.Reason
 			}
@@ -1174,7 +1185,7 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 				continue
 			}
 			closing := time.Now()
-			al := r.closeLogs(ctx, table.w, sc.ExpectLogs, r.tableLogVars(p, sc, out.RunID, groups[p+"\x00"+sc.Case.GroupKey]), unranStep(out.Scenarios[table.rows[0]:]), sc.ApprovedLogWanted())
+			al := r.closeLogs(ctx, table.w, sc.ExpectLogs, r.tableLogVars(p, sc, runID, groups[groupKey(f, sc)]), unranStep(out.Scenarios[table.rows[0]:]), sc.ApprovedLogWanted())
 			if last := &out.Scenarios[len(out.Scenarios)-1]; last.Result != NotRun {
 				last.DurationMS += millis(time.Since(closing))
 			}
@@ -1208,6 +1219,18 @@ func (r *Runner) Run(ctx context.Context) *Outcome {
 	return out
 }
 
+func roundID(runID string, round int) string {
+	if round < 2 {
+		return runID
+	}
+	sum := sha256.Sum256([]byte(runID + "/" + strconv.Itoa(round)))
+	return hex.EncodeToString(sum[:])[:len(runID)]
+}
+
+func groupKey(f SpecFile, sc model.Scenario) string {
+	return f.Path + "\x00" + sc.Case.GroupKey + "\x00" + strconv.Itoa(f.Round)
+}
+
 func (r *Runner) settle(out *Outcome) {
 	own := ownResults(out)
 	r.applyTranscripts(out)
@@ -1230,13 +1253,14 @@ func (r *Runner) withheld(sc model.Scenario) string {
 	return ""
 }
 
-func (o *Outcome) add(p string, sc model.Scenario, res ScenarioResult) {
+func (o *Outcome) add(f SpecFile, sc model.Scenario, res ScenarioResult) {
+	res.Round = f.Round
 	if sc.Case != nil {
 		res.Table, res.tableKey = sc.Case.Label(), sc.Case.Key
 		for i := range res.Steps {
 			res.Steps[i].Case = sc.ID
 		}
-		o.addTableRow(p, sc, res)
+		o.addTableRow(f.Path, sc, res)
 	}
 	o.Scenarios = append(o.Scenarios, res)
 }
@@ -1295,7 +1319,7 @@ func (o *Outcome) checkStarted(specs []SpecFile) {
 				have[k]--
 				continue
 			}
-			o.add(f.Path, sc, notRunScenario(f.Path, sc, ReasonNotStarted))
+			o.add(f, sc, notRunScenario(f.Path, sc, ReasonNotStarted))
 			o.Violations = append(o.Violations, fmt.Sprintf("INT-03: %s: %s has no result: it never started, so it is NOT_RUN with reason %s; this is a bug in Proctor, so report it with the run's report", f.Path, what, ReasonNotStarted))
 		}
 	}
@@ -1309,7 +1333,7 @@ func NotStarted(specs []SpecFile, reason string, violations []string) *Outcome {
 				continue
 			}
 			for _, sc := range f.Spec.Scenarios {
-				out.add(f.Path, sc, notRunScenario(f.Path, sc, reason))
+				out.add(f, sc, notRunScenario(f.Path, sc, reason))
 			}
 		}
 	}
@@ -1320,6 +1344,7 @@ func NotStarted(specs []SpecFile, reason string, violations []string) *Outcome {
 
 func (r *Runner) progress(p Progress) {
 	if r.opt.Progress != nil {
+		p.Total = r.queue.Total()
 		r.opt.Progress(p)
 	}
 }
@@ -2013,13 +2038,13 @@ var tableRank = map[Result]int{Pass: 0, NotRun: 1, Error: 2, Fail: 3}
 func (o *Outcome) addTableRow(p string, sc model.Scenario, res ScenarioResult) {
 	var t *TableResult
 	for i := range o.Tables {
-		if o.Tables[i].key == sc.Case.Key && o.Tables[i].Spec == p {
+		if o.Tables[i].key == sc.Case.Key && o.Tables[i].Spec == p && o.Tables[i].Round == res.Round {
 			t = &o.Tables[i]
 		}
 	}
 	if t == nil {
 		o.Tables = append(o.Tables, TableResult{ID: sc.Case.Label(), Name: sc.Name, Spec: p,
-			Columns: sc.Case.Columns, Result: Pass, key: sc.Case.Key})
+			Columns: sc.Case.Columns, Result: Pass, Round: res.Round, key: sc.Case.Key})
 		t = &o.Tables[len(o.Tables)-1]
 	}
 	t.Rows = append(t.Rows, TableRow{Case: sc.ID, Cells: sc.Case.Cells, Result: res.Result})

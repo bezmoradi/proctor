@@ -717,7 +717,10 @@ func (r *Report) checkStateCheckOf(p, where string, ds []described, i int, d des
 	}
 	r.add(Invalid, StateCheckRule, p, "%s acts, but no later step of the scenario checks the state it changed: add a later step that observes it%s%s%s",
 		stepIn(where, st.ID, d.at.row), reads, notCounted(rejected), stateCheckNote)
-	r.Findings[len(r.Findings)-1].refused = strings.Join(rejected, "\x00")
+	f := &r.Findings[len(r.Findings)-1]
+	f.refused = strings.Join(rejected, "\x00")
+	f.subject = stepIn(where, st.ID, d.at.row)
+	f.detail = fmt.Sprintf("a step acts, but no later step of its scenario checks the state it changed: add a later step that observes it%s", reads)
 }
 
 func guardFor(act, earlier described, accepted bool, c *model.Config) (bool, string, []relationKey) {

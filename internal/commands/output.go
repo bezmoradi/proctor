@@ -41,6 +41,7 @@ type driverCheck struct {
 	requiresNote bool
 	osNote       string
 	notes        []string
+	selection    *runner.Selection
 }
 
 type platform struct {
@@ -116,6 +117,9 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 		if len(dc.notes) > 0 {
 			doc["notes"] = dc.notes
 		}
+		if dc.selection != nil {
+			doc["selection"] = dc.selection
+		}
 		if dc.stopped != nil {
 			addStopped(doc, dc.stopped)
 		}
@@ -131,16 +135,17 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	}
 	writeDrivers(w, dc.drivers)
 	fmt.Fprintf(w, "Specifications:  %d   Scenarios: %d   Unlisted: %d\n", len(r.Specs), len(r.ScenarioIDs), len(r.Unlisted))
+	mode := localMode
+	if sel := dc.selection; sel != nil {
+		fmt.Fprintf(w, "Selection:       %d of %s (--only %s): the drivers checked the steps of no other one\n", sel.Selected, plural.Count(sel.Total, "scenario"), safe(strings.Join(sel.Only, ",")))
+		mode += fmt.Sprintf("; %d of %s selected", sel.Selected, plural.Count(sel.Total, "scenario"))
+	}
 	warnings := r.Warnings
 	if title != "VALIDATE" {
 		warnings = nil
 	}
-	if len(r.Findings)+len(errs)+len(warnings) > 0 {
+	if len(warnings) > 0 {
 		fmt.Fprintln(w)
-	}
-	notes := writeFindings(w, r.Findings)
-	for _, m := range errs {
-		fmt.Fprintf(w, "%s %s\n", setupLabel(dc.setup.ExitCode), safe(m))
 	}
 	for _, f := range warnings {
 		loc := f.Path
@@ -149,6 +154,14 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 		}
 		fmt.Fprintf(w, "WARNING   %-7s %s%s\n", safe(f.Rule), safe(loc), safe(f.Message))
 	}
+	if len(r.Findings)+len(errs) > 0 {
+		fmt.Fprintln(w)
+	}
+	notes := writeFindings(w, r.Findings)
+	for _, m := range errs {
+		fmt.Fprintf(w, "%s %s\n", setupLabel(dc.setup.ExitCode), safe(m))
+	}
+	writeDriverRestarts(w, dc.drivers)
 	writeShutdownProblems(w, dc.drivers)
 	for _, n := range notes {
 		fmt.Fprintf(w, "\nNote: %s\n", safe(n))
@@ -166,7 +179,7 @@ func write(w, stderr io.Writer, asJSON bool, title string, r *integrity.Report, 
 	if dc.setup != nil {
 		fmt.Fprintln(w, "\nThe drivers didn't check the steps, so the specifications are only partly validated.")
 	}
-	fmt.Fprintf(w, "\nRESULT: %s (exit %d, %s)\n", strings.ToUpper(result), code, localMode)
+	fmt.Fprintf(w, "\nRESULT: %s (exit %d, %s)\n", strings.ToUpper(result), code, mode)
 	return code
 }
 
@@ -176,13 +189,17 @@ func writeFindings(w io.Writer, findings []integrity.Finding) []string {
 		_, detail := f.Shared()
 		return shared{findingLabel(f.Kind), f.Rule, detail}
 	}
-	groups := map[shared][]string{}
+	type place struct {
+		subject    string
+		notCounted []string
+	}
+	groups := map[shared][]place{}
 	for _, f := range findings {
 		if subject, detail := f.Shared(); detail != "" {
 			if f.Path != "" {
 				subject = f.Path + ": " + subject
 			}
-			groups[key(f)] = append(groups[key(f)], subject)
+			groups[key(f)] = append(groups[key(f)], place{subject, f.NotCounted()})
 		}
 	}
 	var notes []string
@@ -193,19 +210,22 @@ func writeFindings(w io.Writer, findings []integrity.Finding) []string {
 		if loc != "" {
 			loc += ": "
 		}
+		msg, note := f.Head()
+		if note != "" && !slices.Contains(notes, note) {
+			notes = append(notes, note)
+		}
 		if k := key(f); k.detail != "" && len(groups[k]) > 1 {
 			if !printed[k] {
 				printed[k] = true
 				fmt.Fprintf(w, "%s %-7s %s, in %d places:\n", label, safe(f.Rule), safe(k.detail), len(groups[k]))
-				for _, subject := range groups[k] {
-					fmt.Fprintf(w, "%18s- %s\n", "", safe(subject))
+				for _, at := range groups[k] {
+					fmt.Fprintf(w, "%18s- %s\n", "", safe(at.subject))
+					for _, why := range at.notCounted {
+						fmt.Fprintf(w, "%20s- not counted: %s\n", "", safe(why))
+					}
 				}
 			}
 			continue
-		}
-		msg, note := f.Head()
-		if note != "" && !slices.Contains(notes, note) {
-			notes = append(notes, note)
 		}
 		fmt.Fprintf(w, "%s %-7s %s%s\n", label, safe(f.Rule), safe(loc), safe(msg))
 		for _, why := range f.NotCounted() {
@@ -423,7 +443,14 @@ func writeRestarts(w io.Writer, out *runner.Outcome) {
 			stopped++
 		}
 	}
-	for _, d := range out.Drivers {
+	writeDriverRestarts(w, out.Drivers)
+	if stopped > 0 {
+		fmt.Fprintf(w, "%d not run: driver_stopped, since they use a driver that couldn't be started again.\n", stopped)
+	}
+}
+
+func writeDriverRestarts(w io.Writer, drivers []runner.DriverInfo) {
+	for _, d := range drivers {
 		for _, rs := range d.Restarts {
 			if rs.Result == runner.RestartDone {
 				fmt.Fprintf(w, "\nDriver %s stopped at %s and was started again before %s.\n", safe(d.Name), safe(rs.After), safe(rs.Before))
@@ -434,9 +461,6 @@ func writeRestarts(w io.Writer, out *runner.Outcome) {
 		if d.StoppedAtEnd != "" {
 			fmt.Fprintf(w, "\nDriver %s stopped at %s; no scenario ran after it, so it wasn't started again.\n", safe(d.Name), safe(d.StoppedAtEnd))
 		}
-	}
-	if stopped > 0 {
-		fmt.Fprintf(w, "%d not run: driver_stopped, since they use a driver that couldn't be started again.\n", stopped)
 	}
 }
 
@@ -546,10 +570,10 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 			break
 		}
 		if sc.Table != "" {
-			key := sc.Spec + "\x00" + sc.Table + "\x00" + strconv.Itoa(sc.Instance)
+			key := fmt.Sprintf("%s\x00%s\x00%d\x00%d", sc.Spec, sc.Table, sc.Instance, sc.Round)
 			if !printed[key] {
 				printed[key] = true
-				writeTable(w, out, sc.Spec, sc.Table, sc.Instance, many)
+				writeTable(w, out, sc, many)
 			}
 			continue
 		}
@@ -557,6 +581,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		if many {
 			line += fmt.Sprintf("  [instance %d]", sc.Instance)
 		}
+		line += roundNote(sc.Round)
 		if sc.Reason != "" {
 			line += "  (" + safe(sc.Reason) + causeText(sc.Cause) + erroredAt(sc) + ")"
 		} else if sc.Cause != "" && sc.Result == runner.Error {
@@ -578,6 +603,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 		fmt.Fprintf(w, "NOTE     %s: %s\n", safe(n.where), safe(n.text))
 	}
 	writeWaitNote(w, out)
+	writeUnseen(w, out.Unseen)
 	writeLogSecrets(w, out.LogSecrets)
 	s := out.Summary
 	if out.Aborted {
@@ -589,6 +615,7 @@ func writeRunWith(w io.Writer, rep *integrity.Report, out *runner.Outcome, mode 
 	if doc != nil && doc.Timing != nil {
 		doc.Timing.write(w)
 	}
+	writeRepeated(w, out.Scenarios)
 	fmt.Fprintf(w, "Scenarios: %d   passed %d   failed %d   errors %d   not run %d   assertions %d\n",
 		s.Scenarios, s.Passed, s.Failed, s.Errors, s.NotRun, s.Assertions)
 	sel := out.Selection
@@ -787,6 +814,21 @@ func identityCheckLines(ic *runner.IdentityCheck) []labelledLine {
 		lines = append(lines, labelledLine{label, fmt.Sprintf("identity %q: %s (%s)", e.Identity, e.Message, e.Cause)})
 	}
 	return lines
+}
+
+func writeUnseen(w io.Writer, list []runner.Unseen) {
+	if len(list) == 0 {
+		return
+	}
+	shown := make([]string, len(list))
+	for i, u := range list {
+		where := u.Steps[0]
+		if more := len(u.Steps) - 1; more > 0 {
+			where += fmt.Sprintf(" and %s", plural.Count(more, "other step"))
+		}
+		shown[i] = fmt.Sprintf("%s (%s)", runner.CompactJSON(u.Excludes), where)
+	}
+	fmt.Fprintf(w, "\nNote: no answer of this run held %s that excludes rules out, so nothing in it shows that a wrong application would be caught; check the spelling: %s\n", fmt.Sprintf("%d %s", len(list), plural.Word(len(list), "text or pattern", "texts or patterns")), safe(shortList(shown, 5)))
 }
 
 func writeWaitNote(w io.Writer, out *runner.Outcome) {
@@ -1133,11 +1175,11 @@ func severalInstances(out *runner.Outcome) bool {
 	return len(seen) > 1
 }
 
-func writeTable(w io.Writer, out *runner.Outcome, spec, id string, instance int, tag bool) {
+func writeTable(w io.Writer, out *runner.Outcome, of runner.ScenarioResult, tag bool) {
 	var t *runner.TableResult
 	for i := range out.Tables {
-		if out.Tables[i].ID == id && out.Tables[i].Spec == spec && out.Tables[i].Instance == instance {
-			t = &out.Tables[i]
+		if at := &out.Tables[i]; at.ID == of.Table && at.Spec == of.Spec && at.Instance == of.Instance && at.Round == of.Round {
+			t = at
 		}
 	}
 	if t == nil {
@@ -1146,6 +1188,9 @@ func writeTable(w io.Writer, out *runner.Outcome, spec, id string, instance int,
 	line := fmt.Sprintf("%-8s %-10s %s  (table", t.Result, safe(t.ID), safe(t.Name))
 	if tag {
 		line += fmt.Sprintf(", instance %d", t.Instance)
+	}
+	if t.Round > 0 {
+		line += fmt.Sprintf(", round %d", t.Round)
 	}
 	if t.Reason != "" {
 		line += ", " + safe(t.Reason)
@@ -1183,7 +1228,7 @@ func writeTable(w io.Writer, out *runner.Outcome, spec, id string, instance int,
 		fmt.Fprintf(w, "           %-8s%s%s\n", r.Result, cells(rows[j]), note)
 	}
 	for _, sc := range out.Scenarios {
-		if sc.Table != id || sc.Spec != spec {
+		if sc.Table != of.Table || sc.Spec != of.Spec || sc.Instance != of.Instance || sc.Round != of.Round {
 			continue
 		}
 		failedSetup := false

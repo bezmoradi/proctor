@@ -19,6 +19,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/cabundle"
@@ -175,7 +176,34 @@ func (c *conn) scrub(s string) string {
 
 var lastingCodes = map[int32]bool{13: true, 18: true, 26: true, 8000: true}
 
+func lastServerError(err error) (advice string, last error) {
+	selection, failed := errors.AsType[topology.ServerSelectionError](err)
+	if !failed {
+		return "", nil
+	}
+	for _, s := range selection.Desc.Servers {
+		if s.LastError == nil {
+			continue
+		}
+		if advice := cabundle.Advice(s.LastError, cabundle.Setting("ca_bundle in the binding"), "the connection's URI"); advice != "" {
+			return advice, s.LastError
+		}
+		if last == nil {
+			last = s.LastError
+		}
+	}
+	return "", last
+}
+
 func (c *conn) classify(err error, what string) *protocol.Error {
+	if advice, last := lastServerError(err); last != nil {
+		if advice != "" {
+			return protocol.Lastingf(protocol.CauseUnreachable, "%s: %s; %s", what, c.scrub(last.Error()), advice)
+		}
+		if mongo.IsTimeout(err) || errors.Is(err, context.DeadlineExceeded) {
+			return protocol.Errorf(protocol.CauseTimeout, "%s: timed out; the last answer of a server was: %s", what, c.scrub(last.Error()))
+		}
+	}
 	var ce mongo.CommandError
 	var se mongo.ServerError
 	switch {

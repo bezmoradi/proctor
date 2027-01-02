@@ -341,7 +341,9 @@ func (d *Driver) transportFailure(ctx context.Context, full string, err error, a
 		return protocol.Errorf(protocol.CauseTimeout, "%s: no answer before the step's deadline: %s%s", full, st.Message(), tlsHint(st.Message())), true
 	}
 	if st.Code() == codes.Unavailable && !answered && !strings.HasPrefix(st.Message(), httpAnswer) {
-		return protocol.Errorf(protocol.CauseUnreachable, "%s: %s can't be reached: %s%s", full, d.target, st.Message(), tlsHint(st.Message())), true
+		failed := protocol.Errorf(protocol.CauseUnreachable, "%s: %s can't be reached: %s%s", full, d.target, st.Message(), tlsHint(st.Message()))
+		failed.Data.Lasting = untrusted(st.Message())
+		return failed, true
 	}
 	return nil, false
 }

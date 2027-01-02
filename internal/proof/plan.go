@@ -147,7 +147,7 @@ func (p *plan) bind(f Function) error {
 		return err
 	}
 	if d := p.decreases; d != nil {
-		names.where = d.where
+		names.where, d.term = d.where, names.settled(d.term)
 		var err error
 		if d.expr, d.accesses, err = bindAs(d.term, names, numberKind, "decreases must be a number"); err != nil {
 			return d.refusal(err)

@@ -59,7 +59,7 @@ checks that the specifications fail it.`,
 	addCommon(cmd, &o.common)
 	f := cmd.Flags()
 	f.StringSliceVar(&o.mutants, "mutants", nil, "run only these mutants, by id (comma-separated or repeated); the baseline always runs")
-	f.StringSliceVar(&o.only, "only", nil, "run every copy against just these scenarios, tables, table cases or specification ids, as run --only takes them (comma-separated or repeated); every selected mutant's killed_by must be among them")
+	f.StringSliceVar(&o.only, onlyFlag, nil, "run every copy against just these scenarios, tables, table cases, or whole specifications by id or file, as run --only takes them (comma-separated or repeated); every selected mutant's killed_by must be among them")
 	f.StringVar(&o.report, "report", "", "where to write the JSON report, with mode 0600")
 	f.BoolVar(&o.keepGoing, "keep-going", false, "go on to the next mutant after an up script fails (never after a down script fails or an up script times out)")
 	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for each run of the prepare and up scripts")
@@ -153,6 +153,8 @@ func mutateRun(o mutateOptions, stdout, stderr io.Writer) (code int) {
 			return write(w, stderr, asJSON, "MUTATE", rep, dc, code, resultName(code))
 		})
 	}
+	writeDriverRestarts(stderr, dc.drivers)
+	writeShutdownProblems(stderr, dc.drivers)
 	mutants, specs, err := selectMutation(rep, chosen, picked)
 	if err != nil {
 		return refuse(err.Error())
@@ -584,7 +586,7 @@ func scenarioHint(rep *integrity.Report, id string) string {
 	if _, _, err := selectScenarios(rep, []string{id}, ""); err == nil {
 		return "; it names a scenario, table or specification: --mutants picks mutants, and --only picks the scenarios they run against, as run --only does"
 	}
-	if s := didYouMean(otherCase([]string{id}, mutantIDs(rep.Mutants))); s != "" {
+	if s := nearby(id, mutantIDs(rep.Mutants)); s != "" {
 		return "; " + s
 	}
 	return ""

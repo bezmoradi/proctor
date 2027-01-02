@@ -86,7 +86,7 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 	case c == nil:
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %q isn't declared in the cli driver's policy (%s)", a.Command, argsRule)
 	case len(a.Args) > c.ExtraArgs:
-		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s takes at most %d arguments from a step, not %d (%s)", c.Name, c.ExtraArgs, len(a.Args), argsRule)
+		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "command %s takes at most %s from a step, not %d (%s)", c.Name, plural.Count(c.ExtraArgs, "argument"), len(a.Args), argsRule)
 	case a.Stdin != nil && len(*a.Stdin) > stdinLimit:
 		return prepared{}, protocol.Lastingf(protocol.CauseInvalidRequest, "stdin holds %d bytes; at most %d are allowed (%s)", len(*a.Stdin), stdinLimit, argsRule)
 	case a.CloseStdin && p.Op != opStart:
@@ -122,12 +122,15 @@ func (d *driver) prepare(ctx context.Context, p protocol.CallParams) (prepared, 
 		stdin = *a.Stdin
 	}
 	if d.target != nil {
-		prog, err := d.prepareContainer(ctx, c, a, argv)
+		then := exitWithProgram
+		if p.Op == opStart {
+			then = keepOutputOpen
+		}
+		r, err := d.prepareContainer(ctx, c, a, run{argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin || p.Op != opStart, tty: tty, answers: answers, then: then})
 		if err != nil {
 			return prepared{}, err
 		}
-		r := run{path: prog, argv: argv, dir: c.Dir, env: d.environ(c, a.Env, false), stdin: stdin, grace: c.grace, closeStdin: a.CloseStdin, tty: tty, answers: answers}
-		return prepared{c: c, a: a, r: r, started: prog + " in " + d.target.describe()}, nil
+		return prepared{c: c, a: a, r: r, started: r.path + " in " + d.target.describe()}, nil
 	}
 	prog, err := d.repo.resolve(c)
 	if err != nil {
@@ -163,6 +166,7 @@ func (d *driver) callRun(ctx context.Context, p protocol.CallParams) (protocol.C
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
+	defer pr.r.entry.leave()
 	c := pr.c
 	limit, deadline := defaultDeadline, defaultDeadline
 	if p.DeadlineMS > 0 {
@@ -206,6 +210,7 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 	if err != nil {
 		return protocol.CallResult{}, err
 	}
+	defer pr.r.entry.leave()
 	c := pr.c
 	switch {
 	case !c.Start:
@@ -219,7 +224,7 @@ func (d *driver) callStart(ctx context.Context, p protocol.CallParams) (protocol
 	}
 	var proc *process
 	if d.target != nil {
-		proc, err = d.startContainer(ctx, pr.r, c, keepOutputOpen)
+		proc, err = d.startContainer(ctx, pr.r, c)
 	} else {
 		proc, err = startProcess(pr.r, c, &d.keeper)
 	}
@@ -590,9 +595,9 @@ func (d *driver) requestExcerpt(pr prepared) string {
 	}
 	s := requestExcerpt(pr.r.argv, dir, pr.a.Env, pr.a.Stdin, pr.r.offline)
 	switch {
-	case pr.r.closeStdin && pr.a.Stdin == nil:
+	case pr.a.CloseStdin && pr.a.Stdin == nil:
 		s += " with stdin closed"
-	case pr.r.closeStdin:
+	case pr.a.CloseStdin:
 		s += ", then close it"
 	}
 	if len(pr.r.closeOut) > 0 {

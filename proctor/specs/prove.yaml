@@ -88,7 +88,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  Call  n\n  why: calc/calc.go:35: a composite literal of type map[int]int isn't supported yet\nUNKNOWN  Branch  n\n  why: calc/calc.go:11: a composite literal of type map[int]int isn't supported yet\nUNKNOWN  Float  n\n  why: calc/calc.go:17: a value of type float64 isn't supported yet\nUNKNOWN  Strange  n\n  why: calc/calc.go:22: a parameter of type uintptr isn't supported yet\nUNKNOWN  Struct  n\n  why: calc/calc.go:25: the address of a composite literal isn't supported yet\nUNKNOWN  Pointer  n\n  why: calc/calc.go:30: the address of a variable isn't supported yet\nUNKNOWN  Map  n\n  why: calc/calc.go:35: a composite literal of type map[int]int isn't supported yet\nUNKNOWN  Slice  n\n  why: calc/calc.go:40: a composite literal of type [1]int isn't supported yet\nUNKNOWN  Goto  n\n  why: calc/calc.go:45: a goto statement isn't supported yet\nUNKNOWN  Defer  n\n  why: calc/calc.go:51: a defer statement isn't supported yet\nUNKNOWN  Closure  n\n  why: calc/calc.go:56: a function literal isn't supported yet\nUNKNOWN  Global  n\n  why: calc/calc.go:61: the package-level variable rate (calc.go:64 could change it) isn't supported yet\nUNKNOWN  SetGlobal  n\n  why: calc/calc.go:64: the package-level variable rate (calc.go:64 could change it) isn't supported yet\nUNKNOWN  Builtin  n\n  why: calc/calc.go:68: a call of min (values of type string) isn't supported yet\nUNKNOWN  PanicCall  n\n  why: calc/calc.go:35: a composite literal of type map[int]int isn't supported yet\nUNKNOWN  DeadCode  n\n  why: calc/calc.go:79: a composite literal of type map[int]int isn't supported yet\nUNKNOWN  FloatParameter  n\n  why: calc/calc.go:83: a parameter of type float64 isn't supported yet\nUNKNOWN  FloatResult  n\n  why: calc/calc.go:85: a result of type float64 isn't supported yet\nUNKNOWN  Two  n\n  why: calc/calc.go:87: a result of type map[int]int isn't supported yet\nUNKNOWN  Nothing  n\n  why: calc/calc.go:89: a function without a result isn't supported yet\nUNKNOWN  Many  n\n  why: calc/calc.go:91: a variadic parameter isn't supported yet\nUNKNOWN  Generic  n\n  why: calc/calc.go:93: a generic function isn't supported yet\nUNKNOWN  Outside  n\n  why: calc/calc.go:95: a function without a body in Go isn't supported yet\nUNKNOWN  Clash  n\n  why: calc/calc.go:97: a parameter named result beside a result without a name isn't supported yet\nUNKNOWN  Order  n\n  why: calc/calc.go:100: values that can panic in an assignment that changes what they read, an order Go leaves open, isn't supported yet\nUNKNOWN  Late  n\n  why: calc/calc.go:111: an operation that can panic before a call that can panic in one statement, an order Go leaves open, isn't supported yet\nUNKNOWN  Renumbered  n\n  why: calc/calc.go:35: a composite literal of type map[int]int isn't supported yet\n\n27 proofs: 27 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\nUNKNOWN  WRONG  a package that doesn't compile\n  why: the package in wrong doesn't compile: wrong/wrong.go:3:30: invalid operation: a + \"x\" (mismatched types int and untyped string)\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  Call  n\n  why: calc/calc.go:35: a composite literal of type map[int]int isn't supported yet\nUNKNOWN  Branch  n\n  why: calc/calc.go:11: a composite literal of type map[int]int isn't supported yet\nUNKNOWN  Float  n\n  why: calc/calc.go:17: a value of type float64 isn't supported yet\nUNKNOWN  Strange  n\n  why: calc/calc.go:22: a parameter of type uintptr isn't supported yet\nUNKNOWN  Struct  n\n  why: calc/calc.go:25: the address of a composite literal isn't supported yet\nUNKNOWN  Pointer  n\n  why: calc/calc.go:30: the address of a variable isn't supported yet\nUNKNOWN  Map  n\n  why: calc/calc.go:35: a composite literal of type map[int]int isn't supported yet\nUNKNOWN  Slice  n\n  why: calc/calc.go:40: a composite literal of type [1]error isn't supported yet\nUNKNOWN  Goto  n\n  why: calc/calc.go:48: a goto statement isn't supported yet\nUNKNOWN  Defer  n\n  why: calc/calc.go:54: a defer statement isn't supported yet\nUNKNOWN  Closure  n\n  why: calc/calc.go:59: a function literal isn't supported yet\nUNKNOWN  Global  n\n  why: calc/calc.go:64: the package-level variable rate (calc.go:67 could change it) isn't supported yet\nUNKNOWN  SetGlobal  n\n  why: calc/calc.go:67: the package-level variable rate (calc.go:67 could change it) isn't supported yet\nUNKNOWN  Builtin  n\n  why: calc/calc.go:71: a call of min (values of type string) isn't supported yet\nUNKNOWN  PanicCall  n\n  why: calc/calc.go:35: a composite literal of type map[int]int isn't supported yet\nUNKNOWN  DeadCode  n\n  why: calc/calc.go:82: a composite literal of type map[int]int isn't supported yet\nUNKNOWN  FloatParameter  n\n  why: calc/calc.go:86: a parameter of type float64 isn't supported yet\nUNKNOWN  FloatResult  n\n  why: calc/calc.go:88: a result of type float64 isn't supported yet\nUNKNOWN  Two  n\n  why: calc/calc.go:90: a result of type map[int]int isn't supported yet\nUNKNOWN  Nothing  n\n  why: calc/calc.go:92: a function without a result isn't supported yet\nUNKNOWN  Many  n\n  why: calc/calc.go:94: a variadic parameter isn't supported yet\nUNKNOWN  Generic  n\n  why: calc/calc.go:96: a generic function isn't supported yet\nUNKNOWN  Outside  n\n  why: calc/calc.go:98: a function without a body in Go isn't supported yet\nUNKNOWN  Clash  n\n  why: calc/calc.go:100: a parameter named result beside a result without a name isn't supported yet\nUNKNOWN  Order  n\n  why: calc/calc.go:103: values that can panic in an assignment that changes what they read, an order Go leaves open, isn't supported yet\nUNKNOWN  Late  n\n  why: calc/calc.go:114: an operation that can panic before a call that can panic in one statement, an order Go leaves open, isn't supported yet\nUNKNOWN  Renumbered  n\n  why: calc/calc.go:35: a composite literal of type map[int]int isn't supported yet\n\n27 proofs: 27 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\nUNKNOWN  WRONG  a package that doesn't compile\n  why: the package in wrong doesn't compile: wrong/wrong.go:3:30: invalid operation: a + \"x\" (mismatched types int and untyped string)\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-007
     name: "prove refuses requires no input can meet, a rule it can't read and a function that isn't there, with the place"
     steps:
@@ -339,7 +339,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   CHARGE-1  a charge stays under the limit of the embedded struct\n  compared: the formula and the compiled function agree in N cases\nBROKEN   CHARGE-2  the amount is left out\n  breaks: after.spent == a.spent\n  with: a.limits.low = 0, a.limits.high = 9, a.spent = 2, a.inner.closed = false, amount = 3\n  gives: after.limits.low = 0, after.limits.high = 9, after.spent = 5, after.inner.closed = false, ok = true\nPROVEN   COPY-1  a field written to a copy leaves the first one alone\n  compared: the formula and the compiled function agree in N cases\nBROKEN   COPY-2  a field written to a copy changes the first one\n  breaks: result == 1\n  with: a.low = 5, a.high = 6\n  gives: result = 5\nPROVEN   TURNED-1  a literal is read before it is set\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PARTLY-1  a field left out is zero\n  compared: the formula and the compiled function agree in N cases\nPROVEN   SAME-1  structs are equal when each field is\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SAME-2  structs are equal when one field is\n  breaks: result\n  with: a.low = 1, a.high = 2, b.low = 1, b.high = 3\n  gives: result = false\nPROVEN   NESTED-1  a field of an embedded struct has two names\n  compared: the formula and the compiled function agree in N cases\nPROVEN   OPENED-1  an unexported field of another package counts\n  compared: the formula and the compiled function agree in N cases\nBROKEN   OPENED-2  an unexported field of another package is kept\n  breaks: result.locked == p.locked\n  with: p.Coins = 0, p.locked = true\n  gives: result.Coins = 0, result.locked = false\nUNKNOWN  OWNER  structs with a fraction can't be compared\n  why: calc/calc.go:49: a comparison of values of type account isn't supported yet\nUNKNOWN  NAMED  a fraction can't be read\n  why: calc/calc.go:51: a value of type float64 isn't supported yet\nUNKNOWN  LIST  an array isn't translated\n  why: calc/calc.go:54: a composite literal of type [2]int8 isn't supported yet\nINVALID  WHOLE-1  a rule on a whole struct\n  PRF-03: ensures[0] \"a == a\": character 1: a is a struct, and a rule reads its fields, such as a.low\nINVALID  OWNER-1  a rule on a fraction\n  PRF-03: ensures[0] \"a.owner == after.owner\": character 1: a.owner is a value of type float64, which a rule can't read yet\nINVALID  GONE-1  a rule on a field that isn't there\n  PRF-03: ensures[0] \"a.middle == 0\": character 1: a.middle names nothing here; the names are a.low, a.high, result\n\n17 proofs: 7 proven, 4 broken, 3 unknown, 3 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
+            $.stdout_text: "PROVEN   CHARGE-1  a charge stays under the limit of the embedded struct\n  compared: the formula and the compiled function agree in N cases\nBROKEN   CHARGE-2  the amount is left out\n  breaks: after.spent == a.spent\n  with: a.limits.low = 0, a.limits.high = 9, a.spent = 2, a.inner.closed = false, amount = 3\n  gives: after.limits.low = 0, after.limits.high = 9, after.spent = 5, after.inner.closed = false, ok = true\nPROVEN   COPY-1  a field written to a copy leaves the first one alone\n  compared: the formula and the compiled function agree in N cases\nBROKEN   COPY-2  a field written to a copy changes the first one\n  breaks: result == 1\n  with: a.low = 5, a.high = 6\n  gives: result = 5\nPROVEN   TURNED-1  a literal is read before it is set\n  compared: the formula and the compiled function agree in N cases\nPROVEN   PARTLY-1  a field left out is zero\n  compared: the formula and the compiled function agree in N cases\nPROVEN   SAME-1  structs are equal when each field is\n  compared: the formula and the compiled function agree in N cases\nBROKEN   SAME-2  structs are equal when one field is\n  breaks: result\n  with: a.low = 1, a.high = 2, b.low = 1, b.high = 3\n  gives: result = false\nPROVEN   NESTED-1  a field of an embedded struct has two names\n  compared: the formula and the compiled function agree in N cases\nPROVEN   OPENED-1  an unexported field of another package counts\n  compared: the formula and the compiled function agree in N cases\nBROKEN   OPENED-2  an unexported field of another package is kept\n  breaks: result.locked == p.locked\n  with: p.Coins = 0, p.locked = true\n  gives: result.Coins = 0, result.locked = false\nUNKNOWN  OWNER  structs with a fraction can't be compared\n  why: calc/calc.go:49: a comparison of values of type account isn't supported yet\nUNKNOWN  NAMED  a fraction can't be read\n  why: calc/calc.go:51: a value of type float64 isn't supported yet\nUNKNOWN  LIST  an array of errors isn't translated\n  why: calc/calc.go:54: a composite literal of type [2]error isn't supported yet\nINVALID  WHOLE-1  a rule on a whole struct\n  PRF-03: ensures[0] \"a == a\": character 1: a is a struct, and a rule reads its fields, such as a.low\nINVALID  OWNER-1  a rule on a fraction\n  PRF-03: ensures[0] \"a.owner == after.owner\": character 1: a.owner is a value of type float64, which a rule can't read yet\nINVALID  GONE-1  a rule on a field that isn't there\n  PRF-03: ensures[0] \"a.middle == 0\": character 1: a.middle names nothing here; the names are a.low, a.high, result\n\n17 proofs: 7 proven, 4 broken, 3 unknown, 3 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
   - id: PRV-023
     name: "a method is proven with its receiver, a rule reads what a pointer points to after the call, and a pointer that could be shared is UNKNOWN"
     steps:
@@ -456,7 +456,7 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: "INVALID  ITEM-1  an index nothing guards\n  PRF-03: requires[0] \"x[0] > 0\": x[0] reads outside x for x = []; put a condition before it, such as len(x) > 0 &&\nPROVEN   ITEM-2  an index an earlier rule guards\n  compared: the formula and the compiled function agree in N cases\nPROVEN   ITEM-3  an index a rule before the other side of && guards\n  compared: the formula and the compiled function agree in N cases\n  note: \"len(x) < 2 || x[1] == x[1]\" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be\nINVALID  ITEM-4  an index behind the end\n  PRF-03: ensures[0] \"x[1] == 0 || result == 1\": x[1] reads outside x for x = [3]; put a condition before it, such as len(x) > 0 &&\nINVALID  EVERY-1  an end of every past the list\n  PRF-03: ensures[0] \"every(i, 0, 2, x[i] == 3)\": x[i] reads outside x for x = [3]; put a condition before it, such as len(x) > 0 &&\nINVALID  SLICE-1  a slice past the end\n  PRF-03: ensures[0] \"sorted(x[1:3])\": x[1:3] reads outside x for x = [3, 4]; put a condition before it, such as len(x) > 0 &&\nINVALID  TEXT-1  a byte of an empty text\n  PRF-03: ensures[0] \"s[0] == 'a'\": s[0] reads outside s for s = \"\"; put a condition before it, such as len(s) > 0 &&\nINVALID  NONE-1  no list is that short\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nINVALID  NONE-2  no list is both\n  PRF-04: no input meets requires, so any rule would hold; correct requires\nUNKNOWN  LONG-1  a list too long to try\n  why: no input that meets requires was found by exact arithmetic, so PROVEN could rest on rules that contradict each other; make requires simpler, or check that some input meets it\nINVALID  RARE-1  an index behind the end for one number in many\n  PRF-03: ensures[0] \"a * a * a != 1860867 || len(x) != 1 || x[1] <= 5 || x[1] > 5\": x[1] reads outside x for x = [7], a = 123; put a condition before it, such as len(x) > 0 &&\n\n11 proofs: 2 proven, 1 unknown, 8 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
   - id: PRV-032
-    name: "what lists, text and loops can't do is UNKNOWN with its place: characters, ordered text, labels, lists in lists, arrays, pointers to items, very long literals, and an order of reading and writing that Go leaves open"
+    name: "what lists, text and loops can't do is UNKNOWN with its place: characters, ordered text, labels, lists and arrays of errors, pointers to items, very long literals, and an order of reading and writing that Go leaves open"
     steps:
       - id: refused
         do: cli.run
@@ -465,7 +465,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  Runes  n\n  why: calc/calc.go:6: a range loop over text isn't supported yet\nUNKNOWN  Before  n\n  why: calc/calc.go:12: the operator < isn't supported yet\nUNKNOWN  Labelled  n\n  why: calc/calc.go:15: a label isn't supported yet\nUNKNOWN  Nested  n\n  why: calc/calc.go:22: a parameter of type [][]int isn't supported yet\nUNKNOWN  Array  n\n  why: calc/calc.go:24: a parameter of type [3]int isn't supported yet\nUNKNOWN  Errors  n\n  why: calc/calc.go:26: a parameter of type []error isn't supported yet\nUNKNOWN  Pointers  n\n  why: calc/calc.go:28: a parameter of type []*point isn't supported yet\nUNKNOWN  Weightless  n\n  why: calc/calc.go:30: a parameter of type []struct{} isn't supported yet\nUNKNOWN  MakeNested  n\n  why: calc/calc.go:32: a call of make for a value of type [][]int isn't supported yet\nUNKNOWN  Item  n\n  why: calc/calc.go:35: the address of an item isn't supported yet\nUNKNOWN  ToRunes  n\n  why: calc/calc.go:39: a conversion to []rune isn't supported yet\nUNKNOWN  FromRune  n\n  why: calc/calc.go:41: a conversion to string isn't supported yet\nUNKNOWN  Into  n\n  why: calc/calc.go:44: a range loop that sets something other than a variable isn't supported yet\nUNKNOWN  Many  n\n  why: calc/calc.go:48: a list literal of more than 256 items isn't supported yet\nUNKNOWN  Long  n\n  why: calc/calc.go:50: a constant text of more than 1024 bytes isn't supported yet\nUNKNOWN  ReadFirst  n\n  why: calc/calc.go:57: an operation that can panic before a call that can panic in one statement, an order Go leaves open, isn't supported yet\nUNKNOWN  ReadAppend  n\n  why: calc/calc.go:59: a read of a list's items before an append that changes it in one statement, an order Go leaves open, isn't supported yet\nUNKNOWN  Put  n\n  why: calc/calc.go:70: a pointer that could point to an item of a list isn't supported yet\nUNKNOWN  PutIn  n\n  why: calc/calc.go:75: a pointer that could point to an item of a list isn't supported yet\nUNKNOWN  PutAs  n\n  why: calc/calc.go:80: a pointer that could point to an item of a list isn't supported yet\nUNKNOWN  point.PutOwn  n\n  why: calc/calc.go:85: a pointer that could point to an item of a list isn't supported yet\n\n21 proofs: 21 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  Runes  n\n  why: calc/calc.go:6: a range loop over text isn't supported yet\nUNKNOWN  Before  n\n  why: calc/calc.go:12: the operator < isn't supported yet\nUNKNOWN  Labelled  n\n  why: calc/calc.go:15: a label isn't supported yet\nUNKNOWN  Nested  n\n  why: calc/calc.go:22: a parameter of type [][]error isn't supported yet\nUNKNOWN  Array  n\n  why: calc/calc.go:24: a parameter of type [3]error isn't supported yet\nUNKNOWN  Errors  n\n  why: calc/calc.go:26: a parameter of type []error isn't supported yet\nUNKNOWN  Pointers  n\n  why: calc/calc.go:28: a parameter of type []*point isn't supported yet\nUNKNOWN  Weightless  n\n  why: calc/calc.go:30: a parameter of type []struct{} isn't supported yet\nUNKNOWN  MakeNested  n\n  why: calc/calc.go:32: a call of make for a value of type [][]error isn't supported yet\nUNKNOWN  Item  n\n  why: calc/calc.go:35: the address of an item isn't supported yet\nUNKNOWN  ToRunes  n\n  why: calc/calc.go:39: a conversion to []rune isn't supported yet\nUNKNOWN  FromRune  n\n  why: calc/calc.go:41: a conversion to string isn't supported yet\nUNKNOWN  Into  n\n  why: calc/calc.go:44: a range loop that sets something other than a variable isn't supported yet\nUNKNOWN  Many  n\n  why: calc/calc.go:48: a list literal of more than 256 items isn't supported yet\nUNKNOWN  Long  n\n  why: calc/calc.go:50: a constant text of more than 1024 bytes isn't supported yet\nUNKNOWN  ReadFirst  n\n  why: calc/calc.go:57: an operation that can panic before a call that can panic in one statement, an order Go leaves open, isn't supported yet\nUNKNOWN  ReadAppend  n\n  why: calc/calc.go:59: a read of a list's items before an append that changes it in one statement, an order Go leaves open, isn't supported yet\nUNKNOWN  Put  n\n  why: calc/calc.go:70: a pointer that could point to an item of a list isn't supported yet\nUNKNOWN  PutIn  n\n  why: calc/calc.go:75: a pointer that could point to an item of a list isn't supported yet\nUNKNOWN  PutAs  n\n  why: calc/calc.go:80: a pointer that could point to an item of a list isn't supported yet\nUNKNOWN  point.PutOwn  n\n  why: calc/calc.go:85: a pointer that could point to an item of a list isn't supported yet\n\n21 proofs: 21 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-033
     name: "with rules at the loop, a binary search, a maximum and a sum are settled for a list of any length, a counting loop needs no decreases, and a real mistake stays BROKEN"
     steps:
@@ -845,7 +845,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   FIT-1  a list made to fit\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FIT-2  a length that no memory holds\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:7\n  with: x = [], n = 35184372088833\nBROKEN   EXTEND-1  a count below zero\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:10\n  with: x = [], n = -1\nUNKNOWN  EXTEND-2  a count that fits only without the items before it\n  why: calc/calc.go:10: it makes a longer list than Proctor gives one input: it runs longer than Proctor follows one input\n\n4 proofs: 1 proven, 2 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== built without optimizations\nPROVEN   FIT-1  a list made to fit\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FIT-2  a length that no memory holds\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:7\n  with: x = [], n = 35184372088833\nBROKEN   EXTEND-1  a count below zero\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:10\n  with: x = [], n = -1\nUNKNOWN  EXTEND-2  a count that fits only without the items before it\n  why: calc/calc.go:10: it makes a longer list than Proctor gives one input: it runs longer than Proctor follows one input\n\n4 proofs: 1 proven, 2 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   FIT-1  a list made to fit\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FIT-2  a length that no memory holds\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:7\n  with: x = [], n = 35184372088833\nBROKEN   EXTEND-1  a count below zero\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:10\n  with: x = [], n = -1\nUNKNOWN  EXTEND-2  a count that fits only without the items before it\n  why: Z3 found that x = [0], n = 35184372088832 may break a rule or panic, but Proctor can't check it: it takes more than 50000 steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function\n\n4 proofs: 1 proven, 2 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n== built without optimizations\nPROVEN   FIT-1  a list made to fit\n  compared: the formula and the compiled function agree in N cases\nBROKEN   FIT-2  a length that no memory holds\n  breaks: it panics: growslice: len out of range (or makeslice: len out of range, as the build has it), at calc/calc.go:7\n  with: x = [], n = 35184372088833\nBROKEN   EXTEND-1  a count below zero\n  breaks: it panics: makeslice: len out of range, at calc/calc.go:10\n  with: x = [], n = -1\nUNKNOWN  EXTEND-2  a count that fits only without the items before it\n  why: Z3 found that x = [0], n = 35184372088832 may break a rule or panic, but Proctor can't check it: it takes more than 50000 steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function\n\n4 proofs: 1 proven, 2 broken, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
       - id: extends-2
         do: cli.run
         with: { command: prove, args: [extends, 2/3] }
@@ -1012,11 +1012,11 @@ scenarios:
             $.exit_code: 0
             $.stdout_text: "UNKNOWN  UP-1  a mixed price rounded up covers the total\n  why: whether result * 1000000 >= total - 7 holds: Z3 found no answer within the work Proctor allows for one question, which is the same on every machine; split the function, or let requires allow fewer inputs\n\n1 proof: 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-059
-    name: "a function that joins a constant text or a list longer than 100 items to its input is compared with the compiled function, and one that writes too many items for every input is UNKNOWN and says so"
+    name: "a function that joins a constant text or a list longer than 100 items to its input, or takes thousands of turns for every input, is compared with the compiled function, and one that writes too many items for every input or for some is UNKNOWN and says so"
     steps:
       - id: constants-1
         do: cli.run
-        with: { command: prove, args: [constants, 1/2] }
+        with: { command: prove, args: [constants, 1/3] }
         timeout: 60s
         expect:
           equal:
@@ -1024,12 +1024,20 @@ scenarios:
             $.stdout_text: "PROVEN   NAMED-1  a name behind a long text\n  compared: the formula and the compiled function agree in N cases\nBROKEN   NAMED-2  a name behind a longer text\n  breaks: len(result) == 151 + len(name)\n  with: name = \"\"\n  gives: result = \"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \"\n\n2 proofs: 1 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
       - id: constants-2
         do: cli.run
-        with: { command: prove, args: [constants, 2/2] }
+        with: { command: prove, args: [constants, 2/3] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
             $.stdout_text: "PROVEN   ZEROS-1  a list behind 300 zeros\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  HUGE-1  a list too long to write for one input\n  why: no input that meets requires could be compared with the compiled function: each one that Proctor tried takes more than 50000 steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function\n\n2 proofs: 1 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+      - id: constants-3
+        do: cli.run
+        with: { command: prove, args: [constants, 3/3] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  PARTLY-1  a list too long to write for some inputs\n  why: not proven: the rules hold in Proctor's formulas, but it couldn't finish comparing the formulas with the compiled function, and without that they show nothing: x = 4 takes more than 50000 steps, where every item written counts as one; let requires allow shorter lists or smaller numbers, or split the function\nPROVEN   COUNTED-1  thousands of turns for every input\n  compared: the formula and the compiled function agree in N cases\n  note: the proof holds without requires \"n <= 4000\"; leave it out, so callers needn't keep to it\n\n2 proofs: 1 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-060
     name: "a function that gives a long constant text as bytes is settled, without a question to Z3 that grows with the square of its length"
     steps:
@@ -1062,7 +1070,7 @@ scenarios:
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  Returned  n\n  why: calc/calc.go:25: a call of the function value between(1, 2) isn't supported yet\nUNKNOWN  Variable  n\n  why: calc/calc.go:27: a call of the function value twice isn't supported yet\nUNKNOWN  Field  n\n  why: calc/calc.go:29: a call of the function value o.run isn't supported yet\nUNKNOWN  Interface  n\n  why: calc/calc.go:31: a call of o.from.Read through an interface isn't supported yet\nUNKNOWN  Generic  n\n  why: calc/calc.go:33: a call of the generic function same[int] isn't supported yet\nUNKNOWN  InMap  n\n  why: calc/calc.go:35: an index into a map, o.names of type map[string]int, isn't supported yet\nUNKNOWN  InArray  n\n  why: calc/calc.go:37: an index into an array, o.row of type [3]int, isn't supported yet\nUNKNOWN  OfArray  n\n  why: calc/calc.go:39: a slice of an array, o.row of type [3]int, isn't supported yet\nUNKNOWN  Behind  n\n  why: calc/calc.go:41: a read of o.inner.n through a pointer of type *inner isn't supported yet\nUNKNOWN  Method  n\n  why: calc/calc.go:44: the method value three{}.Read isn't supported yet\n\n10 proofs: 10 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  Returned  n\n  why: calc/calc.go:26: a call of the function value between(1, 2) isn't supported yet\nUNKNOWN  Variable  n\n  why: calc/calc.go:28: a call of the function value twice isn't supported yet\nUNKNOWN  Field  n\n  why: calc/calc.go:30: a call of the function value o.run isn't supported yet\nUNKNOWN  Interface  n\n  why: calc/calc.go:32: a call of o.from.Read through an interface isn't supported yet\nUNKNOWN  Generic  n\n  why: calc/calc.go:34: a call of the generic function same[int] isn't supported yet\nUNKNOWN  InMap  n\n  why: calc/calc.go:36: an index into a map, o.names of type map[string]int, isn't supported yet\nUNKNOWN  InArray  n\n  why: calc/calc.go:38: a value of type [2]error isn't supported yet\nUNKNOWN  OfArray  n\n  why: calc/calc.go:40: a slice of an array, o.row of type [3]int, isn't supported yet\nUNKNOWN  Behind  n\n  why: calc/calc.go:42: a read of o.inner.n through a pointer of type *inner isn't supported yet\nUNKNOWN  Method  n\n  why: calc/calc.go:45: the method value three{}.Read isn't supported yet\n\n10 proofs: 10 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
   - id: PRV-063
     name: "a rule about a division that is too hard for Z3 in bits is settled in whole numbers, and a wrong one is BROKEN"
     steps:
@@ -1275,44 +1283,52 @@ scenarios:
     steps:
       - id: fixed-1
         do: cli.run
-        with: { command: prove, args: [fixed, 1/5] }
+        with: { command: prove, args: [fixed, 1/6] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   DOOR-1  the closed doors come first\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DOOR-2  the network is never closed\n  breaks: every(i, 0, len(result), result[i] != \"net\")\n  with: on = false\n  gives: result = [\"net\"]\nPROVEN   DOOR-3  only closed doors are asked for\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 2 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+            $.stdout_text: "PROVEN   DOOR-1  the closed doors come first\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DOOR-2  the network is never closed\n  breaks: every(i, 0, len(result), result[i] != \"net\")\n  with: on = false\n  gives: result = [\"net\"]\nPROVEN   DOOR-3  only closed doors are asked for\n  compared: the formula and the compiled function agree in N cases\nPROVEN   COST-1  numbers and structs\n  compared: the formula and the compiled function agree in N cases\n\n4 proofs: 3 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
       - id: fixed-2
         do: cli.run
-        with: { command: prove, args: [fixed, 2/5] }
+        with: { command: prove, args: [fixed, 2/6] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "PROVEN   COST-1  numbers and structs\n  compared: the formula and the compiled function agree in N cases\nUNKNOWN  OPEN-1  any package can write it\n  why: calc/changed.go:31: the package-level variable Open (exported, so any package can write it) isn't supported yet\nUNKNOWN  COUNT-1  a function counts it up\n  why: calc/changed.go:33: the package-level variable counted (changed.go:19 could change it) isn't supported yet\n\n3 proofs: 1 proven, 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  OPEN-1  any package can write it\n  why: calc/changed.go:31: the package-level variable Open (exported, so any package can write it) isn't supported yet\nUNKNOWN  COUNT-1  a function counts it up\n  why: calc/changed.go:33: the package-level variable counted (changed.go:19 could change it) isn't supported yet\nUNKNOWN  TOUCH-1  a function writes an item\n  why: calc/changed.go:35: the package-level variable touched (changed.go:21 could change it) isn't supported yet\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: fixed-3
         do: cli.run
-        with: { command: prove, args: [fixed, 3/5] }
+        with: { command: prove, args: [fixed, 3/6] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  TOUCH-1  a function writes an item\n  why: calc/changed.go:35: the package-level variable touched (changed.go:21 could change it) isn't supported yet\nUNKNOWN  HAND-1  a function it is given to writes an item\n  why: calc/changed.go:37: the package-level variable handed (changed.go:25 could change it) isn't supported yet\n\n2 proofs: 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  HAND-1  a function it is given to writes an item\n  why: calc/changed.go:37: the package-level variable handed (changed.go:25 could change it) isn't supported yet\nUNKNOWN  SECOND-1  a caller gets the list itself\n  why: calc/changed.go:39: the package-level variable second (changed.go:27 could change it) isn't supported yet\nUNKNOWN  STORE-1  another list keeps the list itself\n  why: calc/changed.go:41: the package-level variable stored (changed.go:29 could change it) isn't supported yet\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: fixed-4
         do: cli.run
-        with: { command: prove, args: [fixed, 4/5] }
+        with: { command: prove, args: [fixed, 4/6] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  SECOND-1  a caller gets the list itself\n  why: calc/changed.go:39: the package-level variable second (changed.go:27 could change it) isn't supported yet\nUNKNOWN  STORE-1  another list keeps the list itself\n  why: calc/changed.go:41: the package-level variable stored (changed.go:29 could change it) isn't supported yet\nUNKNOWN  INNER-1  a list of lists\n  why: calc/changed.go:43: the package-level variable inner (of type [][]int) isn't supported yet\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "UNKNOWN  INNER-1  a list of lists\n  why: calc/changed.go:43: the package-level variable inner (of type [][]int) isn't supported yet\nUNKNOWN  MADE-1  a first value that is calculated\n  why: calc/changed.go:45: the package-level variable made (its first value isn't written out with constants) isn't supported yet\nPROVEN   DOOR-4  a closed door is among them\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 1 proven, 2 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
       - id: fixed-5
         do: cli.run
-        with: { command: prove, args: [fixed, 5/5] }
+        with: { command: prove, args: [fixed, 5/6] }
         timeout: 60s
         expect:
           equal:
             $.exit_code: 0
-            $.stdout_text: "UNKNOWN  MADE-1  a first value that is calculated\n  why: calc/changed.go:45: the package-level variable made (its first value isn't written out with constants) isn't supported yet\nPROVEN   DOOR-4  a closed door is among them\n  compared: the formula and the compiled function agree in N cases\n\n2 proofs: 1 proven, 1 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
+            $.stdout_text: "PROVEN   RISKY-1  given only to functions that read it\n  compared: the formula and the compiled function agree in N cases\nBROKEN   RISKY-2  a bug in the function\n  breaks: result == (word == \"push\" || word == \"send\")\n  with: word = \"send\"\n  gives: result = false\nPROVEN   RATE-1  an array\n  compared: the formula and the compiled function agree in N cases\n\n3 proofs: 2 proven, 1 broken\nint and uint count as 64 bits wide.\nRESULT: FAILED (exit 1, local, non-authoritative)\nexit 1\n"
+      - id: fixed-6
+        do: cli.run
+        with: { command: prove, args: [fixed, 6/6] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "UNKNOWN  SLICE-1  a part of an array can change it\n  why: calc/joined.go:30: the package-level variable sliced (joined.go:22 could change it) isn't supported yet\nUNKNOWN  ORDER-1  a library function can change it\n  why: calc/joined.go:32: the package-level variable ordered (joined.go:20 could change it) isn't supported yet\nUNKNOWN  EVERY-1  a first value that a library function makes\n  why: calc/joined.go:34: the package-level variable every (its first value isn't written out with constants) isn't supported yet\n\n3 proofs: 3 unknown\nint and uint count as 64 bits wide.\nRESULT: ERROR (exit 2, local, non-authoritative)\nexit 2\n"
 
   - id: PRV-074
     name: "strings.HasSuffix, strings.TrimSuffix and strings.TrimPrefix are followed, and a wrong rule is BROKEN"
@@ -1723,7 +1739,7 @@ scenarios:
               UNKNOWN  ALIAS  an array of an alias
                 why: calc/calc.go:164: a write of a whole Named, whose array numbers the list x can be a part of, isn't supported yet
               UNKNOWN  LIST-IN-ITEM  a list in an item of a list
-                why: calc/calc.go:170: a parameter of type []Lists isn't supported yet
+                why: calc/calc.go:171: a write of a whole Small, whose array arr the list l[i].nums can be a part of, isn't supported yet
               UNKNOWN  TO-NUMBER  a pointer to a number in an item
                 why: calc/calc.go:175: a parameter of type *int isn't supported yet
               UNKNOWN  TO-ITEM  a pointer into an array of an item
@@ -1736,6 +1752,7 @@ scenarios:
                 why: calc/calc.go:197: a slice of an array, q.small of type [4]int, isn't supported yet
               PROVEN   PACKAGE  a list of the package stays proven
                 compared: the formula and the compiled function agree in N cases
+                note: the function can change s.arr[0], and no ensures of a proof of it names after(s.arr[0]); say there what may become of it
               PROVEN   FIELD  a field beside the array stays proven
                 compared: the formula and the compiled function agree in N cases
                 note: the function can change r, and no ensures of a proof of it names after(r); say there what may become of it
@@ -2481,3 +2498,471 @@ scenarios:
           equal:
             $.exit_code: 0
             $.stdout_text: "== Proctor's limit\n1 round: UNKNOWN\n== a system that can refuse memory\n2 rounds: UNKNOWN UNKNOWN\n"
+  - id: PRV-108
+    name: "== and != between two items with fields compare every field, alone, under every and across a write, and a comparison that leaves a field unread or mixes kinds is INVALID"
+    steps:
+      - id: same-items
+        do: cli.run
+        with: { command: prove, args: [same-items] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   DIFFER-1  doors that differ
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   DIFFER-2  a door with the same target differs
+                breaks: !result || a[0] != b[0]
+                with: a = [{Kind: "", Target: ""}], b = [{Kind: "", Target: ""}]
+                gives: result = true, after(a) = [{Kind: "", Target: ""}], after(b) = [{Kind: "", Target: ""}]
+              BROKEN   ODD-1  two different doors are equal
+                breaks: !result || a[0] == b[0]
+                with: a = [{Kind: "", Target: "\x01"}], b = [{Kind: "\x00\x00\x00", Target: "\x00\x01"}]
+                gives: result = true, after(a) = [{Kind: "", Target: "\x01"}], after(b) = [{Kind: "\x00\x00\x00", Target: "\x00\x01"}]
+              PROVEN   SWAP-1  two points change places
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   SWAP-2  the first point stays
+                breaks: after(p)[0] == p[0]
+                with: p = [{X: 4, Y: 0}, {X: 0, Y: 0}]
+                gives: after(p) = [{X: 0, Y: 0}, {X: 4, Y: 0}]
+              BROKEN   ZERO-1  points set to zero stay the same
+                breaks: every(i, 0, len(p), after(p)[i] == p[i])
+                with: p = [{X: 1, Y: 0}]
+                gives: after(p) = [{X: 0, Y: 0}]
+              BROKEN   EVERY-1  every point equals the first
+                breaks: every(i, 0, len(p), p[i] == p[0])
+                with: p = [{X: 4, Y: 0}, {X: 0, Y: 0}]
+                gives: after(p) = [{X: 0, Y: 0}, {X: 4, Y: 0}]
+              PROVEN   INNER-1  a struct in an item and an embedded one
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   ROOMS-1  a struct beside a fraction
+                compared: the formula and the compiled function agree in N cases
+              INVALID  ROOMS-2  items that hold a fraction
+                PRF-03: ensures[0] "!result || r[0] == r[1]": character 12: == would compare the field Price of r[0] too, which a rule can't read; compare the other fields one by one
+              INVALID  OTHER-1  items of two kinds
+                PRF-03: ensures[0] "len(b) != 1 || b[0] != b[0].At": character 16: != compares two items with the same fields, and b[0] has no field X
+              INVALID  TRUTH-1  an item and a truth
+                PRF-03: ensures[0] "len(p) == 0 || p[0] != true": character 16: != compares an item with fields with true or false, and a rule compares an item with fields only with another one
+              PROVEN   TURNED-1  the same fields in another order
+                compared: the formula and the compiled function agree in N cases
+              INVALID  SIZES-1  fields of other types
+                PRF-03: ensures[0] "!result || a[0] == b[0]": character 12: == compares two items whose fields have the same types, and the field X of a[0] has another type than that of b[0]
+
+              14 proofs: 5 proven, 5 broken, 4 invalid
+              int and uint count as 64 bits wide.
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+
+  - id: PRV-109
+    name: "a field of a struct whose embedded struct holds a field with the embedded struct's own name is the one Go means, in an item, a parameter and behind a pointer"
+    steps:
+      - id: own-name
+        do: cli.run
+        with: { command: prove, args: [own-name] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              BROKEN   ITEMS-1  the outer field is 0
+                breaks: !result || o[0].S.X == 0
+                with: o = [{S.S.X: 0, S.X: 1}]
+                gives: result = true, after(o) = [{S.S.X: 0, S.X: 1}]
+              PROVEN   ITEMS-2  the outer field is 1
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   PARAM-1  the outer field is 0
+                breaks: !result || o.S.X == 0
+                with: o.S.S.X = 0, o.S.X = 1
+                gives: result = true
+              PROVEN   PARAM-2  the outer field is 1
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   SET-1  the outer field is set
+                breaks: after(o.S.X) == 1
+                with: o != nil, o.S.S.X = 0, o.S.X = -2
+                gives: after(o.S.S.X) = 1, after(o.S.X) = -2
+              PROVEN   SET-2  the inner field is set
+                compared: the formula and the compiled function agree in N cases
+
+              6 proofs: 3 proven, 3 broken
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+
+  - id: PRV-110
+    name: "lists that items hold are followed with what they share, their room and nil, so a right rule about them is PROVEN and a wrong one BROKEN with an input that says which lists share memory; == between items that hold one, apart on them and a list of its own kind are refused"
+    steps:
+      - id: held-1
+        do: cli.run
+        with: { command: prove, args: [held-lists, 1/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   COVERS-1  no rules cover nothing
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   COVERS-2  a word that is covered is the first of a rule
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   COVERS-3  no rules cover every word
+                breaks: len(rules) > 0 || !result
+                with: rules = [], word = ""
+                gives: result = true, after(rules) = []
+              BROKEN   COVERS-4  a rule without words
+                breaks: it panics: index out of range, at calc/calc.go:37
+                with: rules = [{Words: nil, On: false}], word = ""
+              PROVEN   WIPE-1  the first word is wiped
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   WIPE-2  another rule keeps its word
+                breaks: len(rules) < 2 || len(rules[1].Words) == 0 || after(rules)[1].Words[0] == rules[1].Words[0]
+                with: rules = [{Words: ["yyyyyzx"], On: false}, {Words: ["yyyyyzx"], On: false}] (rules[1].Words[0] is rules[0].Words[0])
+                gives: after(rules) = [{Words: [""], On: false}, {Words: [""], On: false}]
+              PROVEN   DROP-1  the words are nil
+                compared: the formula and the compiled function agree in N cases
+
+              7 proofs: 4 proven, 3 broken
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+      - id: held-2
+        do: cli.run
+        with: { command: prove, args: [held-lists, 2/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              BROKEN   DROP-2  nil and empty are told apart
+                breaks: len(rules) == 0 || rules[0].Words == nil || after(rules)[0].Words != nil
+                with: rules = [{Words: [], On: false}]
+                gives: after(rules) = [{Words: nil, On: false}]
+              PROVEN   GROW-1  a word more
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   GROW-2  an append leaves the other rules alone
+                breaks: len(rules) < 2 || len(rules[1].Words) == 0 || after(rules)[1].Words[0] == rules[1].Words[0]
+                with: rules = [{Words: [""], On: false}, {Words: [""], On: false}] (rules[1].Words[0] is the spare rules[0].Words[1]; rules[0].Words has spare ["", "", "", ""])
+                gives: after(rules) = [{Words: ["", "x"], On: false}, {Words: ["x"], On: false}]
+              PROVEN   PAIR-1  two rules written out
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   COUNT-1  at most four words
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   KEPT-1  only rules that are on
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   MARK-1  a row can be a part of the grid
+                breaks: len(row) == 0 || after(row)[0] == row[0]
+                with: grid = [[0, 0]] (grid[0] has spare [0, 0]), row = [0] (row[0] is grid[0][0])
+                gives: after(grid) = [[7, 0]], after(row) = [7]
+
+              7 proofs: 4 proven, 3 broken
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+      - id: held-3
+        do: cli.run
+        with: { command: prove, args: [held-lists, 3/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              BROKEN   HIT-1  a row can start in the middle of an inner list
+                breaks: len(row) == 0 || after(row)[0] == row[0]
+                with: grid = [[0, 0]] (grid[0] has spare [0]), row = [0] (row[0] is grid[0][1])
+                gives: after(grid) = [[0, 7]], after(row) = [7]
+              BROKEN   PUSH-1  a row can lie in the spare room of an inner list
+                breaks: len(row) == 0 || after(row)[0] == row[0]
+                with: grid = [[]] (grid[0] has spare [0, 0, 0]), row = [0] (row[0] is the spare grid[0][0])
+                gives: after(grid) = [[7]], after(row) = [7]
+              BROKEN   PTR-1  a list behind a pointer can be a part of an inner list
+                breaks: b == nil || len(b.N) == 0 || after(b.N)[0] == b.N[0]
+                with: b != nil, b.N = [0], grid = [[0, 0]] (grid[0][1] is b.N[0]; grid[0] has spare [0, 0])
+                gives: after(b.N) = [7], after(grid) = [[0, 7]]
+              BROKEN   CLEAR-1  a loop that writes the second items
+                breaks: len(row) == 0 || after(row)[0] == row[0]
+                with: grid = [[0, 9]], row = [9] (row[0] is grid[0][1])
+                gives: after(grid) = [[0, 0]], after(row) = [0]
+              BROKEN   WORDS-1  texts can lie in the words of a rule
+                breaks: len(w) == 0 || after(w)[0] == w[0]
+                with: rules = [{Words: ["", "z"], On: false}] (rules[0].Words has spare ["", "", ""]), w = ["z"] (w[0] is rules[0].Words[1])
+                gives: after(rules) = [{Words: ["", ""], On: false}], after(w) = [""]
+              BROKEN   INNER-1  lists can lie in an inner list of lists
+                breaks: len(g) == 0 || g[0] == nil || after(g)[0] != nil
+                with: c = [[nil, []]] (c[0] has spare [nil, nil]), g = [[]] (g[0] is c[0][1])
+                gives: after(c) = [[nil, nil]], after(g) = [nil]
+              BROKEN   MANY-1  the two lists that share are named
+                breaks: !result
+                with: g = [[0], [0], [0], [0], [0]] (g[1][0] is g[0][0]; g[2][0] is g[0][0]; g[3][0] is g[0][0]; g[4][0] is g[0][0]; g[0] has spare [0]; g[1] has spare [0]; g[2] has spare [0]; and 2 more have spare room)
+                gives: result = true, after(g) = [[1], [1], [1], [1], [1]]
+
+              7 proofs: 7 broken
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+      - id: held-4
+        do: cli.run
+        with: { command: prove, args: [held-lists, 4/4] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: "PROVEN   STARTS-1  two library calls beside each other\n  compared: the formula and the compiled function agree in N cases\nBROKEN   DEEP-1  three lists deep\n  breaks: result != 5\n  with: c = [[[5]]]\n  gives: result = 5, after(c) = [[[5]]]\nUNKNOWN  KIDS-1  a list of its own kind\n  why: calc/calc.go:146: a parameter of type []Tree isn't supported yet\nINVALID  SAME-1  items that hold a list\n  PRF-03: ensures[0] \"len(rules) < 2 || after(rules)[1] == rules[1]\": character 19: == would compare the list Words of after(rules)[1] too, and Go has no == for lists; compare the other fields one by one, and the items of the list with every\nINVALID  SORTED-1  a list of texts isn't sorted by a word\n  PRF-03: ensures[0] \"len(rules) < 2 || sorted(rules[1].Words)\": character 19: sorted takes a list whose items are numbers, characters or true and false; compare the items, or their fields, with every\nINVALID  APART-1  lists in items\n  PRF-03: ensures[0] \"len(rules) < 2 || apart(rules[0].Words, rules[1].Words)\": character 19: apart takes two lists that are a parameter, a result or a field of one, not a list that an item holds\n\n6 proofs: 1 proven, 1 broken, 1 unknown, 3 invalid\nint and uint count as 64 bits wide.\nRESULT: INVALID (exit 3, local, non-authoritative)\nexit 3\n"
+
+  - id: PRV-111
+    name: "a mistake in a list that an item holds, in a text in one and in one of a result is UNKNOWN with both results, never PROVEN"
+    steps:
+      - id: held
+        do: cli.run
+        with: { command: prove, args: [differs-held] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              == an-empty-list-for-nil
+              UNKNOWN  DROP  n
+                why: Proctor's own steps and the compiled function disagree: for r = [{Words: []}] (r[0].Words has spare ["\x02\x01"]) Proctor gets after(r) = [{Words: nil}], and the function gives after(r) = [{Words: []}]; this is a mistake in Proctor, so report it with the function and its rules
+              1 proof: 1 unknown
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              exit 2
+              == a-text-in-a-list-in-an-item
+              UNKNOWN  WIPE  n
+                why: Proctor's own steps and the compiled function disagree: for r = [{Words: [""]}] Proctor gets after(r) = [{Words: [""]}], and the function gives after(r) = [{Words: ["x"]}]; this is a mistake in Proctor, so report it with the function and its rules
+              1 proof: 1 unknown
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              exit 2
+              == a-list-in-an-item-of-a-result
+              UNKNOWN  PAIR  n
+                why: Proctor's own steps and the compiled function disagree: for a call without parameters Proctor gets result = [{Words: ["a"]}, {Words: nil}], and the function gives result = [{Words: ["a"]}, {Words: ["b"]}]; this is a mistake in Proctor, so report it with the function and its rules
+              1 proof: 1 unknown
+              RESULT: ERROR (exit 2, local, non-authoritative)
+              exit 2
+
+  - id: PRV-112
+    name: "a loop without a condition ends only by what its body does: a right rule is PROVEN, a wrong one BROKEN, and without a proof that it ends the answer is UNKNOWN"
+    steps:
+      - id: endless
+        do: cli.run
+        with: { command: prove, args: [endless] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   SKIP-1  never negative and never past the end
+                compared: the formula and the compiled function agree in N cases
+              UNKNOWN  SKIP-2  no proof that it ends
+                why: calc/calc.go:5: the loop "for": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it
+              BROKEN   BROKEN-1  never negative
+                breaks: result >= 0
+                with: s = ""
+                gives: result = -1
+              PROVEN   HALVE-1  a break is the only way out
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   HALVE-2  followed turn by turn
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   HALVE-3  a wrong rule
+                breaks: result <= 7
+                with: n = 128
+                gives: result = 8
+              PROVEN   COUNT-1  a counter and no condition
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   CALLED-1  in a called function
+                compared: the formula and the compiled function agree in N cases
+              UNKNOWN  SPIN-1  it may run for ever
+                why: calc/calc.go:46: the loop "for": decreases "n" may be negative at the start of a turn: from n = -1, turns = 0, which the loop may never reach
+              UNKNOWN  NEVER-1  it never ends
+                why: calc/calc.go:54: the loop "for": it isn't shown that it ends; give decreases, a whole number that is never negative at the start of a turn and smaller after it
+
+              10 proofs: 5 proven, 2 broken, 3 unknown
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+
+  - id: PRV-113
+    name: "arrays are followed item by item, in parameters, items of a list and behind a pointer; a write that a list and an array could share is UNKNOWN, and a rule that reads an array in a way it can't is refused with the way that works"
+    steps:
+      - id: arrays-1
+        do: cli.run
+        with: { command: prove, args: [arrays, 1/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   FIRST-1  no tiers give no rate
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   FIRST-2  a bug in the function
+                breaks: len(tiers) > 0 || result == 0
+                with: tiers = []
+                gives: result = 1, after(tiers) = []
+              BROKEN   FIRST-3  another bug in it
+                breaks: len(tiers) == 0 || result == tiers[0].Rates[0]
+                with: tiers = [{Name: "", Rates[0]: 2, Rates[1]: 0}]
+                gives: result = 0, after(tiers) = [{Name: "", Rates[0]: 2, Rates[1]: 0}]
+              BROKEN   AT-1  an index outside panics
+                breaks: it panics: index out of range, at calc/calc.go:29
+                with: r[0] = 0, r[1] = 0, r[2] = 0, i = 3
+              PROVEN   AT-2  every index
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   SUM-1  a range loop
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   SWAP-1  an array of arrays
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   SWAP-2  a wrong rule
+                breaks: result[0][1] == g[0][1]
+                with: g[0][0] = 0, g[0][1] = 0, g[1][0] = -1, g[1][1] = 0
+                gives: result[0][0] = 0, result[0][1] = -1, result[1][0] = 0, result[1][1] = 0
+              PROVEN   RAISE-1  a write in an item
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   LOCK-1  behind a pointer
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   LOCK-2  a wrong rule
+                breaks: after(h.Doors[0].Kind) == "shut"
+                with: h != nil, h.Doors[0].Kind = "", h.Doors[0].Level = 0, h.Doors[1].Kind = "", h.Doors[1].Level = 0
+                gives: after(h.Doors[0].Kind) = "", after(h.Doors[0].Level) = 0, after(h.Doors[1].Kind) = "shut", after(h.Doors[1].Level) = 0
+              PROVEN   SAME-1  items of an array compared
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   TWINS-1  whole arrays compared
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   BUILT-1  a literal
+                compared: the formula and the compiled function agree in N cases
+
+              14 proofs: 9 proven, 5 broken
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1
+      - id: arrays-2
+        do: cli.run
+        with: { command: prove, args: [arrays, 2/2] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              UNKNOWN  SHARED-1  a list can be a part of the array
+                why: calc/calc.go:60: a write inside a [2]int, which the list x can be a part of, isn't supported yet
+              UNKNOWN  WRITTEN-1  the array can hold the list
+                why: calc/calc.go:66: a write of an item of type int, which can be a part of the array Rates in tiers, isn't supported yet
+              UNKNOWN  POINTED-1  an array behind a pointer can hold it
+                why: calc/calc.go:74: a write of an item of type int, which can be a part of the array Marks in g, isn't supported yet
+              UNKNOWN  PART-1  a part of an array
+                why: calc/calc.go:93: a slice of an array, r of type [3]int8, isn't supported yet
+              UNKNOWN  PUT-1  a write at an index that varies
+                why: calc/calc.go:96: an assignment to an index into an array, r of type [3]int8, isn't supported yet
+              UNKNOWN  GRID-1  items that are arrays
+                why: calc/calc.go:89: a write of an item of type int, which can be a part of the array of type [2]int in rows, isn't supported yet
+              PROVEN   LOOP-1  a rule at a loop
+                compared: the formula and the compiled function agree in N cases
+              INVALID  RULE-0  a name of its own in every
+                PRF-03: ensures[0] "every(r, 0, 3, r[0] == 0)": character 16: r[0] takes a list or a text, but r is a number
+              INVALID  RULE-1  a whole array
+                PRF-03: ensures[0] "result == r": character 11: r is an array, and a rule reads its items with a whole number from 0 to 2, such as r[0]
+              INVALID  RULE-2  an index that varies
+                PRF-03: ensures[0] "every(i, 0, 3, r[i] < result)": character 16: r is an array, and a rule reads its items with a whole number from 0 to 2, such as r[0]
+              INVALID  RULE-3  an item outside
+                PRF-03: ensures[0] "result == r[3]": character 11: r is an array, and a rule reads its items with a whole number from 0 to 2, such as r[0]
+              INVALID  RULE-4  an index that varies in an item
+                PRF-03: ensures[0] "every(i, 0, 2, len(tiers) == 0 || tiers[0].Rates[i] < result)": character 35: tiers[0].Rates is an array, and a rule reads its items with a whole number, such as tiers[0].Rates[0]
+              INVALID  RULE-5  an item outside in an item
+                PRF-03: ensures[0] "len(tiers) == 0 || tiers[0].Rates[2] < result": character 20: the items have no field Rates[2] that a rule can read; the fields are Name, Rates[0], Rates[1]
+
+              13 proofs: 1 proven, 6 unknown, 6 invalid
+              int and uint count as 64 bits wide.
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+
+  - id: PRV-114
+    name: "a struct that holds lists of itself in an array, an empty array, a range that reads no array, a name that every hides and a write inside an array each get the answer Go's rules ask for"
+    steps:
+      - id: edges
+        do: cli.run
+        with: { command: prove, args: [array-edges] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   NODE-1  a struct that holds lists of itself in an array
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   TREE-1  the same through another struct
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   PTRS-1  arrays of lists of pointers in an item
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   ERRS-1  an array of errors in an item
+                compared: the formula and the compiled function agree in N cases
+              UNKNOWN  NODES-1  a list of such structs
+                why: calc/calc.go:43: a parameter of type []Node isn't supported yet
+              PROVEN   EMPTY-1  range over an empty array
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   KEY-1  range reads no array for its index alone
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   NIL-1  nor one behind a nil pointer
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   LIT-1  nor one written out
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   BLANK-1  range that also names the value reads it
+                breaks: it panics: index out of range, at calc/calc.go:81
+                with: t = []
+              BROKEN   CALLED-1  range reads an array a call gives
+                breaks: it panics: index out of range, at calc/calc.go:90
+                with: t = []
+              PROVEN   ENDS-1  the ends of every still see the array
+                compared: the formula and the compiled function agree in N cases
+                note: "every(a, 0, a[0], a >= 0)" holds for any result, so it shows only that the function doesn't panic; to show more, say what the result must be
+              INVALID  APART-1  lists of other items
+                PRF-03: requires[0] "apart(x, t)": character 1: apart takes two lists whose items have the same type
+              INVALID  HIDES-1  an array of a name that every hides
+                PRF-03: ensures[0] "every(b, 0, 2, b.in[0].Rates[0] == 1)": character 16: b is the number that every or some counts here, so b.in names nothing; give that number another name
+              INVALID  HIDES-2  a field of a name that every hides
+                PRF-03: ensures[0] "every(b, 0, 2, b.n == 1)": character 16: b is the number that every or some counts here, so b.n names nothing; give that number another name
+              PROVEN   HIDES-3  a field beside the number
+                compared: the formula and the compiled function agree in N cases
+              UNKNOWN  ONE-1  a field of an item
+                why: calc/calc.go:111: a write inside a [2]Gate, which the list h.Own can be a part of, isn't supported yet
+              UNKNOWN  CELL-1  an item of an inner array
+                why: calc/calc.go:113: a write inside a [2][2]int, which the list h.Nums can be a part of, isn't supported yet
+              UNKNOWN  WHOLE-1  the whole array
+                why: calc/calc.go:115: a write of a whole [2]Gate, which the list h.Own can be a part of, isn't supported yet
+
+              19 proofs: 10 proven, 2 broken, 4 unknown, 3 invalid
+              int and uint count as 64 bits wide.
+              RESULT: INVALID (exit 3, local, non-authoritative)
+              exit 3
+
+  - id: PRV-115
+    name: "a rule with every or some that reads no item of a list is settled at every number it counts, in functions without lists too"
+    steps:
+      - id: counted
+        do: cli.run
+        with: { command: prove, args: [counted] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
+              PROVEN   EQUAL-1  a rule that reads no item
+                compared: the formula and the compiled function agree in N cases
+              BROKEN   EQUAL-2  one that some break
+                breaks: some(i, 0, 2, n != result)
+                with: n = 0
+                gives: result = 0
+              PROVEN   COUNT-1  counts to a parameter
+                compared: the formula and the compiled function agree in N cases
+                note: the proof holds without requires "n <= 5"; leave it out, so callers needn't keep to it
+              BROKEN   COUNT-2  a wrong one
+                breaks: every(i, 0, n, i < result - 1)
+                with: n = 1
+                gives: result = 1
+              PROVEN   COUNT-3  counts from below zero
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   COUNT-4  counts to a hundred
+                compared: the formula and the compiled function agree in N cases
+                note: the proof holds without requires "n >= 0"; leave it out, so callers needn't keep to it
+              PROVEN   GIVEN-1  in requires
+                compared: the formula and the compiled function agree in N cases
+              PROVEN   SOME-1  one of them
+                compared: the formula and the compiled function agree in N cases
+
+              8 proofs: 6 proven, 2 broken
+              int and uint count as 64 bits wide.
+              RESULT: FAILED (exit 1, local, non-authoritative)
+              exit 1

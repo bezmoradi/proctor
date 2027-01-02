@@ -396,7 +396,7 @@ func applyLogs(al *AppLogResult, result *Result, reason, cause *string) {
 func (o *Outcome) applyTableLogs(p, key string, rows []int, al *AppLogResult) {
 	var t *TableResult
 	for i := range o.Tables {
-		if o.Tables[i].key == key && o.Tables[i].Spec == p {
+		if o.Tables[i].key == key && o.Tables[i].Spec == p && o.Tables[i].Round == o.Scenarios[rows[0]].Round {
 			t = &o.Tables[i]
 		}
 	}

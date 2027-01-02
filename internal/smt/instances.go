@@ -40,8 +40,11 @@ func (s *script) instances() error {
 					return err
 				}
 				text := s.sum(value)
-				if q.tried[text] || made == mostInstances {
+				if q.tried[text] {
 					continue
+				}
+				if made == mostInstances {
+					return nil
 				}
 				q.tried[text] = true
 				made++

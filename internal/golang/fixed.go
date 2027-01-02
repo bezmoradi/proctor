@@ -8,6 +8,11 @@ import (
 	"slices"
 )
 
+var onlyReading = map[string]bool{
+	"slices.BinarySearch": true, "slices.Clone": true, "slices.Compare": true, "slices.Concat": true, "slices.Index": true,
+	"slices.IsSorted": true, "slices.Max": true, "slices.Min": true, "slices.Repeat": true, "strings.Join": true,
+}
+
 func (s *source) fixed(o *types.Var) (first ast.Expr, why string) {
 	if o.Exported() {
 		return nil, "exported, so any package can write it"
@@ -91,6 +96,8 @@ func (s *source) onlyRead(above []ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.ParenExpr:
 			e = n
+		case *ast.SliceExpr:
+			return n.X != e || isText(s.info.TypeOf(e))
 		case *ast.IndexExpr:
 			if n.X != e {
 				return true
@@ -126,6 +133,8 @@ func shares(t types.Type) bool {
 			}
 		}
 		return false
+	case *types.Array:
+		return shares(t.Elem())
 	}
 	return true
 }
@@ -161,7 +170,10 @@ func (s *source) takes(call *ast.CallExpr, i int) bool {
 	if _, library := t.libraryCall(call.Fun); library != nil {
 		return true
 	}
-	fn, _ := t.function(call.Fun)
+	fn, _ := t.function(withoutTypes(call.Fun))
+	if fn != nil && onlyReading[fn.FullName()] {
+		return true
+	}
 	if fn == nil || fn.Signature().Variadic() || i >= fn.Signature().Params().Len() {
 		return false
 	}

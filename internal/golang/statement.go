@@ -401,7 +401,7 @@ func (t *translator) store(e ast.Expr, v value) error {
 		return t.unsupported("an assignment to "+t.describe(e), e.Pos())
 	}
 	if to.given != "" {
-		if err := t.overwrites(to.of, e.Pos()); err != nil {
+		if err := t.overwrites(to.array, to.of, e.Pos()); err != nil {
 			return err
 		}
 		t.setsUnread(to.given, to.of)

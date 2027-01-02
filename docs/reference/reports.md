@@ -119,7 +119,7 @@ Each command that takes `--json` prints exactly one JSON document on stdout, wha
 - `mutate --json` and `mutate --report` write [the mutate report](#the-mutate-report).
 - `discover --json` and `discover --report` write [the discover report](#the-discover-report).
 - `prove --json` and `prove --report` write [the prove report](#the-prove-report).
-- `env up --json`, `env down --json` and `env status --json` write [the env report](#the-env-report).
+- `env up --json`, `env down --json`, `env status --json` and `env clean --json` write [the env report](#the-env-report).
 - `drivers pin --json`, `report show --json` and `version --json` write [the other reports](#the-other-reports).
 
 Every document has `result`, the outcome's name, and `exit_code`, the [exit code](#exit-codes): `passed` (0), `failed` (1), `error` (2), `invalid` (3) or `integrity_violation` (4), unless a report's own table names other values.
@@ -164,6 +164,7 @@ Every local report, one that stops early included, has `trust` and `summary`.
 | `dirty_at_start` | list of [steps](#steps) | with [invariants](../guides/specifications.md#environment-invariants), when one didn't hold | the invariant steps that didn't pass before the first scenario, in a local or an authoritative report |
 | `fixtures` | list of objects | with [fixtures](../guides/specifications.md#fixtures) | [Fixtures](#fixtures) |
 | `app_log_secrets` | object | with `app_logs` in the binding | [Application logs](#application-logs) |
+| `excludes_never_seen` | list of objects | on a run of every scenario that left none NOT_RUN, when there are any | each text or pattern that an `excludes` rules out and no answer of the run held, as `excludes`, with the `steps` that exclude it ([Matchers](specifications.md#matchers)) |
 | `instances` | object | on [instances](../guides/parallel-instances.md) | [Instances](#instances) |
 | `unsettled_proof_files` | number | in local mode, with `provenance` | how many [proof](proofs.md) files the manifest lists, none of whose proofs a run settles; `report verdict --mode local` names it in `ACCEPTED` when it isn't 0, and refuses a report without it (feature `report.unsettled_proofs`) |
 
@@ -261,8 +262,8 @@ A restart:
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
-| `after` | text | | where the driver stopped: `<scenario>/<step>` at a step, or `<scenario>/close <handle>` while Proctor closed a handle after the scenario's steps, `<handle>` being its `as` name or `(unnamed)` (feature `drivers.restart_at_close`) |
-| `before` | text | | the scenario, the table row as `<table>/<row>`, or `invariants after <scenario or row>`, it was started again before |
+| `after` | text | | where the driver stopped: `<scenario>/<step>` at a step, or `<scenario>/close <handle>` while Proctor closed a handle after the scenario's steps, `<handle>` being its `as` name or `(unnamed)` (feature `drivers.restart_at_close`), or `checking <specification>: scenario <id> steps[<n>]` when it didn't answer while the steps were checked |
+| `before` | text | | the scenario, the table row as `<table>/<row>`, or `invariants after <scenario or row>`, it was started again before, or `checking it once more` |
 | `at` | text | | when, in RFC 3339 |
 | `result` | text | | `restarted` or `failed` |
 | `message` | text | when there is one | what happened |
@@ -274,6 +275,7 @@ Each entry of `scenarios` is a scenario or a table case.
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `instance` | number | on instances | the instance it ran on |
+| `round` | number | with `run --repeat` | the round it ran in, from 1; `summary` counts a scenario once, with its worst round |
 | `id`, `name` | text | | its `id` and `name` |
 | `specification` | text | | the specification file's path |
 | `table` | text | a table case | its table's `id` ([Tables](#tables)) |
@@ -305,6 +307,7 @@ A handle the scenario opened ([Handles](driver-protocol.md#handles)):
 | Field | Type | When | Meaning |
 |---|---|---|---|
 | `instance` | number | on instances | the instance it ran on |
+| `round` | number | with `run --repeat` | the round it ran in, from 1; `summary` counts a scenario once, with its worst round |
 | `id`, `name` | text | | its `id` and `name` |
 | `specification` | text | | the specification file's path |
 | `columns` | list of text | | its columns |
@@ -367,7 +370,7 @@ A repeated step's `message` names the repetition that didn't pass, and its `asse
 | `redacted` | list of text | when it shows a value as `[redacted]` because of its path | why each such value is hidden, such as `$.body.password is hidden because its name holds "password"`, `… because redaction.json_paths lists $.body.pin` or `… because the operation's redact list names it`, at most 5 and a count of the rest, which the terminal adds after the assertion (feature `report.assertion_redacted`) |
 | `differences` | list of text | below | where the value differs |
 
-`differences` is given on a failed `equal` on a list, an object or a text that is long (80 bytes or more) or holds a line break, a failed `unordered`, a failed `matches` and a failed `any`, for its closest element (feature `report.claim_differences`). A failed `equal` whose path holds a literal list index, such as `$.body.tools[3].name`, also gets a first line when the expected value sits at another index of that list, whether the path's value differs or isn't there: `$.body.tools[3].name: the expected value is at $.body.tools[4].name, another element of the list $.body.tools; if the step doesn't check the list's order, claim the element instead with any: { $.body.tools: { name: "search" } }`, naming up to three such places, and with the path after the index as the claim's key when it starts with a name (feature `report.equal_elsewhere`). It says where the value differs, at most 10 lines and a count of the rest, such as `$.ports[0]: expected "8000:8000", got "127.0.0.1:8000:8000"`, `$.files: missing "k" (expected element [10])` or `the pattern stops matching at line 5, column 12 (byte 56 of 93), after …, at …`, with each value cut at 100 bytes and hidden as `expected` and `actual` are. A place inside a hidden value, on either side, is moved to the value's start, so no part of it shows; a pattern that holds a hidden value, such as a saved secret, doesn't say where it stops, which would tell how much of the value the text holds; and an assertion whose path is hidden by its name or a redaction list has none. A pattern that starts with `.*` or `(?s).*` matches the start of any text, so its `differences` say instead where the rest of the pattern gets furthest, starting anywhere the `.*` reaches: `the rest of the pattern, after its leading .*, gets furthest from line 33, column 8 (byte 480 of 1001) to line 33, column 38 (byte 510 of 1001), after …, at …`, `matches from … to the text's end, … and expects more after …` or `starts nowhere in the text`; without `(?s)`, `.*` reaches only the first line. A stretch that starts in a hidden value isn't placed, since its place would tell how the value ends (feature `report.leading_wildcard_differences`). A pattern with a `.*` or `.+` further on, such as `(?s)order.*paid.*sent`, names the first text it needs after one of them that the text doesn't hold there: `the pattern needs "sent" after a .*, and the text doesn't hold it past line 2, column 13 (byte 28 of 50), after …, where what comes before that .* can first end`, or, without `(?s)`, `the text holds it only on a later line`. When it isn't such a text that is missing, as with `(?:paid|sent)` or `[0-9]+`, the line says how far the pattern matches, as above (feature `report.missing_text_differences`). The terminal prints them under the assertion, and cuts an `expected` or `actual` longer than 200 bytes there, saying its full length, which the report keeps whole up to 64 KiB of JSON (`expected_cut`, `actual_cut`) (feature `report.assertion_differences`).
+`differences` is given on a failed `equal` on a list, an object or a text that is long (80 bytes or more) or holds a line break, a failed `unordered`, a failed `matches` and a failed `any`, for its closest element (feature `report.claim_differences`). A failed `contains` on a text that long says which part of the expected text is there, where, and the line that holds it with the lines around it, or, when no 3 characters in a row are there, how the text ends (feature `report.nearest_text`). A failed claim on how a program ended, `$.exited`, `$.exit_code` or `$.signal`, first gets how its error output, its output or its screen ends, or that the output was cut and what the kept part ends with, and the message of any failed claim on a program that Proctor stopped for its time limit says so, and after how long (feature `report.program_ending`). A failed `equal` whose path holds a literal list index, such as `$.body.tools[3].name`, also gets a first line when the expected value sits at another index of that list, whether the path's value differs or isn't there: `$.body.tools[3].name: the expected value is at $.body.tools[4].name, another element of the list $.body.tools; if the step doesn't check the list's order, claim the element instead with any: { $.body.tools: { name: "search" } }`, naming up to three such places, and with the path after the index as the claim's key when it starts with a name (feature `report.equal_elsewhere`). It says where the value differs, at most 10 lines and a count of the rest, such as `$.ports[0]: expected "8000:8000", got "127.0.0.1:8000:8000"`, `$.files: missing "k" (expected element [10])` or `the pattern stops matching at line 5, column 12 (byte 56 of 93), after …, at …`, with each value cut at 100 bytes and hidden as `expected` and `actual` are. A place inside a hidden value, on either side, is moved to the value's start, so no part of it shows; a pattern that holds a hidden value, such as a saved secret, doesn't say where it stops, which would tell how much of the value the text holds; and an assertion whose path is hidden by its name or a redaction list has none. A pattern that starts with `.*` or `(?s).*` matches the start of any text, so its `differences` say instead where the rest of the pattern gets furthest, starting anywhere the `.*` reaches: `the rest of the pattern, after its leading .*, gets furthest from line 33, column 8 (byte 480 of 1001) to line 33, column 38 (byte 510 of 1001), after …, at …`, `matches from … to the text's end, … and expects more after …` or `starts nowhere in the text`; without `(?s)`, `.*` reaches only the first line. A stretch that starts in a hidden value isn't placed, since its place would tell how the value ends (feature `report.leading_wildcard_differences`). A pattern with a `.*` or `.+` further on, such as `(?s)order.*paid.*sent`, names the first text it needs after one of them that the text doesn't hold there: `the pattern needs "sent" after a .*, and the text doesn't hold it past line 2, column 13 (byte 28 of 50), after …, where what comes before that .* can first end`, or, without `(?s)`, `the text holds it only on a later line`. When it isn't such a text that is missing, as with `(?:paid|sent)` or `[0-9]+`, the line says how far the pattern matches, as above (feature `report.missing_text_differences`). The terminal prints them under the assertion, and cuts an `expected` or `actual` longer than 200 bytes there, saying its full length, which the report keeps whole up to 64 KiB of JSON (`expected_cut`, `actual_cut`) (feature `report.assertion_differences`).
 
 A step whose telemetry holds a known credential or secret FAILs with reason `secret_in_telemetry`, and one whose read of a fake service holds one in what the application sent with `secret_sent_to_fake`, each with one `secret_scan` assertion per place (at most 20), whose `target` is the path and `actual` `[redacted]`.
 
@@ -455,7 +458,7 @@ A run on [instances](../guides/parallel-instances.md) adds `instance` (its numbe
 | `prepare` | object | with a `prepare` script | its run, as an instance's `up` |
 | `prepare_problem` | text | when `prepare` failed, so no instance started | why |
 | `runs` | list of objects | | one per instance, below |
-| `timing` | object | in a local run that took its instances and reached its end | where the time went, in milliseconds: `checking_ms`, from the start of the command to `prepare` without the wait for other runs, for reading and checking the suite and asking its drivers; `prepare_ms`; `up_ms`, the longest `up` of an instance, with the `down` that ran first when there was one; `waited_ms`, the wait for other runs, for instance numbers and for `prepare`; and `scenarios_ms`, the longest an instance took for its drivers, fixtures and scenarios ([When getting ready is the slow part](../guides/environments.md#when-getting-ready-is-the-slow-part)) |
+| `timing` | object | in a local run that took its instances and reached its end | where the time went, in milliseconds: `checking_ms`, from the start of the command to `prepare` without the wait for other runs, for reading and checking the suite and asking its drivers; `prepare_ms`; `up_ms`, the longest `up` of an instance, with the `down` that ran first when there was one, not counting one added later; `waited_ms`, the wait for other runs, for instance numbers and for `prepare`; and `scenarios_ms`, the longest an instance took for its drivers, fixtures and scenarios ([When getting ready is the slow part](../guides/environments.md#when-getting-ready-is-the-slow-part)) |
 
 An instance:
 
@@ -471,7 +474,9 @@ An instance:
 | `recovered_down` | object | when the run before on that number never finished its own `down` | the same fields, for the `down` run first |
 | `left_running` | list of text | when there are any | each process `up` or `down` left in their process group, as `name (pid N)`, still running a second after `down` ended, which Proctor then stopped |
 | `kept` | boolean | | `true` when the run ran against an instance [kept up](../guides/environments.md#keep-an-environment-up) by `proctor env up`, with `--reuse-instance`, without `prepare`, `up` or `down`, and the instance stays up |
-| `problem` | text | when it didn't start | why, given once for the scenarios NOT_RUN `instance_not_started` on it |
+| `added_after_ms` | number | when the run [added it](../guides/parallel-instances.md#how-many-instances) later | the time from the run's start until Proctor began to start it |
+| `gone_on_without` | boolean | when true | the run added this instance, it didn't start or never got ready, and the run went on without it, so its `problem` isn't one of the run |
+| `problem` | text | when it didn't start | why, given once for the scenarios NOT_RUN `instance_not_started` on it; for an instance added later, the run went on without it and its result didn't change |
 
 ### The authoritative report
 
@@ -537,6 +542,7 @@ A [rehearsal](../guides/ci-github.md#rehearsing-a-run)'s report has the same fie
 | `errors` | list of text | `validate`, when it was refused before it read the configuration, or the drivers couldn't check the steps | why ([Errors](#errors)) |
 | `os_note` | text | from a `validate` that passes, when a scenario's `os` doesn't list this system | how many scenarios a run here leaves NOT_RUN, and the systems they name ([Scenarios for one system](../guides/specifications.md#scenarios-for-one-system)) |
 | `notes` | list of text | from a `validate` that passes, when there are any | what the specifications rest on that may differ on another machine, and protected files without a code owner, and with `--commit` proofs an authoritative run refuses ([What validate notes](cli.md#what-validate-notes)) |
+| `selection` | object | with `--only` | as in the run report: `only`, `selected` and `total`; `result` is then `partial` instead of `passed` |
 | `git`, `note` | boolean, text | outside Git | `false`, and a note that the folder was read as it is |
 
 `report`:
@@ -721,16 +727,18 @@ A `value` is always text: `nil` or `not nil` for an error or a pointer, `true`, 
 
 ### The env report
 
-`env up --json`, `env down --json` and `env status --json` ([Keep an environment up](../guides/environments.md#keep-an-environment-up)) print it on stdout instead of their lines, and their messages still go to stderr (feature `env.json`):
+`env up --json`, `env down --json`, `env status --json` and `env clean --json` ([Keep an environment up](../guides/environments.md#keep-an-environment-up)) print it on stdout instead of their lines, and their messages still go to stderr (feature `env.json`):
 
 | Field | Type | When | Meaning |
 |---|---|---|---|
-| `command` | text | | `env up`, `env down` or `env status` |
+| `command` | text | | `env up`, `env down`, `env status` or `env clean` |
 | `result`, `exit_code` | text, number | | as in the run report: `passed` and 0 when the command did what it was asked |
 | `aborted` | boolean | `env up`, when an interrupt stopped it before the instance was kept up | `true`; the instance isn't kept up (feature `env.aborted`) |
 | `errors` | list of text | when there are any | each message the command wrote on stderr, such as a refusal or a script that failed ([Errors](#errors)) |
 | `instances` | object | `env up` once it took a number; `env down` once it read the configuration | [Instances](#instances): `env up`'s one instance, with `kept: true` once it is kept up, and each instance `env down` ran `down` for, none when nothing was kept up; `specifications` is empty |
 | `status` | list of objects | `env status`, when it read the configuration | each of the project's instances that is up, below; empty when none is |
+| `checkouts` | list of objects | `env status`, when it read the configuration | the folder each of the project's checkouts keeps, below |
+| `removed` | list of objects | `env clean`, when it read the configuration | each folder it removed, below; empty when none was |
 
 An instance `env status` lists:
 
@@ -742,6 +750,17 @@ An instance `env status` lists:
 | `kept_problem` | text | when its record of being kept up can't be read | why |
 | `left_up` | boolean | when true | a run or `env up` started it and never ran its `down`; the next one to take the number runs `down` first |
 | `in_use` | boolean | when true | a run holds its number now |
+
+A folder in `checkouts` or `removed`:
+
+| Field | Type | When | Meaning |
+|---|---|---|---|
+| `checkout` | text | when it can be told | the checkout's path |
+| `folder`, `bytes` | text, number | | the folder, and the size of the files in it |
+| `last_used` | text | when it is recorded | when a command last used the folder |
+| `this_checkout` | boolean | when true | the command runs in this checkout |
+| `gone` | boolean | when true | the checkout no longer exists |
+| `problem` | text | when there is one | the folder's checkout can't be told, so Proctor never removes it; its removal hasn't finished, which the next one does; or a part of it can't be read, so `bytes` is too low |
 
 ### The other reports
 

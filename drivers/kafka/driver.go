@@ -31,7 +31,6 @@ const (
 	MaxHeaders    = 64
 	MaxTopicName  = 249
 	MaxGroupName  = 255
-	CallTimeout   = 10 * time.Second
 	ReadyAttempt  = 3 * time.Second
 	excerptBytes  = 4096
 	ruleArgs      = "KAFKA-01"
@@ -284,7 +283,6 @@ func (d *Driver) Configure(ctx context.Context, p protocol.ConfigureParams) erro
 	cl, err := kgo.NewClient(b.options(
 		kgo.RequiredAcks(kgo.AllISRAcks()),
 		kgo.ProducerLinger(0),
-		kgo.RecordDeliveryTimeout(CallTimeout),
 		kgo.ProducerBatchMaxBytes(MaxRecord+(64<<10)),
 		kgo.ProducerBatchCompression(kgo.NoCompression()),
 	)...)
@@ -472,13 +470,6 @@ func (d *Driver) Shutdown() {
 	}
 }
 
-func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if _, ok := ctx.Deadline(); ok {
-		return context.WithCancel(ctx)
-	}
-	return context.WithTimeout(ctx, CallTimeout)
-}
-
 func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.CallResult, error) {
 	start := time.Now()
 	switch p.Op {
@@ -489,7 +480,7 @@ func (d *Driver) Call(ctx context.Context, p protocol.CallParams) (protocol.Call
 	if d.client == nil {
 		return protocol.CallResult{}, protocol.Errorf(protocol.CauseNotConfigured, "the kafka driver has no connection")
 	}
-	ctx, cancel := callContext(ctx)
+	ctx, cancel := protocol.CallContext(ctx)
 	defer cancel()
 	switch p.Op {
 	case OpProduce:

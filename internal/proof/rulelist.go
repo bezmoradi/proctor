@@ -9,14 +9,18 @@ import (
 
 type listView struct {
 	start, length, room, set Expr
-	text                     bool
+	text, held               bool
 	items                    []Item
 	memories                 []Variable
-	texts                    []textParts
+	inner                    []innerView
 	bytes                    []*big.Int
+	unread                   []string
 }
 
-type textParts struct{ lengths, bytes Variable }
+type innerView struct {
+	length, room, set Variable
+	of                *listView
+}
 
 type itemView struct {
 	list *listView
@@ -56,24 +60,55 @@ func (s scope) listOf(part string) (l List, first, isPart bool) {
 
 func (s scope) view(l List) (bound, error) {
 	ruled := func(part string, t Type) Expr { return s.ruled(Variable{Name: part, Type: t}, l.Within) }
-	v := &listView{start: number64(l.Start), length: ruled(l.Length, address), text: l.isText(), items: l.Items}
-	v.room = v.length
-	for _, i := range l.Items {
-		var found [3]Variable
-		for k, name := range []string{i.Memory, i.Length, i.Text}[:2*i.entries()-1] {
-			at := slices.IndexFunc(s.memories, func(m Variable) bool { return m.Name == name })
-			if at < 0 {
-				return bound{}, fmt.Errorf("the translated function has no memory for the items of %s", l.Name)
-			}
-			found[k] = s.memories[at]
-		}
-		v.memories, v.texts = append(v.memories, found[0]), append(v.texts, textParts{found[1], found[2]})
+	v, err := s.itemsOf(l.Name, l.Items, l.Unread)
+	if err != nil {
+		return bound{}, err
 	}
+	v.start, v.length, v.text = number64(l.Start), ruled(l.Length, address), l.isText()
+	v.room = v.length
 	if v.text {
 		return bound{list: v}, nil
 	}
 	v.room, v.set = ruled(l.Capacity, address), ruled(l.Set, Bool)
 	return bound{expr: v.set, orNull: true, list: v}, nil
+}
+
+func (s scope) itemsOf(name string, items []Item, unread []string) (*listView, error) {
+	v := &listView{items: items, unread: unread}
+	memory := func(name string) (Variable, bool) {
+		at := slices.IndexFunc(s.memories, func(m Variable) bool { return m.Name == name })
+		if at < 0 {
+			return Variable{}, false
+		}
+		return s.memories[at], true
+	}
+	for _, i := range items {
+		var parts []Variable
+		for _, part := range i.parts() {
+			m, found := memory(part)
+			if !found {
+				return nil, fmt.Errorf("the translated function has no memory for the items of %s", name)
+			}
+			parts = append(parts, m)
+		}
+		var inner innerView
+		switch {
+		case i.isText():
+			bytes, found := memory(i.Text)
+			if !found {
+				return nil, fmt.Errorf("the translated function has no memory for the texts in %s", name)
+			}
+			inner = innerView{length: parts[1], of: &listView{text: true, items: []Item{{Memory: i.Text}}, memories: []Variable{bytes}, inner: []innerView{{}}}}
+		case i.isList():
+			of, err := s.itemsOf(name+"[i]"+i.Name, i.Items, i.Unread)
+			if err != nil {
+				return nil, err
+			}
+			inner = innerView{length: parts[1], room: parts[2], set: parts[3], of: of}
+		}
+		v.memories, v.inner = append(v.memories, parts[0]), append(v.inner, inner)
+	}
+	return v, nil
 }
 
 func (s scope) read(t Term, inside Expr) {
@@ -173,11 +208,22 @@ func bindField(t Term, names scope) (bound, error) {
 	return b.item.list.item(t, b.item.at, path)
 }
 
+func (v itemView) indexed(t Term) (bound, error) {
+	isArray := slices.ContainsFunc(v.list.items, func(i Item) bool { return i.isWithin(v.path+"[0]") || i.isField(v.path+"[0]") })
+	if !isArray {
+		return bound{}, at(t, "%s is %s, which has no item to read by a number", t.Args[0].Text, itemKind)
+	}
+	if t.Args[1].Number == nil {
+		return bound{}, at(t, "%s is an array, and a rule reads its items with a whole number, such as %s[0]", t.Args[0].Text, t.Args[0].Text)
+	}
+	return v.list.item(t, v.at, v.path+"["+t.Args[1].Number.String()+"]")
+}
+
 func (v *listView) item(t Term, i Expr, path string) (bound, error) {
 	for k, item := range v.items {
 		if item.isField(path) {
-			if item.Text != "" {
-				return bound{list: v.textAt(k, i)}, nil
+			if !item.isPlain() {
+				return v.heldAt(k, i), nil
 			}
 			return scalar(t, v.leaf(k, i))
 		}
@@ -192,11 +238,16 @@ func (v *listView) item(t Term, i Expr, path string) (bound, error) {
 	return bound{}, at(t, "the items have no field %s that a rule can read; the fields are %s", strings.TrimPrefix(path, "."), strings.Join(known, ", "))
 }
 
-func (v *listView) textAt(k int, i Expr) *listView {
-	parts := v.texts[k]
-	out := &listView{start: v.leaf(k, i), length: itemAt(Read(parts.lengths), v.start, i), text: true, items: []Item{{Memory: parts.bytes.Name}}, memories: []Variable{parts.bytes}, texts: []textParts{{}}}
+func (v *listView) heldAt(k int, i Expr) bound {
+	inner := v.inner[k]
+	out := *inner.of
+	out.start, out.length, out.held = v.leaf(k, i), itemAt(Read(inner.length), v.start, i), true
 	out.room = out.length
-	return out
+	if out.text {
+		return bound{list: &out}
+	}
+	out.room, out.set = itemAt(Read(inner.room), v.start, i), itemAt(Read(inner.set), v.start, i)
+	return bound{expr: out.set, orNull: true, list: &out}
 }
 
 func scalar(t Term, e Expr) (bound, error) {
@@ -227,10 +278,13 @@ func (v *listView) itemType(k int) Type {
 }
 
 func (v *listView) isPlain() bool {
-	return len(v.items) == 1 && v.items[0].Name == "" && v.items[0].Text == ""
+	return len(v.items) == 1 && v.items[0].Name == "" && v.items[0].isPlain()
 }
 
 func bindOnLists(t Term, args []bound, names scope) (bound, error) {
+	if t.Op == "index" && len(args) == 2 && args[0].item != nil {
+		return args[0].item.indexed(t)
+	}
 	lists := map[string]int{"sameItems": 2, "apart": 2}
 	count := max(lists[t.Op], 1)
 	wanted := map[string]int{"len": 1, "sorted": 1, "index": 2, "count": 2, "sameItems": 2, "apart": 2, "slice": 3}[t.Op]
@@ -254,7 +308,7 @@ func bindOnLists(t Term, args []bound, names scope) (bound, error) {
 		return bindApart(t, args)
 	}
 	if !x.isPlain() {
-		return bound{}, at(t, "%s takes a list whose items are single values; compare fields with every", t.Op)
+		return bound{}, at(t, "%s takes a list whose items are numbers, characters or true and false; compare the items, or their fields, with every", t.Op)
 	}
 	switch t.Op {
 	case "count":
@@ -336,8 +390,11 @@ func bindApart(t Term, args []bound) (bound, error) {
 	if x.text || y.text {
 		return bound{}, at(t, "apart takes two lists; a text never changes, so sharing it means nothing")
 	}
+	if x.held || y.held {
+		return bound{}, at(t, "apart takes two lists that are a parameter, a result or a field of one, not a list that an item holds")
+	}
 	if !slices.EqualFunc(x.memories, y.memories, func(a, b Variable) bool { return memoryName(a.Name) == memoryName(b.Name) }) {
-		return bound{}, at(t, "apart takes two lists of the same kind; lists of different kinds never share memory")
+		return bound{}, at(t, "apart takes two lists whose items have the same type")
 	}
 	zero := numberOf(0)
 	behind := func(a, b *listView) Expr { return Apply(OpLe, Bool, Apply(OpAdd, address, a.start, a.room), b.start) }
@@ -356,6 +413,82 @@ func compareLists(t Term, a, b bound, names scope) (bound, error) {
 		same = sameText(a.list, b.list, names)
 	default:
 		return bound{}, at(t, "%s compares %s with %s, and a rule compares a list only with nil and a text only with a text, by == or !=; compare items with every", t.Op, kinds[0], kinds[1])
+	}
+	if t.Op == "!=" {
+		same = Not(same)
+	}
+	return bound{expr: same}, nil
+}
+
+type itemPart struct {
+	at   int
+	name string
+}
+
+func (v itemView) parts() []itemPart {
+	var out []itemPart
+	for k, item := range v.list.items {
+		if name, inside := item.partOf(v.path); inside {
+			out = append(out, itemPart{k, name})
+		}
+	}
+	return out
+}
+
+func (v itemView) part(name string) (at int, found bool) {
+	parts := v.parts()
+	k := slices.IndexFunc(parts, func(p itemPart) bool { return p.name == name })
+	if k < 0 {
+		return 0, false
+	}
+	return parts[k].at, true
+}
+
+func (v itemView) missing(other itemView) (field string, found bool) {
+	for _, p := range other.parts() {
+		if _, has := v.part(p.name); !has {
+			return p.name, true
+		}
+	}
+	return "", false
+}
+
+func compareItems(t Term, a, b bound, names scope) (bound, error) {
+	if a.item == nil || b.item == nil {
+		return bound{}, at(t, "%s compares %s with %s, and a rule compares an item with fields only with another one", t.Op, a.kind(), b.kind())
+	}
+	for i, v := range []*itemView{a.item, b.item} {
+		if field, found := fieldOf(v.list.unread, v.path); found {
+			return bound{}, at(t, "%s would compare the field %s of %s too, which a rule can't read; compare the other fields one by one", t.Op, field, t.Args[i].Text)
+		}
+	}
+	for i, v := range []*itemView{a.item, b.item} {
+		other := []*itemView{b.item, a.item}[i]
+		if field, lacks := v.missing(*other); lacks {
+			return bound{}, at(t, "%s compares two items with the same fields, and %s has no field %s", t.Op, t.Args[i].Text, field)
+		}
+	}
+	var held []Expr
+	for _, p := range a.item.parts() {
+		x, y := a.item.list, b.item.list
+		k, _ := b.item.part(p.name)
+		switch one, two := x.items[p.at], y.items[k]; {
+		case one.isList() || two.isList():
+			return bound{}, at(t, "%s would compare the list %s of %s too, and Go has no %s for lists; compare the other fields one by one, and the items of the list with every", t.Op, p.name, t.Args[0].Text, t.Op)
+		case one.isText() != two.isText() || x.itemType(p.at) != y.itemType(k):
+			return bound{}, at(t, "%s compares two items whose fields have the same types, and the field %s of %s has another type than that of %s", t.Op, p.name, t.Args[0].Text, t.Args[1].Text)
+		case one.isText():
+			held = append(held, sameText(x.heldAt(p.at, a.item.at).list, y.heldAt(k, b.item.at).list, names))
+		default:
+			held = append(held, Apply(OpEq, Bool, x.leaf(p.at, a.item.at), y.leaf(k, b.item.at)))
+		}
+	}
+	if len(held) == 0 {
+		return bound{}, at(t, "%s has no field to compare in %s and %s", t.Op, t.Args[0].Text, t.Args[1].Text)
+	}
+	same := held[0]
+	for _, h := range held[1:] {
+		same = Both(same, h)
 	}
 	if t.Op == "!=" {
 		same = Not(same)

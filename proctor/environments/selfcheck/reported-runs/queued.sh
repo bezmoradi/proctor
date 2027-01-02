@@ -62,17 +62,20 @@ waits() {
 }
 ends() {
 	wait "$(cat "$tmp/$1.pid")"
-	echo "$1: exit $?, said $(grep -c ': waiting: ' "$tmp/$1.err") times that it waits, $(sed -n 's/^\(RESULT: [A-Z ]*\) (.*/\1/p' "$tmp/$1.out")"
+	echo "$1: exit $?, said $(grep -c ': waiting: ' "$tmp/$1.err") times that it waits and $(grep -c ': the wait is over, after [0-9]' "$tmp/$1.err") that it is over, $(sed -n 's/^\(RESULT: [A-Z ]*\) (.*/\1/p' "$tmp/$1.out")"
 }
 
 start first run --instances 2
 until_there "$tmp/began-1"
 until_there "$tmp/began-two"
 start second run
+waits second
 start rehearsed run --authoritative --rehearse --base HEAD --report "$tmp/report.json"
+waits rehearsed
 start mutants mutate
+waits mutants
 start campaign discover
-for name in second rehearsed mutants campaign; do waits "$name"; done
+waits campaign
 echo 'who asked for a number is refused:'
 say 'run --instances 1' 'none of 1 to 2 is free|instances 1 and 2 are held by another run|RESULT: [A-Z]+' env lines=3 proctor run --instances 1 --no-progress
 say 'env up' 'none of 1 to 2 is free' proctor env up

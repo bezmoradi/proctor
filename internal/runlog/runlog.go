@@ -18,21 +18,25 @@ import (
 const (
 	MaxBytes    = 16 << 20
 	forAllLines = MaxBytes / 2
+	forMost     = MaxBytes - 1<<20
 	probeBytes  = 4
 	mostProbes  = 100
 
 	MaxOutput = 1 << 20
 	MaxNote   = 4 << 10
 
+	alwaysKept  slog.Level = 50
 	nothingMore slog.Level = 100
 )
 
 const (
-	halfFull = "this log is half full, so from here it holds only what didn't pass"
+	halfFull = "this log is half full, so from here it holds only what didn't pass and how far the run is"
+	nearFull = "this log is nearly full, so from here it holds only how far the run is and how it ends"
 	allFull  = "this log is full, so it ends here"
 )
 
 type Log struct {
+	turn  sync.Mutex
 	mu    sync.Mutex
 	level slog.LevelVar
 	file  *os.File
@@ -47,7 +51,38 @@ func New(file *os.File, clean func(string) string) *Log {
 }
 
 func (l *Log) Handler() slog.Handler {
-	return slog.NewJSONHandler(l, &slog.HandlerOptions{Level: &l.level})
+	return inTurn{Handler: slog.NewJSONHandler(l, &slog.HandlerOptions{Level: &l.level, ReplaceAttr: shownLevel}), turn: &l.turn}
+}
+
+type inTurn struct {
+	slog.Handler
+	turn *sync.Mutex
+}
+
+func (h inTurn) Handle(ctx context.Context, line slog.Record) error {
+	h.turn.Lock()
+	defer h.turn.Unlock()
+	if !h.Enabled(ctx, line.Level) {
+		return nil
+	}
+	return h.Handler.Handle(ctx, line)
+}
+
+func (h inTurn) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return inTurn{Handler: h.Handler.WithAttrs(attrs), turn: h.turn}
+}
+
+func (h inTurn) WithGroup(name string) slog.Handler {
+	return inTurn{Handler: h.Handler.WithGroup(name), turn: h.turn}
+}
+
+func Kept(level slog.Level) slog.Level { return alwaysKept + level }
+
+func shownLevel(groups []string, a slog.Attr) slog.Attr {
+	if level, ok := a.Value.Any().(slog.Level); ok && len(groups) == 0 && level >= alwaysKept {
+		a.Value = slog.AnyValue(level - alwaysKept)
+	}
+	return a
 }
 
 func (l *Log) Write(line []byte) (int, error) {
@@ -64,13 +99,19 @@ func (l *Log) Write(line []byte) (int, error) {
 		l.stop(fmt.Errorf("a line can't be read back: %w", err))
 		return 0, l.err
 	}
+	level := l.level.Level()
+	if level < alwaysKept && len(l.text)+len(kept) > forMost {
+		l.level.Set(alwaysKept)
+		l.add(note(nearFull))
+		return len(line), l.err
+	}
 	if len(l.text)+len(kept) > MaxBytes {
 		l.level.Set(nothingMore)
 		l.add(note(allFull))
 		return len(line), l.err
 	}
 	l.add(kept)
-	if len(l.text) > forAllLines && l.level.Level() < slog.LevelWarn {
+	if len(l.text) > forAllLines && level < slog.LevelWarn {
 		l.level.Set(slog.LevelWarn)
 		l.add(note(halfFull))
 	}

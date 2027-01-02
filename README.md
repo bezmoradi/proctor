@@ -70,7 +70,7 @@ It writes a starting `proctor/` folder with five files and prints the next steps
 project: my-api
 manifest: manifest.yaml
 requires:
-  proctor: "0.32"   # the release series of the proctor that ran init
+  proctor: "<series>"   # the release series of the proctor that ran init, such as "0.32"
 drivers:
   http: { official: http }
 identities:

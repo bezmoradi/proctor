@@ -28,6 +28,7 @@ type spot struct {
 	index  proof.Expr
 	of     types.Type
 	field  string
+	array  types.Type
 	leaves span
 	at     token.Pos
 }
@@ -67,6 +68,9 @@ func (t *translator) spot(e ast.Expr) (*spot, error) {
 	switch e := ast.Unparen(e).(type) {
 	case *ast.IndexExpr:
 		of := t.src.info.TypeOf(e.X)
+		if isArray(of) {
+			return t.spotInArray(e)
+		}
 		if !isList(of) {
 			return nil, nil
 		}
@@ -107,6 +111,30 @@ func (t *translator) spot(e ast.Expr) (*spot, error) {
 	return nil, nil
 }
 
+func (t *translator) spotInArray(e *ast.IndexExpr) (*spot, error) {
+	s, err := t.spot(e.X)
+	if s == nil || err != nil {
+		return nil, err
+	}
+	l := t.src.layoutOf(s.of)
+	i, constant := t.src.constantIndex(e.Index)
+	if !constant || !l.known {
+		return nil, t.unsupported("an assignment to "+t.describe(e), e.Pos())
+	}
+	s.leaves = span{s.leaves.from + l.fields[i].from, s.leaves.from + l.fields[i].to}
+	s.array = outermost(s.array, s.of)
+	s.of = s.of.Underlying().(*types.Array).Elem()
+	s.field += indexName(i)
+	return s, nil
+}
+
+func outermost(array, of types.Type) types.Type {
+	if array != nil {
+		return array
+	}
+	return of
+}
+
 func (s *spot) address() proof.Expr { return plus(s.from.start, asNumber(s.index)) }
 
 func (t *translator) check(s *spot) {
@@ -129,7 +157,7 @@ func (t *translator) put(at token.Pos, spots []*spot, values []value) error {
 		if s == nil {
 			continue
 		}
-		if err := t.overwritesItem(s.memory, s.field, s.of, at); err != nil {
+		if err := t.overwritesItem(s, at); err != nil {
 			return err
 		}
 		for k, v := range s.memory.vars[s.leaves.from:s.leaves.to] {
@@ -372,7 +400,7 @@ func (t *translator) append(e *ast.CallExpr, of types.Type, into []proof.Variabl
 	if err != nil {
 		return value{}, err
 	}
-	if err := t.overwritesItem(m, "", m.of, e.Pos()); err != nil {
+	if err := t.overwritesItem(&spot{memory: m, of: m.of}, e.Pos()); err != nil {
 		return value{}, err
 	}
 	base, err := t.give(e.Args[0], of)
@@ -514,7 +542,7 @@ func (t *translator) copied(e *ast.CallExpr) (proof.Expr, error) {
 		if err != nil {
 			return err
 		}
-		if err := t.overwritesItem(into, "", into.of, e.Pos()); err != nil {
+		if err := t.overwritesItem(&spot{memory: into, of: into.of}, e.Pos()); err != nil {
 			return err
 		}
 		source, err := t.memory(itemOf(y.of), e.Pos())
@@ -547,7 +575,7 @@ func (t *translator) cleared(e *ast.CallExpr) error {
 		if err != nil {
 			return err
 		}
-		if err := t.overwritesItem(m, "", m.of, e.Pos()); err != nil {
+		if err := t.overwritesItem(&spot{memory: m, of: m.of}, e.Pos()); err != nil {
 			return err
 		}
 		from := listOf(x.parts)

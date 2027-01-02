@@ -2579,7 +2579,16 @@ func (d *stepDiff) compareAssertions(b, h *model.Expect, verify, never bool) {
 		head[a.label()] = append(head[a.label()], a)
 	}
 	baseList := assertionsOf(b)
-	moved := indexMoves(baseList, headList, taken)
+	moved := insertedMoves(baseList, headList, taken)
+	still := slices.Clone(taken)
+	for _, j := range moved {
+		still[j] = true
+	}
+	for i, j := range indexMoves(baseList, headList, still) {
+		if _, already := moved[i]; !already {
+			moved[i] = j
+		}
+	}
 	movedHead := map[int]bool{}
 	for _, j := range moved {
 		movedHead[j] = true
@@ -2796,8 +2805,8 @@ func (d *stepDiff) compareValues(b, h assertion, name string, weaker func(string
 			weaker("%s's pattern %s became %s; Proctor can't tell whether the new pattern accepts more, so any change counts as weaker", name, b.shown(), h.shown())
 		}
 	case "excludes":
-		bt, _, bok := model.TextList(b.value)
-		ht, _, hok := model.TextList(h.value)
+		bt, _, bok := model.Exclusions(b.value)
+		ht, _, hok := model.Exclusions(h.value)
 		if !bok || !hok {
 			if b.shown() != h.shown() {
 				weaker("%s %s became %s", name, b.shown(), h.shown())
@@ -2807,7 +2816,7 @@ func (d *stepDiff) compareValues(b, h assertion, name string, weaker func(string
 		var lost []string
 		for _, t := range bt {
 			if !excludedBy(t, ht) {
-				lost = append(lost, canonical(t))
+				lost = append(lost, canonical(t.Value()))
 			}
 		}
 		switch {
@@ -2843,16 +2852,16 @@ func containedBy(text string, now []string) bool {
 func newTexts(now, before []string) int {
 	n := 0
 	for _, t := range now {
-		if !excludedBy(t, before) {
+		if !slices.ContainsFunc(before, func(b string) bool { return b != "" && strings.Contains(t, b) }) {
 			n++
 		}
 	}
 	return n
 }
 
-func excludedBy(text string, now []string) bool {
+func excludedBy(was model.Exclusion, now []model.Exclusion) bool {
 	for _, t := range now {
-		if t != "" && strings.Contains(text, t) {
+		if t == was || !t.Pattern && !was.Pattern && t.Text != "" && strings.Contains(was.Text, t.Text) {
 			return true
 		}
 	}
@@ -2961,12 +2970,19 @@ func impliedBy(a assertion, rel string, held any, found bool, whole any) bool {
 		}
 		return true
 	case "excludes":
-		texts, _, ok := model.TextList(a.value)
+		texts, _, ok := model.Exclusions(a.value)
 		if !found || !ok || !literal(held) {
 			return false
 		}
 		for _, t := range texts {
-			if !literal(t) || expr.Decide("excludes", t, held, nil) != expr.Holds {
+			var re *regexp.Regexp
+			if t.Pattern {
+				var err error
+				if re, err = model.CompileExcluded(t.Text, t.Text); err != nil {
+					return false
+				}
+			}
+			if !literal(t.Text) || expr.Decide("excludes", t.Value(), held, re) != expr.Holds {
 				return false
 			}
 		}

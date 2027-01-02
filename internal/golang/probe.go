@@ -18,6 +18,7 @@ type place struct {
 	path  []int
 	kind  leafKind
 	group int
+	into  int
 }
 
 type insertion struct {
@@ -30,7 +31,7 @@ func (p place) String() string {
 	for i, step := range p.path {
 		steps[i] = strconv.Itoa(step)
 	}
-	return fmt.Sprintf("%s/%s/%d", strings.Join(steps, "."), p.kind, p.group)
+	return fmt.Sprintf("%s/%s/%d/%d", strings.Join(steps, "."), p.kind, p.group, p.into)
 }
 
 func written(places []place) string {

@@ -31,6 +31,7 @@ type script struct {
 	functions *functions
 	made      int
 	cells     int
+	around    uint64
 	table     bool
 	near      bool
 	dropped   bool

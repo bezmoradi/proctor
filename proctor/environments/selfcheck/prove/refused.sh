@@ -22,9 +22,9 @@ out:
 	return 1
 }
 
-func Nested(x [][]int) int { return len(x) }
+func Nested(x [][]error) int { return len(x) }
 
-func Array(x [3]int) int { return x[0] }
+func Array(x [3]error) bool { return x[0] == nil }
 
 func Errors(x []error) int { return len(x) }
 
@@ -32,7 +32,7 @@ func Pointers(x []*point) int { return len(x) }
 
 func Weightless(x []struct{}) int { return len(x) }
 
-func MakeNested(n int) int { return len(make([][]int, n)) }
+func MakeNested(n int) int { return len(make([][]error, n)) }
 
 func Item(x []int) int {
 	p := &x[0]

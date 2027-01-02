@@ -13,6 +13,8 @@ import (
 	"github.com/bezmoradi/proctor/protocol/duration"
 )
 
+const onlyFlag = "only"
+
 const refusesFlagValuesItself = "proctor.refuses-flag-values-itself"
 
 type givenValue struct {
@@ -76,6 +78,9 @@ func blankArg(args []string) string {
 
 func badFlagValue(name, kind, s string) string {
 	if strings.TrimSpace(s) == "" {
+		if name == "--"+onlyFlag {
+			return fmt.Sprintf("%s needs a value, got %q, so nothing was checked or run; name at least one scenario, or leave %s out to take them all", name, s, name)
+		}
 		return fmt.Sprintf("%s needs a value, got %q", name, s)
 	}
 	switch kind {

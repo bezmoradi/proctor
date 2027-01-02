@@ -122,7 +122,7 @@ func (f translation) mostWords(count int64) int64 {
 func mostSeen(variables []proof.Variable, lists []proof.List) int64 {
 	words := int64(len(variables))
 	for _, l := range lists {
-		words += int64(len(l.Items)) * 2 * (1 + mostListed)
+		words += int64(l.Entries()) * (1 + mostListed)
 	}
 	return words
 }
@@ -217,7 +217,7 @@ func answers(pipe io.Reader, cases []proof.Case, f translation) ([]proof.Outcome
 func (f translation) outcome(line string, i, count int) (proof.Outcome, error) {
 	body, ours := strings.CutPrefix(strings.TrimSuffix(line, "\n"), strconv.Itoa(i)+" ")
 	out, rest, ok := f.panicked(body)
-	w := &words{left: strings.Split(rest, " "), good: ours && ok, cells: f.Memories, inCase: count}
+	w := &words{left: strings.Split(rest, " "), good: ours && ok, cells: f.Memories, inCase: count, same: map[string]*big.Int{}}
 	if out.Panic == "" {
 		w.word("values")
 		out.Seen = w.seen(f.Results, f.Returned)
@@ -268,6 +268,7 @@ type words struct {
 	good   bool
 	cells  []proof.Variable
 	inCase int
+	same   map[string]*big.Int
 }
 
 func (w *words) seen(variables []proof.Variable, lists []proof.List) proof.Seen {
@@ -276,19 +277,29 @@ func (w *words) seen(variables []proof.Variable, lists []proof.List) proof.Seen 
 		out.Values[i] = w.value(v)
 	}
 	for _, l := range lists {
-		for _, item := range l.Items {
-			at := slices.IndexFunc(w.cells, func(m proof.Variable) bool { return m.Name == item.Memory })
-			if item.Text == "" {
-				out.Items = append(out.Items, w.memory(w.cells[at], w.count(mostListed)))
-				continue
-			}
-			lengths := w.memory(w.cells[at+1], w.count(mostListed))
-			bytes := w.memory(proof.Variable{Type: byteType}, w.count(mostListed))
-			out.Items = append(out.Items, lengths, bytes)
-		}
+		out.Items = append(out.Items, w.items(l.Items)...)
 	}
 	for _, m := range w.cells {
 		out.Memories = append(out.Memories, w.memory(m, w.inCase))
+	}
+	return out
+}
+
+func (w *words) items(list []proof.Item) []proof.Memory {
+	cells := func(name string) proof.Variable {
+		return w.cells[slices.IndexFunc(w.cells, func(m proof.Variable) bool { return m.Name == name })]
+	}
+	var out []proof.Memory
+	for _, item := range list {
+		switch {
+		case item.Text != "":
+			out = append(out, w.memory(cells(item.Length), w.count(mostListed)), w.memory(cells(item.Text), w.count(mostListed)))
+		case item.Capacity != "":
+			out = append(out, w.memory(cells(item.Length), w.count(mostListed)), w.memory(cells(item.Set), w.count(mostListed)))
+			out = append(out, w.items(item.Items)...)
+		default:
+			out = append(out, w.memory(cells(item.Memory), w.count(mostListed)))
+		}
 	}
 	return out
 }
@@ -328,8 +339,14 @@ func (w *words) count(most int) int {
 
 func (w *words) value(of proof.Variable) *big.Int {
 	n, ok := answeredValue(w.next(), w.next(), of)
-	w.good = w.good && ok
-	return n
+	if w.good = w.good && ok; !w.good {
+		return n
+	}
+	text := n.String()
+	if w.same[text] == nil {
+		w.same[text] = n
+	}
+	return w.same[text]
 }
 
 func answeredValue(kind, text string, of proof.Variable) (*big.Int, bool) {

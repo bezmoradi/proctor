@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/bezmoradi/proctor/protocol"
+	"github.com/bezmoradi/proctor/protocol/cabundle"
 	"github.com/bezmoradi/proctor/protocol/onejson"
 )
 
@@ -149,7 +148,7 @@ func (d *Driver) post(ctx context.Context, s *session, method string, body []byt
 		if ctx.Err() != nil {
 			return nil, protocol.Errorf(protocol.CauseTimeout, "%s: no answer from %s before the step's deadline", method, s.endpoint)
 		}
-		return nil, protocol.Errorf(protocol.CauseUnreachable, "%s: %s: %v%s", method, s.endpoint, withoutURL(err), tlsHint(err))
+		return nil, unreachable(err, fmt.Sprintf("%s: %s", method, s.endpoint))
 	}
 	return resp, nil
 }
@@ -340,16 +339,9 @@ func withoutURL(err error) string {
 	return err.Error()
 }
 
-func tlsHint(err error) string {
-	var unknown x509.UnknownAuthorityError
-	var invalid x509.CertificateInvalidError
-	var host x509.HostnameError
-	var verify *tls.CertificateVerificationError
-	switch {
-	case errors.As(err, &host):
-		return "; the certificate doesn't hold the host name base_url names"
-	case errors.As(err, &unknown), errors.As(err, &invalid), errors.As(err, &verify):
-		return "; set ca_bundle in the binding to the CA certificate that signs the server's certificate"
+func unreachable(err error, what string) *protocol.Error {
+	if advice := cabundle.Advice(err, cabundle.Setting("ca_bundle in the binding"), "base_url"); advice != "" {
+		return protocol.Lastingf(protocol.CauseUnreachable, "%s: %v; %s", what, withoutURL(err), advice)
 	}
-	return ""
+	return protocol.Errorf(protocol.CauseUnreachable, "%s: %v", what, withoutURL(err))
 }

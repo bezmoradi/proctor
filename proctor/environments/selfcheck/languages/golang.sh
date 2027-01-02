@@ -105,6 +105,36 @@ func Halves(n uint8) int {
 
 func Real(a float64) float64 { return a }
 
+type Rule struct{ Words []string }
+
+func Covers(rules []Rule, word string) bool {
+	for _, r := range rules {
+		if len(r.Words) > 0 && r.Words[0] == word {
+			return true
+		}
+	}
+	return false
+}
+
+func Wipe(rules []Rule) {
+	if len(rules) > 0 && len(rules[0].Words) > 0 {
+		rules[0].Words[0] = ""
+	}
+}
+
+type Shelf struct{ Size }
+
+type Size struct{ Wide, High int8 }
+
+func Fits(s []Shelf) bool { return len(s) == 2 && s[0].Size == s[1].Size }
+
+type Room struct {
+	Size  int64
+	Price float64
+}
+
+func Rooms(r []Room) bool { return len(r) == 2 && r[0].Size == r[1].Size }
+
 func Late(a int) int {
 	defer func() {}()
 	return a
@@ -118,6 +148,10 @@ if [ "$part" = lists ]; then
   - { id: WITHOUT-1, name: n, function: calc.Without, ensures: ["every(k, 0, len(result), result[k] != x)"], loops: [{ loop: "for _, v := range list", keeps: ["every(k, 0, len(out), out[k] != x)", "len(out) <= turns"] }] }
   - { id: MORE-1, name: n, function: calc.More, ensures: ["len(result) == len(list) + 2", "result[len(list)] == v"] }
   - { id: MORE-2, name: n, function: calc.More, ensures: ["result[len(list) + 1] > v"] }
+  - { id: COVERS-1, name: n, function: calc.Covers, ensures: ["len(rules) > 0 || !result"] }
+  - { id: WIPE-1, name: n, function: calc.Wipe, ensures: ["len(rules) < 2 || len(rules[1].Words) == 0 || after(rules)[1].Words[0] == rules[1].Words[0]"] }
+  - { id: FITS-1, name: n, function: calc.Fits, ensures: ["len(s) != 2 || result == (s[0] == s[1])"] }
+  - { id: ROOMS-1, name: n, function: calc.Rooms, ensures: ["!result || r[0] == r[1]"] }
 Y
 else
 	rules <<'Y'

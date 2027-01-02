@@ -68,8 +68,11 @@ func SameOwner(a, b account) bool { return a == b }
 func Named(a account) bool { return a.owner == 1.5 }
 
 func List(a int8) int8 {
-	b := [2]int8{a, 1}
-	return b[0]
+	b := [2]error{}
+	if b[0] != nil {
+		return 0
+	}
+	return a
 }
 G
 rules <<'Y'
@@ -86,7 +89,7 @@ rules <<'Y'
   - { id: OPENED-2, name: an unexported field of another package is kept, function: calc.Opened, requires: ["p.Coins == 0", "p.locked"], ensures: ["result.locked == p.locked"] }
   - { id: OWNER, name: structs with a fraction can't be compared, function: calc.SameOwner, ensures: ["true"] }
   - { id: NAMED, name: a fraction can't be read, function: calc.Named, ensures: ["true"] }
-  - { id: LIST, name: an array isn't translated, function: calc.List, ensures: ["true"] }
+  - { id: LIST, name: an array of errors isn't translated, function: calc.List, ensures: ["true"] }
   - { id: WHOLE-1, name: a rule on a whole struct, function: calc.Copy, ensures: ["a == a"] }
   - { id: OWNER-1, name: a rule on a fraction, function: calc.Charge, ensures: ["a.owner == after.owner"] }
   - { id: GONE-1, name: a rule on a field that isn't there, function: calc.Copy, ensures: ["a.middle == 0"] }

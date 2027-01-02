@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/bezmoradi/proctor/protocol"
 	"proctor/internal/model"
@@ -46,6 +47,20 @@ func (sess *session) ask(ctx context.Context, h *host, q *stepQuestion) {
 	}
 }
 
+func (sess *session) askTwice(ctx context.Context, h *host, q *stepQuestion) {
+	sess.ask(ctx, h, q)
+	if h.repo || !errors.Is(q.err, protocol.ErrTimeout) || ctx.Err() != nil {
+		return
+	}
+	rec := DriverRestart{After: "checking " + q.where, Before: "checking it once more", At: time.Now().UTC().Format(time.RFC3339Nano), Result: RestartDone}
+	if msg := sess.startAgain(ctx, h); msg != "" {
+		rec.Result, rec.Message = RestartFailed, sess.scrub.clean(msg)
+	} else {
+		sess.ask(ctx, h, q)
+	}
+	h.restarts = append(h.restarts, rec)
+}
+
 func driverCopies(h *host, steps, instances int) int {
 	if h.repo {
 		return 1
@@ -57,12 +72,20 @@ func driverCopies(h *host, steps, instances int) int {
 func (sess *session) askDriver(ctx context.Context, h *host, questions []*stepQuestion) {
 	hosts := make([]*host, driverCopies(h, len(questions), sess.opt.Instances))
 	hosts[0] = h
+	for i := range hosts[1:] {
+		hosts[i+1] = &host{name: h.name, official: h.official, mode: h.mode, path: h.path, policy: h.policy, conn: h.conn, secrets: h.secrets, further: true}
+	}
+	wanted := h.answers()
 	failures := make([]string, len(hosts))
 	var stopped error
 	var next atomic.Int64
 	askInTurn := func(by *host) error {
 		for i := int(next.Add(1)) - 1; i < len(questions); i = int(next.Add(1)) - 1 {
-			sess.ask(ctx, by, questions[i])
+			if by == h {
+				sess.askTwice(ctx, by, questions[i])
+			} else {
+				sess.ask(ctx, by, questions[i])
+			}
 			if questions[i].unanswered() {
 				return questions[i].err
 			}
@@ -74,10 +97,9 @@ func (sess *session) askDriver(ctx context.Context, h *host, questions []*stepQu
 			stopped = askInTurn(h)
 			return
 		}
-		by := &host{name: h.name, official: h.official, mode: h.mode, path: h.path, further: true}
-		hosts[i] = by
+		by := hosts[i]
 		defer by.closeKeepingStderr()
-		if failures[i] = sess.startCopy(ctx, h, by); failures[i] != "" {
+		if failures[i] = sess.startCopy(ctx, by, wanted); failures[i] != "" {
 			return
 		}
 		if err := askInTurn(by); err != nil {
@@ -92,7 +114,7 @@ func (sess *session) askDriver(ctx context.Context, h *host, questions []*stepQu
 			q.asked, q.err = true, stopped
 			continue
 		}
-		sess.ask(ctx, h, q)
+		sess.askTwice(ctx, h, q)
 		if q.unanswered() {
 			stopped = q.err
 		}
@@ -106,18 +128,24 @@ func (sess *session) askDriver(ctx context.Context, h *host, questions []*stepQu
 	}
 }
 
-func (sess *session) startCopy(ctx context.Context, h, by *host) string {
+func (sess *session) startCopy(ctx context.Context, by *host, wanted startAnswers) string {
 	var probs problems
-	sess.start(ctx, by, h.policy, h.conn, h.secrets, &probs)
+	sess.start(ctx, by, by.policy, by.conn, by.secrets, &probs)
 	switch {
 	case len(probs.msgs) > 0:
 		return strings.Join(probs.msgs, "; ")
-	case !by.answersLike(h):
+	case !reflect.DeepEqual(by.answers(), wanted):
 		return "its hello, operations or policy entries differ from the first one's"
 	}
 	return ""
 }
 
-func (h *host) answersLike(first *host) bool {
-	return reflect.DeepEqual(h.hello, first.hello) && reflect.DeepEqual(h.ops, first.ops) && reflect.DeepEqual(h.entries, first.entries)
+type startAnswers struct {
+	hello   protocol.HelloResult
+	ops     map[string]protocol.Operation
+	entries map[string]protocol.PolicyEntry
+}
+
+func (h *host) answers() startAnswers {
+	return startAnswers{hello: h.hello, ops: h.ops, entries: h.entries}
 }

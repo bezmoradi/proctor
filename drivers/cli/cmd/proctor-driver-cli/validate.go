@@ -12,6 +12,7 @@ import (
 	"github.com/bezmoradi/proctor/protocol"
 	"github.com/bezmoradi/proctor/protocol/jsonpath"
 	"github.com/bezmoradi/proctor/protocol/pattern"
+	"github.com/bezmoradi/proctor/protocol/plural"
 	"github.com/bezmoradi/proctor/protocol/refs"
 	"proctor/drivers/cli/terminal"
 )
@@ -296,7 +297,7 @@ func (v *validation) checkExtra(args map[string]any, c *command) []string {
 		v.add(argsRule, "$.with.args", "command %s takes no arguments from a step (extra_args is 0); its fixed args are %s", c.Name, show(c.Args))
 		return nil
 	case len(list) > c.ExtraArgs:
-		v.add(argsRule, "$.with.args", "command %s takes at most %d arguments from a step (extra_args), not %d", c.Name, c.ExtraArgs, len(list))
+		v.add(argsRule, "$.with.args", "command %s takes at most %s from a step (extra_args), not %d", c.Name, plural.Count(c.ExtraArgs, "argument"), len(list))
 		return nil
 	}
 	var out []string

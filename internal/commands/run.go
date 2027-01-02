@@ -38,6 +38,7 @@ type runOptions struct {
 	reuse                               int
 	envVars                             []string
 	only                                []string
+	repeat                              int
 	rerunFailed                         string
 	screenshots                         string
 	instances                           int
@@ -144,13 +145,14 @@ func newRunCmd(stdout, stderr io.Writer) *cobra.Command {
 	f.BoolVar(&o.noProgress, "no-progress", false, "don't write a line to stderr as each scenario finishes")
 	f.BoolVar(&o.brief, "brief", false, "print one line for each scenario that didn't pass, with its first failing or erroring step and that step's first failed assertion, expected and actual, then the RESULT line, and no progress lines; above RESULT a Time line, only when getting ready took longer than the scenarios and more than 10 seconds; for agents and scripts; not with --json")
 	f.StringVar(&o.approved, "approved-head", "", "with --authoritative: the pull request head (with --pr-head) or the tested commit (with --base) that a code owner approved, which the trusted job checked; only then does a run start cli commands while the tested commit makes protected changes or changes a file a command names (INT-23), and the run take the environment from the tested commit")
-	f.StringSliceVar(&o.only, "only", nil, "local mode only: run just these scenarios, tables, table cases or specification ids (comma-separated or repeated); the run is reported as partial")
+	f.StringSliceVar(&o.only, onlyFlag, nil, "local mode only: run just these scenarios, tables, table cases, or whole specifications by id or file (comma-separated or repeated); the run is reported as partial")
 	f.StringVar(&o.rerunFailed, "rerun-failed", "", "local mode only: run just the scenarios and table cases that didn't pass in this saved JSON report; the run is reported as partial")
 	f.IntVar(&o.instances, "instances", 0, "start this many instances of the environment, each taking the next specification from one shared queue, largest first, when it finishes one, and report them as one run; at most environment.instances.max, in an authoritative run the base commit's (default: chosen from that maximum, what the selection has to share out, the free instance numbers, and this computer's cores and available memory; 1 without a maximum)")
 	f.IntVar(&o.reuse, "reuse-instance", 0, "local mode: run against instance N, which proctor env up left up, without running prepare, up or down")
 	f.StringArrayVar(&o.envVars, "environment-var", nil, "with --authoritative: NAME=VALUE, or NAME to pass on Proctor's own value, given to the environment scripts the run starts, which get no other variable of Proctor's environment but PATH, HOME, TMPDIR, USER, LOGNAME, LANG, LC_ALL and Docker's variables, such as DOCKER_HOST; repeat it for each variable")
 	f.DurationVar(&o.upTimeout, "up-timeout", defaultUpTimeout, "time limit for each run of the prepare and up scripts")
 	f.DurationVar(&o.downTimeout, "down-timeout", defaultDownTimeout, "time limit for each run of the down script")
+	f.IntVar(&o.repeat, "repeat", 0, fmt.Sprintf("local mode only: run the selected scenarios this many times on the same instances, to see whether one fails only sometimes; each counts once, with its worst result, so a round that passes never hides one that failed; from 2 to %d", maxRepeat))
 	f.StringVar(&o.screenshots, "browser-screenshots", "", "local mode only: folder, outside the repository, where Proctor saves a PNG of the page when a browser step on a page fails or errors, and names it in the step's evidence; a screenshot isn't redacted and shows whatever the page showed ("+screenshotsRule+")")
 	f.StringVar(&o.received, "received", "", "folder, outside the repository and new or empty, for the received transcripts and logs of scenarios with transcript: true or approved_log: true (default: a new folder under $TMPDIR/proctor-received/<project>/)")
 	return cmd
@@ -194,18 +196,32 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	if o.brief && c.json {
 		return refuse("--brief and --json are two output forms; give one")
 	}
+	var farOut io.Writer
+	if o.brief && !o.noProgress {
+		farOut = stderr
+	}
 	o.noProgress = o.noProgress || o.brief
 	progress, endProgress := newProgress(stderr, o.noProgress)
 	defer endProgress()
 	if o.set("browser-screenshots") && o.authoritative {
 		return refuse("--browser-screenshots is for local runs: a screenshot shows whatever the page showed, including values the run typed and secrets, and can't be redacted the way a report's text is, so an authoritative run and its rehearsal never take one (" + screenshotsRule + ")")
 	}
-	if o.authoritative && (o.set("only") || o.set("rerun-failed")) {
+	if o.authoritative && (o.set(onlyFlag) || o.set("rerun-failed")) {
 		return refuse("--only and --rerun-failed are for local runs; an authoritative run always runs every listed scenario")
 	}
 	if o.rehearse && o.authoritative {
 		if name := ciVariable(); name != "" {
 			return refuse(name + " is set: --rehearse is for a machine outside CI, and its result is never authoritative; a CI job runs proctor run --authoritative without it")
+		}
+	}
+	if o.set("repeat") {
+		switch {
+		case o.authoritative:
+			return refuse("--repeat is for local runs; an authoritative run always runs every listed scenario once")
+		case o.repeat < 2 || o.repeat > maxRepeat:
+			return refuse(fmt.Sprintf("--repeat must be from 2 to %d", maxRepeat))
+		case o.set("received"):
+			return refuse("--repeat and --received don't go together: every round receives a transcript or log of its own, and only one can be approved")
 		}
 	}
 	if o.set("instances") && o.instances < 1 {
@@ -242,7 +258,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 			commitFlag = "--commit"
 		}
 		return runAuthoritative(ctx, authOptions{c: c, nearest: !o.set("config"), commit: o.commit, commitFlag: commitFlag, base: o.base, prHead: o.prHead, report: o.report, reportTo: &o.reportTo,
-			received: o.received, readyTimeout: o.readyTimeout, progress: progress, progressOut: stderr, progressOff: o.noProgress,
+			received: o.received, readyTimeout: o.readyTimeout, progress: progress, progressOut: stderr, progressOff: o.noProgress, farOut: farOut,
 			startTimeout: o.startTimeout, rehearse: o.rehearse, instances: o.instances,
 			approved: o.approved, brief: o.brief, event: o.githubEvent, envVars: given, upTimeout: o.upTimeout, downTimeout: o.downTimeout}, stdout, stderr)
 	}
@@ -290,7 +306,7 @@ func run(o runOptions, stdout, stderr io.Writer) (code int) {
 	}
 	opt := runner.Options{ReadyTimeout: o.readyTimeout, StartTimeout: o.startTimeout, InImages: o.inImages, Homes: runner.NewDriverHomes(true), Env: &runner.BindingEnv{}, RepoDir: repo.Dir(),
 		Checkout: repo.Dir(), ProtectedRoot: rep.ProtectedRoot, Screenshots: o.screenshots}
-	return runInstances(log.start(ctx, repo.Dir(), rep.ConfigPath), o, log, rep, repo.Dir(), opt, o.noProgress, stderr, emit)
+	return runInstances(log.start(ctx, repo.Dir(), rep.ConfigPath), o, log, rep, repo.Dir(), opt, o.noProgress, farOut, stderr, emit)
 }
 
 const screenshotsRule = "MODE-08"
@@ -387,6 +403,9 @@ func writeLocalRunDoc(w, stderr io.Writer, rep *integrity.Report, out *runner.Ou
 	}
 	if len(out.Fixtures) > 0 {
 		doc["fixtures"] = out.Fixtures
+	}
+	if len(out.Unseen) > 0 {
+		doc["excludes_never_seen"] = out.Unseen
 	}
 	if out.LogSecrets != nil {
 		doc["app_log_secrets"] = out.LogSecrets
@@ -755,8 +774,8 @@ func stoppedOutcome(rep *integrity.Report, code int, aborted bool, violations []
 
 const partialResult = "partial"
 
-func selectionKeys(sc model.Scenario, specID string) []string {
-	keys := []string{sc.ID, specID}
+func selectionKeys(sc model.Scenario, p, specID string) []string {
+	keys := []string{sc.ID, specID, p}
 	if sc.Case != nil {
 		keys = append(keys, sc.Case.Table, sc.Case.Label(), sc.Case.Label()+"/"+sc.ID)
 	}
@@ -771,7 +790,7 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 	want := map[string]bool{}
 	var order []string
 	add := func(id string) {
-		id = strings.TrimSpace(id)
+		id = strings.TrimPrefix(strings.TrimSpace(id), "./")
 		if id != "" && !want[id] {
 			want[id] = true
 			order = append(order, id)
@@ -822,7 +841,7 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		cp.Scenarios = nil
 		for _, sc := range f.Spec.Scenarios {
 			picked := false
-			for _, k := range selectionKeys(sc, specID) {
+			for _, k := range selectionKeys(sc, f.Path, specID) {
 				if want[k] {
 					matched[k] = true
 					picked = true
@@ -836,7 +855,7 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 		out = append(out, runner.SpecFile{Path: f.Path, Spec: &cp})
 		firstNamed := len(named)
 		for _, sc := range cp.Scenarios {
-			for _, k := range selectionKeys(sc, specID) {
+			for _, k := range selectionKeys(sc, f.Path, specID) {
 				if i := slices.Index(named, k); i >= 0 {
 					firstNamed = min(firstNamed, i)
 				}
@@ -869,18 +888,14 @@ func selectScenarios(rep *integrity.Report, only []string, rerun string) ([]runn
 	}
 	var problems []string
 	if len(unknown) > 0 {
-		msg := fmt.Sprintf("--only names %s, but no scenario, table, table case or specification has that id", strings.Join(unknown, ", "))
+		msg := fmt.Sprintf("--only names %s, but no scenario, table, table case or specification has that id or file", strings.Join(unknown, ", "))
 		var known []string
 		for _, f := range all {
-			known = append(known, rep.SpecIDs[f.Path])
 			for _, sc := range f.Spec.Scenarios {
-				known = append(known, sc.ID)
-				if sc.Case != nil {
-					known = append(known, sc.Case.Table, sc.Case.Label(), sc.Case.Label()+"/"+sc.ID)
-				}
+				known = append(known, selectionKeys(sc, f.Path, rep.SpecIDs[f.Path])...)
 			}
 		}
-		if s := didYouMean(otherCase(unknown, known)); s != "" {
+		if s := nearbyEach(unknown, known); s != "" {
 			msg += "; " + s
 		}
 		problems = append(problems, msg)

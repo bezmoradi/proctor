@@ -123,12 +123,21 @@ func (q *inquiry) memoryCandidates(p *point, isChanged func(string) bool) []Expr
 	}
 	for _, l := range p.loop.Lists {
 		for _, i := range l.Items {
-			if i.Text == "" || !isChanged(i.Memory) && !isChanged(i.Length) {
+			if i.isPlain() || !slices.ContainsFunc(i.parts(), isChanged) {
 				continue
 			}
 			k := number64("an item of " + l.Name)
-			start, length := i.textAt(Apply(OpAdd, address, number64(l.Start), k))
-			out = append(out, Apply(OpEvery, Bool, k, numberOf(0), number64(l.Capacity), Either(within(start, length, free), isConstantText(start, length))))
+			out = append(out, Apply(OpEvery, Bool, k, numberOf(0), number64(l.Capacity), i.keptAt(Apply(OpAdd, address, number64(l.Start), k), free)))
+		}
+	}
+	for _, l := range p.loop.Lists {
+		for _, outer := range l.Items {
+			for _, i := range heldIn([]List{{Items: outer.Items}}) {
+				if slices.ContainsFunc(i.parts(), isChanged) {
+					at := number64("an item of " + i.Memory)
+					out = append(out, Apply(OpEvery, Bool, at, numberOf(0), Read(free), i.keptAt(at, free)))
+				}
+			}
 		}
 	}
 	first := numberOf(q.function.firstAddress())
@@ -146,7 +155,7 @@ func (q *inquiry) memoryCandidates(p *point, isChanged func(string) bool) []Expr
 			out = append(out, same(first, entry(free)))
 		}
 		for _, l := range p.loop.Lists {
-			holds := slices.ContainsFunc(l.Items, func(i Item) bool { return i.Memory == m.Name || i.Length == m.Name })
+			holds := slices.ContainsFunc(l.Items, func(i Item) bool { return slices.Contains(i.parts(), m.Name) })
 			if holds && !l.isText() && !slices.ContainsFunc(parts(l), isChanged) {
 				start := number64(l.Start)
 				out = append(out, same(start, Apply(OpAdd, address, start, number64(l.Capacity))))
@@ -192,7 +201,7 @@ func (q *inquiry) guessRules() error {
 				if err := q.stopped(); err != nil {
 					return err
 				}
-				env := q.function.withGiven(h.env, s.input)
+				env := q.function.withGiven(h.whole(), s.input)
 				for name, v := range h.entry {
 					env[atEntry+name] = v
 				}
