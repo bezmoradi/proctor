@@ -74,13 +74,14 @@ func carried(format, prefix string, n int) string {
 }
 
 func entryScript(files, env int) string {
-	try, set := "", ""
+	hide, try, set := "", "", ""
 	if env > 0 {
 		export := "export" + carried(` "$%s"`, entryEnv, env)
+		hide = "unset" + carried(" %s", entryEnv, env) + "\n"
 		try, set = "("+export+") 2>/dev/null || exit\n", export+" 2>/dev/null\n"
 	}
 	forget := "unset SHLVL" + carried(" %s", entryFile, files) + carried(" %s", entryEnv, env) + "\n"
-	return entryCheck + commandCheck(files) + entryChecked + try + entryAnswer + entryWait + set + forget + entryLaunch
+	return entryCheck + hide + commandCheck(files) + entryChecked + try + entryAnswer + entryWait + set + forget + entryLaunch
 }
 
 func (t *containerTarget) oneEntry(r run) bool {
