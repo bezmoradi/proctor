@@ -1,6 +1,6 @@
 #!/bin/sh
 . proctor/environments/selfcheck/reported-runs/lib.sh
-export GOMAXPROCS=512
+export GOMAXPROCS=64
 
 suite() {
 	repo "$1"

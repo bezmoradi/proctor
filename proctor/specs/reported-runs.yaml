@@ -1305,6 +1305,14 @@ scenarios:
               RESULT: PASSED (exit 0, local, non-authoritative)
               instances [1, 2] added [2] scenarios 37 passed 37
               each instance ran True and FIRST ran 2 times
+      - id: fails
+        do: cli.run
+        with: { command: reported-runs, args: [grows-fails] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
               fails: exit 0
               proctor run: 1 instance
               proctor run: instance 2 starts too, since there is room for it: N of 37 scenarios done
@@ -1315,6 +1323,14 @@ scenarios:
               RESULT: PASSED (exit 0, local, non-authoritative)
               instances [1, 2] added [2] scenarios 37 passed 37
               each instance ran False and FIRST ran 1 times
+      - id: older
+        do: cli.run
+        with: { command: reported-runs, args: [grows-older] }
+        timeout: 60s
+        expect:
+          equal:
+            $.exit_code: 0
+            $.stdout_text: |
               newer, which waited: proctor run: 1 instance RESULT: PARTIAL
               older: 2 instances added, RESULT: PASSED
   - id: RPR-053
